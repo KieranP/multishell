@@ -15,7 +15,7 @@ struct ProjectIconSection: View {
     let takesIconFromSharedFile = own.takesIconFromSharedFile(
       project.sharedSettingsSnapshot.confined
     )
-    SettingsGroup(t("project.icon")) {
+    SettingsGroup {
       InfoLabeledContent(t("project.icon-label"), info: t("project.icon-info")) {
         IconPicker(kind: kind, tint: tint(settings)) { model.setIconGlyph($0, for: project) }
       }

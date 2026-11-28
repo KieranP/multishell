@@ -53,6 +53,8 @@ public struct AgentBoardCard: Identifiable, Equatable, Sendable {
   /// Runs a project action, which the board lists as it lists an agent
   /// (Docs/design/actions.md).
   public internal(set) var isAction = false
+  /// The worktree's name is one the user gave it, not its branch, so it is not cut at a `/`.
+  public internal(set) var hasCustomName = false
 
   var lane: AgentBoardLane { AgentBoardLane.of(state) }
 

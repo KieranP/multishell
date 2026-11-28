@@ -30,17 +30,19 @@ struct ReviewPageTests {
     #expect(page.groups[0].rows.map(\.lineLabel) == ["Line 3", "Lines 40–41"])
   }
 
-  @Test func theHeadingAndAFilesCountSayHowManyAreLeftToSend() {
-    var sent = Self.comment("a.swift", 2...2)
+  @Test func aFileWithSeveralCommentsCountsThoseLeftToSendAndAFileWithOneCountsNothing() {
+    var sent = Self.comment("a.swift", 3...3)
     sent.markSent(to: "Codex", at: Date())
     let page = ReviewPage(
-      comments: [Self.comment("a.swift", 1...1), sent, Self.comment("b.swift", 1...1)],
+      comments: [
+        Self.comment("a.swift", 1...1), Self.comment("a.swift", 2...2), sent,
+        Self.comment("b.swift", 1...1),
+      ],
       shownScope: .modified,
       selected: nil,
     )
 
-    #expect(page.pendingText == "2 to send")
-    #expect(page.groups.map(\.countText) == ["1 to send", "1 to send"])
+    #expect(page.groups.map(\.countText) == ["2 to send", nil])
     #expect(page.showsClearSent)
   }
 
@@ -52,8 +54,19 @@ struct ReviewPageTests {
 
     let page = ReviewPage(comments: [first, second], shownScope: .modified, selected: nil)
 
-    #expect(page.pendingText == nil)
     #expect(page.groups[0].countText == "2 comments")
+  }
+
+  @Test func aPageWithNoCommentsSaysSoWithoutNamingTheBranch() {
+    let empty = ReviewPage(comments: [], shownScope: .modified, selected: nil)
+    let listed = ReviewPage(
+      comments: [Self.comment("a.swift", 1...1)],
+      shownScope: .modified,
+      selected: nil,
+    )
+
+    #expect(empty.emptyText?.title == "No comments in this worktree")
+    #expect(listed.emptyText == nil)
   }
 
   @Test func eachRowsChipFollowsItsCommentsState() {

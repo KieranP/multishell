@@ -79,6 +79,19 @@ struct AppModelAgentBoardTests {
     #expect(card.worktreeName == harness.store.workspace.displayName(of: harness.main))
     #expect(card.message == "Permission to run rm -rf .build")
     #expect(card.since != nil)
+    #expect(!card.hasCustomName)
+  }
+
+  @Test func aRenamedWorktreesCardSaysItsNameIsNotABranch() {
+    let (harness, session) = Harness.withOnePane()
+    harness.model.renameWorktree(harness.main.id, to: "API / auth rework")
+    harness.messageSource.send(
+      SessionStateReport(state: .attention, sessionID: session.id, agentID: "claude")
+    )
+
+    let card = harness.model.agentBoard.column(.waiting).cards[0]
+    #expect(card.worktreeName == "API / auth rework")
+    #expect(card.hasCustomName)
   }
 
   /// Otherwise the selected worktree's Done states clear as the board opens, and nothing would

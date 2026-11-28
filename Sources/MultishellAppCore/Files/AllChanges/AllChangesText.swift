@@ -1,8 +1,7 @@
 import MultishellCore
-import MultishellGitKit
 
-/// The All changes tab's words: its bar's count, a fold's label, why a file
-/// shows no rows, and each file's change letter.
+/// The All changes tab's words: its bar's count, a fold's label and why a file
+/// shows no rows.
 public enum AllChangesText {
   public static func fileCount(_ count: Int) -> String {
     t("all-changes.file-count", count)
@@ -26,14 +25,6 @@ public enum AllChangesText {
     case .reading: t("all-changes.reading")
     case .tooLarge(let bytes): FileTabNoticeText.message(for: .tooLarge(bytes: bytes)) ?? ""
     case .unreadable: FileTabNoticeText.message(for: .unreadable) ?? ""
-    }
-  }
-
-  public static func letter(_ kind: StatusChange.Kind) -> String {
-    switch kind {
-    case .added: t("all-changes.letter-added")
-    case .deleted: t("all-changes.letter-deleted")
-    case .modified: t("all-changes.letter-modified")
     }
   }
 }

@@ -57,20 +57,28 @@ struct AppModelAgentChoiceTests {
     harness.store.setPreferredAgent("")
 
     #expect(!harness.model.hasPreferredAgent)
-    #expect(harness.model.preferredAgentNeededCaption != nil)
+    #expect(harness.model.preferredAgentNeededCaption(pickedFrom: .above) != nil)
   }
 
-  @Test func aSwitchGreyedForWantOfAnAgentSaysWhereToPickOne() {
+  @Test func aSwitchGreyedForWantOfAnAgentSaysWhereToPickOneInOneSentencePerPlace() {
     let harness = Harness()
     #expect(
-      harness.model.preferredAgentNeededCaption
-        == "Needs a preferred agent. Pick one in All Projects > Agents > Preferred agent."
+      harness.model.preferredAgentNeededCaption(pickedFrom: .allProjects)
+        == "Needs a preferred agent. Pick one in Agents > Agent settings."
     )
-    #expect(harness.model.agentNeededCaption(in: harness.project)?.contains("Agents") == true)
+    #expect(
+      harness.model.preferredAgentNeededCaption(pickedFrom: .above)
+        == "Needs a preferred agent. Pick one above."
+    )
+    #expect(
+      harness.model.agentNeededCaption(in: harness.project)
+        == "Needs a preferred agent. Pick one on this project's Agents page."
+    )
 
     harness.model.setPreferredAgent("claude")
 
-    #expect(harness.model.preferredAgentNeededCaption == nil)
+    #expect(harness.model.preferredAgentNeededCaption(pickedFrom: .allProjects) == nil)
+    #expect(harness.model.preferredAgentNeededCaption(pickedFrom: .above) == nil)
     #expect(harness.model.agentNeededCaption(in: harness.project) == nil)
   }
 

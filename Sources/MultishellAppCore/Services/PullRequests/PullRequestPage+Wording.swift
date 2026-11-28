@@ -4,12 +4,10 @@ extension PullRequestPage {
   /// `nil` where there is a pull request to show.
   public var emptyText: PanelPageEmptyText? {
     switch self {
-    case .noPullRequest(let branch, let isPushed):
+    case .noPullRequest(let isPushed):
       PanelPageEmptyText(
-        title: t("panel.no-pull-request", branch),
-        detail: isPushed
-          ? t("panel.no-pull-request-pushed", branch)
-          : t("panel.no-pull-request-unpushed", branch),
+        title: t("panel.no-pull-request"),
+        detail: isPushed ? t("panel.no-pull-request-pushed") : t("panel.no-pull-request-unpushed"),
       )
 
     case .notApplicable:

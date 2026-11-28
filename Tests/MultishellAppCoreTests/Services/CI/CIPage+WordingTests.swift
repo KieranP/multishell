@@ -5,8 +5,8 @@ import Testing
 @Suite
 struct CIPageWordingTests {
   @Test func anUnpushedBranchSaysNothingRunsUntilItIsPushed() {
-    let text = CIPage.notPushed(branch: "feat").emptyText
-    #expect(text?.title == "No runs of feat")
+    let text = CIPage.notPushed.emptyText
+    #expect(text?.title == "No runs of this branch")
     #expect(text?.detail == "Nothing runs on a branch until it is pushed.")
   }
 

@@ -33,7 +33,7 @@ struct AllChangesFileHeader: View, @MainActor Equatable {
           .font(metrics.font(size: metrics.small, weight: .semibold))
           .accessibilityHidden(true)
       }
-      changeLetter
+      ChangeLetter(kind: section.change.kind, fill: chipFill, theme: theme, metrics: metrics)
       location(palette: palette)
       if let counts = section.lineCounts {
         FileLineCountsText(
@@ -68,16 +68,6 @@ struct AllChangesFileHeader: View, @MainActor Equatable {
     .hairline(.bottom, palette)
     .accessibilityElement(children: .contain)
     .accessibilityLabel(section.path)
-  }
-
-  /// On a square, as the mockups drew it.
-  private var changeLetter: some View {
-    let metrics = model.metrics
-    return Text(AllChangesText.letter(section.change.kind))
-      .font(metrics.font(size: metrics.badge, weight: .bold))
-      .foregroundStyle(theme.color(for: section.change.kind))
-      .frame(width: metrics.allChangesLetterSide, height: metrics.allChangesLetterSide)
-      .background(chipFill, in: .rect(cornerRadius: UIMetrics.allChangesLetterCornerRadius))
   }
 
   /// The same file shown the same way, so a list update that moved nothing of it

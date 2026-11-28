@@ -26,10 +26,11 @@ public struct AgentHooksRow: Identifiable, Equatable, Sendable {
     isInstalled ? t("agent-hooks.installed-in", displayPath) : t("agent-hooks.not-installed")
   }
 
-  /// The buttons the row shows, in order.
-  public var actions: [Action] {
-    guard isInstalled else { return [.add] }
-    return isStale ? [.update, .remove] : [.remove]
+  /// The row's buttons in fixed slots, an empty one `nil`, so every row's
+  /// buttons sit in the same columns.
+  public var actionSlots: [Action?] {
+    guard isInstalled else { return [nil, .add] }
+    return [isStale ? .update : nil, .remove]
   }
 
   static func rows(

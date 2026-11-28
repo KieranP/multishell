@@ -2,30 +2,39 @@ import SwiftUI
 
 struct InfoLabel: View {
   private static let inlineSpacing: CGFloat = 4
-  private static let sectionHeaderSpacing: CGFloat = 6
+  nonisolated private static let sectionHeaderSpacing: CGFloat = 6
 
   let label: String
   let info: String
-  private let spacing: CGFloat
+  private let isSectionHeader: Bool
 
   var body: some View {
-    HStack(spacing: spacing) {
+    if isSectionHeader {
+      // An overlay, so the (i), taller than a group's title, does not push its card down.
       Text(label)
-      InfoButton(info)
+        .overlay(alignment: .trailing) {
+          InfoButton(info)
+            .alignmentGuide(.trailing) { $0[.leading] - Self.sectionHeaderSpacing }
+        }
+    } else {
+      HStack(spacing: Self.inlineSpacing) {
+        Text(label)
+        InfoButton(info)
+      }
     }
   }
 
   init(_ label: String, info: String) {
-    self.init(label, info: info, spacing: Self.inlineSpacing)
+    self.init(label, info: info, isSectionHeader: false)
   }
 
   init(sectionHeader label: String, info: String) {
-    self.init(label, info: info, spacing: Self.sectionHeaderSpacing)
+    self.init(label, info: info, isSectionHeader: true)
   }
 
-  private init(_ label: String, info: String, spacing: CGFloat) {
+  private init(_ label: String, info: String, isSectionHeader: Bool) {
     self.label = label
     self.info = info
-    self.spacing = spacing
+    self.isSectionHeader = isSectionHeader
   }
 }

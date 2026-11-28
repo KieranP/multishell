@@ -17,6 +17,8 @@ struct DetectionPicker: View {
     InfoLabeledContent(label, info: info) {
       DetectionMenu(label: label, selection: $selection, options: options, refresh: refresh)
         .disabled(!isEnabled)
+      // Holds Refresh's room, so this pop-up lines up with a card's others.
+      if refresh == nil { EmptyGlyphSlot() }
     }
   }
 }

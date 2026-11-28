@@ -4,7 +4,7 @@ import MultishellServices
 public enum PullRequestPage: Equatable, Sendable {
   /// The branch has none; Create Pull Request pushes first where the remote
   /// lacks it.
-  case noPullRequest(branch: String, isPushed: Bool)
+  case noPullRequest(isPushed: Bool)
   /// A detached head or a bare repository: no branch to head one.
   case notApplicable
   /// The host's own word, kept from its last read.

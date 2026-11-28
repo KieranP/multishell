@@ -19,7 +19,7 @@ struct AppModelServicePagesTests {
     await harness.model.refreshServices(ofProject: harness.project.id)
     #expect(
       harness.model.pullRequestPage(of: feat)
-        == .noPullRequest(branch: "feat", isPushed: false)
+        == .noPullRequest(isPushed: false)
     )
 
     try await harness.pushToGitHubOrigin(feat)
@@ -27,7 +27,7 @@ struct AppModelServicePagesTests {
     await harness.model.refreshServices(ofProject: harness.project.id)
     #expect(
       harness.model.pullRequestPage(of: feat)
-        == .noPullRequest(branch: "feat", isPushed: true)
+        == .noPullRequest(isPushed: true)
     )
   }
 
@@ -323,13 +323,13 @@ struct AppModelServicePagesTests {
     try harness.writeCIConfiguration()
     await harness.model.refreshBranchScan(of: harness.project)
     await harness.model.refreshServices(ofProject: harness.project.id)
-    #expect(harness.model.ciPage(of: feat) == .notPushed(branch: "feat"))
+    #expect(harness.model.ciPage(of: feat) == .notPushed)
 
     try await harness.pushToGitHubOrigin(feat)
     provider.answer(recent: [])
     await harness.model.refreshBranchScan(of: harness.project)
     await harness.model.refreshServices(ofProject: harness.project.id)
-    #expect(harness.model.ciPage(of: feat) == .noRuns(branch: "feat"))
+    #expect(harness.model.ciPage(of: feat) == .noRuns)
   }
 
   @Test func aListNeverReadIsNotTakenForNoPullRequest() async throws {
@@ -351,7 +351,7 @@ struct AppModelServicePagesTests {
 
     #expect(harness.model.pullRequestPage(of: feat) == .notRead(problem: "GitHub is not logged in"))
     #expect(harness.model.pullRequestMenuItem(for: feat) == nil)
-    #expect(harness.model.ciPage(of: feat) == .noRuns(branch: "feat"), "CI answered")
+    #expect(harness.model.ciPage(of: feat) == .noRuns, "CI answered")
   }
 
   @Test func aServicesPageWhoseToolIsGoneShowsFilesUntilOneConnects() async throws {

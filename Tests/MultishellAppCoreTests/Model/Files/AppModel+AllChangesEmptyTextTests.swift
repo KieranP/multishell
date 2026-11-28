@@ -1,3 +1,4 @@
+import Foundation
 import TestSupport
 import Testing
 
@@ -19,6 +20,23 @@ struct AppModelAllChangesEmptyTextTests {
     #expect(text.title == t("all-changes.no-uncommitted", name))
     #expect(text.detail == t("all-changes.branch-hint", "main"))
     #expect(harness.model.offersBranchScope(onEmpty: tab))
+  }
+
+  @Test func nothingUncommittedKeepsABranchWholeWhereTheTitleWraps() throws {
+    let harness = Harness()
+    harness.model.defaultBranchScans[harness.project.id] = .absent
+    let fix = Worktree(
+      path: harness.root.appendingPathComponent("fix"),
+      projectID: harness.project.id,
+      head: "c",
+      branch: "fix/login",
+    )
+    harness.store.replaceWorktrees([harness.main, fix], forProject: harness.project.id)
+    let tab = try #require(harness.model.openAllChangesTab(in: fix.id))
+
+    let text = harness.model.allChangesEmptyText(of: tab)
+
+    #expect(text.title == t("all-changes.no-uncommitted", "fix/\u{2060}login"))
   }
 
   @Test func onlyASubmoduleChangedSaysSoRatherThanNothingChanged() throws {

@@ -15,7 +15,7 @@ struct AgentHooksSection: View {
         // Not a labeled row, whose control side stops at a field's width: the
         // path takes all the room its buttons leave.
         HStack(spacing: UIMetrics.settingsRowSpacing) {
-          InfoLabel(t("agents.row-label", row.name), info: row.info)
+          InfoLabel(row.name, info: row.info)
             .fixedSize()
           HStack(spacing: UIMetrics.settingsControlSpacing) {
             Text(row.statusLabel)
@@ -23,14 +23,22 @@ struct AgentHooksSection: View {
               .lineLimit(1)
               .truncationMode(.head)
               .frame(maxWidth: .infinity, alignment: .trailing)
-            ForEach(row.actions, id: \.self) { action in
-              actionButton(action, for: row)
+            ForEach(Array(row.actionSlots.enumerated()), id: \.offset) { _, action in
+              if let action {
+                actionButton(action, for: row)
+              } else {
+                EmptyGlyphSlot()
+              }
             }
             // A popover, not the page: shown inline it added 166 pt a row.
-            Button(t("agents.show", row.contentsLabel)) { shownSnippetRowID = row.id }
-              .popover(isPresented: snippetPresented(for: row), arrowEdge: .bottom) {
-                AgentHooksSnippetPopover(model: model, row: row)
-              }
+            SettingsSymbolButton(
+              symbol: "doc.text.magnifyingglass",
+              help: t("agents.show-help", row.contentsLabel),
+              holdsGlyphSlot: true,
+            ) { shownSnippetRowID = row.id }
+            .popover(isPresented: snippetPresented(for: row), arrowEdge: .bottom) {
+              AgentHooksSnippetPopover(model: model, row: row)
+            }
           }
         }
       }
@@ -39,9 +47,26 @@ struct AgentHooksSection: View {
 
   private func actionButton(_ action: AgentHooksRow.Action, for row: AgentHooksRow) -> some View {
     switch action {
-    case .update: Button(t("action.update")) { model.installAgentHooks(row.id) }
-    case .remove: Button(t("action.remove")) { model.removeAgentHooks(row.id) }
-    case .add: Button(t("action.add")) { model.installAgentHooks(row.id) }
+    case .update:
+      SettingsSymbolButton(
+        symbol: "arrow.up.circle",
+        help: t("agents.update-help", row.displayPath),
+        holdsGlyphSlot: true,
+      ) { model.installAgentHooks(row.id) }
+
+    case .remove:
+      SettingsSymbolButton(
+        symbol: "minus.circle",
+        help: t("agents.remove-help", row.displayPath),
+        holdsGlyphSlot: true,
+      ) { model.removeAgentHooks(row.id) }
+
+    case .add:
+      SettingsSymbolButton(
+        symbol: "plus.circle",
+        help: t("agents.add-help", row.displayPath),
+        holdsGlyphSlot: true,
+      ) { model.installAgentHooks(row.id) }
     }
   }
 

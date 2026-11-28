@@ -141,6 +141,11 @@ draws. Newest at the bottom.
   menu, and the area takes no dropped tab. Each button is edged, as the mockup
   drew it: its block alone stood under 1.1:1 off the ground in six built-in
   themes.
+- **A tab's title is cut in its middle**, terminal, file and All changes tabs
+  alike (owner's choice, 2026-11-29). File tabs cut the head and terminal tabs
+  the tail, so `…anges`, `…wift` and `Sh…` sat side by side, and a tab clipped
+  at the floor showed only the ellipsis's end. The middle keeps a file's
+  extension and the start that names it.
 
 ## Reviewed and left as is
 
@@ -193,3 +198,7 @@ draws. Newest at the bottom.
   more than it removes.
 - **A status title whose text starts with a combining mark loses the mark** with
   the glyph and space before it (2026-11-12). No agent's status starts with one.
+- **A terminal tab's title is cut, never hidden** (round 1, 2026-11-29), where a
+  file or All changes tab's gives way below about four letters. Those carry a
+  review count beside the title; a terminal tab carries nothing, so the tab's
+  floor already keeps two characters of it.

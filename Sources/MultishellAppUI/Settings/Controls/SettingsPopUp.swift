@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A settings row's menu, drawn as the mockup's white pop-up: the choice
-/// shown, chevrons at its right edge.
+/// A settings row's menu, drawn as the mockup's white pop-up, filling its
+/// control column so a card's pop-ups share one width and right edge.
 struct SettingsPopUp<Value: Hashable, Options: View>: View {
   let label: String
   @Binding var selection: Value
@@ -20,7 +20,11 @@ struct SettingsPopUp<Value: Hashable, Options: View>: View {
       HStack(spacing: 6) {
         Text(title)
           .lineLimit(1)
-          .frame(minWidth: UIMetrics.settingsPopUpMinTitleWidth, alignment: .leading)
+          .frame(
+            minWidth: UIMetrics.settingsPopUpMinTitleWidth,
+            maxWidth: .infinity,
+            alignment: .leading,
+          )
         Image(systemName: "chevron.up.chevron.down")
           .accessibilityHidden(true)
           .font(.system(size: 9, weight: .semibold))

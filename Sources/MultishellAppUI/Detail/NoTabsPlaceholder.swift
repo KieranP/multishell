@@ -14,7 +14,7 @@ struct NoTabsPlaceholder: View {
 
   var body: some View {
     DetailPlaceholder(
-      title: t("empty.no-terminals", model.displayName(of: worktree)),
+      title: model.noTabsTitle(of: worktree),
       caption: model.offersAgentTabs
         ? t("empty.no-terminals-detail") : t("empty.no-terminals-shell-detail"),
       theme: theme,

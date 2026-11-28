@@ -42,6 +42,10 @@ its look, focus and closing, Return and VoiceOver. Newest at the bottom, above
 - **Return chooses the row selected as the key lands**, so Down or a letter
   typed hard before it acts first. Only the user's own moves scroll the list, so
   a report re-ranking it leaves the scroll where the user put it.
+- **A row's state and wait keep their width and its title gives way**, its
+  branch first as the sidebar cuts one (worktrees/sidebar.md). The title took
+  the room first, and a long branch squeezed "Waiting on you" into a column of
+  letters.
 
 ## Reviewed and left as is
 

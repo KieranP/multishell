@@ -51,6 +51,9 @@ struct UIMetrics: Equatable {
   static let fileTabBarHeight: Double = 30
   static let fileTabBarLeadingPadding: Double = 12
   static let fileTabBarTrailingPadding: Double = 8
+  /// Every column's foot, the sidebar's and each Files panel page's, so switching
+  /// pages never moves the panel's bottom edge.
+  static let panelFooterHeight: Double = 30
 
   let bodySize: Double
   /// Settings > Appearance's UI font; `nil` is the system font.
@@ -65,6 +68,8 @@ struct UIMetrics: Equatable {
   var glyph: Double { bodySize - 2 }
   /// Every tab's glyph, and a pane's on its sidebar row and in the switcher.
   var paneGlyphSize: Double { glyph + 2 }
+  /// The square behind a header's or a panel row's M, A or D: 16 pt at the default 13 pt text.
+  var changeLetterSide: Double { bodySize + 3 }
   /// The same glyph on a board card's location line, sized to the card's text.
   var cardPaneGlyphSize: Double { badge + 4 }
   /// The split glyph beside a pane's number in its position badge.
@@ -91,7 +96,11 @@ struct UIMetrics: Equatable {
 
   /// The least of a head-cut path worth drawing, about a dozen characters of
   /// text at `size`: the header's path and a file tab's folder.
-  static func readableTailWidth(atSize size: Double) -> Double { size * 8 }
+  static func truncatedPathFloor(atSize size: Double) -> Double { size * 8 }
+
+  /// Below this a file or All changes tab's title, or a switcher row's location, hides:
+  /// about four letters and an ellipsis at `size`, where less read as a stray letter.
+  static func truncatedLabelFloor(atSize size: Double) -> Double { size * 3 }
 
   /// The badge on a glyph's corner, a pane's state or a missing project's
   /// mark: 0.6 of the glyph in whole points, and never below a legible seven.

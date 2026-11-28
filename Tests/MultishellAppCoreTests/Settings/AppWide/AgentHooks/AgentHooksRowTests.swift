@@ -84,9 +84,18 @@ struct AgentHooksRowTests {
 
     #expect(current.statusLabel == "Installed in ~/.claude/settings.json")
     #expect(absent.statusLabel == "Not installed")
-    #expect(current.actions == [.remove])
-    #expect(stale.actions == [.update, .remove])
-    #expect(absent.actions == [.add])
+    #expect(current.actionSlots == [nil, .remove])
+    #expect(stale.actionSlots == [.update, .remove])
+    #expect(absent.actionSlots == [nil, .add])
+  }
+
+  @Test func everyRowHasTheSameNumberOfActionSlotsSoItsButtonsLineUp() {
+    let rows = AgentHooksRow.rows(
+      detection: detection(["claude", "codex", "gemini"]),
+      installed: ["claude", "codex"],
+      stale: ["codex"],
+    )
+    #expect(Set(rows.map(\.actionSlots.count)).count == 1)
   }
 
   @Test func everyRowsInfoFitsTwoHundredCharacters() {

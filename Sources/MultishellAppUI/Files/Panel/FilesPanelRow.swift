@@ -74,6 +74,15 @@ struct FilesPanelRow: View {
           showsZeroSides: false,
         )
       }
+      // Last, so the letters line up down the list whatever the counts' widths.
+      if let kind = row.changeKind {
+        ChangeLetter(
+          kind: kind,
+          fill: theme.filesPanel.color(ChangeLetterFill.colorKey(onSelectedRow: isSelected)),
+          theme: theme,
+          metrics: metrics,
+        )
+      }
     }
     .font(metrics.font(size: metrics.secondary))
     .padding(.leading, 6 + Double(row.depth) * Self.levelIndent)

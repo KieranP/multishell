@@ -15,7 +15,7 @@ struct ProjectActionsPage: View {
     let shared = project.sharedSettingsSnapshot.confined
     let sharedActions = shared?.actions ?? []
     SettingsForm {
-      SharedSettingsHeader(model: model, project: project, lines: .actions)
+      SharedSettingsHeader(model: model, project: project, section: .actions)
       ownTable
       if !sharedActions.isEmpty { sharedTable(sharedActions) }
     }
@@ -24,27 +24,27 @@ struct ProjectActionsPage: View {
 
   private var ownTable: some View {
     let own = model.ownSettings(of: project).actions
-    return VStack(alignment: .leading, spacing: 6) {
-      ActionTable(title: t("actions.yours")) {
-        // By index, a removal handed an edit to the next row; by name, a rename
-        // rebuilt the row and Tab lost the command field.
-        ForEach(Array(own.enumerated()), id: \.element.id) { index, action in
-          OwnActionRow(
-            model: model,
-            project: project,
-            action: action,
-            index: index,
-            dropDestination: actionRowDrop?.row == index ? dropDestination(in: own) : nil,
-            draggedActionID: $draggedActionID,
-            drop: $actionRowDrop,
-          )
-        }
+    return ActionTable(title: t("actions.added-here")) {
+      if own.isEmpty {
+        Text(t("actions.empty")).foregroundStyle(SettingsColors.secondaryText)
+      }
+      // By index, a removal handed an edit to the next row; by name, a rename
+      // rebuilt the row and Tab lost the command field.
+      ForEach(Array(own.enumerated()), id: \.element.id) { index, action in
+        OwnActionRow(
+          model: model,
+          project: project,
+          action: action,
+          index: index,
+          dropDestination: actionRowDrop?.row == index ? dropDestination(in: own) : nil,
+          draggedActionID: $draggedActionID,
+          drop: $actionRowDrop,
+        )
       }
       HStack(spacing: 6) {
         Button(t("actions.add")) { model.addAction(to: project) }
         InfoButton(t("actions.info"))
       }
-      .padding(.horizontal, UIMetrics.settingsRowSideInset)
     }
   }
 
@@ -90,7 +90,7 @@ struct ProjectActionsPage: View {
         if showsKeys { ActionKeysCell(model: model, project: project, name: action.name) }
       }
       if isStoodIn {
-        Text(t("actions.replaced-by-yours"))
+        Text(t("actions.replaced-by-added-here"))
           .font(.system(size: UIMetrics.settingsSmallTextSize))
           .foregroundStyle(SettingsColors.secondaryText)
       }

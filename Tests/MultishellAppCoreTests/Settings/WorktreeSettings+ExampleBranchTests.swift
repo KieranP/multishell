@@ -17,12 +17,12 @@ struct WorktreeSettingsExampleBranchTests {
 
   @Test func theCaptionShowsWhatATypedNameBecomesUnderThePrefix() {
     let settings = WorktreeSettings(worktreeDirectory: "", branchPrefix: "team/")
-    #expect(settings.prefixExampleCaption == "Typing tabs creates team/tabs.")
+    #expect(settings.prefixExampleCaption == #"A branch typed as "tabs" is named team/tabs."#)
   }
 
   @Test func theCaptionShowsThePrefixTrimmedAsCreationAppliesIt() {
     let settings = WorktreeSettings(worktreeDirectory: "", branchPrefix: "team/ ")
-    #expect(settings.prefixExampleCaption == "Typing tabs creates team/tabs.")
+    #expect(settings.prefixExampleCaption == #"A branch typed as "tabs" is named team/tabs."#)
   }
 
   @Test func aPrefixOfSpacesHasNoCaption() {

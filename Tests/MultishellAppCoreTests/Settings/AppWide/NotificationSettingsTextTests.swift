@@ -8,7 +8,19 @@ import Testing
 struct NotificationSettingsTextTests {
   @Test func thereIsARowPerStateANotificationCanBeAskedFor() {
     #expect(NotificationSettingsText.rows.map(\.state) == NotificationPreference.notifiableStates)
-    #expect(NotificationSettingsText.rows.map(\.title) == ["Waiting for input", "Failed", "Done"])
+    #expect(NotificationSettingsText.rows.map(\.title) == ["Waiting on you", "Failed", "Done"])
+  }
+
+  @Test func everyCaptionOpensBySayingWhichTabsPostAndWhen() {
+    let opening =
+      "A tab you are not looking at posts a notification when it reports one of these."
+    for authorization in [NotificationAuthorization.notAsked, .allowed, .unavailable, .refused] {
+      let caption = NotificationSettingsText.caption(
+        for: authorization,
+        notificationSettingsLocation: nil,
+      )
+      #expect(caption.hasPrefix(opening), "\(authorization)")
+    }
   }
 
   /// Help sits behind each row's (i), and the ten-second floor is named

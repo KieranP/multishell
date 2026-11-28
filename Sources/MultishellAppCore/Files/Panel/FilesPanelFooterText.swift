@@ -8,7 +8,7 @@ public enum FilesPanelFooterText {
     switch summary.comparison {
     case .head:
       summary.changedFiles > 0
-        ? t("files-panel.footer-modified", summary.changedFiles) : t("files-panel.no-modified")
+        ? t("files-panel.footer-changed", summary.changedFiles) : t("files-panel.no-changes")
 
     case .noBase:
       t("files-panel.no-base")
@@ -24,7 +24,7 @@ public enum FilesPanelFooterText {
 
     case .branch(let changes):
       summary.changedFiles > 0
-        ? t("files-panel.footer-branch", summary.changedFiles)
+        ? t("files-panel.footer-changed", summary.changedFiles)
         : t("files-panel.no-branch-changes", changes.baseName)
     }
   }
@@ -38,6 +38,9 @@ public enum FilesPanelFooterText {
     if summary.isTrackedListCapped {
       parts.append(t("files-panel.tracked-capped", WorktreeGit.trackedPathLimit))
     }
-    return parts.isEmpty ? nil : parts.joined(separator: " ")
+    guard !parts.isEmpty else { return nil }
+    let sentences = parts.joined(separator: " ")
+    if case .unread = summary.comparison { return sentences }
+    return t("files-panel.footer-part", sentences)
   }
 }

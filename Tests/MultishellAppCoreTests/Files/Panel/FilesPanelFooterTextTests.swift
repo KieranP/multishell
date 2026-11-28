@@ -19,12 +19,37 @@ struct FilesPanelFooterTextTests {
     )
   }
 
-  @Test func whatThePanelLeftOutIsSaidAfterTheCountsAsASentenceOfItsOwn() {
+  @Test func whatThePanelLeftOutIsPartedFromTheChangesWithADot() {
     let tracked = TrackedFiles.sample(paths: ["a.txt"], isCapped: true)
     let summary = Self.summary(.head, tracked: tracked)
 
-    #expect(FilesPanelFooterText.changes(summary) == "No modified files")
+    #expect(FilesPanelFooterText.changes(summary) == "No changed files")
+    #expect(FilesPanelFooterText.omissions(summary) == "· Listing stops at 200000 tracked files.")
+  }
+
+  @Test func whatThePanelLeftOutBeforeTheChangesAreReadStandsAlone() {
+    let tracked = TrackedFiles.sample(paths: ["a.txt"], isCapped: true)
+    let summary = Self.summary(.unread, tracked: tracked)
+
+    #expect(FilesPanelFooterText.changes(summary) == "")
     #expect(FilesPanelFooterText.omissions(summary) == "Listing stops at 200000 tracked files.")
+  }
+
+  @Test func modifiedCountsANewFileAsChangedNotModified() {
+    var status = WorktreeStatus()
+    status.untracked = 1
+    status.untrackedPaths = ["NOTES.txt"]
+    status.setChanges([
+      StatusChange(path: "NOTES.txt", kind: .added, lines: .counted(insertions: 1, deletions: 0))
+    ])
+    let summary = FilesPanelSummary(
+      tree: FileTree(FileTreeSources(status: status, branchChanges: nil)),
+      status: status,
+      comparison: .head,
+      tracked: .empty,
+    )
+
+    #expect(FilesPanelFooterText.changes(summary) == "1 changed file ·")
   }
 
   @Test func branchCountsItsChangesAndNamesTheBaseWhenThereAreNone() {
@@ -40,7 +65,7 @@ struct FilesPanelFooterTextTests {
       .branch(BranchChanges(baseName: "origin/main", mergeBase: "abc", changes: []))
     )
 
-    #expect(FilesPanelFooterText.changes(changed) == "1 changed file,")
+    #expect(FilesPanelFooterText.changes(changed) == "1 changed file ·")
     #expect(changed.insertions == 3)
     #expect(FilesPanelFooterText.changes(clean) == "No changes since origin/main")
   }

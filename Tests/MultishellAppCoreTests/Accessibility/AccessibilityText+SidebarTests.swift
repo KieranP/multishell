@@ -297,7 +297,7 @@ struct AccessibilityTextSidebarTests {
         worktreeCount: 1,
         isFetching: false,
       )
-        == "acme, project, collapsed, 1 worktree, not reachable, Waiting for input"
+        == "acme, project, collapsed, 1 worktree, not reachable, Waiting on you"
     )
     #expect(
       AccessibilityText.project(

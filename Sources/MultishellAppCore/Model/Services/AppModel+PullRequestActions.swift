@@ -20,7 +20,7 @@ extension AppModel {
     // Unread is not "none": Create would be offered for a branch that has one.
     guard let project = workspace.project(worktree.projectID), pullRequestHost(for: project) != nil,
       let reading = remoteState.pullRequests[project.id], reading.hasAnswered,
-      reading.failure != .notHosted, pullRequestBranch(of: worktree, in: project) != nil
+      reading.failure != .notHosted, canHeadPullRequest(worktree, in: project)
     else { return nil }
     // A closed one stays shown, but the host takes a new one from the branch.
     if let pullRequest = services(of: worktree).pullRequest, pullRequest.state != .closed {
@@ -91,12 +91,11 @@ extension AppModel {
     Task { await publishThenCreatePullRequest(pending) }
   }
 
-  /// The branch a pull request could head: none for the trunk or a bare repository.
-  func pullRequestBranch(of worktree: Worktree, in project: Project) -> String? {
+  /// False for the trunk, a detached head or a bare repository.
+  func canHeadPullRequest(_ worktree: Worktree, in project: Project) -> Bool {
     // The usual name stands in for a trunk not yet or never resolved.
-    guard !worktree.isBare, let branch = worktree.branch, branch != defaultBranchName(of: project)
-    else { return nil }
-    return branch
+    guard !worktree.isBare, let branch = worktree.branch else { return false }
+    return branch != defaultBranchName(of: project)
   }
 
   func isPublishing(_ worktree: Worktree) -> Bool {

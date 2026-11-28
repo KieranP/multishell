@@ -44,6 +44,7 @@ extension AppModel {
         workers: states.workers(key),
         position: position,
         isAction: session.actionName != nil,
+        hasCustomName: workspace.customName(of: worktree.id) != nil,
       )
     }
   }

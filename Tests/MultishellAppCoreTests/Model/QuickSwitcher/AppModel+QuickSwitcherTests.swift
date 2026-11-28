@@ -635,4 +635,27 @@ struct AppModelQuickSwitcherTests {
     #expect(settings.iconKind == .symbol("hammer"))
     #expect(settings.iconTint == 3)
   }
+
+  @Test func aWorktreesRowAndItsPanesRowsShortenItsBranchAsTheSidebarDoes() throws {
+    let harness = Harness()
+    let fix = Worktree(
+      path: harness.root.appendingPathComponent("fix"),
+      projectID: harness.project.id,
+      head: "c",
+      branch: "fix/login",
+    )
+    harness.store.replaceWorktrees([harness.main, fix], forProject: harness.project.id)
+    harness.store.openTab(in: fix.id, title: "Shell")
+    let project = harness.project.name
+
+    let worktreeRow = try #require(
+      harness.model.quickSwitcherWorktrees().first { $0.target == .worktree(fix.id) }
+    )
+    let paneRow = try #require(
+      harness.model.quickSwitcherPanesAndTabs().first { $0.title.contains("fix/login") }
+    )
+
+    #expect(worktreeRow.titleForms.map(\.text).last == "\(project) › login")
+    #expect(paneRow.titleForms.map(\.text).last?.hasPrefix("\(project) › login › ") == true)
+  }
 }

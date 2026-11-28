@@ -41,8 +41,8 @@ struct AppWorktreesPage: View {
             \.projectHookTimeoutSeconds,
             write: model.setProjectHookTimeoutSeconds,
           ),
+          unit: t("worktrees.seconds"),
         )
-        Text(t("worktrees.seconds"))
       }
     }
 
@@ -63,8 +63,8 @@ struct AppWorktreesPage: View {
         SettingsNumberField(
           t("worktrees.port-block-size"),
           value: model.settingBinding(\.portBlockSize, write: model.setPortBlockSize),
+          unit: t("worktrees.ports"),
         )
-        Text(t("worktrees.ports"))
       }
       if let caption = model.worktreesWithoutPortsCaption {
         SettingsCaption(caption)
@@ -134,7 +134,7 @@ struct AppWorktreesPage: View {
         ),
         isSwitchEnabled: model.hasPreferredAgent,
       )
-      if let caption = model.preferredAgentNeededCaption {
+      if let caption = model.preferredAgentNeededCaption(pickedFrom: .allProjects) {
         SettingsCaption(caption)
       }
     }

@@ -24,18 +24,18 @@ struct QuickSwitcherRow: View {
       if let position = item.position {
         PanePositionBadge(number: position.number, metrics: metrics, palette: palette)
       }
-      Text(titleText)
-        .foregroundStyle(palette.text)
-        .lineLimit(1)
-        .truncationMode(.middle)
-        .layoutPriority(1)
-      Text(item.location)
+      title.layoutPriority(1)
+      if !item.location.isEmpty {
+        TruncatedOrHiddenText(
+          item.location,
+          floor: UIMetrics.truncatedLabelFloor(atSize: metrics.caption),
+        )
         .font(metrics.font(size: metrics.caption))
         .foregroundStyle(palette.textTertiary)
-        .lineLimit(1)
         .truncationMode(.head)
+      }
       Spacer(minLength: 8)
-      trailing
+      trailing.fixedSize()
     }
     .padding(.horizontal, UIMetrics.quickSwitcherRowInset)
     .frame(height: metrics.rowHeight)
@@ -54,25 +54,15 @@ struct QuickSwitcherRow: View {
     .accessibilityAction(.default, choose)
   }
 
-  /// The typed letters bold.
-  private var titleText: AttributedString {
-    let plain = titleFont(weight: .regular)
-    let matched = titleFont(weight: .bold)
-    var text = AttributedString()
-    var run = ""
-    var runIsMatched = false
-    // A piece per run of matched or unmatched letters, not per letter.
-    for (offset, character) in item.title.enumerated() {
-      let isMatched = item.titleOffsets.contains(offset)
-      if isMatched != runIsMatched, !run.isEmpty {
-        text += Self.piece(run, font: runIsMatched ? matched : plain)
-        run = ""
+  /// Whole, then its branch cut as the sidebar cuts one; the last form truncates in the middle.
+  private var title: some View {
+    let forms = item.titleForms
+    return ViewThatFits(in: .horizontal) {
+      ForEach(forms.indices.dropLast(), id: \.self) { index in
+        titleText(forms[index]).fixedSize()
       }
-      run.append(character)
-      runIsMatched = isMatched
+      titleText(forms[forms.count - 1]).truncationMode(.middle)
     }
-    if !run.isEmpty { text += Self.piece(run, font: runIsMatched ? matched : plain) }
-    return text
   }
 
   @ViewBuilder
@@ -125,5 +115,32 @@ struct QuickSwitcherRow: View {
 
   private func titleFont(weight: Font.Weight) -> Font {
     metrics.font(size: metrics.secondary, weight: weight)
+  }
+
+  private func titleText(_ form: QuickSwitcherTitle) -> some View {
+    Text(attributed(form))
+      .foregroundStyle(palette.text)
+      .lineLimit(1)
+  }
+
+  /// The typed letters bold.
+  private func attributed(_ form: QuickSwitcherTitle) -> AttributedString {
+    let plain = titleFont(weight: .regular)
+    let matched = titleFont(weight: .bold)
+    var text = AttributedString()
+    var run = ""
+    var runIsMatched = false
+    // A piece per run of matched or unmatched letters, not per letter.
+    for (offset, character) in form.text.enumerated() {
+      let isMatched = form.matchedOffsets.contains(offset)
+      if isMatched != runIsMatched, !run.isEmpty {
+        text += Self.piece(run, font: runIsMatched ? matched : plain)
+        run = ""
+      }
+      run.append(character)
+      runIsMatched = isMatched
+    }
+    if !run.isEmpty { text += Self.piece(run, font: runIsMatched ? matched : plain) }
+    return text
   }
 }

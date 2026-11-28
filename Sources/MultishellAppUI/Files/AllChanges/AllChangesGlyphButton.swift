@@ -1,12 +1,11 @@
 import SwiftUI
 
-/// A glyph button of the All changes tab's bar or a file's header: a square
-/// hit target, lit under the pointer as the app's other glyph buttons are.
+/// A glyph button of an All changes file's header: a square hit target, lit
+/// under the pointer as the app's other glyph buttons are.
 struct AllChangesGlyphButton<Glyph: View>: View {
   let help: String
   let palette: AreaPalette
-  /// The lit square; `nil` is the area's fill.
-  var litFill: Color?
+  let litFill: Color
   let action: () -> Void
   @ViewBuilder let glyph: () -> Glyph
 

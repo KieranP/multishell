@@ -14,6 +14,7 @@ struct WorktreeHeader: View {
 
   var body: some View {
     let project = model.workspace.project(worktree.projectID)
+    let hasCustomName = model.customName(of: worktree) != nil
     HStack(spacing: 6) {
       if let project {
         ProjectIconView(
@@ -27,25 +28,28 @@ struct WorktreeHeader: View {
       WorktreeBreadcrumb(
         projectName: project?.name ?? "",
         worktreeName: model.displayName(of: worktree),
+        hasCustomName: hasCustomName,
         style: .header,
         theme: theme,
         metrics: model.metrics,
       )
       // A renamed worktree still says which branch it is: every git command
       // the user runs here acts on that, not on the name they chose.
-      if model.customName(of: worktree) != nil {
-        Text(worktree.name)
-          .font(.system(size: model.metrics.caption, design: .monospaced))
-          .foregroundStyle(theme.header.textTertiary)
-          .lineLimit(1)
-          .truncationMode(.middle)
-          .layoutPriority(Self.branchPriority)
+      if hasCustomName {
+        BranchNameText(
+          name: worktree.name,
+          font: .system(size: model.metrics.caption, design: .monospaced),
+          color: theme.header.textTertiary,
+          prefixColor: theme.header.textTertiary,
+        )
+        .layoutPriority(Self.branchPriority)
       }
-      ReadableTail(
-        text: worktree.path.path.abbreviatingHomeDirectory(),
-        leastWidth: UIMetrics.readableTailWidth(atSize: model.metrics.caption),
+      TruncatedOrHiddenText(
+        worktree.path.path.abbreviatingHomeDirectory(),
+        floor: UIMetrics.truncatedPathFloor(atSize: model.metrics.caption),
         insets: EdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 0),
       )
+      .truncationMode(.head)
       .font(.system(size: model.metrics.caption, design: .monospaced))
       .foregroundStyle(theme.header.textTertiary)
       Spacer(minLength: 8)

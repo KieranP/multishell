@@ -4,6 +4,8 @@ import MultishellCore
 /// The quick switcher's rows, unmatched, in sidebar order.
 extension AppModel {
   private typealias SidebarPlace = (project: Project, worktree: Worktree)
+  /// The start of a tab's row, and where its branch sits in it.
+  private typealias RowPlace = (path: String, branchSpan: Range<Int>)
 
   private func quickSwitcherProjects() -> [QuickSwitcherItem] {
     workspace.projects.map { project in
@@ -104,6 +106,7 @@ extension AppModel {
         kind: .worktree,
         title: QuickSwitcherItem.path([project.name, name]),
         location: "",
+        branchSpan: QuickSwitcherItem.branchSpan(of: worktree.name, after: project.name),
         state: states.state(ofWorktree: worktree.id, sessions: sessions[worktree.id]),
         status: statuses[worktree.id],
       )
@@ -118,7 +121,7 @@ extension AppModel {
     in tab: TerminalTab,
     of worktree: Worktree,
     at offset: Int,
-    place: String,
+    place: RowPlace,
     states: SessionStates,
     titles: [TerminalSession.ID: String],
   ) -> QuickSwitcherItem {
@@ -126,17 +129,21 @@ extension AppModel {
     return QuickSwitcherItem(
       target: .pane(session.id),
       kind: agentID.map { .agent(id: $0) } ?? .shell(isAction: session.actionName != nil),
-      title: QuickSwitcherItem.path([place, agentID.map(agentDisplayName) ?? paneTitle]),
+      title: QuickSwitcherItem.path([place.path, agentID.map(agentDisplayName) ?? paneTitle]),
       location: agentID == nil ? "" : paneTitle,
       position: .of(paneAt: offset, in: tab),
+      branchSpan: place.branchSpan,
       state: states[.session(session.id)],
       since: states.since(.session(session.id)),
     )
   }
 
   /// Where a tab is, the start of its row's path.
-  private func quickSwitcherPlace(of worktree: Worktree, in project: Project) -> String {
-    QuickSwitcherItem.path([project.name, worktree.name])
+  private func quickSwitcherPlace(of worktree: Worktree, in project: Project) -> RowPlace {
+    (
+      QuickSwitcherItem.path([project.name, worktree.name]),
+      QuickSwitcherItem.branchSpan(of: worktree.name, after: project.name),
+    )
   }
 
   /// Every pane and tab, or only the agents' panes, worktree by worktree in
@@ -180,24 +187,26 @@ extension AppModel {
     }
   }
 
-  private func quickSwitcherFileTab(_ tab: FileTab, at place: String) -> QuickSwitcherItem {
+  private func quickSwitcherFileTab(_ tab: FileTab, at place: RowPlace) -> QuickSwitcherItem {
     QuickSwitcherItem(
       target: .fileTab(tab.id),
       kind: .fileTab,
-      title: QuickSwitcherItem.path([place, tab.fileName]),
+      title: QuickSwitcherItem.path([place.path, tab.fileName]),
       location: "",
+      branchSpan: place.branchSpan,
     )
   }
 
   private func quickSwitcherAllChangesTab(
     _ tab: AllChangesTab,
-    at place: String,
+    at place: RowPlace,
   ) -> QuickSwitcherItem {
     QuickSwitcherItem(
       target: .allChangesTab(tab.id),
       kind: .allChangesTab,
-      title: QuickSwitcherItem.path([place, title(of: tab)]),
+      title: QuickSwitcherItem.path([place.path, title(of: tab)]),
       location: "",
+      branchSpan: place.branchSpan,
     )
   }
 

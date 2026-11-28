@@ -116,7 +116,9 @@ struct AppModelReviewSendTests {
     harness.model.addReviewComment(Self.comment(), in: harness.main.id)
 
     #expect(harness.model.handoffRecipients(in: harness.main.id).isEmpty)
-    #expect(harness.model.reviewFooter(of: harness.main) == .noRecipient("No agent in main"))
+    #expect(
+      harness.model.reviewFooter(of: harness.main) == .noRecipient("No agent in this worktree")
+    )
   }
 
   @Test func addingACommentClearsWhatTheLastSendSaid() {

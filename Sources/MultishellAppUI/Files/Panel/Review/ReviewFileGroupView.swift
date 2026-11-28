@@ -26,9 +26,11 @@ struct ReviewFileGroupView: View {
             .lineLimit(1)
             .truncationMode(.middle)
           Spacer(minLength: 4)
-          Text(group.countText)
-            .font(metrics.font(size: metrics.caption))
-            .foregroundStyle(theme.filesPanel.textTertiary)
+          if let countText = group.countText {
+            Text(countText)
+              .font(metrics.font(size: metrics.caption))
+              .foregroundStyle(theme.filesPanel.textTertiary)
+          }
         }
         .font(metrics.font(size: metrics.secondary))
         .padding(.horizontal, UIMetrics.panelSideInset)

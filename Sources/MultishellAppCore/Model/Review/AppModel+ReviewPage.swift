@@ -16,14 +16,6 @@ extension AppModel {
     )
   }
 
-  /// "No comments in kp/settings-scope", and how to start one.
-  public func reviewEmptyText(of worktree: Worktree) -> PanelPageEmptyText {
-    PanelPageEmptyText(
-      title: t("review.empty", workspace.displayName(of: worktree)),
-      detail: t("review.empty-hint"),
-    )
-  }
-
   public func reviewFooter(of worktree: Worktree) -> HandoffFooter {
     let comments = reviewComments(in: worktree.id)
     let hasPending = comments.contains(where: \.isPending)

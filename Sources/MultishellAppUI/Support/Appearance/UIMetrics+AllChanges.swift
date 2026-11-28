@@ -9,8 +9,7 @@ extension UIMetrics {
   /// Above each file's header, setting one file's box apart from the last.
   static let allChangesFileGap: Double = 10
   static let allChangesHeaderSpacing: Double = 8
-  /// The hit square of a header's chevron and open button, and the bar's
-  /// collapse-all button.
+  /// The hit square of a header's chevron and open button.
   static let allChangesGlyphButtonSide: Double = 24
   /// Before the chevron's square and after the open button's, setting each
   /// glyph's centre where the mockups did.
@@ -27,12 +26,9 @@ extension UIMetrics {
     )
     return max(allChangesBoxMargin, Double(scroller))
   }
-  static let allChangesLetterCornerRadius: Double = 4
 
-  /// The square behind a header's M, A or D: 16 pt at the default 13 pt text.
-  var allChangesLetterSide: Double { bodySize + 3 }
-  /// The open button's and the collapse-all button's drawn glyph: 15 pt at the
-  /// default 13 pt text, as the mockups drew them.
+  /// The open button's drawn glyph: 15 pt at the default 13 pt text, as the
+  /// mockups drew it.
   var allChangesGlyphSide: Double { bodySize + 2 }
   var allChangesGlyphLineWidth: Double { allChangesGlyphSide * 1.5 / GlyphGrid.side }
 

@@ -79,8 +79,8 @@ bottom.
   taken and the owner kept it. Opened folds are kept for the run by the file on
   disk's line numbers, so a re-read keeps them.
 - **A collapsed file is kept for the run only**, by tab and path; the owner did
-  not need it kept across launches. The bar's chevron pair collapses or expands
-  every file (owner's ask).
+  not need it kept across launches. The bar's menu collapses or expands every
+  file (owner's ask).
 - **The change letter's square, and a lit button on a header or card, sit on the
   fill drawn again**, a shade up where the theme's fill is translucent. Eight of
   the twelve built-in themes have an opaque fill, which drawn twice reads as
@@ -167,6 +167,9 @@ bottom.
   note. Scrolling raises the footprint by about 300 MB of layer backing stores,
   released when it stops (debug build, 1,993 files, 2026-11-17); the owner once
   saw 1.5 GB, not reproduced, and put the work on hold.
+- **The bar ends in a menu, as a file tab's does** (REVERSAL, 2026-11-29,
+  owner's choice). It ended in a chevron pair, which read as a close button
+  beside the tab's own, while a file tab's bar ends in its file's menu.
 
 ## Reviewed and left as is
 

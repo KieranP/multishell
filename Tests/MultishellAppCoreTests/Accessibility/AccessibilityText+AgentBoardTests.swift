@@ -44,7 +44,7 @@ struct AccessibilityTextAgentBoardTests {
         at: now,
       )
         == """
-        Waiting for input, multishell, agents-view, +0 −0 · 3 modified, \
+        Waiting on you, multishell, agents-view, +0 −0 · 3 modified, \
         claude — repairReferences, Claude Code, agent, for 6m, \
         Permission to run rm -rf .build
         """
@@ -79,7 +79,7 @@ struct AccessibilityTextAgentBoardTests {
       AccessibilityText.agentsRow([
         AgentBoardLaneCount(.waiting, 2), AgentBoardLaneCount(.working, 3),
       ])
-        == "Agents Dashboard, 2 waiting for you, 3 working"
+        == "Agents Dashboard, 2 waiting on you, 3 working"
     )
     #expect(AccessibilityText.agentsRow([]) == "Agents Dashboard, nothing running")
   }

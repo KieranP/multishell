@@ -38,11 +38,12 @@ struct FileTabBar: View {
   private var location: some View {
     HStack(spacing: 0) {
       if let folder = tab.folderCrumb {
-        ReadableTail(
-          text: folder,
-          leastWidth: UIMetrics.readableTailWidth(atSize: model.metrics.secondary),
+        TruncatedOrHiddenText(
+          folder,
+          floor: UIMetrics.truncatedPathFloor(atSize: model.metrics.secondary),
           insets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: Self.spacing),
         )
+        .truncationMode(.head)
         .foregroundStyle(theme.fileTab.textTertiary)
         // Measured as nothing, so a long folder gives way rather than moving the switches.
         .frame(idealWidth: 0, alignment: .leading)

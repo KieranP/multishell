@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import Testing
 
@@ -50,6 +51,15 @@ struct ReviewCommentCardTests {
     }
     guard let bitmap else { return [] }
     return CardGlyphInk(bitmap: bitmap, pointWidth: width).rowsOfEachGlyph
+  }
+
+  @Test func aCardInANarrowPaneTakesNoMoreThanThePanesWidth() {
+    let width: CGFloat = 110
+    let host = NSHostingController(rootView: Self.card(fontSize: 13))
+
+    let size = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+
+    #expect(size.width <= width)
   }
 
   @Test func inTheLargestFontANarrowCardKeepsItsHeaderOnOneLine() {

@@ -400,7 +400,7 @@
       <key>other</key><string>File tabs, %d open, estimated</string>
     </dict>
   </dict>
-  <key>files-panel.footer-branch</key>
+  <key>files-panel.footer-changed</key>
   <dict>
     <key>NSStringLocalizedFormatKey</key>
     <string>%#@count@</string>
@@ -408,20 +408,8 @@
     <dict>
       <key>NSStringFormatSpecTypeKey</key><string>NSStringPluralRuleType</string>
       <key>NSStringFormatValueTypeKey</key><string>d</string>
-      <key>one</key><string>%d changed file,</string>
-      <key>other</key><string>%d changed files,</string>
-    </dict>
-  </dict>
-  <key>files-panel.footer-modified</key>
-  <dict>
-    <key>NSStringLocalizedFormatKey</key>
-    <string>%#@count@</string>
-    <key>count</key>
-    <dict>
-      <key>NSStringFormatSpecTypeKey</key><string>NSStringPluralRuleType</string>
-      <key>NSStringFormatValueTypeKey</key><string>d</string>
-      <key>one</key><string>%d modified file,</string>
-      <key>other</key><string>%d modified files,</string>
+      <key>one</key><string>%d changed file ·</string>
+      <key>other</key><string>%d changed files ·</string>
     </dict>
   </dict>
   <key>files-panel.unlisted-new</key>

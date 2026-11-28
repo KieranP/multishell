@@ -24,12 +24,12 @@ struct HandoffSendFooter: View {
           .foregroundStyle(theme.color(for: .attention, on: theme.filesPanel))
           .fixedSize(horizontal: false, vertical: true)
       }
-      row
+      row.frame(height: UIMetrics.panelFooterHeight)
     }
     .font(metrics.font(size: metrics.secondary))
     .controlSize(.small)
     .padding(.horizontal, UIMetrics.panelSideInset)
-    .padding(.vertical, 10)
+    .padding(.top, note == nil ? 0 : 10)
     .hairline(.top, theme.filesPanel)
     .ticking($now, every: .seconds(60))
   }
@@ -71,6 +71,8 @@ struct HandoffSendFooter: View {
         HStack(spacing: 8) {
           Text(text)
             .foregroundStyle(theme.filesPanel.textSecondary)
+            .lineLimit(1)
+            .help(text)
           Spacer(minLength: 0)
           disabledSendButton
         }

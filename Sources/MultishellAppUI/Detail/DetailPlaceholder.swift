@@ -15,7 +15,7 @@ struct DetailPlaceholder<Icon: View, Footer: View>: View {
   var body: some View {
     VStack(spacing: 0) {
       icon()
-      Text(title)
+      NameKeepingText(title)
         .font(metrics.font(size: 18, weight: .semibold))
         .foregroundStyle(theme.detail.text)
         // A worktree's name can wrap it, centred as the caption is.

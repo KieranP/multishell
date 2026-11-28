@@ -8,8 +8,8 @@ panel's Review page (issue #6). Newest at the bottom.
   neither showed a comment beside the code it is about.
 - **Sending lives on a Review page of its own, between Changes and PR.** A dot
   on Review's glyph says a comment waits, files/panel.md having ruled out counts
-  on the switch; the count is in the page's heading, on each file tab's title
-  and on the file's row in Files and Changes (owner's choice, 2026-11-13).
+  on the switch; the count is on each file tab's title and on the file's row in
+  Files and Changes (owner's choice, 2026-11-13).
 - **Every part of Review is in the theme** (owner's choice, 2026-11-13):
   `.borderedProminent` draws the system accent, so its buttons go through
   `ThemedButtonStyle`.
@@ -22,7 +22,7 @@ panel's Review page (issue #6). Newest at the bottom.
   and a foot.
 - **No hints in the composer or under the picker**, and Send's label carries no
   count (owner's choice, 2026-11-13): ⌘↩ submits a multi-line field anywhere,
-  and the heading already counts what Send carries.
+  and the chips already say what Send carries.
 - **One review per worktree.** Comments from every file collect until Send, and
   one Send carries them all.
 - **A file, then a mention.** Send writes the comments to a Markdown file in the
@@ -118,6 +118,14 @@ panel's Review page (issue #6). Newest at the bottom.
 - **Review's foot and picker are shared with the PR and CI pages**, through one
   handoff type so all three send alike (#34); see
   [services/send-feedback.md](../services/send-feedback.md).
+- **Review has no heading and a file in it counts only past one comment**
+  (REVERSAL, 2026-11-29, owner's choice). The heading's "1 to send", the file's
+  and the chip's said one thing three times, and no other page has a title.
+  Clear sent sits over the list's top while a sent comment is listed.
+- **A card in a narrow tab drops its chip, then its lines, never its buttons**,
+  and the text wraps: the lines' label held its width, so in a narrow group the
+  card ran wider than its pane, cut at both sides with Delete gone. It sits
+  under its lines already.
 
 ## Reviewed and left as is
 

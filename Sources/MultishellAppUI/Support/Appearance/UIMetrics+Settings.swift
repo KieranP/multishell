@@ -2,7 +2,8 @@ import Foundation
 
 /// The settings window's sizes: its pages, sidebar, rows and controls.
 extension UIMetrics {
-  /// The square a settings row's small glyph button takes: copy, and (i).
+  /// The square a settings row's small glyph button takes: copy, (i), a symbol
+  /// button holding a slot, and an empty slot.
   static let settingsGlyphButtonSide: Double = 20
   /// A disabled control's opacity: the system switch alone barely changes, and
   /// off it reads the same whether it can be turned on or not.
@@ -42,6 +43,8 @@ extension UIMetrics {
   static let settingsRowSpacing: Double = 12
   /// Between the controls on a row's right, a status and its buttons.
   static let settingsControlSpacing: Double = 8
+  /// The slot after a number field for its unit, "seconds" the widest.
+  static let settingsUnitWidth: Double = 56
   /// A row's control, a text field at the mockup's width or a menu and its button.
   static let settingsControlMaxWidth: Double = 260
   /// A command or flags field's text, typed as a shell reads it.

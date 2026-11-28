@@ -27,18 +27,18 @@ struct DiffTabFace<Glyph: View, Menu: View>: View {
   var body: some View {
     let isActive = isShown && isFocusedGroup
     let textColor = isActive ? palette.text : palette.textSecondary
+    let metrics = model.metrics
     return HStack(spacing: UIMetrics.tabItemGap) {
       glyph(textColor, palette, hoverWash)
-      Text(title)
-        .font(
-          model.metrics.font(size: model.metrics.secondary, weight: isShown ? .medium : .regular)
-        )
+      // A narrow group drops the title before the badge: the glyph still says which tab it is.
+      TruncatedOrHiddenText(title, floor: UIMetrics.truncatedLabelFloor(atSize: metrics.secondary))
+        .font(metrics.font(size: metrics.secondary, weight: isShown ? .medium : .regular))
         .strikethrough(isTitleStruck)
         .foregroundStyle(textColor)
-        .lineLimit(1)
-        .truncationMode(.head)
+        .truncationMode(.middle)
       if pendingComments > 0 {
-        ReviewCountBadge(count: pendingComments, theme: theme, metrics: model.metrics)
+        ReviewCountBadge(count: pendingComments, theme: theme, metrics: metrics)
+          .fixedSize()
       }
       Spacer(minLength: 0)
       TabCloseButton(

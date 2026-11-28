@@ -26,7 +26,7 @@ struct PanelPageEmptyState<Glyph: Shape, Action: View>: View {
         .frame(width: metrics.emptyPageGlyphSide, height: metrics.emptyPageGlyphSide)
         .foregroundStyle(palette.textTertiary)
         .accessibilityHidden(true)
-      Text(text.title)
+      NameKeepingText(text.title)
         .font(metrics.font(size: metrics.bodySize, weight: .semibold))
         .foregroundStyle(palette.text)
       if let detail = text.detail {

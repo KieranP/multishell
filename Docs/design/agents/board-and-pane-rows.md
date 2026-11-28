@@ -156,6 +156,12 @@ is drawn as. Newest at the bottom.
   repeating its column's name was noise on every card. Failed's sits before the
   mark rather than on its corner, so it covers nothing and needs no room
   reserved past the mark as it scales.
+- **Waiting is "Waiting on you" wherever it is named** (owner's choice,
+  2026-11-29): the column, the board's header, the switcher's section and rows,
+  tooltips, VoiceOver, the notification's body and its settings row. The column
+  said "Waiting for you" and a row "Waiting for input" beside the switcher's
+  "Waiting on you". An agent's question with no words of its own still reads "An
+  agent needs your input", being a question rather than the state.
 
 ## Reviewed and left as is
 

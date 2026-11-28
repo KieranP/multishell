@@ -32,7 +32,7 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   what it was. Changes is a document with a diff: a branch glyph beside the pull
   request's arrow read as two of the same. The tooltip is drawn in the theme,
   `.help`'s being the system's grey. No count on the switch, the footer carrying
-  it, and no status letters anywhere: the counts and the dot carry the change.
+  it.
 - **Files or Changes is one choice for every worktree, kept with the settings**
   under the `all` and `modified` keys earlier builds wrote, so an older build
   still reads it. The command line says `files` and `git`, `modified` being a
@@ -106,6 +106,19 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   the worktree**, and a folder reached through one leading out lists nothing:
   listed as a folder, a link out showed another directory's names. A link inside
   stays one, as pnpm's `node_modules` is made of them.
+- **A changed file's row ends in the letter the All changes tab gives it**, the
+  same view (REVERSAL, 2026-11-29, owner's choice). The rule was no status
+  letters anywhere, the counts and the dot carrying the change; but a new file
+  read `+1` as an edited one did, while All changes said A. Last on the row, so
+  the letters line up down the list.
+- **The footer says changed files, not modified ones**, an untracked file being
+  neither, and parts a foot with `·` as the sidebar's does.
+- **Every column's foot is one line at one height**, the sidebar's and each
+  page's, Review's and the services' Send foot included: a name that wrapped to
+  two lines moved the panel's bottom edge between pages. Only a Send's note
+  stacks over the foot, said until the next Send.
+- **No page carries a title of its own**, the glyph tabs naming it; Review alone
+  had one (owner's choice, 2026-11-29).
 
 ## Reviewed and left as is
 

@@ -212,8 +212,10 @@
 - **Which states raise a banner is three toggles, not one picker.** The picker
   offered three of the eight answers and could not say "only when something
   failed", which is all some people want. Cost: a state file written by this
-  build reads as off on a build with the picker. One caption at the foot says
-  what holds for every toggle, where three (i) buttons said it three times.
+  build reads as off on a build with the picker. One caption at the card's foot
+  says which tabs post and what holds for every toggle, where three (i) buttons
+  said it three times. It sat under the card, the page's one caption there, its
+  first sentence the card's title (2026-11-29).
 - **Permission is asked as the toggle goes on**, not at the first report, so the
   dialog arrives while the user is looking at the thing it is about and a
   refusal can be answered where it is read. A toggle a hand edit turned on,
@@ -238,3 +240,28 @@
   given, it would read as unset on the next load. The trust answers are not
   settable there at all (agents/command-line.md;
   AppModelControlProjectSettingsTests).
+- **One voice across the pages** (owner, 2026-11-29): group titles and row
+  labels in sentence case, a menu item's title kept only in the menu; no colon
+  after a row label, as the project tables and macOS's System Settings write
+  them; an empty value is "None" wherever it is shown, a field's prompt
+  included.
+- **A project's table names its section in its first heading cell**, in All
+  Projects' words: Terminal is two tables, New tabs and Open a terminal, rather
+  than one table with shortened labels.
+- **A label fits one line at the window's width.** The label column keeps what
+  the Global and Override columns leave, the Override column holding a path
+  field, so a long label is shortened on both pages alike.
+- **A card's pop-ups share one width and one right edge**: a pop-up fills its
+  row's control column, and a row without Refresh keeps an empty slot of its
+  size. Number fields keep a slot for their unit the same way. Every ↻ in the
+  window rescans or rereads; none resets, which is ↩.
+- **A greyed switch's caption says where to pick an agent in one sentence**, its
+  place chosen by the page (`AgentPickerPlace`): above, on the picker's own
+  page.
+- **The trust card names only what its page takes from the file**
+  (`SharedSettingsTrustLines`): hooks and file lists on Create, hooks on Delete
+  and Environment.
+- **A caption wraps a path only after a slash**, a hyphen joined to what follows
+  it: wrapped at any hyphen, a path broke mid-folder.
+- **Agent hooks' row buttons are symbols in fixed slots**, so the status and
+  buttons line up whatever a row offers, the words having differed in width.

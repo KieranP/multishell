@@ -1,3 +1,4 @@
+import MultishellAppCore
 import SwiftUI
 
 /// A value computed from the settings and shown live: a resolved path, an
@@ -6,7 +7,7 @@ struct SettingsCaption: View {
   let text: String
 
   var body: some View {
-    Text(text)
+    Text(text.wrappingPathsAtSlashes)
       .font(.system(size: UIMetrics.settingsSmallTextSize))
       .foregroundStyle(SettingsColors.secondaryText)
       .fixedSize(horizontal: false, vertical: true)

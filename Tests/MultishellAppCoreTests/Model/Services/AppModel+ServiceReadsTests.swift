@@ -337,7 +337,7 @@ struct AppModelServiceReadsTests {
     #expect(harness.model.services(of: feat).ciRun == nil, "main's run is not feat's")
     #expect(
       harness.model.pullRequestPage(of: feat)
-        == .noPullRequest(branch: "feat", isPushed: false)
+        == .noPullRequest(isPushed: false)
     )
     let main = try #require(harness.worktree(onBranch: "main"))
     #expect(harness.model.services(of: main).ciRun?.id == "trunk", "the trunk's own row keeps it")
@@ -359,7 +359,7 @@ struct AppModelServiceReadsTests {
     #expect(harness.model.services(of: feat).ciRun == nil, "stack's run is not feat's")
     #expect(
       harness.model.pullRequestPage(of: feat)
-        == .noPullRequest(branch: "feat", isPushed: false)
+        == .noPullRequest(isPushed: false)
     )
   }
 }

@@ -100,6 +100,7 @@ struct AgentBoardCardView: View {
       WorktreeBreadcrumb(
         projectName: card.projectName,
         worktreeName: card.worktreeName,
+        hasCustomName: card.hasCustomName,
         style: .card,
         theme: theme,
         metrics: metrics,

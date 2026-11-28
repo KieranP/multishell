@@ -37,6 +37,8 @@ public struct QuickSwitcherItem: Identifiable, Equatable, Sendable {
   public internal(set) var titleOffsets: Set<Int> = []
   /// Which pane of a split, a renamed tab giving its panes one title.
   public let position: PanePosition?
+  /// Where the title names a worktree's branch, by character offset, so its forms can shorten it.
+  let branchSpan: Range<Int>?
   public let state: SessionState?
   /// When the pane entered its state, for how long an agent has waited.
   let since: Date?
@@ -55,6 +57,7 @@ public struct QuickSwitcherItem: Identifiable, Equatable, Sendable {
     title: String,
     location: String,
     position: PanePosition? = nil,
+    branchSpan: Range<Int>? = nil,
     state: SessionState? = nil,
     since: Date? = nil,
     status: WorktreeStatus? = nil,
@@ -66,6 +69,7 @@ public struct QuickSwitcherItem: Identifiable, Equatable, Sendable {
     self.title = title
     self.location = location
     self.position = position
+    self.branchSpan = branchSpan
     self.state = state
     self.since = since
     self.status = status
@@ -75,6 +79,12 @@ public struct QuickSwitcherItem: Identifiable, Equatable, Sendable {
 
   static func path(_ steps: some Sequence<String>) -> String {
     steps.joined(separator: " \(pathStep) ")
+  }
+
+  /// Where `branch` sits in a path that starts with `project`.
+  static func branchSpan(of branch: String, after project: String) -> Range<Int> {
+    let start = path([project, ""]).count
+    return start..<(start + branch.count)
   }
 
   /// How long the pane has been in its state, as a board card says it; none

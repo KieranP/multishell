@@ -103,10 +103,10 @@ Merge from Base and Rebase onto Base, and what a stop on conflicts offers (issue
   left unmerged re-reads the row, which drops the submenu.
 - **The paths are read at Send, not taken from the row**, whose status may be a
   poll behind, through `ls-files --unmerged`, which writes no index.
-- **Send conflicts to the preferred agent is off by default**, under Updating
-  from base in All Projects' Existing worktrees part, which the section's height
-  split off (settings.md), and a project overrides it in its own Worktrees table
-  as Auto-start is overridden. A repository's file cannot set it, so it asks no
+- **Send conflicts to the agent is off by default**, under Updating from base in
+  All Projects' Existing worktrees part, which the section's height split off
+  (settings.md), and a project overrides it in its own Worktrees table as
+  Auto-start is overridden. A repository's file cannot set it, so it asks no
   trust question. With no agent chosen its switch is greyed, and off whatever it
   says, in every project: one with its own agent turns it on by its override, as
   a switch the user cannot turn off must not act (owner's choice, 2026-11-27).

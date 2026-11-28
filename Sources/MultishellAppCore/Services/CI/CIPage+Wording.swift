@@ -4,7 +4,7 @@ extension CIPage {
   /// `nil` where there is a run to show.
   public var emptyText: PanelPageEmptyText? {
     switch self {
-    case .noRuns(let branch): PanelPageEmptyText(title: t("panel.no-runs", branch), detail: nil)
+    case .noRuns: PanelPageEmptyText(title: t("panel.no-runs"), detail: nil)
 
     case .notApplicable: PanelPageEmptyText(title: t("panel.ci-not-applicable"), detail: nil)
 
@@ -13,8 +13,8 @@ extension CIPage {
     case .notHosted(let provider):
       PanelPageEmptyText(title: t("services.not-hosted", provider), detail: nil)
 
-    case .notPushed(let branch):
-      PanelPageEmptyText(title: t("panel.no-runs", branch), detail: t("panel.not-pushed"))
+    case .notPushed:
+      PanelPageEmptyText(title: t("panel.no-runs"), detail: t("panel.not-pushed"))
 
     case .notRead(let problem): PanelPageEmptyText(title: t("panel.not-read"), detail: problem)
 

@@ -35,7 +35,7 @@ struct TerminalTabFace: View {
           )
           .foregroundStyle(textColor)
           .lineLimit(1)
-          .truncationMode(.tail)
+          .truncationMode(.middle)
       }
 
       Spacer(minLength: 0)

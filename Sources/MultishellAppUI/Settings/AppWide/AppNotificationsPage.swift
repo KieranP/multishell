@@ -8,13 +8,10 @@ struct AppNotificationsPage: View {
 
   var body: some View {
     SettingsForm {
-      SettingsGroup {
+      SettingsGroup(t("notifications.section-states")) {
         ForEach(NotificationSettingsText.rows) { row in
           InfoToggle(row.title, info: row.info, isOn: model.notificationBinding(for: row.state))
         }
-      } header: {
-        Text(t("notifications.header"))
-      } footer: {
         SettingsCaption(model.notificationSettingsCaption)
       }
     }

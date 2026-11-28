@@ -13,10 +13,9 @@ struct ReviewPanelPage: View {
     let page = model.reviewPage(of: worktree.id)
     let metrics = model.metrics
     VStack(spacing: 0) {
-      heading(page, metrics: metrics)
-      if page.isEmpty {
+      if let text = page.emptyText {
         PanelPageEmptyState(
-          text: model.reviewEmptyText(of: worktree),
+          text: text,
           palette: theme.filesPanel,
           metrics: metrics,
           glyph: SpeechBubbleShape(),
@@ -26,6 +25,9 @@ struct ReviewPanelPage: View {
       } else {
         ScrollView {
           LazyVStack(alignment: .leading, spacing: 8) {
+            if page.showsClearSent {
+              clearSentButton(metrics: metrics)
+            }
             ForEach(page.groups) { group in
               ReviewFileGroupView(
                 model: model,
@@ -42,26 +44,13 @@ struct ReviewPanelPage: View {
     }
   }
 
-  private func heading(_ page: ReviewPage, metrics: UIMetrics) -> some View {
-    HStack(spacing: 8) {
-      Text(t("review.title").uppercased())
-        .font(metrics.font(size: metrics.small, weight: .semibold))
-        .tracking(UIMetrics.filesPanelHeadingTracking)
-        .foregroundStyle(theme.filesPanel.textTertiary)
-      if let pending = page.pendingText {
-        Text(pending)
-          .font(metrics.font(size: metrics.caption))
-          .foregroundStyle(theme.filesPanel.textTertiary)
-      }
-      Spacer(minLength: 0)
-      if page.showsClearSent {
-        Button(t("review.clear-sent")) { model.clearSentReviewComments(in: worktree.id) }
-          .buttonStyle(.plain)
-          .font(metrics.font(size: metrics.caption))
-          .foregroundStyle(theme.filesPanel.textSecondary)
-      }
-    }
-    .padding(.horizontal, UIMetrics.panelSideInset)
-    .frame(height: metrics.paneRowHeight + 6)
+  /// Over the list's top right, the page having no heading of its own: the other pages have none.
+  private func clearSentButton(metrics: UIMetrics) -> some View {
+    Button(t("review.clear-sent")) { model.clearSentReviewComments(in: worktree.id) }
+      .buttonStyle(.plain)
+      .font(metrics.font(size: metrics.caption))
+      .foregroundStyle(theme.filesPanel.textSecondary)
+      .frame(maxWidth: .infinity, alignment: .trailing)
+      .padding(.horizontal, UIMetrics.panelSideInset)
   }
 }

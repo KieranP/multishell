@@ -14,7 +14,7 @@ struct AppAppearancePage: View {
   var body: some View {
     SettingsForm {
       SettingsGroup(t("appearance.section-theme")) {
-        LabeledContent(t("appearance.theme")) {
+        InfoLabeledContent(t("appearance.theme"), info: t("appearance.theme-info")) {
           SettingsPopUp(
             label: t("appearance.theme"),
             selection: model.themeBinding,
@@ -22,6 +22,7 @@ struct AppAppearancePage: View {
           ) {
             ForEach(model.themes) { Text($0.name).tag($0.id) }
           }
+          EmptyGlyphSlot()
         }
         InfoLabeledContent(t("appearance.theme-files"), info: t("appearance.theme-files-info")) {
           Button(t("appearance.open-folder")) { model.revealThemesFolder() }

@@ -32,7 +32,7 @@ extension SettingsPage {
       ]
 
     case .notifications:
-      [t("notifications.header")] + NotificationSettingsText.rows.map(\.title)
+      [t("notifications.section-states")] + NotificationSettingsText.rows.map(\.title)
 
     case .terminal:
       [
@@ -65,20 +65,21 @@ extension SettingsPage {
     switch self {
     case .actions:
       [
-        t("actions.yours"), t("actions.column-command"), t("actions.column-keys"),
+        t("actions.added-here"), t("actions.column-command"), t("actions.column-keys"),
         t("actions.add"), t("actions.from-file", SharedProjectSettings.fileName),
       ]
 
     case .agents:
       [
-        t("project.preferred-agent"), t("project.flags"), t("agents.auto-start-tab"),
-        t("agents.auto-start-create"),
+        t("agents.section-preferred"), t("project.preferred-agent"), t("project.flags"),
+        t("agents.auto-start-tab"), t("agents.auto-start-create"),
       ]
 
     case .general:
       [
-        t("project.repository"), t("project.worktrees-label"), t("project.sort-worktrees"),
-        t("project.active-first"), t("project.icon"), t("project.tint-label"),
+        t("project.repository"), t("project.worktrees-label"), t("project.table-sidebar"),
+        t("project.sort-worktrees"), t("project.active-first"), t("project.icon-label"),
+        t("project.tint-label"),
         t("action.export"), t("action.remove-project"),
       ]
 
@@ -93,8 +94,9 @@ extension SettingsPage {
 
     case .terminal:
       [
-        t("project.default-shell"), t("project.open-on-select-short"),
-        t("project.open-on-create-short"),
+        t("terminal.section-new-tabs"), t("project.default-shell"),
+        t("terminal.section-first-terminal"), t("terminal.open-on-select"),
+        t("terminal.open-on-create"),
       ]
 
     case .worktrees:

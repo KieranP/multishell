@@ -28,13 +28,13 @@ struct InheritedSettingTests {
 
   @Test func aBlankPrefixReadsAsNoneAndABlankDirectoryAsTheDefault() {
     let blank = InheritedSetting(value: "", isFromRepository: false)
-    #expect(blank.prefixGlobalValue.text == "none")
-    #expect(blank.directoryGlobalValue.text == "default")
+    #expect(blank.prefixGlobalValue.text == "None")
+    #expect(blank.directoryGlobalValue.text == "Default")
     #expect(blank.directoryGlobalValue.settingsSection == .worktreesNew)
   }
 
   @Test func aPrefixOfSpacesReadsAsNone() {
     let spaces = InheritedSetting(value: "  ", isFromRepository: false)
-    #expect(spaces.prefixGlobalValue.text == "none")
+    #expect(spaces.prefixGlobalValue.text == "None")
   }
 }

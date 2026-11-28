@@ -1,11 +1,10 @@
 import SwiftUI
 
-/// A titled card of settings rows, ruled between rows, with an optional line
-/// beneath it. A `SettingsCaption` row sits under the row it explains, unruled.
-struct SettingsGroup<Content: View, Header: View, Footer: View>: View {
+/// A titled card of settings rows, ruled between rows. A `SettingsCaption` row
+/// sits under the row it explains, unruled.
+struct SettingsGroup<Content: View, Header: View>: View {
   @ViewBuilder let content: () -> Content
   @ViewBuilder let header: () -> Header
-  @ViewBuilder let footer: () -> Footer
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -17,11 +16,6 @@ struct SettingsGroup<Content: View, Header: View, Footer: View>: View {
           .padding(.bottom, 6)
       }
       card
-      if Footer.self != EmptyView.self {
-        footer()
-          .padding(.horizontal, UIMetrics.settingsRowSideInset)
-          .padding(.top, 6)
-      }
     }
   }
 
@@ -49,20 +43,14 @@ struct SettingsGroup<Content: View, Header: View, Footer: View>: View {
   }
 }
 
-extension SettingsGroup where Header == EmptyView, Footer == EmptyView {
+extension SettingsGroup where Header == EmptyView {
   init(@ViewBuilder content: @escaping () -> Content) {
-    self.init(content: content, header: { EmptyView() }, footer: { EmptyView() })
+    self.init(content: content, header: { EmptyView() })
   }
 }
 
-extension SettingsGroup where Header == Text, Footer == EmptyView {
+extension SettingsGroup where Header == Text {
   init(_ title: String, @ViewBuilder content: @escaping () -> Content) {
-    self.init(content: content, header: { Text(title) }, footer: { EmptyView() })
-  }
-}
-
-extension SettingsGroup where Footer == EmptyView {
-  init(@ViewBuilder content: @escaping () -> Content, @ViewBuilder header: @escaping () -> Header) {
-    self.init(content: content, header: header, footer: { EmptyView() })
+    self.init(content: content, header: { Text(title) })
   }
 }

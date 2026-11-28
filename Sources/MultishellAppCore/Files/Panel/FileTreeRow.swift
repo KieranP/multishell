@@ -24,7 +24,7 @@ public struct FileTreeRow: Identifiable, Hashable, Sendable {
   public let isExpanded: Bool
   let holdsChange: Bool
   /// What happened to the file, `nil` for one unchanged.
-  let changeKind: StatusChange.Kind?
+  public let changeKind: StatusChange.Kind?
   /// Its `+N −M`, `nil` where it has no lines counted.
   public let lineCounts: FileLineCounts?
   /// A submodule or a nested repository: a folder whose files are another

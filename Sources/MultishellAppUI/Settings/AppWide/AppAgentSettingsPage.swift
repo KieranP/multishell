@@ -32,12 +32,12 @@ struct AppAgentSettingsPage: View {
         )
       } else {
         InfoLabeledContent(t("agents.flags"), info: t("agents.flags-info")) {
-          // No prompt text: a greyed example in an empty field reads as a
-          // default the agent is already being started with.
+          // None rather than an example: a greyed example in an empty field
+          // reads as a default the agent is already being started with.
           TextField(
             t("agents.flags"),
             text: model.agentFlagsBinding(for: model.globalAgentID),
-            prompt: Text(verbatim: ""),
+            prompt: Text(t("agents.flags-none")),
           )
           .font(.system(size: UIMetrics.settingsMonospacedFieldSize, design: .monospaced))
           .disabled(!model.hasPreferredAgent)
@@ -62,7 +62,7 @@ struct AppAgentSettingsPage: View {
         ),
         isSwitchEnabled: model.hasPreferredAgent,
       )
-      if let caption = model.preferredAgentNeededCaption {
+      if let caption = model.preferredAgentNeededCaption(pickedFrom: .above) {
         SettingsCaption(caption)
       }
     }

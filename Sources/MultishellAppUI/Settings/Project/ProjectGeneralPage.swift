@@ -28,7 +28,7 @@ struct ProjectGeneralPage: View {
         }
       }
 
-      OverrideTable {
+      OverrideTable(t("project.table-sidebar")) {
         OverrideRow(
           model: model,
           project: project,

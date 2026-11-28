@@ -17,18 +17,18 @@ struct ReviewCommentCard: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 8) {
-        Text(comment.lineLabel)
-          .font(.system(size: metrics.caption, design: .monospaced))
-          .foregroundStyle(theme.fileTab.textSecondary)
-          .fixedSize()
-        // A narrow tab drops the state's capsule before the lines wrap.
+        // A narrow tab drops the state's capsule, then the lines, and keeps both buttons:
+        // the card already sits under its lines.
         ViewThatFits(in: .horizontal) {
-          ReviewChipLabel(chip: chip, palette: theme.fileTab, theme: theme, metrics: metrics)
-            .fixedSize()
+          HStack(spacing: 8) {
+            lineLabel
+            ReviewChipLabel(chip: chip, palette: theme.fileTab, theme: theme, metrics: metrics)
+              .fixedSize()
+          }
+          lineLabel
           Color.clear.frame(width: 0, height: 0)
         }
-        .layoutPriority(1)
-        Spacer(minLength: 8)
+        Spacer(minLength: 0)
         if comment.isPending {
           ReviewCardActionButton(
             help: t("review.edit"),
@@ -62,6 +62,13 @@ struct ReviewCommentCard: View {
     .reviewCardFrame(theme: theme, isSelected: isSelected)
     .accessibilityElement(children: .contain)
     .accessibilityLabel(t("review.card", comment.lineLabel, chip.title))
+  }
+
+  private var lineLabel: some View {
+    Text(comment.lineLabel)
+      .font(.system(size: metrics.caption, design: .monospaced))
+      .foregroundStyle(theme.fileTab.textSecondary)
+      .fixedSize()
   }
 
   private func removeButton(glyph: some Shape) -> some View {

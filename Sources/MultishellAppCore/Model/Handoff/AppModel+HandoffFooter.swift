@@ -26,7 +26,7 @@ extension AppModel {
   func handoffPickerFooter(of worktree: Worktree, canSend: Bool) -> HandoffFooter {
     let recipients = handoffRecipients(in: worktree.id)
     guard let picked = handoffRecipient(from: recipients, in: worktree.id) else {
-      return .noRecipient(t("handoff.no-agent", workspace.displayName(of: worktree)))
+      return .noRecipient(t("handoff.no-agent"))
     }
     return .ready(picked: picked, recipients: recipients, canSend: canSend)
   }

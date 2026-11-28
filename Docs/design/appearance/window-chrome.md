@@ -155,7 +155,7 @@ pointer. Newest at the bottom.
   bar keeps it.
 - **A path shorter than the least is tested at a width the header measures for
   it** (round 2 asked whether the test reaches that case): with the "whole"
-  option removed from `ReadableTail` it fails.
+  option removed from `TruncatedOrHiddenText` it fails.
 - **A state dot works out its own line widths** (round 2, 2026-11-05) rather
   than in `UIMetrics`: the dot is their only user, and the CI glyph's stroke is
   another design's, not a shared measurement.

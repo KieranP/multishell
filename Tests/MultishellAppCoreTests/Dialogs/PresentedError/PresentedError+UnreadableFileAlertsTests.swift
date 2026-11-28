@@ -12,14 +12,14 @@ struct PresentedErrorUnreadableFileAlertsTests {
     #expect(unparsable.title == "That settings file is not plain JSON")
     #expect(unparsable.message.contains("/Users/x/.gemini/settings.json"))
     #expect(unparsable.message.contains("comment"))
-    #expect(unparsable.message.contains("Show JSON"))
+    #expect(unparsable.message.contains("document button beside the agent"))
 
     let entries = PresentedError(
       UnexpectedHookEntriesShape(file: file, section: "hooks", event: "BeforeTool")
     )
     #expect(entries.title == "That settings file has hooks Multishell does not recognise")
     #expect(entries.message.contains("hooks.BeforeTool"))
-    #expect(entries.message.contains("Show JSON"))
+    #expect(entries.message.contains("document button beside the agent"))
     let namedSet = PresentedError(
       UnexpectedHookEntriesShape(file: file, section: "multishell", event: "Stop")
     )
@@ -29,6 +29,6 @@ struct PresentedErrorUnreadableFileAlertsTests {
 
     let shape = PresentedError(UnexpectedSettingsShape(file: file))
     #expect(shape.title == "That settings file is not a JSON object")
-    #expect(shape.message.contains("Show JSON"))
+    #expect(shape.message.contains("document button beside the agent"))
   }
 }

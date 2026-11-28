@@ -3,7 +3,7 @@ import MultishellCore
 import SwiftUI
 
 /// The All changes tab's bar: its title, how many files and lines changed,
-/// the arrows stepping across files, and the switches every file tab has.
+/// the arrows stepping across files, the switches every file tab has, and its menu.
 struct AllChangesBar: View {
   let model: AppModel
   let tab: AllChangesTab
@@ -42,25 +42,19 @@ struct AllChangesBar: View {
         selection: FileTabLayoutSwitch.allChangesSelection(in: model),
         palette: palette,
       )
-      if document?.sections.isEmpty == false {
-        collapseEveryFileButton(palette: palette)
-      }
+      actionsMenu(palette: palette)
     }
     .fileTabBarFace(palette: palette, metrics: model.metrics)
   }
 
-  private func collapseEveryFileButton(palette: AreaPalette) -> some View {
+  /// Where a file tab's bar ends in its file's menu, so both bars end alike.
+  private func actionsMenu(palette: AreaPalette) -> some View {
     let expands = model.isEveryAllChangesFileCollapsed(in: tab.id)
-    return AllChangesGlyphButton(
-      help: expands ? t("all-changes.expand-all") : t("all-changes.collapse-all"),
-      palette: palette,
-    ) {
-      model.toggleEveryAllChangesFileCollapsed(in: tab.id)
-    } glyph: {
-      AllChangesStrokedGlyph(
-        outline: ChevronPairShape(pointsInward: !expands),
-        metrics: model.metrics,
-      )
+    return HeaderActionsMenu(help: t("all-changes.actions"), palette: palette) {
+      Button(expands ? t("all-changes.expand-all") : t("all-changes.collapse-all")) {
+        model.toggleEveryAllChangesFileCollapsed(in: tab.id)
+      }
+      .disabled(document?.sections.isEmpty != false)
     }
   }
 }

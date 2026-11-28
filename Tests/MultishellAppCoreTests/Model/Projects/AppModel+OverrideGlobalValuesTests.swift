@@ -11,13 +11,20 @@ struct AppModelOverrideGlobalValuesTests {
   @Test func theFlagsColumnNamesTheGlobalLineOrNoneAndOpensAgentSettings() {
     let harness = Harness()
     harness.model.setPreferredAgent("claude")
-    #expect(harness.model.globalAgentFlagsValue(for: harness.project).text == "none")
+    #expect(harness.model.globalAgentFlagsValue(for: harness.project).text == "None")
 
     harness.model.setAgentFlags("--verbose", for: "claude")
 
     let flags = harness.model.globalAgentFlagsValue(for: harness.project)
     #expect(flags.text == "--verbose")
     #expect(flags.settingsSection == .agentSettings)
+  }
+
+  @Test func anEmptyAgentAndAnEmptyFlagsLineReadAsTheSameWord() {
+    let harness = Harness()
+
+    #expect(harness.model.globalAgentValue.text == "None")
+    #expect(harness.model.globalAgentFlagsValue(for: harness.project).text == "None")
   }
 
   @Test func theFlagsCellOpensNoPageWhileTheProjectRunsAnotherAgentThanTheGlobal() {

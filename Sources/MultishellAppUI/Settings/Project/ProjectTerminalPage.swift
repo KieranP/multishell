@@ -3,14 +3,14 @@ import MultishellCore
 import SwiftUI
 
 /// The project's shell and when its first terminal opens, beside the global
-/// choices it follows until overridden.
+/// choices it follows until overridden, in All Projects' words and sections.
 struct ProjectTerminalPage: View {
   let model: AppModel
   let project: Project
 
   var body: some View {
     SettingsForm {
-      OverrideTable {
+      OverrideTable(t("terminal.section-new-tabs")) {
         OverrideRow(
           model: model,
           project: project,
@@ -21,12 +21,14 @@ struct ProjectTerminalPage: View {
           globalValue: model.globalShellValue,
           globalID: model.globalShellID,
         )
+      }
+      OverrideTable(t("terminal.section-first-terminal")) {
         OverrideRow(
           model: model,
           project: project,
           setting: .opensTerminalOnSelect,
           globalSetting: \.opensTerminalOnSelect,
-          label: t("project.open-on-select-short"),
+          label: t("terminal.open-on-select"),
           info: t("project.open-on-select-info"),
           globalSection: .terminal,
         )
@@ -35,7 +37,7 @@ struct ProjectTerminalPage: View {
           project: project,
           setting: .opensTerminalOnCreate,
           globalSetting: \.opensTerminalOnCreate,
-          label: t("project.open-on-create-short"),
+          label: t("terminal.open-on-create"),
           info: t("project.open-on-create-info"),
           globalSection: .terminal,
         )

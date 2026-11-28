@@ -131,7 +131,7 @@ struct AppModelPanelServiceReadsTests {
     try await waitUntil { harness.model.remoteState.ciHistories[feat.id] != nil }
     try #require(harness.model.remoteState.ciHistories[feat.id] != nil)
 
-    #expect(harness.model.ciPage(of: feat) == .noRuns(branch: "feat"))
+    #expect(harness.model.ciPage(of: feat) == .noRuns)
   }
 
   @Test func theCIPageBeforeTheProjectsFirstRunReadListsNoRunOfAnotherRepository() async throws {
@@ -186,7 +186,7 @@ struct AppModelPanelServiceReadsTests {
     _ = try await harness.git.run(["update-ref", "-d", "refs/remotes/origin/feat"], in: feat.path)
     await harness.model.refreshBranchScan(of: harness.project)
 
-    #expect(harness.model.ciPage(of: feat) == .noRuns(branch: "renamed"))
+    #expect(harness.model.ciPage(of: feat) == .noRuns)
     #expect(harness.model.earlierCIRuns(of: feat).isEmpty)
   }
 

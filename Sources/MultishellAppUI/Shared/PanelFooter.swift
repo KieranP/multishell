@@ -4,8 +4,6 @@ import SwiftUI
 /// What a column holds, under a hairline at its foot: the sidebar's counts and
 /// the Files panel's, one height and one caption between them.
 struct PanelFooter<Accessory: View>: View {
-  private static var height: Double { 30 }
-
   let text: String
   let palette: AreaPalette
   let metrics: UIMetrics
@@ -21,7 +19,7 @@ struct PanelFooter<Accessory: View>: View {
       Spacer(minLength: 0)
     }
     .padding(.horizontal, UIMetrics.panelSideInset)
-    .frame(height: Self.height)
+    .frame(height: UIMetrics.panelFooterHeight)
     .hairline(.top, palette)
   }
 }

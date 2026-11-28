@@ -26,16 +26,13 @@ extension AppModel {
     if let pullRequest = services(of: worktree).shownPullRequest {
       return .pullRequest(pullRequest)
     }
-    guard let branch = pullRequestBranch(of: worktree, in: project) else {
+    guard canHeadPullRequest(worktree, in: project) else {
       return worktree.branch == nil || worktree.isBare ? .notApplicable : .trunk
     }
     guard reading?.hasAnswered == true else {
       return .notRead(problem: reading.flatMap { $0.failure?.reason(integration: $0.integration) })
     }
-    return .noPullRequest(
-      branch: branch,
-      isPushed: remoteState.upstreams[worktree.id]?.tip != nil,
-    )
+    return .noPullRequest(isPushed: remoteState.upstreams[worktree.id]?.tip != nil)
   }
 
   public func ciPage(of worktree: Worktree) -> CIPage {
@@ -46,15 +43,13 @@ extension AppModel {
     if let reading, reading.failure == .notHosted {
       return .notHosted(provider: reading.integration.displayName)
     }
-    guard let branch = worktree.branch, !worktree.isBare else { return .notApplicable }
-    guard let upstream = remoteState.upstreams[worktree.id] else {
-      return .notPushed(branch: branch)
-    }
+    guard worktree.branch != nil, !worktree.isBare else { return .notApplicable }
+    guard remoteState.upstreams[worktree.id] != nil else { return .notPushed }
     if let newest = newestCIRun(of: worktree) { return .run(newest) }
     guard reading?.hasAnswered == true else {
       return .notRead(problem: reading.flatMap { $0.failure?.reason(integration: $0.integration) })
     }
-    return .noRuns(branch: upstream.branch)
+    return .noRuns
   }
 
   /// What decides whether the shown pull request can merge, from its

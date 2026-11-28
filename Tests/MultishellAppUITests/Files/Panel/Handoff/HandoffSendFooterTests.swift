@@ -29,13 +29,25 @@ struct HandoffSendFooterTests {
     )
   }
 
-  private static func height(ofFooterAtWidth width: CGFloat) throws -> CGFloat {
-    let harness = ModelHarness()
-    return OffscreenHost.read(
-      try footer(in: harness),
+  private static func fittingHeight(of view: some View, atWidth width: CGFloat) -> CGFloat {
+    OffscreenHost.read(
+      view,
       atWidth: width,
       windowSize: CGSize(width: width, height: 400),
     ) { $0.fittingSize.height }
+  }
+
+  private static func height(ofFooterAtWidth width: CGFloat) throws -> CGFloat {
+    fittingHeight(of: try footer(in: ModelHarness()), atWidth: width)
+  }
+
+  private static func panelFooterHeight(fontSize: Double, width: CGFloat) -> CGFloat {
+    let footer = PanelFooter(
+      text: "4 worktrees · 4 terminals",
+      palette: Theme.multishellDark.projectsPanel,
+      metrics: UIMetrics(fontSize: fontSize, fontFamily: nil),
+    )
+    return fittingHeight(of: footer, atWidth: width)
   }
 
   @Test func atThePanelsNarrowestTheFooterStaysOneLineHigh() throws {
@@ -66,5 +78,32 @@ struct HandoffSendFooterTests {
     }
     #expect(paintedOutside.isEmpty)
     withExtendedLifetime(window) {}
+  }
+
+  @Test(
+    arguments: Array(
+      stride(
+        from: Appearance.uiFontSizes.lowerBound,
+        through: Appearance.uiFontSizes.upperBound,
+        by: 1,
+      )
+    )
+  )
+  func everyFooterStandsAsTallAsTheSidebars(fontSize: Double) throws {
+    let harness = ModelHarness()
+    let ready = try Self.footer(in: harness, fontSize: fontSize)
+    let nobody = HandoffSendFooter(
+      footer: .noRecipient("No agent in this worktree"),
+      metrics: harness.model.metrics,
+      theme: .multishellDark,
+      pick: { _ in },
+      send: { _ in },
+    )
+    let width = FilesPanelWidth.minimum
+
+    let sidebars = Self.panelFooterHeight(fontSize: fontSize, width: width)
+
+    #expect(Self.fittingHeight(of: ready, atWidth: width) == sidebars)
+    #expect(Self.fittingHeight(of: nobody, atWidth: width) == sidebars)
   }
 }

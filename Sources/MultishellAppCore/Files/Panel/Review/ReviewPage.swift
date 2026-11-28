@@ -3,21 +3,21 @@ import MultishellCore
 /// What the Files panel's Review page draws for one worktree, every decision
 /// made here; see Docs/design/files/review-comments.md.
 public struct ReviewPage: Equatable, Sendable {
-  /// "2 to send", `nil` with none pending.
-  public let pendingText: String?
   public let showsClearSent: Bool
   /// In path order.
   public let groups: [ReviewFileGroup]
 
-  public var isEmpty: Bool { groups.isEmpty }
+  /// `nil` where there is a comment to list. The window's header already names the branch.
+  public var emptyText: PanelPageEmptyText? {
+    groups.isEmpty
+      ? PanelPageEmptyText(title: t("review.empty"), detail: t("review.empty-hint")) : nil
+  }
 
   init(
     comments: [ReviewComment],
     shownScope: ChangeScope,
     selected: ReviewComment.ID?,
   ) {
-    let pendingCount = comments.count(where: \.isPending)
-    pendingText = pendingCount > 0 ? t("count.to-send", pendingCount) : nil
     showsClearSent = comments.contains { !$0.isPending }
     let byPath = Dictionary(grouping: comments, by: \.path)
     groups = byPath.keys.sorted().map { path in
@@ -26,8 +26,7 @@ public struct ReviewPage: Equatable, Sendable {
       return ReviewFileGroup(
         path: path,
         fileName: path.lastSlashSeparatedPart,
-        countText: pending > 0
-          ? t("count.to-send", pending) : t("count.comments", fileComments.count),
+        countText: Self.countText(pending: pending, of: fileComments.count),
         rows: fileComments.map { comment in
           ReviewRow(
             id: comment.id,
@@ -40,6 +39,12 @@ public struct ReviewPage: Equatable, Sendable {
         },
       )
     }
+  }
+
+  /// None for a file's one comment, whose chip already says whether it waits.
+  private static func countText(pending: Int, of count: Int) -> String? {
+    guard count > 1 else { return nil }
+    return pending > 0 ? t("count.to-send", pending) : t("count.comments", count)
   }
 
   private static func scopeNote(of comment: ReviewComment, shownScope: ChangeScope) -> String? {

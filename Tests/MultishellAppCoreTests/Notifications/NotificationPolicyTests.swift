@@ -81,7 +81,7 @@ struct NotificationPolicyTests {
 
   @Test func theBodyPrefersTheSourcesMessage() {
     #expect(NotificationPolicy.body(for: .attention, message: "Needs Bash") == "Needs Bash")
-    #expect(NotificationPolicy.body(for: .attention, message: "") == "Waiting for your input.")
+    #expect(NotificationPolicy.body(for: .attention, message: "") == "Waiting on you.")
     #expect(NotificationPolicy.body(for: .done, message: nil) == "Finished.")
   }
 

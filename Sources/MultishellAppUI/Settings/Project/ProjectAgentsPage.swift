@@ -10,7 +10,7 @@ struct ProjectAgentsPage: View {
 
   var body: some View {
     SettingsForm {
-      OverrideTable {
+      OverrideTable(t("agents.section-preferred")) {
         OverrideRow(
           model: model,
           project: project,
@@ -31,7 +31,7 @@ struct ProjectAgentsPage: View {
           fallback: model.workspace.globalAgentFlags(for: project),
           caption: nil,
         ) { flags in
-          TextField(t("project.flags"), text: flags, prompt: Text(verbatim: ""))
+          TextField(t("project.flags"), text: flags, prompt: Text(t("agents.flags-none")))
             .font(.system(size: UIMetrics.settingsMonospacedFieldSize, design: .monospaced))
         }
         OverrideRow(

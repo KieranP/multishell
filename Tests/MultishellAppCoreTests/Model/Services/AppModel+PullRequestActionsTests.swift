@@ -585,7 +585,7 @@ struct AppModelPullRequestActionsTests {
 
     #expect(
       harness.model.pullRequestPage(of: feat)
-        == .noPullRequest(branch: "feat", isPushed: false)
+        == .noPullRequest(isPushed: false)
     )
     await harness.model.createPullRequest(for: feat)
 

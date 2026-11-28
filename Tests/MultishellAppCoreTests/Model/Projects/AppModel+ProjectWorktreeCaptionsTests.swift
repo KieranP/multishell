@@ -19,7 +19,7 @@ struct AppModelProjectWorktreeCaptionsTests {
     )
     #expect(
       harness.model.branchPrefixCaption(for: harness.project, isOverridden: false)
-        == "Typing tabs creates team/tabs at /trees/\(name)/team-tabs."
+        == #"A branch typed as "tabs" is named team/tabs and goes to /trees/\#(name)/team-tabs."#
     )
   }
 
@@ -36,7 +36,7 @@ struct AppModelProjectWorktreeCaptionsTests {
     )
     #expect(
       harness.model.branchPrefixCaption(for: harness.project, isOverridden: false)
-        == "Typing tabs creates tabs at ~/trees/\(name)/tabs."
+        == #"A branch typed as "tabs" is named tabs and goes to ~/trees/\#(name)/tabs."#
     )
   }
 }

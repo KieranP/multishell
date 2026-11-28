@@ -7,7 +7,7 @@ extension UIMetrics {
   static let filesPanelListBottomInset: Double = 8
   /// Between the filter's well and the button beside it on the Changes page.
   static let filesPanelFilterAccessoryGap: Double = 6
-  /// A page's capitals heading, Review's and a services page's sections, letter-spaced.
+  /// A services page's capitals section heading, letter-spaced.
   static let filesPanelHeadingTracking: Double = 0.4
 
   /// Between Review's file glyph and the file's name.

@@ -120,6 +120,19 @@ cramped names. Newest at the bottom, above "Reviewed and left as is".
   the superproject's `.git`, which removing the submodule deletes. Cost: a
   linked worktree of such a repository added on its own becomes the project, git
   recording no main checkout to find.
+- **A branch is cut by that rule wherever it is drawn**: a board card, the
+  detail header and a quick switcher row (owner's choice, 2026-11-29). The card
+  cut the middle, `feature/s…ar-polish`, the header the tail, so one branch read
+  three ways. The switcher's row is one text, so it is drawn whole, then with
+  `…/leaf`, then with the leaf alone, the last cut in the middle. A custom name
+  is cut at its tail on a card and in the header, as the sidebar cuts it: a `/`
+  in "API / auth rework" is not a branch prefix.
+- **Wrapping text that names a branch keeps it whole**, a word joiner after each
+  slash and hyphen, in the All changes tab's empty state and the no-tabs
+  placeholder: Review's empty state broke `feature/` from `sidebar-polish`. The
+  Files panel's pages and feet say "this worktree" or "this branch" instead, the
+  header above them naming it. A branch wider than a line breaks at its slashes
+  and hyphens (`NameKeepingText`): joined, it broke between two letters.
 
 ## Reviewed and left as is
 

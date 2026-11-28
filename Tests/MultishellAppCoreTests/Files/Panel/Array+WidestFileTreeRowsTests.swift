@@ -1,6 +1,7 @@
 import Testing
 
 @testable import MultishellAppCore
+@testable import MultishellGitKit
 
 @Suite
 struct ArrayWidestFileTreeRowsTests {
@@ -9,6 +10,7 @@ struct ArrayWidestFileTreeRowsTests {
     depth: Int = 0,
     parentFolder: String? = nil,
     lineCounts: FileLineCounts? = nil,
+    changeKind: StatusChange.Kind? = nil,
     isFolder: Bool = false,
   ) -> FileTreeRow {
     FileTreeRow(
@@ -19,7 +21,7 @@ struct ArrayWidestFileTreeRowsTests {
       isFolder: isFolder,
       isExpanded: false,
       holdsChange: false,
-      changeKind: nil,
+      changeKind: changeKind,
       lineCounts: lineCounts,
       isRepository: false,
       isIgnored: false,
@@ -57,6 +59,12 @@ struct ArrayWidestFileTreeRowsTests {
         "abcdefghijkl.swift"
       ]
     )
+  }
+
+  @Test func aRowsChangeLetterCountsTowardItsWidth() {
+    let rows = [row("abc.swift"), row("ab.swift", changeKind: .added)]
+
+    #expect(rows.likeliestWidest(1, pendingComments: [:]).map(\.name) == ["ab.swift"])
   }
 
   @Test func fewerRowsThanAskedForAreAllKept() {

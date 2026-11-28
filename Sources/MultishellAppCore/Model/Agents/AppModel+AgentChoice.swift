@@ -11,15 +11,15 @@ extension AppModel {
   /// anything to start.
   public var hasPreferredAgent: Bool { workspace.hasGlobalAgent }
 
-  /// Under a switch greyed for want of a preferred agent: where to pick one.
-  public var preferredAgentNeededCaption: String? {
-    hasPreferredAgent ? nil : t("settings.preferred-agent-needed")
-  }
-
   /// The agent picker's row for the global choice, None where nothing is
   /// stored. What a project inherits and shows while not overriding it.
   public var globalAgentID: String {
     workspace.preferredAgentID ?? AgentCatalogue.noneID
+  }
+
+  /// Under a switch greyed for want of a preferred agent: where to pick one.
+  public func preferredAgentNeededCaption(pickedFrom place: AgentPickerPlace) -> String? {
+    hasPreferredAgent ? nil : place.neededCaption
   }
 
   public func setPreferredAgent(_ id: String?) {
@@ -51,7 +51,7 @@ extension AppModel {
 
   /// Under a project's switch greyed while it has no agent: where to pick one.
   public func agentNeededCaption(in project: Project) -> String? {
-    hasAgent(in: project) ? nil : t("settings.project-agent-needed")
+    hasAgent(in: project) ? nil : t("settings.agent-needed-project")
   }
 
   public func effectiveAgentID(for worktree: Worktree) -> String? {

@@ -19,4 +19,10 @@ struct AgentBoardLaneTests {
     #expect(AgentBoardLane.waiting.headerState == .attention)
     #expect(AgentBoardLane.idle.headerState == .idle)
   }
+
+  @Test func theWaitingColumnUsesTheWordsTheSwitcherAndHeaderUse() {
+    #expect(AgentBoardLane.waiting.title() == "Waiting on you")
+    #expect(AgentBoardLane.waiting.title(inSentence: true) == "waiting on you")
+    #expect(SessionState.attention.displayName == "Waiting on you")
+  }
 }

@@ -21,9 +21,21 @@ public enum NotificationSettingsText {
   /// the reader, and is not droppable.
   private static var shownTabNote: String { t("notifications.shown-tab") }
 
-  /// The caption at the foot of the page, said once rather than behind each
-  /// row's (i). A refusal replaces it; no desktop is named here.
+  /// The caption at the foot of the card, said once rather than behind each
+  /// row's (i): which tabs post, then what the permission leaves standing.
   static func caption(
+    for authorization: NotificationAuthorization,
+    notificationSettingsLocation: String?,
+  ) -> String {
+    let standing = standingNote(
+      for: authorization,
+      notificationSettingsLocation: notificationSettingsLocation,
+    )
+    return [t("notifications.which-tabs"), standing].joined(separator: " ")
+  }
+
+  /// A refusal replaces the shown tab's note; no desktop is named here.
+  private static func standingNote(
     for authorization: NotificationAuthorization,
     notificationSettingsLocation: String?,
   ) -> String {

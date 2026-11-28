@@ -21,7 +21,7 @@ extension AppModel {
     }
     let name = workspace.worktree(tab.worktreeID).map(workspace.displayName(of:)) ?? ""
     return PanelPageEmptyText(
-      title: t("all-changes.no-uncommitted", name),
+      title: t("all-changes.no-uncommitted", name.unbrokenAtSlashesAndHyphens),
       detail: defaultBranch(ofWorktree: tab.worktreeID).map { branch in
         t("all-changes.branch-hint", branch.shortName)
       },
