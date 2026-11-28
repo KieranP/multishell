@@ -1,30 +1,28 @@
 extension OpenCodePlugin {
   /// The service runs every tab's sessions in the environment of the tab that
-  /// started it, so its helper is handed none of the tab's variables.
-  private static let tabVariables = [
-    SessionEnvironment.sessionVariable, SessionEnvironment.worktreeVariable,
-    SessionEnvironment.socketVariable, SessionEnvironment.appPIDVariable,
-  ].map { "\"\($0)\"" }.joined(separator: ", ")
+  /// started it, so neither its helper nor an agent's command may read them.
+  private static let tabVariableNames =
+    [
+      SessionEnvironment.paneIDVariable, SessionEnvironment.tabIDVariable,
+      SessionEnvironment.worktreeIDVariable, SessionEnvironment.socketVariable,
+      SessionEnvironment.appPIDVariable, AgentCatalogue.taskVariable,
+    ] + WorktreePlaceholder.allCases.map(\.variable)
+
+  private static let tabVariables = tabVariableNames.map { "\"\($0)\"" }.joined(separator: ", ")
 
   /// The helper calls the reports make; see agents/opencode-plugin.md for the
   /// service and agents/background-work.md for the order.
   static let reporter = """
-    // The background service runs every tab's sessions.
+    // The background service runs every tab's sessions. Under it the helper
+    // finds the app's socket itself and marks the worktree by its directory.
     const runsUnderTheService = process.argv.includes("--service")
-
-    // Under the service the helper finds the app's socket itself and marks the
-    // worktree by its directory.
-    const helperEnvironment = () => {
-      if (!runsUnderTheService) return undefined
-      const env = { ...process.env }
-      for (const name of [\(tabVariables)]) delete env[name]
-      return env
+    if (runsUnderTheService) {
+      for (const name of [\(tabVariables)]) delete process.env[name]
     }
 
     // One helper at a time, each once the last has exited: started together
     // they land in either order.
     const reporter = () => {
-      const env = helperEnvironment()
       const pending = []
       let sending = false
       const isQuietWorking = (args) => {
@@ -48,7 +46,6 @@ extension OpenCodePlugin {
         if (timer.unref) timer.unref()
         try {
           const options = { stdio: "ignore", detached: true }
-          if (env) options.env = env
           const child = spawn(helper, args, options)
           child.on("error", next)
           child.on("exit", next)

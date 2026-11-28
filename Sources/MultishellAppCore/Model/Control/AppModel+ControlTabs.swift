@@ -90,26 +90,24 @@ extension AppModel {
     let id = order.worktreeID
     guard let worktree = worktree(withControlID: id) else { return .refused(.noWorktree(id: id)) }
     guard requireShellReady(worktree) else { return .refused(.worktreeNotReady(id: id)) }
-    let opened: TerminalTab?
-    if let command = order.command, let program = command.first {
-      let (shell, handOver) = TabCommand.loginShell(handingOverTo: shellPath(for: worktree))
-      opened = store.openTab(
-        in: worktree.id,
-        title: program.executableName,
-        command: TabCommand.running(command, shell: shell, handOver: handOver),
-      )
-    } else {
-      let fallback = effectiveAgentID(for: worktree)
-      switch agentToStart(order.agentID, task: order.task, otherwise: fallback) {
-      case .failure(let refusal): return .refused(refusal)
-
-      case .success(let agentID?):
-        opened = addAgentTab(agentID, in: worktree, group: nil, task: order.task ?? "")
-
-      case .success(nil): opened = store.openTab(in: worktree.id)
-      }
+    let launch: PaneLaunch
+    switch paneLaunch(
+      command: order.command,
+      agentID: order.agentID,
+      task: order.task,
+      in: worktree,
+    ) {
+    case .success(let found): launch = found
+    case .failure(let refusal): return .refused(refusal)
     }
+    let opened = store.openTab(
+      in: worktree.id,
+      title: launch.title,
+      command: launch.command,
+      agentID: launch.agentID,
+    )
     guard let opened else { return .refused(.worktreeNotReady(id: id)) }
+    if let task = launch.task { pendingAgentTasks[opened.focusedSessionID] = task }
     warmWorktrees.insert(worktree.id)
     reconcileSessions(takingFocus: isInView(worktree))
     return .json(["tab": opened.id, "pane": opened.focusedSessionID])

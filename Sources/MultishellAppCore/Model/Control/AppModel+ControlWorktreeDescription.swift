@@ -19,24 +19,8 @@ extension AppModel {
     return .json(
       WorktreeDescription(
         entry: worktreeEntry(worktree, sessions: sessionIDsByWorktree),
-        status: statuses[worktree.id].map { status in
-          WorktreeDescription.Status(
-            branch: status.branch,
-            changedFiles: status.changedFiles,
-            insertions: status.insertions,
-            deletions: status.deletions,
-            unscoredFiles: status.unscoredFiles,
-            ahead: status.ahead,
-            behind: status.behind,
-            summary: status.summary,
-            unfinishedUpdate: status.unfinishedUpdate.map { method in
-              WorktreeDescription.UnfinishedUpdate(
-                method: method.rawValue,
-                conflicts: status.conflicted,
-              )
-            },
-          )
-        },
+        port: workspace.port(of: worktree.id),
+        status: statuses[worktree.id].map(WorktreeDescription.Status.init),
         isStatusFresh: isStatusFresh,
         merge: merge,
         mergedInto: mergedInto,

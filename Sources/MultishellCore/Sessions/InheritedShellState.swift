@@ -11,7 +11,8 @@ public enum InheritedShellState {
   /// launching pane. Kept, hooks reported to that pane and named another app's worktree.
   private static let paneRecord = Set(
     [
-      SessionEnvironment.sessionVariable, SessionEnvironment.worktreeVariable,
+      SessionEnvironment.paneIDVariable, SessionEnvironment.tabIDVariable,
+      SessionEnvironment.worktreeIDVariable, SessionEnvironment.worktreePathVariable,
       SessionEnvironment.socketVariable, SessionEnvironment.appPIDVariable,
       SessionEnvironment.leadingPathVariable, AgentCatalogue.taskVariable,
     ] + WorktreePlaceholder.allCases.map(\.variable)

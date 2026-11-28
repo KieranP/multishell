@@ -3,7 +3,8 @@ extension Helper {
     usage: multishell review list [--worktree WORKTREE_ID]
         Print the worktree's review comments as JSON, in the order Send
         writes them: each one's path, lines, state, the agent it went to
-        and its text. The worktree in view where none is named.
+        and its text. Where none is named, the worktree of the pane this runs
+        in, else the one in view; the same for every review command.
     usage: multishell review add PATH LINES TEXT [--removed] [--worktree WORKTREE_ID]
         Comment on LINES of PATH, inside the worktree, as the composer in its
         file tab adds one, and print the list. LINES is one number or
@@ -17,7 +18,7 @@ extension Helper {
         of it into the agent's prompt, as Review's Send does, then print the
         list. No newline is typed. PANE_ID is a pane with an agent in the
         worktree, working or not; where none is named, the one Review's
-        picker shows.
+        picker shows. Where no worktree is named, PANE_ID's comments go.
     usage: multishell review clear [--sent] [--worktree WORKTREE_ID]
         Remove every comment, or with --sent only those already sent, as
         Review's Clear sent does, and print the list.

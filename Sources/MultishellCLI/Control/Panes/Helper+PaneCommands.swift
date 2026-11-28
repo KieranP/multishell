@@ -9,14 +9,12 @@ extension Helper {
     -> Int32
   {
     let topic = ControlCommand.panes.rawValue
+    if arguments.first == "split" {
+      let order = try splitOrder(arguments.dropFirst(), environment: environment)
+      return try ask(.splitPane(order), environment: environment)
+    }
     let (words, optionWords) = positionals(arguments.dropFirst())
     switch (arguments.first, words.count) {
-    case ("split", 0):
-      let options = try CommandOptions(optionWords, valued: ["tab"], flags: ["down"], topic: topic)
-      let tab = try options["tab"].map { try tabOrPaneID($0, topic: topic) }
-      let axis: SplitAxis = options.has("down") ? .vertical : .horizontal
-      return try ask(.splitPane(axis: axis, tab: tab), environment: environment)
-
     case ("select", 1):
       try noOptions(optionWords, topic: topic)
       return try ask(
@@ -61,5 +59,35 @@ extension Helper {
       }
       return status
     }
+  }
+
+  /// `--tab`'s split, else the calling pane's, else the one in view.
+  private static func splitOrder(
+    _ arguments: ArraySlice<String>,
+    environment: [String: String],
+  ) throws -> SplitPaneOrder {
+    let topic = ControlCommand.panes.rawValue
+    let (head, tail) = splitAtDoubleDash(arguments)
+    let (words, optionWords) = positionals(head)
+    guard words.isEmpty else {
+      throw UsageError("panes split takes no words; a command goes after --", topic: topic)
+    }
+    let options = try CommandOptions(
+      optionWords,
+      valued: ["tab", "agent", "prompt"],
+      flags: ["down"],
+      topic: topic,
+    )
+    let command = try commandToRun(tail, besides: options, topic: topic)
+    let named = try options["tab"].map { try tabOrPaneID($0, topic: topic) }
+    let calling = named == nil ? try callingPane(environment: environment) : nil
+    return SplitPaneOrder(
+      axis: options.has("down") ? .vertical : .horizontal,
+      tabID: named,
+      paneID: calling?.paneID,
+      agentID: options["agent"],
+      task: options["prompt"],
+      command: command,
+    )
   }
 }

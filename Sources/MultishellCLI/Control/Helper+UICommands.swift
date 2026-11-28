@@ -85,7 +85,8 @@ extension Helper {
     }
     if let page = ServicePage(rawValue: words[0]) {
       try noOptions(optionWords, topic: topic)
-      let worktree = try words.dropFirst().first.map { try worktreeID($0, topic: topic) }
+      let named = try words.dropFirst().first.map { try worktreeID($0, topic: topic) }
+      let worktree = try named ?? callingPane(environment: environment)?.worktree
       return try ask(.showServicePage(page, worktree: worktree), environment: environment)
     }
     let view = try controlView(words[0], listingAlso: ServicePage.allCases.map(\.rawValue))

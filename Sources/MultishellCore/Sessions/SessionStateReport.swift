@@ -35,7 +35,7 @@ public struct SessionStateReport: Codable, Hashable, Sendable {
 
   var version: Int
   public internal(set) var state: SessionState
-  /// The tab, from `MULTISHELL_SESSION` in the terminal's environment. A
+  /// The pane, from `MULTISHELL_PANE_ID` in the terminal's environment. A
   /// report without one can still name a worktree through `workingDirectory`.
   public internal(set) var sessionID: TerminalSession.ID?
   public internal(set) var workingDirectory: String?

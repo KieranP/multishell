@@ -38,9 +38,9 @@ struct ActionLaunchTests {
     )
     let tabShell = try Scratch.script(
       #"""
-      printf '%s HISTFILE=%s SCRIPT=%s PORT=%s BRANCH=%s\n' '\#(Self.handOverMark)' \
+      printf '%s HISTFILE=%s SCRIPT=%s PORT=%s BRANCH=%s PATH=%s\n' '\#(Self.handOverMark)' \
         "${HISTFILE-unset}" "${MULTISHELL_ACTION_SCRIPT-unset}" "${MULTISHELL_PORT-unset}" \
-        "${MULTISHELL_BRANCH-unset}"
+        "${MULTISHELL_BRANCH-unset}" "${MULTISHELL_WORKTREE_PATH-unset}"
       """#,
       at: home.appendingPathComponent("tab-shell"),
     )
@@ -112,15 +112,19 @@ struct ActionLaunchTests {
     #expect(!FileManager.default.fileExists(atPath: planted.path))
   }
 
-  @Test func neitherTheHistoryFileTheScriptNorItsValuesReachTheShellThatTakesOver() async throws {
+  @Test func theShellThatTakesOverKeepsThePanesPortAndPathButNotTheScriptOrItsOtherValues()
+    async throws
+  {
     let run = try await run(
       #"echo "$MULTISHELL_BRANCH""#,
-      values: [.branch: "feature-x"],
-      environment: ["MULTISHELL_PORT": "3010"],
+      values: [.branch: "feature-x", .worktreePath: "/w/repo"],
+      environment: ["MULTISHELL_PORT": "3010", "MULTISHELL_WORKTREE_PATH": "/w/repo"],
     )
 
     #expect(run.output.contains("feature-x\n"))
-    #expect(run.output.contains("HISTFILE=unset SCRIPT=unset PORT=3010 BRANCH=unset"))
+    #expect(
+      run.output.contains("HISTFILE=unset SCRIPT=unset PORT=3010 BRANCH=unset PATH=/w/repo")
+    )
   }
 
   @Test func aWorktreeWithNoPortBlockLeavesThePortUnsetWhateverTheRcFilesSaid() async throws {

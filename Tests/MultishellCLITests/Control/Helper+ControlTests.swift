@@ -99,9 +99,17 @@ struct HelperControlTests {
       (["tabs", "rename", id.uuidString, "Server"], .renameTab(id: id, title: "Server")),
       (["tabs", "rename", id.uuidString], .renameTab(id: id, title: nil)),
       (
-        ["panes", "split", "--down", "--tab", id.uuidString], .splitPane(axis: .vertical, tab: id),
+        ["panes", "split", "--down", "--tab", id.uuidString],
+        .splitPane(
+          SplitPaneOrder(axis: .vertical, tabID: id)
+        ),
       ),
-      (["panes", "split"], .splitPane(axis: .horizontal, tab: nil)),
+      (
+        ["panes", "split"],
+        .splitPane(
+          SplitPaneOrder(axis: .horizontal)
+        ),
+      ),
       (["panes", "select", id.uuidString], .selectPane(id: id)),
       (["panes", "close", id.uuidString], .closePane(id: id, force: false)),
       (
@@ -287,8 +295,8 @@ struct HelperControlTests {
         ),
       ),
       (
-        ["review", "send", "--to", "00000000-0000-0000-0000-000000000001"],
-        .sendReview(worktree: nil, to: UUID(uuidString: "00000000-0000-0000-0000-000000000001")),
+        ["review", "send", "--to", id.uuidString, "--worktree", "w-89abcdef"],
+        .sendReview(worktree: "w-89abcdef", to: id),
       ),
       (["review", "clear", "--sent"], .clearReviewComments(worktree: nil, sentOnly: true)),
       (
@@ -310,9 +318,9 @@ struct HelperControlTests {
         ),
       ),
       (
-        ["pr", "send", "--threads", "--to", id.uuidString],
+        ["pr", "send", "--threads", "--to", id.uuidString, "--worktree", "w-89abcdef"],
         .sendPullRequestFeedback(
-          worktree: nil,
+          worktree: "w-89abcdef",
           to: id,
           includesChecks: false,
           includesThreads: true,

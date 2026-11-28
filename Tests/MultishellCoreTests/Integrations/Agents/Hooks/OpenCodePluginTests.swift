@@ -15,7 +15,7 @@ struct OpenCodePluginTests: OpenCodePluginDriver {
       .created(child: "a", of: "parent", agent: "Explore"),
       .interrupted("parent/a", reason: "user"),
       .succeeded("parent"),
-    ]).lines.filter { !$0.contains("lookups") }
+    ]).lines.filter { $0.hasPrefix("[") || $0.contains("exited") }
     #expect(lines.count == 8)
     #expect(
       lines.enumerated().allSatisfy { index, line in (index % 2 == 1) == line.contains("exited") },
@@ -206,8 +206,22 @@ struct OpenCodePluginTests: OpenCodePluginDriver {
     let handed = try helperEnvironments(of: steps, asService: true)
     #expect(handed == [[:], [:]])
     #expect(
-      try helperEnvironments(of: steps, asService: false).isEmpty,
+      try helperEnvironments(of: steps, asService: false).map { $0["session"] } == ["TAB", "TAB"],
       "the tab's own is inherited",
+    )
+  }
+
+  @Test func underTheBackgroundServiceACommandTheAgentRunsIsToldOfNoTab() throws {
+    let underTheService = try tabVariablesLeft(asService: true)
+    let standalone = try tabVariablesLeft(asService: false)
+
+    #expect(underTheService.isEmpty)
+    #expect(
+      standalone == [
+        "MULTISHELL_APP_PID", "MULTISHELL_BRANCH", "MULTISHELL_PANE_ID", "MULTISHELL_PORT",
+        "MULTISHELL_SOCKET", "MULTISHELL_TAB_ID", "MULTISHELL_TASK", "MULTISHELL_WORKTREE_ID",
+        "MULTISHELL_WORKTREE_PATH",
+      ]
     )
   }
 

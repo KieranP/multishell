@@ -48,5 +48,6 @@ The block of ports each worktree's shells are given. Newest at the bottom.
 - **Settings clamps a start or size; `config global` refuses one.** As the hook
   timeout does: a typed field has no refusal to show, and a command line write
   reads back as given or not at all.
-- **No UI shows the port**; the variable is enough. Cost: nothing checks whether
-  another program already holds a port in the block.
+- **No window shows the port**; the variable and `worktrees show` are enough.
+  Cost: nothing checks whether another program already holds a port in the
+  block.

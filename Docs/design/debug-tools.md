@@ -30,7 +30,7 @@ where sluggishness comes from, in every build. Newest at the bottom.
   header says. A tick on Apple silicon is 125/3 ns, so read as nanoseconds it is
   nearly 42 times short.
 - **Panes are matched by terminal, then foreground pid, never environment.**
-  Each shell carries its session in `MULTISHELL_SESSION`, but macOS leaves the
+  Each shell carries its pane id in `MULTISHELL_PANE_ID`, but macOS leaves the
   environment out of `KERN_PROCARGS2` for any process but one's own.
 - **A pane whose shell has no pty yet has no tty or foreground pid.** Its
   processes land under Other processes meanwhile and the totals stay right, as

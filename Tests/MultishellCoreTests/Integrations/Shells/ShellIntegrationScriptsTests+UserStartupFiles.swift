@@ -68,7 +68,7 @@ extension ShellIntegrationScriptsTests {
     try files.writeHomeFile(".bash_profile", "[ -f ~/.bashrc ] && . ~/.bashrc\n")
 
     var environment = files.environment(termProgram: "ghostty")
-    environment[SessionEnvironment.sessionVariable] = "user-files"
+    environment[SessionEnvironment.paneIDVariable] = "user-files"
     let output = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -89,7 +89,7 @@ extension ShellIntegrationScriptsTests {
     defer { files.tearDown() }
     try files.writeHomeFile(".bashrc", "export PROMPT_COMMAND='history -a'\n")
     var environment = files.environment(termProgram: "ghostty")
-    environment[SessionEnvironment.sessionVariable] = "exported-prompt-command"
+    environment[SessionEnvironment.paneIDVariable] = "exported-prompt-command"
 
     let output = try await interactiveShellOutput(
       "/bin/bash",
@@ -124,7 +124,7 @@ extension ShellIntegrationScriptsTests {
     }
 
     try files.writeHomeFile(".bashrc", "set -u\n")
-    environment[SessionEnvironment.sessionVariable] = "nounset"
+    environment[SessionEnvironment.paneIDVariable] = "nounset"
     let output = try await interactiveShellOutput(
       "/bin/bash",
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -145,7 +145,7 @@ extension ShellIntegrationScriptsTests {
     defer { files.tearDown() }
     try files.writeHomeFile(".profile", "PS1='> '\nreadonly PROMPT_COMMAND='history -a'\n")
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "readonly-prompt-command"
+    environment[SessionEnvironment.paneIDVariable] = "readonly-prompt-command"
 
     let output = try await interactiveShellOutput(
       bash,

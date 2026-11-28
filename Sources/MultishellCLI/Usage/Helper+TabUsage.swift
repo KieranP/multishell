@@ -57,8 +57,8 @@ extension Helper {
     usage: multishell tabs find TAB_ID --next | --previous | --close
         As `panes find`, over a file or All changes tab on screen, and print
         the tab as `tabs show` does, its find bar with the matches in all and
-        which is selected, from 0. Refused as `tabs step` is; --close works anywhere,
-        dropping a find kept over a hidden tab or a notice.
+        which is selected, from 0. Refused as `tabs step` is; --close works
+        anywhere, dropping a find kept over a hidden tab or a notice.
 
     """
 }

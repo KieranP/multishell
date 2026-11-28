@@ -32,7 +32,7 @@ extension Helper {
     let report = SessionStateReport(
       state: state,
       sessionID: sessionID(
-        from: options["session"] ?? environment[SessionEnvironment.sessionVariable]
+        from: options["session"] ?? environment[SessionEnvironment.paneIDVariable]
       ),
       workingDirectory: options["cwd"] ?? worktreePath(in: environment)
         ?? FileManager.default.currentDirectoryPath,

@@ -36,14 +36,13 @@ enum OpenCodePluginScripts {
     export const spawn = (command, args, options) => {
       const id = ++started
       process.stdout.write(JSON.stringify(args) + "\\n")
-      if (options && options.env) {
-        const { MULTISHELL_SESSION, MULTISHELL_WORKTREE, MULTISHELL_SOCKET, MULTISHELL_APP_PID } = options.env
-        const handed = {
-          session: MULTISHELL_SESSION || null, worktree: MULTISHELL_WORKTREE || null,
-          socket: MULTISHELL_SOCKET || null, app: MULTISHELL_APP_PID || null,
-        }
-        process.stdout.write(JSON.stringify(handed) + "\\n")
+      const { MULTISHELL_PANE_ID, MULTISHELL_WORKTREE_PATH, MULTISHELL_SOCKET, MULTISHELL_APP_PID } =
+        (options && options.env) || process.env
+      const handed = {
+        session: MULTISHELL_PANE_ID || null, worktree: MULTISHELL_WORKTREE_PATH || null,
+        socket: MULTISHELL_SOCKET || null, app: MULTISHELL_APP_PID || null,
       }
+      process.stdout.write(JSON.stringify(handed) + "\\n")
       const exits = []
       const exit = () => setTimeout(() => {
         process.stdout.write(JSON.stringify({ exited: id }) + "\\n")
@@ -64,10 +63,13 @@ enum OpenCodePluginScripts {
     // A step may run the plugin as the background service does, before it loads.
     const flags = JSON.parse(process.argv[4])
     if (flags.service) process.argv.push("serve", "--service")
-    process.env.MULTISHELL_SESSION = "TAB"
-    process.env.MULTISHELL_WORKTREE = "/first/tab/worktree"
-    process.env.MULTISHELL_SOCKET = "/first/tab/multishell.sock"
-    process.env.MULTISHELL_APP_PID = "1"
+    const firstTab = {
+      MULTISHELL_PANE_ID: "TAB", MULTISHELL_TAB_ID: "FIRST TAB", MULTISHELL_WORKTREE_ID: "w-1",
+      MULTISHELL_WORKTREE_PATH: "/first/tab/worktree", MULTISHELL_PORT: "3000",
+      MULTISHELL_BRANCH: "feat-a", MULTISHELL_TASK: "the first tab's task",
+      MULTISHELL_SOCKET: "/first/tab/multishell.sock", MULTISHELL_APP_PID: "1",
+    }
+    Object.assign(process.env, firstTab)
     const { default: plugin } = await import("./multishell.js")
 
     // The plugin's one-second bound fires at once, after its second under `realBounds`,
@@ -163,6 +165,8 @@ enum OpenCodePluginScripts {
     await globalThis.releaseHelpers()
     if (cleanup) await cleanup()
     process.stdout.write(JSON.stringify({ lookups }) + "\\n")
+    const tabVariables = Object.keys(firstTab).filter((name) => process.env[name] === firstTab[name])
+    process.stdout.write(JSON.stringify({ tabVariables }) + "\\n")
 
     """
 }

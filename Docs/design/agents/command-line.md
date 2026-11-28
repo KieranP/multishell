@@ -189,6 +189,39 @@ The command line's requests on the reports' socket. Newest at the bottom.
   run's jobs only while shown; `pr send` reads checks and threads itself
   (services/send-feedback.md). `pr send` waits with no timeout, its answer
   coming once every checked check's log is read.
+- **Given no worktree or tab, a command run in a pane acts on that pane's**:
+  `review`, `pr send`, `ci send`, `ui show pull-request|ci` and `panes split`.
+  Added 2026-11-29: an agent in a worktree out of view read the comments of the
+  one in view, and its split split the user's tab. The helper asks the app where
+  the pane is now, since a moved tab keeps its shells' environment; a pane the
+  app does not hold, a release tab's under a debug helper, leaves the view's. A
+  send's `--to` names the worktree in place of the calling pane, its recipient
+  being in another. Cost: one more request before each such command.
+- **A named tab is split where it is**, not shown first, and the new pane takes
+  the keyboard only in the tab in view. Changed 2026-11-29: with the pane's own
+  tab as the default, showing it first pulled the view to every agent that
+  split. With no tab named the calling pane is split, not its tab's focused
+  pane, which may be the user's. A split runs an agent or a command as
+  `tabs open` does.
+- **A pane's variables are named as the commands name what they hold**:
+  `MULTISHELL_PANE_ID` and `MULTISHELL_WORKTREE_PATH`, renamed 2026-11-29 from
+  `MULTISHELL_SESSION` and `MULTISHELL_WORKTREE`. The path shares its name with
+  the variable an action and a hook read, so an action's wrapper keeps it at the
+  hand-over. Cost: a user's script reading the old names stops finding them, and
+  an installed OpenCode plugin is out of date in Settings > Agents until
+  reinstalled. No running shell holds the old names, as none outlives the app.
+- **A pane is also given `MULTISHELL_TAB_ID` and `MULTISHELL_WORKTREE_ID`.** A
+  pane never changes tab, so the tab's holds. The worktree's goes stale when its
+  tab moves, as the path, the port and the shell's own directory already do, so
+  the commands' defaults ask the app for the pane's worktree instead of reading
+  it. The tab is runtime only on the session, as the port is.
+- **`help` bolds only on a terminal**, and never under `NO_COLOR` or a dumb
+  `TERM`, so an agent piping it reads plain text. Its overview is an index; a
+  command's help lists every form, then explains each. A usage error prints the
+  command's forms alone, as the whole help buried the message.
+- **`worktrees show` prints the port**, as a shell opened there now gets it, so
+  an agent can reach another worktree's server. A shell opened before a change
+  of start or size keeps its old one (worktrees/ports.md).
 
 ## Reviewed and left as is
 
@@ -230,3 +263,9 @@ The command line's requests on the reports' socket. Newest at the bottom.
   beside sequences named `*Order` elsewhere (review of 2026-11-27). The family
   has held since b8f449ea; a rename reaches about fifty sites and every `order`
   binding, for a clash the folders already tell apart.
+- **`ui show pull-request|ci` from a pane out of view selects the pane's
+  worktree**, pulling the view to it: the CI page reads its run's jobs only
+  while shown, and `ci send` after it sends the pane's worktree's failures.
+- **The pane record no longer strips `MULTISHELL_SESSION` and
+  `MULTISHELL_WORKTREE`** inherited from an older app's pane: only an older
+  helper reads them, and it reports nothing to this app either way.

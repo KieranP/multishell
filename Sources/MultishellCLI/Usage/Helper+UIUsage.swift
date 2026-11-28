@@ -13,10 +13,12 @@ extension Helper {
         A project has general, worktrees, hooks-create, hooks-delete,
         hooks-environment, terminal, agents, actions and integrations.
     usage: multishell ui show pull-request|ci [WORKTREE_ID]
-        Open the Files panel on the worktree's pull request or CI page, the
-        one in view's by default, as a click on its row's glyph does.
+        Open the Files panel on the worktree's pull request or CI page, as a
+        click on its row's glyph does: by default the page of the pane this
+        runs in, else of the worktree in view.
         Refused where the row draws no such glyph.
     usage: multishell ui hide board|all-terminals|settings|project-settings
+        Close what `ui show` opened.
     usage: multishell ui filter [TEXT]
         Filter the sidebar as typing in its field does; no TEXT clears it.
     usage: multishell ui dismiss
@@ -33,7 +35,7 @@ extension Helper {
         Choose the item, as a click on it: `ui menu "View > Enable Debug
         Tools"`, or each title a word. Refused where it is greyed out.
     usage: multishell ui switcher [TEXT] [--scope SCOPE] [--next | --previous]
-                                [--choose]
+                                  [--choose]
         Open the quick switcher where it is shut, then, in this order, turn
         it to SCOPE (all, agents, worktrees, tabs, files or commands), type
         TEXT into its field, press an arrow, and press Return on the row

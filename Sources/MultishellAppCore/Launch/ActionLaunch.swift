@@ -9,9 +9,9 @@ enum ActionLaunch {
   /// variable, so neither is ever written into the other.
   private static let actionScriptVariable = "MULTISHELL_ACTION_SCRIPT"
   /// The worktree's values the script was given, frozen at launch, which a
-  /// plain tab's shell has none of. The port every pane has stays.
+  /// plain tab's shell has none of. The port and path every pane has stay.
   private static let worktreeVariables = WorktreePlaceholder.allCases
-    .filter { $0 != .port }.map(\.variable).joined(separator: " ")
+    .filter { $0 != .port && $0 != .worktreePath }.map(\.variable).joined(separator: " ")
 
   static func command(
     for action: ProjectAction,

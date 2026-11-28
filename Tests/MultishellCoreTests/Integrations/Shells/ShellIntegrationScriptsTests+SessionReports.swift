@@ -40,7 +40,7 @@ extension ShellIntegrationScriptsTests {
     )
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "errexit"
+    environment[SessionEnvironment.paneIDVariable] = "errexit"
     let output = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -72,7 +72,7 @@ extension ShellIntegrationScriptsTests {
     try files.writeHomeFile(".bashrc", "set -e\nPS1='> '\n")
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "errexit-unset"
+    environment[SessionEnvironment.paneIDVariable] = "errexit-unset"
     return try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -97,7 +97,7 @@ extension ShellIntegrationScriptsTests {
     )
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "bash-resourced"
+    environment[SessionEnvironment.paneIDVariable] = "bash-resourced"
     _ = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -122,7 +122,7 @@ extension ShellIntegrationScriptsTests {
     try files.writeHomeFile(".bashrc", "PS1='> '\nmine() { :; }\nPROMPT_COMMAND=mine\n")
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "bash-resourced-set"
+    environment[SessionEnvironment.paneIDVariable] = "bash-resourced-set"
     _ = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -152,7 +152,7 @@ extension ShellIntegrationScriptsTests {
     )
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "bash-resourced-append"
+    environment[SessionEnvironment.paneIDVariable] = "bash-resourced-append"
     _ = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -180,7 +180,7 @@ extension ShellIntegrationScriptsTests {
     try files.writeHomeFile(".bashrc", "set -T\nPS1='> '\n")
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "bash-functrace"
+    environment[SessionEnvironment.paneIDVariable] = "bash-functrace"
     _ = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -208,7 +208,7 @@ extension ShellIntegrationScriptsTests {
     try files.writeHomeFile(".bashrc", "PS1='> '\nset -u\ngemini() { :; }\n")
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "bash-nounset-arm"
+    environment[SessionEnvironment.paneIDVariable] = "bash-nounset-arm"
     let output = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -236,7 +236,7 @@ extension ShellIntegrationScriptsTests {
     )
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "bash-nounset-first"
+    environment[SessionEnvironment.paneIDVariable] = "bash-nounset-first"
     let output = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -271,7 +271,7 @@ extension ShellIntegrationScriptsTests {
     )
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "bash-array-resourced"
+    environment[SessionEnvironment.paneIDVariable] = "bash-array-resourced"
     _ = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -308,7 +308,7 @@ extension ShellIntegrationScriptsTests {
     )
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "bash-preexec-first"
+    environment[SessionEnvironment.paneIDVariable] = "bash-preexec-first"
     let output = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -352,7 +352,7 @@ extension ShellIntegrationScriptsTests {
     )
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "bash-preexec-append"
+    environment[SessionEnvironment.paneIDVariable] = "bash-preexec-append"
     _ = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -377,7 +377,7 @@ extension ShellIntegrationScriptsTests {
     try files.writeHomeFile(".bashrc", "PS1='> '\n")
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "bash-exec"
+    environment[SessionEnvironment.paneIDVariable] = "bash-exec"
     let output = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -396,7 +396,7 @@ extension ShellIntegrationScriptsTests {
     try files.writeHomeFile(".bashrc", "PS1='> '\n")
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "bash-exec-shell"
+    environment[SessionEnvironment.paneIDVariable] = "bash-exec-shell"
     environment["SHELL"] = bash
     let output = try await interactiveShellOutput(
       bash,
@@ -418,7 +418,7 @@ extension ShellIntegrationScriptsTests {
     try files.writeHomeFile(".bashrc", "PS1='> '\n")
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "bash-exec-missing"
+    environment[SessionEnvironment.paneIDVariable] = "bash-exec-missing"
     let output = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -447,7 +447,7 @@ extension ShellIntegrationScriptsTests {
     try files.writeHomeFile(".bashrc", "PS1='> '\n")
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "bash-exec-shell"
+    environment[SessionEnvironment.paneIDVariable] = "bash-exec-shell"
     if let path { environment["PATH"] = path + ":" + (environment["PATH"] ?? "") }
     _ = try await interactiveShellOutput(
       bash,
@@ -518,7 +518,7 @@ extension ShellIntegrationScriptsTests {
     try files.writeHomeFile(".bashrc", "PS1='> '\nPROMPT_COMMAND='history -a'\n")
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "empty-enter"
+    environment[SessionEnvironment.paneIDVariable] = "empty-enter"
     _ = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -550,7 +550,7 @@ extension ShellIntegrationScriptsTests {
     try files.writeHomeFile(".bashrc", "PS1='> '\n")
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "typed-agent"
+    environment[SessionEnvironment.paneIDVariable] = "typed-agent"
     environment["PATH"] = scratch.path + ":" + (environment["PATH"] ?? "")
     _ = try await interactiveShellOutput(
       bash,
@@ -600,7 +600,7 @@ extension ShellIntegrationScriptsTests {
     )
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "late-debug"
+    environment[SessionEnvironment.paneIDVariable] = "late-debug"
     let output = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -637,7 +637,7 @@ extension ShellIntegrationScriptsTests {
     )
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "late-entry"
+    environment[SessionEnvironment.paneIDVariable] = "late-entry"
     environment["PATH"] = scratch.path + ":" + (environment["PATH"] ?? "")
     _ = try await interactiveShellOutput(
       bash,
@@ -674,7 +674,7 @@ extension ShellIntegrationScriptsTests {
     )
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "trap-arguments"
+    environment[SessionEnvironment.paneIDVariable] = "trap-arguments"
     let output = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -706,7 +706,7 @@ extension ShellIntegrationScriptsTests {
     )
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "trap-skip"
+    environment[SessionEnvironment.paneIDVariable] = "trap-skip"
     let output = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -737,7 +737,7 @@ extension ShellIntegrationScriptsTests {
     )
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "trap-skip-exec"
+    environment[SessionEnvironment.paneIDVariable] = "trap-skip-exec"
     let output = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -769,7 +769,7 @@ extension ShellIntegrationScriptsTests {
     )
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "last-argument"
+    environment[SessionEnvironment.paneIDVariable] = "last-argument"
     let output = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -815,9 +815,9 @@ extension ShellIntegrationScriptsTests {
         #"_multishell_send() { print -r -- "$1" }"#,
       ] + calls).joined(separator: "\n")
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "zsh-typed"
+    environment[SessionEnvironment.paneIDVariable] = "zsh-typed"
     environment[SessionEnvironment.socketVariable] = "/tmp/nothing.sock"
-    environment[SessionEnvironment.worktreeVariable] = "/w"
+    environment[SessionEnvironment.worktreePathVariable] = "/w"
     let process = Process()
     process.executableURL = URL(fileURLWithPath: zsh)
     process.arguments = ["-c", script]
@@ -873,9 +873,9 @@ extension ShellIntegrationScriptsTests {
       print -r -- "hooks=${precmd_functions[*]-}"
       """
     var environment = files.zshEnvironment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "zsh-no-unset"
+    environment[SessionEnvironment.paneIDVariable] = "zsh-no-unset"
     environment[SessionEnvironment.socketVariable] = "/tmp/nothing.sock"
-    environment[SessionEnvironment.worktreeVariable] = "/w"
+    environment[SessionEnvironment.worktreePathVariable] = "/w"
 
     let output = try await Detached.output(
       of: "/bin/zsh",
@@ -905,9 +905,9 @@ extension ShellIntegrationScriptsTests {
       print -r -- "REPLY=[$REPLY]"
       """
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "zsh-reply"
+    environment[SessionEnvironment.paneIDVariable] = "zsh-reply"
     environment[SessionEnvironment.socketVariable] = socket
-    environment[SessionEnvironment.worktreeVariable] = "/w"
+    environment[SessionEnvironment.worktreePathVariable] = "/w"
 
     let output = try await Detached.output(
       of: "/bin/zsh",
@@ -1083,7 +1083,7 @@ extension ShellIntegrationScriptsTests {
     )
 
     var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.sessionVariable] = "fish-home"
+    environment[SessionEnvironment.paneIDVariable] = "fish-home"
     let launch = ShellLaunch.fishInitArguments(forShell: fish, fishInit: files.fishInit)
     let output = try await interactiveShellOutput(
       fish,

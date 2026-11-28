@@ -32,7 +32,7 @@ if [ "${TERM_PROGRAM-}" = ghostty ]; then
   # include command-wrappers.bash
 fi
 
-if [ -n "${MULTISHELL_SESSION-}" ] && [ -x "__MULTISHELL_HELPER__" ]; then
+if [ -n "${MULTISHELL_PANE_ID-}" ] && [ -x "__MULTISHELL_HELPER__" ]; then
   _multishell_init_file="${BASH_SOURCE[0]}"
   _multishell_bin="__MULTISHELL_HELPER__"
   _multishell_agents="__MULTISHELL_AGENTS__"

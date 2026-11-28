@@ -1,12 +1,13 @@
 import Foundation
 import MultishellCore
+import MultishellGitKit
 import MultishellServices
 
 /// What `multishell worktrees show` prints: its `worktrees list` line, then its
 /// row's git status, merge badge, stage or base update under way, pull request and CI run.
 struct WorktreeDescription: Encodable, Equatable {
   enum CodingKeys: String, CodingKey {
-    case status, isStatusFresh, merge, mergedInto, lastCommit, operation, baseUpdateStep
+    case port, status, isStatusFresh, merge, mergedInto, lastCommit, operation, baseUpdateStep
     case pullRequest
     case ciRun = "ci"
   }
@@ -23,6 +24,20 @@ struct WorktreeDescription: Encodable, Equatable {
     let summary: String
     /// A merge or rebase stopped there, the row's "Rebasing · 2 conflicts".
     let unfinishedUpdate: UnfinishedUpdate?
+
+    init(_ status: WorktreeStatus) {
+      branch = status.branch
+      changedFiles = status.changedFiles
+      insertions = status.insertions
+      deletions = status.deletions
+      unscoredFiles = status.unscoredFiles
+      ahead = status.ahead
+      behind = status.behind
+      summary = status.summary
+      unfinishedUpdate = status.unfinishedUpdate.map { method in
+        UnfinishedUpdate(method: method.rawValue, conflicts: status.conflicted)
+      }
+    }
   }
 
   /// A merge or rebase stopped partway, and the paths it left unmerged.
@@ -86,6 +101,8 @@ struct WorktreeDescription: Encodable, Equatable {
   }
 
   let entry: WorktreeEntry
+  /// What `MULTISHELL_PORT` says in a shell it opens now, `nil` with no block.
+  let port: Int?
   /// `nil` until git has been read.
   let status: Status?
   /// Read for this answer; `false` where git failed or the worktree is busy,
@@ -105,6 +122,7 @@ struct WorktreeDescription: Encodable, Equatable {
   func encode(to encoder: any Encoder) throws {
     try entry.encode(to: encoder)
     var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(port, forKey: .port)
     try container.encodeIfPresent(status, forKey: .status)
     try container.encode(isStatusFresh, forKey: .isStatusFresh)
     try container.encode(merge, forKey: .merge)

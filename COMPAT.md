@@ -131,9 +131,10 @@ from the pull request page's form.
 
 ## Reporting from anything else
 
-Every terminal carries `MULTISHELL_SESSION`, `MULTISHELL_WORKTREE`,
-`MULTISHELL_SOCKET` and `MULTISHELL_APP_PID`, plus `MULTISHELL_PORT` where its
-worktree holds a port block, and the helper sits at
+Every terminal carries `MULTISHELL_PANE_ID`, `MULTISHELL_TAB_ID`,
+`MULTISHELL_WORKTREE_ID`, `MULTISHELL_WORKTREE_PATH`, `MULTISHELL_SOCKET` and
+`MULTISHELL_APP_PID`, plus `MULTISHELL_PORT` where its worktree holds a port
+block; `multishell help environment` lists them all. The helper sits at
 `~/Library/Application Support/Multishell/bin/multishell`. The states are
 `running`, `attention`, `done`, `error` and `idle`:
 

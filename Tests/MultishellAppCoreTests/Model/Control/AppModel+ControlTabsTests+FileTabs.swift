@@ -43,7 +43,9 @@ extension AppModelControlTabsTests {
     let file = harness.openFileTab()
 
     let rename = await harness.messageSource.ask(.renameTab(id: file.id, title: "x"))
-    let split = await harness.messageSource.ask(.splitPane(axis: .horizontal, tab: file.id))
+    let split = await harness.messageSource.ask(
+      .splitPane(SplitPaneOrder(axis: .horizontal, tabID: file.id))
+    )
     let close = await harness.messageSource.ask(.closeTab(id: file.id, force: false))
 
     #expect(rename == .refused(.tabShowsAFile(id: file.id)))
@@ -57,7 +59,9 @@ extension AppModelControlTabsTests {
     let file = harness.openFileTab()
     harness.model.select(harness.feature)
 
-    let split = await harness.messageSource.ask(.splitPane(axis: .horizontal, tab: file.id))
+    let split = await harness.messageSource.ask(
+      .splitPane(SplitPaneOrder(axis: .horizontal, tabID: file.id))
+    )
 
     #expect(split == .refused(.tabShowsAFile(id: file.id)))
     #expect(harness.model.worktreeInView?.id == harness.feature.id)

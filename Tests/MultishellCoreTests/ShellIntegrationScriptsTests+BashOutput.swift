@@ -17,8 +17,8 @@ extension ShellIntegrationScriptsTests {
     try files.writeHomeFile(".bashrc", usersRC)
     var environment = files.environment(termProgram: "ghostty")
     environment["GHOSTTY_SHELL_FEATURES"] = features
-    environment[SessionEnvironment.sessionVariable] = "bash-output"
-    environment[SessionEnvironment.worktreeVariable] = "/w"
+    environment[SessionEnvironment.paneIDVariable] = "bash-output"
+    environment[SessionEnvironment.worktreePathVariable] = "/w"
     return try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],

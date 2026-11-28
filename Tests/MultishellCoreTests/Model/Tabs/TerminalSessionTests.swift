@@ -27,6 +27,21 @@ struct TerminalSessionTests {
     #expect(restored.shellPath == ShellChoice.loginShellPath())
   }
 
+  @Test func aSessionsTabIsRuntimeOnlyAndNeverSaved() throws {
+    var session = TerminalSession(
+      worktreeID: "/w",
+      workingDirectory: URL(fileURLWithPath: "/w"),
+      title: "Shell",
+    )
+    let tab = UUID()
+    session.tabID = tab
+
+    let json = String(decoding: try JSONEncoder().encode(session), as: UTF8.self)
+
+    #expect(!json.contains(tab.uuidString))
+    #expect(try decodeJSON(TerminalSession.self, json).tabID == nil)
+  }
+
   @Test func aProgramsTabKeepsTheProgramsName() throws {
     let session = TerminalSession(
       worktreeID: "/w",

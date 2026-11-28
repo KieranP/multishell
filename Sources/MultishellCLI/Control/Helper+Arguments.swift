@@ -61,11 +61,6 @@ extension Helper {
     return text
   }
 
-  /// `--worktree`'s id; `nil` where none is given, which the app takes for the one in view.
-  static func worktreeOption(in options: CommandOptions, topic: String) throws -> String? {
-    try options["worktree"].map { try worktreeID($0, topic: topic) }
-  }
-
   /// A Send's `--to`; `nil` where none is given, which the app takes for the
   /// agent the page's picker shows.
   static func recipientOption(in options: CommandOptions, topic: String) throws -> UUID? {
@@ -78,6 +73,21 @@ extension Helper {
   ) -> (head: ArraySlice<String>, command: ArraySlice<String>?) {
     guard let marker = arguments.firstIndex(of: "--") else { return (arguments, nil) }
     return (arguments[..<marker], arguments[(marker + 1)...])
+  }
+
+  /// The command after `--` that a new tab or pane runs, refused where it is
+  /// empty or `--agent` or `--prompt` asks for an agent as well.
+  static func commandToRun(
+    _ command: ArraySlice<String>?,
+    besides options: CommandOptions,
+    topic: String,
+  ) throws -> [String]? {
+    guard let command else { return nil }
+    guard !command.isEmpty else { throw UsageError("-- needs a command after it", topic: topic) }
+    guard options["agent"] == nil, options["prompt"] == nil else {
+      throw UsageError("give an agent or a command after --, not both", topic: topic)
+    }
+    return Array(command)
   }
 
   /// A rename's second word; none, or an empty one, hands the name back.

@@ -4,7 +4,7 @@ extension Helper {
         Print every worktree, or one project's, as JSON: its id, its
         project's, its name and path.
     usage: multishell worktrees add [PROJECT_ID] BRANCH [--from REF] [--existing]
-                                  [--agent ID] [--prompt TEXT] [--background]
+                                    [--agent ID] [--prompt TEXT] [--background]
         Create a worktree on a new branch, as the New Worktree sheet does,
         and print its id once it exists, however long the hooks take. With
         no PROJECT_ID, in the project holding the folder this runs in.
@@ -37,7 +37,8 @@ extension Helper {
         refused unless --rewrite-pushed; its next push then needs
         --force-with-lease, and nothing is pushed.
     usage: multishell worktrees show WORKTREE_ID
-        Print the worktree as `worktrees list` does, with what its row shows:
+        Print the worktree as `worktrees list` does, with the port a shell
+        opened there now gets in MULTISHELL_PORT, and what its row shows:
         git's status counts and tooltip, read afresh (isStatusFresh false
         where that read failed), the merge badge and the
         branch it landed in, the last commit, any create or remove stage

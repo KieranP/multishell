@@ -26,6 +26,17 @@ struct AppModelControlWorktreeDescriptionTests {
     #expect(reply.outputFields["operation"] == nil)
   }
 
+  @Test func aWorktreeIsShownWithThePortItsShellsAreGiven() async throws {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    let main = try #require(harness.model.workspace.worktrees.first)
+    let port = try #require(harness.model.workspace.port(of: main.id))
+
+    let reply = await harness.model.answer(.describeWorktree(id: ControlID.worktree(main.id)))
+
+    #expect(reply.outputFields["port"] as? Int == port)
+  }
+
   @Test func aWorktreeStoppedMidRebaseIsShownWithItsConflicts() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }

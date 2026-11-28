@@ -14,7 +14,7 @@ struct AutoRenameRun: Sendable {
   /// nothing, or the row's dot would move for a pane that is not there.
   private static let quietHooks = [
     SessionEnvironment.socketVariable: "/dev/null",
-    SessionEnvironment.sessionVariable: "",
+    SessionEnvironment.paneIDVariable: "",
   ]
 
   /// Set by the shell the environment was captured from, in the home directory.

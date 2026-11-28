@@ -10,11 +10,11 @@ extension Helper {
   }
 
   static func sessionID(in environment: [String: String]) -> UUID? {
-    sessionID(from: environment[SessionEnvironment.sessionVariable])
+    sessionID(from: environment[SessionEnvironment.paneIDVariable])
   }
 
   static func worktreePath(in environment: [String: String]) -> String? {
-    environment[SessionEnvironment.worktreeVariable]
+    environment[SessionEnvironment.worktreePathVariable]
   }
 
   /// The program that ran this, the walk stopping short of the app itself: from a

@@ -111,17 +111,11 @@ extension Helper {
       throw UsageError("tabs open takes one WORKTREE_ID; a command goes after --", topic: topic)
     }
     let options = try CommandOptions(optionWords, valued: ["agent", "prompt"], topic: topic)
-    if let command, command.isEmpty {
-      throw UsageError("-- needs a command after it", topic: topic)
-    }
-    if command != nil, options["agent"] != nil || options["prompt"] != nil {
-      throw UsageError("a tab runs an agent or a command, not both", topic: topic)
-    }
     return NewTabOrder(
       worktreeID: try worktreeID(words[0], topic: topic),
       agentID: options["agent"],
       task: options["prompt"],
-      command: command.map(Array.init),
+      command: try commandToRun(command, besides: options, topic: topic),
     )
   }
 }

@@ -68,7 +68,7 @@ extension ShellIntegrationThroughHelperTests {
     defer { Scratch.remove(home) }
     let initFile = try ShellTab.fishInitFile(in: home)
     var environment = ShellTab.fishEnvironment(socket: listener.path, home: home)
-    environment[SessionEnvironment.sessionVariable] = ""
+    environment[SessionEnvironment.paneIDVariable] = ""
 
     let output = try await ShellTab.runFish(
       fish,

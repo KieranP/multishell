@@ -48,6 +48,11 @@ enum HelperBinary {
     where environment[variable] == nil {
       environment[variable] = nobodyListening
     }
+    // The child inherits the runner's environment, and `make test` run in a pane
+    // would otherwise hand every test that pane; not a UUID reads as none.
+    if environment[SessionEnvironment.paneIDVariable] == nil {
+      environment[SessionEnvironment.paneIDVariable] = ""
+    }
     let runner = ProcessRunner()
     guard let stdin else {
       return try await runner.capture(

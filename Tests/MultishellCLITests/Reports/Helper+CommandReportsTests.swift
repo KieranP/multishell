@@ -16,8 +16,8 @@ struct HelperCommandReportsTests {
     let recorder = listener.recorder
     let session = UUID()
     let environment = [
-      "MULTISHELL_SOCKET": path.path, "MULTISHELL_SESSION": session.uuidString,
-      "MULTISHELL_WORKTREE": "/w/repo",
+      "MULTISHELL_SOCKET": path.path, "MULTISHELL_PANE_ID": session.uuidString,
+      "MULTISHELL_WORKTREE_PATH": "/w/repo",
     ]
 
     #expect(
@@ -69,7 +69,7 @@ struct HelperCommandReportsTests {
     let listener = try ReportListener()
     defer { listener.stop() }
     let environment = [
-      "MULTISHELL_SOCKET": listener.path.path, "MULTISHELL_SESSION": UUID().uuidString,
+      "MULTISHELL_SOCKET": listener.path.path, "MULTISHELL_PANE_ID": UUID().uuidString,
     ]
 
     for line in [

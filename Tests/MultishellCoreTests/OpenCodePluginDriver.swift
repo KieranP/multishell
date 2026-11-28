@@ -19,8 +19,7 @@ extension OpenCodePluginDriver {
     try run(steps, sessions: sessions, bounds: bounds).reports
   }
 
-  /// The session, socket and app variables each helper was handed, where the
-  /// plugin handed it an environment of its own rather than its process's.
+  /// The session, socket and app variables each helper was started with.
   func helperEnvironments(
     of steps: [OpenCodePluginStep],
     asService: Bool,
@@ -31,6 +30,15 @@ extension OpenCodePluginDriver {
       else { return nil }
       return object.compactMapValues { $0 as? String }
     }
+  }
+
+  /// The variables naming the first tab left in the plugin's process once it ran,
+  /// which whatever OpenCode runs there inherits.
+  func tabVariablesLeft(asService: Bool) throws -> [String] {
+    try run([.message(session: "parent")], asService: asService).lines.compactMap { line in
+      let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
+      return object?["tabVariables"] as? [String]
+    }.flatMap(\.self).sorted()
   }
 
   /// The reports, how many lookups the plugin made, and every line in order, a

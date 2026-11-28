@@ -82,7 +82,7 @@ struct ShellIntegrationScriptsTests {
     #expect(text.contains("$HOME/.bashrc"))
     #expect(text.contains("command-started --pid ") && text.contains("command-finished --exit "))
     #expect(
-      text.contains("${MULTISHELL_SESSION-}"),
+      text.contains("${MULTISHELL_PANE_ID-}"),
       "does nothing outside a tab, and reading it does not trip a shell run with nounset",
     )
     #expect(text.contains("/x/multishell"))
@@ -98,7 +98,7 @@ struct ShellIntegrationScriptsTests {
     let zshrc = files[".zshrc"] ?? ""
     #expect(zshrc.contains("command-started --pid $$"), "the shell's pid, for the watch")
     #expect(zshrc.contains("command-finished --exit"))
-    #expect(zshrc.contains("$MULTISHELL_SESSION"), "does nothing outside a tab")
+    #expect(zshrc.contains("$MULTISHELL_PANE_ID"), "does nothing outside a tab")
     #expect(zshrc.contains("/x/multishell"), "references the helper by its stable path")
     #expect(
       zshrc.contains("add-zsh-hook zshexit _multishell_zshexit") && zshrc.contains("state idle"),

@@ -96,7 +96,7 @@ struct AppModelAutoRenameTests {
 
     let environment = try #require(requests.received.first).environment
     #expect(environment[SessionEnvironment.socketVariable] == "/dev/null")
-    #expect(environment[SessionEnvironment.sessionVariable] == "")
+    #expect(environment[SessionEnvironment.paneIDVariable] == "")
   }
 
   @Test func theRenameAgentRunsAtItsChosenModelAndEffort() async throws {

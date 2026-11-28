@@ -21,7 +21,7 @@ struct HelperAgentHookReportsTests {
     let output = try await HelperBinary.run(
       ["agent-hook", "--agent", "claude"],
       environment: [
-        "MULTISHELL_SOCKET": listener.path.path, "MULTISHELL_SESSION": session.uuidString,
+        "MULTISHELL_SOCKET": listener.path.path, "MULTISHELL_PANE_ID": session.uuidString,
       ],
       stdin: payload,
     )
@@ -100,7 +100,7 @@ struct HelperAgentHookReportsTests {
     let request = try await HelperBinary.run(
       ["agent-hook", "--agent", "claude"],
       environment: [
-        "MULTISHELL_SOCKET": listener.path.path, "MULTISHELL_SESSION": UUID().uuidString,
+        "MULTISHELL_SOCKET": listener.path.path, "MULTISHELL_PANE_ID": UUID().uuidString,
       ],
       stdin: #"""
         {"hook_event_name":"PermissionRequest","cwd":"/w/repo",

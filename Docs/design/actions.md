@@ -64,8 +64,9 @@ bottom.
 - **A shell takes the tab once the action ends**, `exec`ed by the wrapper, so
   the output stays readable and an agent can read the pane. The wrapper unsets
   `HISTFILE` first, or that shell would keep no history, and the worktree's
-  variables but the port, which would stay frozen at launch where a plain tab
-  has none.
+  variables a plain tab has none of, which would stay frozen at launch. The port
+  and `MULTISHELL_WORKTREE_PATH` stay: every pane has them, and the shell
+  integration reports the path as its directory.
 - **Running it again while it runs asks to restart**; the command line refuses
   instead and takes `--restart`, a script being unable to answer a dialog. After
   it ended, the tab is reused without asking.

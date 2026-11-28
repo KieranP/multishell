@@ -2,30 +2,57 @@ import Foundation
 import MultishellCore
 
 extension AppModel {
-  /// The split menu item's on the tab named, or the tab in view. Answers the
-  /// new pane, which the split hands the focus.
-  func replyToSplitPane(_ axis: SplitAxis, inTab id: WorkspaceTab.ID?) -> ControlReply {
-    if let id {
-      // Refused before it is brought into view, which would switch to it.
-      if let refusal = refusalToSplit(id) { return .refused(refusal) }
-      if let tab = workspace.tab(id), isBusy(tab.worktreeID) {
-        return .refused(.worktreeNotReady(id: ControlID.worktree(tab.worktreeID)))
+  /// The split where its pane or tab is, without switching to it. The new pane
+  /// takes the focus only in the tab in view, so a user coming back keeps theirs.
+  func replyToSplitPane(_ order: SplitPaneOrder) -> ControlReply {
+    let tab: TerminalTab
+    switch tabToSplit(order) {
+    case .success(let found): tab = found
+    case .failure(let refusal): return .refused(refusal)
+    }
+    // A missing directory raises the alert this answers with.
+    guard let worktree = workspace.worktree(tab.worktreeID), requireShellReady(worktree) else {
+      return .refused(.worktreeNotReady(id: ControlID.worktree(tab.worktreeID)))
+    }
+    let launch: PaneLaunch
+    switch paneLaunch(
+      command: order.command,
+      agentID: order.agentID,
+      task: order.task,
+      in: worktree,
+    ) {
+    case .success(let found): launch = found
+    case .failure(let refusal): return .refused(refusal)
+    }
+    let isInView = tab.id == tabInView?.id
+    let split = store.splitPane(
+      order.paneID ?? tab.focusedSessionID,
+      axis: order.axis,
+      title: launch.title,
+      command: launch.command,
+      agentID: launch.agentID,
+      takingFocus: isInView,
+    )
+    guard let split else { return .refused(.noTab(id: tab.id)) }
+    if let task = launch.task { pendingAgentTasks[split.id] = task }
+    warmWorktrees.insert(worktree.id)
+    reconcileSessions(takingFocus: isInView)
+    return .json(["pane": split.id])
+  }
+
+  /// The pane's tab, the one named, else the one in view.
+  private func tabToSplit(_ order: SplitPaneOrder) -> Result<TerminalTab, ControlRefusal> {
+    if let pane = order.paneID {
+      return workspace.tab(owning: pane).map { .success($0) } ?? .failure(.noPane(id: pane))
+    }
+    guard let id = order.tabID else {
+      if let shown = workspaceTabInView, let refusal = refusalToSplit(shown.id) {
+        return .failure(refusal)
       }
-      let selected = replyToSelectTab(id)
-      guard selected == .done else { return selected }
+      return tabInView.map { .success($0) } ?? .failure(.nothingInView)
     }
-    if let shown = workspaceTabInView, let refusal = refusalToSplit(shown.id) {
-      return .refused(refusal)
-    }
-    guard let before = tabInView else { return .refused(.nothingInView) }
-    // The split looks for the directory itself, raising the alert this answers with.
-    guard let worktree = worktreeInView, !isBusy(worktree.id) else {
-      return .refused(.worktreeNotReady(id: ControlID.worktree(before.worktreeID)))
-    }
-    splitActivePane(axis)
-    guard let after = workspace.tab(before.id), after.sessionIDs.count > before.sessionIDs.count
-    else { return .refused(.nothingInView) }
-    return .json(["pane": after.focusedSessionID])
+    if let refusal = refusalToSplit(id) { return .failure(refusal) }
+    return workspace.tab(id).map { .success($0) } ?? .failure(.noTab(id: id))
   }
 
   func replyToSelectPane(_ id: TerminalSession.ID) -> ControlReply {

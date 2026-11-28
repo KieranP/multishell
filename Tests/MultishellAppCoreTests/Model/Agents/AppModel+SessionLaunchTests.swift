@@ -100,6 +100,22 @@ struct AppModelSessionLaunchTests {
     )
   }
 
+  @Test func aSessionStartsWithItsTabsIDInTheEnvironmentAndTheStoreKeepsNone() throws {
+    let harness = Harness()
+    harness.model.select(harness.main)
+    let tab = try #require(harness.model.workspace.activeTab(in: harness.main.id))
+
+    let opened = try #require(harness.engine.opened.last)
+
+    #expect(opened.tabID == tab.id)
+    #expect(
+      SessionEnvironment.variables(for: opened, socket: URL(fileURLWithPath: "/s"))[
+        "MULTISHELL_TAB_ID"
+      ] == tab.id.uuidString
+    )
+    #expect(harness.model.workspace.sessions.allSatisfy { $0.tabID == nil })
+  }
+
   @Test func aSessionStartsWithItsWorktreesPortInTheFlagsAndTheEnvironment() throws {
     let harness = Harness()
     harness.model.setPreferredShell("/bin/sh")

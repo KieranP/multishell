@@ -10,8 +10,11 @@ and how the plugin subscribes. Newest at the bottom.
   needing Update.
 - **Under the service the helper is told of no tab**: the service keeps the
   environment of the tab that first started it, so every tab's sessions named
-  that one. The plugin reads `--service` in its process's arguments and the
-  report marks the worktree by its directory instead. A TUI started with
+  that one. The plugin reads `--service` in its process's arguments, drops the
+  tab's variables from the service's environment, and the report marks the
+  worktree by its directory instead. A `multishell` command the agent runs there
+  then follows the view rather than acting on that first tab's pane, and a
+  server it starts takes no port of that tab's worktree. A TUI started with
   `--standalone` runs the plugin in its own process and keeps the tab. Cost: two
   OpenCode tabs in one worktree share one dot.
 - **A run interrupted by the user is Idle**, as Codex's `Interrupt` is, nothing

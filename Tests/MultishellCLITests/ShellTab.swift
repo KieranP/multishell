@@ -41,8 +41,8 @@ enum ShellTab {
     var environment = Scratch.shellEnvironment
     if let home { environment["HOME"] = home.path }
     environment["MULTISHELL_SOCKET"] = socket.path
-    environment["MULTISHELL_SESSION"] = session.uuidString
-    if let worktree { environment["MULTISHELL_WORKTREE"] = worktree }
+    environment["MULTISHELL_PANE_ID"] = session.uuidString
+    if let worktree { environment["MULTISHELL_WORKTREE_PATH"] = worktree }
     return environment
   }
 

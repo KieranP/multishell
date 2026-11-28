@@ -19,7 +19,7 @@ struct HelperTests {
     for line in [["help"], ["--help"], ["-h"]] {
       let output = try await HelperBinary.run(line)
       #expect(output.succeeded, "\(line)")
-      #expect(output.standardOutput.hasPrefix("usage: multishell <command>"), "\(line)")
+      #expect(output.standardOutput.hasPrefix("multishell: drive the Multishell app"), "\(line)")
       #expect(output.standardError.isEmpty, "\(line)")
     }
   }
@@ -29,7 +29,7 @@ struct HelperTests {
       let output = try await HelperBinary.run(line)
       #expect(output.succeeded, "\(line)")
       #expect(
-        output.standardOutput.contains("usage: multishell tabs open WORKTREE_ID"),
+        output.standardOutput.contains("  multishell tabs open WORKTREE_ID"),
         "\(line)",
       )
     }
@@ -48,7 +48,7 @@ struct HelperTests {
     ] {
       let output = try await HelperBinary.run(line, environment: app.environment)
       #expect(output.succeeded, "\(line): \(output.standardError)")
-      #expect(output.standardOutput.contains("usage: multishell \(line[0])"), "\(line)")
+      #expect(output.standardOutput.hasPrefix("multishell \(line[0]): "), "\(line)")
     }
     #expect(app.requests.received.isEmpty)
   }
@@ -103,9 +103,9 @@ struct HelperTests {
     let uiHelp = try await HelperBinary.run(["help", "ui"])
     let windowHelp = try await HelperBinary.run(["window", "--help"])
 
-    #expect(uiHelp.succeeded && uiHelp.standardOutput.contains("usage: multishell ui menu"))
+    #expect(uiHelp.succeeded && uiHelp.standardOutput.contains("  multishell ui menu"))
     #expect(
-      windowHelp.succeeded && windowHelp.standardOutput.contains("usage: multishell window size")
+      windowHelp.succeeded && windowHelp.standardOutput.contains("  multishell window size")
     )
   }
 
@@ -113,7 +113,7 @@ struct HelperTests {
     for line in [["help", "--help"], ["help", "tabs", "--help"], ["version", "-h"]] {
       let output = try await HelperBinary.run(line)
       #expect(output.succeeded, "\(line): \(output.standardError)")
-      #expect(output.standardOutput.hasPrefix("usage: multishell"), "\(line)")
+      #expect(output.standardOutput.hasPrefix("multishell"), "\(line)")
     }
   }
 

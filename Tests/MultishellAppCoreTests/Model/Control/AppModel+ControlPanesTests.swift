@@ -60,7 +60,7 @@ struct AppModelControlPanesTests {
     let tab = try #require(harness.model.workspace.activeTab(in: harness.main.id))
 
     let reply = try #require(
-      await harness.messageSource.ask(.splitPane(axis: .vertical, tab: tab.id))
+      await harness.messageSource.ask(.splitPane(SplitPaneOrder(axis: .vertical, tabID: tab.id)))
     )
 
     let split = try #require(harness.model.workspace.tab(tab.id))
@@ -78,7 +78,7 @@ struct AppModelControlPanesTests {
       return true
     }
 
-    _ = await harness.messageSource.ask(.splitPane(axis: .vertical, tab: nil))
+    _ = await harness.messageSource.ask(.splitPane(SplitPaneOrder(axis: .vertical)))
 
     #expect(probed.received == [harness.main.path.path])
   }
@@ -90,7 +90,7 @@ struct AppModelControlPanesTests {
     harness.model.directoryProbe = DirectoryProbe { _ in false }
 
     let reply = try #require(
-      await harness.messageSource.ask(.splitPane(axis: .vertical, tab: nil))
+      await harness.messageSource.ask(.splitPane(SplitPaneOrder(axis: .vertical)))
     )
 
     guard case .alert(let title, _)? = reply.refusal else {
@@ -106,7 +106,7 @@ struct AppModelControlPanesTests {
     let harness = Harness()
 
     #expect(
-      await harness.messageSource.ask(.splitPane(axis: .horizontal, tab: nil))
+      await harness.messageSource.ask(.splitPane(SplitPaneOrder(axis: .horizontal)))
         == .refused(.nothingInView)
     )
   }
@@ -209,7 +209,7 @@ struct AppModelControlPanesTests {
     harness.model.worktreeOperations.begin(.removingWorktree, on: harness.main.id)
 
     #expect(
-      await harness.messageSource.ask(.splitPane(axis: .vertical, tab: nil))
+      await harness.messageSource.ask(.splitPane(SplitPaneOrder(axis: .vertical)))
         == .refused(.worktreeNotReady(id: ControlID.worktree(harness.main.id)))
     )
   }
@@ -222,7 +222,9 @@ struct AppModelControlPanesTests {
     harness.model.worktreeOperations.begin(.removingWorktree, on: harness.feature.id)
 
     #expect(
-      await harness.messageSource.ask(.splitPane(axis: .vertical, tab: busyTab.id))
+      await harness.messageSource.ask(
+        .splitPane(SplitPaneOrder(axis: .vertical, tabID: busyTab.id))
+      )
         == .refused(.worktreeNotReady(id: ControlID.worktree(harness.feature.id)))
     )
     #expect(harness.model.workspace.selectedWorktreeID == harness.main.id)

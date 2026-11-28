@@ -1,7 +1,7 @@
 extension Helper {
   static let actionsUsage = """
     usage: multishell actions list WORKTREE_ID
-           multishell actions run WORKTREE_ID NAME [--restart] [--force]
+    usage: multishell actions run WORKTREE_ID NAME [--restart] [--force]
         list prints the worktree's project actions as JSON, as its play button
         lists them: each one's name, state and keys, then those a
         .multishell.json not yet trusted would add.

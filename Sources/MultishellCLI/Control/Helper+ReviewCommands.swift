@@ -13,7 +13,7 @@ extension Helper {
     switch (arguments.first, words.count) {
     case ("list", 0):
       let options = try CommandOptions(optionWords, valued: ["worktree"], topic: topic)
-      let worktree = try worktreeOption(in: options, topic: topic)
+      let worktree = try worktreeOption(in: options, topic: topic, environment: environment)
       return try ask(.listReviewComments(worktree: worktree), environment: environment)
 
     case ("add", 3):
@@ -23,11 +23,12 @@ extension Helper {
         flags: ["removed"],
         topic: topic,
       )
+      let lines = try reviewLines(words[1], topic: topic)
       let order = ReviewCommentOrder(
-        worktreeID: try worktreeOption(in: options, topic: topic),
+        worktreeID: try worktreeOption(in: options, topic: topic, environment: environment),
         path: words[0],
         side: options.has("removed") ? .committed : .onDisk,
-        lines: try reviewLines(words[1], topic: topic),
+        lines: lines,
         text: words[2],
       )
       let request = ControlRequest.addReviewComment(order)
@@ -36,9 +37,15 @@ extension Helper {
 
     case ("send", 0):
       let options = try CommandOptions(optionWords, valued: ["worktree", "to"], topic: topic)
+      let recipient = try recipientOption(in: options, topic: topic)
       let request = ControlRequest.sendReview(
-        worktree: try worktreeOption(in: options, topic: topic),
-        to: try recipientOption(in: options, topic: topic),
+        worktree: try worktreeOption(
+          in: options,
+          topic: topic,
+          environment: environment,
+          sendingTo: recipient,
+        ),
+        to: recipient,
       )
       return try ask(request, environment: environment)
 
@@ -50,7 +57,7 @@ extension Helper {
         topic: topic,
       )
       let request = ControlRequest.clearReviewComments(
-        worktree: try worktreeOption(in: options, topic: topic),
+        worktree: try worktreeOption(in: options, topic: topic, environment: environment),
         sentOnly: options.has("sent"),
       )
       return try ask(request, environment: environment)

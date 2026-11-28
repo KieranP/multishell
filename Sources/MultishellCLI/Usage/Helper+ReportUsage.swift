@@ -15,7 +15,7 @@ extension Helper {
                             [--out ID,ID...]
         Report a state for the terminal this runs in, to the app whose tab it
         is. Defaults come from the environment the app sets:
-        \(SessionEnvironment.sessionVariable), \(SessionEnvironment.worktreeVariable),
+        \(SessionEnvironment.paneIDVariable), \(SessionEnvironment.worktreePathVariable),
         \(SessionEnvironment.socketVariable), \(SessionEnvironment.appPIDVariable). The pid defaults to the
         nearest ancestor that is not a shell: the program that ran this, or
         the shell or its login when the next ancestor is the app. --agent names
@@ -66,6 +66,7 @@ extension Helper {
         the file, or with --print leave it and print what a write would put
         in an empty one, as it is, to redirect into the file.
     usage: multishell remove-agent-hooks --agent ID
+        Take this app's hooks back out of that agent's file, leaving the rest.
 
     """
 }

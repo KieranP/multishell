@@ -45,7 +45,8 @@ extension AppModel {
       replyToMoveTab(id, placement, anchor: anchor)
 
     case .renameTab(let id, let title): replyToRenameTab(id, to: title)
-    case .splitPane(let axis, let tab): replyToSplitPane(axis, inTab: tab)
+    case .splitPane(let order): replyToSplitPane(order)
+
     case .selectPane(let id): replyToSelectPane(id)
     case .closePane(let id, let force): replyToClosePane(id, force: force)
 

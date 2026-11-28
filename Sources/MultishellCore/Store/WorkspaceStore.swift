@@ -646,19 +646,34 @@ extension WorkspaceStore {
   /// Splits the focused pane of a tab, the new pane taking the focus.
   @discardableResult
   public func splitFocusedPane(of tabID: TerminalTab.ID, axis: SplitAxis) -> TerminalSession? {
-    guard let index = workspace.tabIndex(tabID) else { return nil }
+    guard let tab = workspace.tab(tabID) else { return nil }
+    return splitPane(tab.focusedSessionID, axis: axis)
+  }
+
+  /// Splits a pane, the new pane taking its tab's focus unless told not to.
+  @discardableResult
+  public func splitPane(
+    _ id: TerminalSession.ID,
+    axis: SplitAxis,
+    title: String? = nil,
+    command: [String]? = nil,
+    agentID: String? = nil,
+    takingFocus: Bool = true,
+  ) -> TerminalSession? {
+    guard let index = workspace.tabIndex(owning: id) else { return nil }
     let tab = workspace.tabs[index]
-    guard let session = makeSession(in: tab.worktreeID, title: nil, command: nil) else {
-      return nil
-    }
+    guard
+      let session = makeSession(
+        in: tab.worktreeID,
+        title: title,
+        command: command,
+        agentID: agentID,
+      )
+    else { return nil }
 
     workspace.sessions.append(session)
-    workspace.tabs[index].root = tab.root.splitting(
-      tab.focusedSessionID,
-      with: session.id,
-      axis: axis,
-    )
-    workspace.tabs[index].focusedSessionID = session.id
+    workspace.tabs[index].root = tab.root.splitting(id, with: session.id, axis: axis)
+    if takingFocus { workspace.tabs[index].focusedSessionID = session.id }
     return session
   }
 

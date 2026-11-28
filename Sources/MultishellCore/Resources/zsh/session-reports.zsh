@@ -21,7 +21,7 @@ _multishell_send() {
 _multishell_report_state() {
   local state=$1 fields=$2
   shift 2
-  _multishell_send "{\"v\":1,\"state\":\"$state\",\"session\":\"$MULTISHELL_SESSION\",\"cwd\":\"$_multishell_cwd\",\"shell\":true$fields}" "$@"
+  _multishell_send "{\"v\":1,\"state\":\"$state\",\"session\":\"$MULTISHELL_PANE_ID\",\"cwd\":\"$_multishell_cwd\",\"shell\":true$fields}" "$@"
 }
 
 # `exec zsh` and omz's reload put a new zsh in the pane that reads only the

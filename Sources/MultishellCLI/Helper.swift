@@ -22,7 +22,7 @@ enum Helper {
     -> Int32
   {
     if let command = arguments.first, asksForHelp(arguments, within: subcommandWords) {
-      return printHelp(on: command)
+      return printHelp(on: command, environment: environment)
     }
     do {
       if let status = try runControl(arguments, environment: environment) { return status }
@@ -64,17 +64,18 @@ enum Helper {
         return try printVersion(arguments.dropFirst())
 
       case let command? where helpCommands.contains(command):
-        return arguments.count > 1 ? printHelp(on: arguments[1]) : printHelp(on: nil)
+        return printHelp(on: arguments.dropFirst().first, environment: environment)
 
       case nil:
-        FileHandle.standardError.write(Data(usage.utf8))
+        let style = TextStyle(writingTo: STDERR_FILENO, environment: environment)
+        FileHandle.standardError.write(Data(overview(style: style).utf8))
         return 2
 
       default:
         throw UsageError("unknown command \(arguments[0])")
       }
     } catch let error as UsageError {
-      return printUsageError(error, for: arguments)
+      return printUsageError(error, for: arguments, environment: environment)
     } catch {
       printError("\(error)")
       return 1
@@ -83,9 +84,23 @@ enum Helper {
 
   /// Later in the line a help flag may be an option's value, so only a line
   /// that fails to parse is taken as asking for help.
-  private static func printUsageError(_ error: UsageError, for arguments: [String]) -> Int32 {
-    if let command = arguments.first, asksForHelp(arguments) { return printHelp(on: command) }
-    printError("\(error.message)\n\n\(error.topic.flatMap(usage(of:)) ?? usage)")
+  private static func printUsageError(
+    _ error: UsageError,
+    for arguments: [String],
+    environment: [String: String],
+  ) -> Int32 {
+    if let command = arguments.first, asksForHelp(arguments) {
+      return printHelp(on: command, environment: environment)
+    }
+    guard let topic = error.topic, let text = usage(of: topic) else {
+      printError("\(error.message)\n\nRun `multishell help` for the commands.")
+      return 2
+    }
+    let style = TextStyle(writingTo: STDERR_FILENO, environment: environment)
+    let synopsis = ([style.bold("Usage")] + CommandHelp(text).synopsis).joined(separator: "\n")
+    printError(
+      "\(error.message)\n\n\(synopsis)\n\nRun `multishell help \(topic)` for the details."
+    )
     return 2
   }
 
@@ -134,13 +149,10 @@ enum Helper {
   }
 
   /// Asked for, so to standard output: it pipes into a pager.
-  private static func printHelp(on topic: String?) -> Int32 {
-    guard let topic else {
-      print(usage, terminator: "")
-      return 0
-    }
-    guard let text = usage(of: topic) else {
-      printError("no command \(topic)\n\n\(usage)")
+  private static func printHelp(on topic: String?, environment: [String: String]) -> Int32 {
+    let style = TextStyle(writingTo: STDOUT_FILENO, environment: environment)
+    guard let text = help(on: topic, style: style) else {
+      printError("no command \(topic ?? ""); `multishell help` lists them")
       return 2
     }
     print(text, terminator: "")

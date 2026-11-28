@@ -46,8 +46,10 @@ extension AppModelControlTabsTests {
     let tab = try #require(harness.model.openAllChangesTab(in: harness.main.id))
 
     let rename = await harness.messageSource.ask(.renameTab(id: tab.id, title: "x"))
-    let split = await harness.messageSource.ask(.splitPane(axis: .horizontal, tab: tab.id))
-    let splitInView = await harness.messageSource.ask(.splitPane(axis: .horizontal, tab: nil))
+    let split = await harness.messageSource.ask(
+      .splitPane(SplitPaneOrder(axis: .horizontal, tabID: tab.id))
+    )
+    let splitInView = await harness.messageSource.ask(.splitPane(SplitPaneOrder(axis: .horizontal)))
     let close = await harness.messageSource.ask(.closeTab(id: tab.id, force: false))
 
     #expect(rename == .refused(.tabShowsAllChanges(id: tab.id)))

@@ -9,6 +9,7 @@ extension AppModel {
     var prepared = session
     prepared.shellOverride = shellPath(forWorktree: session.worktreeID)
     prepared.port = workspace.port(of: session.worktreeID)
+    prepared.tabID = workspace.tab(owning: session.id)?.id
     if let run = pendingActionRuns.removeValue(forKey: session.id) {
       prepared.command = actionCommand(run, for: prepared)
       setIfChanged(\.actionRunStarts, actionRunStarts.merging([session.id: Date()]) { $1 })

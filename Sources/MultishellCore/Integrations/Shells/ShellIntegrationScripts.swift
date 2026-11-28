@@ -10,8 +10,8 @@ public enum ShellIntegrationScripts {
   private static let includeDirective = "# include "
 
   private static let userZdotdirRestore = """
-    if [ -n "${MULTISHELL_USER_ZDOTDIR-}" ]; then
-      export ZDOTDIR="$MULTISHELL_USER_ZDOTDIR"
+    if [ -n "${\(ShellLaunch.userZdotdirVariable)-}" ]; then
+      export ZDOTDIR="$\(ShellLaunch.userZdotdirVariable)"
     else
       unset ZDOTDIR
     fi
@@ -72,7 +72,7 @@ public enum ShellIntegrationScripts {
       \(userZdotdirRestore)
       \(restoresHistory ? historyFromUsersDirectory : "")
       [ -f "${ZDOTDIR:-$HOME}/\(userFile)" ] && source "${ZDOTDIR:-$HOME}/\(userFile)"
-      \(capturesUserZdotdir ? "[ -n \"${ZDOTDIR-}\" ] && export MULTISHELL_USER_ZDOTDIR=\"$ZDOTDIR\"" : "")
+      \(capturesUserZdotdir ? "[ -n \"${ZDOTDIR-}\" ] && export \(ShellLaunch.userZdotdirVariable)=\"$ZDOTDIR\"" : "")
       """
     let footer =
       restoresToSelf

@@ -4,7 +4,7 @@ import Testing
 @testable import MultishellCore
 
 struct SessionEnvironmentTests {
-  @Test func theEnvironmentNamesTheSessionTheWorktreeAndTheSocket() {
+  @Test func theEnvironmentNamesThePaneTheWorktreePathAndTheSocket() {
     let session = TerminalSession(
       worktreeID: "/w",
       workingDirectory: URL(fileURLWithPath: "/w/repo"),
@@ -14,13 +14,32 @@ struct SessionEnvironmentTests {
       for: session,
       socket: URL(fileURLWithPath: "/state/multishell.sock"),
     )
-    #expect(variables["MULTISHELL_SESSION"] == session.id.uuidString)
-    #expect(variables["MULTISHELL_WORKTREE"] == "/w/repo")
+    #expect(variables["MULTISHELL_PANE_ID"] == session.id.uuidString)
+    #expect(variables["MULTISHELL_WORKTREE_PATH"] == "/w/repo")
+    #expect(variables["MULTISHELL_SESSION"] == nil)
+    #expect(variables["MULTISHELL_WORKTREE"] == nil)
     #expect(variables["MULTISHELL_SOCKET"] == "/state/multishell.sock")
     #expect(
       variables["MULTISHELL_APP_PID"] == String(ProcessInfo.processInfo.processIdentifier),
       "so the helper's walk up from a prompt knows where to stop",
     )
+  }
+
+  @Test func theEnvironmentNamesTheTabAndTheWorktreeByTheIDsTheCommandsTake() {
+    var session = TerminalSession(
+      worktreeID: "/w/repo",
+      workingDirectory: URL(fileURLWithPath: "/w/repo"),
+      title: "Shell",
+    )
+    let socket = URL(fileURLWithPath: "/s")
+    #expect(SessionEnvironment.variables(for: session, socket: socket)["MULTISHELL_TAB_ID"] == nil)
+    let tab = UUID()
+
+    session.tabID = tab
+
+    let variables = SessionEnvironment.variables(for: session, socket: socket)
+    #expect(variables["MULTISHELL_TAB_ID"] == tab.uuidString)
+    #expect(variables["MULTISHELL_WORKTREE_ID"] == ControlID.worktree("/w/repo"))
   }
 
   @Test func aSessionWithAPortGetsItAsMultishellPortAndOneWithoutGetsNone() {
@@ -51,8 +70,8 @@ struct SessionEnvironmentTests {
         for: session,
         socket: URL(fileURLWithPath: "/s"),
       )
-      #expect(variables[SessionEnvironment.sessionVariable] == session.id.uuidString, "\(shell)")
-      #expect(variables[SessionEnvironment.worktreeVariable] == "/w/repo", "\(shell)")
+      #expect(variables[SessionEnvironment.paneIDVariable] == session.id.uuidString, "\(shell)")
+      #expect(variables[SessionEnvironment.worktreePathVariable] == "/w/repo", "\(shell)")
       #expect(variables[SessionEnvironment.socketVariable] == "/s", "\(shell)")
       #expect(variables[SessionEnvironment.appPIDVariable] != nil, "\(shell)")
     }

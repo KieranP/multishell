@@ -20,9 +20,15 @@ extension Helper {
     )
     // Neither flag is the page's Send, both kinds.
     let isOneKind = options.has("checks") != options.has("threads")
+    let recipient = try recipientOption(in: options, topic: topic)
     let request = ControlRequest.sendPullRequestFeedback(
-      worktree: try worktreeOption(in: options, topic: topic),
-      to: try recipientOption(in: options, topic: topic),
+      worktree: try worktreeOption(
+        in: options,
+        topic: topic,
+        environment: environment,
+        sendingTo: recipient,
+      ),
+      to: recipient,
       includesChecks: !isOneKind || options.has("checks"),
       includesThreads: !isOneKind || options.has("threads"),
     )

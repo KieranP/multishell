@@ -18,8 +18,8 @@ struct HelperStateReportsTests {
     let output = try await HelperBinary.run(
       ["state", "running", "--pid", "4242"],
       environment: [
-        "MULTISHELL_SOCKET": path.path, "MULTISHELL_SESSION": session.uuidString,
-        "MULTISHELL_WORKTREE": "/w/repo",
+        "MULTISHELL_SOCKET": path.path, "MULTISHELL_PANE_ID": session.uuidString,
+        "MULTISHELL_WORKTREE_PATH": "/w/repo",
       ],
     )
 

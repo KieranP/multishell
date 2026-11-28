@@ -34,15 +34,16 @@ struct InheritedShellStateTests {
 
   @Test func whatTheLaunchingPaneWasGivenIsNamedForDroppingAndATestsSocketKept() {
     let environment = [
-      "MULTISHELL_PORT": "3000", "MULTISHELL_SOCKET": "/s", "MULTISHELL_SESSION": "id",
-      "MULTISHELL_WORKTREE": "/w", "MULTISHELL_APP_PID": "1", "MULTISHELL_LEADING_PATH": "/b",
-      "MULTISHELL_CONTROL_SOCKET": "/c",
+      "MULTISHELL_PORT": "3000", "MULTISHELL_SOCKET": "/s", "MULTISHELL_PANE_ID": "id",
+      "MULTISHELL_TAB_ID": "tab", "MULTISHELL_WORKTREE_ID": "w-1", "MULTISHELL_WORKTREE_PATH": "/w",
+      "MULTISHELL_APP_PID": "1", "MULTISHELL_LEADING_PATH": "/b", "MULTISHELL_CONTROL_SOCKET": "/c",
     ]
 
     #expect(
       InheritedShellState.names(in: environment) == [
-        "MULTISHELL_APP_PID", "MULTISHELL_LEADING_PATH", "MULTISHELL_PORT", "MULTISHELL_SESSION",
-        "MULTISHELL_SOCKET", "MULTISHELL_WORKTREE",
+        "MULTISHELL_APP_PID", "MULTISHELL_LEADING_PATH", "MULTISHELL_PANE_ID", "MULTISHELL_PORT",
+        "MULTISHELL_SOCKET", "MULTISHELL_TAB_ID", "MULTISHELL_WORKTREE_ID",
+        "MULTISHELL_WORKTREE_PATH",
       ]
     )
   }

@@ -133,7 +133,8 @@ public enum ControlRequest: Codable, Equatable, Sendable {
   case showSettingsPage(ControlSettingsPage, inProject: Bool, project: String?)
   /// `project` names the one project settings shows.
   case showView(ControlView, project: String?)
-  case splitPane(axis: SplitAxis, tab: UUID?)
+  /// A split running a shell, an agent or a command, on a tab out of view where named.
+  case splitPane(SplitPaneOrder)
   /// Pull requests and CI runs answered from this JSON in place of the
   /// tools, until a `nil` hands back to them.
   case standInServices(json: String?)

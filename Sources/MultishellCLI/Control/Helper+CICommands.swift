@@ -13,9 +13,15 @@ extension Helper {
       throw UsageError("ci needs: send", topic: topic)
     }
     let options = try CommandOptions(optionWords, valued: ["worktree", "to"], topic: topic)
+    let recipient = try recipientOption(in: options, topic: topic)
     let request = ControlRequest.sendCIFailures(
-      worktree: try worktreeOption(in: options, topic: topic),
-      to: try recipientOption(in: options, topic: topic),
+      worktree: try worktreeOption(
+        in: options,
+        topic: topic,
+        environment: environment,
+        sendingTo: recipient,
+      ),
+      to: recipient,
     )
     return try ask(request, environment: environment)
   }

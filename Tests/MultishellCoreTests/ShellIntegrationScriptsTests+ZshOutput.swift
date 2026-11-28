@@ -23,8 +23,8 @@ extension ShellIntegrationScriptsTests {
     if let usersRC { try files.writeHomeFile(".zshrc", usersRC) }
     var environment = files.zshEnvironment(termProgram: "ghostty")
     environment["GHOSTTY_SHELL_FEATURES"] = features
-    environment[SessionEnvironment.sessionVariable] = "zsh-output"
-    environment[SessionEnvironment.worktreeVariable] = "/w"
+    environment[SessionEnvironment.paneIDVariable] = "zsh-output"
+    environment[SessionEnvironment.worktreePathVariable] = "/w"
     environment[SessionEnvironment.socketVariable] = files.root.appendingPathComponent("s").path
     var arguments = ["-i"]
     if runsInputAsScript {
