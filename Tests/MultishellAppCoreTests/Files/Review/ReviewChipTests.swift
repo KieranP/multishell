@@ -19,4 +19,11 @@ struct ReviewChipTests {
     #expect(!ReviewChip.toSend.showsQuote)
     #expect(!ReviewChip.sent(agentName: "Codex").showsQuote)
   }
+
+  @Test func deleteDrawsAsATrashGlyphAndDismissAsACross() {
+    #expect(ReviewChip.toSend.removeGlyph == .trash)
+    #expect(ReviewChip.linesChanged.removeGlyph == .trash)
+    #expect(ReviewChip.sent(agentName: "Codex").removeGlyph == .cross)
+    #expect(ReviewChip.outdated.removeGlyph == .cross)
+  }
 }

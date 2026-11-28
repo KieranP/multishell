@@ -15,6 +15,11 @@ public enum ReviewChip: Equatable, Sendable {
     case toSend
   }
 
+  public enum RemoveGlyph: Sendable {
+    case cross
+    case trash
+  }
+
   public var title: String {
     switch self {
     case .toSend: t("review.chip-to-send")
@@ -29,6 +34,14 @@ public enum ReviewChip: Equatable, Sendable {
     switch self {
     case .toSend, .linesChanged: t("review.delete")
     case .sent, .outdated: t("review.dismiss")
+    }
+  }
+
+  /// The glyph a card draws for `removeTitle`.
+  public var removeGlyph: RemoveGlyph {
+    switch self {
+    case .toSend, .linesChanged: .trash
+    case .sent, .outdated: .cross
     }
   }
 

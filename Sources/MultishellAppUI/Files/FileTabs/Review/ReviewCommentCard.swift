@@ -30,9 +30,18 @@ struct ReviewCommentCard: View {
         .layoutPriority(1)
         Spacer(minLength: 8)
         if comment.isPending {
-          ReviewCardActionButton(title: t("review.edit"), theme: theme, action: edit)
+          ReviewCardActionButton(
+            help: t("review.edit"),
+            glyph: PencilShape(),
+            metrics: metrics,
+            theme: theme,
+            action: edit,
+          )
         }
-        ReviewCardActionButton(title: chip.removeTitle, theme: theme, action: remove)
+        switch chip.removeGlyph {
+        case .trash: removeButton(glyph: TrashShape())
+        case .cross: removeButton(glyph: CrossShape())
+        }
       }
       .font(metrics.font(size: metrics.caption))
       .foregroundStyle(theme.fileTab.textSecondary)
@@ -53,5 +62,15 @@ struct ReviewCommentCard: View {
     .reviewCardFrame(theme: theme, isSelected: isSelected)
     .accessibilityElement(children: .contain)
     .accessibilityLabel(t("review.card", comment.lineLabel, chip.title))
+  }
+
+  private func removeButton(glyph: some Shape) -> some View {
+    ReviewCardActionButton(
+      help: chip.removeTitle,
+      glyph: glyph,
+      metrics: metrics,
+      theme: theme,
+      action: remove,
+    )
   }
 }

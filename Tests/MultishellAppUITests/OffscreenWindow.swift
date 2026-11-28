@@ -40,6 +40,28 @@ enum OffscreenWindow {
     return bitmap
   }
 
+  /// What `view` draws at `scale` pixels a point whatever the screen's, so a test
+  /// measured on a Retina Mac reads the same on CI's 1x runner.
+  static func pixels(of view: NSView, atScale scale: CGFloat) -> NSBitmapImageRep? {
+    guard
+      let bitmap = NSBitmapImageRep(
+        bitmapDataPlanes: nil,
+        pixelsWide: Int((view.bounds.width * scale).rounded(.up)),
+        pixelsHigh: Int((view.bounds.height * scale).rounded(.up)),
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0,
+      )
+    else { return nil }
+    bitmap.size = view.bounds.size
+    view.cacheDisplay(in: view.bounds, to: bitmap)
+    return bitmap
+  }
+
   /// The background a text view draws, at one pixel a point, or `nil` where AppKit gives no bitmap.
   static func backgroundPixels(of view: NSTextView) -> NSBitmapImageRep? {
     guard

@@ -15,6 +15,11 @@ panel's Review page (issue #6). Newest at the bottom.
   `ThemedButtonStyle`.
 - **A Review row's menu deletes or dismisses its comment**, as its card does, so
   a comment on a file that no longer opens can still be removed.
+- **A card's Edit, Delete and Dismiss are drawn on the glyph grid**, not SF
+  Symbols (owner's choice, 2026-11-29): a symbol's ink height changes with the
+  macOS release and point size, so a pencil scaled to meet the trash can on
+  macOS 27.2 missed its top by up to 1.5 pt on 27.0. Drawn, the two share a top
+  and a foot.
 - **No hints in the composer or under the picker**, and Send's label carries no
   count (owner's choice, 2026-11-13): ⌘↩ submits a multi-line field anywhere,
   and the heading already counts what Send carries.
