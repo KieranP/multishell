@@ -66,6 +66,10 @@ public protocol Platform: AnyObject, Sendable {
   nonisolated func opensAsImage(named name: String) -> Bool
   /// An image's size from its header, `nil` for bytes no decoder reads.
   nonisolated func imagePixelSize(of data: Data) -> ImagePixelSize?
+  /// Whether a regular file is one a click hands to its default app, a PDF; blocking, as above.
+  nonisolated func opensInDefaultApp(_ file: URL) -> Bool
+  /// Hands a file `opensInDefaultApp` accepted to the app the desktop opens it with.
+  func openInDefaultApp(_ file: URL)
 
   /// Moves a removed worktree's directory to the Trash, throwing where it
   /// will not take it. Off the main actor: a large tree is walked here.

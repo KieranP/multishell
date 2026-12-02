@@ -1,10 +1,11 @@
 import MultishellCore
 
 extension AppModel {
-  /// The two sides a split tab shows, `nil` for one shown Unified: what the
-  /// view draws and the find searches, so their offsets agree.
+  /// The two sides a split tab shows, `nil` for one shown Unified or rendered: what
+  /// the view draws and the find searches, so their offsets agree.
   public func shownSplit(of tab: FileTab) -> SplitDiff? {
-    guard layout(of: tab) == .split, case .text(let rows) = fileTabReadings[tab.id]?.content
+    guard layout(of: tab) == .split, !isRendered(tab),
+      case .text(let rows) = fileTabReadings[tab.id]?.content
     else { return nil }
     return rows.split
   }
@@ -16,7 +17,7 @@ extension AppModel {
 
   /// Only where there is something to put side by side: lines both added and
   /// removed, the user's rule, so a new or emptied file stays Unified.
-  public func offersLayoutSwitch(for tab: FileTab) -> Bool {
+  func offersLayoutSwitch(for tab: FileTab) -> Bool {
     guard case .text(let rows) = fileTabReadings[tab.id]?.content, !rows.hasModeChange else {
       return false
     }

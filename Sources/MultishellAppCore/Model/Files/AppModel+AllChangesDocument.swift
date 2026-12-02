@@ -7,10 +7,8 @@ extension AppModel {
   /// Rebuilt only where its inputs moved; `nil` before a read, while hidden, or
   /// until a read against a new base lands, its wait or failure shown instead.
   public func allChangesDocument(of id: AllChangesTab.ID) -> AllChangesDocument? {
+    guard let reading = currentAllChangesReading(of: id) else { return nil }
     let tab = workspace.allChangesTab(id)
-    guard let reading = allChangesReadings[id],
-      reading.baseName == tab.flatMap({ fileTabBase(in: $0.worktreeID)?.shortName })
-    else { return nil }
     let inputs = AllChangesDocumentInputs(
       reading: reading,
       collapsed: allChangesCollapsedFiles[id] ?? [],
@@ -37,6 +35,15 @@ extension AppModel {
       document: document,
     )
     return document
+  }
+
+  /// The tab's read, where it was read under the worktree's base as it is now.
+  func currentAllChangesReading(of id: AllChangesTab.ID) -> AllChangesReading? {
+    let tab = workspace.allChangesTab(id)
+    guard let reading = allChangesReadings[id],
+      reading.baseName == tab.flatMap({ fileTabBase(in: $0.worktreeID)?.shortName })
+    else { return nil }
+    return reading
   }
 
   /// The header's chevron.

@@ -17,6 +17,8 @@ let package = Package(
     // well, its C types living in its own `TreeSitter` module.
     .package(url: "https://github.com/tree-sitter/swift-tree-sitter", exact: "0.25.0"),
     .package(url: "https://github.com/tree-sitter/tree-sitter", exact: "0.25.10"),
+    // GitHub's Markdown parser, for a rendered tab; see Docs/develop/dependencies.md.
+    .package(url: "https://github.com/swiftlang/swift-cmark", exact: "0.9.0"),
     // Each grammar from GitHub's archive of its pinned commit, which
     // Scripts/fetch-grammars.sh fetches; why not git: dependencies.md.
     .package(path: ".build/grammars/tree-sitter-bash"),
@@ -131,6 +133,16 @@ let package = Package(
       ],
       resources: [.copy("Resources/queries")],
     ),
+    // A Markdown or SVG tab's rendered page, apart from the five libraries as
+    // MultishellHighlight is; see Docs/design/files/rendered-tabs.md.
+    .target(
+      name: "MultishellRenderedPage",
+      dependencies: [
+        "MultishellAppCore", "MultishellHighlight",
+        .product(name: "cmark-gfm", package: "swift-cmark"),
+        .product(name: "cmark-gfm-extensions", package: "swift-cmark"),
+      ],
+    ),
     .executableTarget(
       name: "MultishellCLI",
       dependencies: ["MultishellCore", "MultishellProcess"],
@@ -141,7 +153,7 @@ let package = Package(
       name: "MultishellAppUI",
       dependencies: [
         "MultishellCore", "MultishellProcess", "MultishellGitKit", "MultishellServices",
-        "MultishellAppCore", "MultishellHighlight", "GhosttyKit",
+        "MultishellAppCore", "MultishellHighlight", "MultishellRenderedPage", "GhosttyKit",
       ],
       resources: [.process("Resources/en.lproj"), .process("Resources/Marks")],
       // libghostty's own link needs, which its static archive cannot declare.
@@ -199,6 +211,10 @@ let package = Package(
         "MultishellHighlight", "MultishellAppCore",
         .product(name: "SwiftTreeSitter", package: "swift-tree-sitter"),
       ],
+    ),
+    .testTarget(
+      name: "MultishellRenderedPageTests",
+      dependencies: ["MultishellRenderedPage", "MultishellAppCore"],
     ),
   ],
 )

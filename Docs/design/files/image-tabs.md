@@ -4,7 +4,7 @@ Why an image's file tab went the way it did. Newest at the bottom.
 
 - **Text wins where a name types a file as both**, so an SVG, which no ImageIO
   reads, opens as text, and a `.png` holding text reads as text. A PDF is no
-  image here.
+  image here; a click opens it in its default app (files/rendered-tabs.md).
 - **The committed copy is drawn beside the file where their bytes differ**,
   Before and After, the committed copy being the one rows count from. No pixel
   diff, no Unified or Split, no arrows or find.

@@ -126,6 +126,14 @@ public final class AppModel<Surface> {
   /// Written on every scroll, which nothing redraws for.
   @ObservationIgnored var fileTabScrolls: [FileTab.ID: FileTabScroll] = [:]
   @ObservationIgnored var fileFindsShown: [FileTab.ID: FileFindShown] = [:]
+  /// Each rendered tab's page as its view last reported the text, which find searches;
+  /// observed, as the find bar's count waits for it.
+  var renderedTexts: [FileTab.ID: String] = [:]
+  /// Each rendered tab's page offset, so a tab shown again opens where it was read.
+  @ObservationIgnored var renderedScrolls: [FileTab.ID: Double] = [:]
+  /// The file tabs whose last reading was drawn as a page, so a read drawn the other way
+  /// starts the tab over, hidden meanwhile or not.
+  @ObservationIgnored var lastRenderedFileTabIDs: Set<FileTab.ID> = []
 
   /// What the panel shows of each worktree. Runtime state.
   var filesPanelStates: [Worktree.ID: FilesPanelState] = [:]

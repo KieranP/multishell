@@ -48,6 +48,21 @@ struct AppModelControlGlobalSettingsTests {
     #expect(!harness.model.showsIgnoredFiles)
   }
 
+  @Test func renderingIsAChoiceTheCommandLineSetsAndAnUnknownOneIsRefused() async throws {
+    let harness = Harness()
+
+    #expect(
+      await harness.messageSource.ask(
+        .writeGlobalSetting(key: "fileTabRendering", value: "rendered")
+      ) == .done
+    )
+    #expect(
+      await harness.messageSource.ask(.writeGlobalSetting(key: "fileTabRendering", value: "html"))
+        == .refused(.invalidValue(key: "fileTabRendering", value: "html"))
+    )
+    #expect(harness.model.workspace.fileTabRendering == .rendered)
+  }
+
   @Test func theCustomCommandTakesNoFlagsSetting() async throws {
     let harness = Harness()
 

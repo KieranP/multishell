@@ -11,17 +11,27 @@ extension AppModel {
     }
   }
 
+  /// What the tab's view draws of its find, as the model has it now.
+  public func fileFindMatchesShown(of id: FileTab.ID) -> FindMatchesShown {
+    FindMatchesShown(
+      text: findText(of: id),
+      matches: fileFindMatches(of: id),
+      selected: selectedFileFindMatch(of: id),
+      selectionMoves: fileFindSelectionMoves(of: id),
+    )
+  }
+
   /// While its bar is up; the view highlights each.
-  public func fileFindMatches(of id: FileTab.ID) -> [Range<Int>] {
+  func fileFindMatches(of id: FileTab.ID) -> [Range<Int>] {
     findBarTargetIDs.contains(id) ? fileFindResults[id]?.matches ?? [] : []
   }
 
-  public func selectedFileFindMatch(of id: FileTab.ID) -> Int? {
+  func selectedFileFindMatch(of id: FileTab.ID) -> Int? {
     findBarTargetIDs.contains(id) ? fileFindResults[id]?.selected : nil
   }
 
   /// Changes only where the view should select and scroll to the match.
-  public func fileFindSelectionMoves(of id: FileTab.ID) -> Int {
+  func fileFindSelectionMoves(of id: FileTab.ID) -> Int {
     fileFindResults[id]?.selectionMoves ?? 0
   }
 
@@ -47,13 +57,12 @@ extension AppModel {
     keepingSelection: Bool = false,
     laidOutBefore previousLayout: SearchedLayout? = nil,
   ) {
-    // A hidden tab's rows are let go; its result waits for the read on show,
-    // a new search starting over then.
-    if isAwaitingRowsToFind(id), !text.isEmpty {
+    // A new search starts over once the text comes; a rerun keeps the result it had.
+    if isAwaitingTextToFind(id), !text.isEmpty {
       if !keepingSelection {
         setIfChanged(
           \.fileFindResults[id],
-          FileFindResult.awaitingRows(after: fileFindResults[id]),
+          FileFindResult.awaitingText(after: fileFindResults[id]),
         )
       }
       return
@@ -80,6 +89,7 @@ extension AppModel {
     switch workspace.workspaceTab(id) {
     case .file(let tab):
       guard case .text(let rows) = fileTabReadings[id]?.content else { return nil }
+      if isRendered(tab) { return renderedTexts[id].map(SearchedLayout.renderedText) }
       return .fileText(shownSplit(of: tab)?.onDisk ?? rows.displayText)
 
     case .allChanges: return allChangesDocument(of: id).map(SearchedLayout.allChanges)
@@ -87,12 +97,15 @@ extension AppModel {
     }
   }
 
-  /// A hidden tab's rows are let go, so its find waits for the read on show;
-  /// an All changes tab's read under another base waits for the new base's.
-  private func isAwaitingRowsToFind(_ id: FindTargetID) -> Bool {
+  /// A hidden tab's find waits for the read on show, a rendered tab's for its page's text,
+  /// and an All changes tab's read under another base for the new base's.
+  func isAwaitingTextToFind(_ id: FindTargetID) -> Bool {
     switch workspace.workspaceTab(id) {
-    case .file: fileTabReadings[id]?.content.isReleased == true
-    case .allChanges: allChangesDocument(of: id) == nil
+    case .file(let tab):
+      fileTabReadings[id]?.content.isReleased == true
+        || (isRendered(tab) && renderedTexts[id] == nil)
+
+    case .allChanges: currentAllChangesReading(of: id) == nil
     case .terminal, nil: false
     }
   }

@@ -78,6 +78,7 @@ extension AppModel {
   func releaseHiddenFileTabs() {
     for tab in workspace.fileTabs where !isTabShown(tab.id) {
       forgetChangeSteps(of: tab.id)
+      setIfChanged(\.renderedTexts[tab.id], nil)
       if let task = pendingFileTabReads.removeValue(forKey: tab.id) {
         task.cancel()
         fileTabReadLog.owe(tab.id)
@@ -129,6 +130,7 @@ extension AppModel {
       if isTabShown(id) { scheduleFileTabRead(id) } else { fileTabReadLog.owe(id) }
       return
     }
+    let previous = fileTabReadings[id]?.content
     // An unchanged reading has nothing new to anchor to, and a 1 MiB file is a long search.
     let isNewReading = setIfChanged(\.fileTabReadings[id], reading)
     if isNewReading, case .text(let rows) = reading.content, !reading.isFileGone {
@@ -152,6 +154,7 @@ extension AppModel {
       if findFieldRequests.contains(id) { findFieldRequests.remove(id) }
       if fieldHadKeyboard { fileTabFocusRequest = id }
     }
+    if isNewReading { followRendering(of: tab, readAfter: previous) }
     // Hidden while it ran, its rows or image would wait for the next reconcile.
     releaseHiddenFileTabs()
     rerunFileFind(in: id)
@@ -207,6 +210,9 @@ extension AppModel {
     fileTabSelections = fileTabSelections.filter { open.contains($0.key) }
     fileTabScrolls = fileTabScrolls.filter { open.contains($0.key) }
     fileFindsShown = fileFindsShown.filter { open.contains($0.key) }
+    setIfChanged(\.renderedTexts, renderedTexts.filter { open.contains($0.key) })
+    lastRenderedFileTabIDs.formIntersection(open)
+    renderedScrolls = renderedScrolls.filter { open.contains($0.key) }
     fileTabSteppedChangeAnchors = fileTabSteppedChangeAnchors.filter { open.contains($0.key) }
     if let request = fileTabFocusRequest, !open.contains(request) { fileTabFocusRequest = nil }
     setIfChanged(\.changeStepRequests, changeStepRequests.filter { open.contains($0.key) })

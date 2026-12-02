@@ -175,6 +175,7 @@ extension AppModel {
   private var filesSettings: [ControlSetting] {
     [
       .choice("fileTabLayout", { self.workspace.fileTabLayout }, setFileTabLayout),
+      .choice("fileTabRendering", { self.workspace.fileTabRendering }, setFileTabRendering),
       .choice(
         "filesPanelMode",
         { self.workspace.filesPanelMode },

@@ -22,13 +22,12 @@ struct FileTabBar: View {
   }
 
   var body: some View {
-    let offersChangeScope = model.offersChangeScopeSwitch(in: tab.worktreeID)
-    let offersLayout = model.offersLayoutSwitch(for: tab)
+    let switches = model.fileTabBarSwitches(for: tab)
     // The switches on the bar where they fit beside the name, else in one
     // menu; whatever still overflows is cut, not drawn over the next group.
     ViewThatFits(in: .horizontal) {
-      bar(switchesInMenu: false, offersChangeScope: offersChangeScope, offersLayout: offersLayout)
-      bar(switchesInMenu: true, offersChangeScope: offersChangeScope, offersLayout: offersLayout)
+      bar(switchesInMenu: false, switches: switches)
+      bar(switchesInMenu: true, switches: switches)
     }
     .fileTabBarFace(palette: theme.fileTab, metrics: model.metrics)
   }
@@ -64,11 +63,7 @@ struct FileTabBar: View {
     }
   }
 
-  private func bar(
-    switchesInMenu: Bool,
-    offersChangeScope: Bool,
-    offersLayout: Bool,
-  ) -> some View {
+  private func bar(switchesInMenu: Bool, switches: FileTabBarSwitches) -> some View {
     HStack(spacing: Self.spacing) {
       location
       if let changedLineCounts {
@@ -77,6 +72,7 @@ struct FileTabBar: View {
           theme: theme,
           size: model.metrics.caption,
           showsZeroSides: false,
+          fadedColor: model.isRendered(tab) ? theme.fileTab.textTertiary : nil,
         )
       }
       if rows?.hasModeChange == true {
@@ -87,21 +83,26 @@ struct FileTabBar: View {
         ChangeStepButtons(model: model, tabID: tab.id, palette: theme.fileTab)
       }
       if switchesInMenu {
-        if offersChangeScope || offersLayout {
-          FileTabViewMenu(
-            model: model,
-            tab: tab,
-            offersChangeScope: offersChangeScope,
-            offersLayout: offersLayout,
-            palette: theme.fileTab,
-          )
+        if switches.offersAny {
+          FileTabViewMenu(model: model, tab: tab, switches: switches, palette: theme.fileTab)
         }
       } else {
-        if offersChangeScope { ChangeScopeSwitch(model: model, palette: theme.fileTab) }
-        if offersLayout {
+        if switches.offersChangeScope {
+          ChangeScopeSwitch(model: model, palette: theme.fileTab)
+        }
+        if switches.offersLayout {
           FileTabLayoutSwitch(
             model: model,
             selection: FileTabLayoutSwitch.selection(in: model, for: tab),
+            palette: theme.fileTab,
+          )
+          // Greyed rather than hidden, so the bar keeps its width.
+          .disabled(model.isRendered(tab))
+        }
+        if switches.offersRendering {
+          FileTabRenderingSwitch(
+            model: model,
+            selection: FileTabRenderingSwitch.selection(in: model, for: tab),
             palette: theme.fileTab,
           )
         }

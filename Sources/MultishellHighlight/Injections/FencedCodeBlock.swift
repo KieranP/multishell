@@ -23,7 +23,9 @@ enum FencedCodeBlock {
     return Injection(
       range: (firstLineMarker?.lowerBound ?? body.lowerBound)..<body.upperBound,
       language: language,
-      prefix: prefix(for: language, body: body, in: text),
+      prefix: FencedPHPOpening.prefix(for: language) {
+        text.range(of: "<?", options: .anchored, range: NSRange(body)).location != NSNotFound
+      },
       blankedRanges: (firstLineMarker.map { [$0] } ?? []) + laterLineMarkers,
     )
   }
@@ -34,17 +36,5 @@ enum FencedCodeBlock {
     guard let node, node.isLineMarker else { return nil }
     let range = node.range.integerRange
     return range.upperBound == body.lowerBound && !range.isEmpty ? range : nil
-  }
-
-  /// PHP's grammar reads all before `<?php` as HTML, and a fence usually leaves it out.
-  private static func prefix(
-    for language: HighlightLanguage,
-    body: Range<Int>,
-    in text: NSString,
-  ) -> String {
-    guard language == .php,
-      text.range(of: "<?", options: .anchored, range: NSRange(body)).location == NSNotFound
-    else { return "" }
-    return "<?php "
   }
 }

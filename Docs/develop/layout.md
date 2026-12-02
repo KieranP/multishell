@@ -2,20 +2,23 @@
 
 ## Layout
 
-- **One package: five libraries, a highlighting library, the helper and the
-  app.** MultishellCore holds the model, the store, the theme and ports,
-  sessions and their reports, persisted state, the command line's requests and
-  the libraries' words. MultishellProcess holds the children it starts, shells,
-  sockets and what the kernel answers. MultishellGitKit holds worktree
-  operations, hooks and every git read and write. MultishellServices holds the
-  pull request hosts and CI providers, read through each service's own tool.
-  MultishellAppCore holds AppModel and every decision a view makes.
+- **One package: five libraries, a highlighting library, a rendered page
+  library, the helper and the app.** MultishellCore holds the model, the store,
+  the theme and ports, sessions and their reports, persisted state, the command
+  line's requests and the libraries' words. MultishellProcess holds the children
+  it starts, shells, sockets and what the kernel answers. MultishellGitKit holds
+  worktree operations, hooks and every git read and write. MultishellServices
+  holds the pull request hosts and CI providers, read through each service's own
+  tool. MultishellAppCore holds AppModel and every decision a view makes.
 - **MultishellCLI is the helper**, built as `multishell-helper` and installed as
   `multishell`, since it and the app would share one products path on a
   case-insensitive disk. **MultishellAppUI is the app**, built as `Multishell`:
   views, the engine host, the Mac platform port and its own words.
 - **MultishellHighlight is a file tab's colouring**, a target of its own to keep
   the grammars out of the five libraries (Layering rules).
+- **MultishellRenderedPage is a rendered tab's page**, Markdown through
+  cmark-gfm to HTML with the highlighter's code blocks, or an SVG as an image,
+  with its stylesheet from the theme; a target of its own for the same reason.
 - **WorktreeGit and WorktreeCoordinator sit at GitKit's root** with their
   extensions under each concern, since ten concerns extend them and none owns
   them.
@@ -62,13 +65,17 @@
 ## Layering rules
 
 - **The five libraries import only what Apple ships, Foundation, Darwin,
-  Dispatch, System, Observation, Synchronization, CryptoKit, CoreGraphics and
-  CoreServices, and one package**, swift-subprocess in the process layer
-  (dependencies.md). CoreGraphics is there for the `CGRect` a pane's frame comes
-  back as, CoreServices for the FSEvents stream the directory watcher runs on.
-- **MultishellHighlight is the one library outside that rule**, importing
-  SwiftTreeSitter and the grammars, and only the app imports it; the language
-  pick and the capture roles stay plain values in MultishellAppCore.
+  Dispatch, System, Observation, Synchronization, CryptoKit, CoreGraphics,
+  CoreServices and Network, and one package**, swift-subprocess in the process
+  layer (dependencies.md). CoreGraphics is there for the `CGRect` a pane's frame
+  comes back as, CoreServices for the FSEvents stream the directory watcher runs
+  on, Network for AppCore's HTTPS client, which URLSession cannot pin to an
+  address it has checked.
+- **MultishellHighlight and MultishellRenderedPage are the libraries outside
+  that rule**, importing SwiftTreeSitter and the grammars, and swift-cmark. Only
+  the app imports MultishellRenderedPage, and only it and the app import
+  MultishellHighlight; the language pick, the capture roles and a rendered
+  page's links and addresses stay plain values in MultishellAppCore.
 - **MultishellAppUI is views, AppKit and the engine host.** Everything else
   lives in MultishellAppCore, including a plain value beside a view unless it
   names SwiftUI, AppKit, a Mac measurement or the engine.

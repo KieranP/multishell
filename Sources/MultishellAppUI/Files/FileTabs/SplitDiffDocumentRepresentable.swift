@@ -86,12 +86,17 @@ struct SplitDiffDocumentRepresentable: NSViewRepresentable {
         model?.noteFileTabHighlighted(tabID, cost: cost)
       }
     }
-    if let shown = coordinator.paintedFindMatches.paint(
-      find,
-      on: view.onDisk.textView,
-      textChanged: textChanged,
-      tint: theme.findMatchTint,
-    ) {
+    let shown = coordinator.paintedFindMatches.paint(find, textChanged: textChanged) {
+      previous,
+      isFirstPaint in
+      view.onDisk.textView.showFindMatches(
+        find,
+        after: previous,
+        isFirstPaint: isFirstPaint,
+        tint: theme.findMatchTint,
+      )
+    }
+    if let shown {
       model.noteFileFindShown(shown, of: tabID)
     }
     for direction in model.takeChangeStepRequests(tabID) { view.step(toChange: direction) }

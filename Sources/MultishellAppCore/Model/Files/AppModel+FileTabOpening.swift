@@ -26,6 +26,11 @@ extension AppModel {
     }
     let url = worktree.path.appending(path: path)
     let platform = self.platform
+    // A PDF's start can read as text, so its type is asked before the text rule.
+    if await runOnDispatch({ platform.opensInDefaultApp(url) }) {
+      if asker == .click { platform.openInDefaultApp(url) }
+      return nil
+    }
     // The image rule first, as it reads only the name where the text rule reads the start.
     var opens = await runOnDispatch { platform.opensAsImage(url) || platform.opensAsText(url) }
     if !opens, await !runOnDispatch({ FileManager.default.fileExists(atPath: url.path) }),

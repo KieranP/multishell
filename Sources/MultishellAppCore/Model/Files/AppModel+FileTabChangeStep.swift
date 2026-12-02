@@ -4,6 +4,7 @@ import MultishellCore
 extension AppModel {
   /// Queued, a second click possibly landing before the view takes the first.
   public func stepToChange(_ direction: CycleDirection, in id: FileTab.ID) {
+    guard !isRenderedFileTab(id) else { return }
     changeStepRequests[id, default: []].append(direction)
   }
 
@@ -12,9 +13,10 @@ extension AppModel {
     setIfChanged(\.fileTabChangeSteps[id], steps)
   }
 
-  /// No step either way until the tab's view has said where it is.
+  /// No step either way until the tab's view has said where it is, nor on a rendered
+  /// page, which draws no changes.
   public func changeSteps(of id: FileTab.ID) -> ChangeSteps {
-    fileTabChangeSteps[id] ?? .neitherWay
+    isRenderedFileTab(id) ? .neitherWay : fileTabChangeSteps[id] ?? .neitherWay
   }
 
   /// The view's, as it boxes a change or lets go of one, for the view rebuilt

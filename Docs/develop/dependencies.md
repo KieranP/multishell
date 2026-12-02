@@ -206,3 +206,10 @@
   under `queries/`, so its query is named `xml/highlights.scm` and
   `GrammarQueries` also reads a bundle's `Contents/Resources`. The package also
   builds DTD's grammar, which nothing here reads.
+- **cmark-gfm, as swift-cmark 0.9.0, parses a rendered Markdown tab**, pinned
+  exactly as the grammars are. It is the parser GitHub's own renders run on, so
+  a page reads as GitHub draws it; its tag filter and other extensions come with
+  it. Its `COPYING` is BSD-2-Clause with MIT portions, shipped whole.
+  swift-cmark depends on nothing.
+- **WebKit draws the rendered page**, from the SDK, so no package and no notice;
+  why WebKit at all is design/files/rendered-tabs.md.

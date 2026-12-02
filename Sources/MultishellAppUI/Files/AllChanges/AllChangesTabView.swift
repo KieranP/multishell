@@ -80,12 +80,7 @@ struct AllChangesTabView: View {
     of document: AllChangesDocument,
     pendingComments: [String: Int],
   ) -> some View {
-    let find = FindMatchesShown(
-      text: model.findText(of: tab.id),
-      matches: model.fileFindMatches(of: tab.id),
-      selected: model.selectedFileFindMatch(of: tab.id),
-      selectionMoves: model.fileFindSelectionMoves(of: tab.id),
-    )
+    let find = model.fileFindMatchesShown(of: tab.id)
     return AllChangesListRepresentable(
       model: model,
       tab: tab,

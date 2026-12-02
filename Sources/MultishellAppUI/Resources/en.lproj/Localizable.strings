@@ -182,6 +182,9 @@
 "file.mode-changed" = "Mode changed";
 "file.next-change" = "Next Change";
 "file.previous-change" = "Previous Change";
+"file.rendered" = "Rendered";
+"file.rendering" = "How the file is drawn";
+"file.source" = "Source";
 "file.split" = "Split";
 "file.unified" = "Unified";
 "file.view-options" = "View Options";

@@ -126,3 +126,5 @@ update, the same either way.
   catch it as one allocation.
 - **Why a new tab makes four render surfaces** and charges twice the settled GPU
   memory for a second or two.
+- **What a rendered tab's page costs.** WebKit draws it in processes of its own,
+  outside the footprint measured here; not yet measured.

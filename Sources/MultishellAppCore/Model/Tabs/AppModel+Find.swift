@@ -118,9 +118,11 @@ extension AppModel {
     search(text, in: id, replacing: barWasUp ? searched : nil)
   }
 
-  /// `nil` until the engine has counted; a file's is counted at once.
+  /// `nil` until the engine has counted; a file's is counted once it has text to search.
   public func findMatchCount(of id: FindTargetID) -> FindMatchCount? {
-    if searchesRowsInModel(id) { return fileFindResults[id]?.matchCount }
+    if searchesRowsInModel(id) {
+      return isAwaitingTextToFind(id) ? nil : fileFindResults[id]?.matchCount
+    }
     return searchCounts[id]?.matchCount
   }
 

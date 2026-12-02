@@ -64,6 +64,31 @@ struct AppModelControlFileTabsTests {
     #expect(harness.model.takeChangeStepRequests(tab.id) == [.next])
   }
 
+  @Test func aStepOnARenderedPageIsRefusedAsShowingNoChangesThoughItHasSome() async {
+    let harness = Harness()
+    let tab = shownFileTab(in: harness)
+    harness.model.noteChangeSteps(ChangeSteps(hasNext: true, hasPrevious: false), of: tab.id)
+    harness.model.setFileTabRendering(.rendered)
+
+    let reply = await harness.messageSource.ask(.stepToChange(tab: tab.id, direction: .next))
+
+    #expect(reply == .refused(.fileTabShowsPage(id: tab.id)))
+  }
+
+  @Test func aFindOnARenderedPageCountsNothingUntilThePageReportsItsText() async throws {
+    let harness = Harness()
+    let tab = shownFileTab(in: harness)
+    harness.model.setFileTabRendering(.rendered)
+
+    let opened = try #require(
+      await harness.messageSource.ask(.findInFileTab(id: tab.id, action: .open("new")))
+    )
+
+    let find = try #require(opened.outputFields["find"] as? [String: Any])
+    #expect(find["text"] as? String == "new")
+    #expect(find["total"] == nil)
+  }
+
   @Test func aStepOnAFileTabOffScreenOrATerminalTabIsRefused() async throws {
     let harness = Harness()
     let tab = shownFileTab(in: harness)

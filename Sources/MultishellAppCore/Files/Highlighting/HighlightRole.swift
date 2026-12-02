@@ -1,5 +1,5 @@
 /// What a highlighted range is, which the theme's `file` section colours.
-public enum HighlightRole: Hashable, Sendable {
+public enum HighlightRole: CaseIterable, Hashable, Sendable {
   /// A diff's added line, coloured as a file tab marks one.
   case added
   case attribute
