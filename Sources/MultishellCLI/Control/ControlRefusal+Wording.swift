@@ -169,6 +169,7 @@ extension ControlRefusal {
         + "--force-with-lease; --rewrite-pushed rebases anyway"
 
     case .screenshotFailed: "nothing was drawn to capture; the window or pane is off screen"
+    case .searchCancelled: "the search was cleared, or its worktree gone, before git answered"
     case .serviceStandInUnreadable(let reason): "the stand-in was not read: \(reason)"
 
     case .shareBelowMinimum(let points):

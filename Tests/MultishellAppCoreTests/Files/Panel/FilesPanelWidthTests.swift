@@ -6,9 +6,9 @@ import Testing
 @Suite
 struct FilesPanelWidthTests {
   @Test func thePanelTakesAtMostHalfTheDetailArea() {
-    #expect(FilesPanelWidth.range(inDetailOfWidth: 2000) == 220...1000)
-    #expect(FilesPanelWidth.range(inDetailOfWidth: 600) == 220...300)
-    #expect(FilesPanelWidth.range(inDetailOfWidth: 100) == 220...220)
+    #expect(FilesPanelWidth.range(inDetailOfWidth: 2000) == 250...1000)
+    #expect(FilesPanelWidth.range(inDetailOfWidth: 600) == 250...300)
+    #expect(FilesPanelWidth.range(inDetailOfWidth: 100) == 250...250)
   }
 
   @Test func aDragToTheLeftWidensThePanel() {

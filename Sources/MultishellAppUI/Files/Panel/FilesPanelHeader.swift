@@ -3,7 +3,7 @@ import MultishellCore
 import MultishellServices
 import SwiftUI
 
-/// The panel's Files, Changes, Review, PR and CI, and the glyph that shuts it, in the
+/// The panel's Files, Search, Changes, Review, PR and CI, and the glyph that shuts it, in the
 /// title bar's band; see Docs/design/files/panel.md.
 struct FilesPanelHeader: View {
   let model: AppModel
@@ -14,6 +14,10 @@ struct FilesPanelHeader: View {
       HStack(spacing: 2) {
         FilesPanelModeTab(model: model, mode: .files, name: t("files-panel.files"), theme: theme) {
           HeaderShapeGlyph(shape: FileTreeShape())
+        }
+        FilesPanelModeTab(model: model, mode: .search, name: t("files-panel.search"), theme: theme)
+        {
+          HeaderShapeGlyph(shape: MagnifyingGlassShape())
         }
         FilesPanelModeTab(
           model: model,

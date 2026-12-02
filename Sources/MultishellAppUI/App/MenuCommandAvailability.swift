@@ -14,6 +14,7 @@ enum MenuCommandAvailability {
     (.filesPane, \.canToggleFilesPanel),
     (.changesPane, \.canToggleFilesPanel),
     (.reviewPane, \.canToggleFilesPanel),
+    (.searchPane, \.canToggleFilesPanel),
     (.closePane, \.hasTabToClose),
     (.closeTab, \.hasTabToClose),
     (.splitRight, \.canSplitPane),

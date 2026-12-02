@@ -70,6 +70,17 @@ struct FileFindResult: Equatable, Sendable {
     return carried
   }
 
+  /// The match in `row` starting at `offset`, else the row's first: a project search's,
+  /// counted as a move, as the rows may have come after the find was set.
+  mutating func select(startingAt offset: Int, orFirstIn row: Range<Int>) {
+    let exact = row.contains(offset) ? matches.firstIndex { $0.lowerBound == offset } : nil
+    guard let index = exact ?? matches.firstIndex(where: { row.contains($0.lowerBound) }) else {
+      return
+    }
+    selected = index
+    selectionMoves += 1
+  }
+
   /// Wraps at either end.
   mutating func step(_ direction: CycleDirection) {
     guard !matches.isEmpty else { return }

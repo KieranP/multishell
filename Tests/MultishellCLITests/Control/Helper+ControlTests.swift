@@ -252,6 +252,24 @@ struct HelperControlTests {
       (["files", "list"], .listFiles),
       (["files", "filter", "swift"], .filterFiles(text: "swift")),
       (["files", "filter"], .filterFiles(text: "")),
+      (["files", "search", "needle"], .searchFiles(TextSearchQuery(text: "needle"))),
+      (
+        ["files", "search", "needle", "--case", "--word", "--regex", "--paths", "src/ !*.md"],
+        .searchFiles(
+          TextSearchQuery(
+            text: "needle",
+            matchesCase: true,
+            matchesWholeWord: true,
+            isRegularExpression: true,
+            paths: "src/ !*.md",
+          )
+        ),
+      ),
+      (["files", "search", "--", "-x"], .searchFiles(TextSearchQuery(text: "-x"))),
+      (
+        ["files", "search", "--case", "--", "-x"],
+        .searchFiles(TextSearchQuery(text: "-x", matchesCase: true)),
+      ),
       (["files", "expand", "Sources"], .setFilesFolderExpanded(path: "Sources", expanded: true)),
       (
         ["files", "collapse", "Sources"],
@@ -438,6 +456,15 @@ struct HelperControlTests {
       let output = try await HelperBinary.run(line)
       #expect(output.status == 2, "\(line)")
       #expect(output.standardError.contains("not a "), "\(line): \(output.standardError)")
+    }
+  }
+
+  @Test func aSearchWithEmptyTextOrItsOptionsFirstSaysHowToSearch() async throws {
+    for line in [["files", "search", "--case", "needle"], ["files", "search", ""]] {
+      let output = try await HelperBinary.run(line)
+
+      #expect(output.status == 2, "\(line)")
+      #expect(output.standardError.contains("files search needs TEXT"), "\(output.standardError)")
     }
   }
 

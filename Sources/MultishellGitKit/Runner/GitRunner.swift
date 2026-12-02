@@ -158,6 +158,30 @@ struct GitRunner: Sendable {
     return output.standardOutputBytes
   }
 
+  /// Standard output handed to `onStandardOutputChunk` as it comes, for a read
+  /// `stopper` may end once it has enough; throws only where git could not start.
+  func stream(
+    _ arguments: [String],
+    in directory: URL,
+    configuration: [String: String],
+    environment: [String: String],
+    stopper: ProcessStopper,
+    onStandardOutputChunk: @escaping @Sendable (Data) -> Void,
+  ) async throws -> ProcessOutput {
+    try await runLog.timing(GitCommandName.of(arguments), in: directory) { exitUsageProbe in
+      try await processRunner.capture(
+        executable,
+        arguments,
+        in: directory,
+        environment: self.environment(adding: configuration)
+          .merging(environment) { _, callers in callers },
+        stopper: stopper,
+        exitUsageProbe: exitUsageProbe,
+        onStandardOutputChunk: onStandardOutputChunk,
+      )
+    }
+  }
+
   /// The whole outcome, `nil` where the child could not be started.
   func capture(_ arguments: [String], in directory: URL) async -> ProcessOutput? {
     await runLog.timing(GitCommandName.of(arguments), in: directory) { exitUsageProbe in

@@ -30,6 +30,7 @@ extension ShortcutCommand {
     case .filterProjects: t("menu.filter-projects")
     case .changesPane: t("menu.changes-pane")
     case .reviewPane: t("menu.review-pane")
+    case .searchPane: t("menu.search-pane")
     case .splitRight: t("menu.split-right")
     case .splitDown: t("menu.split-down")
     case .focusNextPane: t("menu.focus-next-pane")

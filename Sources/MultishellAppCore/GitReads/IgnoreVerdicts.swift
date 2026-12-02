@@ -43,6 +43,11 @@ struct IgnoreVerdicts {
     return false
   }
 
+  /// The shallowest of `path` and the directories holding it known ignored.
+  func shallowestIgnoredPath(leadingTo path: String) -> String? {
+    Self.directories(leadingTo: path).first { isIgnoredByPath[$0] == true }
+  }
+
   /// Drops every answer for a path under any of `paths`, keeping their own,
   /// in one pass: an unpacked archive names thousands of sibling directories.
   mutating func forget(below paths: Set<String>) {

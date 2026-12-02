@@ -116,6 +116,7 @@ extension AppModel {
       await replyToSendCIFailures(in: worktree, to: sessionID)
 
     case .filterFiles(let text): replyToFilterFiles(text)
+    case .searchFiles(let query): await replyToSearchFiles(query)
 
     case .setFilesFolderExpanded(let path, let expanded):
       replyToSetFilesFolderExpanded(path, expanded: expanded)

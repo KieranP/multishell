@@ -10,6 +10,7 @@ extension FilesPanelMode: CommandNamed {
     case .changes: "git"
     case .pullRequest: "pull-request"
     case .review: "review"
+    case .search: "search"
     }
   }
 }

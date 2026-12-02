@@ -27,7 +27,7 @@ public enum ControlRefusal: Error, Codable, Equatable, Sendable {
   case debugToolsOff
   /// Not a file the worktree holds that opens as text or an image, which a click beeps at.
   case fileNotOpenable(path: String)
-  /// Shut, or showing Review, a pull request's or CI's page, which lists no files.
+  /// Shut, or showing Search, Review, a pull request's or CI's page, which lists no files.
   case filesPanelListsNoFiles
   /// A file or All changes tab still being read, so a step or find has nothing to act on.
   case fileTabNotRead(id: UUID)
@@ -124,6 +124,8 @@ public enum ControlRefusal: Error, Codable, Equatable, Sendable {
   case rewritesPushedBranch(id: String)
   /// Off screen, or not yet drawn, so there is nothing to capture.
   case screenshotFailed
+  /// The Search page's text was cleared, or its worktree went, before git answered.
+  case searchCancelled
   /// `debug services stand-in` was given JSON it cannot read: where, and why.
   case serviceStandInUnreadable(reason: String)
   /// A share leaving a pane or group narrower than a drag would, in points.

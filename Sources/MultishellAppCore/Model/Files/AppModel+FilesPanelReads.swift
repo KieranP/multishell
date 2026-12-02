@@ -12,6 +12,7 @@ extension AppModel {
     forgetUnreadFileListings()
     guard shownFilesPanelMode.listsFiles else {
       if shownFilesPanelMode.isServicePage { schedulePanelServicesRead(of: id) }
+      rerunTextSearchIfStale(of: id)
       return
     }
     scheduleTrackedFilesRead(of: id)
@@ -185,12 +186,15 @@ extension AppModel {
     )
   }
 
-  /// Events skipped while the window was covered: its file and All changes
-  /// tabs and, in the background where no return to the front reads it, the panel.
+  /// Events skipped while the window was covered: its tabs, its search and, where no
+  /// return to the front reads it, the panel.
   func readWhatTheWindowShowsOnceVisible() {
     readShownFileTabs()
     readShownAllChangesTabs()
-    if showsFilesPanel, !platform.isActive, let worktree = filesPanelWorktree {
+    guard showsFilesPanel, let worktree = filesPanelWorktree else { return }
+    if platform.isActive {
+      rerunTextSearchIfStale(of: worktree.id)
+    } else {
       readFilesPanel(of: worktree.id)
     }
   }

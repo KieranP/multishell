@@ -18,7 +18,6 @@ extension AppModel {
     noteAllChangesTabChanges(targets)
     noteFilesPanelChanges(targets)
     await refreshProjectsIfChanged(withGitDirectoryChanges: targets.projectsWithGitDirectoryChanges)
-    guard platform.isActive else { return }
     // Again only where the awaits changed what a change is matched against;
     // see worktrees/watching-and-status-reads.md for its cost.
     if workspace.projects != projects || workspace.worktrees != worktrees
@@ -27,6 +26,13 @@ extension AppModel {
       targets = fileChangeTargets(changed)
     }
     forgetIgnoreVerdicts(changedBy: targets)
+    if platform.isActive { await readFrontmostGitChanges(targets) }
+    // Last, so no badge waits on its ignore check.
+    await noteTextSearchChanges(targets)
+  }
+
+  /// Statuses, branches and shared settings, read only while the app is in front.
+  private func readFrontmostGitChanges(_ targets: FileChangeTargets) async {
     let onSidebar = sidebarRowIDs()
     for worktree in workspace.worktrees
     where targets.mayHaveChangedStatus(of: worktree)
@@ -57,7 +63,7 @@ extension AppModel {
 
   /// Whether any change lies outside what git ignores, so `npm install` filling
   /// `node_modules` reads no status. git is asked once per directory.
-  private func hasChangesGitDoesNotIgnore(_ paths: [String], in worktree: Worktree) async -> Bool {
+  func hasChangesGitDoesNotIgnore(_ paths: [String], in worktree: Worktree) async -> Bool {
     guard let coordinator else { return true }
     guard !paths.contains(FileChangeTargets.wholeWorktree) else { return true }
     var verdicts = ignoreVerdicts[worktree.id] ?? IgnoreVerdicts()

@@ -5,8 +5,19 @@ extension UIMetrics {
   static let filesPanelListSideInset: Double = 6
   /// Below a page's scrolled list, above the footer under it.
   static let filesPanelListBottomInset: Double = 8
+  /// Above and below a page's field, the Files filter's or the Search query's,
+  /// which the two pages share so their fields sit alike.
+  static let filesPanelFieldTopInset: Double = 8
+  static let filesPanelFieldBottomInset: Double = 6
   /// Between the filter's well and the button beside it on the Changes page.
   static let filesPanelFilterAccessoryGap: Double = 6
+  /// A row's chevron column, kept on a file's row so names line up; the Files and
+  /// Search pages share it.
+  static let filesPanelChevronWidth: Double = 9
+  /// A file row's start before its chevron, and the gap between its chevron, glyph
+  /// and name; the Files and Search pages share them so names line up.
+  static let filesPanelFileRowLeadingInset: Double = 6
+  static let filesPanelFileRowSpacing: Double = 5
   /// A services page's capitals section heading, letter-spaced.
   static let filesPanelHeadingTracking: Double = 0.4
 

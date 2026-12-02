@@ -199,4 +199,18 @@ struct AppModelFilesPanelTests {
 
     #expect(harness.model.changeKind(of: tab) == nil, "shown as it is, not as every line added")
   }
+
+  @Test func aSearchPaneKeystrokeOpeningThePageAsksForItsField() async throws {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    let main = try #require(harness.worktree(onBranch: "main"))
+    harness.model.select(main)
+    harness.model.setShowsFilesPanel(false)
+
+    harness.model.toggleFilesPanel(on: .search)
+
+    #expect(harness.model.isFilesPanelShowing(.search))
+    #expect(harness.model.takeTextSearchFieldRequest(main.id))
+    #expect(!harness.model.takeTextSearchFieldRequest(main.id), "taken once")
+  }
 }

@@ -135,6 +135,8 @@ struct MultishellCommands: Commands {
       Divider()
       Toggle(ShortcutCommand.filesPane.menuTitle, isOn: model.filesPanelBinding(on: .files))
         .keyboardShortcut(.filesPane, in: model)
+      Toggle(ShortcutCommand.searchPane.menuTitle, isOn: model.filesPanelBinding(on: .search))
+        .keyboardShortcut(.searchPane, in: model)
       Toggle(ShortcutCommand.changesPane.menuTitle, isOn: model.filesPanelBinding(on: .changes))
         .keyboardShortcut(.changesPane, in: model)
       Toggle(ShortcutCommand.reviewPane.menuTitle, isOn: model.filesPanelBinding(on: .review))

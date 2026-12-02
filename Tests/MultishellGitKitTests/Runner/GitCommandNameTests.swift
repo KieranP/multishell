@@ -15,6 +15,12 @@ struct GitCommandNameTests {
     )
   }
 
+  @Test func aGrepPatternStartingWithAHyphenIsNotNamedAsAFlag() {
+    #expect(
+      GitCommandName.of(["grep", "-n", "-e", "-foo", "--", "src"]) == "git grep -n -e"
+    )
+  }
+
   @Test func flagsAfterTheSeparatorAndRepeatsAreNotNamedAgain() {
     #expect(
       GitCommandName.of(["log", "-z", "--format=%H", "--format=%s", "--", "-file"])

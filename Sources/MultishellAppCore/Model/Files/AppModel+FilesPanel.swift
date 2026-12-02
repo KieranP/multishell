@@ -61,11 +61,12 @@ extension AppModel {
     } else {
       setFilesPanelMode(mode)
       setShowsFilesPanel(true)
+      if mode == .search, let id = filesPanelWorktree?.id { textSearchFieldRequests.insert(id) }
     }
   }
 
-  /// The rows' fit, measured only where asked: a services' page wraps its text
-  /// rather than cut it, so a double-click on the edge puts it back to its first width.
+  /// The rows' fit, measured only where asked. Other pages wrap their text or, as
+  /// Search, cut it, so a double-click on the edge puts them back to their first width.
   public func filesPanelWidthOnDoubleClick(fittingRows rowsWidth: () -> Double) -> Double {
     shownFilesPanelMode.listsFiles ? rowsWidth() : FilesPanelWidth.initial
   }
@@ -146,7 +147,7 @@ extension AppModel {
         state.collapsedChangesFolders.insert(path)
       }
 
-    case .ciRuns, .pullRequest, .review:
+    case .ciRuns, .pullRequest, .review, .search:
       return
     }
     filesPanelStates[id] = state

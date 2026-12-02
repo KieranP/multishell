@@ -794,4 +794,21 @@ struct AppModelFindTests {
   private func focusedPane(of worktree: Worktree, in harness: Harness) -> TerminalSession.ID {
     harness.model.workspace.activeTab(in: worktree.id)!.focusedSessionID
   }
+
+  @Test func closingTheBarDropsTheMatchAProjectSearchAskedItToSelect() async throws {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    let main = try harness.showSearchPage()
+    try harness.write("needle\n", to: "a.txt", in: main)
+    try await harness.search(TextSearchQuery(text: "needle"), in: main)
+    await harness.model.openTextSearchHit(
+      TextSearchHitID(path: "a.txt", line: 1),
+      in: main.id,
+    )
+    let tab = try #require(harness.model.workspace.fileTabs.first)
+
+    harness.model.closeFind(in: tab.id)
+
+    #expect(harness.model.fileFindMatchRequests[tab.id] == nil)
+  }
 }

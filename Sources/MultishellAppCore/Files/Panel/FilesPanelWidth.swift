@@ -3,11 +3,11 @@ import MultishellCore
 /// How wide the Files panel may be dragged in a detail area of a given width,
 /// from its left edge.
 public enum FilesPanelWidth {
-  /// The header's five page glyphs and its toggle take 212 pt; narrower, it
+  /// The header's six page glyphs and its toggle take 242 pt; narrower, it
   /// spills over the panel's edge and hides the handle.
-  static let minimum = 220.0
+  static let minimum = 250.0
   /// Where a machine that has never moved the edge starts, and where a
-  /// double-click on a services' page puts it back.
+  /// double-click on a page that lists no files puts it back.
   public static let initial = 280.0
 
   /// Half the detail area at most, so a narrower window never leaves the tabs

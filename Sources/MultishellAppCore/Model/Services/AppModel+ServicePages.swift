@@ -9,7 +9,7 @@ extension AppModel {
     switch workspace.filesPanelMode {
     case .ciRuns: showsCIPanelPage ? .ciRuns : .files
     case .pullRequest: showsPullRequestPanelPage ? .pullRequest : .files
-    case .files, .changes, .review: workspace.filesPanelMode
+    case .files, .changes, .review, .search: workspace.filesPanelMode
     }
   }
 
@@ -143,7 +143,7 @@ extension AppModel {
         checksReadProblem(of: pullRequest, in: worktree)
       }
 
-    case .files, .changes, .review:
+    case .files, .changes, .review, .search:
       return nil
     }
   }

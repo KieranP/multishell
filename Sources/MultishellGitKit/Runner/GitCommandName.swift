@@ -13,6 +13,10 @@ enum GitCommandName {
     "worktree", "remote", "stash", "submodule", "notes", "sparse-checkout", "bisect",
   ]
 
+  /// A subcommand's options whose value is the next argument; grep's pattern may
+  /// start with `-`, and is the user's text besides.
+  private static let subcommandOptionsTakingAValue: [String: Set<String>] = ["grep": ["-e"]]
+
   private static let program = "git"
 
   static func of(_ arguments: [String]) -> String {
@@ -28,10 +32,14 @@ enum GitCommandName {
       words.append(action)
       rest = rest.dropFirst()
     }
-    let flags = rest.prefix { $0 != "--" }
-      .filter { $0.hasPrefix("-") }
-      .map { String($0.prefix { $0 != "=" }) }
-      .uniqued(by: \.self)
-    return (words + flags).joined(separator: " ")
+    let takingAValue = subcommandOptionsTakingAValue[subcommand] ?? []
+    var options = rest.prefix { $0 != "--" }
+    var flags: [String] = []
+    while let option = options.popFirst() {
+      guard option.hasPrefix("-") else { continue }
+      flags.append(String(option.prefix { $0 != "=" }))
+      if takingAValue.contains(option) { options = options.dropFirst() }
+    }
+    return (words + flags.uniqued(by: \.self)).joined(separator: " ")
   }
 }
