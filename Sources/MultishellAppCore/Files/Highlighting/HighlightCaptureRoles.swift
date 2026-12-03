@@ -1,8 +1,9 @@
 /// A grammar's capture names put into roles, by first component but for the
 /// exceptions, some of which vary by grammar: `constructor` is Swift's `init`.
 public enum HighlightCaptureRoles {
-  /// Marks for other tools, a spell checker's, that colour nothing.
-  private static let notHighlights: Set<String> = ["spell"]
+  /// Marks that colour nothing: a spell checker's, and a parse error, whose plain span would
+  /// clear the colours of everything inside it.
+  private static let notHighlights: Set<String> = ["error", "spell"]
 
   /// Names whose first component misleads: `variable.builtin` is `self`, `text.title` a
   /// heading, `character.special` Swift's `_`, `type.qualifier` Svelte's `{@const}` and SQL's `LOCAL`.
@@ -11,14 +12,17 @@ public enum HighlightCaptureRoles {
     "type.qualifier": .keyword,
     "text.uri": .string, "constructor": .type,
     "text.literal": .string, "text.reference": .function, "string.special.key": .plain,
+    "diff.plus": .added, "diff.minus": .removed, "diff.delta": .changed,
   ]
 
-  /// Read first: Swift's `constructor` is `init`, HTML's and Svelte's `constant` the doctype,
-  /// and CSS's `property` a property or selector name where elsewhere it is a field.
+  /// Read first: HTML's and Svelte's `constant` is the doctype, Fish's and Dockerfile's a
+  /// variable; CSS's `property` a property or selector name, and XML's an attribute name.
   private static let exceptionsByLanguage: [HighlightLanguage: [String: HighlightRole]] = [
     .swift: ["constructor": .keyword],
     .html: ["constant": .keyword], .svelte: ["constant": .keyword],
     .css: ["property": .attribute], .scss: ["property": .attribute],
+    .xml: ["property": .attribute, "markup.link": .string], .fish: ["constant": .plain],
+    .dockerfile: ["constant": .plain],
   ]
 
   /// Kotlin's, SQL's and Make's queries still use the older names:

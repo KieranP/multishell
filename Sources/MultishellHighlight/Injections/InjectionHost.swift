@@ -13,8 +13,11 @@ enum InjectionHost {
     case .markdown: self = .markdown
     case .svelte: self = .markup(.svelte)
 
-    case .bash, .c, .cpp, .cSharp, .css, .golang, .java, .javaScript, .json, .kotlin, .makefile,
-      .php, .python, .ruby, .rust, .scss, .sql, .swift, .toml, .tsx, .typeScript, .yaml, .zig:
+    case .bash, .c, .cpp, .cSharp, .css, .diff, .dockerfile, .fish, .gitAttributes, .gitConfig,
+      .gitIgnore,
+      .golang, .hcl, .ini, .java, .javaScript, .json, .json5, .kotlin, .makefile, .php, .python,
+      .ruby,
+      .rust, .scss, .sql, .swift, .toml, .tsx, .typeScript, .xml, .yaml, .zig:
       return nil
     }
   }

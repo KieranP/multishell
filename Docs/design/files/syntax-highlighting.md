@@ -20,8 +20,9 @@ bottom.
   theme recolours highlighting without knowing the grammars. `spell` is a spell
   checker's mark and colours nothing, and `constructor` is Swift's `init` but a
   class name elsewhere. CSS's `property` is a property or selector name and
-  colours as an attribute; elsewhere it is a field and stays plain, as a
-  variable does, SCSS's `$a` included.
+  colours as an attribute, as XML's, an attribute name, does; elsewhere it is a
+  field and stays plain, as a variable does, SCSS's `$a` included. Fish's and
+  Dockerfile's `constant` is a variable, plain as Bash's `$name` is.
 - **The later pattern wins where one range carries several captures**, which is
   how the queries are written but for a few of CSS's and SCSS's. A query of ours
   read after theirs restates those: a custom property is a variable where
@@ -29,10 +30,9 @@ bottom.
   colours Svelte's `{:else if}`, which the grammar lexes as one token that the
   shipped query's `"else"` and `"if"` miss.
 - **Each grammar is its own Swift package, fetched as its pinned commit's
-  archive; its query ships in that package's resource bundle.** CSS's,
-  JavaScript's, Python's and YAML's packages build without their scanners, so
-  those four scanners, with what they include, are copied under
-  `ThirdParty/tree-sitter/`.
+  archive; its query ships in that package's resource bundle.** Where a package
+  builds without its scanner or the repository ships none, a patch of ours in
+  `ThirdParty/tree-sitter-patches/` is applied to the archive.
 - **The maintained repository over the most-starred one**, for YAML, TOML, Zig,
   Make, Svelte and SCSS, whose originals are archived or years stale.
 - **A `<script>` or `<style>` body and a Svelte `{…}` expression are parsed in
@@ -182,8 +182,35 @@ bottom.
   `<?…?>` and `<![CDATA[…]]>` as tags. Only the block grammar is parsed, so HTML
   within a paragraph, `Run <kbd>make</kbd>`, and inline code stay Markdown's.
 - **A language is picked by extension, then by name where the extension says
-  nothing, then by shebang.** The shebang is the file on disk's, which a unified
-  diff lists after `HEAD`'s first line.
+  nothing, then by a name's start, then by shebang.** A start covers a variant
+  after a dot, `.env.local`. A Dockerfile's start wins over the extension,
+  `Dockerfile.go` being a Dockerfile for Go, unless the extension names an
+  ignore file, as `Dockerfile.dockerignore` does. A `.env` file is read as Bash,
+  whose grammar parses `KEY=value` lines as assignments. The shebang is the file
+  on disk's, which a unified diff lists after `HEAD`'s first line.
+- **A diff file's added and removed lines take the colours a file tab marks them
+  with**, `file.added` and `file.removed`, and a context diff's `!` lines the
+  git badge's `git.changed`, so no theme needs a new key.
+- **A `git format-patch` email's head is blanked up to its first `diff --git`
+  line, and its signature from the `-- ` line or an `--attach` part's closing
+  `--------------<version>--`, before parsing**: the grammar reads a message's
+  `- item` and those lines as removed lines. A `-- ` followed by a hunk line, an
+  empty line, a `diff --git` line, the next email's `From ` or the end is a
+  removed `- ` line and kept. Blanking keeps every range, and only a file
+  opening with `From ` and holding a `diff --git` line is touched, or opening
+  with git's own fixed-date `From` line as a cover letter does, so a plain
+  `diff -u` file's top-level lines stay as they are.
+- **A patch's description above its first file is blanked where a line starts
+  with a hunk's mark**, so a quilt patch's or a mail client's `- item` and `---`
+  rule are not removed lines. Its first file is a `diff -` line or a pair of
+  file lines; a diff with neither, all hunk lines, is given unchanged.
+- **A JSON5 key is a string, quoted or not**, as JSON's keys are; the shipped
+  query colours an unquoted one as a constant. A `.jsonc` file is JSON, whose
+  grammar reads comments and recovers from a trailing comma as a small error
+  node, which no query colours.
+- **An `@error` capture colours nothing**: XML's query marks every `ERROR` node,
+  and as a plain span it cleared all colours inside it, the whole file where a
+  tag was left open.
 - **An interpolation's `@embedded` or `@none` is a hole, not a span.** In
   pattern order its plain span erased the code's own colours inside a template
   literal, an f-string or `"$(date)"`; it is cut out of the spans around it.
@@ -198,47 +225,5 @@ bottom.
 
 ## Reviewed and left as is
 
-Raised by reviews and settled; a review need not raise these again.
-
-- **A fence closed where CommonMark would not.** The Markdown grammar closes a
-  fence on a closer indented four spaces, and on an unquoted line of `>` and a
-  fence. The injection follows the grammar so the code's colours and Markdown's
-  agree; rules of our own over its last line were tried and dropped.
-- **A fence indented one to three spaces keeping that indent in its code.**
-  CommonMark strips it; tried with Python, `def` and `return` still colour.
-- **Quote markers re-coloured from the host's own spans.** Those spans are the
-  markers' nodes exactly, and the filter runs only where a fence or HTML block
-  is quoted or in a list, a blank line's empty marker dropped. Leaving the
-  markers out of the plain span and the injected spans would split both around
-  every marker.
-- **Every GitHub alias.** The common names are listed; rarer ones such as
-  `shell-script` or `xhtml` are not.
-- **A private helper in `HighlightInjections.swift`.** A private function stays
-  in its type's file, as `body(of:)` does; a helper type gets its own.
-- **`lineFeed` kept in `SyntaxHighlighter` rather than `ASCIIUnits`.**
-  `ASCIIUnits` holds the units more than one scanner compares; this has one
-  reader.
-- **Fences filtered by kept ranges in `HighlightInjections.find` as well as in
-  `SyntaxHighlighter`.** `find` returns only the injections that may reach a
-  kept range, which FencedCodeBlockTests holds it to; the highlighter's filter
-  covers every injection, the combined HTML one included.
-- **A heading-tag block ending where the grammar ends its paragraph.**
-  CommonMark runs `<h1 a>T</h1>` on to the next blank line, so a `# Next` or
-  `---` straight under it is HTML; here it keeps Markdown's colour. Matching it
-  means changing `iswalpha` to accept digits in the name loop of the Markdown
-  scanner's HTML block start, which our pin and upstream main share: one line,
-  but a patch to carry on every grammar bump, so it was not made.
-- **A quoted or listed HTML block followed by a blank line and more of the quote
-  or item left plain.** Markdown's grammar parses it as an error, not an
-  `html_block`; reading it would mean patching the grammar.
-- **`"makefile"` in both `byCodeFenceName` and `byFileName`.** `byFileName`
-  matches a file's name in its own case; a fence's name is folded, so reading it
-  there would take `.bashrc` or `brewfile` as fence names by accident.
-
-### Asked both ways
-
-- **One tuple type for a paragraph's range and markers and an HTML block's**:
-  round 7 of the Markdown HTML review asked for `HTMLBlocks.Block` in place of a
-  same-shaped `ParagraphLines`; round 9 asked for them apart again. Kept as one,
-  since both are a range and the markers blanked in it, and named the function
-  that builds the paragraph's `rangeAndMarkers(of:)`.
+Review findings settled without a change, and why, are in
+[syntax-highlighting-reviewed.md](syntax-highlighting-reviewed.md).

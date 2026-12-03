@@ -25,6 +25,10 @@ struct HighlightCaptureRolesTests {
       "a spell checker's mark",
     )
     #expect(
+      HighlightCaptureRoles.role(forCapture: "error", in: .xml) == nil,
+      "a parse error, whose plain span would clear the colours inside it",
+    )
+    #expect(
       HighlightCaptureRoles.role(forCapture: "constructor", in: .python) == .type,
       "a class name",
     )
@@ -37,9 +41,10 @@ struct HighlightCaptureRolesTests {
     )
   }
 
-  @Test func aCSSPropertyIsAnAttributeWhereAJavaScriptOneStaysPlain() {
+  @Test func aCSSOrXMLPropertyIsAnAttributeWhereAJavaScriptOneStaysPlain() {
     #expect(HighlightCaptureRoles.role(forCapture: "property", in: .css) == .attribute)
     #expect(HighlightCaptureRoles.role(forCapture: "property", in: .scss) == .attribute)
+    #expect(HighlightCaptureRoles.role(forCapture: "property", in: .xml) == .attribute)
     #expect(HighlightCaptureRoles.role(forCapture: "property", in: .javaScript) == .plain)
   }
 
@@ -50,5 +55,15 @@ struct HighlightCaptureRolesTests {
   ])
   func theOlderNamesSomeGrammarsUseTakeTheirRoles(capture: String, role: HighlightRole) {
     #expect(HighlightCaptureRoles.role(forCapture: capture, in: .kotlin) == role)
+  }
+
+  @Test func aDiffsAddedRemovedAndChangedLinesTakeTheirOwnRoles() {
+    #expect(HighlightCaptureRoles.role(forCapture: "diff.plus", in: .diff) == .added)
+    #expect(HighlightCaptureRoles.role(forCapture: "diff.minus", in: .diff) == .removed)
+    #expect(HighlightCaptureRoles.role(forCapture: "diff.delta", in: .diff) == .changed)
+  }
+
+  @Test func anXMLMarkupLinkCaptureIsAString() {
+    #expect(HighlightCaptureRoles.role(forCapture: "markup.link", in: .xml) == .string)
   }
 }

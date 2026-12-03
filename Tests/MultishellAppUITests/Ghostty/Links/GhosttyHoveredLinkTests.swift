@@ -106,6 +106,9 @@ struct GhosttyHoveredLinkTests {
   @Test func memberAccessInCodeIsNoFileName() {
     #expect(!isLink("self.window", in: "    self.window = nil"))
     #expect(!isLink("user.id", in: "  let id = user.id"))
+    #expect(!isLink("process.env", in: "console.log(process.env)"))
+    #expect(!isLink(".ignore", in: "    handler.policy = .ignore"))
+    #expect(!isLink("dockerfile.Parse", in: "  ast, err := dockerfile.Parse(r)"))
   }
 
   @Test func aBareFileNamesLineNumberIsLeftOffSoTheClickedLinkRuleTakesIt() {

@@ -6,11 +6,20 @@ import TreeSitterC
 import TreeSitterCPP
 import TreeSitterCSS
 import TreeSitterCSharp
+import TreeSitterDiff
+import TreeSitterDockerfile
+import TreeSitterFish
+import TreeSitterGitAttributes
+import TreeSitterGitConfig
+import TreeSitterGitIgnore
 import TreeSitterGo
+import TreeSitterHCL
 import TreeSitterHTML
+import TreeSitterIni
 import TreeSitterJSON
 import TreeSitterJava
 import TreeSitterJavaScript
+import TreeSitterJson5
 import TreeSitterKotlin
 import TreeSitterMake
 import TreeSitterMarkdown
@@ -25,6 +34,7 @@ import TreeSitterSwift
 import TreeSitterTOML
 import TreeSitterTSX
 import TreeSitterTypeScript
+import TreeSitterXML
 import TreeSitterYAML
 import TreeSitterZig
 import os
@@ -85,7 +95,7 @@ enum HighlightGrammars {
   )
   private static let javaScriptLocals = QueryFile.locals(in: "TreeSitterJavaScript")
 
-  /// A table rather than a switch, 26 cases being past the lint's complexity;
+  /// A table rather than a switch, 36 cases being past the lint's complexity;
   /// `everyGrammarCompilesWithItsQuery` checks every language has an entry.
   private static let sources: [HighlightLanguage: GrammarSource] = [
     .bash: GrammarSource({ tree_sitter_bash() }, [.highlights(in: "TreeSitterBash")]),
@@ -93,8 +103,25 @@ enum HighlightGrammars {
     .cpp: GrammarSource({ tree_sitter_cpp() }, [c, .highlights(in: "TreeSitterCPP")]),
     .cSharp: GrammarSource({ tree_sitter_c_sharp() }, [.highlights(in: "TreeSitterCSharp")]),
     .css: GrammarSource({ tree_sitter_css() }, [css]),
+    .diff: GrammarSource({ tree_sitter_diff() }, [.highlights(in: "TreeSitterDiff")]),
+    .dockerfile: GrammarSource(
+      { tree_sitter_dockerfile() },
+      [.highlights(in: "TreeSitterDockerfile")],
+    ),
+    .fish: GrammarSource({ tree_sitter_fish() }, [.highlights(in: "TreeSitterFish")]),
+    .gitAttributes: GrammarSource(
+      { tree_sitter_gitattributes() },
+      [.highlights(in: "TreeSitterGitAttributes")],
+    ),
+    .gitConfig: GrammarSource(
+      { tree_sitter_git_config() },
+      [.highlights(in: "TreeSitterGitConfig")],
+    ),
+    .gitIgnore: GrammarSource({ tree_sitter_gitignore() }, [ours("gitignore.scm")]),
     .golang: GrammarSource({ tree_sitter_go() }, [.highlights(in: "TreeSitterGo")]),
+    .hcl: GrammarSource({ tree_sitter_hcl() }, [ours("hcl.scm")]),
     .html: GrammarSource({ tree_sitter_html() }, [html]),
+    .ini: GrammarSource({ tree_sitter_ini() }, [.highlights(in: "TreeSitterIni")]),
     .java: GrammarSource({ tree_sitter_java() }, [.highlights(in: "TreeSitterJava")]),
     .javaScript: GrammarSource(
       { tree_sitter_javascript() },
@@ -102,6 +129,7 @@ enum HighlightGrammars {
       locals: [javaScriptLocals],
     ),
     .json: GrammarSource({ tree_sitter_json() }, [.highlights(in: "TreeSitterJSON")]),
+    .json5: GrammarSource({ tree_sitter_json5() }, [.highlights(in: "TreeSitterJson5")]),
     .kotlin: GrammarSource({ tree_sitter_kotlin() }, [.highlights(in: "TreeSitterKotlin")]),
     .makefile: GrammarSource({ tree_sitter_make() }, [.highlights(in: "TreeSitterMake")]),
     .markdown: GrammarSource({ tree_sitter_markdown() }, [.highlights(in: "TreeSitterMarkdown")]),
@@ -128,6 +156,10 @@ enum HighlightGrammars {
       [javaScript, .highlights(in: "TreeSitterTypeScript")],
       locals: [javaScriptLocals],
     ),
+    .xml: GrammarSource(
+      { tree_sitter_xml() },
+      [.highlights(in: "TreeSitterXML", name: "xml/highlights.scm")],
+    ),
     .yaml: GrammarSource({ tree_sitter_yaml() }, [.highlights(in: "TreeSitterYAML")]),
     .zig: GrammarSource({ tree_sitter_zig() }, [.highlights(in: "TreeSitterZig")]),
   ]
@@ -148,6 +180,11 @@ enum HighlightGrammars {
       rolesFor: language,
       localNames: locals.isEmpty ? nil : try LocalNamesQuery(source: locals, language: compiled),
     )
+  }
+
+  /// Highlights of ours, for a grammar that ships none.
+  private static func ours(_ name: String) -> QueryFile {
+    .highlights(in: "multishell", target: "MultishellHighlight", name: name)
   }
 
   private static func text(of file: QueryFile) throws -> String {

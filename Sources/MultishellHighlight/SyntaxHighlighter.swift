@@ -8,9 +8,6 @@ import Synchronization
 final class SyntaxHighlighter: Sendable {
   static let shared = SyntaxHighlighter()
 
-  /// A unit, as `Character` reads `\r\n` as one that is not `\n`.
-  private static let lineFeed = UInt16(UInt8(ascii: "\n"))
-
   private let slots = Mutex<[HighlightLanguage: CompiledGrammarSlot]>([:])
   private let compile: GrammarCompiler
 
@@ -22,8 +19,10 @@ final class SyntaxHighlighter: Sendable {
     switch language {
     case .svelte: SvelteGrammarInput.text(from: text)
 
+    case .diff: PatchDescriptionGrammarInput.text(from: FormatPatchGrammarInput.text(from: text))
+
     // Markdown's grammar, unlike CommonMark, closes no fence on a last line without a newline.
-    case .markdown where text.utf16.last != lineFeed: text + "\n"
+    case .markdown where text.utf16.last != ASCIIUnits.lineFeed: text + "\n"
 
     default: text
     }
