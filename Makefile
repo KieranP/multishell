@@ -22,7 +22,7 @@ else
 SWIFT_TEST = swift test --skip-build
 endif
 
-.PHONY: libghostty grammars build release test theme-audit compile-app lint format require-prettier install run clean signing-identity
+.PHONY: libghostty grammars build release test test-timings theme-audit compile-app lint format require-prettier install run clean signing-identity
 
 ## Once per machine: the certificate that keeps the app's privacy permissions.
 signing-identity:
@@ -49,6 +49,16 @@ release: libghostty grammars
 test: libghostty grammars
 	swift build --build-tests
 	$(LOCK) Scripts/one-test-per-core.sh $(SWIFT_TEST)
+
+## Time every test suite into Tests/suite-timings.tsv, which CI splits its test
+## runners by. Serial, so a test's time is its own; continuous-integration.md.
+test-timings: libghostty grammars
+	swift build --build-tests
+	rm -rf .build/test-timings
+	mkdir -p .build/test-timings
+	$(LOCK) $(SWIFT_TEST) --no-parallel --xunit-output .build/test-timings/results.xml
+	Scripts/suite-timings.sh .build/test-timings/*.xml > .build/test-timings/suite-timings.tsv
+	mv .build/test-timings/suite-timings.tsv Tests/suite-timings.tsv
 
 ## Draw the window in an all-white and an all-black theme and fail on any part the
 ## theme does not reach. Left out of `test`; why in Docs/design/appearance/themes.md.

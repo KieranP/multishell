@@ -29,10 +29,30 @@
   pull requests saving theirs had the repository at 8.9 of its 10 GB, where
   GitHub evicts the least recently used, libghostty's included. setup-zig caches
   nothing for the same reason.
-- **CI's test step is bound by the runner's three cores**, so the targets run
-  one after another, as Swift Build runs them. AppCore beside the rest as two
-  `swift test` processes took 3m48s against 3m52s, AppCore's own run going from
-  99 s to 193 s; one process per target took 8m22s, each loading every bundle.
+- **Within one runner the test step is bound by its three cores**, so the
+  targets run one after another, as Swift Build runs them. AppCore beside the
+  rest as two `swift test` processes took 3m48s against 3m52s, AppCore's own run
+  going from 99 s to 193 s; one process per target took 8m22s, each loading
+  every bundle.
+- **So the tests split across three runners instead**, by suite and by time. On
+  one runner they took 7m35s, AppCore alone 186 s of it, so a split by target
+  could never beat AppCore. A suite's tests stay on one runner, and the largest
+  suite took 33 s serially, so suites are fine enough to balance by.
+- **`make test-timings` rewrites the timings**, run by hand when the split
+  drifts; CI prints each shard's timed seconds. It runs the tests serially: run
+  in parallel, a main-actor test's time counts its wait behind the others, and
+  AppUI summed to 9,303 s against 31 s of wall time. Serial times are this
+  Mac's, not the runner's; only their proportions matter.
+- **Each shard builds the package itself**, which costs nothing on a public
+  repository but takes three of an account's five concurrent macOS jobs, lint a
+  fourth. No job builds libghostty or fetches the grammars for them first: warm,
+  a shard restores each in 3 s, while such a job's runner start, checkout, Zig
+  and keys would hold every shard back; it would save work only on libghostty's
+  cache miss, and the grammars are 312 MB to hand over.
+- **A matrix job reports as `test 1 of 3` and so on**, while main's ruleset
+  requires `test`, so a job of that name passes only when every shard did. It
+  runs on `always()`: on a cancelled run, `!cancelled()` would skip it, and a
+  skipped required check passes.
 - **The manifests' cache is `.build`'s own** (`--manifest-cache local`), so the
   restored build carries it; SwiftPM's shared one sits outside the cache.
 - **A CI step that writes a script's output to `$GITHUB_OUTPUT` assigns it to a
