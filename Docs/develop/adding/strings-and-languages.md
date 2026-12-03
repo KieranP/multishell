@@ -28,9 +28,15 @@ the code itself.
   SHA-256; in `Package.swift` its `.package(path:)` and its product in
   MultishellHighlight's dependencies (dependencies.md); its entry in
   `HighlightGrammars.sources`; and its notice and licence text.
-- **Where the package drops its scanner**, the scanner and what it includes are
-  copied under `ThirdParty/tree-sitter/`, with a README naming the tag and
-  commit, and listed in `TreeSitterScanners`' `sources`.
+- **Where the package drops its scanner or has no Swift package**, a patch named
+  for its identity in `ThirdParty/tree-sitter-patches/` builds the scanner, as
+  CSS's does, or adds a `Package.swift` and the header Swift imports, as Git
+  config's does. Where it has no highlights query either, ours goes in
+  MultishellHighlight's `Resources/queries`, read through
+  `HighlightGrammars.ours`.
+- **A file name or extension a language is picked by also makes the bare word a
+  terminal link**, so a common word stays out of `byFileName` and a common
+  member name out of `byExtension`: with `env` there, `process.env` linked.
 - **A capture name whose first component misleads** goes in
   `HighlightCaptureRoles`, under `exceptionsByLanguage` where only this grammar
   means it so.

@@ -1,0 +1,44 @@
+Add a Swift package, which the repository does not ship.
+
+The library and the header Swift imports, as tree-sitter's own template lays
+them out; see Docs/develop/dependencies.md.
+
+Cut as a `git diff` against the tree-sitter-git-config pin in Scripts/fetch-grammars.sh.
+
+diff --git a/Package.swift b/Package.swift
+new file mode 100644
+index 0000000..69b7607
+--- /dev/null
++++ b/Package.swift
+@@ -0,0 +1,17 @@
++// swift-tools-version:5.3
++import PackageDescription
++
++let package = Package(
++  name: "TreeSitterGitConfig",
++  products: [.library(name: "TreeSitterGitConfig", targets: ["TreeSitterGitConfig"])],
++  targets: [
++    .target(
++      name: "TreeSitterGitConfig",
++      path: ".",
++      sources: ["src/parser.c"],
++      resources: [.copy("queries")],
++      publicHeadersPath: "bindings/swift",
++      cSettings: [.headerSearchPath("src")]
++    )
++  ]
++)
+diff --git a/bindings/swift/TreeSitterGitConfig/git_config.h b/bindings/swift/TreeSitterGitConfig/git_config.h
+new file mode 100644
+index 0000000..ae992a1
+--- /dev/null
++++ b/bindings/swift/TreeSitterGitConfig/git_config.h
+@@ -0,0 +1,8 @@
++#ifndef TREE_SITTER_GIT_CONFIG_H_
++#define TREE_SITTER_GIT_CONFIG_H_
++
++typedef struct TSLanguage TSLanguage;
++
++const TSLanguage *tree_sitter_git_config(void);
++
++#endif

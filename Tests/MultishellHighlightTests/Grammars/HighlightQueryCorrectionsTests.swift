@@ -32,4 +32,45 @@ struct HighlightQueryCorrectionsTests {
 
     #expect(HighlightProbe.role(of: "color", in: text, language: .css) == .attribute)
   }
+
+  @Test func aDiffsAddedAndRemovedLinesTakeTheirRolesSignIncluded() {
+    let text = "-old line\n+new line\n"
+    let spans = HighlightProbe.spans(in: text, language: .diff)
+
+    #expect(HighlightProbe.role(of: "-old line", in: text, spans: spans) == .removed)
+    #expect(HighlightProbe.role(of: "+new line", in: text, spans: spans) == .added)
+    #expect(HighlightProbe.role(of: "-", in: text, spans: spans) == .removed)
+    #expect(HighlightProbe.role(of: "+", in: text, spans: spans) == .added)
+  }
+
+  @Test func aDiffsFileHeaderSignsTakeTheRemovedAndAddedRoles() {
+    let text = "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new\n"
+    let spans = HighlightProbe.spans(in: text, language: .diff)
+
+    #expect(HighlightProbe.role(of: "---", in: text, spans: spans) == .removed)
+    #expect(HighlightProbe.role(of: "+++", in: text, spans: spans) == .added)
+  }
+
+  @Test func anINIValueIsAStringAndALastLineWithoutANewlineStillColours() {
+    let text = "[core]\nname = x\n# note\nlast = y"
+    let spans = HighlightProbe.spans(in: text, language: .ini)
+
+    #expect(HighlightProbe.role(of: "core", in: text, spans: spans) == .type)
+    #expect(HighlightProbe.role(of: "x", in: text, spans: spans) == .string)
+    #expect(HighlightProbe.role(of: "# note", in: text, spans: spans) == .comment)
+    #expect(HighlightProbe.role(of: "y", in: text, spans: spans) == .string)
+  }
+
+  @Test func aJSON5KeyIsAStringQuotedOrNotAndItsCommentsAndTrailingCommaParse() {
+    let text =
+      "{\n  // c\n  bare: 'x',\n  \"quoted\": Infinity,\n  n: { m: null, },\n  last: 1,\n}\n"
+    let spans = HighlightProbe.spans(in: text, language: .json5)
+
+    #expect(HighlightProbe.role(of: "// c", in: text, spans: spans) == .comment)
+    #expect(HighlightProbe.role(of: "bare", in: text, spans: spans) == .string)
+    #expect(HighlightProbe.role(of: "\"quoted\"", in: text, spans: spans) == .string)
+    #expect(HighlightProbe.role(of: "'x'", in: text, spans: spans) == .string)
+    #expect(HighlightProbe.role(of: "null", in: text, spans: spans) == .number)
+    #expect(HighlightProbe.role(of: "last", in: text, spans: spans) == .string)
+  }
 }

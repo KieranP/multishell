@@ -40,8 +40,8 @@
   keeps its cache and packages in the submodule's `.zig-cache/` and `zig-pkg/`.
   A bare `swift build` needs `make libghostty` first.
 - **And fetches the tree-sitter grammars**: about 2 s cold, nothing while the
-  pins are unchanged. A bare `swift build` needs `make grammars` first
-  (dependencies.md).
+  pins and their patches are unchanged. A bare `swift build` needs
+  `make grammars` first (dependencies.md).
 - **The Info.plist template's substitution is bash's own**, so a value may hold
   a newline or an ampersand unescaped. The replacement is quoted because bash
   5.2 and later read an unquoted `&` as the placeholder, and the assignment is

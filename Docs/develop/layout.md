@@ -16,8 +16,6 @@
   views, the engine host, the Mac platform port and its own words.
 - **MultishellHighlight is a file tab's colouring**, a target of its own to keep
   the grammars out of the five libraries (Layering rules).
-  **TreeSitterScanners** compiles the four scanners copied under
-  `ThirdParty/tree-sitter/` and gives Swift nothing (dependencies.md).
 - **WorktreeGit and WorktreeCoordinator sit at GitKit's root** with their
   extensions under each concern, since ten concerns extend them and none owns
   them.

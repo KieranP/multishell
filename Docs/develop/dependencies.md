@@ -136,38 +136,42 @@
   whole history and has no shallow clone, and most grammar repositories commit
   every regenerated `parser.c`, so the clones came to 1.7 GB, Ruby's 367 MB and
   Kotlin's 303 MB, and took 8.6 minutes of a 13-minute CI build, Kotlin's alone
-  334 s (2026-10-22). The 25 archives are 0.04 to 3.8 MB and arrive in about 2
+  334 s (2026-10-22). The 35 archives are 0.02 to 3.8 MB and arrive in about 2
   s.
 - **A bump is the grammar's row in the script**: its tag, the commit, and the
   SHA-256 of `https://codeload.github.com/<owner>/<repo>/tar.gz/<commit>`.
   GitHub has kept these archives byte-stable since 2023, and Homebrew pins them
   the same way. If one ever changes, the fetch stops and prints both sums rather
-  than building from it. An archive leaves out git submodules: of the 25 only
-  YAML has one, its test suite, which the build never reads; otherwise each
-  archive matched its git checkout file for file (2026-10-22).
+  than building from it. An archive leaves out git submodules, which only
+  YAML's, Fish's, Git attributes' and Git ignore's have, each a test suite,
+  example or template the build never reads. The 21 archives still at their
+  2026-10-22 pins matched their git checkouts file for file that day.
 - **The grammars' own SwiftTreeSitter dependencies are never fetched**: they
   feed only each package's test target.
-- **CSS's, JavaScript's, Python's and YAML's scanners are copied under
-  `ThirdParty/tree-sitter/`**, into one `TreeSitterScanners` target: their
-  packages test for `src/scanner.c` against the build's working directory, so as
-  a dependency they build without it and fail to link. Only the scanner, the
-  headers beside it and the licence are copied, 175 KB against about 8.5 MB for
-  the whole grammars. Not every header is included: CSS's and JavaScript's
-  scanners take only `parser.h`, the folder kept whole so a bump is a copy. Each
-  folder names its tag and commit, which must match the package's pin, and the
-  open fixes
+- **Our changes to a grammar are a patch in `ThirdParty/tree-sitter-patches/`**,
+  named for its package identity and applied to the extracted archive before the
+  stamp is written, as Ghostty's patches are to its submodule. The stamp holds
+  the patch's SHA-256 beside the archive's, so editing a patch fetches the
+  grammar again. A patch that no longer applies stops the fetch; a bump cuts it
+  again as a `git diff` against the new pin, in a scratch `git init` of the
+  archive.
+- **CSS's, JavaScript's, Python's and YAML's patches build their scanners**:
+  their manifests test for `src/scanner.c` against the build's working
+  directory, so as a dependency they build without it and fail to link. The open
+  fixes
   ([javascript#383](https://github.com/tree-sitter/tree-sitter-javascript/pull/383),
   [yaml#46](https://github.com/tree-sitter-grammars/tree-sitter-yaml/pull/46))
-  would let a folder go. tree-sitter's own template already tests against
+  would let a patch go; tree-sitter's own template already tests against
   `Context.packageDirectory`.
-- **The scanner target fails its build on a warning**, `treatAllWarnings`
-  reaching clang as `-Werror`, the manifest's settings loop not reaching a C
-  target; the Python and YAML scanners narrow a `size_t` length to `uint32_t`,
-  so the target disables that warning alone.
+- **Fish's, Git config's, Git ignore's and Git attributes' patches add a Swift
+  package**, which their repositories do not ship: a `Package.swift` and the
+  header Swift imports. Git config's is the-mikedavis's, which Helix and Zed
+  read `.gitmodules` with; it and Git ignore's have no tags and are pinned on
+  `main`.
 - **The grammar packages' warnings show in every build but cannot fail it**: a
   path package's are printed where a remote one's were hidden. Kotlin's, SCSS's,
   Svelte's and Swift's manifests exclude files their repositories lack, and
-  SQL's scanner narrows a `size_t`.
+  Python's, SQL's and YAML's scanners narrow a `size_t`.
 - **The maintained repository, not the most-starred**: the tree-sitter-grammars
   YAML, TOML, Zig, Make, Svelte and SCSS, whose originals are stale or archived;
   Himujjal's Svelte was last pushed in 2024, serenadeai's SCSS in 2022. Kotlin
@@ -191,3 +195,14 @@
 - **Each grammar costs binary size and build time**, Swift's about 4.2 MB, most
   of it parse tables, so the list grows on request; the notices name each with
   the ICU headers the runtime compiles.
+- **HCL's and Git ignore's highlights queries are ours**, in
+  MultishellHighlight's `Resources/queries`, since neither repository ships one.
+  HCL's is read for Terraform too: its dialect grammar differs only in a
+  heredoc's template.
+- **INI's and HCL's licences are Apache-2.0 with no holder named in the text**,
+  so the notices name the author, from `package.json` for INI and the main
+  contributor for HCL, and neither ships a `NOTICE`.
+- **XML's package copies its `queries/xml` folder to its bundle's top**, not
+  under `queries/`, so its query is named `xml/highlights.scm` and
+  `GrammarQueries` also reads a bundle's `Contents/Resources`. The package also
+  builds DTD's grammar, which nothing here reads.

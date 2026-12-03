@@ -243,6 +243,16 @@ struct SyntaxHighlighterTests {
     (.typeScript, "interface A { b: string }", "interface"),
     (.yaml, "a: true", "true"),
     (.zig, "const a = 1;", "const"),
+    (.xml, "<svg width=\"1\"/>", "svg"),
+    (.gitConfig, "[submodule \"a\"]\n\tpath = a\n", "submodule"),
+    (.dockerfile, "FROM alpine\nRUN echo hi\n", "FROM"),
+    (.diff, "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new\n", "new"),
+    (.ini, "[core]\nname = x\n", "core"),
+    (.gitIgnore, "# build output\n/build\n", "output"),
+    (.gitAttributes, "*.png binary\n", "binary"),
+    (.hcl, "resource \"aws_s3_bucket\" \"b\" {\n  count = 1\n}\n", "resource"),
+    (.fish, "function greet\n  echo hi\nend\n", "function"),
+    (.json5, "{a: 1}", "1"),
   ])
   func eachGrammarColoursAWordOfItsLanguage(
     language: HighlightLanguage,
@@ -312,5 +322,204 @@ struct SyntaxHighlighterTests {
 
     #expect(HighlightProbe.role(of: "Regex", in: text, spans: spans) == .function)
     #expect(HighlightProbe.role(of: "toRegex", in: text, spans: spans) == .function)
+  }
+
+  @Test func aGitmodulesSectionNameIsAKeywordAndItsSubsectionAndURLAreStrings() {
+    let text = "[submodule \"vendor/lib\"]\n\tpath = vendor/lib\n\turl = https://x.test/lib.git\n"
+    let spans = HighlightProbe.spans(in: text, language: .gitConfig)
+
+    #expect(HighlightProbe.role(of: "submodule", in: text, spans: spans) == .keyword)
+    #expect(HighlightProbe.role(of: "vendor/lib", in: text, spans: spans) == .string)
+    #expect(HighlightProbe.role(of: "https://x.test/lib.git", in: text, spans: spans) == .string)
+  }
+
+  @Test func anSVGElementIsATagItsAttributeNameAnAttributeAndItsValueAString() {
+    let text = "<?xml version=\"1.0\"?>\n<svg viewBox=\"0 0 8 8\"><path d=\"M0 0\"/></svg>\n"
+    let spans = HighlightProbe.spans(in: text, language: .xml)
+
+    #expect(HighlightProbe.role(of: "path", in: text, spans: spans) == .keyword)
+    #expect(HighlightProbe.role(of: "viewBox", in: text, spans: spans) == .attribute)
+    #expect(HighlightProbe.role(of: "0 0 8 8", in: text, spans: spans) == .string)
+  }
+
+  @Test func aTSConfigsCommentsAreCommentsAndATrailingCommaLeavesTheRestColoured() {
+    let text = """
+      {
+        // strict mode
+        "compilerOptions": { "strict": true, /* on */ "lib": ["dom",], },
+        "include": ["src"],
+      }
+      """
+    let spans = HighlightProbe.spans(in: text, language: .json)
+
+    #expect(HighlightProbe.role(of: "// strict mode", in: text, spans: spans) == .comment)
+    #expect(HighlightProbe.role(of: "/* on */", in: text, spans: spans) == .comment)
+    #expect(HighlightProbe.role(of: "true", in: text, spans: spans) == .number)
+    #expect(HighlightProbe.role(of: "\"include\"", in: text, spans: spans) == .string)
+    #expect(HighlightProbe.role(of: "\"src\"", in: text, spans: spans) == .string)
+  }
+
+  @Test func anHCLBlockTypeIsATypeACallAFunctionAndAnInterpolationKeepsItsColours() {
+    let text = "resource \"a\" \"b\" {\n  name = \"${var.prefix}-x\"\n  size = max(1, 2)\n}\n"
+    let spans = HighlightProbe.spans(in: text, language: .hcl)
+
+    #expect(HighlightProbe.role(of: "resource", in: text, spans: spans) == .type)
+    #expect(HighlightProbe.role(of: "var", in: text, spans: spans) == .keyword)
+    #expect(HighlightProbe.role(of: "-x", in: text, spans: spans) == .string)
+    #expect(HighlightProbe.role(of: "max", in: text, spans: spans) == .function)
+    #expect(HighlightProbe.role(of: "1", in: text, spans: spans) == .number)
+  }
+
+  @Test func anUnquotedHCLBlockLabelIsNoType() {
+    let text = "service web {\n  port = 80\n}\n"
+    let spans = HighlightProbe.spans(in: text, language: .hcl)
+
+    #expect(HighlightProbe.role(of: "service", in: text, spans: spans) == .type)
+    #expect(HighlightProbe.role(of: "web", in: text, spans: spans) != .type)
+  }
+
+  @Test func anHCLObjectKeyNamedLikeABuiltinIsNoKeywordWhereItsAttributeAccessIs() {
+    let text = "tags = { path = \"x\", data = 1 }\nroot = path.module\n"
+    let spans = HighlightProbe.spans(in: text, language: .hcl)
+
+    #expect(HighlightProbe.role(of: "path", in: text, spans: spans) != .keyword)
+    #expect(HighlightProbe.role(of: "data", in: text, spans: spans) != .keyword)
+    #expect(
+      HighlightProbe.role(of: "path", in: text, spans: spans, searching: .backwards) == .keyword
+    )
+  }
+
+  @Test func anHCLBuiltinInsideAnOperationIsAKeyword() {
+    let text = "a = var.env == \"prod\" && !local.off\nb = count.index + 1\n"
+    let spans = HighlightProbe.spans(in: text, language: .hcl)
+
+    for builtin in ["var", "local", "count"] {
+      #expect(HighlightProbe.role(of: builtin, in: text, spans: spans) == .keyword, "\(builtin)")
+    }
+  }
+
+  @Test func aGitignoreNegationAndWildcardAreKeywordsAndItsPathAString() {
+    let text = "# logs\n*.log\n!keep.log\n"
+    let spans = HighlightProbe.spans(in: text, language: .gitIgnore)
+
+    #expect(HighlightProbe.role(of: "# logs", in: text, spans: spans) == .comment)
+    #expect(HighlightProbe.role(of: "*", in: text, spans: spans) == .keyword)
+    #expect(HighlightProbe.role(of: "!", in: text, spans: spans) == .keyword)
+    #expect(HighlightProbe.role(of: "keep", in: text, spans: spans) == .string)
+  }
+
+  @Test func aFishCommandIsAFunctionAndItsKeywordsAndStringsTakeTheirRoles() {
+    let text = "if test -n \"$name\"\n  set -l greeting 'hi'\nend\n"
+    let spans = HighlightProbe.spans(in: text, language: .fish)
+
+    #expect(HighlightProbe.role(of: "if", in: text, spans: spans) == .keyword)
+    #expect(HighlightProbe.role(of: "set", in: text, spans: spans) == .function)
+    #expect(HighlightProbe.role(of: "'hi'", in: text, spans: spans) == .string)
+    #expect(HighlightProbe.role(of: "end", in: text, spans: spans) == .keyword)
+  }
+
+  @Test func anXMLSyntaxErrorLeavesTheTagsAndAttributesAroundItColoured() {
+    let text = "<root>\n  <a x=\"1\">one</a>\n  <b y=\"2\">two\n</root>\n"
+    let spans = HighlightProbe.spans(in: text, language: .xml)
+
+    #expect(HighlightProbe.role(of: "root", in: text, spans: spans) == .keyword)
+    #expect(HighlightProbe.role(of: "x", in: text, spans: spans) == .attribute)
+    #expect(HighlightProbe.role(of: "\"1\"", in: text, spans: spans) == .string)
+    #expect(HighlightProbe.role(of: "y", in: text, spans: spans) == .attribute)
+    #expect(HighlightProbe.role(of: "\"2\"", in: text, spans: spans) == .string)
+  }
+
+  @Test func aTerraformDirectivesLiteralTextStaysAString() {
+    let text =
+      "a = <<EOT\n%{ for ip in ips ~}\nserver ${ip}\n%{ endfor ~}\nEOT\nb = \"%{ if on }yes%{ endif }\"\n"
+    let spans = HighlightProbe.spans(in: text, language: .hcl)
+
+    #expect(HighlightProbe.role(of: "server", in: text, spans: spans) == .string)
+    #expect(HighlightProbe.role(of: "yes", in: text, spans: spans) == .string)
+    #expect(HighlightProbe.role(of: "for", in: text, spans: spans) == .keyword)
+    #expect(HighlightProbe.role(of: "endfor", in: text, spans: spans) == .keyword)
+  }
+
+  @Test(arguments: [
+    (HighlightLanguage.bash, "echo \"hi $name\"\n", "name"), (.bash, "echo $name\n", "name"),
+    (.fish, "echo \"hi $name\"\n", "$name"), (.fish, "echo $name\n", "$name"),
+    (.dockerfile, "FROM a\nWORKDIR $APP_HOME\n", "APP_HOME"),
+    (.dockerfile, "FROM a\nENV PATH=\"$APP_HOME/bin\"\n", "APP_HOME"),
+  ])
+  func aShellVariableIsPlainInsideAStringOrOut(
+    language: HighlightLanguage,
+    text: String,
+    variable: String,
+  ) {
+    let spans = HighlightProbe.spans(in: text, language: language)
+
+    #expect(HighlightProbe.role(of: variable, in: text, spans: spans) == .plain, "\(language)")
+  }
+
+  @Test func aContextDiffsChangedLineTakesTheChangedColour() {
+    let text = "*** a\n--- b\n***************\n*** 1 ****\n! old\n--- 1 ----\n! new\n"
+    let spans = HighlightProbe.spans(in: text, language: .diff)
+
+    #expect(HighlightProbe.role(of: "! old", in: text, spans: spans) == .changed)
+    #expect(HighlightProbe.role(of: "! new", in: text, spans: spans) == .changed)
+    #expect(HighlightProbe.role(of: "!", in: text, spans: spans) == .changed)
+  }
+
+  @Test func aFormatPatchsMessageIsNoRemovedLineWhereItsHunksAre() {
+    let text = """
+      From 0123456789abcdef0123456789abcdef01234567 Mon Sep 17 00:00:00 2001
+      Subject: [PATCH] Fix
+
+      - Fix the parser
+      ---
+       a.txt | 2 +-
+
+      diff --git a/a.txt b/a.txt
+      index 1111111..2222222 100644
+      --- a/a.txt
+      +++ b/a.txt
+      @@ -1 +1 @@
+      -old line
+      +new line
+
+      """
+    let spans = HighlightProbe.spans(in: text, language: .diff)
+
+    #expect(HighlightProbe.role(of: "- Fix the parser", in: text, spans: spans) != .removed)
+    #expect(HighlightProbe.role(of: "-old line", in: text, spans: spans) == .removed)
+    #expect(HighlightProbe.role(of: "+new line", in: text, spans: spans) == .added)
+  }
+
+  @Test func aQuiltPatchsDescriptionIsNoRemovedLineWhereItsHunksAre() {
+    let text = """
+      Fix the parser
+
+      - handle CRLF
+      --- a/a.txt
+      +++ b/a.txt
+      @@ -1 +1 @@
+      -old line
+      +new line
+
+      """
+    let spans = HighlightProbe.spans(in: text, language: .diff)
+
+    #expect(HighlightProbe.role(of: "- handle CRLF", in: text, spans: spans) != .removed)
+    #expect(HighlightProbe.role(of: "-old line", in: text, spans: spans) == .removed)
+    #expect(HighlightProbe.role(of: "+new line", in: text, spans: spans) == .added)
+  }
+
+  @Test func aPlistDoctypesURLIsAStringAsItsPublicIDIs() {
+    let text = """
+      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+      <plist version="1.0"/>
+
+      """
+    let spans = HighlightProbe.spans(in: text, language: .xml)
+
+    #expect(
+      HighlightProbe.role(of: "-//Apple//DTD PLIST 1.0//EN", in: text, spans: spans) == .string
+    )
+    #expect(HighlightProbe.role(of: "http://www.apple.com", in: text, spans: spans) == .string)
   }
 }

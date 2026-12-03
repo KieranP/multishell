@@ -18,6 +18,8 @@ enum ASCIIUnits {
   /// What CommonMark counts as a block's indent.
   static let indent = Set(" \t".utf16)
   static let lineBreaks = Set("\n\r".utf16)
+  /// A unit, as `Character` reads `\r\n` as one that is not `\n`.
+  static let lineFeed = UInt16(UInt8(ascii: "\n"))
   /// Set in an ASCII letter's unit, it gives the lowercase letter.
   static let lowercaseBit: UInt16 = 0x20
   static let lowercaseX = UInt16(UInt8(ascii: "x"))

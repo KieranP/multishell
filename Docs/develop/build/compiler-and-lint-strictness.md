@@ -6,9 +6,8 @@
   three imports removed on that evidence were needed, and 56 files used a module
   they never imported.
 - **`any` is written on every existential** (`ExistentialAny`), and **a warning
-  fails the build**, bar the one the copied tree-sitter scanners turn off and
-  the grammar packages' own, which are printed but reach none of our targets
-  (dependencies.md).
+  fails the build**, bar the grammar packages' own, which are printed but reach
+  none of our targets (dependencies.md).
 - **StrictMemorySafety is off**: 427 sites, nearly all libghostty's C API and
   Darwin's, each wanting an `unsafe` that says nothing a reader can act on.
   `InternalImportsByDefault` and `ImmutableWeakCaptures` found nothing here, so

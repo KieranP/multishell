@@ -96,7 +96,10 @@ highlighting. Why each rule holds is in `design/`.
   ElementBodyLanguageTests, SvelteBlockHeadTests, FencedCodeBlockTests,
   HTMLBlocksTests and HeadingTagBlocksTests. **A `>` or bare `&` in Svelte text
   leaving the rest of the file uncoloured**: SvelteGrammarInputTests and
-  SyntaxHighlighterTests.
+  SyntaxHighlighterTests. **A patch email's message or signature coloured as
+  removed lines**: FormatPatchGrammarInputTests and SyntaxHighlighterTests. **A
+  patch description's `- item` coloured as removed**:
+  PatchDescriptionGrammarInputTests.
 - **A drag nothing takes or a drop refuses goes back between the neighbours it
   left, and one a drop took stays**: AppModelTabDragTests.
 - **A segmented picker drawn only as wide as its labels**:
