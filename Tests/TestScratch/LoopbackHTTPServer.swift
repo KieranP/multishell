@@ -71,7 +71,8 @@ public final class LoopbackHTTPServer: Sendable {
       self?.received.withLock { $0.append(request) }
       if request.hasPrefix("GET /stalled") {
         connection.send(content: Self.stalledReply, completion: .idempotent)
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, _, _ in
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1) {
+          [weak self] _, _, _, _ in
           self?.stallsEnded.withLock { $0 += 1 }
         }
         return
