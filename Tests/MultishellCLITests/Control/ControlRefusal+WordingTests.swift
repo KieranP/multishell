@@ -111,6 +111,14 @@ struct ControlRefusalWordingTests {
     )
   }
 
+  @Test func aRenderedTabSaysItDrawsNoChanges() {
+    let id = UUID()
+    #expect(
+      ControlRefusal.fileTabShowsPage(id: id).wording
+        == "tab \(id) is shown Rendered, which draws none of its changes"
+    )
+  }
+
   @Test func aWidthOutOfRangeSaysTheRange() {
     #expect(
       ControlRefusal.widthOutOfRange(minimum: 200, maximum: 560).wording

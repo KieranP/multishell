@@ -31,6 +31,24 @@ struct AppModelReviewCardsTests {
     #expect(harness.model.takeReviewCardReveal(tab.id) == nil)
   }
 
+  @Test func aRevealAskedOfARenderedPageIsDroppedBySwitchingToSource() async throws {
+    let (harness, _) = Harness.withOnePane()
+    let comment = Self.comment("README.md")
+    harness.model.addReviewComment(comment, in: harness.main.id)
+    let tab = try #require(harness.store.openFileTab(path: comment.path, in: harness.main.id))
+    let rows = FileTabRows(
+      lines: [DiffLine(kind: .context, oldNumber: 1, newNumber: 1, text: "# Title")],
+      marksStaging: true,
+    )
+    harness.model.fileTabReadings[tab.id] = FileTabReading(content: .text(rows), isFileGone: false)
+    harness.model.setFileTabRendering(.rendered)
+    await harness.model.selectReviewComment(comment.id, in: harness.main.id)
+
+    harness.model.setFileTabRendering(.source)
+
+    #expect(harness.model.takeReviewCardReveal(tab.id) == nil)
+  }
+
   @Test func takingWhenNoRevealWasAskedRedrawsNothing() throws {
     let harness = Harness()
     let tab = try #require(harness.store.openFileTab(path: "a.swift", in: harness.main.id))

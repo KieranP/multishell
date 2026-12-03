@@ -46,6 +46,8 @@ extension ControlRefusal {
     case .fileTabShowsNotice(let id):
       "tab \(id) shows a notice, its file too large, binary, missing or unreadable"
 
+    case .fileTabShowsPage(let id): "tab \(id) is shown Rendered, which draws none of its changes"
+
     case .filesPanelListsNoFiles:
       "the Files panel is shut, or open on a page with no files: "
         + "`multishell ui menu \"View > Files Pane\"` opens it on its list"

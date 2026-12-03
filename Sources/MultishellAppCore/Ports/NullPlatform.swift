@@ -33,6 +33,8 @@ public final class NullPlatform: Platform {
   }
   nonisolated public func opensAsImage(_ file: URL) -> Bool { false }
   nonisolated public func opensAsImage(named name: String) -> Bool { false }
+  nonisolated public func opensInDefaultApp(_ file: URL) -> Bool { false }
+  public func openInDefaultApp(_ file: URL) {}
   nonisolated public func imagePixelSize(of data: Data) -> ImagePixelSize? { nil }
   /// No Trash here, so the directory is deleted.
   nonisolated public func moveToTrash(_ url: URL) throws {

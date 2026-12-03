@@ -32,9 +32,9 @@ struct FileFindResult: Equatable, Sendable {
     return result
   }
 
-  /// A new search on a tab whose rows are not yet back: no matches, but the
-  /// move counted, so the read that brings them selects and scrolls.
-  static func awaitingRows(after previous: Self?) -> Self {
+  /// A new search on a tab whose text is not yet back, its rows or its page's: no
+  /// matches, but the move counted, so the text that comes selects and scrolls.
+  static func awaitingText(after previous: Self?) -> Self {
     var result = Self(matches: [], selected: nil)
     result.selectionMoves = (previous?.selectionMoves ?? 0) + 1
     return result
@@ -46,7 +46,7 @@ struct FileFindResult: Equatable, Sendable {
     keepingSelectionOf previous: Self?,
   ) -> Self {
     guard !text.isEmpty else { return Self(matches: [], selected: nil) }
-    let matches = CaseInsensitiveMatches.ranges(of: text, in: layout.text.string)
+    let matches = CaseInsensitiveMatches.ranges(of: text, in: layout.string)
       .filter(layout.isWithinOneFile)
     guard !matches.isEmpty else { return Self(matches: [], selected: nil) }
     guard let previous, let old = previous.selected, previous.matches.indices.contains(old) else {

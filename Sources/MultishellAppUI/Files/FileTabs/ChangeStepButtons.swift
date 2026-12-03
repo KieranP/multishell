@@ -26,7 +26,6 @@ struct ChangeStepButtons: View {
     } label: {
       SegmentFace(isSelected: false, palette: palette, metrics: model.metrics) {
         Image(systemName: isNext ? "chevron.down" : "chevron.up")
-          .foregroundStyle(isEnabled ? palette.textSecondary : palette.textTertiary)
       }
     }
     .buttonStyle(.plain)

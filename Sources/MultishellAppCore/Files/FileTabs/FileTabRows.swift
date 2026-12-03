@@ -21,8 +21,21 @@ public struct FileTabRows: Equatable, Sendable {
     return lines.allSatisfy { $0.kind == first }
   }
 
-  /// False where every row is the committed side's, removed: a deleted file's.
-  var holdsTextOnDisk: Bool { lines.contains { $0.kind != .removed } }
+  /// False where every row is the committed side's, removed: a deleted file's. Read from the
+  /// rows as cut, since the bar asks on every redraw and only kinds count.
+  var holdsTextOnDisk: Bool { displayText.lines.contains { $0.kind != .removed } }
+
+  /// The file on disk whole, each line uncut: what a rendered tab draws.
+  public var textOnDisk: String {
+    linesOnDisk.joined(separator: "\n")
+  }
+
+  /// Only a line cut for display is joined back whole.
+  private var linesOnDisk: some Sequence<String> {
+    let text = displayText
+    return text.lines.indices.lazy.filter { text.lines[$0].kind != .removed }
+      .map(text.uncutText(ofRow:))
+  }
 
   init(lines unmarked: [DiffLine], marksStaging: Bool, hasModeChange: Bool = false) {
     let lines = ChangedPartsMarker.marking(unmarked)
@@ -36,6 +49,14 @@ public struct FileTabRows: Equatable, Sendable {
       insertions: lines.count { $0.kind == .added },
       deletions: lines.count { $0.kind == .removed },
     )
+  }
+
+  /// Rows marked afresh, staged or against another base, hold the same text; compared line
+  /// by line, as joining a large file's text twice would cost.
+  func holdsSameTextOnDisk(as other: Self) -> Bool {
+    displayText.lines == other.displayText.lines
+      && displayText.cutRemainders == other.displayText.cutRemainders
+      || linesOnDisk.elementsEqual(other.linesOnDisk)
   }
 
   /// The file as it last stood on disk, every change unmarked: what a tab

@@ -214,6 +214,8 @@ What a file tab shows and why each went the way it did. Newest at the bottom.
   to nothing was climbed over unresolved and accepted. Paths compare as
   `realpath` gives them, standardizing dropping `/private` only from a path on
   disk.
+- **A Markdown or SVG tab also offers Source | Rendered**, its own concern
+  (files/rendered-tabs.md).
 
 ## Reviewed and left as is
 

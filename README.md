@@ -50,8 +50,7 @@ working, waiting on you, or done.
   Dock badge and notifications. ⌘P opens on the agents waiting on you, longest
   first.
 - **Native and local.** Swift, SwiftUI and AppKit, not Electron. No account and
-  no telemetry. The app makes no network calls of its own, and agents use your
-  own logins.
+  no telemetry or tracking, and agents use your own logins.
 
 ## Features
 

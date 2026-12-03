@@ -20,7 +20,8 @@ public struct Workspace: Codable, Hashable, Sendable {
     case confirmsWorktreeRemoval, deletesBranchWithWorktree, trashesRemovedWorktrees
     case sendsConflictsToPreferredAgent = "sendConflictsToPreferredAgent"
     case projectHookTimeoutSeconds = "hookTimeoutSeconds"
-    case gitStatusIndicator, diffAlgorithm, fileTabLayout, filesPanelMode, changeScope
+    case gitStatusIndicator, diffAlgorithm, fileTabLayout, fileTabRendering, filesPanelMode
+    case changeScope
     case showsFilesPanel, showsIgnoredFiles, showsAllTerminals
     case portBlockStart, portBlockSize, portBlocks
     case shortcutOverrides = "shortcuts"
@@ -126,6 +127,8 @@ public struct Workspace: Codable, Hashable, Sendable {
   public internal(set) var diffAlgorithm = DiffAlgorithm.default
   /// Unified or Split, chosen in any file or All changes tab's bar and kept for the next.
   public internal(set) var fileTabLayout = FileTabLayout.default
+  /// Source or Rendered, chosen in any Markdown or SVG tab's bar and kept for the next.
+  public internal(set) var fileTabRendering = FileTabRendering.default
   /// The Files panel's page, chosen in any worktree's panel and kept for the next.
   public internal(set) var filesPanelMode = FilesPanelMode.default
   /// Modified or Branch, chosen in the panel or any file or All changes tab's
@@ -276,6 +279,11 @@ public struct Workspace: Codable, Hashable, Sendable {
     fileTabLayout = container.decodeTolerantly(
       FileTabLayout.self,
       forKey: .fileTabLayout,
+      or: .default,
+    )
+    fileTabRendering = container.decodeTolerantly(
+      FileTabRendering.self,
+      forKey: .fileTabRendering,
       or: .default,
     )
     filesPanelMode = container.decodeTolerantly(

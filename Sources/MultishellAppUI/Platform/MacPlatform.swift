@@ -107,6 +107,15 @@ final class MacPlatform: Platform {
     ImageFileRule.pixelSize(of: data)
   }
 
+  nonisolated func opensInDefaultApp(_ file: URL) -> Bool {
+    let values = try? file.resourceValues(forKeys: [.contentTypeKey, .isRegularFileKey])
+    return values?.isRegularFile == true && values?.contentType?.conforms(to: .pdf) == true
+  }
+
+  func openInDefaultApp(_ file: URL) {
+    NSWorkspace.shared.open(file)
+  }
+
   func chooseDirectory(prompt: String) async -> URL? {
     let panel = NSOpenPanel()
     panel.canChooseDirectories = true

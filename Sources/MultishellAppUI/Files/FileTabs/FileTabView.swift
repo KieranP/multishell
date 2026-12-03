@@ -15,8 +15,7 @@ struct FileTabView: View {
       FileTabBar(model: model, tab: tab, reading: reading, theme: theme)
       switch reading?.content {
       case .text(let rows):
-        rowsView(of: rows)
-          .id(model.fileFont)
+        textView(of: rows)
           .overlay(alignment: .topTrailing) {
             if model.findBarTargetIDs.contains(tab.id) {
               FindBar(model: model, targetID: tab.id, theme: theme)
@@ -45,13 +44,22 @@ struct FileTabView: View {
   }
 
   @ViewBuilder
-  private func rowsView(of rows: FileTabRows) -> some View {
-    let find = FindMatchesShown(
-      text: model.findText(of: tab.id),
-      matches: model.fileFindMatches(of: tab.id),
-      selected: model.selectedFileFindMatch(of: tab.id),
-      selectionMoves: model.fileFindSelectionMoves(of: tab.id),
-    )
+  private func textView(of rows: FileTabRows) -> some View {
+    let find = model.fileFindMatchesShown(of: tab.id)
+    if let kind = model.renderedKind(of: tab) {
+      RenderedPageRepresentable(
+        model: model,
+        tab: tab,
+        source: RenderedPageSource(kind: kind, rows: rows, theme: theme, font: model.fileFont),
+        find: find,
+      )
+    } else {
+      rowsView(of: rows, find: find).id(model.fileFont)
+    }
+  }
+
+  @ViewBuilder
+  private func rowsView(of rows: FileTabRows, find: FindMatchesShown) -> some View {
     if let split = model.shownSplit(of: tab) {
       SplitDiffDocumentRepresentable(
         model: model,

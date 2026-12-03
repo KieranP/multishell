@@ -9,17 +9,19 @@ struct FileLineCountsText: View {
   let theme: Theme
   let size: Double
   let showsZeroSides: Bool
+  /// Both sides in one colour, where what is counted is not drawn.
+  var fadedColor: Color?
 
   var body: some View {
     HStack(spacing: 5) {
       if showsZeroSides || counts.showsInsertions {
         Text(t("status.insertions", LineCountText.shown(counts.insertions))).foregroundStyle(
-          theme.insertionsColor
+          fadedColor ?? theme.insertionsColor
         )
       }
       if showsZeroSides || counts.showsDeletions {
         Text(t("status.deletions", LineCountText.shown(counts.deletions))).foregroundStyle(
-          theme.deletionsColor
+          fadedColor ?? theme.deletionsColor
         )
       }
     }

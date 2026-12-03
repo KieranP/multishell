@@ -125,6 +125,16 @@ struct GhosttyLinkRuleTests {
     #expect(opening(report.path) == .inDefaultApplication(URL(filePath: resolved)))
   }
 
+  @Test func aPDFWhoseStartReadsAsTextStillOpensInItsDefaultApp() throws {
+    let directory = try Scratch.directory("link")
+    defer { Scratch.remove(directory) }
+    let report = directory.appendingPathComponent("report.pdf")
+    try Data("%PDF-1.4\n1 0 obj\n<< >>\nendobj\n".utf8).write(to: report)
+    let resolved = try #require(Scratch.physicalPath(of: report))
+
+    #expect(opening(report.path) == .inDefaultApplication(URL(filePath: resolved)))
+  }
+
   @Test func anImageOpensInItsDefaultApp() throws {
     let directory = try Scratch.directory("link")
     defer { Scratch.remove(directory) }

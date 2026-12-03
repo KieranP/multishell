@@ -104,3 +104,7 @@ highlighting. Why each rule holds is in `design/`.
   left, and one a drop took stays**: AppModelTabDragTests.
 - **A segmented picker drawn only as wide as its labels**:
   ViewSegmentedAcrossRowTests.
+- **A rendered page running its own script, loading anything but worktree and
+  public `https:` images, or losing its find**: RenderedPageViewTests, a real
+  WebKit view never shown, PublicHTTPSClientTests against a loopback server, and
+  MarkdownHTMLTests and RenderedPageTests for the HTML and its policy.

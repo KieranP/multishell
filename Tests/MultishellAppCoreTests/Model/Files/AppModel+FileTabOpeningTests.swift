@@ -26,6 +26,38 @@ struct AppModelFileTabOpeningTests {
     #expect(shown == harness.model.workspace.fileTabs.first?.id)
   }
 
+  @Test func aClickedPDFOpensInItsDefaultAppAndARequestedOneIsRefused() async throws {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    let main = try #require(harness.worktree(onBranch: "main"))
+    harness.model.select(main)
+    let pdf = main.path.appending(path: "guide.pdf")
+    try Data("%PDF-1.7\n\u{0}".utf8).write(to: pdf)
+
+    await harness.model.openFileAsTab("guide.pdf", in: main.id)
+    let requested = await harness.model.openFileAsTab("guide.pdf", in: main.id, as: .request)
+
+    #expect(harness.model.workspace.fileTabs.isEmpty)
+    #expect(requested == nil)
+    #expect(harness.platform.openedInDefaultApp.map(\.lastPathComponent) == ["guide.pdf"])
+    #expect(harness.platform.beeps == 0)
+  }
+
+  @Test func aPDFWhoseStartReadsAsTextStillOpensInItsDefaultApp() async throws {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    let main = try #require(harness.worktree(onBranch: "main"))
+    harness.model.select(main)
+    try Data().write(to: main.path.appending(path: "draft.pdf"))
+
+    await harness.model.openFileAsTab("draft.pdf", in: main.id)
+    let requested = await harness.model.openFileAsTab("draft.pdf", in: main.id, as: .request)
+
+    #expect(harness.model.workspace.fileTabs.isEmpty)
+    #expect(requested == nil)
+    #expect(harness.platform.openedInDefaultApp.map(\.lastPathComponent) == ["draft.pdf"])
+  }
+
   @Test func aFileNamedAsAnImageOpensInATabOnDiskOrGone() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }

@@ -31,6 +31,7 @@ extension AppModel {
       refusalToReachFileTab(id) ?? refusalToShowReachedFileTab(id)
     }
     if let refusal { return .refused(refusal) }
+    if isRenderedFileTab(id) { return .refused(.fileTabShowsPage(id: id)) }
     // The bar draws arrows only over rows with line changes.
     if case .text(let rows) = fileTabReadings[id]?.content, !rows.hasLineChanges {
       return .refused(.noChangeThatWay(id: id))

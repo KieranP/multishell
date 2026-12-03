@@ -218,6 +218,7 @@ struct StateFileTests {
     workspace.gitStatusIndicator = .stagedOnly
     workspace.diffAlgorithm = .patience
     workspace.fileTabLayout = .split
+    workspace.fileTabRendering = .rendered
     workspace.filesPanelMode = .changes
     workspace.changeScope = .branch
     workspace.portBlockStart = 4000

@@ -35,6 +35,8 @@ public enum ControlRefusal: Error, Codable, Equatable, Sendable {
   case fileTabShowsImage(id: UUID)
   /// Drawn as a notice, too large, binary, missing or unreadable, with no arrows or find bar.
   case fileTabShowsNotice(id: UUID)
+  /// Shown Rendered, a page that draws none of the file's changes.
+  case fileTabShowsPage(id: UUID)
   /// No git on the login shell's PATH, which every git read needs.
   case gitNotFound
   /// A Send from the pull request page is still under way.

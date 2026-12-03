@@ -106,6 +106,18 @@ struct WorkspaceTests {
     )
   }
 
+  @Test func aWorkspaceWithoutARenderingShowsSourceAndAnUnknownOneFallsBack() throws {
+    #expect(try decodeJSON(Workspace.self, #"{ "projects": [] }"#).fileTabRendering == .source)
+    #expect(
+      try decodeJSON(Workspace.self, #"{ "fileTabRendering": "rendered" }"#).fileTabRendering
+        == .rendered
+    )
+    #expect(
+      try decodeJSON(Workspace.self, #"{ "fileTabRendering": "whateverIsNext" }"#)
+        .fileTabRendering == .source
+    )
+  }
+
   @Test func anUnreadableGitStatusIndicatorFallsBackToCountingEverything() throws {
     #expect(try decodeJSON(Workspace.self, #"{ "projects": [] }"#).gitStatusIndicator == .default)
     #expect(

@@ -923,6 +923,10 @@ extension WorkspaceStore {
     workspace.fileTabLayout = layout
   }
 
+  public func setFileTabRendering(_ rendering: FileTabRendering) {
+    workspace.fileTabRendering = rendering
+  }
+
   public func setFilesPanelMode(_ mode: FilesPanelMode) {
     workspace.filesPanelMode = mode
   }

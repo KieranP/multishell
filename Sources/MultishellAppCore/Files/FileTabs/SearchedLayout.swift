@@ -1,13 +1,15 @@
-/// What find searched in a tab, kept across a change to carry its selection
-/// by line: a file tab's text, or the All changes tab's files end to end.
+/// What find searched in a tab, kept across a change to carry its selection by line: a
+/// file's text, the All changes tab's files end to end, or a rendered page's text.
 enum SearchedLayout {
   case allChanges(AllChangesDocument)
   case fileText(DiffDisplayText)
+  case renderedText(String)
 
-  var text: DiffDisplayText {
+  var string: String {
     switch self {
-    case .allChanges(let document): document.text
-    case .fileText(let text): text
+    case .allChanges(let document): document.text.string
+    case .fileText(let text): text.string
+    case .renderedText(let text): text
     }
   }
 
@@ -16,7 +18,7 @@ enum SearchedLayout {
   func isWithinOneFile(_ range: Range<Int>) -> Bool {
     switch self {
     case .allChanges(let document): document.isWithinOneFile(range)
-    case .fileText: true
+    case .fileText, .renderedText: true
     }
   }
 
@@ -28,7 +30,10 @@ enum SearchedLayout {
     case (.fileText(let text), .fileText(let previousText)):
       text.rangeOnSameLine(range, from: previousText)
 
-    case (.allChanges, .fileText), (.fileText, .allChanges):
+    case (.renderedText(let text), .renderedText(let previousText)):
+      text == previousText ? range : nil
+
+    case (.allChanges, _), (.fileText, _), (.renderedText, _):
       nil
     }
   }
