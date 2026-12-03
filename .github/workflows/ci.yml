@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2]
     # A frozen run otherwise holds the runner for GitHub's six-hour default.
     # Headroom for a cold libghostty build, which a cache hit skips.
     timeout-minutes: 60
