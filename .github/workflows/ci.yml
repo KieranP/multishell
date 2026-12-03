@@ -8,8 +8,15 @@ on:
   pull_request:
 
 jobs:
-  test:
+  # Each shard builds the package itself, alike, so only the first saves the caches.
+  # A shared build's 400 MB round trip through an artifact would outlast the builds.
+  test-shard:
+    name: test ${{ matrix.shard }} of ${{ strategy.job-total }}
     runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     # A frozen run otherwise holds the runner for GitHub's six-hour default.
     # Headroom for a cold libghostty build, which a cache hit skips.
     timeout-minutes: 60
@@ -69,13 +76,13 @@ jobs:
         run: Scripts/build-ghostty.sh
       # Saved here rather than at the end, which a failing test would skip.
       - name: Save libghostty
-        if: steps.ghostty-cache.outputs.cache-hit != 'true'
+        if: strategy.job-index == 0 && steps.ghostty-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: *ghostty-paths
           key: ${{ steps.ghostty-cache.outputs.cache-primary-key }}
       - name: Save Zig's packages and compile cache
-        if: steps.ghostty-cache.outputs.cache-hit != 'true' && steps.zig-cache.outputs.cache-hit != 'true'
+        if: strategy.job-index == 0 && steps.ghostty-cache.outputs.cache-hit != 'true' && steps.zig-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: *zig-cache-paths
@@ -100,13 +107,25 @@ jobs:
       # Main's alone, which pull requests restore too: 400 MB a run would fill the
       # repository's 10 GB and evict libghostty's cache.
       - name: Save the package build
-        if: github.event_name == 'push'
+        if: strategy.job-index == 0 && github.event_name == 'push'
         uses: actions/cache/save@v5
         with:
           path: *swift-build-paths
           key: ${{ steps.swift-cache.outputs.cache-primary-key }}
       - name: Run the tests
-        run: Scripts/one-test-per-core.sh swift test --skip-build --manifest-cache local
+        run: >-
+          Scripts/one-test-per-core.sh
+          Scripts/test-shard.sh ${{ matrix.shard }} ${{ strategy.job-total }}
+          swift test --skip-build --manifest-cache local
+
+  # The ruleset on main requires a check named test, which a matrix job never reports.
+  test:
+    needs: test-shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every shard to pass
+        run: test "${{ needs.test-shard.result }}" = success
 
   # swift-format ships in the toolchain. SwiftLint is the version
   # .swiftlint.yml names, which refuses to run under any other.
