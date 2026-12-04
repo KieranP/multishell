@@ -17,6 +17,7 @@ public final class LoopbackHTTPServer: Sendable {
   private let queue = DispatchQueue(label: "LoopbackHTTPServer")
   private let requestLog = Recorder<String>()
   private let stallsClosed = Mutex(0)
+  private let startWaiter = Mutex<CheckedContinuation<UInt16?, any Error>?>(nil)
 
   public var requests: [String] { requestLog.received }
 
@@ -43,11 +44,12 @@ public final class LoopbackHTTPServer: Sendable {
     guard listener.state != .ready else { return try Self.address(port: listener.port?.rawValue) }
     listener.newConnectionHandler = { [weak self] connection in self?.answer(connection) }
     let port: UInt16? = try await withCheckedThrowingContinuation { continuation in
-      listener.stateUpdateHandler = { [listener] state in
+      startWaiter.withLock { $0 = continuation }
+      listener.stateUpdateHandler = { [weak self, listener] state in
         switch state {
-        case .ready: continuation.resume(returning: listener.port?.rawValue)
-        case .failed(let error), .waiting(let error): continuation.resume(throwing: error)
-        case .cancelled: continuation.resume(throwing: CancellationError())
+        case .ready: self?.settleStart(.success(listener.port?.rawValue))
+        case .failed(let error), .waiting(let error): self?.settleStart(.failure(error))
+        case .cancelled: self?.settleStart(.failure(CancellationError()))
         default: return
         }
         listener.stateUpdateHandler = nil
@@ -55,6 +57,12 @@ public final class LoopbackHTTPServer: Sendable {
       listener.start(queue: queue)
     }
     return try Self.address(port: port)
+  }
+
+  /// Later calls find nothing to resume; a `stop()` right after the start can still reach
+  /// the handler before it clears itself.
+  private func settleStart(_ result: Result<UInt16?, any Error>) {
+    startWaiter.withLock { $0.take() }?.resume(with: result)
   }
 
   public func stop() {
