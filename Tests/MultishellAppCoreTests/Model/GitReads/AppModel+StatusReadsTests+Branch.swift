@@ -18,15 +18,14 @@ extension AppModelStatusReadsTests {
       in: feature.path,
       using: harness.git,
     )
-    let readme = feature.path.appending(path: "README.md")
-    try "c\n".write(to: readme, atomically: true, encoding: .utf8)
+    try harness.write("c\n", to: "README.md", in: feature)
     let names = { harness.model.fileTreeRows(of: feature.id).map(\.name) }
     harness.model.setChangeScope(.branch)
     await harness.model.refreshStatuses()
     try await waitUntil { names() == ["README.md"] }
     try #require(names() == ["README.md"])
     try await harness.statusReadsSettle(feature)
-    try "hello\n".write(to: readme, atomically: true, encoding: .utf8)
+    try harness.write("hello\n", to: "README.md", in: feature)
 
     await harness.model.refreshStatuses()
 
@@ -40,13 +39,12 @@ extension AppModelStatusReadsTests {
     let feature = try await harness.featureInChangesList()
     harness.model.setGitStatusIndicator(.stagedOnly)
     harness.model.setChangeScope(.branch)
-    let readme = feature.path.appending(path: "README.md")
     let insertions = { harness.model.filesPanelSummary(of: feature.id).insertions }
-    try "hello\none\n".write(to: readme, atomically: true, encoding: .utf8)
+    try harness.write("hello\none\n", to: "README.md", in: feature)
     await harness.model.refreshStatuses()
     try await waitUntil { insertions() == 1 }
     try #require(insertions() == 1)
-    try "hello\none\ntwo\n".write(to: readme, atomically: true, encoding: .utf8)
+    try harness.write("hello\none\ntwo\n", to: "README.md", in: feature)
 
     await harness.model.refreshStatuses()
 

@@ -16,28 +16,21 @@ struct SidebarFilterField: View {
 
   var body: some View {
     HStack(spacing: 6) {
-      TextField("", text: $text)
-        .textFieldStyle(.plain)
-        .fieldPrompt(
-          t("sidebar.filter"),
-          isShown: text.isEmpty,
-          color: theme.projectsPanel.textTertiary,
-        )
-        .font(metrics.font(size: metrics.secondary))
-        .foregroundStyle(theme.projectsPanel.text)
-        .focused($isFocused)
-        .fieldEditorColors(
-          selection: theme.projectsPanel.color(.selectionBackground),
-          caret: theme.projectsPanel.text,
-          isFocused: isFocused,
-        )
-        // A turn later: focus does not take on a field the hierarchy has not
-        // installed yet.
-        .task { isFocused = true }
-        .onChange(of: focusRequests) { isFocused = true }
-        .onExitCommand(perform: close)
+      PanelTextField(
+        text: $text,
+        prompt: t("sidebar.filter"),
+        fontSize: metrics.secondary,
+        palette: theme.projectsPanel,
+        metrics: metrics,
+        isFocused: $isFocused,
+        dismiss: close,
+      )
+      // A turn later: focus does not take on a field the hierarchy has not
+      // installed yet.
+      .task { isFocused = true }
+      .onChange(of: focusRequests) { isFocused = true }
       if isFiltering {
-        ClearFilterButton(
+        ClearFieldButton(
           help: t("sidebar.clear-filter"),
           palette: theme.projectsPanel,
           metrics: metrics,
@@ -47,7 +40,7 @@ struct SidebarFilterField: View {
         }
       }
     }
-    .filterWell(
+    .fieldWell(
       palette: theme.projectsPanel,
       metrics: metrics,
       listSideInset: UIMetrics.sidebarListSideInset,

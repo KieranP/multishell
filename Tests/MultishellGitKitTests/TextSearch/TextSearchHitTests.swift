@@ -7,10 +7,10 @@ import Testing
 struct TextSearchHitTests {
   @Test func aLongLineIsCutAroundItsFirstMatchKeepingItsCount() {
     let line =
-      String(repeating: "a", count: 5_000) + "needle" + String(repeating: "b", count: 5_000)
+      String(repeating: "a", count: 5_000) + "marker" + String(repeating: "b", count: 5_000)
     let hit = TextSearchHit(
       line: 1,
-      text: line + "needle",
+      text: line + "marker",
       matches: [5_000..<5_006, 10_006..<10_012],
     )
 

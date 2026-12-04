@@ -1,5 +1,6 @@
 import Foundation
 import MultishellAppCore
+import MultishellCore
 
 /// Part of a file in another language, in UTF-16 offsets, parsed inside an uncoloured prefix
 /// and suffix; its ascending `hostRanges` are blanked for the parse and keep the file's colours.

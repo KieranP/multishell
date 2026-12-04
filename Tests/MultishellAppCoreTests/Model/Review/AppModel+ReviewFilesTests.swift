@@ -191,7 +191,7 @@ struct AppModelReviewFilesTests {
 
     harness.model.readReviewFilesOfNewWorktrees()
 
-    #expect(!wrote.raised)
+    #expect(!wrote.isRaised)
   }
 
   @Test func removingAProjectWritesItsReviewFilesChangesFirst() throws {

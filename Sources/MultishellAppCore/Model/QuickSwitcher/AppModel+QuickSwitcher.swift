@@ -85,7 +85,7 @@ extension AppModel {
   }
 
   /// The arrow keys, stopping at either end.
-  public func moveQuickSwitcherSelection(_ direction: CycleDirection) {
+  public func stepQuickSwitcherSelection(_ direction: CycleDirection) {
     let results = quickSwitcherResults
     let rows = results.rows
     guard !rows.isEmpty else { return }

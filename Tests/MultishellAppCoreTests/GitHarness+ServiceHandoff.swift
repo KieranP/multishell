@@ -48,7 +48,7 @@ extension GitHarness {
       model.remoteState.checks[feat.id]?.checks != nil
         && model.remoteState.threads[feat.id]?.threads != nil
     }
-    return (feat, host, try openClaudeTab(in: feat))
+    return (feat, host, try openAgentTab(in: feat, working: false))
   }
 
   /// `feat` pushed, its newest run failed in `test-macos` with the fake's
@@ -71,12 +71,6 @@ extension GitHarness {
       model.remoteState.failureReports["r2"] != nil
         && model.remoteState.ciWorkflows["r2"] != nil
     }
-    return (feat, try openClaudeTab(in: feat), provider)
-  }
-
-  private func openClaudeTab(in worktree: Worktree) throws -> TerminalSession {
-    store.openTab(in: worktree.id, title: "claude", agentID: AgentCatalogue.claudeID)
-    model.reconcileSessions(takingFocus: true)
-    return try #require(model.workspace.sessions(in: worktree.id).first { $0.agentID != nil })
+    return (feat, try openAgentTab(in: feat, working: false), provider)
   }
 }

@@ -26,9 +26,8 @@ extension ProcessRunnerTests {
   }
 
   @Test func aBackgroundGrandchildCanStillWriteOnceTheCallReturns() async throws {
-    let marker = FileManager.default.temporaryDirectory
-      .appending(path: "grandchild-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: marker) }
+    let marker = Scratch.path("grandchild")
+    defer { Scratch.remove(marker) }
     let script = """
       (sleep 3; for i in 1 2 3 4 5; do echo tick || exit 3; sleep 0.1; done; touch '\(marker.path)') &
       echo $! >&2; exit 0

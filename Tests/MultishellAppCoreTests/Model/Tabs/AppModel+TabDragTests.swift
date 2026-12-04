@@ -131,7 +131,7 @@ struct AppModelTabDragTests {
     let released = AtomicFlag()
     harness.model.beginTabDrag(tabs[2])
     harness.model.shuffleTab(tabs[2], .before, past: tabs[0])
-    harness.model.tabDragSourceLeft(tabs[2], isPressed: { !released.raised })
+    harness.model.tabDragSourceLeft(tabs[2], isPressed: { !released.isRaised })
 
     released.raise()
     await harness.model.tabDragReleaseWatch?.value
@@ -145,7 +145,7 @@ struct AppModelTabDragTests {
     let tabs = threeTabs(harness)
     let released = AtomicFlag()
     harness.model.beginTabDrag(tabs[2])
-    harness.model.tabDragSourceLeft(tabs[2], isPressed: { !released.raised })
+    harness.model.tabDragSourceLeft(tabs[2], isPressed: { !released.isRaised })
     let watch = harness.model.tabDragReleaseWatch
 
     harness.model.beginTabDrag(tabs[2])

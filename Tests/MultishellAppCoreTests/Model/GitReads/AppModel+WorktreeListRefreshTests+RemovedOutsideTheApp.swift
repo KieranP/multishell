@@ -50,11 +50,7 @@ extension AppModelWorktreeListRefreshTests {
     defer { harness.tearDown() }
     harness.model.setGitStatusIndicator(.stagedAndUnstaged)
     let side = try await harness.createWorktree(onBranch: "side")
-    try "a\nb\n".write(
-      to: side.path.appendingPathComponent("new.txt"),
-      atomically: true,
-      encoding: .utf8,
-    )
+    try harness.write("a\nb\n", to: "new.txt", in: side)
     await harness.model.refreshStatus(of: side.id, forced: true)
     let memo = try #require(harness.model.coordinator).git.readState.untrackedMemo
     #expect(!memo.entries(in: side.path).isEmpty)

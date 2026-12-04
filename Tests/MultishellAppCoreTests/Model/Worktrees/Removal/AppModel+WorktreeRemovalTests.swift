@@ -113,11 +113,7 @@ struct AppModelWorktreeRemovalTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let worktree = try await harness.createWorktree(onBranch: "dirty")
-    try "uncommitted\n".write(
-      to: worktree.path.appendingPathComponent("work.txt"),
-      atomically: true,
-      encoding: .utf8,
-    )
+    try harness.write("uncommitted\n", to: "work.txt", in: worktree)
     await harness.model.refreshStatuses()
     let pending = PendingWorktreeRemoval(
       worktree: worktree,

@@ -64,7 +64,12 @@ extension WorktreeCoordinatorRemovalTests {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     let held = try await worktreeWithInitialisedSubmodule(at: submodule, in: fixture)
-    try await commitFile(named: "local.txt", in: held.checkout, with: fixture)
+    try await TestRepository.commit(
+      Data("local\n".utf8),
+      as: "local.txt",
+      in: held.checkout,
+      using: fixture.runner,
+    )
     let repository = try #require(WorktreeGit.recordDirectoryFromGitFile(in: held.checkout))
 
     await #expect(throws: WorktreeHoldsOtherWork.self) {
@@ -138,7 +143,12 @@ extension WorktreeCoordinatorRemovalTests {
     defer { fixture.tearDown() }
     var project = fixture.project
     let held = try await worktreeWithInitialisedSubmodule(at: "sub", in: fixture)
-    try await commitFile(named: "local.txt", in: held.checkout, with: fixture)
+    try await TestRepository.commit(
+      Data("local\n".utf8),
+      as: "local.txt",
+      in: held.checkout,
+      using: fixture.runner,
+    )
     let (worktree, path) = (held.worktree, held.path)
     let away = try Scratch.directory("unmounted").appendingPathComponent("feature")
     defer { Scratch.remove(away.deletingLastPathComponent()) }
@@ -201,20 +211,6 @@ extension WorktreeCoordinatorRemovalTests {
     )
     let worktree = try await fixture.worktree(onBranch: "feature")
     return (worktree, path, path.appendingPathComponent(submodule, isDirectory: true))
-  }
-
-  private func commitFile(
-    named name: String,
-    in checkout: URL,
-    with fixture: RepositoryFixture,
-  ) async throws {
-    try "local\n".write(
-      to: checkout.appendingPathComponent(name),
-      atomically: true,
-      encoding: .utf8,
-    )
-    _ = try await fixture.runner.run(["add", name], in: checkout)
-    _ = try await fixture.runner.run(["commit", "-q", "-m", "local"], in: checkout)
   }
 
   private func stashAChange(in checkout: URL, with fixture: RepositoryFixture) async throws {

@@ -538,6 +538,7 @@
 "project-action.running" = "running";
 "project-action.running-for" = "running %@";
 "project-removal.nothing-on-disk" = "Nothing on disk is touched; the repository and its worktrees stay where they are.";
+"project-removal.remove" = "Remove Project";
 "project-removal.takes" = "Takes the project and its worktrees out of the sidebar.";
 "project-removal.title" = "Remove project %@?";
 "project.merge-base-finding" = "Finding the branch merges are measured against…";

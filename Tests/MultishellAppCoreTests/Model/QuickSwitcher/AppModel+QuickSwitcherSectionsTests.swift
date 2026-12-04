@@ -566,7 +566,7 @@ struct AppModelQuickSwitcherSectionsTests {
     }
     harness.model.fileTreeBuildLandings += 1
 
-    #expect(redrawn.raised)
+    #expect(redrawn.isRaised)
   }
 
   @Test func whatChangedIsListedThoughTheReadOfTheTrackedFilesFailed() {

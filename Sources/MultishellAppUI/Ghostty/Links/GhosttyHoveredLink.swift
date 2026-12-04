@@ -1,4 +1,5 @@
 import MultishellAppCore
+import MultishellCore
 import UniformTypeIdentifiers
 
 /// The web address, path or file name the word under the pointer sits in, for
@@ -84,8 +85,7 @@ enum GhosttyHoveredLink {
   /// macOS, else a type macOS knows but an app's; `e.g` and `1.2.3` are prose.
   private static func isFileName(_ name: Substring) -> Bool {
     if HighlightLanguage.language(forPath: String(name), firstLine: nil) != nil { return true }
-    guard let dot = name.lastIndex(of: "."), dot != name.startIndex,
-      let type = UTType(filenameExtension: String(name[name.index(after: dot)...]))
+    guard let type = name.fileNameExtension.flatMap({ UTType(filenameExtension: String($0)) })
     else { return false }
     return !type.isDynamic && !type.conforms(to: .application)
   }

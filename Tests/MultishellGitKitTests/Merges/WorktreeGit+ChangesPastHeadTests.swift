@@ -49,11 +49,7 @@ struct WorktreeGitChangesPastHeadTests {
     let work = try await commit(file: "work.txt", content: "a\n", in: fixture)
     let later = try await commit(file: "later.txt", content: "b\n", in: fixture)
     _ = try await fixture.runner.run(["reset", "-q", "--hard", work], in: fixture.project.path)
-    try "a, reworked\n".write(
-      to: fixture.project.path.appendingPathComponent("work.txt"),
-      atomically: true,
-      encoding: .utf8,
-    )
+    try fixture.write("a, reworked\n", to: "work.txt")
     _ = try await fixture.runner.run(
       ["commit", "-q", "-a", "--amend", "-m", "reworked"],
       in: fixture.project.path,

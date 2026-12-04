@@ -165,8 +165,8 @@ enum OpenCodePluginScripts {
     await globalThis.releaseHelpers()
     if (cleanup) await cleanup()
     process.stdout.write(JSON.stringify({ lookups }) + "\\n")
-    const tabVariables = Object.keys(firstTab).filter((name) => process.env[name] === firstTab[name])
-    process.stdout.write(JSON.stringify({ tabVariables }) + "\\n")
+    const paneVariables = Object.keys(firstTab).filter((name) => process.env[name] === firstTab[name])
+    process.stdout.write(JSON.stringify({ paneVariables }) + "\\n")
 
     """
 }

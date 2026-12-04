@@ -56,7 +56,7 @@ struct AppModelProjectDragTests {
     let harness = Harness()
     let released = AtomicFlag()
     harness.model.beginProjectDrag(harness.project.id)
-    harness.model.projectDragSourceLeft(harness.project.id, isPressed: { !released.raised })
+    harness.model.projectDragSourceLeft(harness.project.id, isPressed: { !released.isRaised })
 
     released.raise()
     await harness.model.projectDragReleaseWatch?.value
@@ -68,7 +68,7 @@ struct AppModelProjectDragTests {
     let harness = Harness()
     let released = AtomicFlag()
     harness.model.beginProjectDrag(harness.project.id)
-    harness.model.projectDragSourceLeft(harness.project.id, isPressed: { !released.raised })
+    harness.model.projectDragSourceLeft(harness.project.id, isPressed: { !released.isRaised })
     let watch = harness.model.projectDragReleaseWatch
 
     harness.model.beginProjectDrag(harness.project.id)

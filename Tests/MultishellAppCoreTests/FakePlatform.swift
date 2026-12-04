@@ -68,7 +68,7 @@ final class FakePlatform: Platform {
   var settingsWindowScreenshot: Data?
   var signposts: [String] = []
   var openedWebPages: [URL] = []
-  var openedInDefaultApp: [URL] = []
+  var openedInDefaultApplication: [URL] = []
   private let fontFamilies: Set<String> = ["Menlo", "SF Mono"]
 
   func log(_ message: String) { logged.append(message) }
@@ -96,11 +96,11 @@ final class FakePlatform: Platform {
     ImageRule.fake.pixelSize(data)
   }
   /// A stand-in for the type check: a `.pdf` name, a regular file's.
-  nonisolated func opensInDefaultApp(_ file: URL) -> Bool {
+  nonisolated func opensInDefaultApplication(_ file: URL) -> Bool {
     let isFile = (try? file.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
     return isFile && file.pathExtension == "pdf"
   }
-  func openInDefaultApp(_ file: URL) { openedInDefaultApp.append(file) }
+  func openInDefaultApplication(_ file: URL) { openedInDefaultApplication.append(file) }
   nonisolated func moveToTrash(_ url: URL) throws {
     fakeTrash.onMainThread.append(Thread.isMainThread)
     guard let trash = fakeTrash.destination else { throw TrashRefused() }

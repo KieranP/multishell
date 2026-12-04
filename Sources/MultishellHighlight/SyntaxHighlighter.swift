@@ -1,5 +1,6 @@
 import Foundation
 import MultishellAppCore
+import MultishellCore
 import SwiftTreeSitter
 import Synchronization
 

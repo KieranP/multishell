@@ -311,7 +311,7 @@ struct AppModelAgentBoardTests {
     }
     model.noteTitle("vim", of: session.id)
 
-    #expect(changed.raised)
+    #expect(changed.isRaised)
   }
 
   @Test func aRunningActionCountsOnTheBoardAndInTheSidebarAsAnAgentDoes() throws {

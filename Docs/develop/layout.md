@@ -30,13 +30,27 @@
 - **Views sit under the part of the window they draw**, and views that draw no
   one part under `Shared/`. What draws nothing sits under `Support/` unless it
   is by nature a piece of one part. Every `Theme+` and `UIMetrics+` extension
-  sits under `Support/Appearance/`, whichever part reads it: placed beside their
-  parts, they moved back and forth between reviews.
+  sits under `Support/Appearance/` (`Colors/` and `Metrics/`), whichever part
+  reads it: placed beside their parts, they moved back and forth between
+  reviews.
 - **AppCore's values for a part of the window sit under the folder its views
   use**, so a view and the decision it reads share one path in two targets.
+- **Everything about tabs is under a `Tabs/` folder and everything about the
+  panel's pages under `Panels/`** (user, 2026-12-04), inside a kind folder too:
+  `Model/Tabs/`, `Model/Panels/`, `Accessibility/Tabs/`. File and All changes
+  tabs, their diff canvas and highlighting, tab groups, splits and panes are all
+  tabs. What both parts draw, such as review chips and change letters, sits
+  under `Shared/`. The PR and CI pages' AppCore values stay in `Services/`,
+  since the sidebar reads them too, and Control/ keeps the CLI's own groups.
 - **A generic extension stays in `Support/` when one concern alone calls it**
   (CLAUDE.md's folder rule); a file moves only when its folder is wrong for what
   it holds.
+- **A folder under `Sources/` holds at most ten Swift files of its own** (user,
+  2026-12-04); suites follow their sources' folders instead. Past ten, it splits
+  into subfolders by concern, the type extended or the part of the window, never
+  alphabetically. A subfolder a split makes holds three files, unless it takes a
+  name a sibling or the other target uses for the same concern; a folder named
+  for its own concern may hold fewer.
 - **Each half's words live in the target that says them.** The libraries' also
   carry the shell-integration scripts and the built-in themes, the app's the
   agent marks. A second frontend is a third.

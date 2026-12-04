@@ -14,12 +14,8 @@ struct WorktreeGitManyFilePatchesTests {
     try await fixture.commit("b", file: "docs/b c.txt", content: "x\ny\n")
     try await fixture.commit("c", file: "c.txt", content: "same\n")
     let root = fixture.project.path
-    try "one\nTWO\n".write(to: root.appending(path: "a.txt"), atomically: true, encoding: .utf8)
-    try "x\nY\nz\n".write(
-      to: root.appending(path: "docs/b c.txt"),
-      atomically: true,
-      encoding: .utf8,
-    )
+    try fixture.write("one\nTWO\n", to: "a.txt")
+    try fixture.write("x\nY\nz\n", to: "docs/b c.txt")
     let git = fixture.git
     let paths = ["a.txt", "docs/b c.txt", "c.txt"]
 
@@ -72,7 +68,7 @@ struct WorktreeGitManyFilePatchesTests {
     defer { fixture.tearDown() }
     try await fixture.commit("a", file: "café.txt", content: "one\n")
     let root = fixture.project.path
-    try "two\n".write(to: root.appending(path: "café.txt"), atomically: true, encoding: .utf8)
+    try fixture.write("two\n", to: "café.txt")
 
     let many = await fixture.git.patches(
       ofMany: ["café.txt"],

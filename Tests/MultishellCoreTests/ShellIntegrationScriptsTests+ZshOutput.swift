@@ -21,9 +21,8 @@ extension ShellIntegrationScriptsTests {
     let files = try GeneratedIntegration(helper: helper)
     defer { files.tearDown() }
     if let usersRC { try files.writeHomeFile(".zshrc", usersRC) }
-    var environment = files.zshEnvironment(termProgram: "ghostty")
+    var environment = files.zshEnvironment(termProgram: "ghostty", paneID: "zsh-output")
     environment["GHOSTTY_SHELL_FEATURES"] = features
-    environment[SessionEnvironment.paneIDVariable] = "zsh-output"
     environment[SessionEnvironment.worktreePathVariable] = "/w"
     environment[SessionEnvironment.socketVariable] = files.root.appendingPathComponent("s").path
     var arguments = ["-i"]

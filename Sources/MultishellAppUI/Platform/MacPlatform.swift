@@ -107,12 +107,13 @@ final class MacPlatform: Platform {
     ImageFileRule.pixelSize(of: data)
   }
 
-  nonisolated func opensInDefaultApp(_ file: URL) -> Bool {
+  nonisolated func opensInDefaultApplication(_ file: URL) -> Bool {
     let values = try? file.resourceValues(forKeys: [.contentTypeKey, .isRegularFileKey])
-    return values?.isRegularFile == true && values?.contentType?.conforms(to: .pdf) == true
+    return values?.isRegularFile == true
+      && DefaultApplicationFileRule.opensInDefaultApplication(values?.contentType)
   }
 
-  func openInDefaultApp(_ file: URL) {
+  func openInDefaultApplication(_ file: URL) {
     NSWorkspace.shared.open(file)
   }
 

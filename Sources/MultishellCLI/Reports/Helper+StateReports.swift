@@ -5,6 +5,7 @@ extension Helper {
   /// The subcommand OpenCode's plugin, the shell scripts and a user's own
   /// hooks run to report a state.
   static let stateName = "state"
+  static let stateList = SessionState.allCases.map(\.rawValue).joined(separator: ", ")
 
   private static let stateOptionNames: Set<String> = [
     "session", "cwd", "pid", "message", "agent", "subagent", "subagent-phase", "subagent-type",

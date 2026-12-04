@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// Looks a host up off the shared dispatch pool: a stalled resolver would otherwise hold a
-/// thread per image, and every file read waits on that pool.
+/// thread per fetch, and every file read waits on that pool.
 struct HostResolver: Sendable {
   static let lookupsAtOnce = 4
 
@@ -55,15 +55,15 @@ struct HostResolver: Sendable {
 
   /// In the resolver's own order; none for a fetch stopped while its lookup waited.
   func addresses(of host: String) async -> [ResolvedAddress] {
-    let lookup = HostLookup()
+    let abandoned = AtomicFlag()
     return await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
         Self.lookups.addOperation { [lookUp] in
-          continuation.resume(returning: lookup.isAbandoned ? [] : lookUp(host))
+          continuation.resume(returning: abandoned.isRaised ? [] : lookUp(host))
         }
       }
     } onCancel: {
-      lookup.abandon()
+      abandoned.raise()
     }
   }
 }

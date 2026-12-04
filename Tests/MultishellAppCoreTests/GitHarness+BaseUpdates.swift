@@ -31,30 +31,17 @@ extension GitHarness {
     return feature
   }
 
-  /// Claude in a tab of its own there, reporting it is working where asked.
-  func openAgentTab(in worktree: Worktree, working: Bool) throws -> TerminalSession {
-    model.select(worktree)
-    store.openTab(in: worktree.id, title: "claude", agentID: AgentCatalogue.claudeID)
-    model.reconcileSessions(takingFocus: true)
-    let session = try #require(
-      model.workspace.sessions(in: worktree.id).first { $0.agentID != nil }
-    )
-    if working { model.receive(SessionStateReport(state: .running, sessionID: session.id)) }
-    return session
-  }
-
   func contains(_ ref: String, in worktree: Worktree) async -> Bool {
     await git.succeeds(["merge-base", "--is-ancestor", ref, "HEAD"], in: worktree.path)
   }
 
   /// The one conflicts file written to the drops directory.
   func conflictsFile() throws -> String {
-    let drops = root.appendingPathComponent("drops", isDirectory: true)
-    let files = try #require(FileManager.default.enumerator(atPath: drops.path))
-      .compactMap { $0 as? String }
-      .filter { $0.hasSuffix(".md") && $0.contains("conflicts-") }
+    let files = HandoffDrops.files(in: model.dropsDirectory).filter { drop in
+      drop.lastPathComponent.hasPrefix("conflicts-") && drop.pathExtension == "md"
+    }
     let file = try #require(files.first)
     #expect(files.count == 1)
-    return try String(contentsOf: drops.appendingPathComponent(file), encoding: .utf8)
+    return try String(contentsOf: file, encoding: .utf8)
   }
 }

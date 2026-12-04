@@ -1,5 +1,5 @@
-/// An address a remote image's host resolved to. Only a public one is connected to, so a
-/// page cannot reach this Mac or its network; see Docs/design/files/rendered-tabs.md.
+/// An address a host resolved to. Only a public one is connected to, so a fetch
+/// cannot reach this Mac or its network; see Docs/design/files/rendered-tabs.md.
 enum ResolvedAddress: Equatable, Sendable {
   case ipv4([UInt8])
   case ipv6([UInt8])

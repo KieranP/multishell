@@ -1,4 +1,5 @@
 import MultishellAppCore
+import MultishellCore
 
 /// A rendered Markdown page's code blocks, each read alone in the language its fence names;
 /// blocking, so callers run it off the main thread. One page's blocks share one highlighter.
@@ -20,8 +21,7 @@ public struct CodeBlockHighlighter {
       cache: &cache,
     )
     .compactMap { span -> HighlightSpan? in
-      let range = (span.range.lowerBound - shift)..<(span.range.upperBound - shift)
-      let clamped = range.clamped(to: 0..<length)
+      let clamped = span.range.shifted(by: -shift).clamped(to: 0..<length)
       return clamped.isEmpty ? nil : HighlightSpan(range: clamped, role: span.role)
     }
     return HighlightSpan.nonOverlappingRuns(spans, length: length)

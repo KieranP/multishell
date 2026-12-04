@@ -74,7 +74,7 @@ final class BranchNameFieldHarness {
   }
 
   func paste(_ text: String) throws {
-    let pasteboard = NSPasteboard(name: NSPasteboard.Name("branch-field-\(UUID().uuidString)"))
+    let pasteboard = NSPasteboard.withUniqueName()
     defer { pasteboard.releaseGlobally() }
     pasteboard.clearContents()
     pasteboard.setString(text, forType: .string)

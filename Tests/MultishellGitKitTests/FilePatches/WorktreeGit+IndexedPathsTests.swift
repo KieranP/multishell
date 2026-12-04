@@ -1,6 +1,5 @@
 import Foundation
 import MultishellCore
-import TestSupport
 import Testing
 
 @testable import MultishellGitKit
@@ -11,11 +10,7 @@ struct WorktreeGitIndexedPathsTests {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     try await fixture.commit("seed", file: "a.txt", content: "hello\n")
-    try "new\n".write(
-      to: fixture.project.path.appending(path: "new.txt"),
-      atomically: true,
-      encoding: .utf8,
-    )
+    try fixture.write("new\n", to: "new.txt")
 
     let indexed = await fixture.git.indexedPaths(["a.txt", "new.txt"], in: fixture.project.path)
 

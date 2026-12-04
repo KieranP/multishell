@@ -1,3 +1,5 @@
+import MultishellCore
+
 /// What every git layer a launch builds shares, git itself changing under
 /// it: the untracked counts, and one width for every project's merge reads.
 struct SharedReadState: Sendable {
@@ -6,5 +8,5 @@ struct SharedReadState: Sendable {
   static let maximumConcurrentReads = 8
 
   let untrackedMemo = UntrackedLineMemo()
-  let mergeSlots = ConcurrencySlots(width: maximumConcurrentReads)
+  let mergeSlots = AsyncSemaphore(slots: maximumConcurrentReads)
 }

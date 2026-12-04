@@ -154,6 +154,6 @@ struct AppModelReviewCommentsTests {
 
     harness.model.forgetReviewState(of: [harness.feature.id])
 
-    #expect(!wrote.raised)
+    #expect(!wrote.isRaised)
   }
 }

@@ -40,7 +40,7 @@ public struct HTTPReply: Equatable, Sendable {
     guard let body else { return nil }
     self.status = status
     self.headers = headers
-    // A slice of the reply, not rebased: a copy would double an image up to the 32 MiB cap.
+    // A slice of the reply, not rebased: a copy would double the body up to the byte limit.
     self.body = body
   }
 

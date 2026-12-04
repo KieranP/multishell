@@ -55,8 +55,14 @@ extension AppModel {
       title: agentDisplayName(agentID),
       agentID: agentID,
     )
-    if let tab, !task.isEmpty { pendingAgentTasks[tab.focusedSessionID] = task }
+    if let tab { queueAgentTask(task, for: tab.focusedSessionID) }
     return tab
+  }
+
+  /// `""` is no task, as `nil` is: the one place either becomes an absent entry.
+  func queueAgentTask(_ task: String?, for session: TerminalSession.ID) {
+    guard let task, !task.isEmpty else { return }
+    pendingAgentTasks[session] = task
   }
 
   /// What a new tab is by default here, and the first tab a worktree gets

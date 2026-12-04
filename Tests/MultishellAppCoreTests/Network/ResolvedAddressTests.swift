@@ -39,7 +39,7 @@ struct ResolvedAddressTests {
   }
 
   @Test(arguments: [[192, 0, 2, 1], [198, 51, 100, 1], [203, 0, 113, 1], [240, 0, 0, 1]])
-  func anIPv4BlockSsrfFilterRefusesIsNotPublic(bytes: [UInt8]) {
+  func anIPv4BlockSSRFFilterRefusesIsNotPublic(bytes: [UInt8]) {
     #expect(!ResolvedAddress.ipv4(bytes).isPublic)
   }
 
@@ -51,7 +51,7 @@ struct ResolvedAddressTests {
       [0x3FFF, 0, 0, 0, 0, 0, 0, 1], [0x5F00, 0, 0, 0, 0, 0, 0, 1],
     ] as [[UInt16]]
   )
-  func anIPv6BlockSsrfFilterRefusesIsNotPublic(words: [UInt16]) {
+  func anIPv6BlockSSRFFilterRefusesIsNotPublic(words: [UInt16]) {
     #expect(!v6(words).isPublic)
   }
 

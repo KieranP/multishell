@@ -5,7 +5,7 @@ import MultishellCore
 /// their top, each folder asked of the disk once. Blocking: run it through `runOnDispatch`.
 struct NestedRepositoryFolders {
   private let worktree: URL
-  private var holdsRepository: [String: Bool] = [:]
+  private var holdsRepositoryByFolder: [String: Bool] = [:]
 
   init(in worktree: URL) {
     self.worktree = worktree
@@ -22,10 +22,10 @@ struct NestedRepositoryFolders {
   }
 
   private mutating func holdsRepository(_ folder: String) -> Bool {
-    if let known = holdsRepository[folder] { return known }
+    if let known = holdsRepositoryByFolder[folder] { return known }
     let gitEntry = worktree.appending(path: folder).appending(path: ".git").path
     let holds = FileManager.default.fileExists(atPath: gitEntry)
-    holdsRepository[folder] = holds
+    holdsRepositoryByFolder[folder] = holds
     return holds
   }
 }

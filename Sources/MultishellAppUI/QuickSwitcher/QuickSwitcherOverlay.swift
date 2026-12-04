@@ -63,7 +63,7 @@ struct QuickSwitcherOverlay: View {
             return model.quickSwitcher?.text ?? text
           },
           onCompose: { isComposing = $0 },
-          move: model.moveQuickSwitcherSelection,
+          stepSelection: model.stepQuickSwitcherSelection,
           stepScope: model.stepQuickSwitcherScope,
           onBackspaceWhenEmpty: model.backspaceInEmptyQuickSwitcherField,
           choose: model.chooseSelectedQuickSwitcherRow,

@@ -1,4 +1,5 @@
 import Foundation
+import TestScratch
 import Testing
 
 @testable import MultishellAppCore
@@ -114,7 +115,7 @@ struct AppModelActionKeysRecordingTests {
     )
   }
 
-  @Test func keysAMenuCommandIsLaterGivenNameThatCommandUnderTheAction() {
+  @Test func keysGivenLaterToAMenuCommandShowAsHeldByThatCommandUnderTheAction() {
     let harness = Harness.withServeAction()
     let model = harness.model
     model.setActionKeys(controlOptionS, forAction: ProjectAction.serve.name, in: harness.project)
@@ -180,10 +181,7 @@ struct AppModelActionKeysRecordingTests {
     harness.model.startRecordingActionKeys(forAction: "Seed", in: harness.project)
 
     try "{}".write(to: file, atomically: true, encoding: .utf8)
-    try FileManager.default.setAttributes(
-      [.modificationDate: Date(timeIntervalSinceNow: 60)],
-      ofItemAtPath: file.path,
-    )
+    try Scratch.touch(file)
     await harness.model.refreshSharedSettingsIfChanged()
 
     #expect(harness.model.actionKeysRecording(forAction: "Seed", in: harness.project) == nil)

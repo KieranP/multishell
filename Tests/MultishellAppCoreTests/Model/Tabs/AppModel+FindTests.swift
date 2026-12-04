@@ -240,7 +240,7 @@ struct AppModelFindTests {
     }
 
     #expect(!harness.model.takeFindFieldRequest(pane))
-    #expect(!wrote.raised)
+    #expect(!wrote.isRaised)
   }
 
   @Test func aBarShownAgainByAWorktreeSwitchLeavesTheKeyboardInThePane() {
@@ -799,8 +799,8 @@ struct AppModelFindTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let main = try harness.showSearchPage()
-    try harness.write("needle\n", to: "a.txt", in: main)
-    try await harness.search(TextSearchQuery(text: "needle"), in: main)
+    try harness.write("marker\n", to: "a.txt", in: main)
+    try await harness.search(TextSearchQuery(text: "marker"), in: main)
     await harness.model.openTextSearchHit(
       TextSearchHitID(path: "a.txt", line: 1),
       in: main.id,

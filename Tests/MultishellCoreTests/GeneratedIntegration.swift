@@ -35,14 +35,15 @@ struct GeneratedIntegration {
     try Data(contents.utf8).write(to: home.appendingPathComponent(name), options: .atomic)
   }
 
-  func environment(termProgram: String?) -> [String: String] {
+  func environment(termProgram: String?, paneID: String? = nil) -> [String: String] {
     var environment = ["HOME": home.path, "PATH": "/usr/bin:/bin", "TERM": "dumb"]
     environment["TERM_PROGRAM"] = termProgram
+    environment[SessionEnvironment.paneIDVariable] = paneID
     return environment
   }
 
-  func zshEnvironment(termProgram: String?) -> [String: String] {
-    var environment = environment(termProgram: termProgram)
+  func zshEnvironment(termProgram: String?, paneID: String? = nil) -> [String: String] {
+    var environment = environment(termProgram: termProgram, paneID: paneID)
     environment["ZDOTDIR"] = zshDirectory.path
     return environment
   }

@@ -8,14 +8,9 @@ import Testing
 @Suite
 struct HelperUsageTests {
   private static let plain = TextStyle(isTerminal: false, environment: [:])
-  private static let reportTopics = [
-    Helper.stateName, AgentHookCatalogue.subcommand, Helper.commandStartedName,
-    Helper.commandFinishedName, Helper.relayName, Helper.installHooksName, Helper.removeHooksName,
-  ]
-  static let commandTopics = ControlCommand.allCases.map(\.rawValue) + reportTopics
 
   @Test func aCommandsSynopsisHoldsEveryFormAndEachFormGroupIsExplained() throws {
-    for topic in Self.commandTopics {
+    for topic in HelpTopics.commands {
       let text = try #require(Helper.usage(of: topic))
       let help = CommandHelp(text)
       let lines = text.components(separatedBy: "\n")
@@ -34,7 +29,7 @@ struct HelperUsageTests {
   }
 
   @Test func everyFormContinuesUnderItsFirstArgument() throws {
-    for topic in Self.commandTopics {
+    for topic in HelpTopics.commands {
       let help = CommandHelp(try #require(Helper.usage(of: topic)))
       for form in help.blocks.flatMap(\.forms) where form.count > 1 {
         let commandWords = form[0].split(separator: " ").prefix { word in
@@ -49,7 +44,7 @@ struct HelperUsageTests {
   }
 
   @Test func noLineOfAnyHelpRunsPastEightyColumns() {
-    let topics: [String?] = [nil, Helper.environmentTopic] + Self.commandTopics
+    let topics: [String?] = [nil, Helper.environmentTopic] + HelpTopics.commands
     for topic in topics {
       let help = Helper.help(on: topic, style: Self.plain) ?? ""
       for line in help.split(separator: "\n") where line.count > 80 {

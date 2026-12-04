@@ -12,7 +12,7 @@ extension AppModelFileChangesTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let path = harness.project.path
-    try await TestRepository.addOrigin(to: path, in: harness.root, using: harness.git)
+    try await harness.addOrigin()
     let pusher = harness.root.appending(path: "pusher", directoryHint: .isDirectory)
     _ = try await harness.git.run(
       ["clone", "-q", harness.root.appending(path: "origin.git").path, pusher.path],

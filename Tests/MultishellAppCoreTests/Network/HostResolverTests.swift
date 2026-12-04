@@ -31,22 +31,22 @@ struct HostResolverTests {
   }
 
   @Test func lookupsAPageLeftBehindAreSkippedSoTheNextPageWaitsOnlyForThoseUnderWay() async throws {
-    let looked = Mutex<[String]>([])
+    let looked = Recorder<String>()
     let gate = DispatchSemaphore(value: 0)
     let resolver = HostResolver { host in
-      looked.withLock { $0.append(host) }
+      looked.record(host)
       if host.hasPrefix("old") { gate.wait() }
       return []
     }
     let leftBehind = (0..<12).map { index in
       Task { await resolver.addresses(of: "old\(index).example") }
     }
-    try await waitUntil { looked.withLock { $0.count } == HostResolver.lookupsAtOnce }
+    try await waitUntil { looked.received.count == HostResolver.lookupsAtOnce }
 
     for lookup in leftBehind { lookup.cancel() }
     for _ in leftBehind { gate.signal() }
     _ = await resolver.addresses(of: "new.example")
 
-    #expect(looked.withLock { $0.count } == HostResolver.lookupsAtOnce + 1)
+    #expect(looked.received.count == HostResolver.lookupsAtOnce + 1)
   }
 }

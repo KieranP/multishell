@@ -30,7 +30,7 @@ extension AppModelSessionReportsTests {
     }
     report()
 
-    #expect(!wrote.raised, "the same agent and pid again")
+    #expect(!wrote.isRaised, "the same agent and pid again")
     #expect(harness.model.reportedAgents[session.id]?.agentID == AgentCatalogue.claudeID)
 
     withObservationTracking {
@@ -41,7 +41,7 @@ extension AppModelSessionReportsTests {
     harness.model.receive(
       SessionStateReport(state: .running, sessionID: session.id, pid: 99, agentID: "codex")
     )
-    #expect(wrote.raised, "a different agent still lands")
+    #expect(wrote.isRaised, "a different agent still lands")
   }
 
   @Test func aReportThatOnlyMovesTheAgentsDirectoryWritesNothingTheBoardReads() throws {
@@ -67,6 +67,6 @@ extension AppModelSessionReportsTests {
     }
     report(from: harness.main.path.appendingPathComponent("Sources").path)
 
-    #expect(!wrote.raised)
+    #expect(!wrote.isRaised)
   }
 }

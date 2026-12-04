@@ -8,17 +8,17 @@ import Testing
 
 @MainActor
 final class QuickSwitcherFieldHarness {
-  private let models = ModelHarness()
+  private let harness = ModelHarness()
   let worktree: Worktree
   private let host: NSHostingView<QuickSwitcherLayer>
   private let otherField = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 20))
   private let window: NSWindow
 
-  var model: MultishellAppUI.AppModel { models.model }
+  var model: MultishellAppUI.AppModel { harness.model }
 
   init(scope: QuickSwitcherScope = .commands, text: String = "") {
-    worktree = models.addPrimaryWorktree()
-    models.model.quickSwitcher = QuickSwitcherState(
+    worktree = harness.addPrimaryWorktree()
+    harness.model.quickSwitcher = QuickSwitcherState(
       scope: scope,
       text: text,
       commands: [
@@ -27,7 +27,7 @@ final class QuickSwitcherFieldHarness {
       ],
     )
     let frame = NSRect(x: 0, y: 0, width: 800, height: 600)
-    host = NSHostingView(rootView: QuickSwitcherLayer(model: models.model))
+    host = NSHostingView(rootView: QuickSwitcherLayer(model: harness.model))
     host.frame = frame
     let content = NSView(frame: frame)
     content.addSubview(otherField)
@@ -69,7 +69,7 @@ final class QuickSwitcherFieldHarness {
     giveTheKeyboardToAnotherField()
     let editor = try #require(otherField.currentEditor() as? NSTextView)
     editor.insertText(text, replacementRange: editor.selectedRange())
-    models.model.quickSwitcher = QuickSwitcherState(scope: .commands, commands: [])
+    harness.model.quickSwitcher = QuickSwitcherState(scope: .commands, commands: [])
     OffscreenWindow.settle(until: { self.editableFields().count == 1 }, within: 2)
   }
 

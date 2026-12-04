@@ -1,4 +1,5 @@
 import Foundation
+import MultishellCore
 import Network
 
 /// GETs over HTTPS from the first public address a host resolves to, every redirect

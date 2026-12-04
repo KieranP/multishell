@@ -19,14 +19,15 @@ extension WorktreeCoordinator {
 
     let readings = await branches.mapConcurrentlyUnordered(
       width: SharedReadState.maximumConcurrentReads
-    ) { branch in
-      await git.readState.mergeSlots.holding {
-        let started = ContinuousClock.now
-        let state = await verdict(for: branch, merged: merged, inputs: inputs, in: project)
-        return (branch, MergeReading(state: state, duration: started.duration(to: .now)))
-      }
+    ) { branch -> (String, MergeReading)? in
+      let slots = git.readState.mergeSlots
+      guard (try? await slots.take()) != nil else { return nil }
+      defer { slots.give() }
+      let started = ContinuousClock.now
+      let state = await verdict(for: branch, merged: merged, inputs: inputs, in: project)
+      return (branch, MergeReading(state: state, duration: started.duration(to: .now)))
     }
-    return Dictionary(readings, uniquingKeysWith: { _, last in last })
+    return Dictionary(readings.compactMap(\.self), uniquingKeysWith: { _, last in last })
   }
 
   /// `nil` where a read failed, so no verdict is reached rather than a wrong

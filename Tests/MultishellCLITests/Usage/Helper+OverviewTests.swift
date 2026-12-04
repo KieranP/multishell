@@ -6,7 +6,7 @@ struct HelperOverviewTests {
   @Test func theOverviewListsEveryCommandAndEachHasHelp() {
     let listed = Set(Helper.overviewGroups.flatMap(\.entries).map(\.name))
 
-    for topic in HelperUsageTests.commandTopics {
+    for topic in HelpTopics.commands {
       #expect(listed.contains(topic), "\(topic) is not in the overview")
     }
     for name in listed {

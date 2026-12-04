@@ -85,7 +85,7 @@ extension AppModel {
     return TabCommand.running(arguments + flags + taskArguments, shell: shell, handOver: handOver)
   }
 
-  func worktreeAndProject(
+  private func worktreeAndProject(
     _ worktreeID: Worktree.ID
   ) -> (worktree: Worktree, project: Project)? {
     guard let worktree = workspace.worktree(worktreeID),

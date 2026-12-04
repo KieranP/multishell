@@ -74,8 +74,7 @@ extension AppModelQuickSwitcherTests {
     harness.model.setQuickSwitcherText("read")
     try await waitUntil { harness.model.trackedFiles[main.id] != nil }
     _ = harness.model.quickSwitcherResults
-    let notes = main.path.appending(path: "reading.md")
-    try "notes".write(to: notes, atomically: true, encoding: .utf8)
+    try harness.write("notes", to: "reading.md", in: main)
     _ = try await harness.git.run(["add", "reading.md"], in: main.path)
 
     harness.model.scheduleTrackedFilesRead(of: main.id)

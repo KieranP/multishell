@@ -34,10 +34,10 @@ extension OpenCodePluginDriver {
 
   /// The variables naming the first tab left in the plugin's process once it ran,
   /// which whatever OpenCode runs there inherits.
-  func tabVariablesLeft(asService: Bool) throws -> [String] {
+  func paneVariablesLeft(asService: Bool) throws -> [String] {
     try run([.message(session: "parent")], asService: asService).lines.compactMap { line in
       let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
-      return object?["tabVariables"] as? [String]
+      return object?["paneVariables"] as? [String]
     }.flatMap(\.self).sorted()
   }
 

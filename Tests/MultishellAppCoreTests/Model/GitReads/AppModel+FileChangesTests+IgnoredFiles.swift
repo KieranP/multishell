@@ -48,12 +48,7 @@ extension AppModelFileChangesTests {
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
     try ignore("dist\n", in: main)
-    try makeDirectories(["dist"], in: main)
-    try "x\n".write(
-      to: main.path.appending(path: "dist/forced.js"),
-      atomically: true,
-      encoding: .utf8,
-    )
+    try harness.write("x\n", to: "dist/forced.js", in: main)
     _ = try await harness.git.run(["add", "-f", "dist/forced.js"], in: main.path)
     harness.clearStatuses()
 
@@ -175,7 +170,7 @@ extension AppModelFileChangesTests {
     try ignore("dist/\n", in: main)
     try makeDirectories(["dist"], in: main)
     await harness.model.noteFileChanges([main.path.appending(path: "dist")])
-    try "x\n".write(to: main.path.appending(path: "dist/f.js"), atomically: true, encoding: .utf8)
+    try harness.write("x\n", to: "dist/f.js", in: main)
     _ = try await harness.git.run(["add", "-f", "dist/f.js"], in: main.path)
     let common = try common(of: harness)
     await harness.model.noteFileChanges([common.appending(path: "index")])
@@ -209,11 +204,7 @@ extension AppModelFileChangesTests {
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
     try makeDirectories(["a/pkg/out", "a/staging/out"], in: main)
-    try "out\n".write(
-      to: main.path.appending(path: "a/pkg/.gitignore"),
-      atomically: true,
-      encoding: .utf8,
-    )
+    try harness.write("out\n", to: "a/pkg/.gitignore", in: main)
     await harness.model.noteFileChanges([main.path.appending(path: "a/pkg/out")])
     try FileManager.default.moveItem(
       at: main.path.appending(path: "a/pkg"),

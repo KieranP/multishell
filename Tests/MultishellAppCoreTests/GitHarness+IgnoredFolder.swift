@@ -31,16 +31,7 @@ extension GitHarness {
 
   /// `path` written in `worktree`, which git ignores by `pattern` in its exclude file.
   func writeIgnored(_ path: String, matching pattern: String, in worktree: Worktree) throws {
-    let file = worktree.path.appending(path: path)
-    try FileManager.default.createDirectory(
-      at: file.deletingLastPathComponent(),
-      withIntermediateDirectories: true,
-    )
-    try "\(path)\n".write(to: file, atomically: true, encoding: .utf8)
-    try "\(pattern)\n".write(
-      to: worktree.path.appending(path: ".git/info/exclude"),
-      atomically: true,
-      encoding: .utf8,
-    )
+    try write("\(path)\n", to: path, in: worktree)
+    try write("\(pattern)\n", to: ".git/info/exclude", in: worktree)
   }
 }

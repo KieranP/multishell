@@ -8,7 +8,7 @@ import Testing
 extension ProcessRunnerTests {
   @Test func forwardedOutputArrivesWhileTheChildStillRuns() async throws {
     let directory = try Scratch.directory("chunks")
-    defer { try? FileManager.default.removeItem(at: directory) }
+    defer { Scratch.remove(directory) }
     let gate = directory.appending(path: "gate")
     let received = Mutex(Data())
 

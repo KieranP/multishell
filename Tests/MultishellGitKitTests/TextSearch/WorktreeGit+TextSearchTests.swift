@@ -26,15 +26,15 @@ struct WorktreeGitTextSearchTests {
   @Test func searchFindsTrackedAndUntrackedFilesButNotIgnoredOrBinaryOnes() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    try await fixture.commit("files", files: ["b.txt": "needle\n", ".gitignore": "built/\n"])
-    try fixture.write("a needle\n", to: "a.txt")
-    try fixture.write("needle\n", to: "built/out.txt")
-    try Data("needle\0".utf8).write(to: fixture.project.path.appending(path: "blob.bin"))
+    try await fixture.commit("files", files: ["b.txt": "marker\n", ".gitignore": "built/\n"])
+    try fixture.write("a marker\n", to: "a.txt")
+    try fixture.write("marker\n", to: "built/out.txt")
+    try Data("marker\0".utf8).write(to: fixture.project.path.appending(path: "blob.bin"))
 
-    let files = try await Self.search(TextSearchQuery(text: "needle"), in: fixture)
+    let files = try await Self.search(TextSearchQuery(text: "marker"), in: fixture)
 
     #expect(files.map(\.path) == ["a.txt", "b.txt"])
-    #expect(files.first?.hits.first?.text == "a needle")
+    #expect(files.first?.hits.first?.text == "a marker")
     #expect(files.first?.hits.first?.matches == [2..<8])
   }
 
@@ -42,16 +42,16 @@ struct WorktreeGitTextSearchTests {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     try fixture.write("built/\n*.log\n", to: ".gitignore")
-    try fixture.write("needle\n", to: "a.txt")
-    try fixture.write("needle\n", to: "built/kept.txt")
-    try fixture.write("needle\n", to: "built/skipped.txt")
-    try fixture.write("needle\n", to: "kept.log")
+    try fixture.write("marker\n", to: "a.txt")
+    try fixture.write("marker\n", to: "built/kept.txt")
+    try fixture.write("marker\n", to: "built/skipped.txt")
+    try fixture.write("marker\n", to: "kept.log")
     _ = try await fixture.runner.run(
       ["add", "-f", "built/kept.txt", "kept.log"],
       in: fixture.project.path,
     )
 
-    let files = try await Self.search(TextSearchQuery(text: "needle"), in: fixture)
+    let files = try await Self.search(TextSearchQuery(text: "marker"), in: fixture)
 
     #expect(Set(files.map(\.path)) == ["a.txt", "built/kept.txt", "kept.log"])
     #expect(files.count == 3)
@@ -61,11 +61,11 @@ struct WorktreeGitTextSearchTests {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     try fixture.write("built/\n", to: ".gitignore")
-    try fixture.write("needle\n", to: "built/kept.txt")
-    try fixture.write("needle\n", to: "src/a.txt")
+    try fixture.write("marker\n", to: "built/kept.txt")
+    try fixture.write("marker\n", to: "src/a.txt")
     _ = try await fixture.runner.run(["add", "-f", "built/kept.txt"], in: fixture.project.path)
 
-    let files = try await Self.search(TextSearchQuery(text: "needle", paths: "src/"), in: fixture)
+    let files = try await Self.search(TextSearchQuery(text: "marker", paths: "src/"), in: fixture)
 
     #expect(files.map(\.path) == ["src/a.txt"])
   }
@@ -148,9 +148,9 @@ struct WorktreeGitTextSearchTests {
       ["config", "submodule.recurse", "true"],
       in: fixture.project.path,
     )
-    try fixture.write("needle\n", to: "a.txt")
+    try fixture.write("marker\n", to: "a.txt")
 
-    let files = try await Self.search(TextSearchQuery(text: "needle"), in: fixture)
+    let files = try await Self.search(TextSearchQuery(text: "marker"), in: fixture)
 
     #expect(files.map(\.path) == ["a.txt"])
   }

@@ -199,10 +199,7 @@ struct AppModelFetchTests {
     _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
     await harness.model.refreshBranchScan(of: harness.project)
     await harness.model.refreshServices(ofProject: harness.project.id)
-    _ = try await harness.git.run(
-      ["worktree", "remove", "--force", feat.path.path],
-      in: harness.project.path,
-    )
+    try await harness.removeOutsideTheApp(feat.path)
 
     await harness.model.fetch(harness.project)
     try await waitUntil { harness.servicesAreSettled() }

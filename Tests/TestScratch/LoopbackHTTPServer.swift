@@ -15,16 +15,14 @@ public final class LoopbackHTTPServer: Sendable {
 
   private let listener: NWListener
   private let queue = DispatchQueue(label: "LoopbackHTTPServer")
-  private let received = Mutex<[String]>([])
-  private let stallsEnded = Mutex(0)
+  private let requestLog = Recorder<String>()
+  private let stallsClosed = Mutex(0)
 
-  public var requests: [String] {
-    received.withLock { $0 }
-  }
+  public var requests: [String] { requestLog.received }
 
   /// Stalled replies whose client has closed the connection.
   public var stallsClosedByClient: Int {
-    stallsEnded.withLock { $0 }
+    stallsClosed.withLock { $0 }
   }
 
   public init() throws {
@@ -68,12 +66,12 @@ public final class LoopbackHTTPServer: Sendable {
     connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) {
       [weak self] data, _, _, _ in
       let request = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
-      self?.received.withLock { $0.append(request) }
+      self?.requestLog.record(request)
       if request.hasPrefix("GET /stalled") {
         connection.send(content: Self.stalledReply, completion: .idempotent)
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1) {
           [weak self] _, _, _, _ in
-          self?.stallsEnded.withLock { $0 += 1 }
+          self?.stallsClosed.withLock { $0 += 1 }
         }
         return
       }
@@ -95,25 +93,25 @@ public final class LoopbackHTTPServer: Sendable {
     let path = request.split(separator: " ").dropFirst().first ?? "/"
     let port = listener.port?.rawValue ?? 0
     if path.hasPrefix("/moved/") {
-      return redirect(to: String(path.dropFirst("/moved".count)))
+      return redirectReply(to: String(path.dropFirst("/moved".count)))
     }
     if path.hasPrefix("/large/"), let size = Int(path.dropFirst("/large/".count)) {
-      return image(Data(count: size))
+      return imageReply(Data(count: size))
     }
     if path.hasPrefix("/plain/") {
-      return redirect(to: "http://127.0.0.1:\(port)" + path.dropFirst("/plain".count))
+      return redirectReply(to: "http://127.0.0.1:\(port)" + path.dropFirst("/plain".count))
     }
-    return image(Self.image)
+    return imageReply(Self.image)
   }
 
-  private func image(_ body: Data) -> Data {
+  private func imageReply(_ body: Data) -> Data {
     let head =
       "HTTP/1.1 200 OK\r\nContent-Type: image/svg+xml\r\n"
       + "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
     return Data(head.utf8) + body
   }
 
-  private func redirect(to location: String) -> Data {
+  private func redirectReply(to location: String) -> Data {
     Data("HTTP/1.1 302 Found\r\nLocation: \(location)\r\nConnection: close\r\n\r\n".utf8)
   }
 }

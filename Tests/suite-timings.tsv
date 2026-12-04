@@ -241,7 +241,6 @@
 0.000	MultishellAppCoreTests.ArrayProjectLabelsTests
 0.003	MultishellAppCoreTests.ArrayWidestFileTreeRowsTests
 0.000	MultishellAppCoreTests.ArrayWorkerChipTests
-0.108	MultishellAppCoreTests.AsyncSemaphoreTests
 0.000	MultishellAppCoreTests.AutoRenameChoiceTests
 0.000	MultishellAppCoreTests.AutoRenameFailureTests
 0.000	MultishellAppCoreTests.AutoRenamePromptTests
@@ -736,6 +735,7 @@
 0.004	MultishellCoreTests.AppearanceTests
 0.000	MultishellCoreTests.ArrayChunkedTests
 0.000	MultishellCoreTests.ArrayNeighbourTests
+0.108	MultishellCoreTests.AsyncSemaphoreTests
 0.000	MultishellCoreTests.ClaudeTranscriptPendingQuestionTests
 0.074	MultishellCoreTests.ClaudeTranscriptQueuedNoticeTests
 0.001	MultishellCoreTests.ClaudeWorkerMetadataTests

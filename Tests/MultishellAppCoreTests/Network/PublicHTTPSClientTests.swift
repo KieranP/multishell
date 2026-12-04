@@ -1,10 +1,10 @@
 import Foundation
 import Network
-import Synchronization
 import TestScratch
 import Testing
 
 @testable import MultishellAppCore
+@testable import MultishellCore
 
 @Suite(.serialized)
 struct PublicHTTPSClientTests {
@@ -141,16 +141,16 @@ struct PublicHTTPSClientTests {
 
   @Test(arguments: ["printer.local", "Printer.LOCAL."])
   func aHostOnTheLocalNetworksMulticastNamesIsNeverLookedUp(host: String) async throws {
-    let looked = Mutex<[String]>([])
+    let looked = Recorder<String>()
     let resolver = HostResolver { name in
-      looked.withLock { $0.append(name) }
+      looked.record(name)
       return []
     }
     let client = PublicHTTPSClient(isAllowed: { _ in true }, usesTLS: false, resolver: resolver)
     let url = try #require(URL(string: "https://\(host)/logo.png"))
 
     await #expect(throws: PublicHTTPSClient.Refused.self) { try await get(url, with: client) }
-    #expect(looked.withLock { $0.isEmpty })
+    #expect(looked.received.isEmpty)
   }
 
   @Test(arguments: ["127.0.0.1", "user@127.0.0.1"])

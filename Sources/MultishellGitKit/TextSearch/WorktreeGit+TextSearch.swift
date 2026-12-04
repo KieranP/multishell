@@ -61,7 +61,7 @@ extension WorktreeGit {
           }
           var handed = try await git.grep(
             ["--no-optional-locks", "grep", "--untracked"] + options + query.pathspecs,
-            matchingWholeWords: query.matchesWholeWord,
+            matchesWholeWord: query.matchesWholeWord,
             stoppingAfter: matchLimit,
             in: directory,
             stopper: grepStopper,
@@ -71,7 +71,7 @@ extension WorktreeGit {
           where !grepStopper.isStopRequested {
             handed += try await git.grep(
               ["--no-optional-locks", "--literal-pathspecs", "grep"] + options + paths,
-              matchingWholeWords: query.matchesWholeWord,
+              matchesWholeWord: query.matchesWholeWord,
               stoppingAfter: matchLimit - handed,
               in: directory,
               stopper: grepStopper,
@@ -95,7 +95,7 @@ extension WorktreeGit {
   /// count. Stopped once past the limit, so the reader's cut says the list is capped.
   private func grep(
     _ arguments: [String],
-    matchingWholeWords matchesWholeWord: Bool,
+    matchesWholeWord: Bool,
     stoppingAfter matchLimit: Int,
     in directory: URL,
     stopper: ProcessStopper,

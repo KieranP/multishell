@@ -171,7 +171,7 @@ struct AppModelDebugToolsTests {
       return busySinceStart()
     }
     let sampling = Task { await harness.model.takeDebugSample() }
-    try await waitUntil { scanStarted.raised }
+    try await waitUntil { scanStarted.isRaised }
 
     Self.stallTheMainActor(releasing: mayScan, until: scanned, seconds: 0.6)
     await sampling.value

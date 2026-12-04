@@ -9,7 +9,7 @@ extension View {
       DestructiveAlert.make(
         title: pending.title,
         message: model.projectRemovalMessage(for: pending.project),
-        choices: [t("dialog.remove-project")],
+        choices: [pending.confirmLabel],
       )
     } answer: { pending, choice in
       model.answerProjectRemoval(pending, confirmed: choice != nil)

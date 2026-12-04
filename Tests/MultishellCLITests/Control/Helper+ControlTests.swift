@@ -252,12 +252,12 @@ struct HelperControlTests {
       (["files", "list"], .listFiles),
       (["files", "filter", "swift"], .filterFiles(text: "swift")),
       (["files", "filter"], .filterFiles(text: "")),
-      (["files", "search", "needle"], .searchFiles(TextSearchQuery(text: "needle"))),
+      (["files", "search", "marker"], .searchFiles(TextSearchQuery(text: "marker"))),
       (
-        ["files", "search", "needle", "--case", "--word", "--regex", "--paths", "src/ !*.md"],
+        ["files", "search", "marker", "--case", "--word", "--regex", "--paths", "src/ !*.md"],
         .searchFiles(
           TextSearchQuery(
-            text: "needle",
+            text: "marker",
             matchesCase: true,
             matchesWholeWord: true,
             isRegularExpression: true,
@@ -460,7 +460,7 @@ struct HelperControlTests {
   }
 
   @Test func aSearchWithEmptyTextOrItsOptionsFirstSaysHowToSearch() async throws {
-    for line in [["files", "search", "--case", "needle"], ["files", "search", ""]] {
+    for line in [["files", "search", "--case", "marker"], ["files", "search", ""]] {
       let output = try await HelperBinary.run(line)
 
       #expect(output.status == 2, "\(line)")

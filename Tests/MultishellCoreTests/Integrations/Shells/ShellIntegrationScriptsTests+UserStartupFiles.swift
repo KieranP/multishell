@@ -34,7 +34,6 @@ extension ShellIntegrationScriptsTests {
     let files = try GeneratedIntegration(helper: "/bin/echo")
     defer { files.tearDown() }
     try files.writeHomeFile(".bashrc", "PS1='> '\n")
-    try files.writeHomeFile(".bash_logout", "echo LOGGED-OUT-$((1+1))\n")
     let foreground = "sh -c 'trap \"echo GOT-HUP; exit 0\" HUP; sleep 20 >/dev/null 2>&1 & wait'"
 
     let output = try await interactiveShellOutput(
@@ -67,8 +66,7 @@ extension ShellIntegrationScriptsTests {
     )
     try files.writeHomeFile(".bash_profile", "[ -f ~/.bashrc ] && . ~/.bashrc\n")
 
-    var environment = files.environment(termProgram: "ghostty")
-    environment[SessionEnvironment.paneIDVariable] = "user-files"
+    let environment = files.environment(termProgram: "ghostty", paneID: "user-files")
     let output = try await interactiveShellOutput(
       bash,
       arguments: ["--init-file", files.bashInit.path, "-i"],
@@ -88,8 +86,7 @@ extension ShellIntegrationScriptsTests {
     let files = try GeneratedIntegration(helper: "/bin/echo")
     defer { files.tearDown() }
     try files.writeHomeFile(".bashrc", "export PROMPT_COMMAND='history -a'\n")
-    var environment = files.environment(termProgram: "ghostty")
-    environment[SessionEnvironment.paneIDVariable] = "exported-prompt-command"
+    let environment = files.environment(termProgram: "ghostty", paneID: "exported-prompt-command")
 
     let output = try await interactiveShellOutput(
       "/bin/bash",
@@ -111,7 +108,6 @@ extension ShellIntegrationScriptsTests {
   func aShellRunWithNounsetIsNotTrippedByTheTerminalItIsNotIn() async throws {
     let files = try GeneratedIntegration(helper: "/bin/echo")
     defer { files.tearDown() }
-    var environment = files.environment(termProgram: nil)
 
     if InstalledShells.isInstalled("/bin/zsh") {
       try files.writeHomeFile(".zshrc", "setopt nounset\n")
@@ -124,11 +120,10 @@ extension ShellIntegrationScriptsTests {
     }
 
     try files.writeHomeFile(".bashrc", "set -u\n")
-    environment[SessionEnvironment.paneIDVariable] = "nounset"
     let output = try await interactiveShellOutput(
       "/bin/bash",
       arguments: ["--init-file", files.bashInit.path, "-i"],
-      environment: environment,
+      environment: files.environment(termProgram: nil, paneID: "nounset"),
       // Printed by the hooks' own name, so the echoed line cannot stand in
       // for the answer.
       input: "declare -F _multishell_precmd >/dev/null && printf 'HOOKS%s\\n' OK\nexit\n",
@@ -144,8 +139,7 @@ extension ShellIntegrationScriptsTests {
     let files = try GeneratedIntegration(helper: "/bin/echo")
     defer { files.tearDown() }
     try files.writeHomeFile(".profile", "PS1='> '\nreadonly PROMPT_COMMAND='history -a'\n")
-    var environment = files.environment(termProgram: nil)
-    environment[SessionEnvironment.paneIDVariable] = "readonly-prompt-command"
+    let environment = files.environment(termProgram: nil, paneID: "readonly-prompt-command")
 
     let output = try await interactiveShellOutput(
       bash,

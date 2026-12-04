@@ -4,14 +4,10 @@ import Testing
 @testable import MultishellAppCore
 
 struct HTTPReplyTests {
-  private func reply(_ head: String, _ body: String = "") -> Data {
-    Data((head.replacingOccurrences(of: "\n", with: "\r\n") + "\r\n\r\n" + body).utf8)
-  }
-
   @Test func aReplyGivesItsStatusTypeAndTheBodyItsLengthCounts() throws {
     let response = try #require(
       HTTPReply(
-        reply(
+        .httpReply(
           "HTTP/1.1 200 OK\nContent-Type: image/svg+xml; charset=utf-8\nContent-Length: 4",
           "<svg>",
         )
@@ -27,7 +23,7 @@ struct HTTPReplyTests {
   @Test func aChunkedBodyIsJoined() throws {
     let response = try #require(
       HTTPReply(
-        reply(
+        .httpReply(
           "HTTP/1.1 200 OK\nTransfer-Encoding: chunked",
           "3\r\nabc\r\na;x=1\r\n0123456789\r\n0\r\n\r\n",
         )
@@ -40,7 +36,7 @@ struct HTTPReplyTests {
   @Test func aRedirectNamesWhereItLeadsResolvedFromTheAddressAsked() throws {
     let asked = try #require(URL(string: "https://img.example.com/badge/a.svg"))
     let moved = try #require(
-      HTTPReply(reply("HTTP/1.1 302 Found\nLocation: /badge/b.svg\nContent-Length: 0"))
+      HTTPReply(.httpReply("HTTP/1.1 302 Found\nLocation: /badge/b.svg\nContent-Length: 0"))
     )
 
     #expect(moved.redirect(from: asked)?.absoluteString == "https://img.example.com/badge/b.svg")
@@ -50,12 +46,12 @@ struct HTTPReplyTests {
     #expect(HTTPReply(Data("HTTP/1.1 200 OK\r\n".utf8)) == nil)
     #expect(HTTPReply(Data("garbage\r\n\r\n".utf8)) == nil)
     #expect(
-      HTTPReply(reply("HTTP/1.1 200 OK\nTransfer-Encoding: chunked", "zz\r\nabc")) == nil
+      HTTPReply(.httpReply("HTTP/1.1 200 OK\nTransfer-Encoding: chunked", "zz\r\nabc")) == nil
     )
   }
 
   @Test func aBodyCutShortOfItsLengthIsNone() {
-    #expect(HTTPReply(reply("HTTP/1.1 200 OK\nContent-Length: 10", "<svg>")) == nil)
+    #expect(HTTPReply(.httpReply("HTTP/1.1 200 OK\nContent-Length: 10", "<svg>")) == nil)
   }
 
   @Test(arguments: [
@@ -64,13 +60,13 @@ struct HTTPReplyTests {
     ("Transfer-Encoding: chunked", "7fffffffffffffff\r\nab\r\n0\r\n\r\n"),
   ])
   func aNegativeOrOverflowingLengthIsNone(header: String, body: String) {
-    #expect(HTTPReply(reply("HTTP/1.1 200 OK\n\(header)", body)) == nil)
+    #expect(HTTPReply(.httpReply("HTTP/1.1 200 OK\n\(header)", body)) == nil)
   }
 
   @Test func anInterimHeadBeforeTheReplyIsPassedOver() throws {
     let parsed = try #require(
       HTTPReply(
-        reply(
+        .httpReply(
           "HTTP/1.1 103 Early Hints\nLink: </a.css>\n\nHTTP/1.1 200 OK\nContent-Type: image/png",
           "png",
         )

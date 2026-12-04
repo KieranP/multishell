@@ -41,7 +41,7 @@ public struct TextSearchHit: Hashable, Sendable {
     self.text = text.utf16Slice(start..<end)
     self.matches = matches.compactMap { match in
       let kept = match.clamped(to: start..<end)
-      return kept.isEmpty ? nil : (kept.lowerBound - start)..<(kept.upperBound - start)
+      return kept.isEmpty ? nil : kept.shifted(by: -start)
     }
     textOffset = start
     isCutAtStart = start > 0

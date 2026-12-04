@@ -73,8 +73,11 @@ struct GitRunner: Sendable {
   }
 
   /// `GIT_CONFIG_*`, which git reads as config of the highest precedence, with
-  /// `callConfiguration` beating the runner's own.
-  private func environment(adding callConfiguration: [String: String]) -> [String: String] {
+  /// `callConfiguration` beating the runner's own and `callEnvironment` beating both.
+  private func environment(
+    adding callConfiguration: [String: String],
+    overriddenBy callEnvironment: [String: String] = [:],
+  ) -> [String: String] {
     let configuration = configuration.merging(callConfiguration) { _, callers in callers }
     var overrides = ["GIT_CONFIG_COUNT": String(configuration.count)]
     for (index, entry) in configuration.sorted(by: { $0.key < $1.key }).enumerated() {
@@ -83,6 +86,7 @@ struct GitRunner: Sendable {
     }
     if let searchPath { overrides["PATH"] = searchPath }
     return inheritedVariables.merging(overrides) { _, ours in ours }
+      .merging(callEnvironment) { _, callers in callers }
   }
 
   /// `environment` is a network call's no-prompt or a merge's no-editor; `timeout` is
@@ -124,8 +128,7 @@ struct GitRunner: Sendable {
         executable,
         arguments,
         in: directory,
-        environment: self.environment(adding: configuration)
-          .merging(environment) { _, callers in callers },
+        environment: self.environment(adding: configuration, overriddenBy: environment),
         timeout: timeout,
         stopper: stopper,
         exitUsageProbe: exitUsageProbe,
@@ -173,8 +176,7 @@ struct GitRunner: Sendable {
         executable,
         arguments,
         in: directory,
-        environment: self.environment(adding: configuration)
-          .merging(environment) { _, callers in callers },
+        environment: self.environment(adding: configuration, overriddenBy: environment),
         stopper: stopper,
         exitUsageProbe: exitUsageProbe,
         onStandardOutputChunk: onStandardOutputChunk,

@@ -10,6 +10,8 @@ public struct PendingProjectRemoval: Identifiable, Equatable, Sendable {
 
   public var title: String { t("project-removal.title", project.name) }
 
+  public var confirmLabel: String { t("project-removal.remove") }
+
   /// Names what goes and what stays. The repository is never touched: the
   /// project is a sidebar entry, and its worktrees are git's.
   static func message(liveTerminals: Int) -> String {

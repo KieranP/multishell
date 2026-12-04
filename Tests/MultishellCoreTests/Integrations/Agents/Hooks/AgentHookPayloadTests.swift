@@ -21,7 +21,6 @@ struct AgentHookPayloadTests {
     #expect(AgentHookCatalogue.claude.event(for: try #require(payload))?.state == .attention)
   }
 
-  /// It is why one parser serves all four agents.
   @Test func aLoneSurrogateEscapeInAFieldNotReadStillLeavesTheEvent() throws {
     let payload = AgentHookPayload(
       json: Data(
@@ -35,6 +34,7 @@ struct AgentHookPayloadTests {
     #expect(payload?.workingDirectory == "/w")
   }
 
+  /// It is why one parser serves all four agents.
   @Test func codexAndCopilotWriteTheSameFields() {
     let codex = AgentHookPayload(
       json: Data(

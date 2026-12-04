@@ -88,13 +88,11 @@ extension ShellIntegrationScriptsTests {
     try files.writeHomeFile(".bashrc", "PS1='> '\n")
 
     func output(termProgram: String?) async throws -> String {
-      var environment = files.environment(termProgram: termProgram)
       // The marks ride with the hooks, which do nothing outside a tab.
-      environment[SessionEnvironment.paneIDVariable] = "prompt-marks"
-      return try await interactiveShellOutput(
+      try await interactiveShellOutput(
         bash,
         arguments: ["--init-file", files.bashInit.path, "-i"],
-        environment: environment,
+        environment: files.environment(termProgram: termProgram, paneID: "prompt-marks"),
       )
     }
 

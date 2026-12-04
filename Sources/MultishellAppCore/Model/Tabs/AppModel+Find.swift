@@ -63,7 +63,7 @@ extension AppModel {
   private func takeSelection(in id: FindTargetID) -> String? {
     guard findFieldTargetID != id else { return nil }
     let selection =
-      searchesRowsInModel(id) ? fileTabSelections[id] : host.selectionText(of: id)
+      searchesInModel(id) ? fileTabSelections[id] : host.selectionText(of: id)
     guard let text = selection?.withoutTrailingWhitespace else {
       takenFindSelections[id] = nil
       return nil
@@ -121,7 +121,7 @@ extension AppModel {
 
   /// `nil` until the engine has counted; a file's is counted once it has text to search.
   public func findMatchCount(of id: FindTargetID) -> FindMatchCount? {
-    if searchesRowsInModel(id) {
+    if searchesInModel(id) {
       return isAwaitingTextToFind(id) ? nil : fileFindResults[id]?.matchCount
     }
     return searchCounts[id]?.matchCount
@@ -149,7 +149,7 @@ extension AppModel {
   /// `searched` is the text the engine holds, `nil` for none: one equal but for
   /// ASCII case it skips, so its count and selected match stand.
   private func search(_ text: String, in id: FindTargetID, replacing searched: String? = nil) {
-    if searchesRowsInModel(id) {
+    if searchesInModel(id) {
       runFileFind(for: text, in: id)
       return
     }
@@ -192,7 +192,7 @@ extension AppModel {
   /// asked: the engine selected nothing on the find text. See terminals/find.md.
   private func step(_ direction: CycleDirection, in id: FindTargetID) {
     guard findBarTargetIDs.contains(id), !findText(of: id).isEmpty else { return }
-    if searchesRowsInModel(id) {
+    if searchesInModel(id) {
       stepFileFind(direction, in: id)
       return
     }
@@ -209,7 +209,7 @@ extension AppModel {
   /// focused one, as clicking into a field moved the store's focus nowhere.
   public func closeFind(in id: FindTargetID) {
     guard dismissFind(in: id) else { return }
-    if searchesRowsInModel(id) { fileTabFocusRequest = id } else { host.focus(id) }
+    if searchesInModel(id) { fileTabFocusRequest = id } else { host.focus(id) }
   }
 
   /// The bar down with the keyboard left where it was, as the command line
@@ -222,7 +222,7 @@ extension AppModel {
     setIfChanged(\.searchCounts[id], nil)
     // The torn-down field may never say it lost the keyboard.
     if findFieldTargetID == id { findFieldTargetID = nil }
-    if searchesRowsInModel(id) {
+    if searchesInModel(id) {
       setIfChanged(\.fileFindResults[id], nil)
       // The count starts over, so what a dropped view drew no longer compares.
       fileFindsShown[id] = nil

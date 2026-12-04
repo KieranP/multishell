@@ -65,7 +65,7 @@ struct AppModelServiceReadsTests {
     }
     await harness.model.refreshServices(ofProject: harness.project.id)
 
-    #expect(!fired.raised)
+    #expect(!fired.isRaised)
   }
 
   @Test func aReadSettlingAfterTheAppLeftTheFrontAsksNothingAndIsLeftDue() async throws {

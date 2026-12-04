@@ -174,7 +174,6 @@
 "debug.range" = "Range";
 "debug.title" = "Debug Info";
 "dialog.decide-later" = "Decide Later";
-"dialog.remove-project" = "Remove Project";
 "empty.no-terminals-detail" = "Open a shell, or start an agent in this worktree.";
 "empty.no-terminals-shell-detail" = "Open a shell in this worktree.";
 "file.actions" = "File Actions";

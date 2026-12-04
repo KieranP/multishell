@@ -15,9 +15,8 @@ extension ShellIntegrationScriptsTests {
     let files = try GeneratedIntegration(helper: "/bin/echo")
     defer { files.tearDown() }
     try files.writeHomeFile(".bashrc", usersRC)
-    var environment = files.environment(termProgram: "ghostty")
+    var environment = files.environment(termProgram: "ghostty", paneID: "bash-output")
     environment["GHOSTTY_SHELL_FEATURES"] = features
-    environment[SessionEnvironment.paneIDVariable] = "bash-output"
     environment[SessionEnvironment.worktreePathVariable] = "/w"
     return try await interactiveShellOutput(
       bash,

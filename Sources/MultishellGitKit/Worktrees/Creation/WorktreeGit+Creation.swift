@@ -21,7 +21,7 @@ extension WorktreeGit {
     var checkedOut = branch
     if createsBranch {
       checkedOut = "HEAD"
-      if let startPoint { checkedOut = await branchRef(named: startPoint, in: project) }
+      if let startPoint { checkedOut = await fullRefName(ofBranch: startPoint, in: project) }
     }
     arguments += ["--", path.path, checkedOut]
     _ = try await runner.run(
@@ -34,7 +34,7 @@ extension WorktreeGit {
 
   /// The branch's full refname, a bare name reaching a tag of that name first;
   /// the name as given where no local or remote branch has it.
-  private func branchRef(named name: String, in project: Project) async -> String {
+  private func fullRefName(ofBranch name: String, in project: Project) async -> String {
     for ref in [RefName.local(name), RefName.remote(name)]
     where await runner.succeeds(["show-ref", "--verify", "--quiet", ref], in: project.path) {
       return ref

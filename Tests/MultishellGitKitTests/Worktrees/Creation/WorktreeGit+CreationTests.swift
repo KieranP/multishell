@@ -71,7 +71,7 @@ struct WorktreeGitCreationTests {
     let repository = fixture.project.path
     var files: [String: String] = [:]
     for index in 0..<300 { files["src/dir\(index % 7)/file\(index).txt"] = "line \(index)\n" }
-    try await TestRepository.commit("many", files: files, in: repository, using: fixture.runner)
+    try await fixture.commit("many", files: files)
     let script = repository.appending(path: "run.sh")
     try Scratch.script("", at: script)
     try FileManager.default.createSymbolicLink(

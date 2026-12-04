@@ -10,12 +10,7 @@ public enum InheritedShellState {
   /// What `SessionEnvironment`, a custom agent command or an action gave the
   /// launching pane. Kept, hooks reported to that pane and named another app's worktree.
   private static let paneRecord = Set(
-    [
-      SessionEnvironment.paneIDVariable, SessionEnvironment.tabIDVariable,
-      SessionEnvironment.worktreeIDVariable, SessionEnvironment.worktreePathVariable,
-      SessionEnvironment.socketVariable, SessionEnvironment.appPIDVariable,
-      SessionEnvironment.leadingPathVariable, AgentCatalogue.taskVariable,
-    ] + WorktreePlaceholder.allCases.map(\.variable)
+    SessionEnvironment.paneVariableNames + [SessionEnvironment.leadingPathVariable]
   )
 
   public static func names(in environment: [String: String]) -> [String] {

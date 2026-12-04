@@ -76,13 +76,7 @@ struct AppModelBaseUpdateAbortTests {
     await harness.model.requestUpdateAbort(of: detached, method: .rebase)
     let question = try #require(harness.model.pendingUpdateAbort)
     _ = try await harness.git.run(["rebase", "--abort"], in: feature.path)
-    try "more\n".write(
-      to: feature.path.appendingPathComponent("more.txt"),
-      atomically: true,
-      encoding: .utf8,
-    )
-    _ = try await harness.git.run(["add", "more.txt"], in: feature.path)
-    _ = try await harness.git.run(["commit", "-q", "-m", "more"], in: feature.path)
+    try await harness.commitFile("more.txt", in: feature)
     _ = try? await harness.git.run(["rebase", "origin/main"], in: feature.path)
 
     await harness.model.answerUpdateAbort(question, confirmed: true)?.value

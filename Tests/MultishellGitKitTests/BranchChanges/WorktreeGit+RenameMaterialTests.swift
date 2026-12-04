@@ -1,5 +1,4 @@
 import Foundation
-import TestSupport
 import Testing
 
 @testable import MultishellCore
@@ -108,9 +107,12 @@ struct WorktreeGitRenameMaterialTests {
   @Test func mergeCommitsAreNotSubjects() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    _ = try await fixture.runner.run(["checkout", "-q", "-b", "work"], in: fixture.project.path)
-    try await fixture.commit("Add export", file: "export.txt", content: "csv\n")
-    _ = try await fixture.runner.run(["checkout", "-q", "main"], in: fixture.project.path)
+    try await fixture.commitOnBranch(
+      "work",
+      file: "export.txt",
+      content: "csv\n",
+      message: "Add export",
+    )
     try await fixture.commit("Main moves", file: "main.txt", content: "m\n")
     _ = try await fixture.runner.run(["checkout", "-q", "work"], in: fixture.project.path)
     _ = try await fixture.runner.run(

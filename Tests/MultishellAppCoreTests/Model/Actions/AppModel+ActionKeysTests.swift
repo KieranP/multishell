@@ -1,4 +1,5 @@
 import Foundation
+import TestScratch
 import Testing
 
 @testable import MultishellAppCore
@@ -85,10 +86,7 @@ struct AppModelActionKeysTests {
       atomically: true,
       encoding: .utf8,
     )
-    try FileManager.default.setAttributes(
-      [.modificationDate: Date(timeIntervalSinceNow: 60)],
-      ofItemAtPath: file.path,
-    )
+    try Scratch.touch(file)
     await harness.model.refreshSharedSettingsIfChanged()
 
     #expect(!harness.engine.unbound.contains(controlOptionS), "the new bytes are not trusted")
@@ -148,10 +146,7 @@ struct AppModelActionKeysTests {
     harness.model.setActionKeys(controlOptionD, forAction: "Seed", in: harness.project)
     harness.model.addAction(to: harness.project)
     try #"{ "actions": [ "#.write(to: file, atomically: true, encoding: .utf8)
-    try FileManager.default.setAttributes(
-      [.modificationDate: Date(timeIntervalSinceNow: 60)],
-      ofItemAtPath: file.path,
-    )
+    try Scratch.touch(file)
     await harness.model.refreshSharedSettingsIfChanged()
 
     harness.model.removeAction(at: 0, from: harness.project)
@@ -176,10 +171,7 @@ struct AppModelActionKeysTests {
     harness.model.setActionKeys(controlOptionD, forAction: "Seed", in: harness.project)
     harness.model.addAction(to: harness.project)
     try #"{ "actions": [ "#.write(to: file, atomically: true, encoding: .utf8)
-    try FileManager.default.setAttributes(
-      [.modificationDate: Date(timeIntervalSinceNow: 60)],
-      ofItemAtPath: file.path,
-    )
+    try Scratch.touch(file)
     await harness.model.refreshSharedSettingsIfChanged()
 
     harness.model.setActionName("Seed", at: 0, in: harness.project)

@@ -12,10 +12,10 @@ struct TextSearchQueryTests {
   }
 
   @Test func aFieldWrittenOddlyCostsThatFieldAlone() throws {
-    let json = Data(#"{"text":"needle","matchesCase":"yes","paths":"src/"}"#.utf8)
+    let json = Data(#"{"text":"marker","matchesCase":"yes","paths":"src/"}"#.utf8)
 
     let query = try JSONDecoder().decode(TextSearchQuery.self, from: json)
 
-    #expect(query == TextSearchQuery(text: "needle", paths: "src/"))
+    #expect(query == TextSearchQuery(text: "marker", paths: "src/"))
   }
 }

@@ -433,15 +433,15 @@ struct AppModelQuickSwitcherTests {
     harness.model.toggleQuickSwitcher(.worktrees)
     #expect(harness.model.quickSwitcherResults.selection == .worktree(harness.main.id))
 
-    harness.model.moveQuickSwitcherSelection(.next)
-    harness.model.moveQuickSwitcherSelection(.next)
+    harness.model.stepQuickSwitcherSelection(.next)
+    harness.model.stepQuickSwitcherSelection(.next)
     #expect(harness.model.quickSwitcherResults.selection == .worktree(harness.feature.id))
 
-    harness.model.moveQuickSwitcherSelection(.previous)
-    harness.model.moveQuickSwitcherSelection(.previous)
+    harness.model.stepQuickSwitcherSelection(.previous)
+    harness.model.stepQuickSwitcherSelection(.previous)
     #expect(harness.model.quickSwitcherResults.selection == .worktree(harness.main.id))
 
-    harness.model.moveQuickSwitcherSelection(.next)
+    harness.model.stepQuickSwitcherSelection(.next)
     harness.model.chooseSelectedQuickSwitcherRow()
     #expect(harness.model.workspace.selectedWorktreeID == harness.feature.id)
   }
@@ -453,14 +453,14 @@ struct AppModelQuickSwitcherTests {
     harness.model.setQuickSwitcherText("a")
     #expect(harness.model.quickSwitcherResults.arrowPresses == 0)
 
-    harness.model.moveQuickSwitcherSelection(.next)
+    harness.model.stepQuickSwitcherSelection(.next)
     #expect(harness.model.quickSwitcherResults.arrowPresses == 1)
   }
 
   @Test func aSelectedRowForgottenOnceGoneIsNotSelectedAgainWhenItComesBack() {
     let harness = Harness()
     harness.model.toggleQuickSwitcher(.worktrees)
-    harness.model.moveQuickSwitcherSelection(.next)
+    harness.model.stepQuickSwitcherSelection(.next)
     #expect(harness.model.quickSwitcherResults.selection == .worktree(harness.feature.id))
     harness.store.replaceWorktrees([harness.main], forProject: harness.project.id)
 
@@ -491,7 +491,7 @@ struct AppModelQuickSwitcherTests {
     harness.model.toggleQuickSwitcher(.worktrees)
     harness.model.pointQuickSwitcherAt(.worktree(harness.feature.id))
 
-    harness.model.moveQuickSwitcherSelection(.previous)
+    harness.model.stepQuickSwitcherSelection(.previous)
 
     #expect(harness.model.quickSwitcherResults.selection == .worktree(harness.main.id))
     #expect(harness.model.quickSwitcherResults.arrowPresses == 1)
@@ -586,7 +586,7 @@ struct AppModelQuickSwitcherTests {
   @Test func typingPutsTheSelectionBackOnTheFirstRow() {
     let harness = Harness()
     harness.model.toggleQuickSwitcher(.worktrees)
-    harness.model.moveQuickSwitcherSelection(.next)
+    harness.model.stepQuickSwitcherSelection(.next)
 
     harness.model.setQuickSwitcherText("ma")
 

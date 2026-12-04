@@ -23,7 +23,7 @@ public struct FakeGit {
     }
   }
 
-  /// `$SCRATCH` is set inline to `directory`, since `GitRunner` passes no environment. With
+  /// `$SCRATCH` is set inline to `directory`: `GitRunner` passes only its login variables. With
   /// `loggingCalls`, each run appends its arguments to `$SCRATCH/calls` before `body` runs.
   public static func make(
     _ body: String,

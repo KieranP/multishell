@@ -203,8 +203,8 @@ struct AppModelServiceStandInTests {
     try await waitUntil { harness.model.remoteState.standIn != nil }
 
     standingIn.cancel()
-    try await waitUntil({ ended.raised }, seconds: 10)
-    let endedWhileHeld = ended.raised
+    try await waitUntil({ ended.isRaised }, seconds: 10)
+    let endedWhileHeld = ended.isRaised
     host.releaseHeldReads()
     await standingIn.value
     await toolRead.value

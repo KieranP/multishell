@@ -26,16 +26,8 @@ struct AppModelBaseUpdatesTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let feature = try await harness.featureBehindOrigin()
-    try "edited\n".write(
-      to: feature.path.appendingPathComponent("feature.txt"),
-      atomically: true,
-      encoding: .utf8,
-    )
-    try "new\n".write(
-      to: feature.path.appendingPathComponent("notes.md"),
-      atomically: true,
-      encoding: .utf8,
-    )
+    try harness.write("edited\n", to: "feature.txt", in: feature)
+    try harness.write("new\n", to: "notes.md", in: feature)
 
     await harness.model.requestBaseUpdate(of: feature, by: .rebase)
 
@@ -144,11 +136,7 @@ struct AppModelBaseUpdatesTests {
     _ = try harness.openAgentTab(in: feature, working: true)
     await harness.model.requestBaseUpdate(of: feature, by: .merge)
     let question = try #require(harness.model.pendingBaseUpdate)
-    try "agent edit\n".write(
-      to: feature.path.appendingPathComponent("feature.txt"),
-      atomically: true,
-      encoding: .utf8,
-    )
+    try harness.write("agent edit\n", to: "feature.txt", in: feature)
 
     await harness.model.answerBaseUpdate(question, confirmed: true)?.value
 
