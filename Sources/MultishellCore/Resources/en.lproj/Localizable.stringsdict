@@ -556,5 +556,29 @@
       <key>other</key><string>%d files with no lines to count</string>
     </dict>
   </dict>
+  <key>text-search.file-count</key>
+  <dict>
+    <key>NSStringLocalizedFormatKey</key>
+    <string>%#@count@</string>
+    <key>count</key>
+    <dict>
+      <key>NSStringFormatSpecTypeKey</key><string>NSStringPluralRuleType</string>
+      <key>NSStringFormatValueTypeKey</key><string>d</string>
+      <key>one</key><string>%d file</string>
+      <key>other</key><string>%d files</string>
+    </dict>
+  </dict>
+  <key>text-search.match-count</key>
+  <dict>
+    <key>NSStringLocalizedFormatKey</key>
+    <string>%#@count@</string>
+    <key>count</key>
+    <dict>
+      <key>NSStringFormatSpecTypeKey</key><string>NSStringPluralRuleType</string>
+      <key>NSStringFormatValueTypeKey</key><string>d</string>
+      <key>one</key><string>%d match</string>
+      <key>other</key><string>%d matches</string>
+    </dict>
+  </dict>
 </dict>
 </plist>

@@ -16,6 +16,7 @@ extension AppModel {
     oneShotRunner.stop(gone)
     setIfChanged(\.scannedBranchTips, scannedBranchTips.filter { !gone.contains($0.key) })
     forgetBranchServices(of: gone)
+    forgetTextSearches(of: gone)
     setIfChanged(
       \.remoteState.publishingWorktrees,
       remoteState.publishingWorktrees.subtracting(gone),

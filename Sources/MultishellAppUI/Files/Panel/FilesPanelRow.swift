@@ -8,8 +8,6 @@ import SwiftUI
 struct FilesPanelRow: View {
   /// The indent of each level, as the prototype steps it.
   private static let levelIndent: Double = 12
-  /// The chevron's column, kept on a file's row so names line up.
-  private static let chevronWidth: CGFloat = 9
 
   let model: AppModel
   let worktreeID: Worktree.ID
@@ -32,7 +30,7 @@ struct FilesPanelRow: View {
     let metrics = model.metrics
     HStack(spacing: 5) {
       Button(action: activate) {
-        HStack(spacing: 5) {
+        HStack(spacing: UIMetrics.filesPanelFileRowSpacing) {
           chevron
           Image(
             systemName: FileIcon.symbol(for: row)
@@ -85,7 +83,10 @@ struct FilesPanelRow: View {
       }
     }
     .font(metrics.font(size: metrics.secondary))
-    .padding(.leading, 6 + Double(row.depth) * Self.levelIndent)
+    .padding(
+      .leading,
+      UIMetrics.filesPanelFileRowLeadingInset + Double(row.depth) * Self.levelIndent,
+    )
     .padding(.trailing, UIMetrics.sidebarRowSideInset)
     .frame(height: metrics.paneRowHeight)
     .rowSelection(theme.filesPanel, isSelected: isSelected)
@@ -109,9 +110,9 @@ struct FilesPanelRow: View {
         metrics: model.metrics,
       )
       .foregroundStyle(theme.filesPanel.textTertiary)
-      .frame(width: Self.chevronWidth)
+      .frame(width: UIMetrics.filesPanelChevronWidth)
     } else {
-      Color.clear.frame(width: Self.chevronWidth)
+      Color.clear.frame(width: UIMetrics.filesPanelChevronWidth)
     }
   }
 

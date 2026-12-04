@@ -27,9 +27,9 @@ struct FindBar: View {
     .frame(maxWidth: Self.width)
     .floatingPanel(theme.findBar.background, border: theme.findBar.border)
     .padding(12)
-    // A turn later, and only against a Cmd+F: a bar a worktree switch brings
-    // back must not take the keyboard from the pane. See terminals/find.md.
-    .task { claimField() }
+    // A turn later, as SwiftUI drops a focus write made while the bar first appears,
+    // and only against a Cmd+F; see terminals/find.md.
+    .onAppear { DispatchQueue.main.async(execute: claimField) }
     .onChange(of: model.findFieldRequests.contains(targetID)) { claimField() }
     .onDisappear { model.noteFindField(focused: false, of: targetID) }
   }

@@ -2,7 +2,7 @@ import MultishellAppCore
 import MultishellCore
 import SwiftUI
 
-/// The window's right-hand panel: files, changes, review comments, pull request or
+/// The window's right-hand panel: files, search, changes, review comments, pull request or
 /// CI runs; see Docs/design/files/panel.md and services/marks-and-pages.md.
 struct FilesPanel: View {
   let model: AppModel
@@ -24,6 +24,9 @@ struct FilesPanel: View {
 
       case .review:
         ReviewPanelPage(model: model, worktree: worktree, theme: theme)
+
+      case .search:
+        SearchPanelPage(model: model, worktree: worktree, theme: theme)
       }
     }
     .background(theme.filesPanel.background)

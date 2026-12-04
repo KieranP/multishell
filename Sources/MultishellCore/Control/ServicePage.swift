@@ -16,7 +16,7 @@ public enum ServicePage: String, Codable, CaseIterable, Sendable {
     switch mode {
     case .ciRuns: self = .ciRuns
     case .pullRequest: self = .pullRequest
-    case .changes, .files, .review: return nil
+    case .changes, .files, .review, .search: return nil
     }
   }
 }

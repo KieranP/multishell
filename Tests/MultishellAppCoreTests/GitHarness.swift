@@ -86,7 +86,10 @@ struct GitHarness {
 
   /// A second model on the same store, with `body` as a shell script standing
   /// in for git.
-  func modelOnFakeGit(_ body: String) throws -> AppModel<FakeSurface> {
+  func modelOnFakeGit(
+    _ body: String,
+    platform: any Platform = NullPlatform(),
+  ) throws -> AppModel<FakeSurface> {
     let fake = try FakeGit.make(body, in: root, loggingCalls: true)
     let model = AppModel(
       store: store,
@@ -96,6 +99,7 @@ struct GitHarness {
       themesDirectory: model.themesDirectory,
       reviewsDirectory: model.reviewsDirectory,
       dropsDirectory: model.dropsDirectory,
+      platform: platform,
     )
     model.statusReadLog.pace = .unpaced
     model.presentedError = nil

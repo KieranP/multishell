@@ -105,7 +105,8 @@ extension AppModel {
     search(text, in: id, replacing: searched)
   }
 
-  /// The command line's: a pane's, file tab's or All changes tab's bar up on `text`.
+  /// The command line's and the Search page's: a pane's, file tab's or All changes
+  /// tab's bar up on `text`.
   func openFind(on text: String, in id: FindTargetID) {
     let wasUp = !findBarTargetIDs.insert(id).inserted
     replaceFindText(with: text, in: id, barWasUp: wasUp)
@@ -217,6 +218,7 @@ extension AppModel {
   func dismissFind(in id: FindTargetID) -> Bool {
     guard findBarTargetIDs.remove(id) != nil else { return false }
     steppedFindTargetIDs.remove(id)
+    fileFindMatchRequests[id] = nil
     setIfChanged(\.searchCounts[id], nil)
     // The torn-down field may never say it lost the keyboard.
     if findFieldTargetID == id { findFieldTargetID = nil }

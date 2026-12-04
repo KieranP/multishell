@@ -72,8 +72,8 @@ public struct ProcessRunner: Sendable {
     return try output.requiringSuccess(of: executable, arguments: arguments)
   }
 
-  /// Throws only where the child could not start; a non-zero exit comes back
-  /// in `status`, and a child ended at `timeout` or by `stopper` sets `stopReason`.
+  /// Throws only where the child could not start, its exit and any stop in the outcome;
+  /// `onStandardOutputChunk` takes standard output as it comes, the outcome's left empty.
   public func capture(
     _ executable: URL,
     _ arguments: [String],
@@ -82,6 +82,7 @@ public struct ProcessRunner: Sendable {
     timeout: Duration? = nil,
     stopper: ProcessStopper? = nil,
     exitUsageProbe: ExitUsageProbe? = nil,
+    onStandardOutputChunk: (@Sendable (Data) -> Void)? = nil,
   ) async throws -> ProcessOutput {
     let stopper = stopper ?? ProcessStopper()
     let nullInput = try NullDevice()
@@ -91,7 +92,11 @@ public struct ProcessRunner: Sendable {
     // Ours, not Subprocess's, which traps at the descriptor limit; see
     // dependencies.md. Both drain at once, or one fills and blocks.
     let drained = DispatchGroup()
-    let standardOutput = PipeBuffer(outputPipe.reading, group: drained)
+    let standardOutput = PipeBuffer(
+      outputPipe.reading,
+      group: drained,
+      onChunk: onStandardOutputChunk,
+    )
     let standardError = PipeBuffer(errorPipe.reading, group: drained)
     let child = RunningChild()
 

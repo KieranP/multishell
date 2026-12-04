@@ -22,7 +22,7 @@ public enum ShortcutGroup: CaseIterable, Sendable {
     switch self {
     case .agentBoard: [.toggleAgentBoard]
     case .closeItems: [.closePane, .closeTab]
-    case .filesPanel: [.filesPane, .changesPane, .reviewPane]
+    case .filesPanel: [.filesPane, .searchPane, .changesPane, .reviewPane]
     case .find: [.find, .findNext, .findPrevious, .closeFind]
     case .groups: [.moveTabToNewGroup, .focusNextGroup, .focusPreviousGroup]
     case .navigation: [.quickSwitcher, .quickSwitcherCommands, .filterProjects]

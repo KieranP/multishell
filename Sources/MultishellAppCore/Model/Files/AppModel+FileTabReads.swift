@@ -73,6 +73,11 @@ extension AppModel {
     fileTabReadings[id]?.content.drawsNoRows ?? false
   }
 
+  /// A read waiting on its settle or pace, or running.
+  func isFileTabReadUnderWay(_ id: FileTab.ID) -> Bool {
+    pendingFileTabReads[id] != nil || fileTabReadLog.isReading(id)
+  }
+
   /// A hidden tab keeps its dot and strike, and a gone file's rows or copy on
   /// disk, the last it showed; see files/file-tabs.md. Its waiting read is owed instead.
   func releaseHiddenFileTabs() {
@@ -213,6 +218,7 @@ extension AppModel {
     setIfChanged(\.renderedTexts, renderedTexts.filter { open.contains($0.key) })
     lastRenderedFileTabIDs.formIntersection(open)
     renderedScrolls = renderedScrolls.filter { open.contains($0.key) }
+    fileFindMatchRequests = fileFindMatchRequests.filter { open.contains($0.key) }
     fileTabSteppedChangeAnchors = fileTabSteppedChangeAnchors.filter { open.contains($0.key) }
     if let request = fileTabFocusRequest, !open.contains(request) { fileTabFocusRequest = nil }
     setIfChanged(\.changeStepRequests, changeStepRequests.filter { open.contains($0.key) })

@@ -44,7 +44,7 @@ extension AppModel {
   /// At launch, on a return to the front and once git is first found: every
   /// list git's records say changed, then every status and branch scan.
   func refreshAll() async {
-    // A `.gitignore` edited while the app was behind raised an event nothing read.
+    // A global excludes file edited while the app was behind raised no event.
     forgetEveryIgnoreVerdict()
     await refreshProjectsIfChanged()
     await refreshStatuses()

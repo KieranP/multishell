@@ -30,6 +30,7 @@ public enum ShortcutCommand: String, CaseIterable, Sendable {
   case quickSwitcherCommands = "quick-switcher-commands"
   case redo
   case reviewPane = "review-pane"
+  case searchPane = "search-pane"
   case selectAll = "select-all"
   case splitDown = "split-down"
   case splitRight = "split-right"
@@ -87,6 +88,7 @@ public enum ShortcutCommand: String, CaseIterable, Sendable {
 
     case .changesPane: .command("c", .shift)
     case .reviewPane: .command("r", .shift)
+    case .searchPane: .command("s", .shift)
     case .splitRight: .command("d")
     case .splitDown: .command("d", .shift)
 

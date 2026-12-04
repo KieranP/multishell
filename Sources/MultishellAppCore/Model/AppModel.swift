@@ -134,9 +134,31 @@ public final class AppModel<Surface> {
   /// The file tabs whose last reading was drawn as a page, so a read drawn the other way
   /// starts the tab over, hidden meanwhile or not.
   @ObservationIgnored var lastRenderedFileTabIDs: Set<FileTab.ID> = []
+  /// The match a project search opened each file tab at, which the tab's next
+  /// find selects, its rows read or not.
+  @ObservationIgnored var fileFindMatchRequests: [FileTab.ID: FileFindMatchRequest] = [:]
 
   /// What the panel shows of each worktree. Runtime state.
   var filesPanelStates: [Worktree.ID: FilesPanelState] = [:]
+  /// Each worktree's Search page, kept for the run; see Docs/design/files/project-search.md.
+  var textSearchStates: [Worktree.ID: TextSearchState] = [:]
+  /// One search at a time per worktree, a new query's ending the one before.
+  @ObservationIgnored var pendingTextSearches: [Worktree.ID: Task<Void, Never>] = [:]
+  /// Files changed under a search still running, searched again after it.
+  @ObservationIgnored var textSearchesAskedAgain: Set<Worktree.ID> = []
+  /// How long a keystroke waits for the next before git runs; tests set it to zero.
+  @ObservationIgnored var textSearchDebounce: Duration = .milliseconds(150)
+  /// Worktrees whose Search page a Cmd+Shift+S opened, its field taking the
+  /// keyboard through `takeTextSearchFieldRequest`.
+  public internal(set) var textSearchFieldRequests: Set<Worktree.ID> = []
+  /// Searches whose files changed while no one could see them, run again on show.
+  @ObservationIgnored var staleTextSearches: Set<Worktree.ID> = []
+  /// Changes each search let pass as ignored since it ran, asked about again
+  /// when git moves: a checkout may have tracked one.
+  @ObservationIgnored var ignoredChangesSinceTextSearch: [Worktree.ID: Set<String>] = [:]
+  /// How many searches each worktree has begun, so a change weighed across an
+  /// await can tell one began meanwhile and read it already.
+  @ObservationIgnored var textSearchesBegun: [Worktree.ID: Int] = [:]
   /// What each worktree's index tracks, read while its panel is shown.
   var trackedFiles: [Worktree.ID: TrackedFiles] = [:]
   /// What git ignores in each worktree, a whole folder as one entry, read

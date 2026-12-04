@@ -95,7 +95,7 @@ extension AppModel {
       _ = await (checks, threads)
 
     case .ciRuns: await readCIHistory(of: worktree)
-    case .files, .changes, .review: break
+    case .files, .changes, .review, .search: break
     }
     guard remoteState.integrationChanges[worktree.projectID] == changesBefore else {
       remoteState.panelReadLog.markDue(read)
@@ -275,7 +275,7 @@ extension AppModel {
       guard let history = ciHistory(of: worktree) else { return expectsCIHistory(worktree) }
       return services.ciRun.map { run in run.id != history.askedForRun } ?? false
 
-    case .files, .changes, .review:
+    case .files, .changes, .review, .search:
       return false
     }
   }
@@ -294,7 +294,7 @@ extension AppModel {
     case .ciRuns:
       ciHistory(of: worktree)?.runs.first?.isUnderWay == true
 
-    case .files, .changes, .review:
+    case .files, .changes, .review, .search:
       false
     }
   }

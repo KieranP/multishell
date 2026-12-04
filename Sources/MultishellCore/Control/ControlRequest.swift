@@ -98,6 +98,8 @@ public enum ControlRequest: Codable, Equatable, Sendable {
   case runAction(worktree: String, name: String, restart: Bool, force: Bool)
   /// The main window as drawn, or one pane, as a PNG screenshot.
   case screenshot(pane: UUID?)
+  /// The Search page's query on the worktree in view, answered once git has.
+  case searchFiles(TextSearchQuery)
   case selectPane(id: UUID)
   case selectTab(id: UUID)
   case selectWorktree(id: String)

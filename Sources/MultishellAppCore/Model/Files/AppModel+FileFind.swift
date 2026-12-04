@@ -80,6 +80,16 @@ extension AppModel {
       keepingSelection: keepingSelection,
     )
     result.isSearchedInSplit = showsSplit(id)
+    // A rendered page's lines are not the file's, so its find selects its first match.
+    // A read under way brings text newer than git searched, so the request waits for it.
+    if !isFileTabReadUnderWay(id),
+      let request = fileFindMatchRequests.removeValue(forKey: id), request.text == text,
+      case .fileText(let fileText) = searched,
+      let row = fileText.lines.firstIndex(where: { $0.newNumber == request.line })
+    {
+      let rowRange = fileText.range(ofRow: row)
+      result.select(startingAt: rowRange.lowerBound + request.column, orFirstIn: rowRange)
+    }
     setIfChanged(\.fileFindResults[id], result)
   }
 
@@ -110,7 +120,9 @@ extension AppModel {
     }
   }
 
+  /// A step leaves the Search page's line, so a read landing later does not go back to it.
   func stepFileFind(_ direction: CycleDirection, in id: FileTab.ID) {
+    fileFindMatchRequests[id] = nil
     fileFindResults[id]?.step(direction)
   }
 
