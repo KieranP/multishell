@@ -82,6 +82,17 @@ The conventions a new test follows. Why each rule holds is in `design/`.
   `make test` and CI. Without it, CI froze with all 1,550 tests started within
   1.4 s and none finished. A swift-testing from before the cap
   (swift-testing#1390) fails the script rather than running uncapped.
+- **No test reads the account's shell startup files.** A hook test run in the
+  login shell was stopped by its one-second timeout while a loaded machine was
+  still in `.zshrc`, and the output it checked was that file's noise. A shell a
+  test starts gets a scratch `HOME` and `ZDOTDIR` and an empty `BASH_ENV` and
+  `ENV`; a Ghostty surface, whose command libghostty runs through bash, gets the
+  empty pair through the host's `environmentOverrides`. A hook naming no shell
+  runs in the coordinator's fallback, which `TestGit` sets to
+  `Scratch.startupFreeShellPath`, and a test's model captures a login
+  environment of its own. `Scripts/without-login-shell.sh` gives `make test` and
+  CI a `$SHELL` of the same kind for anything missed, and ShellChoiceTests fails
+  a run started without it.
 - **A debug-tools test turns them on with `enableDebugTools`** and takes each
   sample itself with `takeDebugSample`. A live tick would race the test's own
   sample, and the real process scan reads whatever the machine is running.

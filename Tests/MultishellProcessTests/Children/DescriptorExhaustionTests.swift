@@ -1,4 +1,5 @@
 import Foundation
+import TestScratch
 import Testing
 
 @testable import MultishellProcess
@@ -50,7 +51,7 @@ struct DescriptorExhaustionTests {
       _ = try? await ShellCommand.runUncaptured(
         "true",
         in: URL(fileURLWithPath: NSTemporaryDirectory()),
-        shellPath: "/bin/sh",
+        shellPath: Scratch.startupFreeShellPath,
       )
     }
   }

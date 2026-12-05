@@ -61,11 +61,13 @@ struct ShellIntegrationThroughHelperTests {
   /// `"duration":1,234` and the reader dropped the whole report.
   @Test(.enabled(if: InstalledShells.isInstalled("/bin/zsh")))
   func aCommaDecimalLocaleStillSendsAReportThatParses() async throws {
+    let home = try Scratch.directory("comma-home")
+    defer { Scratch.remove(home) }
     let comma = try await ProcessRunner().capture(
       URL(fileURLWithPath: "/bin/zsh"),
       ["-c", "printf '%.3f' 1.5"],
       in: URL(fileURLWithPath: "/tmp"),
-      environment: ["LC_ALL": "de_DE.UTF-8"],
+      environment: ["LC_ALL": "de_DE.UTF-8", "HOME": home.path, "ZDOTDIR": home.path],
     )
     try #require(comma.standardOutput.contains(","), "de_DE writes a decimal comma")
 

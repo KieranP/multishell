@@ -17,9 +17,9 @@ endif
 # --disable-sandbox, and where it runs unconfined: Docs/develop/build/building-locally.md.
 SANDBOX_EXEC := $(shell command -v sandbox-exec 2>/dev/null)
 ifneq ($(SANDBOX_EXEC),)
-SWIFT_TEST = $(SANDBOX_EXEC) -D REPO="$(CURDIR)" -D HOME="$(HOME)" -f Scripts/test-sandbox.sb swift test --skip-build --disable-sandbox
+SWIFT_TEST = Scripts/without-login-shell.sh $(SANDBOX_EXEC) -D REPO="$(CURDIR)" -D HOME="$(HOME)" -f Scripts/test-sandbox.sb swift test --skip-build --disable-sandbox
 else
-SWIFT_TEST = swift test --skip-build
+SWIFT_TEST = Scripts/without-login-shell.sh swift test --skip-build
 endif
 
 .PHONY: libghostty grammars build release test test-timings theme-audit compile-app lint format require-prettier install run clean signing-identity

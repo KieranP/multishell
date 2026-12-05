@@ -81,7 +81,10 @@ struct WorktreeCoordinatorStoppedAddTests {
       """
     )
     defer { fake.tearDown() }
-    let coordinator = WorktreeCoordinator(git: WorktreeGit(runner: fake.runner))
+    let coordinator = WorktreeCoordinator(
+      git: WorktreeGit(runner: fake.runner),
+      fallbackShellPath: Scratch.startupFreeShellPath,
+    )
     let stopper = ProcessStopper()
     let project = fixture.project
     let settings = fixture.worktreeSettings

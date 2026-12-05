@@ -62,13 +62,7 @@ final class Harness {
     model.statusReadLog.pace = .unpaced
     model.writeAppLaunchFiles = { _ in }
     model.sweepDropCopies = {}
-    let path = root.appendingPathComponent("bin").path
-    model.captureLoginEnvironment = { [root] in
-      LoginShellEnvironment(
-        variables: ["PATH": path, "HOME": root.path],
-        source: .loginShell(URL(fileURLWithPath: "/bin/zsh")),
-      )
-    }
+    model.useScratchLoginEnvironment(home: root)
   }
 
   private static func reviews(in root: URL) -> URL {
@@ -117,6 +111,7 @@ final class Harness {
       reviewsDirectory: reviews,
       dropsDirectory: drops,
     )
+    model.useScratchLoginEnvironment(home: root)
     return (model, engine, store, loadError)
   }
 

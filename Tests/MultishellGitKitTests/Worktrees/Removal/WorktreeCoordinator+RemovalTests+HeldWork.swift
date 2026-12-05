@@ -163,7 +163,6 @@ extension WorktreeCoordinatorRemovalTests {
         in: project,
         trash: { url in try FileManager.default.removeItem(at: url) },
         port: nil,
-        shellPath: "/bin/sh",
       )
     }
 

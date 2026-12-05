@@ -1,10 +1,19 @@
 import Foundation
+import MultishellProcess
 import Testing
 
 @testable import MultishellCore
 
 @Suite
 struct ShellChoiceTests {
+  @Test func theTestRunHasNoLoginShellThatReadsStartupFiles() {
+    let invocation = ShellInvocation.forCommandLine(inShellAt: ShellChoice.loginShellPath())
+    #expect(
+      invocation.arguments == ["-c"],
+      "$SHELL is the account's: run tests through Scripts/without-login-shell.sh, as make test does",
+    )
+  }
+
   @Test func theProjectOverrideWinsAndLoginMeansTheLoginShell() {
     #expect(ShellChoice.effectivePath(global: nil, override: nil) == nil)
     #expect(ShellChoice.effectivePath(global: "/bin/bash", override: nil) == "/bin/bash")

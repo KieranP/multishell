@@ -6,17 +6,13 @@ import Testing
 
 @Suite
 struct ShellLineTests {
-  private func run(
-    _ shell: String,
-    _ line: ShellLine,
-    in directory: URL,
-    environment: [String: String] = Scratch.shellEnvironment,
-  ) async throws -> String {
+  /// `directory` is the shell's home too, so zsh and tcsh find no startup file of the developer's.
+  private func run(_ shell: String, _ line: ShellLine, in directory: URL) async throws -> String {
     let command = line.prefixing([shell, "-c", line.text])
     return try await Detached.output(
       of: command[0],
       Array(command.dropFirst()),
-      environment: environment,
+      environment: Scratch.bareShellEnvironment(home: directory),
       in: directory,
       standardError: .discarded,
     )
@@ -94,13 +90,7 @@ struct ShellLineTests {
         forShellNamed: "fish",
         task: hostile,
       )
-      let output = try await run(
-        shell,
-        line,
-        in: directory,
-        environment: Scratch.bareShellEnvironment(home: directory),
-      )
-      #expect(output == expected, "\(template)")
+      #expect(try await run(shell, line, in: directory) == expected, "\(template)")
     }
     #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("ran").path))
   }

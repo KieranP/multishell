@@ -312,7 +312,7 @@ struct WorktreeCoordinatorRemovalTests {
       postDeleteHook: "touch \"$MULTISHELL_WORKTREE_PATH/post-ran\"",
     )
 
-    try await fixture.coordinator.removeUnlinking(stale, in: project, shellPath: "/bin/sh")
+    try await fixture.coordinator.removeUnlinking(stale, in: project)
 
     #expect(try FileManager.default.contentsOfDirectory(atPath: path.path).isEmpty)
     #expect(try await fixture.git.list(project).map(\.branch) == ["main"])
@@ -410,7 +410,6 @@ struct WorktreeCoordinatorRemovalTests {
       in: project,
       trash: moveToBin(bin),
       port: nil,
-      shellPath: "/bin/sh",
     )
 
     #expect(FileManager.default.fileExists(atPath: bin.appending(path: "dirty/wip.txt").path))
@@ -442,7 +441,6 @@ struct WorktreeCoordinatorRemovalTests {
       in: project,
       trash: moveToBin(bin),
       port: nil,
-      shellPath: "/bin/sh",
     )
 
     #expect(FileManager.default.fileExists(atPath: path.appending(path: "notes.txt").path))

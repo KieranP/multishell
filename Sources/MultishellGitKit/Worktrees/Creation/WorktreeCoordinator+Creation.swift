@@ -69,7 +69,7 @@ extension WorktreeCoordinator {
       worktreePath: path,
       branch: branch,
       port: nil,
-      shellPath: shellPath,
+      shellPath: hookShellPath(shellPath),
       timeout: timeout,
       stopper: stopper,
       onWillRun: { onStep?(.preCreateHook) },
@@ -145,7 +145,7 @@ extension WorktreeCoordinator {
       worktreePath: worktreePath,
       branch: branch,
       port: port,
-      shellPath: shellPath,
+      shellPath: hookShellPath(shellPath),
       timeout: timeout,
       stopper: stopper,
     )

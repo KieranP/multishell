@@ -7,15 +7,22 @@ public struct WorktreeCoordinator: Sendable {
   /// The reads that are git's answer alone; what stays here adds hooks,
   /// settings or a fan-out.
   public let git: WorktreeGit
+  /// The shell a hook runs in where the caller names none: the login shell, or
+  /// for a test one that reads no startup files.
+  private let fallbackShellPath: String
 
-  init(git: WorktreeGit) {
+  init(git: WorktreeGit, fallbackShellPath: String) {
     self.git = git
+    self.fallbackShellPath = fallbackShellPath
   }
 
   /// The git on the process's own PATH, which from the Finder is the system directories
   /// alone; `resolved` replaces it once the login shell's is known.
   public init() throws {
-    self.init(git: WorktreeGit(runner: try GitRunner()))
+    self.init(
+      git: WorktreeGit(runner: try GitRunner()),
+      fallbackShellPath: ShellChoice.loginShellPath(),
+    )
   }
 
   /// The git on `searchPath`, the login shell's PATH, past Apple's git shim to the git it
@@ -36,13 +43,24 @@ public struct WorktreeCoordinator: Sendable {
       runLog: previous?.git.runLog ?? GitRunLog(),
     )
     // Reads still in flight on the previous git hold slots the new one must count.
-    guard let previous else { return Self(git: WorktreeGit(runner: runner)) }
+    guard let previous else {
+      return Self(
+        git: WorktreeGit(runner: runner),
+        fallbackShellPath: ShellChoice.loginShellPath(),
+      )
+    }
     return Self(
       git: WorktreeGit(
         runner: runner,
         settlesNewIndex: previous.git.settlesNewIndex,
         readState: previous.git.readState,
-      )
+      ),
+      fallbackShellPath: previous.fallbackShellPath,
     )
+  }
+
+  /// The shell a hook runs in: the one the caller named, else the fallback.
+  func hookShellPath(_ named: String?) -> String {
+    named ?? fallbackShellPath
   }
 }

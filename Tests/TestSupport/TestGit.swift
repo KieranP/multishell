@@ -43,6 +43,9 @@ public enum TestGit {
 
   /// No index settling, which would spend a run of a fake git on every add.
   public static func coordinator(runner: GitRunner) -> WorktreeCoordinator {
-    WorktreeCoordinator(git: WorktreeGit(runner: runner, settlesNewIndex: false))
+    WorktreeCoordinator(
+      git: WorktreeGit(runner: runner, settlesNewIndex: false),
+      fallbackShellPath: Scratch.startupFreeShellPath,
+    )
   }
 }

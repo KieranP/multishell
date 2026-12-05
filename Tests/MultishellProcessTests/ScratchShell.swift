@@ -7,7 +7,9 @@ struct ScratchShell {
   let path: String
   let home: URL
 
-  var environment: [String: String] { ["HOME": home.path, "ZDOTDIR": home.path] }
+  var environment: [String: String] {
+    Scratch.noStartupFileVariables.merging(["HOME": home.path, "ZDOTDIR": home.path]) { $1 }
+  }
 
   init(_ path: String = "/bin/zsh") throws {
     self.path = path

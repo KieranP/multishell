@@ -171,7 +171,7 @@ extension ShellCommandTests {
       "true",
       in: home,
       shellPath: shell,
-      environment: ["HOME": home.path, "HISTFILE": history.path],
+      environment: scratchShell.environment.merging(["HISTFILE": history.path]) { $1 },
     )
 
     #expect(try String(contentsOf: history, encoding: .utf8) == lines)

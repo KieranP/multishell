@@ -30,6 +30,7 @@ struct ShellIntegrationScriptsTests {
       let process = Process()
       process.executableURL = URL(fileURLWithPath: shell)
       process.arguments = ["-n", file.path]
+      process.environment = Scratch.bareShellEnvironment(home: directory)
       let errors = Pipe()
       process.standardError = errors
       try process.run()

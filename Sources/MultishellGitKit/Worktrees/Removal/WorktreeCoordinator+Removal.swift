@@ -84,7 +84,7 @@ extension WorktreeCoordinator {
       worktreePath: path,
       branch: branchOrHead,
       port: port,
-      shellPath: shellPath,
+      shellPath: hookShellPath(shellPath),
       timeout: timeout,
       stopper: stopper,
       onWillRun: { onStep?(.preDeleteHook) },
@@ -96,7 +96,7 @@ extension WorktreeCoordinator {
       throw HookFailure(
         stage: .preDelete,
         underlying: ProcessFailure(
-          executable: shellPath ?? ShellChoice.loginShellPath(),
+          executable: hookShellPath(shellPath),
           arguments: [],
           status: 0,
           message: "stopped as the hook ended",
@@ -131,7 +131,7 @@ extension WorktreeCoordinator {
       worktreePath: path,
       branch: branchOrHead,
       port: port,
-      shellPath: shellPath,
+      shellPath: hookShellPath(shellPath),
       timeout: timeout,
       stopper: stopper,
       onWillRun: { onStep?(.postDeleteHook) },

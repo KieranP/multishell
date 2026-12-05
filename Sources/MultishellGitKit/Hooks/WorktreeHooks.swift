@@ -13,7 +13,7 @@ public enum WorktreeHooks {
     worktreePath: URL,
     branch: String,
     port: Int?,
-    shellPath: String?,
+    shellPath: String,
     timeout: Duration?,
     stopper: ProcessStopper?,
     onWillRun: () -> Void = {},
@@ -35,7 +35,7 @@ public enum WorktreeHooks {
       _ = try await ShellCommand.runScript(
         script,
         in: directory,
-        shellPath: shellPath ?? ShellChoice.loginShellPath(),
+        shellPath: shellPath,
         environment: environment,
         unsetting: HookVariable.namesToUnset(port: port),
         timeout: timeout,
