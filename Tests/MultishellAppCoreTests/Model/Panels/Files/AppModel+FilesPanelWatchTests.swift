@@ -19,7 +19,7 @@ struct AppModelFilesPanelWatchTests {
     try #require(!harness.model.ignoredEntriesReads.isRunning(main.id))
     let gitDirectory = try #require(harness.model.commonGitDirectories[main.projectID])
     let targets = harness.model.fileChangeTargets([
-      gitDirectory.appending(path: "index"), main.path.appending(path: "build"),
+      gitDirectory.appending(path: "index"), main.folder.appending(path: "build"),
     ])
 
     harness.model.noteFilesPanelChanges(targets)
@@ -33,7 +33,7 @@ struct AppModelFilesPanelWatchTests {
     let main = try #require(harness.worktree(onBranch: "main"))
     let leftPad = try await harness.openIgnoredFolder(in: main)
     try FileManager.default.removeItem(at: leftPad)
-    let targets = harness.model.fileChangeTargets([main.path])
+    let targets = harness.model.fileChangeTargets([main.folder])
     #expect(targets.fileChangesByWorktree[main.id] == [""])
 
     harness.model.noteFilesPanelChanges(targets)
@@ -52,7 +52,7 @@ struct AppModelFilesPanelWatchTests {
       harness.model.fileTreeRows(of: main.id).contains { $0.path == "node_modules/yarn.lock" }
     }
     #expect(lists())
-    let lock = main.path.appending(path: "node_modules/yarn.lock")
+    let lock = main.folder.appending(path: "node_modules/yarn.lock")
     try FileManager.default.removeItem(at: lock)
     let targets = harness.model.fileChangeTargets([lock])
     #expect(targets.fileChangesByWorktree[main.id] == ["node_modules/yarn.lock"])

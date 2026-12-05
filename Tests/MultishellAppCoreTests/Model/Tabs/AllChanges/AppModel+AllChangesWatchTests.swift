@@ -21,16 +21,16 @@ struct AppModelAllChangesWatchTests {
       harness.model.allChangesReadings[tab.id]?.files.allSatisfy { $0.rows != nil } == true
     }
     try await waitUntil { harness.model.pendingAllChangesReads.isEmpty }
-    harness.model.allChangesStaleFiles.mark(.everything, in: tab.id)
-    let read = Task { await harness.model.readAllChangesTab(tab.id) }
-    while !harness.model.allChangesReadLog.isReading(tab.id) { await Task.yield() }
     let common = try #require(
       try await harness.model.coordinator?.git.commonGitDirectory(harness.project)
     )
+    harness.model.allChangesStaleFiles.mark(.everything, in: tab.id)
+    let read = Task { await harness.model.readAllChangesTab(tab.id) }
+    while !harness.model.allChangesReadLog.isReading(tab.id) { await Task.yield() }
 
     harness.model.noteAllChangesTabChanges(
       FileChangeTargets(
-        changed: [feature.path.appending(path: "a.txt")],
+        changed: [feature.folder.appending(path: "a.txt")],
         projects: [harness.project],
         gitDirectories: [harness.project.id: common],
         worktrees: harness.model.workspace.worktrees,

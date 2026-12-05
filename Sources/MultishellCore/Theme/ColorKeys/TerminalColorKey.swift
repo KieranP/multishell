@@ -13,8 +13,8 @@ public enum TerminalColorKey: String, CaseIterable, Sendable {
   case selectionBackground = "selection_background"
   case selectionForeground = "selection_foreground"
 
-  /// `""` sets no colour: no focus ring, and the cursor's and a selection's
-  /// text left to libghostty, which keeps each cell's own.
+  /// `""` sets no colour: no focus ring, and the cursor's and a selection's text
+  /// left to the user's Ghostty config, else to libghostty, which keeps each cell's own.
   var takesNone: Bool {
     switch self {
     case .cursorText, .focusRing, .selectionForeground: true

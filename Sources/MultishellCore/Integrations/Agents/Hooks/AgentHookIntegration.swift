@@ -41,6 +41,20 @@ public struct AgentHookIntegration: Identifiable, Sendable {
     }
   }
 
+  /// The variable an agent reads its file's place from, and what it names.
+  enum Relocation: Sendable {
+    /// Claude's `CLAUDE_CONFIG_DIR`: the folder holding the file.
+    case folder(variable: String)
+    /// Gemini's `GEMINI_CLI_HOME`: a home the file sits under as it does under `~`.
+    case home(variable: String)
+
+    var variable: String {
+      switch self {
+      case .folder(let variable), .home(let variable): variable
+      }
+    }
+  }
+
   enum Resumption: Sendable {
     case never
     case always
@@ -52,10 +66,8 @@ public struct AgentHookIntegration: Identifiable, Sendable {
   /// who is at the pane's prompt.
   public let id: String
   /// Where the hooks go when the environment moves nothing: see `file(in:)`.
-  public let file: URL
-  /// The variable naming a directory the agent reads in place of the one
-  /// `file` is in: Claude's `CLAUDE_CONFIG_DIR`.
-  let configDirectoryVariable: String?
+  let file: URL
+  let relocation: Relocation?
   let events: [AgentHookEvent]
   /// One event per name, the first listed: Antigravity's Stop stands for three
   /// states and is written once.
@@ -91,11 +103,6 @@ public struct AgentHookIntegration: Identifiable, Sendable {
   let toolResultsNameBackgroundTasks: Bool
 
   public var name: String { AgentCatalogue.agent(id)?.name ?? id }
-
-  /// The file as the settings window names it, `~` and all.
-  public var displayPath: String {
-    file.path.abbreviatingHomeDirectory(home: AgentHookCatalogue.home.path)
-  }
 
   public var isOursAlone: Bool { format.isOursAlone }
 
@@ -134,11 +141,11 @@ public struct AgentHookIntegration: Identifiable, Sendable {
     transcriptShowsPendingQuestion: Bool = false,
     keepsWorkerMetadataBesideTranscript: Bool = false,
     toolResultsNameBackgroundTasks: Bool = false,
-    configDirectoryVariable: String? = nil,
+    relocation: Relocation? = nil,
   ) {
     self.id = id
     self.file = file
-    self.configDirectoryVariable = configDirectoryVariable
+    self.relocation = relocation
     self.events = events
     writtenEvents = events.uniqued(by: \.name)
     self.format = format
@@ -157,10 +164,22 @@ public struct AgentHookIntegration: Identifiable, Sendable {
   /// The file the agent reads in the user's environment: the app passes its
   /// login shell's, the command-line tool its own.
   public func file(in environment: [String: String]) -> URL {
-    guard let variable = configDirectoryVariable,
-      let directory = environment[variable]?.nonEmpty
-    else { return file }
-    return URL(fileURLWithPath: directory, isDirectory: true)
-      .appendingPathComponent(file.lastPathComponent)
+    guard let relocation, let directory = environment[relocation.variable]?.nonEmpty else {
+      return file
+    }
+    let moved = URL(fileURLWithPath: directory, isDirectory: true)
+    switch relocation {
+    case .folder:
+      return moved.appendingPathComponent(file.lastPathComponent)
+
+    case .home:
+      guard let underHome = file.pathComponents(under: AgentHookCatalogue.home) else { return file }
+      return underHome.reduce(moved) { $0.appendingPathComponent($1) }
+    }
+  }
+
+  /// The file as the settings window names it, `~` and all.
+  public func displayPath(in environment: [String: String]) -> String {
+    file(in: environment).path.abbreviatingHomeDirectory(home: AgentHookCatalogue.home.path)
   }
 }

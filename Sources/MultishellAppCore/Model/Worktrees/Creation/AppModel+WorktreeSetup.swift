@@ -72,7 +72,7 @@ extension AppModel {
       }
       let placed = await placeListedFiles(
         list,
-        into: worktree.path,
+        into: worktree.folder,
         for: effective,
         stopper: stopper,
       )
@@ -142,7 +142,7 @@ extension AppModel {
     do {
       try await coordinator?.runPostCreateHook(
         for: effective,
-        worktreePath: worktree.path,
+        worktreePath: worktree.folder,
         branch: branch,
         port: workspace.port(of: worktree.id),
         shellPath: shellPath,

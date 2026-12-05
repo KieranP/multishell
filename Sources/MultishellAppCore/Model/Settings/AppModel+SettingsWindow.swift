@@ -10,7 +10,7 @@ extension AppModel {
   public var settingsHeaderCaption: String {
     switch settingsLocation.scope {
     case .allProjects: t("settings.applies-to-all")
-    case .project(let id): workspace.project(id)?.path.path.abbreviatingHomeDirectory() ?? ""
+    case .project(let id): workspace.project(id)?.folder.path.abbreviatingHomeDirectory() ?? ""
     }
   }
 

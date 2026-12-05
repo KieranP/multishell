@@ -9,18 +9,18 @@ import TestScratch
 /// A socket standing in for the app, keeping each request and answering
 /// with what `answer` gives it, or with nothing for `nil`, as an older app does.
 final class ControlListener: Sendable {
-  private let path = Scratch.socketPath("ctl")
+  private let socket = Scratch.socketPath("ctl")
   let requests = Recorder<ControlRequest>()
   private let server: UnixSocketServer
 
-  var environment: [String: String] { [Helper.controlSocketVariable: path.path] }
+  var environment: [String: String] { [Helper.controlSocketVariable: socket.path] }
 
   convenience init(reply: ControlReply?) throws {
     try self.init { _ in reply }
   }
 
   init(answering answer: @escaping @Sendable (ControlRequest) -> ControlReply?) throws {
-    server = UnixSocketServer(path: path)
+    server = UnixSocketServer(path: socket)
     server.onLine = { [requests] line, channel in
       guard let request = ControlRequest.parse(line) else { return }
       requests.record(request)
@@ -47,6 +47,6 @@ final class ControlListener: Sendable {
 
   func stop() {
     server.stop()
-    Scratch.removeSocket(path)
+    Scratch.removeSocket(socket)
   }
 }

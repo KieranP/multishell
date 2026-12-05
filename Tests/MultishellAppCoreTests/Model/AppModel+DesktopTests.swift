@@ -9,9 +9,9 @@ import Testing
 struct AppModelDesktopTests {
   @Test func revealingAndCopyingGoThroughThePlatform() {
     let harness = Harness()
-    harness.model.revealInFileBrowser(harness.main.path)
+    harness.model.revealInFileBrowser(harness.main.folder)
     harness.model.copyToClipboard("feature")
-    #expect(harness.platform.revealed == [harness.main.path])
+    #expect(harness.platform.revealed == [harness.main.folder])
     #expect(harness.platform.clipboard == ["feature"])
   }
 }

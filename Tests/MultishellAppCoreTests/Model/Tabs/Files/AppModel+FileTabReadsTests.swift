@@ -30,7 +30,7 @@ struct AppModelFileTabReadsTests {
     try await waitUntil { harness.model.fileTabReadings[tab.id] != nil }
     harness.model.newShellTab()
 
-    try FileManager.default.removeItem(at: main.path.appending(path: "README.md"))
+    try FileManager.default.removeItem(at: main.folder.appending(path: "README.md"))
     harness.model.noteFileTabChanged(tab.id)
 
     try await waitUntil { harness.model.isFileGone(of: tab.id) }
@@ -44,7 +44,7 @@ struct AppModelFileTabReadsTests {
     let (tab, main) = try harness.openFileTab()
     try await waitUntil { harness.model.fileTabReadings[tab.id] != nil }
     harness.model.newShellTab()
-    let readme = main.path.appending(path: "README.md")
+    let readme = main.folder.appending(path: "README.md")
 
     try FileManager.default.removeItem(at: readme)
     try FileManager.default.createDirectory(at: readme, withIntermediateDirectories: false)
@@ -60,7 +60,7 @@ struct AppModelFileTabReadsTests {
     let (tab, main) = try harness.openFileTab()
     try await waitUntil { harness.model.fileTabReadings[tab.id] != nil }
     harness.model.newShellTab()
-    let readme = main.path.appending(path: "README.md")
+    let readme = main.folder.appending(path: "README.md")
     let text = try String(contentsOf: readme, encoding: .utf8)
     try FileManager.default.removeItem(at: readme)
     harness.model.noteFileTabChanged(tab.id)
@@ -81,7 +81,7 @@ struct AppModelFileTabReadsTests {
     harness.model.select(try #require(harness.worktree(onBranch: "main")))
     let tab = try #require(harness.store.openFileTab(path: "README.md", in: other.id))
 
-    try FileManager.default.removeItem(at: other.path.appending(path: "README.md"))
+    try FileManager.default.removeItem(at: other.folder.appending(path: "README.md"))
     harness.model.noteFileTabChanged(tab.id)
 
     try await waitUntil { harness.model.isFileGone(of: tab.id) }
@@ -139,7 +139,7 @@ struct AppModelFileTabReadsTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
-    let readme = main.path.appending(path: "README.md")
+    let readme = main.folder.appending(path: "README.md")
     let text = try String(contentsOf: readme, encoding: .utf8)
     try FileManager.default.removeItem(at: readme)
     let (tab, _) = try harness.openFileTab()
@@ -195,7 +195,7 @@ struct AppModelFileTabReadsTests {
     harness.model.noteFileTabChanged(tab.id)
     await harness.readBegins(in: tab.id)
     harness.model.newShellTab()
-    try FileManager.default.removeItem(at: main.path.appending(path: "README.md"))
+    try FileManager.default.removeItem(at: main.folder.appending(path: "README.md"))
 
     harness.model.noteFileTabChanged(tab.id)
 
@@ -221,7 +221,7 @@ struct AppModelFileTabReadsTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
-    try FakeImage.bytes(width: 2, height: 2).write(to: main.path.appending(path: "logo.png"))
+    try FakeImage.bytes(width: 2, height: 2).write(to: main.folder.appending(path: "logo.png"))
     let (tab, _) = try harness.openFileTab("logo.png")
     try await waitUntil { harness.model.holdsImage(tab.id) }
 
@@ -238,7 +238,7 @@ struct AppModelFileTabReadsTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
-    let logo = main.path.appending(path: "logo.png")
+    let logo = main.folder.appending(path: "logo.png")
     try await harness.commitFile(
       "logo.png",
       holding: FakeImage.bytes(width: 2, height: 2),
@@ -262,7 +262,7 @@ struct AppModelFileTabReadsTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
-    let logo = main.path.appending(path: "logo.png")
+    let logo = main.folder.appending(path: "logo.png")
     try await harness.commitFile(
       "logo.png",
       holding: FakeImage.bytes(width: 2, height: 2),
@@ -288,7 +288,7 @@ struct AppModelFileTabReadsTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
-    let logo = main.path.appending(path: "logo.png")
+    let logo = main.folder.appending(path: "logo.png")
     try await harness.commitFile(
       "logo.png",
       holding: FakeImage.bytes(width: 2, height: 2),
@@ -347,7 +347,7 @@ struct AppModelFileTabReadsTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let (tab, main) = try harness.openFileTab()
-    let readme = main.path.appending(path: "README.md")
+    let readme = main.folder.appending(path: "README.md")
     try "edited\n".write(to: readme, atomically: true, encoding: .utf8)
     harness.model.noteFileTabChanged(tab.id)
     try await waitUntil { harness.model.changeKind(of: tab) == .modified }
@@ -418,7 +418,7 @@ struct AppModelFileTabReadsTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let (tab, main) = try harness.openFileTab()
-    let readme = main.path.appending(path: "README.md")
+    let readme = main.folder.appending(path: "README.md")
     let text = try String(contentsOf: readme, encoding: .utf8)
     try await waitUntil { harness.model.fileTabReadings[tab.id] != nil }
     try FileManager.default.removeItem(at: readme)
@@ -437,7 +437,7 @@ struct AppModelFileTabReadsTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let (tab, main) = try harness.openFileTab()
-    let readme = main.path.appending(path: "README.md")
+    let readme = main.folder.appending(path: "README.md")
     try await waitUntil { harness.model.fileTabReadings[tab.id] != nil }
     try FileManager.default.removeItem(at: readme)
     harness.model.noteFileTabChanged(tab.id)
@@ -456,7 +456,7 @@ struct AppModelFileTabReadsTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let (tab, main) = try harness.openFileTab()
-    let readme = main.path.appending(path: "README.md")
+    let readme = main.folder.appending(path: "README.md")
     try await waitUntil { harness.model.fileTabReadings[tab.id] != nil }
     try FileManager.default.removeItem(at: readme)
     harness.model.noteFileTabChanged(tab.id)

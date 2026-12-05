@@ -28,7 +28,7 @@ struct WorktreeGitCommitsOnNoBranchTests {
       using: fixture.runner,
     )
     let detached = try #require(
-      try await fixture.git.list(fixture.project).first { $0.path == onBranch.path }
+      try await fixture.git.list(fixture.project).first { $0.folder == onBranch.folder }
     )
 
     #expect(await fixture.git.commitsOnNoBranch(in: detached) == 2)

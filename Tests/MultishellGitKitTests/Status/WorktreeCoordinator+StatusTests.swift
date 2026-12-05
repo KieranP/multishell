@@ -12,7 +12,7 @@ struct WorktreeCoordinatorStatusTests {
     let fake = try FakeGit.countingOverlap(replying: "printf '## main\\0'")
     defer { fake.tearDown() }
     let worktrees = (0..<20).map { number in
-      Worktree(path: fake.directory, projectID: "/p", head: "h\(number)", branch: "b\(number)")
+      Worktree(folder: fake.directory, projectID: "/p", head: "h\(number)", branch: "b\(number)")
     }
     // Same directory, so ids collide; the count comes from the script.
     let coordinator = fake.coordinator

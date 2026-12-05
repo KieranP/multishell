@@ -28,7 +28,7 @@ struct WorktreeCoordinatorStoppedAddTests {
     )
     _ = try await fixture.runner.run(
       ["config", "filter.slow.smudge", "sleep 30; cat"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
     let settings = WorktreeSettings(worktreeDirectory: "../deep/er/trees")
     let stopper = ProcessStopper()
@@ -42,7 +42,7 @@ struct WorktreeCoordinatorStoppedAddTests {
         stopper: stopper,
       )
     }
-    let record = project.path.appendingPathComponent(".git/worktrees/held")
+    let record = project.folder.appendingPathComponent(".git/worktrees/held")
     try await waitUntil { FileManager.default.fileExists(atPath: record.path) }
     try #require(FileManager.default.fileExists(atPath: record.path))
 
@@ -55,7 +55,7 @@ struct WorktreeCoordinatorStoppedAddTests {
     )
     _ = try await fixture.runner.run(
       ["config", "--unset", "filter.slow.smudge"],
-      in: project.path,
+      in: project.folder,
     )
     try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "held",
@@ -180,7 +180,7 @@ struct WorktreeCoordinatorStoppedAddTests {
     try FileManager.default.moveItem(at: away, to: aside)
     _ = try await fixture.runner.run(
       ["branch", "-m", "away", "renamed"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
     let stopper = ProcessStopper()
     stopper.stop()
@@ -264,7 +264,7 @@ struct WorktreeCoordinatorStoppedAddTests {
     await #expect(throws: (any Error).self) {
       try await coordinator.create(
         branch: "mywork",
-        in: Project(path: fake.directory),
+        in: Project(folder: fake.directory),
         settings: WorktreeSettings(worktreeDirectory: "../trees"),
         stopper: stopper,
       )

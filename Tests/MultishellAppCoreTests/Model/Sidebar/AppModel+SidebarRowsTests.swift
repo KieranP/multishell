@@ -20,6 +20,32 @@ struct AppModelSidebarRowsTests {
     #expect(panes.map(\.position?.number) == [1, 2])
   }
 
+  @Test func underARemovalPaneTheWorktreeListsNoPanes() {
+    let harness = Harness()
+    harness.model.select(harness.main)
+    harness.model.splitActivePane(.horizontal)
+
+    harness.model.worktreeOperations.begin(.removingWorktree, on: harness.main.id)
+
+    #expect(harness.model.sidebarPanes(of: harness.main).isEmpty)
+  }
+
+  @Test func inAGridSplitPanesAreListedAndNumberedInTheOrderFocusNextWalks() throws {
+    let harness = Harness()
+    harness.model.select(harness.main)
+    let topLeft = try #require(harness.model.tabInView?.focusedSessionID)
+    harness.model.splitActivePane(.horizontal)
+    let topRight = try #require(harness.model.tabInView?.focusedSessionID)
+    harness.model.show(pane: topLeft)
+    harness.model.splitActivePane(.vertical)
+    let bottomLeft = try #require(harness.model.tabInView?.focusedSessionID)
+
+    let panes = harness.model.sidebarPanes(of: harness.main)
+
+    #expect(panes.map(\.id) == [topLeft, topRight, bottomLeft])
+    #expect(panes.map(\.position?.number) == [1, 2, 3])
+  }
+
   @Test func thePanesFollowTheStripsGroupByGroupOnceATabOpensInTheFirst() throws {
     let harness = Harness()
     harness.model.select(harness.main)

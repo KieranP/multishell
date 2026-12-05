@@ -47,6 +47,8 @@ extension AppModel {
       let held = try? await git.tipsHeld(byBranch: branch, in: project)
     else { return true }
     let countsAsPublished = held.isEmpty || held.contains(remoteTip)
+    // A project removed while git read would get back the entry its removal swept.
+    guard workspace.project(project.id) != nil else { return countsAsPublished }
     remoteState.publishedTipChecks[project.id, default: [:]][branch] = PublishedTipCheck(
       branchTip: branchTip,
       remoteTip: remoteTip,

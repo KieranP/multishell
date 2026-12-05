@@ -35,7 +35,36 @@ extension WorkspaceStoreTests {
 
     #expect(!store.refusesToSave)
     let saved = try StateFile(fileURL: file).load()
-    #expect(saved.projects.map(\.path.path) == ["/repos/other"])
+    #expect(saved.projects.map(\.folder.path) == ["/repos/other"])
+  }
+
+  @Test func aStateFileInAFolderThatCannotBeSearchedIsNeverSavedOver() throws {
+    let original = #"{"projects":[{"path":"file:///repos/demo/"}]}"#
+    let file = try scratchStateFile(holding: original)
+    let directory = file.deletingLastPathComponent()
+    defer {
+      try? FileManager.default.setAttributes(
+        [.posixPermissions: 0o755],
+        ofItemAtPath: directory.path,
+      )
+      Scratch.remove(directory)
+    }
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o600],
+      ofItemAtPath: directory.path,
+    )
+
+    let (store, loadError) = WorkspaceStore.restored(from: StateFile(fileURL: file))
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o755],
+      ofItemAtPath: directory.path,
+    )
+    store.addProject(at: URL(fileURLWithPath: "/repos/other"))
+    try? store.save()
+
+    #expect(loadError != nil)
+    #expect(store.refusesToSave)
+    #expect(try String(contentsOf: file, encoding: .utf8) == original)
   }
 
   @Test func aStateFileThatCannotBeMovedAsideIsNeverSavedOver() throws {
@@ -93,16 +122,21 @@ extension WorkspaceStoreTests {
     defer { Scratch.remove(file.deletingLastPathComponent()) }
 
     var workspace = Workspace()
-    let project = Project(path: URL(fileURLWithPath: "/repos/demo"))
-    let worktree = Worktree(path: project.path, projectID: project.id, head: "a", branch: "main")
+    let project = Project(folder: URL(fileURLWithPath: "/repos/demo"))
+    let worktree = Worktree(
+      folder: project.folder,
+      projectID: project.id,
+      head: "a",
+      branch: "main",
+    )
     workspace.projects = [project]
     workspace.worktrees = [
       worktree,
-      Worktree(path: URL(fileURLWithPath: "/repos/orphan"), projectID: "/repos/gone", head: "b"),
+      Worktree(folder: URL(fileURLWithPath: "/repos/orphan"), projectID: "/repos/gone", head: "b"),
     ]
     let orphan = TerminalSession(
       worktreeID: worktree.id,
-      workingDirectory: worktree.path,
+      workingDirectory: worktree.folder,
       title: "x",
     )
     workspace.sessions = [orphan]
@@ -178,7 +212,7 @@ extension WorkspaceStoreTests {
       try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == target.path
     )
     let saved = try StateFile(fileURL: target).load()
-    #expect(saved.projects.map(\.path.path) == ["/repos/other"])
+    #expect(saved.projects.map(\.folder.path) == ["/repos/other"])
   }
 
   @Test func aLinkedStateFileWhoseTargetIsAwayIsSaidSoAndNotSavedThrough() throws {
@@ -194,5 +228,26 @@ extension WorkspaceStoreTests {
 
     #expect(error is DanglingStateFileLink)
     #expect(!FileManager.default.fileExists(atPath: target.path))
+  }
+
+  @Test func aLinkedStateFolderWhoseTargetIsAwayIsSaidSoAndNeverSavedOverOnceBack() throws {
+    let directory = try Scratch.directory("dangling-state-folder")
+    defer { Scratch.remove(directory) }
+    let targetFolder = directory.appendingPathComponent("away/Multishell")
+    let linkedFolder = directory.appendingPathComponent("Multishell")
+    try FileManager.default.createSymbolicLink(at: linkedFolder, withDestinationURL: targetFolder)
+
+    let (store, error) = WorkspaceStore.restored(
+      from: StateFile(fileURL: linkedFolder.appendingPathComponent("state.json"))
+    )
+    try FileManager.default.createDirectory(at: targetFolder, withIntermediateDirectories: true)
+    let saved = targetFolder.appendingPathComponent("state.json")
+    var workspace = Workspace()
+    workspace.projects = [Project(folder: URL(fileURLWithPath: "/repos/kept"))]
+    try StateFile(fileURL: saved).save(workspace)
+    try store.save()
+
+    #expect((error as? DanglingStateFileLink)?.link.path == linkedFolder.path)
+    #expect(try StateFile(fileURL: saved).load().projects.map(\.folder.path) == ["/repos/kept"])
   }
 }

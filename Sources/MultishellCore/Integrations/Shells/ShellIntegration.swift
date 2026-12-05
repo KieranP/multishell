@@ -1,7 +1,7 @@
 import Foundation
 
-/// Writes the shell-integration files, rewritten each launch so a moved
-/// bundle's helper path stays current; see Docs/design/terminals/shell-integration.md.
+/// Writes the shell-integration files, rewritten each launch so a new build's scripts
+/// and agent list take over; see Docs/design/terminals/shell-integration.md.
 public enum ShellIntegration {
   public static func write(
     zshDirectory: URL = Paths.zshIntegrationDirectory,

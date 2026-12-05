@@ -58,7 +58,11 @@ struct HelperRelayTests {
     let (helper, log) = try countingHelper(in: home)
     let initFile = try ShellTab.bashInitFile(in: home, helper: helper)
 
-    let environment = ShellTab.environment(socket: listener.path, home: home, worktree: "/w/repo")
+    let environment = ShellTab.environment(
+      socket: listener.socket,
+      home: home,
+      worktree: "/w/repo",
+    )
     let script = """
       _multishell_command_started "claude --resume"; true; _multishell_precmd
       _multishell_command_started "ls"; false; _multishell_precmd
@@ -96,7 +100,7 @@ struct HelperRelayTests {
 
     """.write(to: home.appendingPathComponent(".bashrc"), atomically: true, encoding: .utf8)
     let initFile = try ShellTab.bashInitFile(in: home)
-    let environment = ShellTab.environment(socket: listener.path, home: home)
+    let environment = ShellTab.environment(socket: listener.socket, home: home)
 
     _ = try await ShellTab.runBash(
       initFile: initFile,
@@ -125,7 +129,11 @@ struct HelperRelayTests {
     let (helper, log) = try countingHelper(in: home)
     let initFile = try ShellTab.bashInitFile(in: home, helper: helper)
 
-    let environment = ShellTab.environment(socket: listener.path, home: home, worktree: "/w/repo")
+    let environment = ShellTab.environment(
+      socket: listener.socket,
+      home: home,
+      worktree: "/w/repo",
+    )
     let script = """
       while [ ! -s \(AnyShellQuoting.quote(log.path)) ]; do sleep 0.05; done
       kill -KILL "$(head -n 1 \(AnyShellQuoting.quote(log.path + ".parents")))"
@@ -172,7 +180,7 @@ struct HelperRelayTests {
         """,
     )
     let initFile = try ShellTab.bashInitFile(in: home, helper: helper)
-    let environment = ShellTab.environment(socket: listener.path, home: home)
+    let environment = ShellTab.environment(socket: listener.socket, home: home)
     let script = """
       _multishell_command_started "ls"; true; _multishell_precmd
       : > \(AnyShellQuoting.quote(written.path))
@@ -336,7 +344,7 @@ struct HelperRelayTests {
     defer { Scratch.remove(home) }
     let initFile = try ShellTab.bashInitFile(in: home)
     let childPID = home.appendingPathComponent("child.pid")
-    let environment = ShellTab.environment(socket: listener.path, home: home)
+    let environment = ShellTab.environment(socket: listener.socket, home: home)
     let script = """
       sleep 60 </dev/null >/dev/null 2>&1 &
       echo $! > \(AnyShellQuoting.quote(childPID.path))
@@ -366,7 +374,7 @@ struct HelperRelayTests {
 
     let output = try await HelperBinary.run(
       ["relay", "--pid", "abc"],
-      environment: ["MULTISHELL_SOCKET": listener.path.path],
+      environment: ["MULTISHELL_SOCKET": listener.socket.path],
       stdin: "",
     )
 

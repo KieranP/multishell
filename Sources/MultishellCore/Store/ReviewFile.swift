@@ -24,9 +24,10 @@ public struct ReviewFile: Sendable {
   private let fileURL: URL
   private let order = SaveOrder()
 
-  /// Present, though it may hold nothing this build can read.
-  public var existsOnDisk: Bool {
-    FileManager.default.fileExists(atPath: fileURL.path)
+  /// Present or hidden in a folder that cannot be searched, all but a known absence;
+  /// it may hold nothing this build can read.
+  public var mayBeOnDisk: Bool {
+    !fileURL.isKnownAbsent
   }
 
   /// A change was issued that no write has landed, so the file may be behind.
@@ -44,7 +45,7 @@ public struct ReviewFile: Sendable {
   /// A file that will not read or decode is moved aside, as the state file is,
   /// so the next save cannot write over what the user wrote.
   public func load() throws(UnreadableReviewFile) -> [ReviewComment] {
-    guard existsOnDisk else { return [] }
+    guard mayBeOnDisk else { return [] }
     do {
       let contents = try JSONDecoder().decode(Contents.self, from: try Data(contentsOf: fileURL))
       return contents.worktree == worktreeID ? contents.comments : []
@@ -63,7 +64,7 @@ public struct ReviewFile: Sendable {
   public func save(_ comments: [ReviewComment], as ticket: SaveOrder.Ticket) throws {
     guard !comments.isEmpty else {
       try order.land(ticket) {
-        guard existsOnDisk else { return }
+        guard mayBeOnDisk else { return }
         try FileManager.default.removeItem(at: fileURL)
       }
       return

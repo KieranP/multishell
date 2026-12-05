@@ -17,7 +17,11 @@ extension ShellIntegrationThroughHelperTests {
     defer { Scratch.remove(home) }
     let initFile = try ShellTab.bashInitFile(in: home)
 
-    let environment = ShellTab.environment(socket: listener.path, home: home, worktree: "/w/repo")
+    let environment = ShellTab.environment(
+      socket: listener.socket,
+      home: home,
+      worktree: "/w/repo",
+    )
     let script = """
       EPOCHREALTIME='1700000000,250000'
       _multishell_command_started
@@ -57,7 +61,7 @@ extension ShellIntegrationThroughHelperTests {
 
     let session = UUID()
     let environment = ShellTab.environment(
-      socket: listener.path,
+      socket: listener.socket,
       session: session,
       home: home,
       worktree: "/w/repo",
@@ -101,7 +105,11 @@ extension ShellIntegrationThroughHelperTests {
     defer { Scratch.remove(home) }
     let initFile = try ShellTab.bashInitFile(in: home)
 
-    let environment = ShellTab.environment(socket: listener.path, home: home, worktree: "/w/repo")
+    let environment = ShellTab.environment(
+      socket: listener.socket,
+      home: home,
+      worktree: "/w/repo",
+    )
     // Read from a pipe rather than `-c`, so PROMPT_COMMAND runs between the
     // late installer and the command, as it would at a real prompt.
     let script = home.appendingPathComponent("drive.sh")

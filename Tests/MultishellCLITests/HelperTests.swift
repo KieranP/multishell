@@ -90,7 +90,7 @@ struct HelperTests {
 
     let output = try await HelperBinary.run(
       ["command-started", "--command", "-h"],
-      environment: ["MULTISHELL_SOCKET": listener.path.path],
+      environment: ["MULTISHELL_SOCKET": listener.socket.path],
     )
 
     #expect(output.succeeded && output.standardOutput.isEmpty, "\(output.standardOutput)")

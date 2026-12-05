@@ -14,11 +14,11 @@ struct WorktreeGitChangesPastHeadTests {
     let later = try await commit(file: "later.txt", content: "b\n", in: fixture)
     _ = try await fixture.runner.run(
       ["checkout", "-q", "-b", "rebased", "HEAD~2"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
     _ = try await commit(file: "base.txt", content: "c\n", in: fixture)
-    _ = try await fixture.runner.run(["cherry-pick", work], in: fixture.project.path)
-    let rebased = try await fixture.head(of: fixture.project.path)
+    _ = try await fixture.runner.run(["cherry-pick", work], in: fixture.project.folder)
+    let rebased = try await fixture.head(of: fixture.project.folder)
 
     let project = fixture.project
     #expect(
@@ -48,13 +48,13 @@ struct WorktreeGitChangesPastHeadTests {
     let git = fixture.git
     let work = try await commit(file: "work.txt", content: "a\n", in: fixture)
     let later = try await commit(file: "later.txt", content: "b\n", in: fixture)
-    _ = try await fixture.runner.run(["reset", "-q", "--hard", work], in: fixture.project.path)
+    _ = try await fixture.runner.run(["reset", "-q", "--hard", work], in: fixture.project.folder)
     try fixture.write("a, reworked\n", to: "work.txt")
     _ = try await fixture.runner.run(
       ["commit", "-q", "-a", "--amend", "-m", "reworked"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
-    let amended = try await fixture.head(of: fixture.project.path)
+    let amended = try await fixture.head(of: fixture.project.folder)
 
     let project = fixture.project
     #expect(
@@ -82,7 +82,7 @@ struct WorktreeGitChangesPastHeadTests {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     let git = fixture.git
-    let path = fixture.project.path
+    let path = fixture.project.folder
     _ = try await fixture.runner.run(["checkout", "-q", "-b", "feat"], in: path)
     let mergedHead = try await commit(file: "work.txt", content: "a\n", in: fixture)
     _ = try await fixture.runner.run(["checkout", "-q", "main"], in: path)
@@ -94,7 +94,7 @@ struct WorktreeGitChangesPastHeadTests {
     )
     _ = try await fixture.runner.run(["checkout", "-q", "feat"], in: path)
     _ = try await fixture.runner.run(["merge", "-q", "--no-edit", "origin/main"], in: path)
-    let tip = try await fixture.head(of: fixture.project.path)
+    let tip = try await fixture.head(of: fixture.project.folder)
 
     #expect(
       await git.hasChanges(
@@ -114,7 +114,7 @@ struct WorktreeGitChangesPastHeadTests {
     let git = fixture.git
     let work = try await commit(file: "work.txt", content: "a\n", in: fixture)
     let later = try await commit(file: "later.txt", content: "b\n", in: fixture)
-    let path = fixture.project.path
+    let path = fixture.project.folder
     _ = try await fixture.runner.run(["update-ref", "refs/remotes/origin/feat", later], in: path)
 
     #expect(
@@ -147,7 +147,7 @@ struct WorktreeGitChangesPastHeadTests {
       )
         == true
     )
-    _ = try await fixture.runner.run(["branch", "-q", "child", later], in: project.path)
+    _ = try await fixture.runner.run(["branch", "-q", "child", later], in: project.folder)
     #expect(
       await git.hasChanges(
         on: later,
@@ -164,7 +164,7 @@ struct WorktreeGitChangesPastHeadTests {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     let git = fixture.git
-    let tip = try await fixture.head(of: fixture.project.path)
+    let tip = try await fixture.head(of: fixture.project.folder)
     let unknown = String(repeating: "1", count: 40)
 
     #expect(
@@ -186,6 +186,6 @@ struct WorktreeGitChangesPastHeadTests {
     -> String
   {
     try await fixture.commit(file, file: file, content: content)
-    return try await fixture.head(of: fixture.project.path)
+    return try await fixture.head(of: fixture.project.folder)
   }
 }

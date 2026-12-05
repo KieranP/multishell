@@ -160,7 +160,7 @@ extension AppModelStatusReadsTests {
     harness.clearStatuses()
     await harness.model.refreshStatus(of: side.id, forced: true)
     try harness.dirty(side)
-    await harness.model.noteFileChanges([side.path])
+    await harness.model.noteFileChanges([side.folder])
     #expect(harness.model.pendingStatusRefreshes.isEmpty, "hidden, so not queued")
 
     harness.model.showAgentBoard()

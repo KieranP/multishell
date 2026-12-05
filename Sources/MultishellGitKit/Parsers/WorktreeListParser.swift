@@ -16,7 +16,7 @@ enum WorktreeListParser {
       guard let path = fields["worktree"], !path.isEmpty else { return }
       worktrees.append(
         Worktree(
-          path: URL(filePath: path, directoryHint: .isDirectory),
+          folder: URL(filePath: path, directoryHint: .isDirectory),
           projectID: projectID,
           head: fields["HEAD"] ?? "",
           branch: fields["branch"].map(RefName.shortLocal),

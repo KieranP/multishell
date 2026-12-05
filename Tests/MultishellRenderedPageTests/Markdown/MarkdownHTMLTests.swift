@@ -52,7 +52,7 @@ struct MarkdownHTMLTests {
       """
     )
 
-    #expect(!html.contains("<link"))
+    #expect(html.utf8.firstRange(of: "<link".utf8) == nil)
     #expect(!html.contains("<meta"))
     #expect(!html.contains("<BASE"))
     #expect(html.contains("&lt;link rel=\"preconnect\""))
@@ -84,6 +84,16 @@ struct MarkdownHTMLTests {
 
     #expect(html.contains("<pre class=\"code\"><code>&lt;b&gt;&amp;&lt;/b&gt;</code></pre>"))
     #expect(html.contains("<code>indented &lt;i&gt;</code>"))
+  }
+
+  @Test func aTagJoinedToAPrependCharacterInABlockIsStillEscaped() {
+    let html = body(
+      "```\n\u{600}<link rel=preconnect href=https://10.0.0.1/ x=\n\u{110BD}&amp;\n```"
+    )
+
+    #expect(html.utf8.firstRange(of: "<link".utf8) == nil)
+    #expect(html.contains("\u{600}&lt;link"))
+    #expect(html.contains("\u{110BD}&amp;amp;"))
   }
 
   @Test func aRemoteImageIsAskedOfTheAppAndALocalOneOfTheWorktree() {

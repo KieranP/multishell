@@ -12,17 +12,19 @@ struct GeminiTrustedFolders {
 
   private let rules: [Rule]
 
-  /// Comments allowed, as Gemini reads it; `nil` for no object of strings.
+  /// Comments allowed, as Gemini reads it; `nil` for no object of strings. A path named
+  /// twice keeps its first place and its last level, as `JSON.parse` leaves it.
   init?(text: String) {
     let stripped = text.withoutJSONComments
     guard
-      let object = try? JSONSerialization.jsonObject(with: Data(stripped.utf8))
-        as? [String: String]
+      let object = try? JSONSerialization.jsonObject(
+        with: Data(stripped.keepingLastOfRepeatedKeys.utf8)
+      ) as? [String: String]
     else { return nil }
-    let positions = Dictionary(
-      uniqueKeysWithValues: object.keys.map { ($0, Self.position(of: $0, in: stripped)) }
-    )
-    let inFileOrder = object.filter { Self.levels.contains($0.value) }
+    let positions = Self.firstPlaces(in: stripped)
+    // No path holds a NUL, and an earlier repeat's renamed key does, which read as
+    // a folder in the working directory.
+    let inFileOrder = object.filter { Self.levels.contains($0.value) && !$0.key.contains("\0") }
       .sorted { positions[$0.key, default: .max] < positions[$1.key, default: .max] }
     // Gemini keys each rule by its normalised path: spellings of one folder become
     // one rule, in the first one's place, with the last one's level.
@@ -46,16 +48,15 @@ struct GeminiTrustedFolders {
     URL(fileURLWithPath: path).standardized.path.lowercased()
   }
 
-  /// Where `key` is written, so equal lengths keep the file's order a dictionary loses.
-  private static func position(of key: String, in text: String) -> Int {
-    guard
-      let encoded = try? JSONSerialization.data(
-        withJSONObject: key,
-        options: [.fragmentsAllowed, .withoutEscapingSlashes],
-      ),
-      let found = text.range(of: String(decoding: encoded, as: UTF8.self))
-    else { return .max }
-    return found.lowerBound.utf16Offset(in: text)
+  /// Each top-level key's first place in the file, however escaped, so equal lengths
+  /// keep the order a dictionary loses.
+  private static func firstPlaces(in text: String) -> [String: Int] {
+    var places: [String: Int] = [:]
+    for (place, key) in JSONObjectKeys.all(in: Array(text.utf8)).enumerated()
+    where key.placement.object == 0 && places[key.placement.name] == nil {
+      places[key.placement.name] = place
+    }
+    return places
   }
 
   private static func resolved(_ path: String) -> String {

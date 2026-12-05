@@ -70,7 +70,7 @@ extension AppModel {
       do {
         for try await batch in git.searchText(
           query,
-          in: worktree.path,
+          in: worktree.folder,
           stoppingAfter: TextSearchResults.matchLimit,
         ) {
           guard let self, !Task.isCancelled else { return }

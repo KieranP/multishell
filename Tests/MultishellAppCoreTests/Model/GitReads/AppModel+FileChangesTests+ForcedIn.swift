@@ -13,7 +13,7 @@ extension AppModelFileChangesTests {
   @Test func anEditToAFileForcedInUnderAnIgnoredFolderIsRead() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
-    let path = harness.project.path
+    let path = harness.project.folder
     let build = path.appending(path: "build", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: build, withIntermediateDirectories: true)
     try "build/\n".write(to: path.appending(path: ".gitignore"), atomically: true, encoding: .utf8)

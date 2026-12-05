@@ -45,7 +45,7 @@ enum EditorLaunch {
       if let application = found?.application { return .openApplication(application) }
       guard let executable = found?.executable else { return nil }
       return .runInBackground(
-        AnyShellQuoting.commandLine([executable.path, target.path.path])
+        AnyShellQuoting.commandLine([executable.path, target.url.path])
       )
 
     case .terminal:

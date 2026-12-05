@@ -56,6 +56,16 @@ extension AppModelNewWorktreeSheetTests {
     #expect(harness.model.newWorktreeRequest?.projectID == other.id)
   }
 
+  @Test func newWorktreeAgainWhileTheSheetIsUpKeepsThatSheet() {
+    let harness = Harness()
+    harness.model.requestNewWorktree()
+    let shown = harness.model.newWorktreeRequest?.id
+
+    harness.model.requestNewWorktree()
+
+    #expect(harness.model.newWorktreeRequest?.id == shown)
+  }
+
   @Test func eachRequestIsANewPresentation() {
     let harness = Harness()
     harness.model.requestNewWorktree()

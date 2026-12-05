@@ -35,8 +35,8 @@ public struct AgentBoardCard: Identifiable, Equatable, Sendable {
   let tabID: TerminalTab.ID
   public let worktreeID: Worktree.ID
   public let occupant: Occupant
-  /// What the tab strip calls this pane's tab, which for a shell running a
-  /// command is usually the command.
+  /// The pane's own title, which for a shell running a command is usually the
+  /// command.
   public let title: String
   public let projectName: String
   public let worktreeName: String

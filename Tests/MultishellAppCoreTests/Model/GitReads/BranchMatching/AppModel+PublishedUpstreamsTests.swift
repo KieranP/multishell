@@ -1,4 +1,5 @@
 import Foundation
+import TestScratch
 import Testing
 
 @testable import MultishellAppCore
@@ -28,7 +29,7 @@ struct AppModelPublishedUpstreamsTests {
     let feat = try await worktreeReusingAnOldRemoteBranchName(in: harness)
     await harness.model.refreshBranchScan(of: harness.project)
 
-    _ = try await harness.git.run(["push", "-q", "-f", "origin", "feat:feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-f", "origin", "feat:feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
 
     let tip = try await harness.tip(ofBranch: "feat")
@@ -59,7 +60,7 @@ struct AppModelPublishedUpstreamsTests {
     let feat = try await worktreeReusingAnOldRemoteBranchName(in: harness)
     await harness.model.refreshBranchScan(of: harness.project)
 
-    _ = try await harness.git.run(["reset", "-q", "--hard", "origin/feat"], in: feat.path)
+    _ = try await harness.git.run(["reset", "-q", "--hard", "origin/feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
 
     #expect(harness.model.remoteState.upstreams[feat.id]?.branch == "feat")
@@ -70,7 +71,7 @@ struct AppModelPublishedUpstreamsTests {
     defer { harness.tearDown() }
     let feat = try await worktreeReusingAnOldRemoteBranchName(in: harness)
     try FileManager.default.removeItem(
-      at: harness.project.path.appendingPathComponent(".git/logs/refs/heads/feat")
+      at: harness.project.folder.appendingPathComponent(".git/logs/refs/heads/feat")
     )
 
     await harness.model.refreshBranchScan(of: harness.project)
@@ -82,7 +83,7 @@ struct AppModelPublishedUpstreamsTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     try await harness.addOrigin()
-    let repository = harness.project.path
+    let repository = harness.project.folder
     let fork = harness.root.appendingPathComponent("fork.git")
     _ = try await harness.git.run(
       ["clone", "-q", "--bare", repository.path, fork.path],
@@ -91,10 +92,10 @@ struct AppModelPublishedUpstreamsTests {
     _ = try await harness.git.run(["remote", "add", "fork", fork.path], in: repository)
     let old = try await harness.createWorktree(onBranch: "old-work")
     try await harness.commitFile("old.txt", in: old)
-    _ = try await harness.git.run(["push", "-q", "fork", "old-work:feat"], in: old.path)
+    _ = try await harness.git.run(["push", "-q", "fork", "old-work:feat"], in: old.folder)
     let feat = try await harness.createWorktree(onBranch: "feat")
     try await harness.commitFile("new.txt", in: feat)
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat:feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat:feat"], in: feat.folder)
     _ = try await harness.git.run(["config", "branch.feat.pushRemote", "fork"], in: repository)
 
     await harness.model.refreshBranchScan(of: harness.project)
@@ -136,6 +137,30 @@ struct AppModelPublishedUpstreamsTests {
     #expect(harness.model.remoteState.publishedTipChecks[id] == nil)
   }
 
+  @Test func aProjectRemovedWhileItsReflogIsReadKeepsNoCheck() async throws {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    _ = try await worktreeReusingAnOldRemoteBranchName(in: harness)
+    let gate = harness.root.appendingPathComponent("gate")
+    let reading = harness.root.appendingPathComponent("reading")
+    try harness.wrapGit(
+      in: """
+        case "$*" in
+          *reflog*--format=%H*) touch '\(reading.path)'; \(harness.holdLine(until: gate)) ;;
+        esac
+        """
+    )
+    let id = harness.project.id
+    let scan = Task { await harness.model.refreshBranchScan(of: harness.project) }
+    try await waitUntil { FileManager.default.fileExists(atPath: reading.path) }
+
+    harness.model.removeProject(harness.project)
+    try Data().write(to: gate)
+    await scan.value
+
+    #expect(harness.model.remoteState.publishedTipChecks[id] == nil)
+  }
+
   @Test func aNewWorktreeReusingAMergedBranchsNameShowsNoPullRequestBeforeItIsPushed() async throws
   {
     let harness = try await GitHarness()
@@ -144,7 +169,7 @@ struct AppModelPublishedUpstreamsTests {
     try await harness.addOrigin()
     let old = try await harness.createWorktree(onBranch: "feat")
     try await harness.commitFile("old.txt", in: old)
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat:feat"], in: old.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat:feat"], in: old.folder)
     let oldTip = try await harness.tip(of: old)
     await harness.model.removeWorktree(
       old,
@@ -163,7 +188,7 @@ struct AppModelPublishedUpstreamsTests {
     try await harness.commitFile("new.txt", in: feat)
     _ = try await harness.git.run(
       ["remote", "set-url", "origin", GitHarness.gitHubOrigin],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
     host.answer(.success([.sample(number: 8, state: .closed, headCommit: oldTip)]))
     host.answer(
@@ -196,7 +221,7 @@ struct AppModelPublishedUpstreamsTests {
       )
     )
     try await harness.commitFile("pushed.txt", in: feat)
-    _ = try await harness.git.run(["push", "-q", "origin", "feat:feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "origin", "feat:feat"], in: feat.folder)
     try await harness.commitFile("unpushed.txt", in: feat)
     await harness.model.refreshBranchScan(of: harness.project)
 
@@ -209,7 +234,7 @@ struct AppModelPublishedUpstreamsTests {
     try await harness.addOrigin()
     let old = try await harness.createWorktree(onBranch: "old-work")
     try await harness.commitFile("old.txt", in: old)
-    _ = try await harness.git.run(["push", "-q", "origin", "old-work:feat"], in: old.path)
+    _ = try await harness.git.run(["push", "-q", "origin", "old-work:feat"], in: old.folder)
     let feat = try #require(
       await harness.model.createWorktree(
         branch: "feat",

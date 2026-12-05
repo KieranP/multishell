@@ -9,11 +9,11 @@ import Testing
 @Suite(.serialized) @MainActor
 struct SocketMessageSourceTests {
   @Test func aReportOnTheSocketReachesTheHandlerAndAStrayLineDoesNot() async throws {
-    let path = Scratch.socketPath("src")
-    let source = SocketMessageSource(path: path)
+    let socket = Scratch.socketPath("src")
+    let source = SocketMessageSource(path: socket)
     defer {
       source.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
     var received: [SessionStateReport] = []
     source.onReport = { received.append($0) }
@@ -26,7 +26,7 @@ struct SocketMessageSourceTests {
       {"v":1,"session":"\(session.uuidString)","state":"attention","pid":41,"message":"Needs Bash"}
 
       """,
-      to: path,
+      to: socket,
     )
 
     try await waitUntil { !received.isEmpty }
@@ -38,11 +38,11 @@ struct SocketMessageSourceTests {
   }
 
   @Test func aRequestIsAnsweredOnItsConnectionAndAReportOrUnknownRequestIsNot() async throws {
-    let path = Scratch.socketPath("src")
-    let source = SocketMessageSource(path: path)
+    let socket = Scratch.socketPath("src")
+    let source = SocketMessageSource(path: socket)
     defer {
       source.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
     var asked: [ControlRequest] = []
     source.onRequest = { request in
@@ -52,7 +52,7 @@ struct SocketMessageSourceTests {
     try source.start()
     let ask = { (line: String) in
       try await Task.detached {
-        try UnixSocketClient.request(line, to: path, timeout: .seconds(10))
+        try UnixSocketClient.request(line, to: socket, timeout: .seconds(10))
       }
       .value
     }
@@ -68,11 +68,11 @@ struct SocketMessageSourceTests {
   }
 
   @Test func aRequestWhoseHelperHangsUpHasItsAnswerCancelled() async throws {
-    let path = Scratch.socketPath("src")
-    let source = SocketMessageSource(path: path)
+    let socket = Scratch.socketPath("src")
+    let source = SocketMessageSource(path: socket)
     defer {
       source.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
     var isAsked = false
     var isCancelled = false
@@ -83,8 +83,8 @@ struct SocketMessageSourceTests {
       return nil
     }
     try source.start()
-    let helper = try UnixSocket.newSocket(reportingAs: path.path)
-    try UnixSocket.connectSocket(helper, to: path.path)
+    let helper = try UnixSocket.newSocket(reportingAs: socket.path)
+    try UnixSocket.connectSocket(helper, to: socket.path)
     let line = try ControlRequest.listTabs(worktree: nil).encodedLine()
     try UnixSocket.write(Array(line.utf8), to: helper, until: nil)
     shutdown(helper, SHUT_WR)
@@ -98,12 +98,12 @@ struct SocketMessageSourceTests {
   }
 
   @Test func stopUnlinksTheSocketSoTheNextLaunchNeedNotProbeIt() throws {
-    let path = Scratch.socketPath("src")
-    defer { Scratch.removeSocket(path) }
-    let source = SocketMessageSource(path: path)
+    let socket = Scratch.socketPath("src")
+    defer { Scratch.removeSocket(socket) }
+    let source = SocketMessageSource(path: socket)
     try source.start()
-    #expect(FileManager.default.fileExists(atPath: path.path))
+    #expect(FileManager.default.fileExists(atPath: socket.path))
     source.stop()
-    #expect(!FileManager.default.fileExists(atPath: path.path))
+    #expect(!FileManager.default.fileExists(atPath: socket.path))
   }
 }

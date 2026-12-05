@@ -8,7 +8,7 @@ extension WorktreeGit {
   public func fetch(_ project: Project) async throws {
     _ = try await runner.run(
       ["fetch", "--prune", "--quiet"],
-      in: project.path,
+      in: project.folder,
       environment: Self.networkEnvironment,
       timeout: Self.fetchTimeout,
     )

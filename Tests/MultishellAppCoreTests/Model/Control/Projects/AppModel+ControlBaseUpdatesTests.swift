@@ -52,7 +52,7 @@ struct AppModelControlBaseUpdatesTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let feature = try await harness.featureBehindOrigin()
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feature"], in: feature.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feature"], in: feature.folder)
     let id = ControlID.worktree(feature.id)
 
     #expect(
@@ -103,7 +103,7 @@ struct AppModelControlBaseUpdatesTests {
     defer { harness.tearDown() }
     let feature = try await harness.featureBehindOrigin(conflicting: true)
     _ = await harness.model.answer(Self.update(feature, by: .rebase))
-    _ = try await harness.git.run(["rebase", "--abort"], in: feature.path)
+    _ = try await harness.git.run(["rebase", "--abort"], in: feature.folder)
 
     let reply = await harness.model.answer(Self.update(feature, by: .merge))
 
@@ -130,7 +130,7 @@ struct AppModelControlBaseUpdatesTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let feature = try await harness.featureBehindOrigin(conflicting: true)
-    _ = try? await harness.git.run(["cherry-pick", "origin/main"], in: feature.path)
+    _ = try? await harness.git.run(["cherry-pick", "origin/main"], in: feature.folder)
 
     let reply = await harness.model.answer(Self.update(feature, by: .merge))
 
@@ -141,7 +141,7 @@ struct AppModelControlBaseUpdatesTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let feature = try await harness.featureBehindOrigin()
-    let edited = feature.path.appendingPathComponent("agent-notes.md")
+    let edited = feature.folder.appendingPathComponent("agent-notes.md")
     try harness.wrapGit(in: #"[ "$1" = fetch ] && echo edit > '\#(edited.path)'"#)
 
     let reply = await harness.model.answer(Self.update(feature, by: .merge))

@@ -43,7 +43,7 @@ public final class WorkspaceStore {
       let store = WorkspaceStore(workspace: Workspace(), file: file)
       // A linked file set aside is still at the path, copied rather than moved.
       let isSetAside = error is UnreadableStateFile
-      store.refusesToSave = !isSetAside && (file.existsOnDisk || file.danglingLinkTarget != nil)
+      store.refusesToSave = !isSetAside && (file.mayBeOnDisk || file.danglingLink != nil)
       return (store, error)
     }
   }
@@ -51,7 +51,7 @@ public final class WorkspaceStore {
   /// A file the user moved away is no longer in the way, so saving resumes, as
   /// it does for a link removed; a target come back still waits for relaunch.
   private func stillRefusesToSave() -> Bool {
-    if refusesToSave, !file.existsOnDisk, file.danglingLinkTarget == nil { refusesToSave = false }
+    if refusesToSave, !file.mayBeOnDisk, file.danglingLink == nil { refusesToSave = false }
     return refusesToSave
   }
 
@@ -73,7 +73,7 @@ public final class WorkspaceStore {
 extension WorkspaceStore {
   @discardableResult
   public func addProject(at path: URL) -> Project {
-    let project = Project(path: path)
+    let project = Project(folder: path)
     if let existing = workspace.project(project.id) { return existing }
     workspace.projects.append(project)
     return project
@@ -186,11 +186,11 @@ extension WorkspaceStore {
     workspace.selectedWorktreeID = id
   }
 
-  /// The user's own name for a worktree, shown in place of its branch.
-  /// Empty or whitespace clears it, so the branch takes over again.
+  /// The user's own name for a worktree, kept to one line as an agent's command can
+  /// read it. Empty or whitespace clears it, so the branch takes over again.
   public func setCustomName(_ name: String?, forWorktree id: Worktree.ID) {
     guard workspace.worktree(id) != nil else { return }
-    workspace.customWorktreeNames[id] = name?.trimmedOfAllWhitespaceOrNil
+    workspace.customWorktreeNames[id] = name?.joinedOntoOneLine.trimmedOfAllWhitespaceOrNil
   }
 
   /// Moves a worktree into its project's Hidden section or back out. The main
@@ -357,7 +357,7 @@ extension WorkspaceStore {
     relocate(id, into: groupID)
     for index in workspace.sessions.indices where moving.contains(workspace.sessions[index].id) {
       workspace.sessions[index].worktreeID = worktreeID
-      workspace.sessions[index].workingDirectory = destination.path
+      workspace.sessions[index].workingDirectory = destination.folder
       // Its run serves the worktree it left, on that worktree's port.
       workspace.sessions[index].actionName = nil
     }
@@ -750,7 +750,7 @@ extension WorkspaceStore {
     guard let worktree = workspace.worktree(worktreeID) else { return nil }
     return TerminalSession(
       worktreeID: worktreeID,
-      workingDirectory: worktree.path,
+      workingDirectory: worktree.folder,
       title: title ?? defaultTitle(for: command),
       command: command,
       agentID: agentID,

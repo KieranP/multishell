@@ -40,7 +40,7 @@ struct AppModelTabTitlesTests {
     let model = harness.model
     model.select(harness.main)
     let tab = model.workspace.activeTab(in: harness.main.id)!
-    model.noteTitle(harness.main.path.path, of: tab.focusedSessionID)
+    model.noteTitle(harness.main.folder.path, of: tab.focusedSessionID)
 
     #expect(model.shownTitle(of: tab) == t("tab.shell"))
   }

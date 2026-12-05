@@ -49,9 +49,9 @@ enum HelperBinary {
       environment[variable] = nobodyListening
     }
     // The child inherits the runner's environment: a pane `make test` runs in, or
-    // an exported config directory installs would write. Empty reads as unset.
-    let configDirectories = AgentHookCatalogue.integrations.compactMap(\.configDirectoryVariable)
-    for variable in [SessionEnvironment.paneIDVariable] + configDirectories
+    // an exported variable that moves where installs write. Empty reads as unset.
+    let relocationVariables = AgentHookCatalogue.integrations.compactMap(\.relocation?.variable)
+    for variable in [SessionEnvironment.paneIDVariable] + relocationVariables
     where environment[variable] == nil {
       environment[variable] = ""
     }

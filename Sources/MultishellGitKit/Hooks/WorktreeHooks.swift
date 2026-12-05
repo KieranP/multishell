@@ -63,11 +63,11 @@ public enum WorktreeHooks {
     worktreePath: URL,
   ) -> URL {
     switch stage {
-    case .preCreate, .postDelete: project.path
+    case .preCreate, .postDelete: project.folder
     case .postCreate: worktreePath
 
     case .preDelete:
-      FileManager.default.fileExists(atPath: worktreePath.path) ? worktreePath : project.path
+      FileManager.default.fileExists(atPath: worktreePath.path) ? worktreePath : project.folder
     }
   }
 }

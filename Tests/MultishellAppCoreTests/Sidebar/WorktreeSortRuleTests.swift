@@ -6,7 +6,7 @@ import Testing
 
 @Suite
 struct WorktreeSortRuleTests {
-  private let project = Project(path: URL(fileURLWithPath: "/w/acme"))
+  private let project = Project(folder: URL(fileURLWithPath: "/w/acme"))
   private let epoch = Date(timeIntervalSince1970: 1_700_000_000)
 
   /// `main` is the primary, then three linked worktrees created a day
@@ -22,7 +22,7 @@ struct WorktreeSortRuleTests {
 
   private func primary(_ branch: String) -> Worktree {
     Worktree(
-      path: project.path,
+      folder: project.folder,
       projectID: project.id,
       head: "0",
       branch: branch,
@@ -33,7 +33,7 @@ struct WorktreeSortRuleTests {
 
   private func linked(_ branch: String, daysAfterEpoch days: Double?) -> Worktree {
     Worktree(
-      path: URL(fileURLWithPath: "/w/t/\(branch)"),
+      folder: URL(fileURLWithPath: "/w/t/\(branch)"),
       projectID: project.id,
       head: "0",
       branch: branch,
@@ -107,7 +107,7 @@ struct WorktreeSortRuleTests {
   /// hold the top, the bare one first, as git lists them.
   @Test func aBareRepositoryKeepsItsTrunkWorktreeSecond() {
     let bare = Worktree(
-      path: URL(fileURLWithPath: "/w/acme.git"),
+      folder: URL(fileURLWithPath: "/w/acme.git"),
       projectID: project.id,
       head: "0",
       isPrimary: true,
@@ -136,7 +136,7 @@ struct WorktreeSortRuleTests {
 
   @Test func aDetachedWorktreeIsNeverTheTrunk() {
     let detached = Worktree(
-      path: URL(fileURLWithPath: "/w/t/detached"),
+      folder: URL(fileURLWithPath: "/w/t/detached"),
       projectID: project.id,
       head: "beefbeefbeef",
       createdAt: epoch.addingTimeInterval(86_400),

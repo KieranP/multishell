@@ -1,8 +1,8 @@
 import MultishellCore
 
 extension AppModel {
-  /// The worktree whose terminals are in view: the selected one unless a
-  /// cover hides them. Everything acting on the tab in front asks here.
+  /// The worktree whose terminals are in view: the selected one unless a cover
+  /// hides them. Keys and menus ask the Drawn ones below, which an operation hides.
   var worktreeInView: Worktree? {
     detailCover == nil ? workspace.selectedWorktree : nil
   }
@@ -36,6 +36,11 @@ extension AppModel {
     worktreeIDWithTabsDrawn == nil ? nil : workspaceTabInView
   }
 
+  /// `tabInView` where its tabs are drawn, as `workspaceTabDrawn` is.
+  var tabDrawn: TerminalTab? {
+    worktreeIDWithTabsDrawn == nil ? nil : tabInView
+  }
+
   /// The app in front with its window shown: a minimized window is not
   /// looked at, though the app keeps the menu bar.
   var isWorkspaceWindowLookedAt: Bool {
@@ -63,8 +68,8 @@ extension AppModel {
     return workspace.shownTabs(in: worktree).contains { $0.root.contains(id) }
   }
 
-  /// Whether the detail area is this worktree's, which its sidebar row and
-  /// pane rows follow: selected, and not covered.
+  /// Whether the detail area is this worktree's, which its sidebar row
+  /// follows: selected, and not covered.
   public func isInView(_ worktree: Worktree) -> Bool {
     worktreeIDInView == worktree.id
   }

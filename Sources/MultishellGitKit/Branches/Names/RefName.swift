@@ -15,6 +15,12 @@ enum RefName {
   /// `origin/main` as a full refname, for the same reason as `local`.
   static func remote(_ branch: String) -> String { remotePrefix + branch }
 
+  /// The longest of `remotes` whose refs hold `ref`: a remote's name may hold a slash,
+  /// so the ref alone cannot say where it ends. `nil` where none does.
+  static func remote(holding ref: String, among remotes: [String]) -> String? {
+    remotes.filter { ref.hasPrefix(remotePrefix + $0 + "/") }.max { $0.count < $1.count }
+  }
+
   /// `refs/heads/feat` as `feat`, and any other name as it is.
   static func shortLocal(_ ref: String) -> String {
     ref.removingPrefix(localPrefix) ?? ref

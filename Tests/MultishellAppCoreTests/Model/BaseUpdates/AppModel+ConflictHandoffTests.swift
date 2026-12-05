@@ -36,7 +36,7 @@ struct AppModelConflictHandoffTests {
     let feature = try await harness.featureBehindOrigin(conflicting: true)
     let session = try harness.openAgentTab(in: feature, working: false)
     await harness.model.requestBaseUpdate(of: feature, by: .merge)
-    _ = try await harness.git.run(["add", "README.md"], in: feature.path)
+    _ = try await harness.git.run(["add", "README.md"], in: feature.folder)
     let pastedBefore = harness.engine.pasted.count
 
     await harness.model.sendConflicts(of: feature, to: session.id)
@@ -143,7 +143,7 @@ struct AppModelConflictHandoffTests {
     defer { harness.tearDown() }
     harness.model.setPreferredAgent(AgentCatalogue.claudeID)
     let feature = try await harness.featureBehindOrigin()
-    let hook = harness.project.path.appendingPathComponent(".git/hooks/commit-msg")
+    let hook = harness.project.folder.appendingPathComponent(".git/hooks/commit-msg")
     try Scratch.script("echo 'no ticket in the message' >&2\nexit 1", at: hook)
     let opened = harness.engine.opened.count
 

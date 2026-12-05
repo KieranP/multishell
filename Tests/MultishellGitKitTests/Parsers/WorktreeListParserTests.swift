@@ -52,7 +52,7 @@ struct WorktreeListParserTests {
   @Test func aNewlineInsideAPathIsPartOfIt() {
     let output = "worktree /Users/dev/my\nrepo\u{0}HEAD 7777777\u{0}branch refs/heads/odd\u{0}"
     let worktrees = WorktreeListParser.parse(output, projectID: "/p")
-    #expect(worktrees.map(\.path.path) == ["/Users/dev/my\nrepo"])
+    #expect(worktrees.map(\.folder.path) == ["/Users/dev/my\nrepo"])
     #expect(worktrees[0].branch == "odd")
   }
 

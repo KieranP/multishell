@@ -70,7 +70,7 @@ struct AppModelTests {
           }
         let workingDirectory =
           Bool.random(using: &generator)
-          ? worktrees.randomElement(using: &generator)!.path.path : "/x"
+          ? worktrees.randomElement(using: &generator)!.folder.path : "/x"
         // Some reports name an agent, as Claude's hooks do; an id this
         // build does not know is as likely as one it does.
         let agent = ["claude", "future-agent", nil].randomElement(using: &generator)!
@@ -185,7 +185,7 @@ struct AppModelTests {
       Set(harness.model.reportedAgents.keys).isSubset(of: live),
       "\(context): an agent reported in a dead shell",
     )
-    for key in harness.model.sessionStates.states.keys {
+    for key in harness.model.sessionStates.shownStates.keys {
       switch key {
       case .session(let id): #expect(live.contains(id), "\(context): dot for a dead shell")
 
@@ -195,7 +195,7 @@ struct AppModelTests {
     }
     #expect(
       Set(harness.model.sessionStates.pids.keys).isSubset(
-        of: Set(harness.model.sessionStates.states.keys)
+        of: Set(harness.model.sessionStates.shownStates.keys)
       ),
       "\(context): a pid with no state",
     )

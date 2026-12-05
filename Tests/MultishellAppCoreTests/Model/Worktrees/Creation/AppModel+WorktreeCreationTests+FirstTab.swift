@@ -126,7 +126,7 @@ extension AppModelWorktreeCreationTests {
     )
     let failed = try #require(harness.worktree(onBranch: "hooked"))
     await harness.model.stageHandles.setupTask(of: failed.id)?.value
-    try await harness.removeOutsideTheApp(failed.path)
+    try await harness.removeOutsideTheApp(failed.folder)
     await harness.model.refreshWorktrees(of: harness.project)
 
     harness.model.setSettings(ProjectSettings(), for: harness.project)

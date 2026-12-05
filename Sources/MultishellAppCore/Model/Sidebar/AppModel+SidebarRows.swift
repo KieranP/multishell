@@ -29,10 +29,10 @@ extension AppModel {
     isExpanded ? nil : state(of: hidden, sessions: sessions)
   }
 
-  /// The pane rows under this worktree's sidebar row, group by group in strip
-  /// order: only the one in view has them, so one set takes room at a time.
+  /// The pane rows under this worktree's sidebar row, group by group in strip order:
+  /// only the one whose tabs are drawn has them, so one set takes room at a time.
   func sidebarPanes(of worktree: Worktree) -> [SidebarPane] {
-    guard isInView(worktree) else { return [] }
+    guard worktreeIDWithTabsDrawn == worktree.id else { return [] }
     let focused = workspace.activeTab(in: worktree.id)?.focusedSessionID
     // Once per call, not per pane: a session lookup is a scan of them all.
     let sessions = workspace.sessions(in: worktree.id).keyedByID()
@@ -45,7 +45,7 @@ extension AppModel {
         return terminal
       }
     return stripOrder.flatMap { tab in
-      tab.sessionIDs.enumerated().compactMap { offset, id in
+      tab.root.sessionIDsInReadingOrder.enumerated().compactMap { offset, id in
         sessions[id].map { session in
           let agentID = agentIDAtThePrompt(of: session)
           return SidebarPane(

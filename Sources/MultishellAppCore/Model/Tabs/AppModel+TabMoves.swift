@@ -56,7 +56,7 @@ extension AppModel {
   /// Move Tab to New Group: the tab in front of the user gets a group of
   /// its own, to the right of the group it was in.
   public func moveActiveTabToNewGroup() {
-    guard let group = focusedGroup, let tab = workspace.shownWorkspaceTab(ofGroup: group)
+    guard let group = focusedGroupDrawn, let tab = workspace.shownWorkspaceTab(ofGroup: group)
     else { return }
     moveTab(tab.id, .after, toNewGroupOf: group.id)
   }

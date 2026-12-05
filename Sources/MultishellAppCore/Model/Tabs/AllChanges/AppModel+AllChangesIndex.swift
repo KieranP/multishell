@@ -23,7 +23,7 @@ extension AppModel {
       let worktree = workspace.worktree(id)
     else { return false }
     if change.kind == .deleted { return true }
-    let url = worktree.path.appending(path: path)
+    let url = worktree.folder.appending(path: path)
     return await runOnDispatch { FileSignature.of(url)?.isFolder != true }
   }
 

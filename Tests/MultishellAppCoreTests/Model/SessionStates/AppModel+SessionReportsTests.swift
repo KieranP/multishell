@@ -77,14 +77,14 @@ struct AppModelSessionReportsTests {
       SessionStateReport(
         state: .running,
         sessionID: UUID(),
-        workingDirectory: harness.main.path.path,
+        workingDirectory: harness.main.folder.path,
       )
     )
     harness.messageSource.send(
       SessionStateReport(
         state: .running,
         sessionID: cold.id,
-        workingDirectory: harness.main.path.path,
+        workingDirectory: harness.main.folder.path,
       )
     )
 
@@ -99,12 +99,12 @@ struct AppModelSessionReportsTests {
     harness.model.select(harness.main)
 
     harness.messageSource.send(
-      SessionStateReport(state: .attention, workingDirectory: harness.feature.path.path)
+      SessionStateReport(state: .attention, workingDirectory: harness.feature.folder.path)
     )
     #expect(harness.model.state(ofWorktree: harness.feature.id) == .attention)
     #expect(harness.model.state(ofWorktree: harness.main.id) == nil)
     harness.messageSource.send(
-      SessionStateReport(state: .done, workingDirectory: harness.feature.path.path + "/")
+      SessionStateReport(state: .done, workingDirectory: harness.feature.folder.path + "/")
     )
     #expect(harness.model.state(ofWorktree: harness.feature.id) == .done)
 
@@ -129,7 +129,7 @@ struct AppModelSessionReportsTests {
     harness.messageSource.send(
       SessionStateReport(
         state: .attention,
-        workingDirectory: harness.feature.path.appendingPathComponent("packages/api").path,
+        workingDirectory: harness.feature.folder.appendingPathComponent("packages/api").path,
       )
     )
     #expect(harness.model.state(ofWorktree: harness.feature.id) == .attention)
@@ -141,7 +141,7 @@ struct AppModelSessionReportsTests {
     harness.messageSource.send(
       SessionStateReport(
         state: .failed,
-        workingDirectory: harness.main.path.appendingPathComponent("featurette").path,
+        workingDirectory: harness.main.folder.appendingPathComponent("featurette").path,
       )
     )
     #expect(
@@ -182,7 +182,7 @@ struct AppModelSessionReportsTests {
     harness.model.renameWorktree(harness.feature.id, to: "Checkout flow")
 
     harness.messageSource.send(
-      SessionStateReport(state: .attention, workingDirectory: harness.feature.path.path)
+      SessionStateReport(state: .attention, workingDirectory: harness.feature.folder.path)
     )
 
     #expect(harness.notifier.posted.count == 1)
@@ -267,7 +267,7 @@ struct AppModelSessionReportsTests {
     harness.messageSource.send(
       SessionStateReport(
         state: .running,
-        workingDirectory: harness.main.path.path,
+        workingDirectory: harness.main.folder.path,
         agentID: "claude",
         worker: WorkerReport(id: "w2", phase: .working, type: "Plan"),
       )
@@ -297,7 +297,7 @@ struct AppModelSessionReportsTests {
     harness.messageSource.send(
       SessionStateReport(
         state: .running,
-        workingDirectory: harness.main.path.path,
+        workingDirectory: harness.main.folder.path,
         agentID: "claude",
         worker: WorkerReport(id: "w2", phase: .ended),
       )

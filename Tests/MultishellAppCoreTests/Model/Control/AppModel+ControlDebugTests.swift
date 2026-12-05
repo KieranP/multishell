@@ -163,14 +163,14 @@ struct AppModelControlDebugTests {
     await harness.model.takeDebugSample()
     let sample = harness.model.debugHistory.nextSequence
 
-    _ = await git.isRepository(worktree.path)
+    _ = await git.isRepository(worktree.folder)
     await harness.model.takeDebugSample()
     let reply = await harness.model.answer(.debugGitRuns(last: 1_000))
 
     let runs = try #require(reply.outputObject as? [[String: Any]])
     let run = try #require(runs.first { $0["command"] as? String == "git rev-parse --git-dir" })
     #expect(run["sample"] as? Int == sample)
-    #expect(run["directory"] as? String == worktree.path.path)
+    #expect(run["directory"] as? String == worktree.folder.path)
   }
 
   @Test func aSummaryGivesEachReadingsLeastMeanAndMostOverTheTimeEachCovered() async throws {

@@ -6,19 +6,27 @@ struct StateFile: Sendable {
   private let fileURL: URL
   private let order = SaveOrder()
 
-  /// Whether a file stands where `save` would write. Asked after a failed
-  /// load, when what is still there is the user's own state.
-  var existsOnDisk: Bool {
-    FileManager.default.fileExists(atPath: fileURL.path)
+  /// Whether a file may stand where `save` would write, all but a known absence.
+  /// Asked after a failed load, when what is still there is the user's own state.
+  var mayBeOnDisk: Bool {
+    !fileURL.isKnownAbsent
   }
 
-  /// Where a link at the path points, while nothing is there: the user's state,
-  /// away for now. `nil` for a plain file, a link that resolves, or no file.
-  var danglingLinkTarget: URL? {
-    guard (try? FileManager.default.destinationOfSymbolicLink(atPath: fileURL.path)) != nil,
-      !existsOnDisk
-    else { return nil }
-    return fileURL.linkTarget
+  /// A link at the path, or at a folder on it, and where it points while nothing is
+  /// there: the user's state, away for now. `nil` for a file there, or no link on the path.
+  var danglingLink: (link: URL, target: URL)? {
+    guard !mayBeOnDisk else { return nil }
+    let manager = FileManager.default
+    var step = fileURL
+    while step.pathComponents.count > 1 {
+      if (try? manager.destinationOfSymbolicLink(atPath: step.path)) != nil,
+        !manager.fileExists(atPath: step.path)
+      {
+        return (step, step.linkTarget)
+      }
+      step = step.deletingLastPathComponent()
+    }
+    return nil
   }
 
   private var backupURL: URL {
@@ -36,10 +44,10 @@ struct StateFile: Sendable {
   /// A file that will not read or decode is moved aside, never overwritten.
   /// The read is inside the `do` for that; see Docs/design/state-and-store.md.
   func load() throws -> Workspace {
-    if let target = danglingLinkTarget {
-      throw DanglingStateFileLink(fileURL: fileURL, target: target)
+    if let (link, target) = danglingLink {
+      throw DanglingStateFileLink(link: link, target: target)
     }
-    guard existsOnDisk else { return Workspace() }
+    guard mayBeOnDisk else { return Workspace() }
     do {
       return try JSONDecoder().decode(Workspace.self, from: try Data(contentsOf: fileURL))
     } catch {
@@ -79,8 +87,8 @@ struct StateFile: Sendable {
     let data = try JSONEncoder.forFile().encode(workspace)
     return try order.land(ticket) {
       // The write would remake the folder where a dotfiles repo or volume was.
-      if let target = danglingLinkTarget {
-        throw GoneStateFileLinkTarget(fileURL: fileURL, target: target)
+      if let (link, target) = danglingLink {
+        throw GoneStateFileLinkTarget(link: link, target: target)
       }
       try data.writeAtomicallyCreatingDirectory(to: fileURL.linkTarget)
       return data.count

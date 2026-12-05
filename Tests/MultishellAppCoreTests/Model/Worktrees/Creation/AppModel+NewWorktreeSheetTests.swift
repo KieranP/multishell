@@ -30,8 +30,8 @@ struct AppModelNewWorktreeSheetTests {
   @Test func theExistingBranchListOffersTheUncheckedOutLocalBranches() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
-    _ = try await harness.git.run(["branch", "release"], in: harness.project.path)
-    _ = try await harness.git.run(["branch", "spike"], in: harness.project.path)
+    _ = try await harness.git.run(["branch", "release"], in: harness.project.folder)
+    _ = try await harness.git.run(["branch", "spike"], in: harness.project.folder)
     harness.model.requestNewWorktree(in: harness.project)
     let request = try #require(harness.model.newWorktreeRequest)
 

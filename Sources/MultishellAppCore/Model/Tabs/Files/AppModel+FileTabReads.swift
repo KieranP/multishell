@@ -121,7 +121,7 @@ extension AppModel {
     let base = fileTabBase(in: tab.worktreeID)
     let reading = await FileTabReader.read(
       path: tab.path,
-      in: worktree.path,
+      in: worktree.folder,
       git: coordinator.git,
       diffAlgorithm: workspace.diffAlgorithm,
       since: base,
@@ -175,7 +175,7 @@ extension AppModel {
   private func strikeIfGoneOrBack(_ id: FileTab.ID) {
     guard let tab = workspace.fileTab(id), let worktree = workspace.worktree(tab.worktreeID)
     else { return }
-    let url = worktree.path.appending(path: tab.path)
+    let url = worktree.folder.appending(path: tab.path)
     Task { @MainActor [weak self] in
       // A folder in its place is gone too, as the read and git take it.
       let isGone = await runOnDispatch { FileSignature.of(url)?.isFolder ?? true }

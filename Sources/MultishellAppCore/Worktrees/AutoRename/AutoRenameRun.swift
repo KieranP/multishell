@@ -34,7 +34,7 @@ struct AutoRenameRun: Sendable {
   ) async -> AutoRenameOutcome? {
     let read: RenameMaterial?
     do {
-      read = try await git.renameMaterial(inRepositoryAt: worktree.path, since: base)
+      read = try await git.renameMaterial(inRepositoryAt: worktree.folder, since: base)
     } catch {
       let failure = AutoRenameFailure.unreadableBranch(reason: PresentedError.describe(error))
       return AutoRenameOutcome(branch: worktree.branch, result: .failure(failure))
@@ -63,7 +63,7 @@ struct AutoRenameRun: Sendable {
         model: choice.model,
         effort: choice.effort,
       ),
-      directory: worktree.path,
+      directory: worktree.folder,
       environment: environment(),
       timeout: Self.timeout,
       stopper: stopper,
@@ -100,6 +100,6 @@ struct AutoRenameRun: Sendable {
     loginVariables.filter { !Self.captureLocation.contains($0.key) }
       .merging(choice.agent.oneShot.environment) { $1 }
       .merging(Self.quietHooks) { $1 }
-      .merging(["PWD": worktree.path.path]) { $1 }
+      .merging(["PWD": worktree.folder.path]) { $1 }
   }
 }

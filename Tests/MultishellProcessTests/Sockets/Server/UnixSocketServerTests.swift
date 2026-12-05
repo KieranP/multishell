@@ -12,26 +12,26 @@ struct UnixSocketServerTests {
   @Test func linesFromSeveralClientsArriveWholeAndTheFileIsPrivate() async throws {
     let listener = try ReportListener(tag: "srv")
     defer { listener.stop() }
-    let path = listener.path
+    let socket = listener.socket
     let recorder = listener.recorder
 
-    let mode = try FileManager.default.attributesOfItem(atPath: path.path)[.posixPermissions]
+    let mode = try FileManager.default.attributesOfItem(atPath: socket.path)[.posixPermissions]
     #expect((mode as? Int) == 0o600, "mode \(String(describing: mode))")
 
-    try UnixSocketClient.send("one\ntwo\n", to: path)
-    try UnixSocketClient.send("three without newline", to: path)
-    try UnixSocketClient.send("four\nfive", to: path)
+    try UnixSocketClient.send("one\ntwo\n", to: socket)
+    try UnixSocketClient.send("three without newline", to: socket)
+    try UnixSocketClient.send("four\nfive", to: socket)
 
     try await waitUntil { recorder.received.count == 5 }
     #expect(recorder.received.sorted() == ["five", "four", "one", "three without newline", "two"])
   }
 
   @Test func theListeningSocketIsNotInheritedByAProgramTheAppStarts() throws {
-    let path = Scratch.socketPath("srv")
-    let server = UnixSocketServer(path: path)
+    let socket = Scratch.socketPath("srv")
+    let server = UnixSocketServer(path: socket)
     defer {
       server.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
     try server.start()
 
@@ -41,34 +41,37 @@ struct UnixSocketServerTests {
   }
 
   @Test func aStaleSocketFileIsReplacedButALiveOneIsNot() throws {
-    let path = Scratch.socketPath("srv")
-    defer { Scratch.removeSocket(path) }
-    let first = UnixSocketServer(path: path)
+    let socket = Scratch.socketPath("srv")
+    defer { Scratch.removeSocket(socket) }
+    let first = UnixSocketServer(path: socket)
     try first.start()
 
-    let second = UnixSocketServer(path: path)
+    let second = UnixSocketServer(path: socket)
     let failure = #expect(throws: SocketFailure.self) { try second.start() }
     #expect(failure?.kind == .inUse)
-    #expect(FileManager.default.fileExists(atPath: path.path), "the live socket was not unlinked")
+    #expect(
+      FileManager.default.fileExists(atPath: socket.path),
+      "the live socket was not unlinked",
+    )
 
     // The first instance goes away without cleaning up, as a crash would.
     first.stop()
-    try plantDeadSocket(at: path.path)
-    #expect(FileManager.default.fileExists(atPath: path.path))
+    try plantDeadSocket(at: socket.path)
+    #expect(FileManager.default.fileExists(atPath: socket.path))
     try second.start()
     second.stop()
-    #expect(!FileManager.default.fileExists(atPath: path.path), "stop unlinks")
+    #expect(!FileManager.default.fileExists(atPath: socket.path), "stop unlinks")
   }
 
   /// A live instance with a full accept backlog refuses a connect exactly as a dead one's
   /// socket file does, and the second launch used to read that as nobody there.
   @Test func aLiveServerWhoseBacklogIsFullRefusesConnectsLikeADeadOne() throws {
-    let path = Scratch.socketPath("srv")
+    let socket = Scratch.socketPath("srv")
     let blocked = DispatchQueue(label: "ms-test-blocked")
-    let server = UnixSocketServer(path: path, queue: blocked)
+    let server = UnixSocketServer(path: socket, queue: blocked)
     defer {
       server.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
     try server.start()
 
@@ -81,9 +84,9 @@ struct UnixSocketServerTests {
     defer { for descriptor in pending { close(descriptor) } }
     var refused = false
     while pending.count < 1024, !refused {
-      let descriptor = try UnixSocket.newSocket(reportingAs: path.path)
+      let descriptor = try UnixSocket.newSocket(reportingAs: socket.path)
       do {
-        try UnixSocket.connectSocket(descriptor, to: path.path)
+        try UnixSocket.connectSocket(descriptor, to: socket.path)
         pending.append(descriptor)
       } catch {
         close(descriptor)
@@ -94,12 +97,12 @@ struct UnixSocketServerTests {
   }
 
   @Test func aServerWhoseQueueIsBusyHoldsAHundredConnectsWithoutRefusingOne() throws {
-    let path = Scratch.socketPath("srvburst")
+    let socket = Scratch.socketPath("srvburst")
     let blocked = DispatchQueue(label: "ms-test-burst")
-    let server = UnixSocketServer(path: path, queue: blocked)
+    let server = UnixSocketServer(path: socket, queue: blocked)
     defer {
       server.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
     try server.start()
     let release = DispatchSemaphore(value: 0)
@@ -109,9 +112,9 @@ struct UnixSocketServerTests {
     defer { for descriptor in pending { close(descriptor) } }
 
     for _ in 0..<100 {
-      let descriptor = try UnixSocket.newSocket(reportingAs: path.path)
+      let descriptor = try UnixSocket.newSocket(reportingAs: socket.path)
       pending.append(descriptor)
-      try UnixSocket.connectSocket(descriptor, to: path.path)
+      try UnixSocket.connectSocket(descriptor, to: socket.path)
     }
   }
 
@@ -119,17 +122,17 @@ struct UnixSocketServerTests {
   /// owner, whatever the connect said, and taking it would leave that owner deaf for good.
   @Test(.enabled(if: FileManager.default.isExecutableFile(atPath: python.path)))
   func aSocketWhoseClaimAnotherProcessHoldsIsNotTakenOver() throws {
-    let path = Scratch.socketPath("srv")
-    let server = UnixSocketServer(path: path)
+    let socket = Scratch.socketPath("srv")
+    let server = UnixSocketServer(path: socket)
     defer {
       server.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
     // A socket file with nothing listening: what a crashed instance leaves,
     // and what a live one with a full backlog is indistinguishable from.
-    try plantDeadSocket(at: path.path)
+    try plantDeadSocket(at: socket.path)
     // A server that never started unlinks nothing.
-    defer { unlink(path.path) }
+    defer { unlink(socket.path) }
 
     let holder = Process()
     holder.executableURL = Self.python
@@ -159,23 +162,23 @@ struct UnixSocketServerTests {
     } catch let failure as SocketFailure {
       #expect(failure.kind == .inUse)
     }
-    #expect(FileManager.default.fileExists(atPath: path.path), "and left it where it was")
+    #expect(FileManager.default.fileExists(atPath: socket.path), "and left it where it was")
   }
 
   /// The socket is bound beside its path and renamed in, so the window between bind and
   /// chmod never reaches the path, and is not observable from here.
   @Test func theSocketIsPrivateWhateverTheUmask() throws {
-    let path = Scratch.socketPath("srv")
+    let socket = Scratch.socketPath("srv")
     let previous = umask(0)
     defer { umask(previous) }
-    let server = UnixSocketServer(path: path)
+    let server = UnixSocketServer(path: socket)
     defer {
       server.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
     try server.start()
 
-    let mode = try FileManager.default.attributesOfItem(atPath: path.path)[.posixPermissions]
+    let mode = try FileManager.default.attributesOfItem(atPath: socket.path)[.posixPermissions]
     #expect(mode as? Int == 0o600)
   }
 
@@ -195,11 +198,11 @@ struct UnixSocketServerTests {
   /// the socket unguarded while the listener kept accepting.
   @Test(.enabled(if: FileManager.default.isExecutableFile(atPath: python.path)))
   func startingALiveServerAgainKeepsItsClaim() async throws {
-    let path = Scratch.socketPath("srv")
-    let server = UnixSocketServer(path: path)
+    let socket = Scratch.socketPath("srv")
+    let server = UnixSocketServer(path: socket)
     defer {
       server.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
     let recorder = Recorder<String>()
     server.onLine = { line, _ in recorder.record(line) }
@@ -209,7 +212,7 @@ struct UnixSocketServerTests {
     let answer = try lockAnswerFromAnotherProcess(at: server.claim.lockFilePath)
     #expect(answer.hasPrefix("refused"), "the claim was let go: \(answer)")
 
-    try UnixSocketClient.send("still here\n", to: path)
+    try UnixSocketClient.send("still here\n", to: socket)
     try await waitUntil { !recorder.received.isEmpty }
     #expect(recorder.received == ["still here"])
   }
@@ -240,26 +243,26 @@ struct UnixSocketServerTests {
   }
 
   @Test func aPathThatFitsWithItsStagingSuffixStarts() throws {
-    let path = URL(fileURLWithPath: "/tmp/" + String(repeating: "w", count: 91) + ".sock")
-    #expect(path.path.utf8.count == 101)
-    let server = UnixSocketServer(path: path)
+    let socket = URL(fileURLWithPath: "/tmp/" + String(repeating: "w", count: 91) + ".sock")
+    #expect(socket.path.utf8.count == 101)
+    let server = UnixSocketServer(path: socket)
     defer {
       server.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
     try server.start()
-    #expect(FileManager.default.fileExists(atPath: path.path))
+    #expect(FileManager.default.fileExists(atPath: socket.path))
   }
 
   @Test func aClientThatNeverSendsANewlineIsDroppedAtTheCap() async throws {
     let listener = try ReportListener(tag: "srv")
     defer { listener.stop() }
-    let path = listener.path
+    let socket = listener.socket
     let recorder = listener.recorder
 
     let flood = String(repeating: "a", count: UnixSocketServer.maximumLineLength + 10)
-    try? UnixSocketClient.send(flood, to: path)
-    try UnixSocketClient.send("after\n", to: path)
+    try? UnixSocketClient.send(flood, to: socket)
+    try UnixSocketClient.send("after\n", to: socket)
 
     try await waitUntil { recorder.received.contains("after") }
     #expect(recorder.received == ["after"], "the flood produced no line")

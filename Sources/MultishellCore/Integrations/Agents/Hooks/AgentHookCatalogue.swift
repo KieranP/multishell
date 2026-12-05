@@ -72,7 +72,7 @@ public enum AgentHookCatalogue {
     transcriptShowsPendingQuestion: true,
     keepsWorkerMetadataBesideTranscript: true,
     toolResultsNameBackgroundTasks: true,
-    configDirectoryVariable: "CLAUDE_CONFIG_DIR",
+    relocation: .folder(variable: "CLAUDE_CONFIG_DIR"),
   )
 
   /// Claude's own labels for work whose end is announced to the model, read
@@ -103,8 +103,8 @@ public enum AgentHookCatalogue {
       t("agent-hooks.codex-trust"),
   )
 
-  /// Gemini CLI: `~/.gemini/settings.json`, whose events are named for what
-  /// they come before and after, and whose timeout is in milliseconds.
+  /// Gemini CLI: `.gemini/settings.json` under `$GEMINI_CLI_HOME` or `~`, its events
+  /// named for what they come before and after, its timeout in milliseconds.
   static let gemini = AgentHookIntegration(
     id: AgentCatalogue.geminiID,
     file: underHome(".gemini/settings.json"),
@@ -120,6 +120,7 @@ public enum AgentHookCatalogue {
     format: .userSettingsFile(timeoutIsInMilliseconds: true),
     backgroundShellMarker: geminiShellMarker,
     resumption: .whenGeminiSettingsSay,
+    relocation: .home(variable: "GEMINI_CLI_HOME"),
   )
 
   /// In the wrapper every shell-tool command runs in and nothing else does, so

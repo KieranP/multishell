@@ -67,7 +67,9 @@ public struct ServiceStandIn: Sendable {
     )
     logs = Dictionary(
       keepingFirst: pullRequests.flatMap { record in
-        (record.checks ?? []).compactMap { check in check.log.map { (check.check, $0) } }
+        (record.checks ?? []).compactMap { checkRecord in
+          checkRecord.log.map { (checkRecord.check, $0) }
+        }
       }
     )
     self.runs = runs.map(\.run).newestFirst { $0.createdAt ?? .distantPast }

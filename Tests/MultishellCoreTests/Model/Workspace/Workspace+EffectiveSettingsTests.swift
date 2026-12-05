@@ -11,7 +11,7 @@ struct WorkspaceEffectiveSettingsTests {
     order: WorktreeSortOrder? = nil,
     showsActiveFirst: Bool? = nil,
   ) -> Project {
-    var project = Project(path: URL(fileURLWithPath: "/w/demo"))
+    var project = Project(folder: URL(fileURLWithPath: "/w/demo"))
     project.settings = ProjectSettings(
       worktreeSortOrder: order,
       showsActiveWorktreesFirst: showsActiveFirst,
@@ -72,7 +72,7 @@ struct WorkspaceEffectiveSettingsTests {
   }
 
   @Test func aProjectsFlagsOverrideTheGlobalOnesForItsAgent() {
-    let project = Project(path: URL(fileURLWithPath: "/repos/a"))
+    let project = Project(folder: URL(fileURLWithPath: "/repos/a"))
     var workspace = Workspace()
     workspace.preferredAgentID = AgentCatalogue.claudeID
     workspace.agentFlags = ["claude": "--model opus", "codex": "--full-auto"]
@@ -84,14 +84,17 @@ struct WorkspaceEffectiveSettingsTests {
       "nothing stored",
     )
 
-    let quiet = Project(path: project.path, settings: ProjectSettings(agentFlags: ""))
+    let quiet = Project(folder: project.folder, settings: ProjectSettings(agentFlags: ""))
     #expect(quiet.settings.agentFlags != nil, "blank is an override, not an absent key")
     #expect(
       workspace.effectiveAgentFlags(for: quiet, agent: "claude") == "",
       "a project can run the agent bare under a global that passes flags",
     )
 
-    let own = Project(path: project.path, settings: ProjectSettings(agentFlags: "--model haiku"))
+    let own = Project(
+      folder: project.folder,
+      settings: ProjectSettings(agentFlags: "--model haiku"),
+    )
     #expect(workspace.effectiveAgentFlags(for: own, agent: "claude") == "--model haiku")
   }
 
@@ -100,7 +103,7 @@ struct WorkspaceEffectiveSettingsTests {
     workspace.preferredAgentID = AgentCatalogue.claudeID
     workspace.agentFlags = ["claude": "--model opus"]
     let project = Project(
-      path: URL(fileURLWithPath: "/repos/a"),
+      folder: URL(fileURLWithPath: "/repos/a"),
       settings: ProjectSettings(preferredAgentID: "codex", agentFlags: "--full-auto"),
     )
 
@@ -111,13 +114,13 @@ struct WorkspaceEffectiveSettingsTests {
   @Test func aWorkspaceResolvesAProjectsAgent() {
     var workspace = Workspace()
     workspace.preferredAgentID = "claude"
-    let follows = Project(path: URL(fileURLWithPath: "/a"))
+    let follows = Project(folder: URL(fileURLWithPath: "/a"))
     let optsOut = Project(
-      path: URL(fileURLWithPath: "/b"),
+      folder: URL(fileURLWithPath: "/b"),
       settings: ProjectSettings(preferredAgentID: "none"),
     )
     let overrides = Project(
-      path: URL(fileURLWithPath: "/c"),
+      folder: URL(fileURLWithPath: "/c"),
       settings: ProjectSettings(preferredAgentID: "codex"),
     )
     #expect(workspace.effectiveAgentID(for: follows) == "claude")
@@ -128,17 +131,17 @@ struct WorkspaceEffectiveSettingsTests {
   @Test func autoStartFollowsTheGlobalUnlessOverriddenAndNeedsAnAgent() {
     var workspace = Workspace()
     workspace.preferredAgentID = "claude"
-    let follows = Project(path: URL(fileURLWithPath: "/a"))
+    let follows = Project(folder: URL(fileURLWithPath: "/a"))
     let forcedOn = Project(
-      path: URL(fileURLWithPath: "/b"),
+      folder: URL(fileURLWithPath: "/b"),
       settings: ProjectSettings(autoStartsAgent: true),
     )
     let forcedOff = Project(
-      path: URL(fileURLWithPath: "/c"),
+      folder: URL(fileURLWithPath: "/c"),
       settings: ProjectSettings(autoStartsAgent: false),
     )
     let noAgent = Project(
-      path: URL(fileURLWithPath: "/d"),
+      folder: URL(fileURLWithPath: "/d"),
       settings: ProjectSettings(preferredAgentID: "none", autoStartsAgent: true),
     )
 
@@ -154,17 +157,17 @@ struct WorkspaceEffectiveSettingsTests {
   @Test func sendingConflictsFollowsTheGlobalUnlessOverriddenAndNeedsAnAgent() {
     var workspace = Workspace()
     workspace.preferredAgentID = "claude"
-    let follows = Project(path: URL(fileURLWithPath: "/a"))
+    let follows = Project(folder: URL(fileURLWithPath: "/a"))
     let forcedOn = Project(
-      path: URL(fileURLWithPath: "/b"),
+      folder: URL(fileURLWithPath: "/b"),
       settings: ProjectSettings(sendsConflictsToPreferredAgent: true),
     )
     let forcedOff = Project(
-      path: URL(fileURLWithPath: "/c"),
+      folder: URL(fileURLWithPath: "/c"),
       settings: ProjectSettings(sendsConflictsToPreferredAgent: false),
     )
     let noAgent = Project(
-      path: URL(fileURLWithPath: "/d"),
+      folder: URL(fileURLWithPath: "/d"),
       settings: ProjectSettings(preferredAgentID: "none", sendsConflictsToPreferredAgent: true),
     )
 
@@ -183,11 +186,11 @@ struct WorkspaceEffectiveSettingsTests {
     workspace.autoStartsAgentOnCreate = true
     workspace.sendsConflictsToPreferredAgent = true
     let ownAgent = Project(
-      path: URL(fileURLWithPath: "/a"),
+      folder: URL(fileURLWithPath: "/a"),
       settings: ProjectSettings(preferredAgentID: "codex"),
     )
     let ownAgentOverriding = Project(
-      path: URL(fileURLWithPath: "/b"),
+      folder: URL(fileURLWithPath: "/b"),
       settings: ProjectSettings(preferredAgentID: "codex", sendsConflictsToPreferredAgent: true),
     )
 
@@ -207,13 +210,13 @@ struct WorkspaceEffectiveSettingsTests {
     var workspace = Workspace()
     workspace.preferredAgentID = "claude"
     workspace.autoStartsAgentOnCreate = true
-    let follows = Project(path: URL(fileURLWithPath: "/a"))
+    let follows = Project(folder: URL(fileURLWithPath: "/a"))
     let forcedOff = Project(
-      path: URL(fileURLWithPath: "/b"),
+      folder: URL(fileURLWithPath: "/b"),
       settings: ProjectSettings(autoStartsAgentOnCreate: false),
     )
     let noAgent = Project(
-      path: URL(fileURLWithPath: "/c"),
+      folder: URL(fileURLWithPath: "/c"),
       settings: ProjectSettings(preferredAgentID: "none"),
     )
 
@@ -226,13 +229,13 @@ struct WorkspaceEffectiveSettingsTests {
   @Test func aWorkspaceResolvesAProjectsShellThroughItsOverride() {
     var workspace = Workspace()
     workspace.preferredShellID = "/bin/bash"
-    let plain = Project(path: URL(fileURLWithPath: "/repos/a"))
+    let plain = Project(folder: URL(fileURLWithPath: "/repos/a"))
     let fish = Project(
-      path: URL(fileURLWithPath: "/repos/b"),
+      folder: URL(fileURLWithPath: "/repos/b"),
       settings: ProjectSettings(preferredShellID: "/usr/local/bin/fish"),
     )
     let login = Project(
-      path: URL(fileURLWithPath: "/repos/c"),
+      folder: URL(fileURLWithPath: "/repos/c"),
       settings: ProjectSettings(preferredShellID: ShellChoice.loginShellID),
     )
     #expect(workspace.effectiveShellPath(for: plain) == "/bin/bash")

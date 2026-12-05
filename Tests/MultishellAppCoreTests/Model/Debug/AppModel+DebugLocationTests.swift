@@ -19,7 +19,7 @@ struct AppModelDebugLocationTests {
   @Test func aWorktreesRootIsNamedByItsProjectAndDisplayName() {
     let harness = Harness()
     let location = harness.model.debugLocation(
-      ofDirectory: harness.feature.path.appendingPathComponent("."),
+      ofDirectory: harness.feature.folder.appendingPathComponent("."),
       in: harness.model.worktreesByStandardizedPath(),
     )
 

@@ -38,6 +38,27 @@ struct AppModelControlProjectsTests {
     #expect(harness.engine.closed == [session.id])
   }
 
+  @Test func removingACopyIsNotRefusedOverAnAgentInAPathTheOriginalKeeps() async throws {
+    let (harness, session) = Harness.withOnePane()
+    harness.messageSource.send(
+      SessionStateReport(state: .running, sessionID: session.id)
+    )
+    let copyPath = harness.root.appending(path: "copy")
+    try FileManager.default.createDirectory(at: copyPath, withIntermediateDirectories: true)
+    let copy = harness.store.addProject(at: copyPath)
+    harness.store.replaceWorktrees(
+      [Worktree(folder: harness.main.folder, projectID: copy.id, head: "a", branch: "main")],
+      forProject: copy.id,
+    )
+
+    #expect(
+      await harness.messageSource.ask(.removeProject(id: ControlID.project(copy.id), force: false))
+        == .done
+    )
+    #expect(harness.model.workspace.sessions.contains { $0.id == session.id })
+    #expect(harness.engine.closed.isEmpty)
+  }
+
   @Test func removingAProjectWhoseRemovalDialogIsUpTakesTheDialogDown() async throws {
     let harness = Harness()
     harness.model.requestProjectRemoval(harness.project, from: .workspace)
@@ -78,7 +99,7 @@ struct AppModelControlProjectsTests {
     )
     #expect(harness.model.workspace.projects.count == 2)
     let added = try #require(harness.model.workspace.projects.last)
-    #expect(added.path.resolvingSymlinksInPath() == other.resolvingSymlinksInPath())
+    #expect(added.folder.resolvingSymlinksInPath() == other.resolvingSymlinksInPath())
   }
 
   @Test func addingAFolderInNoRepositoryAnswersWithTheAlertAndLeavesNoneStanding() async throws {
@@ -190,7 +211,7 @@ struct AppModelControlProjectsTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let id = ControlID.project(harness.project.id)
-    try FileManager.default.removeItem(at: harness.project.path)
+    try FileManager.default.removeItem(at: harness.project.folder)
 
     let reply = await harness.model.answer(.refreshProject(id: id))
 

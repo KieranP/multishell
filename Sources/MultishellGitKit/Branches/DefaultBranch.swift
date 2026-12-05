@@ -42,14 +42,18 @@ public struct DefaultBranch: Hashable, Sendable {
 
   /// The first candidate `refs` holds, or `nil`. No default branch means no
   /// badge, rather than one measured against a guess.
-  static func resolve(from refs: [BranchRef], override: String?) -> Self? {
+  static func resolve(
+    from refs: [BranchRef],
+    override: String?,
+    remoteNames: [String] = [],
+  ) -> Self? {
     let byName = Dictionary(keepingFirst: refs.map { ($0.fullName, $0) })
     let originHeadTarget = byName[RefName.originHead]?.symref
     for candidate in candidateRefs(override: override, originHeadTarget: originHeadTarget) {
       guard let ref = byName[candidate] else { continue }
       return Self(
         shortName: ref.shortName,
-        nameWithoutRemote: ref.nameWithoutRemote,
+        nameWithoutRemote: nameWithoutRemote(of: ref, remoteNames: remoteNames),
         tip: ref.tip,
         fullName: ref.fullName,
       )
@@ -57,9 +61,17 @@ public struct DefaultBranch: Hashable, Sendable {
     return nil
   }
 
-  /// Whether a worktree on `branch` sits on the base itself. A remote's name may
-  /// hold a slash, which `nameWithoutRemote` cannot tell from the branch's own.
+  /// Past the longest remote git lists; detection's candidates are all origin's,
+  /// so only an override needs the list.
+  private static func nameWithoutRemote(of ref: BranchRef, remoteNames: [String]) -> String {
+    guard ref.isRemote,
+      let remote = RefName.remote(holding: ref.fullName, among: remoteNames + ["origin"])
+    else { return ref.nameWithoutRemote }
+    return String(ref.fullName.dropFirst(RefName.remotePrefix.count + remote.count + 1))
+  }
+
+  /// Whether a worktree on `branch` sits on the base itself.
   public func isSameBranch(as branch: String) -> Bool {
-    fullName == RefName.local(branch) || (isRemoteTracking && fullName.hasSuffix("/" + branch))
+    fullName == RefName.local(branch) || (isRemoteTracking && nameWithoutRemote == branch)
   }
 }

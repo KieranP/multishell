@@ -161,10 +161,10 @@ struct AppModelFilesPanelTests {
     try await TestRepository.commit(
       "two folders",
       files: ["kept/a.txt": "a\n", "left/b.txt": "b\n"],
-      in: main.path,
+      in: main.folder,
       using: harness.git,
     )
-    _ = try await harness.git.run(["sparse-checkout", "set", "kept"], in: main.path)
+    _ = try await harness.git.run(["sparse-checkout", "set", "kept"], in: main.folder)
     harness.model.select(main)
     harness.model.setShowsFilesPanel(true)
     try await waitUntil { harness.model.fileTreeRows(of: main.id).contains { $0.path == "left" } }

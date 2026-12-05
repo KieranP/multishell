@@ -13,7 +13,7 @@ extension AppModel {
   /// The check for a file edited while the app is up, `refreshWorktrees` running
   /// only when the records change. One stat per call.
   func refreshSharedSettingsIfChanged(_ project: Project) async {
-    let path = project.path
+    let path = project.folder
     let stamp = await runOnDispatch {
       SharedSettingsReading.modificationDate(of: SharedProjectSettings.file(in: path))
     }
@@ -61,6 +61,7 @@ extension AppModel {
     for project: Project,
   ) {
     var snapshot = project.sharedSettingsSnapshot
+    let previousBase = effectiveSettings(for: project).defaultBranch
     let previousActions = snapshot.confined?.actions
     let isFirstRead = !snapshot.hasBeenRead
     // The date is recorded whatever the bytes say: a touch moves it
@@ -72,6 +73,8 @@ extension AppModel {
       modificationDate: reading.modificationDate,
     )
     store.setSharedSettingsSnapshot(snapshot, forProject: project.id)
+    // The first read comes with launch's own scan.
+    if !isFirstRead { scanBranchesIfDefaultBranchChanged(of: project.id, from: previousBase) }
     guard changed else { return }
     // Its actions, and so their keys, come into force or go with the bytes.
     if previousActions != nil || reading.confined?.actions != nil { noteActionsInForceChanged() }
@@ -95,6 +98,7 @@ extension AppModel {
     // a deleted file's does, and returns if the file parses again.
     dismissSharedSettingsTrust(for: project.id)
     var snapshot = project.sharedSettingsSnapshot
+    let previousBase = effectiveSettings(for: project).defaultBranch
     let problem = t(
       "error.shared-settings-unreadable",
       SharedProjectSettings.fileName,
@@ -104,6 +108,7 @@ extension AppModel {
     let hadActions = snapshot.confined?.actions != nil
     snapshot.recordFailure(problem: problem, modificationDate: reading.modificationDate)
     store.setSharedSettingsSnapshot(snapshot, forProject: project.id)
+    scanBranchesIfDefaultBranchChanged(of: project.id, from: previousBase)
     if isNew { platform.log("\(project.name): \(problem)") }
     if hadActions { noteActionsInForceChanged() }
   }

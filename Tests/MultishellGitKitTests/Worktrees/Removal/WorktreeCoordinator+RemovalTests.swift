@@ -22,7 +22,7 @@ struct WorktreeCoordinatorRemovalTests {
     try await fixture.coordinator.removeUnlinking(worktree, in: fixture.project)
 
     #expect(try await fixture.branches() == ["keep", "main"])
-    #expect(!FileManager.default.fileExists(atPath: worktree.path.path))
+    #expect(!FileManager.default.fileExists(atPath: worktree.folder.path))
   }
 
   @Test func aTrashedWorktreeIsHandedOverThenForgottenAndTheHooksStillRun() async throws {
@@ -30,13 +30,13 @@ struct WorktreeCoordinatorRemovalTests {
     defer { fixture.tearDown() }
     var project = fixture.project
     project.settings = ProjectSettings(postDeleteHook: "echo gone > deleted.txt")
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "dirty",
       in: project,
       settings: fixture.worktreeSettings,
     )
     try "work\n".write(
-      to: path.appendingPathComponent("wip.txt"),
+      to: checkout.appendingPathComponent("wip.txt"),
       atomically: true,
       encoding: .utf8,
     )
@@ -60,7 +60,7 @@ struct WorktreeCoordinatorRemovalTests {
     )
     #expect(
       FileManager.default.fileExists(
-        atPath: project.path.appendingPathComponent("deleted.txt").path
+        atPath: project.folder.appendingPathComponent("deleted.txt").path
       )
     )
     #expect(WorktreeRemovalStep.first(for: project) == .removingWorktree)
@@ -69,7 +69,7 @@ struct WorktreeCoordinatorRemovalTests {
   @Test func aTrashThatRefusesLeavesTheWorktreeRegisteredAndInPlace() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "kept",
       in: fixture.project,
       settings: fixture.worktreeSettings,
@@ -84,7 +84,7 @@ struct WorktreeCoordinatorRemovalTests {
         port: nil,
       )
     }
-    #expect(FileManager.default.fileExists(atPath: path.path))
+    #expect(FileManager.default.fileExists(atPath: checkout.path))
     #expect(
       try await fixture.git.list(fixture.project).count == 2,
       "nothing was pruned",
@@ -109,7 +109,7 @@ struct WorktreeCoordinatorRemovalTests {
 
     #expect(try await fixture.branches() == ["main"])
     let seen = try String(
-      contentsOf: project.path.appendingPathComponent("hook-saw-branch.txt"),
+      contentsOf: project.folder.appendingPathComponent("hook-saw-branch.txt"),
       encoding: .utf8,
     )
     #expect(!seen.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "the hook ran first")
@@ -118,7 +118,7 @@ struct WorktreeCoordinatorRemovalTests {
   @Test func aBranchWithItsOwnCommitsIsRefusedThenForced() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "unmerged",
       in: fixture.project,
       settings: fixture.worktreeSettings,
@@ -126,7 +126,7 @@ struct WorktreeCoordinatorRemovalTests {
     try await TestRepository.commit(
       "unmerged",
       files: ["w.txt": "work\n"],
-      in: path,
+      in: checkout,
       using: fixture.runner,
     )
     let worktree = try await fixture.worktree(onBranch: "unmerged")
@@ -152,14 +152,17 @@ struct WorktreeCoordinatorRemovalTests {
   @Test func aDetachedWorktreeHasNoBranchToDelete() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.worktreeSettings.worktreePath(forBranch: "detached", in: fixture.project)
+    let checkout = fixture.worktreeSettings.worktreePath(
+      forBranch: "detached",
+      in: fixture.project,
+    )
     try FileManager.default.createDirectory(
-      at: path.deletingLastPathComponent(),
+      at: checkout.deletingLastPathComponent(),
       withIntermediateDirectories: true,
     )
     _ = try await fixture.runner.run(
-      ["worktree", "add", "-q", "--detach", path.path],
-      in: fixture.project.path,
+      ["worktree", "add", "-q", "--detach", checkout.path],
+      in: fixture.project.folder,
     )
     let worktree = try #require(
       try await fixture.git.list(fixture.project).first { worktree in
@@ -221,7 +224,7 @@ struct WorktreeCoordinatorRemovalTests {
     defer { fixture.tearDown() }
     var project = fixture.project
     project.settings = ProjectSettings(preDeleteHook: "true", postDeleteHook: "true")
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "kept",
       in: project,
       settings: fixture.worktreeSettings,
@@ -241,7 +244,7 @@ struct WorktreeCoordinatorRemovalTests {
 
     #expect(failure?.stage == .preDelete)
     #expect(failure?.stopReason == .byUser)
-    #expect(FileManager.default.fileExists(atPath: path.path))
+    #expect(FileManager.default.fileExists(atPath: checkout.path))
     #expect(try await fixture.branches().contains("kept"))
   }
 
@@ -249,8 +252,8 @@ struct WorktreeCoordinatorRemovalTests {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     var project = fixture.project
-    let (stale, path) = try await fixture.worktreeWithItsDirectoryGone()
-    try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
+    let (stale, checkout) = try await fixture.worktreeWithItsDirectoryGone()
+    try FileManager.default.createDirectory(at: checkout, withIntermediateDirectories: false)
     project.settings = ProjectSettings(
       preDeleteHook: "touch pre-ran \"$MULTISHELL_WORKTREE_PATH/pre-ran\"",
       postDeleteHook: "touch \"$MULTISHELL_WORKTREE_PATH/post-ran\"",
@@ -258,21 +261,54 @@ struct WorktreeCoordinatorRemovalTests {
 
     try await fixture.coordinator.removeUnlinking(stale, in: project)
 
-    #expect(try FileManager.default.contentsOfDirectory(atPath: path.path).isEmpty)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: checkout.path).isEmpty)
     #expect(try await fixture.git.list(project).map(\.branch) == ["main"])
+  }
+
+  @Test func anotherWorktreeMovedOntoAStaleRecordsPathIsNeverTrashed() async throws {
+    let fixture = try await RepositoryFixture.make()
+    defer { fixture.tearDown() }
+    let (stale, checkout) = try await fixture.worktreeWithItsDirectoryGone()
+    let other = try await fixture.coordinator.createThenRunPostCreateHook(
+      branch: "other",
+      in: fixture.project,
+      settings: fixture.worktreeSettings,
+    )
+    try "wip\n".write(
+      to: other.appendingPathComponent("wip.txt"),
+      atomically: true,
+      encoding: .utf8,
+    )
+    try FileManager.default.moveItem(at: other, to: checkout)
+    let trashed = Recorder<String>()
+
+    await #expect(throws: WorktreePathTaken.self) {
+      try await fixture.coordinator.remove(
+        stale,
+        in: fixture.project,
+        trash: { url in
+          trashed.record(url.path)
+          try FileManager.default.removeItem(at: url)
+        },
+        port: nil,
+      )
+    }
+
+    #expect(trashed.received.isEmpty)
+    #expect(FileManager.default.fileExists(atPath: checkout.appendingPathComponent("wip.txt").path))
   }
 
   @Test func aLockedWorktreeWhoseTrashRefusesStaysLocked() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "pinned",
       in: fixture.project,
       settings: fixture.worktreeSettings,
     )
     _ = try await fixture.runner.run(
-      ["worktree", "lock", "--reason", "external drive", path.path],
-      in: fixture.project.path,
+      ["worktree", "lock", "--reason", "external drive", checkout.path],
+      in: fixture.project.folder,
     )
     let pinned = try await fixture.worktree(onBranch: "pinned")
     #expect(pinned.isLocked)
@@ -290,7 +326,7 @@ struct WorktreeCoordinatorRemovalTests {
     #expect(after.isLocked, "the lock and its reason are the user's")
     let listed = try await fixture.runner.run(
       ["worktree", "list", "--porcelain"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
     #expect(listed.contains("locked external drive"))
   }
@@ -300,13 +336,13 @@ struct WorktreeCoordinatorRemovalTests {
   @Test func aTrashThatTookNothingStopsBeforeGitIsAsked() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "untouched",
       in: fixture.project,
       settings: fixture.worktreeSettings,
     )
     try "work\n".write(
-      to: path.appendingPathComponent("wip.txt"),
+      to: checkout.appendingPathComponent("wip.txt"),
       atomically: true,
       encoding: .utf8,
     )
@@ -321,7 +357,7 @@ struct WorktreeCoordinatorRemovalTests {
       )
     }
 
-    #expect(FileManager.default.fileExists(atPath: path.appendingPathComponent("wip.txt").path))
+    #expect(FileManager.default.fileExists(atPath: checkout.appendingPathComponent("wip.txt").path))
     #expect(try await fixture.git.list(fixture.project).count == 2, "still on record")
   }
 
@@ -329,20 +365,20 @@ struct WorktreeCoordinatorRemovalTests {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     var project = fixture.project
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "remounted",
       in: project,
       settings: fixture.worktreeSettings,
     )
     try "work\n".write(
-      to: path.appendingPathComponent("wip.txt"),
+      to: checkout.appendingPathComponent("wip.txt"),
       atomically: true,
       encoding: .utf8,
     )
     let worktree = try await fixture.worktree(onBranch: "remounted")
     let away = try Scratch.directory("unmounted").appendingPathComponent("remounted")
     defer { Scratch.remove(away.deletingLastPathComponent()) }
-    try FileManager.default.moveItem(at: path, to: away)
+    try FileManager.default.moveItem(at: checkout, to: away)
     project.settings = ProjectSettings(
       preDeleteHook: "mv '\(away.path)' \"$MULTISHELL_WORKTREE_PATH\""
     )
@@ -365,13 +401,13 @@ struct WorktreeCoordinatorRemovalTests {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     var project = fixture.project
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "vanished",
       in: project,
       settings: fixture.worktreeSettings,
     )
     let worktree = try await fixture.worktree(onBranch: "vanished")
-    try FileManager.default.removeItem(at: path)
+    try FileManager.default.removeItem(at: checkout)
     project.settings = ProjectSettings(
       preDeleteHook: """
         mkdir "$MULTISHELL_WORKTREE_PATH" && echo notes > "$MULTISHELL_WORKTREE_PATH/notes.txt"
@@ -387,7 +423,7 @@ struct WorktreeCoordinatorRemovalTests {
       port: nil,
     )
 
-    #expect(FileManager.default.fileExists(atPath: path.appending(path: "notes.txt").path))
+    #expect(FileManager.default.fileExists(atPath: checkout.appending(path: "notes.txt").path))
     #expect(try await fixture.git.list(fixture.project).count == 1)
   }
 

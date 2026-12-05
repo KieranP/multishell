@@ -57,7 +57,7 @@ extension AppModelSessionReportsTests {
         )
       )
     }
-    report(from: harness.main.path.path)
+    report(from: harness.main.folder.path)
 
     let wrote = AtomicFlag()
     withObservationTracking {
@@ -65,7 +65,7 @@ extension AppModelSessionReportsTests {
     } onChange: {
       wrote.raise()
     }
-    report(from: harness.main.path.appendingPathComponent("Sources").path)
+    report(from: harness.main.folder.appendingPathComponent("Sources").path)
 
     #expect(!wrote.isRaised)
   }

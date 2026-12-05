@@ -12,7 +12,7 @@ struct WorktreeGitBranchChangesTests {
     at tree: URL? = nil,
   ) async throws -> BranchChanges {
     let git = fixture.git
-    let path = tree ?? fixture.project.path
+    let path = tree ?? fixture.project.folder
     let status = try await git.status(
       inRepositoryAt: path,
       counting: .stagedAndUnstaged,
@@ -33,17 +33,17 @@ struct WorktreeGitBranchChangesTests {
     defer { fixture.tearDown() }
     try await fixture.commit("seed", file: "a.txt", content: "one\n")
     let base = try await fixture.defaultBranch()
-    _ = try await fixture.runner.run(["checkout", "-q", "-b", "work"], in: fixture.project.path)
+    _ = try await fixture.runner.run(["checkout", "-q", "-b", "work"], in: fixture.project.folder)
     try await fixture.commit("work", file: "b.txt", content: "b\nb\n")
     try fixture.write("one\ntwo\n", to: "a.txt")
     try fixture.write("new\n", to: "c.txt")
 
-    let changes = try await Self.branchChanges(in: fixture)
+    let branch = try await Self.branchChanges(in: fixture)
 
-    #expect(changes.baseName == base.shortName)
-    #expect(changes.mergeBase == base.tip)
+    #expect(branch.baseName == base.shortName)
+    #expect(branch.mergeBase == base.tip)
     #expect(
-      Set(changes.changes) == [
+      Set(branch.changes) == [
         StatusChange(
           path: "a.txt",
           kind: .modified,
@@ -53,21 +53,21 @@ struct WorktreeGitBranchChangesTests {
         StatusChange(path: "c.txt", kind: .added, lines: .counted(insertions: 1, deletions: 0)),
       ]
     )
-    #expect(changes.insertions == 4 && changes.deletions == 0)
+    #expect(branch.insertions == 4 && branch.deletions == 0)
   }
 
   @Test func aFileTheBranchDeletedIsListedDeleted() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     try await fixture.commit("seed", file: "gone.txt", content: "a\nb\n")
-    _ = try await fixture.runner.run(["checkout", "-q", "-b", "work"], in: fixture.project.path)
-    _ = try await fixture.runner.run(["rm", "-q", "gone.txt"], in: fixture.project.path)
-    _ = try await fixture.runner.run(["commit", "-q", "-m", "drop"], in: fixture.project.path)
+    _ = try await fixture.runner.run(["checkout", "-q", "-b", "work"], in: fixture.project.folder)
+    _ = try await fixture.runner.run(["rm", "-q", "gone.txt"], in: fixture.project.folder)
+    _ = try await fixture.runner.run(["commit", "-q", "-m", "drop"], in: fixture.project.folder)
 
-    let changes = try await Self.branchChanges(in: fixture)
+    let branch = try await Self.branchChanges(in: fixture)
 
     #expect(
-      changes.changes == [
+      branch.changes == [
         StatusChange(
           path: "gone.txt",
           kind: .deleted,
@@ -84,9 +84,9 @@ struct WorktreeGitBranchChangesTests {
     try await fixture.commit("later on main", file: "main.txt", content: "main\n")
     try "work\n".write(to: tree.appending(path: "work.txt"), atomically: true, encoding: .utf8)
 
-    let changes = try await Self.branchChanges(in: fixture, at: tree)
+    let branch = try await Self.branchChanges(in: fixture, at: tree)
 
-    #expect(changes.changes.map(\.path) == ["work.txt"])
+    #expect(branch.changes.map(\.path) == ["work.txt"])
   }
 
   @Test func aBranchSharingNoHistoryWithTheBaseHasNoMergeBaseAndNoChanges() async throws {
@@ -95,17 +95,17 @@ struct WorktreeGitBranchChangesTests {
     let base = try await fixture.defaultBranch()
     _ = try await fixture.runner.run(
       ["checkout", "-q", "--orphan", "alone"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
     try await fixture.commit("alone", file: "alone.txt", content: "alone\n")
 
-    let changes = try await Self.branchChanges(in: fixture)
+    let branch = try await Self.branchChanges(in: fixture)
     let mergeBase = try await fixture.git.mergeBase(
       with: base,
-      inRepositoryAt: fixture.project.path,
+      inRepositoryAt: fixture.project.folder,
     )
 
-    #expect(changes.mergeBase == nil && changes.changes == [])
+    #expect(branch.mergeBase == nil && branch.changes == [])
     #expect(mergeBase == nil)
   }
 
@@ -114,26 +114,26 @@ struct WorktreeGitBranchChangesTests {
     defer { fixture.tearDown() }
     let git = fixture.git
     let base = try await fixture.defaultBranch()
-    _ = try await fixture.runner.run(["checkout", "-q", "-b", "work"], in: fixture.project.path)
+    _ = try await fixture.runner.run(["checkout", "-q", "-b", "work"], in: fixture.project.folder)
     try fixture.write("a\nb\nc\n", to: "new.txt")
     let staleStatus = try await git.status(
-      inRepositoryAt: fixture.project.path,
+      inRepositoryAt: fixture.project.folder,
       counting: .stagedAndUnstaged,
       diffAlgorithm: .histogram,
     )
     try await fixture.commit("add", file: "new.txt", content: "a\nb\nc\n")
 
-    let changes = try #require(
+    let branch = try #require(
       await git.branchChanges(
-        inRepositoryAt: fixture.project.path,
+        inRepositoryAt: fixture.project.folder,
         since: base,
         status: staleStatus,
         diffAlgorithm: .histogram,
       )
     )
 
-    #expect(changes.changes.map(\.path) == ["new.txt"])
-    #expect(changes.insertions == 3)
+    #expect(branch.changes.map(\.path) == ["new.txt"])
+    #expect(branch.insertions == 3)
   }
 
   @Test func aBranchWithNoCommitsYetSharesNoHistoryWithTheBase() async throws {
@@ -142,12 +142,12 @@ struct WorktreeGitBranchChangesTests {
     _ = try await fixture.defaultBranch()
     _ = try await fixture.runner.run(
       ["checkout", "-q", "--orphan", "unborn"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
 
-    let changes = try await Self.branchChanges(in: fixture)
+    let branch = try await Self.branchChanges(in: fixture)
 
-    #expect(changes.mergeBase == nil && changes.changes == [])
+    #expect(branch.mergeBase == nil && branch.changes == [])
   }
 
   @Test func aMergeBaseBeyondAShallowClonesCutIsAFailedReadNotAnUnsharedHistory() async throws {
@@ -159,12 +159,12 @@ struct WorktreeGitBranchChangesTests {
     _ = try await fixture.runner.run(
       [
         "clone", "-q", "--depth", "1", "--no-single-branch", "-b", "feature",
-        "file://" + fixture.project.path.path, clone.path,
+        "file://" + fixture.project.folder.path, clone.path,
       ],
       in: fixture.root,
     )
     let git = fixture.git
-    let refs = await git.branchRefs(Project(path: clone)) ?? []
+    let refs = await git.branchRefs(Project(folder: clone)) ?? []
     let base = try #require(DefaultBranch.resolve(from: refs, override: nil))
 
     await #expect(throws: (any Error).self) {
@@ -184,30 +184,30 @@ struct WorktreeGitBranchChangesTests {
     defer { fake.tearDown() }
     let base = DefaultBranch.sample("main")
 
-    let changes = await WorktreeGit(runner: fake.runner).branchChanges(
+    let branch = await WorktreeGit(runner: fake.runner).branchChanges(
       inRepositoryAt: fake.directory,
       since: base,
       status: nil,
       diffAlgorithm: .histogram,
     )
 
-    #expect(changes == nil)
+    #expect(branch == nil)
   }
 
   @Test func aFileTakenOutOfTheIndexButLeftOnDiskIsListedBothWays() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     try await fixture.commit("seed", file: "kept.txt", content: "a\nb\n")
-    _ = try await fixture.runner.run(["checkout", "-q", "-b", "work"], in: fixture.project.path)
+    _ = try await fixture.runner.run(["checkout", "-q", "-b", "work"], in: fixture.project.folder)
     _ = try await fixture.runner.run(
       ["rm", "-q", "--cached", "kept.txt"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
 
-    let changes = try await Self.branchChanges(in: fixture)
+    let branch = try await Self.branchChanges(in: fixture)
 
     #expect(
-      Set(changes.changes) == [
+      Set(branch.changes) == [
         StatusChange(
           path: "kept.txt",
           kind: .deleted,

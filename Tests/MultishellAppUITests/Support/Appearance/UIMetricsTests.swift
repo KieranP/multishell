@@ -64,8 +64,8 @@ struct UIMetricsTests {
   @Test func aProjectsBlockIsItsRowAndEachWorktreesWithTheSelectedOnesPanes() {
     let metrics = UIMetrics(fontSize: 13, fontFamily: nil)
 
-    let plain = Worktree(path: URL(fileURLWithPath: "/repo"), projectID: "/repo", head: "a")
-    let named = Worktree(path: URL(fileURLWithPath: "/repo/b"), projectID: "/repo", head: "b")
+    let plain = Worktree(folder: URL(fileURLWithPath: "/repo"), projectID: "/repo", head: "a")
+    let named = Worktree(folder: URL(fileURLWithPath: "/repo/b"), projectID: "/repo", head: "b")
     let pane = SidebarPane(
       id: UUID(),
       title: "zsh",

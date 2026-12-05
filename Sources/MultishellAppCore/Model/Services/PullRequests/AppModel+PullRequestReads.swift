@@ -30,8 +30,8 @@ extension AppModel {
     }
     reading.remotes = remotes
     do {
-      let listed = try await host.pullRequests(in: project.path)
-      await resolveCurrentRepositories(in: &reading, with: host, in: project.path)
+      let listed = try await host.pullRequests(in: project.folder)
+      await resolveCurrentRepositories(in: &reading, with: host, in: project.folder)
       let lookups = try await lookUpBranches(
         leftOutBy: listed,
         of: project,
@@ -143,7 +143,7 @@ extension AppModel {
         asking.append((branch, leftOut.tip))
       }
     }
-    let directory = project.path
+    let directory = project.folder
     let answers = await asking.mapConcurrentlyUnordered(
       width: Self.concurrentBranchPullRequestLookups
     ) { asked -> (String, String?, Result<[PullRequest], any Error>) in

@@ -39,7 +39,7 @@ struct AppModelDirectoryWatchTests {
     await older.value
 
     let worktree = try #require(harness.worktree(onBranch: "added"))
-    #expect(harness.watcher.watched.contains(worktree.path))
+    #expect(harness.watcher.watched.contains(worktree.folder))
   }
 
   @Test func aForcedReArmOvertakenByAnUnforcedOneLeavesTheListArmed() async throws {
@@ -98,5 +98,29 @@ struct AppModelDirectoryWatchTests {
     await harness.model.start()
 
     #expect(harness.watcher.watched.contains(harness.themes))
+  }
+
+  @Test func aProjectRemovedWhileGitFindsItsGitDirectoryCachesNone() async throws {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    harness.model.commonGitDirectories[harness.project.id] = nil
+    let gate = harness.root.appendingPathComponent("gate")
+    let reading = harness.root.appendingPathComponent("reading")
+    try harness.wrapGit(
+      in: """
+        case "$*" in
+          *--git-common-dir*) touch '\(reading.path)'; \(harness.holdLine(until: gate)) ;;
+        esac
+        """
+    )
+    let id = harness.project.id
+    let read = Task { await harness.model.commonGitDirectory(of: harness.project) }
+    try await waitUntil { FileManager.default.fileExists(atPath: reading.path) }
+
+    harness.model.removeProject(harness.project)
+    try Data().write(to: gate)
+    _ = await read.value
+
+    #expect(harness.model.commonGitDirectories[id] == nil)
   }
 }

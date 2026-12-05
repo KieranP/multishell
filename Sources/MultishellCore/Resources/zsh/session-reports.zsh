@@ -24,23 +24,34 @@ _multishell_report_state() {
   _multishell_send "{\"v\":1,\"state\":\"$state\",\"session\":\"$MULTISHELL_PANE_ID\",\"cwd\":\"$_multishell_cwd\",\"shell\":true$fields}" "$@"
 }
 
-# `exec zsh` and omz's reload put a new zsh in the pane that reads only the
-# user's files, so ZDOTDIR is ours again for that one line.
-_multishell_replaces_itself() {
-  [[ $1 == omz && $2 == reload ]] && return 0
-  [[ $1 == exec ]] || return 1
+# The program an `exec` line runs, then its words, left in `reply`: exec's
+# flags and assignments dropped, and `-a`'s name, which the program is given.
+_multishell_exec_words() {
   shift
-  while [[ ${1-} == (-*|*=*) ]]; do shift; done
+  while [[ ${1-} == (-*|*=*) ]]; do
+    [[ $1 == (-a|-[^-]*a) ]] && shift
+    (( $# )) && shift
+  done
   # The words are unexpanded; `exec "$SHELL"` is the reload pyenv and nvm document.
   local program=${(Q)1-}
   case $program in
     ('$SHELL'|'${SHELL}') program=${SHELL-} ;;
   esac
-  [[ ${program:t} == zsh ]] || return 1
-  shift
+  (( $# )) && shift
+  reply=("$program" "$@")
+}
+
+# `exec zsh` and omz's reload put a new zsh in the pane that reads only the
+# user's files, so ZDOTDIR is ours again for that one line.
+_multishell_replaces_itself() {
+  [[ $1 == omz && $2 == reload ]] && return 0
+  [[ $1 == exec ]] || return 1
+  local -a reply
+  _multishell_exec_words "$@"
+  [[ ${reply[1]:t} == zsh ]] || return 1
   # Only an interactive zsh reads our .zshrc, which hands ZDOTDIR back.
   local word
-  for word in "$@"; do
+  for word in "${(@)reply[2,-1]}"; do
     [[ $word == (-i|-l|-il|-li|--login|--interactive) ]] || return 1
   done
 }
@@ -49,18 +60,10 @@ _multishell_replaces_itself() {
 # start sent for it held the pane Running until it closed. One given a command runs it.
 _multishell_execs_a_shell_at_its_prompt() {
   [[ $1 == exec ]] || return 1
-  shift
-  # exec's own `-a` takes the name the program is given.
-  while [[ ${1-} == (-*|*=*) ]]; do
-    [[ $1 == (-a|-[^-]*a) ]] && shift
-    (( $# )) && shift
-  done
-  local program=${(Q)1-}
-  case $program in
-    ('$SHELL'|'${SHELL}') program=${SHELL-} ;;
-  esac
-  [[ ${program:t} == (zsh|bash|sh|dash|ksh|fish|tcsh|csh|nu) ]] || return 1
-  shift
+  local -a reply
+  _multishell_exec_words "$@"
+  [[ ${reply[1]:t} == (zsh|bash|sh|dash|ksh|fish|tcsh|csh|nu) ]] || return 1
+  set -- "${(@)reply[2,-1]}"
   # fish's -C is a line run before its prompt, not a command in place of one.
   while (( $# )); do
     case $1 in

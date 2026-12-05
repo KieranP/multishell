@@ -31,7 +31,7 @@ extension WorktreeGitStatusTests {
   @Test func eachChangeIsListedByPathWithItsKindAndLines() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     try await fixture.commit(
       "seed",
       files: [
@@ -87,7 +87,7 @@ extension WorktreeGitStatusTests {
   @Test func stagedOnlyListsTheIndexAloneAndStillCountsEveryFile() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     try await fixture.commit("seed", files: ["both.txt": "a\n", "loose.txt": "l\n"])
     try fixture.write("a\nb\n", to: "both.txt")
     _ = try await fixture.runner.run(["add", "both.txt"], in: path)
@@ -128,7 +128,7 @@ extension WorktreeGitStatusTests {
     try await fixture.commit("seed", file: "keep.txt", content: "k\n")
     _ = try await fixture.runner.run(
       ["rm", "-q", "--cached", "keep.txt"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
     let git = fixture.git
     let main = try await fixture.worktree(onBranch: "main")
@@ -149,7 +149,7 @@ extension WorktreeGitStatusTests {
     try await fixture.commit("seed", file: "f.txt", content: "a\nb\n")
     try await fixture.commitOnBranch("other", file: "f.txt", content: "x\nb\n", message: "theirs")
     try await fixture.commit("mine", file: "f.txt", content: "y\nb\n")
-    _ = try? await fixture.runner.run(["merge", "other"], in: fixture.project.path)
+    _ = try? await fixture.runner.run(["merge", "other"], in: fixture.project.folder)
     let git = fixture.git
     let main = try await fixture.worktree(onBranch: "main")
 
@@ -168,7 +168,7 @@ extension WorktreeGitStatusTests {
     let fixture = try await RepositoryFixture.make(commit: false)
     defer { fixture.tearDown() }
     try fixture.write("one\n", to: "a.txt")
-    _ = try await fixture.runner.run(["add", "a.txt"], in: fixture.project.path)
+    _ = try await fixture.runner.run(["add", "a.txt"], in: fixture.project.folder)
     try fixture.write("one\ntwo\n", to: "a.txt")
     let git = fixture.git
     let main = try await fixture.worktree(onBranch: "main")
@@ -212,7 +212,7 @@ extension WorktreeGitStatusTests {
       """
     )
     defer { fake.tearDown() }
-    let worktree = Worktree(path: fake.directory, projectID: fake.directory.path, head: "abc")
+    let worktree = Worktree(folder: fake.directory, projectID: fake.directory.path, head: "abc")
 
     let status = try await WorktreeGit(runner: fake.runner).status(of: worktree)
 
@@ -232,7 +232,7 @@ extension WorktreeGitStatusTests {
       loggingCalls: true,
     )
     defer { fake.tearDown() }
-    let worktree = Worktree(path: fake.directory, projectID: fake.directory.path, head: "abc")
+    let worktree = Worktree(folder: fake.directory, projectID: fake.directory.path, head: "abc")
 
     for indicator in GitStatusIndicator.allCases {
       _ = try await WorktreeGit(runner: fake.runner).status(of: worktree, counting: indicator)
@@ -251,7 +251,7 @@ extension WorktreeGitStatusTests {
       """
     )
     defer { fake.tearDown() }
-    let worktree = Worktree(path: fake.directory, projectID: fake.directory.path, head: "abc")
+    let worktree = Worktree(folder: fake.directory, projectID: fake.directory.path, head: "abc")
 
     let status = try await WorktreeGit(runner: fake.runner).status(of: worktree)
 
@@ -264,7 +264,7 @@ extension WorktreeGitStatusTests {
   @Test func theListOfNewFilesIsWhatStatusListsWithEveryFileShown() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     try await fixture.commit("ignore", file: ".gitignore", content: "*.log\nbuild/\n")
     try fixture.write("x\n", to: "deep/er/one.txt")
     try fixture.write("x\n", to: "deep/two.txt")

@@ -21,10 +21,12 @@ extension WorktreeCoordinator {
     // The main worktree is the repository, `.git` and all, and the trash
     // step would bin it. Nothing below this guard checks.
     guard worktree.isRemovable else {
-      throw WorktreeNotRemovable(path: worktree.path)
+      throw WorktreeNotRemovable(checkout: worktree.folder)
     }
-    let path = worktree.path
-    let directoryExists = await runOnDispatch { FileManager.default.fileExists(atPath: path.path) }
+    let checkout = worktree.folder
+    let directoryExists = await runOnDispatch {
+      FileManager.default.fileExists(atPath: checkout.path)
+    }
     // Whatever took a stale record's path since is not ours: not trashed,
     // and no hook runs, each being handed that path; see worktrees/creating-and-removing.md.
     if directoryExists, try await !git.isCheckout(of: worktree, in: project) {
@@ -75,13 +77,13 @@ extension WorktreeCoordinator {
     stopper: ProcessStopper?,
     onStep: (@Sendable (WorktreeRemovalStep) -> Void)?,
   ) async throws {
-    let path = worktree.path
+    let checkout = worktree.folder
     if directoryExists { try await refuseIfHoldingOtherWork(worktree, in: project) }
     let branchOrHead = worktree.branch ?? worktree.head
     try await WorktreeHooks.run(
       .preDelete,
       for: project,
-      worktreePath: path,
+      worktreePath: checkout,
       branch: branchOrHead,
       port: port,
       shellPath: hookShellPath(shellPath),
@@ -105,7 +107,7 @@ extension WorktreeCoordinator {
       )
     }
     // Read again: a volume remounted during the hook brings the checkout back.
-    if await runOnDispatch({ FileManager.default.fileExists(atPath: path.path) }) {
+    if await runOnDispatch({ FileManager.default.fileExists(atPath: checkout.path) }) {
       // Back during the hook, so judged as one present at the start: neither check ran.
       if !directoryExists {
         guard try await git.isCheckout(of: worktree, in: project) else {
@@ -115,20 +117,20 @@ extension WorktreeCoordinator {
         try await refuseIfHoldingOtherWork(worktree, in: project)
       }
       do {
-        try await trash(path)
+        try await trash(checkout)
       } catch {
-        throw TrashFailure(path: path, underlying: error)
+        throw TrashFailure(checkout: checkout, underlying: error)
       }
       // `removeRecord` would unlink a directory still here; only the Trash may take it.
-      guard await !runOnDispatch({ FileManager.default.fileExists(atPath: path.path) }) else {
-        throw TrashFailure(path: path, underlying: TrashTookNothing())
+      guard await !runOnDispatch({ FileManager.default.fileExists(atPath: checkout.path) }) else {
+        throw TrashFailure(checkout: checkout, underlying: TrashTookNothing())
       }
     }
     try await git.removeRecord(of: worktree, in: project)
     try await WorktreeHooks.run(
       .postDelete,
       for: project,
-      worktreePath: path,
+      worktreePath: checkout,
       branch: branchOrHead,
       port: port,
       shellPath: hookShellPath(shellPath),
@@ -140,7 +142,7 @@ extension WorktreeCoordinator {
 
   private func refuseIfHoldingOtherWork(_ worktree: Worktree, in project: Project) async throws {
     if let work = try await git.workHeld(by: worktree, in: project) {
-      throw WorktreeHoldsOtherWork(path: worktree.path, work: work)
+      throw WorktreeHoldsOtherWork(checkout: worktree.folder, work: work)
     }
   }
 }

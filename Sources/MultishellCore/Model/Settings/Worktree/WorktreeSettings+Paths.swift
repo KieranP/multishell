@@ -17,7 +17,7 @@ extension WorktreeSettings {
     return URL(
       fileURLWithPath: Self.expandingTilde(expanded),
       isDirectory: true,
-      relativeTo: project.path,
+      relativeTo: project.folder,
     )
     .standardizedFileURL
   }

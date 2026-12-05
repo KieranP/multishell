@@ -72,6 +72,23 @@ struct GeminiSettingsTests {
     )
   }
 
+  @Test func aKeyRepeatedInTheSettingsIsReadAsGeminiReadsItTheLastWinning() throws {
+    let files = Files()
+    defer { Scratch.remove(files.root) }
+
+    try files.user(
+      #"{"experimental":{"modelSteering":false},"experimental":{"modelSteering":true},"#
+        + #""tools":{"shell":{"backgroundCompletionBehavior":"inject"}}}"#
+    )
+    #expect(files.wakes)
+
+    try files.user(
+      #"{"experimental":{"modelSteering":true},"experimental":{"modelSteering":false},"#
+        + #""tools":{"shell":{"backgroundCompletionBehavior":"inject"}}}"#
+    )
+    #expect(!files.wakes)
+  }
+
   @Test func withNoSettingsAShellsEndWakesNothing() {
     let files = Files()
     #expect(!files.wakes)
@@ -101,6 +118,21 @@ struct GeminiSettingsTests {
     try files.trust([files.workspace.path: "TRUST_FOLDER"])
     #expect(files.wakes)
     try files.write(#"{"experimental":{"modelSteering":false}}"#, to: files.system)
+    #expect(!files.wakes)
+  }
+
+  @Test func aFolderNamedTwiceInTheTrustRulesTakesItsLastLevel() throws {
+    let files = Files()
+    defer { Scratch.remove(files.root) }
+    try files.user(steering)
+    try files.project(injecting)
+    let rules = files.home.appendingPathComponent(".gemini/trustedFolders.json")
+    let folder = files.workspace.path
+
+    try files.write(#"{"\#(folder)":"DO_NOT_TRUST","\#(folder)":"TRUST_FOLDER"}"#, to: rules)
+    #expect(files.wakes)
+
+    try files.write(#"{"\#(folder)":"TRUST_FOLDER","\#(folder)":"DO_NOT_TRUST"}"#, to: rules)
     #expect(!files.wakes)
   }
 

@@ -9,7 +9,7 @@ struct WorktreeGitMergesTests {
   @Test func aBranchsRenameIsNotOnABaseThatOnlyAddedTheNewName() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     try await fixture.commit("old name", file: "A.txt", content: "same\n")
     _ = try await fixture.runner.run(["checkout", "-q", "-b", "feat"], in: path)
     _ = try await fixture.runner.run(["mv", "A.txt", "B.txt"], in: path)
@@ -25,7 +25,7 @@ struct WorktreeGitMergesTests {
   @Test func aBranchsSubmoduleBumpCountsWhereGitmodulesIgnoresIt() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     let first = try await fixture.head(of: path)
     try await fixture.commit(
       "submodule ignored",
@@ -49,7 +49,7 @@ struct WorktreeGitMergesTests {
     in fixture: RepositoryFixture,
     message: String,
   ) async throws {
-    let path = fixture.project.path
+    let path = fixture.project.folder
     _ = try await fixture.runner.run(
       ["update-index", "--add", "--cacheinfo", "160000,\(commit),sub"],
       in: path,

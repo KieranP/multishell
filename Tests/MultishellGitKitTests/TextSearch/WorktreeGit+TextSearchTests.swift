@@ -15,7 +15,7 @@ struct WorktreeGitTextSearchTests {
     var files: [TextSearchFileHits] = []
     for try await batch in fixture.git.searchText(
       query,
-      in: fixture.project.path,
+      in: fixture.project.folder,
       stoppingAfter: .max,
     ) {
       files += batch
@@ -29,7 +29,7 @@ struct WorktreeGitTextSearchTests {
     try await fixture.commit("files", files: ["b.txt": "marker\n", ".gitignore": "built/\n"])
     try fixture.write("a marker\n", to: "a.txt")
     try fixture.write("marker\n", to: "built/out.txt")
-    try Data("marker\0".utf8).write(to: fixture.project.path.appending(path: "blob.bin"))
+    try Data("marker\0".utf8).write(to: fixture.project.folder.appending(path: "blob.bin"))
 
     let files = try await Self.search(TextSearchQuery(text: "marker"), in: fixture)
 
@@ -48,7 +48,7 @@ struct WorktreeGitTextSearchTests {
     try fixture.write("marker\n", to: "kept.log")
     _ = try await fixture.runner.run(
       ["add", "-f", "built/kept.txt", "kept.log"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
 
     let files = try await Self.search(TextSearchQuery(text: "marker"), in: fixture)
@@ -63,7 +63,7 @@ struct WorktreeGitTextSearchTests {
     try fixture.write("built/\n", to: ".gitignore")
     try fixture.write("marker\n", to: "built/kept.txt")
     try fixture.write("marker\n", to: "src/a.txt")
-    _ = try await fixture.runner.run(["add", "-f", "built/kept.txt"], in: fixture.project.path)
+    _ = try await fixture.runner.run(["add", "-f", "built/kept.txt"], in: fixture.project.folder)
 
     let files = try await Self.search(TextSearchQuery(text: "marker", paths: "src/"), in: fixture)
 
@@ -146,7 +146,7 @@ struct WorktreeGitTextSearchTests {
     defer { fixture.tearDown() }
     _ = try await fixture.runner.run(
       ["config", "submodule.recurse", "true"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
     try fixture.write("marker\n", to: "a.txt")
 

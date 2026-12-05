@@ -36,6 +36,7 @@ struct PaneTreeView: View {
     case .split(let axis, let children, let weights):
       WeightedSplit(
         axis: axis,
+        split: PaneSplitIdentity(axis: axis, children: children),
         weights: weights,
         theme: theme,
         onWeightsChange: { model.setSplitWeights($0, at: path, ofTab: tabID) },

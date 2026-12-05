@@ -35,7 +35,7 @@ struct GitBranchNameTests {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     for name in Self.names {
-      let accepted = await Self.gitAccepts(name, in: fixture.project.path, using: fixture.runner)
+      let accepted = await Self.gitAccepts(name, in: fixture.project.folder, using: fixture.runner)
       #expect(GitBranchName.isValid(name) == accepted, "\(name)")
     }
   }

@@ -19,12 +19,12 @@ extension AppModel {
   ) async -> FileTab? {
     guard let worktree = workspace.worktree(id), FileTab.isContained(clicked) else { return nil }
     guard fileTree(of: id).isOpenable(clicked),
-      let path = await runOnDispatch({ WorktreeLinkTarget.path(of: clicked, in: worktree.path) })
+      let path = await runOnDispatch({ WorktreeLinkTarget.path(of: clicked, in: worktree.folder) })
     else {
       if asker == .click { platform.beep() }
       return nil
     }
-    let url = worktree.path.appending(path: path)
+    let url = worktree.folder.appending(path: path)
     let platform = self.platform
     // A PDF's start can read as text, so its type is asked before the text rule.
     if await runOnDispatch({ platform.opensInDefaultApplication(url) }) {
@@ -36,7 +36,7 @@ extension AppModel {
     if !opens, await !runOnDispatch({ FileManager.default.fileExists(atPath: url.path) }),
       let git = coordinator?.git
     {
-      opens = await opensGoneFile(path, in: worktree.path, git: git)
+      opens = await opensGoneFile(path, in: worktree.folder, git: git)
     }
     guard opens, workspace.worktree(id) != nil else {
       if asker == .click { platform.beep() }

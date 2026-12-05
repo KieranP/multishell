@@ -29,7 +29,7 @@ struct AppModelTabGroupsTests {
     let groups = harness.model.workspace.groups(in: harness.main.id)
     #expect(groups.count == 2)
     #expect(harness.model.workspace.workspaceTabs(inGroup: groups[1].id).map(\.id) == [moving.id])
-    #expect(harness.model.focusedGroup?.id == groups[1].id)
+    #expect(harness.model.focusedGroupDrawn?.id == groups[1].id)
     #expect(harness.engine.liveSessionIDs == live, "the shells kept running")
     #expect(harness.engine.closed.isEmpty)
   }
@@ -55,7 +55,7 @@ struct AppModelTabGroupsTests {
 
     harness.model.focusPreviousGroup()
 
-    #expect(harness.model.focusedGroup?.id == groups.first.id)
+    #expect(harness.model.focusedGroupDrawn?.id == groups.first.id)
     #expect(harness.model.workspace.activeTab(in: harness.main.id)?.id == firstsTab.id)
     #expect(
       harness.engine.focused.last == firstsTab.focusedSessionID,
@@ -63,7 +63,7 @@ struct AppModelTabGroupsTests {
     )
 
     harness.model.focusNextGroup()
-    #expect(harness.model.focusedGroup?.id == groups.second.id, "and it wraps")
+    #expect(harness.model.focusedGroupDrawn?.id == groups.second.id, "and it wraps")
   }
 
   @Test func focusGoesNowhereWithOneGroup() {
@@ -93,7 +93,7 @@ struct AppModelTabGroupsTests {
       "the other group stands",
     )
     #expect(
-      harness.model.focusedGroup?.id == groups.first.id,
+      harness.model.focusedGroupDrawn?.id == groups.first.id,
       "opening a tab there is working in it",
     )
 
@@ -115,7 +115,7 @@ struct AppModelTabGroupsTests {
 
     harness.model.closeActiveTab()
     #expect(harness.model.workspace.groups(in: harness.main.id).map(\.id) == [groups.first.id])
-    #expect(harness.model.focusedGroup?.id == groups.first.id)
+    #expect(harness.model.focusedGroupDrawn?.id == groups.first.id)
   }
 
   @Test func splittingActsInsideTheFocusedGroup() {
@@ -138,7 +138,7 @@ struct AppModelTabGroupsTests {
 
     #expect(harness.model.workspace.shownTab(ofGroup: groups.second)?.isSplit == true)
     #expect(harness.model.workspace.shownTab(ofGroup: groups.first)?.isSplit == false)
-    #expect(harness.model.focusedGroup?.id == groups.second.id)
+    #expect(harness.model.focusedGroupDrawn?.id == groups.second.id)
   }
 
   /// A Done in another group is in view, so no banner, but not focused, so
@@ -148,7 +148,7 @@ struct AppModelTabGroupsTests {
     harness.model.setNotificationPreference(.everyState)
     let groups = twoGroups(harness)
     let watched = harness.model.workspace.shownTab(ofGroup: groups.first)!.focusedSessionID
-    #expect(harness.model.focusedGroup?.id == groups.second.id)
+    #expect(harness.model.focusedGroupDrawn?.id == groups.second.id)
 
     harness.messageSource.send(
       SessionStateReport(state: .done, sessionID: watched, workingDirectory: nil, pid: nil)

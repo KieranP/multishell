@@ -16,15 +16,18 @@ struct AppModelFetchTests {
     let (host, _) = harness.connectServices()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
     await harness.model.refreshServices(ofProject: harness.project.id)
     let before = try await harness.tip(of: feat)
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "more"], in: feat.path)
-    _ = try await harness.git.run(["push", "-q", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "more"],
+      in: feat.folder,
+    )
+    _ = try await harness.git.run(["push", "-q", "origin", "feat"], in: feat.folder)
     _ = try await harness.git.run(
       ["update-ref", "refs/remotes/origin/feat", before],
-      in: feat.path,
+      in: feat.folder,
     )
     let fetched = harness.root.appendingPathComponent("fetched")
     let gate = harness.root.appendingPathComponent("fetch-gate")
@@ -152,12 +155,15 @@ struct AppModelFetchTests {
     let (host, _) = harness.connectServices()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "more"], in: feat.path)
-    _ = try await harness.git.run(["push", "-q", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "more"],
+      in: feat.folder,
+    )
+    _ = try await harness.git.run(["push", "-q", "origin", "feat"], in: feat.folder)
     _ = try await harness.git.run(
       ["update-ref", "refs/remotes/origin/feat", "feat~1"],
-      in: feat.path,
+      in: feat.folder,
     )
     await harness.model.refreshBranchScan(of: harness.project)
     await harness.model.refreshServices(ofProject: harness.project.id)
@@ -175,12 +181,15 @@ struct AppModelFetchTests {
     let (host, _) = harness.connectServices()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "more"], in: feat.path)
-    _ = try await harness.git.run(["push", "-q", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "more"],
+      in: feat.folder,
+    )
+    _ = try await harness.git.run(["push", "-q", "origin", "feat"], in: feat.folder)
     _ = try await harness.git.run(
       ["update-ref", "refs/remotes/origin/feat", "feat~1"],
-      in: feat.path,
+      in: feat.folder,
     )
     await harness.model.refreshBranchScan(of: harness.project)
 
@@ -196,10 +205,10 @@ struct AppModelFetchTests {
     let (host, _) = harness.connectServices()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
     await harness.model.refreshServices(ofProject: harness.project.id)
-    try await harness.removeOutsideTheApp(feat.path)
+    try await harness.removeOutsideTheApp(feat.folder)
 
     await harness.model.fetch(harness.project)
     try await waitUntil { harness.servicesAreSettled() }

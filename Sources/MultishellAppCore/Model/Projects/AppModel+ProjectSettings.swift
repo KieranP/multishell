@@ -11,8 +11,10 @@ extension AppModel {
     var settings = settings
     settings.normalizeIntegrations()
     let previous = ownSettings(of: project)
+    let previousBase = effectiveSettings(for: currentCopy(of: project)).defaultBranch
     store.setSettings(settings, forProject: project.id)
     applyIntegrationChanges(from: previous, to: settings, of: project.id)
+    scanBranchesIfDefaultBranchChanged(of: project.id, from: previousBase)
   }
 
   /// The project's settings with its repository's file filling the gaps, and

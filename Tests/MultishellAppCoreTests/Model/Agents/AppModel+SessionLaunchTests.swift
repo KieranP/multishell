@@ -12,7 +12,7 @@ struct AppModelSessionLaunchTests {
     let harness = Harness()
     let session = TerminalSession(
       worktreeID: harness.main.id,
-      workingDirectory: harness.main.path,
+      workingDirectory: harness.main.folder,
       title: "Shell",
     )
     #expect(harness.model.preparedForLaunch(session).shellPath == ShellChoice.loginShellPath())
@@ -53,7 +53,7 @@ struct AppModelSessionLaunchTests {
     harness.model.setCustomAgentCommand("my-agent")
     let session = TerminalSession(
       worktreeID: harness.main.id,
-      workingDirectory: harness.main.path,
+      workingDirectory: harness.main.folder,
       title: "Agent",
       agentID: AgentCatalogue.customID,
     )
@@ -75,7 +75,7 @@ struct AppModelSessionLaunchTests {
     harness.model.setAgentFlags("--name={{branch}} --model opus", for: AgentCatalogue.claudeID)
     let session = TerminalSession(
       worktreeID: harness.feature.id,
-      workingDirectory: harness.feature.path,
+      workingDirectory: harness.feature.folder,
       title: "Claude Code",
       agentID: AgentCatalogue.claudeID,
     )
@@ -125,7 +125,7 @@ struct AppModelSessionLaunchTests {
     harness.model.setAgentFlags("--port {{port}}", for: AgentCatalogue.claudeID)
     let session = TerminalSession(
       worktreeID: harness.feature.id,
-      workingDirectory: harness.feature.path,
+      workingDirectory: harness.feature.folder,
       title: "Claude Code",
       agentID: AgentCatalogue.claudeID,
     )
@@ -183,7 +183,7 @@ struct AppModelSessionLaunchTests {
     harness.model.setAgentFlags("--model opus", for: AgentCatalogue.claudeID)
     let session = TerminalSession(
       worktreeID: harness.feature.id,
-      workingDirectory: harness.feature.path,
+      workingDirectory: harness.feature.folder,
       title: "Claude Code",
       agentID: AgentCatalogue.claudeID,
     )
@@ -206,7 +206,7 @@ struct AppModelSessionLaunchTests {
     harness.model.setCustomAgentCommand("my-agent {{task}}")
     let session = TerminalSession(
       worktreeID: harness.main.id,
-      workingDirectory: harness.main.path,
+      workingDirectory: harness.main.folder,
       title: "Agent",
       agentID: AgentCatalogue.customID,
     )
@@ -229,7 +229,7 @@ struct AppModelSessionLaunchTests {
     harness.model.renameWorktree(harness.feature.id, to: "The fix")
     let session = TerminalSession(
       worktreeID: harness.feature.id,
-      workingDirectory: harness.feature.path,
+      workingDirectory: harness.feature.folder,
       title: "Agent",
       agentID: AgentCatalogue.customID,
     )
@@ -249,7 +249,7 @@ struct AppModelSessionLaunchTests {
     let harness = Harness()
     let session = TerminalSession(
       worktreeID: harness.main.id,
-      workingDirectory: harness.main.path,
+      workingDirectory: harness.main.folder,
       title: "Shell",
     )
     harness.model.setPreferredShell(ShellChoice.customID)

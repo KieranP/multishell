@@ -32,6 +32,11 @@ itself. Newest at the bottom.
   tab it shows closes.
 - **Weights are relative**, so the rest come back in proportion with nothing to
   renormalise.
+- **A divider drag belongs to the split it began on.** A pane closing or a
+  worktree switch can hand that split's view to another with as many children,
+  and a split collapsing onto the other axis takes the divider with it, so its
+  drag never ends. The split now shown draws its own weights, and its next drag
+  measures from them.
 - **Only a band down each edge of a group's area is a target**, and a drop there
   makes a group on that side. The area between takes a drop but lights nothing:
   a release that reaches no target leaves a highlight with no drag behind it, so

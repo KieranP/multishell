@@ -39,8 +39,8 @@ extension AppModel {
   func refreshWorktrees(of project: Project) async {
     guard let coordinator else { return }
     let serial = worktreeListReads.begin()
-    let path = project.path
-    guard await runOnDispatch({ FileManager.default.fileExists(atPath: path.path) }) else {
+    let folder = project.folder
+    guard await runOnDispatch({ FileManager.default.fileExists(atPath: folder.path) }) else {
       if workspace.project(project.id) != nil { missingProjects.insert(project.id) }
       // Back again, its records would read as unchanged and leave it dimmed.
       worktreeRecords[project.id] = nil

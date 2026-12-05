@@ -41,7 +41,7 @@ struct AppModelFileTabRenderingTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
-    try FileManager.default.removeItem(at: main.path.appending(path: "README.md"))
+    try FileManager.default.removeItem(at: main.folder.appending(path: "README.md"))
     harness.model.setFileTabRendering(.rendered)
 
     let (readme, _) = try harness.openFileTab()

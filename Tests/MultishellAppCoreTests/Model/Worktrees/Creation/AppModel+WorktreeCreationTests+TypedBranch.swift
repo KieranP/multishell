@@ -35,7 +35,7 @@ extension AppModelWorktreeCreationTests {
 
     #expect(harness.model.presentedError == nil)
     let created = try #require(harness.worktree(onBranch: "Admin-UsersController-index"))
-    #expect(created.path.lastPathComponent == "Admin-UsersController-index")
+    #expect(created.folder.lastPathComponent == "Admin-UsersController-index")
     #expect(try await harness.branches().contains("Admin-UsersController-index"))
   }
 
@@ -47,7 +47,7 @@ extension AppModelWorktreeCreationTests {
 
     #expect(harness.model.presentedError == nil)
     let created = try #require(harness.worktree(onBranch: "feature/foo"))
-    #expect(created.path.lastPathComponent == "feature-foo")
+    #expect(created.folder.lastPathComponent == "feature-foo")
     #expect(try await harness.branches().contains("feature/foo"))
   }
 }

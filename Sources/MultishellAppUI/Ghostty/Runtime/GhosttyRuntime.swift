@@ -35,17 +35,17 @@ final class GhosttyRuntime {
     self.appLayer = appLayer
     self.configDirectory = configDirectory
     let text = Self.mergedText(base: base, appLayer: appLayer)
-    let loaded = Self.load(text, in: configDirectory)
-    guard let config = loaded ?? GhosttyLoadedConfig.defaults() else {
+    let fromText = Self.load(text, in: configDirectory)
+    guard let startingConfig = fromText ?? GhosttyLoadedConfig.defaults() else {
       preconditionFailure("libghostty could not make a config")
     }
     var callbacks = GhosttyRuntimeCallbacks.runtimeConfig(waking: ticker.userdata)
-    guard let app = ghostty_app_new(&callbacks, config.config) else {
+    guard let app = ghostty_app_new(&callbacks, startingConfig.config) else {
       preconditionFailure("libghostty refused to start an app")
     }
     self.app = app
-    runningText = loaded == nil ? nil : text
-    followSecureInputSetting(of: config)
+    runningText = fromText == nil ? nil : text
+    followSecureInputSetting(of: startingConfig)
     ticker.runtime = self
     ghostty_app_set_focus(app, NSApp?.isActive ?? false)
     observeApplication()

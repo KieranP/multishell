@@ -68,7 +68,7 @@ struct AppModelFileTabLayoutTests {
     try await TestRepository.commit(
       "notes",
       files: ["notes.txt": "foo " + String(repeating: "x", count: 200) + "\n" + kept],
-      in: main.path,
+      in: main.folder,
       using: harness.git,
     )
     try harness.write("bar\n" + kept, to: "notes.txt", in: main)

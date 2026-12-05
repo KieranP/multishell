@@ -31,10 +31,10 @@ extension AppModel {
     onto base: DefaultBranch,
     using git: WorktreeGit,
   ) async -> BaseUpdateRefusal? {
-    if let method = await git.unfinishedUpdate(in: worktree.path) {
+    if let method = await git.unfinishedUpdate(in: worktree.folder) {
       return .unfinishedUpdate(method)
     }
-    if await git.isPickingCommits(in: worktree.path) { return .pickingCommits }
+    if await git.isPickingCommits(in: worktree.folder) { return .pickingCommits }
     do {
       let changes = try await git.uncommittedChanges(in: worktree)
       if !changes.isEmpty { return .uncommittedChanges(changes) }

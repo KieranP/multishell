@@ -32,7 +32,7 @@ extension AppModel {
     if case .failure(let error) = reading.loaded {
       present(
         UnreadableSharedSettingsFile(
-          file: SharedProjectSettings.file(in: project.path),
+          file: SharedProjectSettings.file(in: project.folder),
           underlying: error,
         )
       )

@@ -70,7 +70,7 @@ struct AppModelControlQuickSwitcherTests {
 
   @Test func choosingAFileThatWouldNotOpenIsRefusedWithNoBeep() async throws {
     let harness = harnessWithCommands()
-    try Data([0x00]).write(to: harness.main.path.appending(path: "image.bin"))
+    try Data([0x00]).write(to: harness.main.folder.appending(path: "image.bin"))
     harness.model.trackedFiles[harness.main.id] = .sample(paths: ["image.bin"])
 
     let reply = await harness.messageSource.ask(
@@ -154,7 +154,7 @@ struct AppModelControlQuickSwitcherTests {
 
   @Test func choosingAWorktreeWhoseFolderIsGoneAnswersWithItsAlert() async throws {
     let harness = harnessWithCommands()
-    try FileManager.default.removeItem(at: harness.feature.path)
+    try FileManager.default.removeItem(at: harness.feature.folder)
 
     let reply = await harness.messageSource.ask(
       .quickSwitcher(

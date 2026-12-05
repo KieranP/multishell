@@ -9,7 +9,7 @@ struct AppModelNotificationsTests {
   @Test func aBackgroundPanesBannersFollowThePreference() {
     let harness = Harness()
     harness.messageSource.send(
-      SessionStateReport(state: .attention, workingDirectory: harness.main.path.path)
+      SessionStateReport(state: .attention, workingDirectory: harness.main.folder.path)
     )
     #expect(harness.notifier.posted.isEmpty, "off until turned on")
     harness.model.setNotificationPreference(.everyState)

@@ -14,7 +14,7 @@ extension WorktreeCoordinator {
     try WorktreeFiles.place(
       list.listText,
       as: list.placement,
-      from: project.path,
+      from: project.folder,
       to: worktreePath,
       isRepositoryList: list.isRepositoryList,
       isStopRequested: { stopper?.isStopRequested == true },

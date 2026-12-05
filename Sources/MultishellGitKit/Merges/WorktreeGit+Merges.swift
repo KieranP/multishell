@@ -10,7 +10,7 @@ extension WorktreeGit {
     guard
       let output = await runner.output(
         ["branch", "--merged", baseRef, "--format=%(refname:lstrip=2)"],
-        in: project.path,
+        in: project.folder,
       )
     else { return nil }
     return MergedBranchParser.parse(output)
@@ -24,7 +24,7 @@ extension WorktreeGit {
     guard
       let output = await runner.output(
         ["log", "-g", "--format=%H %gs", RefName.local(branch), "--"],
-        in: project.path,
+        in: project.folder,
       )
     else { return nil }
     return ReflogWorkParser.parse(output)
@@ -40,7 +40,7 @@ extension WorktreeGit {
     guard
       let output = await runner.output(
         ["cherry", baseRef, RefName.local(branch)],
-        in: project.path,
+        in: project.folder,
       )
     else { return nil }
     return PatchEquivalenceParser.parse(output)
@@ -52,7 +52,7 @@ extension WorktreeGit {
     // `--` for the reason `hasWorkOfItsOwn` gives.
     let output = await runner.output(
       ["rev-list", "--count", "-n", "1", "\(RefName.local(branch))..\(baseRef)", "--"],
-      in: project.path,
+      in: project.folder,
     )
     return output.flatMap(RevListCountParser.parse).map { $0 > 0 }
   }
@@ -80,7 +80,7 @@ extension WorktreeGit {
       let output = await runner.output(
         ["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none"]
           + revisions + ["--"],
-        in: project.path,
+        in: project.folder,
       )
     else { return nil }
     return Set(NulPathListParser.parse(output))

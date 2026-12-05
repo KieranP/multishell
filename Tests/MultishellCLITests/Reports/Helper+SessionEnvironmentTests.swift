@@ -14,13 +14,13 @@ struct HelperSessionEnvironmentTests {
   @Test func thePIDReportedIsTheFirstNonShellAncestor() async throws {
     let listener = try ReportListener()
     defer { listener.stop() }
-    let path = listener.path
+    let socket = listener.socket
     let recorder = listener.recorder
 
     let inner = "\(AnyShellQuoting.quote(try HelperBinary.require().path)) state running"
     let output = try await HelperBinary.run(
       ["-c", "/bin/sh -c \(AnyShellQuoting.quote(inner))"],
-      environment: ["MULTISHELL_SOCKET": path.path],
+      environment: ["MULTISHELL_SOCKET": socket.path],
       standIn: URL(fileURLWithPath: "/bin/sh"),
     )
     #expect(output.succeeded, "\(output.standardError)")
@@ -35,14 +35,14 @@ struct HelperSessionEnvironmentTests {
   @Test func thePIDReportedStopsShortOfTheAppItself() async throws {
     let listener = try ReportListener()
     defer { listener.stop() }
-    let path = listener.path
+    let socket = listener.socket
     let recorder = listener.recorder
 
     let ownPID = ProcessInfo.processInfo.processIdentifier
     let inner = "\(AnyShellQuoting.quote(try HelperBinary.require().path)) state running"
     let output = try await HelperBinary.run(
       ["-c", "echo $$; /bin/sh -c \(AnyShellQuoting.quote(inner))"],
-      environment: ["MULTISHELL_SOCKET": path.path, "MULTISHELL_APP_PID": String(ownPID)],
+      environment: ["MULTISHELL_SOCKET": socket.path, "MULTISHELL_APP_PID": String(ownPID)],
       standIn: URL(fileURLWithPath: "/bin/sh"),
     )
     #expect(output.succeeded, "\(output.standardError)")

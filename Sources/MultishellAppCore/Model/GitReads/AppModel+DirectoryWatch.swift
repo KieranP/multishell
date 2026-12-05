@@ -14,10 +14,10 @@ extension AppModel {
     var directories = [themesDirectory]
     for project in workspace.projects {
       if let common = await commonGitDirectory(of: project) { directories.append(common) }
-      directories += workspace.worktrees(of: project.id).map(\.path)
+      directories += workspace.worktrees(of: project.id).map(\.folder)
     }
     guard evenIfUnchanged || directories != armedDirectories else { return }
-    let worktrees = workspace.worktrees.map { (id: $0.id, path: $0.path) }
+    let worktrees = workspace.worktrees.map { (id: $0.id, path: $0.folder) }
     let isOnLocalVolume = isOnLocalVolume
     let themesDirectory = themesDirectory
     let onNetworkVolumes = await runOnDispatch {
@@ -42,7 +42,7 @@ extension AppModel {
     else {
       return nil
     }
-    commonGitDirectories[project.id] = common
+    if workspace.project(project.id) != nil { commonGitDirectories[project.id] = common }
     return common
   }
 }

@@ -21,7 +21,7 @@ struct RepositoryFixture {
     let root = Scratch.path("gitkit")
     let repository = root.appendingPathComponent("demo", isDirectory: true)
     try await TestRepository.initialise(at: repository, withFirstCommit: commit)
-    return Self(runner: runner, root: root, project: Project(path: repository))
+    return Self(runner: runner, root: root, project: Project(folder: repository))
   }
 
   /// A bare clone with its worktrees beside it. `project` is the bare repository, which
@@ -29,7 +29,7 @@ struct RepositoryFixture {
   static func makeBare() async throws -> (fixture: Self, checkout: URL) {
     let source = try await make()
     let (bare, checkout) = try await TestRepository.bareClone(
-      of: source.project.path,
+      of: source.project.folder,
       in: source.root,
       worktree: "main",
       using: source.runner,
@@ -37,14 +37,14 @@ struct RepositoryFixture {
     let fixture = Self(
       runner: source.runner,
       root: source.root,
-      project: Project(path: bare),
+      project: Project(folder: bare),
     )
     return (fixture, checkout)
   }
 
   /// Writes `text` into the project's checkout, its folders made as needed.
   func write(_ text: String, to path: String) throws {
-    let url = project.path.appending(path: path)
+    let url = project.folder.appending(path: path)
     try FileManager.default.createDirectory(
       at: url.deletingLastPathComponent(),
       withIntermediateDirectories: true,
@@ -58,7 +58,7 @@ struct RepositoryFixture {
 
   /// One commit writing several files, which is what a squash merge lands.
   func commit(_ message: String, files: [String: String]) async throws {
-    try await TestRepository.commit(message, files: files, in: project.path, using: runner)
+    try await TestRepository.commit(message, files: files, in: project.folder, using: runner)
   }
 
   /// A branch off `main` with one commit on it, the checkout back on `main` after.
@@ -68,13 +68,13 @@ struct RepositoryFixture {
     content: String,
     message: String = "work",
   ) async throws {
-    _ = try await runner.run(["checkout", "-q", "-b", branch], in: project.path)
+    _ = try await runner.run(["checkout", "-q", "-b", branch], in: project.folder)
     try await commit(message, file: file, content: content)
-    _ = try await runner.run(["checkout", "-q", "main"], in: project.path)
+    _ = try await runner.run(["checkout", "-q", "main"], in: project.folder)
   }
 
   func tip(of branch: String) async throws -> String {
-    try await runner.run(["rev-parse", RefName.local(branch)], in: project.path)
+    try await runner.run(["rev-parse", RefName.local(branch)], in: project.folder)
       .trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
@@ -90,7 +90,7 @@ struct RepositoryFixture {
     try await TestRepository.addWorktree(
       onNewBranch: branch,
       at: tree,
-      in: project.path,
+      in: project.folder,
       using: runner,
       from: startPoint,
     )
@@ -100,22 +100,22 @@ struct RepositoryFixture {
   /// A worktree whose directory has gone, leaving git's record of it stale.
   func worktreeWithItsDirectoryGone(
     lockedFor reason: String? = nil
-  ) async throws -> (record: Worktree, path: URL) {
+  ) async throws -> (record: Worktree, checkout: URL) {
     let branch = "old"
-    let path = try await coordinator.createThenRunPostCreateHook(
+    let checkout = try await coordinator.createThenRunPostCreateHook(
       branch: branch,
       in: project,
       settings: worktreeSettings,
     )
     if let reason {
       _ = try await runner.run(
-        ["worktree", "lock", "--reason", reason, path.path],
-        in: project.path,
+        ["worktree", "lock", "--reason", reason, checkout.path],
+        in: project.folder,
       )
     }
     let record = try await worktree(onBranch: branch)
-    try FileManager.default.removeItem(at: path)
-    return (record, path)
+    try FileManager.default.removeItem(at: checkout)
+    return (record, checkout)
   }
 
   func defaultBranch() async throws -> DefaultBranch {
@@ -130,7 +130,7 @@ struct RepositoryFixture {
   }
 
   func branches() async throws -> [String] {
-    try await TestRepository.branches(in: project.path, using: runner)
+    try await TestRepository.branches(in: project.folder, using: runner)
   }
 
   func worktree(onBranch branch: String, in project: Project? = nil) async throws -> Worktree {

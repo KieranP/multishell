@@ -11,7 +11,7 @@ extension ReportListener {
   func linesUpToABarrier() async throws -> [String] {
     let barrier = try await HelperBinary.run(
       ["state", "done", "--agent", "opencode"],
-      environment: ["MULTISHELL_SOCKET": path.path],
+      environment: ["MULTISHELL_SOCKET": socket.path],
     )
     #expect(barrier.succeeded, "\(barrier.standardError)")
     let barrierArrived = { [recorder] in

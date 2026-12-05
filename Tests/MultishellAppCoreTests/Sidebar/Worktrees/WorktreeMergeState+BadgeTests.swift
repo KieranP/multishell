@@ -31,19 +31,19 @@ struct WorktreeMergeStateBadgeTests {
     dirty.changedFiles = 1
     #expect(!merged.showsBadge(with: dirty))
 
-    var untracked = WorktreeStatus()
-    untracked.untracked = 1
-    untracked.changedFiles = 1
-    #expect(!merged.showsBadge(with: untracked))
+    var onlyUntracked = WorktreeStatus()
+    onlyUntracked.untracked = 1
+    onlyUntracked.changedFiles = 1
+    #expect(!merged.showsBadge(with: onlyUntracked))
 
-    var ahead = WorktreeStatus()
-    ahead.upstream = "origin/feature"
-    ahead.ahead = 1
-    #expect(!merged.showsBadge(with: ahead), "commits the remote has not got")
+    var onlyAhead = WorktreeStatus()
+    onlyAhead.upstream = "origin/feature"
+    onlyAhead.ahead = 1
+    #expect(!merged.showsBadge(with: onlyAhead), "commits the remote has not got")
 
-    var behind = WorktreeStatus()
-    behind.behind = 3
-    #expect(merged.showsBadge(with: behind), "behind loses nothing on removal")
+    var onlyBehind = WorktreeStatus()
+    onlyBehind.behind = 3
+    #expect(merged.showsBadge(with: onlyBehind), "behind loses nothing on removal")
 
     #expect(!WorktreeMergeState.unmerged.showsBadge(with: WorktreeStatus()))
     #expect(!WorktreeMergeState.unknown.showsBadge(with: nil), "nothing asked yet")

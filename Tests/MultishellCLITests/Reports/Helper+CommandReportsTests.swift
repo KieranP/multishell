@@ -12,11 +12,11 @@ struct HelperCommandReportsTests {
   @Test func commandStartedAndFinishedMapToRunningDoneAndFailed() async throws {
     let listener = try ReportListener()
     defer { listener.stop() }
-    let path = listener.path
+    let socket = listener.socket
     let recorder = listener.recorder
     let session = UUID()
     let environment = [
-      "MULTISHELL_SOCKET": path.path, "MULTISHELL_PANE_ID": session.uuidString,
+      "MULTISHELL_SOCKET": socket.path, "MULTISHELL_PANE_ID": session.uuidString,
       "MULTISHELL_WORKTREE_PATH": "/w/repo",
     ]
 
@@ -69,7 +69,7 @@ struct HelperCommandReportsTests {
     let listener = try ReportListener()
     defer { listener.stop() }
     let environment = [
-      "MULTISHELL_SOCKET": listener.path.path, "MULTISHELL_PANE_ID": UUID().uuidString,
+      "MULTISHELL_SOCKET": listener.socket.path, "MULTISHELL_PANE_ID": UUID().uuidString,
     ]
 
     for line in [

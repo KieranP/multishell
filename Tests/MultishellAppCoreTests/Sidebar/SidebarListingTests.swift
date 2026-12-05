@@ -9,20 +9,20 @@ import Testing
 struct SidebarListingTests {
   private var workspace: Workspace {
     var sample = Workspace()
-    let web = Project(path: URL(fileURLWithPath: "/w/acme-web"))
-    let api = Project(path: URL(fileURLWithPath: "/w/acme-api"))
+    let web = Project(folder: URL(fileURLWithPath: "/w/acme-web"))
+    let api = Project(folder: URL(fileURLWithPath: "/w/acme-api"))
     sample.projects = [web, api]
     sample.worktrees = [
-      Worktree(path: web.path, projectID: web.id, head: "a", branch: "main", isPrimary: true),
+      Worktree(folder: web.folder, projectID: web.id, head: "a", branch: "main", isPrimary: true),
       Worktree(
-        path: URL(fileURLWithPath: "/w/t/checkout"),
+        folder: URL(fileURLWithPath: "/w/t/checkout"),
         projectID: web.id,
         head: "b",
         branch: "feat/checkout",
       ),
-      Worktree(path: api.path, projectID: api.id, head: "c", branch: "main", isPrimary: true),
+      Worktree(folder: api.folder, projectID: api.id, head: "c", branch: "main", isPrimary: true),
       Worktree(
-        path: URL(fileURLWithPath: "/w/t/limits"),
+        folder: URL(fileURLWithPath: "/w/t/limits"),
         projectID: api.id,
         head: "d",
         branch: "kieran/rate-limits",

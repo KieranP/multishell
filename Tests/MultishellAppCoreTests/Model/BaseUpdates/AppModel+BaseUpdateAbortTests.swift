@@ -40,7 +40,7 @@ struct AppModelBaseUpdateAbortTests {
     #expect(detached.branch == nil)
     await harness.model.requestUpdateAbort(of: detached, method: .rebase)
     let question = try #require(harness.model.pendingUpdateAbort)
-    _ = try await harness.git.run(["rebase", "--abort"], in: feature.path)
+    _ = try await harness.git.run(["rebase", "--abort"], in: feature.folder)
 
     await harness.model.answerUpdateAbort(question, confirmed: true)?.value
 
@@ -57,8 +57,8 @@ struct AppModelBaseUpdateAbortTests {
     let detached = try #require(harness.model.workspace.worktree(feature.id))
     await harness.model.requestUpdateAbort(of: detached, method: .rebase)
     let question = try #require(harness.model.pendingUpdateAbort)
-    _ = try await harness.git.run(["rebase", "--abort"], in: feature.path)
-    _ = try? await harness.git.run(["merge", "--no-edit", "origin/main"], in: feature.path)
+    _ = try await harness.git.run(["rebase", "--abort"], in: feature.folder)
+    _ = try? await harness.git.run(["merge", "--no-edit", "origin/main"], in: feature.folder)
 
     await harness.model.answerUpdateAbort(question, confirmed: true)?.value
 
@@ -75,9 +75,9 @@ struct AppModelBaseUpdateAbortTests {
     let detached = try #require(harness.model.workspace.worktree(feature.id))
     await harness.model.requestUpdateAbort(of: detached, method: .rebase)
     let question = try #require(harness.model.pendingUpdateAbort)
-    _ = try await harness.git.run(["rebase", "--abort"], in: feature.path)
+    _ = try await harness.git.run(["rebase", "--abort"], in: feature.folder)
     try await harness.commitFile("more.txt", in: feature)
-    _ = try? await harness.git.run(["rebase", "origin/main"], in: feature.path)
+    _ = try? await harness.git.run(["rebase", "origin/main"], in: feature.folder)
 
     await harness.model.answerUpdateAbort(question, confirmed: true)?.value
 

@@ -9,11 +9,11 @@ extension AppModelControlWorktreesTests {
   private func onOtherWork(_ harness: GitHarness) async throws {
     _ = try await harness.git.run(
       ["checkout", "-q", "-b", "upgrade-deps"],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
     _ = try await harness.git.run(
       ["commit", "-q", "--allow-empty", "-m", "deps"],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
   }
 
@@ -53,7 +53,7 @@ extension AppModelControlWorktreesTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     try await onOtherWork(harness)
-    _ = try await harness.git.run(["checkout", "-q", "main"], in: harness.project.path)
+    _ = try await harness.git.run(["checkout", "-q", "main"], in: harness.project.folder)
     let order = NewWorktreeOrder(
       branch: "upgrade-deps",
       project: .id(ControlID.project(harness.project.id)),

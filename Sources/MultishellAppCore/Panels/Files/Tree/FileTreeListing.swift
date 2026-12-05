@@ -80,12 +80,14 @@ struct FileTreeListing: Sendable {
       files.filter { $0.hasSuffix("/") }.map { String($0.dropLast()) }
     )
     let ignored = Self.ignoredFilesAndFolders(sources)
-    let paths = files.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
-    filePaths = (paths + ignored.files).sorted()
+    let listedByGit = files.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
+    // A file untracked into an ignored folder is both a change and on disk there.
+    let paths = Array(Set(listedByGit).union(ignored.files))
+    filePaths = paths.sorted()
     foldedFilePaths = filePaths.map(\.foldedForMatching)
     ignoredFiles = Set(ignored.files)
     roots = FileTree.build(
-      paths + ignored.files + ignored.folders,
+      paths + ignored.folders,
       folders: repositories.union(ignored.folders),
       repositories: repositories,
       ignored: Set(ignored.files + ignored.folders),

@@ -12,7 +12,7 @@ extension WorktreeCoordinatorBranchesTests {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     try await fixture.addOrigin()
-    let repository = fixture.project.path
+    let repository = fixture.project.folder
     _ = try await fixture.runner.run(["push", "-q", "origin", "main:feat"], in: repository)
     _ = try await fixture.runner.run(
       ["branch", "-q", "--track", "feat", "origin/main"],
@@ -35,7 +35,7 @@ extension WorktreeCoordinatorBranchesTests {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     try await fixture.addOrigin()
-    let repository = fixture.project.path
+    let repository = fixture.project.folder
     _ = try await fixture.runner.run(["push", "-q", "origin", "main:feat"], in: repository)
     _ = try await fixture.runner.run(
       ["branch", "-q", "--no-track", "feat", "main"],
@@ -57,7 +57,7 @@ extension WorktreeCoordinatorBranchesTests {
     try await fixture.commitOnBranch("feat", file: "feat.txt", content: "a\n")
     _ = try await fixture.runner.run(
       ["push", "-q", "-u", "origin", "feat:feat"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
 
     let scan = try #require(
@@ -73,7 +73,7 @@ extension WorktreeCoordinatorBranchesTests {
     defer { fixture.tearDown() }
     try await fixture.addOrigin()
     try await fixture.commitOnBranch("feat", file: "feat.txt", content: "a\n")
-    let repository = fixture.project.path
+    let repository = fixture.project.folder
     _ = try await fixture.runner.run(["push", "-q", "-u", "origin", "feat:feat"], in: repository)
     try await fixture.addFork()
     _ = try await fixture.runner.run(["push", "-q", "fork", "feat"], in: repository)

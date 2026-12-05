@@ -94,10 +94,10 @@ enum GeminiSettings {
     return rules.trusts(directory)
   }
 
-  /// Gemini reads its settings with comments allowed.
+  /// Gemini reads its settings with comments allowed, a key named twice taking its last value.
   private static func read(_ file: URL) -> [String: Any]? {
     guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
-    return try? JSONSerialization.jsonObject(with: Data(text.withoutJSONComments.utf8))
-      as? [String: Any]
+    let json = text.withoutJSONComments.keepingLastOfRepeatedKeys
+    return try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
   }
 }

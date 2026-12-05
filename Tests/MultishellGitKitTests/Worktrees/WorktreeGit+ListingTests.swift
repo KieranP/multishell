@@ -13,7 +13,7 @@ struct WorktreeGitListingTests {
   @Test func anEmptyWorktreeListIsAnErrorNotAResult() async throws {
     let fake = try FakeGit.make("exit 0")
     defer { fake.tearDown() }
-    let project = Project(path: fake.directory)
+    let project = Project(folder: fake.directory)
 
     await #expect(throws: ProcessFailure.self) {
       try await WorktreeGit(runner: fake.runner).list(project)
@@ -27,7 +27,7 @@ struct WorktreeGitListingTests {
     )
     defer { fake.tearDown() }
 
-    let listed = try await WorktreeGit(runner: fake.runner).list(Project(path: fake.directory))
+    let listed = try await WorktreeGit(runner: fake.runner).list(Project(folder: fake.directory))
 
     #expect(listed.map(\.branch) == ["main"])
   }
@@ -44,7 +44,7 @@ struct WorktreeGitListingTests {
     try FileManager.default.removeItem(at: inner.appendingPathComponent(".git"))
 
     await #expect(throws: (any Error).self) {
-      try await fixture.git.list(Project(path: inner))
+      try await fixture.git.list(Project(folder: inner))
     }
   }
 
@@ -53,7 +53,7 @@ struct WorktreeGitListingTests {
   {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let inner = fixture.project.path.appendingPathComponent("inner", isDirectory: true)
+    let inner = fixture.project.folder.appendingPathComponent("inner", isDirectory: true)
     try await TestRepository.initialise(at: inner, withFirstCommit: true)
     let linked = fixture.root.appendingPathComponent("inner-side", isDirectory: true)
     try await TestRepository.addWorktree(
@@ -64,7 +64,7 @@ struct WorktreeGitListingTests {
     )
     try FileManager.default.removeItem(at: inner.appendingPathComponent(".git"))
 
-    #expect(await fixture.git.listsWorktree(at: linked, in: Project(path: inner)) == nil)
+    #expect(await fixture.git.listsWorktree(at: linked, in: Project(folder: inner)) == nil)
   }
 
   /// git records no creation date, so this is the birth time of the directory that
@@ -102,15 +102,15 @@ struct WorktreeGitListingTests {
     try await TestRepository.addWorktree(
       onNewBranch: "odd",
       at: odd,
-      in: fixture.project.path,
+      in: fixture.project.folder,
       using: fixture.runner,
     )
 
     let worktrees = try await fixture.git.list(fixture.project)
 
-    #expect(worktrees.count == 2, "got \(worktrees.map(\.path.path))")
+    #expect(worktrees.count == 2, "got \(worktrees.map(\.folder.path))")
     let listed = worktrees.first { !$0.isPrimary }
-    #expect(listed?.path.lastPathComponent == "my\nrepo")
+    #expect(listed?.folder.lastPathComponent == "my\nrepo")
     #expect(listed?.branch == "odd")
   }
 
@@ -122,16 +122,16 @@ struct WorktreeGitListingTests {
       in: fixture.project,
       settings: fixture.worktreeSettings,
     )
-    let subdirectory = fixture.project.path.appendingPathComponent("Sources", isDirectory: true)
+    let subdirectory = fixture.project.folder.appendingPathComponent("Sources", isDirectory: true)
     try FileManager.default.createDirectory(at: subdirectory, withIntermediateDirectories: true)
 
     func root(_ url: URL) async throws -> String {
       try await fixture.git.mainWorktreePath(containing: url).resolvingSymlinksInPath()
         .path
     }
-    let main = fixture.project.path.resolvingSymlinksInPath().path
+    let main = fixture.project.folder.resolvingSymlinksInPath().path
 
-    #expect(try await root(fixture.project.path) == main)
+    #expect(try await root(fixture.project.folder) == main)
     #expect(try await root(subdirectory) == main)
     #expect(try await root(linked) == main, "a linked worktree is the same project")
   }
@@ -148,10 +148,10 @@ struct WorktreeGitListingTests {
     )
 
     let main = try await fixture.git.mainWorktreePath(containing: checkout)
-    let listed = try await fixture.git.list(Project(path: checkout))
+    let listed = try await fixture.git.list(Project(folder: checkout))
 
     #expect(main.comparablePath == checkout.comparablePath)
-    #expect(listed.map(\.path.comparablePath) == [checkout.comparablePath])
+    #expect(listed.map(\.folder.comparablePath) == [checkout.comparablePath])
   }
 
   @Test func aSubmodulesCheckoutIsItsOwnMainWorktree() async throws {
@@ -161,15 +161,15 @@ struct WorktreeGitListingTests {
     try await TestRepository.initialise(at: upstream, withFirstCommit: true)
     _ = try await fixture.runner.run(
       ["-c", "protocol.file.allow=always", "submodule", "add", "-q", upstream.path, "sub"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
-    let submodule = fixture.project.path.appendingPathComponent("sub", isDirectory: true)
+    let submodule = fixture.project.folder.appendingPathComponent("sub", isDirectory: true)
 
     let main = try await fixture.git.mainWorktreePath(containing: submodule)
-    let listed = try await fixture.git.list(Project(path: submodule))
+    let listed = try await fixture.git.list(Project(folder: submodule))
 
     #expect(main.comparablePath == submodule.comparablePath)
-    #expect(listed.map(\.path.comparablePath) == [submodule.comparablePath])
+    #expect(listed.map(\.folder.comparablePath) == [submodule.comparablePath])
   }
 
   @Test func aDirectoryOutsideAnyRepositoryIsAnError() async throws {

@@ -17,7 +17,7 @@ extension AppModelWorktreeRemovalTests {
 
     #expect(harness.model.presentedError == nil)
     #expect(harness.worktree(onBranch: "stuck") == nil)
-    #expect(!FileManager.default.fileExists(atPath: worktree.path.path), "deleted outright")
+    #expect(!FileManager.default.fileExists(atPath: worktree.folder.path), "deleted outright")
     #expect(harness.platform.logged.count == 1, "the fallback leaves a line in the log")
   }
 
@@ -35,7 +35,7 @@ extension AppModelWorktreeRemovalTests {
       harness.platform.trashCallsOnMainThread == [false],
       "the Trash was asked off the main thread",
     )
-    #expect(!FileManager.default.fileExists(atPath: worktree.path.path))
+    #expect(!FileManager.default.fileExists(atPath: worktree.folder.path))
   }
 
   @Test func aDirectoryThatCanBeNeitherTrashedNorDeletedKeepsTheWorktree() async throws {
@@ -44,7 +44,7 @@ extension AppModelWorktreeRemovalTests {
     let worktree = try await harness.createWorktree(onBranch: "pinned")
     harness.platform.trash = nil
     // A read-only parent refuses the unlink of its entries.
-    let container = worktree.path.deletingLastPathComponent()
+    let container = worktree.folder.deletingLastPathComponent()
     try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: container.path)
     defer {
       try? FileManager.default.setAttributes(
@@ -59,7 +59,7 @@ extension AppModelWorktreeRemovalTests {
     #expect(alert.title.hasPrefix("Worktree not removed: the directory could not be moved"))
     #expect(alert.retry == nil)
     #expect(harness.worktree(onBranch: "pinned") != nil && harness.model.worktreeOperations.isEmpty)
-    #expect(FileManager.default.fileExists(atPath: worktree.path.path))
+    #expect(FileManager.default.fileExists(atPath: worktree.folder.path))
     #expect(harness.model.liveTerminalCount == 1, "the shell is still there")
   }
 }

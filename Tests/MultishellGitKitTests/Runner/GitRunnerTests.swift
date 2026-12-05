@@ -14,7 +14,7 @@ struct GitRunnerTests {
   @Test func aRunnersConfigurationBeatsTheRepositorysOwn() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let repository = fixture.project.path
+    let repository = fixture.project.folder
     let git = try TestGit.runner(configuration: ["user.name": "From the runner"])
 
     try await TestRepository.commit(
@@ -41,10 +41,10 @@ struct GitRunnerTests {
 
     let asked = try await git.run(
       ["config", "--get", "ms.test"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
       configuration: ["ms.test": "call"],
     )
-    let after = try await git.run(["config", "--get", "ms.test"], in: fixture.project.path)
+    let after = try await git.run(["config", "--get", "ms.test"], in: fixture.project.folder)
 
     #expect(asked.trimmingCharacters(in: .whitespacesAndNewlines) == "call")
     #expect(after.trimmingCharacters(in: .whitespacesAndNewlines) == "runner")
@@ -63,12 +63,12 @@ struct GitRunnerTests {
 
     let forced = try await git.run(
       ["config", "--get", "log.showSignature"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
       configuration: ["ms.test": "call"],
     )
     let helped = try await git.run(
       ["helped"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
       configuration: ["ms.test": "call"],
     )
 
@@ -84,7 +84,7 @@ struct GitRunnerTests {
     let git = try GitRunner()
 
     func value(_ key: String) async throws -> String {
-      try await git.run(["config", "--get", key], in: fixture.project.path)
+      try await git.run(["config", "--get", key], in: fixture.project.folder)
         .trimmingCharacters(in: .whitespacesAndNewlines)
     }
     #expect(try await value("log.showSignature") == "false")
@@ -93,7 +93,7 @@ struct GitRunnerTests {
     let asked = try GitRunner(configuration: ["log.showSignature": "true"])
     let overridden = try await asked.run(
       ["config", "--get", "log.showSignature"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
     #expect(
       overridden.trimmingCharacters(in: .whitespacesAndNewlines) == "true",
@@ -119,12 +119,12 @@ struct GitRunnerTests {
       searchPath: bin.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? ""),
       configuration: ["alias.helped": "!ms-test-helper"],
     )
-    let output = try await git.run(["helped"], in: fixture.project.path)
+    let output = try await git.run(["helped"], in: fixture.project.folder)
     #expect(output.contains("found the helper"))
 
     let blind = try TestGit.runner(configuration: ["alias.helped": "!ms-test-helper"])
     await #expect(throws: (any Error).self) {
-      try await blind.run(["helped"], in: fixture.project.path)
+      try await blind.run(["helped"], in: fixture.project.folder)
     }
   }
 
@@ -135,7 +135,7 @@ struct GitRunnerTests {
     defer { fixture.tearDown() }
     _ = try await fixture.runner.run(
       ["config", "status.showUntrackedFiles", "no"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
     try fixture.write("wip\n", to: "scratch.txt")
 
@@ -209,7 +209,7 @@ struct GitRunnerTests {
 
     let probe = try await git.run(
       ["config", "--global", "--get", "ms.probe"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
 
     #expect(probe.trimmingCharacters(in: .whitespacesAndNewlines) == "from the login shell")
@@ -225,13 +225,13 @@ struct GitRunnerTests {
       "GIT_INDEX_FILE": elsewhere.appendingPathComponent("index").path,
     ])
 
-    let top = try await git.run(["rev-parse", "--show-toplevel"], in: fixture.project.path)
-    let tracked = try await git.run(["ls-files"], in: fixture.project.path)
+    let top = try await git.run(["rev-parse", "--show-toplevel"], in: fixture.project.folder)
+    let tracked = try await git.run(["ls-files"], in: fixture.project.folder)
 
     #expect(
       URL(fileURLWithPath: top.trimmingCharacters(in: .whitespacesAndNewlines))
         .resolvingSymlinksInPath()
-        == fixture.project.path.resolvingSymlinksInPath()
+        == fixture.project.folder.resolvingSymlinksInPath()
     )
     #expect(!tracked.isEmpty)
   }

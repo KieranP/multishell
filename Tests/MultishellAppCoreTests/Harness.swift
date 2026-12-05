@@ -36,14 +36,14 @@ final class Harness {
     self.stateFile = stateFile ?? root.appendingPathComponent("state.json")
     store = WorkspaceStore(file: StateFile(fileURL: self.stateFile))
     let added = store.addProject(at: root)  // exists on disk, so `select` accepts it
-    main = Worktree(path: root, projectID: added.id, head: "a", branch: "main", isPrimary: true)
+    main = Worktree(folder: root, projectID: added.id, head: "a", branch: "main", isPrimary: true)
     feature = Worktree(
-      path: root.appendingPathComponent("feature"),
+      folder: root.appendingPathComponent("feature"),
       projectID: added.id,
       head: "b",
       branch: "feature",
     )
-    try? FileManager.default.createDirectory(at: feature.path, withIntermediateDirectories: true)
+    try? FileManager.default.createDirectory(at: feature.folder, withIntermediateDirectories: true)
     store.replaceWorktrees([main, feature], forProject: added.id)
     if savedSelection { store.selectWorktree(main.id) }
 

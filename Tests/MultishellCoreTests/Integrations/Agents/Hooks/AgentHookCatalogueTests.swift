@@ -26,4 +26,12 @@ struct AgentHookCatalogueTests {
     #expect(claude.file(in: [:]) == claude.file)
     #expect(AgentHookCatalogue.codex.file(in: configured) == AgentHookCatalogue.codex.file)
   }
+
+  @Test func geminisHooksGoUnderTheHomeItsVariableNames() {
+    let gemini = AgentHookCatalogue.gemini
+    let configured = ["GEMINI_CLI_HOME": "/Users/me/gemini-home"]
+    #expect(gemini.file(in: configured).path == "/Users/me/gemini-home/.gemini/settings.json")
+    #expect(gemini.file(in: ["GEMINI_CLI_HOME": ""]) == gemini.file)
+    #expect(gemini.file(in: [:]) == gemini.file)
+  }
 }

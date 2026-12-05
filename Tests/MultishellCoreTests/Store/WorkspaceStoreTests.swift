@@ -42,6 +42,12 @@ struct WorkspaceStoreTests {
     #expect(store.workspace.customWorktreeNames.isEmpty)
   }
 
+  @Test func aNamePastedWithLineBreaksIsStoredOnOneLine() {
+    let (store, _, worktree) = demoStore()
+    store.setCustomName("fix\nthe\r\nbug\u{2028}now", forWorktree: worktree.id)
+    #expect(store.workspace.customName(of: worktree.id) == "fix the bug now")
+  }
+
   @Test func namingAWorktreeThatIsGoneIsIgnored() {
     let (store, _, _) = demoStore()
     store.setCustomName("Ghost", forWorktree: "/repos/vanished")
@@ -76,7 +82,7 @@ struct WorkspaceStoreTests {
     let (store, _, worktree) = demoStore()
     let tab = store.openTab(in: worktree.id)!
     let session = store.workspace.session(tab.focusedSessionID)
-    #expect(session?.workingDirectory == worktree.path)
+    #expect(session?.workingDirectory == worktree.folder)
   }
 
   @Test func openingATabInAnUnknownWorktreeFails() {

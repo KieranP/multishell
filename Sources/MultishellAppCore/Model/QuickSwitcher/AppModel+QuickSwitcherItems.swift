@@ -16,7 +16,7 @@ extension AppModel {
           isMissing: missingProjects.contains(project.id),
         ),
         title: project.name,
-        location: project.path.path.abbreviatingHomeDirectory(),
+        location: project.folder.path.abbreviatingHomeDirectory(),
       )
     }
   }
@@ -161,7 +161,7 @@ extension AppModel {
       return (tabsByWorktree[worktree.id] ?? []).flatMap { tab -> [QuickSwitcherItem] in
         switch tab {
         case .terminal(let tab):
-          tab.sessionIDs.enumerated().compactMap { offset, id in
+          tab.root.sessionIDsInReadingOrder.enumerated().compactMap { offset, id in
             guard let session = sessions[id] else { return nil }
             let agentID = agents.agentID(of: session)
             guard !agentsOnly || agentID != nil else { return nil }

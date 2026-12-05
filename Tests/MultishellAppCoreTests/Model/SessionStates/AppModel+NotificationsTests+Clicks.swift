@@ -17,7 +17,7 @@ extension AppModelNotificationsTests {
     harness.model.select(harness.main)
     let selected = harness.model.workspace.selectedWorktreeID
 
-    try FileManager.default.removeItem(at: harness.feature.path)
+    try FileManager.default.removeItem(at: harness.feature.folder)
     harness.model.revealNotificationSubject(.session(first.focusedSessionID))
 
     #expect(

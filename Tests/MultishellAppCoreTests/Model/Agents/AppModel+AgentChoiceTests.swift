@@ -33,6 +33,25 @@ struct AppModelAgentChoiceTests {
     #expect(!harness.model.usesCustomAgent)
   }
 
+  @Test func aProjectRunningTheCustomCommandOffersNoFlagsOverride() {
+    let harness = Harness()
+    harness.model.setPreferredAgent(AgentCatalogue.customID)
+    #expect(!harness.model.takesAgentFlags(in: harness.project))
+
+    harness.model.setSettings(
+      ProjectSettings(preferredAgentID: AgentCatalogue.claudeID),
+      for: harness.project,
+    )
+    #expect(harness.model.takesAgentFlags(in: harness.project))
+
+    harness.model.setPreferredAgent(AgentCatalogue.claudeID)
+    harness.model.setSettings(
+      ProjectSettings(preferredAgentID: AgentCatalogue.customID),
+      for: harness.project,
+    )
+    #expect(!harness.model.takesAgentFlags(in: harness.project))
+  }
+
   @Test func theGlobalAgentIsNoneUntilOneIsChosen() {
     let harness = Harness()
     #expect(harness.model.globalAgentID == AgentCatalogue.noneID)

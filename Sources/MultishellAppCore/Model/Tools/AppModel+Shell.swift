@@ -46,13 +46,4 @@ extension AppModel {
     effectiveProject(of: worktree).flatMap(workspace.effectiveShellPath)
       ?? ShellChoice.loginShellPath()
   }
-
-  /// What the Global column calls a stored shell.
-  func shellDisplayName(_ id: String?) -> String {
-    ShellChoice.displayName(
-      id,
-      customPath: workspace.customShellPath,
-      loginShell: shellDetection.loginShell,
-    )
-  }
 }

@@ -14,8 +14,8 @@ struct ProjectGeneralPage: View {
       SettingsGroup {
         LabeledContent(t("project.repository")) {
           HStack {
-            PathText(project.path.path)
-            SettingsSymbolButton.reveal { model.revealInFileBrowser(project.path) }
+            PathText(project.folder.path)
+            SettingsSymbolButton.reveal { model.revealInFileBrowser(project.folder) }
           }
         }
         LabeledContent(t("project.worktrees-label")) {

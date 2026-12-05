@@ -159,7 +159,7 @@ struct AppModelServicePagesTests {
       changed.raise()
     }
 
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
 
     #expect(changed.isRaised)
@@ -216,7 +216,7 @@ struct AppModelServicePagesTests {
     try harness.writeCIConfiguration()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
     await harness.model.refreshServices(ofProject: harness.project.id)
 
@@ -240,7 +240,10 @@ struct AppModelServicePagesTests {
       headBranch: "feat",
       headCommit: try await harness.tip(of: feat),
     )
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "after"], in: feat.path)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "after"],
+      in: feat.folder,
+    )
     host.answer(.success([merged]))
     await harness.model.refreshBranchScan(of: harness.project)
     await harness.model.refreshServices(ofProject: harness.project.id)
@@ -258,7 +261,7 @@ struct AppModelServicePagesTests {
     let directory = harness.root.appendingPathComponent("detached", isDirectory: true)
     _ = try await harness.git.run(
       ["worktree", "add", "-q", "--detach", directory.path],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
     await harness.model.refreshWorktrees(of: harness.project)
     let detached = try #require(
@@ -285,7 +288,7 @@ struct AppModelServicePagesTests {
     let directory = harness.root.appendingPathComponent("detached", isDirectory: true)
     _ = try await harness.git.run(
       ["worktree", "add", "-q", "--detach", directory.path],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
     await harness.model.refreshWorktrees(of: harness.project)
     let detached = try #require(

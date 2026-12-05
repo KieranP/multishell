@@ -446,7 +446,7 @@ struct AppModelReviewComposerTests {
       in: tab.id,
     )
     harness.model.noteReviewDraft("Typed.", in: tab.id)
-    try FileManager.default.removeItem(at: main.path.appending(path: "README.md"))
+    try FileManager.default.removeItem(at: main.folder.appending(path: "README.md"))
     harness.model.noteFileTabChanged(tab.id)
     try await waitUntil { harness.model.fileTabReadings[tab.id]?.isFileGone == true }
     let keptRows = Self.rows(of: tab, in: harness)

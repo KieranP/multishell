@@ -23,7 +23,10 @@ struct AppModelBranchScansTests {
     await harness.model.refreshBranchScans()
     #expect(harness.model.mergeState(of: feat) == .unmerged, "a worktree just made is not merged")
 
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "work"], in: feat.path)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "work"],
+      in: feat.folder,
+    )
     await harness.model.refreshBranchScans()
     #expect(harness.model.mergeState(of: feat) == .unmerged)
     #expect(
@@ -33,7 +36,7 @@ struct AppModelBranchScansTests {
 
     _ = try await harness.git.run(
       ["merge", "-q", "--no-ff", "-m", "merge", "feat"],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
     await harness.model.refreshBranchScans()
 
@@ -66,7 +69,7 @@ struct AppModelBranchScansTests {
     for tree in trees {
       _ = try await harness.git.run(
         ["commit", "-q", "--allow-empty", "-m", "work"],
-        in: tree.path,
+        in: tree.folder,
       )
     }
     await harness.model.refreshBranchScans()
@@ -76,7 +79,7 @@ struct AppModelBranchScansTests {
     for tree in trees {
       _ = try await harness.git.run(
         ["merge", "-q", "--no-ff", "-m", "merge", tree.name],
-        in: harness.project.path,
+        in: harness.project.folder,
       )
     }
     let mergedCount = { trees.filter { harness.model.mergeState(of: $0) != .unmerged }.count }
@@ -94,10 +97,13 @@ struct AppModelBranchScansTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "work"], in: feat.path)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "work"],
+      in: feat.folder,
+    )
     _ = try await harness.git.run(
       ["merge", "-q", "--no-ff", "-m", "merge", "feat"],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
     await harness.model.refreshBranchScans()
     #expect(harness.model.mergeState(of: feat) == .merged(.ancestor, into: "main"))
@@ -274,7 +280,7 @@ struct AppModelBranchScansTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     try "".write(
-      to: harness.project.path.appendingPathComponent(".slow"),
+      to: harness.project.folder.appendingPathComponent(".slow"),
       atomically: true,
       encoding: .utf8,
     )
@@ -347,7 +353,7 @@ struct AppModelBranchScansTests {
   @Test func aBadgeFromAGoneUpstreamGoesWhenAPushPutsTheUpstreamBack() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
-    let path = harness.project.path
+    let path = harness.project.folder
     try await harness.addOrigin()
 
     let feat = try await harness.createWorktree(onBranch: "feat")
@@ -356,16 +362,16 @@ struct AppModelBranchScansTests {
     try await TestRepository.commit(
       "work",
       files: ["feat.txt": "a\n"],
-      in: feat.path,
+      in: feat.folder,
       using: harness.git,
     )
     try await TestRepository.commit(
       "more work",
       files: ["feat-too.txt": "b\n"],
-      in: feat.path,
+      in: feat.folder,
       using: harness.git,
     )
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     // One commit of the branch's whole tree; two mirroring its own would be a
     // cherry-pick, which `git cherry` answers for first.
     try await TestRepository.squashMergeOnTheRemote(
@@ -378,7 +384,7 @@ struct AppModelBranchScansTests {
     await harness.model.refreshBranchScans()
     #expect(harness.model.mergeState(of: feat) == .merged(.upstreamGone, into: "origin/main"))
 
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScans()
 
     #expect(harness.model.mergeState(of: feat) == .unmerged, "the sign it was badged on is gone")
@@ -403,7 +409,10 @@ struct AppModelBranchScansTests {
     let (host, _) = harness.connectServices()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "work"], in: feat.path)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "work"],
+      in: feat.folder,
+    )
     try await harness.pushToGitHubOrigin(feat)
     let tip = try await harness.tip(of: feat)
     host.answer(
@@ -423,7 +432,7 @@ struct AppModelBranchScansTests {
     defer { harness.tearDown() }
     harness.connectServices()
     try await harness.addOrigin()
-    let project = harness.project.path
+    let project = harness.project.folder
     _ = try await harness.git.run(
       ["push", "-q", "origin", "HEAD:refs/heads/release"],
       in: project,
@@ -437,7 +446,7 @@ struct AppModelBranchScansTests {
       .worktreePath(forBranch: "side", in: harness.project)
     _ = try await harness.git.run(["worktree", "add", "-q", sidePath.path, "side"], in: project)
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     await harness.model.refreshWorktrees(of: harness.project)
     let slow = harness.root.appendingPathComponent("reflog-slow")
     let started = harness.root.appendingPathComponent("reflog-started")
@@ -457,13 +466,50 @@ struct AppModelBranchScansTests {
     )
 
     try FileManager.default.removeItem(at: slow)
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "more"], in: feat.path)
-    _ = try await harness.git.run(["push", "-q", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "more"],
+      in: feat.folder,
+    )
+    _ = try await harness.git.run(["push", "-q", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
     try Data().write(to: gate)
     await older.value
 
     #expect(harness.model.remoteState.upstreams[feat.id]?.tip == (try await harness.tip(of: feat)))
+  }
+
+  @Test func anOlderScanLandingLastLeavesTheNewerOnesMergeVerdict() async throws {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    let feat = try await harness.createWorktree(onBranch: "feat")
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "work"],
+      in: feat.folder,
+    )
+    let slow = harness.root.appendingPathComponent("cherry-slow")
+    let started = harness.root.appendingPathComponent("cherry-started")
+    let gate = harness.root.appendingPathComponent("cherry-gate")
+    try Data().write(to: slow)
+    try harness.wrapGit(
+      in: """
+        case "$*" in *"cherry refs/heads/main"*) [ -e '\(slow.path)' ] && /usr/bin/touch '\(started.path)' && \(harness.holdLine(until: gate)) ;; esac
+        """
+    )
+    let older = Task { await harness.model.refreshBranchScan(of: harness.project) }
+    try await waitUntil { FileManager.default.fileExists(atPath: started.path) }
+    #expect(FileManager.default.fileExists(atPath: started.path), "the older scan reads cherry")
+
+    try FileManager.default.removeItem(at: slow)
+    _ = try await harness.git.run(
+      ["merge", "-q", "--no-ff", "-m", "merge", "feat"],
+      in: harness.project.folder,
+    )
+    await harness.model.refreshBranchScan(of: harness.project)
+    #expect(harness.model.mergeState(of: feat) == .merged(.ancestor, into: "main"))
+    try Data().write(to: gate)
+    await older.value
+
+    #expect(harness.model.mergeState(of: feat) == .merged(.ancestor, into: "main"))
   }
 
   @Test func gitsOwnProofStandsOverAMergedPullRequest() async throws {
@@ -472,12 +518,15 @@ struct AppModelBranchScansTests {
     let (host, _) = harness.connectServices()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "work"], in: feat.path)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "work"],
+      in: feat.folder,
+    )
     _ = try await harness.git.run(
       ["merge", "-q", "--no-ff", "-m", "merge", "feat"],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
-    _ = try await harness.git.run(["push", "-q", "origin", "main"], in: harness.project.path)
+    _ = try await harness.git.run(["push", "-q", "origin", "main"], in: harness.project.folder)
     try await harness.pushToGitHubOrigin(feat)
     host.answer(
       .success([

@@ -14,14 +14,23 @@ struct PresentedErrorWorktreeAlertsTests {
     #expect(!branch.message.contains("InvalidBranchName"))
     #expect(!branch.title.isEmpty)
 
-    let main = PresentedError(WorktreeNotRemovable(path: URL(fileURLWithPath: "/w/repo")))
+    let main = PresentedError(WorktreeNotRemovable(checkout: URL(fileURLWithPath: "/w/repo")))
     #expect(main.message.hasPrefix("/w/repo is the repository itself"))
     #expect(!main.message.contains("WorktreeNotRemovable"))
     #expect(!main.title.isEmpty)
   }
 
+  @Test func aNameTakenButForCaseNamesTheBranchThatHoldsIt() {
+    let presented = PresentedError(BranchNameTaken(branch: "Taken", existing: "taken"))
+
+    #expect(
+      presented.message
+        == "A branch named taken already exists. Choose it as an existing branch, or pick another name."
+    )
+  }
+
   @Test func aDirectoryThatIsNotTheWorktreeSaysItWasLeftAlone() {
-    let presented = PresentedError(WorktreePathTaken(path: URL(fileURLWithPath: "/w/feature")))
+    let presented = PresentedError(WorktreePathTaken(checkout: URL(fileURLWithPath: "/w/feature")))
 
     #expect(presented.title == "Worktree not removed: something else is at its path")
     #expect(presented.message.contains("/w/feature"))
@@ -30,7 +39,7 @@ struct PresentedErrorWorktreeAlertsTests {
 
   @Test func aTrashThatTookNothingSaysSoInTheReadersLanguage() {
     let presented = PresentedError(
-      TrashFailure(path: URL(fileURLWithPath: "/w/feature"), underlying: TrashTookNothing())
+      TrashFailure(checkout: URL(fileURLWithPath: "/w/feature"), underlying: TrashTookNothing())
     )
     #expect(
       presented.title

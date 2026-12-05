@@ -95,6 +95,16 @@ struct AppModelFindTests {
     #expect(harness.engine.searched.suffix(2).map(\.step) == [.find("make"), .nearest])
   }
 
+  @Test func underARemovalPaneTheFindItemsAreOffAsTheirKeysDoNothing() {
+    let harness = Harness()
+    _ = paneWithFindOpen(harness)
+
+    harness.model.worktreeOperations.begin(.removingWorktree, on: harness.main.id)
+
+    #expect(!harness.model.findIsAvailable)
+    #expect(!harness.model.findIsOpenInView)
+  }
+
   /// Clicking into a bar's field moves the store's focus nowhere, so the menu
   /// items would act on another pane's bar while the user types in this one.
   @Test func theMenuActsOnTheBarWhoseFieldHasTheKeyboard() {
@@ -728,7 +738,7 @@ struct AppModelFindTests {
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
     harness.model.select(main)
-    try FakeImage.bytes(width: 2, height: 2).write(to: main.path.appending(path: "logo.png"))
+    try FakeImage.bytes(width: 2, height: 2).write(to: main.folder.appending(path: "logo.png"))
     let (tab, _) = try harness.openFileTab("logo.png")
     harness.model.showFind()
     try #require(harness.model.findBarTargetIDs.contains(tab.id))
@@ -744,7 +754,7 @@ struct AppModelFindTests {
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
     harness.model.select(main)
-    try FakeImage.bytes(width: 2, height: 2).write(to: main.path.appending(path: "logo.png"))
+    try FakeImage.bytes(width: 2, height: 2).write(to: main.folder.appending(path: "logo.png"))
     let (tab, _) = try harness.openFileTab("logo.png")
     _ = harness.model.takeFileTabFocusRequest(tab.id)
     harness.model.showFind()

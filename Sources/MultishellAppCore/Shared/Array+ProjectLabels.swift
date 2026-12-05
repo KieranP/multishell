@@ -14,7 +14,7 @@ extension [Project] {
           let label =
             count[project.name] == 1
             ? project.name
-            : "\(project.name)  (\(project.path.path.abbreviatingHomeDirectory()))"
+            : "\(project.name)  (\(project.folder.path.abbreviatingHomeDirectory()))"
           return (project.id, label)
         }
     )

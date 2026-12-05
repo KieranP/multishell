@@ -46,7 +46,7 @@ public struct WorktreeGit: Sendable {
   /// False for a freshly initialised repository. `HEAD` is unborn there, so
   /// nothing can be branched from it until the first commit.
   public func hasCommits(_ project: Project) async -> Bool {
-    await hasCommits(in: project.path)
+    await hasCommits(in: project.folder)
   }
 
   func hasCommits(in directory: URL) async -> Bool {
@@ -70,12 +70,12 @@ public struct WorktreeGit: Sendable {
   public func commonGitDirectory(_ project: Project) async throws -> URL {
     let output = try await runner.run(
       ["rev-parse", Self.absolutePathsFlag, "--git-common-dir"],
-      in: project.path,
+      in: project.folder,
     )
     guard let common = Self.absolutePaths(in: output).first else {
       throw ProcessFailure.unreportedByGit(
         ["rev-parse", "--git-common-dir"],
-        message: "git named no common directory for \(project.path.path)",
+        message: "git named no common directory for \(project.folder.path)",
       )
     }
     return common

@@ -18,6 +18,7 @@ struct AgentHooksRowTests {
     let rows = AgentHooksRow.rows(
       detection: detection(["claude", "gemini", "nonesuch"]),
       installed: ["codex"],
+      environment: [:],
     )
 
     #expect(rows.map(\.id) == ["claude", "codex", "gemini"], "catalogue order")
@@ -31,6 +32,7 @@ struct AgentHooksRowTests {
     let rows = AgentHooksRow.rows(
       detection: detection(["claude", "codex"]),
       installed: ["claude", "codex"],
+      environment: [:],
       stale: ["codex"],
     )
 
@@ -42,6 +44,7 @@ struct AgentHooksRowTests {
     let rows = AgentHooksRow.rows(
       detection: detection(["claude", "codex", "copilot", "opencode"]),
       installed: [],
+      environment: [:],
     )
     let claude = try #require(rows.first { $0.id == "claude" })
     let codex = try #require(rows.first { $0.id == "codex" })
@@ -65,6 +68,7 @@ struct AgentHooksRowTests {
     let rows = AgentHooksRow.rows(
       detection: detection(["claude", "antigravity", "opencode"]),
       installed: [],
+      environment: [:],
     )
     let waiting = Dictionary(
       uniqueKeysWithValues: rows.map { ($0.id, $0.info.contains("Waiting")) }
@@ -76,6 +80,7 @@ struct AgentHooksRowTests {
     let rows = AgentHooksRow.rows(
       detection: detection(["claude", "codex", "gemini"]),
       installed: ["claude", "codex"],
+      environment: [:],
       stale: ["codex"],
     )
     let current = try #require(rows.first { $0.id == "claude" })
@@ -93,6 +98,7 @@ struct AgentHooksRowTests {
     let rows = AgentHooksRow.rows(
       detection: detection(AgentHookCatalogue.integrations.map(\.id)),
       installed: [],
+      environment: [:],
     )
     #expect(rows.count == AgentHookCatalogue.integrations.count)
     for row in rows { #expect(row.info.count <= 200, "\(row.id) is \(row.info.count) characters") }

@@ -1,6 +1,7 @@
 import Foundation
 import MultishellProcess
 import TestScratch
+import TestSupport
 import Testing
 
 @testable import MultishellCore
@@ -8,6 +9,32 @@ import Testing
 
 @Suite(.serialized)
 struct WorktreeCoordinatorCreationTests {
+  @Test func aCreateBeatenToItsPathByAnotherBranchFailsAndTakesItsBranchBack() async throws {
+    let fixture = try await RepositoryFixture.make()
+    defer { fixture.tearDown() }
+    let real = AnyShellQuoting.quote(TestGit.executable.path)
+    let mark = AnyShellQuoting.quote(fixture.root.appendingPathComponent("rival-added").path)
+    let rivalFirst = try TestGit.runner(
+      wrappingRealGitIn: """
+        if [ "$1" = worktree ] && [ "$2" = add ] && mkdir \(mark) 2>/dev/null; then
+          for word in "$@"; do [ "$previous" = -- ] && target="$word"; previous="$word"; done
+          \(real) worktree add -q -b rival "$target" >/dev/null 2>&1
+        fi
+        """,
+      at: fixture.root.appendingPathComponent("fake-git"),
+    )
+
+    await #expect(throws: (any Error).self) {
+      try await TestGit.coordinator(runner: rivalFirst).createThenRunPostCreateHook(
+        branch: "feat",
+        in: fixture.project,
+        settings: fixture.worktreeSettings,
+      )
+    }
+
+    #expect(try await fixture.branches() == ["main", "rival"])
+  }
+
   @Test func theCreatedWorktreeIsWhereThePlannedPathSaid() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
@@ -31,32 +58,32 @@ struct WorktreeCoordinatorCreationTests {
   @Test func aBaseBranchATagSharesItsNameWithIsStillTheBranch() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let first = try await fixture.head(of: fixture.project.path)
+    let first = try await fixture.head(of: fixture.project.folder)
     try await fixture.commit("second", file: "b.txt", content: "b\n")
-    _ = try await fixture.runner.run(["branch", "release", first], in: fixture.project.path)
-    _ = try await fixture.runner.run(["tag", "release"], in: fixture.project.path)
+    _ = try await fixture.runner.run(["branch", "release", first], in: fixture.project.folder)
+    _ = try await fixture.runner.run(["tag", "release"], in: fixture.project.folder)
 
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "hotfix",
       in: fixture.project,
       settings: fixture.worktreeSettings,
       basedOn: "release",
     )
 
-    #expect(try await fixture.head(of: path) == first)
+    #expect(try await fixture.head(of: checkout) == first)
   }
 
   @Test func withoutABaseTheNewBranchStartsAtHEAD() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
 
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "x",
       in: fixture.project,
       settings: fixture.worktreeSettings,
     )
 
-    #expect(try await fixture.head(of: path) == fixture.head(of: fixture.project.path))
+    #expect(try await fixture.head(of: checkout) == fixture.head(of: fixture.project.folder))
   }
 
   @Test func thePrefixIsAppliedAndNeverDoubled() async throws {
@@ -83,7 +110,7 @@ struct WorktreeCoordinatorCreationTests {
   @Test func thePrefixIsNotAppliedToAnExistingBranch() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    _ = try await fixture.runner.run(["branch", "release"], in: fixture.project.path)
+    _ = try await fixture.runner.run(["branch", "release"], in: fixture.project.folder)
     let settings = WorktreeSettings(worktreeDirectory: "../trees", branchPrefix: "k/")
 
     let planned = fixture.coordinator.plannedPath(
@@ -92,16 +119,19 @@ struct WorktreeCoordinatorCreationTests {
       settings: settings,
       createsBranch: false,
     )
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "release",
       in: fixture.project,
       settings: settings,
       createsBranch: false,
     )
 
-    #expect(path == planned)
-    #expect(path.lastPathComponent == "release", "no k- in the directory either")
-    let onBranch = try await fixture.runner.run(["rev-parse", "--abbrev-ref", "HEAD"], in: path)
+    #expect(checkout == planned)
+    #expect(checkout.lastPathComponent == "release", "no k- in the directory either")
+    let onBranch = try await fixture.runner.run(
+      ["rev-parse", "--abbrev-ref", "HEAD"],
+      in: checkout,
+    )
     #expect(onBranch.trimmingCharacters(in: .whitespacesAndNewlines) == "release")
     #expect(try await fixture.branches() == ["main", "release"], "nothing was created")
   }
@@ -111,14 +141,16 @@ struct WorktreeCoordinatorCreationTests {
     defer { fixture.tearDown() }
     let settings = WorktreeSettings(worktreeDirectory: "../deep/er/trees")
 
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "n",
       in: fixture.project,
       settings: settings,
     )
 
-    #expect(path.path.hasSuffix("/deep/er/trees/n"))
-    #expect(FileManager.default.fileExists(atPath: path.appendingPathComponent("README.md").path))
+    #expect(checkout.path.hasSuffix("/deep/er/trees/n"))
+    #expect(
+      FileManager.default.fileExists(atPath: checkout.appendingPathComponent("README.md").path)
+    )
   }
 
   @Test func aRefusedCreateLeavesNoContainerDirectory() async throws {
@@ -150,7 +182,7 @@ struct WorktreeCoordinatorCreationTests {
       git: WorktreeGit(runner: fixture.runner),
       fallbackShellPath: Scratch.startupFreeShellPath,
     )
-    let path = try await settling.createThenRunPostCreateHook(
+    let checkout = try await settling.createThenRunPostCreateHook(
       branch: "fresh",
       in: fixture.project,
       settings: fixture.worktreeSettings,
@@ -158,7 +190,7 @@ struct WorktreeCoordinatorCreationTests {
 
     let index = try await fixture.runner.run(
       ["rev-parse", "--path-format=absolute", "--git-path", "index"],
-      in: path,
+      in: checkout,
     )
     .trimmingCharacters(in: .whitespacesAndNewlines)
     func second(_ file: String) throws -> Int {
@@ -167,7 +199,7 @@ struct WorktreeCoordinatorCreationTests {
       )
       return Int(date.timeIntervalSince1970.rounded(.down))
     }
-    #expect(try second(index) > second(path.appendingPathComponent("README.md").path))
+    #expect(try second(index) > second(checkout.appendingPathComponent("README.md").path))
   }
 
   @Test(arguments: ["taken", "taken/below", "parent"])
@@ -176,8 +208,8 @@ struct WorktreeCoordinatorCreationTests {
   ) async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    _ = try await fixture.runner.run(["branch", "taken"], in: fixture.project.path)
-    _ = try await fixture.runner.run(["branch", "parent/child"], in: fixture.project.path)
+    _ = try await fixture.runner.run(["branch", "taken"], in: fixture.project.folder)
+    _ = try await fixture.runner.run(["branch", "parent/child"], in: fixture.project.folder)
     var project = fixture.project
     project.settings = ProjectSettings(
       preCreateHook: "touch \"$MULTISHELL_PROJECT_PATH/hook-ran\""
@@ -191,9 +223,19 @@ struct WorktreeCoordinatorCreationTests {
       )
     }
 
-    let marker = project.path.appendingPathComponent("hook-ran")
+    let marker = project.folder.appendingPathComponent("hook-ran")
     #expect(!FileManager.default.fileExists(atPath: marker.path), "the hook did not run")
     #expect(try await fixture.git.list(project).count == 1, "nothing was created")
+  }
+
+  @Test(
+    .enabled(if: FileManager.default.temporaryDirectory.isOnCaseBlindVolume),
+    arguments: ["Taken", "Taken/below", "Parent"],
+  )
+  func aNameDifferingOnlyInCaseFromABranchIsRefusedBeforeTheHookRunsOnACaseBlindDisk(
+    name: String
+  ) async throws {
+    try await aNewBranchNameAnExistingBranchHoldsIsRefusedBeforeTheHookRuns(name: name)
   }
 
   /// git runs the repository's `post-checkout` after the checkout and exits with
@@ -201,19 +243,21 @@ struct WorktreeCoordinatorCreationTests {
   @Test func aFailingPostCheckoutHookStillMakesTheWorktree() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let hooks = fixture.project.path.appendingPathComponent(".git/hooks")
+    let hooks = fixture.project.folder.appendingPathComponent(".git/hooks")
     try FileManager.default.createDirectory(at: hooks, withIntermediateDirectories: true)
     let hook = hooks.appendingPathComponent("post-checkout")
     try Scratch.script("exit 1", at: hook)
 
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "made",
       in: fixture.project,
       settings: fixture.worktreeSettings,
     )
 
     #expect(try await fixture.git.list(fixture.project).contains { $0.branch == "made" })
-    #expect(FileManager.default.fileExists(atPath: path.appendingPathComponent("README.md").path))
+    #expect(
+      FileManager.default.fileExists(atPath: checkout.appendingPathComponent("README.md").path)
+    )
   }
 
   @Test func anOccupiedTargetDirectoryIsRefusedAndTheHookDoesNotRun() async throws {
@@ -235,7 +279,9 @@ struct WorktreeCoordinatorCreationTests {
       )
     }
     #expect(
-      !FileManager.default.fileExists(atPath: project.path.appendingPathComponent("hook-ran").path)
+      !FileManager.default.fileExists(
+        atPath: project.folder.appendingPathComponent("hook-ran").path
+      )
     )
     #expect(await fixture.git.lacksBranch("busy", in: project), "git made it before refusing")
   }
@@ -243,7 +289,7 @@ struct WorktreeCoordinatorCreationTests {
   @Test func aRefusedCreateKeepsABranchThatWasAlreadyThere() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    _ = try await fixture.runner.run(["branch", "busy"], in: fixture.project.path)
+    _ = try await fixture.runner.run(["branch", "busy"], in: fixture.project.folder)
     let target = fixture.worktreeSettings.worktreePath(forBranch: "busy", in: fixture.project)
     try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
     try "x".write(to: target.appendingPathComponent("file"), atomically: true, encoding: .utf8)
@@ -268,7 +314,7 @@ struct WorktreeCoordinatorCreationTests {
     project.settings = ProjectSettings(
       preCreateHook: "touch \"$MULTISHELL_PROJECT_PATH/hook-ran\""
     )
-    let marker = project.path.appendingPathComponent("hook-ran")
+    let marker = project.folder.appendingPathComponent("hook-ran")
 
     for name in ["", "  ", "my branch", "HEAD"] {
       await #expect(throws: InvalidBranchName.self, "\(name.debugDescription)") {
@@ -310,15 +356,17 @@ struct WorktreeCoordinatorCreationTests {
     let settings = WorktreeSettings(worktreeDirectory: "../trees", branchPrefix: "kieran/")
 
     let coordinator = fixture.coordinator
-    let path = try await coordinator.createThenRunPostCreateHook(
+    let checkout = try await coordinator.createThenRunPostCreateHook(
       branch: "tabs",
       in: project,
       settings: settings,
     )
 
-    #expect(path.lastPathComponent == "kieran-tabs")
-    #expect(path.deletingLastPathComponent().lastPathComponent == "trees")
-    #expect(FileManager.default.fileExists(atPath: path.appendingPathComponent("hook.txt").path))
+    #expect(checkout.lastPathComponent == "kieran-tabs")
+    #expect(checkout.deletingLastPathComponent().lastPathComponent == "trees")
+    #expect(
+      FileManager.default.fileExists(atPath: checkout.appendingPathComponent("hook.txt").path)
+    )
 
     let worktrees = try await coordinator.git.list(project)
     #expect(worktrees.count == 2)
@@ -372,24 +420,28 @@ struct WorktreeCoordinatorCreationTests {
       postCreateHook: "echo post > post.txt",
     )
 
-    let path = try await fixture.coordinator.create(
+    let checkout = try await fixture.coordinator.create(
       branch: "halves",
       in: project,
       settings: fixture.worktreeSettings,
     )
 
     #expect(
-      FileManager.default.fileExists(atPath: project.path.appendingPathComponent("pre.txt").path)
+      FileManager.default.fileExists(atPath: project.folder.appendingPathComponent("pre.txt").path)
     )
     #expect(try await fixture.git.list(project).count == 2, "the worktree exists")
-    #expect(!FileManager.default.fileExists(atPath: path.appendingPathComponent("post.txt").path))
+    #expect(
+      !FileManager.default.fileExists(atPath: checkout.appendingPathComponent("post.txt").path)
+    )
 
     try await fixture.coordinator.runPostCreateHook(
       for: project,
-      worktreePath: path,
+      worktreePath: checkout,
       branch: "halves",
       port: nil,
     )
-    #expect(FileManager.default.fileExists(atPath: path.appendingPathComponent("post.txt").path))
+    #expect(
+      FileManager.default.fileExists(atPath: checkout.appendingPathComponent("post.txt").path)
+    )
   }
 }

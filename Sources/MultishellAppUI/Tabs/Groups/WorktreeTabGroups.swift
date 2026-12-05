@@ -17,6 +17,7 @@ struct WorktreeTabGroups: View {
     } else {
       WeightedSplit(
         axis: .horizontal,
+        split: groups.map(\.id),
         weights: groups.map(\.weight),
         theme: theme,
         onWeightsChange: { model.setGroupWeights($0, in: worktree.id) },

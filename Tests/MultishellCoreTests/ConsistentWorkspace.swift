@@ -6,9 +6,9 @@ import Foundation
 /// invariant held, so repair leaves it alone and a round trip returns it exactly.
 func consistentWorkspace() -> (workspace: Workspace, tab: TerminalTab) {
   var workspace = Workspace()
-  let project = Project(path: URL(fileURLWithPath: "/repos/demo"))
+  let project = Project(folder: URL(fileURLWithPath: "/repos/demo"))
   let worktree = Worktree(
-    path: project.path,
+    folder: project.folder,
     projectID: project.id,
     head: "a",
     branch: "main",
@@ -16,7 +16,7 @@ func consistentWorkspace() -> (workspace: Workspace, tab: TerminalTab) {
   )
   let session = TerminalSession(
     worktreeID: worktree.id,
-    workingDirectory: worktree.path,
+    workingDirectory: worktree.folder,
     title: "sh",
   )
   var group = TabGroup(worktreeID: worktree.id)

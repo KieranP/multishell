@@ -13,7 +13,7 @@ struct WorktreeGitManyFilePatchesTests {
     try await fixture.commit("a", file: "a.txt", content: "one\ntwo\n")
     try await fixture.commit("b", file: "docs/b c.txt", content: "x\ny\n")
     try await fixture.commit("c", file: "c.txt", content: "same\n")
-    let root = fixture.project.path
+    let root = fixture.project.folder
     try fixture.write("one\nTWO\n", to: "a.txt")
     try fixture.write("x\nY\nz\n", to: "docs/b c.txt")
     let git = fixture.git
@@ -41,7 +41,7 @@ struct WorktreeGitManyFilePatchesTests {
     defer { fixture.tearDown() }
     try await fixture.commit("a", file: "a.txt", content: "one\n")
     try await fixture.commit("b", file: "b.txt", content: "two\n")
-    let root = fixture.project.path
+    let root = fixture.project.folder
     try FileManager.default.removeItem(at: root.appending(path: "a.txt"))
     try FileManager.default.createSymbolicLink(
       atPath: root.appending(path: "a.txt").path,
@@ -67,7 +67,7 @@ struct WorktreeGitManyFilePatchesTests {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     try await fixture.commit("a", file: "café.txt", content: "one\n")
-    let root = fixture.project.path
+    let root = fixture.project.folder
     try fixture.write("two\n", to: "café.txt")
 
     let many = await fixture.git.patches(

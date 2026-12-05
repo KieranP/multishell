@@ -26,7 +26,7 @@ struct StateFileTests {
     let link = directory.appendingPathComponent("linked-state.json")
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: tracked)
     var workspace = Workspace()
-    workspace.projects = [Project(path: URL(fileURLWithPath: "/repos/demo"))]
+    workspace.projects = [Project(folder: URL(fileURLWithPath: "/repos/demo"))]
 
     try StateFile(fileURL: link).save(workspace)
 
@@ -107,11 +107,11 @@ struct StateFileTests {
     defer { Scratch.remove(file.deletingLastPathComponent()) }
     var workspace = Workspace()
     for projectNumber in 0..<20 {
-      let project = Project(path: URL(fileURLWithPath: "/repos/p\(projectNumber)"))
+      let project = Project(folder: URL(fileURLWithPath: "/repos/p\(projectNumber)"))
       workspace.projects.append(project)
       for worktreeNumber in 0..<10 {
         let worktree = Worktree(
-          path: URL(fileURLWithPath: "/repos/p\(projectNumber)-trees/w\(worktreeNumber)"),
+          folder: URL(fileURLWithPath: "/repos/p\(projectNumber)-trees/w\(worktreeNumber)"),
           projectID: project.id,
           head: "abc",
           branch: "w\(worktreeNumber)",
@@ -121,12 +121,12 @@ struct StateFileTests {
         for _ in 0..<10 {
           let a = TerminalSession(
             worktreeID: worktree.id,
-            workingDirectory: worktree.path,
+            workingDirectory: worktree.folder,
             title: "a",
           )
           let b = TerminalSession(
             worktreeID: worktree.id,
-            workingDirectory: worktree.path,
+            workingDirectory: worktree.folder,
             title: "b",
           )
           workspace.sessions += [a, b]
@@ -181,7 +181,7 @@ struct StateFileTests {
     var workspace = Workspace()
     workspace.projects = [
       Project(
-        path: URL(fileURLWithPath: "/repos/demo"),
+        folder: URL(fileURLWithPath: "/repos/demo"),
         settings: ProjectSettings(branchPrefix: "k/"),
       )
     ]

@@ -11,7 +11,7 @@ extension AppModelFileChangesTests {
   @Test func aFetchThatBringsACommitReadsAndOneThatFindsNothingDoesNot() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
-    let path = harness.project.path
+    let path = harness.project.folder
     try await harness.addOrigin()
     let pusher = harness.root.appending(path: "pusher", directoryHint: .isDirectory)
     _ = try await harness.git.run(
@@ -41,7 +41,7 @@ extension AppModelFileChangesTests {
   @Test func theFileMonitorsCookiesFromTheAppsReadsCallForNoRead() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
-    let path = harness.project.path
+    let path = harness.project.folder
     _ = try await harness.git.run(["config", "core.fsmonitor", "true"], in: path)
     let main = try #require(harness.worktree(onBranch: "main"))
     try harness.dirty(main)
@@ -62,7 +62,7 @@ extension AppModelFileChangesTests {
   @Test func anEmbeddedRepositorysFileMonitorCookieFromTheAppsReadCallsForNoRead() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
-    let path = harness.project.path
+    let path = harness.project.folder
     let sub = path.appending(path: "sub", directoryHint: .isDirectory)
     try await TestRepository.initialise(at: sub, withFirstCommit: true)
     _ = try await harness.git.run(["config", "core.fsmonitor", "true"], in: sub)
@@ -89,16 +89,19 @@ extension AppModelFileChangesTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let side = try await harness.createWorktree(onBranch: "side")
-    _ = try await harness.git.run(["config", "core.fsmonitor", "true"], in: harness.project.path)
+    _ = try await harness.git.run(
+      ["config", "core.fsmonitor", "true"],
+      in: harness.project.folder,
+    )
     let probe = try await RealWatcherProbe(
-      watching: [try common(of: harness), harness.project.path, side.path]
+      watching: [try common(of: harness), harness.project.folder, side.folder]
     )
     defer { probe.stop() }
 
     let changed = try await probe.changes {
       await harness.model.refreshStatus(of: side.id, forced: true)
     }
-    _ = try? await harness.git.run(["fsmonitor--daemon", "stop"], in: side.path)
+    _ = try? await harness.git.run(["fsmonitor--daemon", "stop"], in: side.folder)
     harness.clearStatuses()
     await harness.model.noteFileChanges(changed)
 
@@ -112,17 +115,20 @@ extension AppModelFileChangesTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let side = try await harness.createWorktree(onBranch: "side")
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "ahead"], in: side.path)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "ahead"],
+      in: side.folder,
+    )
     try harness.dirty(side)
     try harness.dirty(try #require(harness.worktree(onBranch: "main")))
     try "changed\n".write(
-      to: harness.project.path.appending(path: "README.md"),
+      to: harness.project.folder.appending(path: "README.md"),
       atomically: true,
       encoding: .utf8,
     )
-    try Scratch.touch(side.path.appending(path: "README.md"))
+    try Scratch.touch(side.folder.appending(path: "README.md"))
     let probe = try await RealWatcherProbe(
-      watching: [try common(of: harness), harness.project.path, side.path]
+      watching: [try common(of: harness), harness.project.folder, side.folder]
     )
     defer { probe.stop() }
 

@@ -12,7 +12,7 @@ struct AppModelShellReadinessTests {
     let harness = Harness()
     harness.model.select(harness.feature)
     #expect(harness.model.liveTerminalCount == 1)
-    try FileManager.default.removeItem(at: harness.feature.path)
+    try FileManager.default.removeItem(at: harness.feature.folder)
     harness.model.presentedError = nil
 
     harness.model.newTab()

@@ -3,7 +3,7 @@ import Foundation
 @testable import MultishellCore
 
 extension WorktreePlaceholder {
-  static let sampleProject = Project(path: URL(fileURLWithPath: "/Users/dev/Work/multishell"))
+  static let sampleProject = Project(folder: URL(fileURLWithPath: "/Users/dev/Work/multishell"))
 
   /// A worktree of `sampleProject` on `kieran/fix`, which the sidebar calls "The fix", its
   /// block starting at 3040.
@@ -11,7 +11,7 @@ extension WorktreePlaceholder {
     values(
       project: sampleProject,
       worktree: Worktree(
-        path: URL(fileURLWithPath: "/Users/dev/Work/multishell-worktrees/fix"),
+        folder: URL(fileURLWithPath: "/Users/dev/Work/multishell-worktrees/fix"),
         projectID: sampleProject.id,
         head: "abc1234",
         branch: "kieran/fix",
@@ -26,7 +26,7 @@ extension WorktreePlaceholder {
     values(
       project: sampleProject,
       worktree: Worktree(
-        path: URL(fileURLWithPath: "/Users/dev/Work/multishell-worktrees/w"),
+        folder: URL(fileURLWithPath: "/Users/dev/Work/multishell-worktrees/w"),
         projectID: sampleProject.id,
         head: "abc1234",
         branch: branch,

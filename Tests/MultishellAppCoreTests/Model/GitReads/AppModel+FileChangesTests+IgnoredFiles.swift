@@ -10,7 +10,7 @@ extension AppModelFileChangesTests {
   private func makeDirectories(_ paths: [String], in worktree: Worktree) throws {
     for path in paths {
       try FileManager.default.createDirectory(
-        at: worktree.path.appending(path: path, directoryHint: .isDirectory),
+        at: worktree.folder.appending(path: path, directoryHint: .isDirectory),
         withIntermediateDirectories: true,
       )
     }
@@ -18,7 +18,7 @@ extension AppModelFileChangesTests {
 
   private func ignore(_ rules: String, in worktree: Worktree) throws {
     try rules.write(
-      to: worktree.path.appending(path: ".gitignore"),
+      to: worktree.folder.appending(path: ".gitignore"),
       atomically: true,
       encoding: .utf8,
     )
@@ -33,12 +33,13 @@ extension AppModelFileChangesTests {
     harness.clearStatuses()
 
     await harness.model.noteFileChanges([
-      main.path.appending(path: "node_modules/a/lib"), main.path.appending(path: "node_modules"),
+      main.folder.appending(path: "node_modules/a/lib"),
+      main.folder.appending(path: "node_modules"),
     ])
     #expect(harness.model.pendingStatusRefreshes.isEmpty)
 
     await harness.model.noteFileChanges([
-      main.path.appending(path: "node_modules/a"), main.path.appending(path: "src"),
+      main.folder.appending(path: "node_modules/a"), main.folder.appending(path: "src"),
     ])
     #expect(Set(harness.model.pendingStatusRefreshes.keys) == [main.id])
   }
@@ -49,10 +50,10 @@ extension AppModelFileChangesTests {
     let main = try #require(harness.worktree(onBranch: "main"))
     try ignore("dist\n", in: main)
     try harness.write("x\n", to: "dist/forced.js", in: main)
-    _ = try await harness.git.run(["add", "-f", "dist/forced.js"], in: main.path)
+    _ = try await harness.git.run(["add", "-f", "dist/forced.js"], in: main.folder)
     harness.clearStatuses()
 
-    await harness.model.noteFileChanges([main.path.appending(path: "dist")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "dist")])
 
     #expect(Set(harness.model.pendingStatusRefreshes.keys) == [main.id])
   }
@@ -63,13 +64,13 @@ extension AppModelFileChangesTests {
     let main = try #require(harness.worktree(onBranch: "main"))
     try ignore("node_modules/\n", in: main)
     try makeDirectories(["node_modules/a"], in: main)
-    await harness.model.noteFileChanges([main.path.appending(path: "node_modules/a")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "node_modules/a")])
     harness.clearStatuses()
 
     try ignore("", in: main)
-    await harness.model.noteFileChanges([main.path.appending(path: ".gitignore")])
+    await harness.model.noteFileChanges([main.folder.appending(path: ".gitignore")])
     harness.clearStatuses()
-    await harness.model.noteFileChanges([main.path.appending(path: "node_modules/a")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "node_modules/a")])
 
     #expect(Set(harness.model.pendingStatusRefreshes.keys) == [main.id])
   }
@@ -99,15 +100,17 @@ extension AppModelFileChangesTests {
       exec /usr/bin/git "$@"
       """
     )
-    let asking = Task { await fake.noteFileChanges([main.path.appending(path: "node_modules/a")]) }
+    let asking = Task {
+      await fake.noteFileChanges([main.folder.appending(path: "node_modules/a")])
+    }
     try await waitUntil { FileManager.default.fileExists(atPath: held.path) }
     try ignore("", in: main)
-    await fake.noteFileChanges([main.path.appending(path: ".gitignore")])
+    await fake.noteFileChanges([main.folder.appending(path: ".gitignore")])
     try Data().write(to: gate)
     await asking.value
     fake.pendingStatusRefreshes = [:]
 
-    await fake.noteFileChanges([main.path.appending(path: "node_modules/a")])
+    await fake.noteFileChanges([main.folder.appending(path: "node_modules/a")])
 
     #expect(Set(fake.pendingStatusRefreshes.keys) == [main.id])
   }
@@ -117,13 +120,13 @@ extension AppModelFileChangesTests {
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
     try ignore(".worktrees/\n", in: main)
-    let inside = main.path.appending(path: ".worktrees/side", directoryHint: .isDirectory)
+    let inside = main.folder.appending(path: ".worktrees/side", directoryHint: .isDirectory)
     try await harness.addOutsideTheApp("side", at: inside)
     await harness.model.refreshWorktrees(of: harness.project)
     let side = try #require(harness.worktree(onBranch: "side"))
     harness.clearStatuses()
 
-    await harness.model.noteFileChanges([side.path.appending(path: "README.md")])
+    await harness.model.noteFileChanges([side.folder.appending(path: "README.md")])
 
     #expect(Set(harness.model.pendingStatusRefreshes.keys) == [side.id])
   }
@@ -135,11 +138,11 @@ extension AppModelFileChangesTests {
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
     try ignore("node_modules/\n", in: main)
-    await harness.model.noteFileChanges([main.path.appending(path: "node_modules")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "node_modules")])
     try makeDirectories(["node_modules/a/lib"], in: main)
     harness.clearStatuses()
 
-    await harness.model.noteFileChanges([main.path.appending(path: "node_modules")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "node_modules")])
 
     #expect(harness.model.pendingStatusRefreshes.isEmpty)
   }
@@ -150,15 +153,15 @@ extension AppModelFileChangesTests {
     let main = try #require(harness.worktree(onBranch: "main"))
     try ignore("dist/\n", in: main)
     try makeDirectories(["dist/a"], in: main)
-    await harness.model.noteFileChanges([main.path.appending(path: "dist/a")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "dist/a")])
     harness.platform.isActive = false
     try ignore("", in: main)
-    await harness.model.noteFileChanges([main.path.appending(path: ".gitignore")])
+    await harness.model.noteFileChanges([main.folder.appending(path: ".gitignore")])
 
     harness.platform.isActive = true
     await harness.model.refreshAll()
     harness.clearStatuses()
-    await harness.model.noteFileChanges([main.path.appending(path: "dist/a")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "dist/a")])
 
     #expect(Set(harness.model.pendingStatusRefreshes.keys) == [main.id])
   }
@@ -169,14 +172,14 @@ extension AppModelFileChangesTests {
     let main = try #require(harness.worktree(onBranch: "main"))
     try ignore("dist/\n", in: main)
     try makeDirectories(["dist"], in: main)
-    await harness.model.noteFileChanges([main.path.appending(path: "dist")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "dist")])
     try harness.write("x\n", to: "dist/f.js", in: main)
-    _ = try await harness.git.run(["add", "-f", "dist/f.js"], in: main.path)
+    _ = try await harness.git.run(["add", "-f", "dist/f.js"], in: main.folder)
     let common = try common(of: harness)
     await harness.model.noteFileChanges([common.appending(path: "index")])
     harness.clearStatuses()
 
-    await harness.model.noteFileChanges([main.path.appending(path: "dist")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "dist")])
 
     #expect(Set(harness.model.pendingStatusRefreshes.keys) == [main.id])
   }
@@ -188,11 +191,11 @@ extension AppModelFileChangesTests {
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
     try ignore("/*\n!/.gitignore\n!/gen/\n", in: main)
-    await harness.model.noteFileChanges([main.path.appending(path: "gen")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "gen")])
     try makeDirectories(["gen"], in: main)
     harness.clearStatuses()
 
-    await harness.model.noteFileChanges([main.path.appending(path: "gen")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "gen")])
 
     #expect(Set(harness.model.pendingStatusRefreshes.keys) == [main.id])
   }
@@ -205,19 +208,19 @@ extension AppModelFileChangesTests {
     let main = try #require(harness.worktree(onBranch: "main"))
     try makeDirectories(["a/pkg/out", "a/staging/out"], in: main)
     try harness.write("out\n", to: "a/pkg/.gitignore", in: main)
-    await harness.model.noteFileChanges([main.path.appending(path: "a/pkg/out")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "a/pkg/out")])
     try FileManager.default.moveItem(
-      at: main.path.appending(path: "a/pkg"),
-      to: main.path.appending(path: "a/pkg-old"),
+      at: main.folder.appending(path: "a/pkg"),
+      to: main.folder.appending(path: "a/pkg-old"),
     )
     try FileManager.default.moveItem(
-      at: main.path.appending(path: "a/staging"),
-      to: main.path.appending(path: "a/pkg"),
+      at: main.folder.appending(path: "a/staging"),
+      to: main.folder.appending(path: "a/pkg"),
     )
-    await harness.model.noteFileChanges([main.path.appending(path: "a")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "a")])
     harness.clearStatuses()
 
-    await harness.model.noteFileChanges([main.path.appending(path: "a/pkg/out")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "a/pkg/out")])
 
     #expect(Set(harness.model.pendingStatusRefreshes.keys) == [main.id])
   }

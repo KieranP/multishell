@@ -50,7 +50,7 @@ struct AppModelDebugSamplingTests {
     model.enableDebugTools()
     await model.takeDebugSample()
 
-    _ = await git.isRepository(worktree.path)
+    _ = await git.isRepository(worktree.folder)
     await model.takeDebugSample()
 
     #expect((model.debugHistory.latest?.childrenCPUPercent ?? 0) > 0)

@@ -21,14 +21,14 @@ struct WorktreeGitBaseUpdatesTests {
     var files = ["feature.txt": "feature\n"]
     if let featureReadme { files["README.md"] = featureReadme }
     try await TestRepository.commit("feature work", files: files, in: path, using: fixture.runner)
-    let fetched = try await fixture.head(of: fixture.project.path)
+    let fetched = try await fixture.head(of: fixture.project.folder)
     try await fixture.commit("landed", files: ["landed.txt": "landed\n", "README.md": readme])
-    _ = try await fixture.runner.run(["push", "-q", "origin", "main"], in: fixture.project.path)
+    _ = try await fixture.runner.run(["push", "-q", "origin", "main"], in: fixture.project.folder)
     _ = try await fixture.runner.run(
       ["update-ref", "refs/remotes/origin/main", fetched],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
-    let landed = try await fixture.head(of: fixture.project.path)
+    let landed = try await fixture.head(of: fixture.project.folder)
     return (fixture, try await fixture.worktree(onBranch: "feature"), landed)
   }
 
@@ -40,7 +40,7 @@ struct WorktreeGitBaseUpdatesTests {
     let fixture = try await RepositoryFixture.make()
     _ = try await fixture.runner.run(
       ["refs", "migrate", "--ref-format=reftable"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
     let path = try await fixture.addWorktree(onNewBranch: "feature")
     try await TestRepository.commit(
@@ -60,7 +60,7 @@ struct WorktreeGitBaseUpdatesTests {
   ) async -> Bool {
     await fixture.runner.succeeds(
       ["merge-base", "--is-ancestor", commit, "HEAD"],
-      in: worktree.path,
+      in: worktree.folder,
     )
   }
 
@@ -74,7 +74,7 @@ struct WorktreeGitBaseUpdatesTests {
 
     #expect(outcome == .updated)
     #expect(await Self.contains(landed, feature, fixture))
-    #expect(await fixture.git.unfinishedUpdate(in: feature.path) == nil)
+    #expect(await fixture.git.unfinishedUpdate(in: feature.folder) == nil)
   }
 
   @Test(arguments: [UpdateMethod.merge, .rebase])
@@ -90,7 +90,7 @@ struct WorktreeGitBaseUpdatesTests {
     let status = try await fixture.git.status(of: feature)
 
     #expect(outcome == .unfinished(conflictedPaths: ["README.md"]))
-    #expect(await fixture.git.unfinishedUpdate(in: feature.path) == method)
+    #expect(await fixture.git.unfinishedUpdate(in: feature.folder) == method)
     #expect(status.unfinishedUpdate == method)
     #expect(status.conflicted == 1)
     #expect(!status.isCleanAndInSync)
@@ -103,7 +103,7 @@ struct WorktreeGitBaseUpdatesTests {
       featureReadme: "from feature\n",
     )
     defer { fixture.tearDown() }
-    let before = try await fixture.head(of: feature.path)
+    let before = try await fixture.head(of: feature.folder)
     _ = try await fixture.git.fetchThenUpdate(
       feature,
       from: try await fixture.defaultBranch(),
@@ -112,8 +112,8 @@ struct WorktreeGitBaseUpdatesTests {
 
     try await fixture.git.abortUpdate(feature, method: method)
 
-    #expect(try await fixture.head(of: feature.path) == before)
-    #expect(await fixture.git.unfinishedUpdate(in: feature.path) == nil)
+    #expect(try await fixture.head(of: feature.folder) == before)
+    #expect(await fixture.git.unfinishedUpdate(in: feature.folder) == nil)
     #expect(try await fixture.git.status(of: feature).unfinishedUpdate == nil)
   }
 
@@ -122,9 +122,9 @@ struct WorktreeGitBaseUpdatesTests {
     defer { fixture.tearDown() }
     try await fixture.commitOnBranch("side", file: "README.md", content: "from side\n")
     try await fixture.commit("main work", file: "README.md", content: "from main\n")
-    _ = try? await fixture.runner.run(["merge", "--no-edit", "side"], in: fixture.project.path)
+    _ = try? await fixture.runner.run(["merge", "--no-edit", "side"], in: fixture.project.folder)
 
-    #expect(await fixture.git.unfinishedUpdate(in: fixture.project.path) == .merge)
+    #expect(await fixture.git.unfinishedUpdate(in: fixture.project.folder) == .merge)
   }
 
   @Test func aRebaseBegunAgainFromANewTipIsMarkedAsAnotherStop() async throws {
@@ -133,20 +133,20 @@ struct WorktreeGitBaseUpdatesTests {
       featureReadme: "from feature\n",
     )
     defer { fixture.tearDown() }
-    #expect(await fixture.git.unfinishedUpdateMark(in: feature.path) == nil)
-    _ = try? await fixture.runner.run(["rebase", "main"], in: feature.path)
-    let first = await fixture.git.unfinishedUpdateMark(in: feature.path)
-    _ = try await fixture.runner.run(["rebase", "--abort"], in: feature.path)
+    #expect(await fixture.git.unfinishedUpdateMark(in: feature.folder) == nil)
+    _ = try? await fixture.runner.run(["rebase", "main"], in: feature.folder)
+    let first = await fixture.git.unfinishedUpdateMark(in: feature.folder)
+    _ = try await fixture.runner.run(["rebase", "--abort"], in: feature.folder)
     try await TestRepository.commit(
       "more",
       files: ["more.txt": "more\n"],
-      in: feature.path,
+      in: feature.folder,
       using: fixture.runner,
     )
-    _ = try? await fixture.runner.run(["rebase", "main"], in: feature.path)
+    _ = try? await fixture.runner.run(["rebase", "main"], in: feature.folder)
 
     #expect(first != nil)
-    #expect(await fixture.git.unfinishedUpdateMark(in: feature.path) != first)
+    #expect(await fixture.git.unfinishedUpdateMark(in: feature.folder) != first)
   }
 
   @Test func aRebaseStoppedOnAMergeStepKeepsTheMarkOfItsPickStops() async throws {
@@ -155,20 +155,20 @@ struct WorktreeGitBaseUpdatesTests {
       featureReadme: "from feature\n",
     )
     defer { fixture.tearDown() }
-    _ = try? await fixture.runner.run(["rebase", "main"], in: feature.path)
-    let pickStop = await fixture.git.unfinishedUpdateMark(in: feature.path)
+    _ = try? await fixture.runner.run(["rebase", "main"], in: feature.folder)
+    let pickStop = await fixture.git.unfinishedUpdateMark(in: feature.folder)
     let gitDirectory = try await fixture.runner.run(
       ["rev-parse", "--absolute-git-dir"],
-      in: feature.path,
+      in: feature.folder,
     ).trimmingCharacters(in: .whitespacesAndNewlines)
-    let mergeStepHead = try await fixture.head(of: fixture.project.path)
+    let mergeStepHead = try await fixture.head(of: fixture.project.folder)
     try "\(mergeStepHead)\n".write(
       toFile: gitDirectory + "/MERGE_HEAD",
       atomically: true,
       encoding: .utf8,
     )
 
-    #expect(await fixture.git.unfinishedUpdateMark(in: feature.path) == pickStop)
+    #expect(await fixture.git.unfinishedUpdateMark(in: feature.folder) == pickStop)
   }
 
   @Test func aRebaseFailingOverAMergeSomeoneElseStoppedIsGitsFailureNotItsConflicts()
@@ -188,7 +188,7 @@ struct WorktreeGitBaseUpdatesTests {
     await #expect(throws: ProcessFailure.self) {
       _ = try await git.update(feature, from: try await fixture.defaultBranch(), by: .rebase)
     }
-    #expect(await fixture.git.unfinishedUpdate(in: feature.path) == .merge)
+    #expect(await fixture.git.unfinishedUpdate(in: feature.folder) == .merge)
   }
 
   @Test(arguments: [UpdateMethod.merge, .rebase])
@@ -210,7 +210,7 @@ struct WorktreeGitBaseUpdatesTests {
     await #expect(throws: ProcessFailure.self) {
       _ = try await git.update(feature, from: try await fixture.defaultBranch(), by: method)
     }
-    #expect(await fixture.git.unfinishedUpdate(in: feature.path) == method)
+    #expect(await fixture.git.unfinishedUpdate(in: feature.folder) == method)
   }
 
   @Test func aMergeOfTheSameTipSomeoneElseBeganFromAnotherCommitIsGitsFailure() async throws {
@@ -219,7 +219,7 @@ struct WorktreeGitBaseUpdatesTests {
       featureReadme: "from feature\n",
     )
     defer { fixture.tearDown() }
-    _ = try await fixture.runner.run(["fetch", "-q", "origin"], in: feature.path)
+    _ = try await fixture.runner.run(["fetch", "-q", "origin"], in: feature.folder)
     let racing = try TestGit.runner(
       wrappingRealGitIn: #"""
         [ "$1" = merge ] && git commit -q --allow-empty -m agent \
@@ -232,7 +232,7 @@ struct WorktreeGitBaseUpdatesTests {
     await #expect(throws: ProcessFailure.self) {
       _ = try await git.update(feature, from: try await fixture.defaultBranch(), by: .merge)
     }
-    #expect(await fixture.git.unfinishedUpdate(in: feature.path) == .merge)
+    #expect(await fixture.git.unfinishedUpdate(in: feature.folder) == .merge)
   }
 
   @Test(.enabled(if: TestGit.migratesRefs))
@@ -253,18 +253,18 @@ struct WorktreeGitBaseUpdatesTests {
   func aCherryPickStoppedInAReftableRepositoryPicksCommits() async throws {
     let (fixture, feature) = try await Self.reftableFeatureConflictingWithMain()
     defer { fixture.tearDown() }
-    _ = try? await fixture.runner.run(["cherry-pick", "main"], in: feature.path)
+    _ = try? await fixture.runner.run(["cherry-pick", "main"], in: feature.folder)
 
-    #expect(await fixture.git.isPickingCommits(in: feature.path))
+    #expect(await fixture.git.isPickingCommits(in: feature.folder))
   }
 
   @Test(.enabled(if: TestGit.migratesRefs))
   func aTagNamedLikeAPseudoRefInAReftableRepositoryIsNoStoppedPick() async throws {
     let (fixture, feature) = try await Self.reftableFeatureConflictingWithMain()
     defer { fixture.tearDown() }
-    _ = try await fixture.runner.run(["tag", "REVERT_HEAD"], in: feature.path)
+    _ = try await fixture.runner.run(["tag", "REVERT_HEAD"], in: feature.folder)
 
-    #expect(!(await fixture.git.isPickingCommits(in: feature.path)))
+    #expect(!(await fixture.git.isPickingCommits(in: feature.folder)))
   }
 
   @Test func aStoppedGitAmIsNoRebaseButPicksCommits() async throws {
@@ -276,13 +276,13 @@ struct WorktreeGitBaseUpdatesTests {
     let patch = fixture.root.appendingPathComponent("landed.patch")
     let text = try await fixture.runner.run(
       ["format-patch", "-1", "--stdout", landed],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
     try text.write(to: patch, atomically: true, encoding: .utf8)
-    _ = try? await fixture.runner.run(["am", patch.path], in: feature.path)
+    _ = try? await fixture.runner.run(["am", patch.path], in: feature.folder)
 
-    #expect(await fixture.git.unfinishedUpdate(in: feature.path) == nil)
-    #expect(await fixture.git.isPickingCommits(in: feature.path))
+    #expect(await fixture.git.unfinishedUpdate(in: feature.folder) == nil)
+    #expect(await fixture.git.isPickingCommits(in: feature.folder))
   }
 
   @Test func aRebaseStartedDetachedNamesNoBranchBeingRebased() async throws {
@@ -291,11 +291,11 @@ struct WorktreeGitBaseUpdatesTests {
       featureReadme: "from feature\n",
     )
     defer { fixture.tearDown() }
-    _ = try await fixture.runner.run(["checkout", "-q", "--detach"], in: feature.path)
-    _ = try? await fixture.runner.run(["rebase", "main"], in: feature.path)
+    _ = try await fixture.runner.run(["checkout", "-q", "--detach"], in: feature.folder)
+    _ = try? await fixture.runner.run(["rebase", "main"], in: feature.folder)
 
-    #expect(await fixture.git.unfinishedUpdate(in: feature.path) == .rebase)
-    #expect(await fixture.git.branchBeingRebased(in: feature.path) == nil)
+    #expect(await fixture.git.unfinishedUpdate(in: feature.folder) == .rebase)
+    #expect(await fixture.git.branchBeingRebased(in: feature.folder) == nil)
   }
 
   @Test func aCherryPickSequenceWithItsStopCommittedStillPicksCommits() async throws {
@@ -305,16 +305,16 @@ struct WorktreeGitBaseUpdatesTests {
     )
     defer { fixture.tearDown() }
     try await fixture.commit("after", file: "after.txt", content: "after\n")
-    _ = try? await fixture.runner.run(["cherry-pick", "main~1", "main"], in: feature.path)
+    _ = try? await fixture.runner.run(["cherry-pick", "main~1", "main"], in: feature.folder)
     try "settled\n".write(
-      to: feature.path.appendingPathComponent("README.md"),
+      to: feature.folder.appendingPathComponent("README.md"),
       atomically: true,
       encoding: .utf8,
     )
-    _ = try await fixture.runner.run(["add", "README.md"], in: feature.path)
-    _ = try await fixture.runner.run(["commit", "-q", "--no-edit"], in: feature.path)
+    _ = try await fixture.runner.run(["add", "README.md"], in: feature.folder)
+    _ = try await fixture.runner.run(["commit", "-q", "--no-edit"], in: feature.folder)
 
-    #expect(await fixture.git.isPickingCommits(in: feature.path))
+    #expect(await fixture.git.isPickingCommits(in: feature.folder))
   }
 
   @Test(arguments: [UpdateMethod.merge, .rebase])
@@ -323,8 +323,8 @@ struct WorktreeGitBaseUpdatesTests {
   ) async throws {
     let (fixture, feature, _) = try await Self.featureBehindOrigin()
     defer { fixture.tearDown() }
-    let before = try await fixture.head(of: feature.path)
-    let gitDirectory = try #require(WorktreeGit.recordDirectoryFromGitFile(in: feature.path))
+    let before = try await fixture.head(of: feature.folder)
+    let gitDirectory = try #require(WorktreeGit.recordDirectoryFromGitFile(in: feature.folder))
     try Data().write(to: gitDirectory.appendingPathComponent("index.lock"))
 
     await #expect(throws: IndexLocked.self) {
@@ -334,18 +334,18 @@ struct WorktreeGitBaseUpdatesTests {
         by: method,
       )
     }
-    #expect(try await fixture.head(of: feature.path) == before)
-    #expect(await fixture.git.unfinishedUpdate(in: feature.path) == nil)
+    #expect(try await fixture.head(of: feature.folder) == before)
+    #expect(await fixture.git.unfinishedUpdate(in: feature.folder) == nil)
   }
 
   @Test(arguments: [UpdateMethod.merge, .rebase])
   func anUpdateNeverAutostashesWhateverTheConfigSays(method: UpdateMethod) async throws {
     let (fixture, feature, _) = try await Self.featureBehindOrigin(readme: "from main\n")
     defer { fixture.tearDown() }
-    _ = try await fixture.runner.run(["config", "rebase.autoStash", "true"], in: feature.path)
-    _ = try await fixture.runner.run(["config", "merge.autoStash", "true"], in: feature.path)
+    _ = try await fixture.runner.run(["config", "rebase.autoStash", "true"], in: feature.folder)
+    _ = try await fixture.runner.run(["config", "merge.autoStash", "true"], in: feature.folder)
     try "dirty\n".write(
-      to: feature.path.appendingPathComponent("README.md"),
+      to: feature.folder.appendingPathComponent("README.md"),
       atomically: true,
       encoding: .utf8,
     )
@@ -357,16 +357,16 @@ struct WorktreeGitBaseUpdatesTests {
         by: method,
       )
     }
-    let stashes = try await fixture.runner.run(["stash", "list"], in: feature.path)
+    let stashes = try await fixture.runner.run(["stash", "list"], in: feature.folder)
     #expect(stashes.isEmpty)
   }
 
   @Test func aRebaseLeavesBranchesStackedOnItWhateverTheConfigSays() async throws {
     let (fixture, feature, _) = try await Self.featureBehindOrigin()
     defer { fixture.tearDown() }
-    _ = try await fixture.runner.run(["config", "rebase.updateRefs", "true"], in: feature.path)
-    _ = try await fixture.runner.run(["branch", "feature-part"], in: feature.path)
-    let stacked = try await fixture.head(of: feature.path)
+    _ = try await fixture.runner.run(["config", "rebase.updateRefs", "true"], in: feature.folder)
+    _ = try await fixture.runner.run(["branch", "feature-part"], in: feature.folder)
+    let stacked = try await fixture.head(of: feature.folder)
 
     _ = try await fixture.git.fetchThenUpdate(
       feature,
@@ -380,7 +380,7 @@ struct WorktreeGitBaseUpdatesTests {
   @Test func aMergeConfiguredFastForwardOnlyStillMakesItsMergeCommit() async throws {
     let (fixture, feature, landed) = try await Self.featureBehindOrigin()
     defer { fixture.tearDown() }
-    _ = try await fixture.runner.run(["config", "merge.ff", "only"], in: feature.path)
+    _ = try await fixture.runner.run(["config", "merge.ff", "only"], in: feature.folder)
 
     let outcome = try await fixture.git.fetchThenUpdate(
       feature,
@@ -398,7 +398,7 @@ struct WorktreeGitBaseUpdatesTests {
     defer { fixture.tearDown() }
     _ = try await fixture.runner.run(
       ["config", "branch.feature.mergeOptions", option],
-      in: feature.path,
+      in: feature.folder,
     )
 
     let outcome = try await fixture.git.fetchThenUpdate(
@@ -409,7 +409,7 @@ struct WorktreeGitBaseUpdatesTests {
 
     #expect(outcome == .updated)
     #expect(await Self.contains(landed, feature, fixture))
-    #expect(await fixture.git.unfinishedUpdate(in: feature.path) == nil)
+    #expect(await fixture.git.unfinishedUpdate(in: feature.folder) == nil)
   }
 
   @Test func aMergeCommitNamesTheBaseByItsShortName() async throws {
@@ -422,7 +422,7 @@ struct WorktreeGitBaseUpdatesTests {
       by: .merge,
     )
 
-    let subject = try await fixture.runner.run(["log", "-1", "--format=%s"], in: feature.path)
+    let subject = try await fixture.runner.run(["log", "-1", "--format=%s"], in: feature.folder)
     #expect(subject == "Merge remote-tracking branch 'origin/main' into feature\n")
   }
 
@@ -482,9 +482,9 @@ struct WorktreeGitBaseUpdatesTests {
     try await fixture.addOrigin()
     _ = try await fixture.runner.run(
       ["push", "-q", "origin", "main:release-2"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
-    _ = try await fixture.runner.run(["fetch", "-q", "origin"], in: fixture.project.path)
+    _ = try await fixture.runner.run(["fetch", "-q", "origin"], in: fixture.project.folder)
     _ = try await fixture.addWorktree(onNewBranch: "feature", from: "origin/release-2")
     let feature = try await fixture.worktree(onBranch: "feature")
 
@@ -499,7 +499,7 @@ struct WorktreeGitBaseUpdatesTests {
     let feature = try await fixture.worktree(onBranch: "feature")
     let upstream = try await fixture.runner.run(
       ["rev-parse", "--abbrev-ref", "@{upstream}"],
-      in: feature.path,
+      in: feature.folder,
     )
 
     #expect(upstream == "origin/main\n")
@@ -509,7 +509,7 @@ struct WorktreeGitBaseUpdatesTests {
   @Test func aMergeAHookRejectsFailsWithGitsWordsAndIsNoStop() async throws {
     let (fixture, feature, _) = try await Self.featureBehindOrigin()
     defer { fixture.tearDown() }
-    let hook = fixture.project.path.appendingPathComponent(".git/hooks/commit-msg")
+    let hook = fixture.project.folder.appendingPathComponent(".git/hooks/commit-msg")
     try Scratch.script("echo 'no ticket in the message' >&2\nexit 1", at: hook)
 
     await #expect {
@@ -529,9 +529,9 @@ struct WorktreeGitBaseUpdatesTests {
     let origin = fixture.root.appendingPathComponent("origin.git", isDirectory: true)
     _ = try await fixture.runner.run(
       ["remote", "add", "team/origin", origin.path],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
-    _ = try await fixture.runner.run(["fetch", "-q", "team/origin"], in: fixture.project.path)
+    _ = try await fixture.runner.run(["fetch", "-q", "team/origin"], in: fixture.project.folder)
     let refs = await fixture.git.branchRefs(fixture.project) ?? []
     let base = try #require(DefaultBranch.resolve(from: refs, override: "team/origin/main"))
 
@@ -548,7 +548,7 @@ struct WorktreeGitBaseUpdatesTests {
     let origin = fixture.root.appendingPathComponent("origin.git", isDirectory: true)
     _ = try await fixture.runner.run(
       ["remote", "add", "team/origin", origin.path],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
     let path = try await fixture.addWorktree(onNewBranch: "feature")
     _ = try await fixture.runner.run(["push", "-q", "team/origin", "feature:feature"], in: path)
@@ -588,7 +588,7 @@ struct WorktreeGitBaseUpdatesTests {
     _ = try await fixture.addWorktree(onNewBranch: "feature")
     _ = try await fixture.runner.run(
       ["update-ref", "refs/remotes/old/main", "main"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
     let refs = await fixture.git.branchRefs(fixture.project) ?? []
     let base = try #require(DefaultBranch.resolve(from: refs, override: "old/main"))
@@ -610,7 +610,7 @@ struct WorktreeGitBaseUpdatesTests {
       using: fixture.runner,
     )
     try await fixture.commit("landed", file: "b.txt", content: "b\n")
-    let landed = try await fixture.head(of: fixture.project.path)
+    let landed = try await fixture.head(of: fixture.project.folder)
     let feature = try await fixture.worktree(onBranch: "feature")
     let base = try await fixture.defaultBranch()
 

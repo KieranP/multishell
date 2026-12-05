@@ -41,7 +41,7 @@ struct MergeReadiness: Equatable, Sendable {
     if pullRequest.state == .draft { blockers.append(.draft) }
     if pullRequest.blocker == .conflicts { blockers.append(.conflicts) }
     if !pullRequest.hasConflictAnswer { blockers.append(.conflictsUnchecked) }
-    if listed.contains(where: { $0.isRequired && $0.status == .failed }) {
+    if listed.contains(where: \.failsAsRequired) {
       blockers.append(.failingChecks)
     }
     switch pullRequest.review {

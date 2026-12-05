@@ -42,12 +42,12 @@ struct WorktreeGitCreationTests {
     defer { fixture.tearDown() }
     _ = try await fixture.runner.run(
       ["config", "checkout.workers", "3"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
 
     let workers = try await workersTheAddSees(
       userConfig: Self.realGitBlindToGlobalConfig,
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
 
     #expect(workers.isEmpty)
@@ -59,7 +59,7 @@ struct WorktreeGitCreationTests {
 
     let workers = try await workersTheAddSees(
       userConfig: Self.realGitBlindToGlobalConfig,
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
 
     #expect(workers == "0")
@@ -68,7 +68,7 @@ struct WorktreeGitCreationTests {
   @Test func aTreeAboveGitsParallelThresholdChecksOutWholeAndClean() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let repository = fixture.project.path
+    let repository = fixture.project.folder
     var files: [String: String] = [:]
     for index in 0..<300 { files["src/dir\(index % 7)/file\(index).txt"] = "line \(index)\n" }
     try await fixture.commit("many", files: files)
@@ -109,7 +109,7 @@ struct WorktreeGitCreationTests {
   @Test func aStartPointSpelledLikeAnOptionIsRefusedAsARevision() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let tree = fixture.project.path.deletingLastPathComponent().appending(path: "dashed-tree")
+    let tree = fixture.project.folder.deletingLastPathComponent().appending(path: "dashed-tree")
 
     await #expect(throws: (any Error).self) {
       try await WorktreeGit(runner: fixture.runner).add(
@@ -148,7 +148,7 @@ struct WorktreeGitCreationTests {
       basedOn: nil,
       createsBranch: true,
       tracksStartPoint: false,
-      in: Project(path: project ?? fake.directory),
+      in: Project(folder: project ?? fake.directory),
       stopper: nil,
     )
 

@@ -15,7 +15,7 @@ enum ChangeComparison: Equatable, Sendable {
   /// What the tree marks under Branch, `nil` for the status read's own.
   var branchChanges: [StatusChange]? {
     switch self {
-    case .branch(let changes): changes.changes
+    case .branch(let comparison): comparison.changes
     case .head: nil
     case .noBase, .unread, .unreadable: []
     }

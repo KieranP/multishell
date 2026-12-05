@@ -60,7 +60,7 @@ extension AppModel {
       on: \.branchChangesReads,
       reading: {
         await git.branchChanges(
-          inRepositoryAt: worktree.path,
+          inRepositoryAt: worktree.folder,
           since: base,
           status: status,
           diffAlgorithm: algorithm,

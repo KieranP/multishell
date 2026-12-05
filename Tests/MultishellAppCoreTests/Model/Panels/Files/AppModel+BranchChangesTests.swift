@@ -16,7 +16,7 @@ struct AppModelBranchChangesTests {
     try await TestRepository.commit(
       "work",
       files: ["work.txt": "one\ntwo\n"],
-      in: feature.path,
+      in: feature.folder,
       using: harness.git,
     )
     let names = { harness.model.fileTreeRows(of: feature.id).map(\.name) }
@@ -71,7 +71,7 @@ struct AppModelBranchChangesTests {
     try await TestRepository.commit(
       "work",
       files: ["work.txt": "work\n"],
-      in: feature.path,
+      in: feature.folder,
       using: harness.git,
     )
     harness.model.setChangeScope(.branch)
@@ -95,7 +95,7 @@ struct AppModelBranchChangesTests {
     let feature = try await harness.featureInChangesList()
     try harness.dirty(feature)
     await harness.model.refreshStatuses()
-    _ = try await harness.git.run(["branch", "-m", "main", "trunk"], in: harness.project.path)
+    _ = try await harness.git.run(["branch", "-m", "main", "trunk"], in: harness.project.folder)
     await harness.model.refreshBranchScan(of: harness.project)
 
     harness.model.setChangeScope(.branch)

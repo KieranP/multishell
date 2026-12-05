@@ -129,7 +129,7 @@ struct AppModelReviewFilesTests {
   @Test func aWorktreeListedAfterLaunchShowsTheCommentsSavedForItsPath() throws {
     let harness = Harness()
     let added = Worktree(
-      path: harness.root.appending(path: "added"),
+      folder: harness.root.appending(path: "added"),
       projectID: harness.project.id,
       head: "c",
       branch: "added",
@@ -169,7 +169,7 @@ struct AppModelReviewFilesTests {
   @Test func aFileKeepingNothingForANewWorktreeRedrawsNothing() throws {
     let harness = Harness()
     let added = Worktree(
-      path: harness.root.appending(path: "added"),
+      folder: harness.root.appending(path: "added"),
       projectID: harness.project.id,
       head: "c",
       branch: "added",

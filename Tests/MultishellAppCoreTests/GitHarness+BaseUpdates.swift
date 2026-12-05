@@ -21,18 +21,18 @@ extension GitHarness {
     try await TestRepository.commit(
       "feature work",
       files: featureFiles,
-      in: feature.path,
+      in: feature.folder,
       using: git,
     )
-    try await TestRepository.commit("landed", files: landedFiles, in: project.path, using: git)
-    _ = try await git.run(["push", "-q", "origin", "main"], in: project.path)
+    try await TestRepository.commit("landed", files: landedFiles, in: project.folder, using: git)
+    _ = try await git.run(["push", "-q", "origin", "main"], in: project.folder)
     await model.refreshBranchScan(of: project)
     await model.refreshStatus(of: feature.id, forced: true)
     return feature
   }
 
   func contains(_ ref: String, in worktree: Worktree) async -> Bool {
-    await git.succeeds(["merge-base", "--is-ancestor", ref, "HEAD"], in: worktree.path)
+    await git.succeeds(["merge-base", "--is-ancestor", ref, "HEAD"], in: worktree.folder)
   }
 
   /// The one conflicts file written to the drops directory.

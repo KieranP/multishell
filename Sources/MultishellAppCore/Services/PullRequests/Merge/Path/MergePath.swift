@@ -126,7 +126,7 @@ public struct MergePath: Equatable, Sendable {
   /// As the verdict weighs them: only a required check holds it back.
   private static func checksStatus(of checks: [PullRequestCheck]) -> CIRunStatus {
     let required = checks.filter(\.isRequired)
-    if required.contains(where: { $0.status == .failed }) { return .failed }
+    if required.contains(where: \.failsAsRequired) { return .failed }
     return required.contains(where: \.status.isUnderWay) ? .running : .passed
   }
 

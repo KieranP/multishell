@@ -138,6 +138,6 @@ extension AppModel {
   /// the branch git lists it without until the rebase ends, not the short commit.
   func displayNameWhileUnfinished(of worktree: Worktree, using git: WorktreeGit) async -> String {
     if let custom = workspace.customName(of: worktree.id) { return custom }
-    return await git.branchBeingRebased(in: worktree.path) ?? worktree.name
+    return await git.branchBeingRebased(in: worktree.folder) ?? worktree.name
   }
 }

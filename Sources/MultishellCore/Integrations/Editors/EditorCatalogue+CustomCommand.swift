@@ -13,7 +13,7 @@ extension EditorCatalogue {
     let line = EditorTemplate.placing(token, in: trimmed)
     return ShellLine(
       line,
-      substituting: [token: (target.pathVariable, target.path.path)],
+      substituting: [token: (target.pathVariable, target.url.path)],
       forShellNamed: shellName,
     )
   }

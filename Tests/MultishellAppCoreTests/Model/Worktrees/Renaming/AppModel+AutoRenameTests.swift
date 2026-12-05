@@ -21,7 +21,7 @@ struct AppModelAutoRenameTests {
     try await TestRepository.commit(
       "Add CSV export for billing",
       files: ["export.txt": "csv\n"],
-      in: feature.path,
+      in: feature.folder,
       using: harness.git,
     )
     await harness.model.refreshBranchScan(of: harness.project)
@@ -76,7 +76,7 @@ struct AppModelAutoRenameTests {
     #expect(harness.model.autoRenameFailure(of: feature.id) == nil)
     let request = try #require(requests.received.first)
     #expect(request.executable == Self.claude)
-    #expect(request.directory.standardizedFileURL == feature.path.standardizedFileURL)
+    #expect(request.directory.standardizedFileURL == feature.folder.standardizedFileURL)
     #expect(request.arguments.first == "-p")
     #expect(request.arguments.last?.contains("- Add CSV export for billing") == true)
   }
@@ -252,7 +252,7 @@ struct AppModelAutoRenameTests {
 
     #expect(!harness.model.canAutoRename(feature), "unstaged work is not read")
 
-    _ = try await harness.git.run(["add", "README.md"], in: feature.path)
+    _ = try await harness.git.run(["add", "README.md"], in: feature.folder)
     await harness.model.refreshStatuses()
     try await waitUntil { harness.model.canAutoRename(feature) }
     #expect(harness.model.canAutoRename(feature), "staged work is")
@@ -351,7 +351,7 @@ struct AppModelAutoRenameTests {
     harness.model.autoRename(feature)
     try await waitUntil { !requests.received.isEmpty }
     try #require(!requests.received.isEmpty)
-    _ = try await harness.git.run(["checkout", "-q", "-b", "other"], in: feature.path)
+    _ = try await harness.git.run(["checkout", "-q", "-b", "other"], in: feature.folder)
     await harness.model.refreshWorktrees(of: harness.project)
     try #require(harness.model.workspace.worktree(feature.id)?.branch == "other")
     FileManager.default.createFile(atPath: gate.path, contents: nil)
@@ -416,11 +416,11 @@ struct AppModelAutoRenameTests {
       in: harness,
       answering: ProcessOutput.sample(output: "x"),
     )
-    _ = try await harness.git.run(["checkout", "-q", "--orphan", "fresh"], in: feature.path)
+    _ = try await harness.git.run(["checkout", "-q", "--orphan", "fresh"], in: feature.folder)
     try await TestRepository.commit(
       "Start over",
       files: ["new.txt": "new\n"],
-      in: feature.path,
+      in: feature.folder,
       using: harness.git,
     )
 
@@ -447,7 +447,7 @@ struct AppModelAutoRenameTests {
     try await TestRepository.commit(
       "Add export",
       files: ["export.txt": "csv\n"],
-      in: feature.path,
+      in: feature.folder,
       using: harness.git,
     )
     await harness.model.refreshBranchScan(of: harness.project)
@@ -557,7 +557,7 @@ struct AppModelAutoRenameTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let (bare, checkout) = try await TestRepository.bareClone(
-      of: harness.project.path,
+      of: harness.project.folder,
       in: harness.root,
       worktree: "checkout",
       using: harness.git,
@@ -576,21 +576,21 @@ struct AppModelAutoRenameTests {
   @Test func theTrunkBehindItsRemoteBaseWithNothingUnpushedCannotBeAutoRenamed() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
-    let path = harness.project.path
+    let repository = harness.project.folder
     let remote = harness.root.appendingPathComponent("origin.git", isDirectory: true)
     _ = try await harness.git.run(
-      ["clone", "-q", "--bare", path.path, remote.path],
+      ["clone", "-q", "--bare", repository.path, remote.path],
       in: harness.root,
     )
-    _ = try await harness.git.run(["remote", "add", "origin", remote.path], in: path)
+    _ = try await harness.git.run(["remote", "add", "origin", remote.path], in: repository)
     try await TestRepository.commit(
       "Ahead",
       files: ["ahead.txt": "a\n"],
-      in: path,
+      in: repository,
       using: harness.git,
     )
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "main"], in: path)
-    _ = try await harness.git.run(["reset", "-q", "--hard", "HEAD~1"], in: path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "main"], in: repository)
+    _ = try await harness.git.run(["reset", "-q", "--hard", "HEAD~1"], in: repository)
     await harness.model.refreshBranchScan(of: harness.project)
     harness.model.agentDetection = AgentDetection(found: ["claude": Self.claude])
     harness.model.setPreferredAgent("claude")
@@ -620,7 +620,7 @@ struct AppModelAutoRenameTests {
     try await Self.awaitEnd(of: feature, in: harness)
 
     let environment = try #require(requests.received.first).environment
-    #expect(environment["PWD"] == feature.path.path)
+    #expect(environment["PWD"] == feature.folder.path)
     #expect(environment["OLDPWD"] == nil)
     #expect(environment["PATH"] == "/usr/bin")
   }
@@ -701,14 +701,14 @@ struct AppModelAutoRenameTests {
       let tree = try await harness.createWorktree(onBranch: branch)
       _ = try await harness.git.run(
         ["commit", "-q", "--allow-empty", "-m", "work"],
-        in: tree.path,
+        in: tree.folder,
       )
       trees.append(tree)
     }
     for tree in trees {
       _ = try await harness.git.run(
         ["merge", "-q", "--no-ff", "-m", "merge", tree.name],
-        in: harness.project.path,
+        in: harness.project.folder,
       )
     }
     await harness.model.refreshBranchScans()
@@ -717,7 +717,7 @@ struct AppModelAutoRenameTests {
     for tree in trees {
       _ = try await harness.git.run(
         ["commit", "-q", "--allow-empty", "-m", "more"],
-        in: tree.path,
+        in: tree.folder,
       )
     }
 
@@ -737,7 +737,7 @@ struct AppModelAutoRenameTests {
       answering: ProcessOutput.sample(output: "x"),
       requests: requests,
     )
-    _ = try await harness.git.run(["checkout", "-q", "-b", "billing"], in: feature.path)
+    _ = try await harness.git.run(["checkout", "-q", "-b", "billing"], in: feature.folder)
     try #require(harness.model.workspace.worktree(feature.id)?.branch == "feature")
     let gate = Scratch.path("auto-rename-lagging-gate")
     defer { Scratch.remove(gate) }
@@ -810,17 +810,17 @@ struct AppModelAutoRenameTests {
     defer { harness.tearDown() }
     harness.model.agentDetection = AgentDetection(found: ["claude": Self.claude])
     harness.model.setPreferredAgent("claude")
-    _ = try await harness.git.run(["branch", "develop"], in: harness.project.path)
+    _ = try await harness.git.run(["branch", "develop"], in: harness.project.folder)
     var trees: [Worktree] = []
     for branch in ["one", "two"] {
       let tree = try await harness.createWorktree(onBranch: branch)
       _ = try await harness.git.run(
         ["commit", "-q", "--allow-empty", "-m", "work"],
-        in: tree.path,
+        in: tree.folder,
       )
       _ = try await harness.git.run(
         ["merge", "-q", "--no-ff", "-m", "merge", branch],
-        in: harness.project.path,
+        in: harness.project.folder,
       )
       trees.append(tree)
     }
@@ -847,7 +847,7 @@ struct AppModelAutoRenameTests {
       answering: ProcessOutput.sample(output: "Billing export"),
       requests: requests,
     )
-    _ = try await harness.git.run(["checkout", "-q", "--detach"], in: feature.path)
+    _ = try await harness.git.run(["checkout", "-q", "--detach"], in: feature.folder)
     try #require(harness.model.workspace.worktree(feature.id)?.branch == "feature")
 
     harness.model.autoRename(feature)

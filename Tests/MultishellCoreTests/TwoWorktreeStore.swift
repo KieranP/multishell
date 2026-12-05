@@ -7,7 +7,7 @@ import Foundation
 func twoWorktreeStore() -> (store: WorkspaceStore, main: Worktree, other: Worktree) {
   let (store, project, main) = demoStore()
   let other = Worktree(
-    path: URL(fileURLWithPath: "/repos/demo-b"),
+    folder: URL(fileURLWithPath: "/repos/demo-b"),
     projectID: project.id,
     head: "b",
     branch: "b",

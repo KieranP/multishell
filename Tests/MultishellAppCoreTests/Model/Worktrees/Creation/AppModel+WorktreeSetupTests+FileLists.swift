@@ -9,7 +9,7 @@ extension AppModelWorktreeSetupTests {
   /// An untracked `.env` in the repository, the file the lists are meant to carry.
   private func plantEnvFile(_ harness: GitHarness) throws {
     try "SECRET=1".write(
-      to: harness.project.path.appendingPathComponent(".env"),
+      to: harness.project.folder.appendingPathComponent(".env"),
       atomically: true,
       encoding: .utf8,
     )
@@ -31,7 +31,7 @@ extension AppModelWorktreeSetupTests {
 
     #expect(harness.model.presentedError == nil, "a path the repository does not have is skipped")
     #expect(
-      try String(contentsOf: created.path.appendingPathComponent("seen.txt"), encoding: .utf8)
+      try String(contentsOf: created.folder.appendingPathComponent("seen.txt"), encoding: .utf8)
         == "SECRET=1"
     )
   }
@@ -40,7 +40,7 @@ extension AppModelWorktreeSetupTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     try FileManager.default.createDirectory(
-      at: harness.project.path.appendingPathComponent("node_modules"),
+      at: harness.project.folder.appendingPathComponent("node_modules"),
       withIntermediateDirectories: true,
     )
     try plantEnvFile(harness)
@@ -62,12 +62,12 @@ extension AppModelWorktreeSetupTests {
     #expect(harness.model.presentedError == nil)
     #expect(
       try FileManager.default.destinationOfSymbolicLink(
-        atPath: created.path.appendingPathComponent("node_modules").path
+        atPath: created.folder.appendingPathComponent("node_modules").path
       )
-        == harness.project.path.appendingPathComponent("node_modules").path
+        == harness.project.folder.appendingPathComponent("node_modules").path
     )
     #expect(
-      try String(contentsOf: created.path.appendingPathComponent("seen.txt"), encoding: .utf8)
+      try String(contentsOf: created.folder.appendingPathComponent("seen.txt"), encoding: .utf8)
         == "SECRET=1",
       "and the copy list, then the hook, ran after it",
     )
@@ -99,10 +99,10 @@ extension AppModelWorktreeSetupTests {
     #expect(shown.failure?.contains("link/key") == true)
     let manager = FileManager.default
     #expect(
-      !manager.fileExists(atPath: created.path.appendingPathComponent(".env").path),
+      !manager.fileExists(atPath: created.folder.appendingPathComponent(".env").path),
       "the copy list after it did not run",
     )
-    #expect(!manager.fileExists(atPath: created.path.appendingPathComponent("hook.txt").path))
+    #expect(!manager.fileExists(atPath: created.folder.appendingPathComponent("hook.txt").path))
     #expect(harness.model.workspace.tabs(in: created.id).isEmpty, "held back until dismissed")
 
     harness.model.dismissOperationFailure(of: created)
@@ -119,7 +119,7 @@ extension AppModelWorktreeSetupTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     try FileManager.default.createDirectory(
-      at: harness.project.path.appendingPathComponent("node_modules"),
+      at: harness.project.folder.appendingPathComponent("node_modules"),
       withIntermediateDirectories: true,
     )
     try harness.writeSharedSettings(
@@ -132,12 +132,14 @@ extension AppModelWorktreeSetupTests {
 
     #expect(
       !FileManager.default.fileExists(
-        atPath: created.path.appendingPathComponent("node_modules").path
+        atPath: created.folder.appendingPathComponent("node_modules").path
       ),
       "untrusted, so the list did not apply",
     )
     #expect(
-      !FileManager.default.fileExists(atPath: created.path.appendingPathComponent("hook.txt").path),
+      !FileManager.default.fileExists(
+        atPath: created.folder.appendingPathComponent("hook.txt").path
+      ),
       "and neither did the hook beside it in the same file",
     )
     #expect(harness.model.worktreeOperations[created.id] == nil, "the link stage ended")
@@ -148,9 +150,9 @@ extension AppModelWorktreeSetupTests {
 
     #expect(
       try FileManager.default.destinationOfSymbolicLink(
-        atPath: second.path.appendingPathComponent("node_modules").path
+        atPath: second.folder.appendingPathComponent("node_modules").path
       )
-        == harness.project.path.appendingPathComponent("node_modules").path,
+        == harness.project.folder.appendingPathComponent("node_modules").path,
       "and once trusted the link list applies",
     )
   }
@@ -179,10 +181,12 @@ extension AppModelWorktreeSetupTests {
       "the stage ended rather than failing",
     )
     #expect(
-      !FileManager.default.fileExists(atPath: created.path.appendingPathComponent(".env").path)
+      !FileManager.default.fileExists(atPath: created.folder.appendingPathComponent(".env").path)
     )
     #expect(
-      !FileManager.default.fileExists(atPath: created.path.appendingPathComponent("hook.txt").path),
+      !FileManager.default.fileExists(
+        atPath: created.folder.appendingPathComponent("hook.txt").path
+      ),
       "and the hook after it did not run",
     )
     #expect(
@@ -206,11 +210,13 @@ extension AppModelWorktreeSetupTests {
     await harness.model.stageHandles.setupTask(of: created.id)?.value
 
     #expect(
-      !FileManager.default.fileExists(atPath: created.path.appendingPathComponent(".env").path),
+      !FileManager.default.fileExists(atPath: created.folder.appendingPathComponent(".env").path),
       "untrusted, so the copy list did not apply",
     )
     #expect(
-      !FileManager.default.fileExists(atPath: created.path.appendingPathComponent("hook.txt").path),
+      !FileManager.default.fileExists(
+        atPath: created.folder.appendingPathComponent("hook.txt").path
+      ),
       "and neither did the hook beside it in the same file",
     )
     #expect(harness.model.worktreeOperations[created.id] == nil, "the copy stage ended")
@@ -241,7 +247,7 @@ extension AppModelWorktreeSetupTests {
     #expect(shown.failure?.contains("link/key") == true)
     #expect(
       !FileManager.default.fileExists(
-        atPath: created.path.appendingPathComponent("hook.txt").path
+        atPath: created.folder.appendingPathComponent("hook.txt").path
       ),
       "the hook did not run",
     )
@@ -256,7 +262,7 @@ extension AppModelWorktreeSetupTests {
   @Test func skippedEntriesAreStillNamedWhenALaterListFails() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
-    let locked = harness.project.path.appendingPathComponent("locked.txt")
+    let locked = harness.project.folder.appendingPathComponent("locked.txt")
     try "x".write(to: locked, atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
     defer {
@@ -314,9 +320,9 @@ extension AppModelWorktreeSetupTests {
 
     #expect(harness.model.worktreeOperations[created.id] == nil, "every stage ended")
     let manager = FileManager.default
-    #expect(manager.fileExists(atPath: created.path.appendingPathComponent(".env").path))
+    #expect(manager.fileExists(atPath: created.folder.appendingPathComponent(".env").path))
     #expect(
-      manager.fileExists(atPath: created.path.appendingPathComponent("hook.txt").path),
+      manager.fileExists(atPath: created.folder.appendingPathComponent("hook.txt").path),
       "and the hook after the list ran",
     )
     #expect(harness.model.presentedError?.message.contains("~/.aws.json") == true)
@@ -330,7 +336,7 @@ extension AppModelWorktreeSetupTests {
     let secret = harness.root.appendingPathComponent("secrets.txt")
     try "SECRET=1".write(to: secret, atomically: true, encoding: .utf8)
     try FileManager.default.createSymbolicLink(
-      at: harness.project.path.appendingPathComponent(".env"),
+      at: harness.project.folder.appendingPathComponent(".env"),
       withDestinationURL: secret,
     )
     try harness.writeSharedSettings(#"{ "copiedPaths": "vendor" }"#)
@@ -348,7 +354,7 @@ extension AppModelWorktreeSetupTests {
       "the stage ended rather than failing",
     )
     #expect(
-      try String(contentsOf: created.path.appendingPathComponent(".env"), encoding: .utf8)
+      try String(contentsOf: created.folder.appendingPathComponent(".env"), encoding: .utf8)
         == "SECRET=1",
       "and their symlinked file was placed",
     )

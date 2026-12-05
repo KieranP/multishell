@@ -5,6 +5,15 @@ import Testing
 /// The pure choice of which ref a merge check measures against. No git.
 @Suite
 struct DefaultBranchTests {
+  @Test func aBaseWithASlashInItsBranchNameIsNotTheLocalBranchOfItsLastPart() throws {
+    let refs = [BranchRef(fullName: "refs/remotes/origin/team/main", tip: "a")]
+
+    let base = try #require(DefaultBranch.resolve(from: refs, override: "team/main"))
+
+    #expect(base.isSameBranch(as: "team/main"))
+    #expect(!base.isSameBranch(as: "main"))
+  }
+
   @Test func theRemoteIsPreferredOverALocalBranchOfTheSameName() {
     let refs = DefaultBranch.candidateRefs(
       override: nil,
@@ -76,7 +85,7 @@ struct DefaultBranchTests {
     #expect(localOnly?.shortName == "main")
   }
 
-  @Test func aWorktreeOnTheBaseIsToldByTheFullRefWhateverTheRemotesName() {
+  @Test func aWorktreeOnARemoteBaseIsToldByItsBranchPastTheRemote() {
     func base(_ fullName: String, short: String, withoutRemote: String) -> DefaultBranch {
       DefaultBranch(
         shortName: short,
@@ -88,7 +97,7 @@ struct DefaultBranchTests {
     let slashed = base(
       "refs/remotes/team/origin/main",
       short: "team/origin/main",
-      withoutRemote: "origin/main",
+      withoutRemote: "main",
     )
     let local = base("refs/heads/main", short: "main", withoutRemote: "main")
 
@@ -96,6 +105,18 @@ struct DefaultBranchTests {
     #expect(!slashed.isSameBranch(as: "feature"))
     #expect(local.isSameBranch(as: "main"))
     #expect(!local.isSameBranch(as: "heads/main"))
+  }
+
+  @Test func aBaseOnARemoteNamedWithASlashIsNamedPastTheWholeRemote() {
+    let refs = [BranchRef(fullName: "refs/remotes/team/origin/main", tip: "a")]
+
+    let resolved = DefaultBranch.resolve(
+      from: refs,
+      override: "team/origin/main",
+      remoteNames: ["team", "team/origin"],
+    )
+
+    #expect(resolved?.nameWithoutRemote == "main")
   }
 
   @Test func anOverrideNamingNothingLeavesNoDefaultBranchRatherThanAGuess() {

@@ -7,7 +7,7 @@ extension AppModel {
   public var globalShellValue: OverrideGlobalValue {
     let id = globalShellID
     let label = shellDetection.options(selected: id).label(of: id)
-    return globalValue(label ?? shellDisplayName(id), setIn: .terminal)
+    return globalValue(label ?? id, setIn: .terminal)
   }
 
   public var globalAgentValue: OverrideGlobalValue {

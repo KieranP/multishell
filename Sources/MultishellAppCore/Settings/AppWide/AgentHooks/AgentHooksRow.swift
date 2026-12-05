@@ -36,34 +36,36 @@ public struct AgentHooksRow: Identifiable, Equatable, Sendable {
   static func rows(
     detection: AgentDetection,
     installed: Set<String>,
+    environment: [String: String],
     stale: Set<String> = [],
   ) -> [Self] {
     AgentHookCatalogue.integrations.compactMap { integration in
       let isInstalled = installed.contains(integration.id)
       guard isInstalled || detection.isInstalled(integration.id) else { return nil }
+      let displayPath = integration.displayPath(in: environment)
       return Self(
         id: integration.id,
         name: integration.name,
-        displayPath: integration.displayPath,
+        displayPath: displayPath,
         isInstalled: isInstalled,
         isStale: isInstalled && stale.contains(integration.id),
         contentsLabel: integration.isPlugin
           ? t("agent-hooks.plugin") : t("agent-hooks.json"),
-        info: info(for: integration),
+        info: info(for: integration, displayPath: displayPath),
       )
     }
   }
 
-  private static func info(for integration: AgentHookIntegration) -> String {
+  private static func info(for integration: AgentHookIntegration, displayPath: String) -> String {
     var sentences = [
       integration.reportsWaiting
         ? t("agent-hooks.reports", integration.name)
         : t("agent-hooks.reports-no-waiting", integration.name)
     ]
     if integration.isOursAlone {
-      sentences.append(t("agent-hooks.ours-alone", integration.displayPath))
+      sentences.append(t("agent-hooks.ours-alone", displayPath))
     } else {
-      sentences.append(t("agent-hooks.shared", integration.displayPath))
+      sentences.append(t("agent-hooks.shared", displayPath))
     }
     if let note = integration.trustNote { sentences.append(note) }
     return sentences.joined(separator: " ")

@@ -28,7 +28,7 @@ extension AppModelStatusReadsTests {
     let feature = try await harness.createWorktree(onBranch: "feature")
     _ = try await harness.git.run(
       ["commit", "-q", "--allow-empty", "-m", "work"],
-      in: feature.path,
+      in: feature.folder,
     )
     await harness.model.refreshBranchScan(of: harness.project)
 
@@ -103,7 +103,7 @@ extension AppModelStatusReadsTests {
     let feature = try await harness.createWorktree(onBranch: "feature")
     _ = try await harness.git.run(
       ["commit", "-q", "--allow-empty", "-m", "work"],
-      in: feature.path,
+      in: feature.folder,
     )
     try await waitUntil { harness.model.pendingBranchScans.isEmpty }
     try await harness.statusReadsSettle(feature)

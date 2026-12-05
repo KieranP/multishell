@@ -39,8 +39,8 @@ struct FileChangeTargets {
     // Each path standardized once: an install reports thousands of directories,
     // and comparing URLs restandardized both sides of every pair.
     let gitBases = gitDirectories.map { StandardizedPath(id: $0.key, url: $0.value) }
-    let worktreeBases = worktrees.map { StandardizedPath(id: $0.id, url: $0.path) }
-    let projectBases = projects.map { StandardizedPath(id: $0.id, url: $0.path) }
+    let worktreeBases = worktrees.map { StandardizedPath(id: $0.id, url: $0.folder) }
+    let projectBases = projects.map { StandardizedPath(id: $0.id, url: $0.folder) }
     let themes = StandardizedPath(id: (), url: themesDirectory)
     for url in changed {
       let components = url.standardizedFileURL.pathComponents

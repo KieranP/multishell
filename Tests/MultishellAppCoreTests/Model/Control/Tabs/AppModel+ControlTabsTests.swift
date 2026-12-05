@@ -128,7 +128,7 @@ struct AppModelControlTabsTests {
     harness.model.newTab()
     let shown = try #require(harness.model.workspace.activeTab(in: harness.feature.id))
     harness.model.select(harness.main)
-    try FileManager.default.removeItem(at: harness.feature.path)
+    try FileManager.default.removeItem(at: harness.feature.folder)
 
     let reply = try #require(await harness.messageSource.ask(.selectTab(id: chosen.id)))
 

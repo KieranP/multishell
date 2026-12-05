@@ -38,7 +38,7 @@ struct AppModelAllChangesIndexTests {
   @Test func aChangedSubmodulesRowLeavesTheAllChangesTabUnopened() async throws {
     let harness = Harness()
     try FileManager.default.createDirectory(
-      at: harness.main.path.appending(path: "sub"),
+      at: harness.main.folder.appending(path: "sub"),
       withIntermediateDirectories: true,
     )
     harness.model.select(harness.main)

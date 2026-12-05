@@ -41,7 +41,7 @@ final class ModelHarness {
   @discardableResult
   func addPrimaryWorktree(branch: String = "main", head: String = "abc1234") -> Worktree {
     let worktree = Worktree(
-      path: project.path,
+      folder: project.folder,
       projectID: project.id,
       head: head,
       branch: branch,

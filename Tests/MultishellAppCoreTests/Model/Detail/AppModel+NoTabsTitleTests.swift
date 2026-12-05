@@ -9,7 +9,7 @@ struct AppModelNoTabsTitleTests {
   @Test func theTitleKeepsABranchWholeWhereItWraps() {
     let harness = Harness()
     let fix = Worktree(
-      path: harness.root.appendingPathComponent("fix"),
+      folder: harness.root.appendingPathComponent("fix"),
       projectID: harness.project.id,
       head: "c",
       branch: "fix/login-v2",

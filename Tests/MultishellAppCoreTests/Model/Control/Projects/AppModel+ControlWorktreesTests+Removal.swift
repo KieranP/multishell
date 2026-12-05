@@ -29,7 +29,7 @@ extension AppModelControlWorktreesTests {
     #expect(reply == .done)
     #expect(harness.model.pendingWorktreeRemoval == nil)
     #expect(harness.worktree(onBranch: "feat/gone") == nil)
-    #expect(!FileManager.default.fileExists(atPath: created.path.path))
+    #expect(!FileManager.default.fileExists(atPath: created.folder.path))
     let main = ControlID.worktree(harness.project.id)
     #expect(
       await harness.model.answer(
@@ -78,11 +78,11 @@ extension AppModelControlWorktreesTests {
     defer { harness.tearDown() }
     harness.model.setTrashesRemovedWorktrees(false)
     let worktree = try await harness.createWorktree(onBranch: "pinned")
-    _ = try await harness.git.run(["checkout", "--detach"], in: worktree.path)
+    _ = try await harness.git.run(["checkout", "--detach"], in: worktree.folder)
     try await TestRepository.commit(
       "adrift",
       files: ["adrift.txt": "work"],
-      in: worktree.path,
+      in: worktree.folder,
       using: harness.git,
     )
     await harness.model.refreshWorktrees(of: harness.project)
@@ -105,6 +105,53 @@ extension AppModelControlWorktreesTests {
     #expect(forced == .done)
   }
 
+  @Test func aDetachedWorktreeRemovedElsewhereWhileItsCommitsAreCountedIsNotRemovedAgain()
+    async throws
+  {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    harness.model.setTrashesRemovedWorktrees(false)
+    let worktree = try await harness.createWorktree(onBranch: "pinned")
+    _ = try await harness.git.run(["checkout", "--detach"], in: worktree.folder)
+    await harness.model.refreshWorktrees(of: harness.project)
+    let gate = harness.root.appendingPathComponent("gate")
+    let counting = harness.root.appendingPathComponent("counting")
+    try harness.wrapGit(
+      in: """
+        case "$*" in
+          *rev-list*--count*HEAD*--not*)
+            touch '\(counting.path)'
+            \(harness.holdLine(until: gate)) ;;
+        esac
+        """
+    )
+    let id = ControlID.worktree(worktree.id)
+    let removal = Task {
+      await harness.model.answer(
+        .removeWorktree(
+          WorktreeRemovalOrder(
+            worktreeID: id,
+            deletesBranch: false,
+            forcesBranchDeletion: false,
+            force: false,
+          )
+        )
+      )
+    }
+    try await waitUntil { FileManager.default.fileExists(atPath: counting.path) }
+
+    _ = try await harness.git.run(
+      ["worktree", "remove", "--force", worktree.folder.path],
+      in: harness.project.folder,
+    )
+    await harness.model.refreshWorktrees(of: harness.project)
+    try Data().write(to: gate)
+
+    let reply = await removal.value
+
+    #expect(reply == .refused(.noWorktree(id: id)))
+  }
+
   @Test func aBranchGitKeepsOnARemovalIsRefusedInTheAlertsWordsWithNoAlertLeftUp() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
@@ -114,7 +161,7 @@ extension AppModelControlWorktreesTests {
     try await TestRepository.commit(
       "only here",
       files: ["kept.txt": "x"],
-      in: created.path,
+      in: created.folder,
       using: harness.git,
     )
 
@@ -146,7 +193,7 @@ extension AppModelControlWorktreesTests {
     try await TestRepository.commit(
       "only here",
       files: ["kept.txt": "x"],
-      in: created.path,
+      in: created.folder,
       using: harness.git,
     )
     let users = PresentedError(title: "Users", message: "Up before the removal")
@@ -173,7 +220,7 @@ extension AppModelControlWorktreesTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     harness.model.setTrashesRemovedWorktrees(false)
-    _ = try await harness.git.run(["switch", "-q", "-c", "develop"], in: harness.project.path)
+    _ = try await harness.git.run(["switch", "-q", "-c", "develop"], in: harness.project.folder)
     await harness.model.createWorktree(
       branch: "main",
       basedOn: nil,
@@ -182,7 +229,7 @@ extension AppModelControlWorktreesTests {
     )
     let onMain = try #require(
       harness.model.workspace.worktrees(of: harness.project.id).first(where: { worktree in
-        worktree.branch == "main" && worktree.path != harness.project.path
+        worktree.branch == "main" && worktree.folder != harness.project.folder
       })
     )
 
@@ -210,7 +257,7 @@ extension AppModelControlWorktreesTests {
     try await TestRepository.commit(
       "only here",
       files: ["kept.txt": "x"],
-      in: created.path,
+      in: created.folder,
       using: harness.git,
     )
     await harness.model.stageHandles.setupTask(of: created.id)?.value

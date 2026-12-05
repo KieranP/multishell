@@ -10,7 +10,8 @@ What a file tab shows and why each went the way it did. Newest at the bottom.
 - **A file opens in a tab by the clicked-link rule**, or as an image
   (files/image-tabs.md). A file gone from disk is judged on git's copy. A link
   inside the worktree opens the file it points at, git diffing a link as the
-  path it holds; one leading out beeps.
+  path it holds; one leading out beeps. A file under a folder link, as pnpm's
+  node_modules holds, opens at its real path, git reading no path past a link.
 - **File tabs are a type of their own beside terminal tabs**, one order per
   group covering every kind. A tab holding a file would promise a pane tree it
   has not got.

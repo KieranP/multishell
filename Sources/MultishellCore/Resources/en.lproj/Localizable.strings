@@ -230,7 +230,7 @@
 "error.branch-not-deleted" = "Worktree removed, but branch %@ was not deleted";
 "error.branch-not-pushed" = "%@ was not pushed";
 "error.command-failed-title" = "%1$@ %2$@ failed";
-"error.dangling-state-link-message" = "%1$@ is a link to %2$@, which is not there, so Multishell started empty and saves nothing through the link. Bring the file back and relaunch to get your state, or remove the link to start afresh.";
+"error.dangling-state-link-message" = "%1$@ is a link to %2$@, which is not there, so Multishell started empty and saves nothing through the link. Bring it back and relaunch to get your state, or remove the link to start afresh.";
 "error.editor-not-installed-message" = "Install %@, or choose another editor in Settings > General, then use Refresh.";
 "error.exit-status" = "Exit status %d.";
 "error.exited-with-status" = "Exited with status %d";
@@ -244,7 +244,7 @@
 "error.forget-refused" = "Worktree directory gone, but git still lists it";
 "error.git-not-found-message" = "Multishell runs git from your PATH and could not find it.";
 "error.git-not-found-title" = "git not found";
-"error.gone-state-link-message" = "%1$@ is a link to %2$@, which has gone, so Multishell is not saving your state. It saves again once the file is back.";
+"error.gone-state-link-message" = "%1$@ is a link to %2$@, which has gone, so Multishell is not saving your state. It saves again once it is back.";
 "error.holds-other-work-title" = "Worktree not removed: it holds other work";
 "error.holds-submodules-message" = "%@ holds a submodule with work its remote lacks: a change, an untracked file, a stash or a commit not pushed. The submodule's repository would go with the worktree. Push or discard that work, then remove the worktree again.";
 "error.holds-worktree-message" = "%1$@ holds the worktree %2$@, which would go with it. Remove that worktree first, or move it elsewhere with git worktree move.";
@@ -642,9 +642,6 @@
 "sheet.create-and-start" = "Create and Start %@";
 "sheet.create-and-start-custom" = "Create and Start Custom Command";
 "sheet.create-worktree" = "Create Worktree";
-"shell.named-custom-blank" = "the custom path, blank, so the login shell";
-"shell.named-custom-path" = "the custom path %@";
-"shell.named-login-shell" = "the login shell (%@)";
 "shell.path-blank" = "Blank, so tabs run the login shell, %@.";
 "shell.path-not-executable" = "Nothing executable at that path; a new tab would fail to start.";
 "shortcuts.in-parentheses" = " (%@)";

@@ -86,7 +86,7 @@ struct WorktreeHeaderTests {
   private func worktreeAtAShortPath(in harness: ModelHarness) -> Worktree {
     let primary = harness.addPrimaryWorktree()
     let short = Worktree(
-      path: URL(fileURLWithPath: "/w"),
+      folder: URL(fileURLWithPath: "/w"),
       projectID: harness.project.id,
       head: "abc1234",
       branch: "w",

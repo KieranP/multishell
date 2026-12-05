@@ -31,7 +31,7 @@ extension AppModel {
     // A failed git read keeps the remotes before it.
     if let remotes { reading.remotes = remotes }
     do {
-      let recent = try await provider.recentRuns(in: project.path)
+      let recent = try await provider.recentRuns(in: project.folder)
       forgetDetailsOfRerunRuns(recent)
       // Newest first, so the first of each branch is its latest.
       var runsByBranch = Dictionary(keepingFirst: recent.map { ($0.branch, $0) })
@@ -102,7 +102,7 @@ extension AppModel {
   /// The provider's file in the project's own checkout or any worktree's,
   /// a bare repository having no checkout of its own.
   func isConfigured(_ provider: any CIProvider, in project: Project) async -> Bool {
-    let directories = [project.path] + workspace.worktrees(of: project.id).map(\.path)
+    let directories = [project.folder] + workspace.worktrees(of: project.id).map(\.folder)
     let path = provider.configurationPath
     return await runOnDispatch {
       directories.contains { directory in
@@ -145,7 +145,7 @@ extension AppModel {
         asking.append((branch, tip))
       }
     }
-    let directory = project.path
+    let directory = project.folder
     let answers = await asking.mapConcurrentlyUnordered(width: Self.concurrentBranchRunLookups) {
       asked -> (String, String?, Result<CIRun?, any Error>) in
       do {

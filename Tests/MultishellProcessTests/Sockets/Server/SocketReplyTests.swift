@@ -9,16 +9,16 @@ struct SocketReplyTests {
   private func server(
     _ tag: String,
     onLine: @escaping @Sendable (String, SocketReplyChannel) -> Void,
-  ) throws -> (server: UnixSocketServer, path: URL) {
-    let path = Scratch.socketPath(tag)
-    let server = UnixSocketServer(path: path)
+  ) throws -> (server: UnixSocketServer, socket: URL) {
+    let socket = Scratch.socketPath(tag)
+    let server = UnixSocketServer(path: socket)
     server.onLine = onLine
     try server.start()
-    return (server, path)
+    return (server, socket)
   }
 
   @Test func anAnswerSentAfterTheClientsEOFStillReachesIt() throws {
-    let (server, path) = try server("rep") { line, channel in
+    let (server, socket) = try server("rep") { line, channel in
       let reply = channel.open()
       let delayed = DispatchQueue(label: "ms-test-delayed-reply")
       delayed.asyncAfter(deadline: .now() + .milliseconds(200)) {
@@ -27,27 +27,27 @@ struct SocketReplyTests {
     }
     defer {
       server.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
 
-    let answer = try UnixSocketClient.request("ping\n", to: path, timeout: .seconds(10))
+    let answer = try UnixSocketClient.request("ping\n", to: socket, timeout: .seconds(10))
 
     #expect(answer == "answer to ping\n")
   }
 
   @Test func aProgramStartedWhileAnAnswerIsPendingDoesNotHoldItOpen() throws {
     let started = Recorder<InheritingSpawn>()
-    let (server, path) = try server("rep") { _, channel in
+    let (server, socket) = try server("rep") { _, channel in
       let reply = channel.open()
       if let shell = InheritingSpawn(["/bin/sleep", "30"]) { started.record(shell) }
       reply?.send("answer\n")
     }
     defer {
       server.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
 
-    let answer = try UnixSocketClient.request("ping\n", to: path, timeout: .seconds(5))
+    let answer = try UnixSocketClient.request("ping\n", to: socket, timeout: .seconds(5))
 
     #expect(answer == "answer\n")
     #expect(started.received.count == 1)
@@ -55,28 +55,28 @@ struct SocketReplyTests {
 
   @Test func anAnswerLongerThanTheSocketBufferArrivesWhole() throws {
     let long = String(repeating: "x", count: 1_000_000) + "\n"
-    let (server, path) = try server("rep") { _, channel in channel.open()?.send(long) }
+    let (server, socket) = try server("rep") { _, channel in channel.open()?.send(long) }
     defer {
       server.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
 
-    let answer = try UnixSocketClient.request("ping\n", to: path, timeout: .seconds(10))
+    let answer = try UnixSocketClient.request("ping\n", to: socket, timeout: .seconds(10))
 
     #expect(answer.count == long.count)
   }
 
   @Test func twoAnswersOnOneConnectionArriveEachWholeRatherThanInterleaved() throws {
-    let (server, path) = try server("rep") { line, channel in
+    let (server, socket) = try server("rep") { line, channel in
       channel.open()?.send(String(repeating: line, count: 1_000_000) + "\n")
     }
     defer {
       server.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
 
     for _ in 0..<5 {
-      let answer = try slowlyRead("a\nb\n", from: path)
+      let answer = try slowlyRead("a\nb\n", from: socket)
 
       let lines = answer.split(separator: "\n")
       #expect(lines.count == 2)
@@ -84,10 +84,10 @@ struct SocketReplyTests {
     }
   }
 
-  private func slowlyRead(_ text: String, from path: URL) throws -> String {
-    let descriptor = try UnixSocket.newSocket(reportingAs: path.path)
+  private func slowlyRead(_ text: String, from socket: URL) throws -> String {
+    let descriptor = try UnixSocket.newSocket(reportingAs: socket.path)
     defer { close(descriptor) }
-    try UnixSocket.connectSocket(descriptor, to: path.path)
+    try UnixSocket.connectSocket(descriptor, to: socket.path)
     _ = Array(text.utf8).withUnsafeBufferPointer { write(descriptor, $0.baseAddress, $0.count) }
     shutdown(descriptor, SHUT_WR)
     var answer: [UInt8] = []
@@ -102,37 +102,37 @@ struct SocketReplyTests {
   }
 
   @Test func aListenerThatNeverOpensAReplyGivesAnEmptyAnswer() throws {
-    let (server, path) = try server("rep") { _, _ in }
+    let (server, socket) = try server("rep") { _, _ in }
     defer {
       server.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
 
-    #expect(try UnixSocketClient.request("ping\n", to: path, timeout: .seconds(10)) == "")
+    #expect(try UnixSocketClient.request("ping\n", to: socket, timeout: .seconds(10)) == "")
   }
 
   @Test func aReplyDroppedUnsentClosesTheConnectionAsNoAnswer() throws {
-    let (server, path) = try server("rep") { _, channel in _ = channel.open() }
+    let (server, socket) = try server("rep") { _, channel in _ = channel.open() }
     defer {
       server.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
 
-    #expect(try UnixSocketClient.request("ping\n", to: path, timeout: .seconds(10)) == "")
+    #expect(try UnixSocketClient.request("ping\n", to: socket, timeout: .seconds(10)) == "")
   }
 
   @Test func aReplyHeldOpenRunsTheClientOutOfTimeRatherThanHangingIt() throws {
     let held = Recorder<SocketReply>()
-    let (server, path) = try server("rep") { _, channel in
+    let (server, socket) = try server("rep") { _, channel in
       if let reply = channel.open() { held.record(reply) }
     }
     defer {
       server.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
 
     let failure = #expect(throws: SocketNoAnswer.self) {
-      try UnixSocketClient.request("ping\n", to: path, timeout: .seconds(1))
+      try UnixSocketClient.request("ping\n", to: socket, timeout: .seconds(1))
     }
 
     #expect(failure?.timeout == .seconds(1))
@@ -183,23 +183,23 @@ struct SocketReplyTests {
   @Test func aClientThatStopsReadingHoldsUpNoOtherAnswer() async throws {
     let long = String(repeating: "x", count: 4_000_000) + "\n"
     let answered = Recorder<String>()
-    let (server, path) = try server("rep") { line, channel in
+    let (server, socket) = try server("rep") { line, channel in
       channel.open()?.send(line.hasPrefix("stuck") ? long : "quick\n")
       answered.record(line)
     }
     defer {
       server.stop()
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
-    let stuck = try UnixSocket.newSocket(reportingAs: path.path)
+    let stuck = try UnixSocket.newSocket(reportingAs: socket.path)
     defer { close(stuck) }
-    try UnixSocket.connectSocket(stuck, to: path.path)
+    try UnixSocket.connectSocket(stuck, to: socket.path)
     _ = "stuck\n".withCString { Darwin.write(stuck, $0, 6) }
     try await waitUntil({ !answered.received.isEmpty }, seconds: 5)
     try #require(!answered.received.isEmpty, "the stuck answer is under way")
     let started = ContinuousClock.now
 
-    let answer = try UnixSocketClient.request("ping\n", to: path, timeout: .seconds(10))
+    let answer = try UnixSocketClient.request("ping\n", to: socket, timeout: .seconds(10))
 
     #expect(answer == "quick\n")
     #expect(started.duration(to: .now) < .seconds(2))

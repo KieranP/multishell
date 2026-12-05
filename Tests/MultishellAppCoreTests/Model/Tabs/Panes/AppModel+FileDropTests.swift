@@ -19,7 +19,7 @@ struct AppModelFileDropTests {
     let (harness, session) = Harness.withOnePane()
 
     let dropped = harness.model.dropFiles(
-      [harness.main.path.appendingPathComponent("a.swift")],
+      [harness.main.folder.appendingPathComponent("a.swift")],
       into: session.id,
       takingFocus: true,
     )
@@ -27,7 +27,7 @@ struct AppModelFileDropTests {
     #expect(dropped)
     #expect(harness.engine.pasted.count == 1)
     #expect(harness.engine.pasted[0].id == session.id)
-    #expect(harness.engine.pasted[0].text == "\(harness.main.path.path)/a.swift ")
+    #expect(harness.engine.pasted[0].text == "\(harness.main.folder.path)/a.swift ")
   }
 
   @Test func filesDroppedOnAClaudeCodeTabArriveAsMentions() {
@@ -46,8 +46,8 @@ struct AppModelFileDropTests {
 
     let dropped = harness.model.dropFiles(
       [
-        harness.main.path.appendingPathComponent("Sources/App.swift"),
-        harness.main.path.appendingPathComponent("README.md"),
+        harness.main.folder.appendingPathComponent("Sources/App.swift"),
+        harness.main.folder.appendingPathComponent("README.md"),
       ],
       into: session.id,
       takingFocus: true,
@@ -72,7 +72,7 @@ struct AppModelFileDropTests {
       )
     )
     harness.model.dropFiles(
-      [harness.main.path.appendingPathComponent("Sources/App.swift")],
+      [harness.main.folder.appendingPathComponent("Sources/App.swift")],
       into: session.id,
       takingFocus: true,
     )
@@ -87,13 +87,13 @@ struct AppModelFileDropTests {
       SessionStateReport(
         state: .idle,
         sessionID: session.id,
-        workingDirectory: harness.main.path.appendingPathComponent("Sources").path,
+        workingDirectory: harness.main.folder.appendingPathComponent("Sources").path,
         pid: ProcessInfo.processInfo.processIdentifier,
         agentID: AgentCatalogue.claudeID,
       )
     )
     harness.model.dropFiles(
-      [harness.main.path.appendingPathComponent("Sources/App.swift")],
+      [harness.main.folder.appendingPathComponent("Sources/App.swift")],
       into: session.id,
       takingFocus: true,
     )
@@ -115,12 +115,12 @@ struct AppModelFileDropTests {
       )
     )
     harness.model.dropFiles(
-      [harness.main.path.appendingPathComponent("a.swift")],
+      [harness.main.folder.appendingPathComponent("a.swift")],
       into: session.id,
       takingFocus: true,
     )
 
-    #expect(harness.engine.pasted.map(\.text) == ["\(harness.main.path.path)/a.swift "])
+    #expect(harness.engine.pasted.map(\.text) == ["\(harness.main.folder.path)/a.swift "])
   }
 
   @Test func anAgentThisBuildDoesNotKnowGetsAPlainPath() {
@@ -135,12 +135,12 @@ struct AppModelFileDropTests {
       )
     )
     harness.model.dropFiles(
-      [harness.main.path.appendingPathComponent("a.swift")],
+      [harness.main.folder.appendingPathComponent("a.swift")],
       into: session.id,
       takingFocus: true,
     )
 
-    #expect(harness.engine.pasted.map(\.text) == ["\(harness.main.path.path)/a.swift "])
+    #expect(harness.engine.pasted.map(\.text) == ["\(harness.main.folder.path)/a.swift "])
   }
 
   @Test func aDropFocusesThePaneItLandedIn() {
@@ -155,7 +155,7 @@ struct AppModelFileDropTests {
     }
 
     harness.model.dropFiles(
-      [harness.main.path.appendingPathComponent("a.swift")],
+      [harness.main.folder.appendingPathComponent("a.swift")],
       into: first,
       takingFocus: true,
     )
@@ -178,7 +178,7 @@ struct AppModelFileDropTests {
     }
 
     let dropped = harness.model.dropFiles(
-      [harness.main.path.appendingPathComponent("a.swift")],
+      [harness.main.folder.appendingPathComponent("a.swift")],
       into: first,
       takingFocus: false,
     )
@@ -200,7 +200,7 @@ struct AppModelFileDropTests {
     let session = tab.focusedSessionID
 
     let dropped = harness.model.dropFiles(
-      [harness.feature.path.appendingPathComponent("a.swift")],
+      [harness.feature.folder.appendingPathComponent("a.swift")],
       into: session,
       takingFocus: true,
     )
@@ -215,7 +215,7 @@ struct AppModelFileDropTests {
     #expect(!harness.model.dropFiles([], into: session.id, takingFocus: true))
     #expect(
       !harness.model.dropFiles(
-        [harness.main.path.appendingPathComponent("two\nlines.md")],
+        [harness.main.folder.appendingPathComponent("two\nlines.md")],
         into: session.id,
         takingFocus: true,
       ),
@@ -232,7 +232,7 @@ struct AppModelFileDropTests {
 
     #expect(
       !harness.model.dropFiles(
-        [harness.main.path.appendingPathComponent("a.swift")],
+        [harness.main.folder.appendingPathComponent("a.swift")],
         into: session.id,
         takingFocus: true,
       )
@@ -248,12 +248,12 @@ struct AppModelFileDropTests {
     let (harness, session) = Harness.withOnePane()
 
     let text = pastedText(
-      [harness.main.path.appendingPathComponent("My Notes.md")],
+      [harness.main.folder.appendingPathComponent("My Notes.md")],
       in: harness,
       into: session.id,
     )
 
-    #expect(text == "'\(harness.main.path.path)/My Notes.md'")
+    #expect(text == "'\(harness.main.folder.path)/My Notes.md'")
   }
 
   @Test func filesPastedAtAClaudeCodeTabAreMentions() {
@@ -272,7 +272,7 @@ struct AppModelFileDropTests {
 
     let text = pastedText(
       [
-        harness.main.path.appendingPathComponent("Sources/App.swift"),
+        harness.main.folder.appendingPathComponent("Sources/App.swift"),
         URL(fileURLWithPath: "/elsewhere/shot one.png"),
       ],
       in: harness,

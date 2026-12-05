@@ -75,7 +75,7 @@ struct ProjectRow: View, @MainActor Equatable {
           palette: theme.projectsPanel,
           size: metrics.glyph,
         )
-        .help(project.path.path)
+        .help(project.folder.path)
       }
 
       Text(project.name)
@@ -83,7 +83,7 @@ struct ProjectRow: View, @MainActor Equatable {
         .foregroundStyle(theme.projectsPanel.text)
         .lineLimit(1)
         .opacity(isMissing ? 0.5 : 1)
-        .help(isMissing ? t("sidebar.not-reachable", project.path.path) : "")
+        .help(isMissing ? t("sidebar.not-reachable", project.folder.path) : "")
     }
     .frame(height: metrics.rowHeight)
     .contentShape(.rect)

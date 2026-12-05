@@ -180,10 +180,13 @@ struct AppModelPanelServiceReadsTests {
 
     _ = try await harness.git.run(
       ["update-ref", "refs/remotes/origin/renamed", "HEAD"],
-      in: feat.path,
+      in: feat.folder,
     )
-    _ = try await harness.git.run(["branch", "-q", "-u", "origin/renamed"], in: feat.path)
-    _ = try await harness.git.run(["update-ref", "-d", "refs/remotes/origin/feat"], in: feat.path)
+    _ = try await harness.git.run(["branch", "-q", "-u", "origin/renamed"], in: feat.folder)
+    _ = try await harness.git.run(
+      ["update-ref", "-d", "refs/remotes/origin/feat"],
+      in: feat.folder,
+    )
     await harness.model.refreshBranchScan(of: harness.project)
 
     #expect(harness.model.ciPage(of: feat) == .noRuns)
@@ -241,7 +244,7 @@ struct AppModelPanelServiceReadsTests {
     try harness.writeCIConfiguration()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
     provider.failHistory()
     harness.model.select(feat)
@@ -279,7 +282,7 @@ struct AppModelPanelServiceReadsTests {
     let (_, provider) = harness.connectServices()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
     await harness.model.refreshServices(ofProject: harness.project.id)
     harness.model.select(feat)
@@ -342,7 +345,7 @@ struct AppModelPanelServiceReadsTests {
     let (_, provider) = harness.connectServices()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
     harness.model.select(feat)
     harness.model.setShowsFilesPanel(true)
@@ -495,7 +498,7 @@ struct AppModelPanelServiceReadsTests {
     let (_, provider) = harness.connectServices()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
     await harness.model.refreshServices(ofProject: harness.project.id)
     harness.model.select(feat)
@@ -616,6 +619,29 @@ struct AppModelPanelServiceReadsTests {
     await harness.model.pollPanelServices()
 
     #expect(provider.calls.filter { $0 == "history feat" }.count == 1)
+  }
+
+  @Test func aFailedHistoryReadLeavesTheRowsNewerRunAsTheLatest() async throws {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    let (feat, _, provider) = try await showingFeat(harness)
+    let tip = try await harness.tip(of: feat)
+    let shown = CIRun.sample(id: "r2", branch: "feat", commit: tip, status: .failed)
+    let older = CIRun.sample(id: "r1", branch: "feat")
+    provider.answer(recent: [shown], history: [shown, older])
+    harness.model.setFilesPanelMode(.ciRuns)
+    try await waitUntil { harness.model.earlierCIRuns(of: feat).map(\.id) == ["r1"] }
+    try #require(harness.model.ciPage(of: feat) == .run(shown))
+
+    let newer = CIRun.sample(id: "r3", branch: "feat", commit: tip, status: .running)
+    provider.answer(recent: [newer], history: [newer, shown, older])
+    await harness.model.refreshServices(ofProject: harness.project.id)
+    try #require(harness.model.services(of: feat).ciRun?.id == "r3")
+    provider.failHistory()
+    await harness.model.readPanelServicesIfDue(of: feat)
+
+    #expect(harness.model.ciPage(of: feat) == .run(newer))
+    #expect(harness.model.earlierCIRuns(of: feat).map(\.id) == ["r2", "r1"])
   }
 
   @Test func aGitChangeWhileAServicesPageShowsReadsNoFileListing() async throws {

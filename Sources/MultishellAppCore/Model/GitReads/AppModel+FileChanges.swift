@@ -78,14 +78,14 @@ extension AppModel {
       let unasked = verdicts.unasked(on: paths)
       guard !unasked.isEmpty else { return false }
       let rulesAsked = ignoreRuleChanges[worktree.id]
-      guard let ignored = await coordinator.git.ignoredPaths(unasked, in: worktree.path) else {
+      guard let ignored = await coordinator.git.ignoredPaths(unasked, in: worktree.folder) else {
         return true
       }
       guard workspace.worktree(worktree.id) != nil else { return false }
       verdicts.record(asked: unasked, ignored: ignored)
       // A directory-only pattern matches nothing while the directory is gone,
       // either way: `node_modules/` reads not ignored, `!/gen/` ignored.
-      let worktreePath = worktree.path
+      let worktreePath = worktree.folder
       let present = await runOnDispatch {
         unasked.filter { path in
           FileManager.default.fileExists(atPath: worktreePath.appending(path: path).path)

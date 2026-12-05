@@ -23,6 +23,12 @@ struct EnvironmentDumpParserTests {
     #expect(parsed.count == 2)
   }
 
+  @Test func theMarkerIsFoundAfterAGreetingEndingInACarriageReturn() {
+    let text = "plugins=loaded\r\n__multishell_env__\nPATH=/opt/bin:/usr/bin\0HOME=/Users/dev\0"
+    let parsed = EnvironmentDumpParser.parse(nulSeparated: text)
+    #expect(parsed == ["PATH": "/opt/bin:/usr/bin", "HOME": "/Users/dev"])
+  }
+
   @Test func aValueStartingWithACombiningMarkIsKept() {
     let parsed = EnvironmentDumpParser.parse(nulSeparated: "FOO=\u{0301}bar\0HOME=/Users/dev\0")
     #expect(parsed["FOO"] == "\u{0301}bar")

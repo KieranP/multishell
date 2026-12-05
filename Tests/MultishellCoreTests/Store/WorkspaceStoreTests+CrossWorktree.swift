@@ -53,7 +53,7 @@ extension WorkspaceStoreTests {
 
     store.moveTab(tab.id, toWorktree: feature.id)
 
-    #expect(store.workspace.session(tab.focusedSessionID)?.workingDirectory == feature.path)
+    #expect(store.workspace.session(tab.focusedSessionID)?.workingDirectory == feature.folder)
   }
 
   @Test func theWorktreeATabLeavesFallsBackToItsLastTab() {

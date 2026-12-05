@@ -1,16 +1,17 @@
 import Foundation
 
-/// A linked checkout belonging to a `Project`. Identity is the path, these
+/// A linked checkout belonging to a `Project`. Identity is the folder, these
 /// being rediscovered from `git worktree list` on every refresh.
 public struct Worktree: Identifiable, Codable, Hashable, Sendable {
-  /// `id` is not written: it is derived from `path`.
+  /// `id` is not written: it is derived from `folder`.
   enum CodingKeys: String, CodingKey {
-    case path, projectID, head, branch, isPrimary, isLocked, isInitializing, isBare, createdAt
+    case folder = "path"
+    case projectID, head, branch, isPrimary, isLocked, isInitializing, isBare, createdAt
   }
 
   /// Normalised by `URL.normalizedDirectory` in both initialisers; see `Project`.
-  public let path: URL
-  /// `path.path`, stored: reading it decodes the URL, 220 ns, and the sidebar
+  public let folder: URL
+  /// `folder.path`, stored: reading it decodes the URL, 220 ns, and the sidebar
   /// and the board compare ids hundreds of times a render.
   public let id: String
   public internal(set) var projectID: Project.ID
@@ -31,7 +32,7 @@ public struct Worktree: Identifiable, Codable, Hashable, Sendable {
   /// The branch, the short SHA when detached, or the folder for a bare
   /// repository, which has neither.
   public var name: String {
-    if isBare { return path.lastPathComponent }
+    if isBare { return folder.lastPathComponent }
     return branch ?? head.abbreviatedCommit
   }
   public var isDetached: Bool { branch == nil && !isBare }
@@ -45,8 +46,8 @@ public struct Worktree: Identifiable, Codable, Hashable, Sendable {
   /// directory normalisation from `init` is applied here too.
   public init(from decoder: any Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.path = try container.decode(URL.self, forKey: .path).normalizedDirectory
-    self.id = self.path.path
+    self.folder = try container.decode(URL.self, forKey: .folder).normalizedDirectory
+    self.id = self.folder.path
     self.projectID = try container.decode(Project.ID.self, forKey: .projectID)
     self.head = try container.decode(String.self, forKey: .head, or: "")
     self.branch = try container.decodeIfPresent(String.self, forKey: .branch)
@@ -60,7 +61,7 @@ public struct Worktree: Identifiable, Codable, Hashable, Sendable {
   }
 
   public init(
-    path: URL,
+    folder: URL,
     projectID: Project.ID,
     head: String,
     branch: String? = nil,
@@ -70,8 +71,8 @@ public struct Worktree: Identifiable, Codable, Hashable, Sendable {
     isBare: Bool = false,
     createdAt: Date? = nil,
   ) {
-    self.path = path.normalizedDirectory
-    self.id = self.path.path
+    self.folder = folder.normalizedDirectory
+    self.id = self.folder.path
     self.projectID = projectID
     self.head = head
     self.branch = branch

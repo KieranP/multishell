@@ -83,7 +83,7 @@ extension WorktreeGitStatusTests {
       """
     )
     defer { fake.tearDown() }
-    let worktree = Worktree(path: fake.directory, projectID: fake.directory.path, head: "abc")
+    let worktree = Worktree(folder: fake.directory, projectID: fake.directory.path, head: "abc")
 
     await #expect(throws: (any Error).self) {
       try await WorktreeGit(runner: fake.runner).status(
@@ -104,7 +104,7 @@ extension WorktreeGitStatusTests {
       loggingCalls: true,
     )
     defer { fake.tearDown() }
-    let worktree = Worktree(path: fake.directory, projectID: fake.directory.path, head: "abc")
+    let worktree = Worktree(folder: fake.directory, projectID: fake.directory.path, head: "abc")
 
     let status = try await WorktreeGit(runner: fake.runner).status(
       of: worktree,

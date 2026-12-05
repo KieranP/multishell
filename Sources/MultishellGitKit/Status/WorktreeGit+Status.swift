@@ -27,7 +27,7 @@ extension WorktreeGit {
     async throws -> WorktreeStatus
   {
     try await status(
-      inRepositoryAt: worktree.path,
+      inRepositoryAt: worktree.folder,
       counting: indicator,
       diffAlgorithm: diffAlgorithm,
       against: base,

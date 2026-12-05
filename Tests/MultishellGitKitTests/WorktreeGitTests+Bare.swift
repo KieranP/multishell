@@ -10,12 +10,12 @@ extension WorktreeGitTests {
     let (fixture, checkout) = try await RepositoryFixture.makeBare()
     defer { fixture.tearDown() }
 
-    #expect(await fixture.git.isRepository(fixture.project.path))
+    #expect(await fixture.git.isRepository(fixture.project.folder))
     #expect(await fixture.git.isRepository(checkout))
     #expect(await fixture.git.isRepository(fixture.root) == false)
     #expect(
       try await fixture.git.mainWorktreePath(containing: checkout)
-        == fixture.project.path
+        == fixture.project.folder
     )
     #expect(fixture.project.name == "repo")
   }
@@ -39,12 +39,12 @@ extension WorktreeGitTests {
     #expect(await fixture.git.hasCommits(fixture.project))
     #expect(try await fixture.git.currentBranch(fixture.project) == "main")
 
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "feat",
       in: fixture.project,
       settings: fixture.worktreeSettings,
     )
-    #expect(path.path.hasSuffix("/trees/feat"))
+    #expect(checkout.path.hasSuffix("/trees/feat"))
     let created = try await fixture.worktree(onBranch: "feat")
     try await fixture.coordinator.removeUnlinking(
       created,
@@ -82,7 +82,7 @@ extension WorktreeGitTests {
       in: checkout,
       using: fixture.runner,
     )
-    _ = try await fixture.runner.run(["tag", "main", "main"], in: fixture.project.path)
+    _ = try await fixture.runner.run(["tag", "main", "main"], in: fixture.project.folder)
     let trunk = try await fixture.worktree(onBranch: "main")
 
     try? await fixture.coordinator.removeUnlinking(trunk, in: fixture.project, deletesBranch: true)
@@ -117,6 +117,6 @@ extension WorktreeGitTests {
     let (fixture, _) = try await RepositoryFixture.makeBare()
     defer { fixture.tearDown() }
     let common = try await fixture.git.commonGitDirectory(fixture.project)
-    #expect(common.standardizedFileURL.path == fixture.project.path.path)
+    #expect(common.standardizedFileURL.path == fixture.project.folder.path)
   }
 }

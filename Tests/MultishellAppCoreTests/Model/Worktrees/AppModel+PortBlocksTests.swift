@@ -27,7 +27,7 @@ struct AppModelPortBlocksTests {
 
     let recorded = try ["created", "removing"].map { name in
       try String(
-        contentsOf: harness.project.path.appendingPathComponent("\(name).txt"),
+        contentsOf: harness.project.folder.appendingPathComponent("\(name).txt"),
         encoding: .utf8,
       )
     }

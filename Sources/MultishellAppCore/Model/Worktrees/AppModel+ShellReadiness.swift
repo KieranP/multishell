@@ -22,13 +22,13 @@ extension AppModel {
   /// Checked before anything that starts a shell, a missing directory being
   /// refused. Named for the demand, since it raises the alert itself.
   func requireDirectory(of worktree: Worktree) -> Bool {
-    switch directoryProbe.probe(worktree.path.path) {
+    switch directoryProbe.probe(worktree.folder.path) {
     case .present:
       noteDirectoryPresent(of: worktree.id)
       return true
 
-    case .missing: presentedError = .worktreeDirectoryMissing(worktree.path.path)
-    case .unanswered: presentedError = .worktreeDirectoryUnanswered(worktree.path.path)
+    case .missing: presentedError = .worktreeDirectoryMissing(worktree.folder.path)
+    case .unanswered: presentedError = .worktreeDirectoryUnanswered(worktree.folder.path)
     }
     return false
   }

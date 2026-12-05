@@ -10,7 +10,7 @@ extension WorkspaceStoreTests {
     store.addProject(at: URL(fileURLWithPath: "/repos/b"))
     store.addProject(at: URL(fileURLWithPath: "/repos/c"))
     let worktree = Worktree(
-      path: project.path,
+      folder: project.folder,
       projectID: project.id,
       head: "x",
       branch: "main",

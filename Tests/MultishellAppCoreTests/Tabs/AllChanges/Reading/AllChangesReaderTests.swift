@@ -91,7 +91,7 @@ struct AllChangesReaderTests {
       in: repository.path,
       using: repository.runner,
     )
-    let changes = try #require(
+    let branch = try #require(
       await repository.git.branchChanges(
         inRepositoryAt: repository.path,
         since: base,
@@ -100,7 +100,7 @@ struct AllChangesReaderTests {
       )
     )
 
-    let reading = await Self.read(changes.changes, in: repository, since: base)
+    let reading = await Self.read(branch.changes, in: repository, since: base)
 
     #expect(reading.files.map(\.path) == ["a.txt"])
     #expect(reading.files.first?.rows?.lineCounts == FileLineCounts(insertions: 1, deletions: 0))

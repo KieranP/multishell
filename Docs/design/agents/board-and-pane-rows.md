@@ -55,7 +55,9 @@ is drawn as. Newest at the bottom.
   not per tab: a tab was the row first, and a split's second pane, with its own
   agent and dot, was nowhere.
 - **A split's panes carry a split glyph and their position**, since a renamed
-  tab names every pane alike and two plain shells both read as the shell.
+  tab names every pane alike and two plain shells both read as the shell. The
+  rows and positions run in reading order, as Focus Next Pane does: the split
+  tree's own order numbered a grid's lower-left pane before its upper-right.
 - **The worktree row keeps its terminal count while its panes are listed**,
   though the rows under it say it again (REVERSAL, mockups 2026-11-05). Dropped,
   the selected row's pull request and CI glyphs sat a capsule further right than

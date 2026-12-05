@@ -3,9 +3,10 @@ import MultishellCore
 /// A worktree's terminal area is one or more groups of tabs. All layout, so
 /// none of it asks whether a shell could start.
 extension AppModel {
-  /// The group the keystrokes go to in the worktree in view.
-  var focusedGroup: TabGroup? {
-    worktreeInView.flatMap { workspace.focusedGroup(in: $0.id) }
+  /// The group the keystrokes go to, only where the worktree's tabs are drawn:
+  /// under a create's or removal's pane, keys acting on it moved hidden tabs.
+  var focusedGroupDrawn: TabGroup? {
+    worktreeIDWithTabsDrawn.flatMap { workspace.focusedGroup(in: $0) }
   }
 
   /// A click anywhere in a group's strip. The pane keeps whatever focus it
@@ -21,8 +22,8 @@ extension AppModel {
   /// Wraps at either end, the way `activateAdjacentTab` walks a strip.
   private func focusAdjacentGroup(_ direction: CycleDirection) {
     guard
-      let worktree = worktreeInView?.id,
-      let current = focusedGroup,
+      let worktree = worktreeIDWithTabsDrawn,
+      let current = focusedGroupDrawn,
       let next = workspace.groups(in: worktree).neighbour(of: current.id, direction)
     else { return }
     focusGroup(next.id)

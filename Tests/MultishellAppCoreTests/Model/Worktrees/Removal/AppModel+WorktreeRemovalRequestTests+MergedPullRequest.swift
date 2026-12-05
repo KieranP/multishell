@@ -18,12 +18,12 @@ extension AppModelWorktreeRemovalRequestTests {
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
     try await harness.commitFile("work.txt", in: feat)
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
-    _ = try await harness.git.run(["push", "-q", "origin", "--delete", "feat"], in: feat.path)
-    _ = try await harness.git.run(["fetch", "-q", "--prune", "origin"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
+    _ = try await harness.git.run(["push", "-q", "origin", "--delete", "feat"], in: feat.folder)
+    _ = try await harness.git.run(["fetch", "-q", "--prune", "origin"], in: feat.folder)
     _ = try await harness.git.run(
       ["remote", "set-url", "origin", GitHarness.gitHubOrigin],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
     host.answer(
       .success([

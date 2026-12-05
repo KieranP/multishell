@@ -25,7 +25,8 @@ extension DiffDisplayText {
 
   func uncutText(ofRow row: Int) -> String {
     guard let remainder = cutRemainders[row] else { return lines[row].text }
-    return lines[row].text.dropLast() + remainder
+    // By scalar: a Prepend character before the mark joins it into one Character.
+    return String(lines[row].text.unicodeScalars.dropLast()) + remainder
   }
 
   /// `string.utf16Slice(_:)` with each cut line's mark the range takes put back as its rest.

@@ -8,9 +8,15 @@ import Testing
 /// in an earlier build.
 @Suite
 struct WorkspaceRepairTests {
-  let project = Project(path: URL(fileURLWithPath: "/repos/demo"))
+  let project = Project(folder: URL(fileURLWithPath: "/repos/demo"))
   var worktree: Worktree {
-    Worktree(path: project.path, projectID: project.id, head: "a", branch: "main", isPrimary: true)
+    Worktree(
+      folder: project.folder,
+      projectID: project.id,
+      head: "a",
+      branch: "main",
+      isPrimary: true,
+    )
   }
 
   /// Every tab of a state file written before groups existed names no group.
@@ -19,7 +25,7 @@ struct WorkspaceRepairTests {
   }
 
   func session() -> TerminalSession {
-    TerminalSession(worktreeID: worktree.id, workingDirectory: worktree.path, title: "sh")
+    TerminalSession(worktreeID: worktree.id, workingDirectory: worktree.folder, title: "sh")
   }
 
   private func onlyGroup(_ workspace: Workspace) -> TabGroup { workspace.tabGroups[0] }
@@ -34,13 +40,13 @@ struct WorkspaceRepairTests {
   @Test func worktreesOfAMissingProjectGoWithTheirTabs() {
     var (workspace, _) = consistentWorkspace()
     let stray = Worktree(
-      path: URL(fileURLWithPath: "/repos/x"),
+      folder: URL(fileURLWithPath: "/repos/x"),
       projectID: "/repos/gone",
       head: "b",
     )
     let straySession = TerminalSession(
       worktreeID: stray.id,
-      workingDirectory: stray.path,
+      workingDirectory: stray.folder,
       title: "sh",
     )
     let strayGroup = TabGroup(worktreeID: stray.id)
@@ -109,7 +115,7 @@ struct WorkspaceRepairTests {
   @Test func aFocusedGroupEntryNamingAnotherWorktreesGroupIsCorrected() {
     var (workspace, tab) = consistentWorkspace()
     let other = Worktree(
-      path: URL(fileURLWithPath: "/repos/demo-b"),
+      folder: URL(fileURLWithPath: "/repos/demo-b"),
       projectID: project.id,
       head: "b",
     )
@@ -126,7 +132,7 @@ struct WorkspaceRepairTests {
   @Test func aNameForAMissingWorktreeGoesAndABlankOneWithIt() {
     var (workspace, _) = consistentWorkspace()
     let other = Worktree(
-      path: URL(fileURLWithPath: "/repos/demo-b"),
+      folder: URL(fileURLWithPath: "/repos/demo-b"),
       projectID: project.id,
       head: "b",
     )
@@ -160,7 +166,7 @@ struct WorkspaceRepairTests {
     #expect(workspace.sessions.count == 1, "the session is the tab's, not a stray")
     #expect(workspace.sessions[0].worktreeID == workspace.tab(tab.id)?.worktreeID)
     #expect(
-      workspace.sessions[0].workingDirectory == worktree.path,
+      workspace.sessions[0].workingDirectory == worktree.folder,
       "the directory it starts in comes back with it",
     )
   }
@@ -274,7 +280,7 @@ struct WorkspaceRepairTests {
       { $0.hiddenWorktreeIDs.insert("/nowhere") },
       { damaged in
         damaged.worktrees.append(
-          Worktree(path: URL(fileURLWithPath: "/x"), projectID: "/gone", head: "h")
+          Worktree(folder: URL(fileURLWithPath: "/x"), projectID: "/gone", head: "h")
         )
       },
       { damaged in

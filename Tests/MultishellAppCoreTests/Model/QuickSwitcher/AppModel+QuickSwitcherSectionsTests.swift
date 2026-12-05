@@ -104,13 +104,13 @@ struct AppModelQuickSwitcherSectionsTests {
     let harness = Harness()
     let project = harness.project.id
     let zeta = Worktree(
-      path: harness.root.appendingPathComponent("zeta"),
+      folder: harness.root.appendingPathComponent("zeta"),
       projectID: project,
       head: "c",
       branch: "zeta",
     )
     let alpha = Worktree(
-      path: harness.root.appendingPathComponent("alpha"),
+      folder: harness.root.appendingPathComponent("alpha"),
       projectID: project,
       head: "d",
       branch: "alpha",
@@ -129,13 +129,13 @@ struct AppModelQuickSwitcherSectionsTests {
     let harness = Harness()
     let project = harness.project.id
     let zeta = Worktree(
-      path: harness.root.appendingPathComponent("zeta"),
+      folder: harness.root.appendingPathComponent("zeta"),
       projectID: project,
       head: "c",
       branch: "zeta",
     )
     let alpha = Worktree(
-      path: harness.root.appendingPathComponent("alpha"),
+      folder: harness.root.appendingPathComponent("alpha"),
       projectID: project,
       head: "d",
       branch: "alpha",

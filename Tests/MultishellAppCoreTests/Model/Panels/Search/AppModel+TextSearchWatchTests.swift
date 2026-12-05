@@ -17,7 +17,7 @@ struct AppModelTextSearchWatchTests {
     try harness.write("marker\n", to: "b.txt", in: main)
 
     await harness.model.noteTextSearchChanges(
-      harness.model.fileChangeTargets([main.path.appending(path: "b.txt")])
+      harness.model.fileChangeTargets([main.folder.appending(path: "b.txt")])
     )
 
     try await waitUntil {
@@ -36,7 +36,7 @@ struct AppModelTextSearchWatchTests {
     try harness.write("marker\n", to: "vendor/lib/b.txt", in: main)
 
     await harness.model.noteTextSearchChanges(
-      harness.model.fileChangeTargets([main.path.appending(path: "vendor/lib/b.txt")])
+      harness.model.fileChangeTargets([main.folder.appending(path: "vendor/lib/b.txt")])
     )
 
     #expect(harness.model.pendingTextSearches[main.id] == nil)
@@ -53,7 +53,7 @@ struct AppModelTextSearchWatchTests {
     try harness.write("marker\n", to: "tools/lib/out/b.txt", in: main)
 
     await harness.model.noteTextSearchChanges(
-      harness.model.fileChangeTargets([main.path.appending(path: "tools/lib/out/b.txt")])
+      harness.model.fileChangeTargets([main.folder.appending(path: "tools/lib/out/b.txt")])
     )
 
     #expect(harness.model.pendingTextSearches[main.id] == nil)
@@ -69,7 +69,7 @@ struct AppModelTextSearchWatchTests {
     try harness.write("ref: refs/heads/main\n", to: "tools/lib/.git/HEAD", in: main)
 
     await harness.model.noteTextSearchChanges(
-      harness.model.fileChangeTargets([main.path.appending(path: "tools/lib")])
+      harness.model.fileChangeTargets([main.folder.appending(path: "tools/lib")])
     )
 
     #expect(harness.model.pendingTextSearches[main.id] == nil)
@@ -86,7 +86,7 @@ struct AppModelTextSearchWatchTests {
     try harness.write("marker\n", to: "built/out.txt", in: main)
 
     await harness.model.noteTextSearchChanges(
-      harness.model.fileChangeTargets([main.path.appending(path: "built/out.txt")])
+      harness.model.fileChangeTargets([main.folder.appending(path: "built/out.txt")])
     )
 
     #expect(harness.model.pendingTextSearches[main.id] == nil)
@@ -103,7 +103,7 @@ struct AppModelTextSearchWatchTests {
 
     await harness.model.noteTextSearchChanges(
       harness.model.fileChangeTargets([
-        main.path.appending(path: ".git/index"), main.path.appending(path: "built/out.txt"),
+        main.folder.appending(path: ".git/index"), main.folder.appending(path: "built/out.txt"),
       ])
     )
 
@@ -118,13 +118,13 @@ struct AppModelTextSearchWatchTests {
     try harness.write("marker\n", to: "a.txt", in: main)
     try await harness.search(TextSearchQuery(text: "marker"), in: main)
     try harness.write("x\n", to: "built/out.txt", in: main)
-    await harness.model.noteFileChanges([main.path.appending(path: "built/out.txt")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "built/out.txt")])
     #expect(harness.model.pendingTextSearches[main.id] == nil)
     try harness.write("marker\n", to: "built/out.txt", in: main)
-    _ = try await harness.git.run(["add", "-f", "built/out.txt"], in: main.path)
+    _ = try await harness.git.run(["add", "-f", "built/out.txt"], in: main.folder)
 
     await harness.model.noteFileChanges([
-      main.path.appending(path: ".git/index"), main.path.appending(path: "built/out.txt"),
+      main.folder.appending(path: ".git/index"), main.folder.appending(path: "built/out.txt"),
     ])
 
     try await waitUntil {
@@ -142,11 +142,11 @@ struct AppModelTextSearchWatchTests {
     try harness.write("marker\n", to: "a.txt", in: main)
     try await harness.search(TextSearchQuery(text: "marker"), in: main)
     try harness.write("marker\n", to: "built/gen.txt", in: main)
-    await harness.model.noteFileChanges([main.path.appending(path: "built/gen.txt")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "built/gen.txt")])
     #expect(harness.model.pendingTextSearches[main.id] == nil)
-    _ = try await harness.git.run(["add", "-f", "built/gen.txt"], in: main.path)
+    _ = try await harness.git.run(["add", "-f", "built/gen.txt"], in: main.folder)
 
-    await harness.model.noteFileChanges([main.path.appending(path: ".git/index")])
+    await harness.model.noteFileChanges([main.folder.appending(path: ".git/index")])
 
     try await waitUntil {
       harness.model.textSearchState(of: main.id).results?.files.map(\.path)
@@ -163,9 +163,9 @@ struct AppModelTextSearchWatchTests {
     try harness.write("marker\n", to: "a.txt", in: main)
     try await harness.search(TextSearchQuery(text: "marker"), in: main)
     try harness.write("marker\n", to: "built/gen.txt", in: main)
-    await harness.model.noteFileChanges([main.path.appending(path: "built/gen.txt")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "built/gen.txt")])
 
-    await harness.model.noteFileChanges([main.path.appending(path: ".git/index")])
+    await harness.model.noteFileChanges([main.folder.appending(path: ".git/index")])
 
     #expect(harness.model.pendingTextSearches[main.id] == nil)
   }
@@ -182,7 +182,7 @@ struct AppModelTextSearchWatchTests {
     try harness.write("x\n", to: "run.log", in: main)
 
     await harness.model.noteFileChanges(
-      ["built/a.txt", "built/deep/b.txt", "run.log"].map { main.path.appending(path: $0) }
+      ["built/a.txt", "built/deep/b.txt", "run.log"].map { main.folder.appending(path: $0) }
     )
 
     #expect(harness.model.ignoredChangesSinceTextSearch[main.id] == ["built", "run.log"])
@@ -196,11 +196,11 @@ struct AppModelTextSearchWatchTests {
     try harness.write("marker\n", to: "a.txt", in: main)
     try await harness.search(TextSearchQuery(text: "marker"), in: main)
     try harness.write("x\n", to: "built/a.txt", in: main)
-    await harness.model.noteFileChanges([main.path.appending(path: "built/a.txt")])
-    try FileManager.default.removeItem(at: main.path.appending(path: "built"))
-    await harness.model.noteFileChanges([main.path.appending(path: "built/a.txt")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "built/a.txt")])
+    try FileManager.default.removeItem(at: main.folder.appending(path: "built"))
+    await harness.model.noteFileChanges([main.folder.appending(path: "built/a.txt")])
 
-    await harness.model.noteFileChanges([main.path.appending(path: ".git/index")])
+    await harness.model.noteFileChanges([main.folder.appending(path: ".git/index")])
 
     #expect(harness.model.pendingTextSearches[main.id] == nil)
   }
@@ -212,10 +212,10 @@ struct AppModelTextSearchWatchTests {
     try harness.write("built/\n", to: ".gitignore", in: main)
     try harness.write("marker\n", to: "a.txt", in: main)
     try await harness.search(TextSearchQuery(text: "marker"), in: main)
-    let deleted = ["built/a.txt", "built/b.txt"].map { main.path.appending(path: $0) }
+    let deleted = ["built/a.txt", "built/b.txt"].map { main.folder.appending(path: $0) }
     await harness.model.noteFileChanges(deleted)
 
-    await harness.model.noteFileChanges([main.path.appending(path: ".git/index")])
+    await harness.model.noteFileChanges([main.folder.appending(path: ".git/index")])
 
     #expect(harness.model.ignoredChangesSinceTextSearch[main.id]?.isEmpty ?? true)
     #expect(harness.model.pendingTextSearches[main.id] == nil)
@@ -239,7 +239,7 @@ struct AppModelTextSearchWatchTests {
     )
     held.updateTextSearch(of: main.id) { $0.query = TextSearchQuery(text: "foo") }
     try harness.write("foo\n", to: "a.txt", in: main)
-    let targets = held.fileChangeTargets([main.path.appending(path: "a.txt")])
+    let targets = held.fileChangeTargets([main.folder.appending(path: "a.txt")])
 
     let round = Task { await held.noteTextSearchChanges(targets) }
     try await waitUntil { FileManager.default.fileExists(atPath: asked.path) }
@@ -271,7 +271,7 @@ struct AppModelTextSearchWatchTests {
     )
     held.updateTextSearch(of: main.id) { $0.query = TextSearchQuery(text: "foo") }
     try harness.write("x\n", to: "built/a.txt", in: main)
-    let targets = held.fileChangeTargets([main.path.appending(path: "built/a.txt")])
+    let targets = held.fileChangeTargets([main.folder.appending(path: "built/a.txt")])
 
     let round = Task { await held.noteTextSearchChanges(targets) }
     try await waitUntil { FileManager.default.fileExists(atPath: asked.path) }
@@ -305,7 +305,7 @@ struct AppModelTextSearchWatchTests {
 
     let round = Task {
       await held.noteFileChanges([
-        main.path.appending(path: "a.txt"), main.path.appending(path: ".git/index"),
+        main.folder.appending(path: "a.txt"), main.folder.appending(path: ".git/index"),
       ])
     }
     try await waitUntil { FileManager.default.fileExists(atPath: asked.path) }
@@ -323,13 +323,13 @@ struct AppModelTextSearchWatchTests {
     try harness.write("built/\n", to: ".gitignore", in: main)
     try harness.write("x\n", to: "built/other.o", in: main)
     try harness.write("marker\n", to: "built/x.js", in: main)
-    _ = try await harness.git.run(["add", "-f", "built/x.js"], in: main.path)
+    _ = try await harness.git.run(["add", "-f", "built/x.js"], in: main.folder)
     try await harness.search(TextSearchQuery(text: "marker"), in: main)
     try #require(harness.model.textSearchState(of: main.id).results?.files.count == 1)
-    _ = try await harness.git.run(["rm", "-qf", "built/x.js"], in: main.path)
+    _ = try await harness.git.run(["rm", "-qf", "built/x.js"], in: main.folder)
 
     await harness.model.noteFileChanges([
-      main.path.appending(path: "built/x.js"), main.path.appending(path: ".git/index"),
+      main.folder.appending(path: "built/x.js"), main.folder.appending(path: ".git/index"),
     ])
 
     try await waitUntil { harness.model.textSearchState(of: main.id).results?.files == [] }
@@ -344,9 +344,9 @@ struct AppModelTextSearchWatchTests {
     try harness.write("marker\n", to: "a.txt", in: main)
     try harness.write("marker\n", to: "secret.txt", in: main)
     try await harness.search(TextSearchQuery(text: "marker"), in: main)
-    try FileManager.default.removeItem(at: main.path.appending(path: ".gitignore"))
+    try FileManager.default.removeItem(at: main.folder.appending(path: ".gitignore"))
 
-    await harness.model.noteFileChanges([main.path.appending(path: ".gitignore")])
+    await harness.model.noteFileChanges([main.folder.appending(path: ".gitignore")])
 
     try await waitUntil {
       harness.model.textSearchState(of: main.id).results?.files.map(\.path)
@@ -367,7 +367,7 @@ struct AppModelTextSearchWatchTests {
     model.rerunTextSearch(of: main.id)
 
     await model.noteTextSearchChanges(
-      model.fileChangeTargets([main.path.appending(path: "c.txt")])
+      model.fileChangeTargets([main.folder.appending(path: "c.txt")])
     )
 
     #expect(model.textSearchesAskedAgain.contains(main.id))
@@ -396,7 +396,7 @@ struct AppModelTextSearchWatchTests {
     )
     held.updateTextSearch(of: doomed.id) { $0.query = TextSearchQuery(text: "marker") }
     try harness.write("marker\n", to: "built/out.txt", in: doomed)
-    let targets = held.fileChangeTargets([doomed.path.appending(path: "built/out.txt")])
+    let targets = held.fileChangeTargets([doomed.folder.appending(path: "built/out.txt")])
 
     let round = Task { await held.noteTextSearchChanges(targets) }
     try await waitUntil { FileManager.default.fileExists(atPath: asked.path) }
@@ -431,7 +431,7 @@ struct AppModelTextSearchWatchTests {
     harness.model.setFilesPanelMode(.files)
     try harness.write("marker\n", to: "b.txt", in: main)
     await harness.model.noteTextSearchChanges(
-      harness.model.fileChangeTargets([main.path.appending(path: "b.txt")])
+      harness.model.fileChangeTargets([main.folder.appending(path: "b.txt")])
     )
     #expect(harness.model.pendingTextSearches[main.id] == nil, "nothing searched while away")
 
@@ -451,7 +451,7 @@ struct AppModelTextSearchWatchTests {
     harness.platform.isWorkspaceWindowVisible = false
 
     await harness.model.noteTextSearchChanges(
-      harness.model.fileChangeTargets([main.path.appending(path: "a.txt")])
+      harness.model.fileChangeTargets([main.folder.appending(path: "a.txt")])
     )
 
     #expect(harness.model.pendingTextSearches[main.id] == nil)
@@ -466,7 +466,7 @@ struct AppModelTextSearchWatchTests {
     try await harness.search(TextSearchQuery(text: "marker"), in: main)
     harness.model.setShowsFilesPanel(false)
     await harness.model.noteTextSearchChanges(
-      harness.model.fileChangeTargets([main.path.appending(path: "a.txt")])
+      harness.model.fileChangeTargets([main.folder.appending(path: "a.txt")])
     )
     harness.platform.isWorkspaceWindowVisible = false
 
@@ -485,7 +485,7 @@ struct AppModelTextSearchWatchTests {
     harness.platform.isWorkspaceWindowVisible = false
     try harness.write("marker\n", to: "b.txt", in: main)
     await harness.model.noteTextSearchChanges(
-      harness.model.fileChangeTargets([main.path.appending(path: "b.txt")])
+      harness.model.fileChangeTargets([main.folder.appending(path: "b.txt")])
     )
 
     harness.platform.isWorkspaceWindowVisible = true
@@ -508,7 +508,7 @@ struct AppModelTextSearchWatchTests {
     try harness.write("marker\n", to: "built/out.txt", in: main)
 
     await harness.model.noteTextSearchChanges(
-      harness.model.fileChangeTargets([main.path.appending(path: "built/out.txt")])
+      harness.model.fileChangeTargets([main.folder.appending(path: "built/out.txt")])
     )
 
     #expect(!harness.model.staleTextSearches.contains(main.id))
@@ -524,7 +524,7 @@ struct AppModelTextSearchWatchTests {
     try harness.write("marker\n", to: "b.txt", in: main)
 
     await harness.model.noteTextSearchChanges(
-      harness.model.fileChangeTargets([main.path.appending(path: "b.txt")])
+      harness.model.fileChangeTargets([main.folder.appending(path: "b.txt")])
     )
     try await waitUntil { !harness.model.textSearchState(of: main.id).isSearching }
 
@@ -540,13 +540,13 @@ struct AppModelTextSearchWatchTests {
     try harness.write("marker\n", to: "a.txt", in: main)
     try await harness.search(TextSearchQuery(text: "marker"), in: main)
     try harness.write("x\n", to: "built/x.txt", in: main)
-    await harness.model.noteFileChanges([main.path.appending(path: "built/x.txt")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "built/x.txt")])
     try harness.write("\n", to: ".gitignore", in: main)
-    await harness.model.noteFileChanges([main.path.appending(path: ".gitignore")])
+    await harness.model.noteFileChanges([main.folder.appending(path: ".gitignore")])
     try await waitUntil { harness.model.pendingTextSearches[main.id] == nil }
 
     try harness.write("marker\n", to: "built/out.txt", in: main)
-    await harness.model.noteFileChanges([main.path.appending(path: "built/out.txt")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "built/out.txt")])
 
     try await waitUntil {
       harness.model.textSearchState(of: main.id).results?.files.map(\.path)
@@ -566,7 +566,7 @@ struct AppModelTextSearchWatchTests {
     try harness.write("x\n", to: "built/out.txt", in: main)
 
     await harness.model.noteTextSearchChanges(
-      harness.model.fileChangeTargets([main.path.appending(path: "built/out.txt")])
+      harness.model.fileChangeTargets([main.folder.appending(path: "built/out.txt")])
     )
 
     #expect(harness.model.ignoreVerdicts[main.id] == nil)
@@ -612,7 +612,7 @@ struct AppModelTextSearchWatchTests {
     try await harness.search(TextSearchQuery(text: "marker"), in: main)
 
     await harness.model.noteTextSearchChanges(
-      harness.model.fileChangeTargets([main.path.appending(path: ".git/index")])
+      harness.model.fileChangeTargets([main.folder.appending(path: ".git/index")])
     )
 
     #expect(harness.model.pendingTextSearches[main.id] == nil)
@@ -627,7 +627,7 @@ struct AppModelTextSearchWatchTests {
     try await harness.search(TextSearchQuery(text: "marker"), in: main)
 
     await harness.model.noteTextSearchChanges(
-      harness.model.fileChangeTargets([main.path.appending(path: "vendor/x/.git/index")])
+      harness.model.fileChangeTargets([main.folder.appending(path: "vendor/x/.git/index")])
     )
 
     #expect(harness.model.pendingTextSearches[main.id] == nil)

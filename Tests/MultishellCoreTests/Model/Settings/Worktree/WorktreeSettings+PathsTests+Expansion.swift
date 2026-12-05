@@ -5,7 +5,7 @@ import Testing
 
 extension WorktreeSettingsPathsTests {
   @Test func tildeExpandsToTheHomeDirectory() {
-    let project = Project(path: URL(fileURLWithPath: "/w/repo"))
+    let project = Project(folder: URL(fileURLWithPath: "/w/repo"))
     let home = FileManager.default.homeDirectoryForCurrentUser.path
     #expect(
       WorktreeSettings(worktreeDirectory: "~/trees").worktreeContainer(for: project).path
@@ -15,13 +15,13 @@ extension WorktreeSettingsPathsTests {
   }
 
   @Test func theProjectPlaceholderIsFilledInAnAbsoluteDirectoryToo() {
-    let project = Project(path: URL(fileURLWithPath: "/w/repo"))
+    let project = Project(folder: URL(fileURLWithPath: "/w/repo"))
     let settings = WorktreeSettings(worktreeDirectory: "/srv/trees/{project}")
     #expect(settings.worktreeContainer(for: project).path == "/srv/trees/repo")
   }
 
   @Test func aTildeInTheMiddleIsNotExpanded() {
-    let project = Project(path: URL(fileURLWithPath: "/w/repo"))
+    let project = Project(folder: URL(fileURLWithPath: "/w/repo"))
     let settings = WorktreeSettings(worktreeDirectory: "odd~name")
     #expect(settings.worktreeContainer(for: project).path == "/w/repo/odd~name")
   }

@@ -6,16 +6,23 @@ extension AppModel {
   /// as it may be resolving the conflicts the abort throws away.
   public func requestUpdateAbort(of worktree: Worktree, method: UpdateMethod) async {
     guard let git = coordinator?.git, mayStartBaseUpdate(worktree) else { return }
-    guard await git.unfinishedUpdate(in: worktree.path) == method else {
+    // Marked while git is read, so Remove and a second click wait for the answer.
+    setIfChanged(\.baseUpdateSteps[worktree.id], .checking)
+    let stop = await git.unfinishedUpdate(in: worktree.folder)
+    let mark = stop == method ? await git.unfinishedUpdateMark(in: worktree.folder) : nil
+    let agentName = workingAgentName(in: worktree.id)
+    let worktreeName =
+      stop == method && agentName != nil
+      ? await displayNameWhileUnfinished(of: worktree, using: git) : worktree.name
+    setIfChanged(\.baseUpdateSteps[worktree.id], nil)
+    guard stop == method else {
       await refreshAfterBaseUpdate(of: worktree)
       return
     }
-    let mark = await git.unfinishedUpdateMark(in: worktree.path)
-    guard let agentName = workingAgentName(in: worktree.id) else {
+    guard let agentName else {
       await runUpdateAbort(worktree, method: method, mark: mark, using: git)
       return
     }
-    let worktreeName = await displayNameWhileUnfinished(of: worktree, using: git)
     guard !beepIfAQuestionWaits() else { return }
     pendingUpdateAbort = PendingUpdateAbort(
       worktree: worktree,
@@ -56,8 +63,8 @@ extension AppModel {
     guard mayStartBaseUpdate(worktree) else { return }
     setIfChanged(\.baseUpdateSteps[worktree.id], .aborting)
     defer { setIfChanged(\.baseUpdateSteps[worktree.id], nil) }
-    let current = await git.unfinishedUpdate(in: worktree.path)
-    let currentMark = await git.unfinishedUpdateMark(in: worktree.path)
+    let current = await git.unfinishedUpdate(in: worktree.folder)
+    let currentMark = await git.unfinishedUpdateMark(in: worktree.folder)
     let isAskedStop = current == method && currentMark == mark
     if isAskedStop {
       do {

@@ -15,10 +15,10 @@ extension PresentedError {
         ),
       )
 
-    case let link as DanglingStateFileLink:
+    case let dangling as DanglingStateFileLink:
       return (
         t("error.unreadable-state-title"),
-        t("error.dangling-state-link-message", link.fileURL.path, link.target.path),
+        t("error.dangling-state-link-message", dangling.link.path, dangling.target.path),
       )
 
     case let state as UnmovableStateFile:
@@ -27,10 +27,10 @@ extension PresentedError {
         t("error.unmoved-state-message", state.fileURL.path, String(describing: state.underlying)),
       )
 
-    case let link as GoneStateFileLinkTarget:
+    case let gone as GoneStateFileLinkTarget:
       return (
         t("error.state-not-saved-title"),
-        t("error.gone-state-link-message", link.fileURL.path, link.target.path),
+        t("error.gone-state-link-message", gone.link.path, gone.target.path),
       )
 
     default:

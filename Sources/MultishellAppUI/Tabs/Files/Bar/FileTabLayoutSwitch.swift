@@ -29,7 +29,7 @@ struct FileTabLayoutSwitch: View {
   }
 
   /// The All changes tab's, the choice every file tab follows: a file only added
-  /// or removed shows on its one side, padded opposite.
+  /// or removed stays full width, having no other side.
   static func allChangesSelection(in model: AppModel) -> Binding<FileTabLayout> {
     Binding(get: { model.workspace.fileTabLayout }, set: { model.setFileTabLayout($0) })
   }

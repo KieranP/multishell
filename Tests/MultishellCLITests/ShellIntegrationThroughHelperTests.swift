@@ -27,7 +27,7 @@ struct ShellIntegrationThroughHelperTests {
 
     let session = UUID()
     let environment = ShellTab.zshEnvironment(
-      socket: listener.path,
+      socket: listener.socket,
       integration: integration,
       userZdotdir: userZdotdir,
       session: session,
@@ -80,7 +80,7 @@ struct ShellIntegrationThroughHelperTests {
     let integration = try ShellTab.zshIntegrationDirectory(in: root)
     // The developer's own .zshrc sets a locale of its own and would decide this test.
     var environment = ShellTab.zshEnvironment(
-      socket: listener.path,
+      socket: listener.socket,
       integration: integration,
       userZdotdir: try ShellTab.userZdotdir(in: root),
       worktree: "/w/repo",
@@ -123,7 +123,7 @@ struct ShellIntegrationThroughHelperTests {
       encoding: .utf8,
     )
 
-    var environment = ShellTab.environment(socket: listener.path, home: home)
+    var environment = ShellTab.environment(socket: listener.socket, home: home)
     environment["ZDOTDIR"] = integration.path
     environment.removeValue(forKey: "MULTISHELL_USER_ZDOTDIR")
     let output = try await ShellTab.runZsh(
@@ -158,7 +158,7 @@ struct ShellIntegrationThroughHelperTests {
     let integration = try ShellTab.zshIntegrationDirectory(in: root)
     let worktree = "/w/re\tpo\nsit\"or\\y"
     let environment = ShellTab.zshEnvironment(
-      socket: listener.path,
+      socket: listener.socket,
       integration: integration,
       userZdotdir: try ShellTab.userZdotdir(in: root),
       worktree: worktree,

@@ -21,7 +21,7 @@ public struct BranchScan: Hashable, Sendable {
   public let fallbackUpstreams: [String: BranchUpstream?]
 
   /// The override is the project's `defaultBranch` setting, `nil` to detect.
-  init(_ refs: [BranchRef], defaultBranchOverride override: String?) {
+  init(_ refs: [BranchRef], defaultBranchOverride override: String?, remoteNames: [String] = []) {
     let branches = BranchRef.localBranchesByName(refs)
     lastCommitDates = branches.compactMapValues(\.committedAt)
     branchTips = branches.mapValues(\.tip)
@@ -31,7 +31,7 @@ public struct BranchScan: Hashable, Sendable {
       guard Self.untrackedOwnName(of: ref, tips: tips) != nil else { return nil }
       return .some(Self.followedBranch(of: ref, tips: tips))
     }
-    let inForce = DefaultBranch.resolve(from: refs, override: override)
+    let inForce = DefaultBranch.resolve(from: refs, override: override, remoteNames: remoteNames)
     detectedDefaultBranch =
       override == nil ? inForce : DefaultBranch.resolve(from: refs, override: nil)
     mergeInputs = inForce.map { MergeInputs(defaultBranch: $0, branches: branches) }

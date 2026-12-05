@@ -24,8 +24,10 @@ extension AppModel {
   /// list has landed or holds a path: sorting thousands costs a status landing.
   func allChangesListedChanges(of id: Worktree.ID) -> [StatusChange]? {
     if let base = fileTabBase(in: id) {
-      guard let changes = branchChanges[id], changes.baseName == base.shortName else { return nil }
-      return changes.changes
+      guard let comparison = branchChanges[id], comparison.baseName == base.shortName else {
+        return nil
+      }
+      return comparison.changes
     }
     return statuses[id]?.changes
   }
@@ -152,7 +154,7 @@ extension AppModel {
     let rereading = allChangesStaleFiles.take(id)
     let (reading, filesRead) = await AllChangesReader.read(
       list,
-      in: worktree.path,
+      in: worktree.folder,
       git: coordinator.git,
       diffAlgorithm: workspace.diffAlgorithm,
       since: fileTabBase(in: tab.worktreeID),

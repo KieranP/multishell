@@ -23,7 +23,7 @@ extension WorktreeGitTests {
       in: side,
       using: fixture.runner,
     )
-    for tree in [project.path, side] {
+    for tree in [project.folder, side] {
       try Scratch.touch(tree.appendingPathComponent("kept.txt"))
       try "changed\n".write(
         to: tree.appendingPathComponent("README.md"),
@@ -37,7 +37,7 @@ extension WorktreeGitTests {
       )
     }
     try fixture.write("staged\n", to: "staged.txt")
-    _ = try await fixture.runner.run(["add", "staged.txt"], in: project.path)
+    _ = try await fixture.runner.run(["add", "staged.txt"], in: project.folder)
     let common = try await git.commonGitDirectory(project)
     let before = try DirectorySnapshot(of: common)
 
@@ -68,12 +68,12 @@ extension WorktreeGitTests {
         in: project,
       ) != nil
     )
-    #expect(await git.ignoredPaths(["new.txt", "README.md"], in: project.path) == [])
+    #expect(await git.ignoredPaths(["new.txt", "README.md"], in: project.folder) == [])
     let base = try await fixture.defaultBranch()
     for worktree in worktrees {
       #expect(
         await git.branchChanges(
-          inRepositoryAt: worktree.path,
+          inRepositoryAt: worktree.folder,
           since: base,
           status: try await git.status(of: worktree, counting: .stagedOnly),
           diffAlgorithm: .histogram,
@@ -82,7 +82,7 @@ extension WorktreeGitTests {
       #expect(
         await git.patches(
           of: "README.md",
-          in: worktree.path,
+          in: worktree.folder,
           diffAlgorithm: .histogram,
           since: base.tip,
         ) != nil
@@ -90,27 +90,27 @@ extension WorktreeGitTests {
       for indicator in GitStatusIndicator.allCases {
         #expect(try await git.status(of: worktree, counting: indicator).isDirty)
       }
-      #expect(await git.trackedFiles(in: worktree.path)?.paths.contains("kept.txt") == true)
-      #expect(await git.isRepositoryTop(worktree.path) == true)
-      #expect(await git.ignoredEntries(in: worktree.path) != nil)
+      #expect(await git.trackedFiles(in: worktree.folder)?.paths.contains("kept.txt") == true)
+      #expect(await git.isRepositoryTop(worktree.folder) == true)
+      #expect(await git.ignoredEntries(in: worktree.folder) != nil)
       for path in ["kept.txt", "README.md", "new.txt"] {
-        _ = try await git.committedSize(of: path, in: worktree.path)
-        #expect(await git.patches(of: path, in: worktree.path, diffAlgorithm: .histogram) != nil)
+        _ = try await git.committedSize(of: path, in: worktree.folder)
+        #expect(await git.patches(of: path, in: worktree.folder, diffAlgorithm: .histogram) != nil)
       }
       #expect(
         await git.storedCopyStart(
           of: "README.md",
-          in: worktree.path,
+          in: worktree.folder,
           byteCount: 8192,
           sizeLimit: 1 << 20,
         ) != nil
       )
-      #expect(await git.hasStoredCopy(of: "README.md", in: worktree.path))
+      #expect(await git.hasStoredCopy(of: "README.md", in: worktree.folder))
       let objectID = try #require(
-        try await git.committedObjectID(of: "README.md", in: worktree.path, at: base.tip)
+        try await git.committedObjectID(of: "README.md", in: worktree.folder, at: base.tip)
       )
-      #expect(try await git.objectSize(objectID, in: worktree.path) != nil)
-      #expect(await git.objectBytes(objectID, in: worktree.path) != nil)
+      #expect(try await git.objectSize(objectID, in: worktree.folder) != nil)
+      #expect(await git.objectBytes(objectID, in: worktree.folder) != nil)
     }
 
     #expect(try DirectorySnapshot(of: common) == before)
@@ -120,7 +120,7 @@ extension WorktreeGitTests {
     let fixture = try await RepositoryFixture.make(commit: false)
     defer { fixture.tearDown() }
     let git = fixture.git
-    let path = fixture.project.path
+    let path = fixture.project.folder
     try fixture.write("staged\n", to: "staged.txt")
     _ = try await fixture.runner.run(["add", "staged.txt"], in: path)
     try Scratch.touch(path.appendingPathComponent("staged.txt"))

@@ -91,7 +91,7 @@ struct SessionStatesTests {
     states.noteActivity(in: b, isSeen: false)
     #expect(states[.session(b)] == .done, "a plain shell's bell is the old dot")
     states.noteActivity(in: UUID(), isSeen: true)
-    #expect(states.states.count == 2)
+    #expect(states.shownStates.count == 2)
   }
 
   @Test func aFinishedCommandOutranksAReport() {
@@ -160,8 +160,8 @@ struct SessionStatesTests {
     states.apply(.init(state: .running), pid: 2, for: .session(b), isSeen: false)
     states.apply(.init(state: .done), pid: nil, for: .worktree("/w"), isSeen: false)
     states.retain(sessions: [a], worktrees: [])
-    #expect(states.states.keys.contains(.session(a)))
-    #expect(states.states.count == 1)
+    #expect(states.shownStates.keys.contains(.session(a)))
+    #expect(states.shownStates.count == 1)
     #expect(states.trackedPIDs == [1])
   }
 

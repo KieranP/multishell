@@ -37,7 +37,7 @@ extension AppModel {
 
   /// An image the page asks for, `nil` where it may not be drawn; see `RenderedImageFile`.
   public func renderedImage(at path: String, in id: Worktree.ID) async -> RenderedImageFile? {
-    guard let worktree = workspace.worktree(id)?.path else { return nil }
+    guard let worktree = workspace.worktree(id)?.folder else { return nil }
     let platform = self.platform
     return await runOnDispatch {
       RenderedImageFile.read(at: path, in: worktree, opensAsImage: platform.opensAsImage)

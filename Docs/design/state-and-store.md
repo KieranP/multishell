@@ -20,7 +20,9 @@
   by a seed. Cost: a failing seed has to be replayed.
 - **A state file that cannot be read is moved aside.** Unreadable and
   undecodable take one path, so a root-owned file after a restore under `sudo`
-  is moved and named in the alert.
+  is moved and named in the alert. A folder that cannot be searched counts as
+  holding the file, only `stat`'s "no such file" as not: `fileExists` read it as
+  no state, and the first save after a fix wrote an empty workspace over it.
 - **The move is what frees the path to be written.** An atomic write renames on
   the directory's permission, not the file's, so without the move the first
   autosave replaces the user's projects with an empty workspace.
@@ -37,9 +39,10 @@
   left a plain file at the path and the repo's copy broken.
 - **A link whose target is away is said so and saved through by nothing**: the
   app started empty unasked, and its first save wrote that over where the link
-  points, a volume not yet mounted included. A target gone after launch stops
-  saves until it is back, as the write remade its folder where the repo had
-  been.
+  points, a volume not yet mounted included. A link at a folder on the path
+  counts: the state folder linked into a dotfiles repo hid itself from a check
+  of the file alone. A target gone after launch stops saves until it is back, as
+  the write remade its folder where the repo had been.
 - **Duplicates are dropped after the prune, not before.** First entry wins, so a
   tab id written twice, once naming a worktree that has gone, kept the dead copy
   and lost the live one to the dangling prune.

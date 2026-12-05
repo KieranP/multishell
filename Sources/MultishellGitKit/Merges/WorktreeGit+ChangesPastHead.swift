@@ -21,13 +21,13 @@ extension WorktreeGit {
     guard
       let unpublished = await runner.output(
         ["rev-list", "--no-merges", tip, "--not", head] + otherBranches,
-        in: project.path,
+        in: project.folder,
       )
     else { return nil }
     let ownCommits = Set(unpublished.split(whereSeparator: \.isNewline).map(String.init))
     // Patching is the dear half, and a branch with no commit of its own needs none.
     guard !ownCommits.isEmpty else { return false }
-    guard let unmatched = await runner.output(["cherry", head, tip], in: project.path)
+    guard let unmatched = await runner.output(["cherry", head, tip], in: project.folder)
     else { return nil }
     return !PatchEquivalenceParser.unmatchedCommits(unmatched).isDisjoint(with: ownCommits)
   }

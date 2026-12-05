@@ -17,10 +17,7 @@ extension WorktreeCoordinator {
     let branchIsNew = createsBranch ? await git.lacksBranch(branch, in: project) : false
     // An unforced remove forgets a record whose directory is away, matched ignoring case
     // where the disk does; asked where the path exists too, git filling an empty one.
-    let ignoresCase = await runOnDispatch {
-      (try? project.path.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]))?
-        .volumeSupportsCaseSensitiveNames != true
-    }
+    let ignoresCase = await runOnDispatch { project.folder.isOnCaseBlindVolume }
     let worktreeIsNew = await !git.isListed(path, in: project, ignoringCase: ignoresCase)
     return StoppedAddUndo(
       path: path,

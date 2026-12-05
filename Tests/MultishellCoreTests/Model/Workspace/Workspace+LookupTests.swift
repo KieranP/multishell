@@ -8,13 +8,13 @@ struct WorkspaceLookupTests {
   @Test func theCheckedOutBranchesAreEveryWorktreesButADetachedOnes() {
     let (store, project, main) = demoStore()
     let feature = Worktree(
-      path: main.path.appendingPathComponent("feature"),
+      folder: main.folder.appendingPathComponent("feature"),
       projectID: project.id,
       head: "b",
       branch: "feature",
     )
     let detached = Worktree(
-      path: main.path.appendingPathComponent("detached"),
+      folder: main.folder.appendingPathComponent("detached"),
       projectID: project.id,
       head: "c",
       branch: nil,

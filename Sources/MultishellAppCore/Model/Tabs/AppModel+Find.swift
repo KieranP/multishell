@@ -16,7 +16,7 @@ extension AppModel {
   /// What the menu's find items act on: a file or All changes tab in front, else
   /// the bar whose field has the keyboard, if the tab in front's, else its focused pane.
   private var menuFindTarget: FindTargetID? {
-    switch workspaceTabInView {
+    switch workspaceTabDrawn {
     // An image has no lines to find in, and none come back as a notice's may.
     case .file(let tab): return holdsImage(tab.id) ? nil : tab.id
     case .allChanges(let tab): return tab.id
@@ -36,11 +36,11 @@ extension AppModel {
   /// A tab in front while the workspace window is key; not under the board
   /// or from a settings window, as with a close.
   private var tabTakesKeystrokes: Bool {
-    platform.isWorkspaceWindowKey && workspaceTabInView != nil
+    platform.isWorkspaceWindowKey && workspaceTabDrawn != nil
   }
 
   /// What a find keystroke acts on: `menuFindTarget`, but only while there is
-  /// a tab in view to take a keystroke.
+  /// a tab drawn to take a keystroke.
   private var keystrokeFindTarget: FindTargetID? {
     tabTakesKeystrokes ? menuFindTarget : nil
   }

@@ -10,10 +10,10 @@ public enum SessionState: String, Codable, Hashable, Sendable, CaseIterable {
   /// Waiting for the user. A question seen but unanswered is still waiting,
   /// so only the source clears it.
   case attention
-  /// Finished since the tab was last shown. About the user: showing the tab
-  /// clears it, as the activity dot always has.
+  /// Finished since the pane was last seen. About the user: the pane focused
+  /// in a window looked at clears it; another pane on screen does not.
   case done
-  /// Finished badly since the tab was last shown. Unlike Done it survives
+  /// Finished badly since the pane was last seen. Unlike Done it survives
   /// being looked at: a glance is not acting.
   case failed = "error"
 

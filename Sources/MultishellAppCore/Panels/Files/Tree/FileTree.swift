@@ -81,13 +81,14 @@ struct FileTree: Sendable {
       let filter = state.filterText.foldedForMatching
       // What a shut folder read from disk holds stays out, as when unread.
       let shut = listing.readFolders.subtracting(state.expandedFolders)
-      let matches = zip(candidates, folded).filter { path, foldedPath in
-        foldedPath.prefoldedContains(filter) && !shut.contains(where: path.isPath(under:))
-      }
-      // A split and join per row took 200 ms of a 200,000-match filter.
-      return matches.map { listedPath, _ in
+      let matches = zip(candidates, folded).compactMap { listedPath, foldedPath -> String? in
+        guard foldedPath.prefoldedContains(filter) else { return nil }
         // Changes lists a nested repository with its slash, as git's status does.
         let path = listedPath.hasSuffix("/") ? String(listedPath.dropLast()) : listedPath
+        return shut.contains(where: path.isPath(under:)) ? nil : path
+      }
+      // A split and join per row took 200 ms of a 200,000-match filter.
+      return matches.map { path in
         let slash = path.utf8.lastIndex(of: UInt8(ascii: "/"))
         let name = slash.map { String(path[path.utf8.index(after: $0)...]) } ?? path
         let parentFolder = slash.map { String(path[..<$0]) }

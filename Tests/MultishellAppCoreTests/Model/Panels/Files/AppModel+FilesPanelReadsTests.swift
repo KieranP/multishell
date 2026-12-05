@@ -110,7 +110,7 @@ struct AppModelFilesPanelReadsTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let other = try await harness.createWorktree(onBranch: "other")
-    try FileManager.default.removeItem(at: other.path)
+    try FileManager.default.removeItem(at: other.folder)
     let landingsBefore = harness.model.fileTreeBuildLandings
 
     harness.model.scheduleTrackedFilesRead(of: other.id)
@@ -141,7 +141,7 @@ struct AppModelFilesPanelReadsTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
-    let sub = main.path.appending(path: "sub")
+    let sub = main.folder.appending(path: "sub")
     try await TestRepository.initialise(at: sub, withFirstCommit: true)
     try "x\n".write(to: sub.appending(path: "new.txt"), atomically: true, encoding: .utf8)
     harness.model.scheduleSubmoduleRead("sub", in: main.id)
@@ -160,7 +160,7 @@ struct AppModelFilesPanelReadsTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
-    let sub = main.path.appending(path: "sub")
+    let sub = main.folder.appending(path: "sub")
     try await TestRepository.initialise(at: sub, withFirstCommit: true)
     harness.model.scheduleSubmoduleRead("sub", in: main.id)
     try await waitUntil { harness.model.submoduleReadings[main.id]?["sub"]?.status != nil }
@@ -179,7 +179,7 @@ struct AppModelFilesPanelReadsTests {
     let main = try #require(harness.worktree(onBranch: "main"))
     let git = try #require(harness.model.coordinator?.git)
     try FileManager.default.createDirectory(
-      at: main.path.appending(path: "src"),
+      at: main.folder.appending(path: "src"),
       withIntermediateDirectories: true,
     )
     git.runLog.setRecording(true)

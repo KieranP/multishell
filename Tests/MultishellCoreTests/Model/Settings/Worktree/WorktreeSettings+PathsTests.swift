@@ -5,7 +5,7 @@ import Testing
 
 @Suite
 struct WorktreeSettingsPathsTests {
-  private let project = Project(path: URL(fileURLWithPath: "/Users/dev/Work/multishell"))
+  private let project = Project(folder: URL(fileURLWithPath: "/Users/dev/Work/multishell"))
 
   @Test func theDefaultContainerIsASiblingNamedAfterTheProject() {
     #expect(
@@ -45,13 +45,13 @@ struct WorktreeSettingsPathsTests {
   }
 
   @Test func slashesInBranchNamesBecomeOneDirectory() {
-    let path = WorktreeSettings().worktreePath(forBranch: "feat/tabs", in: project)
-    #expect(path.path == "/Users/dev/Work/multishell-worktrees/feat-tabs")
+    let checkout = WorktreeSettings().worktreePath(forBranch: "feat/tabs", in: project)
+    #expect(checkout.path == "/Users/dev/Work/multishell-worktrees/feat-tabs")
   }
 
   @Test func aSlashBeforeACombiningMarkStillBecomesADash() {
-    let path = WorktreeSettings().worktreePath(forBranch: "feature/\u{0301}x", in: project)
-    #expect(path.lastPathComponent == "feature-\u{0301}x")
+    let checkout = WorktreeSettings().worktreePath(forBranch: "feature/\u{0301}x", in: project)
+    #expect(checkout.lastPathComponent == "feature-\u{0301}x")
   }
 
   @Test func noBranchNameCanPutAWorktreeOutsideTheContainer() {
@@ -59,10 +59,11 @@ struct WorktreeSettingsPathsTests {
     // and shown, and its parent created, before git is asked.
     let container = WorktreeSettings().worktreeContainer(for: project).path
     for name in ["..", ".", "", " ", "../..", "/", "//", "a/../../b", "...", "./x", "-"] {
-      let path = WorktreeSettings().worktreePath(forBranch: name, in: project).standardizedFileURL
+      let checkout = WorktreeSettings().worktreePath(forBranch: name, in: project)
+        .standardizedFileURL
         .path
-      #expect(path.hasPrefix(container + "/"), "\(name) -> \(path)")
-      #expect(path.count > container.count + 1, "\(name) must name something")
+      #expect(checkout.hasPrefix(container + "/"), "\(name) -> \(checkout)")
+      #expect(checkout.count > container.count + 1, "\(name) must name something")
     }
   }
 }

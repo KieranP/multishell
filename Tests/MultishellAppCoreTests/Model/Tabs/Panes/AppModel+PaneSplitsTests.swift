@@ -8,7 +8,7 @@ struct AppModelPaneSplitsTests {
   @Test func aSplitAskedOfAFileTabSplitsNothing() throws {
     let harness = Harness()
     let file = harness.openFileTab()
-    let group = try #require(harness.model.focusedGroup)
+    let group = try #require(harness.model.focusedGroupDrawn)
     let sessions = harness.model.workspace.sessions
 
     harness.model.splitActivePane(.horizontal)
@@ -21,7 +21,7 @@ struct AppModelPaneSplitsTests {
   @Test func aGroupShowingAFileOffersNoSplitAndOneShowingATerminalDoes() throws {
     let harness = Harness()
     harness.model.select(harness.main)
-    let group = try #require(harness.model.focusedGroup)
+    let group = try #require(harness.model.focusedGroupDrawn)
     #expect(harness.model.canSplitShownTab(in: group.id))
 
     _ = harness.openFileTab()

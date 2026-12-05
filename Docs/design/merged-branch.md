@@ -49,7 +49,10 @@
   is silent. A verdict is recorded, and memoised, only where git answered.
 - **Base is `origin/HEAD`, then the usual trunk names, with a repo override.** A
   remote-tracking ref beats a local branch of the same name, and an override
-  resolving to nothing means no badges rather than a guess.
+  resolving to nothing means no badges rather than a guess. An override with a
+  slash reads the remotes git lists, so `team/origin/main` is `main` and
+  `origin/team/main` is `team/main`, not `main`; cutting at the first slash
+  offered Create Pull Request on the trunk's own worktree.
 - **Fetching on a timer is out**, being network, credentials and a git call that
   can hang. So a badge is only as fresh as the last fetch, and Fetch is a menu
   item with a timeout and a spinner.

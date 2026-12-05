@@ -32,4 +32,13 @@ struct HelperEnvironmentHelpTests {
       #expect(help.contains(variable), "\(variable) is not in help environment")
     }
   }
+
+  @Test func theEnvironmentHelpSaysAnAgentsFlagsGetNoVariables() {
+    let help = Helper.environmentHelp(style: TextStyle(isTerminal: false, environment: [:]))
+      .replacingOccurrences(of: "\n", with: " ")
+      .replacingOccurrences(of: #" +"#, with: " ", options: .regularExpression)
+
+    #expect(!help.contains("an agent's flags get only the variables"))
+    #expect(help.contains("An agent's flags get no variables"))
+  }
 }

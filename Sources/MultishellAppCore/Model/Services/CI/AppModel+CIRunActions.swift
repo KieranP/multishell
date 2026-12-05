@@ -18,7 +18,7 @@ extension AppModel {
       let upstream = remoteState.upstreams[worktree.id]
     else { return }
     do {
-      try await provider.openRuns(onBranch: upstream.branch, in: worktree.path)
+      try await provider.openRuns(onBranch: upstream.branch, in: worktree.folder)
     } catch {
       present(ServiceOpenFailure(integration: integration, underlying: error))
     }
@@ -29,7 +29,7 @@ extension AppModel {
       let (integration, provider) = ciProvider(for: project)
     else { return }
     do {
-      try await provider.openJob(id: id, in: worktree.path)
+      try await provider.openJob(id: id, in: worktree.folder)
     } catch {
       present(ServiceOpenFailure(integration: integration, underlying: error))
     }

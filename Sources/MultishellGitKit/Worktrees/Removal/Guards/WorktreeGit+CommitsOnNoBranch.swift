@@ -8,6 +8,6 @@ extension WorktreeGit {
     let arguments = [
       "rev-list", "--count", "HEAD", "--not", "--branches", "--remotes", "--tags", "--",
     ]
-    return await runner.output(arguments, in: worktree.path).flatMap(RevListCountParser.parse)
+    return await runner.output(arguments, in: worktree.folder).flatMap(RevListCountParser.parse)
   }
 }

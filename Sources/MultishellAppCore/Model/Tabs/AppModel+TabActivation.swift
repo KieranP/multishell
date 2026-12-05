@@ -10,17 +10,20 @@ extension AppModel {
   /// A pane of the selected worktree brought on screen with the keyboard, from
   /// its sidebar row. The reconcile hands the keyboard to the pane just focused.
   public func show(pane id: TerminalSession.ID) {
-    guard let tab = workspace.tab(owning: id), isWorktreeInView(of: tab) else { return }
+    guard let tab = workspace.tab(owning: id), tab.worktreeID == worktreeIDWithTabsDrawn else {
+      return
+    }
     store.focusSession(id)
     reconcileSessions(takingFocus: true)
   }
 
   /// A pane of any worktree brought on screen with the keyboard, its worktree
-  /// selected; a missing directory alerts and leaves a cover such as the board up.
+  /// selected and its row shown; a missing directory alerts and leaves a cover up.
   func reveal(pane id: TerminalSession.ID) {
-    guard let tab = workspace.tab(owning: id), let worktree = workspace.worktree(tab.worktreeID)
+    guard let tab = workspace.tab(owning: id), let worktree = workspace.worktree(tab.worktreeID),
+      select(worktree, openingFirstTab: .onSelect, turning: { store.focusSession(id) })
     else { return }
-    select(worktree, openingFirstTab: .onSelect) { store.focusSession(id) }
+    expandProject(holding: worktree)
   }
 
   public func activateNextTab() { activateAdjacentTab(.next) }
@@ -28,7 +31,7 @@ extension AppModel {
 
   /// The tab one place along the strip, of any kind, wrapping at either end.
   private func activateAdjacentTab(_ direction: CycleDirection) {
-    guard let current = workspaceTabInView,
+    guard let current = workspaceTabDrawn,
       let next = workspace.neighbour(ofTab: current.id, direction)
     else { return }
     activateTab(next.id)

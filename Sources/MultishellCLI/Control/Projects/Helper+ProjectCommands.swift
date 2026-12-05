@@ -17,7 +17,12 @@ extension Helper {
 
     case ("add", 0...1):
       try noOptions(optionWords, topic: topic)
-      return try ask(.addProject(path: absolutePath(words.first)), environment: environment)
+      // The app answers once git has listed the worktrees and read each one's status.
+      return try ask(
+        .addProject(path: absolutePath(words.first)),
+        environment: environment,
+        timeout: nil,
+      )
 
     case ("remove", 1):
       let force = try isForced(optionWords, topic: topic)

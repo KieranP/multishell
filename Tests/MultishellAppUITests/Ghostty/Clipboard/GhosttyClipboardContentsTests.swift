@@ -18,6 +18,20 @@ struct GhosttyClipboardContentsTests {
     #expect(read == "copied")
   }
 
+  @Test func aPasteHoldingANulCharacterReachesLibghosttyWhole() {
+    let sent = GhosttyClipboardContents.withReply(text: "before\u{0}after") { contents in
+      GhosttyClipboardContents.plainText(in: contents)
+    }
+
+    #expect(sent == "before\u{0}after")
+  }
+
+  @Test func aRefusedPasteSendsNoContents() {
+    let count = GhosttyClipboardContents.withReply(text: nil) { $0.count }
+
+    #expect(count == 0)
+  }
+
   @Test func onlyAPlainCopyToTheGeneralPasteboardHasTextToWrite() {
     let written = CStrings.with([GhosttyClipboardContents.textMime, "copied"]) { strings in
       let contents = [

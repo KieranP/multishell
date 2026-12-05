@@ -12,10 +12,10 @@ extension PresentedError {
         t("error.unknown-hooks-message", entries.file.path, entries.section, entries.event),
       )
 
-    case let section as UnexpectedHookSectionShape:
+    case let shape as UnexpectedHookSectionShape:
       return (
         t("error.unknown-hooks-title"),
-        t("error.unknown-hooks-section-message", section.file.path, section.section),
+        t("error.unknown-hooks-section-message", shape.file.path, shape.section),
       )
 
     case let unparsable as UnparsableSettingsFile:

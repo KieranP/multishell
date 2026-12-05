@@ -26,17 +26,20 @@ struct WorktreeHooksTests {
         "printf \"%s|%s|%s|%s\" \"$MULTISHELL_PROJECT_PATH\" \"$MULTISHELL_PROJECT_NAME\" \"$MULTISHELL_WORKTREE_PATH\" \"$MULTISHELL_BRANCH\" > env.txt"
     )
     let coordinator = fixture.coordinator
-    let path = try await coordinator.createThenRunPostCreateHook(
+    let checkout = try await coordinator.createThenRunPostCreateHook(
       branch: "hooked",
       in: project,
       settings: fixture.worktreeSettings,
     )
 
-    let recorded = try String(contentsOf: path.appendingPathComponent("env.txt"), encoding: .utf8)
-      .split(separator: "|").map(String.init)
-    #expect(recorded[0] == project.path.path)
+    let recorded = try String(
+      contentsOf: checkout.appendingPathComponent("env.txt"),
+      encoding: .utf8,
+    )
+    .split(separator: "|").map(String.init)
+    #expect(recorded[0] == project.folder.path)
     #expect(recorded[1] == "demo")
-    #expect(recorded[2] == path.path)
+    #expect(recorded[2] == checkout.path)
     #expect(recorded[3] == "hooked")
   }
 
@@ -53,14 +56,14 @@ struct WorktreeHooksTests {
       preDeleteHook: record("pre-delete.txt"),
       postDeleteHook: record("post-delete.txt"),
     )
-    let path = try await fixture.coordinator.create(
+    let checkout = try await fixture.coordinator.create(
       branch: "ported",
       in: project,
       settings: fixture.worktreeSettings,
     )
     try await fixture.coordinator.runPostCreateHook(
       for: project,
-      worktreePath: path,
+      worktreePath: checkout,
       branch: "ported",
       port: 41_010,
     )
@@ -69,7 +72,7 @@ struct WorktreeHooksTests {
 
     let recorded = try ["pre-create", "post-create", "pre-delete", "post-delete"].map { stage in
       try String(
-        contentsOf: project.path.appendingPathComponent("\(stage).txt"),
+        contentsOf: project.folder.appendingPathComponent("\(stage).txt"),
         encoding: .utf8,
       )
     }
@@ -83,7 +86,7 @@ struct WorktreeHooksTests {
     project.settings = ProjectSettings(
       postDeleteHook: "printf \"%s|%s\" \"$PWD\" \"$MULTISHELL_WORKTREE_PATH\" > deleted.txt"
     )
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "bye",
       in: project,
       settings: fixture.worktreeSettings,
@@ -93,12 +96,12 @@ struct WorktreeHooksTests {
     try await fixture.coordinator.removeUnlinking(worktree, in: project)
 
     let recorded = try String(
-      contentsOf: project.path.appendingPathComponent("deleted.txt"),
+      contentsOf: project.folder.appendingPathComponent("deleted.txt"),
       encoding: .utf8,
     )
     .split(separator: "|").map(String.init)
     #expect(URL(fileURLWithPath: recorded[0]).standardizedFileURL.lastPathComponent == "demo")
-    #expect(recorded[1] == path.path)
+    #expect(recorded[1] == checkout.path)
   }
 
   @Test func aHookPastTheTimeoutIsStoppedAndFailsWithTheReason() async throws {
@@ -202,14 +205,14 @@ struct WorktreeHooksTests {
       preCreateHook: "pwd > pre.txt\nprintf '%s' \"$MULTISHELL_WORKTREE_PATH\" > planned.txt"
     )
 
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "planned",
       in: project,
       settings: fixture.worktreeSettings,
     )
 
     let ran = try String(
-      contentsOf: project.path.appendingPathComponent("pre.txt"),
+      contentsOf: project.folder.appendingPathComponent("pre.txt"),
       encoding: .utf8,
     )
     #expect(
@@ -217,10 +220,10 @@ struct WorktreeHooksTests {
       "ran in the repository, not the planned worktree: \(ran)",
     )
     let planned = try String(
-      contentsOf: project.path.appendingPathComponent("planned.txt"),
+      contentsOf: project.folder.appendingPathComponent("planned.txt"),
       encoding: .utf8,
     )
-    #expect(planned == path.path, "the path the worktree is about to get")
+    #expect(planned == checkout.path, "the path the worktree is about to get")
   }
 
   @Test func aFailingPreDeleteHookLeavesTheWorktree() async throws {
@@ -228,7 +231,7 @@ struct WorktreeHooksTests {
     defer { fixture.tearDown() }
     var project = fixture.project
     project.settings = ProjectSettings(preDeleteHook: "exit 1")
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "kept",
       in: project,
       settings: fixture.worktreeSettings,
@@ -239,7 +242,7 @@ struct WorktreeHooksTests {
       try await fixture.coordinator.removeUnlinking(worktree, in: project)
     }
 
-    #expect(FileManager.default.fileExists(atPath: path.path))
+    #expect(FileManager.default.fileExists(atPath: checkout.path))
     #expect(try await fixture.git.list(project).count == 2)
   }
 
@@ -250,7 +253,7 @@ struct WorktreeHooksTests {
     project.settings = ProjectSettings(
       preDeleteHook: "pwd > \"$MULTISHELL_PROJECT_PATH/where.txt\""
     )
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "leaving",
       in: project,
       settings: fixture.worktreeSettings,
@@ -260,11 +263,11 @@ struct WorktreeHooksTests {
     try await fixture.coordinator.removeUnlinking(worktree, in: project)
 
     let ran = try String(
-      contentsOf: project.path.appendingPathComponent("where.txt"),
+      contentsOf: project.folder.appendingPathComponent("where.txt"),
       encoding: .utf8,
     )
-    #expect(physicalPath(printed: ran) == Scratch.physicalPath(of: path))
-    #expect(!FileManager.default.fileExists(atPath: path.path))
+    #expect(physicalPath(printed: ran) == Scratch.physicalPath(of: checkout))
+    #expect(!FileManager.default.fileExists(atPath: checkout.path))
   }
 
   @Test func aPreDeleteHookRunsInTheRepositoryWhenTheDirectoryIsAlreadyGone() async throws {
@@ -277,10 +280,10 @@ struct WorktreeHooksTests {
     try await fixture.coordinator.removeUnlinking(worktree, in: project)
 
     let ran = try String(
-      contentsOf: project.path.appendingPathComponent("where.txt"),
+      contentsOf: project.folder.appendingPathComponent("where.txt"),
       encoding: .utf8,
     )
-    #expect(physicalPath(printed: ran) == Scratch.physicalPath(of: project.path))
+    #expect(physicalPath(printed: ran) == Scratch.physicalPath(of: project.folder))
     #expect(try await fixture.git.list(project).count == 1)
   }
 
@@ -300,8 +303,11 @@ struct WorktreeHooksTests {
       )
     }
 
-    let path = fixture.worktreeSettings.worktreePath(forBranch: "lines", in: project)
-    let order = try String(contentsOf: path.appendingPathComponent("order.txt"), encoding: .utf8)
+    let checkout = fixture.worktreeSettings.worktreePath(forBranch: "lines", in: project)
+    let order = try String(
+      contentsOf: checkout.appendingPathComponent("order.txt"),
+      encoding: .utf8,
+    )
     #expect(order == "one\ntwo\n", "in order, in the worktree, and nothing after the failure")
   }
 

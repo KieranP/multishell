@@ -7,9 +7,9 @@ import Testing
 @Suite
 struct UnixSocketClientTests {
   @Test func aClientWithNobodyListeningGetsAnErrorNotAHang() {
-    let path = Scratch.socketPath("srv")
+    let socket = Scratch.socketPath("srv")
     do {
-      try UnixSocketClient.send("hello\n", to: path)
+      try UnixSocketClient.send("hello\n", to: socket)
       Issue.record("sent to nobody")
     } catch let failure as SocketFailure {
       if case .system(let operation, _) = failure.kind {
@@ -23,15 +23,15 @@ struct UnixSocketClientTests {
   }
 
   @Test func aRequestToAListenerThatNeverReadsRunsOutOfTimeWhileSending() throws {
-    let (listener, path) = try listening()
+    let (listener, socket) = try listening()
     defer {
       close(listener)
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
     let request = String(repeating: "a", count: 60_000) + "\n"
     #expect(
       runsOutOfTime(within: 5) {
-        _ = try UnixSocketClient.request(request, to: path, timeout: .milliseconds(300))
+        _ = try UnixSocketClient.request(request, to: socket, timeout: .milliseconds(300))
       }
     )
     let connection = accept(listener, nil, nil)
@@ -40,10 +40,10 @@ struct UnixSocketClientTests {
   }
 
   @Test func aListenerThatHangsUpMidWriteIsAnErrorNotTheProcessKilled() throws {
-    let (listener, path) = try listening()
+    let (listener, socket) = try listening()
     defer {
       close(listener)
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
     Thread.detachNewThread {
       let connection = accept(listener, nil, nil)
@@ -51,15 +51,15 @@ struct UnixSocketClientTests {
     }
 
     #expect(throws: SocketFailure.self) {
-      try UnixSocketClient.send(String(repeating: "a", count: 4_000_000), to: path)
+      try UnixSocketClient.send(String(repeating: "a", count: 4_000_000), to: socket)
     }
   }
 
   @Test func anAnswerThatTricklesInPastTheTimeoutRunsOutOfTime() throws {
-    let (listener, path) = try listening()
+    let (listener, socket) = try listening()
     defer {
       close(listener)
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
     Thread.detachNewThread {
       let connection = accept(listener, nil, nil)
@@ -75,18 +75,18 @@ struct UnixSocketClientTests {
     }
     #expect(
       runsOutOfTime(within: 10) {
-        _ = try UnixSocketClient.request("ask\n", to: path, timeout: .milliseconds(400))
+        _ = try UnixSocketClient.request("ask\n", to: socket, timeout: .milliseconds(400))
       }
     )
   }
 
   @Test func aRequestTheListenerReadsInTricklesRunsOutOfTimeWhileSending() throws {
-    let (listener, path) = try listening()
+    let (listener, socket) = try listening()
     defer {
       close(listener)
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
-    let received = Recorder<Int>()
+    let readTotals = Recorder<Int>()
     let drained = DispatchSemaphore(value: 0)
     Thread.detachNewThread {
       let connection = accept(listener, nil, nil)
@@ -102,39 +102,39 @@ struct UnixSocketClientTests {
         total += count
         Thread.sleep(forTimeInterval: 0.1)
       }
-      received.record(total)
+      readTotals.record(total)
     }
     let request = String(repeating: "a", count: 200_000) + "\n"
     #expect(
       runsOutOfTime(within: 10) {
-        _ = try UnixSocketClient.request(request, to: path, timeout: .milliseconds(400))
+        _ = try UnixSocketClient.request(request, to: socket, timeout: .milliseconds(400))
       }
     )
     #expect(drained.wait(timeout: .now() + 15) == .success)
-    #expect((received.received.first ?? .max) < request.utf8.count, "it gave up mid-send")
+    #expect((readTotals.received.first ?? .max) < request.utf8.count, "it gave up mid-send")
   }
 
   @Test func aSendToAListenerThatNeverReadsRunsOutOfTime() throws {
-    let (listener, path) = try listening()
+    let (listener, socket) = try listening()
     defer {
       close(listener)
-      Scratch.removeSocket(path)
+      Scratch.removeSocket(socket)
     }
     let report = String(repeating: "a", count: 200_000) + "\n"
     #expect(
       runsOutOfTime(within: 5) {
-        try UnixSocketClient.send(report, to: path, timeout: .milliseconds(300))
+        try UnixSocketClient.send(report, to: socket, timeout: .milliseconds(300))
       }
     )
   }
 
   /// Bound and listening, with nothing accepting until the test does.
-  private func listening() throws -> (listener: Int32, path: URL) {
-    let path = Scratch.socketPath("srv")
-    let listener = try UnixSocket.newSocket(reportingAs: path.path)
-    try UnixSocket.bindSocket(listener, to: path.path)
+  private func listening() throws -> (listener: Int32, socket: URL) {
+    let socket = Scratch.socketPath("srv")
+    let listener = try UnixSocket.newSocket(reportingAs: socket.path)
+    try UnixSocket.bindSocket(listener, to: socket.path)
     try #require(listen(listener, 1) == 0)
-    return (listener, path)
+    return (listener, socket)
   }
 
   /// `call` on a thread of its own, `true` where it threw `SocketNoAnswer` in time.

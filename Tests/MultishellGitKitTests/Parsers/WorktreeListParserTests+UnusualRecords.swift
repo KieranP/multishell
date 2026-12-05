@@ -73,7 +73,7 @@ extension WorktreeListParserTests {
       branch refs/heads/main
       """
     let worktrees = WorktreeListParser.parse(zeroTerminated(output), projectID: "/p")
-    #expect(worktrees.map(\.path.path) == ["/Users/dev/My Projects/demo app"])
+    #expect(worktrees.map(\.folder.path) == ["/Users/dev/My Projects/demo app"])
     #expect(worktrees[0].branch == "main")
   }
 
@@ -96,7 +96,7 @@ extension WorktreeListParserTests {
     ]
     for output in awkward {
       let worktrees = WorktreeListParser.parse(zeroTerminated(output), projectID: "/p")
-      #expect(worktrees.allSatisfy { !$0.path.path.isEmpty }, "\(output)")
+      #expect(worktrees.allSatisfy { !$0.folder.path.isEmpty }, "\(output)")
     }
     #expect(
       WorktreeListParser.parse(zeroTerminated("worktree \n"), projectID: "/p").isEmpty,

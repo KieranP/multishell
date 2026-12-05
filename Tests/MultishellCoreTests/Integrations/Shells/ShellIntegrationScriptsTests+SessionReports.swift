@@ -895,6 +895,19 @@ extension ShellIntegrationScriptsTests {
     #expect(output.contains("zdotdir=[]"), "\(output)")
   }
 
+  @Test func aZshExecdUnderAnotherNameKeepsTheReports() async throws {
+    let output = try await zshOutput(
+      features: nil,
+      input: """
+        exec -a renamed zsh -i
+        print -r -- "hooks=[${precmd_functions[*]}]"
+        exit
+
+        """,
+    )
+    #expect(output.contains("_multishell_precmd"), "\(output)")
+  }
+
   /// The zsh that replaces ours never finishes the line that started it, so a
   /// start sent for it left the pane Running until the next command ended.
   @Test func aZshThatExecsZshSendsNoStartForTheExec() async throws {

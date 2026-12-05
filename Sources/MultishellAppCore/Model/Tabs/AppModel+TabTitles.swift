@@ -29,7 +29,7 @@ extension AppModel {
     guard tab.customTitle == nil, let reported = sessionTitles[tab.focusedSessionID] else {
       return title(of: tab)
     }
-    return shown(reported, worktreePath: workspace.worktree(tab.worktreeID)?.path.path)
+    return shown(reported, worktreePath: workspace.worktree(tab.worktreeID)?.folder.path)
   }
 
   /// `title(ofPane:in:)` as the sidebar and a banner draw it, each already
@@ -53,7 +53,7 @@ extension AppModel {
     guard tab.customTitle == nil, let reported = titles[session.id] else {
       return tab.customTitle ?? session.displayTitle
     }
-    return shown(reported, worktreePath: worktree.path.path)
+    return shown(reported, worktreePath: worktree.folder.path)
   }
 
   private func shown(_ reported: String, worktreePath: String?) -> String {

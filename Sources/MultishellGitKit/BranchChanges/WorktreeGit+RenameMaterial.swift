@@ -66,12 +66,14 @@ extension WorktreeGit {
       ],
       in: path,
     )
-    async let branch = runner.output(["symbolic-ref", "--short", "-q", "HEAD"], in: path)
+    async let branch = runner.output(["symbolic-ref", "-q", "HEAD"], in: path)
     let (subjects, output, branchName) = try await (log, diff, branch)
     let (stat, patch) = Self.split(output)
     let cut = Self.cutAtLine(patch, limit: diffByteLimit)
     return RenameMaterial(
-      branch: branchName.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) },
+      branch: branchName.map { ref in
+        RefName.shortLocal(ref.trimmingCharacters(in: .whitespacesAndNewlines))
+      },
       subjects: subjects.split(separator: "\n").map(String.init),
       diffstat: String(decoding: stat, as: UTF8.self)
         .trimmingCharacters(in: .whitespacesAndNewlines),

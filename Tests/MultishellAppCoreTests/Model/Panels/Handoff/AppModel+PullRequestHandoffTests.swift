@@ -96,7 +96,7 @@ struct AppModelPullRequestHandoffTests {
       await harness.model.sendPullRequestFeedback(of: feat.id, to: agent.id, takingFocus: false)
     }
     try await waitUntil { harness.readsLogs(of: feat) }
-    try await harness.removeOutsideTheApp(feat.path)
+    try await harness.removeOutsideTheApp(feat.folder)
     await harness.model.refreshWorktrees(of: harness.project)
     try #require(harness.model.workspace.worktree(feat.id) == nil)
     host.releaseHeldReads()

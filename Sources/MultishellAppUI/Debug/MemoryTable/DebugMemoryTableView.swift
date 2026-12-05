@@ -52,13 +52,13 @@ struct DebugMemoryTableView: View {
               metrics: metrics,
             )
           }
-          ForEach(row.processRows) { process in
+          ForEach(row.processRows) { processRow in
             DebugNestedRowView(
-              name: process.process.name,
+              name: processRow.process.name,
               namesAProcess: true,
-              indentLevel: row.indentLevel(of: process),
-              memory: process,
-              accessibilityLabel: AccessibilityText.debugProcessRow(process, under: row),
+              indentLevel: row.indentLevel(of: processRow),
+              memory: processRow,
+              accessibilityLabel: AccessibilityText.debugProcessRow(processRow, under: row),
               layout: layout,
               theme: theme,
               metrics: metrics,

@@ -3,9 +3,10 @@ import MultishellCore
 import MultishellGitKit
 
 extension AppModel {
-  /// Opens the sheet for `project`, or the one being worked in. With several
-  /// projects and nothing selected the picker starts blank.
+  /// Opens the sheet for `project`, or the one being worked in, the picker blank among
+  /// several. One already up stays: a new request threw away its draft and its create.
   public func requestNewWorktree(in project: Project? = nil) {
+    guard newWorktreeRequest == nil else { return }
     newWorktreeRequest = NewWorktreeRequest(
       projectID: (project ?? projectOrOnlyProject(of: worktreeInView))?.id
     )

@@ -93,7 +93,7 @@ extension AppModel {
     remoteState.pendingMerges[worktree.id] = pending
     var isAccepted = false
     do {
-      try await host.merge(pullRequest, as: merge, in: worktree.path)
+      try await host.merge(pullRequest, as: merge, in: worktree.folder)
       isAccepted = true
     } catch {
       present(
@@ -170,7 +170,7 @@ extension AppModel {
     remoteState.pendingMerges[worktree.id] = opened
     let answer: Result<PullRequestMergeOptions, ServiceReadFailure>
     do {
-      answer = .success(try await host.mergeOptions(of: pullRequest, in: worktree.path))
+      answer = .success(try await host.mergeOptions(of: pullRequest, in: worktree.folder))
     } catch {
       answer = .failure(ServiceReadFailure(error))
     }
@@ -199,7 +199,7 @@ extension AppModel {
     remoteState.autoMergeCancellations[worktree.id] = cancellation
     var isAccepted = false
     do {
-      try await host.disableAutoMerge(of: pullRequest, in: worktree.path)
+      try await host.disableAutoMerge(of: pullRequest, in: worktree.folder)
       isAccepted = true
     } catch {
       present(

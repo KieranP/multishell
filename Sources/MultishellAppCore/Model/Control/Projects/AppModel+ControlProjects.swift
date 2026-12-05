@@ -49,7 +49,7 @@ extension AppModel {
   /// was asked for, and only a working agent is refused.
   func replyToRemoveProject(_ id: String, force: Bool) -> ControlReply {
     guard let project = project(withControlID: id) else { return .refused(.noProject(id: id)) }
-    let sessions = workspace.worktrees(of: project.id).flatMap { worktree in
+    let sessions = worktreesClosed(byRemoving: project).flatMap { worktree in
       workspace.sessions(in: worktree.id).map(\.id)
     }
     if refusesOverWorkingAgent(in: sessions, force: force) { return .refused(.agentWorking) }

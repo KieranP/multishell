@@ -106,7 +106,7 @@ extension AppModelStatusReadsTests {
     defer { harness.tearDown() }
     let gate = harness.root.appendingPathComponent("go")
     defer { try? Data().write(to: gate) }
-    let repository = harness.project.path
+    let repository = harness.project.folder
     try await TestRepository.commit(
       "slow",
       files: [".gitattributes": "*.dat filter=slow\n", "a.dat": "x\n"],
@@ -163,7 +163,7 @@ extension AppModelStatusReadsTests {
     try harness.dirty(main)
     await harness.model.refreshStatuses()
 
-    #expect(harness.model.claimPath(main.path) == nil)
+    #expect(harness.model.claimPath(main.folder) == nil)
     #expect(!harness.model.isBeingWritten(main.id))
     await harness.model.refreshStatuses()
     #expect(harness.model.statuses[main.id]?.changedFiles == 1)
@@ -175,7 +175,7 @@ extension AppModelStatusReadsTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     try "secret".write(
-      to: harness.project.path.appendingPathComponent(".env"),
+      to: harness.project.folder.appendingPathComponent(".env"),
       atomically: true,
       encoding: .utf8,
     )
@@ -207,7 +207,7 @@ extension AppModelStatusReadsTests {
     )
 
     let created = try await harness.createWorktree(onBranch: "slow")
-    let two = created.path.appendingPathComponent("build/two").path
+    let two = created.folder.appendingPathComponent("build/two").path
     try await waitUntil({ FileManager.default.fileExists(atPath: two) }, seconds: 4)
 
     await harness.model.refreshStatuses()

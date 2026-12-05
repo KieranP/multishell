@@ -115,7 +115,7 @@ struct AppModelWorktreeSetupTests {
 
     await harness.model.stageHandles.setupTask(of: created.id)?.value
     let shell = try String(
-      contentsOf: created.path.appendingPathComponent("shell.txt"),
+      contentsOf: created.folder.appendingPathComponent("shell.txt"),
       encoding: .utf8,
     )
     #expect(shell == "bash", "the project's shell, not the global one")
@@ -132,7 +132,7 @@ struct AppModelWorktreeSetupTests {
     let created = try await harness.createWorktree(onBranch: "served")
     await harness.model.stageHandles.setupTask(of: created.id)?.value
     let written = try String(
-      contentsOf: created.path.appendingPathComponent("sleep.pid"),
+      contentsOf: created.folder.appendingPathComponent("sleep.pid"),
       encoding: .utf8,
     )
     let hookChild = try #require(pid_t(written.trimmingCharacters(in: .whitespacesAndNewlines)))

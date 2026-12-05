@@ -26,7 +26,7 @@ extension AppModel {
 
   /// Off the main actor, a dead mount being able to hold an `lstat`.
   private func checkFileTabSignature(_ tab: FileTab, in worktree: Worktree) {
-    let url = worktree.path.appending(path: tab.path)
+    let url = worktree.folder.appending(path: tab.path)
     Task { @MainActor [weak self] in
       let signature = await runOnDispatch { FileSignature.of(url) }
       guard let self, workspace.fileTab(tab.id) != nil,

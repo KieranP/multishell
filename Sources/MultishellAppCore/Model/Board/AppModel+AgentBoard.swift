@@ -14,7 +14,7 @@ extension AppModel {
     var tabsBySession: [TerminalSession.ID: (tab: TerminalTab, position: PanePosition?)] =
       [:]
     for tab in workspace.tabs {
-      for (offset, id) in tab.sessionIDs.enumerated() {
+      for (offset, id) in tab.root.sessionIDsInReadingOrder.enumerated() {
         tabsBySession[id] = (tab, .of(paneAt: offset, in: tab))
       }
     }

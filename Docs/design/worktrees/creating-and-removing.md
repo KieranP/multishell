@@ -83,8 +83,10 @@ the bottom.
   refused.** The Trash took the inner worktree's uncommitted files, and the
   record took the submodule's repository, kept under it, with its unpushed
   commits. Work is a change, an untracked file, or a commit on none of the
-  submodule's remotes, a stash's included, at any depth. Populated, as git
-  judges it: a `.git` in the submodule's folder.
+  submodule's remotes, a stash's included, at any depth. A shallow clone's
+  cut-off commits count as on the remote, which they were fetched from: a
+  `--depth` submodule pinned behind its tip was refused every time. Populated,
+  as git judges it: a `.git` in the submodule's folder.
 - **A submodule holding nothing else is let through, not deinitialised.**
   `worktree remove` refuses any populated submodule, so every worktree of a repo
   with one, Ghostty here, needed `git submodule deinit --all` first. The Trash
@@ -194,7 +196,9 @@ the bottom.
   added, as git sees it: `kp.` and `lock` make `kp.lock`, which git refuses.
 - **So is a new branch's name an existing branch holds**, the same name or one
   git keeps as a folder of it or it of (`feat` beside `feat/x`); git refused it
-  only after the pre-create hook had run.
+  only after the pre-create hook had run. Compared as a case-blind disk outside
+  reftable folds names, where `Feat`'s ref file is `feat`'s and `STRASSE`'s is
+  `straße`'s; the alert then names the branch as git holds it.
 - **The rules are git's own, in Swift, less the ones about slashes** that apply
   only to a full refname, the sheet asking on every keystroke.
 - **"Based on" starts on the default branch**, the one the merged badge measures

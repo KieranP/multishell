@@ -68,7 +68,9 @@ extension AppModel {
       reveal(pane: id)
 
     case .worktree(let id):
-      if let worktree = workspace.worktree(id) { select(worktree) }
+      if let worktree = workspace.worktree(id), select(worktree) {
+        expandProject(holding: worktree)
+      }
     }
   }
 }

@@ -983,16 +983,16 @@ struct AllChangesListRepresentableTests {
       tab: tab,
     )
     defer { withExtendedLifetime(window) {} }
-    let rotor = try #require(list.changesRotor)
-    let custom = NSAccessibilityCustomRotor(label: "Changes", itemSearchDelegate: rotor)
+    let changesRotor = try #require(list.changesRotor)
+    let custom = NSAccessibilityCustomRotor(label: "Changes", itemSearchDelegate: changesRotor)
     let parameters = NSAccessibilityCustomRotor.SearchParameters()
     parameters.searchDirection = .next
-    let first = try #require(rotor.rotor(custom, resultFor: parameters))
+    let first = try #require(changesRotor.rotor(custom, resultFor: parameters))
     list.scroll(toY: list.scrollView.documentView!.frame.height)
     host.layoutSubtreeIfNeeded()
 
     parameters.currentItem = first
-    let next = try #require(rotor.rotor(custom, resultFor: parameters))
+    let next = try #require(changesRotor.rotor(custom, resultFor: parameters))
 
     #expect(next.targetElement === list.file(at: 1)?.mainColumn.textView)
   }

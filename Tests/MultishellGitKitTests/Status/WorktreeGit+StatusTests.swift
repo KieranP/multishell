@@ -20,7 +20,7 @@ struct WorktreeGitStatusTests {
   @Test func aStatusPollNeverWritesTheIndex() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let index = fixture.project.path.appendingPathComponent(".git/index")
+    let index = fixture.project.folder.appendingPathComponent(".git/index")
     func indexModified() throws -> Date {
       try #require(
         FileManager.default.attributesOfItem(atPath: index.path)[.modificationDate] as? Date
@@ -36,7 +36,7 @@ struct WorktreeGitStatusTests {
     #expect(try indexModified() == before, "the index was rewritten")
     #expect(
       !FileManager.default.fileExists(
-        atPath: fixture.project.path.appendingPathComponent(".git/index.lock").path
+        atPath: fixture.project.folder.appendingPathComponent(".git/index.lock").path
       )
     )
   }
@@ -46,7 +46,7 @@ struct WorktreeGitStatusTests {
   @Test func aLineCountBesideATouchedFileNeverWritesTheIndex() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     let touched = path.appendingPathComponent("touched.txt")
     try await fixture.commit("touched", file: "touched.txt", content: "same\n")
     let index = path.appendingPathComponent(".git/index").path
@@ -73,7 +73,7 @@ struct WorktreeGitStatusTests {
     let fixture = try await RepositoryFixture.make(commit: false)
     defer { fixture.tearDown() }
     try fixture.write("one\n", to: "a.txt")
-    _ = try await fixture.runner.run(["add", "a.txt"], in: fixture.project.path)
+    _ = try await fixture.runner.run(["add", "a.txt"], in: fixture.project.folder)
     try fixture.write("one\ntwo\nthree\n", to: "a.txt")
     let git = fixture.git
     let main = try await fixture.worktree(onBranch: "main")
@@ -94,7 +94,7 @@ struct WorktreeGitStatusTests {
       loggingCalls: true,
     )
     defer { fake.tearDown() }
-    let worktree = Worktree(path: fake.directory, projectID: fake.directory.path, head: "abc")
+    let worktree = Worktree(folder: fake.directory, projectID: fake.directory.path, head: "abc")
 
     _ = try await WorktreeGit(runner: fake.runner).status(of: worktree)
 
@@ -113,7 +113,7 @@ struct WorktreeGitStatusTests {
       encoding: .utf8,
     )
     _ = try await fake.runner.run(["add", "new.txt"], in: repository)
-    let worktree = Worktree(path: repository, projectID: repository.path, head: "")
+    let worktree = Worktree(folder: repository, projectID: repository.path, head: "")
 
     let status = try await WorktreeGit(runner: fake.runner).status(
       of: worktree,
@@ -133,7 +133,11 @@ struct WorktreeGitStatusTests {
     try fixture.write("new\n", to: "new.txt")
     let fake = try FakeGit.make("exec git \"$@\"", loggingCalls: true)
     defer { fake.tearDown() }
-    let worktree = Worktree(path: fixture.project.path, projectID: fixture.project.id, head: "")
+    let worktree = Worktree(
+      folder: fixture.project.folder,
+      projectID: fixture.project.id,
+      head: "",
+    )
 
     let status = try await WorktreeGit(runner: fake.runner).status(
       of: worktree,
@@ -151,7 +155,11 @@ struct WorktreeGitStatusTests {
     try fixture.write("changed\n", to: "README.md")
     let fake = try FakeGit.make("exec git \"$@\"", loggingCalls: true)
     defer { fake.tearDown() }
-    let worktree = Worktree(path: fixture.project.path, projectID: fixture.project.id, head: "")
+    let worktree = Worktree(
+      folder: fixture.project.folder,
+      projectID: fixture.project.id,
+      head: "",
+    )
 
     let status = try await WorktreeGit(runner: fake.runner).status(
       of: worktree,
@@ -166,7 +174,7 @@ struct WorktreeGitStatusTests {
   @Test func theChosenDiffAlgorithmDecidesTheCountsForBothIndicators() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     try await fixture.commit("base", files: ["edited.txt": Self.editBefore])
     try fixture.write(Self.editAfter, to: "edited.txt")
     _ = try await fixture.runner.run(["add", "edited.txt"], in: path)
@@ -188,7 +196,7 @@ struct WorktreeGitStatusTests {
   @Test func twoPeopleWithDifferentGitSettingsSeeTheSameCounts() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     try await fixture.commit(
       "base",
       files: ["edited.txt": Self.editBefore, "moved.txt": "one\ntwo\n"],
@@ -260,7 +268,7 @@ struct WorktreeGitStatusTests {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     let worktreeGit = fixture.git
-    let script = fixture.project.path.appendingPathComponent("run.sh")
+    let script = fixture.project.folder.appendingPathComponent("run.sh")
     try await fixture.commit("seed", file: "run.sh", content: "echo hi\n")
     let main = try await fixture.worktree(onBranch: "main")
 
@@ -269,7 +277,7 @@ struct WorktreeGitStatusTests {
       ofItemAtPath: script.path,
     )
     try Data([0x89, 0x50, 0x00, 0x01]).write(
-      to: fixture.project.path.appendingPathComponent("icon.png")
+      to: fixture.project.folder.appendingPathComponent("icon.png")
     )
     let status = try await worktreeGit.status(of: main)
 
@@ -306,7 +314,7 @@ struct WorktreeGitStatusTests {
     try await fixture.commit("seed", file: "f.txt", content: "a\nb\n")
     try await fixture.commitOnBranch("other", file: "f.txt", content: "x\nb\n", message: "theirs")
     try await fixture.commit("mine", file: "f.txt", content: "y\nb\n")
-    _ = try? await fixture.runner.run(["merge", "other"], in: fixture.project.path)
+    _ = try? await fixture.runner.run(["merge", "other"], in: fixture.project.folder)
     let main = try await fixture.worktree(onBranch: "main")
 
     let staged = try await worktreeGit.status(of: main, counting: .stagedOnly)
@@ -331,7 +339,7 @@ struct WorktreeGitStatusTests {
         && beforeStaging.unscoredFiles == 0
     )
 
-    _ = try await fixture.runner.run(["add", "counted.txt"], in: fixture.project.path)
+    _ = try await fixture.runner.run(["add", "counted.txt"], in: fixture.project.folder)
     let staged = try await worktreeGit.status(of: main, counting: .stagedOnly)
     #expect(staged.insertions == 3)
     #expect(staged.deletions == 2)

@@ -22,8 +22,8 @@ struct SharedSettingsReading: Sendable {
   /// The file, the confinement and the date it had, the date taken first so a
   /// write landing mid-read is caught by the next tick. Off the main actor.
   static func read(from project: Project) -> Self {
-    let stamp = modificationDate(of: SharedProjectSettings.file(in: project.path))
-    let loaded = Result { try SharedProjectSettings.load(from: project.path) }
+    let stamp = modificationDate(of: SharedProjectSettings.file(in: project.folder))
+    let loaded = Result { try SharedProjectSettings.load(from: project.folder) }
     return Self(loaded: loaded, modificationDate: stamp, project: project)
   }
 

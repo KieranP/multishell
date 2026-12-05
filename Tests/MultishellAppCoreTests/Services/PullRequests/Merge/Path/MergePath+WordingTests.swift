@@ -62,9 +62,19 @@ struct MergePathWordingTests {
   @Test func aRequiredCheckThatDidNotRunIsNamedApartFromThosePassed() {
     let path = MergePath.sample(
       .sample(),
-      checks: [.sample(name: "build"), .sample(name: "deploy", status: .cancelled)],
+      checks: [
+        .sample(name: "build"), .sample(name: "deploy", status: .cancelled, isSkipped: true),
+      ],
     )
     #expect(Self.hints(of: path) == ["1 of 2 required passed, 1 not run"])
+  }
+
+  @Test func aRequiredCheckCancelledOnceStartedIsNamedAsFailing() {
+    let path = MergePath.sample(
+      .sample(),
+      checks: [.sample(name: "build"), .sample(name: "deploy", status: .cancelled)],
+    )
+    #expect(Self.hints(of: path) == ["1 of 2 required passed, 1 failing"])
   }
 
   @Test func aRequiredCheckOnHoldOrUnknownIsNamedAsNotRun() {

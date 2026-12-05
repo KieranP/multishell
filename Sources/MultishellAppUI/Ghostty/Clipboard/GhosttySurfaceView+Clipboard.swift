@@ -65,16 +65,8 @@ extension GhosttySurfaceView {
     confirmed: Bool,
     on surface: ghostty_surface_t,
   ) {
-    let strings = [GhosttyClipboardContents.textMime, text ?? ""] + available
-    CStrings.with(strings) { strings in
-      let contents =
-        text == nil
-        ? []
-        : [
-          ghostty_clipboard_content_s(mime: strings[0], data: strings[1], len: strlen(strings[1]))
-        ]
-      let available = Array(strings.dropFirst(2))
-      contents.withUnsafeBufferPointer { contents in
+    CStrings.with(available) { available in
+      GhosttyClipboardContents.withReply(text: text) { contents in
         available.withUnsafeBufferPointer { available in
           var reply = ghostty_clipboard_complete_s(
             contents: contents.baseAddress,

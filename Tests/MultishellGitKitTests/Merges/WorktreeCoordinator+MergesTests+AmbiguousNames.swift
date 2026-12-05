@@ -10,7 +10,7 @@ extension WorktreeCoordinatorMergesTests {
   @Test func aBranchNamedAfterADirectoryIsStillJudgedByItsReflog() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     try await fixture.commit("a directory to collide with", file: "docs/notes.md", content: "a\n")
 
     try await fixture.commitOnBranch("docs", file: "docs/one.md", content: "one\n")
@@ -34,7 +34,7 @@ extension WorktreeCoordinatorMergesTests {
   @Test func aTagSharingABranchsNameChangesNeitherTheListNorTheVerdict() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     // The tag sits on the first commit, so judging by it would read the
     // branch as holding nothing of its own.
     _ = try await fixture.runner.run(["tag", "release"], in: path)
@@ -62,7 +62,7 @@ extension WorktreeCoordinatorMergesTests {
   @Test func aTagNamedLikeTheLocalBaseDecidesNoVerdict() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     try await fixture.commitOnBranch("feat", file: "feat.txt", content: "a\n")
     _ = try await fixture.runner.run(["tag", "main", "feat"], in: path)
 
@@ -79,7 +79,7 @@ extension WorktreeCoordinatorMergesTests {
   @Test func aTagNamedLikeTheRemoteBaseDecidesNoVerdict() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     try await fixture.addOrigin()
     try await fixture.commitOnBranch("feat", file: "feat.txt", content: "a\n")
     _ = try await fixture.runner.run(["tag", "origin/main", "feat"], in: path)

@@ -68,7 +68,7 @@ extension AppModel {
     let report: CIFailureReport?
     var failure: ServiceReadFailure?
     do {
-      report = try await provider.failureReport(of: run, in: project.path)
+      report = try await provider.failureReport(of: run, in: project.folder)
     } catch {
       report = nil
       failure = ServiceReadFailure(error)
@@ -96,7 +96,7 @@ extension AppModel {
     let workflows: [CIWorkflow]?
     var failure: ServiceReadFailure?
     do {
-      workflows = try await provider.workflows(of: run, in: project.path)
+      workflows = try await provider.workflows(of: run, in: project.folder)
     } catch {
       workflows = nil
       failure = ServiceReadFailure(error)

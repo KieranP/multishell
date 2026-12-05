@@ -15,7 +15,7 @@ struct AppModelDebugCLIActivityTests {
     model.enableDebugTools()
     harness.clearStatuses()
 
-    _ = await git.isRepository(worktree.path)
+    _ = await git.isRepository(worktree.folder)
     await model.takeDebugSample()
 
     #expect((model.debugHistory.latest?.cliExecutionsStartedCount ?? 0) >= 1)
@@ -30,7 +30,7 @@ struct AppModelDebugCLIActivityTests {
     #expect((row.tally.peakMemory ?? 0) > 0, "read as git exited, too short for any sample")
 
     model.setDebugToolsEnabled(false)
-    _ = await git.isRepository(worktree.path)
+    _ = await git.isRepository(worktree.folder)
     #expect(git.runLog.drain() == .empty)
   }
 

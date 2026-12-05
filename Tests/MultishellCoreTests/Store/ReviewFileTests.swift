@@ -106,7 +106,26 @@ struct ReviewFileTests {
 
     #expect(throws: UnreadableReviewFile.self) { try file.load() }
 
-    #expect(!file.existsOnDisk)
+    #expect(!file.mayBeOnDisk)
+  }
+
+  @Test func commentsInAFolderThatCannotBeSearchedAreNotReadAsNone() throws {
+    let directory = Scratch.path("reviews")
+    defer {
+      try? FileManager.default.setAttributes(
+        [.posixPermissions: 0o755],
+        ofItemAtPath: directory.path,
+      )
+      Scratch.remove(directory)
+    }
+    let file = ReviewFile(worktreeID: Self.worktree, in: directory)
+    try file.save([Self.comment()], as: file.issueTicket())
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o600],
+      ofItemAtPath: directory.path,
+    )
+
+    #expect(throws: UnreadableReviewFile.self) { try file.load() }
   }
 
   @Test func aSecondBrokenFileIsSetAsideBesideTheFirst() throws {

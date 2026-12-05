@@ -10,7 +10,7 @@ extension WorkspaceStoreTests {
     let (store, original, main) = demoStore()
     let copy = store.addProject(at: URL(fileURLWithPath: "/repos/copy"))
     let path = URL(fileURLWithPath: "/repos/linked")
-    let shared = Worktree(path: path, projectID: original.id, head: "abc1234", branch: "feature")
+    let shared = Worktree(folder: path, projectID: original.id, head: "abc1234", branch: "feature")
     store.replaceWorktrees([main, shared], forProject: original.id)
     var copysRow = shared
     copysRow.projectID = copy.id

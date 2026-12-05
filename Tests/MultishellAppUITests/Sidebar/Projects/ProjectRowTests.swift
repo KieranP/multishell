@@ -6,7 +6,7 @@ import Testing
 
 @Suite @MainActor
 struct ProjectRowTests {
-  private let project = Project(path: URL(fileURLWithPath: "/w/acme"))
+  private let project = Project(folder: URL(fileURLWithPath: "/w/acme"))
   private let metrics = UIMetrics(fontSize: 13, fontFamily: nil)
 
   private func projectRow(

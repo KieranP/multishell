@@ -48,7 +48,9 @@ user's settings file. Newest at the bottom.
 - **One clamps its two exit events' hooks to three seconds** and warns at every
   start where one asks for more, so those two are written as three.
 - **One reads a directory of hook files rather than a settings file**, so its
-  file is ours alone: written whole, deleted to remove, no copy kept.
+  file is ours alone: written whole, deleted to remove, no copy kept. A file of
+  the user's at that name is copied aside first, as a settings file is: it reads
+  as no hooks, so Add offered to write over it.
 - **A file of ours alone is rewritten only by Update**, as a settings file is.
   Rewriting at launch one an older build wrote took a hand edit with it, the
   file carrying no sign of which it was. Cost: a fix in that file reaches only
@@ -223,9 +225,11 @@ user's settings file. Newest at the bottom.
   or `/resume`, ends the turn's work with the turn: unprobed whether background
   work outlives `/resume`.
 - **Claude's hooks go in `$CLAUDE_CONFIG_DIR/settings.json` where that is set**,
-  the directory Claude reads in place of `~/.claude`. The app reads it from the
-  login shell's environment, as a terminal there has it; the command-line tool
-  from its own.
+  the directory Claude reads in place of `~/.claude`, and Gemini's in
+  `$GEMINI_CLI_HOME/.gemini/settings.json`, the home Gemini reads its settings
+  under. The app reads both from the login shell's environment, as a terminal
+  there has it, and names that file in Settings; the command-line tool from its
+  own.
 
 ## Reviewed and left as is
 

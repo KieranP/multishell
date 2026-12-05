@@ -17,7 +17,7 @@ struct AppModelStateClearingTests {
     harness.messageSource.send(
       SessionStateReport(
         state: .attention,
-        workingDirectory: harness.feature.path.path,
+        workingDirectory: harness.feature.folder.path,
         pid: deadPID(),
       )
     )

@@ -522,4 +522,11 @@ struct SyntaxHighlighterTests {
     )
     #expect(HighlightProbe.role(of: "http://www.apple.com", in: text, spans: spans) == .string)
   }
+
+  @Test func aSvelteFileOfTwoThousandNestedTemplatesHighlightsWithoutOverflowingTheStack() {
+    let nested = String(repeating: "`${", count: 2_000) + String(repeating: "}`", count: 2_000)
+    let text = "<p>{\(nested)}</p>"
+
+    #expect(!HighlightProbe.spans(in: text, language: .svelte).isEmpty)
+  }
 }

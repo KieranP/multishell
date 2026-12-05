@@ -14,7 +14,7 @@ struct AppModelFileTabOpeningTests {
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
     harness.model.select(main)
-    try Data([0x89, 0x00]).write(to: main.path.appending(path: "blob.bin"))
+    try Data([0x89, 0x00]).write(to: main.folder.appending(path: "blob.bin"))
 
     await harness.model.openFileAsTab("README.md", in: main.id)
     await harness.model.openFileAsTab("blob.bin", in: main.id)
@@ -31,7 +31,7 @@ struct AppModelFileTabOpeningTests {
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
     harness.model.select(main)
-    let pdf = main.path.appending(path: "guide.pdf")
+    let pdf = main.folder.appending(path: "guide.pdf")
     try Data("%PDF-1.7\n\u{0}".utf8).write(to: pdf)
 
     await harness.model.openFileAsTab("guide.pdf", in: main.id)
@@ -48,7 +48,7 @@ struct AppModelFileTabOpeningTests {
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
     harness.model.select(main)
-    try Data().write(to: main.path.appending(path: "draft.pdf"))
+    try Data().write(to: main.folder.appending(path: "draft.pdf"))
 
     await harness.model.openFileAsTab("draft.pdf", in: main.id)
     let requested = await harness.model.openFileAsTab("draft.pdf", in: main.id, as: .request)
@@ -63,13 +63,13 @@ struct AppModelFileTabOpeningTests {
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
     harness.model.select(main)
-    let logo = main.path.appending(path: "logo.png")
+    let logo = main.folder.appending(path: "logo.png")
     try await harness.commitFile(
       "logo.png",
       holding: FakeImage.bytes(width: 2, height: 2),
       in: main,
     )
-    try FakeImage.bytes(width: 3, height: 3).write(to: main.path.appending(path: "new.png"))
+    try FakeImage.bytes(width: 3, height: 3).write(to: main.folder.appending(path: "new.png"))
     try FileManager.default.removeItem(at: logo)
     _ = await harness.model.refreshStatus(of: main.id)
 
@@ -95,10 +95,10 @@ struct AppModelFileTabOpeningTests {
     )
     _ = try await harness.git.run(
       ["-c", "protocol.file.allow=always", "submodule", "add", "-q", library.path, "vendor/lib"],
-      in: main.path,
+      in: main.folder,
     )
-    _ = try await harness.git.run(["commit", "-q", "-m", "submodule"], in: main.path)
-    let inside = main.path.appending(path: "vendor/lib")
+    _ = try await harness.git.run(["commit", "-q", "-m", "submodule"], in: main.folder)
+    let inside = main.folder.appending(path: "vendor/lib")
     try FileManager.default.removeItem(at: inside.appending(path: "logo.png"))
     try FileManager.default.removeItem(at: inside.appending(path: "notes.txt"))
 
@@ -118,7 +118,7 @@ struct AppModelFileTabOpeningTests {
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
     harness.model.select(main)
-    try FileManager.default.removeItem(at: main.path.appending(path: "README.md"))
+    try FileManager.default.removeItem(at: main.folder.appending(path: "README.md"))
 
     await harness.model.openFileAsTab("README.md", in: main.id)
 
@@ -132,13 +132,13 @@ struct AppModelFileTabOpeningTests {
     harness.model.select(main)
     let files = FileManager.default
     try files.createSymbolicLink(
-      atPath: main.path.appending(path: "CLAUDE.md").path,
+      atPath: main.folder.appending(path: "CLAUDE.md").path,
       withDestinationPath: "README.md",
     )
     let outside = harness.root.appending(path: "outside.txt")
     try "away\n".write(to: outside, atomically: true, encoding: .utf8)
     try files.createSymbolicLink(
-      atPath: main.path.appending(path: "away.txt").path,
+      atPath: main.folder.appending(path: "away.txt").path,
       withDestinationPath: outside.path,
     )
     _ = await harness.model.refreshStatus(of: main.id)
@@ -150,6 +150,42 @@ struct AppModelFileTabOpeningTests {
     #expect(harness.platform.beeps == 1)
   }
 
+  @Test func aFileUnderAFolderLinkInsideTheWorktreeOpensAtThePathGitCanRead() async throws {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    let main = try #require(harness.worktree(onBranch: "main"))
+    harness.model.select(main)
+    let files = FileManager.default
+    try "node_modules/\n".write(
+      to: main.folder.appending(path: ".gitignore"),
+      atomically: true,
+      encoding: .utf8,
+    )
+    let package = main.folder.appending(
+      path: "node_modules/.pnpm/pkg",
+      directoryHint: .isDirectory,
+    )
+    try files.createDirectory(at: package, withIntermediateDirectories: true)
+    try "export {}\n".write(
+      to: package.appending(path: "index.js"),
+      atomically: true,
+      encoding: .utf8,
+    )
+    try files.createSymbolicLink(
+      atPath: main.folder.appending(path: "node_modules/pkg").path,
+      withDestinationPath: ".pnpm/pkg",
+    )
+    _ = await harness.model.refreshStatus(of: main.id)
+
+    let tab = try #require(
+      await harness.model.openFileAsTab("node_modules/pkg/index.js", in: main.id, as: .click)
+    )
+    try await waitUntil { harness.model.fileTabReadings[tab.id] != nil }
+
+    #expect(tab.path == "node_modules/.pnpm/pkg/index.js")
+    #expect(harness.model.fileTabReadings[tab.id]?.content != .unreadable)
+  }
+
   @Test func aFileUnderAFolderLinkLeavingTheWorktreeBeeps() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
@@ -159,7 +195,7 @@ struct AppModelFileTabOpeningTests {
     let outside = harness.root.appending(path: "outside", directoryHint: .isDirectory)
     try files.createDirectory(at: outside, withIntermediateDirectories: true)
     try "away\n".write(to: outside.appending(path: "f.txt"), atomically: true, encoding: .utf8)
-    let ignored = main.path.appending(path: "build", directoryHint: .isDirectory)
+    let ignored = main.folder.appending(path: "build", directoryHint: .isDirectory)
     try files.createDirectory(at: ignored, withIntermediateDirectories: true)
     try files.createSymbolicLink(
       atPath: ignored.appending(path: "out").path,
@@ -180,11 +216,11 @@ struct AppModelFileTabOpeningTests {
     let main = try #require(harness.worktree(onBranch: "main"))
     harness.model.select(main)
     try FileManager.default.createSymbolicLink(
-      atPath: main.path.appending(path: "docs.md").path,
+      atPath: main.folder.appending(path: "docs.md").path,
       withDestinationPath: "gone.md",
     )
-    _ = try await harness.git.run(["add", "docs.md"], in: main.path)
-    _ = try await harness.git.run(["commit", "-q", "-m", "link"], in: main.path)
+    _ = try await harness.git.run(["add", "docs.md"], in: main.folder)
+    _ = try await harness.git.run(["commit", "-q", "-m", "link"], in: main.folder)
     _ = await harness.model.refreshStatus(of: main.id)
 
     await harness.model.openFileAsTab("docs.md", in: main.id)

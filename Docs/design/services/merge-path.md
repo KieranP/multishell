@@ -15,7 +15,8 @@ or more checks the failing one sat among the passing ones.
   tagged, where the old list put the required first. Its glyph is the worst
   required check's, as the verdict weighs only those, letting one that did not
   run pass. A required check on hold or of unknown status counts as not run for
-  the same reason.
+  the same reason. One cancelled once started counts as failing: GitHub lets a
+  required check through only on a pass or a skip, and the page blamed a rule.
 - **A disabled Merge says how many steps are left.** The banner showed no button
   until it could act; the disabled one was asked on issue #39 and is kept until
   the user says otherwise. The offer follows

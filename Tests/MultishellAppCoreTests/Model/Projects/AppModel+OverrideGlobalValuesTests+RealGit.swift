@@ -1,4 +1,5 @@
 import Foundation
+import TestScratch
 import Testing
 
 @testable import MultishellAppCore
@@ -9,7 +10,7 @@ extension AppModelOverrideGlobalValuesTests {
   @Test func theDefaultBranchColumnNamesWhatDetectionFindsBesideTheProjectsOverride() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
-    _ = try await harness.git.run(["branch", "develop"], in: harness.project.path)
+    _ = try await harness.git.run(["branch", "develop"], in: harness.project.folder)
     harness.model.setSettings(ProjectSettings(defaultBranch: "develop"), for: harness.project)
 
     await harness.model.refreshBranchScan(of: harness.project)
@@ -18,6 +19,18 @@ extension AppModelOverrideGlobalValuesTests {
     #expect(
       harness.model.defaultBranchGlobalValue(for: harness.project).text == "Detected: main"
     )
+  }
+
+  @Test func aNewDefaultBranchOverrideIsMeasuredAgainstWithoutWaitingForTheRound() async throws {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    _ = try await harness.git.run(["branch", "develop"], in: harness.project.folder)
+    await harness.model.refreshBranchScan(of: harness.project)
+
+    harness.model.setSettings(ProjectSettings(defaultBranch: "develop"), for: harness.project)
+
+    try await waitUntil { harness.model.defaultBranchName(of: harness.project) == "develop" }
+    #expect(harness.model.defaultBranchName(of: harness.project) == "develop")
   }
 
   @Test func theDefaultBranchColumnStillNamesTheDetectedBranchWhenTheOverrideMatchesNone()

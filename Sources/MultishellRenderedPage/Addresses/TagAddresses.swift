@@ -4,9 +4,9 @@ import Foundation
 /// before its descriptor, and every other attribute one, its whole value.
 enum TagAddresses {
   /// HTML starts an attribute's name after a space, a `/` or the quote ending the last value.
+  /// Every attribute is matched in turn, so text in another's value is never taken for one.
   private static let attributes = try? NSRegularExpression(
-    pattern: #"(?<=[\s/"'])(src|href|srcset)\s*=\s*("[^"]*"|'[^']*'|[^\s>"']+)"#,
-    options: [.caseInsensitive],
+    pattern: #"(?<=[\s/"'])([^\s"'>/=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?"#
   )
 
   /// `rewrite` gives an address its new form, or `nil` to leave it as written.
@@ -24,14 +24,17 @@ enum TagAddresses {
         let value = Range(match.range(at: 2), in: tag),
         let target = Range(match.range(at: 2), in: rewritten)
       else { continue }
-      let isQuoted = tag[value].first == "\"" || tag[value].first == "'"
-      let inner = isQuoted ? tag[value].dropFirst().dropLast() : tag[value]
+      // By scalar: a Prepend character before the closing quote joins it into one Character.
+      let scalars = tag[value].unicodeScalars
+      let quote =
+        scalars.count > 1 && scalars.first == scalars.last
+        ? scalars.first.flatMap { $0 == "\"" || $0 == "'" ? String($0) : nil } : nil
+      let inner = quote == nil ? tag[value] : Substring(scalars.dropFirst().dropLast())
       let candidates =
         name == "srcset" ? inner.split(separator: ",", omittingEmptySubsequences: false) : [inner]
       let newInner = candidates.map { candidate in leading(candidate, rewrittenBy: rewrite) }
         .joined(separator: ",")
-      let quote = isQuoted ? String(tag[value].prefix(1)) : ""
-      rewritten.replaceSubrange(target, with: quote + newInner + quote)
+      rewritten.replaceSubrange(target, with: (quote ?? "") + newInner + (quote ?? ""))
     }
     return rewritten
   }

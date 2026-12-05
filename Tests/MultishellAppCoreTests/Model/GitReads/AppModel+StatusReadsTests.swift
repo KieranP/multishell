@@ -56,7 +56,10 @@ struct AppModelStatusReadsTests {
   @Test func aBranchSwitchInTheMainWorktreeIsCaughtByTheStatusPoll() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
-    _ = try await harness.git.run(["checkout", "-q", "-b", "elsewhere"], in: harness.project.path)
+    _ = try await harness.git.run(
+      ["checkout", "-q", "-b", "elsewhere"],
+      in: harness.project.folder,
+    )
     #expect(harness.worktree(onBranch: "main") != nil, "nothing has looked yet")
 
     await harness.model.refreshStatuses()
@@ -152,7 +155,7 @@ struct AppModelStatusReadsTests {
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
     harness.model.select(main)
-    try FakeImage.bytes(width: 2, height: 2).write(to: main.path.appending(path: "logo.png"))
+    try FakeImage.bytes(width: 2, height: 2).write(to: main.folder.appending(path: "logo.png"))
     let (tab, _) = try harness.openFileTab("logo.png")
     try await waitUntil { harness.model.holdsImage(tab.id) }
     try await waitUntil { harness.model.pendingFileTabReads[tab.id] == nil }

@@ -33,6 +33,20 @@ struct ServiceToolRunnerTests {
     }
   }
 
+  @Test func aRepositoryExportedInTheLoginShellNeverReachesTheTool() async throws {
+    let tool = try FakeTool(named: "gh", #"printf '%s|%s|%s' "$GIT_DIR" "$GH_REPO" "$GH_TOKEN""#)
+    defer { tool.tearDown() }
+    let runner = ServiceToolRunner(
+      executable: tool.executable,
+      searchPath: nil,
+      quietEnvironment: [:],
+      runLog: tool.runLog,
+      loginVariables: ["GIT_DIR": "/dotfiles.git", "GH_REPO": "me/dotfiles", "GH_TOKEN": "t"],
+    )
+
+    #expect(try await runner.run(["pr", "list"], in: tool.directory) == "||t")
+  }
+
   @Test func aToolThatCannotBeRunSaysSoInWords() async throws {
     let tool = try FakeTool(named: "gh", "exit 0")
     defer { tool.tearDown() }

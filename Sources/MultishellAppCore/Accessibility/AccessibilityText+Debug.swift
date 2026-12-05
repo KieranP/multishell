@@ -84,17 +84,17 @@ extension AccessibilityText {
   /// A process under an expanded row, its depth said where the arrow shows
   /// it: under the process that started it, or the terminal it runs in.
   public static func debugProcessRow(
-    _ process: DebugProcessRow,
+    _ processRow: DebugProcessRow,
     under row: DebugMemoryRow,
   ) -> String {
-    var parts = [process.process.name]
-    if process.depth > 0 {
-      parts.append(t("spoken.tree-depth", process.depth))
+    var parts = [processRow.process.name]
+    if processRow.depth > 0 {
+      parts.append(t("spoken.tree-depth", processRow.depth))
     } else if row.terminalRow != nil {
       parts.append(t("spoken.runs-in-terminal"))
     }
-    parts.append(t("spoken.self-memory", process.selfMemoryText))
-    parts.append(t("spoken.total-memory", process.totalMemoryText))
+    parts.append(t("spoken.self-memory", processRow.selfMemoryText))
+    parts.append(t("spoken.total-memory", processRow.totalMemoryText))
     return parts.joined(separator: ", ")
   }
 

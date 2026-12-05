@@ -48,7 +48,7 @@ extension AppModel {
     _ changed: [String],
     in worktree: Worktree,
   ) async -> [String] {
-    let root = worktree.path
+    let root = worktree.folder
     return await runOnDispatch {
       let modules = try? String(contentsOf: root.appending(path: ".gitmodules"), encoding: .utf8)
       let submodules = modules.map(GitModulesParser.submodulePaths(in:)) ?? []
@@ -90,7 +90,7 @@ extension AppModel {
   /// nothing to search, and git no longer matches a pattern such as `built/` against it.
   private func pruneKeptIgnoredChanges(in worktree: Worktree) async -> [String] {
     guard let kept = ignoredChangesSinceTextSearch[worktree.id], !kept.isEmpty else { return [] }
-    let root = worktree.path
+    let root = worktree.folder
     let gone = await runOnDispatch {
       kept.filter { !FileManager.default.fileExists(atPath: root.appending(path: $0).path) }
     }

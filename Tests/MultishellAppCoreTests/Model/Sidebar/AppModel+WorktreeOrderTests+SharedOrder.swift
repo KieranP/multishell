@@ -16,7 +16,7 @@ extension AppModelWorktreeOrderTests {
       let worktree = try await harness.createWorktree(onBranch: branch)
       try FileManager.default.setAttributes(
         [.creationDate: Date(timeIntervalSince1970: 1_700_000_000 + 60 * Double(minute))],
-        ofItemAtPath: worktree.path.path,
+        ofItemAtPath: worktree.folder.path,
       )
     }
     try harness.writeSharedSettings(#"{ "worktreeSortOrder": "createdOldestFirst" }"#)
@@ -72,7 +72,7 @@ extension AppModelWorktreeOrderTests {
 
     await harness.model.exportSharedSettings(for: harness.project)
 
-    let written = try #require(try SharedProjectSettings.load(from: harness.project.path))
+    let written = try #require(try SharedProjectSettings.load(from: harness.project.folder))
     #expect(written.worktreeSortOrder == .committedNewestFirst)
     #expect(written.showsActiveWorktreesFirst == true)
     #expect(harness.model.presentedError == nil)

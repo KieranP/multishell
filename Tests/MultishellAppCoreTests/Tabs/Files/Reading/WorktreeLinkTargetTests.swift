@@ -19,7 +19,7 @@ struct WorktreeLinkTargetTests {
     #expect(WorktreeLinkTarget.path(of: "out/x", in: worktree) == nil)
   }
 
-  @Test func aPathUnderAFolderLinkInsideTheWorktreeIsItself() throws {
+  @Test func aPathUnderAFolderLinkInsideTheWorktreeLeadsWhereTheLinkPoints() throws {
     let root = try Scratch.directory("link-target")
     defer { Scratch.remove(root) }
     let worktree = root.appending(path: "worktree", directoryHint: .isDirectory)
@@ -35,8 +35,9 @@ struct WorktreeLinkTargetTests {
       withDestinationPath: "inner/f.txt",
     )
 
-    #expect(WorktreeLinkTarget.path(of: "inner/f.txt", in: worktree) == "inner/f.txt")
-    #expect(WorktreeLinkTarget.path(of: "inner/gone.txt", in: worktree) == "inner/gone.txt")
+    #expect(WorktreeLinkTarget.path(of: "inner/f.txt", in: worktree) == "real/f.txt")
+    #expect(WorktreeLinkTarget.path(of: "inner/gone.txt", in: worktree) == "real/gone.txt")
     #expect(WorktreeLinkTarget.path(of: "f-link.txt", in: worktree) == "real/f.txt")
+    #expect(WorktreeLinkTarget.path(of: "real/f.txt", in: worktree) == "real/f.txt")
   }
 }

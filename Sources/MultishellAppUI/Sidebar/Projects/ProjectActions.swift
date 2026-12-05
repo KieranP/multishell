@@ -22,7 +22,7 @@ struct ProjectActions: View {
       model.showSettings(of: project)
       openSettings()
     }
-    Button(t("action.reveal-in-finder")) { model.revealInFileBrowser(project.path) }
+    Button(t("action.reveal-in-finder")) { model.revealInFileBrowser(project.folder) }
     Divider()
     Button(t("action.remove-project"), role: .destructive) {
       model.requestProjectRemoval(project, from: .workspace)

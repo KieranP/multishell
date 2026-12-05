@@ -37,7 +37,7 @@ struct AppModelProjectRemovalTests {
 
     #expect(created == nil)
     #expect(started.duration(to: .now) < .seconds(20), "the hook was stopped, not waited out")
-    let branches = try await harness.git.run(["branch", "--list", "orphan"], in: project.path)
+    let branches = try await harness.git.run(["branch", "--list", "orphan"], in: project.folder)
     #expect(branches.isEmpty, "git never added it")
   }
 
@@ -144,7 +144,7 @@ struct AppModelProjectRemovalTests {
     try? FileManager.default.createDirectory(at: copyPath, withIntermediateDirectories: true)
     let copy = harness.store.addProject(at: copyPath)
     harness.store.replaceWorktrees(
-      [Worktree(path: harness.main.path, projectID: copy.id, head: "a", branch: "main")],
+      [Worktree(folder: harness.main.folder, projectID: copy.id, head: "a", branch: "main")],
       forProject: copy.id,
     )
     #expect(harness.model.liveTerminalCount == 1)

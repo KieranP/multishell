@@ -16,7 +16,10 @@ struct AppModelChangesPastHeadTests {
     let (host, _) = harness.connectServices()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "work"], in: feat.path)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "work"],
+      in: feat.folder,
+    )
     try await harness.pushToGitHubOrigin(feat)
     host.answer(
       .success([
@@ -28,7 +31,10 @@ struct AppModelChangesPastHeadTests {
         )
       ])
     )
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "after"], in: feat.path)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "after"],
+      in: feat.folder,
+    )
 
     await harness.model.refreshBranchScan(of: harness.project)
     await harness.model.refreshServices(ofProject: harness.project.id)
@@ -44,14 +50,17 @@ struct AppModelChangesPastHeadTests {
     let (host, _) = harness.connectServices()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "work"], in: feat.path)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "work"],
+      in: feat.folder,
+    )
     _ = try await harness.git.run(
       ["commit", "-q", "--allow-empty", "-m", "update"],
-      in: feat.path,
+      in: feat.folder,
     )
     try await harness.pushToGitHubOrigin(feat)
     let mergedHead = try await harness.tip(of: feat)
-    _ = try await harness.git.run(["reset", "-q", "--hard", "HEAD~1"], in: feat.path)
+    _ = try await harness.git.run(["reset", "-q", "--hard", "HEAD~1"], in: feat.folder)
     host.answer(
       .success([.sample(number: 9, state: .merged, headBranch: "feat", headCommit: mergedHead)])
     )
@@ -77,7 +86,7 @@ struct AppModelChangesPastHeadTests {
     try harness.write("work, reworked\n", to: "work.txt", in: feat)
     _ = try await harness.git.run(
       ["commit", "-q", "-a", "--amend", "-m", "reworked"],
-      in: feat.path,
+      in: feat.folder,
     )
     host.answer(
       .success([.sample(number: 9, state: .merged, headBranch: "feat", headCommit: mergedHead)])
@@ -99,7 +108,7 @@ struct AppModelChangesPastHeadTests {
     try await harness.commitFile("work.txt", in: feat)
     try await harness.pushToGitHubOrigin(feat)
     let work = try await harness.tip(of: feat)
-    let project = harness.project.path
+    let project = harness.project.folder
     _ = try await harness.git.run(["checkout", "-q", "-b", "host-rebase", "main"], in: project)
     _ = try await harness.git.run(
       ["commit", "-q", "--allow-empty", "-m", "base moved"],
@@ -128,7 +137,7 @@ struct AppModelChangesPastHeadTests {
     try await harness.commitFile("work.txt", in: feat)
     try await harness.pushToGitHubOrigin(feat)
     let mergedHead = try await harness.tip(of: feat)
-    let project = harness.project.path
+    let project = harness.project.folder
     _ = try await harness.git.run(
       ["commit", "-q", "--allow-empty", "-m", "other (#10)"],
       in: project,
@@ -136,7 +145,7 @@ struct AppModelChangesPastHeadTests {
     _ = try await harness.git.run(["checkout", "-q", mergedHead, "--", "work.txt"], in: project)
     _ = try await harness.git.run(["commit", "-q", "-m", "work (#9)"], in: project)
     _ = try await harness.git.run(["update-ref", "refs/remotes/origin/main", "main"], in: project)
-    _ = try await harness.git.run(["reset", "-q", "--hard", "origin/main"], in: feat.path)
+    _ = try await harness.git.run(["reset", "-q", "--hard", "origin/main"], in: feat.folder)
     host.answer(
       .success([.sample(number: 9, state: .merged, headBranch: "feat", headCommit: mergedHead)])
     )
@@ -210,7 +219,7 @@ struct AppModelChangesPastHeadTests {
     let mergedHead = try await harness.tip(of: feat)
     try await harness.commitFile("after.txt", in: feat)
     let after = try await harness.tip(of: feat)
-    let project = harness.project.path
+    let project = harness.project.folder
     _ = try await harness.git.run(["update-ref", "refs/remotes/origin/child", after], in: project)
     host.answer(
       .success([.sample(number: 9, state: .merged, headBranch: "feat", headCommit: mergedHead)])
@@ -237,9 +246,9 @@ struct AppModelChangesPastHeadTests {
     let synced = try await harness.squashOnSideBranch(of: mergedHead)
     _ = try await harness.git.run(
       ["update-ref", "refs/remotes/origin/main", synced],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
-    _ = try await harness.git.run(["reset", "-q", "--hard", synced], in: feat.path)
+    _ = try await harness.git.run(["reset", "-q", "--hard", synced], in: feat.folder)
     host.answer(
       .success([.sample(number: 9, state: .merged, headBranch: "feat", headCommit: mergedHead)])
     )
@@ -265,9 +274,9 @@ struct AppModelChangesPastHeadTests {
     let synced = try await harness.squashOnSideBranch(of: mergedHead)
     _ = try await harness.git.run(
       ["update-ref", "refs/remotes/origin/main", synced],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
-    _ = try await harness.git.run(["merge", "-q", "--no-edit", synced], in: feat.path)
+    _ = try await harness.git.run(["merge", "-q", "--no-edit", synced], in: feat.folder)
     host.answer(
       .success([.sample(number: 9, state: .merged, headBranch: "feat", headCommit: mergedHead)])
     )
@@ -293,7 +302,7 @@ struct AppModelChangesPastHeadTests {
     let mergedHead = try await harness.tip(of: feat)
     let main = try #require(harness.worktree(onBranch: "main"))
     try await harness.commitFile("unpushed.txt", in: main)
-    _ = try await harness.git.run(["merge", "-q", "--no-edit", "main"], in: feat.path)
+    _ = try await harness.git.run(["merge", "-q", "--no-edit", "main"], in: feat.folder)
     host.answer(
       .success([.sample(number: 9, state: .merged, headBranch: "feat", headCommit: mergedHead)])
     )
@@ -317,7 +326,7 @@ struct AppModelChangesPastHeadTests {
     let after = try await harness.tip(of: feat)
     let clonePath = harness.root.appendingPathComponent("clone", isDirectory: true)
     _ = try await harness.git.run(
-      ["clone", "-q", harness.project.path.path, clonePath.path],
+      ["clone", "-q", harness.project.folder.path, clonePath.path],
       in: harness.root,
     )
     _ = try await harness.git.run(["checkout", "-q", "feat"], in: clonePath)
@@ -327,10 +336,10 @@ struct AppModelChangesPastHeadTests {
     )
     _ = try await harness.git.run(
       ["update-ref", "refs/remotes/origin/child", after],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
     await harness.model.addProject(at: clonePath)
-    let clone = try #require(harness.model.workspace.projects.first { $0.path == clonePath })
+    let clone = try #require(harness.model.workspace.projects.first { $0.folder == clonePath })
     let cloneFeat = try #require(harness.model.workspace.worktrees(of: clone.id).first)
     host.answer(
       .success([.sample(number: 9, state: .merged, headBranch: "feat", headCommit: mergedHead)])
@@ -358,9 +367,9 @@ struct AppModelChangesPastHeadTests {
     let synced = try await harness.squashOnSideBranch(of: mergedHead)
     _ = try await harness.git.run(
       ["update-ref", "refs/remotes/upstream/main", synced],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
-    _ = try await harness.git.run(["reset", "-q", "--hard", synced], in: feat.path)
+    _ = try await harness.git.run(["reset", "-q", "--hard", synced], in: feat.folder)
     host.answer(
       .success([.sample(number: 9, state: .merged, headBranch: "feat", headCommit: mergedHead)])
     )
@@ -383,9 +392,9 @@ struct AppModelChangesPastHeadTests {
     let base = try await harness.squashOnSideBranch(of: mergedHead)
     _ = try await harness.git.run(
       ["update-ref", "refs/remotes/origin/stack-base", base],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
-    _ = try await harness.git.run(["merge", "-q", "--no-edit", base], in: feat.path)
+    _ = try await harness.git.run(["merge", "-q", "--no-edit", base], in: feat.folder)
     host.answer(
       .success([
         .sample(
@@ -410,7 +419,10 @@ struct AppModelChangesPastHeadTests {
     let (host, _) = harness.connectServices()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "work"], in: feat.path)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "work"],
+      in: feat.folder,
+    )
     try await harness.pushToGitHubOrigin(feat)
     let unfetched = String(repeating: "e", count: 40)
     host.answer(
@@ -430,7 +442,10 @@ struct AppModelChangesPastHeadTests {
     let (host, _) = harness.connectServices()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "work"], in: feat.path)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "work"],
+      in: feat.folder,
+    )
     try await harness.pushToGitHubOrigin(feat)
     let unfetched = String(repeating: "e", count: 40)
     host.answer(
@@ -455,7 +470,10 @@ struct AppModelChangesPastHeadTests {
     let (host, _) = harness.connectServices()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "work"], in: feat.path)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "work"],
+      in: feat.folder,
+    )
     try await harness.pushToGitHubOrigin(feat)
     let unfetched = String(repeating: "e", count: 40)
     host.answer(

@@ -80,7 +80,7 @@ struct AppModelControlPanesTests {
 
     _ = await harness.messageSource.ask(.splitPane(SplitPaneOrder(axis: .vertical)))
 
-    #expect(probed.received == [harness.main.path.path])
+    #expect(probed.received == [harness.main.folder.path])
   }
 
   @Test func aSplitWhereTheDirectoryIsGoneAnswersWithTheAlertAndTakesItDown() async throws {

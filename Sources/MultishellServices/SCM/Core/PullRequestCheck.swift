@@ -11,4 +11,7 @@ public struct PullRequestCheck: Hashable, Sendable {
   /// The base branch's rules require it to pass before a merge.
   public let isRequired: Bool
   public let link: URL?
+  /// Cancelled as never run, which a required check may be; one stopped
+  /// once started holds a merge back as a failure does.
+  public internal(set) var isSkipped = false
 }

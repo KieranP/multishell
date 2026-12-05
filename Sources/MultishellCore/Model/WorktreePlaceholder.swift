@@ -46,9 +46,9 @@ public enum WorktreePlaceholder: String, CaseIterable, Sendable {
         switch placeholder {
         case .branch: worktree.branch ?? worktree.name
         case .worktreeName: worktreeName
-        case .worktreePath: worktree.path.path
+        case .worktreePath: worktree.folder.path
         case .projectName: project.name
-        case .projectPath: project.path.path
+        case .projectPath: project.folder.path
         case .port: port.map(String.init)
         }
     }

@@ -49,14 +49,14 @@ struct GhosttyRuntimeCallbacksTests {
     var target = ghostty_target_s()
     target.tag = GHOSTTY_TARGET_SURFACE
     let answered = "/tmp/x".withCString { url in
-      var action = ghostty_action_s()
-      action.tag = GHOSTTY_ACTION_OPEN_URL
-      action.action.open_url = ghostty_action_open_url_s(
+      var linkClick = ghostty_action_s()
+      linkClick.tag = GHOSTTY_ACTION_OPEN_URL
+      linkClick.action.open_url = ghostty_action_open_url_s(
         kind: GHOSTTY_ACTION_OPEN_URL_KIND_UNKNOWN,
         url: url,
         len: 6,
       )
-      return perform(app, target, action)
+      return perform(app, target, linkClick)
     }
     #expect(answered)
   }

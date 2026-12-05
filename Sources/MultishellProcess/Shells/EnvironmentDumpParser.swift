@@ -10,7 +10,9 @@ enum EnvironmentDumpParser {
   /// `env -0` output, from the line after the marker. Without one, an entry
   /// begins at the first line reading `KEY=`, which a greeting can fool.
   static func parse(nulSeparated text: String) -> [String: String] {
-    let marked = text.range(of: "\n\(startMarker)\n").map { text[$0.upperBound...] }
+    // Literal: a greeting's final `\r` joins the marker's `\n` into one Character.
+    let marked = text.range(of: "\n\(startMarker)\n", options: .literal)
+      .map { text[$0.upperBound...] }
     var variables: [String: String] = [:]
     for whole in (marked ?? text[...]).split(separator: "\0", omittingEmptySubsequences: true) {
       guard let entry = marked == nil ? entryAfterGreeting(whole) : whole,

@@ -30,7 +30,7 @@ struct WorktreeCoordinatorBranchesTests {
   @Test func aBranchWithSlashesIsKeyedTheWayAWorktreeNamesIt() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "feat/tabs",
       in: fixture.project,
       settings: fixture.worktreeSettings,
@@ -38,7 +38,7 @@ struct WorktreeCoordinatorBranchesTests {
 
     let listed = try await fixture.git.list(fixture.project)
     let worktree = try #require(
-      listed.first { $0.path.standardizedFileURL == path.standardizedFileURL }
+      listed.first { $0.folder.standardizedFileURL == checkout.standardizedFileURL }
     )
     let scan = try #require(
       await fixture.coordinator.scanBranches(of: fixture.project, defaultBranchOverride: nil)
@@ -53,15 +53,15 @@ struct WorktreeCoordinatorBranchesTests {
   @Test func aDetachedWorktreeHasNoBranchToDate() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let head = try await fixture.head(of: fixture.project.path)
-    let path = fixture.root.appendingPathComponent("detached", isDirectory: true)
+    let head = try await fixture.head(of: fixture.project.folder)
+    let checkout = fixture.root.appendingPathComponent("detached", isDirectory: true)
     _ = try await fixture.runner.run(
-      ["worktree", "add", "-q", "--detach", path.path, head],
-      in: fixture.project.path,
+      ["worktree", "add", "-q", "--detach", checkout.path, head],
+      in: fixture.project.folder,
     )
 
     let listed = try await fixture.git.list(fixture.project)
-    let detached = try #require(listed.first { $0.path.lastPathComponent == "detached" })
+    let detached = try #require(listed.first { $0.folder.lastPathComponent == "detached" })
     let scan = try #require(
       await fixture.coordinator.scanBranches(of: fixture.project, defaultBranchOverride: nil)
     )
@@ -78,7 +78,7 @@ struct WorktreeCoordinatorBranchesTests {
     try await fixture.commitOnBranch("feat", file: "feat.txt", content: "a\n")
     _ = try await fixture.runner.run(
       ["push", "-q", "-u", "origin", "feat:shared/feat"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
     let pushed = try await fixture.tip(of: "feat")
 
@@ -97,7 +97,7 @@ struct WorktreeCoordinatorBranchesTests {
     defer { fixture.tearDown() }
     try await fixture.addOrigin()
     try await fixture.commitOnBranch("feat", file: "feat.txt", content: "a\n")
-    let repository = fixture.project.path
+    let repository = fixture.project.folder
     try await fixture.addFork()
     _ = try await fixture.runner.run(["config", "remote.pushDefault", "fork"], in: repository)
     _ = try await fixture.runner.run(["push", "-q", "-u", "origin", "feat"], in: repository)
@@ -115,7 +115,7 @@ struct WorktreeCoordinatorBranchesTests {
     defer { fixture.tearDown() }
     try await fixture.addOrigin()
     try await fixture.commitOnBranch("feat", file: "feat.txt", content: "a\n")
-    _ = try await fixture.runner.run(["push", "-q", "origin", "feat"], in: fixture.project.path)
+    _ = try await fixture.runner.run(["push", "-q", "origin", "feat"], in: fixture.project.folder)
     let tip = try await fixture.tip(of: "feat")
 
     let scan = try #require(
@@ -130,7 +130,7 @@ struct WorktreeCoordinatorBranchesTests {
     defer { fixture.tearDown() }
     try await fixture.addOrigin()
     try await fixture.commitOnBranch("feat", file: "feat.txt", content: "a\n")
-    let repository = fixture.project.path
+    let repository = fixture.project.folder
     _ = try await fixture.runner.run(["push", "-q", "origin", "feat"], in: repository)
     _ = try await fixture.runner.run(
       ["branch", "-q", "--set-upstream-to", "origin/main", "feat"],
@@ -150,7 +150,7 @@ struct WorktreeCoordinatorBranchesTests {
     defer { fixture.tearDown() }
     try await fixture.addOrigin()
     try await fixture.commitOnBranch("feat", file: "feat.txt", content: "a\n")
-    let repository = fixture.project.path
+    let repository = fixture.project.folder
     _ = try await fixture.runner.run(["push", "-q", "-u", "origin", "feat"], in: repository)
     _ = try await fixture.runner.run(["push", "-q", "origin", "--delete", "feat"], in: repository)
 

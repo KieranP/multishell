@@ -23,7 +23,7 @@ extension AppModelTabDragTests {
     harness.model.beginTabDrag(file.id)
     harness.model.shuffleTab(file.id, .before, past: shell.id)
 
-    let group = try #require(harness.model.focusedGroup)
+    let group = try #require(harness.model.focusedGroupDrawn)
     #expect(
       harness.model.workspace.workspaceTabs(inGroup: group.id).map(\.id) == [file.id, shell.id]
     )

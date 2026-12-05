@@ -19,12 +19,12 @@ struct DebugThreadsTableView: View {
         DebugTableEmptyRow(text: t("debug.no-threads"), theme: theme, metrics: metrics)
       } else {
         if layout == .columns { header }
-        ForEach(groups) { group in
-          let disclosure = group.disclosure(isExpanded: expandedGroups.contains(group.group))
-          rowView(group, of: group.group, isNested: false, disclosure: disclosure)
+        ForEach(groups) { groupRow in
+          let disclosure = groupRow.disclosure(isExpanded: expandedGroups.contains(groupRow.group))
+          rowView(groupRow, of: groupRow.group, isNested: false, disclosure: disclosure)
           if disclosure == .expanded {
-            ForEach(group.threads) { thread in
-              rowView(thread, of: group.group, isNested: true, disclosure: .notExpandable)
+            ForEach(groupRow.threads) { thread in
+              rowView(thread, of: groupRow.group, isNested: true, disclosure: .notExpandable)
             }
           }
         }

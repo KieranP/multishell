@@ -74,11 +74,11 @@ struct AppModelWorktreeRemovalRequestTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let worktree = try await harness.createWorktree(onBranch: "pinned")
-    _ = try await harness.git.run(["checkout", "--detach"], in: worktree.path)
+    _ = try await harness.git.run(["checkout", "--detach"], in: worktree.folder)
     try await TestRepository.commit(
       "adrift",
       files: ["adrift.txt": "work"],
-      in: worktree.path,
+      in: worktree.folder,
       using: harness.git,
     )
     await harness.model.refreshWorktrees(of: harness.project)
@@ -95,7 +95,7 @@ struct AppModelWorktreeRemovalRequestTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let worktree = try await harness.createWorktree(onBranch: "pinned")
-    _ = try await harness.git.run(["checkout", "--detach"], in: worktree.path)
+    _ = try await harness.git.run(["checkout", "--detach"], in: worktree.folder)
     await harness.model.refreshWorktrees(of: harness.project)
     let detached = try #require(harness.model.workspace.worktree(worktree.id))
     try harness.wrapGit(in: #"case "$*" in *rev-list*--branches*) exit 128 ;; esac"#)
@@ -111,7 +111,7 @@ struct AppModelWorktreeRemovalRequestTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let pinned = try await harness.createWorktree(onBranch: "pinned")
-    _ = try await harness.git.run(["checkout", "--detach"], in: pinned.path)
+    _ = try await harness.git.run(["checkout", "--detach"], in: pinned.folder)
     let asked = try await harness.createWorktree(onBranch: "asked")
     await harness.model.refreshWorktrees(of: harness.project)
     let detached = try #require(harness.model.workspace.worktree(pinned.id))
@@ -172,7 +172,7 @@ struct AppModelWorktreeRemovalRequestTests {
     harness.model.setTrashesRemovedWorktrees(false)
     await harness.model.removeAsConfirmed(pending, deletesBranch: false)
 
-    #expect(harness.platform.trashed == [worktree.path])
+    #expect(harness.platform.trashed == [worktree.folder])
   }
 
   @Test func theWarningSaysWhereTheDialogSendsTheDirectoryNotWhereTheSettingNowDoes() {

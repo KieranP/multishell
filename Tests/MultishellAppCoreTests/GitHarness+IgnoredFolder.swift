@@ -13,7 +13,7 @@ extension GitHarness {
     model.toggleFolder(row, in: main.id)
     try await waitUntil { self.listsLeftPad(in: main) }
     #expect(listsLeftPad(in: main))
-    return main.path.appending(path: "node_modules/left-pad", directoryHint: .isDirectory)
+    return main.folder.appending(path: "node_modules/left-pad", directoryHint: .isDirectory)
   }
 
   /// The panel shown on `main` with `node_modules/` ignored and still shut.

@@ -33,7 +33,7 @@ extension AppModelQuickSwitcherTests {
     defer { harness.tearDown() }
     let other = try await harness.createWorktree(onBranch: "other")
     harness.model.select(other)
-    try FileManager.default.removeItem(at: other.path)
+    try FileManager.default.removeItem(at: other.folder)
     harness.model.toggleQuickSwitcher(.all)
 
     harness.model.setQuickSwitcherText(" ")
@@ -75,7 +75,7 @@ extension AppModelQuickSwitcherTests {
     try await waitUntil { harness.model.trackedFiles[main.id] != nil }
     _ = harness.model.quickSwitcherResults
     try harness.write("notes", to: "reading.md", in: main)
-    _ = try await harness.git.run(["add", "reading.md"], in: main.path)
+    _ = try await harness.git.run(["add", "reading.md"], in: main.folder)
 
     harness.model.scheduleTrackedFilesRead(of: main.id)
     try await waitUntil { harness.model.trackedFiles[main.id]?.paths.count == 2 }

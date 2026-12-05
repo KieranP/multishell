@@ -66,7 +66,7 @@ struct AppModelEditorTests {
     harness.model.openInEditor(harness.main)
 
     try await waitUntil { !harness.platform.opened.isEmpty }
-    #expect(harness.platform.opened.map { $0.item } == [harness.main.path])
+    #expect(harness.platform.opened.map { $0.item } == [harness.main.folder])
     #expect(harness.platform.opened.map { $0.application } == [vscode])
     #expect(harness.model.workspace.tabs.isEmpty, "the application opens it, not a tab")
   }
@@ -114,7 +114,7 @@ struct AppModelEditorTests {
     )
     #expect(
       harness.engine.opened.last?.command?.contains(
-        "MULTISHELL_WORKTREE_PATH=\(harness.main.path.path)"
+        "MULTISHELL_WORKTREE_PATH=\(harness.main.folder.path)"
       )
         == true
     )
@@ -130,7 +130,7 @@ struct AppModelEditorTests {
     harness.model.editorDetection = EditorDetection(
       found: ["nvim": .init(application: nil, executable: nvim)])
     harness.model.setPreferredEditor("nvim")
-    let file = harness.main.path.appendingPathComponent("run.py")
+    let file = harness.main.folder.appendingPathComponent("run.py")
     harness.model.select(harness.feature)
     let tabCount = harness.model.workspace.tabs.count
 
@@ -147,7 +147,7 @@ struct AppModelEditorTests {
     let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app", isDirectory: true)
     harness.platform.plainTextEditor = textEdit
     harness.model.presentedError = nil
-    let file = harness.main.path.appendingPathComponent("run.py")
+    let file = harness.main.folder.appendingPathComponent("run.py")
 
     harness.engine.delegate?.terminalHost(harness.engine, didAskToEdit: file, in: session.id)
 
@@ -165,7 +165,7 @@ struct AppModelEditorTests {
     harness.model.setCustomEditorCommand("my-editor {path}")
     harness.model.worktreeOperations.begin(.preDeleteHook, on: harness.main.id)
     let tabCount = harness.model.workspace.tabs.count
-    let file = harness.main.path.appendingPathComponent("run.py")
+    let file = harness.main.folder.appendingPathComponent("run.py")
 
     harness.engine.delegate?.terminalHost(harness.engine, didAskToEdit: file, in: session.id)
 

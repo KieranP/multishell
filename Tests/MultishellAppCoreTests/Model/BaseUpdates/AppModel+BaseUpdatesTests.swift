@@ -36,14 +36,14 @@ struct AppModelBaseUpdatesTests {
     #expect(alert.message.hasSuffix("\n\nM feature.txt\n? notes.md"))
     #expect(alert.message.contains("rebasing onto origin/main"))
     #expect(!(await harness.contains("origin/main", in: feature)))
-    #expect(try await harness.git.run(["stash", "list"], in: feature.path).isEmpty)
+    #expect(try await harness.git.run(["stash", "list"], in: feature.folder).isEmpty)
   }
 
   @Test func aRebaseOfAPushedBranchAsksAndRunsOnlyOnceConfirmed() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let feature = try await harness.featureBehindOrigin()
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feature"], in: feature.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feature"], in: feature.folder)
 
     await harness.model.requestBaseUpdate(of: feature, by: .rebase)
     let question = try #require(harness.model.pendingBaseUpdate)
@@ -61,7 +61,7 @@ struct AppModelBaseUpdatesTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let feature = try await harness.featureBehindOrigin()
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feature"], in: feature.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feature"], in: feature.folder)
 
     await harness.model.requestBaseUpdate(of: feature, by: .merge)
 
@@ -179,7 +179,7 @@ struct AppModelBaseUpdatesTests {
     _ = try harness.openAgentTab(in: feature, working: true)
     await harness.model.requestBaseUpdate(of: feature, by: .rebase)
     let question = try #require(harness.model.pendingBaseUpdate)
-    _ = try await harness.git.run(["switch", "-q", "-c", "hotfix"], in: feature.path)
+    _ = try await harness.git.run(["switch", "-q", "-c", "hotfix"], in: feature.folder)
 
     await harness.model.answerBaseUpdate(question, confirmed: true)?.value
 
@@ -212,14 +212,14 @@ struct AppModelBaseUpdatesTests {
     try await harness.addOrigin()
     let origin = try await harness.git.run(
       ["remote", "get-url", "origin"],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
     .trimmingCharacters(in: .whitespacesAndNewlines)
     _ = try await harness.git.run(
       ["remote", "add", "team/origin", origin],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
-    _ = try await harness.git.run(["fetch", "-q", "team/origin"], in: harness.project.path)
+    _ = try await harness.git.run(["fetch", "-q", "team/origin"], in: harness.project.folder)
     harness.model.setSettings(
       ProjectSettings(defaultBranch: "team/origin/main"),
       for: harness.project,
@@ -231,11 +231,35 @@ struct AppModelBaseUpdatesTests {
     #expect(harness.model.updatableBase(of: main) == nil)
   }
 
+  @Test func aBaseOnARemoteWhoseNameHoldsASlashIsNamedWithoutTheWholeRemote() async throws {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    try await harness.addOrigin()
+    let origin = try await harness.git.run(
+      ["remote", "get-url", "origin"],
+      in: harness.project.folder,
+    )
+    .trimmingCharacters(in: .whitespacesAndNewlines)
+    _ = try await harness.git.run(
+      ["remote", "add", "team/origin", origin],
+      in: harness.project.folder,
+    )
+    _ = try await harness.git.run(["fetch", "-q", "team/origin"], in: harness.project.folder)
+    harness.model.setSettings(
+      ProjectSettings(defaultBranch: "team/origin/main"),
+      for: harness.project,
+    )
+
+    await harness.model.refreshBranchScan(of: harness.project)
+
+    #expect(harness.model.defaultBranchName(of: harness.project) == "main")
+  }
+
   @Test func aStopTheRowHadNotReadIsNamedRatherThanCalledUncommittedChanges() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let feature = try await harness.featureBehindOrigin(conflicting: true)
-    _ = try? await harness.git.run(["merge", "--no-edit", "origin/main"], in: feature.path)
+    _ = try? await harness.git.run(["merge", "--no-edit", "origin/main"], in: feature.folder)
     harness.clearStatuses()
 
     await harness.model.requestBaseUpdate(of: feature, by: .rebase)
@@ -248,7 +272,7 @@ struct AppModelBaseUpdatesTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let feature = try await harness.featureBehindOrigin(conflicting: true)
-    _ = try? await harness.git.run(["cherry-pick", "origin/main"], in: feature.path)
+    _ = try? await harness.git.run(["cherry-pick", "origin/main"], in: feature.folder)
 
     await harness.model.requestBaseUpdate(of: feature, by: .merge)
 
@@ -262,7 +286,7 @@ struct AppModelBaseUpdatesTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let feature = try await harness.featureBehindOrigin()
-    let edited = feature.path.appendingPathComponent("agent-notes.md")
+    let edited = feature.folder.appendingPathComponent("agent-notes.md")
     try harness.wrapGit(
       in: """
         [ "$1" = fetch ] && echo "agent edit" > '\(edited.path)'
@@ -279,7 +303,7 @@ struct AppModelBaseUpdatesTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let feature = try await harness.featureBehindOrigin()
-    let record = try #require(WorktreeGit.recordDirectoryFromGitFile(in: feature.path))
+    let record = try #require(WorktreeGit.recordDirectoryFromGitFile(in: feature.folder))
     try Data().write(to: record.appendingPathComponent("index.lock"))
 
     await harness.model.requestBaseUpdate(of: feature, by: .rebase)
@@ -339,7 +363,7 @@ struct AppModelBaseUpdatesTests {
     try Data().write(to: gate)
     await update.value
 
-    #expect(FileManager.default.fileExists(atPath: feature.path.path))
+    #expect(FileManager.default.fileExists(atPath: feature.folder.path))
   }
 
   @Test func aBranchSwitchedDuringTheFetchIsNotUpdated() async throws {
@@ -382,7 +406,7 @@ struct AppModelBaseUpdatesTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let feature = try await harness.featureBehindOrigin()
-    _ = try await harness.git.run(["push", "-q", "origin", "feature:feature"], in: feature.path)
+    _ = try await harness.git.run(["push", "-q", "origin", "feature:feature"], in: feature.folder)
     await harness.model.requestBaseUpdate(of: feature, by: .rebase)
     let question = try #require(harness.model.pendingBaseUpdate)
     #expect(!question.message.contains("is working"))

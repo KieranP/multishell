@@ -6,17 +6,17 @@ import MultishellCore
 extension AppModel {
   public func openInEditor(path: String, in worktreeID: Worktree.ID) {
     guard let worktree = workspace.worktree(worktreeID) else { return }
-    openInEditor(file: worktree.path.appending(path: path), in: worktree)
+    openInEditor(file: worktree.folder.appending(path: path), in: worktree)
   }
 
   public func revealInFileBrowser(path: String, in worktreeID: Worktree.ID) {
     guard let worktree = workspace.worktree(worktreeID) else { return }
-    platform.revealInFileBrowser(worktree.path.appending(path: path))
+    platform.revealInFileBrowser(worktree.folder.appending(path: path))
   }
 
   /// The absolute path, as the worktree's own Copy Path copies.
   public func copyPath(_ path: String, in worktreeID: Worktree.ID) {
     guard let worktree = workspace.worktree(worktreeID) else { return }
-    platform.copyToClipboard(worktree.path.appending(path: path).path)
+    platform.copyToClipboard(worktree.folder.appending(path: path).path)
   }
 }

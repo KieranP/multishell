@@ -14,7 +14,7 @@ extension AppModel {
     // Only a worktree where the app makes them: one a user made follows by choice.
     let folder = effectiveWorktreeSettings(for: project).worktreeContainer(for: project)
     let madeByTheApp = Set(
-      worktrees.filter { $0.path.pathComponents(under: folder)?.isEmpty == false }
+      worktrees.filter { $0.folder.pathComponents(under: folder)?.isEmpty == false }
         .compactMap(\.branch)
     )
     let trunk = defaultBranchName(of: project)
@@ -36,7 +36,10 @@ extension AppModel {
     guard let git = coordinator?.git else { return nil }
     do {
       let madeFrom = try await git.startPoint(ofBranch: branch, in: project)
-      remoteState.branchStartPoints[project.id, default: [:]][branch] = .some(madeFrom)
+      // A project removed while git read would get back the entry its removal swept.
+      if workspace.project(project.id) != nil {
+        remoteState.branchStartPoints[project.id, default: [:]][branch] = .some(madeFrom)
+      }
       return madeFrom
     } catch {
       return nil

@@ -14,10 +14,14 @@ struct ServiceToolRunner: Sendable {
   /// Where a call that needs no repository runs, a version or a login.
   static let noRepository = URL(fileURLWithPath: "/", isDirectory: true)
 
+  /// `gh` would read that repository for every project, as git would its own.
+  private static let repositoryVariables =
+    RepositoryLocatingVariables.names.union(["GH_REPO"])
+
   private let executable: URL
   private let processRunner = ProcessRunner()
-  /// The login shell's variables, a token kept there among them, and its PATH,
-  /// then the tool's own switches for no prompt, colour or update check.
+  /// The login shell's variables but a repository's, a token among them, and its
+  /// PATH, then the tool's own switches for no prompt, colour or update check.
   private let environment: [String: String]
   private let runLog: GitRunLog
 
@@ -29,7 +33,8 @@ struct ServiceToolRunner: Sendable {
     loginVariables: [String: String],
   ) {
     self.executable = executable
-    var environment = loginVariables.merging(quietEnvironment) { _, quiet in quiet }
+    var environment = loginVariables.filter { !Self.repositoryVariables.contains($0.key) }
+      .merging(quietEnvironment) { _, quiet in quiet }
     if let searchPath { environment["PATH"] = searchPath }
     self.environment = environment
     self.runLog = runLog

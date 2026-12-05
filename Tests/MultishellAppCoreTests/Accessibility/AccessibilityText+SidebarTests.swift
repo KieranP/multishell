@@ -9,7 +9,7 @@ import Testing
 @Suite
 struct AccessibilityTextSidebarTests {
   private let feature = Worktree(
-    path: URL(fileURLWithPath: "/trees/feat"),
+    folder: URL(fileURLWithPath: "/trees/feat"),
     projectID: "/r",
     head: "abc",
     branch: "feat",
@@ -83,14 +83,14 @@ struct AccessibilityTextSidebarTests {
         autoRename: nil,
       )
     }
-    var conflicted = WorktreeStatus()
-    conflicted.unfinishedUpdate = .rebase
-    conflicted.conflicted = 2
-    conflicted.changedFiles = 2
+    var rebasing = WorktreeStatus()
+    rebasing.unfinishedUpdate = .rebase
+    rebasing.conflicted = 2
+    rebasing.changedFiles = 2
     var resolved = WorktreeStatus()
     resolved.unfinishedUpdate = .merge
 
-    #expect(spoken(conflicted) == "feat, linked worktree, Nothing running, Rebasing · 2 conflicts")
+    #expect(spoken(rebasing) == "feat, linked worktree, Nothing running, Rebasing · 2 conflicts")
     #expect(spoken(resolved) == "feat, linked worktree, Nothing running, Merging")
     #expect(WorktreeStatus.badged(resolved) == nil, "the board card draws no empty badge")
   }
@@ -162,19 +162,19 @@ struct AccessibilityTextSidebarTests {
   /// silences it here too.
   @Test func aMergedRowSaysSoBetweenItsLockAndItsChanges() {
     let locked = Worktree(
-      path: URL(fileURLWithPath: "/trees/feat"),
+      folder: URL(fileURLWithPath: "/trees/feat"),
       projectID: "/r",
       head: "abc",
       branch: "feat",
       isLocked: true,
     )
-    var behind = WorktreeStatus()
-    behind.behind = 2
+    var onlyBehind = WorktreeStatus()
+    onlyBehind.behind = 2
     #expect(
       AccessibilityText.worktree(
         locked,
         state: nil,
-        status: behind,
+        status: onlyBehind,
         operation: nil,
         terminalCount: 0,
         isSelected: false,
@@ -266,7 +266,7 @@ struct AccessibilityTextSidebarTests {
 
   @Test func aRenamedRowReadsItsNameThenItsBranch() {
     let feature = Worktree(
-      path: URL(fileURLWithPath: "/w/feat"),
+      folder: URL(fileURLWithPath: "/w/feat"),
       projectID: "/w",
       head: "abc",
       branch: "feat",

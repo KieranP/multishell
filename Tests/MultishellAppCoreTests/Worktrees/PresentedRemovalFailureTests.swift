@@ -84,7 +84,7 @@ struct PresentedRemovalFailureTests {
 
   @Test func aTrashRefusalKeepsTheWorktree() throws {
     let error = TrashFailure(
-      path: URL(fileURLWithPath: "/trees/x"),
+      checkout: URL(fileURLWithPath: "/trees/x"),
       underlying: CocoaError(.fileWriteVolumeReadOnly),
     )
     let (title, message, retry, removed) = try alert(
@@ -101,7 +101,7 @@ struct PresentedRemovalFailureTests {
   /// it was; the model refreshes and shows what git still lists.
   @Test func aRecordGitWillNotForgetAfterTheTrashIsAnAlertThatRefreshes() throws {
     let error = WorktreeRecordRemovalFailure(
-      path: URL(fileURLWithPath: "/trees/x"),
+      checkout: URL(fileURLWithPath: "/trees/x"),
       underlying: pruneFailed,
     )
     let (title, message, retry, removed) = try alert(

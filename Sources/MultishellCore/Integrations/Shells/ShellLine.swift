@@ -31,9 +31,10 @@ public struct ShellLine: Hashable, Sendable {
       if !escaping,
         let token = tokens.first(where: { rest.starts(with: $0.key.unicodeScalars) })
       {
-        text += Self.reading(token.value.variable, inside: quote)
-        environment[token.value.variable] = token.value.value
-        rest = rest.dropFirst(token.key.unicodeScalars.count)
+        let (spelling, placeholder) = token
+        text += Self.reading(placeholder.variable, inside: quote)
+        environment[placeholder.variable] = placeholder.value
+        rest = rest.dropFirst(spelling.unicodeScalars.count)
         continue
       }
       if escaping {

@@ -38,7 +38,7 @@ struct AppModelServiceReadsTests {
     await harness.model.refreshBranchScan(of: harness.project)
     await harness.model.refreshServices(ofProject: harness.project.id)
 
-    _ = try await harness.git.run(["checkout", "-q", "-b", "other"], in: feat.path)
+    _ = try await harness.git.run(["checkout", "-q", "-b", "other"], in: feat.folder)
     await harness.model.refreshWorktrees(of: harness.project)
 
     let other = try #require(harness.worktree(onBranch: "other"))
@@ -300,13 +300,16 @@ struct AppModelServiceReadsTests {
     let (host, _) = harness.connectServices()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
     await harness.model.refreshServices(ofProject: harness.project.id)
     #expect(host.calls == ["list"])
 
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "work"], in: feat.path)
-    _ = try await harness.git.run(["push", "-q", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "work"],
+      in: feat.folder,
+    )
+    _ = try await harness.git.run(["push", "-q", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
 
     try await waitUntil({ host.calls.count == 2 }, seconds: 5)
@@ -321,12 +324,12 @@ struct AppModelServiceReadsTests {
     try await harness.addOrigin()
     _ = try await harness.git.run(
       ["branch", "-q", "--set-upstream-to=origin/main", "main"],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
     let directory = harness.root.appendingPathComponent("feat", isDirectory: true)
     _ = try await harness.git.run(
       ["worktree", "add", "-q", "--track", "-b", "feat", directory.path, "origin/main"],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
     await harness.model.refreshWorktrees(of: harness.project)
     let feat = try #require(harness.worktree(onBranch: "feat"))
@@ -349,9 +352,9 @@ struct AppModelServiceReadsTests {
     let (_, provider) = harness.connectServices()
     try harness.writeCIConfiguration()
     try await harness.addOrigin()
-    _ = try await harness.git.run(["branch", "-q", "stack"], in: harness.project.path)
+    _ = try await harness.git.run(["branch", "-q", "stack"], in: harness.project.folder)
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["branch", "-q", "--set-upstream-to=stack"], in: feat.path)
+    _ = try await harness.git.run(["branch", "-q", "--set-upstream-to=stack"], in: feat.folder)
     provider.answer(recent: [.sample(id: "stack-run", branch: "stack")])
     await harness.model.refreshBranchScan(of: harness.project)
     await harness.model.refreshServices(ofProject: harness.project.id)

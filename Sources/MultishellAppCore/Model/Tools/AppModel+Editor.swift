@@ -32,7 +32,7 @@ extension AppModel {
     }
     guard requireShellReady(worktree) else { return }
     let shellPath = shellPath(for: worktree)
-    let target = EditorTarget.worktree(worktree.path)
+    let target = EditorTarget.worktree(worktree.folder)
     runEditorAction(
       editorAction(target, editorID: editorID, shellPath: shellPath),
       opening: target,
@@ -107,12 +107,12 @@ extension AppModel {
   ) {
     switch action {
     case .openApplication(let application):
-      open(target.path, inApplication: application)
+      open(target.url, inApplication: application)
 
     case .runInBackground(let line):
       Task { [weak self] in
         do {
-          try await ShellCommand.runUncaptured(line, in: worktree.path, shellPath: shellPath)
+          try await ShellCommand.runUncaptured(line, in: worktree.folder, shellPath: shellPath)
         } catch {
           self?.present(error)
         }

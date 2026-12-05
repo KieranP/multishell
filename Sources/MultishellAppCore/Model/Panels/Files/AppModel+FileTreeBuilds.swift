@@ -45,18 +45,18 @@ extension AppModel {
       buildListingInTheBackground(sources, key: key, for: id)
     }
     let listing = built ?? cached?.tree.listing ?? landedListing ?? .empty
-    let changes = treeChanges(
+    let fileTreeChanges = treeChanges(
       sources,
       repositories: listing.repositories,
       kept: [cached?.tree.changes, landedChanges].compactMap(\.self),
       for: id,
     )
-    let tree = FileTree(sources, listing: listing, changes: changes.changes)
+    let tree = FileTree(sources, listing: listing, changes: fileTreeChanges.changes)
     fileTreeCache[id] = FileTreeCacheEntry(
       sources: sources,
       tree: tree,
       awaitsListing: built == nil,
-      awaitsChanges: !changes.isBuilt,
+      awaitsChanges: !fileTreeChanges.isBuilt,
       quickSwitcherSearch: cached?.tree.listing.key == listing.key
         ? cached?.quickSwitcherSearch : nil,
     )

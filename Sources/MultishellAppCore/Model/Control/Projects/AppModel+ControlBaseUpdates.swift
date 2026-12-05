@@ -43,7 +43,7 @@ extension AppModel {
     guard baseUpdateSteps[worktree.id] == nil else { return .refused(.updateUnderWay(id: id)) }
     guard let base = updatableBase(of: worktree) else {
       // A stopped rebase detaches the branch, which offers no base, so it is named.
-      if let method = await git.unfinishedUpdate(in: worktree.path) {
+      if let method = await git.unfinishedUpdate(in: worktree.folder) {
         return .refused(.unfinishedUpdate(id: id, method: method))
       }
       return .refused(.baseUpdateUnavailable(id: id))

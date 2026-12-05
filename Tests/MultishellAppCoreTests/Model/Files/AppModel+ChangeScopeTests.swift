@@ -35,7 +35,7 @@ struct AppModelChangeScopeTests {
     try await TestRepository.commit(
       "work",
       files: ["README.md": "hello\ncommitted\n"],
-      in: feature.path,
+      in: feature.folder,
       using: harness.git,
     )
     let tab = try #require(harness.model.openFileTab("README.md", in: feature))

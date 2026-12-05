@@ -17,7 +17,7 @@ extension AppModelWorktreeListRefreshTests {
     harness.model.mergeStates[created.id] = .merged(.ancestor, into: "main")
     harness.model.lastCommitDates[created.id] = Date(timeIntervalSince1970: 1000)
 
-    try await harness.removeOutsideTheApp(created.path)
+    try await harness.removeOutsideTheApp(created.folder)
     await harness.model.refreshWorktrees(of: harness.project)
 
     #expect(harness.worktree(onBranch: "gone") == nil, "git no longer lists it")
@@ -53,13 +53,13 @@ extension AppModelWorktreeListRefreshTests {
     try harness.write("a\nb\n", to: "new.txt", in: side)
     await harness.model.refreshStatus(of: side.id, forced: true)
     let memo = try #require(harness.model.coordinator).git.readState.untrackedMemo
-    #expect(!memo.entries(in: side.path).isEmpty)
+    #expect(!memo.entries(in: side.folder).isEmpty)
 
-    try await harness.removeOutsideTheApp(side.path)
+    try await harness.removeOutsideTheApp(side.folder)
     await harness.model.refreshWorktrees(of: harness.project)
 
     #expect(harness.worktree(onBranch: "side") == nil)
-    #expect(memo.entries(in: side.path).isEmpty)
+    #expect(memo.entries(in: side.folder).isEmpty)
   }
 
   @Test func aRemovalDialogClosesWhenGitStopsListingItsWorktree() async throws {
@@ -69,7 +69,7 @@ extension AppModelWorktreeListRefreshTests {
     await harness.model.requestWorktreeRemoval(of: created)?.value
     #expect(harness.model.pendingWorktreeRemoval?.id == created.id)
 
-    try await harness.removeOutsideTheApp(created.path)
+    try await harness.removeOutsideTheApp(created.folder)
     await harness.model.refreshWorktrees(of: harness.project)
 
     #expect(harness.model.workspace.worktree(created.id) == nil)
@@ -88,7 +88,7 @@ extension AppModelWorktreeListRefreshTests {
     let sessions = Set(harness.model.workspace.sessions(in: created.id).map(\.id))
     #expect(harness.engine.liveSessionIDs == sessions)
 
-    try await harness.removeOutsideTheApp(created.path)
+    try await harness.removeOutsideTheApp(created.folder)
     harness.engine.focused.removeAll()
     await harness.model.refreshWorktrees(of: harness.project)
 
@@ -116,7 +116,7 @@ extension AppModelWorktreeListRefreshTests {
     let setup = harness.model.stageHandles.setupTask(of: created.id)
     let began = ContinuousClock.now
 
-    try await harness.removeOutsideTheApp(created.path)
+    try await harness.removeOutsideTheApp(created.folder)
     await harness.model.refreshWorktrees(of: harness.project)
     #expect(harness.worktree(onBranch: "setup") == nil, "git no longer lists it")
     await setup?.value
@@ -135,7 +135,7 @@ extension AppModelWorktreeListRefreshTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let created = try await harness.createWorktree(onBranch: "gone")
-    try await harness.removeOutsideTheApp(created.path)
+    try await harness.removeOutsideTheApp(created.folder)
     await harness.model.refreshWorktrees(of: harness.project)
 
     harness.model.failStage(.postCreateHook, of: created, CocoaError(.fileNoSuchFile))

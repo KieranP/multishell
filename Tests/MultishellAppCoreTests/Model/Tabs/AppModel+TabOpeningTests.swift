@@ -208,7 +208,7 @@ struct AppModelTabOpeningTests {
   @Test func aWorktreeThatCannotBeSelectedGetsNoTab() throws {
     let harness = Harness()
     harness.model.select(harness.main)
-    try FileManager.default.removeItem(at: harness.feature.path)
+    try FileManager.default.removeItem(at: harness.feature.folder)
 
     harness.model.newShellTab(selecting: harness.feature)
     harness.model.newAgentTab(selecting: harness.feature)

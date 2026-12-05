@@ -17,7 +17,7 @@ extension WorkspaceStoreTests {
       for name in ["main", "feat", "spike"] {
         worktrees.append(
           Worktree(
-            path: project.path.appendingPathComponent(name),
+            folder: project.folder.appendingPathComponent(name),
             projectID: project.id,
             head: name,
             branch: name,

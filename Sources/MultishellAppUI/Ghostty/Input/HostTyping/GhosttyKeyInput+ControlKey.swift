@@ -47,14 +47,14 @@ extension GhosttyKeyInput {
     )
   }
 
-  /// A key event for `key` with the characters the current layout gives it,
+  /// A key event for `chord` with the characters the current layout gives it,
   /// which AppKit works out from the code as it does for a real press.
-  private static func event(for key: ControlKey, _ type: NSEvent.EventType) -> NSEvent? {
-    let character = key.key.count == 1 ? key.key.first : nil
+  private static func event(for chord: ControlKey, _ type: NSEvent.EventType) -> NSEvent? {
+    let character = chord.key.count == 1 ? chord.key.first : nil
     guard
-      let code = character.flatMap({ characterKeyCodes[$0] }) ?? namedKeyCodes[key.key]
+      let code = character.flatMap({ characterKeyCodes[$0] }) ?? namedKeyCodes[chord.key]
     else { return nil }
-    let flags = key.modifierFlags
+    let flags = chord.modifierFlags
     let probe = keyEvent(code, flags, type, characters: "", unmodified: "")
     return keyEvent(
       code,

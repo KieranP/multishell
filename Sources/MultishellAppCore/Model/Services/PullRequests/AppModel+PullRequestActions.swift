@@ -32,7 +32,7 @@ extension AppModel {
   public func openPullRequest(of worktree: Worktree) async {
     guard let (integration, host, pullRequest) = shownPullRequest(of: worktree) else { return }
     do {
-      try await host.open(pullRequest, in: worktree.path)
+      try await host.open(pullRequest, in: worktree.folder)
     } catch {
       present(ServiceOpenFailure(integration: integration, underlying: error))
     }
@@ -113,21 +113,21 @@ extension AppModel {
     // Asked now, not trusted from the last read: the page would open against
     // a branch the remote has since deleted, or without a commit made since.
     if let tracked = upstream, tracked.tip != nil,
-      await git.remoteHasBranch(tracked.branch, on: tracked.remote, in: worktree.path) == false
+      await git.remoteHasBranch(tracked.branch, on: tracked.remote, in: worktree.folder) == false
     {
       upstream = tracked.goneFromRemote
     }
     // Counted against where it is published, which it may not track.
     var unpushed: Int?
     if let tip = upstream?.tip {
-      unpushed = await git.commitCount(ofBranch: branch, past: tip, in: worktree.path)
+      unpushed = await git.commitCount(ofBranch: branch, past: tip, in: worktree.folder)
       if unpushed == nil { return .fail(.unpushedCommitsUnknown(branch)) }
     }
     if let upstream, upstream.tip != nil, unpushed == 0 {
       return .open(head: upstream.branch, remote: upstream.remote)
     }
     let remotes = await git.remotes(project)
-    let pushRemote = await git.configuredPushRemote(ofBranch: branch, in: worktree.path)
+    let pushRemote = await git.configuredPushRemote(ofBranch: branch, in: worktree.folder)
     // git pushes to a remote config names apart from what is followed, which
     // lacks the branch or the scan would have found it; an unread list fails.
     if let followed = upstream?.remote, let pushRemote, pushRemote != followed,
@@ -151,7 +151,7 @@ extension AppModel {
     // the remote has, which the question must not call new.
     let remoteHasBranch =
       upstream == nil
-      ? await git.remoteHasBranch(branch, on: remote, in: worktree.path) == true
+      ? await git.remoteHasBranch(branch, on: remote, in: worktree.folder) == true
       : false
     return .ask(
       PendingBranchPublish(
@@ -174,7 +174,7 @@ extension AppModel {
         pending.branch,
         as: pending.remoteBranch,
         to: pending.remote,
-        in: pending.worktree.path,
+        in: pending.worktree.folder,
       )
     } catch {
       present(BranchPublishFailure(branch: pending.branch, underlying: error))
@@ -205,7 +205,7 @@ extension AppModel {
         head: head,
         in: headRepository,
         base: defaultBranchName(of: project),
-        directory: worktree.path,
+        directory: worktree.folder,
       )
     } catch {
       present(ServiceOpenFailure(integration: integration, underlying: error))

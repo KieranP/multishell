@@ -55,12 +55,12 @@ extension AppModelSharedSettingsExportTests {
   }
 
   private func expectSecondInForce(_ harness: GitHarness) throws {
-    let onDisk = try #require(try SharedProjectSettings.load(from: harness.project.path))
+    let onDisk = try #require(try SharedProjectSettings.load(from: harness.project.folder))
     #expect(onDisk.postCreateHook == "make setup")
     let read = harness.project.sharedSettingsSnapshot
     #expect(read.asWritten == onDisk)
     let stamp = SharedSettingsReading.modificationDate(
-      of: SharedProjectSettings.file(in: harness.project.path)
+      of: SharedProjectSettings.file(in: harness.project.folder)
     )
     #expect(!read.needsRead(at: stamp), "a stamp from the other write would hide the file")
     #expect(harness.model.trustsSharedSettings(of: harness.project))

@@ -18,14 +18,14 @@ extension AppModelWorktreeOrderTests {
     // git prints the committer date in whole seconds, so a clock date can tie every branch
     // and fall back to the name order this test rules out.
     try "work\n".write(
-      to: zulu.path.appendingPathComponent("a.txt"),
+      to: zulu.folder.appendingPathComponent("a.txt"),
       atomically: true,
       encoding: .utf8,
     )
-    _ = try await harness.git.run(["add", "."], in: zulu.path)
+    _ = try await harness.git.run(["add", "."], in: zulu.folder)
     _ = try await harness.git.run(
       ["commit", "-q", "-m", "later"],
-      in: zulu.path,
+      in: zulu.folder,
       environment: ["GIT_COMMITTER_DATE": "2030-01-01T00:00:00Z"],
     )
 
@@ -91,7 +91,7 @@ extension AppModelWorktreeOrderTests {
       let worktree = try await harness.createWorktree(onBranch: branch)
       try FileManager.default.setAttributes(
         [.creationDate: Date(timeIntervalSince1970: 1_700_000_000 + 60 * Double(minute))],
-        ofItemAtPath: worktree.path.path,
+        ofItemAtPath: worktree.folder.path,
       )
     }
     await harness.model.refreshWorktrees(of: harness.project)

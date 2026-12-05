@@ -27,6 +27,23 @@ struct AppModelAgentBoardCoverTests {
     #expect(harness.engine.focused.last == session.id)
   }
 
+  @Test func openingACardInACollapsedProjectShowsItsWorktreesRow() throws {
+    let harness = Harness()
+    let model = harness.model
+    model.select(harness.feature)
+    let session = harness.store.workspace.sessions[0]
+    model.setShowsAllTerminals(true)
+    model.select(harness.main)
+    model.setExpanded(false, for: harness.project)
+    model.showAgentBoard()
+
+    let card = try #require(model.agentBoard.column(.idle).cards.first { $0.id == session.id })
+    model.show(card)
+
+    #expect(model.workspace.selectedWorktreeID == harness.feature.id)
+    #expect(model.sidebarRowIDs().contains(harness.feature.id))
+  }
+
   @Test func selectingAWorktreeLeavesTheBoard() {
     let harness = Harness()
     harness.model.showAgentBoard()
@@ -87,7 +104,7 @@ struct AppModelAgentBoardCoverTests {
     model.activateNextTab()
     #expect(model.workspace.tabs.count == tabs, "nothing opened and nothing closed")
     #expect(model.workspace.sessions.count == 1)
-    #expect(model.focusedGroup == nil)
+    #expect(model.focusedGroupDrawn == nil)
 
     model.hideAgentBoard()
     model.newTab()

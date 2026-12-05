@@ -6,12 +6,12 @@ import Testing
 
 @Suite
 struct FileChangeTargetsTests {
-  private let project = Project(path: URL(fileURLWithPath: "/repos/demo"))
+  private let project = Project(folder: URL(fileURLWithPath: "/repos/demo"))
   private var common: URL { URL(fileURLWithPath: "/repos/demo/.git") }
   private var themes: URL { URL(fileURLWithPath: "/support/themes") }
   private var main: Worktree {
     Worktree(
-      path: project.path,
+      folder: project.folder,
       projectID: project.id,
       head: "abc",
       branch: "main",
@@ -20,7 +20,7 @@ struct FileChangeTargetsTests {
   }
   private var nested: Worktree {
     Worktree(
-      path: URL(fileURLWithPath: "/repos/demo/.worktrees/side"),
+      folder: URL(fileURLWithPath: "/repos/demo/.worktrees/side"),
       projectID: project.id,
       head: "abc",
       branch: "side",
@@ -98,9 +98,9 @@ struct FileChangeTargetsTests {
   /// one's; a dictionary's order picked between them.
   @Test func aChangeInAGitDirectoryInsideAnotherIsTheInnerProjects() {
     for index in 0..<24 {
-      let outer = Project(path: URL(fileURLWithPath: "/repos/outer\(index)"))
+      let outer = Project(folder: URL(fileURLWithPath: "/repos/outer\(index)"))
       let innerCommon = URL(fileURLWithPath: "/repos/outer\(index)/.git/modules/sub")
-      let inner = Project(path: innerCommon)
+      let inner = Project(folder: innerCommon)
 
       let found = FileChangeTargets(
         changed: [innerCommon.appending(path: "refs")],
@@ -124,10 +124,15 @@ struct FileChangeTargetsTests {
   }
 
   @Test func anEditInAWorktreeInsideABareRepositoryIsThatWorktrees() {
-    let bareProject = Project(path: URL(fileURLWithPath: "/repos/repo.git"))
-    let bare = Worktree(path: bareProject.path, projectID: bareProject.id, head: "", isBare: true)
+    let bareProject = Project(folder: URL(fileURLWithPath: "/repos/repo.git"))
+    let bare = Worktree(
+      folder: bareProject.folder,
+      projectID: bareProject.id,
+      head: "",
+      isBare: true,
+    )
     let inside = Worktree(
-      path: URL(fileURLWithPath: "/repos/repo.git/main"),
+      folder: URL(fileURLWithPath: "/repos/repo.git/main"),
       projectID: bareProject.id,
       head: "abc",
       branch: "main",
@@ -136,7 +141,7 @@ struct FileChangeTargetsTests {
     let found = FileChangeTargets(
       changed: [URL(fileURLWithPath: "/repos/repo.git/main/src")],
       projects: [bareProject],
-      gitDirectories: [bareProject.id: bareProject.path],
+      gitDirectories: [bareProject.id: bareProject.folder],
       worktrees: [bare, inside],
       themesDirectory: themes,
     )

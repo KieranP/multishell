@@ -56,7 +56,7 @@ struct AppModelProjectAddingTests {
   @Test func addingASubdirectoryIsTheSameProject() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
-    let sources = harness.project.path.appendingPathComponent("Sources", isDirectory: true)
+    let sources = harness.project.folder.appendingPathComponent("Sources", isDirectory: true)
     try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
 
     await harness.model.addProject(at: sources)
@@ -78,7 +78,7 @@ struct AppModelProjectAddingTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let (bare, checkout) = try await TestRepository.bareClone(
-      of: harness.project.path,
+      of: harness.project.folder,
       in: harness.root,
       worktree: "checkout",
       using: harness.git,

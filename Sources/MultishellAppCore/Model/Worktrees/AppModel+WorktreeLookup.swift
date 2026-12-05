@@ -12,7 +12,7 @@ extension AppModel {
     // Depth is the matching root's, not the written path's: a symlink chain
     // can spell a shallow worktree long.
     let matches = workspace.worktrees.compactMap { worktree -> (Worktree, Int)? in
-      let depth = [worktree.path.pathComponents, resolvedComponents(of: worktree)]
+      let depth = [worktree.folder.pathComponents, resolvedComponents(of: worktree)]
         .filter { root in spellings.contains { $0.starts(with: root) } }
         .map(\.count).max()
       return depth.map { (worktree, $0) }
@@ -24,7 +24,7 @@ extension AppModel {
   /// worktree's symlinks, on the main actor, a network mount's among them.
   private func resolvedComponents(of worktree: Worktree) -> [String] {
     if let known = pathResolutions.components[worktree.id] { return known }
-    let resolved = worktree.path.resolvingSymlinksInPath().pathComponents
+    let resolved = worktree.folder.resolvingSymlinksInPath().pathComponents
     pathResolutions.components[worktree.id] = resolved
     resolveAgainOffMain(worktree, replacing: resolved)
     return resolved
@@ -33,7 +33,7 @@ extension AppModel {
   /// Foundation hands back a missing path unresolved. Checked off the main
   /// actor, which the kept resolution is there to spare.
   private func resolveAgainOffMain(_ worktree: Worktree, replacing resolved: [String]) {
-    let path = worktree.path
+    let path = worktree.folder
     Task {
       let (again, exists) = await runOnDispatch {
         let again = path.resolvingSymlinksInPath()
@@ -53,9 +53,9 @@ extension AppModel {
     guard !due.isEmpty else { return }
     for worktree in workspace.worktrees where due.contains(worktree.id) {
       pathResolutions.beingRechecked.insert(worktree.id)
-      let path = worktree.path
+      let folder = worktree.folder
       Task {
-        let isPresent = await runOnDispatch { FileManager.default.fileExists(atPath: path.path) }
+        let isPresent = await runOnDispatch { FileManager.default.fileExists(atPath: folder.path) }
         pathResolutions.beingRechecked.remove(worktree.id)
         if isPresent { noteDirectoryPresent(of: worktree.id) }
       }

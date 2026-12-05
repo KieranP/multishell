@@ -16,7 +16,7 @@ struct WorktreeGitInitializingTests {
       in: fixture.project,
       settings: fixture.worktreeSettings,
     )
-    let admin = fixture.project.path.appendingPathComponent(".git/worktrees/making")
+    let admin = fixture.project.folder.appendingPathComponent(".git/worktrees/making")
     let lock = admin.appendingPathComponent("locked")
     try "initialisiere".write(to: lock, atomically: true, encoding: .utf8)
     try FileManager.default.removeItem(at: admin.appendingPathComponent("index"))
@@ -32,7 +32,7 @@ struct WorktreeGitInitializingTests {
     let pinned = try await fixture.addWorktree(onNewBranch: "pinned")
     _ = try await fixture.runner.run(
       ["worktree", "lock", "--reason", "initialisiere", pinned.path],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
 
     let listed = try await fixture.git.list(fixture.project)
@@ -47,13 +47,13 @@ struct WorktreeGitInitializingTests {
     let path = fixture.root.appendingPathComponent("unchecked").path
     _ = try await fixture.runner.run(
       ["worktree", "add", "-q", "--no-checkout", "-b", "unchecked", path],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
     _ = try await fixture.runner.run(
       ["worktree", "lock", "--reason", "on usb", path],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
-    let admin = fixture.project.path.appendingPathComponent(".git/worktrees/unchecked")
+    let admin = fixture.project.folder.appendingPathComponent(".git/worktrees/unchecked")
     try #require(
       !FileManager.default.fileExists(atPath: admin.appendingPathComponent("index").path)
     )
@@ -72,7 +72,7 @@ struct WorktreeGitInitializingTests {
       [
         "worktree", "add", "-q", "--lock", "--reason", "usb", "--no-checkout", "-b", "parked", path,
       ],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
 
     let listed = try await fixture.git.list(fixture.project)
@@ -93,7 +93,7 @@ struct WorktreeGitInitializingTests {
         in: fixture.project,
         settings: fixture.worktreeSettings,
       )
-      let admin = fixture.project.path.appendingPathComponent(".git/worktrees/\(branch)")
+      let admin = fixture.project.folder.appendingPathComponent(".git/worktrees/\(branch)")
       let lock = admin.appendingPathComponent("locked")
       try reason.write(to: lock, atomically: true, encoding: .utf8)
       try FileManager.default.removeItem(at: admin.appendingPathComponent("index"))

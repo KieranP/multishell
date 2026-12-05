@@ -9,6 +9,7 @@ extension PullRequestCheck {
     status: CIRunStatus = .passed,
     isRequired: Bool = true,
     link: URL? = nil,
+    isSkipped: Bool = false,
   ) -> Self {
     PullRequestCheck(
       name: name,
@@ -16,6 +17,7 @@ extension PullRequestCheck {
       status: status,
       isRequired: isRequired,
       link: link,
+      isSkipped: isSkipped,
     )
   }
 }

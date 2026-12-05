@@ -13,7 +13,7 @@ struct AppModelStatusPollingTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     _ = try await harness.createWorktree(onBranch: "killed")
-    let lock = harness.project.path.appendingPathComponent(".git/worktrees/killed/locked")
+    let lock = harness.project.folder.appendingPathComponent(".git/worktrees/killed/locked")
     try "initializing".write(to: lock, atomically: true, encoding: .utf8)
     await harness.model.refreshWorktrees(of: harness.project)
     let killed = try #require(harness.worktree(onBranch: "killed"))
@@ -37,7 +37,7 @@ struct AppModelStatusPollingTests {
     defer { harness.tearDown() }
     let side = try await harness.createWorktree(onBranch: "side")
     let main = try #require(harness.worktree(onBranch: "main"))
-    let sidePath = side.path.standardizedFileURL
+    let sidePath = side.folder.standardizedFileURL
     harness.model.isOnLocalVolume = { $0.standardizedFileURL != sidePath }
     await harness.model.rearmWatcher(evenIfUnchanged: true)
     for worktree in [side, main] { try harness.dirty(worktree) }
@@ -60,14 +60,14 @@ struct AppModelStatusPollingTests {
       let worktree = try await harness.createWorktree(onBranch: name)
       _ = try await harness.git.run(
         ["commit", "-q", "--allow-empty", "-m", name],
-        in: worktree.path,
+        in: worktree.folder,
       )
       worktrees.append(worktree)
     }
     await harness.model.refreshBranchScans()
     _ = try await harness.git.run(
       ["commit", "-q", "--allow-empty", "-m", "base"],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
     let baseTip = try await harness.tip(ofBranch: "main")
     harness.model.mergeReadLog.budget = .zero

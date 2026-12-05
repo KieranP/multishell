@@ -45,7 +45,7 @@ struct WorktreeHeader: View {
         .layoutPriority(Self.branchPriority)
       }
       TruncatedOrHiddenText(
-        worktree.path.path.abbreviatingHomeDirectory(),
+        worktree.folder.path.abbreviatingHomeDirectory(),
         floor: UIMetrics.truncatedPathFloor(atSize: model.metrics.caption),
         insets: EdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 0),
       )

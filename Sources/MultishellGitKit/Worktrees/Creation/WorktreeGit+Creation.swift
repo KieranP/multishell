@@ -7,7 +7,7 @@ extension WorktreeGit {
   /// existing branch. No timeout, only `stopper`; see worktrees/creating-and-removing.md.
   func add(
     branch: String,
-    at path: URL,
+    at checkout: URL,
     basedOn startPoint: String?,
     createsBranch: Bool,
     tracksStartPoint: Bool,
@@ -23,10 +23,10 @@ extension WorktreeGit {
       checkedOut = "HEAD"
       if let startPoint { checkedOut = await fullRefName(ofBranch: startPoint, in: project) }
     }
-    arguments += ["--", path.path, checkedOut]
+    arguments += ["--", checkout.path, checkedOut]
     _ = try await runner.run(
       arguments,
-      in: project.path,
+      in: project.folder,
       configuration: await checkoutWorkers(in: project),
       stopper: stopper,
     )
@@ -36,7 +36,7 @@ extension WorktreeGit {
   /// the name as given where no local or remote branch has it.
   private func fullRefName(ofBranch name: String, in project: Project) async -> String {
     for ref in [RefName.local(name), RefName.remote(name)]
-    where await runner.succeeds(["show-ref", "--verify", "--quiet", ref], in: project.path) {
+    where await runner.succeeds(["show-ref", "--verify", "--quiet", ref], in: project.folder) {
       return ref
     }
     return name
@@ -47,7 +47,7 @@ extension WorktreeGit {
   private func checkoutWorkers(in project: Project) async -> [String: String] {
     let isUserSet = await runner.succeeds(
       ["config", "--get", "checkout.workers"],
-      in: project.path,
+      in: project.folder,
     )
     return isUserSet ? [:] : ["checkout.workers": "0"]
   }

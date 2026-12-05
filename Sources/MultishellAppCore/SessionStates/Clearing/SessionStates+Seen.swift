@@ -1,7 +1,7 @@
 import MultishellCore
 
 extension SessionStates {
-  /// The shown tab and the selected worktree have been seen. Done goes;
+  /// The focused pane and the selected worktree have been seen. Done goes;
   /// the rest stay until something other than a look deals with them.
   mutating func markSeen(sessions: [TerminalSession.ID], worktree: Worktree.ID?) {
     for key in keys(sessions, worktree) where entries[key]?.state?.clearsWhenSeen == true {

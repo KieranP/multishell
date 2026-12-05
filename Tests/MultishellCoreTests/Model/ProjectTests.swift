@@ -8,11 +8,11 @@ import Testing
 @Suite
 struct ProjectTests {
   @Test func aFieldAddedToProjectIsCaughtHere() throws {
-    let fields = Mirror(reflecting: Project(path: URL(fileURLWithPath: "/r")))
+    let fields = Mirror(reflecting: Project(folder: URL(fileURLWithPath: "/r")))
       .children.compactMap(\.label)
 
     #expect(
-      fields == ["path", "id", "isExpanded", "settings", "sharedSettingsSnapshot"],
+      fields == ["folder", "id", "isExpanded", "settings", "sharedSettingsSnapshot"],
       """
       A field was added to Project. Put it in CodingKeys, == and hash unless \
       it is per-run state like sharedSettingsSnapshot or derived like id, then add it here.
@@ -24,7 +24,7 @@ struct ProjectTests {
   /// restored project would trust a file this run never read.
   @Test func aRoundTripKeepsTheSavedFieldsAndForgetsTheRead() throws {
     var project = Project(
-      path: URL(fileURLWithPath: "/r"),
+      folder: URL(fileURLWithPath: "/r"),
       isExpanded: false,
       settings: ProjectSettings(branchPrefix: "team/"),
     )
@@ -40,7 +40,7 @@ struct ProjectTests {
       from: JSONEncoder().encode(project),
     )
 
-    #expect(decoded.path == project.path && decoded.isExpanded == false)
+    #expect(decoded.folder == project.folder && decoded.isExpanded == false)
     #expect(decoded.settings.branchPrefix == "team/")
     #expect(decoded.sharedSettingsSnapshot == .unread, "and nothing of the file survives")
   }
@@ -48,10 +48,10 @@ struct ProjectTests {
   /// Identity reads the stored path, so every way in must normalise it.
   @Test func everySpellingOfADirectoryGivesTheSameIdentity() throws {
     let spellings = ["/repos/demo", "/repos/demo/", "/repos/x/../demo", "/repos/./demo//"]
-    let projects = spellings.map { Project(path: URL(fileURLWithPath: $0)) }
+    let projects = spellings.map { Project(folder: URL(fileURLWithPath: $0)) }
     #expect(Set(projects.map(\.id)) == ["/repos/demo"])
     let worktrees = spellings.map { spelling in
-      Worktree(path: URL(fileURLWithPath: spelling), projectID: "/p", head: "h")
+      Worktree(folder: URL(fileURLWithPath: spelling), projectID: "/p", head: "h")
     }
     #expect(Set(worktrees.map(\.id)) == ["/repos/demo"])
 

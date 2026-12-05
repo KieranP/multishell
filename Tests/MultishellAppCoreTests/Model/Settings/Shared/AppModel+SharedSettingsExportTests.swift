@@ -28,7 +28,7 @@ struct AppModelSharedSettingsExportTests {
     #expect(json["branchPrefix"] as? String == "team/" && json["iconTint"] as? Int == 3)
     #expect(
       harness.project.sharedSettingsSnapshot.asWritten
-        == (try SharedProjectSettings.load(from: harness.project.path))
+        == (try SharedProjectSettings.load(from: harness.project.folder))
     )
   }
 
@@ -39,7 +39,7 @@ struct AppModelSharedSettingsExportTests {
 
     await harness.model.exportSharedSettings(for: harness.project)
 
-    let written = try #require(try SharedProjectSettings.load(from: harness.project.path))
+    let written = try #require(try SharedProjectSettings.load(from: harness.project.folder))
     #expect(written.iconGlyph == nil, "an emoji left over from an older build is not the team's")
     #expect(written.iconTint == 3, "the tint it was set with still is")
   }
@@ -61,7 +61,7 @@ struct AppModelSharedSettingsExportTests {
 
     await harness.model.exportSharedSettings(for: harness.project)
 
-    let written = try #require(try SharedProjectSettings.load(from: harness.project.path))
+    let written = try #require(try SharedProjectSettings.load(from: harness.project.folder))
     #expect(written.branchPrefix == "team/" && written.postCreateHook == "npm ci")
     #expect(written.iconGlyph == "server.rack" && written.iconTint == 3)
     #expect(written.copiedPaths == ".env\n.env.*", "the file lists travel with the hooks")
@@ -80,7 +80,7 @@ struct AppModelSharedSettingsExportTests {
       harness.model.trustsSharedSettings(of: harness.project)
     )
     let text = try String(
-      contentsOf: SharedProjectSettings.file(in: harness.project.path),
+      contentsOf: SharedProjectSettings.file(in: harness.project.folder),
       encoding: .utf8,
     )
     #expect(text.hasPrefix("{\n  \"branchPrefix\""), "sorted and indented for a diff")
@@ -101,7 +101,7 @@ struct AppModelSharedSettingsExportTests {
 
     await harness.model.exportSharedSettings(for: harness.project)
 
-    let written = try #require(try SharedProjectSettings.load(from: harness.project.path))
+    let written = try #require(try SharedProjectSettings.load(from: harness.project.folder))
     #expect(written.branchPrefix == "mine/", "what the user did set is exported")
     #expect(written.postCreateHook == "npm ci", "what they refused is still the file's")
     let project = harness.project
@@ -131,7 +131,7 @@ struct AppModelSharedSettingsExportTests {
 
     await harness.model.exportSharedSettings(for: harness.project)
 
-    let written = try #require(try SharedProjectSettings.load(from: harness.project.path))
+    let written = try #require(try SharedProjectSettings.load(from: harness.project.folder))
     #expect(written.branchPrefix == "mine/", "what the user did set is exported")
     #expect(written.worktreeDirectory == ".trees")
     #expect(written.linkedPaths == "node_modules")
@@ -169,7 +169,7 @@ struct AppModelSharedSettingsExportTests {
 
     await harness.model.exportSharedSettings(for: harness.project)
 
-    let written = try #require(try SharedProjectSettings.load(from: harness.project.path))
+    let written = try #require(try SharedProjectSettings.load(from: harness.project.folder))
     #expect(written.linkedPaths == "node_modules\n../shared-cache")
     #expect(harness.model.effectiveSettings(for: harness.project).linkedPaths == "node_modules")
   }
@@ -201,7 +201,7 @@ struct AppModelSharedSettingsExportTests {
 
     await harness.model.exportSharedSettings(for: harness.project)
 
-    let written = try #require(try SharedProjectSettings.load(from: harness.project.path))
+    let written = try #require(try SharedProjectSettings.load(from: harness.project.folder))
     #expect(written.postCreateHook == "make setup")
     #expect(
       harness.model.trustsSharedSettings(of: harness.project)

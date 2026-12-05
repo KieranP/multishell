@@ -29,7 +29,7 @@ struct AppModelAllChangesReadsTests {
     try await TestRepository.commit(
       "work",
       files: ["work.txt": "one\ntwo\n"],
-      in: feature.path,
+      in: feature.folder,
       using: harness.git,
     )
 

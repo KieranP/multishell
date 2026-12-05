@@ -8,7 +8,7 @@ extension WorkspaceStoreTests {
     let (store, main, other) = twoWorktreeStore()
     let second = store.addProject(at: URL(fileURLWithPath: "/repos/second"))
     let secondMain = Worktree(
-      path: second.path,
+      folder: second.folder,
       projectID: second.id,
       head: "c",
       branch: "main",
@@ -24,9 +24,9 @@ extension WorkspaceStoreTests {
   @Test func aBareRepositoryTakesNoBlock() {
     let store = WorkspaceStore()
     let project = store.addProject(at: URL(fileURLWithPath: "/repos/bare.git"))
-    let bare = Worktree(path: project.path, projectID: project.id, head: "", isBare: true)
+    let bare = Worktree(folder: project.folder, projectID: project.id, head: "", isBare: true)
     let linked = Worktree(
-      path: URL(fileURLWithPath: "/repos/feat"),
+      folder: URL(fileURLWithPath: "/repos/feat"),
       projectID: project.id,
       head: "a",
       branch: "feat",
@@ -41,7 +41,7 @@ extension WorkspaceStoreTests {
     let (store, main, other) = twoWorktreeStore()
     store.replaceWorktrees([other], forProject: main.projectID)
     let next = Worktree(
-      path: URL(fileURLWithPath: "/repos/demo-c"),
+      folder: URL(fileURLWithPath: "/repos/demo-c"),
       projectID: main.projectID,
       head: "c",
       branch: "c",
@@ -55,7 +55,7 @@ extension WorkspaceStoreTests {
   @Test func aWorktreeKeptForItsRemovalKeepsItsBlockUntilARefreshDropsIt() {
     let (store, main, other) = twoWorktreeStore()
     let next = Worktree(
-      path: URL(fileURLWithPath: "/repos/demo-c"),
+      folder: URL(fileURLWithPath: "/repos/demo-c"),
       projectID: main.projectID,
       head: "c",
       branch: "c",
@@ -85,7 +85,7 @@ extension WorkspaceStoreTests {
     store.replaceWorktrees([main], forProject: main.projectID, keeping: [other.id])
     store.replaceWorktrees([main, other], forProject: main.projectID, keeping: [other.id])
     let next = Worktree(
-      path: URL(fileURLWithPath: "/repos/demo-c"),
+      folder: URL(fileURLWithPath: "/repos/demo-c"),
       projectID: main.projectID,
       head: "c",
       branch: "c",
@@ -102,7 +102,7 @@ extension WorkspaceStoreTests {
     store.replaceWorktrees([main, other], forProject: main.projectID, keeping: [other.id])
     store.replaceWorktrees([main, other], forProject: main.projectID)
     let next = Worktree(
-      path: URL(fileURLWithPath: "/repos/demo-c"),
+      folder: URL(fileURLWithPath: "/repos/demo-c"),
       projectID: main.projectID,
       head: "c",
       branch: "c",
@@ -117,7 +117,7 @@ extension WorkspaceStoreTests {
     let (store, project, worktree) = demoStore()
     store.removeProject(project.id)
     let again = store.addProject(at: URL(fileURLWithPath: "/repos/again"))
-    let main = Worktree(path: again.path, projectID: again.id, head: "a", isPrimary: true)
+    let main = Worktree(folder: again.folder, projectID: again.id, head: "a", isPrimary: true)
     store.replaceWorktrees([main], forProject: again.id)
 
     #expect(store.workspace.port(of: worktree.id) == nil)
@@ -129,8 +129,13 @@ extension WorkspaceStoreTests {
     store.setPortBlockStart(65_526)
     let first = store.addProject(at: URL(fileURLWithPath: "/repos/first"))
     let second = store.addProject(at: URL(fileURLWithPath: "/repos/second"))
-    let firstMain = Worktree(path: first.path, projectID: first.id, head: "a", isPrimary: true)
-    let secondMain = Worktree(path: second.path, projectID: second.id, head: "b", isPrimary: true)
+    let firstMain = Worktree(folder: first.folder, projectID: first.id, head: "a", isPrimary: true)
+    let secondMain = Worktree(
+      folder: second.folder,
+      projectID: second.id,
+      head: "b",
+      isPrimary: true,
+    )
     store.replaceWorktrees([firstMain], forProject: first.id)
     store.replaceWorktrees([secondMain], forProject: second.id)
     #expect(store.workspace.port(of: secondMain.id) == nil)
@@ -155,7 +160,7 @@ extension WorkspaceStoreTests {
     let project = store.addProject(at: URL(fileURLWithPath: "/repos/demo"))
     let worktrees = ["a", "b", "c"].map { name in
       Worktree(
-        path: URL(fileURLWithPath: "/repos/\(name)"),
+        folder: URL(fileURLWithPath: "/repos/\(name)"),
         projectID: project.id,
         head: name,
         branch: name,
@@ -192,7 +197,7 @@ extension WorkspaceStoreTests {
     let store = WorkspaceStore()
     store.setPortBlockStart(65_530)
     let project = store.addProject(at: URL(fileURLWithPath: "/repos/demo"))
-    let main = Worktree(path: project.path, projectID: project.id, head: "a", isPrimary: true)
+    let main = Worktree(folder: project.folder, projectID: project.id, head: "a", isPrimary: true)
     store.replaceWorktrees([main], forProject: project.id)
     #expect(store.workspace.port(of: main.id) == nil)
 

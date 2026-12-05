@@ -95,11 +95,13 @@ rather than the tab.
 
 A file of yours is merged into, with a `.before-multishell` copy kept the first
 time and Remove taking out only our own entries; in Antigravity's, ours is the
-set named `multishell`. One holding comments or a trailing comma, as Gemini's
-may, is refused rather than rewritten; add the entries by hand. A file of ours
-alone is written whole and deleted again. Where either holds hooks an older
-build wrote, Settings > Agents > Agent hooks offers Update, which puts this
-build's in their place. Nothing rewrites them unasked.
+set named `multishell`. Where your login shell sets `CLAUDE_CONFIG_DIR`, Claude
+Code's file is `settings.json` in that folder; where it sets `GEMINI_CLI_HOME`,
+Gemini CLI's is `.gemini/settings.json` under that folder. One holding comments
+or a trailing comma, as Gemini's may, is refused rather than rewritten; add the
+entries by hand. A file of ours alone is written whole and deleted again. Where
+either holds hooks an older build wrote, Settings > Agents > Agent hooks offers
+Update, which puts this build's in their place. Nothing rewrites them unasked.
 
 An agent is listed once its executable is on the login shell's PATH, and a saved
 tab resumes it, or runs the custom line again. Typing an agent at a supported

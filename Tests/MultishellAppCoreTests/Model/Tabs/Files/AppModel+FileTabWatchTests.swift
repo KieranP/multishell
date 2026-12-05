@@ -12,7 +12,7 @@ struct AppModelFileTabWatchTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
-    let folder = main.path.appending(path: "vendor/lib")
+    let folder = main.folder.appending(path: "vendor/lib")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try "notes\n".write(to: folder.appending(path: "notes.txt"), atomically: true, encoding: .utf8)
     let (tab, _) = try harness.openFileTab("vendor/lib/notes.txt")
@@ -23,7 +23,7 @@ struct AppModelFileTabWatchTests {
       try await harness.model.coordinator?.git.commonGitDirectory(harness.project)
     )
     let targets = FileChangeTargets(
-      changed: [main.path.appending(path: "vendor/lib/.git/index")],
+      changed: [main.folder.appending(path: "vendor/lib/.git/index")],
       projects: [harness.project],
       gitDirectories: [harness.project.id: common],
       worktrees: harness.model.workspace.worktrees,
@@ -39,16 +39,16 @@ struct AppModelFileTabWatchTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
-    let folder = main.path.appending(path: "docs/a")
+    let folder = main.folder.appending(path: "docs/a")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try "notes\n".write(to: folder.appending(path: "notes.txt"), atomically: true, encoding: .utf8)
     let (tab, _) = try harness.openFileTab("docs/a/notes.txt")
     try await waitUntil { harness.model.fileTabReadings[tab.id] != nil }
     harness.model.newShellTab()
 
-    try FileManager.default.moveItem(at: folder, to: main.path.appending(path: "docs/b"))
+    try FileManager.default.moveItem(at: folder, to: main.folder.appending(path: "docs/b"))
     harness.model.noteFileTabChanges(
-      harness.model.fileChangeTargets([main.path.appending(path: "docs")])
+      harness.model.fileChangeTargets([main.folder.appending(path: "docs")])
     )
 
     try await waitUntil { harness.model.isFileGone(of: tab.id) }

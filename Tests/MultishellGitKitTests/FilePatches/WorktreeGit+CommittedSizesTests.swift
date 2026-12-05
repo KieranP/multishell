@@ -15,7 +15,7 @@ struct WorktreeGitCommittedSizesTests {
 
     let sizes = await fixture.git.committedSizes(
       of: ["a.txt", "docs/b c.txt", "new.txt"],
-      in: fixture.project.path,
+      in: fixture.project.folder,
       at: "HEAD",
     )
 

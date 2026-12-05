@@ -12,15 +12,6 @@ struct GitRunner: Sendable {
     "status.showUntrackedFiles": "normal",
   ]
 
-  /// `git rev-parse --local-env-vars`: one exported in the user's rc would point
-  /// every read at that repository, index or object store.
-  private static let repositoryLocatingVariables: Set<String> = [
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_CONFIG", "GIT_CONFIG_COUNT",
-    "GIT_CONFIG_PARAMETERS", "GIT_DIR", "GIT_GRAFT_FILE", "GIT_IMPLICIT_WORK_TREE",
-    "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX",
-    "GIT_REPLACE_REF_BASE", "GIT_SHALLOW_FILE", "GIT_WORK_TREE",
-  ]
-
   private let executable: URL
   private let processRunner = ProcessRunner()
   private let configuration: [String: String]
@@ -68,7 +59,7 @@ struct GitRunner: Sendable {
 
   /// Neither a repository-locating variable nor the locale, as alerts match git's English.
   private static func isInheritable(_ name: String) -> Bool {
-    !repositoryLocatingVariables.contains(name) && name != "LANG" && name != "LANGUAGE"
+    !RepositoryLocatingVariables.names.contains(name) && name != "LANG" && name != "LANGUAGE"
       && !name.hasPrefix("LC_")
   }
 

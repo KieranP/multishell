@@ -54,9 +54,10 @@ extension Helper {
   ]
 
   private static let environmentNotes = """
-    A custom agent command or an agent's flags get only the variables their
-    placeholders read: {{branch}} reads MULTISHELL_BRANCH, {{worktree}}
-    MULTISHELL_WORKTREE_NAME, and so on, with {{task}} in MULTISHELL_TASK.
+    A custom agent command gets only the variables its placeholders read:
+    {{branch}} reads MULTISHELL_BRANCH, {{worktree}} MULTISHELL_WORKTREE_NAME,
+    and so on, with {{task}} in MULTISHELL_TASK. An agent's flags get no
+    variables: each placeholder's value goes into the argument it was typed in.
 
     The worktree's id, path and port are what they were when the shell
     started: a tab moved to another worktree keeps the old ones until its

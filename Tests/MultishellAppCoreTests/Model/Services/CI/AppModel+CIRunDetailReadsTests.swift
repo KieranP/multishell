@@ -123,11 +123,15 @@ struct AppModelCIRunDetailReadsTests {
     defer { harness.tearDown() }
     let (_, provider) = harness.connectServices()
     try harness.writeCIConfiguration()
+    try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    let running = CIRun.sample(id: "r1", branch: "feat", status: .running)
+    try await harness.pushToGitHubOrigin(feat)
+    provider.answer(recent: [.sample(id: "r1", branch: "feat", status: .running)], workflows: [])
+    await harness.model.refreshBranchScan(of: harness.project)
+    await harness.model.refreshServices(ofProject: harness.project.id)
 
-    await harness.model.readCIRunDetails(of: running, for: feat)
-    await harness.model.readCIRunDetails(of: running, for: feat)
+    try await Self.readShownRunDetails(of: feat, in: harness)
+    try await Self.readShownRunDetails(of: feat, in: harness)
 
     #expect(provider.calls.filter { $0.hasPrefix("workflows") } == ["workflows r1"])
   }

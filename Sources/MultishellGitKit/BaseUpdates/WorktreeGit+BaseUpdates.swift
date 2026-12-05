@@ -17,12 +17,12 @@ extension WorktreeGit {
   /// fetch for a local base. Throws `BaseRemoteMissing` where no listed remote holds it.
   public func fetch(_ base: DefaultBranch, in worktree: Worktree) async throws {
     guard base.isRemoteTracking else { return }
-    guard let remote = try await remote(holding: base, in: worktree.path) else {
+    guard let remote = try await remote(holding: base, in: worktree.folder) else {
       throw BaseRemoteMissing(base: base.shortName)
     }
     _ = try await runner.run(
       ["fetch", "--prune", "--quiet", Self.endOfOptions, remote],
-      in: worktree.path,
+      in: worktree.folder,
       environment: Self.networkEnvironment,
       timeout: Self.fetchTimeout,
     )
@@ -37,20 +37,20 @@ extension WorktreeGit {
   ) async throws -> BaseUpdateOutcome {
     let startingPoint = await runner.output(
       ["rev-parse", "HEAD", base.fullName],
-      in: worktree.path,
+      in: worktree.folder,
     )?
     .gitLines
     do {
       _ = try await runner.run(
         method.arguments(onto: base, from: worktree.name),
-        in: worktree.path,
+        in: worktree.folder,
         environment: Self.writeEnvironment,
       )
       return .updated
     } catch let failure as ProcessFailure {
       // Another's stop, even of this kind begun just before, is not this update's to report.
-      guard await unfinishedUpdate(in: worktree.path) == method,
-        await isStop(by: method, from: startingPoint, in: worktree.path)
+      guard await unfinishedUpdate(in: worktree.folder) == method,
+        await isStop(by: method, from: startingPoint, in: worktree.folder)
       else { throw Self.lockedOr(failure) }
       // Begun, a lock met partway or a hook rejecting the merge commit leaves nothing
       // unmerged: git's own words, as no retry can start it afresh.
@@ -63,7 +63,7 @@ extension WorktreeGit {
   /// `git merge --abort` or `git rebase --abort`: the branch back where it was.
   public func abortUpdate(_ worktree: Worktree, method: UpdateMethod) async throws {
     do {
-      _ = try await runner.run(method.abortArguments, in: worktree.path)
+      _ = try await runner.run(method.abortArguments, in: worktree.folder)
     } catch let failure as ProcessFailure {
       throw Self.lockedOr(failure)
     }
@@ -137,7 +137,7 @@ extension WorktreeGit {
   /// Each path git left unmerged, once: `ls-files` writes no index, as a
   /// `diff` refreshing stat data would.
   public func conflictedPaths(in worktree: Worktree) async throws -> [String] {
-    let output = try await runner.run(["ls-files", "--unmerged", "-z"], in: worktree.path)
+    let output = try await runner.run(["ls-files", "--unmerged", "-z"], in: worktree.folder)
     return UnmergedPathParser.parse(output)
   }
 
@@ -146,7 +146,7 @@ extension WorktreeGit {
   public func uncommittedChanges(in worktree: Worktree) async throws -> [String] {
     let output = try await runner.run(
       ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames"],
-      in: worktree.path,
+      in: worktree.folder,
     )
     return WorktreeStatusParser.parse(output).entries.map(\.uncommittedLine)
   }
@@ -155,24 +155,20 @@ extension WorktreeGit {
   /// rewrites. A failed read counts as pushed: asking costs a click, a rewrite unasked more.
   public func isPushed(_ worktree: Worktree) async -> Bool {
     guard let branch = worktree.branch else { return false }
-    guard let names = await runner.output(["remote"], in: worktree.path)?.gitLines else {
-      return true
-    }
+    guard let names = await remoteNames(in: worktree.folder) else { return true }
     // Named in full per remote, as a name may hold a slash; git also lists what is below each.
     let candidates = names.map { RefName.remote("\($0)/\(branch)") }
     guard !candidates.isEmpty else { return false }
     let refs = await runner.output(
       ["for-each-ref", "--format=%(refname)"] + candidates,
-      in: worktree.path,
+      in: worktree.folder,
     )
     return refs.map { !Set($0.gitLines).isDisjoint(with: candidates) } ?? true
   }
 
-  /// The remote the base is a copy of, by the names git lists: one may hold a slash,
-  /// so the ref alone cannot say where the name ends. `nil` where none does.
+  /// The remote the base is a copy of, by the names git lists; `nil` where none is.
   private func remote(holding base: DefaultBranch, in checkout: URL) async throws -> String? {
     let names = try await runner.run(["remote"], in: checkout).gitLines
-    return names.filter { base.fullName.hasPrefix(RefName.remotePrefix + $0 + "/") }
-      .max { $0.count < $1.count }
+    return RefName.remote(holding: base.fullName, among: names)
   }
 }

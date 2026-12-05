@@ -207,7 +207,7 @@ struct AppModelControlReviewTests {
 
   @Test func aCommentOnALinkGoesOnTheFileItLinksTo() async throws {
     let (harness, _) = try Self.harnessWithFileRead()
-    let worktree = harness.main.path
+    let worktree = harness.main.folder
     try "x\n".write(to: worktree.appending(path: "a.swift"), atomically: true, encoding: .utf8)
     try FileManager.default.createSymbolicLink(
       atPath: worktree.appending(path: "link.swift").path,
@@ -353,7 +353,7 @@ struct AppModelControlReviewTests {
     defer { harness.tearDown() }
     let (tab, main) = try harness.openFileTab()
     _ = try await harness.rowsArrive(in: tab.id)
-    try Data([0, 1, 2, 0, 255, 0]).write(to: main.path.appending(path: "README.md"))
+    try Data([0, 1, 2, 0, 255, 0]).write(to: main.folder.appending(path: "README.md"))
 
     let reply = await harness.model.answer(
       .addReviewComment(

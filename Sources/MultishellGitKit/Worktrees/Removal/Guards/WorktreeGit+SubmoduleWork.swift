@@ -23,11 +23,26 @@ extension WorktreeGit {
     )
     guard status.isEmpty else { return true }
     let unpushed = try await runner.run(
-      ["rev-list", "--count", "--all", "--not", "--remotes", "--"],
+      ["rev-list", "--count", "--all", "--not", "--remotes"]
+        + (try await shallowRoots(of: submodule)) + ["--"],
       in: submodule,
     )
     guard RevListCountParser.parse(unpushed) == 0 else { return true }
     return try await submodulesHoldWork(in: submodule)
+  }
+
+  /// A shallow clone's cut-off commits, fetched from the remote though no remote
+  /// ref reaches them: a submodule pinned behind its remote's tip is one.
+  private func shallowRoots(of repository: URL) async throws -> [String] {
+    let path = try await runner.run(
+      ["rev-parse", "--path-format=absolute", "--git-path", "shallow"],
+      in: repository,
+    )
+    .trimmingCharacters(in: .newlines)
+    return await runOnDispatch {
+      let listed = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+      return listed.split(whereSeparator: \.isNewline).map(String.init)
+    }
   }
 
   /// Populated as git judges it: a `.git` in the submodule's folder.

@@ -52,7 +52,7 @@ public enum HookVariable: CaseIterable, Sendable {
     for variable in allCases {
       environment[variable.name] =
         switch variable {
-        case .projectPath: project.path.path
+        case .projectPath: project.folder.path
         case .projectName: project.name
         case .worktreePath: worktreePath.path
         case .branch: branch

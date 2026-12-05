@@ -24,7 +24,9 @@ extension AppModel {
           noteAllChangesTabChanged(tab.id, staleness: .paths(inRepositories))
         }
         let touched = changed.isEmpty ? [] : reading.filesTouched(by: changed)
-        if !touched.isEmpty { checkAllChangesSignatures(of: touched, in: tab, at: worktree.path) }
+        if !touched.isEmpty {
+          checkAllChangesSignatures(of: touched, in: tab, at: worktree.folder)
+        }
       }
       if !changed.isEmpty, allChangesReadLog.isReading(tab.id) {
         noteChangesDuringRead(changed, in: tab)

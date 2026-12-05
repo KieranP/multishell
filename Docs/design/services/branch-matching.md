@@ -103,7 +103,9 @@ upstream, and a merged pull request as proof the branch landed.
   Fetch schedules a read of its own.
 - **A branch scan overtaken by a newer one still writes its tips and dates.**
   Unproven: the two would have to land out of order, and the next scan rewrites
-  both; `recordUpstreams` already refuses the older scan's upstreams.
+  both; `recordUpstreams` already refuses the older scan's upstreams. One begun
+  under an override since changed writes no base and drops no badge: the
+  change's own scan can land first, which a test holds it to.
 - **A scan's branch tips are kept twice**, in `BranchScan.branchTips` and in
   `MergeInputs`, the merge reader's own contract; both come from one
   `localBranchesByName` call.

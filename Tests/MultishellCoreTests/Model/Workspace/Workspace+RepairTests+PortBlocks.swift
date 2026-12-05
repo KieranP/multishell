@@ -6,7 +6,7 @@ import Testing
 extension WorkspaceRepairTests {
   @Test func aStateFileFromBeforePortBlocksGivesEachWorktreeOneOnLoad() throws {
     let other = Worktree(
-      path: URL(fileURLWithPath: "/repos/demo-b"),
+      folder: URL(fileURLWithPath: "/repos/demo-b"),
       projectID: project.id,
       head: "b",
       branch: "b",
@@ -31,7 +31,7 @@ extension WorkspaceRepairTests {
 
   @Test func aBlockForAMissingWorktreeGoesAndAShareOrNegativeIsGivenAgain() {
     let other = Worktree(
-      path: URL(fileURLWithPath: "/repos/demo-b"),
+      folder: URL(fileURLWithPath: "/repos/demo-b"),
       projectID: project.id,
       head: "b",
       branch: "b",
@@ -53,13 +53,13 @@ extension WorkspaceRepairTests {
   }
 
   @Test func aPathTwoProjectsListTakesOneBlockAndIsListedOnceWithoutAPort() {
-    let copy = Project(path: URL(fileURLWithPath: "/repos/copy"))
+    let copy = Project(folder: URL(fileURLWithPath: "/repos/copy"))
     let path = URL(fileURLWithPath: "/repos/demo-b")
-    let shared = Worktree(path: path, projectID: project.id, head: "b", branch: "b")
+    let shared = Worktree(folder: path, projectID: project.id, head: "b", branch: "b")
     var workspace = Workspace()
     workspace.projects = [project, copy]
     workspace.worktrees = [
-      shared, Worktree(path: path, projectID: copy.id, head: "b", branch: "b"),
+      shared, Worktree(folder: path, projectID: copy.id, head: "b", branch: "b"),
     ]
 
     #expect(workspace.worktreesWithoutPorts.map(\.id) == [shared.id])
@@ -70,9 +70,9 @@ extension WorkspaceRepairTests {
   }
 
   @Test func aBareRepositorysBlockDoesNotCostAWorktreeSharingItsIndex() {
-    let bare = Worktree(path: project.path, projectID: project.id, head: "", isBare: true)
+    let bare = Worktree(folder: project.folder, projectID: project.id, head: "", isBare: true)
     let linked = Worktree(
-      path: URL(fileURLWithPath: "/repos/demo-b"),
+      folder: URL(fileURLWithPath: "/repos/demo-b"),
       projectID: project.id,
       head: "b",
       branch: "b",

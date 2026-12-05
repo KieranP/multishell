@@ -50,18 +50,18 @@ struct ShellLineTests {
   func theEditorsPathArrivesAsTextWhereverItIsWritten(shell: String) async throws {
     let directory = try Scratch.directory("custom-editor")
     defer { Scratch.remove(directory) }
-    let path = URL(fileURLWithPath: "/w/feat$(date>ran) 'x\"")
+    let folder = URL(fileURLWithPath: "/w/feat$(date>ran) 'x\"")
     let expectations = [
-      "printf '%s|' {path}": "\(path.path)|",
-      "printf '%s|' \"{path}\"": "\(path.path)|",
-      "printf '%s|' '{path}'": "\(path.path)|",
-      "printf '%s|'": "\(path.path)|",
+      "printf '%s|' {path}": "\(folder.path)|",
+      "printf '%s|' \"{path}\"": "\(folder.path)|",
+      "printf '%s|' '{path}'": "\(folder.path)|",
+      "printf '%s|'": "\(folder.path)|",
     ]
     for (template, expected) in expectations {
       let line = try #require(
         EditorCatalogue.customCommandLine(
           template,
-          target: .worktree(path),
+          target: .worktree(folder),
           forShellNamed: shell.executableName,
         )
       )

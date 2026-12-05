@@ -9,6 +9,50 @@ import Testing
 extension WorktreeCoordinatorRemovalTests {
   private static let allowingFile = ["-c", "protocol.file.allow=always"]
 
+  @Test func aWorktreeWhoseShallowSubmoduleIsPinnedBehindItsRemoteIsRemoved() async throws {
+    let fixture = try await RepositoryFixture.make()
+    defer { fixture.tearDown() }
+    let upstream = fixture.root.appendingPathComponent("upstream", isDirectory: true)
+    try await TestRepository.initialise(at: upstream, withFirstCommit: true)
+    let pinned = try await fixture.runner.run(["rev-parse", "HEAD"], in: upstream)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    try await TestRepository.commit(
+      Data("later\n".utf8),
+      as: "later.txt",
+      in: upstream,
+      using: fixture.runner,
+    )
+    _ = try await fixture.runner.run(
+      Self.allowingFile + ["submodule", "add", "-q", "file://" + upstream.path, "sub"],
+      in: fixture.project.folder,
+    )
+    let sub = fixture.project.folder.appendingPathComponent("sub", isDirectory: true)
+    _ = try await fixture.runner.run(["checkout", "-q", pinned], in: sub)
+    _ = try await fixture.runner.run(["add", "sub"], in: fixture.project.folder)
+    _ = try await fixture.runner.run(
+      ["commit", "-q", "-m", "pin sub"],
+      in: fixture.project.folder,
+    )
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
+      branch: "feature",
+      in: fixture.project,
+      settings: fixture.worktreeSettings,
+    )
+    _ = try await fixture.runner.run(
+      Self.allowingFile + ["submodule", "update", "--init", "--depth", "1", "-q"],
+      in: checkout,
+    )
+
+    try await fixture.coordinator.remove(
+      try await fixture.worktree(onBranch: "feature"),
+      in: fixture.project,
+      trash: { url in try FileManager.default.removeItem(at: url) },
+      port: nil,
+    )
+
+    #expect(!FileManager.default.fileExists(atPath: checkout.path))
+  }
+
   @Test func aWorktreeHoldingAnotherWorktreeIsRefusedAndBothStay() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
@@ -51,7 +95,7 @@ extension WorktreeCoordinatorRemovalTests {
 
     try await fixture.coordinator.removeUnlinking(held.worktree, in: fixture.project)
 
-    #expect(!FileManager.default.fileExists(atPath: held.path.path))
+    #expect(!FileManager.default.fileExists(atPath: held.folder.path))
     #expect(try await fixture.git.list(fixture.project).count == 1)
   }
 
@@ -149,10 +193,10 @@ extension WorktreeCoordinatorRemovalTests {
       in: held.checkout,
       using: fixture.runner,
     )
-    let (worktree, path) = (held.worktree, held.path)
+    let (worktree, folder) = (held.worktree, held.folder)
     let away = try Scratch.directory("unmounted").appendingPathComponent("feature")
     defer { Scratch.remove(away.deletingLastPathComponent()) }
-    try FileManager.default.moveItem(at: path, to: away)
+    try FileManager.default.moveItem(at: folder, to: away)
     project.settings = ProjectSettings(
       preDeleteHook: "mv '\(away.path)' \"$MULTISHELL_WORKTREE_PATH\""
     )
@@ -166,7 +210,7 @@ extension WorktreeCoordinatorRemovalTests {
       )
     }
 
-    #expect(FileManager.default.fileExists(atPath: path.appendingPathComponent("sub/.git").path))
+    #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("sub/.git").path))
     #expect(try await fixture.git.list(fixture.project).count == 2)
   }
 
@@ -175,7 +219,7 @@ extension WorktreeCoordinatorRemovalTests {
     defer { fixture.tearDown() }
     let held = try await worktreeWithInitialisedSubmodule(at: "sub", in: fixture)
     try await stashAChange(in: held.checkout, with: fixture)
-    _ = try await fixture.runner.run(["submodule", "deinit", "-q", "--all"], in: held.path)
+    _ = try await fixture.runner.run(["submodule", "deinit", "-q", "--all"], in: held.folder)
 
     try await fixture.coordinator.removeUnlinking(held.worktree, in: fixture.project)
 
@@ -186,7 +230,7 @@ extension WorktreeCoordinatorRemovalTests {
     at submodule: String,
     in fixture: RepositoryFixture,
     from upstream: URL? = nil,
-  ) async throws -> (worktree: Worktree, path: URL, checkout: URL) {
+  ) async throws -> (worktree: Worktree, folder: URL, checkout: URL) {
     let source: URL
     if let upstream {
       source = upstream
@@ -196,9 +240,12 @@ extension WorktreeCoordinatorRemovalTests {
     }
     _ = try await fixture.runner.run(
       Self.allowingFile + ["submodule", "add", "-q", source.path, submodule],
-      in: fixture.project.path,
+      in: fixture.project.folder,
     )
-    _ = try await fixture.runner.run(["commit", "-q", "-m", "add sub"], in: fixture.project.path)
+    _ = try await fixture.runner.run(
+      ["commit", "-q", "-m", "add sub"],
+      in: fixture.project.folder,
+    )
     let path = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "feature",
       in: fixture.project,

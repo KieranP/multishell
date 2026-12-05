@@ -12,7 +12,7 @@ public final class ProcessStopper: Sendable {
   }
 
   /// SIGKILL follows for a child that ignores or traps SIGHUP.
-  static let defaultKillGrace: TimeInterval = 3
+  private static let defaultKillGrace: TimeInterval = 3
 
   private let killGrace: TimeInterval
   private let state = Mutex(State())

@@ -95,13 +95,13 @@ struct MacPlatformMenuShortcutsTests {
     )
     let menu = bar(holding: [])
     let terminal = try #require(menu.items.first?.submenu)
-    let submenu = NSMenuItem(
+    let actionsItem = NSMenuItem(
       title: MultishellAppUI.t("menu.actions"),
       action: nil,
       keyEquivalent: "",
     )
-    submenu.submenu = actions
-    terminal.addItem(submenu)
+    actionsItem.submenu = actions
+    terminal.addItem(actionsItem)
 
     MacPlatform.setMenuShortcuts([Self.nextTabDefault], in: menu)
 

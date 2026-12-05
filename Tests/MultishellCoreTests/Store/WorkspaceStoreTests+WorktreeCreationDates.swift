@@ -10,7 +10,7 @@ extension WorkspaceStoreTests {
 
   private func worktree(dated: Date?) -> Worktree {
     Worktree(
-      path: URL(fileURLWithPath: "/repos/demo"),
+      folder: URL(fileURLWithPath: "/repos/demo"),
       projectID: "/repos/demo",
       head: "abc1234",
       branch: "main",

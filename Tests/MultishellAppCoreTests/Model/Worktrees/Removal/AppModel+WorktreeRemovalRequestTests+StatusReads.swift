@@ -118,7 +118,7 @@ extension AppModelWorktreeRemovalRequestTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let doomed = try await harness.createWorktree(onBranch: "doomed")
-    let folder = doomed.path.appending(path: "new", directoryHint: .isDirectory)
+    let folder = doomed.folder.appending(path: "new", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     for name in ["a", "b", "c"] {
       try "x\n".write(to: folder.appending(path: name), atomically: true, encoding: .utf8)

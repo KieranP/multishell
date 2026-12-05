@@ -24,7 +24,7 @@ struct WorktreePlaceholderTests {
 
   @Test func aDetachedWorktreeFallsBackToItsShortSHA() {
     let detached = Worktree(
-      path: URL(fileURLWithPath: "/w"),
+      folder: URL(fileURLWithPath: "/w"),
       projectID: project.id,
       head: "abc1234def",
     )

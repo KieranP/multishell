@@ -139,7 +139,7 @@ struct AppModelWorktreeListRefreshTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let project = harness.project
-    try FileManager.default.removeItem(at: project.path.appendingPathComponent(".git"))
+    try FileManager.default.removeItem(at: project.folder.appendingPathComponent(".git"))
     await harness.model.refreshWorktrees(of: project)
     #expect(harness.model.missingProjects == [project.id])
 
@@ -148,7 +148,7 @@ struct AppModelWorktreeListRefreshTests {
 
     #expect(harness.model.missingProjects.isEmpty)
 
-    await harness.model.addProject(at: project.path)
+    await harness.model.addProject(at: project.folder)
     #expect(harness.model.presentedError != nil, "still unreadable, and said so again")
   }
 
@@ -156,7 +156,7 @@ struct AppModelWorktreeListRefreshTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let project = harness.project
-    try FileManager.default.removeItem(at: project.path.appendingPathComponent(".git"))
+    try FileManager.default.removeItem(at: project.folder.appendingPathComponent(".git"))
 
     await harness.model.refreshWorktrees(of: project)
     let first = try #require(harness.model.presentedError)
@@ -198,7 +198,7 @@ struct AppModelWorktreeListRefreshTests {
   @Test func aTickWithUnchangedRecordsSpawnsNoGitAndAChangedHEADDoes() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
-    let repository = harness.project.path.path
+    let repository = harness.project.folder.path
     let counting = try harness.modelOnFakeGit(
       """
       case "$1 $2" in
@@ -220,7 +220,7 @@ struct AppModelWorktreeListRefreshTests {
       "the common dir is cached",
     )
 
-    _ = try await harness.git.run(["checkout", "-q", "-b", "moved"], in: harness.project.path)
+    _ = try await harness.git.run(["checkout", "-q", "-b", "moved"], in: harness.project.folder)
     await counting.refreshProjectsIfChanged()
     #expect(listings() == 2, "HEAD changed, so git was asked again")
   }
@@ -229,7 +229,7 @@ struct AppModelWorktreeListRefreshTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let project = harness.project
-    try FileManager.default.removeItem(at: project.path.appendingPathComponent(".git"))
+    try FileManager.default.removeItem(at: project.folder.appendingPathComponent(".git"))
     await harness.model.refreshWorktrees(of: project)
     #expect(harness.model.presentedError != nil)
     harness.model.presentedError = nil
@@ -247,7 +247,7 @@ struct AppModelWorktreeListRefreshTests {
     defer { harness.tearDown() }
     let project = harness.project
     harness.model.select(harness.worktree(onBranch: "main")!)
-    try FileManager.default.removeItem(at: project.path)
+    try FileManager.default.removeItem(at: project.folder)
 
     await harness.model.refreshWorktrees(of: project)
 
@@ -267,7 +267,7 @@ struct AppModelWorktreeListRefreshTests {
     try await TestRepository.addWorktree(
       onNewBranch: "quiet",
       at: harness.root.appendingPathComponent("quiet"),
-      in: other.path,
+      in: other.folder,
       using: harness.git,
     )
     harness.watcher.watched = []
@@ -292,11 +292,11 @@ struct AppModelWorktreeListRefreshTests {
     defer { harness.tearDown() }
     let project = harness.project
     let away = harness.root.appendingPathComponent("away", isDirectory: true)
-    try FileManager.default.moveItem(at: project.path, to: away)
+    try FileManager.default.moveItem(at: project.folder, to: away)
     await harness.model.pollRound()
     #expect(harness.model.missingProjects == [project.id])
 
-    try FileManager.default.moveItem(at: away, to: project.path)
+    try FileManager.default.moveItem(at: away, to: project.folder)
     await harness.model.pollRound()
 
     #expect(harness.model.missingProjects.isEmpty)

@@ -13,7 +13,7 @@ struct WorktreeGitTests {
     let empty = try Scratch.directory("empty")
     defer { Scratch.remove(empty) }
 
-    #expect(await fixture.git.isRepository(fixture.project.path))
+    #expect(await fixture.git.isRepository(fixture.project.folder))
     #expect(await fixture.git.isRepository(fixture.root) == false)
     #expect(await WorktreeGit(runner: try GitRunner()).isRepository(empty) == false)
   }
@@ -38,7 +38,7 @@ struct WorktreeGitTests {
   @Test func aNestedRepositoryWhoseNameEndsInASpaceIsItsOwnTop() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let nested = fixture.project.path.appendingPathComponent("lib ")
+    let nested = fixture.project.folder.appendingPathComponent("lib ")
     try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
     _ = try await fixture.runner.run(["init", "-q"], in: nested)
 

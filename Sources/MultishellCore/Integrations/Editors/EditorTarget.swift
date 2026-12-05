@@ -6,7 +6,7 @@ public enum EditorTarget: Sendable {
   case file(URL)
   case worktree(URL)
 
-  public var path: URL {
+  public var url: URL {
     switch self {
     case .file(let url), .worktree(let url): url
     }

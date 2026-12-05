@@ -47,6 +47,13 @@ struct SvelteGrammarInputTests {
     #expect(SvelteGrammarInput.text(from: "{`${a \\}`}<p>></p>") == "{`${a \\}`}<p>></p>")
   }
 
+  @Test func twoThousandNestedTemplatesAreReadWithoutOverflowingTheStack() {
+    let nested = String(repeating: "`${", count: 2_000) + String(repeating: "}`", count: 2_000)
+    let text = "{\(nested)}<p>></p>"
+
+    #expect(SvelteGrammarInput.text(from: text).hasSuffix("<p> </p>"))
+  }
+
   @Test func anUppercaseScriptIsAComponentWhoseBodyIsMarkup() {
     #expect(SvelteGrammarInput.text(from: "<SCRIPT>a > b</SCRIPT>") == "<SCRIPT>a   b</SCRIPT>")
   }

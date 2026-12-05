@@ -9,7 +9,7 @@ struct WorktreeGitIgnoredPathsTests {
   @Test func gitNamesTheIgnoredDirectoriesButNotOneHoldingATrackedFile() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     try fixture.write("node_modules/\ndist\n", to: ".gitignore")
     for directory in ["node_modules/a", "packages/p/node_modules", "src", "dist"] {
       try FileManager.default.createDirectory(
@@ -33,7 +33,7 @@ struct WorktreeGitIgnoredPathsTests {
   @Test func aNameHoldingALineSeparatorIsOneNameNotTwo() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     let separated = "build\u{2028}x"
     try fixture.write("\(separated)\n", to: ".gitignore")
     try fixture.write("x\n", to: separated)
@@ -47,7 +47,7 @@ struct WorktreeGitIgnoredPathsTests {
   @Test func aNameThatReadsAsPathspecMagicIsOneNameAndSpoilsNoOther() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     try fixture.write("*.log\n", to: ".gitignore")
     for name in ["a.log", ":!notes", ":(glob)x"] { try fixture.write("x\n", to: name) }
 

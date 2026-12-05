@@ -14,7 +14,7 @@ struct WorktreeTests {
     #expect(worktree.id == "/repos/demo")
     #expect(worktree.branch == nil)
     #expect(worktree.isDetached)
-    #expect(worktree.path.hasDirectoryPath)
+    #expect(worktree.folder.hasDirectoryPath)
   }
 
   /// The date is read off the filesystem at discovery, so state written
@@ -65,7 +65,7 @@ struct WorktreeTests {
 
   @Test func aWorktreeIsWrittenWithoutItsID() throws {
     let worktree = Worktree(
-      path: URL(filePath: "/repos/demo-feat"),
+      folder: URL(filePath: "/repos/demo-feat"),
       projectID: "/repos/demo",
       head: "abc",
       branch: "feat",

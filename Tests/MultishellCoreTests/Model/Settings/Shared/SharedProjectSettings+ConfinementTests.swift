@@ -7,7 +7,7 @@ import Testing
 /// see Docs/design/settings.md.
 @Suite
 struct SharedProjectSettingsConfinementTests {
-  private let project = Project(path: URL(fileURLWithPath: "/Users/dev/Work/multishell"))
+  private let project = Project(folder: URL(fileURLWithPath: "/Users/dev/Work/multishell"))
 
   @Test func theRefusedDirectoryLeavesTheReadersOwnValueStanding() {
     var shared = SharedProjectSettings(
@@ -54,7 +54,7 @@ struct SharedProjectSettingsConfinementTests {
     let read = try writtenAndReadBack(
       SharedProjectSettings(worktreeDirectory: "/tmp/trees", postCreateHook: "npm ci")
     )
-    let confined = read.confined(to: Project(path: URL(fileURLWithPath: "/repos/demo")))
+    let confined = read.confined(to: Project(folder: URL(fileURLWithPath: "/repos/demo")))
     #expect(confined.digest == read.digest)
     #expect(confined.postCreateHook == "npm ci")
   }

@@ -21,13 +21,16 @@ extension AppModel {
   }
 
   /// What the confirmation says, with the live terminal count.
-  /// A path another project lists keeps its terminals, so they go uncounted.
   public func projectRemovalMessage(for project: Project) -> String {
-    let closing = workspace.worktrees(of: project.id).filter { worktree in
+    let live = worktreesClosed(byRemoving: project).map { liveTerminalCount(in: $0.id) }
+    return PendingProjectRemoval.message(liveTerminals: live.reduce(0, +))
+  }
+
+  /// A path another project lists keeps its terminals.
+  func worktreesClosed(byRemoving project: Project) -> [Worktree] {
+    workspace.worktrees(of: project.id).filter { worktree in
       !workspace.worktrees.contains { $0.id == worktree.id && $0.projectID != project.id }
     }
-    let live = closing.map { liveTerminalCount(in: $0.id) }
-    return PendingProjectRemoval.message(liveTerminals: live.reduce(0, +))
   }
 
   func removeProject(_ project: Project) {

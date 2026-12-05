@@ -17,7 +17,7 @@ extension AppModelControlWorktreesTests {
     #expect(reply.outputFields["id"] as? String == ControlID.worktree(created.id))
     #expect(reply.outputFields["branch"] as? String == "feat/cli")
     #expect(harness.model.workspace.selectedWorktreeID == created.id)
-    #expect(FileManager.default.fileExists(atPath: created.path.path))
+    #expect(FileManager.default.fileExists(atPath: created.folder.path))
   }
 
   @Test func aBranchNameGitWouldRefuseIsRefusedBeforeGitRuns() async throws {
@@ -91,7 +91,7 @@ extension AppModelControlWorktreesTests {
   @Test func aWorktreeAskedForFromAFolderInsideTheCheckoutGoesInItsProject() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
-    let folder = harness.project.path.appendingPathComponent("Sources", isDirectory: true)
+    let folder = harness.project.folder.appendingPathComponent("Sources", isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
     let reply = await harness.model.answer(

@@ -226,7 +226,7 @@ extension AppModel {
     guard !checks.isEmpty else { return [:] }
     setIfChanged(\.handoff.sendPhases[worktree.id], .readingLogs(count: checks.count))
     defer { setIfChanged(\.handoff.sendPhases[worktree.id], .preparing) }
-    let directory = worktree.path
+    let directory = worktree.folder
     let lineLimit = HandoffLogTail.linesToRead
     let logs = await checks.mapConcurrentlyUnordered(width: Self.concurrentServiceReads) {
       item -> (HandoffItemID, CheckLogRead) in

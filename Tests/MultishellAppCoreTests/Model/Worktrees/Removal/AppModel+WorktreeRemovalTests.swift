@@ -66,7 +66,7 @@ struct AppModelWorktreeRemovalTests {
     #expect(refused.title == "The pre-delete hook refused the removal")
     #expect(harness.worktree(onBranch: "kept") != nil)
     #expect(harness.model.liveTerminalCount == 1, "the shells were never closed")
-    #expect(FileManager.default.fileExists(atPath: worktree.path.path))
+    #expect(FileManager.default.fileExists(atPath: worktree.folder.path))
 
     harness.model.dismissOperationFailure(of: worktree)
     #expect(harness.model.worktreeOperations.isEmpty, "the pane shows the terminals again")
@@ -89,7 +89,7 @@ struct AppModelWorktreeRemovalTests {
     #expect(harness.engine.closed.count == 2)
     #expect(harness.model.liveTerminalCount == 0)
     #expect(harness.model.workspace.selectedWorktreeID == nil)
-    #expect(!FileManager.default.fileExists(atPath: worktree.path.path))
+    #expect(!FileManager.default.fileExists(atPath: worktree.folder.path))
     #expect(
       harness.watchedRepositoryNames == [".git", "demo"],
       "the removed worktree's folder is watched no longer",
@@ -131,7 +131,7 @@ struct AppModelWorktreeRemovalTests {
     await harness.model.removeWorktree(worktree, deletesBranch: false)
 
     #expect(harness.model.presentedError == nil)
-    #expect(harness.platform.trashed == [worktree.path])
+    #expect(harness.platform.trashed == [worktree.folder])
     #expect(harness.worktree(onBranch: "dirty") == nil, "pruned from git and the sidebar")
     #expect(
       FileManager.default.fileExists(
@@ -165,7 +165,7 @@ struct AppModelWorktreeRemovalTests {
 
     #expect(harness.model.presentedError == nil)
     #expect(harness.platform.trashed.isEmpty)
-    #expect(!FileManager.default.fileExists(atPath: worktree.path.path))
+    #expect(!FileManager.default.fileExists(atPath: worktree.folder.path))
     #expect(harness.worktree(onBranch: "gone") == nil)
   }
 
@@ -185,7 +185,7 @@ struct AppModelWorktreeRemovalTests {
     try await TestRepository.commit(
       "ahead",
       files: ["w.txt": "work\n"],
-      in: ahead.path,
+      in: ahead.folder,
       using: harness.git,
     )
 
@@ -210,22 +210,22 @@ struct AppModelWorktreeRemovalTests {
     try await TestRepository.commit(
       "ahead",
       files: ["w.txt": "work\n"],
-      in: ahead.path,
+      in: ahead.folder,
       using: harness.git,
     )
     await harness.model.removeWorktree(ahead, deletesBranch: true)
     let refused = try #require(harness.model.presentedError)
     let elsewhere = try await harness.createWorktree(onBranch: "elsewhere")
-    _ = try await harness.git.run(["reset", "-q", "--hard", "ahead"], in: elsewhere.path)
+    _ = try await harness.git.run(["reset", "-q", "--hard", "ahead"], in: elsewhere.folder)
     try await TestRepository.commit(
       "later",
       files: ["later.txt": "more\n"],
-      in: elsewhere.path,
+      in: elsewhere.folder,
       using: harness.git,
     )
     _ = try await harness.git.run(
       ["branch", "-f", "ahead", "elsewhere"],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
 
     await refused.retry?.action()
@@ -286,7 +286,7 @@ struct AppModelWorktreeRemovalTests {
 
     #expect(!FileManager.default.fileExists(atPath: marker.path), "the hook did not run")
     #expect(harness.platform.trashed.isEmpty, "and nothing went to the Trash")
-    #expect(FileManager.default.fileExists(atPath: main.path.path))
+    #expect(FileManager.default.fileExists(atPath: main.folder.path))
     #expect(harness.model.presentedError != nil)
   }
 
@@ -295,8 +295,8 @@ struct AppModelWorktreeRemovalTests {
     defer { harness.tearDown() }
     var worktree = try await harness.createWorktree(onBranch: "locked")
     _ = try await harness.git.run(
-      ["worktree", "lock", worktree.path.path],
-      in: harness.project.path,
+      ["worktree", "lock", worktree.folder.path],
+      in: harness.project.folder,
     )
     await harness.model.refreshWorktrees(of: harness.project)
     worktree = try #require(harness.worktree(onBranch: "locked"))
@@ -306,6 +306,6 @@ struct AppModelWorktreeRemovalTests {
 
     #expect(harness.model.presentedError == nil)
     #expect(harness.worktree(onBranch: "locked") == nil, "no record left behind")
-    #expect(harness.platform.trashed == [worktree.path])
+    #expect(harness.platform.trashed == [worktree.folder])
   }
 }

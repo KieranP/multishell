@@ -17,12 +17,12 @@ struct AppModelBranchStartPointsTests {
     try await harness.addOrigin()
     _ = try await harness.git.run(
       ["push", "-q", "origin", "HEAD:refs/heads/release"],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
-    _ = try await harness.git.run(["fetch", "-q", "origin"], in: harness.project.path)
+    _ = try await harness.git.run(["fetch", "-q", "origin"], in: harness.project.folder)
     _ = try await harness.git.run(
       ["branch", "-q", "--track", "side", "origin/release"],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
     harness.git.runLog.setRecording(true)
 
@@ -39,7 +39,7 @@ struct AppModelBranchStartPointsTests {
     defer { harness.tearDown() }
     harness.connectServices()
     try await harness.addOrigin()
-    let project = harness.project.path
+    let project = harness.project.folder
     _ = try await harness.git.run(
       ["push", "-q", "origin", "HEAD:refs/heads/alice/fix"],
       in: project,
@@ -62,7 +62,7 @@ struct AppModelBranchStartPointsTests {
     defer { harness.tearDown() }
     harness.connectServices()
     try await harness.addOrigin()
-    let project = harness.project.path
+    let project = harness.project.folder
     _ = try await harness.git.run(
       ["push", "-q", "origin", "HEAD:refs/heads/release"],
       in: project,
@@ -89,6 +89,45 @@ struct AppModelBranchStartPointsTests {
     #expect(harness.model.remoteState.upstreams[side.id] == nil)
   }
 
+  @Test func aProjectRemovedWhileAStartPointIsReadKeepsNone() async throws {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    harness.connectServices()
+    try await harness.addOrigin()
+    let project = harness.project.folder
+    _ = try await harness.git.run(
+      ["push", "-q", "origin", "HEAD:refs/heads/release"],
+      in: project,
+    )
+    _ = try await harness.git.run(["fetch", "-q", "origin"], in: project)
+    _ = try await harness.git.run(
+      ["branch", "-q", "--track", "side", "origin/release"],
+      in: project,
+    )
+    let sidePath = harness.model.effectiveWorktreeSettings(for: harness.project)
+      .worktreePath(forBranch: "side", in: harness.project)
+    _ = try await harness.git.run(["worktree", "add", "-q", sidePath.path, "side"], in: project)
+    await harness.model.refreshWorktrees(of: harness.project)
+    let gate = harness.root.appendingPathComponent("gate")
+    let reading = harness.root.appendingPathComponent("reading")
+    try harness.wrapGit(
+      in: """
+        case "$*" in
+          *reflog*--format=%gs*) touch '\(reading.path)'; \(harness.holdLine(until: gate)) ;;
+        esac
+        """
+    )
+    let id = harness.project.id
+    let scan = Task { await harness.model.refreshBranchScan(of: harness.project) }
+    try await waitUntil { FileManager.default.fileExists(atPath: reading.path) }
+
+    harness.model.removeProject(harness.project)
+    try Data().write(to: gate)
+    await scan.value
+
+    #expect(harness.model.remoteState.branchStartPoints[id] == nil)
+  }
+
   @Test func aBranchStartedFromAnotherRemoteBranchTakesNoneOfItsServices() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
@@ -96,15 +135,15 @@ struct AppModelBranchStartPointsTests {
     try await harness.addOrigin()
     _ = try await harness.git.run(
       ["push", "-q", "origin", "HEAD:refs/heads/release"],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
-    _ = try await harness.git.run(["fetch", "-q", "origin"], in: harness.project.path)
+    _ = try await harness.git.run(["fetch", "-q", "origin"], in: harness.project.folder)
     let directory = harness.model.effectiveWorktreeSettings(for: harness.project)
       .worktreePath(forBranch: "feature", in: harness.project)
     try await TestRepository.addWorktree(
       onNewBranch: "feature",
       at: directory,
-      in: harness.project.path,
+      in: harness.project.folder,
       using: harness.git,
       from: "origin/release",
     )

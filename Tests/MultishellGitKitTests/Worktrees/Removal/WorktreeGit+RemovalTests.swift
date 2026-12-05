@@ -32,7 +32,7 @@ struct WorktreeGitRemovalTests {
     #expect(listed.map(\.branch) == ["main", "away"], "the away worktree is still on record")
     try FileManager.default.moveItem(at: aside, to: away)
     #expect(
-      try await fixture.head(of: away) == fixture.head(of: fixture.project.path),
+      try await fixture.head(of: away) == fixture.head(of: fixture.project.folder),
       "and works again",
     )
   }
@@ -40,13 +40,13 @@ struct WorktreeGitRemovalTests {
   @Test func removingAStaleRecordKeepsAnotherWorktreeWhoseDirectoryIsAway() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let (stale, path) = try await fixture.worktreeWithItsDirectoryGone()
+    let (stale, checkout) = try await fixture.worktreeWithItsDirectoryGone()
     let away = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "away",
       in: fixture.project,
       settings: fixture.worktreeSettings,
     )
-    try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
+    try FileManager.default.createDirectory(at: checkout, withIntermediateDirectories: false)
     let aside = away.deletingLastPathComponent().appendingPathComponent("away-aside")
     try FileManager.default.moveItem(at: away, to: aside)
 
@@ -55,15 +55,17 @@ struct WorktreeGitRemovalTests {
     let listed = try await fixture.git.list(fixture.project)
     #expect(listed.map(\.branch) == ["main", "away"])
     try FileManager.default.moveItem(at: aside, to: away)
-    #expect(try await fixture.head(of: away) == fixture.head(of: fixture.project.path))
+    #expect(try await fixture.head(of: away) == fixture.head(of: fixture.project.folder))
   }
 
   @Test func aLockedStaleRecordIsForgottenAndTheDirectoryAtItsPathKept() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let (stale, path) = try await fixture.worktreeWithItsDirectoryGone(lockedFor: "external drive")
-    try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
-    let notes = path.appendingPathComponent("notes.txt")
+    let (stale, checkout) = try await fixture.worktreeWithItsDirectoryGone(
+      lockedFor: "external drive"
+    )
+    try FileManager.default.createDirectory(at: checkout, withIntermediateDirectories: false)
+    let notes = checkout.appendingPathComponent("notes.txt")
     try "mine\n".write(to: notes, atomically: true, encoding: .utf8)
 
     try await fixture.coordinator.removeUnlinking(stale, in: fixture.project)
@@ -77,7 +79,7 @@ struct WorktreeGitRemovalTests {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     var project = fixture.project
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "unread",
       in: project,
       settings: fixture.worktreeSettings,
@@ -97,7 +99,7 @@ struct WorktreeGitRemovalTests {
     try await coordinator.removeUnlinking(worktree, in: project)
 
     #expect(FileManager.default.fileExists(atPath: ran.path))
-    #expect(!FileManager.default.fileExists(atPath: path.path))
+    #expect(!FileManager.default.fileExists(atPath: checkout.path))
     #expect(try await fixture.git.list(project).map(\.branch) == ["main"])
   }
 
@@ -110,7 +112,7 @@ struct WorktreeGitRemovalTests {
     try await TestRepository.addWorktree(
       onNewBranch: "cased",
       at: spelled,
-      in: fixture.project.path,
+      in: fixture.project.folder,
       using: fixture.runner,
     )
     let cased = try await fixture.worktree(onBranch: "cased")
@@ -124,9 +126,9 @@ struct WorktreeGitRemovalTests {
   @Test func aCloneThatTookAStaleRecordsPathIsNotTrashed() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let (stale, path) = try await fixture.worktreeWithItsDirectoryGone()
+    let (stale, checkout) = try await fixture.worktreeWithItsDirectoryGone()
     _ = try await fixture.runner.run(
-      ["clone", "-q", fixture.project.path.path, path.path],
+      ["clone", "-q", fixture.project.folder.path, checkout.path],
       in: fixture.root,
     )
 
@@ -134,18 +136,21 @@ struct WorktreeGitRemovalTests {
       try await fixture.coordinator.removeUnlinking(stale, in: fixture.project)
     }
 
-    #expect(FileManager.default.fileExists(atPath: path.appendingPathComponent(".git").path))
+    #expect(FileManager.default.fileExists(atPath: checkout.appendingPathComponent(".git").path))
   }
 
   @Test func aLockedWorktreeIsRemovedLockAndAll() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
+    let checkout = try await fixture.coordinator.createThenRunPostCreateHook(
       branch: "locked",
       in: fixture.project,
       settings: fixture.worktreeSettings,
     )
-    _ = try await fixture.runner.run(["worktree", "lock", path.path], in: fixture.project.path)
+    _ = try await fixture.runner.run(
+      ["worktree", "lock", checkout.path],
+      in: fixture.project.folder,
+    )
     let locked = try await fixture.worktree(onBranch: "locked")
 
     try await fixture.coordinator.removeUnlinking(locked, in: fixture.project)
@@ -158,7 +163,7 @@ struct WorktreeGitRemovalTests {
   @Test func aRecordNeitherRemoveNorPruneLetsGoOfIsItsOwnFailure() async throws {
     let fake = try FakeGit.make("exit 128")
     defer { fake.tearDown() }
-    let project = Project(path: fake.directory)
+    let project = Project(folder: fake.directory)
     let worktree = goneWorktree(of: project, in: fake)
 
     await #expect(throws: WorktreeRecordRemovalFailure.self) {
@@ -179,7 +184,7 @@ struct WorktreeGitRemovalTests {
       """
     )
     defer { fake.tearDown() }
-    let project = Project(path: fake.directory)
+    let project = Project(folder: fake.directory)
     let worktree = goneWorktree(of: project, in: fake)
 
     await #expect(throws: WorktreeRecordRemovalFailure.self) {
@@ -198,7 +203,7 @@ struct WorktreeGitRemovalTests {
       """
     )
     defer { fake.tearDown() }
-    let project = Project(path: fake.directory)
+    let project = Project(folder: fake.directory)
     let worktree = goneWorktree(of: project, in: fake)
 
     await #expect(throws: WorktreeRecordRemovalFailure.self) {
@@ -217,7 +222,7 @@ struct WorktreeGitRemovalTests {
       """
     )
     defer { fake.tearDown() }
-    let project = Project(path: fake.directory)
+    let project = Project(folder: fake.directory)
     let worktree = goneWorktree(of: project, in: fake)
 
     try await WorktreeGit(runner: fake.runner).removeRecord(of: worktree, in: project)
@@ -226,7 +231,7 @@ struct WorktreeGitRemovalTests {
   /// A worktree on branch `gone` whose directory was never made.
   private func goneWorktree(of project: Project, in fake: FakeGit) -> Worktree {
     Worktree(
-      path: fake.directory.appendingPathComponent("gone"),
+      folder: fake.directory.appendingPathComponent("gone"),
       projectID: project.id,
       head: "a",
       branch: "gone",

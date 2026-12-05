@@ -4,11 +4,12 @@ import Foundation
 /// the merging itself is in `+Merging`. See Docs/design/agents/reports-and-hooks.md.
 extension AgentHookIntegration {
   public func install(
-    into file: URL? = nil,
+    into file: URL,
     helper: String = AgentHookCatalogue.helperReference,
   ) throws {
-    let file = file ?? self.file
     if format.isOursAlone {
+      // A user's own file at our name reads as no hooks, so Add offers to write over it.
+      if ourFileContents(file) == nil { try AgentHookFile.backUp(file) }
       try AgentHookFile.writeWhole(snippet(helper: helper), to: file)
     } else {
       let settings = try AgentHookFile.read(file)
@@ -24,8 +25,7 @@ extension AgentHookIntegration {
 
   /// A file of ours is deleted, and one that turns out not to be ours is
   /// left where it is: the name is ours, but the file on disk decides.
-  public func remove(from file: URL? = nil) throws {
-    let file = file ?? self.file
+  public func remove(from file: URL) throws {
     guard FileManager.default.fileExists(atPath: file.path) else { return }
     if format.isOursAlone {
       guard ourFileContents(file) != nil else { return }

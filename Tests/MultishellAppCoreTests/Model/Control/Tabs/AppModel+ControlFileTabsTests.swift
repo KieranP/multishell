@@ -21,7 +21,7 @@ struct AppModelControlFileTabsTests {
     let harness = Harness()
     harness.model.select(harness.main)
     try "notes\n".write(
-      to: harness.feature.path.appending(path: "notes.txt"),
+      to: harness.feature.folder.appending(path: "notes.txt"),
       atomically: true,
       encoding: .utf8,
     )
@@ -39,7 +39,7 @@ struct AppModelControlFileTabsTests {
 
   @Test func aFileThatWouldNotOpenAsTextIsRefusedAndOpensNoTab() async throws {
     let harness = Harness()
-    try Data([0x00, 0x01]).write(to: harness.main.path.appending(path: "image.bin"))
+    try Data([0x00, 0x01]).write(to: harness.main.folder.appending(path: "image.bin"))
 
     let reply = await harness.messageSource.ask(
       .openFileTab(worktree: ControlID.worktree(harness.main.id), path: "image.bin")
@@ -150,7 +150,7 @@ struct AppModelControlFileTabsTests {
 
   @Test func aRefusedFileMakesNoBeepNobodyClickedFor() async throws {
     let harness = Harness()
-    try Data([0x00]).write(to: harness.main.path.appending(path: "image.bin"))
+    try Data([0x00]).write(to: harness.main.folder.appending(path: "image.bin"))
 
     _ = await harness.messageSource.ask(
       .openFileTab(worktree: ControlID.worktree(harness.main.id), path: "image.bin")
@@ -164,7 +164,7 @@ struct AppModelControlFileTabsTests {
     harness.model.select(harness.feature)
     harness.engine.focused = []
     try "notes\n".write(
-      to: harness.main.path.appending(path: "notes.txt"),
+      to: harness.main.folder.appending(path: "notes.txt"),
       atomically: true,
       encoding: .utf8,
     )
@@ -180,7 +180,7 @@ struct AppModelControlFileTabsTests {
     let harness = Harness()
     harness.model.select(harness.main)
     try "notes\n".write(
-      to: harness.feature.path.appending(path: "notes.txt"),
+      to: harness.feature.folder.appending(path: "notes.txt"),
       atomically: true,
       encoding: .utf8,
     )
@@ -244,7 +244,7 @@ struct AppModelControlFileTabsTests {
   @Test func aFileThatWouldNotOpenLeavesNoListingOfItsWorktreeKept() async throws {
     let harness = Harness()
     harness.model.select(harness.main)
-    try Data([0x00]).write(to: harness.feature.path.appending(path: "image.bin"))
+    try Data([0x00]).write(to: harness.feature.folder.appending(path: "image.bin"))
 
     _ = await harness.messageSource.ask(
       .openFileTab(worktree: ControlID.worktree(harness.feature.id), path: "image.bin")

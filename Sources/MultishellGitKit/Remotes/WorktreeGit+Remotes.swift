@@ -13,7 +13,12 @@ extension WorktreeGit {
 
   /// Every remote with its fetch URL. `nil` is a failed read, not no remotes.
   public func remotes(_ project: Project) async -> [GitRemote]? {
-    await runner.output(["remote", "-v"], in: project.path).map(GitRemoteParser.parse)
+    await runner.output(["remote", "-v"], in: project.folder).map(GitRemoteParser.parse)
+  }
+
+  /// The remotes' names alone. `nil` is a failed read, not no remotes.
+  func remoteNames(in directory: URL) async -> [String]? {
+    await runner.output(["remote"], in: directory)?.gitLines
   }
 
   /// The remote the branch's pushes go to by git's own config, its

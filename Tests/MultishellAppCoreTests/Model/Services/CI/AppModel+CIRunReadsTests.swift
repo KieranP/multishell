@@ -184,15 +184,15 @@ struct AppModelCIRunReadsTests {
     try harness.writeCIConfiguration()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
     provider.answer(recent: [])
     await harness.model.refreshServices(ofProject: harness.project.id)
     let lookup = { harness.model.remoteState.ciRuns[harness.project.id]?.lookups["feat"] }
     let firstAsked = try #require(lookup()?.tipAskedSince)
 
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "fix"], in: feat.path)
-    _ = try await harness.git.run(["push", "-q", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "fix"], in: feat.folder)
+    _ = try await harness.git.run(["push", "-q", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
     let newTip = try #require(harness.model.remoteState.upstreams[feat.id]?.tip)
     await harness.model.refreshServices(ofProject: harness.project.id)
@@ -232,7 +232,7 @@ struct AppModelCIRunReadsTests {
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
     let fix = try await harness.createWorktree(onBranch: "fix")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "fix"], in: fix.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "fix"], in: fix.folder)
     try await harness.pushToGitHubOrigin(feat)
     await harness.model.refreshBranchScan(of: harness.project)
     provider.answer(
@@ -281,7 +281,7 @@ struct AppModelCIRunReadsTests {
     try harness.writeCIConfiguration()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     let main = try #require(harness.worktree(onBranch: "main"))
     harness.model.select(main)
     await harness.model.refreshBranchScan(of: harness.project)
@@ -331,7 +331,7 @@ struct AppModelCIRunReadsTests {
     try harness.writeCIConfiguration()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
     provider.answer(
       recent: [],
@@ -355,8 +355,8 @@ struct AppModelCIRunReadsTests {
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
     let fix = try await harness.createWorktree(onBranch: "fix")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "fix"], in: fix.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "fix"], in: fix.folder)
     await harness.model.refreshBranchScan(of: harness.project)
     provider.answer(recent: [], byBranch: ["feat": .sample(id: "f", branch: "feat")])
     provider.failLookUp(ofBranch: "fix")
@@ -393,8 +393,8 @@ struct AppModelCIRunReadsTests {
     try harness.writeCIConfiguration()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
-    _ = try await harness.git.run(["push", "-q", "origin", "--delete", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
+    _ = try await harness.git.run(["push", "-q", "origin", "--delete", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
 
     await harness.model.refreshServices(ofProject: harness.project.id)
@@ -409,7 +409,7 @@ struct AppModelCIRunReadsTests {
     try harness.writeCIConfiguration()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
     let tip = try #require(harness.model.remoteState.upstreams[feat.id]?.tip)
     provider.answer(
@@ -418,7 +418,7 @@ struct AppModelCIRunReadsTests {
     )
     await harness.model.refreshServices(ofProject: harness.project.id)
     try #require(harness.model.services(of: feat).ciRun?.isUnderWay == true)
-    _ = try await harness.git.run(["push", "-q", "origin", "--delete", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "origin", "--delete", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
 
     await harness.model.refreshServices(ofProject: harness.project.id)
@@ -433,7 +433,7 @@ struct AppModelCIRunReadsTests {
     try harness.writeCIConfiguration()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
     let tip = try #require(harness.model.remoteState.upstreams[feat.id]?.tip)
     provider.answer(
@@ -457,7 +457,7 @@ struct AppModelCIRunReadsTests {
     try harness.writeCIConfiguration()
     try await harness.addOrigin()
     let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
+    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.folder)
     await harness.model.refreshBranchScan(of: harness.project)
     provider.answer(recent: [
       .sample(id: "a", branch: "feat"), .sample(id: "b", branch: "someone-else"),

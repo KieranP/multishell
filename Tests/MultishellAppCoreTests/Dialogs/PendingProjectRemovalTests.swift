@@ -16,7 +16,7 @@ struct PendingProjectRemovalTests {
   }
 
   @Test func theRequestCarriesItsProjectAndItsWindow() {
-    let project = Project(path: URL(fileURLWithPath: "/repos/demo"))
+    let project = Project(folder: URL(fileURLWithPath: "/repos/demo"))
     let pending = PendingProjectRemoval(project: project, window: .settings)
     #expect(pending.id == project.id)
     #expect(pending.title == "Remove project demo?")

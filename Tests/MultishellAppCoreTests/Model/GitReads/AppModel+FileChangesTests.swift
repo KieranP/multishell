@@ -18,7 +18,10 @@ struct AppModelFileChangesTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     _ = try await harness.createWorktree(onBranch: "side")
-    _ = try await harness.git.run(["checkout", "-q", "-b", "elsewhere"], in: harness.project.path)
+    _ = try await harness.git.run(
+      ["checkout", "-q", "-b", "elsewhere"],
+      in: harness.project.folder,
+    )
 
     harness.watcher.onChange?([try common(of: harness)])
 
@@ -35,7 +38,7 @@ struct AppModelFileChangesTests {
     try harness.dirty(side)
     harness.clearStatuses()
 
-    await harness.model.noteFileChanges([side.path])
+    await harness.model.noteFileChanges([side.folder])
 
     #expect(Set(harness.model.pendingStatusRefreshes.keys) == [side.id])
     try await waitUntil { harness.model.statuses[side.id] != nil }
@@ -78,7 +81,7 @@ struct AppModelFileChangesTests {
     )
     model.commonGitDirectories = [:]
 
-    await model.noteFileChanges([harness.project.path.appending(path: "src")])
+    await model.noteFileChanges([harness.project.folder.appending(path: "src")])
 
     #expect(harness.gitCalls().filter { $0.contains("rev-parse") } == [])
   }
@@ -91,7 +94,7 @@ struct AppModelFileChangesTests {
     await harness.model.refreshStatus(of: main.id, forced: true)
     harness.platform.isActive = false
     try harness.dirty(main)
-    await harness.model.noteFileChanges([main.path])
+    await harness.model.noteFileChanges([main.folder])
 
     harness.platform.isActive = true
     await harness.model.refreshAll()
@@ -110,7 +113,7 @@ struct AppModelFileChangesTests {
     let main = try #require(harness.worktree(onBranch: "main"))
     await harness.model.refreshStatus(of: main.id, forced: true)
     try harness.dirty(main)
-    await harness.model.noteFileChanges([main.path])
+    await harness.model.noteFileChanges([main.folder])
     let queued = try #require(harness.model.pendingStatusRefreshes[main.id])
 
     harness.platform.isActive = false
@@ -124,7 +127,10 @@ struct AppModelFileChangesTests {
     defer { harness.tearDown() }
     let outside = harness.root.appending(path: "outside", directoryHint: .isDirectory)
     try await harness.addOutsideTheApp("outside", at: outside)
-    _ = try await harness.git.run(["checkout", "-q", "-b", "elsewhere"], in: harness.project.path)
+    _ = try await harness.git.run(
+      ["checkout", "-q", "-b", "elsewhere"],
+      in: harness.project.folder,
+    )
     let main = try #require(harness.worktree(onBranch: "main"))
 
     await harness.model.refreshStatus(of: main.id, forced: true)
@@ -132,7 +138,7 @@ struct AppModelFileChangesTests {
     await harness.model.noteFileChanges([try common(of: harness).appending(path: "worktrees")])
 
     let added = try #require(harness.worktree(onBranch: "outside"))
-    #expect(harness.watcher.watched.contains(added.path))
+    #expect(harness.watcher.watched.contains(added.folder))
   }
 
   @Test func aChangeWhileTheAppIsInTheBackgroundReadsNoStatus() async throws {
@@ -142,7 +148,7 @@ struct AppModelFileChangesTests {
     harness.clearStatuses()
     harness.platform.isActive = false
 
-    await harness.model.noteFileChanges([main.path.appending(path: "src")])
+    await harness.model.noteFileChanges([main.folder.appending(path: "src")])
 
     #expect(harness.model.pendingStatusRefreshes.isEmpty)
   }

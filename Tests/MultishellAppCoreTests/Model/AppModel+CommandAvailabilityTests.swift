@@ -27,6 +27,26 @@ struct AppModelCommandAvailabilityTests {
     #expect(!harness.model.canOpenWorktreeInEditor)
   }
 
+  @Test func underARemovalPaneNoCommandCanActOnTheTabsItHides() throws {
+    let harness = Harness()
+    harness.model.select(harness.main)
+    harness.model.newTab()
+    harness.model.newTab()
+    harness.model.splitActivePane(.horizontal)
+    harness.model.focusGroup(
+      try #require(harness.model.workspace.groups(in: harness.main.id).first).id
+    )
+    try #require(harness.model.canActivateAnotherTab && harness.model.canFocusAnotherPane)
+    try #require(harness.model.canMoveActiveTabToNewGroup)
+
+    harness.model.worktreeOperations.begin(.removingWorktree, on: harness.main.id)
+
+    #expect(!harness.model.canActivateAnotherTab)
+    #expect(!harness.model.canFocusAnotherPane)
+    #expect(!harness.model.canMoveActiveTabToNewGroup)
+    #expect(!harness.model.canFocusAnotherGroup)
+  }
+
   @Test func aWorktreeWithNoTabOpenCanOpenOneButNotSplit() {
     let harness = Harness()
 

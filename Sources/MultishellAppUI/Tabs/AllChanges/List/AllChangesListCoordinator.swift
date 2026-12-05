@@ -171,12 +171,12 @@ final class AllChangesListCoordinator {
 
   /// Where a row starts: in a file still to be read, at its header.
   private func top(
-    of row: AllChangesFileRow,
+    of fileRow: AllChangesFileRow,
     on list: AllChangesListView,
     geometry: DiffRowGeometry,
   ) -> CGFloat? {
-    guard !isUnread(row.section) else { return list.top(ofFile: row.section) }
-    return top(ofRow: row.row, inFile: row.section, on: list, geometry: geometry)
+    guard !isUnread(fileRow.section) else { return list.top(ofFile: fileRow.section) }
+    return top(ofRow: fileRow.row, inFile: fileRow.section, on: list, geometry: geometry)
   }
 
   func isUnread(_ section: Int) -> Bool {

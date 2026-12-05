@@ -6,11 +6,26 @@ import Testing
 
 @Suite
 struct WorkspaceRetiredAgentsTests {
+  @Test(arguments: [("aider", nil), (nil, "aider")] as [(String?, String?)])
+  func aRetiredAgentsProjectFlagsGoWithIt(projectAgent: String?, globalAgent: String?) {
+    var project = Project(folder: URL(fileURLWithPath: "/repos/demo"))
+    project.settings.preferredAgentID = projectAgent
+    project.settings.agentFlags = "--yes-always"
+    var workspace = Workspace()
+    workspace.projects = [project]
+    workspace.preferredAgentID = globalAgent
+
+    workspace.forgetRetiredAgents()
+    workspace.preferredAgentID = AgentCatalogue.claudeID
+
+    #expect(workspace.effectiveAgentFlags(for: workspace.projects[0], agent: "claude") == "")
+  }
+
   @Test func anAgentNoLongerInTheCatalogueIsForgottenWhereverItWasStored() {
-    var project = Project(path: URL(fileURLWithPath: "/repos/demo"))
+    var project = Project(folder: URL(fileURLWithPath: "/repos/demo"))
     project.settings.preferredAgentID = "cursor-agent"
     let worktree = Worktree(
-      path: project.path,
+      folder: project.folder,
       projectID: project.id,
       head: "a",
       branch: "main",
@@ -18,13 +33,13 @@ struct WorkspaceRetiredAgentsTests {
     )
     var retired = TerminalSession(
       worktreeID: worktree.id,
-      workingDirectory: worktree.path,
+      workingDirectory: worktree.folder,
       title: "aider",
     )
     retired.agentID = "aider"
     var kept = TerminalSession(
       worktreeID: worktree.id,
-      workingDirectory: worktree.path,
+      workingDirectory: worktree.folder,
       title: "claude",
     )
     kept.agentID = AgentCatalogue.claudeID
@@ -42,23 +57,23 @@ struct WorkspaceRetiredAgentsTests {
   }
 
   @Test func aRetiredAgentsTabIsTitledAsAPlainShell() {
-    let path = URL(fileURLWithPath: "/repos/demo")
+    let folder = URL(fileURLWithPath: "/repos/demo")
     let worktree = Worktree(
-      path: path,
-      projectID: path.path,
+      folder: folder,
+      projectID: folder.path,
       head: "a",
       branch: "main",
       isPrimary: true,
     )
     var retired = TerminalSession(
       worktreeID: worktree.id,
-      workingDirectory: worktree.path,
+      workingDirectory: worktree.folder,
       title: "Aider",
     )
     retired.agentID = "aider"
     var kept = TerminalSession(
       worktreeID: worktree.id,
-      workingDirectory: worktree.path,
+      workingDirectory: worktree.folder,
       title: "Claude Code",
     )
     kept.agentID = AgentCatalogue.claudeID

@@ -6,12 +6,12 @@ import Testing
 
 @Suite
 struct WorktreeSortCacheTests {
-  private let project = Project(path: URL(fileURLWithPath: "/w/acme"))
+  private let project = Project(folder: URL(fileURLWithPath: "/w/acme"))
   private let rule = WorktreeSortRule(sortOrder: .alphabetical, showsActiveFirst: false)
 
   private func worktree(_ branch: String) -> Worktree {
     Worktree(
-      path: URL(fileURLWithPath: "/w/t/\(branch)"),
+      folder: URL(fileURLWithPath: "/w/t/\(branch)"),
       projectID: project.id,
       head: "0",
       branch: branch,
@@ -52,7 +52,7 @@ struct WorktreeSortCacheTests {
 
   @Test func eachProjectKeepsItsOwnOrder() {
     var cache = WorktreeSortCache()
-    let other = Project(path: URL(fileURLWithPath: "/w/other"))
+    let other = Project(folder: URL(fileURLWithPath: "/w/other"))
 
     _ = cache.rows(of: project.id, keys: keys(["b", "a"]), rule: rule)
     _ = cache.rows(of: other.id, keys: keys(["d", "c"]), rule: rule)

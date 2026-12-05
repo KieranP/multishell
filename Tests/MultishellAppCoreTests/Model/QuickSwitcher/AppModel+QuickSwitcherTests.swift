@@ -89,7 +89,7 @@ struct AppModelQuickSwitcherTests {
   @Test func choosingAFileOpensItThenLetsGoOfTheListing() async throws {
     let harness = Harness()
     harness.model.select(harness.main)
-    try Data("hello\n".utf8).write(to: harness.main.path.appendingPathComponent("notes.txt"))
+    try Data("hello\n".utf8).write(to: harness.main.folder.appendingPathComponent("notes.txt"))
     harness.model.toggleQuickSwitcher(.files)
     harness.model.trackedFiles[harness.main.id] = .sample(paths: ["notes.txt"])
 
@@ -105,7 +105,7 @@ struct AppModelQuickSwitcherTests {
   @Test func choosingAFileOverTheAgentsBoardTakesTheBoardDown() async throws {
     let harness = Harness()
     harness.model.select(harness.main)
-    try Data("hello\n".utf8).write(to: harness.main.path.appendingPathComponent("notes.txt"))
+    try Data("hello\n".utf8).write(to: harness.main.folder.appendingPathComponent("notes.txt"))
     harness.model.trackedFiles[harness.main.id] = .sample(paths: ["notes.txt"])
     harness.model.showAgentBoard()
     harness.model.toggleQuickSwitcher(.files)
@@ -122,7 +122,7 @@ struct AppModelQuickSwitcherTests {
     harness.model.select(harness.main)
     harness.model.closeActiveTab()
     try #require(harness.model.workspace.tabs(in: harness.main.id).isEmpty)
-    try Data("hello\n".utf8).write(to: harness.main.path.appendingPathComponent("notes.txt"))
+    try Data("hello\n".utf8).write(to: harness.main.folder.appendingPathComponent("notes.txt"))
     harness.model.trackedFiles[harness.main.id] = .sample(paths: ["notes.txt"])
     harness.model.toggleQuickSwitcher(.files)
 
@@ -136,7 +136,7 @@ struct AppModelQuickSwitcherTests {
   @Test func aSymlinkedFileOpenedOverTheAgentsBoardTakesItDown() async throws {
     let harness = Harness()
     harness.model.select(harness.main)
-    let root = harness.main.path
+    let root = harness.main.folder
     try Data("guide\n".utf8).write(to: root.appendingPathComponent("GUIDE.md"))
     try FileManager.default.createDirectory(
       at: root.appendingPathComponent("docs"),
@@ -161,7 +161,7 @@ struct AppModelQuickSwitcherTests {
   @Test func aCoverRaisedAfterAFileIsChosenStaysUpOnceItOpens() async throws {
     let harness = Harness()
     harness.model.select(harness.main)
-    try Data("hello\n".utf8).write(to: harness.main.path.appendingPathComponent("notes.txt"))
+    try Data("hello\n".utf8).write(to: harness.main.folder.appendingPathComponent("notes.txt"))
     harness.model.trackedFiles[harness.main.id] = .sample(paths: ["notes.txt"])
     harness.model.toggleQuickSwitcher(.files)
 
@@ -177,7 +177,7 @@ struct AppModelQuickSwitcherTests {
   @Test func aFileThatWillNotOpenLeavesTheAgentsBoardUp() async throws {
     let harness = Harness()
     harness.model.select(harness.main)
-    try Data([0, 1, 2]).write(to: harness.main.path.appendingPathComponent("image.bin"))
+    try Data([0, 1, 2]).write(to: harness.main.folder.appendingPathComponent("image.bin"))
     harness.model.trackedFiles[harness.main.id] = .sample(paths: ["image.bin"])
     harness.model.showAgentBoard()
     harness.model.toggleQuickSwitcher(.files)
@@ -355,7 +355,7 @@ struct AppModelQuickSwitcherTests {
     harness.model.newTab()
     let shown = try #require(harness.model.workspace.activeTab(in: harness.feature.id))
     harness.model.select(harness.main)
-    try FileManager.default.removeItem(at: harness.feature.path)
+    try FileManager.default.removeItem(at: harness.feature.folder)
     harness.model.toggleQuickSwitcher(.tabs)
 
     harness.model.chooseQuickSwitcherRow(.pane(chosen.focusedSessionID))
@@ -628,7 +628,7 @@ struct AppModelQuickSwitcherTests {
   @Test func aWorktreesRowAndItsPanesRowsShortenItsBranchAsTheSidebarDoes() throws {
     let harness = Harness()
     let fix = Worktree(
-      path: harness.root.appendingPathComponent("fix"),
+      folder: harness.root.appendingPathComponent("fix"),
       projectID: harness.project.id,
       head: "c",
       branch: "fix/login",

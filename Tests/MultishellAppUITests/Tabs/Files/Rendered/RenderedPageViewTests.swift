@@ -69,7 +69,7 @@ struct RenderedPageViewTests {
 
   @Test func aWorktreeImageIsDrawnAndOneLinkedFromOutsideIsNot() async throws {
     let page = view()
-    let worktree = harness.project.path
+    let worktree = harness.project.folder
     let svg = #"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"/>"#
     try svg.write(to: worktree.appending(path: "logo.svg"), atomically: true, encoding: .utf8)
     let outside = worktree.deletingLastPathComponent().appending(path: "outside-\(UUID()).svg")
@@ -161,7 +161,7 @@ struct RenderedPageViewTests {
 
   @Test func aPageLoadedAgainDrawsAWorktreeImageAsItNowStands() async throws {
     let page = view()
-    let flow = harness.project.path.appending(path: "flow.svg")
+    let flow = harness.project.folder.appending(path: "flow.svg")
     let svg = { (size: Int) in
       #"<svg xmlns="http://www.w3.org/2000/svg" width="\#(size)" height="\#(size)"/>"#
     }
@@ -177,7 +177,7 @@ struct RenderedPageViewTests {
 
   @Test func anImageReachedThroughALinkIsTypedByTheFileItLeadsTo() async throws {
     let page = view()
-    let worktree = harness.project.path
+    let worktree = harness.project.folder
     let svg = #"<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"/>"#
     try svg.write(to: worktree.appending(path: "mark.svg"), atomically: true, encoding: .utf8)
     try FileManager.default.createSymbolicLink(

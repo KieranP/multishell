@@ -8,8 +8,10 @@ command-line tool.
   GitHub through `gh` and CircleCI through `circleci` are the ones there are.
 - **Kept apart because CI runs on a branch before any pull request exists**, so
   the row draws the two marks apart and either can be missing.
-- **The tools run with the login shell's whole environment**, as a terminal's
-  do, so a login kept there, `GH_TOKEN` or `CIRCLECI_CLI_TOKEN`, reaches them.
+- **The tools run with the login shell's environment**, as a terminal's do, so
+  a login kept there, `GH_TOKEN` or `CIRCLECI_CLI_TOKEN`, reaches them. Not its
+  repository variables, `GIT_DIR` or `GH_REPO`: exported in an rc file, one
+  aimed every project's reads at that repository's pull requests and runs.
 - **Through the tool, never its API.** The tool keeps the login, `gh` in the
   keychain and `circleci auth login` likewise, so the app never reads or stores
   a token. Calling the API would mean reading the CLI's keychain item, a prompt

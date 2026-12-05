@@ -52,10 +52,23 @@ struct MergePathTests {
         .sample(status: .running), .sample(name: "lint", status: .failed, isRequired: false),
       ],
     )
-    let skipped = MergePath.sample(.sample(), checks: [.sample(status: .cancelled)])
+    let skipped = MergePath.sample(
+      .sample(),
+      checks: [.sample(status: .cancelled, isSkipped: true)],
+    )
     #expect(failing.steps.first { $0.kind == .checks }?.status == .failed)
     #expect(running.steps.first { $0.kind == .checks }?.status == .running)
     #expect(skipped.steps.first { $0.kind == .checks }?.status == .passed)
+  }
+
+  @Test func aCancelledRequiredCheckFailsTheChecksStepRatherThanARule() {
+    let path = MergePath.sample(
+      .sample(blocker: .blocked),
+      checks: [.sample(name: "build", status: .cancelled)],
+    )
+
+    #expect(path.steps.first { $0.kind == .checks }?.status == .failed)
+    #expect(!path.steps.contains { $0.kind == .blockedByRules })
   }
 
   @Test func aPullRequestWithNoChecksHasNoChecksStep() {

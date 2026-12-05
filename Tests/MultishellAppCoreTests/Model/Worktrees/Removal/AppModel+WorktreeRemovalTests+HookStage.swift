@@ -39,7 +39,7 @@ extension AppModelWorktreeRemovalTests {
       by: ProjectSettings(preDeleteHook: harness.holdLine(until: gate)),
     )
 
-    try await harness.removeOutsideTheApp(leaving.path)
+    try await harness.removeOutsideTheApp(leaving.folder)
     await harness.model.refreshWorktrees(of: harness.project)
 
     #expect(harness.model.worktreeOperations[leaving.id] == nil)

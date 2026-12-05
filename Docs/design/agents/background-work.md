@@ -39,6 +39,9 @@ of what is out and the workers launched under others. Newest at the bottom.
 - **Under an empty `HOME` Gemini's settings are read from Node's temporary
   directory**, where Gemini reads them. Read from anywhere else, steering went
   unseen and a Done came at the shell's exit and again at the turn's Stop.
+- **A key named twice in Gemini's settings or trust rules takes its last value**,
+  as Gemini's `JSON.parse` does; JSONSerialization kept the first, so the app
+  waited on a turn Gemini never started, or announced Done twice.
 - **A cancelled worker wakes nobody, so its end says so**, and last out it pays
   the Done unless a turn is underway: one an earlier end woke, or one the agent
   is already reporting from. That turn's Stop pays it instead, or a cancel

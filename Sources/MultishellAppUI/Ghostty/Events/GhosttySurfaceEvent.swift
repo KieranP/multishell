@@ -36,44 +36,45 @@ enum GhosttySurfaceEvent: Equatable {
     self = event
   }
 
-  private static func decoded(_ action: ghostty_action_s) -> Self? {
-    switch action.tag {
+  private static func decoded(_ tagged: ghostty_action_s) -> Self? {
+    let payload = tagged.action
+    switch tagged.tag {
     case GHOSTTY_ACTION_SET_TITLE:
-      return .retitled(String(cString: action.action.set_title.title))
+      return .retitled(String(cString: payload.set_title.title))
 
     case GHOSTTY_ACTION_RING_BELL:
       return .bell
 
     case GHOSTTY_ACTION_PROGRAM_STATUS:
-      return ProgramStatus(action.action.program_status).map(Self.programStatus)
+      return ProgramStatus(payload.program_status).map(Self.programStatus)
 
     case GHOSTTY_ACTION_COMMAND_FINISHED:
-      let code = action.action.command_finished.exit_code
+      let code = payload.command_finished.exit_code
       return .commandFinished(exitCode: code < 0 ? nil : Int(code))
 
     case GHOSTTY_ACTION_OPEN_URL:
-      return linkClick(action.action.open_url)
+      return linkClick(payload.open_url)
 
     case GHOSTTY_ACTION_PWD:
-      let path = String(cString: action.action.pwd.pwd)
+      let path = String(cString: payload.pwd.pwd)
       return .directoryReported(path.isEmpty ? nil : path)
 
     case GHOSTTY_ACTION_MOUSE_SHAPE:
-      return .pointerShape(action.action.mouse_shape)
+      return .pointerShape(payload.mouse_shape)
 
     case GHOSTTY_ACTION_SECURE_INPUT:
-      return .secureInput(action.action.secure_input)
+      return .secureInput(payload.secure_input)
 
     case GHOSTTY_ACTION_SEARCH_TOTAL:
-      let total = action.action.search_total.total
+      let total = payload.search_total.total
       return .searchCount(.total(total < 0 ? nil : total))
 
     case GHOSTTY_ACTION_SEARCH_SELECTED:
-      let selected = action.action.search_selected.selected
+      let selected = payload.search_selected.selected
       return .searchCount(.selected(selected < 0 ? nil : selected))
 
     case GHOSTTY_ACTION_MOUSE_VISIBILITY:
-      return .pointerVisible(action.action.mouse_visibility == GHOSTTY_MOUSE_VISIBLE)
+      return .pointerVisible(payload.mouse_visibility == GHOSTTY_MOUSE_VISIBLE)
 
     default:
       return nil

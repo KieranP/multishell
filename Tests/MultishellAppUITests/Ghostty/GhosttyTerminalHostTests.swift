@@ -174,6 +174,20 @@ struct GhosttyTerminalHostTests {
     #expect(delegate.pastedFiles.map(\.id) == [session.id])
   }
 
+  @Test func aHostPasteHoldingANulCharacterReachesThePaneWhole() async throws {
+    let host = startupFreeHost()
+    let (session, view) = try openSleepingSession(
+      in: host,
+      at: URL(fileURLWithPath: NSTemporaryDirectory()),
+    )
+    defer { host.close(session.id) }
+
+    #expect(host.paste("a\u{0}PASTEDWHOLE", into: session.id))
+    try await waitUntil { view.text(includingScrollback: false)?.contains("PASTEDWHOLE") == true }
+
+    #expect(view.text(includingScrollback: false)?.contains("PASTEDWHOLE") == true)
+  }
+
   @Test func aLinkJudgedAfterItsPaneClosedOpensNothingAndLaterClicksStillDo() async throws {
     let directory = try Scratch.directory("link-closed")
     defer { Scratch.remove(directory) }

@@ -18,6 +18,8 @@ extension AppModel {
     // An empty file has no rows to tell; every row added may be a file
     // committed empty, which only its status calls modified.
     if case .text(let rows) = reading.content, !rows.lines.isEmpty {
+      // A file on disk that the status calls deleted was taken out of the index.
+      if statusKind == .deleted, rows.lines.allSatisfy({ $0.kind == .removed }) { return .deleted }
       if rows.lines.contains(where: { $0.kind != .added }) {
         return rows.hasLineChanges || rows.hasModeChange ? .modified : nil
       }

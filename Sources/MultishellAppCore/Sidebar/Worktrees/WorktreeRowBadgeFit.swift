@@ -1,7 +1,7 @@
 // Declared widest first, the order a crowded row tries them in.
 // swiftlint:disable sorted_enum_cases
-/// What a crowded worktree row keeps, giving up the terminal count, then the
-/// services, then the git counts; a running or failed glyph always stays.
+/// What a crowded row keeps: it drops the terminal count, the services, then all
+/// git state; a running or failed glyph always stays.
 public enum WorktreeRowBadgeFit: Sendable {
   case all
   case withoutCount

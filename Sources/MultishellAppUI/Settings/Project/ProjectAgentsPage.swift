@@ -21,18 +21,20 @@ struct ProjectAgentsPage: View {
           globalValue: model.globalAgentValue,
           globalID: model.globalAgentID,
         )
-        OverrideRow(
-          model: model,
-          project: project,
-          setting: \.agentFlags,
-          label: t("project.flags"),
-          info: t("project.flags-info"),
-          globalValue: model.globalAgentFlagsValue(for: project),
-          fallback: model.workspace.globalAgentFlags(for: project),
-          caption: nil,
-        ) { flags in
-          TextField(t("project.flags"), text: flags, prompt: Text(t("agents.flags-none")))
-            .font(.system(size: UIMetrics.settingsMonospacedFieldSize, design: .monospaced))
+        if model.takesAgentFlags(in: project) {
+          OverrideRow(
+            model: model,
+            project: project,
+            setting: \.agentFlags,
+            label: t("project.flags"),
+            info: t("project.flags-info"),
+            globalValue: model.globalAgentFlagsValue(for: project),
+            fallback: model.workspace.globalAgentFlags(for: project),
+            caption: nil,
+          ) { flags in
+            TextField(t("project.flags"), text: flags, prompt: Text(t("agents.flags-none")))
+              .font(.system(size: UIMetrics.settingsMonospacedFieldSize, design: .monospaced))
+          }
         }
         OverrideRow(
           model: model,

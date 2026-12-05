@@ -8,14 +8,14 @@ public struct WorktreeHoldsOtherWork: Error, CustomStringConvertible {
     case submodules
   }
 
-  public let path: URL
+  public let checkout: URL
   public let work: Work
 
   /// The log's form. What the user is shown is `PresentedError`'s.
   public var description: String {
     switch work {
-    case .worktree(let inner): "\(path.path) holds the worktree \(inner.path)"
-    case .submodules: "\(path.path) holds submodule work no remote has"
+    case .worktree(let inner): "\(checkout.path) holds the worktree \(inner.path)"
+    case .submodules: "\(checkout.path) holds submodule work no remote has"
     }
   }
 }

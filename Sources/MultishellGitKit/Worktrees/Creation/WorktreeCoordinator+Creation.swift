@@ -101,19 +101,41 @@ extension WorktreeCoordinator {
         )
       }
     } catch {
-      if stopper?.isStopRequested == true {
-        await undoStoppedAdd(undo, in: project)
-      } else if undo.worktreeIsNew, await git.listsWorktree(at: path, in: project) == true {
-        // git exits with a failing `post-checkout` hook's status once the worktree is made.
-        await git.settleIndex(of: path, stopper: stopper)
-        return path
-      } else if let newBranch = undo.newBranch {
-        // git makes the branch before it checks the path, and keeps it on refusing.
-        await git.deleteBranchIfUnlisted(newBranch, in: project)
-      }
-      throw error
+      let isMade = await isMadeDespiteFailedAdd(
+        undo,
+        at: path,
+        branch: branch,
+        in: project,
+        stopper: stopper,
+      )
+      if !isMade { throw error }
     }
     return path
+  }
+
+  /// Takes back what a stopped or refused add left; true where the add made
+  /// this worktree before it failed.
+  private func isMadeDespiteFailedAdd(
+    _ undo: StoppedAddUndo,
+    at path: URL,
+    branch: String,
+    in project: Project,
+    stopper: ProcessStopper?,
+  ) async -> Bool {
+    if stopper?.isStopRequested == true {
+      await undoStoppedAdd(undo, in: project)
+    } else if undo.worktreeIsNew,
+      await git.listsWorktree(at: path, in: project, onBranch: branch) == true
+    {
+      // git exits with a failing `post-checkout` hook's status once the worktree is made;
+      // on another branch it is a concurrent create's, which beat this one to the path.
+      await git.settleIndex(of: path, stopper: stopper)
+      return true
+    } else if let newBranch = undo.newBranch {
+      // git makes the branch before it checks the path, and keeps it on refusing.
+      await git.deleteBranchIfUnlisted(newBranch, in: project)
+    }
+    return false
   }
 
   /// Before the hook, for an existing branch too: git rejects the name at the

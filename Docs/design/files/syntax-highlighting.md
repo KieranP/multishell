@@ -146,6 +146,10 @@ bottom.
   length stays, so every range is the file's. Neither grammar's main branch
   fixes it, and patching one means vendoring its generated parser. The pass took
   85 ms of a 1.8 s debug highlight of 2.3 million units.
+- **A Svelte file with templates nested over 256 deep is given its backticks as
+  spaces**: the grammar's scanner recurses once per level, and 2,000 levels
+  overflowed a worker thread's stack. The pass stopping short would not help,
+  since the scanner reads the file after it.
 - **A Markdown fenced code block is parsed in the language its info string
   names**, by name, extension or interpreter in any case. A PHP fence not
   starting `<?` is read after a `<?php ` of our own, the grammar otherwise

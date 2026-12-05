@@ -15,7 +15,7 @@ extension AppModelStatusReadsTests {
     try await TestRepository.commit(
       "work",
       files: ["README.md": "b\n"],
-      in: feature.path,
+      in: feature.folder,
       using: harness.git,
     )
     try harness.write("c\n", to: "README.md", in: feature)

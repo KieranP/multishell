@@ -118,7 +118,7 @@ bottom.
   bottom.
 - **A PDF opens in the default app for PDFs**, Preview unless changed, from a
   click in the Files panel or a pick in the switcher. It beeped before, being
-  neither text nor an image. The command line's `files open` still refuses it.
+  neither text nor an image. The command line's `tabs open-file` still refuses it.
   Its type is asked before the text rule, as an empty or uncompressed PDF's
   start reads as text.
 

@@ -254,6 +254,20 @@ struct FileTreeTests {
     #expect(kinds == [.added, .added])
   }
 
+  @Test func aNestedRepositoryOnceOpenedStillMatchesAChangesFilterWhenShut() {
+    let nestedAdded = StatusChange(path: "nested/", kind: .added, lines: .notCounted)
+    var sources = FileTreeSources(
+      tracked: .empty,
+      status: Self.status([nestedAdded], untracked: ["nested/"]),
+    )
+    sources.submodules["nested"] = SubmoduleReading(tracked: .empty, status: nil)
+    var state = FilesPanelState()
+    state.mode = .changes
+    state.filterText = "nest"
+
+    #expect(FileTree(sources).rows(state: state).map(\.path) == ["nested"])
+  }
+
   @Test func aDeletedFileTheIndexNoLongerHasIsStillListed() {
     let gone = StatusChange(
       path: "old.txt",
@@ -305,6 +319,22 @@ struct FileTreeTests {
     #expect(ignored == ["node_modules", "node_modules/left-pad", "debug.log"])
     #expect(rows.first { $0.path == "node_modules/left-pad" }?.isFolder == true)
     #expect(rows.first { $0.path == "README.md" }?.isIgnored == false)
+  }
+
+  @Test func aFileUntrackedIntoAnOpenedIgnoredFolderListsOnceUnderAFilter() {
+    let untracking = StatusChange(path: "dist/keep.txt", kind: .deleted, lines: .notCounted)
+    var sources = FileTreeSources(tracked: Self.tracked, status: Self.status([untracking]))
+    sources.ignoredEntries = ["dist/"]
+    sources.ignoredFolderEntries = [
+      "dist": [IgnoredFolderEntry(name: "keep.txt", isFolder: false)]
+    ]
+    var state = FilesPanelState()
+    state.expandedFolders = ["dist"]
+    state.filterText = "keep"
+
+    let rows = FileTree(sources).rows(state: state)
+
+    #expect(rows.map(\.path) == ["dist/keep.txt"])
   }
 
   @Test func aFilterLeavesOutAShutFoldersFileWhoseNameStartsWithACombiningMark() {

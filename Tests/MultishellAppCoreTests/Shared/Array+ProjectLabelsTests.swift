@@ -9,9 +9,9 @@ struct ArrayProjectLabelsTests {
   @Test func pickerLabelsUseThePathOnlyWhenNamesCollide() {
     let home = FileManager.default.homeDirectoryForCurrentUser.path
     let projects = [
-      Project(path: URL(fileURLWithPath: "\(home)/Work/api")),
-      Project(path: URL(fileURLWithPath: "/srv/clients/acme/api")),
-      Project(path: URL(fileURLWithPath: "\(home)/Work/web")),
+      Project(folder: URL(fileURLWithPath: "\(home)/Work/api")),
+      Project(folder: URL(fileURLWithPath: "/srv/clients/acme/api")),
+      Project(folder: URL(fileURLWithPath: "\(home)/Work/web")),
     ]
 
     let labels = projects.pickerLabels
@@ -22,7 +22,7 @@ struct ArrayProjectLabelsTests {
   }
 
   @Test func aRepeatedProjectDoesNotTrapTheLabels() {
-    let project = Project(path: URL(fileURLWithPath: "/repos/demo"))
+    let project = Project(folder: URL(fileURLWithPath: "/repos/demo"))
     let labels = [project, project].pickerLabels
     #expect(labels == [project.id: "demo  (/repos/demo)"])
   }

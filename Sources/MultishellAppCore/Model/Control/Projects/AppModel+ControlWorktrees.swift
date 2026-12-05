@@ -85,19 +85,15 @@ extension AppModel {
   /// Trash, and the branch goes only when asked.
   func replyToRemoveWorktree(_ order: WorktreeRemovalOrder) async -> ControlReply {
     let id = order.worktreeID
-    guard let worktree = worktree(withControlID: id) else { return .refused(.noWorktree(id: id)) }
-    guard worktree.isRemovable else { return .refused(.worktreeNotRemovable(id: id)) }
-    guard baseUpdateSteps[worktree.id] == nil else { return .refused(.updateUnderWay(id: id)) }
-    guard canRemove(worktree) else { return .refused(.worktreeNotReady(id: id)) }
-    let sessions = workspace.sessions(in: worktree.id).map(\.id)
-    if refusesOverWorkingAgent(in: sessions, force: order.force) {
-      return .refused(.agentWorking)
-    }
+    if let refusal = refusalToRemove(order) { return refusal }
     // The row's dialog asks about these even with confirmation off.
-    if worktree.isDetached, !order.force {
-      let count = await coordinator?.git.commitsOnNoBranch(in: worktree)
+    if let counted = worktree(withControlID: id), counted.isDetached, !order.force {
+      let count = await coordinator?.git.commitsOnNoBranch(in: counted)
+      // Gone, at work or updating while git counted, as the row's Remove re-reads.
+      if let refusal = refusalToRemove(order) { return refusal }
       if count != 0 { return .refused(.commitsOnNoBranch(id: id, count: count)) }
     }
+    guard let worktree = worktree(withControlID: id) else { return .refused(.noWorktree(id: id)) }
     let hasDeletableBranch = PendingWorktreeRemoval.hasDeletableBranch(
       worktree,
       defaultBranch: workspace.project(worktree.projectID).map(defaultBranchName(of:)),
@@ -118,6 +114,16 @@ extension AppModel {
       return .refused(.worktreeNotRemoved(id: id))
     }
     return .done
+  }
+
+  private func refusalToRemove(_ order: WorktreeRemovalOrder) -> ControlReply? {
+    let id = order.worktreeID
+    guard let worktree = worktree(withControlID: id) else { return .refused(.noWorktree(id: id)) }
+    guard worktree.isRemovable else { return .refused(.worktreeNotRemovable(id: id)) }
+    guard baseUpdateSteps[worktree.id] == nil else { return .refused(.updateUnderWay(id: id)) }
+    guard canRemove(worktree) else { return .refused(.worktreeNotReady(id: id)) }
+    let sessions = workspace.sessions(in: worktree.id).map(\.id)
+    return refusesOverWorkingAgent(in: sessions, force: order.force) ? .refused(.agentWorking) : nil
   }
 
   /// The menu's Auto Rename, answered once it starts; `sidebar list` says

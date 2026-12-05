@@ -39,7 +39,7 @@ struct AppModelWorktreeSelectionTests {
     let harness = Harness()
     harness.model.select(harness.main)
     let ghost = Worktree(
-      path: URL(fileURLWithPath: "/nowhere/\(UUID().uuidString)"),
+      folder: URL(fileURLWithPath: "/nowhere/\(UUID().uuidString)"),
       projectID: harness.project.id,
       head: "c",
       branch: "ghost",
@@ -53,7 +53,7 @@ struct AppModelWorktreeSelectionTests {
       !harness.model.select(ghost, openingFirstTab: .never),
       "the menu must not open a tab in main",
     )
-    #expect(harness.model.presentedError?.message.contains(ghost.path.path) == true)
+    #expect(harness.model.presentedError?.message.contains(ghost.folder.path) == true)
     #expect(harness.model.workspace.selectedWorktreeID == harness.main.id)
     #expect(harness.model.workspace.tabs(in: harness.main.id).count == 1)
   }
@@ -77,7 +77,7 @@ struct AppModelWorktreeSelectionTests {
   @Test func selectingAWorktreeWhoseDirectoryIsGoneIsRefused() {
     let harness = Harness()
     let ghost = Worktree(
-      path: URL(fileURLWithPath: "/nowhere/\(UUID().uuidString)"),
+      folder: URL(fileURLWithPath: "/nowhere/\(UUID().uuidString)"),
       projectID: harness.project.id,
       head: "c",
       branch: "ghost",

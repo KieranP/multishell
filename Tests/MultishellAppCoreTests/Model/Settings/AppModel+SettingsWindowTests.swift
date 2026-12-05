@@ -78,7 +78,7 @@ struct AppModelSettingsWindowTests {
 
     #expect(harness.model.settingsScopeName == harness.project.name)
     #expect(
-      harness.model.settingsHeaderCaption == harness.project.path.path.abbreviatingHomeDirectory()
+      harness.model.settingsHeaderCaption == harness.project.folder.path.abbreviatingHomeDirectory()
     )
   }
 

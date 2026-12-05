@@ -66,14 +66,14 @@ extension GhosttySurfaceView {
     from surface: ghostty_surface_t,
     _ fill: (inout ghostty_text_s) -> Bool,
   ) -> (text: String, viewportOffset: Int)? {
-    var text = ghostty_text_s()
-    guard fill(&text) else { return nil }
-    defer { ghostty_surface_free_text(surface, &text) }
-    guard let bytes = text.text else { return nil }
+    var buffer = ghostty_text_s()
+    guard fill(&buffer) else { return nil }
+    defer { ghostty_surface_free_text(surface, &buffer) }
+    guard let bytes = buffer.text else { return nil }
     let decoded = String(
-      decoding: UnsafeRawBufferPointer(start: bytes, count: Int(text.text_len)),
+      decoding: UnsafeRawBufferPointer(start: bytes, count: Int(buffer.text_len)),
       as: UTF8.self,
     )
-    return (decoded, Int(text.offset_start))
+    return (decoded, Int(buffer.offset_start))
   }
 }

@@ -16,21 +16,21 @@ extension AppModel {
 
   /// Focus Next and Previous Pane: a split tab in view.
   public var canFocusAnotherPane: Bool {
-    (tabInView?.root.sessionIDs.count ?? 0) > 1
+    (tabDrawn?.root.sessionIDs.count ?? 0) > 1
   }
 
   /// Next and Previous Tab: another tab in the strip to go to.
   public var canActivateAnotherTab: Bool {
-    workspaceTabInView.map { workspace.neighbour(ofTab: $0.id, .next) != nil } ?? false
+    workspaceTabDrawn.map { workspace.neighbour(ofTab: $0.id, .next) != nil } ?? false
   }
 
   public var canMoveActiveTabToNewGroup: Bool {
-    focusedGroup.map { canMoveTabToNewGroup(from: $0.id) } ?? false
+    focusedGroupDrawn.map { canMoveTabToNewGroup(from: $0.id) } ?? false
   }
 
   /// Focus Next and Previous Group: another group in view to go to.
   public var canFocusAnotherGroup: Bool {
-    worktreeIDInView.map { workspace.groups(in: $0).count > 1 } ?? false
+    worktreeIDWithTabsDrawn.map { workspace.groups(in: $0).count > 1 } ?? false
   }
 
   /// Open in Editor: a worktree in view, on the rule a shell starting there follows.

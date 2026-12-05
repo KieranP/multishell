@@ -11,14 +11,14 @@ struct HelperStateReportsTests {
   @Test func stateReachesTheServerWithTheSessionFromTheEnvironment() async throws {
     let listener = try ReportListener()
     defer { listener.stop() }
-    let path = listener.path
+    let socket = listener.socket
     let recorder = listener.recorder
     let session = UUID()
 
     let output = try await HelperBinary.run(
       ["state", "running", "--pid", "4242"],
       environment: [
-        "MULTISHELL_SOCKET": path.path, "MULTISHELL_PANE_ID": session.uuidString,
+        "MULTISHELL_SOCKET": socket.path, "MULTISHELL_PANE_ID": session.uuidString,
         "MULTISHELL_WORKTREE_PATH": "/w/repo",
       ],
     )
@@ -45,7 +45,7 @@ struct HelperStateReportsTests {
         "--message", "build failed", "--agent", "opencode", "--shell", "true", "--new-turn",
         "true",
       ],
-      environment: ["MULTISHELL_SOCKET": listener.path.path],
+      environment: ["MULTISHELL_SOCKET": listener.socket.path],
     )
 
     #expect(output.succeeded, "\(output.standardError)")
@@ -65,7 +65,7 @@ struct HelperStateReportsTests {
     let listener = try ReportListener()
     defer { listener.stop() }
     let recorder = listener.recorder
-    let environment = ["MULTISHELL_SOCKET": listener.path.path]
+    let environment = ["MULTISHELL_SOCKET": listener.socket.path]
 
     let stop = try await HelperBinary.run(
       ["state", "done", "--agent", "opencode", "--resumes", "true"],
@@ -98,7 +98,7 @@ struct HelperStateReportsTests {
     let listener = try ReportListener()
     defer { listener.stop() }
     let recorder = listener.recorder
-    let environment = ["MULTISHELL_SOCKET": listener.path.path]
+    let environment = ["MULTISHELL_SOCKET": listener.socket.path]
 
     for out in ["ses_1,ses_2", ""] {
       let stop = try await HelperBinary.run(
@@ -123,7 +123,7 @@ struct HelperStateReportsTests {
 
     let stop = try await HelperBinary.run(
       ["state", "done", "--agent", "opencode", "--out", ids.joined(separator: ",")],
-      environment: ["MULTISHELL_SOCKET": listener.path.path],
+      environment: ["MULTISHELL_SOCKET": listener.socket.path],
     )
 
     #expect(stop.succeeded, "\(stop.standardError)")
@@ -138,7 +138,7 @@ struct HelperStateReportsTests {
   @Test func stateNamesAWorkerOnlyWithItsIDAndPhaseTogether() async throws {
     let listener = try ReportListener()
     defer { listener.stop() }
-    let path = listener.path
+    let socket = listener.socket
     let recorder = listener.recorder
 
     let output = try await HelperBinary.run(
@@ -146,7 +146,7 @@ struct HelperStateReportsTests {
         "state", "running", "--agent", "opencode", "--subagent", "ses_1", "--subagent-phase",
         "working", "--subagent-type", "explore", "--subagent-parent", "ses_0",
       ],
-      environment: ["MULTISHELL_SOCKET": path.path],
+      environment: ["MULTISHELL_SOCKET": socket.path],
     )
     #expect(output.succeeded, "\(output.standardError)")
     try await waitUntil { !recorder.received.isEmpty }
@@ -158,24 +158,24 @@ struct HelperStateReportsTests {
 
     let halfSaid = try await HelperBinary.run(
       ["state", "running", "--subagent", "ses_1"],
-      environment: ["MULTISHELL_SOCKET": path.path],
+      environment: ["MULTISHELL_SOCKET": socket.path],
     )
     #expect(halfSaid.status == 2)
     #expect(halfSaid.standardError.contains("--subagent-phase"))
     let phaseAlone = try await HelperBinary.run(
       ["state", "running", "--subagent-phase", "ended"],
-      environment: ["MULTISHELL_SOCKET": path.path],
+      environment: ["MULTISHELL_SOCKET": socket.path],
     )
     #expect(phaseAlone.status == 2)
     let typeAlone = try await HelperBinary.run(
       ["state", "running", "--subagent-type", "explore"],
-      environment: ["MULTISHELL_SOCKET": path.path],
+      environment: ["MULTISHELL_SOCKET": socket.path],
     )
     #expect(typeAlone.status == 2)
     #expect(typeAlone.standardError.contains("--subagent"))
     let parentAlone = try await HelperBinary.run(
       ["state", "running", "--subagent-parent", "ses_0"],
-      environment: ["MULTISHELL_SOCKET": path.path],
+      environment: ["MULTISHELL_SOCKET": socket.path],
     )
     #expect(parentAlone.standardError.contains("--subagent-parent needs --subagent"))
 
@@ -200,7 +200,7 @@ struct HelperStateReportsTests {
 
     let output = try await HelperBinary.run(
       ["state", "done", "--pid", "abc"],
-      environment: ["MULTISHELL_SOCKET": listener.path.path],
+      environment: ["MULTISHELL_SOCKET": listener.socket.path],
       stdin: "",
     )
 

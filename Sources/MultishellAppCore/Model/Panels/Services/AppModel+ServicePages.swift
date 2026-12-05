@@ -165,11 +165,11 @@ extension AppModel {
   }
 
   /// The history's newest, unless the row has found a newer run since it was
-  /// read, which the history read only while the page shows it.
+  /// read: a failed read asked for the row's run but never answered it.
   private func newestCIRun(of worktree: Worktree) -> CIRun? {
     let rowsRun = services(of: worktree).ciRun
     guard let history = ciHistory(of: worktree),
-      rowsRun == nil || history.askedForRun == rowsRun?.id
+      rowsRun == nil || (history.askedForRun == rowsRun?.id && history.failure == nil)
     else { return rowsRun }
     return history.runs.first ?? rowsRun
   }

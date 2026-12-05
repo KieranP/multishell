@@ -27,17 +27,17 @@ extension AllChangesDocument {
     )
   }
 
-  /// The top row putting `scroll` back: its line's row, else the next shown in
+  /// The top row putting `position` back: its line's row, else the next shown in
   /// that file, else the file's first; `nil` where the file has gone.
-  public func row(of scroll: AllChangesScroll) -> Double? {
-    guard let index = section(at: scroll.path) else { return nil }
+  public func row(of position: AllChangesScroll) -> Double? {
+    guard let index = section(at: position.path) else { return nil }
     let file = sections[index]
     guard let fileText = file.fileText, !file.rows.isEmpty else {
       return Double(file.rows.lowerBound)
     }
     // Split numbers a removed line by the left side, which holds it.
-    let byLine = scroll.scroll.isCommittedLine ? file.fileCommittedText ?? fileText : fileText
-    let fileRow = byLine.row(of: scroll.scroll)
+    let byLine = position.scroll.isCommittedLine ? file.fileCommittedText ?? fileText : fileText
+    let fileRow = byLine.row(of: position.scroll)
     let whole = Int(fileRow.rounded(.down))
     guard let row = file.documentRow(atOrAfterFileRow: whole) else {
       return Double(file.rows.upperBound - 1)

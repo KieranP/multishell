@@ -5,7 +5,7 @@ extension TestGit {
 
   /// The developer directory's own git rather than PATH's: `/usr/bin/git` is an xcrun
   /// shim and Homebrew's starts slower, about 9 ms a call against 5 for this one.
-  static let executable: URL = {
+  public static let executable: URL = {
     let process = Process()
     let pipe = Pipe()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")

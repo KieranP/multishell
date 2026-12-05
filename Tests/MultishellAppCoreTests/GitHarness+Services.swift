@@ -33,15 +33,15 @@ extension GitHarness {
 
   /// A bare `origin` beside the repository, pushed to by path.
   func addOrigin() async throws {
-    try await TestRepository.addOrigin(to: project.path, in: root, using: git)
+    try await TestRepository.addOrigin(to: project.folder, in: root, using: git)
   }
 
   /// Pushed with `-u` by path, then `origin` set to GitHub's spelling, which
   /// matching a pull request needs for its owner.
   func pushToGitHubOrigin(_ worktree: Worktree) async throws {
     let branch = try #require(worktree.branch)
-    _ = try await git.run(["push", "-q", "-u", "origin", branch], in: worktree.path)
-    _ = try await git.run(["remote", "set-url", "origin", Self.gitHubOrigin], in: project.path)
+    _ = try await git.run(["push", "-q", "-u", "origin", branch], in: worktree.folder)
+    _ = try await git.run(["remote", "set-url", "origin", Self.gitHubOrigin], in: project.folder)
   }
 
   /// No services read pending, under way or queued behind one, so a count of
@@ -55,7 +55,7 @@ extension GitHarness {
   /// The fake provider's configuration file, which says the repository runs on it.
   func writeCIConfiguration() throws {
     try "".write(
-      to: project.path.appendingPathComponent(".fake-ci.yml"),
+      to: project.folder.appendingPathComponent(".fake-ci.yml"),
       atomically: true,
       encoding: .utf8,
     )

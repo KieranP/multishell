@@ -32,7 +32,7 @@ struct WorktreeCoordinatorMergesTests {
   @Test func aBranchWhosePatchesAreAlreadyOnTheBaseIsFoundByCherry() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
 
     _ = try await fixture.runner.run(["checkout", "-q", "-b", "rebased"], in: path)
     try await fixture.commit("work", file: "rebased.txt", content: "a\n")
@@ -129,7 +129,7 @@ struct WorktreeCoordinatorMergesTests {
   @Test func workCommittedAfterTheSquashLandedTakesTheBadgeBack() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     try await fixture.addOrigin()
 
     try await fixture.pushThenSquashMergeOnTheRemote(
@@ -232,7 +232,7 @@ struct WorktreeCoordinatorMergesTests {
     )
 
     let states = await fake.coordinator
-      .mergeStates(of: ["feat"], in: Project(path: fake.directory), inputs: inputs)
+      .mergeStates(of: ["feat"], in: Project(folder: fake.directory), inputs: inputs)
 
     #expect(states.isEmpty, "no answer, rather than an answer of unmerged")
   }
@@ -255,7 +255,7 @@ struct WorktreeCoordinatorMergesTests {
     )
 
     let states = await fake.coordinator
-      .mergeStates(of: ["feat"], in: Project(path: fake.directory), inputs: inputs)
+      .mergeStates(of: ["feat"], in: Project(folder: fake.directory), inputs: inputs)
 
     #expect(states.isEmpty, "no answer, rather than an answer of unmerged")
   }
@@ -265,7 +265,7 @@ struct WorktreeCoordinatorMergesTests {
   @Test func aBranchWhoseUpstreamWasNeverThereIsNotMerged() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     try await fixture.addOrigin()
 
     // What the branch that had the name before left behind.
@@ -298,7 +298,7 @@ struct WorktreeCoordinatorMergesTests {
   @Test func aRepositoryLaidOutInColumnsStillReadsEachMergedBranch() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     _ = try await fixture.runner.run(["config", "column.ui", "always"], in: path)
     _ = try await fixture.runner.run(["branch", "landed"], in: path)
 
@@ -336,7 +336,7 @@ struct WorktreeCoordinatorMergesTests {
   @Test func aBranchFastForwardedIntoTheTrunkIsStillMerged() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
     let tree = try await fixture.addWorktree(onNewBranch: "ff")
     try await TestRepository.commit(
       "work",
@@ -362,7 +362,7 @@ struct WorktreeCoordinatorMergesTests {
   @Test func aBranchThatLandedAndThenMovedAgainIsUnmergedOnceMore() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
-    let path = fixture.project.path
+    let path = fixture.project.folder
 
     try await fixture.commitOnBranch("feat", file: "feat.txt", content: "a\n")
     _ = try await fixture.runner.run(["merge", "-q", "--no-ff", "-m", "merge", "feat"], in: path)

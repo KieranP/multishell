@@ -14,7 +14,7 @@ struct SharedSettingsExport: Sendable {
 
   /// `nil` where a later export landed first, which leaves the file to it.
   func write() -> Result<SharedSettingsReading?, any Error> {
-    let file = SharedProjectSettings.file(in: project.path)
+    let file = SharedProjectSettings.file(in: project.folder)
     return Result {
       let stamp = try order.land(ticket) {
         try contents.write(to: file, options: .atomic)

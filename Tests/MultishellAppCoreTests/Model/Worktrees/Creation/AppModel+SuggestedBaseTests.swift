@@ -16,7 +16,7 @@ struct AppModelSuggestedBaseTests {
   }
 
   private func run(_ arguments: [String], in harness: GitHarness) async throws {
-    _ = try await harness.git.run(arguments, in: harness.project.path)
+    _ = try await harness.git.run(arguments, in: harness.project.folder)
   }
 
   @Test func theBaseStartsOnTheDefaultBranchWhileTheCheckoutIsOnAnother() async throws {
@@ -125,7 +125,7 @@ struct AppModelSuggestedBaseTests {
     #expect(try await harness.tip(of: created) == mainTip)
     let upstream = try? await harness.git.run(
       ["rev-parse", "--abbrev-ref", "fix@{upstream}"],
-      in: harness.project.path,
+      in: harness.project.folder,
     )
     #expect(upstream == nil)
   }

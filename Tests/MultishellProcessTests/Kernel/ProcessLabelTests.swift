@@ -12,6 +12,14 @@ struct ProcessLabelTests {
     #expect(label == "node gemini")
   }
 
+  @Test func aFrameworkPythonIsNamedWithItsScript() {
+    let label = ProcessLabel.of(
+      name: "Python",
+      arguments: ["/opt/homebrew/Frameworks/Python.app/Contents/MacOS/Python", "/x/agent.py"],
+    )
+    #expect(label == "Python agent.py")
+  }
+
   @Test func aProgramOrAnUnreadableInterpreterKeepsItsOwnName() {
     #expect(ProcessLabel.of(name: "claude", arguments: ["claude", "--resume"]) == "claude")
     #expect(ProcessLabel.of(name: "node", arguments: nil) == "node")

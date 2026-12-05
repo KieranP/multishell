@@ -8,13 +8,13 @@ import Testing
 @Suite
 struct PendingWorktreeRemovalWordingTests {
   private let branched = Worktree(
-    path: URL(fileURLWithPath: "/trees/feat"),
+    folder: URL(fileURLWithPath: "/trees/feat"),
     projectID: "/repo",
     head: "abc",
     branch: "feat",
   )
   private let detached = Worktree(
-    path: URL(fileURLWithPath: "/trees/pinned"),
+    folder: URL(fileURLWithPath: "/trees/pinned"),
     projectID: "/repo",
     head: "abc1234",
   )

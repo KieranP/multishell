@@ -28,7 +28,7 @@ struct PresentedErrorStateFileAlertsTests {
   @Test func aLinkTargetGoneMidSessionSaysSavingStopsUntilItIsBack() {
     let presented = PresentedError(
       GoneStateFileLinkTarget(
-        fileURL: URL(fileURLWithPath: "/tmp/state.json"),
+        link: URL(fileURLWithPath: "/tmp/state.json"),
         target: URL(fileURLWithPath: "/dotfiles/state.json"),
       )
     )

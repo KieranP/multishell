@@ -53,7 +53,7 @@ struct AppModelTabMovesTests {
   @Test func aTabIsNotDraggedIntoAWorktreeThatCannotTakeIt() {
     let harness = Harness()
     let gone = Worktree(
-      path: URL(fileURLWithPath: "/repos/gone"),
+      folder: URL(fileURLWithPath: "/repos/gone"),
       projectID: harness.project.id,
       head: "c",
       branch: "gone",

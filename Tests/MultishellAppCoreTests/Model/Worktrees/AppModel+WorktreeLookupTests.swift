@@ -12,20 +12,25 @@ struct AppModelWorktreeLookupTests {
   @Test func depthIsMeasuredOnTheSpellingThatMatched() throws {
     let harness = Harness()
     let files = FileManager.default
-    let real = harness.main.path.appendingPathComponent("real")
+    let real = harness.main.folder.appendingPathComponent("real")
     let inner = real.appendingPathComponent("wt/inner")
     try files.createDirectory(at: inner, withIntermediateDirectories: true)
-    let chain = harness.main.path.appendingPathComponent("a/b/c")
+    let chain = harness.main.folder.appendingPathComponent("a/b/c")
     try files.createDirectory(at: chain, withIntermediateDirectories: true)
     let link = chain.appendingPathComponent("d")
     try files.createSymbolicLink(at: link, withDestinationURL: real)
     let outer = Worktree(
-      path: link.appendingPathComponent("wt"),
+      folder: link.appendingPathComponent("wt"),
       projectID: harness.project.id,
       head: "c",
       branch: "outer",
     )
-    let nested = Worktree(path: inner, projectID: harness.project.id, head: "d", branch: "nested")
+    let nested = Worktree(
+      folder: inner,
+      projectID: harness.project.id,
+      head: "d",
+      branch: "nested",
+    )
     harness.store.replaceWorktrees([harness.main, outer, nested], forProject: harness.project.id)
 
     let report = inner.appendingPathComponent("src").path
@@ -83,12 +88,12 @@ struct AppModelWorktreeLookupTests {
   /// A worktree git lists under `link/wt`, where `link` leads to `real`, its
   /// directory not made yet.
   private func worktreeListedThroughASymlink(_ harness: Harness) throws -> (Worktree, real: URL) {
-    let real = harness.main.path.appendingPathComponent("real")
+    let real = harness.main.folder.appendingPathComponent("real")
     try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
-    let link = harness.main.path.appendingPathComponent("link")
+    let link = harness.main.folder.appendingPathComponent("link")
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
     let linked = Worktree(
-      path: link.appendingPathComponent("wt"),
+      folder: link.appendingPathComponent("wt"),
       projectID: harness.project.id,
       head: "c",
       branch: "linked",

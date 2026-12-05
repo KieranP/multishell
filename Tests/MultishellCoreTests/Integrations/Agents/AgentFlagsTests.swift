@@ -34,7 +34,7 @@ struct AgentFlagsTests {
   /// scanned again by the placeholders that come after it in the list.
   @Test func aValueHoldingAPlaceholderIsNotExpandedAgain() {
     let odd = Worktree(
-      path: URL(fileURLWithPath: "/Users/dev/Work/multishell-worktrees/odd"),
+      folder: URL(fileURLWithPath: "/Users/dev/Work/multishell-worktrees/odd"),
       projectID: project.id,
       head: "abc1234",
       branch: "feat/{{project}}",
@@ -82,7 +82,7 @@ struct AgentFlagsTests {
   @Test func aWorktreeWithoutAPortBlockLeavesThePortTokenAsTyped() {
     let values = WorktreePlaceholder.values(
       project: project,
-      worktree: Worktree(path: URL(fileURLWithPath: "/w"), projectID: project.id, head: "a"),
+      worktree: Worktree(folder: URL(fileURLWithPath: "/w"), projectID: project.id, head: "a"),
       worktreeName: "w",
       port: nil,
     )

@@ -44,6 +44,10 @@ that write nothing. Newest at the bottom.
 - **A watcher tick checks the worktree records only for the project whose common
   `.git` fired.** Every tick used to re-read every project's records and re-arm
   every watch, for a comparison that almost always came out equal.
+- **Where git keeps refs in reftable, the records include each stack's
+  `tables.list`**: every `HEAD` file there reads `.invalid`, so a branch switch
+  changed no record and the sidebar kept the old branch. Any ref write changes
+  the list, so such a repository lists its worktrees on every commit.
 - **Watches are re-armed wherever a list changes what is watched**, whichever
   read listed it: re-armed only after a records check, a worktree the branch
   check listed first was never watched.

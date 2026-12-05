@@ -12,14 +12,8 @@ public enum AgentTaskArgument: Hashable, Sendable {
     line.contains(where: \.isWhitespace) ? line : line + " "
   }
 
-  /// tcsh refuses a line break inside quotes and inside a quoted variable
-  /// read alike, so a task reaches every shell as one line.
-  static func oneLine(_ task: String) -> String {
-    task.split(whereSeparator: \.isNewline).joined(separator: " ")
-  }
-
   public func arguments(for task: String) -> [String] {
-    arguments(forPrompt: Self.oneLine(task))
+    arguments(forPrompt: task.joinedOntoOneLine)
   }
 
   /// Line breaks kept, for a CLI run directly rather than through a shell.

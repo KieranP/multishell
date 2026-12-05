@@ -10,10 +10,13 @@ struct WorktreeGitTrackedFilesTests {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
     try await fixture.commit("two folders", files: ["kept/a.txt": "a\n", "left/b.txt": "b\n"])
-    _ = try await fixture.runner.run(["sparse-checkout", "set", "kept"], in: fixture.project.path)
+    _ = try await fixture.runner.run(
+      ["sparse-checkout", "set", "kept"],
+      in: fixture.project.folder,
+    )
 
     let tracked = try #require(
-      await fixture.git.trackedFiles(in: fixture.project.path)
+      await fixture.git.trackedFiles(in: fixture.project.folder)
     )
 
     #expect(tracked.paths.contains("kept/a.txt") && tracked.paths.contains("left/b.txt"))

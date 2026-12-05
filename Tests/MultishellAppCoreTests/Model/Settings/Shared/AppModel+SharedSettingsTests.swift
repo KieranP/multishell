@@ -105,7 +105,9 @@ struct AppModelSharedSettingsTests {
     #expect(harness.model.pendingSharedSettingsTrust == nil, "the sheet is still going away then")
     let a = try #require(harness.worktree(onBranch: "team/a"))
     #expect(harness.model.stageHandles.setupTask(of: a.id) == nil)
-    #expect(!FileManager.default.fileExists(atPath: a.path.appendingPathComponent("hook.txt").path))
+    #expect(
+      !FileManager.default.fileExists(atPath: a.folder.appendingPathComponent("hook.txt").path)
+    )
 
     harness.model.answerSharedSettingsTrust(pending, isTrusted: true)
     #expect(harness.model.pendingSharedSettingsTrust == nil)
@@ -125,7 +127,9 @@ struct AppModelSharedSettingsTests {
     )
     let b = try #require(harness.worktree(onBranch: "team/b"))
     await harness.model.stageHandles.setupTask(of: b.id)?.value
-    #expect(FileManager.default.fileExists(atPath: b.path.appendingPathComponent("hook.txt").path))
+    #expect(
+      FileManager.default.fileExists(atPath: b.folder.appendingPathComponent("hook.txt").path)
+    )
 
     harness.model.setSettings(
       harness.project.settings.with { settings in
@@ -176,12 +180,12 @@ struct AppModelSharedSettingsTests {
     await harness.model.stageHandles.setupTask(of: worktree.id)?.value
     #expect(
       !FileManager.default.fileExists(
-        atPath: worktree.path.appendingPathComponent("id_ed25519").path
+        atPath: worktree.folder.appendingPathComponent("id_ed25519").path
       )
     )
     #expect(
       !FileManager.default.fileExists(
-        atPath: worktree.path.appendingPathComponent("credentials").path
+        atPath: worktree.folder.appendingPathComponent("credentials").path
       )
     )
   }
@@ -256,7 +260,7 @@ struct AppModelSharedSettingsTests {
   @Test func switchingBetweenTwoBranchesHooksAsksAboutEachOnce() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
-    let repository = harness.project.path
+    let repository = harness.project.folder
     func commit(_ json: String, _ message: String) async throws {
       try await TestRepository.commit(
         message,
@@ -434,7 +438,7 @@ struct AppModelSharedSettingsTests {
     let elsewhere = harness.root.appendingPathComponent("elsewhere", isDirectory: true)
     try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
     try FileManager.default.createSymbolicLink(
-      at: harness.project.path.appendingPathComponent("trees"),
+      at: harness.project.folder.appendingPathComponent("trees"),
       withDestinationURL: elsewhere,
     )
 
@@ -444,7 +448,7 @@ struct AppModelSharedSettingsTests {
       try FileManager.default.contentsOfDirectory(atPath: elsewhere.path).isEmpty,
       "the link leads out of the checkout, so the file's directory is not in force",
     )
-    #expect(!created.path.standardizedFileURL.path.hasPrefix(elsewhere.standardizedFileURL.path))
+    #expect(!created.folder.standardizedFileURL.path.hasPrefix(elsewhere.standardizedFileURL.path))
   }
 
   /// The dropped verdict is stored, so the read that put it there must not be
@@ -455,7 +459,7 @@ struct AppModelSharedSettingsTests {
     try harness.writeSharedSettings(#"{ "worktreeDirectory": "trees" }"#)
     await harness.model.refreshWorktrees(of: harness.project)
     try harness.answerTrust(true)
-    let link = harness.project.path.appendingPathComponent("trees")
+    let link = harness.project.folder.appendingPathComponent("trees")
     let elsewhere = harness.root.appendingPathComponent("elsewhere", isDirectory: true)
     try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: elsewhere)

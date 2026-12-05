@@ -25,8 +25,8 @@ struct WorktreeActions: View {
     }
     Divider()
     Button(t("action.open-in-editor")) { model.openInEditor(worktree) }
-    Button(t("action.reveal-in-finder")) { model.revealInFileBrowser(worktree.path) }
-    Button(t("action.copy-path")) { model.copyToClipboard(worktree.path.path) }
+    Button(t("action.reveal-in-finder")) { model.revealInFileBrowser(worktree.folder) }
+    Button(t("action.copy-path")) { model.copyToClipboard(worktree.folder.path) }
     Button(t("action.copy-branch")) { model.copyToClipboard(worktree.name) }
     WorktreeServiceActions(model: model, worktree: worktree)
     WorktreeBaseUpdateActions(model: model, worktree: worktree)

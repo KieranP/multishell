@@ -38,13 +38,15 @@ extension MergePath {
   }
 
   /// "2 of 4 required passed, 1 failing, 1 not run. 1 optional failed": a skipped
-  /// or cancelled check, which the verdict lets pass, is named apart.
+  /// check, which the verdict lets pass, is named apart.
   private static func summary(of checks: [PullRequestCheck]) -> String {
     let required = checks.filter(\.isRequired)
     let passed = required.count { $0.status == .passed }
-    let failing = required.count { $0.status == .failed }
+    let failing = required.count(where: \.failsAsRequired)
     let running = required.count(where: \.status.isUnderWay)
-    let notRun = required.count { [.cancelled, .onHold, .unknown].contains($0.status) }
+    let notRun = required.count { check in
+      !check.failsAsRequired && [.cancelled, .onHold, .unknown].contains(check.status)
+    }
     let optionalFailed = checks.count { !$0.isRequired && $0.status == .failed }
     let requiredPassed =
       required.isEmpty

@@ -12,7 +12,7 @@ struct WorktreeGitBranchesTests {
     defer { fake.tearDown() }
 
     let refs = try #require(
-      await WorktreeGit(runner: fake.runner).branchRefs(Project(path: fake.directory))
+      await WorktreeGit(runner: fake.runner).branchRefs(Project(folder: fake.directory))
     )
 
     #expect(refs.first?.tip == "111")

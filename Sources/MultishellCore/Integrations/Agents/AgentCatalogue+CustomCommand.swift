@@ -15,7 +15,7 @@ extension AgentCatalogue {
     for (placeholder, value) in values {
       tokens[placeholder.token] = (placeholder.variable, value)
     }
-    tokens[taskToken] = (taskVariable, AgentTaskArgument.oneLine(task))
+    tokens[taskToken] = (taskVariable, task.joinedOntoOneLine)
     return ShellLine(line, substituting: tokens, forShellNamed: shellName)
   }
 }

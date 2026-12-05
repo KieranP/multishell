@@ -22,6 +22,12 @@ extension AppModel {
     hasPreferredAgent ? nil : place.neededCaption
   }
 
+  /// Whether the project's agent reads a flag line: the custom command runs as
+  /// written, so its page offers no flags override, as All Projects offers none.
+  public func takesAgentFlags(in project: Project) -> Bool {
+    workspace.effectiveAgentID(for: project) != AgentCatalogue.customID
+  }
+
   public func setPreferredAgent(_ id: String?) {
     store.setPreferredAgent(id == AgentCatalogue.noneID ? nil : id)
   }

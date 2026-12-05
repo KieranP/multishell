@@ -10,7 +10,7 @@ struct AppModelWorktreeOrderTests {
   private func harnessWithThreeWorktrees() -> (Harness, Worktree) {
     let harness = Harness()
     let extra = Worktree(
-      path: harness.project.path.appendingPathComponent("aardvark"),
+      folder: harness.project.folder.appendingPathComponent("aardvark"),
       projectID: harness.project.id,
       head: "c",
       branch: "aardvark",
@@ -112,7 +112,7 @@ struct AppModelWorktreeOrderTests {
     #expect(isActive(harness.feature.id), "a terminal is enough")
 
     harness.messageSource.send(
-      SessionStateReport(state: .attention, workingDirectory: extra.path.path)
+      SessionStateReport(state: .attention, workingDirectory: extra.folder.path)
     )
     #expect(isActive(extra.id), "so is a state with no terminal")
   }

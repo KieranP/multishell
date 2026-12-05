@@ -165,7 +165,10 @@ struct AppModelWorktreeStatusRefreshTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
-    _ = try await harness.git.run(["checkout", "-q", "-b", "elsewhere"], in: harness.project.path)
+    _ = try await harness.git.run(
+      ["checkout", "-q", "-b", "elsewhere"],
+      in: harness.project.folder,
+    )
 
     await harness.model.refreshStatus(of: main.id)
 

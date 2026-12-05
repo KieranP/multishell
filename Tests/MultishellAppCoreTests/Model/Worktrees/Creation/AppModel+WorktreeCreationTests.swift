@@ -16,8 +16,8 @@ struct AppModelWorktreeCreationTests {
     let created = try await harness.createWorktree(onBranch: "feat/tabs")
 
     #expect(harness.model.presentedError == nil)
-    #expect(created.path.lastPathComponent == "feat-tabs")
-    #expect(FileManager.default.fileExists(atPath: created.path.path))
+    #expect(created.folder.lastPathComponent == "feat-tabs")
+    #expect(FileManager.default.fileExists(atPath: created.folder.path))
     #expect(harness.model.workspace.selectedWorktreeID == created.id)
     #expect(harness.model.workspace.tabs(in: created.id).count == 1)
     #expect(harness.model.liveTerminalCount == 1)

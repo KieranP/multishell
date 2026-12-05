@@ -25,9 +25,9 @@ public final class UnixSocketServer: Sendable {
   let state = Mutex(State())
   private let lineHandler = Mutex<(@Sendable (String, SocketReplyChannel) -> Void)?>(nil)
 
-  public init(path: URL, queue: DispatchQueue = DispatchQueue(label: "multishell.socket")) {
-    self.path = path.path
-    claim = SocketClaim(socketPath: path.path)
+  public init(path socket: URL, queue: DispatchQueue = DispatchQueue(label: "multishell.socket")) {
+    path = socket.path
+    claim = SocketClaim(socketPath: socket.path)
     self.queue = queue
   }
 

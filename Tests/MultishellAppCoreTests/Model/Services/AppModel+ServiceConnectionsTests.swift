@@ -139,11 +139,11 @@ struct AppModelServiceConnectionsTests {
     let gate = tools.appendingPathComponent("go")
     let calls = tools.appendingPathComponent("calls")
     try FileManager.default.createDirectory(
-      at: harness.project.path.appendingPathComponent(".circleci"),
+      at: harness.project.folder.appendingPathComponent(".circleci"),
       withIntermediateDirectories: true,
     )
     try "".write(
-      to: harness.project.path.appendingPathComponent(".circleci/config.yml"),
+      to: harness.project.folder.appendingPathComponent(".circleci/config.yml"),
       atomically: true,
       encoding: .utf8,
     )

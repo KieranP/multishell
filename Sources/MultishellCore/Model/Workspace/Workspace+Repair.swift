@@ -87,7 +87,7 @@ extension Workspace {
     sessions.removeAll { owner[$0.id] == nil }
     // Where the two disagree the tab's answer wins: it is what the sidebar
     // lists the tab under, and what decides whether its shell starts.
-    let pathOfWorktree = worktrees.keyedByID().mapValues(\.path)
+    let pathOfWorktree = worktrees.keyedByID().mapValues(\.folder)
     for index in sessions.indices {
       guard let worktree = owner[sessions[index].id], worktree != sessions[index].worktreeID
       else { continue }

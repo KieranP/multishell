@@ -46,6 +46,12 @@ struct GitHubCheckRecordTests {
     )
   }
 
+  @Test func onlyASkippedCheckIsSaidToBeSkipped() throws {
+    let json = #"[{"name":"a","bucket":"skipping"},{"name":"b","bucket":"cancel"}]"#
+    let checks = try GitHubCheckRecord.checks(from: Data(json.utf8), required: [])
+    #expect(checks.map(\.isSkipped) == [true, false])
+  }
+
   @Test func aCheckOfAnUnknownBucketCostsItselfAlone() throws {
     let json = #"[{"name":"a","bucket":"mystery"},{"name":"b","bucket":"pass"}]"#
     #expect(try GitHubCheckRecord.checks(from: Data(json.utf8), required: []).map(\.name) == ["b"])

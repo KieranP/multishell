@@ -24,8 +24,8 @@ extension AppModel {
       )
     }
     do {
-      async let checks = host.checks(of: pullRequest, in: worktree.path)
-      async let head = host.headCommit(of: pullRequest, in: worktree.path)
+      async let checks = host.checks(of: pullRequest, in: worktree.folder)
+      async let head = host.headCommit(of: pullRequest, in: worktree.folder)
       return .success(
         PullRequestChecks(
           pullRequestNumber: pullRequest.number,
@@ -57,7 +57,7 @@ extension AppModel {
       return reading.failure.map { .failure($0) } ?? .success([])
     }
     do {
-      return .success(try await host.unresolvedThreads(of: pullRequest, in: worktree.path))
+      return .success(try await host.unresolvedThreads(of: pullRequest, in: worktree.folder))
     } catch {
       return .failure(ServiceReadFailure(error))
     }

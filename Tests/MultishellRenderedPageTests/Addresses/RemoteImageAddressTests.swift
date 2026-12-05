@@ -28,6 +28,17 @@ struct RemoteImageAddressTests {
     )
   }
 
+  @Test(arguments: [
+    (
+      #"<img alt='x src="' src="https://h/a.png">"#,
+      #"<img alt='x src="' src="multishell-remote://h/a.png">"#,
+    ),
+    (#"<img alt=it's src=https://h/a.png>"#, #"<img alt=it's src=multishell-remote://h/a.png>"#),
+  ])
+  func aSourceAfterAValueHoldingAQuoteIsStillAskedOfTheApp(html: String, routed: String) {
+    #expect(RemoteImageAddress.throughApp(inHTML: html) == routed)
+  }
+
   @Test func textBetweenTagsIsLeftAsWritten() {
     let html = #"<pre>&lt;img src="https://x.example/a.png"&gt; src=https://y.example/b.png</pre>"#
 

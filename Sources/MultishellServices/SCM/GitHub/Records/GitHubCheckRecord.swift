@@ -63,6 +63,7 @@ struct GitHubCheckRecord: Decodable {
       status: status,
       isRequired: isRequired,
       link: link.flatMap(URL.init(string:)),
+      isSkipped: bucket == "skipping",
     )
   }
 }

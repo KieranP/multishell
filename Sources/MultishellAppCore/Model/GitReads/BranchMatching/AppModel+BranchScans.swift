@@ -58,10 +58,9 @@ extension AppModel {
 
   /// `sharingRound` inside the poll's round, whose projects share one budget.
   func refreshBranchScan(of project: Project, sharingRound: Bool = false) async {
-    guard let coordinator else { return }
     // Resolved here, not taken from the caller: one can hold its project
-    // across an await, so its copy can predate a read of the file.
-    let project = currentCopy(of: project)
+    // across an await, so its copy can predate a read of the file, or its removal.
+    guard let coordinator, let project = workspace.project(project.id) else { return }
     let override = effectiveSettings(for: project).defaultBranch
     let scanNumber = remoteState.branchScansBegun[project.id, default: 0] + 1
     remoteState.branchScansBegun[project.id] = scanNumber
@@ -74,12 +73,16 @@ extension AppModel {
     // Before the base is resolved, and whether or not it can be: a
     // repository with no trunk still has branches to order.
     recordLastCommitDates(scan.lastCommitDates, of: project.id)
-    recordDefaultBranch(scan.mergeInputs?.defaultBranch, of: project.id)
+    // One begun before the override changed resolved the old one; the change's own scan
+    // records the new base, and might land first.
+    let isCurrentOverride = isDefaultBranchOverride(override, stillSetFor: project.id)
+    if isCurrentOverride { recordDefaultBranch(scan.mergeInputs?.defaultBranch, of: project.id) }
     setIfChanged(
       \.detectedDefaultBranchNames[project.id],
       scan.detectedDefaultBranch?.nameWithoutRemote,
     )
     recordScannedBranchTips(scan.branchTips, of: project.id)
+    guard isCurrentOverride else { return }
     // No branch to measure against: drop the badges, before any wait, rather
     // than leave them about a base that no longer applies.
     if scan.mergeInputs == nil { forgetMergeStates(ofProject: project.id) }
@@ -91,7 +94,8 @@ extension AppModel {
       fromScan: scanNumber,
     )
     await readChangesPastHead(ofProject: project.id)
-    guard let inputs = scan.mergeInputs else { return }
+    guard let inputs = scan.mergeInputs, isDefaultBranchOverride(override, stillSetFor: project.id)
+    else { return }
 
     let plan = planMergeReads(of: project.id, against: inputs)
     forgetMergeStates(ofWorktrees: plan.unbadgeable)
@@ -100,7 +104,12 @@ extension AppModel {
     let admitted = mergeReadLog.admit(plan.toAsk.map(\.id), sharingRound: sharingRound)
     let asking = Set(plan.toAsk.filter { admitted.contains($0.id) }.map(\.branch))
     let fresh = await coordinator.readMerges(of: asking.sorted(), in: project, inputs: inputs)
-    recordMergeReadings(fresh, verdictBases: plan.verdictBases, of: project.id)
+    recordMergeReadings(
+      fresh,
+      verdictBases: plan.verdictBases,
+      of: project.id,
+      fromScan: scanNumber,
+    )
   }
 
   /// What each of the project's worktrees would be checked against, which of
@@ -139,12 +148,16 @@ extension AppModel {
   }
 
   /// The worktrees may have changed under the git calls; only what is still
-  /// there and still on the branch it was checked on is kept.
+  /// there and still on the branch it was checked on is kept, from the newest scan.
   private func recordMergeReadings(
     _ fresh: [String: MergeReading],
     verdictBases: [Worktree.ID: MergeVerdictBasis],
     of id: Project.ID,
+    fromScan scanNumber: Int,
   ) {
+    // Its reads name the trunk, not its tip, so one ending after a newer scan's
+    // reads a trunk its earlier reads did not, and its verdict mixes the two.
+    let isNewestScan = remoteState.branchScansBegun[id] == scanNumber
     for worktree in workspace.worktrees(of: id) {
       guard let basis = verdictBases[worktree.id], basis.branch == worktree.branch,
         let reading = fresh[basis.branch], !isBeingWritten(worktree)
@@ -153,7 +166,7 @@ extension AppModel {
       mergeReadLog.remember([worktree.id: reading.duration])
       // Only an answer settles it: stamping the basis for a failed read
       // pins the old verdict to the new tip for good.
-      guard let state = reading.state else { continue }
+      guard let state = reading.state, isNewestScan else { continue }
       setIfChanged(\.mergeStates[worktree.id], state)
       mergeVerdictBases[worktree.id] = basis
     }
@@ -192,6 +205,10 @@ extension AppModel {
     let ownUpstreams = await upstreamsOfTheirOwn(published, of: project)
     guard remoteState.branchScansBegun[project.id] == scanNumber else { return }
     recordBranchUpstreams(ownUpstreams, of: project.id)
+  }
+
+  private func isDefaultBranchOverride(_ override: String?, stillSetFor id: Project.ID) -> Bool {
+    workspace.project(id).map { effectiveSettings(for: $0).defaultBranch == override } ?? false
   }
 
   /// What Auto Rename's menu item and the rows' local tip read, the scan seeing a

@@ -1,6 +1,15 @@
 import MultishellCore
 
 extension WorktreeCoordinator {
+  /// Only an override taken as `<remote>/<branch>` names a remote other than origin,
+  /// and with one slash its remote is the part before it.
+  private static func mayNameASlashedRemote(_ override: String?, among refs: [BranchRef]) -> Bool {
+    guard let name = override?.trimmedOrNil, name.count(where: { $0 == "/" }) > 1 else {
+      return false
+    }
+    return DefaultBranch.resolve(from: refs, override: name)?.fullName == RefName.remote(name)
+  }
+
   /// The default branch, every local branch and each last commit, in one
   /// process. `nil` is a failed read, not a repository with no branches.
   public func scanBranches(
@@ -10,7 +19,13 @@ extension WorktreeCoordinator {
     -> BranchScan?
   {
     guard let refs = await git.branchRefs(project) else { return nil }
-    return BranchScan(refs, defaultBranchOverride: override)
+    var remoteNames: [String] = []
+    if Self.mayNameASlashedRemote(override, among: refs) {
+      // Read as none, the base's name would flip for one scan and count as a move.
+      guard let names = await git.remoteNames(in: project.folder) else { return nil }
+      remoteNames = names
+    }
+    return BranchScan(refs, defaultBranchOverride: override, remoteNames: remoteNames)
   }
 
   func deleteBranch(_ branch: String, in project: Project, force: Bool) async throws {

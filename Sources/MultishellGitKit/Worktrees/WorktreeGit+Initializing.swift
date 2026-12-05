@@ -10,14 +10,14 @@ extension WorktreeGit {
   /// `gitdir` over files with no index yet counts too; see worktrees/creating-and-removing.md.
   static func judgedInitializing(_ worktree: Worktree) -> Worktree {
     guard worktree.isLocked else { return worktree }
-    let record = Self.recordDirectoryFromGitFile(in: worktree.path)
+    let record = Self.recordDirectoryFromGitFile(in: worktree.folder)
     let lockedAt =
       record.flatMap { $0.appendingPathComponent("locked").modificationDate } ?? worktree.createdAt
     if !worktree.isInitializing {
       guard let record,
         !FileManager.default.fileExists(atPath: record.appendingPathComponent("index").path),
         let lockedAt, let linkedAt = record.appendingPathComponent("gitdir").modificationDate,
-        lockedAt <= linkedAt, hasCheckedOutFiles(worktree.path)
+        lockedAt <= linkedAt, hasCheckedOutFiles(worktree.folder)
       else { return worktree }
     }
     var marked = worktree

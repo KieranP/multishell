@@ -139,10 +139,10 @@ extension AppModel {
     reading.headCommit = pullRequest.headCommit
     var headMovedPastTheList = false
     do {
-      let checks = try await host.checks(of: pullRequest, in: worktree.path)
+      let checks = try await host.checks(of: pullRequest, in: worktree.folder)
       // `gh pr checks` reads whatever the pull request heads now, which a push since
       // the list read moved: those checks are the new head's, not the listed one's.
-      let head = try await host.headCommit(of: pullRequest, in: worktree.path)
+      let head = try await host.headCommit(of: pullRequest, in: worktree.folder)
       headMovedPastTheList = head != pullRequest.headCommit
       reading.checks = headMovedPastTheList ? nil : checks
       reading.failure = nil
@@ -183,7 +183,7 @@ extension AppModel {
       } ?? PullRequestThreads(pullRequestNumber: pullRequest.number)
     let changesBefore = remoteState.integrationChanges[project.id]
     do {
-      reading.threads = try await host.unresolvedThreads(of: pullRequest, in: worktree.path)
+      reading.threads = try await host.unresolvedThreads(of: pullRequest, in: worktree.folder)
       reading.failure = nil
     } catch {
       reading.failure = ServiceReadFailure(error)
@@ -218,7 +218,7 @@ extension AppModel {
       history.runs = try await provider.runs(
         onBranch: upstream.branch,
         limit: Self.ciHistoryLength,
-        in: project.path,
+        in: project.folder,
       )
       .filter { run in
         WorktreeServices.ran(

@@ -50,7 +50,7 @@ struct AppModelRenderedPageTests {
     harness.model.setFileTabRendering(.rendered)
     harness.model.noteRenderedText("foo foo foo", of: tab.id)
 
-    try Data([0, 1, 2]).write(to: main.path.appending(path: "README.md"))
+    try Data([0, 1, 2]).write(to: main.folder.appending(path: "README.md"))
     harness.model.noteFileTabChanged(tab.id)
     try await waitUntil { !harness.model.isRendered(tab) }
 
@@ -98,7 +98,7 @@ struct AppModelRenderedPageTests {
     let (tab, main) = try harness.openFileTab()
     _ = try await harness.rowsArrive(in: tab.id)
     harness.model.setFileTabRendering(.rendered)
-    let readme = main.path.appending(path: "README.md")
+    let readme = main.folder.appending(path: "README.md")
     try Data([0, 1, 2]).write(to: readme)
     harness.model.noteFileTabChanged(tab.id)
     try await waitUntil { !harness.model.isRendered(tab) }
@@ -196,7 +196,7 @@ struct AppModelRenderedPageTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
-    let readme = main.path.appending(path: "README.md")
+    let readme = main.folder.appending(path: "README.md")
     let text = try String(contentsOf: readme, encoding: .utf8)
     try FileManager.default.removeItem(at: readme)
     harness.model.setFileTabRendering(.rendered)
@@ -223,7 +223,7 @@ struct AppModelRenderedPageTests {
     harness.model.setFileTabRendering(.rendered)
     harness.model.newShellTab()
     try #require(harness.model.fileTabReadings[tab.id]?.content.isReleased == true)
-    try FileManager.default.removeItem(at: main.path.appending(path: "README.md"))
+    try FileManager.default.removeItem(at: main.folder.appending(path: "README.md"))
     let comment = ReviewComment.sample(
       path: "README.md",
       lines: 1...1,

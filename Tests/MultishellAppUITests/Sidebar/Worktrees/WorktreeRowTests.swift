@@ -11,7 +11,7 @@ import Testing
 
 @Suite @MainActor
 struct WorktreeRowTests {
-  private let project = Project(path: URL(fileURLWithPath: "/w/acme"))
+  private let project = Project(folder: URL(fileURLWithPath: "/w/acme"))
   private let metrics = UIMetrics(fontSize: 13, fontFamily: nil)
   private let largestMetrics = UIMetrics(
     fontSize: Appearance.uiFontSizes.upperBound,
@@ -63,7 +63,7 @@ struct WorktreeRowTests {
     beginRename: @escaping () -> Void = {},
   ) -> WorktreeRow {
     let worktree = Worktree(
-      path: URL(fileURLWithPath: "/w/t/feat"),
+      folder: URL(fileURLWithPath: "/w/t/feat"),
       projectID: project.id,
       head: "0",
       branch: branch,

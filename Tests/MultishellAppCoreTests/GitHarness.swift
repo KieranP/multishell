@@ -73,14 +73,14 @@ struct GitHarness {
       encoding: .utf8,
     )
     try manager.createSymbolicLink(
-      at: project.path.appendingPathComponent("link"),
+      at: project.folder.appendingPathComponent("link"),
       withDestinationURL: outside,
     )
   }
 
   @discardableResult
   func writeSharedSettings(_ json: String) throws -> URL {
-    let file = SharedProjectSettings.file(in: project.path)
+    let file = SharedProjectSettings.file(in: project.folder)
     try json.write(to: file, atomically: true, encoding: .utf8)
     return file
   }
@@ -101,7 +101,7 @@ struct GitHarness {
   }
 
   func write(_ text: String, to path: String, in worktree: Worktree) throws {
-    let url = worktree.path.appending(path: path)
+    let url = worktree.folder.appending(path: path)
     try FileManager.default.createDirectory(
       at: url.deletingLastPathComponent(),
       withIntermediateDirectories: true,
@@ -128,18 +128,18 @@ struct GitHarness {
     try await TestRepository.addWorktree(
       onNewBranch: branch,
       at: directory,
-      in: project.path,
+      in: project.folder,
       using: git,
     )
   }
 
   /// `git worktree remove --force` run by hand, as the user would outside the app.
   func removeOutsideTheApp(_ directory: URL) async throws {
-    _ = try await git.run(["worktree", "remove", "--force", directory.path], in: project.path)
+    _ = try await git.run(["worktree", "remove", "--force", directory.path], in: project.folder)
   }
 
   func branches() async throws -> [String] {
-    try await TestRepository.branches(in: project.path, using: git)
+    try await TestRepository.branches(in: project.folder, using: git)
   }
 
   /// A second repository with one commit, added as a project of its own.

@@ -627,7 +627,7 @@ struct AppModelPullRequestMergeTests {
     try await waitUntil { harness.model.pendingMerge(of: feat)?.isSending == true }
     try #require(harness.model.pendingMerge(of: feat)?.isSending == true)
 
-    try await harness.removeOutsideTheApp(feat.path)
+    try await harness.removeOutsideTheApp(feat.folder)
     await harness.model.refreshWorktrees(of: harness.project)
 
     #expect(harness.model.remoteState.pendingMerges[feat.id] == nil)

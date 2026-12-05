@@ -4,22 +4,22 @@ import Foundation
 /// meant for a command-line helper whose whole job this is; the app never calls it.
 public enum UnixSocketClient {
   /// `timeout` nil waits as long as the listener takes to read it.
-  public static func send(_ text: String, to path: URL, timeout: Duration? = nil) throws {
-    let path = path.path
-    let descriptor = try connected(to: path)
+  public static func send(_ text: String, to socket: URL, timeout: Duration? = nil) throws {
+    let socketPath = socket.path
+    let descriptor = try connected(to: socketPath)
     defer { close(descriptor) }
     let deadline = deadline(timeout, on: descriptor)
-    try write(text, to: descriptor, path: path, deadline: deadline)
+    try write(text, to: descriptor, path: socketPath, deadline: deadline)
   }
 
   /// Writes `text`, closes the writing half, and reads to EOF: empty where the
   /// listener closed without an answer. `timeout` nil waits as long as it takes.
-  public static func request(_ text: String, to path: URL, timeout: Duration?) throws -> String {
-    let path = path.path
-    let descriptor = try connected(to: path)
+  public static func request(_ text: String, to socket: URL, timeout: Duration?) throws -> String {
+    let socketPath = socket.path
+    let descriptor = try connected(to: socketPath)
     defer { close(descriptor) }
     let deadline = deadline(timeout, on: descriptor)
-    try write(text, to: descriptor, path: path, deadline: deadline)
+    try write(text, to: descriptor, path: socketPath, deadline: deadline)
     shutdown(descriptor, SHUT_WR)
 
     var answer: [UInt8] = []
@@ -31,9 +31,9 @@ public enum UnixSocketClient {
       } else if count == 0 {
         return String(decoding: answer, as: UTF8.self)
       } else if let deadline, errno == EAGAIN || errno == EWOULDBLOCK {
-        try wait(for: POLLIN, on: descriptor, until: deadline, path: path)
+        try wait(for: POLLIN, on: descriptor, until: deadline, path: socketPath)
       } else if errno != EINTR {
-        throw SocketFailure(kind: .system(operation: "read", code: errno), path: path)
+        throw SocketFailure(kind: .system(operation: "read", code: errno), path: socketPath)
       }
     }
   }

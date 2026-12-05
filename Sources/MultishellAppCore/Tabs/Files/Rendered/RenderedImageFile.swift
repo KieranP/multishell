@@ -21,7 +21,7 @@ public struct RenderedImageFile: Sendable {
     guard values?.isRegularFile == true,
       (values?.fileSize ?? .max) <= sizeLimit,
       opensAsImage(url) || RenderedFileKind(path: resolved) == .svg,
-      let bytes = try? Data(contentsOf: url)
+      let bytes = try? Data(contentsOf: url), bytes.count <= sizeLimit
     else { return nil }
     return Self(bytes: bytes, resolvedPath: resolved)
   }

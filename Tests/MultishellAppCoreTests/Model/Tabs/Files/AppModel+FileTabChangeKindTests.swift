@@ -78,7 +78,7 @@ struct AppModelFileTabChangeKindTests {
     try await TestRepository.commit(
       "empty",
       files: ["empty.txt": ""],
-      in: main.path,
+      in: main.folder,
       using: harness.git,
     )
     try harness.write("one\n", to: "empty.txt", in: main)
@@ -89,6 +89,21 @@ struct AppModelFileTabChangeKindTests {
 
     #expect(harness.model.statuses[main.id]?.changes.first?.kind == .modified)
     #expect(harness.model.changeKind(of: tab) == .modified)
+  }
+
+  @Test func anIgnoredFileTakenOutOfTheIndexIsDeletedAsItsStatusSays() async throws {
+    let harness = try await GitHarness()
+    defer { harness.tearDown() }
+    let main = try #require(harness.worktree(onBranch: "main"))
+    try harness.write("README.md\n", to: ".gitignore", in: main)
+    _ = try await harness.git.run(["rm", "-q", "--cached", "README.md"], in: main.folder)
+    _ = await harness.model.refreshStatus(of: main.id)
+    let (tab, _) = try harness.openFileTab("README.md")
+
+    try await waitUntil { harness.model.fileTabReadings[tab.id] != nil }
+
+    #expect(harness.model.statuses[main.id]?.kind(of: "README.md") == .deleted)
+    #expect(harness.model.changeKind(of: tab) == .deleted)
   }
 
   @Test func aHiddenTabInANestedRepositoryTakesItsDotFromTheInnermost() async throws {
@@ -140,10 +155,10 @@ struct AppModelFileTabChangeKindTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let main = try #require(harness.worktree(onBranch: "main"))
-    let readme = main.path.appending(path: "README.md")
+    let readme = main.folder.appending(path: "README.md")
     let text = try String(contentsOf: readme, encoding: .utf8)
     try "staged\n".write(to: readme, atomically: true, encoding: .utf8)
-    _ = try await harness.git.run(["add", "README.md"], in: main.path)
+    _ = try await harness.git.run(["add", "README.md"], in: main.folder)
     try text.write(to: readme, atomically: true, encoding: .utf8)
     _ = await harness.model.refreshStatus(of: main.id, forced: true)
     let (tab, _) = try harness.openFileTab()
@@ -208,7 +223,7 @@ struct AppModelFileTabChangeKindTests {
     try await TestRepository.commit(
       "work",
       files: ["work.txt": "work\n"],
-      in: feature.path,
+      in: feature.folder,
       using: harness.git,
     )
     await harness.model.refreshStatuses()
@@ -253,7 +268,7 @@ struct AppModelFileTabChangeKindTests {
     try await TestRepository.commit(
       "add",
       files: ["new.txt": "one\n"],
-      in: feature.path,
+      in: feature.folder,
       using: harness.git,
     )
     try harness.write("one\ntwo\n", to: "new.txt", in: feature)
@@ -297,7 +312,7 @@ struct AppModelFileTabChangeKindTests {
     try await TestRepository.commit(
       "work",
       files: ["work.txt": "work\n"],
-      in: feature.path,
+      in: feature.folder,
       using: harness.git,
     )
     await harness.model.refreshStatuses()

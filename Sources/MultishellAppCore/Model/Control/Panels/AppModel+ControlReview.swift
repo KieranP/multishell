@@ -23,7 +23,7 @@ extension AppModel {
       return .refused(.invalidValue(key: "text", value: order.text))
     }
     // A link's tab is keyed by its target, as a click on the link opens it.
-    let path = WorktreeLinkTarget.path(of: order.path, in: worktree.path) ?? order.path
+    let path = WorktreeLinkTarget.path(of: order.path, in: worktree.folder) ?? order.path
     let tabID: ReviewTabID
     switch await readReviewTab(showing: path, asked: order.path, in: worktree) {
     case .success(let id): tabID = id

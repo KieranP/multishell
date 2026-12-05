@@ -9,6 +9,7 @@ extension AppModel {
     AgentHooksRow.rows(
       detection: agentDetection,
       installed: installedAgentHooks,
+      environment: hookFileEnvironment,
       stale: staleAgentHooks,
     )
   }

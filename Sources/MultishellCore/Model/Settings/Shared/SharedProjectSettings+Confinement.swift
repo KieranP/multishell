@@ -9,18 +9,18 @@ extension SharedProjectSettings {
       !RepositoryContainment.holds(
         directory: WorktreeSettings(worktreeDirectory: directory)
           .worktreeContainer(for: project),
-        under: project.path,
+        under: project.folder,
       )
     {
       confined.worktreeDirectory = nil
     }
     confined.linkedPaths = RepositoryContainment.keepingContained(
       listedPaths: linkedPaths,
-      under: project.path,
+      under: project.folder,
     )
     confined.copiedPaths = RepositoryContainment.keepingContained(
       listedPaths: copiedPaths,
-      under: project.path,
+      under: project.folder,
     )
     return confined
   }

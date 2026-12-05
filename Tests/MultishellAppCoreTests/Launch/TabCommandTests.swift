@@ -106,10 +106,10 @@ struct TabCommandTests {
     let home = try Scratch.directory("tab-command")
     defer { Scratch.remove(home) }
     let ran = home.appendingPathComponent("ran").path
-    let project = Project(path: URL(fileURLWithPath: "/repos/demo"))
+    let project = Project(folder: URL(fileURLWithPath: "/repos/demo"))
     for hostile in ["$(touch \(ran))", "`touch \(ran)`", "a;touch \(ran)"] {
       let worktree = Worktree(
-        path: URL(fileURLWithPath: "/repos/demo-worktrees/w"),
+        folder: URL(fileURLWithPath: "/repos/demo-worktrees/w"),
         projectID: project.id,
         head: "a",
         branch: hostile,

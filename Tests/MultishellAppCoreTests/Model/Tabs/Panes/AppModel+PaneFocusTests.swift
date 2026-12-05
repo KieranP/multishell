@@ -23,6 +23,27 @@ struct AppModelPaneFocusTests {
     #expect(harness.model.tabInView?.focusedSessionID == panes[1])
   }
 
+  @Test func inAGridSplitColumnsFirstTheNextPaneIsTheOneToTheRight() throws {
+    let (harness, topLeft) = Harness.withOnePane()
+    harness.model.splitActivePane(.horizontal)
+    let topRight = try #require(harness.model.tabInView?.focusedSessionID)
+    harness.model.show(pane: topLeft.id)
+    harness.model.splitActivePane(.vertical)
+    let bottomLeft = try #require(harness.model.tabInView?.focusedSessionID)
+    harness.model.show(pane: topRight)
+    harness.model.splitActivePane(.vertical)
+    let bottomRight = try #require(harness.model.tabInView?.focusedSessionID)
+    harness.model.show(pane: topLeft.id)
+
+    var visited: [TerminalSession.ID] = []
+    for _ in 0..<4 {
+      harness.model.focusNextPane()
+      visited += [try #require(harness.model.tabInView?.focusedSessionID)]
+    }
+
+    #expect(visited == [topRight, bottomLeft, bottomRight, topLeft.id])
+  }
+
   @Test func focusingThePreviousPaneWrapsFromTheFirstToTheLast() throws {
     let (harness, first) = Harness.withOnePane()
     harness.model.splitActivePane(.horizontal)

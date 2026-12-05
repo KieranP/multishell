@@ -96,7 +96,7 @@ extension AppModel {
     of worktree: Worktree
   ) async -> (method: UpdateMethod, paths: [String], worktreeName: String)? {
     guard let git = coordinator?.git else { return nil }
-    guard let method = await git.unfinishedUpdate(in: worktree.path) else {
+    guard let method = await git.unfinishedUpdate(in: worktree.folder) else {
       await refreshAfterBaseUpdate(of: worktree)
       return nil
     }

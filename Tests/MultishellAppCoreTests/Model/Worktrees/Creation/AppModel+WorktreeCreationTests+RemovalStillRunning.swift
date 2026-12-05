@@ -39,7 +39,7 @@ extension AppModelWorktreeCreationTests {
       by: ProjectSettings(postDeleteHook: harness.holdLine(until: gate)),
     )
     let project = harness.project
-    let repository = project.path
+    let repository = project.folder
 
     let create = Task {
       await harness.model.createWorktree(

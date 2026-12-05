@@ -16,7 +16,7 @@ extension WorktreeCoordinatorMergesTests {
     let projects = try ["one", "two"].map { name in
       let path = fake.directory.appendingPathComponent(name, isDirectory: true)
       try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
-      return Project(path: path)
+      return Project(folder: path)
     }
     let inputs = stubInputs(defaultBranchTip: "a")
     let branches = (1...SharedReadState.maximumConcurrentReads).map { "b\($0)" }

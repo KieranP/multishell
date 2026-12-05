@@ -41,6 +41,29 @@ extension AgentHookIntegrationInstallAndRemoveTests {
     #expect(FileManager.default.fileExists(atPath: file.path))
   }
 
+  @Test func addingOverAFileWithOurNameButNotOursKeepsACopyOfIt() throws {
+    let (directory, file) = try scratchSettingsFile(named: "multishell.json")
+    defer { Scratch.remove(directory) }
+    let users = #"{"version":1,"hooks":{}}"#
+    try users.write(to: file, atomically: true, encoding: .utf8)
+
+    try AgentHookCatalogue.copilot.install(into: file, helper: helper)
+
+    let copy = file.appendingPathExtension("before-multishell")
+    #expect(try String(contentsOf: copy, encoding: .utf8) == users)
+  }
+
+  @Test func updatingOurOwnFileKeepsNoCopy() throws {
+    let (directory, file) = try scratchSettingsFile(named: "multishell.json")
+    defer { Scratch.remove(directory) }
+
+    try AgentHookCatalogue.copilot.install(into: file, helper: helper)
+    try AgentHookCatalogue.copilot.install(into: file, helper: helper)
+
+    let copy = file.appendingPathExtension("before-multishell")
+    #expect(!FileManager.default.fileExists(atPath: copy.path))
+  }
+
   /// OpenCode reports nothing to a hook command, so its plugin calls the helper itself, with the
   /// states spelled as the helper takes them.
   @Test func openCodeGetsAPluginThatCallsTheHelper() throws {

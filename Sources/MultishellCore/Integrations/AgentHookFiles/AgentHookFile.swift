@@ -40,8 +40,8 @@ enum AgentHookFile {
     try writeWhole(render(settings), to: file)
   }
 
-  /// A file of ours alone: written whole, with no copy kept, because there
-  /// was nothing of the user's in it to keep.
+  /// A file of ours alone: written whole, with no copy kept; the caller keeps
+  /// one of a file of the user's that stood at that name.
   static func writeWhole(_ contents: String, to file: URL) throws {
     try Data(contents.utf8).writeAtomicallyCreatingDirectory(to: file.linkTarget)
   }
@@ -58,7 +58,7 @@ enum AgentHookFile {
 
   /// The file as it was before Multishell first touched it, held by contents
   /// and placed beside the link rather than in the repo it points into.
-  private static func backUp(_ file: URL) throws {
+  static func backUp(_ file: URL) throws {
     let backup = file.appendingPathExtension("before-multishell")
     guard FileManager.default.fileExists(atPath: file.path),
       !FileManager.default.fileExists(atPath: backup.path)

@@ -8,12 +8,12 @@ import Testing
 /// only what is under the checkout; see Docs/design/settings.md.
 @Suite
 struct RepositoryContainmentTests {
-  private let project = Project(path: URL(fileURLWithPath: "/Users/dev/Work/multishell"))
+  private let project = Project(folder: URL(fileURLWithPath: "/Users/dev/Work/multishell"))
 
   private func holdsDirectory(_ directory: String) -> Bool {
     RepositoryContainment.holds(
       directory: WorktreeSettings(worktreeDirectory: directory).worktreeContainer(for: project),
-      under: project.path,
+      under: project.folder,
     )
   }
 
@@ -96,7 +96,7 @@ struct RepositoryContainmentTests {
       "deep/nested/path/file.txt", "cost$.txt", "src/a$b/c",
     ] {
       #expect(
-        RepositoryContainment.holds(listedPath: path, under: project.path),
+        RepositoryContainment.holds(listedPath: path, under: project.folder),
         "\(path.debugDescription)",
       )
     }
@@ -110,7 +110,7 @@ struct RepositoryContainmentTests {
     ]
     for path in outside {
       #expect(
-        !RepositoryContainment.holds(listedPath: path, under: project.path),
+        !RepositoryContainment.holds(listedPath: path, under: project.folder),
         "\(path.debugDescription)",
       )
     }

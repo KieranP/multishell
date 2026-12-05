@@ -38,7 +38,7 @@ extension WorkspaceRepairTests {
     var (workspace, _) = consistentWorkspace()
     let project = try #require(workspace.projects.first)
     let other = Worktree(
-      path: URL(fileURLWithPath: "/repos/demo-b"),
+      folder: URL(fileURLWithPath: "/repos/demo-b"),
       projectID: project.id,
       head: "b",
       branch: "b",

@@ -197,10 +197,6 @@ and a base other than the project's default branch.
   (round 10, 2026-11-27). Sharing the NUL split and tab cut would cost the
   tracked list its stop at the cap in a large repository, or need a lazy
   sequence type, to save five lines.
-- **A base on a remote whose name holds a slash matches a branch by the ref's
-  last part**: `refs/remotes/team/origin/main` is `main`'s (round 10,
-  2026-11-27). A base `origin/release/main` would also hide the menu on a branch
-  named `main`; the remote names that would tell them apart are not read there.
 - **`--ff` also stands over `merge.ff=false`** (round 12, 2026-11-27). A branch
   with nothing of its own that takes in its base gains only an empty merge
   commit, and honouring the setting would read the config before every merge.

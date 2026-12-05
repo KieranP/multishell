@@ -29,7 +29,6 @@ struct AppModelShellTests {
     let harness = Harness()
     harness.model.setPreferredShell(ShellChoice.customID)
     #expect(harness.model.customShellPathProblem?.hasPrefix("Blank") == true)
-    #expect(harness.model.shellDisplayName(ShellChoice.customID).contains("blank"))
 
     harness.model.setCustomShellPath("/no/such/shell")
     #expect(harness.model.customShellPathProblem?.hasPrefix("Nothing executable") == true)
@@ -39,6 +38,5 @@ struct AppModelShellTests {
 
     harness.model.setCustomShellPath(" /bin/sh ")
     #expect(harness.model.customShellPathProblem == nil)
-    #expect(harness.model.shellDisplayName(ShellChoice.customID) == "the custom path /bin/sh")
   }
 }

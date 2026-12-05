@@ -105,7 +105,10 @@ struct AppModelControlWorktreeDescriptionTests {
     host.answer(
       .success([.sample(number: 9, state: .merged, headBranch: "feat", headCommit: tip)])
     )
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "after"], in: feat.path)
+    _ = try await harness.git.run(
+      ["commit", "-q", "--allow-empty", "-m", "after"],
+      in: feat.folder,
+    )
     await harness.model.refreshBranchScan(of: harness.project)
     await harness.model.refreshServices(ofProject: harness.project.id)
 
@@ -120,7 +123,7 @@ struct AppModelControlWorktreeDescriptionTests {
     let harness = try await GitHarness()
     defer { harness.tearDown() }
     let main = try #require(harness.model.workspace.worktrees.first)
-    let folder = main.path.appending(path: "new", directoryHint: .isDirectory)
+    let folder = main.folder.appending(path: "new", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     for name in ["a", "b", "c"] {
       try "x\n".write(to: folder.appending(path: name), atomically: true, encoding: .utf8)

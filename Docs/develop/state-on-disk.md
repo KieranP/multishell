@@ -89,7 +89,9 @@ Under `~/Library/Application Support/Multishell`.
   are deleted to remove.
 - **Those directories are under `$HOME`**, as the agents read it, and under the
   account's home only where `HOME` is unset or empty: the account's home alone
-  sent a test's helper into the developer's own files.
+  sent a test's helper into the developer's own files. Claude's moves to
+  `CLAUDE_CONFIG_DIR` and Gemini's home to `GEMINI_CLI_HOME` where the login
+  shell sets them.
 - **Gemini's own settings are read where Gemini reads them**
   (design/agents/background-work.md); the hook file does not follow them to the
   temporary directory under an empty `HOME`.

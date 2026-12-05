@@ -21,7 +21,7 @@ struct HelperAgentHookReportsTests {
     let output = try await HelperBinary.run(
       ["agent-hook", "--agent", "claude"],
       environment: [
-        "MULTISHELL_SOCKET": listener.path.path, "MULTISHELL_PANE_ID": session.uuidString,
+        "MULTISHELL_SOCKET": listener.socket.path, "MULTISHELL_PANE_ID": session.uuidString,
       ],
       stdin: payload,
     )
@@ -42,7 +42,7 @@ struct HelperAgentHookReportsTests {
     defer { listener.stop() }
     let ignored = try await HelperBinary.run(
       ["agent-hook", "--agent", "claude"],
-      environment: ["MULTISHELL_SOCKET": listener.path.path],
+      environment: ["MULTISHELL_SOCKET": listener.socket.path],
       stdin: #"{"hook_event_name":"PreCompact","cwd":"/w"}"#,
     )
     #expect(ignored.succeeded && ignored.standardOutput.isEmpty && ignored.standardError.isEmpty)
@@ -60,7 +60,7 @@ struct HelperAgentHookReportsTests {
     defer { listener.stop() }
     let gemini = try await HelperBinary.run(
       ["agent-hook", "--agent", "gemini"],
-      environment: ["MULTISHELL_SOCKET": listener.path.path],
+      environment: ["MULTISHELL_SOCKET": listener.socket.path],
       stdin: #"{"hook_event_name":"AfterAgent","cwd":"/w/repo"}"#,
     )
     #expect(gemini.succeeded && gemini.standardOutput.isEmpty)
@@ -78,7 +78,7 @@ struct HelperAgentHookReportsTests {
     defer { listener.stop() }
     let antigravity = try await HelperBinary.run(
       ["agent-hook", "--agent", "antigravity", "--event", "Stop"],
-      environment: ["MULTISHELL_SOCKET": listener.path.path],
+      environment: ["MULTISHELL_SOCKET": listener.socket.path],
       stdin: #"""
         {"conversationId":"c","terminationReason":"NO_TOOL_CALL","fullyIdle":true,
          "workspacePaths":["/w/repo"]}
@@ -100,7 +100,7 @@ struct HelperAgentHookReportsTests {
     let request = try await HelperBinary.run(
       ["agent-hook", "--agent", "claude"],
       environment: [
-        "MULTISHELL_SOCKET": listener.path.path, "MULTISHELL_PANE_ID": UUID().uuidString,
+        "MULTISHELL_SOCKET": listener.socket.path, "MULTISHELL_PANE_ID": UUID().uuidString,
       ],
       stdin: #"""
         {"hook_event_name":"PermissionRequest","cwd":"/w/repo",
@@ -120,7 +120,7 @@ struct HelperAgentHookReportsTests {
     defer { listener.stop() }
     let unasked = try await HelperBinary.run(
       ["agent-hook", "--agent", "claude"],
-      environment: ["MULTISHELL_SOCKET": listener.path.path],
+      environment: ["MULTISHELL_SOCKET": listener.socket.path],
       stdin: #"""
         {"hook_event_name":"PermissionRequest","cwd":"/w/repo","permission_mode":"dontAsk"}
         """#,
@@ -135,7 +135,7 @@ struct HelperAgentHookReportsTests {
 
     let output = try await HelperBinary.run(
       ["agent-hook"],
-      environment: ["MULTISHELL_SOCKET": listener.path.path],
+      environment: ["MULTISHELL_SOCKET": listener.socket.path],
       stdin: #"{"hook_event_name":"Stop","cwd":"/w"}"#,
     )
 
@@ -149,7 +149,7 @@ struct HelperAgentHookReportsTests {
 
     let output = try await HelperBinary.run(
       ["claude-hook", "--help"],
-      environment: ["MULTISHELL_SOCKET": listener.path.path],
+      environment: ["MULTISHELL_SOCKET": listener.socket.path],
       stdin: #"{"hook_event_name":"Stop","cwd":"/w"}"#,
     )
 
@@ -176,7 +176,7 @@ struct HelperAgentHookReportsTests {
       withIntermediateDirectories: true,
     )
     let environment = [
-      "MULTISHELL_SOCKET": listener.path.path, "GEMINI_CLI_HOME": home.path,
+      "MULTISHELL_SOCKET": listener.socket.path, "GEMINI_CLI_HOME": home.path,
       "GEMINI_CLI_SYSTEM_SETTINGS_PATH": home.appendingPathComponent("system.json").path,
     ]
     let shell = try WaitingShell(marker: "_bgpids_file=/tmp/gemini-shell-test/bgpids.tmp")

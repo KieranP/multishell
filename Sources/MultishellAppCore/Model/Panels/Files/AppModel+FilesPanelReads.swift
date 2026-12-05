@@ -79,8 +79,8 @@ extension AppModel {
     guard let coordinator, let worktree = workspace.worktree(id) else { return }
     let git = coordinator.git
     pendingTrackedFilesReads[id] = Task { @MainActor [weak self] in
-      async let ignored = readsIgnored ? await git.ignoredEntries(in: worktree.path) : nil
-      let tracked = await git.trackedFiles(in: worktree.path)
+      async let ignored = readsIgnored ? await git.ignoredEntries(in: worktree.folder) : nil
+      let tracked = await git.trackedFiles(in: worktree.folder)
       let ignoredEntries = await ignored
       guard let self, !Task.isCancelled else { return }
       pendingTrackedFilesReads[id] = nil
@@ -103,7 +103,7 @@ extension AppModel {
       id,
       in: id,
       on: \.ignoredEntriesReads,
-      reading: { await git.ignoredEntries(in: worktree.path) },
+      reading: { await git.ignoredEntries(in: worktree.folder) },
       landing: { model, entries in
         guard let entries else { return }
         model.landIgnoredEntries(entries, in: id)
@@ -139,7 +139,7 @@ extension AppModel {
   /// level at a time, as each opens.
   func scheduleIgnoredFolderRead(_ path: String, in id: Worktree.ID) {
     guard showsIgnoredFiles, let worktree = workspace.worktree(id) else { return }
-    let worktreePath = worktree.path
+    let worktreePath = worktree.folder
     schedulePacedPanelRead(
       PanelFolderRead(kind: .ignoredFolder, path: path, worktreeID: id),
       in: id,
@@ -158,7 +158,7 @@ extension AppModel {
   func scheduleSubmoduleRead(_ path: String, in id: Worktree.ID) {
     guard let coordinator, let worktree = workspace.worktree(id) else { return }
     let git = coordinator.git
-    let directory = worktree.path.appending(path: path)
+    let directory = worktree.folder.appending(path: path)
     let indicator = workspace.gitStatusIndicator
     let algorithm = workspace.diffAlgorithm
     schedulePacedPanelRead(
