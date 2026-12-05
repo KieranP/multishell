@@ -78,12 +78,6 @@ struct GhosttySurfaceEventTests {
     )
   }
 
-  @Test func aTitleWithNoTextIsNoEvent() {
-    var payload = ghostty_action_u()
-    payload.set_title = ghostty_action_set_title_s(title: nil)
-    #expect(GhosttySurfaceEvent(action(GHOSTTY_ACTION_SET_TITLE, payload)) == nil)
-  }
-
   @Test func aPasswordPromptAsksForSecureInput() {
     var payload = ghostty_action_u()
     payload.secure_input = GHOSTTY_SECURE_INPUT_ON

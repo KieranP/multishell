@@ -39,7 +39,7 @@ enum GhosttySurfaceEvent: Equatable {
   private static func decoded(_ action: ghostty_action_s) -> Self? {
     switch action.tag {
     case GHOSTTY_ACTION_SET_TITLE:
-      return action.action.set_title.title.map { .retitled(String(cString: $0)) }
+      return .retitled(String(cString: action.action.set_title.title))
 
     case GHOSTTY_ACTION_RING_BELL:
       return .bell
@@ -55,10 +55,8 @@ enum GhosttySurfaceEvent: Equatable {
       return linkClick(action.action.open_url)
 
     case GHOSTTY_ACTION_PWD:
-      return action.action.pwd.pwd.map { pwd in
-        let path = String(cString: pwd)
-        return .directoryReported(path.isEmpty ? nil : path)
-      }
+      let path = String(cString: action.action.pwd.pwd)
+      return .directoryReported(path.isEmpty ? nil : path)
 
     case GHOSTTY_ACTION_MOUSE_SHAPE:
       return .pointerShape(action.action.mouse_shape)
@@ -87,11 +85,10 @@ enum GhosttySurfaceEvent: Equatable {
   private static func linkClick(_ link: ghostty_action_open_url_s) -> Self? {
     guard
       link.kind != GHOSTTY_ACTION_OPEN_URL_KIND_TEXT,
-      link.kind != GHOSTTY_ACTION_OPEN_URL_KIND_HTML,
-      let url = link.url
+      link.kind != GHOSTTY_ACTION_OPEN_URL_KIND_HTML
     else { return nil }
     let target = String(
-      decoding: UnsafeRawBufferPointer(start: url, count: Int(link.len)),
+      decoding: UnsafeRawBufferPointer(start: link.url, count: Int(link.len)),
       as: UTF8.self,
     )
     return link.kind == GHOSTTY_ACTION_OPEN_URL_KIND_OSC8

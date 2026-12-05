@@ -18,7 +18,7 @@ struct GhosttyPasteConfirmationTests {
         ]
       return contents.withUnsafeBufferPointer { buffer in
         GhosttyPasteConfirmation(
-          GhosttyClipboardRequest(handle: nil),
+          GhosttyClipboardRequest(),
           kind: kind,
           contents: buffer,
         )

@@ -9,7 +9,7 @@ From libghostty-spm's Patches/ghostty/0007-disable-inspector.sh (MIT, 2026 @Lakr
 cut as a `git diff` against the ThirdParty/ghostty pin.
 
 diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
-index b90366ac7..448e873eb 100644
+index ef277dc64..bac19b91d 100644
 --- a/src/apprt/embedded.zig
 +++ b/src/apprt/embedded.zig
 @@ -17,7 +17,7 @@ const internal_os = @import("../os/main.zig");
@@ -37,7 +37,7 @@ index b90366ac7..448e873eb 100644
          if (self.inspector) |v| {
              v.deinit();
              self.app.core_app.alloc.destroy(v);
-@@ -1219,7 +1221,7 @@ pub const Surface = struct {
+@@ -1259,7 +1261,7 @@ pub const Surface = struct {
  
  /// Inspector is the state required for the terminal inspector. A terminal
  /// inspector is 1:1 with a Surface.
@@ -46,7 +46,7 @@ index b90366ac7..448e873eb 100644
      const cimgui = @import("dcimgui");
  
      surface: *Surface,
-@@ -1466,6 +1468,10 @@ pub const Inspector = struct {
+@@ -1506,6 +1508,10 @@ pub const Inspector = struct {
          } else (1.0 / 60.0);
          self.instant = now;
      }
@@ -57,7 +57,7 @@ index b90366ac7..448e873eb 100644
  };
  
  // C API
-@@ -2303,10 +2309,12 @@ pub const CAPI = struct {
+@@ -2358,10 +2364,12 @@ pub const CAPI = struct {
      }
  
      export fn ghostty_inspector_set_size(ptr: *Inspector, w: u32, h: u32) void {
@@ -70,7 +70,7 @@ index b90366ac7..448e873eb 100644
          ptr.updateContentScale(x, y);
      }
  
-@@ -2316,6 +2324,7 @@ pub const CAPI = struct {
+@@ -2371,6 +2379,7 @@ pub const CAPI = struct {
          button: input.MouseButton,
          mods: c_int,
      ) void {
@@ -78,7 +78,7 @@ index b90366ac7..448e873eb 100644
          ptr.mouseButtonCallback(
              action,
              button,
-@@ -2327,6 +2336,7 @@ pub const CAPI = struct {
+@@ -2382,6 +2391,7 @@ pub const CAPI = struct {
      }
  
      export fn ghostty_inspector_mouse_pos(ptr: *Inspector, x: f64, y: f64) void {
@@ -86,7 +86,7 @@ index b90366ac7..448e873eb 100644
          ptr.cursorPosCallback(x, y);
      }
  
-@@ -2336,6 +2346,7 @@ pub const CAPI = struct {
+@@ -2391,6 +2401,7 @@ pub const CAPI = struct {
          y: f64,
          scroll_mods: c_int,
      ) void {
@@ -94,7 +94,7 @@ index b90366ac7..448e873eb 100644
          ptr.scrollCallback(
              x,
              y,
-@@ -2349,6 +2360,7 @@ pub const CAPI = struct {
+@@ -2404,6 +2415,7 @@ pub const CAPI = struct {
          key: input.Key,
          c_mods: c_int,
      ) void {
@@ -102,7 +102,7 @@ index b90366ac7..448e873eb 100644
          ptr.keyCallback(
              action,
              key,
-@@ -2366,10 +2378,12 @@ pub const CAPI = struct {
+@@ -2421,10 +2433,12 @@ pub const CAPI = struct {
          ptr: *Inspector,
          str: [*:0]const u8,
      ) void {
@@ -115,7 +115,7 @@ index b90366ac7..448e873eb 100644
          ptr.focusCallback(focused);
      }
  
-@@ -2498,6 +2512,7 @@ pub const CAPI = struct {
+@@ -2553,6 +2567,7 @@ pub const CAPI = struct {
          }
  
          export fn ghostty_inspector_metal_init(ptr: *Inspector, device: objc.c.id) bool {
@@ -123,7 +123,7 @@ index b90366ac7..448e873eb 100644
              return ptr.initMetal(.fromId(device));
          }
  
-@@ -2506,6 +2521,7 @@ pub const CAPI = struct {
+@@ -2561,6 +2576,7 @@ pub const CAPI = struct {
              command_buffer: objc.c.id,
              descriptor: objc.c.id,
          ) void {
@@ -131,7 +131,7 @@ index b90366ac7..448e873eb 100644
              return ptr.renderMetal(
                  .fromId(command_buffer),
                  .fromId(descriptor),
-@@ -2516,6 +2532,7 @@ pub const CAPI = struct {
+@@ -2571,6 +2587,7 @@ pub const CAPI = struct {
          }
  
          export fn ghostty_inspector_metal_shutdown(ptr: *Inspector) void {
@@ -140,7 +140,7 @@ index b90366ac7..448e873eb 100644
                  v.deinit();
                  ptr.backend = null;
 diff --git a/src/build/Config.zig b/src/build/Config.zig
-index 346790026..479d3be5d 100644
+index 3e1092cae..7af224368 100644
 --- a/src/build/Config.zig
 +++ b/src/build/Config.zig
 @@ -32,6 +32,7 @@ x11: bool = false,
@@ -151,7 +151,7 @@ index 346790026..479d3be5d 100644
  simd: bool = true,
  i18n: bool = true,
  wasm_shared: bool = true,
-@@ -242,6 +243,12 @@ pub fn init(b: *std.Build, appVersion: []const u8, libVersion: []const u8) !Conf
+@@ -274,6 +275,12 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
          "Build with custom shader (glslang/spirv-cross) support.",
      ) orelse true;
  
@@ -164,7 +164,7 @@ index 346790026..479d3be5d 100644
      config.simd = b.option(
          bool,
          "simd",
-@@ -672,6 +679,7 @@ pub fn addOptions(self: *const Config, step: *std.Build.Step.Options) !void {
+@@ -815,6 +822,7 @@ pub fn addOptions(self: *const Config, step: *std.Build.Step.Options) !void {
      step.addOption(bool, "wayland", self.wayland);
      step.addOption(bool, "sentry", self.sentry);
      step.addOption(bool, "custom_shaders", self.custom_shaders);
@@ -173,10 +173,10 @@ index 346790026..479d3be5d 100644
      step.addOption(bool, "i18n", self.i18n);
      step.addOption(ApprtRuntime, "app_runtime", self.app_runtime);
 diff --git a/src/build/SharedDeps.zig b/src/build/SharedDeps.zig
-index 1a0191638..79e32902c 100644
+index db0d58cc0..c76abfb10 100644
 --- a/src/build/SharedDeps.zig
 +++ b/src/build/SharedDeps.zig
-@@ -595,8 +595,8 @@ pub fn add(
+@@ -603,8 +603,8 @@ pub fn add(
          }
      }
  
@@ -187,7 +187,7 @@ index 1a0191638..79e32902c 100644
          .target = target,
          .optimize = optimize,
          .freetype = true,
-@@ -612,7 +612,7 @@ pub fn add(
+@@ -620,7 +620,7 @@ pub fn add(
              b.allocator,
              dep.artifact("dcimgui").getEmittedBin(),
          );
@@ -197,7 +197,7 @@ index 1a0191638..79e32902c 100644
      // Fonts
      {
 diff --git a/src/build_config.zig b/src/build_config.zig
-index d1d7174e5..9db41ad66 100644
+index 797545802..8a9503e5f 100644
 --- a/src/build_config.zig
 +++ b/src/build_config.zig
 @@ -6,6 +6,7 @@ const std = @import("std");
@@ -209,7 +209,7 @@ index d1d7174e5..9db41ad66 100644
  const apprt = @import("apprt.zig");
  const font = @import("font/main.zig");
 diff --git a/src/input/key.zig b/src/input/key.zig
-index 1bf64919a..666401fa9 100644
+index 3444fd6e2..4d98bf416 100644
 --- a/src/input/key.zig
 +++ b/src/input/key.zig
 @@ -1,7 +1,8 @@

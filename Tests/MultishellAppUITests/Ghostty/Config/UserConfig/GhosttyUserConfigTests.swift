@@ -23,6 +23,40 @@ struct GhosttyUserConfigTests {
     #expect(loaded.flag("macos-auto-secure-input") == false)
   }
 
+  @Test(arguments: [
+    "copy-on-select = true", "copy-on-select = \"true\"", " copy-on-select=true ",
+    "copy-on-select = true\r\r\n",
+  ])
+  func aCopyOnSelectOfTrueIsLoadedAsClipboard(line: String) throws {
+    let rendered = GhosttyUserConfig.base(userContents: [line])
+    let loaded = try #require(GhosttyLoadedConfig.load(rendered))
+    #expect(loaded.choice("copy-on-select") == "clipboard")
+  }
+
+  @Test func withNoCopyOnSelectInTheUsersFileItIsLoadedAsNone() throws {
+    let loaded = try #require(GhosttyLoadedConfig.load(GhosttyUserConfig.base(userContents: [])))
+    #expect(loaded.choice("copy-on-select") == "none")
+  }
+
+  @Test(arguments: ["copy-on-select =", "copy-on-select = \"\""])
+  func anEmptyCopyOnSelectIsLoadedAsNone(line: String) throws {
+    let rendered = GhosttyUserConfig.base(userContents: [line])
+    let loaded = try #require(GhosttyLoadedConfig.load(rendered))
+    #expect(loaded.choice("copy-on-select") == "none")
+  }
+
+  @Test(arguments: ["COPY-ON-SELECT = true", "copy-on-select = true\u{00A0}"])
+  func aCopyOnSelectLineGhosttyWouldRefuseIsStillRefused(line: String) throws {
+    let rendered = GhosttyUserConfig.base(userContents: [line])
+    #expect(try !libghosttyDiagnostics(rendered).isEmpty)
+  }
+
+  @Test func aCopyOnSelectOfAnyOtherValueIsPassedOnAsWritten() throws {
+    let rendered = GhosttyUserConfig.base(userContents: ["copy-on-select = both"])
+    let loaded = try #require(GhosttyLoadedConfig.load(rendered))
+    #expect(loaded.choice("copy-on-select") == "both")
+  }
+
   @Test func theAppsDefaultsAreAConfigLibghosttyAccepts() throws {
     let diagnostics = try libghosttyDiagnostics(GhosttyUserConfig.defaults.rendered)
     #expect(diagnostics.isEmpty, "\(diagnostics)")

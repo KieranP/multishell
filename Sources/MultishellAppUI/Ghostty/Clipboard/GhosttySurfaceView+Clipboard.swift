@@ -73,7 +73,7 @@ extension GhosttySurfaceView {
         : [
           ghostty_clipboard_content_s(mime: strings[0], data: strings[1], len: strlen(strings[1]))
         ]
-      let available: [UnsafePointer<CChar>?] = Array(strings.dropFirst(2))
+      let available = Array(strings.dropFirst(2))
       contents.withUnsafeBufferPointer { contents in
         available.withUnsafeBufferPointer { available in
           var reply = ghostty_clipboard_complete_s(

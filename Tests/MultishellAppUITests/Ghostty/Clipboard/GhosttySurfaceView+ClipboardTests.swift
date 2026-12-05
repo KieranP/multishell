@@ -128,10 +128,17 @@ struct GhosttySurfaceViewClipboardTests {
   /// any key of the user's has returned; the test sandbox runs no program.
   @Test func aClipboardReadOutsideTheUsersInputSavesNoImage() throws {
     try withPanes { views, typed, drops throws in
-      let result = views[0].answerClipboardRequest(
-        GhosttyClipboardRequest(handle: nil, wantsText: true),
-        at: GHOSTTY_CLIPBOARD_STANDARD,
-      )
+      let request = GhosttyClipboardRequest(wantsText: true)
+      let text = PanePasteboard.pasteText(
+        on: views[0].pasteboard,
+        dropsDirectory: drops,
+        isUsersPaste: GhosttySurfaceView.isForwardingUserInput,
+      ) { _ in nil }
+      // A reply would hand libghostty the placeholder handle and crash the run.
+      let answer = GhosttyClipboardAnswer(request, at: GHOSTTY_CLIPBOARD_STANDARD, text: text)
+      try #require(answer == .unavailable)
+
+      let result = views[0].answerClipboardRequest(request, at: GHOSTTY_CLIPBOARD_STANDARD)
 
       #expect(result == GHOSTTY_CLIPBOARD_READ_UNAVAILABLE)
       #expect(typed.received.isEmpty)

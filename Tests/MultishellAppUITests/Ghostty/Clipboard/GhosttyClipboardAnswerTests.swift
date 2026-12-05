@@ -14,35 +14,35 @@ struct GhosttyClipboardAnswerTests {
   }
 
   @Test func aReadForTextGetsTheTextAndIsStarted() {
-    let answer = answer(.init(handle: nil, wantsText: true), text: "hi")
+    let answer = answer(.init(wantsText: true), text: "hi")
     #expect(answer == .reply(text: "hi", available: []))
     #expect(answer.result == GHOSTTY_CLIPBOARD_READ_STARTED)
   }
 
   @Test func aReadForTextOfAnEmptyPasteboardIsAnsweredUnavailableAtOnce() {
-    let answer = answer(.init(handle: nil, wantsText: true), text: nil)
+    let answer = answer(.init(wantsText: true), text: nil)
     #expect(answer == .unavailable)
     #expect(answer.result == GHOSTTY_CLIPBOARD_READ_UNAVAILABLE)
   }
 
   @Test func aListingNamesTextWhereThereIsSomeAndHandsNoneOver() {
-    let answer = answer(.init(handle: nil, wantsList: true), text: "hi")
+    let answer = answer(.init(wantsList: true), text: "hi")
     #expect(answer == .reply(text: nil, available: [GhosttyClipboardContents.textMime]))
   }
 
   @Test func aKittyPasteEventAskingOnlyWhatIsOnOfferIsStartedOverAnEmptyPasteboard() {
-    let answer = answer(.init(handle: nil, wantsList: true), text: nil)
+    let answer = answer(.init(wantsList: true), text: nil)
     #expect(answer == .reply(text: nil, available: []))
     #expect(answer.result == GHOSTTY_CLIPBOARD_READ_STARTED)
   }
 
   @Test func aReadForNothingAPaneServesIsAnsweredUnavailableAtOnce() {
-    #expect(answer(.init(handle: nil), text: "hi") == .unavailable)
+    #expect(answer(.init(), text: "hi") == .unavailable)
   }
 
   @Test func onlyTheGeneralPasteboardIsServed() {
     let answer = answer(
-      .init(handle: nil, wantsText: true),
+      .init(wantsText: true),
       text: "hi",
       at: GHOSTTY_CLIPBOARD_SELECTION,
     )
@@ -58,12 +58,12 @@ struct GhosttyClipboardAnswerTests {
     }
 
     _ = GhosttyClipboardAnswer(
-      .init(handle: nil, wantsText: true),
+      .init(wantsText: true),
       at: GHOSTTY_CLIPBOARD_SELECTION,
       text: pasteboardText(),
     )
     _ = GhosttyClipboardAnswer(
-      .init(handle: nil),
+      .init(),
       at: GHOSTTY_CLIPBOARD_STANDARD,
       text: pasteboardText(),
     )
