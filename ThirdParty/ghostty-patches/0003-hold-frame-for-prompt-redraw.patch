@@ -8,11 +8,15 @@ this. The erase stays, so reflow leaves no stale prompt. The renderer keeps
 its last frame until OSC 133 B and the erased input are back, a command starts
 (133 C), a full reset, or a deadline it sets itself from the first held frame.
 
+What the erase takes is measured before the resize (measurePromptErase): since
+upstream's 8ad3f607f a column reflow writes the prompt rows blank, so measured
+at the clear an erased prompt looked empty and no frame was held.
+
 From libghostty-spm's Patches/ghostty/0015-hold-frame-for-prompt-redraw.sh (MIT, 2026 @Lakr233),
 cut as a `git diff` against the ThirdParty/ghostty pin.
 
 diff --git a/src/renderer/generic.zig b/src/renderer/generic.zig
-index 5a021b087..964c42bd6 100644
+index 8b44ba1af..dcfccba2f 100644
 --- a/src/renderer/generic.zig
 +++ b/src/renderer/generic.zig
 @@ -87,6 +87,296 @@ const log = std.log.scoped(.generic_renderer);
@@ -312,7 +316,7 @@ index 5a021b087..964c42bd6 100644
  pub fn Renderer(comptime GraphicsAPI: type) type {
      return struct {
          const Self = @This();
-@@ -289,6 +579,10 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+@@ -295,6 +585,10 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
          /// wakeup.
          kitty_animation_next_ms: ?u64 = null,
  
@@ -323,7 +327,7 @@ index 5a021b087..964c42bd6 100644
          const HighlightTag = enum(u8) {
              search_match,
              search_match_selected,
-@@ -1156,10 +1450,26 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+@@ -1162,10 +1456,26 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                  break :kitty @max(next -| now_ms, draw_interval_ms);
              };
  
@@ -353,7 +357,7 @@ index 5a021b087..964c42bd6 100644
                  }
              }
  
-@@ -1168,6 +1478,21 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+@@ -1174,6 +1484,21 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
              return null;
          }
  
@@ -375,7 +379,7 @@ index 5a021b087..964c42bd6 100644
          /// Returns true if the display link is running, meaning frames
          /// are paced by display refresh. In that case the render thread
          /// must only draw when the display link wakes it through
-@@ -1418,6 +1743,16 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+@@ -1426,6 +1751,16 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                      return;
                  }
  
@@ -393,7 +397,7 @@ index 5a021b087..964c42bd6 100644
                  // changed by comparing the bottom-right pin. If the node pointer or
                  // y offset changed, new content was added to the screen.
 diff --git a/src/terminal/Screen.zig b/src/terminal/Screen.zig
-index 820455e64..414f5648d 100644
+index af9f64ca3..2c3af827a 100644
 --- a/src/terminal/Screen.zig
 +++ b/src/terminal/Screen.zig
 @@ -83,6 +83,15 @@ else
@@ -412,7 +416,7 @@ index 820455e64..414f5648d 100644
  /// Dirty flags for the renderer.
  dirty: Dirty = .{},
  
-@@ -427,6 +436,9 @@ pub fn memoryUsage(self: *const Screen) MemoryUsage {
+@@ -439,6 +448,9 @@ pub fn memoryUsage(self: *const Screen) MemoryUsage {
  /// - Disables protection mode
  ///
  pub fn reset(self: *Screen) void {
@@ -422,60 +426,94 @@ index 820455e64..414f5648d 100644
      // Reset our pages
      self.pages.reset();
  
-@@ -2302,6 +2314,22 @@ fn clearPromptForRedraw(
-     if (redraw != .false and
-         self.cursor.semantic_content != .output)
-     prompt: {
-+        // The input on the prompt before the erase, counted over the same
-+        // rows promptInputCells counts afterwards — the whole prompt, not
-+        // just the rows cleared, so a `.last` erase that keeps the rows
-+        // above is measured against what they still hold.
-+        const input_before = self.promptInputCells();
-+        var visible = false;
-+        var input_only = redraw == .last;
-+        if (input_only) {
-+            for (self.cursor.page_pin.node.page().getCells(self.cursor.page_row)) |cell| {
-+                if (!cell.isEmpty() and cell.semantic_content != .input) {
-+                    input_only = false;
-+                    break;
-+                }
-+            }
+@@ -2137,6 +2149,10 @@ pub inline fn resize(
+         break :prompt try self.pages.trackPin(start);
+     };
+     defer if (prompt_pin) |p| self.pages.untrackPin(p);
++    const prompt_erase: ?PromptErase = if (prompt_pin) |p|
++        self.measurePromptErase(p.*, opts.prompt_redraw)
++    else
++        null;
+ 
+     // A cursor style and hyperlink are partly stored in the page containing
+     // the cursor. Their IDs only have meaning within that page, and the page
+@@ -2248,6 +2264,7 @@ pub inline fn resize(
+     // default style. A column reflow already wrote these rows blank, so
+     // this matters most when only the row count changed.
+     if (prompt_pin) |p| self.clearPromptForRedraw(p.*, opts.prompt_redraw);
++    if (prompt_erase) |erase| self.waitForPromptRedraw(erase);
+ 
+     // Restore the cursor style.
+     self.cursor.style = cursor_style;
+@@ -2380,6 +2397,67 @@ fn promptRedrawStart(
+     };
+ }
+ 
++/// What clearPromptForRedraw will take from the prompt at `start`. It is
++/// measured before the resize, since a column reflow already writes the
++/// prompt's rows blank (PageList.Resize.blank).
++const PromptErase = struct {
++    /// Whether a cleared row had anything on it. An empty prompt changes
++    /// nothing the user can see, so there is nothing to hold a frame for.
++    visible: bool,
++
++    /// Whether a `.last` erase took only input, so the shell's
++    /// continuation redraw need not send a new prompt marker.
++    input_only: bool,
++
++    /// promptInputCells before the erase: the whole prompt, not just the
++    /// rows cleared, so a `.last` erase that keeps the rows above is
++    /// measured against what they still hold.
++    input_cells: usize,
++};
++
++fn measurePromptErase(
++    self: *const Screen,
++    start: Pin,
++    redraw: osc.semantic_prompt.Redraw,
++) PromptErase {
++    var erase: PromptErase = .{
++        .visible = false,
++        .input_only = redraw == .last,
++        .input_cells = self.promptInputCells(),
++    };
++
++    var it = start.rowIterator(.right_down, null);
++    while (it.next()) |pin| {
++        const page = pin.node.page();
++        const row = pin.rowAndCell().row;
++        for (page.getCells(row)) |cell| {
++            if (cell.isEmpty()) continue;
++            erase.visible = true;
++            if (cell.semantic_content != .input) erase.input_only = false;
 +        }
 +
-         switch (redraw) {
-             .false => unreachable,
- 
-@@ -2311,7 +2339,7 @@ fn clearPromptForRedraw(
-                 const page = self.cursor.page_pin.node.page();
-                 const row = self.cursor.page_row;
-                 const cells = page.getCells(row);
--                self.clearCells(page, row, cells);
-+                self.clearPromptCells(page, row, cells, &visible);
-             },
- 
-             .true => {
-@@ -2337,13 +2365,93 @@ fn clearPromptForRedraw(
-                     const page = pin.node.page();
-                     const row = pin.rowAndCell().row;
-                     const cells = page.getCells(row);
--                    self.clearCells(page, row, cells);
-+                    self.clearPromptCells(page, row, cells, &visible);
-                 }
-             },
-         }
-+
-+        // An empty prompt changes nothing the user can see, so there is
-+        // nothing to hold a frame for. A visible one has to be drawn again
-+        // from the start, remembering the most input seen on the prompt.
-+        // An input-only continuation does not need a new prompt marker.
-+        if (visible) {
-+            self.prompt_redraw_generation +%= 1;
-+            self.prompt_redraw.state = if (input_only) .input_only else .prompt;
-+            self.prompt_redraw.input_cells = @max(
-+                self.prompt_redraw.input_cells,
-+                input_before,
-+            );
++        switch (redraw) {
++            .false => unreachable,
++            .last => break,
++            .true => {},
 +        }
++    }
++
++    return erase;
++}
++
++/// A visible prompt has to be drawn again from the start; the wait
++/// remembers the most input seen on the prompt.
++fn waitForPromptRedraw(self: *Screen, erase: PromptErase) void {
++    if (!erase.visible) return;
++    self.prompt_redraw_generation +%= 1;
++    self.prompt_redraw.state = if (erase.input_only) .input_only else .prompt;
++    self.prompt_redraw.input_cells = @max(
++        self.prompt_redraw.input_cells,
++        erase.input_cells,
++    );
++}
++
+ /// Clear the prompt that starts at `start`, as returned by
+ /// promptRedrawStart, so the shell can redraw it. With `.last`, this
+ /// clears only the row of `start`. With `.true`, it clears that row and
+@@ -2407,6 +2485,56 @@ fn clearPromptForRedraw(
      }
  }
  
@@ -499,23 +537,6 @@ index 820455e64..414f5648d 100644
 +        input_only,
 +    };
 +};
-+
-+/// Clear one prompt row for a shell redraw, noting whether it had anything
-+/// on it.
-+fn clearPromptCells(
-+    self: *Screen,
-+    page: *Page,
-+    row: *Row,
-+    cells: []Cell,
-+    visible: *bool,
-+) void {
-+    for (cells) |cell| {
-+        if (cell.isEmpty()) continue;
-+        visible.* = true;
-+        break;
-+    }
-+    self.clearCells(page, row, cells);
-+}
 +
 +/// The shell drew the prompt a resize erased (OSC 133 B). What may still be
 +/// missing is the input after it, if the erase removed any.
@@ -550,10 +571,10 @@ index 820455e64..414f5648d 100644
  ///
  /// If the style can't be set due to any internal errors (memory-related),
 diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
-index 508e615ea..b3cb74ff4 100644
+index 9711f7db4..d46ce770f 100644
 --- a/src/terminal/Terminal.zig
 +++ b/src/terminal/Terminal.zig
-@@ -2201,6 +2201,9 @@ pub fn semanticPrompt(
+@@ -2866,6 +2866,9 @@ pub fn semanticPrompt(
              self.screens.active.cursorSetSemanticContent(.{
                  .input = .clear_explicit,
              });
@@ -563,7 +584,7 @@ index 508e615ea..b3cb74ff4 100644
          },
  
          .end_prompt_start_input_terminate_eol => {
-@@ -2214,6 +2217,9 @@ pub fn semanticPrompt(
+@@ -2879,6 +2882,9 @@ pub fn semanticPrompt(
              // "End of input, and start of output."
              self.screens.active.cursorSetSemanticContent(.output);
  
@@ -573,9 +594,9 @@ index 508e615ea..b3cb74ff4 100644
              // If our current row is marked as a prompt and we're
              // at column zero then we assume we're un-prompting. This
              // is a heuristic to deal with fish, mostly. The issue that
-@@ -17269,3 +17275,146 @@ test "Terminal: eraseDisplay complete at prompt not on last row scrolls" {
- 
-     try testing.expect(t.screens.active.pages.total_rows > t.screens.active.pages.rows);
+@@ -20262,3 +20268,146 @@ test "Terminal: insertLines and deleteLines keep soft wraps across a page bounda
+         try testing.expectEqual(y == 2 or y == 4, row.wrap_continuation);
+     }
  }
 +
 +test "Terminal: semantic prompt redraw after resize" {

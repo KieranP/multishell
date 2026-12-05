@@ -13,10 +13,10 @@ From libghostty-spm's Patches/ghostty/0014-preserve-sync-on-resize.sh (MIT, 2026
 cut as a `git diff` against the ThirdParty/ghostty pin.
 
 diff --git a/src/terminal/Terminal.zig b/src/terminal/Terminal.zig
-index 78f2b43e9..8a61cc30c 100644
+index 7d9ad16d8..9711f7db4 100644
 --- a/src/terminal/Terminal.zig
 +++ b/src/terminal/Terminal.zig
-@@ -4080,7 +4080,9 @@ pub fn resize(
+@@ -5021,7 +5021,9 @@ pub fn resize(
          ) catch std.math.maxInt(u32);
      }
  
@@ -27,7 +27,7 @@ index 78f2b43e9..8a61cc30c 100644
  
      // If our cols/rows didn't change, skip grid work but still apply pixels.
      if (self.cols == opts.cols and self.rows == opts.rows) return;
-@@ -4350,7 +4352,7 @@ test "Terminal setScrollback only affects primary screen" {
+@@ -5334,7 +5336,7 @@ test "Terminal setScrollback only affects primary screen" {
      try testing.expectEqual(alternate, t.screens.active);
  }
  
@@ -36,7 +36,7 @@ index 78f2b43e9..8a61cc30c 100644
      const alloc = testing.allocator;
      const io_impl = testing.io;
      var t = try init(io_impl, alloc, .{ .cols = 10, .rows = 5 });
-@@ -4358,7 +4360,7 @@ test "Terminal: resize resets synchronized output" {
+@@ -5342,7 +5344,7 @@ test "Terminal: resize resets synchronized output" {
  
      t.modes.set(.synchronized_output, true);
      try t.resize(alloc, .{ .cols = 10, .rows = 5 });
@@ -45,7 +45,7 @@ index 78f2b43e9..8a61cc30c 100644
  }
  
  test "Terminal: resize rejects zero dimensions before mutation" {
-@@ -4524,7 +4526,7 @@ test "Terminal: resize failure paths preserve consistent state" {
+@@ -5522,7 +5524,7 @@ test "Terminal: resize failure paths preserve consistent state" {
              try testing.expectEqual(@as(size.CellCountInt, 4), t.rows);
              try testing.expectEqual(@as(u32, 4617), t.width_px);
              try testing.expectEqual(@as(u32, 72), t.height_px);
@@ -55,10 +55,10 @@ index 78f2b43e9..8a61cc30c 100644
              try testing.expectEqual(@as(size.CellCountInt, 513), primary.pages.cols);
              try testing.expectEqual(@as(size.CellCountInt, 4), primary.pages.rows);
 diff --git a/src/terminal/c/terminal.zig b/src/terminal/c/terminal.zig
-index 09068b92f..019e1fc8f 100644
+index 630172f90..a7edc27c3 100644
 --- a/src/terminal/c/terminal.zig
 +++ b/src/terminal/c/terminal.zig
-@@ -6369,7 +6369,7 @@ test "resize pixel overflow saturates" {
+@@ -7717,7 +7717,7 @@ test "resize pixel overflow saturates" {
      try testing.expectEqual(std.math.maxInt(u32), zt.height_px);
  }
  
@@ -67,7 +67,7 @@ index 09068b92f..019e1fc8f 100644
      var t: Terminal = null;
      try testing.expectEqual(Result.success, new(
          &lib.alloc.test_allocator,
-@@ -6382,9 +6382,9 @@ test "resize disables synchronized output" {
+@@ -7730,9 +7730,9 @@ test "resize disables synchronized output" {
      const zt = t.?.terminal;
      zt.modes.set(.synchronized_output, true);
  
@@ -80,10 +80,10 @@ index 09068b92f..019e1fc8f 100644
  
  test "resize sends in-band size report" {
 diff --git a/src/terminal/stream_terminal.zig b/src/terminal/stream_terminal.zig
-index 0fd0e8dab..590b1800a 100644
+index 9ebb9cfa7..1ed67383d 100644
 --- a/src/terminal/stream_terminal.zig
 +++ b/src/terminal/stream_terminal.zig
-@@ -268,8 +268,8 @@ pub const Handler = struct {
+@@ -329,8 +329,8 @@ pub const Handler = struct {
          ///
          /// Today the only source of a hold is synchronized output (mode
          /// 2026). The hold begins when VT input sets the mode. It ends
@@ -94,7 +94,7 @@ index 0fd0e8dab..590b1800a 100644
          /// setting the mode during a hold does nothing, and neither does
          /// resetting it when there is no hold. Writing `terminal.modes`
          /// directly never calls this.
-@@ -462,10 +462,10 @@ pub const Handler = struct {
+@@ -539,10 +539,10 @@ pub const Handler = struct {
      /// because it also handles the side effects like mode 2048 in-band
      /// size reports if write_pty is set.
      pub fn resize(self: *Handler, value: Terminal.Resize) !void {
@@ -107,7 +107,7 @@ index 0fd0e8dab..590b1800a 100644
  
          // Mode 2048 reports require complete, current cell pixel geometry.
          const cell_size = value.cell_size_px orelse return;
-@@ -2267,11 +2267,13 @@ test "render hold effect fires on synchronized output transitions only" {
+@@ -2485,11 +2485,13 @@ test "render hold effect fires on synchronized output transitions only" {
      s.nextSlice("\x1b[?2026h\x1bc\x1bc");
      try testing.expectEqualSlices(bool, &.{ true, false }, S.events[0..S.len]);
  
@@ -122,7 +122,7 @@ index 0fd0e8dab..590b1800a 100644
      try testing.expectEqualSlices(bool, &.{ true, false }, S.events[0..S.len]);
  }
  
-@@ -2324,7 +2326,7 @@ test "render hold effect can snapshot the frame when the hold begins" {
+@@ -2542,7 +2544,7 @@ test "render hold effect can snapshot the frame when the hold begins" {
      try testing.expectEqual('Z', S.char(0, 2));
  }
  
@@ -131,7 +131,7 @@ index 0fd0e8dab..590b1800a 100644
      var t: Terminal = try .init(testing.io, testing.allocator, .{ .cols = 80, .rows = 24 });
      defer t.deinit(testing.allocator);
  
-@@ -2338,7 +2340,7 @@ test "resize clears synchronized output on unchanged cell dimensions" {
+@@ -2556,7 +2558,7 @@ test "resize clears synchronized output on unchanged cell dimensions" {
          .cell_size_px = .{ .width = 9, .height = 18 },
      });
  

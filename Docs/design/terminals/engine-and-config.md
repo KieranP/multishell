@@ -112,3 +112,8 @@ it reads. Newest at the bottom.
 - **Each pane's view holds the runtime**, so libghostty's app is freed after the
   last surface made in it. A view holding only the runtime's secure input let
   releasing the host free the app before its surfaces, a crash.
+- **Copy-on-select never lands on a selection clipboard the user did not name.**
+  On a Mac, Ghostty's `true` and its default mean a private selection
+  pasteboard, which this app tells libghostty it lacks: every selection is
+  formatted as text and HTML that the clipboard callback then drops, and nothing
+  is copied. A user who writes `primary` or `both` asked for that.

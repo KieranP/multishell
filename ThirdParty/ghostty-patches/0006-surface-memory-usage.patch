@@ -7,13 +7,14 @@ adds ghostty_surface_memory_usage, the resident bytes of both screens' pages
 and Kitty images, read under the renderer lock as ghostty_surface_read_text
 reads the screen. Asked for upstream in ghostty-org/ghostty discussion #14524.
 
-Written for Multishell, cut as a `git diff` against the ThirdParty/ghostty pin.
+Written for Multishell, cut as a `git diff` against the ThirdParty/ghostty pin
+with 0001 to 0005 applied.
 
 diff --git a/include/ghostty.h b/include/ghostty.h
-index eec655037..6e374b999 100644
+index 439195c75..d88351084 100644
 --- a/include/ghostty.h
 +++ b/include/ghostty.h
-@@ -1193,6 +1193,7 @@ GHOSTTY_API void ghostty_surface_set_size(ghostty_surface_t, uint32_t, uint32_t)
+@@ -1219,6 +1219,7 @@ GHOSTTY_API void ghostty_surface_set_size(ghostty_surface_t, uint32_t, uint32_t)
  GHOSTTY_API ghostty_surface_size_s ghostty_surface_size(ghostty_surface_t);
  GHOSTTY_API uint64_t ghostty_surface_foreground_pid(ghostty_surface_t);
  GHOSTTY_API ghostty_string_s ghostty_surface_tty_name(ghostty_surface_t);
@@ -22,10 +23,10 @@ index eec655037..6e374b999 100644
                                                       ghostty_color_scheme_e);
  GHOSTTY_API ghostty_input_mods_e ghostty_surface_key_translation_mods(ghostty_surface_t,
 diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
-index b90366ac7..bacaffad6 100644
+index bac19b91d..1c473d976 100644
 --- a/src/apprt/embedded.zig
 +++ b/src/apprt/embedded.zig
-@@ -1987,6 +1987,26 @@ pub const CAPI = struct {
+@@ -2033,6 +2033,26 @@ pub const CAPI = struct {
          return .fromSlice(copy);
      }
  

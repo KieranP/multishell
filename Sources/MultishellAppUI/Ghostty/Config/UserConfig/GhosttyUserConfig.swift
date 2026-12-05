@@ -25,6 +25,8 @@ enum GhosttyUserConfig {
     config.set("window-padding-y", "6")
     // Ghostty's default pastes a selection clipboard, which the Mac has none of.
     config.set("middle-click-action", "clipboard-paste")
+    // Ghostty's Mac default copies each selection to that clipboard, formatting text the app drops.
+    config.set("copy-on-select", "none")
   }
 
   static func base(reading urls: [URL] = fileURLs) -> String {
@@ -37,7 +39,10 @@ enum GhosttyUserConfig {
   }
 
   static func base(userContents: [String]) -> String {
-    let userSettings = userContents.map(GhosttyConfigAllowList.settings(in:))
+    let userSettings = userContents.map { contents in
+      let allowed = GhosttyConfigAllowList.settings(in: contents)
+      return GhosttyCopyOnSelect.replacingUnnamedSelectionClipboard(in: allowed)
+    }
     return ([defaults.rendered] + userSettings).joined(separator: "\n")
   }
 }

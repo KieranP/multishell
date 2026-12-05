@@ -14,10 +14,10 @@ Written for Multishell, cut as a `git diff` against the ThirdParty/ghostty pin
 with 0001 to 0006 applied.
 
 diff --git a/include/ghostty.h b/include/ghostty.h
-index 29eb16463..91f9bda20 100644
+index d88351084..b7927bdde 100644
 --- a/include/ghostty.h
 +++ b/include/ghostty.h
-@@ -914,6 +914,39 @@ typedef struct {
+@@ -938,6 +938,39 @@ typedef struct {
    int8_t progress;
  } ghostty_action_progress_report_s;
  
@@ -47,34 +47,34 @@ index 29eb16463..91f9bda20 100644
 +  // -1 unless the state is WORKING or BLOCKED and the program sent 0-100.
 +  int8_t progress;
 +  // NULL for the program's own record, else a child record's id.
-+  const char* id;
++  const char* GHOSTTY_NULLABLE id;
 +  // NULL where the program sent none. title and msg are decoded UTF-8.
-+  const char* app;
-+  const char* title;
-+  const char* msg;
++  const char* GHOSTTY_NULLABLE app;
++  const char* GHOSTTY_NULLABLE title;
++  const char* GHOSTTY_NULLABLE msg;
 +} ghostty_action_program_status_s;
 +
  // apprt.action.CommandFinished.C
  typedef struct {
    // -1 if no exit code was reported, otherwise 0-255
-@@ -1016,6 +1049,7 @@ typedef enum {
-   GHOSTTY_ACTION_COPY_TITLE_TO_CLIPBOARD,
+@@ -1041,6 +1074,7 @@ typedef enum {
    GHOSTTY_ACTION_MOVE_TAB_TO_NEW_WINDOW,
    GHOSTTY_ACTION_RESIZE_WINDOW,
+   GHOSTTY_ACTION_SET_WINDOW_THEME,
 +  GHOSTTY_ACTION_PROGRAM_STATUS,
  } ghostty_action_tag_e;
  
  typedef union {
-@@ -1060,6 +1094,7 @@ typedef union {
-   ghostty_action_search_selected_s search_selected;
+@@ -1086,6 +1120,7 @@ typedef union {
    ghostty_action_readonly_e readonly;
    ghostty_action_open_config_e open_config;
+   ghostty_action_window_theme_e set_window_theme;
 +  ghostty_action_program_status_s program_status;
  } ghostty_action_u;
  
  typedef struct {
 diff --git a/src/Surface.zig b/src/Surface.zig
-index c9afeb993..c282f6356 100644
+index bd9a766f2..72c42bd1b 100644
 --- a/src/Surface.zig
 +++ b/src/Surface.zig
 @@ -1186,6 +1186,11 @@ pub fn handleMessage(self: *Surface, msg: Message) !void {
@@ -89,7 +89,7 @@ index c9afeb993..c282f6356 100644
          .selection_scroll_tick => |active| {
              self.selection_scroll_active = active;
              try self.selectionScrollTick();
-@@ -6609,6 +6614,64 @@ fn completeKittyClipboardRead(
+@@ -6619,6 +6624,64 @@ fn completeKittyClipboardRead(
      } }, .unlocked);
  }
  
@@ -155,12 +155,12 @@ index c9afeb993..c282f6356 100644
      // Wyhash is used to hash the contents of the desktop notification to limit
      // how fast identical notifications can be sent sequentially.
 diff --git a/src/apprt/action.zig b/src/apprt/action.zig
-index 708898e76..a13c37faa 100644
+index 0cacc0492..4315b6272 100644
 --- a/src/apprt/action.zig
 +++ b/src/apprt/action.zig
-@@ -364,6 +364,10 @@ pub const Action = union(Key) {
-     /// split or the window is fullscreen.
-     resize_window: ResizeWindow,
+@@ -367,6 +367,10 @@ pub const Action = union(Key) {
+     /// Set the application window theme for this session.
+     set_window_theme: WindowTheme,
  
 +    /// A program reported what it is doing through OSC 7501. Its strings
 +    /// are only valid for the duration of the action call.
@@ -169,15 +169,15 @@ index 708898e76..a13c37faa 100644
      /// Sync with: ghostty_action_tag_e
      pub const Key = enum(c_int) {
          quit,
-@@ -436,6 +440,7 @@ pub const Action = union(Key) {
-         copy_title_to_clipboard,
+@@ -440,6 +444,7 @@ pub const Action = union(Key) {
          move_tab_to_new_window,
          resize_window,
+         set_window_theme,
 +        program_status,
  
          test "ghostty.h Action.Key" {
              try lib.checkGhosttyHEnum(Key, "GHOSTTY_ACTION_");
-@@ -477,8 +482,8 @@ pub const Action = union(Key) {
+@@ -481,8 +486,8 @@ pub const Action = union(Key) {
          // At the time of writing, we don't promise ABI compatibility
          // so we can change this but I want to be aware of it.
          assert(@sizeOf(CValue) == switch (@sizeOf(usize)) {
@@ -188,7 +188,7 @@ index 708898e76..a13c37faa 100644
              else => unreachable,
          });
      }
-@@ -745,6 +750,80 @@ pub const ResizeWindow = extern struct {
+@@ -760,6 +765,80 @@ pub const ResizeWindow = extern struct {
      height: u32,
  };
  
@@ -270,10 +270,10 @@ index 708898e76..a13c37faa 100644
      width: u32,
      height: u32,
 diff --git a/src/apprt/gtk/class/application.zig b/src/apprt/gtk/class/application.zig
-index 08d5d7c30..a6db7ad93 100644
+index 0a953de84..68c51fe50 100644
 --- a/src/apprt/gtk/class/application.zig
 +++ b/src/apprt/gtk/class/application.zig
-@@ -818,6 +818,7 @@ pub const Application = extern struct {
+@@ -830,6 +830,7 @@ pub const Application = extern struct {
              .check_for_updates,
              .undo,
              .redo,
@@ -282,7 +282,7 @@ index 08d5d7c30..a6db7ad93 100644
                  log.warn("unimplemented action={}", .{action});
                  return false;
 diff --git a/src/apprt/surface.zig b/src/apprt/surface.zig
-index 3b1a04d8a..ed40e4c80 100644
+index 878912dd7..2547e0733 100644
 --- a/src/apprt/surface.zig
 +++ b/src/apprt/surface.zig
 @@ -16,6 +16,13 @@ pub const Message = union(enum) {
@@ -309,11 +309,30 @@ index 3b1a04d8a..ed40e4c80 100644
      /// A command has started in the shell, start a timer.
      start_command,
  
+@@ -168,6 +178,7 @@ pub const Message = union(enum) {
+             .kitty_clipboard_write => |v| v.destroy(),
+             .clipboard_write => |v| v.req.deinit(),
+             .pwd_change => |v| v.deinit(),
++            .program_status => |v| v.body.deinit(),
+             else => {},
+         }
+     }
+@@ -353,4 +364,10 @@ test "Message deinit frees allocated write requests" {
+         .req = try .init(testing.allocator, @as([]const u8, &data)),
+     } };
+     clipboard.deinit();
++
++    const program_status: Message = .{ .program_status = .{
++        .state = .working,
++        .body = try .init(testing.allocator, @as([]const u8, &data)),
++    } };
++    program_status.deinit();
+ }
 diff --git a/src/termio/stream_handler.zig b/src/termio/stream_handler.zig
-index 0f1ee50f7..633ac2d6a 100644
+index 6aa36c49b..38e76e7bc 100644
 --- a/src/termio/stream_handler.zig
 +++ b/src/termio/stream_handler.zig
-@@ -345,6 +345,7 @@ pub const StreamHandler = struct {
+@@ -359,6 +359,7 @@ pub const StreamHandler = struct {
              .report_pwd => try self.reportPwd(value.url),
              .show_desktop_notification => try self.showDesktopNotification(value.title, value.body),
              .progress_report => self.progressReport(value),
@@ -321,7 +340,7 @@ index 0f1ee50f7..633ac2d6a 100644
              .start_hyperlink => try self.startHyperlink(value.uri, value.id),
              .clipboard_contents => try self.clipboardContents(value.kind, value.data),
              .semantic_prompt => try self.semanticPrompt(value),
-@@ -385,7 +386,6 @@ pub const StreamHandler = struct {
+@@ -388,7 +389,6 @@ pub const StreamHandler = struct {
              .title_pop,
              .kitty_dnd,
              .osc_unknown,
@@ -329,7 +348,7 @@ index 0f1ee50f7..633ac2d6a 100644
              => {},
          }
      }
-@@ -942,6 +942,12 @@ pub const StreamHandler = struct {
+@@ -950,6 +950,12 @@ pub const StreamHandler = struct {
  
          // Clear the progress bar
          self.progressReport(.{ .state = .remove });
@@ -342,7 +361,7 @@ index 0f1ee50f7..633ac2d6a 100644
      }
  
      /// Record a Kitty clipboard protocol session grant so future
-@@ -1947,6 +1953,36 @@ pub const StreamHandler = struct {
+@@ -1955,6 +1961,36 @@ pub const StreamHandler = struct {
      fn progressReport(self: *StreamHandler, report: terminal.osc.Command.ProgressReport) void {
          self.surfaceMessageWriter(.{ .progress_report = report });
      }
@@ -378,4 +397,4 @@ index 0f1ee50f7..633ac2d6a 100644
 +    }
  };
  
- test "kitty clipboard read: targets-only never consumes a one-time grant" {
+ /// Returns the raw (percent-decoded) host of an OSC 7 URI.

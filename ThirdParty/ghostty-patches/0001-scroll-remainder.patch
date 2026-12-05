@@ -10,10 +10,10 @@ From libghostty-spm's Patches/ghostty/0010-fix-scroll-remainder-zeroing.patch (M
 cut as a `git diff` against the ThirdParty/ghostty pin.
 
 diff --git a/src/Surface.zig b/src/Surface.zig
-index 22e4ae413..de3a8de2f 100644
+index 696681a3d..bd9a766f2 100644
 --- a/src/Surface.zig
 +++ b/src/Surface.zig
-@@ -3603,7 +3603,7 @@ pub fn scrollCallback(
+@@ -3654,7 +3654,7 @@ pub fn scrollCallback(
          }
  
          // We scroll by the number of rows in the offset and save the remainder
@@ -22,7 +22,7 @@ index 22e4ae413..de3a8de2f 100644
          assert(@abs(amount) >= 1);
          self.mouse.pending_scroll_y = poff - (amount * cell_size);
  
-@@ -3628,7 +3628,7 @@ pub fn scrollCallback(
+@@ -3679,7 +3679,7 @@ pub fn scrollCallback(
              break :x .{};
          }
  

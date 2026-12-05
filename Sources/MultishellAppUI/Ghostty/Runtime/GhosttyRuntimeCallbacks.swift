@@ -42,9 +42,8 @@ enum GhosttyRuntimeCallbacks {
     guard target.tag == GHOSTTY_TARGET_SURFACE, let event = GhosttySurfaceEvent(action) else {
       return false
     }
-    guard let userdata = ghostty_surface_userdata(target.target.surface) else {
-      return event.isLinkClick
-    }
+    guard let surface = target.target.surface, let userdata = ghostty_surface_userdata(surface)
+    else { return event.isLinkClick }
     withView(userdata) { $0.receive(event) }
     return true
   }
@@ -54,18 +53,16 @@ enum GhosttyRuntimeCallbacks {
   private static func readClipboard(
     _ userdata: UnsafeMutableRawPointer?,
     _ location: ghostty_clipboard_e,
-    _ handle: UnsafeMutableRawPointer?,
-    _ mimes: UnsafePointer<UnsafePointer<CChar>?>?,
+    _ handle: UnsafeMutableRawPointer,
+    _ mimes: UnsafePointer<UnsafePointer<CChar>>,
     _ count: Int,
     _ wantsList: Bool,
   ) -> ghostty_clipboard_read_result_e {
     guard let userdata, Thread.isMainThread else { return GHOSTTY_CLIPBOARD_READ_UNAVAILABLE }
-    let asked = UnsafeBufferPointer(start: mimes, count: mimes == nil ? 0 : count)
+    let asked = UnsafeBufferPointer(start: mimes, count: count)
     let request = GhosttyClipboardRequest(
       handle: handle,
-      wantsText: asked.contains { mime in
-        mime.map(String.init(cString:)) == GhosttyClipboardContents.textMime
-      },
+      wantsText: asked.contains { String(cString: $0) == GhosttyClipboardContents.textMime },
       wantsList: wantsList,
     )
     let view = view(from: userdata)
@@ -76,22 +73,20 @@ enum GhosttyRuntimeCallbacks {
   /// the callback returns; one that cannot be read is denied.
   private static func confirmReadClipboard(
     _ userdata: UnsafeMutableRawPointer?,
-    _ confirm: UnsafePointer<ghostty_clipboard_confirm_s>?,
-    _ handle: UnsafeMutableRawPointer?,
+    _ confirm: UnsafePointer<ghostty_clipboard_confirm_s>,
+    _ handle: UnsafeMutableRawPointer,
     _ kind: ghostty_clipboard_request_e,
   ) {
     let request = GhosttyClipboardRequest(handle: handle)
-    let paste = confirm.flatMap { confirmation in
-      let contents = confirmation.pointee.contents
-      return GhosttyPasteConfirmation(
-        request,
-        kind: kind,
-        contents: UnsafeBufferPointer(
-          start: contents,
-          count: contents == nil ? 0 : confirmation.pointee.contents_len,
-        ),
-      )
-    }
+    let contents = confirm.pointee.contents
+    let paste = GhosttyPasteConfirmation(
+      request,
+      kind: kind,
+      contents: UnsafeBufferPointer(
+        start: contents,
+        count: contents == nil ? 0 : confirm.pointee.contents_len,
+      ),
+    )
     withView(userdata) { view in
       if let paste { view.confirmPaste(paste) } else { view.denyClipboardRequest(request) }
     }

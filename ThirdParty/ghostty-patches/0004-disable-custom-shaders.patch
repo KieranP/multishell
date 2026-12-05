@@ -9,7 +9,7 @@ From libghostty-spm's Patches/ghostty/0006-disable-custom-shaders.sh (MIT, 2026 
 cut as a `git diff` against the ThirdParty/ghostty pin.
 
 diff --git a/src/build/Config.zig b/src/build/Config.zig
-index 71fa4d289..346790026 100644
+index 8c2dbb84c..3e1092cae 100644
 --- a/src/build/Config.zig
 +++ b/src/build/Config.zig
 @@ -31,6 +31,7 @@ font_backend: FontBackend = .freetype,
@@ -20,7 +20,7 @@ index 71fa4d289..346790026 100644
  simd: bool = true,
  i18n: bool = true,
  wasm_shared: bool = true,
-@@ -235,6 +236,12 @@ pub fn init(b: *std.Build, appVersion: []const u8, libVersion: []const u8) !Conf
+@@ -267,6 +268,12 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
          }
      };
  
@@ -33,7 +33,7 @@ index 71fa4d289..346790026 100644
      config.simd = b.option(
          bool,
          "simd",
-@@ -664,6 +671,7 @@ pub fn addOptions(self: *const Config, step: *std.Build.Step.Options) !void {
+@@ -807,6 +814,7 @@ pub fn addOptions(self: *const Config, step: *std.Build.Step.Options) !void {
      step.addOption(bool, "x11", self.x11);
      step.addOption(bool, "wayland", self.wayland);
      step.addOption(bool, "sentry", self.sentry);
@@ -42,10 +42,10 @@ index 71fa4d289..346790026 100644
      step.addOption(bool, "i18n", self.i18n);
      step.addOption(ApprtRuntime, "app_runtime", self.app_runtime);
 diff --git a/src/build/SharedDeps.zig b/src/build/SharedDeps.zig
-index 7f777faa1..1a0191638 100644
+index 689e1dde9..db0d58cc0 100644
 --- a/src/build/SharedDeps.zig
 +++ b/src/build/SharedDeps.zig
-@@ -353,8 +353,8 @@ pub fn add(
+@@ -361,8 +361,8 @@ pub fn add(
          }
      }
  
@@ -56,7 +56,7 @@ index 7f777faa1..1a0191638 100644
          .target = target,
          .optimize = optimize,
      })) |glslang_dep| {
-@@ -372,10 +372,10 @@ pub fn add(
+@@ -380,10 +380,10 @@ pub fn add(
                  glslang_dep.artifact("glslang").getEmittedBin(),
              );
          }
@@ -70,7 +70,7 @@ index 7f777faa1..1a0191638 100644
          .target = target,
          .optimize = optimize,
      })) |spirv_cross_dep| {
-@@ -392,7 +392,7 @@ pub fn add(
+@@ -400,7 +400,7 @@ pub fn add(
                  spirv_cross_dep.artifact("spirv_cross").getEmittedBin(),
              );
          }
@@ -80,7 +80,7 @@ index 7f777faa1..1a0191638 100644
      // Sentry
      if (self.config.sentry) {
 diff --git a/src/build_config.zig b/src/build_config.zig
-index c19f7372b..d1d7174e5 100644
+index e4bdd0c67..797545802 100644
 --- a/src/build_config.zig
 +++ b/src/build_config.zig
 @@ -5,6 +5,7 @@
@@ -92,7 +92,7 @@ index c19f7372b..d1d7174e5 100644
  const apprt = @import("apprt.zig");
  const font = @import("font/main.zig");
 diff --git a/src/global.zig b/src/global.zig
-index 3312039a9..daf8b8ff3 100644
+index 8b0612ee7..055212f22 100644
 --- a/src/global.zig
 +++ b/src/global.zig
 @@ -5,7 +5,9 @@ const build_options = @import("build_options");
@@ -107,7 +107,7 @@ index 3312039a9..daf8b8ff3 100644
  const oni = @import("oniguruma");
  const crash = @import("crash/main.zig");
 diff --git a/src/renderer/shadertoy.zig b/src/renderer/shadertoy.zig
-index 26b710de4..a4cb5ba24 100644
+index 4c15a0959..0cc599c9b 100644
 --- a/src/renderer/shadertoy.zig
 +++ b/src/renderer/shadertoy.zig
 @@ -2,6 +2,7 @@ const std = @import("std");

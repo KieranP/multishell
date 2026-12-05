@@ -9,8 +9,10 @@ enum GhosttyLibrary {
     if Bundle.main.bundleURL.pathExtension == "app", let resources = Bundle.main.resourceURL {
       setenv("GHOSTTY_RESOURCES_DIR", resources.appendingPathComponent("ghostty").path, 1)
     }
-    // The arguments are for Ghostty's own CLI actions, which an embedder has none of.
-    precondition(ghostty_init(0, nil) == GHOSTTY_SUCCESS, "libghostty failed to initialise")
+    // A count of 0 keeps Ghostty's CLI actions off the app's arguments; argv only
+    // fills a parameter the header now marks non-null.
+    let result = ghostty_init(0, CommandLine.unsafeArgv)
+    precondition(result == GHOSTTY_SUCCESS, "libghostty failed to initialise")
   }()
 
   static func initialize() {
