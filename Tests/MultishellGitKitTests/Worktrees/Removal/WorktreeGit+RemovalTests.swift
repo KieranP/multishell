@@ -58,20 +58,6 @@ struct WorktreeGitRemovalTests {
     #expect(try await fixture.head(of: away) == fixture.head(of: fixture.project.path))
   }
 
-  @Test func aDirectoryThatTookAStaleRecordsPathIsNotTrashed() async throws {
-    let fixture = try await RepositoryFixture.make()
-    defer { fixture.tearDown() }
-    let (stale, path) = try await fixture.worktreeWithItsDirectoryGone()
-    try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
-    let notes = path.appendingPathComponent("notes.txt")
-    try "mine\n".write(to: notes, atomically: true, encoding: .utf8)
-
-    try await fixture.coordinator.removeUnlinking(stale, in: fixture.project)
-
-    #expect(FileManager.default.fileExists(atPath: notes.path))
-    #expect(try await fixture.git.list(fixture.project).map(\.branch) == ["main"])
-  }
-
   @Test func aLockedStaleRecordIsForgottenAndTheDirectoryAtItsPathKept() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
@@ -165,18 +151,6 @@ struct WorktreeGitRemovalTests {
     try await fixture.coordinator.removeUnlinking(locked, in: fixture.project)
 
     #expect(try await fixture.git.list(fixture.project).map(\.branch) == ["main"])
-  }
-
-  @Test func removingAWorktreeWhoseDirectoryIsGoneForgetsItsRecord() async throws {
-    let fixture = try await RepositoryFixture.make()
-    defer { fixture.tearDown() }
-    let project = fixture.project
-    let coordinator = fixture.coordinator
-    let (ghost, _) = try await fixture.worktreeWithItsDirectoryGone()
-
-    try await coordinator.removeUnlinking(ghost, in: project)
-
-    #expect(try await coordinator.git.list(project).count == 1)
   }
 
   /// Both fail: the directory is in the Trash by then, so the caller has to

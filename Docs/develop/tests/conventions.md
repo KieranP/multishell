@@ -25,6 +25,16 @@ The conventions a new test follows. Why each rule holds is in `design/`.
   second. The four tests about that wait keep it on, one each in
   WorktreeCoordinatorCreationTests and WorktreeCoordinatorStoppedAddTests, two
   in WorktreeGitCreationTests.
+- **A fixture's git is the developer directory's own**, found by
+  `xcrun --find git`, or `/usr/bin/git` where there is none. That one is an
+  xcrun shim, and Homebrew's git starts slower: a call took 9 to 12 ms through
+  either against 5 to 6 ms. The fixture also skips the system config, syncing to
+  disk, auto gc and index threads, about 5% more. A test that names a search
+  path still finds git on it.
+- **A test that samples the whole process for seconds runs only with
+  `MULTISHELL_SLOW_TESTS=1`**, which CI sets: each descriptor-leak test took 6 s
+  waiting out other suites' descriptors. `MULTISHELL_SLOW_TESTS=1 make test`
+  runs them here.
 - **Claude's subagent hooks replay from captured runs** in
   `Tests/MultishellAppCoreTests/Fixtures/ClaudeHookCaptures`, through
   SessionStatesTests+ClaudeCapture. Hand-written payloads held only the order we

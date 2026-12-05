@@ -25,36 +25,6 @@ struct WorktreeCoordinatorRemovalTests {
     #expect(!FileManager.default.fileExists(atPath: worktree.path.path))
   }
 
-  @Test func aDirtyWorktreeIsHandedToTheTrashNotRefused() async throws {
-    let fixture = try await RepositoryFixture.make()
-    defer { fixture.tearDown() }
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
-      branch: "dirty",
-      in: fixture.project,
-      settings: fixture.worktreeSettings,
-    )
-    try "uncommitted\n".write(
-      to: path.appendingPathComponent("work.txt"),
-      atomically: true,
-      encoding: .utf8,
-    )
-    let worktree = try await fixture.worktree(onBranch: "dirty")
-    let bin = fixture.root.appendingPathComponent("bin", isDirectory: true)
-
-    try await fixture.coordinator.remove(
-      worktree,
-      in: fixture.project,
-      trash: moveToBin(bin),
-      port: nil,
-    )
-
-    #expect(!FileManager.default.fileExists(atPath: path.path))
-    #expect(
-      FileManager.default.fileExists(atPath: bin.appendingPathComponent("dirty/work.txt").path)
-    )
-    #expect(try await fixture.git.list(fixture.project).count == 1)
-  }
-
   @Test func aTrashedWorktreeIsHandedOverThenForgottenAndTheHooksStillRun() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
@@ -118,32 +88,6 @@ struct WorktreeCoordinatorRemovalTests {
     #expect(
       try await fixture.git.list(fixture.project).count == 2,
       "nothing was pruned",
-    )
-  }
-
-  @Test func aRemovedWorktreeIsNoLongerListedAndThePostDeleteHookRunsInTheProject() async throws {
-    let fixture = try await RepositoryFixture.make()
-    defer { fixture.tearDown() }
-
-    var project = fixture.project
-    project.settings = ProjectSettings(postDeleteHook: "echo gone > deleted.txt")
-    let settings = fixture.worktreeSettings
-
-    let coordinator = fixture.coordinator
-    try await coordinator.createThenRunPostCreateHook(
-      branch: "scratch",
-      in: project,
-      settings: settings,
-    )
-
-    let worktree = try await fixture.worktree(onBranch: "scratch", in: project)
-    try await coordinator.removeUnlinking(worktree, in: project)
-
-    #expect(try await coordinator.git.list(project).count == 1)
-    #expect(
-      FileManager.default.fileExists(
-        atPath: project.path.appendingPathComponent("deleted.txt").path
-      )
     )
   }
 

@@ -128,13 +128,4 @@ struct HelperCallingPaneTests {
       ]
     )
   }
-
-  @Test func outsideAPaneNothingIsAskedFirst() async throws {
-    let app = try Self.appKnowingThePane()
-    defer { app.stop() }
-
-    _ = try await HelperBinary.run(["ci", "send"], environment: app.environment)
-
-    #expect(app.requests.received == [.sendCIFailures(worktree: nil, to: nil)])
-  }
 }

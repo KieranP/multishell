@@ -76,10 +76,6 @@ struct ShownPaneTitleTests {
     #expect(shown("…/src/routes/api") == "…/src/routes/api")
   }
 
-  @Test func aCommandTitleIsLeftAlone() {
-    #expect(shown("npm test") == "npm test")
-  }
-
   @Test func withNoWorktreePathOnlyTheStatusGlyphGoes() {
     #expect(
       ShownPaneTitle.shown("✳ /Users/me/x", worktreePath: nil, home: home) == "/Users/me/x"

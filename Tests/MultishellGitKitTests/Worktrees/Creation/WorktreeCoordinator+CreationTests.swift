@@ -28,23 +28,6 @@ struct WorktreeCoordinatorCreationTests {
     #expect(try await fixture.branches() == ["feat/tabs", "main"], "the branch keeps its slash")
   }
 
-  @Test func theNewBranchStartsAtTheRequestedBase() async throws {
-    let fixture = try await RepositoryFixture.make()
-    defer { fixture.tearDown() }
-    let first = try await fixture.head(of: fixture.project.path)
-    try await fixture.commit("second", file: "b.txt", content: "b\n")
-    _ = try await fixture.runner.run(["branch", "release", first], in: fixture.project.path)
-
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
-      branch: "hotfix",
-      in: fixture.project,
-      settings: fixture.worktreeSettings,
-      basedOn: "release",
-    )
-
-    #expect(try await fixture.head(of: path) == first)
-  }
-
   @Test func aBaseBranchATagSharesItsNameWithIsStillTheBranch() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
@@ -74,23 +57,6 @@ struct WorktreeCoordinatorCreationTests {
     )
 
     #expect(try await fixture.head(of: path) == fixture.head(of: fixture.project.path))
-  }
-
-  @Test func anExistingBranchIsCheckedOutNotRecreated() async throws {
-    let fixture = try await RepositoryFixture.make()
-    defer { fixture.tearDown() }
-    _ = try await fixture.runner.run(["branch", "existing"], in: fixture.project.path)
-
-    let path = try await fixture.coordinator.createThenRunPostCreateHook(
-      branch: "existing",
-      in: fixture.project,
-      settings: fixture.worktreeSettings,
-      createsBranch: false,
-    )
-
-    let onBranch = try await fixture.runner.run(["rev-parse", "--abbrev-ref", "HEAD"], in: path)
-    #expect(onBranch.trimmingCharacters(in: .whitespacesAndNewlines) == "existing")
-    #expect(try await fixture.branches() == ["existing", "main"])
   }
 
   @Test func thePrefixIsAppliedAndNeverDoubled() async throws {

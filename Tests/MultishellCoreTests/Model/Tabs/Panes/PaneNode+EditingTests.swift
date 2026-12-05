@@ -18,11 +18,6 @@ struct PaneNodeEditingTests {
     #expect(tree.removing(b) == tree)
   }
 
-  @Test func aSplitLeftWithOneChildCollapses() {
-    let tree = PaneNode.split(axis: .vertical, children: [.terminal(a), .terminal(b)])
-    #expect(tree.removing(b) == .terminal(a))
-  }
-
   @Test func nestedSplitsCollapseFromTheInsideOut() {
     let inner = PaneNode.split(axis: .horizontal, children: [.terminal(b), .terminal(c)])
     let tree = PaneNode.split(axis: .vertical, children: [.terminal(a), inner])

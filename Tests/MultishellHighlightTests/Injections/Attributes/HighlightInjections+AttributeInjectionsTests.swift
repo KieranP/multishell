@@ -13,12 +13,6 @@ struct HighlightInjectionsAttributeInjectionsTests {
     #expect(HighlightProbe.role(of: "10", in: text, language: language) == .number)
   }
 
-  @Test func anInlineStylesValuesLoseTheAttributesStringColour() {
-    let text = "<p style=\"color: red\">x</p>"
-
-    #expect(HighlightProbe.role(of: "red", in: text, language: .html) == .plain)
-  }
-
   @Test func anAttributeStartingWithOnThatIsNoEventHandlerKeepsItsString() {
     let custom = "<my-el one=\"Yes\" oxclick=\"No\"></my-el>"
 

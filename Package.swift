@@ -171,7 +171,7 @@ let package = Package(
     ),
     .target(
       name: "TestSupport",
-      dependencies: ["MultishellGitKit", "TestScratch"],
+      dependencies: ["MultishellGitKit", "MultishellProcess", "TestScratch"],
       path: "Tests/TestSupport",
     ),
 

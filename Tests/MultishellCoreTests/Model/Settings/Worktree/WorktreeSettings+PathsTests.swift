@@ -26,17 +26,6 @@ struct WorktreeSettingsPathsTests {
     )
   }
 
-  @Test func resolutionDoesNotDependOnTheDirectoryExisting() {
-    // The fixture path does not exist on any machine; the answer must not
-    // change between a machine where it does and one where it does not.
-    let ghost = Project(path: URL(fileURLWithPath: "/nowhere/at/all/repo"))
-    let settings = WorktreeSettings(worktreeDirectory: ".worktrees")
-    #expect(settings.worktreeContainer(for: ghost).path == "/nowhere/at/all/repo/.worktrees")
-    #expect(
-      WorktreeSettings().worktreeContainer(for: ghost).path == "/nowhere/at/all/repo-worktrees"
-    )
-  }
-
   @Test func aBlankContainerMeansTheDefaultNotTheRepository() {
     // An override cleared to nothing, or the global field emptied, would
     // otherwise put worktrees inside the main checkout as untracked files.

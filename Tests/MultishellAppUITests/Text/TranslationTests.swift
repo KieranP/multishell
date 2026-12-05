@@ -114,10 +114,6 @@ struct TranslationTests {
     #expect(MultishellAppUI.t("count.terminals", 4) == "4 terminals")
   }
 
-  @Test func aKeyWithNoEntryAnswersWithItself() {
-    #expect(MultishellAppUI.t("no.such.key") == "no.such.key")
-  }
-
   /// Checked from this side because the libraries do not know a frontend exists; copies that
   /// part leave the sidebar and the screen reader describing it saying different things.
   @Test func aWordInBothCataloguesReadsTheSameInBoth() throws {

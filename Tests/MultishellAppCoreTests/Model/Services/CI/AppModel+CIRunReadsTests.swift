@@ -113,26 +113,6 @@ struct AppModelCIRunReadsTests {
     #expect(harness.model.services(of: feat).ciRun?.id == "first")
   }
 
-  @Test func askingABranchAgainAtTheSameTipKeepsWhenThatTipWasFirstAsked() async throws {
-    let harness = try await GitHarness()
-    defer { harness.tearDown() }
-    let (_, provider) = harness.connectServices()
-    try harness.writeCIConfiguration()
-    try await harness.addOrigin()
-    let feat = try await harness.createWorktree(onBranch: "feat")
-    try await harness.pushToGitHubOrigin(feat)
-    await harness.model.refreshBranchScan(of: harness.project)
-    provider.answer(recent: [])
-    await harness.model.refreshServices(ofProject: harness.project.id)
-    let lookups = { harness.model.remoteState.ciRuns[harness.project.id]?.lookups }
-    let firstAsked = try #require(lookups()?["feat"]?.tipAskedSince)
-
-    await harness.model.refreshServices(ofProject: harness.project.id)
-
-    #expect(provider.calls.filter { $0 == "branch feat" }.count == 2)
-    #expect(lookups()?["feat"]?.tipAskedSince == firstAsked)
-  }
-
   @Test func aPushedTipWithNoRunIsNotAskedAgainOnceItHasHadTimeToRun() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }

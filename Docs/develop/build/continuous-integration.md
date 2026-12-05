@@ -38,6 +38,8 @@
   one runner they took 7m35s, AppCore alone 186 s of it, so a split by target
   could never beat AppCore. A suite's tests stay on one runner, and the largest
   suite took 33 s serially, so suites are fine enough to balance by.
+- **The test step sets `MULTISHELL_SLOW_TESTS=1`**, so the tests `make test`
+  leaves out for their time still run on every push (tests/conventions.md).
 - **`make test-timings` rewrites the timings**, run by hand when the split
   drifts; CI prints each shard's timed seconds. It runs the tests serially: run
   in parallel, a main-actor test's time counts its wait behind the others, and

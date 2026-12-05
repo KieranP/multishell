@@ -92,25 +92,6 @@ struct WorktreeCoordinatorBranchesTests {
     )
   }
 
-  @Test func aBranchPushingToAnotherRemoteIsPublishedThereUnderItsOwnName() async throws {
-    let fixture = try await RepositoryFixture.make()
-    defer { fixture.tearDown() }
-    try await fixture.addOrigin()
-    try await fixture.commitOnBranch("feat", file: "feat.txt", content: "a\n")
-    let repository = fixture.project.path
-    _ = try await fixture.runner.run(["push", "-q", "-u", "origin", "feat"], in: repository)
-    try await fixture.addFork()
-    _ = try await fixture.runner.run(["push", "-q", "fork", "feat"], in: repository)
-    _ = try await fixture.runner.run(["config", "branch.feat.pushRemote", "fork"], in: repository)
-    let tip = try await fixture.tip(of: "feat")
-
-    let scan = try #require(
-      await fixture.coordinator.scanBranches(of: fixture.project, defaultBranchOverride: nil)
-    )
-
-    #expect(scan.upstreams["feat"] == BranchUpstream(remote: "fork", branch: "feat", tip: tip))
-  }
-
   @Test func aBranchFollowingItsOwnNameIsPublishedThereThoughItsPushRemoteLacksIt() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }

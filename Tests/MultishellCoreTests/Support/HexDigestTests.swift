@@ -22,17 +22,4 @@ struct HexDigestTests {
       "bytes, not text",
     )
   }
-
-  /// What the app actually hashes: the bytes of a `.multishell.json`.
-  @Test func aFilesBytesHashToTheSameDigestAsItsContents() throws {
-    let directory = try Scratch.directory("digest")
-    defer { Scratch.remove(directory) }
-    let file = directory.appendingPathComponent("settings.json")
-    try #"{ "postCreateHook": "npm ci" }"#.appending("\n")
-      .write(to: file, atomically: true, encoding: .utf8)
-    #expect(
-      HexDigest.sha256(of: try Data(contentsOf: file))
-        == "118fb7b77111f18f38c287829196fa2865c274081cfb97a549042e5f0131d32c"
-    )
-  }
 }

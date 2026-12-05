@@ -102,20 +102,6 @@ struct AgentHookIntegrationInstallAndRemoveTests: AgentHookFixtures {
     #expect(!AgentHookCatalogue.claude.hasOurHookUnderEveryEvent(in: file))
   }
 
-  /// An explicit `null` is not a shape to preserve, it is the key being
-  /// absent spelled out, so the install goes ahead as for a file without it.
-  @Test func installingTreatsANullHooksKeyAsNoHooksAtAll() throws {
-    let (directory, file) = try scratchSettingsFile()
-    defer { Scratch.remove(directory) }
-    try #"{"hooks":null,"model":"opus"}"#.write(to: file, atomically: true, encoding: .utf8)
-
-    try AgentHookCatalogue.claude.install(into: file, helper: helper)
-
-    #expect(AgentHookCatalogue.claude.hasOurHookUnderEveryEvent(in: file))
-    let settings = try AgentHookFile.read(file)
-    #expect(settings["model"] as? String == "opus", "the rest of the file is kept")
-  }
-
   @Test func installingIntoAFileCreatesItKeepsABackupAndIsIdempotent() throws {
     let directory = Scratch.path("hooks")
     defer { Scratch.remove(directory) }

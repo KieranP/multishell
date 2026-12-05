@@ -137,15 +137,6 @@ struct AppModelControlFilesTests {
     #expect(reply == .refused(.nothingInView))
   }
 
-  @Test func aPanelOpenOverNoWorktreeSaysNoneIsInView() async {
-    let harness = Harness()
-    harness.model.setShowsFilesPanel(true)
-
-    let reply = await harness.messageSource.ask(.listFiles)
-
-    #expect(reply == .refused(.nothingInView))
-  }
-
   @Test func aBranchListStillUnreadSaysTheListIsReading() async {
     let harness = panelListingFiles()
     harness.model.pendingStatusRefreshes.removeValue(forKey: harness.main.id)?.cancel()

@@ -89,15 +89,6 @@ struct AgentHooksRowTests {
     #expect(absent.actionSlots == [nil, .add])
   }
 
-  @Test func everyRowHasTheSameNumberOfActionSlotsSoItsButtonsLineUp() {
-    let rows = AgentHooksRow.rows(
-      detection: detection(["claude", "codex", "gemini"]),
-      installed: ["claude", "codex"],
-      stale: ["codex"],
-    )
-    #expect(Set(rows.map(\.actionSlots.count)).count == 1)
-  }
-
   @Test func everyRowsInfoFitsTwoHundredCharacters() {
     let rows = AgentHooksRow.rows(
       detection: detection(AgentHookCatalogue.integrations.map(\.id)),

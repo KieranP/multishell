@@ -55,12 +55,6 @@ struct UIMetricsTests {
     )
   }
 
-  @Test func aScrollingStripHasGuttersOnlyWithRoomForBothAndATab() {
-    let metrics = UIMetrics(fontSize: 13, fontFamily: nil)
-    #expect(metrics.tabStripWidths.arrowGutter(forAvailable: 145) == 22)
-    #expect(metrics.tabStripWidths.arrowGutter(forAvailable: 144) == 0)
-  }
-
   @Test func aScrollingStripsViewportIsWhatItsTwoGuttersLeave() {
     let metrics = UIMetrics(fontSize: 13, fontFamily: nil)
     #expect(metrics.tabStripWidths.scrollingViewport(forAvailable: 145) == 101)

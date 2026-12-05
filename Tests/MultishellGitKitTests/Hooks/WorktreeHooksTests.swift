@@ -108,7 +108,7 @@ struct WorktreeHooksTests {
     project.settings = ProjectSettings(preCreateHook: "echo starting\nsleep 30")
     let started = ContinuousClock.now
 
-    let timeout = Duration.seconds(3)
+    let timeout = Duration.seconds(1)
     do {
       try await fixture.coordinator.createThenRunPostCreateHook(
         branch: "slow",

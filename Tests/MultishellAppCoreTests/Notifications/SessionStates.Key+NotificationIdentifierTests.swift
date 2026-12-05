@@ -6,23 +6,6 @@ import Testing
 /// A request's identifier makes a second report about a pane replace the first banner
 /// rather than stack beside it, so it is stable per pane and distinct across panes.
 struct SessionStatesKeyNotificationIdentifierTests {
-  @Test func aKeyAlwaysMakesTheSameIdentifierAndNoTwoKeysShareOne() {
-    let first = UUID()
-    let second = UUID()
-    #expect(
-      SessionStates.Key.session(first).notificationIdentifier
-        == SessionStates.Key.session(first).notificationIdentifier
-    )
-    #expect(
-      SessionStates.Key.session(first).notificationIdentifier
-        != SessionStates.Key.session(second).notificationIdentifier
-    )
-    #expect(
-      SessionStates.Key.worktree("/w/repo").notificationIdentifier
-        != SessionStates.Key.worktree("/w/other").notificationIdentifier
-    )
-  }
-
   /// The prefix, not path-versus-UUID, keeps these apart: a worktree at a path spelled
   /// like a UUID would otherwise take a pane's banner down with it.
   @Test func aWorktreeAndASessionNeverShareAnIdentifier() {

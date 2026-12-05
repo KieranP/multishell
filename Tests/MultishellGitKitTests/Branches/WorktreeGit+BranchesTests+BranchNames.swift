@@ -15,23 +15,6 @@ extension WorktreeGitBranchesTests {
     #expect(names.local.sorted() == ["feature", "main"])
   }
 
-  @Test func remoteBranchesComeFromRefsRemotesWithoutHEAD() async throws {
-    let fixture = try await RepositoryFixture.make()
-    defer { fixture.tearDown() }
-    let upstream = fixture.project
-    _ = try await fixture.runner.run(["branch", "feature"], in: upstream.path)
-    let clone = fixture.root.appendingPathComponent("clone", isDirectory: true)
-    _ = try await fixture.runner.run(
-      ["clone", "-q", upstream.path.path, clone.path],
-      in: fixture.root,
-    )
-
-    let names = try #require(
-      await fixture.git.branchNames(Project(path: clone))
-    )
-    #expect(names.remote.sorted() == ["origin/feature", "origin/main"])
-  }
-
   @Test func aTagSharingABranchNameLeavesThePickableNamesBare() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }

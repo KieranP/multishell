@@ -1,4 +1,5 @@
 import Foundation
+import TestScratch
 import Testing
 
 @testable import MultishellProcess
@@ -30,7 +31,9 @@ extension ProcessRunnerTests {
 
   /// Each failure used to leak six descriptors, every five seconds on an unmounted drive. Other
   /// suites' descriptors come and go, so each side is the lowest reading over seconds.
-  @Test func failedLaunchesDoNotLeakFileDescriptors() async throws {
+  @Test(.enabled(if: SlowTests.areEnabled)) func failedLaunchesDoNotLeakFileDescriptors()
+    async throws
+  {
     func failToLaunch() async {
       _ = try? await runner.run(
         bourneShell,

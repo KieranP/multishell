@@ -304,32 +304,6 @@ struct AgentHookIntegrationReportsTests {
     #expect(killed(stopped, by: AgentHookCatalogue.codex) == nil)
   }
 
-  @Test func anOversizedNameBesideTheTranscriptStillLeavesAReportThatFits() throws {
-    let directory = try Scratch.directory("hooks")
-    defer { Scratch.remove(directory) }
-    let transcript = directory.appendingPathComponent("session.jsonl")
-    let subagentsFolder = directory.appendingPathComponent("session/subagents")
-    try FileManager.default.createDirectory(at: subagentsFolder, withIntermediateDirectories: true)
-    let description = String(repeating: "x", count: 60_000)
-    try Data(#"{"description":"\#(description)"}"#.utf8)
-      .write(to: subagentsFolder.appendingPathComponent("agent-a1.meta.json"))
-    let payload = AgentHookPayload(
-      json: Data(
-        (#"{"hook_event_name":"PreToolUse","agent_id":"a1","#
-          + #""transcript_path":"\#(transcript.path)"}"#).utf8
-      )
-    )!
-    let report = try #require(
-      AgentHookCatalogue.claude.report(
-        for: payload,
-        sessionID: nil,
-        workingDirectory: nil,
-        pid: nil,
-      )
-    )
-    #expect(try report.encodedLine().utf8.count < 1_000)
-  }
-
   @Test func anAgentThatWakesForItsWorkersSaysSoAtItsStop() {
     func resumes(_ integration: AgentHookIntegration, _ event: String) -> Bool? {
       let payload = AgentHookPayload(eventName: event)

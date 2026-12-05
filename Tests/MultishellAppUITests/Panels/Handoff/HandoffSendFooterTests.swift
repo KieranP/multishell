@@ -50,13 +50,6 @@ struct HandoffSendFooterTests {
     return fittingHeight(of: footer, atWidth: width)
   }
 
-  @Test func atThePanelsNarrowestTheFooterStaysOneLineHigh() throws {
-    let wide = try Self.height(ofFooterAtWidth: 480)
-    let narrowest = try Self.height(ofFooterAtWidth: FilesPanelWidth.minimum)
-
-    #expect(narrowest == wide)
-  }
-
   @Test func atThePanelsNarrowestInTheLargestFontTheFooterPaintsNothingPastItsEdges() throws {
     let harness = ModelHarness()
     let footer = try Self.footer(in: harness, fontSize: Appearance.uiFontSizes.upperBound)

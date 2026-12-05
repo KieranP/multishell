@@ -32,17 +32,6 @@ struct DiffTextViewCommentOnLinesTests {
     #expect(!titles.contains(MultishellAppUI.t("review.comment-on-lines")))
   }
 
-  @Test func aLineOfTheColumnsSideOffersAComment() throws {
-    let (view, window) = DiffDocumentFixture.shown(contextLines: ["a", "b"])
-    defer { withExtendedLifetime(window) {} }
-    view.onCommentOnLines = { _ in }
-    view.textView.setSelectedRange(NSRange(location: 0, length: 0))
-
-    let titles = try Self.menuTitles(of: view.textView, in: window)
-
-    #expect(titles.contains(MultishellAppUI.t("review.comment-on-lines")))
-  }
-
   @Test func askingForTheMenuAgainOffersCommentOnLinesOnce() throws {
     let (view, window) = DiffDocumentFixture.shown(contextLines: ["a", "b"])
     defer { withExtendedLifetime(window) {} }

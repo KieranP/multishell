@@ -8,6 +8,8 @@ import Testing
 /// interactive shell, which ignores SIGTERM, and the command it is running.
 @Suite
 struct ProcessStopperTests {
+  /// The app's three seconds made each test that waits out the grace take three.
+  private static let shortKillGrace: TimeInterval = 0.3
   private let runner = ProcessRunner()
   private let workingDirectory = URL(fileURLWithPath: NSTemporaryDirectory())
 
@@ -144,10 +146,11 @@ struct ProcessStopperTests {
       ["-c", "trap '' HUP; sleep 30"],
       in: workingDirectory,
       timeout: .milliseconds(200),
+      stopper: ProcessStopper(killGrace: Self.shortKillGrace),
     )
     let elapsed = ContinuousClock.now - started
     #expect(output.stopReason == .timedOut(after: .milliseconds(200)))
-    #expect(elapsed >= .seconds(ProcessStopper.killGrace), "the grace was skipped: \(elapsed)")
+    #expect(elapsed >= .seconds(Self.shortKillGrace), "the grace was skipped: \(elapsed)")
     #expect(output.status == 128 + SIGKILL, "the kill never came: exit status \(output.status)")
   }
 
@@ -292,6 +295,7 @@ struct ProcessStopperTests {
       ["-c", "/bin/sh -c \"trap '' HUP; sleep 30\" & echo $!; wait"],
       in: workingDirectory,
       timeout: .milliseconds(200),
+      stopper: ProcessStopper(killGrace: Self.shortKillGrace),
     )
     let child = try #require(sleepPID(in: output.standardOutput))
     #expect(await hasEnded(child), "left running as pid \(child)")
@@ -309,10 +313,11 @@ struct ProcessStopperTests {
       ],
       in: workingDirectory,
       timeout: .milliseconds(200),
+      stopper: ProcessStopper(killGrace: Self.shortKillGrace),
     )
     let child = try #require(sleepPID(in: output.standardOutput))
     #expect(
-      await hasEnded(child, within: ProcessStopper.killGrace + 5),
+      await hasEnded(child, within: Self.shortKillGrace + 5),
       "left running as pid \(child)",
     )
   }

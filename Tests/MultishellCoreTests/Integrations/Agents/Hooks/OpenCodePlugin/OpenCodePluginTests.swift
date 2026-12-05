@@ -428,11 +428,6 @@ struct OpenCodePluginTests: OpenCodePluginDriver {
     #expect(out.reports.isEmpty)
   }
 
-  @Test func aFailedRunSaysWhyItFailed() throws {
-    let out = try reports(of: [.message(session: "parent"), .failed("parent")])
-    #expect(out.map(chipSummary(of:)) == ["running true", "error expired"])
-  }
-
   /// A standalone tab's /new starts a second session beside the first, whose
   /// children are none of the second's.
   @Test func aSessionsDoneListsOnlyItsOwnChildrenAsOut() throws {

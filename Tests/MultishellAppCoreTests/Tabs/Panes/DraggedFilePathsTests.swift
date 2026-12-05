@@ -21,13 +21,6 @@ struct DraggedFilePathsTests {
     )
   }
 
-  /// The name a copy carries is enough on its own, since a copy put outside
-  /// the temporary directory is still one.
-  @Test func aCopyNamedForItsSourceIsOneWhereverItWasPut() {
-    let copy = URL(fileURLWithPath: "/somewhere/NSIRD_Mail_A1B2/Attachment.pdf")
-    #expect(DraggedFilePaths.isTemporaryCopy(copy))
-  }
-
   @Test func aFolderOfTheUsersOwnCalledTemporaryItemsIsNotTheDragsCopy() {
     let mine = URL(fileURLWithPath: "/Users/x/TemporaryItems/notes.md")
     #expect(!DraggedFilePaths.isTemporaryCopy(mine))

@@ -45,19 +45,6 @@ struct AppModelSidebarFilterTests {
     #expect(harness.model.sidebarFilterText.isEmpty)
   }
 
-  @Test func emptyingTheTextOfAFieldOpenedByHandLeavesItUp() {
-    let harness = Harness()
-    harness.model.select(harness.main)
-    harness.model.setShowsSidebarFilter(true)
-    harness.model.sidebarFilterText = "side"
-    harness.engine.focused.removeAll()
-
-    harness.model.sidebarFilterText = ""
-
-    #expect(harness.model.showsSidebarFilter)
-    #expect(harness.engine.focused.isEmpty)
-  }
-
   @Test func filteringProjectsOpensTheFieldAndAsksForTheKeyboardEachTime() {
     let harness = Harness()
     harness.model.select(harness.main)

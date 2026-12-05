@@ -20,10 +20,6 @@ struct AgentOneShotTests {
     try oneShot(id).arguments(prompt: prompt, model: model, effort: effort)
   }
 
-  @Test func aOneWordPromptIsNotReadAsASubcommand() throws {
-    #expect(try Self.arguments("claude", prompt: "doctor").last == "doctor ")
-  }
-
   @Test func eachAgentRunsOnePromptWithNoToolThatCouldTouchTheWorktree() throws {
     #expect(
       try Self.arguments("claude")

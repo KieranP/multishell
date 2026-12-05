@@ -144,13 +144,17 @@ struct SocketReplyTests {
     try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
     defer { close(pair[1]) }
     DescriptorFlags.setNonBlocking(pair[0])
-    let long = String(repeating: "x", count: 2_000_000)
-    let reply = SocketReply(descriptor: pair[0], stallTimeout: .seconds(1))
+    var sendBuffer: Int32 = 4_096
+    let bufferSize = socklen_t(MemoryLayout<Int32>.size)
+    try #require(setsockopt(pair[0], SOL_SOCKET, SO_SNDBUF, &sendBuffer, bufferSize) == 0)
+    let long = String(repeating: "x", count: 48 * 1_024)
+    let stallTimeout = Duration.milliseconds(400)
+    let reply = SocketReply(descriptor: pair[0], stallTimeout: stallTimeout)
     let started = ContinuousClock.now
 
     reply.send(long)
     var received = 0
-    var chunk = [UInt8](repeating: 0, count: 64 * 1024)
+    var chunk = [UInt8](repeating: 0, count: 4_096)
     while true {
       let count = Darwin.read(pair[1], &chunk, chunk.count)
       if count <= 0 { break }
@@ -158,7 +162,7 @@ struct SocketReplyTests {
       Thread.sleep(forTimeInterval: 0.05)
     }
 
-    try #require(started.duration(to: .now) > .seconds(1), "read for longer than the timeout")
+    try #require(started.duration(to: .now) > stallTimeout, "read for longer than the timeout")
     #expect(received == long.utf8.count)
   }
 

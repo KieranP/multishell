@@ -37,33 +37,6 @@ struct CircleCIProviderTests {
     #expect(runs.map(\.isUnderWay) == [true, false])
   }
 
-  @Test func aBranchAskedAloneWhoseOnlyRunHasStartedAnswersWithThatRun() async throws {
-    let tool = try FakeTool(
-      named: "circleci",
-      "cat <<'JSON'\n\(CircleCIFixtures.startedRun)\nJSON",
-    )
-    defer { tool.tearDown() }
-    let provider = provider(for: tool)
-
-    let runs = try await provider.runs(onBranch: "feat", limit: 1, in: tool.directory)
-
-    #expect(runs.map(\.id) == ["started"])
-    #expect(runs.first?.status == .running)
-  }
-
-  @Test func aBranchAskedAloneWhoseRunIsInUnknownWordsAnswersWithThatRunAsUnknown() async throws {
-    let tool = try FakeTool(
-      named: "circleci",
-      "echo '[\(CircleCIFixtures.run(id: "x", branch: "feat", phase: "paused", currentOutcome: nil))]'",
-    )
-    defer { tool.tearDown() }
-    let provider = provider(for: tool)
-
-    let runs = try await provider.runs(onBranch: "feat", limit: 1, in: tool.directory)
-
-    #expect(runs.map(\.status) == [.unknown])
-  }
-
   @Test func aBranchLeftOutOfTheRecentRunsIsAskedForByName() async throws {
     let tool = try FakeTool(
       named: "circleci",

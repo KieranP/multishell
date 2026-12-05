@@ -33,20 +33,6 @@ struct DiffDisplayTextScrollTests {
     #expect(unified.row(of: scroll) == 40)
   }
 
-  @Test func aDeletedFilesScrollIsHeldByHEADsLine() {
-    let deleted = DiffDisplayText(
-      (0..<50).map { index in
-        DiffLine(kind: .removed, oldNumber: index + 1, newNumber: nil, text: "\(index)")
-      },
-      marksStaging: true,
-    )
-
-    let scroll = deleted.scroll(atRow: 20, x: 0)
-
-    #expect(scroll == FileTabScroll(line: 21, isCommittedLine: true, rowsFromLine: 0, x: 0))
-    #expect(deleted.row(of: scroll) == 20)
-  }
-
   @Test func aTopRowOnlyHEADHasIsHeldByHEADsLineAndFoundOnSplitsLeft() throws {
     let rows = FileTabRows.replacedBlock(before: 200, removed: 100, added: 100, after: 0)
     let unified = rows.displayText

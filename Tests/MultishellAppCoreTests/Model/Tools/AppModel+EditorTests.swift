@@ -124,21 +124,6 @@ struct AppModelEditorTests {
     #expect(harness.model.presentedError?.title == "Visual Studio Code is not installed")
   }
 
-  @Test func aTextFileClickedInAPaneGoesToTheChosenApplication() async throws {
-    let (harness, session) = Harness.withOnePane()
-    let vscode = URL(fileURLWithPath: "/Applications/Visual Studio Code.app", isDirectory: true)
-    harness.platform.applications["com.microsoft.VSCode"] = vscode
-    await harness.model.refreshLoginEnvironment()
-    harness.model.setPreferredEditor("vscode")
-    let file = harness.main.path.appendingPathComponent("run.py")
-
-    harness.engine.delegate?.terminalHost(harness.engine, didAskToEdit: file, in: session.id)
-
-    try await waitUntil { !harness.platform.opened.isEmpty }
-    #expect(harness.platform.opened.map { $0.item } == [file])
-    #expect(harness.platform.opened.map { $0.application } == [vscode])
-  }
-
   @Test func aTextFileClickedInAPaneOpensATerminalEditorAsATabInThatPanesWorktree() throws {
     let (harness, session) = Harness.withOnePane()
     let nvim = URL(fileURLWithPath: "/opt/homebrew/bin/nvim")

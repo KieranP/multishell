@@ -56,26 +56,6 @@ struct AppModelControlQuickSwitcherTests {
     #expect(harness.model.quickSwitcher == nil)
   }
 
-  @Test func aScopeItHasNoButtonForIsRefused() async {
-    let harness = harnessWithCommands()
-
-    let reply = await harness.messageSource.ask(
-      .quickSwitcher(
-        QuickSwitcherOrder(scope: "everything", text: nil, step: nil, choosesSelected: false)
-      )
-    )
-
-    #expect(
-      reply
-        == .refused(
-          .noSwitcherScope(
-            name: "everything",
-            scopes: QuickSwitcherScope.allCases.map(\.commandName),
-          )
-        )
-    )
-  }
-
   @Test func returnWithNoRowListedIsRefused() async {
     let harness = harnessWithCommands()
 

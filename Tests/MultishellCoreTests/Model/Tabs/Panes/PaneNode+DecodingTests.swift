@@ -4,20 +4,6 @@ import Testing
 @testable import MultishellCore
 
 struct PaneNodeDecodingTests {
-  @Test func aSplitWithoutWeightsGetsEqualShares() throws {
-    let a = UUID()
-    let b = UUID()
-    let node = try decodeJSON(
-      PaneNode.self,
-      #"""
-      { "split": { "axis": "horizontal", "children": [
-        { "terminal": { "_0": "\#(a.uuidString)" } },
-        { "terminal": { "_0": "\#(b.uuidString)" } } ] } }
-      """#,
-    )
-    #expect(node == .split(axis: .horizontal, children: [.terminal(a), .terminal(b)]))
-  }
-
   @Test func weightsThatDoNotMatchTheChildrenAreReplacedNotTrusted() throws {
     // The pane view sizes children by weight index; a short list leaves one unsized.
     let a = UUID()

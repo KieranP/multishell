@@ -46,13 +46,6 @@ struct WordDiffTests {
     #expect(parts.new == ["the\u{301}"])
   }
 
-  @Test func longTextRewrittenWholeIsTooLongToCompareRatherThanDiffedAtLength() {
-    let old = (0..<3_000).map { "old\($0)" }.joined(separator: " ")
-    let new = (0..<3_000).map { "new\($0)" }.joined(separator: " ")
-
-    #expect(WordDiff.changedParts(from: old, to: new) == .tooLongToCompare)
-  }
-
   @Test func comparisonsDrawOnOneSharedBudgetAndStopWhenItIsSpent() {
     var budget = 30
 

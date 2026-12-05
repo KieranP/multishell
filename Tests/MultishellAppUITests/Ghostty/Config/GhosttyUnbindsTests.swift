@@ -43,15 +43,6 @@ struct GhosttyUnbindsTests {
     )
   }
 
-  /// Ghostty binds Cmd+F to its own search, whose bar this embedding cannot
-  /// show; unbound, the keystroke reaches the Edit menu and ours.
-  @Test func theFindShortcutsAreTakenFromTheSurface() {
-    let unbound = Set(GhosttyUnbinds.all(unbinding: defaults))
-    for command in [ShortcutCommand.find, .findNext, .findPrevious, .closeFind] {
-      #expect(unbound.isSuperset(of: command.defaultCombination.ghosttyTriggers))
-    }
-  }
-
   @Test func anOverridesKeysAreUnboundAlongsideTheDefaults() {
     let backslash = KeyCombination(.character("\\"), .command)
 

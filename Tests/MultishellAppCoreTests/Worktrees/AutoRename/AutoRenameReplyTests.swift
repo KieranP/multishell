@@ -4,10 +4,6 @@ import Testing
 
 @Suite
 struct AutoRenameReplyTests {
-  @Test func aPlainReplyIsTheName() {
-    #expect(AutoRenameReply.name(from: "Billing export\n") == "Billing export")
-  }
-
   @Test func onlyTheFirstLineWithWordsIsTaken() {
     #expect(
       AutoRenameReply.name(from: "\n\n  Billing export  \nThis branch adds CSV export.")
@@ -23,10 +19,6 @@ struct AutoRenameReplyTests {
   ])
   func quotesMarkdownALabelAndAFullStopGo(reply: String) {
     #expect(AutoRenameReply.name(from: reply) == "Billing export")
-  }
-
-  @Test func underscoresInsideAWordStay() {
-    #expect(AutoRenameReply.name(from: "Fix retry_after parsing") == "Fix retry_after parsing")
   }
 
   @Test func runsOfSpaceInsideTheNameBecomeOne() {

@@ -18,13 +18,7 @@ enum CircleCIFixtures {
     ]
     """
 
-  /// 1.13's shape for a run under way: `started`, with no outcome keys at all.
-  static let startedRun = """
-    [{"id":"started","phase":"started","branch":"feat","revision":"ddd4444",\
-    "repository_url":"https://github.com/acme/app","commit":{"subject":"Fix the test"},\
-    "created_at":"2026-11-02 19:04 UTC"}]
-    """
-
+  /// The first record is 1.13's shape for a run under way: `started`, with no outcome keys at all.
   static let startedThenFailedRunList = """
     [{"id":"started","phase":"started","branch":"feat","revision":"ddd4444",\
     "repository_url":"https://github.com/acme/app","commit":{"subject":"Fix the test"},\

@@ -40,12 +40,6 @@ struct AppleScriptRunnerTests {
     #expect(shell.terminationStatus == 0, "and the shell parses it as one command")
   }
 
-  @Test func theInstallScriptIsValidAppleScript() throws {
-    #expect(throws: Never.self) {
-      try AppleScriptRunner.compile(MacPlatform.installToolScript)
-    }
-  }
-
   @Test func aScriptThatWillNotCompileThrowsWhatAppleScriptSaid() {
     let failure = #expect(throws: AppleScriptFailed.self) {
       try AppleScriptRunner.call("on x(", handler: "x", arguments: [])

@@ -113,6 +113,8 @@ jobs:
           path: *swift-build-paths
           key: ${{ steps.swift-cache.outputs.cache-primary-key }}
       - name: Run the tests
+        env:
+          MULTISHELL_SLOW_TESTS: "1"
         run: >-
           Scripts/one-test-per-core.sh
           Scripts/without-login-shell.sh

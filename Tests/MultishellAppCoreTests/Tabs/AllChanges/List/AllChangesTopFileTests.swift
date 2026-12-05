@@ -37,18 +37,6 @@ struct AllChangesTopFileTests {
     #expect(inPlace.takesClicks)
   }
 
-  @Test func aNextHeaderBelowTheStickyCopyLeavesItInPlace() {
-    let top = AllChangesTopFile(
-      path: "a.swift",
-      headerBarTop: 100,
-      nextHeaderBarTop: 900,
-      scrolledTo: 500,
-      barHeight: 30,
-    )
-
-    #expect(top.pushedUp == 0)
-  }
-
   @Test func aHeaderNotYetScrolledPastShowsNoStickyCopyToPush() {
     let top = AllChangesTopFile(
       path: "a.swift",

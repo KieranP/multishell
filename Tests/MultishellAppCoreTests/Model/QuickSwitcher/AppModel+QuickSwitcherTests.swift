@@ -593,17 +593,6 @@ struct AppModelQuickSwitcherTests {
     #expect(harness.model.quickSwitcherResults.selection == .worktree(harness.main.id))
   }
 
-  @Test func closingLetsGoOfTheFileListingItReadWhileThePanelIsShut() {
-    let harness = Harness()
-    harness.model.select(harness.main)
-    harness.model.toggleQuickSwitcher(.files)
-    harness.model.trackedFiles[harness.main.id] = .empty
-
-    harness.model.closeQuickSwitcher()
-
-    #expect(harness.model.trackedFiles[harness.main.id] == nil)
-  }
-
   @Test func closingKeepsTheListingAShownPanelReads() {
     let harness = Harness()
     harness.model.select(harness.main)

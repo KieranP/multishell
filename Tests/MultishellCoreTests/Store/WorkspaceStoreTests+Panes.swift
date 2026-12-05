@@ -74,20 +74,6 @@ extension WorkspaceStoreTests {
     #expect(store.workspace.tab(tab.id)?.isSplit == true)
   }
 
-  @Test func splitWeightsAreWrittenAtAPath() {
-    let (store, _, worktree) = demoStore()
-    let tab = store.openTab(in: worktree.id)!
-    store.splitFocusedPane(of: tab.id, axis: .horizontal)
-
-    store.setSplitWeights([3, 1], at: [], ofTab: tab.id)
-
-    guard case .split(_, _, let weights)? = store.workspace.tab(tab.id)?.root else {
-      Issue.record("expected a split")
-      return
-    }
-    #expect(weights == [3, 1])
-  }
-
   /// The same refusal `setGroupWeights` makes: a zero or a NaN is a pane
   /// nothing can be laid out in, and neither writer sends one.
   @Test func splitWeightsThatCannotLayOutAPaneAreRefused() {

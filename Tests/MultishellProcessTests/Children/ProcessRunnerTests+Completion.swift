@@ -91,7 +91,9 @@ extension ProcessRunnerTests {
 
   /// Each run opens five descriptors, and the status poll runs one per worktree every minute,
   /// so a leak here would in time exhaust the process.
-  @Test func successfulRunsDoNotLeakFileDescriptors() async throws {
+  @Test(.enabled(if: SlowTests.areEnabled)) func successfulRunsDoNotLeakFileDescriptors()
+    async throws
+  {
     for _ in 0..<5 {
       _ = try await runner.run(bourneShell, ["-c", "printf x"], in: workingDirectory)
     }

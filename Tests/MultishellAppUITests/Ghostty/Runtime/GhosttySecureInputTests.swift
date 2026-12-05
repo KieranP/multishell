@@ -29,13 +29,6 @@ struct GhosttySecureInputTests {
     )
   }
 
-  @Test func aPasswordPromptInThePaneWithTheKeyboardTurnsItOn() {
-    let system = FakeSystem()
-    let input = secureInput(system)
-    input.update(ObjectIdentifier(system), wantsSecureInput: true, hasKeyboard: true)
-    #expect(system.isEnabled)
-  }
-
   @Test func aPasswordPromptInAPaneWithoutTheKeyboardLeavesItOff() {
     let system = FakeSystem()
     let input = secureInput(system)

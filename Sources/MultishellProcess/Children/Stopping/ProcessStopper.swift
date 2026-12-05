@@ -12,8 +12,9 @@ public final class ProcessStopper: Sendable {
   }
 
   /// SIGKILL follows for a child that ignores or traps SIGHUP.
-  static let killGrace: TimeInterval = 3
+  static let defaultKillGrace: TimeInterval = 3
 
+  private let killGrace: TimeInterval
   private let state = Mutex(State())
 
   /// The reason this stopper ended the child it was attached to, once it
@@ -28,11 +29,17 @@ public final class ProcessStopper: Sendable {
     state.withLock { $0.pending != nil || $0.applied != nil }
   }
 
-  public init() {}
+  public init() {
+    killGrace = Self.defaultKillGrace
+  }
+
+  init(killGrace: TimeInterval) {
+    self.killGrace = killGrace
+  }
 
   /// False for a child already gone. Not Subprocess's teardown, which stops once
   /// the child exits: a grandchild trapping SIGHUP would outlive the shell.
-  private static func hangUp(_ child: RunningChild) -> Bool {
+  private static func hangUp(_ child: RunningChild, killingAfter killGrace: TimeInterval) -> Bool {
     let hangupTime = {
       var now = timeval()
       gettimeofday(&now, nil)
@@ -76,7 +83,7 @@ public final class ProcessStopper: Sendable {
       }
       // A child already gone was not stopped by this: a timeout dies with the
       // run that armed it, the user's ask carries to the next child.
-      guard Self.hangUp(child) else {
+      guard Self.hangUp(child, killingAfter: killGrace) else {
         if reason == .byUser { state.pending = reason }
         return
       }
@@ -101,7 +108,7 @@ public final class ProcessStopper: Sendable {
     state.withLock { state in
       state.child = child
       guard let pending = state.pending, state.applied == nil else { return }
-      _ = Self.hangUp(child)
+      _ = Self.hangUp(child, killingAfter: killGrace)
       state.pending = nil
       state.applied = pending
       state.appliedTo = child

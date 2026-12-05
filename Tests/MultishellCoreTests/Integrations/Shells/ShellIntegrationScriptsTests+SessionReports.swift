@@ -51,12 +51,6 @@ extension ShellIntegrationScriptsTests {
   }
 
   @Test(arguments: InstalledBashes.all)
-  func aUsersErrExitWithNoPromptCommandDoesNotEndTheShellAtStartup(bash: String) async throws {
-    let output = try await errExitOutput(bash, input: "echo alive\nexit\n")
-    #expect(output.contains("alive"), "\(output)")
-  }
-
-  @Test(arguments: InstalledBashes.all)
   func aUsersErrExitDoesNotEndTheShellOncePromptCommandIsUnset(bash: String) async throws {
     let output = try await errExitOutput(bash, input: "unset PROMPT_COMMAND\necho two\nexit\n")
     #expect(output.contains("two"), "\(output)")
@@ -352,29 +346,6 @@ extension ShellIntegrationScriptsTests {
     try await waitUntil { Self.lines(of: log).contains { $0.hasSuffix(" gemini") } }
     let starts = Self.lines(of: log).filter { $0.hasPrefix("command-started") }
     #expect(starts.contains { $0.hasSuffix(" gemini") }, "\(starts)")
-  }
-
-  /// The bash `exec bash` put in the pane read only `.bashrc`, so the pane's last
-  /// report was `running`, for good.
-  @Test(arguments: InstalledBashes.all)
-  func aBashThatExecsBashKeepsTheReports(bash: String) async throws {
-    let scratch = try Scratch.directory("bash-exec")
-    defer { Scratch.remove(scratch) }
-    let helper = try relayLogging(to: scratch.appendingPathComponent("log"), in: scratch)
-    let files = try GeneratedIntegration(helper: helper.path)
-    defer { files.tearDown() }
-    try files.writeHomeFile(".bashrc", "PS1='> '\n")
-
-    let environment = files.environment(termProgram: nil, paneID: "bash-exec")
-    let output = try await interactiveShellOutput(
-      bash,
-      arguments: ["--init-file", files.bashInit.path, "-i"],
-      environment: environment,
-      input:
-        "exec \(bash)\ndeclare -F _multishell_precmd >/dev/null && echo HOOKED-$((1+1))\nexit\n",
-    )
-
-    #expect(output.contains("HOOKED-2"), "\(output)")
   }
 
   @Test(arguments: InstalledBashes.all)

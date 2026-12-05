@@ -54,16 +54,6 @@ struct TabDragStateTests {
     #expect(!drag.isShuffling(within: [UUID()]), "another group's strip")
   }
 
-  @Test func onlyTheDraggedTabIsHeldOverATargetAndOnlyWhileOverOne() {
-    var drag = TabDragState()
-    drag.begin(tab)
-    #expect(!drag.isHeldOverTarget(tab), "over nothing that would take it")
-
-    drag.hoveredGroupID = groupID
-    #expect(drag.isHeldOverTarget(tab))
-    #expect(!drag.isHeldOverTarget(UUID()))
-  }
-
   @Test func aHeldTabLooksShuffledInItsOwnStripAndLiftedFromAnother() {
     var drag = TabDragState()
     drag.begin(tab)

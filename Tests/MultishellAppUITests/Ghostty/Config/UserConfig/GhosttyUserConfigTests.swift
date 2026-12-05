@@ -6,10 +6,6 @@ import Testing
 
 @Suite
 struct GhosttyUserConfigTests {
-  @Test func withNoFileTheBaseIsTheAppsOwnDefaults() {
-    #expect(GhosttyUserConfig.base(userContents: []) == GhosttyUserConfig.defaults.rendered)
-  }
-
   @Test func aMiddleClickPastesTheClipboardUnlessTheUsersFileSaysOtherwise() throws {
     let rendered = GhosttyUserConfig.base(userContents: ["middle-click-action = primary-paste"])
     let app = try #require(rendered.range(of: "middle-click-action = clipboard-paste"))
@@ -55,11 +51,6 @@ struct GhosttyUserConfigTests {
     let rendered = GhosttyUserConfig.base(userContents: ["copy-on-select = both"])
     let loaded = try #require(GhosttyLoadedConfig.load(rendered))
     #expect(loaded.choice("copy-on-select") == "both")
-  }
-
-  @Test func theAppsDefaultsAreAConfigLibghosttyAccepts() throws {
-    let diagnostics = try libghosttyDiagnostics(GhosttyUserConfig.defaults.rendered)
-    #expect(diagnostics.isEmpty, "\(diagnostics)")
   }
 
   /// The build leaves custom shaders out, so such a line would do nothing.

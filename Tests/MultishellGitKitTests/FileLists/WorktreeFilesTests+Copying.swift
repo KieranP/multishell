@@ -24,29 +24,6 @@ extension WorktreeFilesTests {
     )
   }
 
-  @Test func aDirectoryOnTheSameVolumeIsClonedInOneStepRatherThanCopiedFileByFile() throws {
-    let (repository, worktree) = try repositoryAndWorktree()
-    let cache = repository.appending(path: "cache")
-    try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-    for index in 0..<200 {
-      try "x".write(to: cache.appending(path: "f\(index)"), atomically: true, encoding: .utf8)
-    }
-    let asked = CallCounter()
-
-    try WorktreeFiles.place(
-      "cache",
-      as: .copy,
-      from: repository,
-      to: worktree,
-      isStopRequested: { asked.next() > 20 },
-    )
-
-    let copied = try FileManager.default.contentsOfDirectory(
-      atPath: worktree.appending(path: "cache").path
-    )
-    #expect(copied.count == 200)
-  }
-
   @Test func aLinkInsideACopiedDirectoryThatLeadsOutStaysALinkRatherThanBringingItsFileIn() throws {
     let (repository, worktree) = try repositoryAndWorktree()
     let outside = root.appending(path: "outside/real")

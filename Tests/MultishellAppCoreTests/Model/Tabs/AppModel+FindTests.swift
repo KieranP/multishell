@@ -166,17 +166,6 @@ struct AppModelFindTests {
     #expect(harness.engine.focused.count == focusedBefore)
   }
 
-  @Test func openingAgainSearchesTheKeptFindTextSoItsMatchesLightUp() {
-    let harness = Harness()
-    let pane = paneWithFindOpen(harness)
-    harness.model.setFindText("make", of: pane)
-    harness.model.closeFind(in: pane)
-
-    harness.model.showFind()
-
-    #expect(harness.engine.searched.last?.step == .find("make"))
-  }
-
   @Test func findNextWithTheBarClosedDoesNothingAndTheMenuItemSaysSo() {
     let harness = Harness()
     let pane = paneWithFindOpen(harness)

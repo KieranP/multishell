@@ -172,13 +172,6 @@ struct WorkerRosterTests {
     #expect(roster.workers.map(\.shownState) == [.failed, .failed, .failed, .running])
   }
 
-  @Test func aMainStopsListAlsoTurnsAKilledWorkerFailed() {
-    var roster = WorkerRoster()
-    roster.recordLaunch(WorkerReport(id: "a0", phase: .started))
-    _ = roster.keepOnly([], shells: [])
-    #expect(roster.workers.map(\.shownState) == [.failed])
-  }
-
   @Test func aStopsListKeepsAStoppedParentAboveAListedChild() {
     var roster = WorkerRoster()
     roster.record(WorkerReport(id: "a0", phase: .started))

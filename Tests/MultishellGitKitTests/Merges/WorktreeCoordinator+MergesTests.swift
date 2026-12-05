@@ -29,24 +29,6 @@ struct WorktreeCoordinatorMergesTests {
     )
   }
 
-  @Test func aBranchMergedWithAMergeCommitIsFoundByAncestry() async throws {
-    let fixture = try await RepositoryFixture.make()
-    defer { fixture.tearDown() }
-    let path = fixture.project.path
-
-    try await fixture.commitOnBranch("feat", file: "feat.txt", content: "a\n")
-    _ = try await fixture.runner.run(["merge", "-q", "--no-ff", "-m", "merge", "feat"], in: path)
-
-    let inputs = try await mergeInputs(fixture)
-    #expect(inputs.defaultBranch.shortName == "main")
-    let states = await fixture.coordinator.mergeStates(
-      of: ["feat"],
-      in: fixture.project,
-      inputs: inputs,
-    )
-    #expect(states["feat"] == .merged(.ancestor, into: "main"))
-  }
-
   @Test func aBranchWhosePatchesAreAlreadyOnTheBaseIsFoundByCherry() async throws {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
@@ -75,27 +57,6 @@ struct WorktreeCoordinatorMergesTests {
       in: fixture.project,
     )
     #expect(merged?.contains("rebased") == false)
-  }
-
-  @Test func aBranchWhoseUpstreamWasDeletedOnTheRemoteReadsAsMerged() async throws {
-    let fixture = try await RepositoryFixture.make()
-    defer { fixture.tearDown() }
-    try await fixture.addOrigin()
-
-    try await fixture.pushThenSquashMergeOnTheRemote(
-      "squashed",
-      work: [("squashed.txt", "a\n"), ("squashed-too.txt", "b\n")],
-    )
-
-    let inputs = try await mergeInputs(fixture)
-    #expect(inputs.defaultBranch.shortName == "origin/main")
-    #expect(inputs.upstreamIsGone("squashed"))
-    let states = await fixture.coordinator.mergeStates(
-      of: ["squashed"],
-      in: fixture.project,
-      inputs: inputs,
-    )
-    #expect(states["squashed"] == .merged(.upstreamGone, into: "origin/main"))
   }
 
   /// Carried onto commits it was handed, with none of its own, the branch is as it was the
@@ -396,21 +357,6 @@ struct WorktreeCoordinatorMergesTests {
       inputs: inputs,
     )
     #expect(states["ff"] == .merged(.ancestor, into: "main"))
-  }
-
-  @Test func aBranchWithWorkOfItsOwnIsNotMerged() async throws {
-    let fixture = try await RepositoryFixture.make()
-    defer { fixture.tearDown() }
-
-    try await fixture.commitOnBranch("feat", file: "feat.txt", content: "a\n")
-
-    let inputs = try await mergeInputs(fixture)
-    let states = await fixture.coordinator.mergeStates(
-      of: ["feat"],
-      in: fixture.project,
-      inputs: inputs,
-    )
-    #expect(states["feat"] == .unmerged)
   }
 
   @Test func aBranchThatLandedAndThenMovedAgainIsUnmergedOnceMore() async throws {

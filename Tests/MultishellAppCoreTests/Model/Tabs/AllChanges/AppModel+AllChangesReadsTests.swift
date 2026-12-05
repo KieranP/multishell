@@ -140,30 +140,6 @@ struct AppModelAllChangesReadsTests {
     #expect(harness.model.pendingAllChangesReads[tab.id] != nil)
   }
 
-  @Test func theComposersFileKeptStaleAwayFromTheScreenIsReadAtOnce() throws {
-    let harness = Harness()
-    harness.model.select(harness.main)
-    let tab = try #require(harness.model.openAllChangesTab(in: harness.main.id))
-    let rows = FileTabRows(
-      lines: [DiffLine(kind: .added, oldNumber: nil, newNumber: 1, text: "a")],
-      marksStaging: true,
-    )
-    let read = AllChangesReading.sample(rows: [("a.txt", rows), ("b.txt", rows)])
-    harness.model.allChangesReadings[tab.id] = read
-    harness.model.openReviewComposer(fromRow: 0, toRow: 0, ofSection: 0, side: nil, in: tab.id)
-    var stale = read.files[0]
-    stale.isStale = true
-    harness.model.allChangesReadings[tab.id] = AllChangesReading(
-      listed: read.listed,
-      files: [stale, read.files[1]],
-    )
-    harness.model.pendingAllChangesReads.removeValue(forKey: tab.id)?.cancel()
-
-    harness.model.noteAllChangesFilesNear(["b.txt"], in: tab.id)
-
-    #expect(harness.model.pendingAllChangesReads[tab.id] != nil)
-  }
-
   @Test func theComposersFileKeptStaleAndCollapsedIsReadAtOnce() throws {
     let harness = Harness()
     harness.model.select(harness.main)

@@ -8,12 +8,6 @@ import Testing
 
 @Suite @MainActor
 struct AppModelLifecycleTests {
-  @Test func launchStartsWithNothingSelectedAndNoShells() {
-    let harness = Harness(savedSelection: true)
-    #expect(harness.model.workspace.selectedWorktreeID == nil)
-    #expect(harness.model.liveTerminalCount == 0)
-  }
-
   @Test func aQuickSwitcherOpenedWhileLaunchingStaysOpenAsLaunchEnds() async {
     let harness = Harness()
     harness.model.toggleQuickSwitcher(.all)

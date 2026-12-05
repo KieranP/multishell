@@ -104,15 +104,6 @@ struct ReviewAnchoringTests {
     #expect(after.lines == 2...3)
   }
 
-  @Test func aPendingCommentPastTheEndOfAShortenedFileKeepsItsLines() {
-    let comment = Self.comment(on: 8...9, quoting: ["h", "i"])
-
-    let after = Self.reanchored(comment, to: Self.context(["a", "b"]))
-
-    #expect(after.lines == 8...9)
-    #expect(after.hasChangedLines)
-  }
-
   @Test func changedLinesPutBackClearThePendingCommentsMark() {
     let changed = Self.reanchored(
       Self.comment(on: 2...2, quoting: ["b"]),

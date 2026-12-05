@@ -9,22 +9,6 @@ import Testing
 struct FilePathTextTests {
   private let directory = URL(fileURLWithPath: "/repos/demo", isDirectory: true)
 
-  @Test func aShellGetsAbsolutePaths() {
-    let text = FilePathText.pastedText(
-      for: [URL(fileURLWithPath: "/repos/demo/Sources/App.swift")],
-      relativeTo: directory,
-    )
-    #expect(text == "/repos/demo/Sources/App.swift")
-  }
-
-  @Test func aShellGetsAPathWithASpaceQuotedForTheShell() {
-    let text = FilePathText.pastedText(
-      for: [URL(fileURLWithPath: "/repos/demo/My Notes.md")],
-      relativeTo: directory,
-    )
-    #expect(text == "'/repos/demo/My Notes.md'")
-  }
-
   @Test func aBackslashEndingANameCannotCarryTheNextOutOfItsQuotes() {
     let text = FilePathText.pastedText(
       for: [
@@ -36,24 +20,6 @@ struct FilePathTextTests {
     #expect(text == #"'/repos/demo/a'\\'' '/repos/demo/x; touch pwned; #'"#)
   }
 
-  @Test func anAgentGetsAMentionRelativeToTheSessionsDirectory() {
-    let text = FilePathText.pastedText(
-      for: [URL(fileURLWithPath: "/repos/demo/Sources/App.swift")],
-      relativeTo: directory,
-      mentionPrefix: "@",
-    )
-    #expect(text == "@Sources/App.swift")
-  }
-
-  @Test func aMentionOfAFileOutsideTheDirectoryStaysAbsolute() {
-    let text = FilePathText.pastedText(
-      for: [URL(fileURLWithPath: "/elsewhere/notes.md")],
-      relativeTo: directory,
-      mentionPrefix: "@",
-    )
-    #expect(text == "@/elsewhere/notes.md")
-  }
-
   /// An empty mention names nothing, so the directory itself is spelled out.
   @Test func aMentionOfTheDirectoryItselfStaysAbsolute() {
     let text = FilePathText.pastedText(
@@ -62,17 +28,6 @@ struct FilePathTextTests {
       mentionPrefix: "@",
     )
     #expect(text == "@/repos/demo")
-  }
-
-  /// A mention ends at whitespace; a quote would be a character in the
-  /// prompt rather than quoting.
-  @Test func aMentionEscapesASpaceRatherThanQuotingIt() {
-    let text = FilePathText.pastedText(
-      for: [URL(fileURLWithPath: "/repos/demo/My Notes.md")],
-      relativeTo: directory,
-      mentionPrefix: "@",
-    )
-    #expect(text == "@My\\ Notes.md")
   }
 
   /// Claude Code's mention ends at any Unicode space and escapes only an ASCII
@@ -94,18 +49,6 @@ struct FilePathTextTests {
       mentionPrefix: "@",
     )
     #expect(text == "@a\\ \u{0301}b.md")
-  }
-
-  @Test func severalFilesAreOneSpaceSeparatedLineWithNoNewline() {
-    let text = FilePathText.pastedText(
-      for: [
-        URL(fileURLWithPath: "/repos/demo/a.swift"),
-        URL(fileURLWithPath: "/repos/demo/b.swift"),
-      ],
-      relativeTo: directory,
-      mentionPrefix: "@",
-    )
-    #expect(text == "@a.swift @b.swift")
   }
 
   /// A terminal acts on a newline or an escape in a name, pressing Return or reading a

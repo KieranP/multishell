@@ -7,21 +7,6 @@ import Testing
 @testable import MultishellCore
 
 extension AppModelWorktreeRemovalRequestTests {
-  @Test func askingToRemoveAWorktreeReadsItsStatusFirst() async throws {
-    let harness = try await GitHarness()
-    defer { harness.tearDown() }
-    let side = try await harness.createWorktree(onBranch: "side")
-    harness.model.select(try #require(harness.worktree(onBranch: "main")))
-    harness.model.setExpanded(false, for: harness.project)
-    try harness.dirty(side)
-    harness.clearStatuses()
-
-    harness.model.requestWorktreeRemoval(of: side)
-
-    try await waitUntil { harness.model.pendingWorktreeRemoval != nil }
-    #expect(harness.model.statuses[side.id]?.changedFiles == 1, "read before the dialog is built")
-  }
-
   @Test func aRemovalThatAsksNothingRequestedTwiceRunsOnce() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }

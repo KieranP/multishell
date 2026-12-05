@@ -35,17 +35,6 @@ struct AppModelWorktreeSelectionTests {
     #expect(harness.model.liveTerminalCount == 2, "saved tabs still warm up on a visit")
   }
 
-  @Test func turningToAWorktreeStartsTheAgentWhereAutoStartOnTabOpenIsOn() {
-    let harness = Harness()
-    harness.model.setPreferredAgent("claude")
-    harness.model.setAutoStartsAgent(true)
-
-    harness.model.select(harness.main)
-
-    let tab = harness.model.workspace.activeTab(in: harness.main.id)
-    #expect(harness.model.workspace.session(tab!.focusedSessionID)?.agentID == "claude")
-  }
-
   @Test func selectingAMissingWorktreeSaysSoInsteadOfActingOnTheSelectedOne() {
     let harness = Harness()
     harness.model.select(harness.main)

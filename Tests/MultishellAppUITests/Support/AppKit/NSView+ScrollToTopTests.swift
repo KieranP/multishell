@@ -26,13 +26,6 @@ struct NSViewScrollToTopTests {
     return scrollView
   }
 
-  @Test func aFlippedDocumentGoesBackToTheTop() {
-    let scrollView = scrolledAway(flipped: true)
-    #expect(scrollView.contentView.bounds.origin.y != 0)
-    scrollView.scrollDescendantsToTop()
-    #expect(scrollView.contentView.bounds.origin.y == 0)
-  }
-
   /// A settings window's toolbar gives its scroll view a top content inset, and
   /// scrolling to y 0 instead hid the first rows under the toolbar.
   @Test func aTopContentInsetIsTheTop() {

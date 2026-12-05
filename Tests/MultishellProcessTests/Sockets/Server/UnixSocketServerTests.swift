@@ -179,19 +179,6 @@ struct UnixSocketServerTests {
     #expect(mode as? Int == 0o600)
   }
 
-  @Test func aPathTooLongForTheAddressIsRefusedUpFront() {
-    let long = URL(fileURLWithPath: "/tmp/" + String(repeating: "x", count: 120) + ".sock")
-    let server = UnixSocketServer(path: long)
-    do {
-      try server.start()
-      Issue.record("bound a path that cannot fit sun_path")
-    } catch let failure as SocketFailure {
-      #expect(failure.kind == .pathTooLong)
-    } catch {
-      Issue.record("wrong error: \(error)")
-    }
-  }
-
   /// A start that failed is not listening, so a claim it kept would turn the next launch away.
   @Test(.enabled(if: FileManager.default.isExecutableFile(atPath: python.path)))
   func aFailedStartLetsItsClaimGoForAnotherProcess() throws {

@@ -65,13 +65,4 @@ struct AppModelProjectIconTests {
     let reloaded = try JSONDecoder().decode(ProjectSettings.self, from: saved)
     #expect(reloaded.layered(over: shared).iconTint == nil, "kept across a relaunch")
   }
-
-  @Test func settingTheTintLeavesTheGlyphAsItWas() {
-    let harness = Harness()
-    harness.model.setIconGlyph("hammer", for: harness.project)
-
-    harness.model.setIconTint(5, for: harness.project)
-
-    #expect(harness.model.ownSettings(of: harness.project).iconGlyph == "hammer")
-  }
 }

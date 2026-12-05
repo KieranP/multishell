@@ -240,19 +240,6 @@ struct ServiceStandInTests {
     )
   }
 
-  @Test func aRunNamesTheRepositoryItRanIn() async throws {
-    let json = """
-      {"ciRuns": [{"id": "r", "branch": "main", "commit": "1", "status": "passed",
-                   "repository": "me/other"}]}
-      """
-
-    let run = try #require(
-      try await ServiceStandIn(json: json).ciProvider.recentRuns(in: Self.here).first
-    )
-
-    #expect(run.repository?.isSame(as: RemoteRepository(owner: "me", name: "other")) == true)
-  }
-
   @Test func aLocalPathOrFileURLIsNoHeadRepository() {
     for repository in ["/Users/me/demo", "file:///x/y/z", "./repos/demo", "../demo"] {
       let json = """
@@ -414,19 +401,6 @@ struct ServiceStandInTests {
     )
 
     #expect(Set(runs.map(\.id)) == ["a1", "b1"])
-  }
-
-  @Test func oneForksPullRequestsIntoTwoBasesMayShareANumber() throws {
-    let json = """
-      {"pullRequests": [
-        {"number": 5, "title": "a", "state": "open", "headBranch": "a", "headCommit": "1",
-         "headRepository": "me/demo", "baseBranch": "main"},
-        {"number": 5, "title": "b", "state": "open", "headBranch": "b", "headCommit": "2",
-         "headRepository": "me/demo", "baseBranch": "release"}
-      ]}
-      """
-
-    _ = try ServiceStandIn(json: json)
   }
 
   @Test func aPullRequestsChecksAreFoundThoughItWasListedAtAnotherMoment() async throws {

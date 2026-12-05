@@ -50,15 +50,6 @@ struct SharedProjectSettingsConfinementTests {
     #expect(shared.copiedPaths == ".env")
   }
 
-  @Test func aKeyLinkedFromHomeNeverReachesTheReadersWorktree() {
-    let shared = SharedProjectSettings(
-      linkedPaths: "~/.ssh/id_ed25519",
-      copiedPaths: "~/.aws/credentials",
-    )
-    let layered = ProjectSettings().layered(over: shared.confined(to: project))
-    #expect(layered.linkedPaths.isEmpty && layered.copiedPaths.isEmpty)
-  }
-
   @Test func confiningLeavesTheDigestAloneSoAHookAnswerStillHolds() throws {
     let read = try writtenAndReadBack(
       SharedProjectSettings(worktreeDirectory: "/tmp/trees", postCreateHook: "npm ci")

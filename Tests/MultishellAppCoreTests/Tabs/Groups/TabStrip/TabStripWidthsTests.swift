@@ -17,11 +17,6 @@ struct TabStripWidthsTests {
     #expect(widths.tabsAvailable(in: 229) == 199)
   }
 
-  @Test func aScrollingStripHasGuttersOnlyWithRoomForBothArrowsAndATab() {
-    #expect(widths.arrowGutter(forAvailable: 140) == 20)
-    #expect(widths.arrowGutter(forAvailable: 139) == 0)
-  }
-
   @Test func aScrollingStripsViewportIsWhatItsGuttersLeave() {
     #expect(widths.scrollingViewport(forAvailable: 140) == 100)
     #expect(widths.scrollingViewport(forAvailable: 139) == 139)

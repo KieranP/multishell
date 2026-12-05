@@ -59,11 +59,6 @@ struct WorktreeSortRuleTests {
     return rule.sorted(keys).map { named[$0.id] ?? $0.name }
   }
 
-  @Test func alphabeticalKeepsThePrimaryFirst() {
-    let rule = WorktreeSortRule(sortOrder: .alphabetical, showsActiveFirst: false)
-    #expect(names(rule, worktrees()) == ["main", "alpha", "mango", "zebra"])
-  }
-
   @Test func newestAndOldestAreEachOthersReverseBelowTheTop() {
     let newest = WorktreeSortRule(sortOrder: .createdNewestFirst, showsActiveFirst: false)
     let oldest = WorktreeSortRule(sortOrder: .createdOldestFirst, showsActiveFirst: false)

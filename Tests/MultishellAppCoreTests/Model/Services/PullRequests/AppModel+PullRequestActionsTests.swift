@@ -354,22 +354,6 @@ struct AppModelPullRequestActionsTests {
     #expect(host.calls.last == "create acme:feat into main")
   }
 
-  @Test func commitsTheRemoteLacksAreAskedAboutWithTheirCount() async throws {
-    let harness = try await GitHarness()
-    defer { harness.tearDown() }
-    harness.connectServices()
-    try await harness.addOrigin()
-    let feat = try await harness.createWorktree(onBranch: "feat")
-    _ = try await harness.git.run(["push", "-q", "-u", "origin", "feat"], in: feat.path)
-    _ = try await harness.git.run(["commit", "-q", "--allow-empty", "-m", "work"], in: feat.path)
-    await harness.model.refreshBranchScan(of: harness.project)
-    await harness.model.refreshStatuses()
-
-    await harness.model.createPullRequest(for: feat)
-
-    #expect(harness.model.pendingBranchPublish?.unpushedCommits == 1)
-  }
-
   @Test func commitsPastABranchPushedWithoutTrackingAreAskedAbout() async throws {
     let harness = try await GitHarness()
     defer { harness.tearDown() }

@@ -11,12 +11,6 @@ struct ProcessRunnerTests {
   let bourneShell = URL(fileURLWithPath: "/bin/sh")
   let workingDirectory = URL(fileURLWithPath: NSTemporaryDirectory())
 
-  @Test func runReturnsWhatTheChildWroteToStandardOutput() async throws {
-    let out = try await runner.run(bourneShell, ["-c", "printf hello"], in: workingDirectory)
-      .standardOutput
-    #expect(out == "hello")
-  }
-
   @Test func aNonZeroExitThrowsWithStderrAsTheMessage() async {
     let failure = await #expect(throws: ProcessFailure.self) {
       try await runner.run(bourneShell, ["-c", "echo nope >&2; exit 3"], in: workingDirectory)

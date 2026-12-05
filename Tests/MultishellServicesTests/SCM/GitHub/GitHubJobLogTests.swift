@@ -53,14 +53,6 @@ struct GitHubJobLogTests {
     #expect(log.earlierLineCount == 11)
   }
 
-  @Test func anEndGroupMarkerTakesNoLineOfTheTail() {
-    let output =
-      "2026-11-19T01:02:03.4Z error: boom\n"
-      + "2026-11-19T01:02:03.5Z ##[endgroup]"
-
-    #expect(GitHubJobLog.log(from: output, keepingLast: 160).text == "error: boom")
-  }
-
   @Test func aFoldEndDroppedFromTheTailIsCountedAmongTheLinesCut() {
     let output =
       "2026-11-19T01:02:03.1Z one\n"

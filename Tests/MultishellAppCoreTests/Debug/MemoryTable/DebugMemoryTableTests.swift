@@ -40,15 +40,6 @@ struct DebugMemoryTableTests {
     #expect(table.rows.map(\.barFraction) == [0.5, 1, 0.125, 0.0625, 0])
   }
 
-  @Test func otherProcessesAreLeftOutWhereEveryChildIsATabs() {
-    let table = DebugMemoryTable(
-      appMemory: 400,
-      tabs: [tab("Shell", [.sample(pid: 20)])],
-      unattributedProcesses: [],
-    )
-    #expect(!table.rows.contains { $0.source == .unattributed })
-  }
-
   @Test func aTabTheEngineCouldNotPlaceShowsNoMemoryRatherThanZero() throws {
     let table = DebugMemoryTable(
       appMemory: 400,

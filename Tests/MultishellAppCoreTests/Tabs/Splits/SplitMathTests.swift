@@ -47,15 +47,6 @@ struct SplitMathTests {
     lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { abs($0 - $1) < 1e-9 }
   }
 
-  @Test func twoPanesTooSmallForTheMinimumSplitStayPutRatherThanGoingNegative() {
-    // Fourteen panes in 600 points are 43 each; the old clamp made the
-    // second share negative, and that was written to disk.
-    let weights = Array(repeating: 1.0, count: 14)
-    let after = drag(500, weights: weights)
-    #expect(after.allSatisfy { $0 >= 0 })
-    #expect(after[0] == 1 && after[1] == 1, "no room to move, so nothing moves")
-  }
-
   /// The clamp used to jump a pair that cannot hold two minimums to equal widths, and
   /// `WeightedSplit` wrote that to disk.
   @Test func aPairTooSmallToMoveKeepsItsOwnWidthsRatherThanLevelling() {

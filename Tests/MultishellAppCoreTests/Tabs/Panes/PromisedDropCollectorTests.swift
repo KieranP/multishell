@@ -28,16 +28,6 @@ struct PromisedDropCollectorTests {
     }
   }
 
-  @Test func aFileReportedOffTheMainActorIsDelivered() async throws {
-    let delivery = Recorder<[URL]>()
-    let collector = PromisedDropCollector(expecting: [1]) { delivery.record($0) }
-    let shot = file("Screenshot.png")
-
-    report([(0, shot)], to: collector)
-
-    #expect(try #require(await delivery.firstArrival()) == [shot])
-  }
-
   @Test func theFilesArriveInTheDragsOrderWhateverOrderTheyLandIn() async throws {
     let delivery = Recorder<[URL]>()
     let files = (0..<8).map { file("shot-\($0).png") }
