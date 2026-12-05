@@ -136,9 +136,9 @@ extension SessionStates {
       promptRaisers = []
     }
 
-    /// A new turn: what the last one owed or asked goes, and so does a worker
-    /// no Stop saw out, which an interrupt may have killed without a word.
-    mutating func startTurn() {
+    /// A new prompt, an interrupt or Claude's `/clear`: what the turn owed or
+    /// asked goes, and so does a worker no Stop saw out or list named.
+    mutating func settleTurnKeepingBackgroundWork() {
       let kept = roster.keepingOutAtStop()
       settleTurn()
       roster = kept

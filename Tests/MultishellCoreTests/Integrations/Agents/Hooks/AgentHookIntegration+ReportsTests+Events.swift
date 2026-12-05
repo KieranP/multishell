@@ -25,6 +25,27 @@ extension AgentHookIntegrationReportsTests {
     )
   }
 
+  @Test func claudesInterruptAndClearReportAnIdleThatKeepsBackgroundWork() {
+    let claude = AgentHookCatalogue.claude
+    func report(_ event: String, reason: String?) -> SessionStateReport? {
+      claude.report(
+        for: AgentHookPayload(eventName: event, reason: reason),
+        sessionID: nil,
+        workingDirectory: nil,
+        pid: nil,
+      )
+    }
+    let interrupt = report("Interrupt", reason: "stop")
+    #expect(interrupt?.state == .idle)
+    #expect(interrupt?.keepsBackgroundWork == true)
+    let cleared = report("SessionEnd", reason: "clear")
+    #expect(cleared?.state == .idle)
+    #expect(cleared?.keepsBackgroundWork == true)
+    let quit = report("SessionEnd", reason: "prompt_input_exit")
+    #expect(quit?.state == .idle)
+    #expect(quit?.keepsBackgroundWork == nil, "quitting ends the background work with Claude")
+  }
+
   /// Ctrl+C fires no hook and the workers it killed send no stop, so the
   /// next prompt is what empties the roster.
   @Test func eachAgentMarksTheOneEventThatIsANewPrompt() {
@@ -213,7 +234,7 @@ extension AgentHookIntegrationReportsTests {
     #expect(state("quota_auto_resume_fired") == nil)
     for announcement in [
       "computer_use_enter", "computer_use_exit", "elicitation_complete", "elicitation_response",
-      "push_notification", "plugin_notification",
+      "push_notification", "plugin_notification", "model_refusal_fallback",
     ] {
       #expect(state(announcement) == nil, "\(announcement)")
     }

@@ -36,6 +36,8 @@ public struct AgentHookPayload: Hashable, Sendable {
   /// The task a TaskStop result says it stopped, which Claude ends with all
   /// it launched; see Docs/design/agents/background-work.md.
   var killedTaskID: String?
+  /// Why Claude stopped: a session end's `clear` or `logout`, an interrupt's `stop`.
+  var reason: String?
 
   /// Whether the transcript is another conversation's: Copilot files a
   /// subagent's under its parent's id; see Docs/design/agents/subagents.md.
@@ -73,6 +75,7 @@ extension AgentHookPayload {
     self.subagentType = object["agent_type"] as? String
     self.conversationID = object["session_id"] as? String
     self.transcriptPath = object["transcript_path"] as? String
+    self.reason = object["reason"] as? String
     self.backgroundTasks = (object["background_tasks"] as? [Any]).map { tasks in
       tasks.compactMap { task in
         guard let task = task as? [String: Any], let id = task["id"] as? String,

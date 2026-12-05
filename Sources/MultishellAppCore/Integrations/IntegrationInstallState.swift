@@ -7,9 +7,10 @@ struct IntegrationInstallState: Sendable {
   let staleHooks: Set<String>
   let isCommandLineToolInstalled: Bool
 
-  static func read() -> Self {
+  /// `environment` decides each agent's file, as `AgentHookIntegration.file(in:)` says.
+  static func read(environment: [String: String]) -> Self {
     let states = AgentHookCatalogue.integrations.map { integration in
-      (id: integration.id, state: integration.installState())
+      (id: integration.id, state: integration.installState(in: integration.file(in: environment)))
     }
     return Self(
       installedHooks: Set(states.filter { $0.state != .absent }.map(\.id)),

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import MultishellCore
@@ -15,5 +16,14 @@ struct AgentHookCatalogueTests {
         "claude", "codex", "gemini", "antigravity", "copilot", "opencode",
       ]
     )
+  }
+
+  @Test func claudesHooksGoInTheConfigDirectoryItsVariableNames() {
+    let claude = AgentHookCatalogue.claude
+    let configured = ["CLAUDE_CONFIG_DIR": "/Users/me/claude-work"]
+    #expect(claude.file(in: configured).path == "/Users/me/claude-work/settings.json")
+    #expect(claude.file(in: ["CLAUDE_CONFIG_DIR": ""]) == claude.file)
+    #expect(claude.file(in: [:]) == claude.file)
+    #expect(AgentHookCatalogue.codex.file(in: configured) == AgentHookCatalogue.codex.file)
   }
 }

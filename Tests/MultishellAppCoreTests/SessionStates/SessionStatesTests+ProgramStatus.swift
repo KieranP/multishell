@@ -109,6 +109,65 @@ extension SessionStatesTests {
     #expect(workersOut(states) == ["w1"])
   }
 
+  @Test func aChildClearedWhileTheProgramWorksLeavesItsWorkerToTheHooks() {
+    var states = SessionStates()
+    _ = status(&states, .working)
+    _ = report(&states, .running, started("w1"))
+    _ = status(&states, .working, id: "w1")
+
+    _ = status(&states, .clear, id: "w1")
+    #expect(workersOut(states) == ["w1"])
+  }
+
+  @Test func aChildClearedAfterTheProgramsDoneEndsItsWorkerAndLandsTheDone() {
+    var states = SessionStates()
+    _ = status(&states, .working)
+    _ = report(&states, .running, started("w1"))
+    _ = status(&states, .working, id: "w1")
+    _ = status(&states, .done)
+    #expect(states[.session(a)] == .running)
+
+    #expect(status(&states, .clear, id: "w1") == .done)
+    #expect(workersOut(states).isEmpty)
+  }
+
+  @Test func aBackgroundAgentClearedBeforeItsOwnStopIsTakenOffWhenTheStopArrives() {
+    var states = SessionStates()
+    _ = status(&states, .working)
+    _ = report(
+      &states,
+      .init(state: .running, launched: WorkerReport(id: "bg", phase: .started)),
+    )
+    _ = status(&states, .working, id: "bg")
+    _ = status(&states, .done)
+
+    _ = status(&states, .clear, id: "bg")
+    let pausedAtItsStop = WorkerReport(id: "bg", phase: .working, isPaused: true)
+    _ = report(&states, .init(state: .running, worker: pausedAtItsStop))
+
+    #expect(states.workers(.session(a)).isEmpty)
+    #expect(states[.session(a)] == .done)
+  }
+
+  @Test func backgroundWorkPastTheRosterLimitClearedAfterTheProgramsDoneLandsTheDone() {
+    var states = SessionStates()
+    let ids = (0..<SessionStateReport.rosterCapacity + 2).map { "w\($0)" }
+    _ = status(&states, .working)
+    for id in ids {
+      _ = report(
+        &states,
+        .init(state: .running, launched: WorkerReport(id: id, phase: .started)),
+      )
+      _ = status(&states, .working, id: id)
+    }
+    _ = status(&states, .done)
+
+    for id in ids { _ = status(&states, .clear, id: id) }
+
+    #expect(states[.session(a)] == .done)
+    #expect(!states.workers(.session(a)).contains { !$0.hasFailed })
+  }
+
   @Test func theShellsOwnReportEndsTheProgramsHoldOnTheDot() {
     var states = SessionStates()
     _ = status(&states, .working)

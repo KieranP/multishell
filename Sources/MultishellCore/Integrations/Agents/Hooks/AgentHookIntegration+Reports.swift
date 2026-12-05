@@ -74,6 +74,7 @@ extension AgentHookIntegration {
       asksQuestion: asksQuestion(payload).trueOrNil,
       resumableConversationID: namesResumableConversation(event, payload)
         ? payload.conversationID : nil,
+      keepsBackgroundWork: event.keepsBackgroundWork(for: payload).trueOrNil,
     )
   }
 

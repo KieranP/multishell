@@ -174,6 +174,87 @@ extension SessionStatesTests {
     #expect(middleSeenUnderTop, "the killed middle and leaf drawn failed under top")
   }
 
+  @Test func claudesCapturedCtrlCAtThePromptEndsItsBackgroundWorkAndLandsDone() throws {
+    var replay = try ClaudeHookReplay()
+    defer { Scratch.remove(replay.directory) }
+    let payloads = ClaudeHookCapture.ctrlCEndsBackgroundWork
+    let lastReport = try #require(payloads.lastIndex { $0.contains("osc7501") })
+    for line in payloads[...lastReport] {
+      try replay.feed(line, for: .session(a))
+    }
+    let workers = replay.states.workers(.session(a))
+    #expect(replay.states[.session(a)] == .done)
+    #expect(!workers.contains { !$0.hasFailed }, "\(workers.map(\.id)) still out")
+    #expect(workers.first { $0.id == "ab239669f04ede7ec" }?.hasFailed == true)
+  }
+
+  @Test(arguments: [false, true])
+  func claudesCapturedClearKeepsTheBackgroundAgentOutUntilItHandsBack(
+    underProgramHold: Bool
+  ) throws {
+    var replay = try ClaudeHookReplay()
+    defer { Scratch.remove(replay.directory) }
+    let all = ClaudeHookCapture.clearWithWorkerOut
+    let payloads = underProgramHold ? all : ClaudeHookCapture.hooks(all)
+    let cleared = try #require(payloads.firstIndex { $0.contains(#""source":"clear""#) })
+    let quit = try #require(payloads.lastIndex { $0.contains(#""hook_event_name":"SessionEnd""#) })
+    for (index, line) in payloads[..<quit].enumerated() {
+      try replay.feed(line, for: .session(a))
+      if index == cleared {
+        #expect(workersOut(replay.states) == ["a61b5b726c8c0c6e9"])
+        #expect(replay.states[.session(a)] == .running)
+      }
+    }
+    #expect(replay.states[.session(a)] == .done)
+    #expect(replay.states.workers(.session(a)).isEmpty)
+  }
+
+  @Test(arguments: [false, true])
+  func claudesCapturedEscIdlesThePaneAndMovedShellsEndInDone(underProgramHold: Bool) throws {
+    var replay = try ClaudeHookReplay()
+    defer { Scratch.remove(replay.directory) }
+    let all = ClaudeHookCapture.interruptAndMoveToBackground
+    let payloads = underProgramHold ? all : ClaudeHookCapture.hooks(all)
+    let interrupt = try #require(payloads.firstIndex { $0.contains(#""Interrupt""#) })
+    let quit = try #require(payloads.lastIndex { $0.contains(#""hook_event_name":"SessionEnd""#) })
+    for (index, line) in payloads[..<quit].enumerated() {
+      try replay.feed(line, for: .session(a))
+      replay.expectListedWorkersOnRoster(of: .session(a), afterEvent: index)
+      #expect(!replay.states.workers(.session(a)).contains { $0.hasFailed }, "event \(index)")
+      if index == interrupt { #expect(replay.states[.session(a)] == nil) }
+    }
+    #expect(replay.states[.session(a)] == .done)
+    #expect(replay.states.workers(.session(a)).isEmpty)
+  }
+
+  @Test(arguments: [false, true])
+  func claudesCapturedBackgroundShellsEndingLeaveThePaneDone(underProgramHold: Bool) throws {
+    var replay = try ClaudeHookReplay()
+    defer { Scratch.remove(replay.directory) }
+    let all = ClaudeHookCapture.backgroundShellsEnd
+    let payloads = underProgramHold ? all : ClaudeHookCapture.hooks(all)
+    let quit = try #require(payloads.lastIndex { $0.contains(#""hook_event_name":"SessionEnd""#) })
+    for (index, line) in payloads[..<quit].enumerated() {
+      try replay.feed(line, for: .session(a))
+      #expect(!replay.states.workers(.session(a)).contains { $0.hasFailed }, "event \(index)")
+    }
+    #expect(replay.states[.session(a)] == .done)
+    #expect(replay.states.workers(.session(a)).isEmpty)
+  }
+
+  @Test(arguments: [false, true])
+  func claudesCapturedBackgroundShellsAnnounceOnlyTheTurnsTheirExitsWake(
+    underProgramHold: Bool
+  ) throws {
+    var replay = try ClaudeHookReplay()
+    defer { Scratch.remove(replay.directory) }
+    let all = ClaudeHookCapture.backgroundShellsEnd
+    let payloads = underProgramHold ? all : ClaudeHookCapture.hooks(all)
+    let quit = try #require(payloads.lastIndex { $0.contains(#""hook_event_name":"SessionEnd""#) })
+    for line in payloads[..<quit] { try replay.feed(line, for: .session(a)) }
+    #expect(replay.notes.filter { $0.state == .done }.count == 2, "\(replay.notes.map(\.state))")
+  }
+
   @Test func claudesCapturedEscOnTheAgentEndsNoWorkerItHadOut() throws {
     var replay = try ClaudeHookReplay()
     defer { Scratch.remove(replay.directory) }

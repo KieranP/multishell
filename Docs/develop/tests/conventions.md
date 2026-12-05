@@ -29,8 +29,15 @@ The conventions a new test follows. Why each rule holds is in `design/`.
   `Tests/MultishellAppCoreTests/Fixtures/ClaudeHookCaptures`, through
   SessionStatesTests+ClaudeCapture. Hand-written payloads held only the order we
   expected. Claude sends SubagentStop at every pause of a subagent as well as
-  its end, and each hook is its own process, so one run logged the main agent's
-  prompt from a hand-back before the stop of the worker that handed back.
+  its end, still so in 2.1.337, and each hook is its own process, so one run
+  logged the main agent's prompt from a hand-back before the stop of the worker
+  that handed back. The five 2.1.292 runs stay: they hold kills and chains no
+  later run repeats, and 2.1.311's fix of a SubagentStop every half minute only
+  thinned what they hold.
+- **A 2.1.337 capture carries Claude's OSC 7501 reports too**, a line each as
+  `{"osc7501":{"state":…,"id":…,"app":…}}` in the order they reached the
+  terminal, so a test replays it under a hold or, without those lines, on hooks
+  alone. The reports come from a pty proxy that answers Claude's `?` query.
 - **A capture is one payload a line**, cut to the fields the helper reads, the
   transcript path left as `TRANSCRIPT` and each `meta.json` written after the
   worker's first start, as Claude writes it. A new run is captured by

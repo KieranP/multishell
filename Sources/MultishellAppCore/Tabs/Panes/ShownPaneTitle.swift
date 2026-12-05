@@ -9,8 +9,8 @@ enum ShownPaneTitle {
   /// Claude Code's `✳` and Gemini CLI 0.66's `✋ ⏲ ◇ ✦`, matched by first scalar
   /// so an emoji form's variation selector rides along.
   private static let statusGlyphs: Set<Unicode.Scalar> = ["✳", "✋", "⏲", "◇", "✦"]
-  /// Spinner frames: braille, and Claude Code 2.1.318's working `◐ ◑ ◒ ◓`.
-  private static let spinnerFrames: [ClosedRange<UInt32>] = [0x2800...0x28FF, 0x25D0...0x25D3]
+  /// Spinner frames: braille, and Claude Code 2.1.337's working `◐ ◑`.
+  private static let spinnerFrames: [ClosedRange<UInt32>] = [0x2800...0x28FF, 0x25D0...0x25D1]
 
   /// Without its leading status glyph and trailing blanks, and a directory inside
   /// the worktree relative to it: "Shell" at its root.

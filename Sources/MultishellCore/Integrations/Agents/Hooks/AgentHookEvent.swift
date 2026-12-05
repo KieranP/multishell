@@ -1,6 +1,14 @@
 /// One event an agent's hooks are asked for, and what it says the session
 /// is doing.
 struct AgentHookEvent: Hashable, Sendable {
+  /// Whether the agent's background work outlives an Idle event, by the
+  /// `reason` its payload gives where that decides.
+  enum BackgroundWorkSurvival: Hashable, Sendable {
+    case never
+    case always
+    case whenReason(String)
+  }
+
   /// What the settings file calls the event.
   let name: String
   /// What the payload calls it, usually the same word. Copilot takes
@@ -33,6 +41,9 @@ struct AgentHookEvent: Hashable, Sendable {
   /// Whether this is the agent's session starting, which moves nothing from
   /// a turn already under way.
   let startsSession: Bool
+  /// Claude's interrupt stops only the turn, and its `/clear` ends a session
+  /// that its background agents carry on into.
+  private let backgroundWorkSurvival: BackgroundWorkSurvival
 
   init(
     _ name: String,
@@ -46,6 +57,7 @@ struct AgentHookEvent: Hashable, Sendable {
     subagentPhase: WorkerReport.Phase? = nil,
     isPrompt: Bool = false,
     startsSession: Bool = false,
+    backgroundWorkSurvival: BackgroundWorkSurvival = .never,
     timeoutSeconds: Int? = nil,
   ) {
     self.name = name
@@ -60,6 +72,15 @@ struct AgentHookEvent: Hashable, Sendable {
     self.isPrompt = isPrompt
     self.timeoutSeconds = timeoutSeconds
     self.startsSession = startsSession
+    self.backgroundWorkSurvival = backgroundWorkSurvival
+  }
+
+  func keepsBackgroundWork(for payload: AgentHookPayload) -> Bool {
+    switch backgroundWorkSurvival {
+    case .never: false
+    case .always: true
+    case .whenReason(let reason): payload.reason == reason
+    }
   }
 
   /// Whether this is the agent's own prompt starting a turn: one inside a

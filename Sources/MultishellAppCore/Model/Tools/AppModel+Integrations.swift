@@ -1,4 +1,6 @@
+import Foundation
 import MultishellCore
+import MultishellProcess
 
 extension AppModel {
   /// The agents Settings > Agents offers hooks for: the ones this machine
@@ -16,10 +18,16 @@ extension AppModel {
     isCommandLineToolInstalled ? t("agents.helper-installed") : t("agents.not-installed")
   }
 
+  /// Where an agent's file is looked for: the login shell's environment, or
+  /// until it answers the app's, which a Dock launch leaves without the user's.
+  private var hookFileEnvironment: [String: String] {
+    loginEnvironment?.variables ?? ProcessInfo.processInfo.environment
+  }
+
   /// Whose hooks and whether the command-line tool are installed. Seven files,
   /// read here on the main actor: the settings rows ask after writing one.
   public func refreshInstallState() {
-    recordInstallState(IntegrationInstallState.read())
+    recordInstallState(IntegrationInstallState.read(environment: hookFileEnvironment))
   }
 
   func recordInstallState(_ state: IntegrationInstallState) {
@@ -35,12 +43,18 @@ extension AppModel {
 
   public func installAgentHooks(_ id: String) {
     guard let integration = AgentHookCatalogue.integration(id) else { return }
-    changeInstallState { try integration.install() }
+    changeInstallState { try integration.install(into: hookFile(of: integration)) }
   }
 
   public func removeAgentHooks(_ id: String) {
     guard let integration = AgentHookCatalogue.integration(id) else { return }
-    changeInstallState { try integration.remove() }
+    changeInstallState { try integration.remove(from: hookFile(of: integration)) }
+  }
+
+  /// Tested here rather than through an install, which a broken lookup would
+  /// write to the account's own file.
+  func hookFile(of integration: AgentHookIntegration) -> URL {
+    integration.file(in: hookFileEnvironment)
   }
 
   public func installCommandLineTool() {

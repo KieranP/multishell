@@ -18,8 +18,14 @@ struct ShownPaneTitleTests {
   }
 
   @Test func claudeCodesWorkingSpinnerIsDroppedInEveryFrame() {
-    for frame in ["◐", "◑", "◒", "◓"] {
+    for frame in ["◐", "◑"] {
       #expect(shown("\(frame) App design review") == "App design review")
+    }
+  }
+
+  @Test func quarterCirclesClaudeCodeNoLongerDrawsStayInTheTitle() {
+    for frame in ["◒", "◓"] {
+      #expect(shown("\(frame) App design review") == "\(frame) App design review")
     }
   }
 

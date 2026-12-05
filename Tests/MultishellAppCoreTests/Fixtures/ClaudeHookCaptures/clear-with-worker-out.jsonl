@@ -1,0 +1,22 @@
+{"hook_event_name":"SessionStart","transcript_path":"TRANSCRIPT","source":"startup"}
+{"osc7501":{"state":"idle","app":"claude-code"}}
+{"osc7501":{"state":"working","app":"claude-code"}}
+{"hook_event_name":"UserPromptSubmit","transcript_path":"TRANSCRIPT","permission_mode":"auto"}
+{"hook_event_name":"PreToolUse","transcript_path":"TRANSCRIPT","permission_mode":"auto","tool_name":"Agent","tool_input":{"description":"Run sleep command"}}
+{"osc7501":{"state":"working","id":"a61b5b726c8c0c6e9","app":"claude-code"}}
+{"hook_event_name":"PostToolUse","transcript_path":"TRANSCRIPT","permission_mode":"auto","tool_name":"Agent","tool_input":{"description":"Run sleep command"},"tool_response":{"agentId":"a61b5b726c8c0c6e9","description":"Run sleep command","isAsync":true,"status":"async_launched"}}
+{"hook_event_name":"SubagentStart","transcript_path":"TRANSCRIPT","agent_id":"a61b5b726c8c0c6e9","agent_type":"general-purpose"}
+{"hook_event_name":"Stop","transcript_path":"TRANSCRIPT","permission_mode":"auto","background_tasks":[{"agent_type":"general-purpose","id":"a61b5b726c8c0c6e9","status":"running","type":"subagent"}]}
+{"hook_event_name":"PreToolUse","transcript_path":"TRANSCRIPT","permission_mode":"auto","agent_id":"a61b5b726c8c0c6e9","agent_type":"general-purpose","tool_name":"Bash"}
+{"hook_event_name":"SubagentStop","transcript_path":"TRANSCRIPT","permission_mode":"auto","agent_id":"a390ff48d56d8fbe2","agent_type":"","background_tasks":[{"agent_type":"general-purpose","id":"a61b5b726c8c0c6e9","status":"running","type":"subagent"}]}
+{"hook_event_name":"SessionEnd","transcript_path":"TRANSCRIPT","reason":"clear"}
+{"hook_event_name":"SessionStart","transcript_path":"TRANSCRIPT","source":"clear"}
+{"hook_event_name":"PostToolUse","transcript_path":"TRANSCRIPT","permission_mode":"auto","agent_id":"a61b5b726c8c0c6e9","agent_type":"general-purpose","tool_name":"Bash"}
+{"hook_event_name":"PreToolUse","transcript_path":"TRANSCRIPT","permission_mode":"auto","agent_id":"a61b5b726c8c0c6e9","agent_type":"general-purpose","tool_name":"SubagentHandback"}
+{"hook_event_name":"PostToolUse","transcript_path":"TRANSCRIPT","permission_mode":"auto","agent_id":"a61b5b726c8c0c6e9","agent_type":"general-purpose","tool_name":"SubagentHandback"}
+{"hook_event_name":"UserPromptSubmit","transcript_path":"TRANSCRIPT","permission_mode":"auto"}
+{"hook_event_name":"SubagentStop","transcript_path":"TRANSCRIPT","permission_mode":"auto","agent_id":"a61b5b726c8c0c6e9","agent_type":"general-purpose","background_tasks":[{"agent_type":"general-purpose","id":"a61b5b726c8c0c6e9","status":"running","type":"subagent"}]}
+{"osc7501":{"state":"clear","id":"a61b5b726c8c0c6e9"}}
+{"hook_event_name":"Stop","transcript_path":"TRANSCRIPT","permission_mode":"auto","background_tasks":[]}
+{"osc7501":{"state":"done","app":"claude-code"}}
+{"hook_event_name":"SessionEnd","transcript_path":"TRANSCRIPT","reason":"other"}
