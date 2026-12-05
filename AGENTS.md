@@ -59,3 +59,5 @@ below.
   queued work.
 - [Docs/DESIGN.md](Docs/DESIGN.md) indexes `Docs/design/`: why each decision
   went the way it did, and the rules that follow from it.
+- [REVIEW.md](REVIEW.md) says what a code review flags, skips and treats as
+  settled. Read it before reporting any review finding.
