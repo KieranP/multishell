@@ -108,8 +108,6 @@ struct WorktreeHooksTests {
     project.settings = ProjectSettings(preCreateHook: "echo starting\nsleep 30")
     let started = ContinuousClock.now
 
-    // At half a second a loaded machine killed the login shell during its rc files, and the
-    // message was rc noise with nothing of the hook's in it.
     let timeout = Duration.seconds(3)
     do {
       try await fixture.coordinator.createThenRunPostCreateHook(
@@ -331,5 +329,30 @@ struct WorktreeHooksTests {
           == name
       )
     }
+  }
+
+  @Test func aHookWithNoShellNamedRunsInTheCoordinatorsFallbackShell() async throws {
+    let fixture = try await RepositoryFixture.make()
+    defer { fixture.tearDown() }
+    let shells = try Scratch.directory("shells")
+    defer { Scratch.remove(shells) }
+    var project = fixture.project
+    project.settings = ProjectSettings(postCreateHook: "true")
+    let fallback = try Scratch.script(
+      "printf fallback > shell.txt",
+      at: shells.appendingPathComponent("zsh"),
+    )
+    let coordinator = WorktreeCoordinator(git: fixture.git, fallbackShellPath: fallback.path)
+
+    let created = try await coordinator.createThenRunPostCreateHook(
+      branch: "fallback",
+      in: project,
+      settings: fixture.worktreeSettings,
+    )
+
+    #expect(
+      try String(contentsOf: created.appendingPathComponent("shell.txt"), encoding: .utf8)
+        == "fallback"
+    )
   }
 }

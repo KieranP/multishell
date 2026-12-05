@@ -115,6 +115,7 @@ jobs:
       - name: Run the tests
         run: >-
           Scripts/one-test-per-core.sh
+          Scripts/without-login-shell.sh
           Scripts/test-shard.sh ${{ matrix.shard }} ${{ strategy.job-total }}
           swift test --skip-build --manifest-cache local
 

@@ -180,7 +180,10 @@ struct WorktreeCoordinatorCreationTests {
     let fixture = try await RepositoryFixture.make()
     defer { fixture.tearDown() }
 
-    let settling = WorktreeCoordinator(git: WorktreeGit(runner: fixture.runner))
+    let settling = WorktreeCoordinator(
+      git: WorktreeGit(runner: fixture.runner),
+      fallbackShellPath: Scratch.startupFreeShellPath,
+    )
     let path = try await settling.createThenRunPostCreateHook(
       branch: "fresh",
       in: fixture.project,

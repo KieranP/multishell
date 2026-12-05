@@ -133,9 +133,9 @@ hold, and the chip that shows them. Newest at the bottom.
   all that turn, which it was anyway.
 - **A session start over Working or Waiting moves nothing**: one agent's prompt
   mode sends it after the first prompt, and its idle cleared Working until the
-  first tool call. Over anything else it clears, as a fresh session should.
-  With no turn under way, as after Claude's `/clear` with background work out,
-  its conversation still becomes the pane's.
+  first tool call. Over anything else it clears, as a fresh session should. With
+  no turn under way, as after Claude's `/clear` with background work out, its
+  conversation still becomes the pane's.
 - **A `/clear` after an interrupted turn still clears**: Claude and Gemini fire
   their session end, which is not held, before the start, as Claude does for
   `/resume`. Read from claude 2.1.286 and gemini 0.46.0, not watched; Copilot's

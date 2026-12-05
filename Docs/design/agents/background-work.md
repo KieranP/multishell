@@ -228,8 +228,8 @@ of what is out and the workers launched under others. Newest at the bottom.
 - **Ctrl+C at Claude's idle prompt does end its background work**, with no hook;
   its OSC 7501 clears say so (agents/program-status.md). A pane on hooks alone
   holds Working until the next Stop's list leaves that work out.
-- **Captured Claude runs replay every payload through Claude's hook
-  integration and the roster** (develop/tests/conventions.md).
+- **Captured Claude runs replay every payload through Claude's hook integration
+  and the roster** (develop/tests/conventions.md).
 - **A start for a worker whose `meta.json` exists is a resume**, Claude starting
   a worker again under its id after a SendMessage, not a second worker under one
   place.

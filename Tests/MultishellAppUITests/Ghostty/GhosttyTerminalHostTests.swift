@@ -8,11 +8,33 @@ import Testing
 @Suite
 @MainActor
 struct GhosttyTerminalHostTests {
+  private func startupFreeHost() -> GhosttyTerminalHost {
+    GhosttyTerminalHost(
+      lazyRuntime: LazyGhosttyRuntime(readBase: { "" }),
+      environmentOverrides: Scratch.noStartupFileVariables,
+    )
+  }
+
   private func hostWithDelegate() -> (GhosttyTerminalHost, FakeTerminalHostDelegate) {
-    let host = GhosttyTerminalHost(lazyRuntime: LazyGhosttyRuntime(readBase: { "" }))
+    let host = startupFreeHost()
     let delegate = FakeTerminalHostDelegate()
     host.delegate = delegate
     return (host, delegate)
+  }
+
+  @Test func aSurfaceLaunchCarriesTheHostsEnvironmentOverrides() {
+    let host = GhosttyTerminalHost(
+      lazyRuntime: LazyGhosttyRuntime(readBase: { "" }),
+      environmentOverrides: ["BASH_ENV": ""],
+    )
+    let session = TerminalSession(
+      worktreeID: "/w",
+      workingDirectory: URL(fileURLWithPath: "/w"),
+      title: "Sleep",
+      command: ["/bin/sleep", "60"],
+    )
+
+    #expect(host.launch(of: session).environment["BASH_ENV"] == "")
   }
 
   private func openSleepingSession(
@@ -53,7 +75,7 @@ struct GhosttyTerminalHostTests {
   /// Awaits rather than settling the run loop: `close` frees each surface in
   /// a main-queue block, which a nested run loop inside a test never drains.
   @Test func closedSessionsLetTheirSurfaceViewsGo() async throws {
-    let host = GhosttyTerminalHost(lazyRuntime: LazyGhosttyRuntime(readBase: { "" }))
+    let host = startupFreeHost()
     let container = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
     let window = OffscreenWindow.holding(container, deferred: false)
     var isReleased: [() -> Bool] = []

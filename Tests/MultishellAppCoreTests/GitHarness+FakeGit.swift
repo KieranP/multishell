@@ -25,6 +25,7 @@ extension GitHarness {
       platform: platform,
     )
     model.statusReadLog.pace = .unpaced
+    model.useScratchLoginEnvironment(home: root)
     model.presentedError = nil
     return model
   }

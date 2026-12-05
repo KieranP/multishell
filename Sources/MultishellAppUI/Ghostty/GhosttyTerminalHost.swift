@@ -20,29 +20,39 @@ final class GhosttyTerminalHost: NSObject, TerminalSurfaceHost {
   private let lazyRuntime: LazyGhosttyRuntime
   private let linkClicks = GhosttyLinkClicks()
   private var views: [TerminalSession.ID: GhosttySurfaceView] = [:]
+  /// Laid over each surface's environment: a test empties what would have the bash
+  /// libghostty starts a command in read the developer's startup files.
+  private let environmentOverrides: [String: String]
 
   var liveSessionIDs: Set<TerminalSession.ID> { Set(views.keys) }
 
-  init(lazyRuntime: LazyGhosttyRuntime = LazyGhosttyRuntime()) {
+  init(
+    lazyRuntime: LazyGhosttyRuntime = LazyGhosttyRuntime(),
+    environmentOverrides: [String: String] = [:],
+  ) {
     self.lazyRuntime = lazyRuntime
+    self.environmentOverrides = environmentOverrides
     super.init()
   }
 
   func open(_ session: TerminalSession) throws {
     guard views[session.id] == nil else { return }
-    let launch = GhosttySurfaceLaunch(
+    let view = GhosttySurfaceView(runtime: lazyRuntime.runtime, launch: launch(of: session))
+    guard view.surface != nil else { throw TerminalUnavailable() }
+    connect(view, to: session.id)
+    views[session.id] = view
+  }
+
+  func launch(of session: TerminalSession) -> GhosttySurfaceLaunch {
+    GhosttySurfaceLaunch(
       workingDirectory: session.workingDirectory.path,
       environment: SessionEnvironment.variables(
         for: session,
         socket: Paths.socketFile,
         bundle: Self.bundleDirectories,
-      ),
+      ).merging(environmentOverrides) { _, override in override },
       command: EngineCommandLine.of(session),
     )
-    let view = GhosttySurfaceView(runtime: lazyRuntime.runtime, launch: launch)
-    guard view.surface != nil else { throw TerminalUnavailable() }
-    connect(view, to: session.id)
-    views[session.id] = view
   }
 
   private func connect(_ view: GhosttySurfaceView, to id: TerminalSession.ID) {

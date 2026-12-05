@@ -85,7 +85,9 @@ struct ProcessStopperTests {
         URL(fileURLWithPath: shell),
         ["-i", "-c", "sleep 30 & echo $!; wait"],
         in: workingDirectory,
-        environment: ["HOME": workingDirectory.path, "HISTFILE": ""],
+        environment: [
+          "HOME": workingDirectory.path, "ZDOTDIR": workingDirectory.path, "HISTFILE": "",
+        ],
         timeout: .milliseconds(500),
       )
       let elapsed = ContinuousClock.now - started

@@ -108,7 +108,7 @@ struct WorktreeGitRemovalTests {
     project.settings = ProjectSettings(preDeleteHook: "touch \"\(ran.path)\"")
     let coordinator = fake.coordinator
 
-    try await coordinator.removeUnlinking(worktree, in: project, shellPath: "/bin/sh")
+    try await coordinator.removeUnlinking(worktree, in: project)
 
     #expect(FileManager.default.fileExists(atPath: ran.path))
     #expect(!FileManager.default.fileExists(atPath: path.path))

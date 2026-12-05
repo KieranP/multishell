@@ -10,6 +10,8 @@ struct AnyShellQuotingTests {
     arguments: InstalledShells.only(["/bin/sh", "/bin/zsh", "/bin/bash", "/bin/dash", "/bin/tcsh"])
   )
   func aWordQuotedForAnyShellReadsTheSameInEach(shell: String) async throws {
+    let home = try Scratch.directory("quoting")
+    defer { Scratch.remove(home) }
     let words = [
       #"a\"#, "it's", #"\'"#, #"back\slash"#, "My Projects", "$HOME", "plain",
       "it'\u{0301}s", "x'\u{0301};echo INJECTED;:'",
@@ -17,7 +19,7 @@ struct AnyShellQuotingTests {
     let output = try await Detached.output(
       of: shell,
       ["-c", "/usr/bin/printf '%s\\n' " + words.map(AnyShellQuoting.quote).joined(separator: " ")],
-      environment: ["PATH": "/usr/bin:/bin", "HISTFILE": ""],
+      environment: Scratch.bareShellEnvironment(home: home),
       standardError: .discarded,
     )
 

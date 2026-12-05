@@ -67,6 +67,7 @@ struct AppModelSidebarRowsTests {
       reviewsDirectory: harness.reviews,
       dropsDirectory: harness.drops,
     )
+    model.useScratchLoginEnvironment(home: root)
     model.select(harness.main, openingFirstTab: .never)
 
     #expect(model.sidebarWorktree(harness.main).panes.map(\.id) == [session])
