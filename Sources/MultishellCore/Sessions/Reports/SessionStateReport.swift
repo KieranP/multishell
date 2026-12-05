@@ -29,6 +29,7 @@ public struct SessionStateReport: Codable, Hashable, Sendable {
     case turnFollows = "follows"
     case asksQuestion = "question"
     case resumableConversationID = "resumable"
+    case keepsBackgroundWork = "keeps"
   }
 
   public static let protocolVersion = 1
@@ -101,6 +102,9 @@ public struct SessionStateReport: Codable, Hashable, Sendable {
   /// The agent's own id for the conversation at the pane, which a relaunch
   /// resumes by; see Docs/design/terminals/sessions.md.
   public internal(set) var resumableConversationID: String?
+  /// Set on an Idle the agent's background work outlives: an interrupt stops the
+  /// turn only, and Claude's `/clear` keeps it; see agents/background-work.md.
+  public internal(set) var keepsBackgroundWork: Bool?
 
   public init(
     state: SessionState,
@@ -126,6 +130,7 @@ public struct SessionStateReport: Codable, Hashable, Sendable {
     turnFollows: Bool? = nil,
     asksQuestion: Bool? = nil,
     resumableConversationID: String? = nil,
+    keepsBackgroundWork: Bool? = nil,
   ) {
     self.version = Self.protocolVersion
     self.state = state
@@ -152,6 +157,7 @@ public struct SessionStateReport: Codable, Hashable, Sendable {
     self.turnFollows = turnFollows
     self.asksQuestion = asksQuestion
     self.resumableConversationID = Self.resumableConversation(resumableConversationID)
+    self.keepsBackgroundWork = keepsBackgroundWork
   }
 
   public init(from decoder: any Decoder) throws {
@@ -191,6 +197,7 @@ public struct SessionStateReport: Codable, Hashable, Sendable {
         String.self,
         forKey: .resumableConversationID,
       ),
+      keepsBackgroundWork: try container.decodeIfPresent(Bool.self, forKey: .keepsBackgroundWork),
     )
     version = try container.decode(Int.self, forKey: .version, or: 1)
     legacyWorkerCount = try container.decodeIfPresent(Int.self, forKey: .legacyWorkerCount)

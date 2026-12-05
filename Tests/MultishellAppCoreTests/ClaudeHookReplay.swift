@@ -14,6 +14,7 @@ struct ClaudeHookReplay {
   private var lastListedIDs: Set<String> = []
   var launcherByWorkerID: [String: String] = [:]
   private var startedWorkerIDs: Set<String> = []
+  private(set) var notes: [SessionNote] = []
 
   init() throws {
     directory = try Scratch.directory("claude-capture")
@@ -23,20 +24,25 @@ struct ClaudeHookReplay {
     )
   }
 
-  /// Claude writes a worker's metadata just after its first start.
+  /// Claude writes a worker's metadata just after its first start. A line
+  /// holding `osc7501` is a report Claude wrote to its terminal instead.
   mutating func feed(_ line: String, for key: SessionStates.Key) throws {
     let transcript = directory.appendingPathComponent("session.jsonl").path
     let json = line.replacingOccurrences(of: "TRANSCRIPT", with: transcript)
-    let payload = try #require(AgentHookPayload(json: Data(json.utf8)))
     let object = try #require(
       try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
     )
+    if let fields = object["osc7501"] as? [String: String] {
+      try feedProgramStatus(fields, for: key)
+      return
+    }
+    let payload = try #require(AgentHookPayload(json: Data(json.utf8)))
     if let report = claude.report(for: payload, sessionID: nil, workingDirectory: nil, pid: nil) {
       if let launched = report.launched, let launcher = object["agent_id"] as? String {
         launcherByWorkerID[launched.id] = launcher
       }
       if let out = report.workersOut { lastListedIDs = Set(out.map(\.id)) }
-      states.apply(report, pid: nil, for: key, isSeen: false)
+      if let note = states.apply(report, pid: nil, for: key, isSeen: false) { notes.append(note) }
     }
     let id = object["agent_id"] as? String
     if object["hook_event_name"] as? String == "SubagentStart", let id,
@@ -46,6 +52,33 @@ struct ClaudeHookReplay {
         to: directory.appendingPathComponent("session/subagents/agent-\(id).meta.json")
       )
     }
+  }
+
+  private mutating func feedProgramStatus(
+    _ fields: [String: String],
+    for key: SessionStates.Key,
+  ) throws {
+    let protocolStates: [String: ProgramStatus.State] = [
+      "idle": .idle, "working": .working, "done": .done, "blocked": .blocked,
+      "failed": .failed, "clear": .clear,
+    ]
+    let reasons: [String: ProgramStatus.BlockedReason] = [
+      "permission": .permission, "question": .question, "auth": .auth,
+    ]
+    let state = try #require(fields["state"].flatMap { protocolStates[$0] })
+    let note = states.apply(
+      programStatus: ProgramStatus(
+        state: state,
+        blockedReason: fields["kind"].flatMap { reasons[$0] },
+        recordID: fields["id"],
+        app: fields["app"],
+      ),
+      pid: 42,
+      for: key,
+      isSeen: false,
+      at: Date(timeIntervalSince1970: 0),
+    )
+    if let note { notes.append(note) }
   }
 
   /// Expects every worker the last list named on `key`'s roster after event `index`.

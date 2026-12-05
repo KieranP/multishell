@@ -37,6 +37,9 @@ user's settings file. Newest at the bottom.
 - **Only the last month of each agent's releases is supported.** A feature every
   release of that month has is relied on with no branch for older ones. This
   limits the agents' releases, not the helper's own protocol.
+- **Claude Code is supported from its current release only**, 2.1.337 on
+  2026-12-05, as it updates itself. A feature it has is relied on outright, and
+  a hook event it added may be written without a dialog at an older start.
 - **Each is asked in its own spelling**: one has a permission request where
   another has a notification, one has both and is asked for both, and one is
   asked in the spelling whose payload names its event.
@@ -173,7 +176,9 @@ user's settings file. Newest at the bottom.
   `elicitation_dialog` notification six seconds later raises the banner. No mode
   answers one, so it is not narrowed by mode.
 - **ElicitationResult is the answer a permission never sends**, so an MCP
-  request's Waiting clears when the user answers, not at the next tool call.
+  request's Waiting clears when the user answers, not at the next tool call. Esc
+  on an MCP task's question, which defers it (2.1.325), sends none, so Waiting
+  holds until the next tool call; the question is still open.
 - **Cost: Claude waits for its Elicitation hooks before it shows the dialog**,
   so a wedged app delays the question by up to the hook's timeout. Read from
   Claude 2.1.292's binary.
@@ -212,6 +217,15 @@ user's settings file. Newest at the bottom.
   prompt as its value, models and efforts as named in the 1.4.8 binary. Cost:
   plan mode makes no edit but no flag takes a tool away, and the list is not
   checked against `agy models`, which reads the account.
+- **Claude's `Interrupt` and its `/clear` session end report an Idle that keeps
+  background work**: either clears the turn, and the agents and shells it
+  launched run on (agents/subagents.md). Any other session end, a quit, a logout
+  or `/resume`, ends the turn's work with the turn: unprobed whether background
+  work outlives `/resume`.
+- **Claude's hooks go in `$CLAUDE_CONFIG_DIR/settings.json` where that is set**,
+  the directory Claude reads in place of `~/.claude`. The app reads it from the
+  login shell's environment, as a terminal there has it; the command-line tool
+  from its own.
 
 ## Reviewed and left as is
 
@@ -237,6 +251,11 @@ user's settings file. Newest at the bottom.
 - **Other Antigravity products firing our hooks** (round 17): unread whether any
   read `~/.gemini/config/hooks.json`; a run outside a pane reports by directory,
   as every agent's does.
+- **Install before the login shell answers uses the app's environment** (2.1.337
+  round 1): it answers within a second of launch, and greying out Install until
+  then would cost every user a dead button to cover a click in that second.
+- **A relative or `~` `CLAUDE_CONFIG_DIR` is taken as written** (2.1.337 round
+  1): unread how Claude resolves one, so the app does not guess a base for it.
 
 ### Asked both ways
 

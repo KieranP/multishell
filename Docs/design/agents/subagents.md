@@ -41,9 +41,11 @@ hold, and the chip that shows them. Newest at the bottom.
 - **For the same reason a start and an end also write the count beside the
   object**, for an older app; a tool call writes none, or each would put another
   unnamed worker on that app's roster.
-- **An interrupt fires no hook, Codex's aside, and the workers it killed send no
+- **Most agents fire no hook at an interrupt, and the workers it killed send no
   stop**, so an interrupted fan-out left its chip standing. Codex's `Interrupt`
-  reports Idle, which clears the pane and its roster.
+  reports Idle, which clears the pane and its roster. Claude's, from 2.1.335,
+  reports an Idle that keeps its background workers, which an interrupt leaves
+  running. Esc at Claude's idle prompt interrupts nothing and sends nothing.
 - **What says the last turn is over is the prompt that starts the next**, so
   that event clears what the turn owed or asked, before its own Working lands.
 - **It keeps the workers a held Stop saw out**, which are background ones, a
@@ -55,8 +57,9 @@ hold, and the chip that shows them. Newest at the bottom.
   and kept on every Stop's word it held a Codex or Copilot pane Working for
   good.
 - **It drops any other**, which an interrupt could have killed without a word.
-  Cost: the chip stands from the interrupt to the next prompt, however long; the
-  pid poll cannot help, the agent being alive at its prompt.
+  Cost, for an agent with no interrupt hook: the chip stands from the interrupt
+  to the next prompt, however long; the pid poll cannot help, the agent being
+  alive at its prompt.
 - **A kept worker that was killed goes by what the agent says next**: Claude's
   Stop lists it no longer, OpenCode's Done leaves it out, Codex's `Interrupt`
   clears everything. Cost: where nothing says so, as for a Copilot worker
@@ -131,10 +134,16 @@ hold, and the chip that shows them. Newest at the bottom.
 - **A session start over Working or Waiting moves nothing**: one agent's prompt
   mode sends it after the first prompt, and its idle cleared Working until the
   first tool call. Over anything else it clears, as a fresh session should.
+  With no turn under way, as after Claude's `/clear` with background work out,
+  its conversation still becomes the pane's.
 - **A `/clear` after an interrupted turn still clears**: Claude and Gemini fire
   their session end, which is not held, before the start, as Claude does for
   `/resume`. Read from claude 2.1.286 and gemini 0.46.0, not watched; Copilot's
   is unread.
+- **Claude's session end for `/clear` keeps its background workers**: they carry
+  on into the new session and report under its id. Cleared with the rest, a
+  running agent's chip went until its next hook, two minutes in the probe on
+  2.1.337. With work out the pane stays Working, and the start after it is held.
 - **The shell's own Working is not one of those**: it stands from the moment the
   user types the agent's name, so a start held off by it left every agent
   launched from a prompt Working until its first turn ended.

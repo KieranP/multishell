@@ -39,6 +39,17 @@ extension WorkerRoster {
     return gone
   }
 
+  /// A worker and all under it that the program said it ended, as a list
+  /// leaving them out would. Returns the ids taken off or marked.
+  mutating func endCleared(_ id: String) -> [String] {
+    let cleared = withDescendants(of: [id])
+    let gone = workers.filter { cleared.contains($0.id) && !$0.hasFailed }.map(\.id)
+    endUnlisted(gone)
+    guard overflowed[id] != nil else { return gone }
+    forget(id)
+    return gone + [id]
+  }
+
   /// Work a list leaves out has ended, and a launched worker that never sent
   /// its own stop first was killed, so it is drawn failed until swept.
   private mutating func endUnlisted(_ ids: [String]) {

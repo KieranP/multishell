@@ -22,6 +22,12 @@ struct ProgramStatusRecords: Equatable, Sendable {
   /// that rests on a finish or on idle.
   private(set) var pid: Int32?
 
+  /// A child the program clears while its own record rests has ended: Claude's
+  /// Ctrl+C at its prompt stops background work with no hook.
+  var isAtRest: Bool {
+    ownState == .done || ownState == .idle || ownState == .failed
+  }
+
   var agent: AgentDescriptor? {
     agentID.flatMap(AgentCatalogue.agent(_:))
   }

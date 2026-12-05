@@ -9,11 +9,13 @@ extension SessionStates {
     worker: WorkerReport?,
     turnFollows: Bool,
     announcesRaisedPrompt: Bool,
+    keepsBackgroundWork: Bool,
     for key: Key,
   ) -> SessionState? {
     // A Stop, a failure or an end naming a worker, which no agent documents,
     // is the agent's own and puts no phantom on the roster.
     guard let worker, !state.isFinished, state != .idle else {
+      if state == .idle, keepsBackgroundWork { return applyIdleKeepingBackgroundWork(for: key) }
       return applyOwnReport(
         state,
         entry: entries[key] ?? Entry(),
@@ -157,6 +159,15 @@ extension SessionStates {
       update(key) { $0.settleTurn() }
       return state
     }
+  }
+
+  /// The turn is over but its background work runs on, Working as a worker
+  /// over nothing is, until the last one out clears it or a Stop lands Done.
+  private mutating func applyIdleKeepingBackgroundWork(for key: Key) -> SessionState {
+    update(key) { $0.settleTurnKeepingBackgroundWork() }
+    guard entries[key]?.roster.hasWorkOut == true else { return .idle }
+    update(key) { $0.displaced = .nothing }
+    return .running
   }
 
   /// `true` once no other raiser's prompt still holds the dot.

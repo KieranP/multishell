@@ -4,8 +4,8 @@ import MultishellCore
 /// A program's own OSC 7501 report read into its pane's entry. See
 /// Docs/design/agents/program-status.md.
 extension SessionStates {
-  /// Returns what the pane moved to, `nil` where the dot stands: a report
-  /// that only reworded the same state is no news.
+  /// Returns what the pane moved to, `nil` where the dot stands or the move
+  /// warrants no banner: a report that only reworded the same state is no news.
   @discardableResult
   mutating func apply(
     programStatus status: ProgramStatus,
@@ -24,6 +24,7 @@ extension SessionStates {
     let commandStart = entries[key].flatMap { entry in
       entry.state == .running && entry.workingIsShellCommand ? entry.since : nil
     }
+    var clearedWorkers: [String] = []
     update(key) { stored in
       let hooks = stored.agentReportedByHooks
       // The hooks' pid stands for a report naming none only where they name its
@@ -33,6 +34,10 @@ extension SessionStates {
       let reportAgentID = (ownAgent ?? stored.programRecords.agent)?.id
       let hooksPID = reportAgentID == nil || reportAgentID == hooks?.agentID ? hooks?.pid : nil
       stored.programRecords.record(status, from: pid ?? hooksPID, at: now)
+      if status.state == .clear, let id = status.recordID, stored.programRecords.isAtRest {
+        clearedWorkers = stored.roster.endCleared(id)
+        stored.forgetPrompts(ofWorkers: clearedWorkers)
+      }
       // A new hold: what an earlier one announced is spent, the agent its hooks
       // named is the one it is, and its work began with the shell's command.
       guard !recordsBefore.isHolding, stored.programRecords.isHolding else { return }
@@ -44,7 +49,9 @@ extension SessionStates {
     guard isHeldByProgram(key), let entry = entries[key] else { return nil }
     let records = entry.programRecords
     let shown = records.shownState
-    guard !recordsBefore.isHolding || shown != recordsBefore.shownState else { return nil }
+    // A child past the record limit has no record, so its clear moves only the roster.
+    guard !recordsBefore.isHolding || shown != recordsBefore.shownState || !clearedWorkers.isEmpty
+    else { return nil }
     let state = entry.programShownState
     if state == .running, entry.state == .running { return nil }
     switch state {
@@ -72,7 +79,8 @@ extension SessionStates {
       duration: duration,
     )
     noteIfStanding(note, on: key)
-    return note
+    // A clear the agent wakes after announces its own Done, and Ctrl+C was the user's.
+    return !clearedWorkers.isEmpty && entry.resumesAfterWorkers ? nil : note
   }
 
   /// The program has left the front with its records. A finish it announced
@@ -152,15 +160,19 @@ extension SessionStates {
   }
 
   /// The roster's turn as the agent's hooks tell it: a Stop vouches for the workers out,
-  /// and an Idle or a failure ends them all. A worker's report says nothing of the turn.
+  /// and an Idle or a failure ends all but what it keeps. A worker's report says nothing of it.
   mutating func keepTurnUnderProgramHold(
-    _ state: SessionState,
+    as report: SessionStateReport,
     worker: WorkerReport?,
     on key: Key,
   ) {
     guard worker == nil else { return }
-    switch state {
+    switch report.state {
     case .done: update(key) { $0.roster.markOutAtStop() }
+
+    case .idle where report.keepsBackgroundWork == true:
+      update(key) { $0.settleTurnKeepingBackgroundWork() }
+
     case .idle, .failed: update(key) { $0.settleTurn() }
     case .running, .attention: break
     }

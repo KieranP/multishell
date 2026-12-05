@@ -51,7 +51,11 @@ public struct AgentHookIntegration: Identifiable, Sendable {
   /// The agent's catalogue id, which the hook line carries so a report says
   /// who is at the pane's prompt.
   public let id: String
+  /// Where the hooks go when the environment moves nothing: see `file(in:)`.
   public let file: URL
+  /// The variable naming a directory the agent reads in place of the one
+  /// `file` is in: Claude's `CLAUDE_CONFIG_DIR`.
+  let configDirectoryVariable: String?
   let events: [AgentHookEvent]
   /// One event per name, the first listed: Antigravity's Stop stands for three
   /// states and is written once.
@@ -130,9 +134,11 @@ public struct AgentHookIntegration: Identifiable, Sendable {
     transcriptShowsPendingQuestion: Bool = false,
     keepsWorkerMetadataBesideTranscript: Bool = false,
     toolResultsNameBackgroundTasks: Bool = false,
+    configDirectoryVariable: String? = nil,
   ) {
     self.id = id
     self.file = file
+    self.configDirectoryVariable = configDirectoryVariable
     self.events = events
     writtenEvents = events.uniqued(by: \.name)
     self.format = format
@@ -146,5 +152,15 @@ public struct AgentHookIntegration: Identifiable, Sendable {
     self.transcriptShowsPendingQuestion = transcriptShowsPendingQuestion
     self.keepsWorkerMetadataBesideTranscript = keepsWorkerMetadataBesideTranscript
     self.toolResultsNameBackgroundTasks = toolResultsNameBackgroundTasks
+  }
+
+  /// The file the agent reads in the user's environment: the app passes its
+  /// login shell's, the command-line tool its own.
+  public func file(in environment: [String: String]) -> URL {
+    guard let variable = configDirectoryVariable,
+      let directory = environment[variable]?.nonEmpty
+    else { return file }
+    return URL(fileURLWithPath: directory, isDirectory: true)
+      .appendingPathComponent(file.lastPathComponent)
   }
 }

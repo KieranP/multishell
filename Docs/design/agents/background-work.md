@@ -208,8 +208,9 @@ of what is out and the workers launched under others. Newest at the bottom.
   the worker as killed; the stop arriving after it ends the worker, rather than
   reviving it into a Working nothing would end.
 - **Only a worker a launch result named is judged so**: OpenCode lists its
-  workers too and sends no such stop, and a shell never sends one. One Ctrl+B
-  sent to the background has no launch result, so its kill goes unmarked.
+  workers too and sends no such stop, and a shell never sends one. A command
+  Ctrl+B moves to the background has carried a launch result naming its task
+  since 2.1.317, so its kill is marked; probed on 2.1.337.
 - **A paused worker leaves the list while its own work runs.** Claude ends its
   run as completed, noting it may resume, and starts it again when that work
   reports; the work launched under it keeps it, as Claude's panel keeps a
@@ -221,10 +222,13 @@ of what is out and the workers launched under others. Newest at the bottom.
 - **A new turn keeps background work.** The hand-back reaches the agent as a
   prompt, which keeps only what the last Stop saw out; a worker launched since
   went with it and came back at the top on the next list. Listed or launched
-  work is background work, which no interrupt ends. Esc on the agent sends no
-  hook and ends none of its background work; without this rule, the first prompt
-  after it dropped every worker and shell, no Stop having seen them out.
-- **Five captured Claude runs replay every payload through Claude's hook
+  work is background work, which Esc on the agent leaves running; its
+  `Interrupt` keeps that work as this rule does. Without the rule, the first
+  prompt after it dropped every worker and shell, no Stop having seen them out.
+- **Ctrl+C at Claude's idle prompt does end its background work**, with no hook;
+  its OSC 7501 clears say so (agents/program-status.md). A pane on hooks alone
+  holds Working until the next Stop's list leaves that work out.
+- **Captured Claude runs replay every payload through Claude's hook
   integration and the roster** (develop/tests/conventions.md).
 - **A start for a worker whose `meta.json` exists is a resume**, Claude starting
   a worker again under its id after a SendMessage, not a second worker under one

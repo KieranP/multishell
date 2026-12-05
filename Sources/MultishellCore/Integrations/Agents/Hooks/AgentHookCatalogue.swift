@@ -30,10 +30,10 @@ public enum AgentHookCatalogue {
   private static let claudeAnnouncements: Set<String> = [
     "idle_prompt", "agent_completed", "auth_success", "quota_auto_resume_fired",
     "computer_use_enter", "computer_use_exit", "elicitation_complete", "elicitation_response",
-    "push_notification", "plugin_notification",
+    "push_notification", "plugin_notification", "model_refusal_fallback",
   ]
 
-  /// Claude Code: `~/.claude/settings.json`, asked for a permission or MCP request and a notification.
+  /// Claude Code: `$CLAUDE_CONFIG_DIR` or `~/.claude`, asked for a permission or MCP request and a notification.
   /// Subagents go on a roster: `Stop` ends only the main loop, so Done waits for the last one out.
   static let claude = AgentHookIntegration(
     id: AgentCatalogue.claudeID,
@@ -62,7 +62,8 @@ public enum AgentHookCatalogue {
       AgentHookEvent("SubagentStop", .running, subagentPhase: .ended),
       AgentHookEvent("Stop", .done),
       AgentHookEvent("StopFailure", .failed),
-      AgentHookEvent("SessionEnd", .idle),
+      AgentHookEvent("Interrupt", .idle, backgroundWorkSurvival: .always),
+      AgentHookEvent("SessionEnd", .idle, backgroundWorkSurvival: .whenReason("clear")),
     ],
     format: .userSettingsFile(timeoutIsInMilliseconds: false),
     resumption: .always,
@@ -71,6 +72,7 @@ public enum AgentHookCatalogue {
     transcriptShowsPendingQuestion: true,
     keepsWorkerMetadataBesideTranscript: true,
     toolResultsNameBackgroundTasks: true,
+    configDirectoryVariable: "CLAUDE_CONFIG_DIR",
   )
 
   /// Claude's own labels for work whose end is announced to the model, read

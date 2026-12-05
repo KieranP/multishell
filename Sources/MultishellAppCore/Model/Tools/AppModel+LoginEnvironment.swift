@@ -26,7 +26,10 @@ extension AppModel {
     await adoptGit(on: environment)
     await adoptServiceTools(on: environment.path, loginVariables: environment.variables)
     startServicePoll()
-    recordInstallState(await runOnDispatch { IntegrationInstallState.read() })
+    let variables = environment.variables
+    recordInstallState(
+      await runOnDispatch { IntegrationInstallState.read(environment: variables) }
+    )
   }
 
   /// Agents, shells and editors, scanned off the main thread and recorded

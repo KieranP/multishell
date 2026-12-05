@@ -31,8 +31,9 @@ extension Helper {
       // Raw, not wrapped in JSON, so it redirects into the agent's own file.
       print(integration.snippet(), terminator: "")
     } else {
-      try integration.install()
-      try printJSON(["agent": integration.id, "file": integration.file.path])
+      let file = integration.file(in: ProcessInfo.processInfo.environment)
+      try integration.install(into: file)
+      try printJSON(["agent": integration.id, "file": file.path])
     }
   }
 
@@ -41,7 +42,8 @@ extension Helper {
       CommandOptions(arguments, valued: ["agent"], topic: removeHooksName),
       topic: removeHooksName,
     )
-    try integration.remove()
-    try printJSON(["agent": integration.id, "file": integration.file.path])
+    let file = integration.file(in: ProcessInfo.processInfo.environment)
+    try integration.remove(from: file)
+    try printJSON(["agent": integration.id, "file": file.path])
   }
 }

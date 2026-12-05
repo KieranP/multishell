@@ -101,17 +101,19 @@ how it decides a pane's dot. Newest at the bottom.
   no such delay. Cost: a background pane's quick prompt banners, then withdraws
   it when the state moves.
 - **A program's Done waits while the hooks list work out**
-  (agents/background-work.md): Claude 2.1.319 reports Done as its turn ends with
-  a backgrounded shell still running, which it lists as no child record, and
-  drops a running subagent's record before the subagent ends. Seen in a debug
-  build's log, each such turn announced Done twice. So the dot stays Working
-  while the roster holds work. The program's next Done pays it where a worker's
-  end wakes it, as Claude's do; otherwise the last one out pays it, with the
-  program's words: a cancelled worker, a Stop's list ending the work, or Codex,
-  which takes no turn for its workers. A Done held so was never shown, so the
-  command's end and the shell's report land it rather than repeat it. A worker
-  heard after the program's Done landed puts the dot back to Working, its banner
-  withdrawn, as a Stop's worker heard late does.
+  (agents/background-work.md): Claude 2.1.319 reported Done as its turn ended
+  with a backgrounded shell still running and no child record for it, and
+  dropped a running subagent's record before the subagent ended. Seen in a debug
+  build's log, each such turn announced Done twice. 2.1.337 keeps a record for a
+  shell, launched in the background or moved there, which outranks the Done by
+  itself (probed 2026-12-05); the roster still covers a record dropped while its
+  work runs. So the dot stays Working while the roster holds work. The program's
+  next Done pays it where a worker's end wakes it, as Claude's do; otherwise the
+  last one out pays it, with the program's words: a cancelled worker, a Stop's
+  list ending the work, or Codex, which takes no turn for its workers. A Done
+  held so was never shown, so the command's end and the shell's report land it
+  rather than repeat it. A worker heard after the program's Done landed puts the
+  dot back to Working, its banner withdrawn, as a Stop's worker heard late does.
 - **A full reset sends a clear to every pane**, so a clear in a pane no program
   holds moves nothing: `tsc --watch` resets the terminal on every rebuild, and
   took the shell's Working with it.
@@ -138,8 +140,34 @@ how it decides a pane's dot. Newest at the bottom.
   the Monitor came as a working child record, each tick's turn reported Working
   and never Done, and the child's clear landed with the last tick, two seconds
   before the one Done and its one banner.
+- **`CLAUDE_CODE_DISABLE_TERMINAL_TITLE` turns off Claude's OSC 7501 too**, and
+  the pane falls back to its hooks. 2.1.337's binary gives that variable as the
+  reason it skips the query.
+- **A child cleared while the program's own record rests takes its worker off
+  the roster.** Ctrl+C at Claude's idle prompt stops its background work with no
+  hook: Claude reports Done and clears each child, and the roster's workers held
+  the Done at Working for good (probed on 2.1.337). A clear while the program
+  works is left to the hooks: Claude clears a resumed subagent's record and
+  sends it again straight after.
+- **A Done such a clear lands raises no banner** for an agent that resumes after
+  its workers. A background shell's exit clears it, and Claude wakes for a turn
+  that announces its own Done a moment later, so a banner here doubled the
+  wake's. After Ctrl+C the user is at the prompt they pressed it in.
+- **A background agent cleared so with no stop of its own is drawn failed**, as
+  a list leaving it out is. One that finished clears its record while its own
+  stop's hook is on the way, so it shows failed until that hook lands, which
+  takes it off.
 
 ## Reviewed and left as is
+
+- **A background agent cleared at rest ends the work under it** (2.1.337 round
+  1): the probes saw Claude clear a paused agent's record only mid-turn, which
+  is left to the hooks. Reopen with a capture of a clear at rest.
+- **The no-banner rule reads the last Stop's `resumes`**, which an interrupt
+  settles away (2.1.337 round 2): a banner would need Claude to report Done
+  after an interrupt with no Stop, which no capture shows.
+- **An `Interrupt` naming a subagent would idle the pane on hooks alone** but
+  not under a hold (2.1.337 round 2): the captured one names none.
 
 - **The pid is read when the main thread handles the report** (round 1), not
   when the program wrote it: the surface hands it over through a mailbox, and a

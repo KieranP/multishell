@@ -80,3 +80,7 @@ Worktree sheet's task. Newest at the bottom.
   task already, and a flag naming it would pass it twice.
 - **A task goes with the tab's first launch only**, and is runtime state, so a
   restored tab resumes without asking again.
+- **A restored Claude tab's `--resume` may stop on a usage dialog**: from
+  2.1.325, Claude asks before resuming a conversation whose prompt cache has
+  expired when re-reading it costs at least 5% of the five-hour limit. The pane
+  shows Waiting, which is what it is doing, so nothing passes a flag to skip it.

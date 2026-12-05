@@ -152,6 +152,52 @@ extension SessionStatesTests {
     }
   }
 
+  @Test func anIdleThatKeepsBackgroundWorkEndsOnlyTheForegroundWorkers() {
+    var states = SessionStates()
+    _ = report(
+      &states,
+      .init(state: .running, launched: WorkerReport(id: "bg", phase: .started)),
+    )
+    _ = report(&states, .running, started("fg"))
+
+    #expect(report(&states, .init(state: .idle, keepsBackgroundWork: true)) == .running)
+    #expect(workersOut(states) == ["bg"])
+    let pausedAtItsStop = WorkerReport(id: "bg", phase: .working, isPaused: true)
+    _ = report(
+      &states,
+      .init(state: .running, worker: pausedAtItsStop, workersOut: [working("bg")]),
+    )
+    _ = report(&states, .init(state: .running, startsTurn: true))
+    #expect(report(&states, .init(state: .done, workersOut: [])) == .done)
+    #expect(states.workers(.session(a)).isEmpty)
+  }
+
+  @Test func theConversationAClearStartsWithBackgroundWorkOutIsThePanesOwn() {
+    var states = SessionStates()
+    _ = report(&states, .init(state: .running, startsTurn: true, conversationID: "old"))
+    _ = report(
+      &states,
+      .init(state: .done, conversationID: "old", workersOut: [working("bg")]),
+    )
+    _ = report(
+      &states,
+      .init(state: .idle, conversationID: "old", keepsBackgroundWork: true),
+    )
+    _ = report(&states, .init(state: .idle, startsSession: true, conversationID: "new"))
+    _ = report(&states, .init(state: .running, startsTurn: true, conversationID: "new"))
+
+    #expect(workersOut(states) == ["bg"])
+  }
+
+  @Test func anIdleThatKeepsBackgroundWorkWithNoneOutClearsThePane() {
+    var states = SessionStates()
+    _ = report(&states, .running, started("fg"))
+
+    #expect(report(&states, .init(state: .idle, keepsBackgroundWork: true)) == .idle)
+    #expect(states[.session(a)] == nil)
+    #expect(workersOut(states).isEmpty)
+  }
+
   @Test func aStopWithNoWorkerOutIsStillDoneAfterAWorkerHasComeAndGone() {
     var states = SessionStates()
     _ = report(&states, .running, started("w1"))

@@ -48,10 +48,12 @@ enum HelperBinary {
     where environment[variable] == nil {
       environment[variable] = nobodyListening
     }
-    // The child inherits the runner's environment, and `make test` run in a pane
-    // would otherwise hand every test that pane; not a UUID reads as none.
-    if environment[SessionEnvironment.paneIDVariable] == nil {
-      environment[SessionEnvironment.paneIDVariable] = ""
+    // The child inherits the runner's environment: a pane `make test` runs in, or
+    // an exported config directory installs would write. Empty reads as unset.
+    let configDirectories = AgentHookCatalogue.integrations.compactMap(\.configDirectoryVariable)
+    for variable in [SessionEnvironment.paneIDVariable] + configDirectories
+    where environment[variable] == nil {
+      environment[variable] = ""
     }
     let runner = ProcessRunner()
     guard let stdin else {

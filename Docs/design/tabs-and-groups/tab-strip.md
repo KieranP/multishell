@@ -107,12 +107,13 @@ draws. Newest at the bottom.
   reaching the store only for a pane, so a click into one in another group moves
   Cmd+W and the menus there.
 - **A reported title is drawn without an agent's leading status glyph**: Claude
-  Code's `✳` and its working `◐ ◑ ◒ ◓` (2.1.318, read off a live tab), Gemini
-  CLI's `✋ ⏲ ◇ ✦` (read in 0.66's bundle) and braille spinner frames, each only
-  when a space follows. The mark and its state dot already say it, and at the
-  strip's shared width it took two of about twelve characters. Trailing blanks
-  go too, Gemini padding its title to 80. The command line reports the title
-  raw. Cost: a glyph an agent adds later shows until it is listed.
+  Code's `✳` and its working `◐ ◑` (2.1.337), Gemini CLI's `✋ ⏲ ◇ ✦` (read in
+  0.66's bundle) and braille spinner frames, each only when a space follows. The
+  mark and its state dot already say it, and at the strip's shared width it took
+  two of about twelve characters. Trailing blanks go too, Gemini padding its
+  title to 80. The command line reports the title raw. Claude leaves the glyph
+  off once our OSC 7501 answer reaches it, but still draws it before then and
+  under tmux. Cost: a glyph an agent adds later shows until it is listed.
 - **A shell titled with a directory inside its worktree is drawn relative to
   it**, `src/routes`, and as a plain shell at the root: the row already sits
   under that worktree, and `…/demo/acme-worktrees/feat-auth` said nothing new.
