@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::wire_uuid;
 use multishell_core::shared::json::socket_line;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ControlReply {
     /// For the helper to print; `None` for a request that prints nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -17,7 +17,7 @@ pub struct ControlReply {
 }
 
 /// The refusals this build's requests give, spelled as Swift's enum was.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ControlRefusal {
     AgentWorking {},
@@ -46,6 +46,10 @@ pub enum ControlRefusal {
     },
     /// A prompt with no agent named, where no project prefers one.
     NoAgentChosen {},
+    /// The worktree has no groups, so no tab, to resize.
+    NoGroups {
+        id: String,
+    },
     NoPane {
         #[serde(with = "wire_uuid")]
         id: Uuid,
@@ -56,6 +60,12 @@ pub enum ControlRefusal {
     NoProjectHolding {
         path: String,
     },
+    /// The tab's pane tree has no split at that path.
+    NoSplit {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        path: Vec<usize>,
+    },
     NoSetting {
         key: String,
     },
@@ -65,6 +75,13 @@ pub enum ControlRefusal {
     },
     /// The main window is closed, so there is nothing to size or draw.
     NoWindow {},
+    /// No worktree is selected, or its group in focus shows no terminal tab.
+    NothingInView {},
+    /// Move Tab to New Group on a group's only tab, which has no group to leave.
+    OnlyTabInGroup {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
     NoWorktree {
         id: String,
     },
@@ -81,6 +98,25 @@ pub enum ControlRefusal {
     ReplyNotEncoded {},
     /// Off screen, or not yet drawn, so there is nothing to capture.
     ScreenshotFailed {},
+    /// A share leaving a pane or group narrower than a drag would, in points.
+    ShareBelowMinimum {
+        points: f64,
+    },
+    /// A tab moved onto the worktree it is already in.
+    TabAlreadyThere {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    /// The anchor of a move is in another worktree.
+    TabInAnotherWorktree {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    /// The store refused the move with the tab and its group still there.
+    TabNotMoved {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
     /// Sized there, the window shrinks inside the full-screen space.
     WindowInFullScreen {},
     /// In the Dock: nothing draws it, and it takes no size.
@@ -99,6 +135,10 @@ pub enum ControlRefusal {
     },
     WorktreeNotRemoved {
         id: String,
+    },
+    /// A share count other than the split's or the worktree's groups'.
+    WrongShareCount {
+        expected: usize,
     },
 }
 
@@ -182,6 +222,21 @@ mod tests {
                 ControlReply::refused(ControlRefusal::WorktreeNotCreated {}),
                 r#"{"refusal":{"worktreeNotCreated":{}}}"#,
             ),
+            (
+                ControlReply::refused(ControlRefusal::NoSplit {
+                    id: uuid::Uuid::from_u128(0xE621_E1F8_C36C_495A_93FC_0C24_7A3E_6E5F),
+                    path: vec![1, 0],
+                }),
+                r#"{"refusal":{"noSplit":{"id":"E621E1F8-C36C-495A-93FC-0C247A3E6E5F","path":[1,0]}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::ShareBelowMinimum { points: 80.0 }),
+                r#"{"refusal":{"shareBelowMinimum":{"points":80}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::WrongShareCount { expected: 3 }),
+                r#"{"refusal":{"wrongShareCount":{"expected":3}}}"#,
+            ),
         ];
         for (reply, line) in replies {
             assert_eq!(reply.encoded_line(), format!("{line}\n"));
@@ -193,7 +248,7 @@ mod tests {
     fn an_empty_answer_or_a_refusal_this_build_does_not_know_is_no_reply() {
         assert_eq!(ControlReply::parse(""), None);
         assert_eq!(
-            ControlReply::parse(r#"{"refusal":{"noGroups":{"id":"w-1"}}}"#),
+            ControlReply::parse(r#"{"refusal":{"tabShowsAFile":{"id":"w-1"}}}"#),
             None
         );
     }

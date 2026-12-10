@@ -1,7 +1,7 @@
 //! How wide a tab strip draws its tabs, when it scrolls instead, and where
 //! its arrows and a drag along it lead. See Docs/design/tabs-and-groups/tab-strip.md.
 
-use super::worktree_tabs::Placement;
+use multishell_core::shared::layout::TabPlacement as Placement;
 
 /// Half a point, so a strip scrolled to either end reads as having nothing
 /// further rather than offering an arrow over a rounding error.

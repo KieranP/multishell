@@ -1,19 +1,24 @@
-//! The strip over a worktree's tab area: its tabs, arrows when they overflow,
-//! and New Tab and the splits. See Docs/design/tabs-and-groups/tab-strip.md.
+//! The strip over each group: its tabs, arrows when they overflow, and New
+//! Tab and the splits. See Docs/design/tabs-and-groups/tab-strip.md.
+
+use std::sync::Arc;
 
 use gpui::{
     AnyElement, ClickEvent, Context, DragMoveEvent, ElementId, FontWeight, Hsla, IntoElement,
-    Render, SharedString, Window, div, point, prelude::*, px, svg,
+    ScrollHandle, SharedString, div, point, prelude::*, px, svg,
 };
 
+use multishell_core::model::tabs::{GroupId, TabId, TerminalTab};
+use multishell_core::shared::layout::{SplitAxis, TabPlacement};
 use multishell_daemon::SessionState;
 
 use super::strip_layout::{Overflow, StripEnd, TabStripLayout};
-use super::tab_area::TabArea;
+use super::tab_area::{GroupView, TabArea, TabDrop};
+use super::tab_drag::{DraggedTab, Insertion, TabLook};
 use super::tab_state::{clear_target_reach, dot_color_key, dot_kind};
-use super::worktree_tabs::{Tab, TabId};
 use crate::appearance::Appearance;
 use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
+use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::components::state_dot::state_dot;
 use crate::icons::{Icon, SPLIT_ASPECT_RATIO, TERMINAL_ASPECT_RATIO};
 use crate::metrics::{
@@ -22,23 +27,10 @@ use crate::metrics::{
 };
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 
-/// How a tab dragged along its own strip is drawn, so it reads as in the air.
-const SHUFFLING_OPACITY: f32 = 0.55;
 const NEW_TAB_BUTTON_GROUP: &str = "new-tab-button";
 const CLOSE_BUTTON_GROUP: &str = "close-tab-button";
-
-/// What a tab drag carries.
-#[derive(Clone, Copy)]
-struct DraggedTab(TabId);
-
-/// Nothing follows the pointer: the tab itself moves along the strip.
-struct DragPreview;
-
-impl Render for DragPreview {
-    fn render(&mut self, _: &mut Window, _: &mut Context<DragPreview>) -> impl IntoElement {
-        div()
-    }
-}
+/// The line a strip draws where a tab from another group would land.
+const INSERTION_LINE_WIDTH: f32 = 2.0;
 
 /// Every group's shown tab draws its X, and any tab under the pointer.
 fn shows_close_button(is_shown: bool, is_hovered: bool) -> bool {
@@ -51,8 +43,14 @@ fn is_washed(is_shown: bool, is_hovered: bool) -> bool {
     is_hovered && !is_shown
 }
 
+/// Its text is the text colour only where the keyboard is: the focused
+/// group's shown tab.
+fn is_text_lit(is_shown: bool, is_in_focused_group: bool) -> bool {
+    is_shown && is_in_focused_group
+}
+
 fn element_id(part: &'static str, tab: TabId) -> ElementId {
-    (part, tab.number()).into()
+    ElementId::NamedChild(Arc::new(ElementId::Uuid(tab.uuid())), part.into())
 }
 
 /// One strip's measurements, worked out once a render.
@@ -67,30 +65,69 @@ struct StripFit {
     count: usize,
 }
 
+/// What one tab is drawn from, besides the tab.
+#[derive(Clone, Copy)]
+struct TabFace {
+    is_shown: bool,
+    is_in_focused_group: bool,
+    look: TabLook,
+    insertion: Option<TabPlacement>,
+}
+
 impl TabArea {
-    pub(super) fn strip(&mut self, cx: &mut Context<TabArea>) -> impl IntoElement + use<> {
+    pub(super) fn strip(
+        &mut self,
+        group: &GroupView,
+        width: f32,
+        cx: &mut Context<TabArea>,
+    ) -> impl IntoElement + use<> {
         let appearance = cx.global::<Appearance>();
         let (theme, metrics) = (appearance.theme, appearance.metrics);
-        let fit = self.fit(metrics);
-        self.reveal_shown_tab(fit);
-        let travelled = self.travelled(fit);
+        let fit = fit(width, group.tabs.len(), metrics);
+        let scroll = self.reveal_shown_tab(group, fit);
+        let travelled = travelled(&scroll, fit);
         let overflow = Overflow::new(travelled, fit.viewport, fit.layout.content_width(fit.count));
+        let strip_ids = group.tab_ids();
+        let is_shuffling = self
+            .tab_drag
+            .as_ref()
+            .is_some_and(|drag| drag.is_shuffling(&strip_ids));
 
-        let tabs: Vec<AnyElement> = self
-            .tabs()
-            .tabs()
+        let tabs: Vec<AnyElement> = group
+            .tabs
             .iter()
-            .map(|tab| self.tab(tab, fit, theme, metrics, cx).into_any_element())
+            .map(|tab| {
+                let face = TabFace {
+                    is_shown: group.shown == Some(tab.id),
+                    is_in_focused_group: group.is_focused,
+                    look: self
+                        .tab_drag
+                        .as_ref()
+                        .map_or(TabLook::Resting, |drag| drag.look(tab.id, is_shuffling)),
+                    insertion: self
+                        .tab_drag
+                        .as_ref()
+                        .and_then(|drag| drag.insertion_placement(tab.id, is_shuffling)),
+                };
+                self.tab(tab, &strip_ids, face, fit, theme, metrics, cx)
+                    .into_any_element()
+            })
             .collect();
+        let group_id = group.id;
+        let moving_ids = strip_ids.clone();
+        let moving_scroll = scroll.clone();
         let row = div()
-            .id("tab-strip-tabs")
+            .id(ElementId::NamedChild(
+                Arc::new(ElementId::Uuid(group_id.uuid())),
+                "tabs".into(),
+            ))
             .flex()
             .flex_row()
             .h_full()
             .children(tabs)
             .on_drag_move(
                 cx.listener(move |area, event: &DragMoveEvent<DraggedTab>, _, cx| {
-                    area.drag_moved(event, fit, cx);
+                    area.drag_moved(event, &moving_ids, &moving_scroll, fit, cx);
                 }),
             );
         let border = theme.interface_color(InterfaceColorKey::Border, InterfaceSection::TabBar);
@@ -102,9 +139,13 @@ impl TabArea {
                 .h(px(HAIRLINE_THICKNESS))
                 .bg(border)
         };
+        let shown = group.shown_tab().map(|tab| tab.id);
 
         div()
-            .id("tab-strip")
+            .id(ElementId::NamedChild(
+                Arc::new(ElementId::Uuid(group_id.uuid())),
+                "strip".into(),
+            ))
             .relative()
             .flex()
             .flex_row()
@@ -117,119 +158,142 @@ impl TabArea {
             .map(|strip| {
                 if fit.layout.scrolls {
                     strip
-                        .child(self.arrow(StripEnd::Leading, overflow, fit, theme, metrics, cx))
+                        .child(self.arrow(
+                            StripEnd::Leading,
+                            &scroll,
+                            overflow,
+                            fit,
+                            theme,
+                            metrics,
+                            cx,
+                        ))
                         .child(
                             row.w(px(fit.viewport))
                                 .flex_none()
                                 .overflow_x_scroll()
-                                .track_scroll(&self.strip_scroll)
+                                .track_scroll(&scroll)
                                 .on_scroll(cx.listener(|_, _, _, cx| cx.notify())),
                         )
-                        .child(self.arrow(StripEnd::Trailing, overflow, fit, theme, metrics, cx))
+                        .child(self.arrow(
+                            StripEnd::Trailing,
+                            &scroll,
+                            overflow,
+                            fit,
+                            theme,
+                            metrics,
+                            cx,
+                        ))
                 } else {
                     strip.child(row.flex_none())
                 }
             })
-            .child(strip_buttons(fit.shows_splits, theme, metrics, cx))
+            .child(strip_buttons(
+                group_id,
+                shown,
+                fit.shows_splits,
+                theme,
+                metrics,
+                cx,
+            ))
             .child(hairline().top_0())
-            .on_drop(cx.listener(|area, _: &DraggedTab, _, cx| area.end_drag(cx)))
-    }
-
-    /// How far the tabs have scrolled. A strip that fits does not track its
-    /// scroller, which keeps whatever offset it had when the strip last scrolled.
-    fn travelled(&self, fit: StripFit) -> f32 {
-        if fit.layout.scrolls {
-            -f32::from(self.strip_scroll.offset().x)
-        } else {
-            0.0
-        }
-    }
-
-    fn fit(&self, metrics: Metrics) -> StripFit {
-        let widths = metrics.tab_strip_widths();
-        let width = self.width();
-        let available = widths.tabs_available(width);
-        let count = self.tabs().tabs().len();
-        let layout = TabStripLayout::new(
-            available,
-            count,
-            metrics.tab_min_width(),
-            metrics.tab_max_width(),
-        );
-        let (gutter, viewport) = if layout.scrolls {
-            (
-                widths.arrow_gutter(available),
-                widths.scrolling_viewport(available),
-            )
-        } else {
-            (0.0, available)
-        };
-        StripFit {
-            layout,
-            shows_splits: widths.shows_splits(width),
-            gutter,
-            viewport,
-            count,
-        }
+            .on_drop(cx.listener(move |area, _: &DraggedTab, _, cx| {
+                let insertion = area
+                    .tab_drag
+                    .as_ref()
+                    .and_then(|drag| drag.insertion)
+                    .filter(|insertion| strip_ids.contains(&insertion.tab));
+                let drop = insertion.map_or(TabDrop::Strip(group_id), |insertion| {
+                    TabDrop::Tab(insertion.tab, insertion.placement)
+                });
+                area.drop_tab(drop, cx);
+            }))
     }
 
     /// A tab newly shown, from the keyboard or just opened, is scrolled to the
     /// middle of a strip too full to show it.
-    fn reveal_shown_tab(&mut self, fit: StripFit) {
-        let shown = self.tabs().shown();
-        if self.revealed == shown {
-            return;
+    fn reveal_shown_tab(&mut self, group: &GroupView, fit: StripFit) -> ScrollHandle {
+        let scroll = self.strips.entry(group.id).or_default();
+        if scroll.revealed != group.shown {
+            scroll.revealed = group.shown;
+            let index = group
+                .shown
+                .and_then(|id| group.tabs.iter().position(|tab| tab.id == id));
+            if let (true, Some(index)) = (fit.layout.scrolls, index) {
+                let offset = fit.layout.offset_centring(index, fit.viewport, fit.count);
+                scroll.handle.set_offset(point(px(-offset), px(0.0)));
+            }
         }
-        self.revealed = shown;
-        if !fit.layout.scrolls {
-            return;
-        }
-        if let Some(index) = shown.and_then(|id| self.tabs().index_of(id)) {
-            let offset = fit.layout.offset_centring(index, fit.viewport, fit.count);
-            self.strip_scroll.set_offset(point(px(-offset), px(0.0)));
-        }
+        scroll.handle.clone()
     }
 
+    /// Over its own strip the dragged tab moves as the pointer passes each
+    /// neighbour; over another, the strip marks where it would land.
     fn drag_moved(
         &mut self,
         event: &DragMoveEvent<DraggedTab>,
+        strip: &[TabId],
+        scroll: &ScrollHandle,
         fit: StripFit,
         cx: &mut Context<TabArea>,
     ) {
-        let position = event.event.position;
-        if !event.bounds.contains(&position) {
+        let DraggedTab(dragged) = *event.drag(cx);
+        if self.tab_drag.is_none() {
             return;
         }
-        let DraggedTab(dragged) = *event.drag(cx);
-        let travelled = self.travelled(fit);
-        let x = f32::from(position.x - event.bounds.left()) + travelled;
-        let Some((index, placement)) = fit.layout.drop_target(x, fit.count) else {
+        let position = event.event.position;
+        let target = event
+            .bounds
+            .contains(&position)
+            .then(|| {
+                let x = f32::from(position.x - event.bounds.left()) + travelled(scroll, fit);
+                fit.layout.drop_target(x, fit.count)
+            })
+            .flatten();
+        let Some((index, placement)) = target else {
+            let drag = self.tab_drag.as_mut().expect("checked above");
+            if drag.insertion.is_some_and(|it| strip.contains(&it.tab)) {
+                drag.insertion = None;
+                cx.notify();
+            }
             return;
         };
-        let anchor = self.tabs().tabs()[index].id();
-        self.shuffle(dragged, placement, anchor, cx);
+        let anchor = strip[index];
+        if strip.contains(&dragged) {
+            self.shuffle(dragged, placement, anchor, cx);
+            return;
+        }
+        let drag = self.tab_drag.as_mut().expect("checked above");
+        let insertion = Some(Insertion {
+            tab: anchor,
+            placement,
+        });
+        if drag.insertion != insertion {
+            drag.insertion = insertion;
+            cx.notify();
+        }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn tab(
         &self,
-        tab: &Tab,
+        tab: &TerminalTab,
+        strip: &[TabId],
+        face: TabFace,
         fit: StripFit,
         theme: &Theme,
         metrics: Metrics,
         cx: &mut Context<TabArea>,
     ) -> impl IntoElement + use<> {
-        let id = tab.id();
-        let is_shown = self.tabs().shown() == Some(id);
+        let id = tab.id;
+        let is_shown = face.is_shown;
         let is_hovered = self.hovered == Some(id);
-        let is_dragged = self.drag.as_ref().is_some_and(|drag| drag.tab == id);
         let section = if is_shown {
             InterfaceSection::TerminalTab
         } else {
             InterfaceSection::TabBar
         };
         let color = |key| theme.interface_color(key, section);
-        // With one group, the shown tab is always in the group the keyboard is in.
-        let text_color = if is_shown {
+        let text_color = if is_text_lit(is_shown, face.is_in_focused_group) {
             color(InterfaceColorKey::Text)
         } else {
             color(InterfaceColorKey::TextSecondary)
@@ -256,9 +320,14 @@ impl TabArea {
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis_middle()
-                .child(SharedString::from(self.shown_title(tab, cx)))
+                .child(SharedString::from(self.tab_title(tab, cx)))
                 .into_any_element(),
         };
+        let insertion_color =
+            theme.interface_color(InterfaceColorKey::Selection, InterfaceSection::TabBar);
+        let for_rename = tab.clone();
+        let for_state = tab.clone();
+        let strip = strip.to_vec();
 
         div()
             .id(element_id("tab", id))
@@ -267,7 +336,7 @@ impl TabArea {
             .w(px(fit.layout.tab_width))
             .h_full()
             .overflow_hidden()
-            .when(is_dragged, |tab| tab.opacity(SHUFFLING_OPACITY))
+            .opacity(face.look.opacity())
             .when(is_shown, |tab| {
                 tab.bg(theme
                     .interface_color(InterfaceColorKey::Background, InterfaceSection::TerminalTab))
@@ -288,6 +357,18 @@ impl TabArea {
                             .interface_color(InterfaceColorKey::Fill, InterfaceSection::TabBar)),
                 )
             })
+            .when_some(face.insertion, |tab, placement| {
+                let line = div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(INSERTION_LINE_WIDTH))
+                    .bg(insertion_color);
+                tab.child(match placement {
+                    TabPlacement::Before => line.left_0(),
+                    TabPlacement::After => line.right_0(),
+                })
+            })
             .child(
                 div()
                     .relative()
@@ -301,8 +382,8 @@ impl TabArea {
                     .when(is_shown, |face| face.font_weight(FontWeight::MEDIUM))
                     .text_color(text_color)
                     .child(state_glyph(
-                        id,
-                        self.summary(id, cx).and_then(|summary| summary.state),
+                        for_state,
+                        self.tab_state(tab, cx),
                         GlyphGround {
                             ring: color(InterfaceColorKey::Background),
                             wash: is_washed(is_shown, is_hovered).then(|| {
@@ -341,9 +422,9 @@ impl TabArea {
                     cx.notify();
                 }
             }))
-            .on_aux_click(cx.listener(move |area, event: &ClickEvent, window, cx| {
+            .on_aux_click(cx.listener(move |area, event: &ClickEvent, _, cx| {
                 if event.is_middle_click() {
-                    area.close_tab(id, window, cx);
+                    area.close_tab(id, cx);
                 }
             }))
             // While renaming, a click or drag in the field places the caret or
@@ -351,20 +432,28 @@ impl TabArea {
             .when(renaming.is_none(), |tab| {
                 tab.on_click(cx.listener(move |area, event: &ClickEvent, window, cx| {
                     if event.click_count() == 2 {
-                        area.begin_renaming(id, window, cx);
+                        area.begin_renaming(&for_rename, is_shown, window, cx);
                     } else {
-                        area.show_tab(id, window, cx);
+                        area.show_tab(id, cx);
                     }
                 }))
-                .on_drag(DraggedTab(id), |_, _, _, cx| cx.new(|_| DragPreview))
+                .on_drag(DraggedTab(id), {
+                    let area = cx.entity();
+                    move |_, _, _, cx| {
+                        area.update(cx, |area, _| area.begin_tab_drag(id, &strip));
+                        cx.new(|_| EmptyDragPreview)
+                    }
+                })
             })
     }
 
     /// One end's arrow, drawn only where there are tabs past it. Its room is
     /// kept either way, so the tabs stay put as an end runs out.
+    #[allow(clippy::too_many_arguments)]
     fn arrow(
         &self,
         end: StripEnd,
+        scroll: &ScrollHandle,
         overflow: Overflow,
         fit: StripFit,
         theme: &Theme,
@@ -393,23 +482,62 @@ impl TabArea {
             .items_center()
             .justify_center()
             .child(glyph(icon, metrics.body_size(), 1.0, resting))
-            .on_click(cx.listener(move |area, _, _, cx| area.step(end, fit, cx)))
+            .on_click({
+                let scroll = scroll.clone();
+                cx.listener(move |_, _, _, cx| step(end, &scroll, fit, cx))
+            })
     }
+}
 
-    /// Scrolls by the tab that end clips, else the next one past it.
-    fn step(&mut self, end: StripEnd, fit: StripFit, cx: &mut Context<TabArea>) {
-        let travelled = self.travelled(fit);
-        let Some(index) = fit
-            .layout
-            .step_target(end, travelled, fit.viewport, fit.count)
-        else {
-            return;
-        };
-        let offset = fit
-            .layout
-            .offset_revealing(index, end, fit.viewport, fit.count);
-        self.strip_scroll.set_offset(point(px(-offset), px(0.0)));
-        cx.notify();
+/// Scrolls by the tab that end clips, else the next one past it.
+fn step(end: StripEnd, scroll: &ScrollHandle, fit: StripFit, cx: &mut Context<TabArea>) {
+    let travelled = travelled(scroll, fit);
+    let Some(index) = fit
+        .layout
+        .step_target(end, travelled, fit.viewport, fit.count)
+    else {
+        return;
+    };
+    let offset = fit
+        .layout
+        .offset_revealing(index, end, fit.viewport, fit.count);
+    scroll.set_offset(point(px(-offset), px(0.0)));
+    cx.notify();
+}
+
+/// How far the tabs have scrolled. A strip that fits does not track its
+/// scroller, which keeps whatever offset it had when the strip last scrolled.
+fn travelled(scroll: &ScrollHandle, fit: StripFit) -> f32 {
+    if fit.layout.scrolls {
+        -f32::from(scroll.offset().x)
+    } else {
+        0.0
+    }
+}
+
+fn fit(width: f32, count: usize, metrics: Metrics) -> StripFit {
+    let widths = metrics.tab_strip_widths();
+    let available = widths.tabs_available(width);
+    let layout = TabStripLayout::new(
+        available,
+        count,
+        metrics.tab_min_width(),
+        metrics.tab_max_width(),
+    );
+    let (gutter, viewport) = if layout.scrolls {
+        (
+            widths.arrow_gutter(available),
+            widths.scrolling_viewport(available),
+        )
+    } else {
+        (0.0, available)
+    };
+    StripFit {
+        layout,
+        shows_splits: widths.shows_splits(width),
+        gutter,
+        viewport,
+        count,
     }
 }
 
@@ -445,15 +573,17 @@ fn close_button(
                 .text_color(resting)
                 .group_hover(CLOSE_BUTTON_GROUP, |glyph| glyph.text_color(lit)),
         )
-        .on_click(cx.listener(move |area, _, window, cx| {
+        .on_click(cx.listener(move |area, _, _, cx| {
             cx.stop_propagation();
-            area.close_tab(id, window, cx);
+            area.close_tab(id, cx);
         }))
 }
 
 /// New Tab and the two splits, outside the scroller so a full strip cannot
-/// push them out of reach. The splits draw but do nothing until splits land.
+/// push them out of reach. The splits split the group's shown tab.
 fn strip_buttons(
+    group: GroupId,
+    shown: Option<TabId>,
     shows_splits: bool,
     theme: &Theme,
     metrics: Metrics,
@@ -464,7 +594,10 @@ fn strip_buttons(
     let lit = color(InterfaceColorKey::Text);
     let inset = px(metrics.strip_button_hover_inset());
     let new_tab = div()
-        .id("new-tab")
+        .id(ElementId::NamedChild(
+            Arc::new(ElementId::Uuid(group.uuid())),
+            "new-tab".into(),
+        ))
         .group(NEW_TAB_BUTTON_GROUP)
         .relative()
         .flex_none()
@@ -499,9 +632,13 @@ fn strip_buttons(
                     lit,
                 )),
         )
-        .on_click(cx.listener(|area, _, window, cx| area.open_tab(window, cx)));
-    let split = |icon| {
+        .on_click(cx.listener(move |area, _, _, cx| area.open_tab(Some(group), cx)));
+    let split = |icon, axis: SplitAxis, name: &'static str| {
         div()
+            .id(ElementId::NamedChild(
+                Arc::new(ElementId::Uuid(group.uuid())),
+                name.into(),
+            ))
             .flex_none()
             .flex()
             .items_center()
@@ -509,6 +646,9 @@ fn strip_buttons(
             .w(px(metrics.split_button_width()))
             .h_full()
             .child(glyph(icon, metrics.glyph(), SPLIT_ASPECT_RATIO, resting))
+            .when_some(shown, |button, tab| {
+                button.on_click(cx.listener(move |area, _, _, cx| area.split_tab(tab, axis, cx)))
+            })
     };
     div()
         .flex()
@@ -518,8 +658,12 @@ fn strip_buttons(
         .child(new_tab)
         .when(shows_splits, |buttons| {
             buttons
-                .child(split(Icon::SplitRight))
-                .child(split(Icon::SplitDown))
+                .child(split(
+                    Icon::SplitRight,
+                    SplitAxis::Horizontal,
+                    "split-right",
+                ))
+                .child(split(Icon::SplitDown, SplitAxis::Vertical, "split-down"))
         })
 }
 
@@ -532,7 +676,7 @@ struct GlyphGround {
 /// The tab's terminal glyph, its state badged on the corner. While there is a
 /// state the glyph is a button that clears it.
 fn state_glyph(
-    id: TabId,
+    tab: TerminalTab,
     state: Option<SessionState>,
     ground: GlyphGround,
     theme: &Theme,
@@ -558,7 +702,7 @@ fn state_glyph(
     }
     let reach = clear_target_reach(layout);
     div()
-        .id(element_id("tab-state", id))
+        .id(element_id("tab-state", tab.id))
         .flex_none()
         .pt(px(reach.top))
         .pl(px(reach.left))
@@ -571,7 +715,7 @@ fn state_glyph(
         .child(badged)
         .on_click(cx.listener(move |area, _, _, cx| {
             cx.stop_propagation();
-            area.clear_state(id, cx);
+            area.clear_state(&tab, cx);
         }))
         .into_any_element()
 }
@@ -606,6 +750,13 @@ mod tests {
         assert!(shows_close_button(true, true));
         assert!(shows_close_button(false, true));
         assert!(!shows_close_button(false, false));
+    }
+
+    #[test]
+    fn only_the_focused_groups_shown_tab_takes_the_text_colour() {
+        assert!(is_text_lit(true, true));
+        assert!(!is_text_lit(true, false));
+        assert!(!is_text_lit(false, true));
     }
 
     #[test]

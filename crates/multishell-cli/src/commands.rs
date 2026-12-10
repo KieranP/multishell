@@ -3,6 +3,7 @@
 mod app;
 mod config;
 mod debug;
+mod panes;
 mod projects;
 mod tabs;
 mod window;
@@ -15,13 +16,14 @@ pub(crate) const INFO: &str = "info";
 pub(crate) const QUIT: &str = "quit";
 pub(crate) const CONFIG: &str = "config";
 pub(crate) const DEBUG: &str = "debug";
+pub(crate) const PANES: &str = "panes";
 pub(crate) const PROJECTS: &str = "projects";
 pub(crate) const TABS: &str = "tabs";
 pub(crate) const WINDOW: &str = "window";
 pub(crate) const WORKTREES: &str = "worktrees";
 
 /// The Swift helper's other commands, which land with the views and agents they drive.
-const LATER_COMMANDS: [&str; 14] = [
+const LATER_COMMANDS: [&str; 13] = [
     "actions",
     "agent-hook",
     "board",
@@ -30,7 +32,6 @@ const LATER_COMMANDS: [&str; 14] = [
     "files",
     "install-agent-hooks",
     "open",
-    "panes",
     "pr",
     "remove-agent-hooks",
     "review",
@@ -46,6 +47,7 @@ pub(crate) fn run_control(arguments: &[String], environment: &Environment) -> Op
         QUIT => app::run_quit(rest, environment),
         CONFIG => config::run_config(rest, environment),
         DEBUG => debug::run_debug(rest, environment),
+        PANES => panes::run_panes(rest, environment),
         PROJECTS => projects::run_projects(rest, environment),
         TABS => tabs::run_tabs(rest, environment),
         WINDOW => window::run_window(rest, environment),

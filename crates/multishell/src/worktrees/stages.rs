@@ -119,7 +119,7 @@ impl WorktreeStage {
 }
 
 #[derive(Default)]
-struct WorktreeStages {
+pub(crate) struct WorktreeStages {
     by_folder: BTreeMap<PathBuf, WorktreeStage>,
     /// A creation the detail area shows, before its worktree is in the store.
     shown_creation: Option<PathBuf>,

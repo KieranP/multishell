@@ -9,6 +9,13 @@ use serde_json::Value;
 use crate::shared::id::SessionId;
 use crate::shared::layout::{SplitAxis, aligned_weights, all_weights_usable, equal_weights};
 
+/// A pane's top-left corner, as a share of the tab's width and height.
+#[derive(Clone, Copy, Debug)]
+struct Corner {
+    x: f64,
+    y: f64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum PaneNode {
     Terminal(SessionId),
@@ -57,6 +64,183 @@ impl PaneNode {
 
     pub fn is_leaf(&self) -> bool {
         matches!(self, PaneNode::Terminal(_))
+    }
+
+    /// Drops one terminal, collapsing a split left with a single child.
+    /// `None` when nothing is left.
+    pub fn removing(&self, session: SessionId) -> Option<PaneNode> {
+        self.pruning(&mut |id| id == session)
+    }
+
+    /// Splits the terminal `target` in half for `added`. The enclosing split's
+    /// own axis adds a sibling, as tmux does; another axis nests.
+    pub fn splitting(&self, target: SessionId, added: SessionId, axis: SplitAxis) -> PaneNode {
+        match self {
+            PaneNode::Terminal(id) if *id == target => PaneNode::split(
+                axis,
+                vec![PaneNode::Terminal(target), PaneNode::Terminal(added)],
+            ),
+            PaneNode::Terminal(_) => self.clone(),
+            PaneNode::Split {
+                axis: own_axis,
+                children,
+                weights,
+            } => {
+                let index = children
+                    .iter()
+                    .position(|child| *child == PaneNode::Terminal(target));
+                if let (true, Some(index)) = (*own_axis == axis, index) {
+                    let mut children = children.clone();
+                    let mut weights = aligned_weights(weights, children.len());
+                    children.insert(index + 1, PaneNode::Terminal(added));
+                    weights[index] /= 2.0;
+                    weights.insert(index + 1, weights[index]);
+                    return PaneNode::Split {
+                        axis: *own_axis,
+                        children,
+                        weights,
+                    };
+                }
+                PaneNode::Split {
+                    axis: *own_axis,
+                    children: children
+                        .iter()
+                        .map(|child| child.splitting(target, added, axis))
+                        .collect(),
+                    weights: weights.clone(),
+                }
+            }
+        }
+    }
+
+    /// The split at `path`, each step a child's index from this node down;
+    /// `None` where a pane or nothing is.
+    pub fn split_at(&self, path: &[usize]) -> Option<(SplitAxis, &[PaneNode])> {
+        let PaneNode::Split { axis, children, .. } = self else {
+            return None;
+        };
+        match path.split_first() {
+            None => Some((*axis, children)),
+            Some((head, rest)) => children.get(*head)?.split_at(rest),
+        }
+    }
+
+    /// The same tree with the weights of the split at `path` replaced; one
+    /// that does not line up with its children changes nothing.
+    pub fn setting_weights(&self, new_weights: &[f64], path: &[usize]) -> PaneNode {
+        let PaneNode::Split {
+            axis,
+            children,
+            weights,
+        } = self
+        else {
+            return self.clone();
+        };
+        let Some((head, rest)) = path.split_first() else {
+            if new_weights.len() != children.len() {
+                return self.clone();
+            }
+            return PaneNode::Split {
+                axis: *axis,
+                children: children.clone(),
+                weights: new_weights.to_vec(),
+            };
+        };
+        if *head >= children.len() {
+            return self.clone();
+        }
+        let mut children = children.clone();
+        children[*head] = children[*head].setting_weights(new_weights, rest);
+        PaneNode::Split {
+            axis: *axis,
+            children,
+            weights: weights.clone(),
+        }
+    }
+
+    /// The pane beside `session` in its own split, which grows into its room
+    /// when it closes: the one before it, else the one after.
+    pub fn neighbour(&self, session: SessionId) -> Option<SessionId> {
+        let PaneNode::Split { children, .. } = self else {
+            return None;
+        };
+        let index = children.iter().position(|child| child.contains(session))?;
+        if children[index] != PaneNode::Terminal(session) {
+            return children[index].neighbour(session);
+        }
+        if index > 0 {
+            return children[index - 1].session_ids().last().copied();
+        }
+        children
+            .get(1)
+            .and_then(|next| next.session_ids().first().copied())
+    }
+
+    /// Top to bottom, then left to right, by each pane's top-left corner: the
+    /// tree's own order puts a column's lower pane before the next column's top.
+    pub fn session_ids_in_reading_order(&self) -> Vec<SessionId> {
+        let mut corners = Vec::new();
+        self.collect_corners(Corner { x: 0.0, y: 0.0 }, 1.0, 1.0, &mut corners);
+        // Rounded: one column's thirds and another's halves sum differently in the last bits.
+        let rounded = |value: f64| (value * 1_000_000.0).round();
+        corners.sort_by(|a, b| {
+            (rounded(a.1.y), rounded(a.1.x))
+                .partial_cmp(&(rounded(b.1.y), rounded(b.1.x)))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        corners.into_iter().map(|(id, _)| id).collect()
+    }
+
+    fn collect_corners(
+        &self,
+        at: Corner,
+        width: f64,
+        height: f64,
+        into: &mut Vec<(SessionId, Corner)>,
+    ) {
+        match self {
+            PaneNode::Terminal(id) => into.push((*id, at)),
+            PaneNode::Split {
+                axis,
+                children,
+                weights,
+            } => {
+                let total: f64 = if weights.len() == children.len() {
+                    weights.iter().sum()
+                } else {
+                    0.0
+                };
+                let mut offset = 0.0;
+                for (index, child) in children.iter().enumerate() {
+                    let share = if total > 0.0 {
+                        weights[index] / total
+                    } else {
+                        1.0 / children.len() as f64
+                    };
+                    match axis {
+                        SplitAxis::Horizontal => child.collect_corners(
+                            Corner {
+                                x: at.x + offset * width,
+                                y: at.y,
+                            },
+                            share * width,
+                            height,
+                            into,
+                        ),
+                        SplitAxis::Vertical => child.collect_corners(
+                            Corner {
+                                x: at.x,
+                                y: at.y + offset * height,
+                            },
+                            width,
+                            share * height,
+                            into,
+                        ),
+                    }
+                    offset += share;
+                }
+            }
+        }
     }
 
     /// Drops every terminal `should_drop` names, in display order, collapsing
@@ -275,6 +459,189 @@ mod tests {
             .is_err()
         );
         assert!(read(r#"{"split":{"axis":"horizontal"}}"#).is_err());
+    }
+
+    fn leaf(id: SessionId) -> PaneNode {
+        PaneNode::Terminal(id)
+    }
+
+    #[test]
+    fn removing_the_only_terminal_empties_the_tree_and_an_absent_one_changes_nothing() {
+        let [a, b] = ids(2)[..] else { unreachable!() };
+        assert_eq!(leaf(a).removing(a), None);
+        assert_eq!(leaf(a).removing(b), Some(leaf(a)));
+    }
+
+    #[test]
+    fn nested_splits_collapse_from_the_inside_out() {
+        let [a, b, c] = ids(3)[..] else {
+            unreachable!()
+        };
+        let inner = PaneNode::split(SplitAxis::Horizontal, vec![leaf(b), leaf(c)]);
+        let tree = PaneNode::split(SplitAxis::Vertical, vec![leaf(a), inner]);
+
+        let without_c = tree.removing(c).unwrap();
+        assert_eq!(
+            without_c,
+            PaneNode::split(SplitAxis::Vertical, vec![leaf(a), leaf(b)])
+        );
+        assert_eq!(without_c.removing(b), Some(leaf(a)));
+    }
+
+    #[test]
+    fn splitting_a_leaf_replaces_it_with_both() {
+        let [a, b] = ids(2)[..] else { unreachable!() };
+        assert_eq!(
+            leaf(a).splitting(a, b, SplitAxis::Vertical),
+            PaneNode::split(SplitAxis::Vertical, vec![leaf(a), leaf(b)])
+        );
+    }
+
+    #[test]
+    fn splitting_along_the_same_axis_adds_a_sibling_and_halves_its_share() {
+        let [a, b, c] = ids(3)[..] else {
+            unreachable!()
+        };
+        let tree = PaneNode::split(SplitAxis::Vertical, vec![leaf(a), leaf(b)]);
+        assert_eq!(
+            tree.splitting(b, c, SplitAxis::Vertical),
+            PaneNode::Split {
+                axis: SplitAxis::Vertical,
+                children: vec![leaf(a), leaf(b), leaf(c)],
+                weights: vec![1.0, 0.5, 0.5],
+            }
+        );
+    }
+
+    #[test]
+    fn splitting_across_the_axis_nests() {
+        let [a, b, c] = ids(3)[..] else {
+            unreachable!()
+        };
+        let tree = PaneNode::split(SplitAxis::Vertical, vec![leaf(a), leaf(b)]);
+        let nested = PaneNode::split(SplitAxis::Horizontal, vec![leaf(b), leaf(c)]);
+        assert_eq!(
+            tree.splitting(b, c, SplitAxis::Horizontal),
+            PaneNode::split(SplitAxis::Vertical, vec![leaf(a), nested])
+        );
+    }
+
+    #[test]
+    fn splitting_an_unknown_terminal_changes_nothing() {
+        let [a, b, c] = ids(3)[..] else {
+            unreachable!()
+        };
+        let tree = PaneNode::split(SplitAxis::Vertical, vec![leaf(a), leaf(b)]);
+        assert_eq!(
+            tree.splitting(c, SessionId::new(), SplitAxis::Horizontal),
+            tree
+        );
+    }
+
+    #[test]
+    fn splitting_a_misaligned_split_realigns_its_weights() {
+        let [a, b, c] = ids(3)[..] else {
+            unreachable!()
+        };
+        let tree = PaneNode::Split {
+            axis: SplitAxis::Vertical,
+            children: vec![leaf(a), leaf(b)],
+            weights: Vec::new(),
+        };
+        let PaneNode::Split { weights, .. } = tree.splitting(b, c, SplitAxis::Vertical) else {
+            panic!("not a split")
+        };
+        assert_eq!(weights, [1.0, 0.5, 0.5]);
+    }
+
+    #[test]
+    fn weights_stay_aligned_through_split_and_remove() {
+        let [a, b, c] = ids(3)[..] else {
+            unreachable!()
+        };
+        let tree =
+            leaf(a)
+                .splitting(a, b, SplitAxis::Horizontal)
+                .splitting(b, c, SplitAxis::Horizontal);
+        let PaneNode::Split { weights, .. } = &tree else {
+            panic!("not a split")
+        };
+        assert_eq!(weights, &[1.0, 0.5, 0.5]);
+
+        assert_eq!(
+            tree.removing(a),
+            Some(PaneNode::Split {
+                axis: SplitAxis::Horizontal,
+                children: vec![leaf(b), leaf(c)],
+                weights: vec![0.5, 0.5],
+            })
+        );
+    }
+
+    #[test]
+    fn weights_are_set_at_a_path_and_a_bad_path_or_count_changes_nothing() {
+        let [a, b, c] = ids(3)[..] else {
+            unreachable!()
+        };
+        let nested = PaneNode::split(SplitAxis::Horizontal, vec![leaf(b), leaf(c)]);
+        let tree = PaneNode::split(SplitAxis::Vertical, vec![leaf(a), nested]);
+
+        let updated = tree.setting_weights(&[3.0, 1.0], &[1]);
+        let PaneNode::Split { children, .. } = updated else {
+            panic!("shape changed")
+        };
+        let PaneNode::Split { weights, .. } = &children[1] else {
+            panic!("shape changed")
+        };
+        assert_eq!(weights, &[3.0, 1.0]);
+        assert_eq!(tree.setting_weights(&[1.0, 2.0, 3.0], &[]), tree);
+        assert_eq!(tree.setting_weights(&[2.0, 1.0], &[5]), tree);
+        assert_eq!(tree.setting_weights(&[2.0, 1.0], &[0]), tree, "a leaf");
+    }
+
+    #[test]
+    fn a_split_is_found_by_its_path_and_a_leaf_or_a_bad_path_is_none() {
+        let [a, b, c] = ids(3)[..] else {
+            unreachable!()
+        };
+        let nested = PaneNode::split(SplitAxis::Horizontal, vec![leaf(b), leaf(c)]);
+        let tree = PaneNode::split(SplitAxis::Vertical, vec![leaf(a), nested]);
+
+        assert_eq!(tree.split_at(&[]).map(|it| it.0), Some(SplitAxis::Vertical));
+        let (axis, children) = tree.split_at(&[1]).unwrap();
+        assert_eq!((axis, children.len()), (SplitAxis::Horizontal, 2));
+        assert!(tree.split_at(&[0]).is_none());
+        assert!(tree.split_at(&[2]).is_none());
+        assert!(leaf(a).split_at(&[]).is_none());
+    }
+
+    #[test]
+    fn a_closing_pane_hands_its_room_to_the_one_before_it_else_the_one_after() {
+        let [a, b, c] = ids(3)[..] else {
+            unreachable!()
+        };
+        let nested = PaneNode::split(SplitAxis::Vertical, vec![leaf(b), leaf(c)]);
+        let tree = PaneNode::split(SplitAxis::Horizontal, vec![leaf(a), nested]);
+
+        assert_eq!(tree.neighbour(c), Some(b));
+        assert_eq!(tree.neighbour(b), Some(c));
+        assert_eq!(tree.neighbour(a), Some(b), "the next child's first pane");
+        assert_eq!(leaf(a).neighbour(a), None);
+    }
+
+    #[test]
+    fn reading_order_runs_along_each_row_before_the_next() {
+        let [top_left, bottom_left, right] = ids(3)[..] else {
+            unreachable!()
+        };
+        let column = PaneNode::split(SplitAxis::Vertical, vec![leaf(top_left), leaf(bottom_left)]);
+        let tree = PaneNode::split(SplitAxis::Horizontal, vec![column, leaf(right)]);
+
+        assert_eq!(tree.session_ids(), [top_left, bottom_left, right]);
+        assert_eq!(
+            tree.session_ids_in_reading_order(),
+            [top_left, right, bottom_left]
+        );
     }
 
     #[test]

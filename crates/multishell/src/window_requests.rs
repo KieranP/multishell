@@ -33,6 +33,8 @@ use crate::worktrees::{
     self, CreationFailure, NewWorktree, RemovalFailure, RemovalOrder, WorktreeTabs,
 };
 
+mod pane_requests;
+
 /// What `info` names the one window by, as the Swift app named its main window.
 const MAIN_WINDOW_IDENTIFIER: &str = "main";
 const THEME_SETTING: &str = "themeID";
@@ -87,6 +89,25 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         ControlRequest::RenameWorktree { id, name } => rename_worktree(&id, name.as_deref(), cx),
         ControlRequest::SelectWorktree { id } => select_worktree(&id, cx),
         ControlRequest::SetWorktreeHidden { id, hidden } => set_worktree_hidden(&id, hidden, cx),
+        ControlRequest::SplitPane { order } => pane_requests::split_pane(&order, cx),
+        ControlRequest::SelectPane { id } => pane_requests::select_pane(id, cx),
+        ControlRequest::ClosePane { id, force: _ } => pane_requests::close_pane(id, cx),
+        ControlRequest::CloseTab { id, force: _ } => pane_requests::close_tab(id, cx),
+        ControlRequest::MoveTab {
+            id,
+            placement,
+            anchor,
+        } => pane_requests::move_tab(id, placement, anchor, cx),
+        ControlRequest::MoveTabToNewGroup { id } => pane_requests::move_tab_to_new_group(id, cx),
+        ControlRequest::MoveTabToWorktree { id, worktree } => {
+            pane_requests::move_tab_to_worktree(id, &worktree, cx)
+        }
+        ControlRequest::ResizeGroups { worktree, shares } => {
+            pane_requests::resize_groups(&worktree, &shares, cx)
+        }
+        ControlRequest::ResizeSplit { tab, path, shares } => {
+            pane_requests::resize_split(tab, &path, &shares, cx)
+        }
     };
     client.answer_window_request(ask, reply);
 }
@@ -224,13 +245,14 @@ fn screenshot(pane: Option<Uuid>, ask: WindowAsk, client: Client, cx: &mut App) 
     }
 }
 
-/// Shown only in the selected worktree's area; elsewhere it is off screen.
+/// Any worktree's area can say where a pane is.
 fn place_of_pane(workspace: &Workspace, pane: Uuid, cx: &App) -> PanePlace {
     workspace
         .tab_areas()
-        .map(|(_, area)| area.read(cx).place_of_pane(pane, cx))
-        .find(|place| *place != PanePlace::Nowhere)
-        .unwrap_or(PanePlace::Nowhere)
+        .next()
+        .map_or(PanePlace::Nowhere, |(_, area)| {
+            area.read(cx).place_of_pane(pane, cx)
+        })
 }
 
 /// A pane in a hidden tab, or one not yet drawn, has nothing to capture.
@@ -264,14 +286,14 @@ fn new_tab(order: &NewTabOrder, cx: &mut App) -> ControlReply {
         return no_window();
     };
     let command = order.command.clone();
-    let opened = handle.update(cx, |workspace, window, cx| {
-        let area = workspace.tab_area_of(&worktree, window, cx)?;
-        Some(area.update(cx, |area, cx| area.open_tab_running(command, window, cx)))
+    let opened = handle.update(cx, |workspace, _, cx| {
+        workspace.tab_area_of(&worktree, cx)?;
+        change(cx, |store| store.open_tab(&worktree, None, command)).flatten()
     });
     match opened {
-        Ok(Some((tab, pane))) => json_reply(&json!({
-            "pane": wire_uuid::text(pane),
-            "tab": wire_uuid::text(tab),
+        Ok(Some(tab)) => json_reply(&json!({
+            "pane": wire_uuid::text(tab.focused_session_id.uuid()),
+            "tab": wire_uuid::text(tab.id.uuid()),
         })),
         Ok(None) => ControlReply::refused(ControlRefusal::NoWorktree {
             id: order.worktree_id.clone(),
@@ -284,9 +306,7 @@ fn select_tab(id: Uuid, cx: &mut App) -> ControlReply {
     let Some(handle) = main_window(cx) else {
         return no_window();
     };
-    let shown = handle.update(cx, |workspace, window, cx| {
-        workspace.show_tab(id, window, cx)
-    });
+    let shown = handle.update(cx, |workspace, _, cx| workspace.show_tab(id, cx));
     match shown {
         Ok(true) => ControlReply::done(),
         Ok(false) => ControlReply::refused(ControlRefusal::NoTab { id }),
@@ -624,13 +644,8 @@ fn write_global_setting(key: &str, value: &str, cx: &mut App) -> ControlReply {
     cx.global_mut::<Appearance>().theme = theme;
     if let Some(handle) = main_window(cx) {
         let _closed = handle.update(cx, |workspace, _, cx| {
-            let areas: Vec<_> = workspace
-                .tab_areas()
-                .map(|(_, area)| area.clone())
-                .collect();
-            for area in areas {
-                area.update(cx, |area, cx| area.set_theme(theme, cx));
-            }
+            let panes = workspace.panes().clone();
+            panes.update(cx, |panes, cx| panes.set_theme(theme, cx));
         });
     }
     cx.refresh_windows();

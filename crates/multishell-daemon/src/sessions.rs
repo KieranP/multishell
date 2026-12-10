@@ -121,6 +121,9 @@ impl Sessions {
         launch: SessionLaunch,
         socket: Option<PathBuf>,
     ) -> Result<SessionId, RequestFailure> {
+        if let Some(running) = self.reopened(launch.pane) {
+            return Ok(running);
+        }
         let session = SessionId(self.next_session.fetch_add(1, Ordering::Relaxed));
         let (reply, opened) = oneshot::channel();
         self.messages
@@ -133,6 +136,19 @@ impl Sessions {
             .map_err(|_| RequestFailure::ShuttingDown)?;
         opened.await.map_err(|_| RequestFailure::ShuttingDown)??;
         Ok(session)
+    }
+
+    /// The pane's session where its program still runs, as after the app
+    /// relaunched; one that has ended is closed, so the pane starts afresh
+    /// and its reports reach the new one.
+    fn reopened(&self, pane: Uuid) -> Option<SessionId> {
+        let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+        let (session, registered) = registry.iter().find(|(_, it)| it.pane == pane)?;
+        if !registered.has_exited {
+            return Some(*session);
+        }
+        let _closed_already = registered.commands.send(SessionCommand::Close);
+        None
     }
 
     pub(crate) fn send(

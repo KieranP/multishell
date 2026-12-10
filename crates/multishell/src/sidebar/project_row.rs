@@ -24,6 +24,8 @@ const NEW_WORKTREE_GROUP: &str = "new-worktree";
 const ROW_GROUP: &str = "project-row";
 /// Where the missing badge's corner sits past the icon slot's, as Swift set it.
 const MISSING_BADGE_OFFSET: (f32, f32) = (3.0, 2.0);
+/// A missing or unreachable project's icon, in the sidebar and the header.
+pub(crate) const DIMMED_PROJECT_ICON_OPACITY: f32 = 0.45;
 
 /// How a project's row reads, apart from its name.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,7 +45,11 @@ pub(crate) fn project_row_look(
 ) -> ProjectRowLook {
     let is_dimmed = is_missing || !is_reachable;
     ProjectRowLook {
-        icon_opacity: if is_dimmed { 0.45 } else { 1.0 },
+        icon_opacity: if is_dimmed {
+            DIMMED_PROJECT_ICON_OPACITY
+        } else {
+            1.0
+        },
         name_opacity: if is_dimmed { 0.5 } else { 1.0 },
         shows_missing_badge: is_missing,
         chevron_turn: if is_expanded { 0.25 } else { 0.0 },
@@ -99,7 +105,13 @@ pub(crate) fn toggle_area(
                 .w(px(CHEVRON_COLUMN_WIDTH))
                 .child(chevron),
         )
-        .child(project_icon(look, theme, metrics))
+        .child(project_icon(
+            look.icon_opacity,
+            look.shows_missing_badge,
+            InterfaceSection::ProjectsPanel,
+            theme,
+            metrics,
+        ))
         .child(
             div()
                 .min_w_0()
@@ -129,16 +141,22 @@ pub(crate) fn toggle_area(
         })
 }
 
-/// The folder, tinted as an untinted project's is; a missing project's dimmed
-/// under a question mark on its corner.
-fn project_icon(look: ProjectRowLook, theme: &Theme, metrics: Metrics) -> AnyElement {
-    let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
+/// The folder, tinted as an untinted project's is in `section`; a missing
+/// project's under a question mark on its corner.
+pub(crate) fn project_icon(
+    opacity: f32,
+    shows_missing_badge: bool,
+    section: InterfaceSection,
+    theme: &Theme,
+    metrics: Metrics,
+) -> AnyElement {
+    let color = |key| theme.interface_color(key, section);
     let slot = px(metrics.project_icon_slot());
     let folder = svg()
         .path(Icon::Folder.path())
         .size(px(metrics.pane_glyph_size()))
         .text_color(color(InterfaceColorKey::TextSecondary))
-        .opacity(look.icon_opacity);
+        .opacity(opacity);
     let badge_side = CornerBadgeLayout::on_glyph(metrics.glyph(), 1.0).diameter;
     div()
         .relative()
@@ -148,7 +166,7 @@ fn project_icon(look: ProjectRowLook, theme: &Theme, metrics: Metrics) -> AnyEle
         .justify_center()
         .size(slot)
         .child(folder)
-        .when(look.shows_missing_badge, |icon| {
+        .when(shows_missing_badge, |icon| {
             icon.child(missing_badge(
                 badge_side,
                 color(InterfaceColorKey::TextSecondary),

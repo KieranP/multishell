@@ -1,0 +1,496 @@
+//! The changes to a worktree's tabs, panes and groups: opening, closing,
+//! splitting, focusing and moving them; see
+//! Docs/design/tabs-and-groups/groups-and-dragging.md.
+
+use std::collections::HashSet;
+use std::path::Path;
+
+use super::WorkspaceStore;
+use crate::model::session::TerminalSession;
+use crate::model::tabs::{GroupId, TabGroup, TabId, TabRef, TerminalTab};
+use crate::model::workspace::Workspace;
+use crate::shared::id::SessionId;
+use crate::shared::layout::{SplitAxis, TabPlacement, all_weights_usable, usable_weight};
+
+impl WorkspaceStore {
+    /// Opens a shell tab, or one running `command` through the shell, in the
+    /// group named, else the worktree's focused one, else a first group made
+    /// for it. It lands last in that strip, shown, its group focused.
+    pub fn open_tab(
+        &mut self,
+        worktree: &Path,
+        group: Option<GroupId>,
+        command: Option<Vec<String>>,
+    ) -> Option<TerminalTab> {
+        let session = new_session(&self.workspace, worktree, command)?;
+        let group = self.find_or_make_group(group, worktree)?;
+        let tab = TerminalTab::with_session(worktree.to_path_buf(), group, session.id);
+        self.workspace.sessions.push(session);
+        self.workspace.tabs.push(tab.clone());
+        self.show_new_tab(tab.id, group, worktree);
+        Some(tab)
+    }
+
+    /// A tab of any kind, its group settling on a neighbour.
+    pub fn close_tab(&mut self, id: TabId) {
+        let Some(tab) = self.workspace.tab_ref(id) else {
+            return;
+        };
+        let group = tab.group_id();
+        let vacated = self.slot_of(id);
+        let closing: HashSet<SessionId> = match tab {
+            TabRef::Terminal(tab) => tab.session_ids().into_iter().collect(),
+            TabRef::File(_) | TabRef::AllChanges(_) => HashSet::new(),
+        };
+        let workspace = &mut self.workspace;
+        workspace
+            .sessions
+            .retain(|session| !closing.contains(&session.id));
+        workspace.tabs.retain(|tab| tab.id != id);
+        workspace.file_tabs.retain(|tab| tab.id != id);
+        workspace.all_changes_tabs.retain(|tab| tab.id != id);
+        self.remove_from_order(id, group);
+        self.settle(group, vacated);
+    }
+
+    /// Closes one terminal. Its tab goes with its only pane; otherwise the
+    /// tree collapses around it, the focus passing to the pane that grows.
+    pub fn close_session(&mut self, id: SessionId) {
+        let Some(index) = self.tab_index_owning(id) else {
+            return;
+        };
+        let tab = &self.workspace.tabs[index];
+        let neighbour = tab.root.neighbour(id);
+        let Some(remaining) = tab.root.removing(id) else {
+            self.close_tab(tab.id);
+            return;
+        };
+        self.workspace.sessions.retain(|session| session.id != id);
+        let tab = &mut self.workspace.tabs[index];
+        if tab.focused_session_id == id {
+            tab.focused_session_id = neighbour.unwrap_or(remaining.session_ids()[0]);
+        }
+        tab.root = remaining;
+    }
+
+    /// Moves a tab of any kind beside `anchor`, possibly in another group of
+    /// the same worktree; `false` where either has gone, they are one, or they
+    /// sit in different worktrees.
+    pub fn move_tab(&mut self, id: TabId, placement: TabPlacement, anchor: TabId) -> bool {
+        let (Some(moving), Some(anchor_tab)) =
+            (self.workspace.tab_ref(id), self.workspace.tab_ref(anchor))
+        else {
+            return false;
+        };
+        if moving.worktree_id() != anchor_tab.worktree_id() || id == anchor {
+            return false;
+        }
+        let (moving_group, anchor_group) = (moving.group_id(), anchor_tab.group_id());
+        let (Some(moving_slot), Some(anchor_slot)) = (self.slot_of(id), self.slot_of(anchor))
+        else {
+            return false;
+        };
+        // Taking the tab out shifts the anchor down by one where it sat after it.
+        let landing = if moving_group == anchor_group && anchor_slot > moving_slot {
+            anchor_slot - 1
+        } else {
+            anchor_slot
+        };
+        let position = match placement {
+            TabPlacement::Before => landing,
+            TabPlacement::After => landing + 1,
+        };
+        self.relocate(id, anchor_group, Some(position));
+        true
+    }
+
+    /// A tab dropped on another group's strip past its tabs: it lands last
+    /// there. `false` where it is already in that group.
+    pub fn move_tab_to_end_of(&mut self, id: TabId, group: GroupId) -> bool {
+        let (Some(moving), Some(destination)) =
+            (self.workspace.tab_ref(id), self.workspace.group(group))
+        else {
+            return false;
+        };
+        if *moving.worktree_id() != destination.worktree_id || moving.group_id() == group {
+            return false;
+        }
+        self.relocate(id, group, None);
+        true
+    }
+
+    /// Moves a terminal tab, panes and all, last into another worktree's
+    /// focused group; a file or All changes tab never leaves its worktree.
+    pub fn move_tab_to_worktree(&mut self, id: TabId, worktree: &Path) -> bool {
+        let Some(tab) = self.workspace.tab(id) else {
+            return false;
+        };
+        let Some(destination) = self.workspace.worktree(worktree) else {
+            return false;
+        };
+        // A shell runs on the host it started on, so it cannot follow its tab.
+        let is_same_host =
+            self.workspace.host_of(&tab.worktree_id) == self.workspace.host_of(worktree);
+        if tab.worktree_id == worktree || !is_same_host {
+            return false;
+        }
+        let folder = destination.folder().to_path_buf();
+        let moving: HashSet<SessionId> = tab.session_ids().into_iter().collect();
+        let Some(group) = self.find_or_make_group(None, worktree) else {
+            return false;
+        };
+        self.relocate(id, group, None);
+        for session in &mut self.workspace.sessions {
+            if moving.contains(&session.id) {
+                session.worktree_id = worktree.to_path_buf();
+                // The next launch starts its shells there, not in the checkout it left.
+                session.working_directory.clone_from(&folder);
+                // Its run serves the worktree it left, on that worktree's port.
+                session.action_name = None;
+            }
+        }
+        // The moved tab is turned to on landing, as design/tabs-and-groups says.
+        self.workspace.selected_worktree_id = Some(worktree.to_path_buf());
+        true
+    }
+
+    /// Moves a tab of any kind into a group of its own beside `neighbour`,
+    /// which gives up half its width; `None` where nothing moved, as for a
+    /// group's only tab landing beside its own group.
+    pub fn move_tab_to_new_group(
+        &mut self,
+        id: TabId,
+        placement: TabPlacement,
+        neighbour: GroupId,
+    ) -> Option<GroupId> {
+        let moving = self.workspace.tab_ref(id)?;
+        let source = moving.group_id();
+        let worktree = moving.worktree_id().clone();
+        let index = self.group_index(neighbour)?;
+        if self.workspace.tab_groups[index].worktree_id != worktree
+            || (source == neighbour && self.workspace.tabs_in_group(neighbour).len() < 2)
+        {
+            return None;
+        }
+        let vacated = self.slot_of(id);
+        let share = usable_weight(self.workspace.tab_groups[index].weight / 2.0);
+        self.workspace.tab_groups[index].weight = share;
+        let mut group = TabGroup::new(worktree.clone());
+        group.weight = share;
+        group.shown_tab_id = Some(id);
+        group.tab_order = vec![id];
+        let made = group.id;
+        // Beside the neighbour in the flat list, which is what puts it beside it on screen.
+        let at = match placement {
+            TabPlacement::Before => index,
+            TabPlacement::After => index + 1,
+        };
+        self.workspace.tab_groups.insert(at, group);
+        self.remove_from_order(id, source);
+        self.retag(id, made, &worktree);
+        self.settle(source, vacated);
+        self.workspace
+            .focused_group_by_worktree
+            .insert(worktree, made);
+        Some(made)
+    }
+
+    /// Written back as the divider between two groups is dragged. A count
+    /// that does not line up, or a share nothing can be laid out in, is refused.
+    pub fn set_group_weights(&mut self, weights: &[f64], worktree: &Path) {
+        let count = self.workspace.groups_in(worktree).count();
+        if weights.len() != count || !all_weights_usable(weights) {
+            return;
+        }
+        let groups = self
+            .workspace
+            .tab_groups
+            .iter_mut()
+            .filter(|group| group.worktree_id == worktree);
+        for (group, weight) in groups.zip(weights) {
+            group.weight = *weight;
+        }
+    }
+
+    /// The weights of the split at `path` down the tab's pane tree, refused
+    /// as `set_group_weights` refuses them.
+    pub fn set_split_weights(&mut self, weights: &[f64], path: &[usize], tab: TabId) {
+        if !all_weights_usable(weights) {
+            return;
+        }
+        if let Some(tab) = self.workspace.tabs.iter_mut().find(|it| it.id == tab) {
+            tab.root = tab.root.setting_weights(weights, path);
+        }
+    }
+
+    /// Which group the worktree's keystrokes go to; `false` where it already was.
+    pub fn focus_group(&mut self, id: GroupId) -> bool {
+        let Some(group) = self.workspace.group(id) else {
+            return false;
+        };
+        let worktree = group.worktree_id.clone();
+        if self.workspace.focused_group_by_worktree.get(&worktree) == Some(&id) {
+            return false;
+        }
+        self.workspace
+            .focused_group_by_worktree
+            .insert(worktree, id);
+        true
+    }
+
+    /// Shows a tab of any kind in its own group and hands that group the
+    /// focus; `false` where nothing changed.
+    pub fn activate_tab(&mut self, id: TabId) -> bool {
+        let Some(tab) = self.workspace.tab_ref(id) else {
+            return false;
+        };
+        let group = tab.group_id();
+        let shown = self.set_shown_tab(id, group);
+        self.focus_group(group) || shown
+    }
+
+    /// A click in a pane: it takes its tab's focus, and its tab and group
+    /// take it with it. `false` where all three had it already, so a focus
+    /// reported on every showing saves nothing.
+    pub fn focus_session(&mut self, id: SessionId) -> bool {
+        let Some(index) = self.tab_index_owning(id) else {
+            return false;
+        };
+        let tab = &mut self.workspace.tabs[index];
+        let moved = tab.focused_session_id != id;
+        tab.focused_session_id = id;
+        let tab = tab.id;
+        self.activate_tab(tab) || moved
+    }
+
+    /// Splits the tab's focused pane, the new pane taking the focus.
+    /// The keyboard follows the new pane, into the tab's group where another
+    /// group had it.
+    pub fn split_focused_pane(&mut self, tab: TabId, axis: SplitAxis) -> Option<SessionId> {
+        let tab = self.workspace.tab(tab)?;
+        let (focused, group) = (tab.focused_session_id, tab.group_id);
+        let added = self.split_pane(focused, axis, None, true)?;
+        self.focus_group(group);
+        Some(added)
+    }
+
+    /// Splits a pane for a shell, or `command` run through one; the new pane
+    /// takes its tab's focus where `takes_focus`.
+    pub fn split_pane(
+        &mut self,
+        id: SessionId,
+        axis: SplitAxis,
+        command: Option<Vec<String>>,
+        takes_focus: bool,
+    ) -> Option<SessionId> {
+        let index = self.tab_index_owning(id)?;
+        let worktree = self.workspace.tabs[index].worktree_id.clone();
+        let session = new_session(&self.workspace, &worktree, command)?;
+        let added = session.id;
+        self.workspace.sessions.push(session);
+        let tab = &mut self.workspace.tabs[index];
+        tab.root = tab.root.splitting(id, added, axis);
+        if takes_focus {
+            tab.focused_session_id = added;
+        }
+        Some(added)
+    }
+
+    /// Blank clears the name, so the shell's title takes over again.
+    pub fn set_custom_title(&mut self, id: TabId, title: Option<&str>) {
+        let trimmed = title.map(str::trim).filter(|it| !it.is_empty());
+        if let Some(tab) = self.workspace.tabs.iter_mut().find(|tab| tab.id == id) {
+            tab.custom_title = trimmed.map(str::to_owned);
+        }
+    }
+
+    fn tab_index_owning(&self, session: SessionId) -> Option<usize> {
+        self.workspace
+            .tabs
+            .iter()
+            .position(|tab| tab.root.contains(session))
+    }
+
+    fn group_index(&self, id: GroupId) -> Option<usize> {
+        self.workspace.tab_groups.iter().position(|it| it.id == id)
+    }
+
+    /// The group named, where it is the worktree's, else its focused one,
+    /// else a first group made for it.
+    fn find_or_make_group(&mut self, id: Option<GroupId>, worktree: &Path) -> Option<GroupId> {
+        self.workspace.worktree(worktree)?;
+        if let Some(id) = id {
+            let group = self.workspace.group(id)?;
+            return (group.worktree_id == worktree).then_some(id);
+        }
+        if let Some(focused) = self.workspace.focused_group(worktree) {
+            return Some(focused.id);
+        }
+        let group = TabGroup::new(worktree.to_path_buf());
+        let id = group.id;
+        self.workspace.tab_groups.push(group);
+        self.workspace
+            .focused_group_by_worktree
+            .insert(worktree.to_path_buf(), id);
+        Some(id)
+    }
+
+    fn show_new_tab(&mut self, id: TabId, group: GroupId, worktree: &Path) {
+        self.place(id, group, None);
+        self.set_shown_tab(id, group);
+        self.workspace
+            .focused_group_by_worktree
+            .insert(worktree.to_path_buf(), group);
+    }
+
+    fn set_shown_tab(&mut self, id: TabId, group: GroupId) -> bool {
+        let Some(index) = self.group_index(group) else {
+            return false;
+        };
+        let group = &mut self.workspace.tab_groups[index];
+        if group.shown_tab_id == Some(id) {
+            return false;
+        }
+        group.shown_tab_id = Some(id);
+        true
+    }
+
+    /// What the three moves share: the tab retagged for `group` and put back
+    /// at `position`, else last; a tab leaving its group settles it and shows.
+    fn relocate(&mut self, id: TabId, group: GroupId, position: Option<usize>) {
+        let (Some(moving), Some(destination)) =
+            (self.workspace.tab_ref(id), self.workspace.group(group))
+        else {
+            return;
+        };
+        let source = moving.group_id();
+        let worktree = destination.worktree_id.clone();
+        let vacated = self.slot_of(id);
+        self.remove_from_order(id, source);
+        self.retag(id, group, &worktree);
+        self.place(id, group, position);
+        if source == group {
+            return;
+        }
+        self.settle(source, vacated);
+        self.activate_tab(id);
+    }
+
+    /// A file or All changes tab keeps its worktree, the only moves offered
+    /// it staying inside.
+    fn retag(&mut self, id: TabId, group: GroupId, worktree: &Path) {
+        let workspace = &mut self.workspace;
+        if let Some(tab) = workspace.tabs.iter_mut().find(|tab| tab.id == id) {
+            tab.worktree_id = worktree.to_path_buf();
+            tab.group_id = group;
+        } else if let Some(tab) = workspace.file_tabs.iter_mut().find(|tab| tab.id == id) {
+            tab.group_id = group;
+        } else if let Some(tab) = workspace.all_changes_tabs.iter_mut().find(|t| t.id == id) {
+            tab.group_id = group;
+        }
+    }
+
+    /// Into its group's order at `position`, else last, keeping
+    /// `Workspace::tabs` in step for an older build.
+    fn place(&mut self, id: TabId, group: GroupId, position: Option<usize>) {
+        let Some(index) = self.group_index(group) else {
+            return;
+        };
+        let order = &mut self.workspace.tab_groups[index].tab_order;
+        let at = position.unwrap_or(order.len()).min(order.len());
+        order.insert(at, id);
+        self.workspace.align_tabs_to_group_order();
+    }
+
+    fn remove_from_order(&mut self, id: TabId, group: GroupId) {
+        if let Some(index) = self.group_index(group) {
+            self.workspace.tab_groups[index]
+                .tab_order
+                .retain(|it| *it != id);
+        }
+    }
+
+    /// Where in its group a tab sits, read before it is taken out, so
+    /// `settle` knows which tab slid into its place.
+    fn slot_of(&self, id: TabId) -> Option<usize> {
+        let tab = self.workspace.tab_ref(id)?;
+        let group = self.workspace.group(tab.group_id())?;
+        group.tab_order.iter().position(|it| *it == id)
+    }
+
+    /// A group after a tab left it: another tab shown, or the group gone.
+    fn settle(&mut self, group: GroupId, vacated: Option<usize>) {
+        let Some(index) = self.group_index(group) else {
+            return;
+        };
+        let remaining: Vec<TabId> = self
+            .workspace
+            .tabs_in_group(group)
+            .iter()
+            .map(TabRef::id)
+            .collect();
+        if remaining.is_empty() {
+            self.remove_emptied_group(index);
+            return;
+        }
+        let group = &mut self.workspace.tab_groups[index];
+        if group.shown_tab_id.is_some_and(|it| remaining.contains(&it)) {
+            return;
+        }
+        // The tab that slid into the vacated place, which is the one to its
+        // right; the last where the tab that left was itself last.
+        let last = remaining.len() - 1;
+        group.shown_tab_id = Some(remaining[vacated.unwrap_or(last).min(last)]);
+    }
+
+    /// The focus, where it was this group's, passes to the group that slid
+    /// into its place, as a strip's shown tab does.
+    fn remove_emptied_group(&mut self, index: usize) {
+        let removed = self.workspace.tab_groups.remove(index);
+        let worktree = removed.worktree_id;
+        let slot = self.workspace.tab_groups[..index]
+            .iter()
+            .filter(|group| group.worktree_id == worktree)
+            .count();
+        if self.workspace.focused_group_by_worktree.get(&worktree) != Some(&removed.id) {
+            return;
+        }
+        let survivors: Vec<GroupId> = self
+            .workspace
+            .groups_in(&worktree)
+            .map(|group| group.id)
+            .collect();
+        match survivors.get(slot.min(survivors.len().saturating_sub(1))) {
+            Some(next) => {
+                self.workspace
+                    .focused_group_by_worktree
+                    .insert(worktree, *next);
+            }
+            None => {
+                self.workspace.focused_group_by_worktree.remove(&worktree);
+            }
+        }
+    }
+}
+
+/// A session starting in the worktree's folder, titled by its command's
+/// program; a plain shell's title is saved empty and put in words when drawn.
+fn new_session(
+    workspace: &Workspace,
+    worktree: &Path,
+    command: Option<Vec<String>>,
+) -> Option<TerminalSession> {
+    let found = workspace.worktree(worktree)?;
+    let title = command
+        .as_ref()
+        .and_then(|command| command.first())
+        .map(|program| program.rsplit('/').next().unwrap_or(program).to_owned())
+        .unwrap_or_default();
+    let mut session =
+        TerminalSession::new(worktree.to_path_buf(), found.folder().to_path_buf(), title);
+    session.command = command;
+    Some(session)
+}
+
+#[cfg(test)]
+mod tests;

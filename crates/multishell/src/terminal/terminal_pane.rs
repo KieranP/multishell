@@ -36,10 +36,12 @@ const KEY_CONTEXT: &str = "Terminal";
 const SHELL_FEATURES_VARIABLE: &str = "GHOSTTY_SHELL_FEATURES";
 
 pub(crate) enum TerminalPaneEvent {
-    /// The program ended; Swift closes the tab then, and so does this.
+    /// The program ended; Swift closes the pane then, and so does this.
     Exited,
     /// Its title, directory or state moved.
     Changed,
+    /// It took the keyboard, from a click or a shortcut.
+    Focused,
 }
 
 pub(crate) struct TerminalPane {
@@ -96,7 +98,10 @@ impl TerminalPane {
         );
         let focus_handle = cx.focus_handle();
         let seen_changes = [
-            cx.on_focus_in(&focus_handle, window, Self::update_seen),
+            cx.on_focus_in(&focus_handle, window, |pane, window, cx| {
+                pane.update_seen(window, cx);
+                cx.emit(TerminalPaneEvent::Focused);
+            }),
             cx.on_focus_out(&focus_handle, window, |pane, _, window, cx| {
                 pane.update_seen(window, cx);
             }),
@@ -122,10 +127,6 @@ impl TerminalPane {
             is_seen: false,
             _seen_changes: seen_changes,
         }
-    }
-
-    pub(crate) fn id(&self) -> Uuid {
-        self.id
     }
 
     /// Where it was last laid out in the window; `None` before it has drawn.

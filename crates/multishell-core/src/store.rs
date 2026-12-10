@@ -5,6 +5,7 @@
 mod broken_file_backup;
 mod save_order;
 mod state_file;
+mod tabs;
 mod worktrees;
 
 use std::collections::BTreeSet;

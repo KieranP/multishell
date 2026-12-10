@@ -7,11 +7,13 @@ mod hooks;
 mod new_worktree_sheet;
 mod removal;
 mod removal_dialog;
+mod selection;
 mod sort;
 mod stage_view;
 mod stages;
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use gpui::{App, Task};
 use multishell_core::model::project::ProjectId;
@@ -33,10 +35,11 @@ pub(crate) use creation::{CreationFailure, NewWorktree, create_worktree};
 pub(crate) use new_worktree_sheet::{NewWorktreeSheet, NewWorktreeSheetEvent};
 pub(crate) use removal::{RemovalFailure, RemovalOrder, remove_worktree};
 pub(crate) use removal_dialog::ask_to_remove;
+pub(crate) use selection::SettledSelection;
 pub(crate) use sort::is_trunk;
 pub(crate) use stage_view::stage_view;
 pub(crate) use stages::{
-    WorktreeStage, pending_creations, show_creation, shown_creation, stage_of,
+    WorktreeStage, WorktreeStages, pending_creations, show_creation, shown_creation, stage_of,
 };
 
 const WORKTREE_ID_VARIABLE: &str = "MULTISHELL_WORKTREE_ID";
@@ -205,12 +208,31 @@ pub(crate) fn worktree_with_control_id<'a>(
         .find(|it| control_id::worktree(&it.id().display().to_string()) == id)
 }
 
-/// What the helper reads of one worktree's tabs.
+/// What the helper and the sidebar read of one worktree's tabs: `worktrees
+/// list` counts tabs of every kind, the sidebar's badge counts panes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct WorktreeTabs {
-    pub(crate) count: usize,
+    pub(crate) tab_count: usize,
+    pub(crate) terminal_count: usize,
     pub(crate) state: Option<SessionState>,
     pub(crate) is_in_view: bool,
+}
+
+/// What a worktree's tabs come to, `state` being its panes' most urgent.
+pub(crate) fn tabs_of(
+    workspace: &SavedWorkspace,
+    worktree: &Path,
+    state: Option<SessionState>,
+) -> WorktreeTabs {
+    WorktreeTabs {
+        tab_count: workspace
+            .groups_in(worktree)
+            .map(|group| workspace.tabs_in_group(group.id).len())
+            .sum(),
+        terminal_count: workspace.sessions_in(worktree).count(),
+        state,
+        is_in_view: workspace.selected_worktree_id.as_deref() == Some(worktree),
+    }
 }
 
 /// One line of `worktrees list`, as the Swift app printed it.
@@ -229,7 +251,7 @@ pub(crate) fn worktree_entry(
         "isPrimary": worktree.is_primary,
         "isInView": tabs.is_in_view,
         "isBusy": is_busy,
-        "tabCount": tabs.count,
+        "tabCount": tabs.tab_count,
     });
     if let Some(branch) = &worktree.branch {
         entry["branch"] = json!(branch);
@@ -316,6 +338,9 @@ mod tests {
     use std::path::Path;
 
     use multishell_core::model::project::Project;
+    use multishell_core::model::session::TerminalSession;
+    use multishell_core::model::tabs::{PaneNode, TabGroup, TerminalTab};
+    use multishell_core::shared::layout::SplitAxis;
     use multishell_daemon::control::pretty_json;
 
     use super::*;
@@ -332,7 +357,8 @@ mod tests {
             .custom_worktree_names
             .insert(worktree.id().clone(), "Login".to_owned());
         let tabs = WorktreeTabs {
-            count: 2,
+            tab_count: 2,
+            terminal_count: 3,
             state: Some(SessionState::Waiting),
             is_in_view: true,
         };
@@ -354,6 +380,40 @@ mod tests {
         );
         assert_eq!(on_branch["branch"], "feat");
         assert!(on_branch.get("state").is_none());
+    }
+
+    #[test]
+    fn a_split_tab_is_one_tab_to_the_helper() {
+        let project = Project::new(Path::new("/code/widgets"));
+        let worktree = Worktree::new(project.folder(), project.id().clone(), "a".to_owned());
+        let id = worktree.id().clone();
+        let sessions = [1, 2].map(|_| TerminalSession::new(id.clone(), id.clone(), String::new()));
+        let mut group = TabGroup::new(id.clone());
+        let root = PaneNode::Split {
+            axis: SplitAxis::Horizontal,
+            children: sessions
+                .iter()
+                .map(|it| PaneNode::Terminal(it.id))
+                .collect(),
+            weights: vec![1.0, 1.0],
+        };
+        let tab = TerminalTab::new(id.clone(), group.id, root, sessions[0].id);
+        group.tab_order.push(tab.id);
+        let workspace = SavedWorkspace {
+            projects: vec![project],
+            worktrees: vec![worktree.clone()],
+            sessions: sessions.to_vec(),
+            tabs: vec![tab],
+            tab_groups: vec![group],
+            ..SavedWorkspace::default()
+        };
+
+        let tabs = tabs_of(&workspace, &id, None);
+
+        assert_eq!(
+            worktree_entry(&workspace, &worktree, tabs, false)["tabCount"],
+            1
+        );
     }
 
     #[test]

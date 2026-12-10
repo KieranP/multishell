@@ -10,9 +10,11 @@ mod session_report;
 pub mod wire_uuid;
 
 pub use multishell_core::shared::json::pretty_text as pretty_json;
+/// What a split, a move or a resize request names, and checks, as the helper does.
+pub use multishell_core::shared::layout::{SplitAxis, TabPlacement, all_weights_usable};
 pub use reply::{ControlRefusal, ControlReply};
 pub use request::{
     CONTROL_PROTOCOL_VERSION, ControlRequest, NewTabOrder, NewWorktreeOrder, ProjectReference,
-    WorktreeRemovalOrder,
+    SplitPaneOrder, WorktreeRemovalOrder,
 };
 pub use session_report::{REPORT_PROTOCOL_VERSION, ReportedState, SessionStateReport};

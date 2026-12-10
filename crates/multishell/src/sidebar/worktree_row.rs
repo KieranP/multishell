@@ -8,12 +8,13 @@ use multishell_daemon::{SessionState, WorktreeStatus};
 
 use crate::components::state_dot::{StateDotKind, state_dot};
 use crate::git_state::{GitBadge, GitBadgeForm, GitBadgePart, RowBadgeFit};
-use crate::icons::{Icon, TERMINAL_ASPECT_RATIO};
+use crate::icons::{Icon, SPLIT_ASPECT_RATIO, TERMINAL_ASPECT_RATIO};
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_GLYPH_GAP, SIDEBAR_ROW_SIDE_INSET,
 };
 use crate::tabs::{PaneRow, dot_color_key, dot_kind};
 use crate::terminal::MONOSPACED_FAMILY;
+use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 
 /// Swift's StateDot on a sidebar row.
@@ -27,16 +28,6 @@ const BADGE_PART_GAP: f32 = 4.0;
 const NAME_KEPT_SAMPLE: &str = "abc…";
 /// Stands in for the part of a branch name before its last slash.
 const ELIDED_PREFIX: &str = "…/";
-
-/// The face a measured line is drawn in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TextFace {
-    Interface(FontWeight),
-    Monospaced,
-}
-
-/// Measures one line of text: its text, face and size.
-pub(crate) type TextWidth<'a> = &'a dyn Fn(&str, TextFace, f32) -> f32;
 
 /// How much of a branch name a row draws, widest first.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -382,7 +373,11 @@ fn worktree_dot(dot: WorktreeDot, theme: &Theme, idle: Hsla) -> AnyElement {
     }
 }
 
-/// A tab under the selected worktree; the shown one in the text colour.
+/// A pane under the selected worktree, numbered where its tab is split; the
+/// one the keyboard is in drawn in the text colour.
+/// Between a pane row's split glyph and its number.
+const PANE_NUMBER_GAP: f32 = 2.0;
+
 pub(crate) fn pane_row(
     id: impl Into<gpui::ElementId>,
     row: &PaneRow,
@@ -390,7 +385,7 @@ pub(crate) fn pane_row(
     metrics: Metrics,
 ) -> Stateful<Div> {
     let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
-    let text = if row.is_shown {
+    let text = if row.is_focused {
         color(InterfaceColorKey::Text)
     } else {
         color(InterfaceColorKey::TextSecondary)
@@ -415,12 +410,35 @@ pub(crate) fn pane_row(
                 .h(px(glyph_height))
                 .text_color(text),
         )
+        .when_some(row.number, |pane, number| {
+            let badge = color(InterfaceColorKey::TextTertiary);
+            pane.child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(PANE_NUMBER_GAP))
+                    .text_size(px(metrics.small()))
+                    .text_color(badge)
+                    .child(
+                        svg()
+                            .path(Icon::SplitRight.path())
+                            .w(px(metrics.small() * SPLIT_ASPECT_RATIO))
+                            .h(px(metrics.small()))
+                            .text_color(badge),
+                    )
+                    .child(SharedString::from(number.to_string())),
+            )
+        })
         .child(
             div()
                 .min_w_0()
                 .truncate()
                 .text_size(px(metrics.secondary()))
-                .when(row.is_shown, |title| title.font_weight(FontWeight::MEDIUM))
+                .when(row.is_focused, |title| {
+                    title.font_weight(FontWeight::MEDIUM)
+                })
                 .text_color(text)
                 .child(SharedString::from(row.title.clone())),
         )

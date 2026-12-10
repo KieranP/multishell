@@ -5,7 +5,6 @@ use std::path::Path;
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::worktree_tabs::Tab;
 use crate::words::t;
 
 /// Claude Code's `✳` and Gemini CLI 0.66's `✋ ⏲ ◇ ✦`, matched by first scalar
@@ -28,12 +27,12 @@ pub(crate) struct TitlePlace<'a> {
 /// The user's name, else the program's title, else the program's directory,
 /// as a terminal titles an untitled pane; a tab with none of them is a shell.
 pub(super) fn shown_title(
-    tab: &Tab,
+    custom_title: Option<&str>,
     reported_title: Option<&str>,
     directory: Option<&Path>,
     place: Option<TitlePlace<'_>>,
 ) -> String {
-    if let Some(custom) = tab.custom_title() {
+    if let Some(custom) = custom_title {
         return custom.to_owned();
     }
     if let Some(reported) = reported_title {
@@ -115,7 +114,6 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::tabs::worktree_tabs::WorktreeTabs;
 
     const WORKTREE: &str = "/Users/me/Work/acme-worktrees/feat-auth";
     const PLACE: TitlePlace<'static> = TitlePlace {
@@ -234,15 +232,13 @@ mod tests {
 
     #[test]
     fn the_users_name_wins_then_the_programs_title_then_its_directory_then_shell() {
-        let mut tabs = WorktreeTabs::default();
-        let id = tabs.open_tab();
-        let tab = tabs.tab(id).unwrap().clone();
         let directory = Some(Path::new("/srv/app"));
-        assert_eq!(shown_title(&tab, Some("✳ make"), directory, None), "make");
-        assert_eq!(shown_title(&tab, None, directory, None), "/srv/app");
-        assert_eq!(shown_title(&tab, None, None, None), t!("tab-shell"));
-        tabs.set_custom_title(id, "Mine");
-        let named = tabs.tab(id).unwrap();
-        assert_eq!(shown_title(named, Some("make"), directory, None), "Mine");
+        assert_eq!(shown_title(None, Some("✳ make"), directory, None), "make");
+        assert_eq!(shown_title(None, None, directory, None), "/srv/app");
+        assert_eq!(shown_title(None, None, None, None), t!("tab-shell"));
+        assert_eq!(
+            shown_title(Some("Mine"), Some("make"), directory, None),
+            "Mine"
+        );
     }
 }

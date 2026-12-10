@@ -5,6 +5,7 @@ use crate::model::project::Project;
 use crate::model::session::TerminalSession;
 use crate::model::tabs::{GroupId, TabGroup, TabId, TabRef, TerminalTab};
 use crate::model::worktree::Worktree;
+use crate::shared::cycle_direction::{CycleDirection, neighbour};
 use crate::shared::id::SessionId;
 
 impl Workspace {
@@ -14,6 +15,14 @@ impl Workspace {
 
     pub fn worktree(&self, id: &Path) -> Option<&Worktree> {
         self.worktrees.iter().find(|worktree| worktree.id() == id)
+    }
+
+    /// The host a worktree's project runs on: `Some(None)` for this machine,
+    /// `None` where no such worktree or project is saved.
+    pub fn host_of(&self, worktree: &Path) -> Option<Option<&str>> {
+        let worktree = self.worktree(worktree)?;
+        let project = self.project(&worktree.project_id)?;
+        Some(project.host.as_deref())
     }
 
     pub fn worktrees_of<'a>(&'a self, project: &'a Path) -> impl Iterator<Item = &'a Worktree> {
@@ -89,5 +98,53 @@ impl Workspace {
         self.focused_group(worktree)
             .and_then(|group| group.shown_tab_id)
             .and_then(|id| self.tab(id))
+    }
+
+    /// The terminal tab one of whose panes `session` is.
+    pub fn tab_owning(&self, session: SessionId) -> Option<&TerminalTab> {
+        self.tabs.iter().find(|tab| tab.root.contains(session))
+    }
+
+    /// A worktree's terminal tabs, in the order an older build reads them.
+    pub fn tabs_in<'a>(&'a self, worktree: &'a Path) -> impl Iterator<Item = &'a TerminalTab> {
+        self.tabs
+            .iter()
+            .filter(move |tab| tab.worktree_id == worktree)
+    }
+
+    pub fn sessions_in<'a>(
+        &'a self,
+        worktree: &'a Path,
+    ) -> impl Iterator<Item = &'a TerminalSession> {
+        self.sessions
+            .iter()
+            .filter(move |session| session.worktree_id == worktree)
+    }
+
+    /// The tab a group shows, of any kind.
+    pub fn shown_tab_ref(&self, group: &TabGroup) -> Option<TabRef<'_>> {
+        group
+            .shown_tab_id
+            .and_then(|id| self.tab_ref(id))
+            .filter(|tab| tab.group_id() == group.id)
+    }
+
+    /// Every group's shown tab: what "the user can see this" means.
+    pub fn shown_tabs<'a>(&'a self, worktree: &'a Path) -> Vec<TabRef<'a>> {
+        self.groups_in(worktree)
+            .filter_map(|group| self.shown_tab_ref(group))
+            .collect()
+    }
+
+    /// The group both tabs sit in, `None` where they sit apart.
+    pub fn shared_group(&self, a: TabId, b: TabId) -> Option<GroupId> {
+        let group = self.tab_ref(a)?.group_id();
+        (self.tab_ref(b)?.group_id() == group).then_some(group)
+    }
+
+    /// The tab one place along its group's strip, wrapping at either end.
+    pub fn neighbour_of_tab(&self, id: TabId, direction: CycleDirection) -> Option<TabRef<'_>> {
+        let strip = self.tabs_in_group(self.tab_ref(id)?.group_id());
+        neighbour(&strip, direction, |tab| tab.id() == id).copied()
     }
 }

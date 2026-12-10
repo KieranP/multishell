@@ -59,3 +59,19 @@ pub(crate) fn change<R>(cx: &mut App, change: impl FnOnce(&mut WorkspaceStore) -
     cx.refresh_windows();
     Some(changed)
 }
+
+/// As `change`, saving only where `change` says it changed something, for
+/// what a pointer asks on every move or a focus reports on every click.
+pub(crate) fn change_if_changed(
+    cx: &mut App,
+    change_store: impl FnOnce(&mut WorkspaceStore) -> bool,
+) -> bool {
+    if !cx.has_global::<WorkspaceState>() {
+        return false;
+    }
+    let changed = change_store(&mut cx.global_mut::<WorkspaceState>().store);
+    if changed {
+        change(cx, |_| ());
+    }
+    changed
+}

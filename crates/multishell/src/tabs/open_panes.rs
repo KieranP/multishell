@@ -1,0 +1,118 @@
+//! Every terminal the window has open, one per saved session, whichever tab
+//! or worktree holds it, so a pane moved between them keeps its shell.
+
+use std::collections::{HashMap, HashSet};
+
+use gpui::{App, AppContext, Context, Entity, Subscription, Window};
+use multishell_core::model::workspace::Workspace as SavedWorkspace;
+use multishell_core::model::worktree::WorktreeId;
+use multishell_core::shared::id::SessionId;
+use multishell_daemon::SessionSummary;
+
+use crate::terminal::{ShellHome, TerminalPane, TerminalPaneEvent};
+use crate::theme::Theme;
+use crate::workspace_state::{change, change_if_changed};
+use crate::worktrees;
+
+#[derive(Default)]
+pub(crate) struct OpenPanes {
+    panes: HashMap<SessionId, OpenPane>,
+}
+
+/// A session's pane to open: where its shell starts and what it runs.
+pub(crate) struct PaneLaunch {
+    id: SessionId,
+    home: ShellHome,
+    command: Option<Vec<String>>,
+}
+
+/// Dropping it closes the session.
+struct OpenPane {
+    pane: Entity<TerminalPane>,
+    _events: Subscription,
+}
+
+impl OpenPanes {
+    pub(crate) fn pane(&self, id: SessionId) -> Option<&Entity<TerminalPane>> {
+        self.panes.get(&id).map(|open| &open.pane)
+    }
+
+    /// What the pane's shell last said of itself; nothing before it has started.
+    pub(crate) fn summary<'a>(&'a self, id: SessionId, cx: &'a App) -> Option<&'a SessionSummary> {
+        Some(self.pane(id)?.read(cx).summary())
+    }
+
+    /// What `reconcile` needs: the sessions saved, and a launch for each of
+    /// `warm`'s worktrees that has no pane yet; `None` where nothing changes.
+    pub(crate) fn wanted(
+        &self,
+        workspace: &SavedWorkspace,
+        warm: &HashSet<&WorktreeId>,
+    ) -> Option<(HashSet<SessionId>, Vec<PaneLaunch>)> {
+        let saved: HashSet<SessionId> = workspace.sessions.iter().map(|it| it.id).collect();
+        let launches = workspace
+            .sessions
+            .iter()
+            .filter(|session| {
+                !self.panes.contains_key(&session.id) && warm.contains(&session.worktree_id)
+            })
+            .filter_map(|session| {
+                let worktree = workspace.worktree(&session.worktree_id)?;
+                let mut home = worktrees::shell_home(workspace, worktree);
+                if !session.working_directory.as_os_str().is_empty() {
+                    home.directory.clone_from(&session.working_directory);
+                }
+                Some(PaneLaunch {
+                    id: session.id,
+                    home,
+                    command: session.command.clone(),
+                })
+            })
+            .collect::<Vec<_>>();
+        let has_gone = self.panes.keys().any(|id| !saved.contains(id));
+        (has_gone || !launches.is_empty()).then_some((saved, launches))
+    }
+
+    /// Opens a pane for each launch, which starts its shell once drawn, and
+    /// drops each pane whose session the store no longer has.
+    pub(crate) fn reconcile(
+        &mut self,
+        saved: &HashSet<SessionId>,
+        launches: Vec<PaneLaunch>,
+        window: &mut Window,
+        cx: &mut Context<OpenPanes>,
+    ) {
+        let before = self.panes.len();
+        self.panes.retain(|id, _| saved.contains(id));
+        let changed = self.panes.len() != before || !launches.is_empty();
+        for PaneLaunch { id, home, command } in launches {
+            let pane = cx.new(|cx| TerminalPane::new(id.uuid(), home, command, window, cx));
+            let events = cx.subscribe(&pane, move |_, _, event, cx| match event {
+                TerminalPaneEvent::Exited => {
+                    change(cx, |store| store.close_session(id));
+                }
+                TerminalPaneEvent::Focused => {
+                    change_if_changed(cx, |store| store.focus_session(id));
+                }
+                TerminalPaneEvent::Changed => cx.notify(),
+            });
+            self.panes.insert(
+                id,
+                OpenPane {
+                    pane,
+                    _events: events,
+                },
+            );
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn set_theme(&self, theme: &Theme, cx: &mut Context<OpenPanes>) {
+        for open in self.panes.values() {
+            open.pane.update(cx, |pane, cx| pane.set_theme(theme, cx));
+        }
+        cx.notify();
+    }
+}

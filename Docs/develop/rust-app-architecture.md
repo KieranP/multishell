@@ -64,7 +64,9 @@ App-wide entities, created at launch and reached through one GPUI global
   `cx.observe`, not callbacks stored on a model.
 - **Live things follow the store.** A store change emits an event. `Sessions`
   and the views reconcile live surfaces and entities to the store, with one path
-  for open, close, removal, exit and relaunch.
+  for open, close, removal, exit and relaunch. The workspace reconciles when the
+  store's global changes, never in `render`: a hidden macOS window draws only
+  for a screenshot, so settling in `render` left it behind Linux's.
 - **Async work runs on tokio** through the bridge in `async_bridge`, and comes
   back to an entity through `cx.spawn` / `WeakEntity::update`. A coalesced or
   paced read is a `Task` held in the entity's field. Replacing that field drops

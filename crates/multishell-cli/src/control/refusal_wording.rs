@@ -27,6 +27,36 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::NoAgentChosen {} => {
             "the project prefers no agent; name one with --agent".to_owned()
         }
+        ControlRefusal::NoGroups { id } => format!(
+            "worktree {id} has no tabs, so no groups; `multishell tabs open {id}` opens one"
+        ),
+        ControlRefusal::NoSplit { id, path } => format!(
+            "tab {} has no split at [{}]; `multishell tabs show {}` prints its layout",
+            text(*id),
+            path.iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(","),
+            text(*id)
+        ),
+        ControlRefusal::NothingInView {} => "no worktree's tabs are on screen".to_owned(),
+        ControlRefusal::OnlyTabInGroup { id } => {
+            format!("tab {} is its group's only tab", text(*id))
+        }
+        ControlRefusal::ShareBelowMinimum { points } => format!(
+            "a side would be smaller than the {} points a drag leaves it",
+            points.round()
+        ),
+        ControlRefusal::TabAlreadyThere { id } => {
+            format!("tab {} is in that worktree already", text(*id))
+        }
+        ControlRefusal::TabInAnotherWorktree { id } => {
+            format!("tab {} is in another worktree", text(*id))
+        }
+        ControlRefusal::TabNotMoved { id } => format!("tab {} was not moved", text(*id)),
+        ControlRefusal::WrongShareCount { expected } => {
+            format!("that takes {expected} shares, one a side")
+        }
         ControlRefusal::NoPane { id } => {
             format!("no pane {}; `multishell tabs list` names them", text(*id))
         }

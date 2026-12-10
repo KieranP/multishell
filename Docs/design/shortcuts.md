@@ -144,6 +144,13 @@ the bottom.
   each with a heading needed 563 pt of a 558 pt column. The row has no title,
   the sidebar naming the part, and so no (i) on Edit's keys; the owner's call on
   2026-11-20.
+- **Off macOS the pane and group keys are Ghostty's Linux ones**, the Mac's
+  with Ctrl for ⌘ and Shift added where Ctrl alone belongs to the shell. Close
+  Pane is Ctrl+Shift+W and Close Tab Ctrl+Alt+W; Split Right Ctrl+Shift+D and
+  Split Down Ctrl+Alt+D; Focus Next and Previous Pane Ctrl+Super+] and [, as
+  Ghostty's `goto_split`; Focus Next and Previous Group Ctrl+Alt+→ and ←; Move
+  Tab to New Group Ctrl+Alt+G. Cost: GNOME's default workspace keys take
+  Ctrl+Alt+← and →, so under GNOME the group pair never reaches the app.
 - **Reviewed and left as is**:
   - Filter Projects stays ⌥⌘P, the owner's call on 2026-11-20, though ⌥⌘F is the
     Mac's "go to the search field" and ⌥⌘J Xcode's Filter in Navigator. ⌥⌘F

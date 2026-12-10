@@ -14,6 +14,7 @@ mod screenshot;
 mod sidebar;
 mod tabs;
 mod terminal;
+mod text_width;
 mod theme;
 mod window_requests;
 mod words;

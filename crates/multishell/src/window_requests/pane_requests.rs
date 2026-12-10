@@ -1,0 +1,384 @@
+//! The helper's pane and tab requests: splitting, selecting, closing, moving
+//! and resizing, as `panes` and `tabs` ask. See Docs/develop/rust-helper.md.
+
+use std::path::Path;
+
+use gpui::{App, Bounds, Pixels};
+use multishell_core::model::tabs::{PaneNode, TabId, TerminalTab};
+use multishell_core::model::workspace::Workspace as SavedWorkspace;
+use multishell_core::shared::id::SessionId;
+use multishell_core::shared::layout::{SplitAxis, TabPlacement};
+use multishell_core::store::WorkspaceStore;
+use multishell_daemon::control::{
+    ControlRefusal, ControlReply, SplitPaneOrder, control_id, wire_uuid,
+};
+use serde_json::json;
+use uuid::Uuid;
+
+use super::{json_reply, main_window, no_window};
+use crate::tabs::{
+    MINIMUM_PANE_LENGTH, SPLIT_DIVIDER_THICKNESS, ShareRefusal, share_refusal, split_room,
+};
+use crate::workspace_state::{change, saved_workspace};
+use crate::worktrees;
+
+fn refused(refusal: ControlRefusal) -> ControlReply {
+    ControlReply::refused(refusal)
+}
+
+/// The tab to split: the pane's, the one named, else the one in view.
+fn tab_to_split(
+    order: &SplitPaneOrder,
+    workspace: &SavedWorkspace,
+) -> Result<TerminalTab, ControlRefusal> {
+    if let Some(pane) = order.pane_id {
+        return workspace
+            .tab_owning(SessionId::from_uuid(pane))
+            .cloned()
+            .ok_or(ControlRefusal::NoPane { id: pane });
+    }
+    if let Some(tab) = order.tab_id {
+        return workspace
+            .tab(TabId::from_uuid(tab))
+            .cloned()
+            .ok_or(ControlRefusal::NoTab { id: tab });
+    }
+    workspace
+        .selected_worktree_id
+        .as_ref()
+        .and_then(|worktree| workspace.active_tab(worktree))
+        .cloned()
+        .ok_or(ControlRefusal::NothingInView {})
+}
+
+/// The tab a split order may split, or Swift's refusal, checked in its order.
+fn splittable_tab(
+    order: &SplitPaneOrder,
+    workspace: &SavedWorkspace,
+    is_staged: impl Fn(&Path) -> bool,
+) -> Result<TerminalTab, ControlRefusal> {
+    let tab = tab_to_split(order, workspace)?;
+    if is_staged(&tab.worktree_id) {
+        let id = control_id::worktree(&tab.worktree_id.display().to_string());
+        return Err(ControlRefusal::WorktreeNotReady { id });
+    }
+    match (&order.agent_id, &order.task) {
+        (Some(agent), _) => Err(ControlRefusal::NoAgent { id: agent.clone() }),
+        (None, Some(_)) => Err(ControlRefusal::NoAgentChosen {}),
+        (None, None) => Ok(tab),
+    }
+}
+
+/// The new pane takes the focus only in the tab in view, so a user coming
+/// back to another keeps theirs.
+pub(super) fn split_pane(order: &SplitPaneOrder, cx: &mut App) -> ControlReply {
+    let Some(workspace) = saved_workspace(cx) else {
+        return no_window();
+    };
+    let tab = match splittable_tab(order, workspace, |id| worktrees::stage_of(id, cx).is_some()) {
+        Ok(tab) => tab,
+        Err(refusal) => return refused(refusal),
+    };
+    let is_in_view = workspace.selected_worktree_id.as_ref() == Some(&tab.worktree_id)
+        && workspace.active_tab(&tab.worktree_id).map(|it| it.id) == Some(tab.id);
+    let target = order
+        .pane_id
+        .map_or(tab.focused_session_id, SessionId::from_uuid);
+    let Some(handle) = main_window(cx) else {
+        return no_window();
+    };
+    let command = order.command.clone();
+    let axis = order.axis;
+    let split = handle.update(cx, |workspace, _, cx| {
+        workspace.tab_area_of(&tab.worktree_id, cx);
+        change(cx, |store| {
+            store.split_pane(target, axis, command, is_in_view)
+        })
+        .flatten()
+    });
+    match split {
+        Ok(Some(pane)) => json_reply(&json!({ "pane": wire_uuid::text(pane.uuid()) })),
+        Ok(None) => refused(ControlRefusal::NoTab { id: tab.id.uuid() }),
+        Err(_) => no_window(),
+    }
+}
+
+pub(super) fn select_pane(id: Uuid, cx: &mut App) -> ControlReply {
+    let Some(handle) = main_window(cx) else {
+        return no_window();
+    };
+    match handle.update(cx, |workspace, _, cx| workspace.show_pane(id, cx)) {
+        Ok(true) => ControlReply::done(),
+        Ok(false) => refused(ControlRefusal::NoPane { id }),
+        Err(_) => no_window(),
+    }
+}
+
+/// No agent runs in this build, so `force` has nothing to override.
+pub(super) fn close_pane(id: Uuid, cx: &mut App) -> ControlReply {
+    let session = SessionId::from_uuid(id);
+    if saved_workspace(cx)
+        .and_then(|it| it.tab_owning(session))
+        .is_none()
+    {
+        return refused(ControlRefusal::NoPane { id });
+    }
+    change(cx, |store| store.close_session(session));
+    ControlReply::done()
+}
+
+pub(super) fn close_tab(id: Uuid, cx: &mut App) -> ControlReply {
+    let tab = TabId::from_uuid(id);
+    if saved_workspace(cx).and_then(|it| it.tab_ref(tab)).is_none() {
+        return refused(ControlRefusal::NoTab { id });
+    }
+    change(cx, |store| store.close_tab(tab));
+    ControlReply::done()
+}
+
+pub(super) fn move_tab(
+    id: Uuid,
+    placement: TabPlacement,
+    anchor: Uuid,
+    cx: &mut App,
+) -> ControlReply {
+    match change(cx, |store| moved_beside(store, id, placement, anchor)) {
+        Some(Ok(())) => ControlReply::done(),
+        Some(Err(refusal)) => refused(refusal),
+        None => no_window(),
+    }
+}
+
+fn moved_beside(
+    store: &mut WorkspaceStore,
+    id: Uuid,
+    placement: TabPlacement,
+    anchor: Uuid,
+) -> Result<(), ControlRefusal> {
+    let (tab, other) = (TabId::from_uuid(id), TabId::from_uuid(anchor));
+    let workspace = store.workspace();
+    let moving = workspace.tab_ref(tab).ok_or(ControlRefusal::NoTab { id })?;
+    let beside = workspace
+        .tab_ref(other)
+        .ok_or(ControlRefusal::NoTab { id: anchor })?;
+    if moving.worktree_id() != beside.worktree_id() {
+        return Err(ControlRefusal::TabInAnotherWorktree { id: anchor });
+    }
+    // A move that changes nothing, beside itself say, is done, as Swift's was.
+    store.move_tab(tab, placement, other);
+    Ok(())
+}
+
+pub(super) fn move_tab_to_new_group(id: Uuid, cx: &mut App) -> ControlReply {
+    let tab = TabId::from_uuid(id);
+    let Some(workspace) = saved_workspace(cx) else {
+        return no_window();
+    };
+    let Some(group) = workspace.tab_ref(tab).map(|it| it.group_id()) else {
+        return refused(ControlRefusal::NoTab { id });
+    };
+    if workspace.tabs_in_group(group).len() < 2 {
+        return refused(ControlRefusal::OnlyTabInGroup { id });
+    }
+    let made = change(cx, |store| {
+        store.move_tab_to_new_group(tab, TabPlacement::After, group)
+    });
+    match made.flatten() {
+        Some(_) => ControlReply::done(),
+        None => refused(ControlRefusal::TabNotMoved { id }),
+    }
+}
+
+pub(super) fn move_tab_to_worktree(id: Uuid, worktree: &str, cx: &mut App) -> ControlReply {
+    let tab = TabId::from_uuid(id);
+    let Some(workspace) = saved_workspace(cx) else {
+        return no_window();
+    };
+    let Some(from) = workspace.tab(tab).map(|it| it.worktree_id.clone()) else {
+        return refused(ControlRefusal::NoTab { id });
+    };
+    let Some(to) =
+        worktrees::worktree_with_control_id(workspace, worktree).map(|it| it.id().clone())
+    else {
+        return refused(ControlRefusal::NoWorktree {
+            id: worktree.to_owned(),
+        });
+    };
+    if from == to {
+        return refused(ControlRefusal::TabAlreadyThere { id });
+    }
+    for busy in [&from, &to] {
+        if worktrees::stage_of(busy, cx).is_some() {
+            let id = control_id::worktree(&busy.display().to_string());
+            return refused(ControlRefusal::WorktreeNotReady { id });
+        }
+    }
+    match change(cx, |store| store.move_tab_to_worktree(tab, &to)) {
+        Some(true) => ControlReply::done(),
+        _ => refused(ControlRefusal::TabNotMoved { id }),
+    }
+}
+
+fn share_reply(refusal: ShareRefusal, shares: &[f64]) -> ControlReply {
+    refused(match refusal {
+        ShareRefusal::WrongCount { expected } => ControlRefusal::WrongShareCount { expected },
+        ShareRefusal::Unusable => ControlRefusal::InvalidValue {
+            key: "SHARE".to_owned(),
+            value: shares
+                .iter()
+                .map(f64::to_string)
+                .collect::<Vec<_>>()
+                .join(" "),
+        },
+        ShareRefusal::BelowMinimum => ControlRefusal::ShareBelowMinimum {
+            points: MINIMUM_PANE_LENGTH,
+        },
+    })
+}
+
+/// The width the groups share, from the area as last laid out.
+fn group_room(worktree: &Path, count: usize, cx: &App) -> Option<f64> {
+    let handle = main_window(cx)?;
+    let workspace = handle.read(cx).ok()?;
+    let (_, area) = workspace
+        .tab_areas()
+        .find(|(id, _)| id.as_path() == worktree)?;
+    let width = f64::from(area.read(cx).width());
+    (width > 0.0).then(|| split_room(width, count, f64::from(SPLIT_DIVIDER_THICKNESS)))
+}
+
+pub(super) fn resize_groups(worktree: &str, shares: &[f64], cx: &mut App) -> ControlReply {
+    let Some(workspace) = saved_workspace(cx) else {
+        return no_window();
+    };
+    let Some(id) =
+        worktrees::worktree_with_control_id(workspace, worktree).map(|it| it.id().clone())
+    else {
+        return refused(ControlRefusal::NoWorktree {
+            id: worktree.to_owned(),
+        });
+    };
+    let count = workspace.groups_in(&id).count();
+    if count == 0 {
+        return refused(ControlRefusal::NoGroups {
+            id: worktree.to_owned(),
+        });
+    }
+    if let Some(refusal) = share_refusal(shares, count, group_room(&id, count, cx)) {
+        return share_reply(refusal, shares);
+    }
+    change(cx, |store| store.set_group_weights(shares, &id));
+    ControlReply::done()
+}
+
+/// The sides' lengths along `axis` as last drawn, summed so the dividers
+/// between them are left out; `None` where a pane has not drawn.
+fn drawn_length(sides: &[PaneNode], axis: SplitAxis, cx: &App) -> Option<f64> {
+    let handle = main_window(cx)?;
+    let workspace = handle.read(cx).ok()?;
+    let panes = workspace.panes().read(cx);
+    let mut total = 0.0;
+    for side in sides {
+        let frames: Vec<Bounds<Pixels>> = side
+            .session_ids()
+            .into_iter()
+            .map(|id| panes.pane(id)?.read(cx).drawn_bounds())
+            .collect::<Option<_>>()?;
+        let span = frames
+            .iter()
+            .skip(1)
+            .fold(*frames.first()?, |span, frame| span.union(frame));
+        total += f64::from(match axis {
+            SplitAxis::Horizontal => span.size.width,
+            SplitAxis::Vertical => span.size.height,
+        });
+    }
+    Some(total)
+}
+
+pub(super) fn resize_split(
+    tab: Uuid,
+    path: &[usize],
+    shares: &[f64],
+    cx: &mut App,
+) -> ControlReply {
+    let id = TabId::from_uuid(tab);
+    let Some(found) = saved_workspace(cx).and_then(|it| it.tab(id)).cloned() else {
+        return refused(ControlRefusal::NoTab { id: tab });
+    };
+    let Some((axis, children)) = found.root.split_at(path) else {
+        return refused(ControlRefusal::NoSplit {
+            id: tab,
+            path: path.to_vec(),
+        });
+    };
+    let length = drawn_length(children, axis, cx);
+    if let Some(refusal) = share_refusal(shares, children.len(), length) {
+        return share_reply(refusal, shares);
+    }
+    change(cx, |store| store.set_split_weights(shares, path, id));
+    ControlReply::done()
+}
+
+#[cfg(test)]
+mod tests {
+    use multishell_core::model::project::Project;
+    use multishell_core::model::worktree::Worktree;
+    use multishell_core::store::StateFile;
+
+    use super::*;
+
+    fn order(tab_id: Option<Uuid>, agent_id: Option<&str>) -> SplitPaneOrder {
+        SplitPaneOrder {
+            axis: SplitAxis::Horizontal,
+            tab_id,
+            pane_id: None,
+            agent_id: agent_id.map(str::to_owned),
+            task: None,
+            command: None,
+        }
+    }
+
+    fn store_of_one_worktree(folder: &Path) -> (WorkspaceStore, Worktree) {
+        let project = Project::new(Path::new("/code/widgets"));
+        let worktree = Worktree::new(project.folder(), project.id().clone(), "a".to_owned());
+        let state = StateFile::new(folder.join("state.json"));
+        let workspace = SavedWorkspace {
+            projects: vec![project],
+            worktrees: vec![worktree.clone()],
+            ..SavedWorkspace::default()
+        };
+        state.save(&workspace).unwrap();
+        let (store, error) =
+            WorkspaceStore::restored_from(StateFile::new(folder.join("state.json")));
+        assert!(error.is_none(), "{error:?}");
+        (store, worktree)
+    }
+
+    #[test]
+    fn a_split_of_a_missing_tab_is_refused_for_the_tab_before_its_agent() {
+        let missing = Uuid::new_v4();
+        let refusal = splittable_tab(
+            &order(Some(missing), Some("claude")),
+            &SavedWorkspace::default(),
+            |_| false,
+        );
+        assert_eq!(refusal.err(), Some(ControlRefusal::NoTab { id: missing }));
+    }
+
+    #[test]
+    fn a_tab_moved_beside_itself_is_done_with_nothing_moved() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, worktree) = store_of_one_worktree(folder.path());
+        let tab = store.open_tab(worktree.id(), None, None).unwrap();
+
+        let moved = moved_beside(
+            &mut store,
+            tab.id.uuid(),
+            TabPlacement::Before,
+            tab.id.uuid(),
+        );
+
+        assert_eq!(moved, Ok(()));
+    }
+}

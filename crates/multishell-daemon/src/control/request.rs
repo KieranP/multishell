@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::wire_uuid;
 use multishell_core::shared::json::socket_line;
+use multishell_core::shared::layout::{SplitAxis, TabPlacement};
 
 /// What the helper names its requests by; a request from a newer one is not
 /// read, its cases possibly meaning something else by now.
@@ -83,6 +84,82 @@ pub enum ControlRequest {
         id: String,
         hidden: bool,
     },
+    /// Splits the pane named, else the tab's focused one, else the one in view.
+    SplitPane {
+        #[serde(rename = "_0")]
+        order: SplitPaneOrder,
+    },
+    SelectPane {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    ClosePane {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        force: bool,
+    },
+    CloseTab {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        force: bool,
+    },
+    MoveTab {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        placement: TabPlacement,
+        #[serde(with = "wire_uuid")]
+        anchor: Uuid,
+    },
+    MoveTabToNewGroup {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    /// A terminal tab onto another worktree's row, shells and all.
+    MoveTabToWorktree {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        worktree: String,
+    },
+    /// A worktree's groups' shares of the width, left to right.
+    ResizeGroups {
+        worktree: String,
+        shares: Vec<f64>,
+    },
+    /// The shares of the split at `path` down the tab's pane tree, `[]` its root.
+    ResizeSplit {
+        #[serde(with = "wire_uuid")]
+        tab: Uuid,
+        path: Vec<usize>,
+        shares: Vec<f64>,
+    },
+}
+
+/// A pane the command line asks for beside another.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SplitPaneOrder {
+    pub axis: SplitAxis,
+    #[serde(
+        rename = "tabID",
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "wire_uuid::optional"
+    )]
+    pub tab_id: Option<Uuid>,
+    #[serde(
+        rename = "paneID",
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "wire_uuid::optional"
+    )]
+    pub pane_id: Option<Uuid>,
+    #[serde(rename = "agentID", default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// Run through the login shell, a shell taking over when it quits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<Vec<String>>,
 }
 
 /// Which project a new worktree goes in.
@@ -292,6 +369,93 @@ mod tests {
         for (request, line) in lines {
             assert_eq!(request.encoded_line(), format!("{line}\n"));
             assert_eq!(ControlRequest::parse(line), Some(request));
+        }
+    }
+
+    #[test]
+    fn each_pane_and_tab_request_is_written_as_the_swift_helper_wrote_it() {
+        let id_text = "E621E1F8-C36C-495A-93FC-0C247A3E6E5F";
+        let lines = [
+            (
+                ControlRequest::SplitPane {
+                    order: SplitPaneOrder {
+                        axis: SplitAxis::Vertical,
+                        tab_id: Some(id()),
+                        pane_id: None,
+                        agent_id: None,
+                        task: None,
+                        command: Some(vec!["top".to_owned()]),
+                    },
+                },
+                format!(
+                    r#"{{"request":{{"splitPane":{{"_0":{{"axis":"vertical","command":["top"],"tabID":"{id_text}"}}}}}},"v":1}}"#
+                ),
+            ),
+            (
+                ControlRequest::SelectPane { id: id() },
+                format!(r#"{{"request":{{"selectPane":{{"id":"{id_text}"}}}},"v":1}}"#),
+            ),
+            (
+                ControlRequest::ClosePane {
+                    id: id(),
+                    force: false,
+                },
+                format!(
+                    r#"{{"request":{{"closePane":{{"force":false,"id":"{id_text}"}}}},"v":1}}"#
+                ),
+            ),
+            (
+                ControlRequest::CloseTab {
+                    id: id(),
+                    force: true,
+                },
+                format!(r#"{{"request":{{"closeTab":{{"force":true,"id":"{id_text}"}}}},"v":1}}"#),
+            ),
+            (
+                ControlRequest::MoveTab {
+                    id: id(),
+                    placement: TabPlacement::Before,
+                    anchor: id(),
+                },
+                format!(
+                    r#"{{"request":{{"moveTab":{{"anchor":"{id_text}","id":"{id_text}","placement":{{"before":{{}}}}}}}},"v":1}}"#
+                ),
+            ),
+            (
+                ControlRequest::MoveTabToNewGroup { id: id() },
+                format!(r#"{{"request":{{"moveTabToNewGroup":{{"id":"{id_text}"}}}},"v":1}}"#),
+            ),
+            (
+                ControlRequest::MoveTabToWorktree {
+                    id: id(),
+                    worktree: "w-0123abcd".to_owned(),
+                },
+                format!(
+                    r#"{{"request":{{"moveTabToWorktree":{{"id":"{id_text}","worktree":"w-0123abcd"}}}},"v":1}}"#
+                ),
+            ),
+            (
+                ControlRequest::ResizeGroups {
+                    worktree: "w-0123abcd".to_owned(),
+                    shares: vec![2.0, 1.5],
+                },
+                r#"{"request":{"resizeGroups":{"shares":[2,1.5],"worktree":"w-0123abcd"}},"v":1}"#
+                    .to_owned(),
+            ),
+            (
+                ControlRequest::ResizeSplit {
+                    tab: id(),
+                    path: vec![0, 1],
+                    shares: vec![1.0, 3.0],
+                },
+                format!(
+                    r#"{{"request":{{"resizeSplit":{{"path":[0,1],"shares":[1,3],"tab":"{id_text}"}}}},"v":1}}"#
+                ),
+            ),
+        ];
+        for (request, line) in lines {
+            assert_eq!(request.encoded_line(), format!("{line}\n"));
+            assert_eq!(ControlRequest::parse(&line), Some(request));
         }
     }
 

@@ -44,7 +44,7 @@ pub(super) fn render(cx: &mut Context<TabArea>) -> impl IntoElement + use<> {
         colors,
     )
     .mt(px(PLACEHOLDER_FOOTER_GAP))
-    .on_click(cx.listener(|area, _, window, cx| area.open_tab(window, cx)));
+    .on_click(cx.listener(|area, _, _, cx| area.open_tab(None, cx)));
 
     div()
         .flex_1()

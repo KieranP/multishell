@@ -10,9 +10,9 @@ mod worktree_row;
 use std::collections::{BTreeSet, HashMap};
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, DragMoveEvent, EventEmitter, Font, FontWeight, Hsla,
+    AnyElement, App, ClickEvent, Context, DragMoveEvent, EventEmitter, FontWeight, Hsla,
     IntoElement, MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point, PromptLevel,
-    Render, SharedString, TextRun, Window, div, font, prelude::*, px, svg,
+    Render, SharedString, Window, div, prelude::*, px, svg,
 };
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
@@ -34,8 +34,8 @@ use crate::metrics::{
     SIDEBAR_ROW_BUTTON_WIDTH, SIDEBAR_ROW_SIDE_INSET, SIDEBAR_ROW_SPACING,
 };
 use crate::projects;
-use crate::tabs::PaneRow;
-use crate::terminal::MONOSPACED_FAMILY;
+use crate::tabs::{DraggedTab, PaneRow};
+use crate::text_width::{TextFace, TextWidth, line_width_in};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
@@ -47,11 +47,13 @@ use project_row::{
     ClickHandler, HostLabel, host_label, project_row, project_row_look, toggle_area,
 };
 use worktree_row::{
-    RowGitState, StageProgress, TextFace, TextWidth, WorktreeRowLook, badge_room, badges_width,
-    branch_name_form, name_room, pane_row, worktree_dot_for, worktree_row,
+    RowGitState, StageProgress, WorktreeRowLook, badge_room, badges_width, branch_name_form,
+    name_room, pane_row, worktree_dot_for, worktree_row,
 };
 
+pub(crate) use project_row::{DIMMED_PROJECT_ICON_OPACITY, project_icon};
 pub(crate) use sidebar_width::{INITIAL_SIDEBAR_WIDTH, dragged_sidebar_width, sidebar_width_range};
+pub(crate) use worktree_row::split_branch_name;
 
 /// Below the Projects label, before the first row.
 const SECTION_HEADER_BOTTOM_GAP: f32 = 2.0;
@@ -78,7 +80,7 @@ pub(crate) struct Sidebar {
 pub(crate) enum SidebarEvent {
     NewWorktree(ProjectId),
     NewRemoteProject,
-    ShowTab(Uuid),
+    ShowPane(Uuid),
 }
 
 impl EventEmitter<SidebarEvent> for Sidebar {}
@@ -461,7 +463,10 @@ impl Sidebar {
             return None;
         }
         let removing = id.clone();
-        let live_terminals = self.worktree_tabs.get(id).map_or(0, |tabs| tabs.count);
+        let live_terminals = self
+            .worktree_tabs
+            .get(id)
+            .map_or(0, |tabs| tabs.terminal_count);
         let remove = ContextMenuItem::new(
             t!("menu-remove-worktree"),
             cx.listener(move |sidebar, _, window, cx| {
@@ -492,6 +497,10 @@ impl Sidebar {
         };
         let active = self.active_worktrees();
         let selected = workspace.selected_worktree_id.as_ref();
+        let drop_fill = theme.interface_color(
+            InterfaceColorKey::Selection,
+            InterfaceSection::ProjectsPanel,
+        );
         let showing_creation = shown_creation(cx).map(|it| it.to_path_buf());
         let mut rows = Vec::new();
         let trunk = git_state::trunk_of(project.id(), cx);
@@ -505,13 +514,13 @@ impl Sidebar {
                 shows_merged: shows_merged_badge(git_state::merge_state_of(worktree, cx), status),
                 status: status.cloned(),
             };
-            let badges = |fit| badges_width(&git, tabs.count, fit, metrics, width_of);
+            let badges = |fit| badges_width(&git, tabs.terminal_count, fit, metrics, width_of);
             let fit = row_badge_fit(room, badges);
             let name = name_form(&worktrees::display_name(workspace, worktree), badges(fit));
             let look = WorktreeRowLook {
                 name,
                 dot: worktree_dot_for(tabs.state, stage_progress(worktrees::stage_of(&id, cx))),
-                tab_count: tabs.count,
+                tab_count: tabs.terminal_count,
                 is_selected,
                 git,
                 fit,
@@ -528,6 +537,24 @@ impl Sidebar {
                     show_creation(None, cx);
                     change(cx, |store| store.select_worktree(Some(&select)));
                 })
+                .can_drop({
+                    let id = id.clone();
+                    move |dragged, _, cx| {
+                        dragged
+                            .downcast_ref::<DraggedTab>()
+                            .is_some_and(|dragged| takes_dragged_tab(dragged, &id, cx))
+                    }
+                })
+                .drag_over::<DraggedTab>(move |row, _, _, _| row.bg(drop_fill))
+                .on_drop({
+                    let id = id.clone();
+                    move |dragged: &DraggedTab, _, cx| {
+                        let DraggedTab(tab) = *dragged;
+                        if takes_dragged_tab(dragged, &id, cx) {
+                            change(cx, |store| store.move_tab_to_worktree(tab, &id));
+                        }
+                    }
+                })
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |sidebar, event: &MouseDownEvent, _, cx| {
@@ -538,10 +565,10 @@ impl Sidebar {
             );
             if is_selected {
                 rows.extend(self.selected_rows.iter().enumerate().map(|(index, row)| {
-                    let tab = row.tab;
+                    let pane = row.pane;
                     pane_row(("pane-row", index), row, theme, metrics)
                         .on_click(cx.listener(move |_, _, _, cx| {
-                            cx.emit(SidebarEvent::ShowTab(tab));
+                            cx.emit(SidebarEvent::ShowPane(pane));
                         }))
                         .into_any_element()
                 }));
@@ -591,28 +618,7 @@ impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let appearance = cx.global::<Appearance>();
         let (theme, metrics) = (appearance.theme, appearance.metrics);
-        let text_system = window.text_system().clone();
-        let ui_font_family = appearance.ui_font_family.clone();
-        let width_of = move |text: &str, face: TextFace, size: f32| {
-            let font = match face {
-                TextFace::Interface(weight) => Font {
-                    weight,
-                    ..font(ui_font_family.clone())
-                },
-                TextFace::Monospaced => font(MONOSPACED_FAMILY),
-            };
-            let run = TextRun {
-                len: text.len(),
-                font,
-                color: Hsla::default(),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            let line =
-                text_system.shape_line(SharedString::from(text.to_owned()), px(size), &[run], None);
-            f32::from(line.width)
-        };
+        let width_of = line_width_in(window, appearance.ui_font_family.clone());
         let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
         let is_dragging = cx.has_active_drag();
         let cx: &Context<Self> = cx;
@@ -620,7 +626,11 @@ impl Render for Sidebar {
         let workspace = saved_workspace(cx).unwrap_or(&empty);
         let listed = &workspace.projects;
         let worktrees = workspace.worktrees.len();
-        let terminals: usize = self.worktree_tabs.values().map(|tabs| tabs.count).sum();
+        let terminals: usize = self
+            .worktree_tabs
+            .values()
+            .map(|tabs| tabs.terminal_count)
+            .sum();
         let mut blocks: Vec<AnyElement> = Vec::new();
         for (index, project) in listed.iter().enumerate() {
             blocks.push(
@@ -747,4 +757,13 @@ fn say_unreachable(host: &str, reason: &str, window: &mut Window, cx: &mut App) 
         &[ok.as_str()],
         cx,
     ));
+}
+
+fn takes_dragged_tab(dragged: &DraggedTab, worktree: &WorktreeId, cx: &App) -> bool {
+    let DraggedTab(tab) = *dragged;
+    saved_workspace(cx).is_some_and(|workspace| {
+        crate::tabs::worktree_takes_dragged_tab(workspace, tab, worktree, |id| {
+            worktrees::stage_of(id, cx).is_some()
+        })
+    })
 }

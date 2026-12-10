@@ -27,6 +27,8 @@ pub(crate) use multishell_core::model::settings::ANSI_SLOT_COUNT;
 /// How far `ui.state_dot_scale` may enlarge a state dot: past this a badge
 /// covers more of its glyph than the glyph shows.
 const STATE_DOT_SCALES: std::ops::RangeInclusive<f32> = 1.0..=1.4;
+/// Fainter than this, an unfocused pane looks broken rather than unfocused.
+const INACTIVE_PANE_OPACITIES: std::ops::RangeInclusive<f32> = 0.25..=1.0;
 
 /// What the `ansi` map is keyed by, in palette order: normal 0-7 then bright 8-15.
 const ANSI_SLOT_NAMES: [&str; ANSI_SLOT_COUNT] = [
@@ -58,6 +60,7 @@ pub(crate) struct Theme {
     ansi_colors: BTreeMap<usize, String>,
     interface_colors: BTreeMap<InterfaceSection, BTreeMap<InterfaceColorKey, String>>,
     own_state_dot_scale: Option<f32>,
+    own_inactive_pane_opacity: Option<f32>,
 }
 
 /// Why a theme file would not load.
@@ -128,6 +131,9 @@ impl TryFrom<Value> for Theme {
             own_state_dot_scale: interface
                 .and_then(|interface| interface.get("state_dot_scale")?.as_f64())
                 .map(|scale| scale as f32),
+            own_inactive_pane_opacity: section(&file, "terminal")
+                .and_then(|terminal| terminal.get("inactive_pane_opacity")?.as_f64())
+                .map(|opacity| opacity as f32),
         })
     }
 }
@@ -210,6 +216,18 @@ impl Theme {
             .or(self.base().own_state_dot_scale)
             .unwrap_or(*STATE_DOT_SCALES.start())
             .clamp(*STATE_DOT_SCALES.start(), *STATE_DOT_SCALES.end())
+    }
+
+    /// What every pane but its tab's focused one draws at, where the tab is split.
+    pub(crate) fn inactive_pane_opacity(&self) -> f32 {
+        self.own_inactive_pane_opacity
+            .filter(|it| it.is_finite())
+            .or(self.base().own_inactive_pane_opacity)
+            .unwrap_or(1.0)
+            .clamp(
+                *INACTIVE_PANE_OPACITIES.start(),
+                *INACTIVE_PANE_OPACITIES.end(),
+            )
     }
 
     /// A pane's own background, which a tab's body is drawn in; opaque, as
@@ -475,6 +493,23 @@ mod tests {
         assert_eq!(
             with_terminal(ring, None).terminal_rgb(ring),
             dark().terminal_rgb(ring)
+        );
+    }
+
+    #[test]
+    fn the_inactive_pane_opacity_is_the_themes_own_kept_readable_else_the_bases() {
+        assert_eq!(dark().inactive_pane_opacity(), 0.8);
+        assert_eq!(
+            theme(r#""terminal": { "inactive_pane_opacity": 0.6 }"#).inactive_pane_opacity(),
+            0.6
+        );
+        assert_eq!(
+            theme(r#""terminal": { "inactive_pane_opacity": 0.1 }"#).inactive_pane_opacity(),
+            0.25
+        );
+        assert_eq!(
+            theme(r#""terminal": { "inactive_pane_opacity": 2 }"#).inactive_pane_opacity(),
+            1.0
         );
     }
 

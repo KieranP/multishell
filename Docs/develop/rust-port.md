@@ -83,6 +83,8 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
 - **Window shortcuts add Shift off macOS** (Ctrl+Shift+T, W and Q; Ctrl+Alt+W
   closes the tab), as Ghostty's Linux keys do, since GPUI binds before the
   pane sees a key and Ctrl+W and Ctrl+T belong to readline.
+  Ctrl+Shift+W closes the pane and Ctrl+Alt+W the tab; Ctrl+Shift+D and
+  Ctrl+Alt+D split; Shortcuts (design/shortcuts.md) lists the rest.
 
 - **State lives where it did on macOS**,
   `~/Library/Application Support/Multishell`; Linux uses

@@ -7,13 +7,13 @@ use multishell_daemon::control::{
 
 use super::{WORKTREES, not_in_this_build};
 use crate::Environment;
-use crate::arguments::{absolute_path, no_options, positionals, project_id, worktree_id};
+use crate::arguments::{absolute_path, no_options, positionals, project_id, shares, worktree_id};
 use crate::command_options::CommandOptions;
 use crate::control::{ask, ask_without_timeout};
 use crate::usage_error::{Outcome, UsageError};
 
 /// The Swift helper's other `worktrees` subcommands.
-const LATER_SUBCOMMANDS: [&str; 4] = ["auto-rename", "clear-status", "resize-groups", "update"];
+const LATER_SUBCOMMANDS: [&str; 3] = ["auto-rename", "clear-status", "update"];
 
 pub(super) fn run_worktrees(arguments: &[String], environment: &Environment) -> Outcome {
     let Some((subcommand, rest)) = arguments.split_first() else {
@@ -72,6 +72,19 @@ pub(super) fn run_worktrees(arguments: &[String], environment: &Environment) -> 
             let request = ControlRequest::SetWorktreeHidden {
                 id: worktree_id(id, WORKTREES)?,
                 hidden: word == "hide",
+            };
+            ask(&request, environment)
+        }
+        ("resize-groups", [_]) => Err(UsageError::new(
+            "worktrees resize-groups takes a SHARE for each group",
+            WORKTREES,
+        )
+        .into()),
+        ("resize-groups", [id, given @ ..]) => {
+            no_options(&option_words, WORKTREES)?;
+            let request = ControlRequest::ResizeGroups {
+                worktree: worktree_id(id, WORKTREES)?,
+                shares: shares(given, WORKTREES)?,
             };
             ask(&request, environment)
         }

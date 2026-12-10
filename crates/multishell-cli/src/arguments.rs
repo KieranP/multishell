@@ -3,7 +3,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use multishell_daemon::control::{control_id, wire_uuid};
+use multishell_daemon::control::{all_weights_usable, control_id, wire_uuid};
 use uuid::Uuid;
 
 use crate::command_options::CommandOptions;
@@ -114,9 +114,57 @@ pub(crate) fn command_to_run(
     Ok(Some(command.to_vec()))
 }
 
+/// Each a number a split can lay out: above zero, and not so large.
+pub(crate) fn shares(words: &[String], topic: &'static str) -> Result<Vec<f64>, UsageError> {
+    let shares = words
+        .iter()
+        .map(|word| {
+            word.parse::<f64>().map_err(|_| {
+                UsageError::new(format!("a share is a number above zero, not {word}"), topic)
+            })
+        })
+        .collect::<Result<Vec<f64>, UsageError>>()?;
+    if !all_weights_usable(&shares) {
+        return Err(UsageError::new(
+            "shares are numbers above zero, and not so large",
+            topic,
+        ));
+    }
+    Ok(shares)
+}
+
+/// `1,0`: each split's child, from the root down, as `tabs show` nests them.
+pub(crate) fn split_path(text: &str, topic: &'static str) -> Result<Vec<usize>, UsageError> {
+    text.split(',')
+        .map(|step| {
+            step.parse::<usize>().map_err(|_| {
+                UsageError::new(
+                    format!("--at takes child indices such as 1,0, not {text}"),
+                    topic,
+                )
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shares_are_numbers_above_zero() {
+        assert_eq!(shares(&words(&["2", "1.5"]), "tabs").unwrap(), [2.0, 1.5]);
+        assert!(shares(&words(&["2", "x"]), "tabs").is_err());
+        assert!(shares(&words(&["2", "0"]), "tabs").is_err());
+        assert!(shares(&words(&["inf", "1"]), "tabs").is_err());
+    }
+
+    #[test]
+    fn a_split_path_is_child_indices_split_by_commas() {
+        assert_eq!(split_path("1,0", "tabs").unwrap(), [1, 0]);
+        assert!(split_path("1,", "tabs").is_err());
+        assert!(split_path("-1", "tabs").is_err());
+    }
 
     fn words(line: &[&str]) -> Vec<String> {
         line.iter().map(|word| (*word).to_owned()).collect()

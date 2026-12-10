@@ -1,27 +1,34 @@
-use std::collections::HashMap;
+mod worktree_header;
+
+use std::collections::{HashMap, HashSet};
 
 use gpui::{
     AnyElement, AnyView, App, Context, CursorStyle, DragMoveEvent, Entity, Focusable, MouseButton,
     MouseDownEvent, Subscription, Window, div, hsla, prelude::*, px,
 };
 use multishell_core::model::project::ProjectId;
+use multishell_core::model::tabs::TabId;
 use multishell_core::model::worktree::WorktreeId;
+use multishell_core::shared::id::SessionId;
 use multishell_daemon::SessionState;
 use uuid::Uuid;
 
 use crate::appearance::Appearance;
+use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::metrics::{HAIRLINE_THICKNESS, HEADER_HEIGHT};
-use crate::projects::{RemoteProjectSheet, RemoteProjectSheetEvent};
+use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
 use crate::sidebar::{
     INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, dragged_sidebar_width, sidebar_width_range,
 };
-use crate::tabs::TabArea;
+use crate::tabs::{OpenPanes, TabArea};
+use crate::text_width::line_width_in;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
-use crate::workspace_state::{change, saved_workspace};
+use crate::workspace_state::{WorkspaceState, change, saved_workspace};
 use crate::worktrees::{
-    self, NewWorktreeSheet, NewWorktreeSheetEvent, WorktreeTabs, show_creation, shown_creation,
-    stage_of, stage_view,
+    NewWorktreeSheet, NewWorktreeSheetEvent, SettledSelection, WorktreeStages, WorktreeTabs,
+    display_name, show_creation, shown_creation, stage_of, stage_view, tabs_of,
 };
+use worktree_header::{HeaderText, abbreviated_path, worktree_header};
 
 /// How wide the sidebar's edge answers the pointer, wider than its hairline.
 const RESIZE_GRAB_WIDTH: f32 = 8.0;
@@ -34,13 +41,17 @@ const SHEET_TOP_GAP: f32 = 80.0;
 /// worktree's header over its tab area.
 pub(crate) struct Workspace {
     sidebar: Entity<Sidebar>,
-    /// Each worktree's tabs, made when it is first selected or asked for and
-    /// dropped, closing its shells, when it leaves the store.
+    /// Each worktree's tab area, made when it is first selected or asked for,
+    /// which starts its shells, and dropped when it leaves the store.
     tab_areas: HashMap<WorktreeId, Entity<TabArea>>,
+    panes: Entity<OpenPanes>,
+    /// The selection as last rendered, so a change to it opens a first tab.
+    settled_selection: SettledSelection,
     /// The worktree whose area last took the keyboard.
     focused_worktree: Option<WorktreeId>,
     sheet: Option<(AnyView, Subscription)>,
     _sidebar_events: Subscription,
+    _settling: [Subscription; 2],
     /// Not clamped: a window narrowed and widened again gets it back.
     sidebar_width: f32,
     sidebar_drag: Option<SidebarDrag>,
@@ -56,15 +67,6 @@ struct SidebarDrag {
 #[derive(Clone, Copy)]
 struct SidebarResize;
 
-/// Nothing follows the pointer: the edge itself moves.
-struct ResizePreview;
-
-impl Render for ResizePreview {
-    fn render(&mut self, _: &mut Window, _: &mut Context<ResizePreview>) -> impl IntoElement {
-        div()
-    }
-}
-
 impl Workspace {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
         let sidebar = cx.new(|_| Sidebar::new());
@@ -78,79 +80,115 @@ impl Workspace {
                 SidebarEvent::NewRemoteProject => {
                     workspace.open_remote_project_sheet(window, cx);
                 }
-                SidebarEvent::ShowTab(tab) => {
-                    workspace.show_tab(*tab, window, cx);
+                SidebarEvent::ShowPane(pane) => {
+                    workspace.show_pane(*pane, cx);
                 }
             },
         );
+        let panes = cx.new(|_| OpenPanes::default());
+        cx.observe(&panes, |_, _, cx| cx.notify()).detach();
+        // Settled on each change, not each frame: an unattended macOS window is
+        // hidden and draws only for a screenshot, where Xvfb's draws every frame.
+        let saved_changes = cx.observe_global_in::<WorkspaceState>(window, Workspace::settle);
+        let stage_changes = cx.observe_global_in::<WorktreeStages>(window, Workspace::settle);
+        cx.defer_in(window, Workspace::settle);
         Workspace {
             sidebar,
             tab_areas: HashMap::new(),
+            panes,
+            settled_selection: SettledSelection::default(),
             focused_worktree: None,
             sheet: None,
             _sidebar_events: sidebar_events,
+            _settling: [saved_changes, stage_changes],
             sidebar_width: INITIAL_SIDEBAR_WIDTH,
             sidebar_drag: None,
         }
+    }
+
+    pub(crate) fn panes(&self) -> &Entity<OpenPanes> {
+        &self.panes
     }
 
     pub(crate) fn tab_areas(&self) -> impl Iterator<Item = (&WorktreeId, &Entity<TabArea>)> {
         self.tab_areas.iter()
     }
 
-    /// The worktree's area, made with no tab where it has none yet; `None`
-    /// for a worktree not in the store.
+    /// The worktree's area, which starts the shells of its tabs; `None` for
+    /// a worktree not in the store.
     pub(crate) fn tab_area_of(
         &mut self,
         worktree: &WorktreeId,
-        window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Option<Entity<TabArea>> {
         if let Some(area) = self.tab_areas.get(worktree) {
             return Some(area.clone());
         }
-        let home = {
-            let workspace = saved_workspace(cx)?;
-            worktrees::shell_home(workspace, workspace.worktree(worktree)?)
-        };
-        let area = cx.new(|cx| TabArea::new(home, false, window, cx));
+        saved_workspace(cx)?.worktree(worktree)?;
+        let panes = self.panes.clone();
+        let area = cx.new(|cx| TabArea::new(worktree.clone(), panes, cx));
         cx.observe(&area, |_, _, cx| cx.notify()).detach();
         self.tab_areas.insert(worktree.clone(), area.clone());
         Some(area)
     }
 
-    /// Selects the worktree holding the tab too; `false` where none holds it.
-    pub(crate) fn show_tab(
-        &mut self,
-        tab: Uuid,
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-    ) -> bool {
-        for (worktree, area) in &self.tab_areas {
-            if area.update(cx, |area, cx| area.show_tab_with_id(tab, window, cx)) {
-                let worktree = worktree.clone();
-                show_creation(None, cx);
-                change(cx, |store| store.select_worktree(Some(&worktree)));
-                self.focused_worktree = None;
-                return true;
-            }
-        }
-        false
+    /// Selects the tab's worktree and shows the tab there; `false` where no
+    /// worktree holds it.
+    pub(crate) fn show_tab(&mut self, tab: Uuid, cx: &mut Context<Workspace>) -> bool {
+        let id = TabId::from_uuid(tab);
+        let worktree = saved_workspace(cx)
+            .and_then(|workspace| workspace.tab_ref(id))
+            .map(|tab| tab.worktree_id().clone());
+        let Some(worktree) = worktree else {
+            return false;
+        };
+        self.tab_area_of(&worktree, cx);
+        show_creation(None, cx);
+        change(cx, |store| {
+            store.select_worktree(Some(&worktree));
+            store.activate_tab(id);
+        });
+        true
     }
 
-    /// What `worktrees list` and the sidebar read of each worktree's tabs.
+    /// Selects the pane's worktree and hands it the keyboard there; `false`
+    /// where no tab holds it.
+    pub(crate) fn show_pane(&mut self, pane: Uuid, cx: &mut Context<Workspace>) -> bool {
+        let id = SessionId::from_uuid(pane);
+        let worktree = saved_workspace(cx)
+            .and_then(|workspace| workspace.tab_owning(id))
+            .map(|tab| tab.worktree_id.clone());
+        let Some(worktree) = worktree else {
+            return false;
+        };
+        self.tab_area_of(&worktree, cx);
+        show_creation(None, cx);
+        change(cx, |store| {
+            store.select_worktree(Some(&worktree));
+            store.focus_session(id);
+        });
+        true
+    }
+
+    /// What `worktrees list` and the sidebar read of each worktree's tabs:
+    /// its terminals, and the most urgent state of those running.
     pub(crate) fn worktree_tabs(&self, cx: &App) -> HashMap<WorktreeId, WorktreeTabs> {
-        let selected = saved_workspace(cx).and_then(|it| it.selected_worktree_id.clone());
-        self.tab_areas
+        let Some(workspace) = saved_workspace(cx) else {
+            return HashMap::new();
+        };
+        let panes = self.panes.read(cx);
+        workspace
+            .worktrees
             .iter()
-            .map(|(id, area)| {
-                let rows = area.read(cx).pane_rows(cx);
-                let tabs = WorktreeTabs {
-                    count: rows.len(),
-                    state: SessionState::most_urgent(rows.iter().filter_map(|row| row.state)),
-                    is_in_view: selected.as_ref() == Some(id),
-                };
-                (id.clone(), tabs)
+            .map(|worktree| {
+                let id = worktree.id();
+                let state =
+                    SessionState::most_urgent(workspace.sessions_in(id).filter_map(|session| {
+                        panes
+                            .summary(session.id, cx)
+                            .and_then(|summary| summary.state)
+                    }));
+                (id.clone(), tabs_of(workspace, id, state))
             })
             .collect()
     }
@@ -187,29 +225,80 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Makes the selected worktree's area as selecting it would, its first
-    /// tab opened where the settings say, and drops those of worktrees gone.
-    fn settle_tab_areas(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+    /// The selected worktree's header, else a clear band where the title bar sits.
+    fn header(&self, width: f32, window: &Window, cx: &App) -> AnyElement {
+        let appearance = cx.global::<Appearance>();
+        let text = saved_workspace(cx).and_then(|workspace| {
+            let worktree = workspace.selected_worktree()?;
+            let project = workspace.project(&worktree.project_id)?;
+            let custom_name = workspace.custom_worktree_names.get(worktree.id());
+            // A remote folder is on its host, whose home this side does not know.
+            let home = project.host.is_none().then(std::env::home_dir).flatten();
+            Some(HeaderText {
+                project_name: project.name(),
+                worktree_name: display_name(workspace, worktree),
+                branch_beside_custom_name: custom_name.map(|_| worktree.name()),
+                path: abbreviated_path(worktree.folder(), home.as_deref()),
+                is_project_missing: projects::is_missing(project.id(), cx),
+            })
+        });
+        let Some(text) = text else {
+            return div().flex_none().h(px(HEADER_HEIGHT)).into_any_element();
+        };
+        let width_of = line_width_in(window, appearance.ui_font_family.clone());
+        worktree_header(text, width, appearance.theme, appearance.metrics, &width_of)
+    }
+
+    /// Brings the areas, panes and keyboard in line with the saved workspace.
+    fn settle(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.settle_tab_areas(cx);
+        self.settle_panes(window, cx);
+        self.focus_selected(window, cx);
+        cx.notify();
+    }
+
+    /// Makes the selected worktree's area, opening a first tab where the
+    /// selection moved to a worktree with none and the settings say so, and
+    /// drops the areas of worktrees gone.
+    fn settle_tab_areas(&mut self, cx: &mut Context<Workspace>) {
         let Some(workspace) = saved_workspace(cx) else {
             return;
         };
         self.tab_areas
             .retain(|id, _| workspace.worktree(id).is_some());
-        let Some(selected) = workspace.selected_worktree() else {
+        let selected = workspace.selected_worktree().map(|it| it.id());
+        let is_staged = selected.is_some_and(|id| stage_of(id, cx).is_some());
+        let Some(id) = self.settled_selection.take(selected, is_staged) else {
             return;
         };
-        let id = selected.id().clone();
-        if self.tab_areas.contains_key(&id) || stage_of(&id, cx).is_some() {
-            return;
+        let opens_first_tab = workspace.tabs_in(&id).next().is_none()
+            && workspace
+                .tab_groups
+                .iter()
+                .all(|group| group.worktree_id != id)
+            && workspace
+                .worktree(&id)
+                .and_then(|worktree| workspace.project(&worktree.project_id))
+                .and_then(|project| project.settings.opens_terminal_on_select)
+                .unwrap_or(workspace.opens_terminal_on_select);
+        self.tab_area_of(&id, cx);
+        if opens_first_tab {
+            change(cx, |store| store.open_tab(&id, None, None));
         }
-        let opens_first_tab = workspace
-            .project(&selected.project_id)
-            .and_then(|project| project.settings.opens_terminal_on_select)
-            .unwrap_or(workspace.opens_terminal_on_select);
-        let home = worktrees::shell_home(workspace, selected);
-        let area = cx.new(|cx| TabArea::new(home, opens_first_tab, window, cx));
-        cx.observe(&area, |_, _, cx| cx.notify()).detach();
-        self.tab_areas.insert(id, area);
+    }
+
+    /// A pane for each session of every worktree with an area.
+    fn settle_panes(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(workspace) = saved_workspace(cx) else {
+            return;
+        };
+        let warm: HashSet<&WorktreeId> = self.tab_areas.keys().collect();
+        let Some((saved, launches)) = self.panes.read(cx).wanted(workspace, &warm) else {
+            return;
+        };
+        self.panes.update(cx, |panes, cx| {
+            panes.reconcile(&saved, launches, window, cx);
+        });
     }
 
     fn focus_selected(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
@@ -258,8 +347,6 @@ impl Render for Workspace {
         let range = sidebar_width_range(window_width);
         let sidebar_width = self.sidebar_width.clamp(*range.start(), *range.end());
         let detail_width = window_width - sidebar_width - HAIRLINE_THICKNESS;
-        self.settle_tab_areas(window, cx);
-        self.focus_selected(window, cx);
         for area in self.tab_areas.values() {
             area.update(cx, |area, _| area.set_width(detail_width));
         }
@@ -309,19 +396,16 @@ impl Render for Workspace {
                     workspace.take_hold_of_edge(event, sidebar_width);
                 }),
             )
-            .on_drag(SidebarResize, |_, _, _, cx| cx.new(|_| ResizePreview));
-        let detail =
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .bg(theme.interface_color(InterfaceColorKey::Background, InterfaceSection::Detail))
-                .child(div().flex_none().h(px(HEADER_HEIGHT)).bg(
-                    theme.interface_color(InterfaceColorKey::Background, InterfaceSection::Header),
-                ))
-                .child(div().flex_1().min_h_0().children(body));
+            .on_drag(SidebarResize, |_, _, _, cx| cx.new(|_| EmptyDragPreview));
+        let detail = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .bg(theme.interface_color(InterfaceColorKey::Background, InterfaceSection::Detail))
+            .child(self.header(detail_width, window, cx))
+            .child(div().flex_1().min_h_0().children(body));
 
         div()
             .relative()

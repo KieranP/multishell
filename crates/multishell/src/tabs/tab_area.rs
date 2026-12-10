@@ -1,47 +1,103 @@
-//! A worktree's tab strip over its shown tab, or the placeholder while it has
-//! none; it owns the worktree's tabs and answers the tab commands.
+//! A worktree's groups side by side, each a strip over its shown tab's panes,
+//! or the placeholder while it has no tab; it answers the tab and pane commands.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use gpui::{
-    Action, App, Context, Entity, FocusHandle, Focusable, IntoElement, OperatingSystem, Render,
-    ScrollHandle, Subscription, Window, actions, div, prelude::*,
+    Action, App, Bounds, Context, Entity, FocusHandle, Focusable, IntoElement, OperatingSystem,
+    Pixels, Render, ScrollHandle, Subscription, Window, actions, div, prelude::*,
 };
-
-use gpui::{Bounds, Pixels};
-use multishell_daemon::{SessionState, SessionSummary};
+use multishell_core::model::tabs::{GroupId, TabId, TabRef, TerminalTab};
+use multishell_core::model::workspace::Workspace as SavedWorkspace;
+use multishell_core::model::worktree::WorktreeId;
+use multishell_core::shared::cycle_direction::CycleDirection;
+use multishell_core::shared::id::SessionId;
+use multishell_core::shared::layout::{SplitAxis, TabPlacement};
+use multishell_daemon::SessionState;
 use uuid::Uuid;
 
+use super::navigation::{TabPosition, neighbouring_group, neighbouring_pane, pane_number, tab_at};
+use super::open_panes::OpenPanes;
+use super::split_drag::{SplitDrag, SplitOwner};
+use super::tab_drag::{Band, TabDragState, TabHome};
 use super::tab_title::{TitlePlace, shown_title};
-use super::worktree_tabs::{Direction, Tab, TabHome, TabId, TabPosition, WorktreeTabs};
 use crate::app::{Shortcut, window_keys};
 use crate::appearance::Appearance;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
-use crate::terminal::{self, ShellHome, TerminalPane, TerminalPaneEvent};
-use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
+use crate::terminal;
+use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
+use crate::workspace_state::{change, change_if_changed, saved_workspace};
 
-actions!(tabs, [NewTab, CloseTab, ShowNextTab, ShowPreviousTab]);
+actions!(
+    tabs,
+    [
+        NewTab,
+        CloseTab,
+        ClosePane,
+        ShowNextTab,
+        ShowPreviousTab,
+        SplitRight,
+        SplitDown,
+        FocusNextPane,
+        FocusPreviousPane,
+        FocusNextGroup,
+        FocusPreviousGroup,
+        MoveTabToNewGroup,
+    ]
+);
 
 pub(crate) const KEY_CONTEXT: &str = "TabArea";
 
-/// Cmd+1 to Cmd+8 show that tab, Cmd+9 the last.
+/// Cmd+1 to Cmd+8 show that tab of the focused group, Cmd+9 its last.
 #[derive(Clone, PartialEq, Action)]
 #[action(namespace = tabs, no_json)]
 struct ShowTab {
     position: TabPosition,
 }
 
-/// Close Pane and Close Tab are one key each in the Swift app; both close
-/// the tab until a tab can hold two panes. Cmd+1 to Cmd+9 are new.
+/// Off macOS each takes Ctrl with Shift, or Alt where Shift is the macOS
+/// key's own; see Docs/design/shortcuts.md for the Linux keys and their cost.
 pub(crate) fn shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
     let show = |position| Box::new(ShowTab { position });
     vec![
         (window_keys(os, "cmd-t", "ctrl-shift-t"), Box::new(NewTab)),
-        (window_keys(os, "cmd-w", "ctrl-shift-w"), Box::new(CloseTab)),
+        (
+            window_keys(os, "cmd-w", "ctrl-shift-w"),
+            Box::new(ClosePane),
+        ),
         (
             window_keys(os, "cmd-shift-w", "ctrl-alt-w"),
             Box::new(CloseTab),
+        ),
+        (
+            window_keys(os, "cmd-d", "ctrl-shift-d"),
+            Box::new(SplitRight),
+        ),
+        (
+            window_keys(os, "cmd-shift-d", "ctrl-alt-d"),
+            Box::new(SplitDown),
+        ),
+        (
+            window_keys(os, "cmd-]", "ctrl-super-]"),
+            Box::new(FocusNextPane),
+        ),
+        (
+            window_keys(os, "cmd-[", "ctrl-super-["),
+            Box::new(FocusPreviousPane),
+        ),
+        (
+            window_keys(os, "cmd-alt-right", "ctrl-alt-right"),
+            Box::new(FocusNextGroup),
+        ),
+        (
+            window_keys(os, "cmd-alt-left", "ctrl-alt-left"),
+            Box::new(FocusPreviousGroup),
+        ),
+        (
+            window_keys(os, "cmd-alt-g", "ctrl-alt-g"),
+            Box::new(MoveTabToNewGroup),
         ),
         ("ctrl-tab", Box::new(ShowNextTab)),
         ("ctrl-shift-tab", Box::new(ShowPreviousTab)),
@@ -58,37 +114,39 @@ pub(crate) fn shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
 }
 
 pub(crate) struct TabArea {
-    home: ShellHome,
-    tabs: WorktreeTabs,
-    panes: HashMap<TabId, OpenPane>,
+    worktree: WorktreeId,
+    pub(super) panes: Entity<OpenPanes>,
     focus_handle: FocusHandle,
-    /// Set by the workspace, which lays out the columns, so the strip fits its
-    /// tabs without measuring itself a frame late.
+    /// Set by the workspace, which lays out the columns, so each strip fits
+    /// its tabs without measuring itself a frame late.
     width: f32,
-    pub(super) strip_scroll: ScrollHandle,
-    /// The shown tab the strip last scrolled into view.
-    pub(super) revealed: Option<TabId>,
+    pub(super) strips: HashMap<GroupId, StripScroll>,
     pub(super) hovered: Option<TabId>,
     pub(super) rename: Option<Rename>,
-    pub(super) drag: Option<TabDrag>,
+    pub(super) tab_drag: Option<TabDragState>,
+    pub(super) split_drag: Option<SplitDrag>,
+    /// The pane last handed the keyboard, so a change to the active one
+    /// moves it and nothing else does.
+    focused_pane: Option<SessionId>,
 }
 
-/// A tab's terminal; dropping it closes the session.
-struct OpenPane {
-    /// What the helper names the tab by.
-    tab: Uuid,
-    pane: Entity<TerminalPane>,
-    _events: Subscription,
+/// One strip's scroller, and the shown tab it last scrolled into view.
+#[derive(Default)]
+pub(super) struct StripScroll {
+    pub(super) handle: ScrollHandle,
+    pub(super) revealed: Option<TabId>,
 }
 
-/// One tab as the sidebar's pane rows show it.
+/// One pane as the sidebar's rows under the selected worktree show it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PaneRow {
-    /// What the helper names the tab by.
-    pub(crate) tab: Uuid,
+    /// What the helper names the pane by.
+    pub(crate) pane: Uuid,
+    /// Which pane of a split tab it is.
+    pub(crate) number: Option<usize>,
     pub(crate) title: String,
     pub(crate) state: Option<SessionState>,
-    pub(crate) is_shown: bool,
+    pub(crate) is_focused: bool,
 }
 
 /// Where a pane the helper names is.
@@ -108,38 +166,66 @@ pub(super) struct Rename {
     _events: Subscription,
 }
 
-/// A tab being dragged along the strip, and where it sat as the drag began.
-pub(super) struct TabDrag {
-    pub(super) tab: TabId,
-    home: TabHome,
+/// A group as one render draws it.
+#[derive(Clone)]
+pub(super) struct GroupView {
+    pub(super) id: GroupId,
+    pub(super) weight: f64,
+    pub(super) tabs: Vec<TerminalTab>,
+    pub(super) shown: Option<TabId>,
+    pub(super) is_focused: bool,
+}
+
+impl GroupView {
+    pub(super) fn tab_ids(&self) -> Vec<TabId> {
+        self.tabs.iter().map(|tab| tab.id).collect()
+    }
+
+    pub(super) fn shown_tab(&self) -> Option<&TerminalTab> {
+        self.tabs.iter().find(|tab| Some(tab.id) == self.shown)
+    }
+}
+
+/// The worktree's groups in order, each with its terminal tabs; a file or
+/// All changes tab has no view yet and is left out.
+pub(super) fn group_views(workspace: &SavedWorkspace, worktree: &Path) -> Vec<GroupView> {
+    let focused = workspace.focused_group(worktree).map(|group| group.id);
+    workspace
+        .groups_in(worktree)
+        .map(|group| GroupView {
+            id: group.id,
+            weight: group.weight,
+            tabs: workspace
+                .tabs_in_group(group.id)
+                .into_iter()
+                .filter_map(|tab| match tab {
+                    TabRef::Terminal(tab) => Some(tab.clone()),
+                    TabRef::File(_) | TabRef::AllChanges(_) => None,
+                })
+                .collect(),
+            shown: group.shown_tab_id,
+            is_focused: focused == Some(group.id),
+        })
+        .collect()
 }
 
 impl TabArea {
-    /// With one tab where `opens_first_tab`, as selecting a worktree opens a
-    /// terminal by default.
     pub(crate) fn new(
-        home: ShellHome,
-        opens_first_tab: bool,
-        window: &mut Window,
+        worktree: WorktreeId,
+        panes: Entity<OpenPanes>,
         cx: &mut Context<TabArea>,
     ) -> TabArea {
-        let mut tabs = WorktreeTabs::default();
-        let mut panes = HashMap::new();
-        if opens_first_tab {
-            let first = tabs.open_tab();
-            panes.insert(first, open_pane(first, &home, None, window, cx));
-        }
         TabArea {
-            home,
-            tabs,
+            worktree,
             panes,
             focus_handle: cx.focus_handle(),
             width: 0.0,
-            strip_scroll: ScrollHandle::new(),
-            revealed: None,
+            strips: HashMap::new(),
             hovered: None,
             rename: None,
-            drag: None,
+            tab_drag: None,
+            split_drag: None,
+            focused_pane: None,
         }
     }
 
@@ -147,27 +233,41 @@ impl TabArea {
         self.width = width;
     }
 
-    pub(super) fn tabs(&self) -> &WorktreeTabs {
-        &self.tabs
-    }
-
-    pub(super) fn width(&self) -> f32 {
+    pub(crate) fn width(&self) -> f32 {
         self.width
     }
 
-    /// What the tab's shell last said of itself; nothing before it has started.
-    pub(super) fn summary<'a>(&'a self, id: TabId, cx: &'a App) -> Option<&'a SessionSummary> {
-        Some(self.panes.get(&id)?.pane.read(cx).summary())
+    pub(super) fn worktree(&self) -> &WorktreeId {
+        &self.worktree
     }
 
-    pub(super) fn shown_title(&self, tab: &Tab, cx: &App) -> String {
-        let summary = self.summary(tab.id(), cx);
-        let worktree = self.home.directory.to_string_lossy();
+    /// The pane a tab's title and state follow: its focused one.
+    pub(super) fn tab_state(&self, tab: &TerminalTab, cx: &App) -> Option<SessionState> {
+        self.panes
+            .read(cx)
+            .summary(tab.focused_session_id, cx)
+            .and_then(|summary| summary.state)
+    }
+
+    pub(super) fn tab_title(&self, tab: &TerminalTab, cx: &App) -> String {
+        self.pane_title(tab, tab.focused_session_id, cx)
+    }
+
+    /// The tab's name where the user gave one, else what the pane says of itself.
+    fn pane_title(&self, tab: &TerminalTab, pane: SessionId, cx: &App) -> String {
+        let summary = self.panes.read(cx).summary(pane, cx);
+        let saved = saved_workspace(cx)
+            .and_then(|workspace| workspace.session(pane))
+            .map(|session| session.title.as_str())
+            .filter(|title| !title.is_empty());
+        let worktree = self.worktree.to_string_lossy();
         let home = terminal::home_directory();
         let home = home.to_string_lossy();
         shown_title(
-            tab,
-            summary.and_then(|summary| summary.title.as_deref()),
+            tab.custom_title.as_deref(),
+            summary
+                .and_then(|summary| summary.title.as_deref())
+                .or(saved),
             summary.and_then(|summary| summary.directory.as_deref()),
             Some(TitlePlace {
                 worktree: &worktree,
@@ -176,128 +276,166 @@ impl TabArea {
         )
     }
 
-    /// Each tab in strip order, as the sidebar lists them under the worktree.
+    /// Each pane in tab order, as the sidebar lists them under the worktree.
     pub(crate) fn pane_rows(&self, cx: &App) -> Vec<PaneRow> {
-        self.tabs
-            .tabs()
-            .iter()
-            .filter_map(|tab| {
-                Some(PaneRow {
-                    tab: self.panes.get(&tab.id())?.tab,
-                    title: self.shown_title(tab, cx),
-                    state: self.summary(tab.id(), cx).and_then(|summary| summary.state),
-                    is_shown: self.tabs.shown() == Some(tab.id()),
-                })
-            })
-            .collect()
-    }
-
-    /// A click on the tab's state dot.
-    pub(super) fn clear_state(&self, id: TabId, cx: &App) {
-        if let Some(open) = self.panes.get(&id) {
-            open.pane.read(cx).clear_state(cx);
-        }
-    }
-
-    pub(super) fn open_tab(&mut self, window: &mut Window, cx: &mut Context<TabArea>) {
-        self.open_tab_running(None, window, cx);
-    }
-
-    /// Shown, as a new tab is; returns the ids the helper names it and its pane by.
-    pub(crate) fn open_tab_running(
-        &mut self,
-        command: Option<Vec<String>>,
-        window: &mut Window,
-        cx: &mut Context<TabArea>,
-    ) -> (Uuid, Uuid) {
-        let id = self.tabs.open_tab();
-        let open = open_pane(id, &self.home, command, window, cx);
-        let ids = (open.tab, open.pane.read(cx).id());
-        self.panes.insert(id, open);
-        self.focus_shown(window, cx);
-        cx.notify();
-        ids
-    }
-
-    /// `false` where no tab has that id.
-    pub(crate) fn show_tab_with_id(
-        &mut self,
-        tab: Uuid,
-        window: &mut Window,
-        cx: &mut Context<TabArea>,
-    ) -> bool {
-        let found = self.panes.iter().find(|(_, open)| open.tab == tab);
-        let Some((&id, _)) = found else {
-            return false;
+        let Some(workspace) = saved_workspace(cx) else {
+            return Vec::new();
         };
-        self.show_tab(id, window, cx);
-        true
-    }
-
-    pub(crate) fn place_of_pane(&self, pane: Uuid, cx: &App) -> PanePlace {
-        let found = self
-            .panes
-            .iter()
-            .find(|(_, open)| open.pane.read(cx).id() == pane);
-        match found {
-            None => PanePlace::Nowhere,
-            Some((&id, open)) if self.tabs.shown() == Some(id) => {
-                PanePlace::Shown(open.pane.read(cx).drawn_bounds())
+        let active = active_pane(workspace, &self.worktree);
+        let mut rows = Vec::new();
+        for tab in workspace.tabs_in(&self.worktree) {
+            let panes = tab.session_ids();
+            for (index, pane) in panes.iter().enumerate() {
+                rows.push(PaneRow {
+                    pane: pane.uuid(),
+                    number: pane_number(index, panes.len()),
+                    title: self.pane_title(tab, *pane, cx),
+                    state: self
+                        .panes
+                        .read(cx)
+                        .summary(*pane, cx)
+                        .and_then(|summary| summary.state),
+                    is_focused: active == Some(*pane),
+                });
             }
-            Some(_) => PanePlace::OffScreen,
+        }
+        rows
+    }
+
+    /// A click on a tab's state dot clears its focused pane's.
+    pub(super) fn clear_state(&self, tab: &TerminalTab, cx: &App) {
+        if let Some(pane) = self.panes.read(cx).pane(tab.focused_session_id) {
+            pane.read(cx).clear_state(cx);
         }
     }
 
-    pub(crate) fn set_theme(&self, theme: &Theme, cx: &mut Context<TabArea>) {
-        for open in self.panes.values() {
-            open.pane.update(cx, |pane, cx| pane.set_theme(theme, cx));
+    /// Where the pane is drawn, if its tab is one its group shows.
+    pub(crate) fn place_of_pane(&self, pane: Uuid, cx: &App) -> PanePlace {
+        let id = SessionId::from_uuid(pane);
+        let Some(workspace) = saved_workspace(cx) else {
+            return PanePlace::Nowhere;
+        };
+        let Some(tab) = workspace.tab_owning(id) else {
+            return PanePlace::Nowhere;
+        };
+        let is_shown = workspace
+            .group(tab.group_id)
+            .is_some_and(|group| group.shown_tab_id == Some(tab.id));
+        match self.panes.read(cx).pane(id) {
+            Some(open) if is_shown => PanePlace::Shown(open.read(cx).drawn_bounds()),
+            _ => PanePlace::OffScreen,
         }
-        cx.notify();
     }
 
-    /// The shown tab's terminal takes the keys, else the area itself.
-    fn focus_shown(&self, window: &mut Window, cx: &mut Context<TabArea>) {
-        let focus_handle = self.focus_handle(cx);
-        window.focus(&focus_handle, cx);
+    pub(super) fn open_tab(&mut self, group: Option<GroupId>, cx: &mut Context<TabArea>) {
+        let worktree = self.worktree.clone();
+        change(cx, |store| store.open_tab(&worktree, group, None));
     }
 
-    pub(super) fn close_tab(&mut self, id: TabId, window: &mut Window, cx: &mut Context<TabArea>) {
-        let was_shown = self.tabs.shown() == Some(id);
-        if !self.tabs.close_tab(id) {
-            return;
-        }
-        self.panes.remove(&id);
-        if was_shown {
-            self.focus_shown(window, cx);
-        }
+    pub(super) fn close_tab(&mut self, id: TabId, cx: &mut Context<TabArea>) {
+        change(cx, |store| store.close_tab(id));
         if self.rename.as_ref().is_some_and(|rename| rename.tab == id) {
             self.rename = None;
         }
         if self.hovered == Some(id) {
             self.hovered = None;
         }
-        cx.notify();
     }
 
-    pub(super) fn show_tab(&mut self, id: TabId, window: &mut Window, cx: &mut Context<TabArea>) {
-        if self.tabs.show_tab(id) {
-            self.focus_shown(window, cx);
-            cx.notify();
+    pub(super) fn show_tab(&mut self, id: TabId, cx: &mut Context<TabArea>) {
+        change_if_changed(cx, |store| store.activate_tab(id));
+    }
+
+    pub(super) fn split_tab(&mut self, tab: TabId, axis: SplitAxis, cx: &mut Context<TabArea>) {
+        change(cx, |store| store.split_focused_pane(tab, axis));
+    }
+
+    fn active_tab(&self, cx: &App) -> Option<TerminalTab> {
+        saved_workspace(cx)?.active_tab(&self.worktree).cloned()
+    }
+
+    fn close_active_pane(&mut self, cx: &mut Context<TabArea>) {
+        if let Some(tab) = self.active_tab(cx) {
+            change(cx, |store| store.close_session(tab.focused_session_id));
+        }
+    }
+
+    fn close_active_tab(&mut self, cx: &mut Context<TabArea>) {
+        if let Some(tab) = self.active_tab(cx) {
+            self.close_tab(tab.id, cx);
+        }
+    }
+
+    fn split_active(&mut self, axis: SplitAxis, cx: &mut Context<TabArea>) {
+        if let Some(tab) = self.active_tab(cx) {
+            self.split_tab(tab.id, axis, cx);
+        }
+    }
+
+    fn focus_neighbouring_pane(&mut self, direction: CycleDirection, cx: &mut Context<TabArea>) {
+        let next = self
+            .active_tab(cx)
+            .and_then(|tab| neighbouring_pane(&tab, direction));
+        if let Some(next) = next {
+            change_if_changed(cx, |store| store.focus_session(next));
+        }
+    }
+
+    fn focus_neighbouring_group(&mut self, direction: CycleDirection, cx: &mut Context<TabArea>) {
+        let next = saved_workspace(cx)
+            .and_then(|workspace| neighbouring_group(workspace, &self.worktree, direction));
+        if let Some(next) = next {
+            change_if_changed(cx, |store| store.focus_group(next));
+        }
+    }
+
+    /// The active tab beside its group, which gives up half its width.
+    fn move_active_tab_to_new_group(&mut self, cx: &mut Context<TabArea>) {
+        if let Some(tab) = self.active_tab(cx) {
+            change_if_changed(cx, |store| {
+                store
+                    .move_tab_to_new_group(tab.id, TabPlacement::After, tab.group_id)
+                    .is_some()
+            });
+        }
+    }
+
+    fn show_tab_at(&mut self, position: TabPosition, cx: &mut Context<TabArea>) {
+        let picked = saved_workspace(cx).and_then(|workspace| {
+            let group = workspace.focused_group(&self.worktree)?;
+            let strip: Vec<TabId> = workspace
+                .tabs_in_group(group.id)
+                .iter()
+                .map(TabRef::id)
+                .collect();
+            tab_at(&strip, position)
+        });
+        if let Some(id) = picked {
+            self.show_tab(id, cx);
+        }
+    }
+
+    fn show_neighbouring_tab(&mut self, direction: CycleDirection, cx: &mut Context<TabArea>) {
+        let next = saved_workspace(cx).and_then(|workspace| {
+            let shown = workspace.focused_group(&self.worktree)?.shown_tab_id?;
+            Some(workspace.neighbour_of_tab(shown, direction)?.id())
+        });
+        if let Some(next) = next {
+            self.show_tab(next, cx);
         }
     }
 
     /// A double click on a tab: its title swaps for a field holding it.
     pub(super) fn begin_renaming(
         &mut self,
-        id: TabId,
+        tab: &TerminalTab,
+        is_shown: bool,
         window: &mut Window,
         cx: &mut Context<TabArea>,
     ) {
-        let Some(tab) = self.tabs.tab(id) else {
-            return;
-        };
+        let id = tab.id;
         let theme = cx.global::<Appearance>().theme;
-        let section = if self.tabs.shown() == Some(id) {
+        let section = if is_shown {
             InterfaceSection::TerminalTab
         } else {
             InterfaceSection::TabBar
@@ -307,7 +445,7 @@ impl TabArea {
             placeholder: theme.interface_color(InterfaceColorKey::TextTertiary, section),
             selection: theme.interface_color(InterfaceColorKey::SelectionBackground, section),
         };
-        let title = self.shown_title(tab, cx);
+        let title = self.tab_title(tab, cx);
         let field = cx.new(|cx| {
             TextField::new(colors, window, cx)
                 .with_text(&title)
@@ -343,134 +481,238 @@ impl TabArea {
         }
         self.rename = None;
         if let TextFieldEvent::Commit(name) = event {
-            self.tabs.set_custom_title(id, name);
+            change(cx, |store| store.set_custom_title(id, Some(name)));
         }
-        self.focus_shown(window, cx);
+        self.focused_pane = None;
+        self.focus_active_pane(window, cx);
         cx.notify();
     }
 
-    /// The pointer passing over `anchor` while `id` is dragged: the dragged tab
-    /// moves there at once, so the strip shows where it would land.
+    /// The tab passing over `anchor` in its own strip moves there at once,
+    /// so the strip shows where it would land.
     pub(super) fn shuffle(
         &mut self,
         id: TabId,
-        placement: super::worktree_tabs::Placement,
+        placement: TabPlacement,
         anchor: TabId,
-        cx: &mut Context<TabArea>,
+        cx: &mut App,
     ) {
-        if self.drag.is_none()
-            && let Some(home) = self.tabs.home_of(id)
-        {
-            self.drag = Some(TabDrag { tab: id, home });
-        }
-        if self.tabs.move_tab(id, placement, anchor) {
-            cx.notify();
+        change_if_changed(cx, |store| {
+            let strip_of = |store: &multishell_core::store::WorkspaceStore| -> Vec<TabId> {
+                let workspace = store.workspace();
+                workspace
+                    .tab_ref(id)
+                    .map(|tab| workspace.tabs_in_group(tab.group_id()))
+                    .unwrap_or_default()
+                    .iter()
+                    .map(TabRef::id)
+                    .collect()
+            };
+            let before = strip_of(store);
+            store.workspace().shared_group(id, anchor).is_some()
+                && store.move_tab(id, placement, anchor)
+                && strip_of(store) != before
+        });
+    }
+
+    /// A drag starting on one of this area's tabs.
+    pub(super) fn begin_tab_drag(&mut self, id: TabId, strip: &[TabId]) {
+        if self.tab_drag.as_ref().and_then(|drag| drag.tab) != Some(id) {
+            self.tab_drag = Some(TabDragState::begin(id, TabHome::in_strip(strip, id)));
         }
     }
 
-    /// A drop on the strip keeps where the shuffle left the tab.
-    pub(super) fn end_drag(&mut self, cx: &mut Context<TabArea>) {
-        self.drag = None;
+    /// A release the area takes. A move refused puts the tab back where its
+    /// drag began; its own strip keeps it where the shuffle left it.
+    pub(super) fn drop_tab(&mut self, drop: TabDrop, cx: &mut Context<TabArea>) {
+        let Some(TabDragState {
+            tab: Some(id),
+            home,
+            ..
+        }) = self.tab_drag.take()
+        else {
+            return;
+        };
         cx.notify();
+        cx.defer(move |cx| {
+            let moved = change(cx, |store| match drop {
+                TabDrop::Tab(anchor, placement) => store.move_tab(id, placement, anchor),
+                TabDrop::Strip(group) => {
+                    store.workspace().tab_ref(id).map(|tab| tab.group_id()) == Some(group)
+                        || store.move_tab_to_end_of(id, group)
+                }
+                TabDrop::Area(group) => store.move_tab_to_end_of(id, group),
+                TabDrop::Band(band) => store
+                    .move_tab_to_new_group(id, band.placement, band.group)
+                    .is_some(),
+            });
+            if moved == Some(false) {
+                put_back(id, &home, cx);
+            }
+        });
     }
 
-    /// A drag that ended anywhere but the strip puts its tab back.
-    fn settle_abandoned_drag(&mut self, cx: &App) {
+    /// Drags that ended where nothing took them: a tab goes back, and a
+    /// divider keeps where it was let go.
+    fn settle_drags(&mut self, cx: &mut Context<TabArea>) {
         if cx.has_active_drag() {
             return;
         }
-        if let Some(drag) = self.drag.take() {
-            self.tabs.put_back(drag.tab, &drag.home);
+        if let Some(TabDragState {
+            tab: Some(id),
+            home,
+            ..
+        }) = self.tab_drag.take()
+        {
+            cx.defer(move |cx| put_back(id, &home, cx));
+        }
+        if let Some(drag) = self.split_drag.take() {
+            let worktree = self.worktree.clone();
+            cx.defer(move |cx| {
+                let Some((owner, weights)) =
+                    saved_workspace(cx).and_then(|it| drag.ended_in(it, &worktree))
+                else {
+                    return;
+                };
+                change(cx, |store| match owner {
+                    SplitOwner::Groups => {
+                        store.set_group_weights(&weights, &worktree);
+                    }
+                    SplitOwner::Panes { tab, path } => {
+                        store.set_split_weights(&weights, &path, tab);
+                    }
+                });
+            });
         }
     }
 
-    fn change_shown_tab(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<TabArea>,
-        change: impl FnOnce(&mut WorktreeTabs) -> bool,
-    ) {
-        if change(&mut self.tabs) {
-            self.focus_shown(window, cx);
-            cx.notify();
+    /// The active pane takes the keyboard once it changes, so a split, a
+    /// close or a helper's request moves it, while it stays in this area.
+    fn follow_active_pane(&mut self, window: &mut Window, cx: &mut Context<TabArea>) {
+        let active = saved_workspace(cx).and_then(|it| active_pane(it, &self.worktree));
+        if active == self.focused_pane || self.rename.is_some() {
+            return;
         }
+        let holds_keyboard =
+            self.focus_handle.contains_focused(window, cx) || window.focused(cx).is_none();
+        if holds_keyboard {
+            self.focus_active_pane(window, cx);
+        }
+    }
+
+    fn focus_active_pane(&mut self, window: &mut Window, cx: &mut Context<TabArea>) {
+        let active = saved_workspace(cx).and_then(|it| active_pane(it, &self.worktree));
+        let handle = match active.and_then(|id| self.panes.read(cx).pane(id).cloned()) {
+            Some(pane) => pane.focus_handle(cx),
+            None if active.is_some() => return,
+            None => self.focus_handle.clone(),
+        };
+        window.focus(&handle, cx);
+        self.focused_pane = active;
     }
 }
 
-fn open_pane(
-    id: TabId,
-    home: &ShellHome,
-    command: Option<Vec<String>>,
-    window: &mut Window,
-    cx: &mut Context<TabArea>,
-) -> OpenPane {
-    let pane = cx.new(|cx| TerminalPane::new(Uuid::new_v4(), home.clone(), command, window, cx));
-    let events = cx.subscribe_in(
-        &pane,
-        window,
-        move |area, _, event, window, cx| match event {
-            TerminalPaneEvent::Exited => area.close_tab(id, window, cx),
-            TerminalPaneEvent::Changed => cx.notify(),
-        },
-    );
-    OpenPane {
-        tab: Uuid::new_v4(),
-        pane,
-        _events: events,
-    }
+/// Where a dragged tab is let go inside an area.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum TabDrop {
+    Tab(TabId, TabPlacement),
+    /// A strip clear of its tabs.
+    Strip(GroupId),
+    /// A group's body away from its bands.
+    Area(GroupId),
+    Band(Band),
+}
+
+/// Back between the neighbours it had as its drag began.
+fn put_back(id: TabId, home: &TabHome, cx: &mut App) {
+    change_if_changed(cx, |store| {
+        let workspace = store.workspace();
+        let Some(tab) = workspace.tab_ref(id) else {
+            return false;
+        };
+        let strip: Vec<TabId> = workspace
+            .tabs_in_group(tab.group_id())
+            .iter()
+            .map(TabRef::id)
+            .collect();
+        match home.way_back(&strip) {
+            Some((placement, anchor)) => store.move_tab(id, placement, anchor),
+            None => false,
+        }
+    });
+}
+
+/// The focused group's shown tab's focused pane: the one the keyboard is in.
+pub(crate) fn active_pane(workspace: &SavedWorkspace, worktree: &Path) -> Option<SessionId> {
+    workspace
+        .active_tab(worktree)
+        .map(|tab| tab.focused_session_id)
 }
 
 impl Focusable for TabArea {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.tabs
-            .shown()
-            .and_then(|shown| self.panes.get(&shown))
-            .map_or_else(
-                || self.focus_handle.clone(),
-                |open| open.pane.focus_handle(cx),
-            )
+        saved_workspace(cx)
+            .and_then(|workspace| active_pane(workspace, &self.worktree))
+            .and_then(|id| self.panes.read(cx).pane(id))
+            .map_or_else(|| self.focus_handle.clone(), |pane| pane.focus_handle(cx))
     }
 }
 
 impl Render for TabArea {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<TabArea>) -> impl IntoElement {
-        self.settle_abandoned_drag(cx);
-        let theme = cx.global::<Appearance>().theme;
-        let shown_pane = self.tabs.shown().and_then(|shown| self.panes.get(&shown));
-        let body = if let Some(open) = shown_pane {
-            div()
-                .flex_1()
-                .min_h_0()
-                .bg(theme.terminal_background())
-                .child(open.pane.clone())
-                .into_any_element()
-        } else {
-            super::no_tabs_placeholder::render(cx).into_any_element()
-        };
+    fn render(&mut self, window: &mut Window, cx: &mut Context<TabArea>) -> impl IntoElement {
+        self.settle_drags(cx);
+        self.follow_active_pane(window, cx);
+        let groups = saved_workspace(cx)
+            .map(|workspace| group_views(workspace, &self.worktree))
+            .unwrap_or_default();
+        self.strips
+            .retain(|id, _| groups.iter().any(|group| group.id == *id));
+        let has_tabs = groups.iter().any(|group| !group.tabs.is_empty());
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|area, _: &NewTab, window, cx| area.open_tab(window, cx)))
-            .on_action(cx.listener(|area, _: &CloseTab, window, cx| {
-                if let Some(shown) = area.tabs.shown() {
-                    area.close_tab(shown, window, cx);
-                }
+            .on_action(cx.listener(|area, _: &NewTab, _, cx| area.open_tab(None, cx)))
+            .on_action(cx.listener(|area, _: &CloseTab, _, cx| area.close_active_tab(cx)))
+            .on_action(cx.listener(|area, _: &ClosePane, _, cx| area.close_active_pane(cx)))
+            .on_action(cx.listener(|area, _: &SplitRight, _, cx| {
+                area.split_active(SplitAxis::Horizontal, cx);
             }))
-            .on_action(cx.listener(|area, action: &ShowTab, window, cx| {
-                area.change_shown_tab(window, cx, |tabs| tabs.show_tab_at(action.position));
+            .on_action(cx.listener(|area, _: &SplitDown, _, cx| {
+                area.split_active(SplitAxis::Vertical, cx);
             }))
-            .on_action(cx.listener(|area, _: &ShowNextTab, window, cx| {
-                area.change_shown_tab(window, cx, |tabs| tabs.show_neighbour(Direction::Next));
+            .on_action(cx.listener(|area, _: &FocusNextPane, _, cx| {
+                area.focus_neighbouring_pane(CycleDirection::Next, cx);
             }))
-            .on_action(cx.listener(|area, _: &ShowPreviousTab, window, cx| {
-                area.change_shown_tab(window, cx, |tabs| tabs.show_neighbour(Direction::Previous));
+            .on_action(cx.listener(|area, _: &FocusPreviousPane, _, cx| {
+                area.focus_neighbouring_pane(CycleDirection::Previous, cx);
+            }))
+            .on_action(cx.listener(|area, _: &FocusNextGroup, _, cx| {
+                area.focus_neighbouring_group(CycleDirection::Next, cx);
+            }))
+            .on_action(cx.listener(|area, _: &FocusPreviousGroup, _, cx| {
+                area.focus_neighbouring_group(CycleDirection::Previous, cx);
+            }))
+            .on_action(cx.listener(|area, _: &MoveTabToNewGroup, _, cx| {
+                area.move_active_tab_to_new_group(cx);
+            }))
+            .on_action(cx.listener(|area, action: &ShowTab, _, cx| {
+                area.show_tab_at(action.position, cx);
+            }))
+            .on_action(cx.listener(|area, _: &ShowNextTab, _, cx| {
+                area.show_neighbouring_tab(CycleDirection::Next, cx);
+            }))
+            .on_action(cx.listener(|area, _: &ShowPreviousTab, _, cx| {
+                area.show_neighbouring_tab(CycleDirection::Previous, cx);
             }))
             .flex()
-            .flex_col()
+            .flex_row()
             .size_full()
-            .when(self.tabs.shown().is_some(), |area| {
-                area.child(self.strip(cx))
+            .map(|area| {
+                if has_tabs {
+                    area.child(self.groups_row(&groups, cx))
+                } else {
+                    area.child(super::no_tabs_placeholder::render(cx))
+                }
             })
-            .child(body)
     }
 }

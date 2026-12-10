@@ -54,9 +54,9 @@ These land in the app only as a step uses them, and are deleted when empty.
 
 ## Left over from finished steps
 
-- Tabs: the New Tab menu and the tab context menu; Close Pane apart from Close
-  Tab; tooltips and accessibility labels; persisting the sidebar width and tabs;
-  word-wise caret moves in the text field.
+- Tabs: the New Tab menu and the tab context menu; tooltips and accessibility
+  labels; persisting the sidebar width; word-wise caret moves in the text
+  field.
 - Terminals: cursor blink; IME and dead keys (no input handler yet); mouse
   reporting to programs; autoscroll while dragging past the edge; the
   clear_screen, reset, font size and jump_to_prompt keybinds; re-reading the
@@ -85,11 +85,12 @@ These land in the app only as a step uses them, and are deleted when empty.
   the agent's word, pid and duration in a report for step 10. The dot has no tooltip or
   accessibility label yet, and its orbit ignores Reduce Motion.
 - Helper (4): every command but help, `info`, `quit`, `window size`,
-  `debug screenshot`, `tabs open` and `select`, `config global set themeID`,
-  `projects list` and `add`, `worktrees` (step 6), the reports and `relay`
-  exits 2 as not in this build; each joins with its step (`open`,
-  `help environment`, the other `projects` subcommands, panes, review, agent
-  hooks). Refusal hints name some of those commands, as Swift's did.
+  `debug screenshot`, `tabs open`, `select`, `close`, `move` and `resize`,
+  `panes split`, `select` and `close`, `config global set themeID`,
+  `projects list` and `add`, `worktrees` (steps 6 and 9), the reports and
+  `relay` exits 2 as not in this build; each joins with its step (`open`,
+  `help environment`, the other `projects`, `tabs` and `panes` subcommands,
+  review, agent hooks). Refusal hints name some of those commands, as Swift's did.
   `tabs open` starts no agent until step 10; `--pid`
   has no ancestry walk. GPUI cannot tell a minimized window, so `info` never
   says one is and `window size` never refuses one. The Waiting ring does not
@@ -113,8 +114,9 @@ These land in the app only as a step uses them, and are deleted when empty.
   stopping its pre-create hook, and waiting on a removal already running.
   An already listed path is refused before the pre-create hook; Swift ran the
   hook, claimed nothing and let git refuse, but stages here key on the path.
-  An unshown window (`MULTISHELL_UNATTENDED`) lays
-  out, and so starts a tab's shell, only when a screenshot draws it.
+  An unshown macOS window (`MULTISHELL_UNATTENDED`) settles the saved state
+  on each change, as Linux's does, but lays out, and so starts a tab's shell
+  and learns its widths, only when a screenshot draws it.
   Unchecked on screen, since no agent may drive the desktop: the sheet, the
   removal prompt and its Force Deletion notice, the row menus, Cancel and
   Dismiss clicks.
@@ -137,8 +139,7 @@ These land in the app only as a step uses them, and are deleted when empty.
   session's environment are still text, so a worktree whose folder is not
   UTF-8 is read and listed but not made or removed. Builds for another system
   must sit beside the app as `multishell-<os>-<arch>` until packaging (step
-  19) ships them, and a host's old builds are never removed. Until tabs are
-  saved, a relaunched app cannot find the shells it left on a host. A host no
+  19) ships them, and a host's old builds are never removed. A host no
   project names any longer, a mistyped one included, stays connected (or
   retried every 30 s) until quit, so its daemon never reaches its idle exit.
   Keys typed while a host is away are dropped. The host's socket path
@@ -158,6 +159,21 @@ These land in the app only as a step uses them, and are deleted when empty.
   connection alerts "not a repository"; a tab closed while its host is away
   leaves its shell running there; two aliases for one host installing at once
   share one `.partial` file.
+
+- Groups and splits (9): file and All changes tabs are kept and saved but not
+  drawn in a strip until step 12. `--force` on `tabs close` and `panes close`
+  overrides nothing until agents can be busy (10). The tab context menu's Move
+  to New Group and Split items wait for menus (17), and Settings > Shortcuts
+  for the keys (16). Under GNOME, Ctrl+Alt+← and → go to the desktop, not
+  the group pair. Unchecked on screen, since no agent may drive the desktop:
+  dragging a tab between strips, onto a band or a worktree row, dragging a
+  divider, and the focus keys. Unproven from step 9's review: `reopened`
+  sends Close to an exited session but its registry entry stays until its
+  task removes it, so a second open of that pane in the window could find
+  the closing entry and start a duplicate shell.
+  The worktree header lands without Swift's play button (actions, step 16),
+  worktree menu (17) and Files toggle (11), and draws no project icon kind
+  or tint, as the sidebar does not yet.
 
 ## Steps
 
@@ -189,7 +205,7 @@ capture.sh does.
        design file under Docs/design. Checked against the Linux container
        running sshd. Every later step is checked on a local and a remote
        project.
-9. [ ] **Groups and splits.** Pane trees, drag and drop, drop bands.
+9. [x] **Groups and splits.** Pane trees, drag and drop, drop bands.
 10. [ ] **Agents.** Detection, launch, hooks, reports, workers, program status,
         notifications, Agents Dashboard, auto rename.
 11. [ ] **Files panel.** Files, Changes and Search pages.

@@ -126,6 +126,11 @@ fn shell_report(state: ReportedState, environment: &Environment) -> SessionState
     report
 }
 
+/// The pane the helper runs in, as the app named it in the pane's environment.
+pub(crate) fn calling_pane(environment: &crate::Environment) -> Option<uuid::Uuid> {
+    session_id(environment.get(PANE_ID_VARIABLE).map(String::as_str))
+}
+
 /// Not a UUID is no pane; the report still reaches the worktree by its directory.
 fn session_id(text: Option<&str>) -> Option<uuid::Uuid> {
     text.and_then(wire_uuid::parse)

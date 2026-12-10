@@ -1,0 +1,137 @@
+//! `panes split`, `panes select` and `panes close`.
+
+use multishell_daemon::control::{ControlRequest, SplitAxis, SplitPaneOrder};
+
+use super::{PANES, not_in_this_build};
+use crate::Environment;
+use crate::arguments::{
+    command_to_run, is_forced, no_options, positionals, split_at_double_dash, tab_or_pane_id,
+};
+use crate::command_options::CommandOptions;
+use crate::control::ask;
+use crate::reports::calling_pane;
+use crate::usage_error::{Outcome, UsageError};
+
+/// The Swift helper's other `panes` subcommands.
+const LATER_SUBCOMMANDS: [&str; 8] = [
+    "clear-status",
+    "find",
+    "key",
+    "paste",
+    "read",
+    "show",
+    "type",
+    "wait",
+];
+
+pub(super) fn run_panes(arguments: &[String], environment: &Environment) -> Outcome {
+    let Some((subcommand, rest)) = arguments.split_first() else {
+        return Err(needs_a_subcommand().into());
+    };
+    // Its `--` starts a command, not more words.
+    if subcommand == "split" {
+        let order = split_order(rest, calling_pane(environment))?;
+        return ask(&ControlRequest::SplitPane { order }, environment);
+    }
+    let (words, option_words) = positionals(rest);
+    match (subcommand.as_str(), words.as_slice()) {
+        ("select", [id]) => {
+            no_options(&option_words, PANES)?;
+            let id = tab_or_pane_id(id, PANES)?;
+            ask(&ControlRequest::SelectPane { id }, environment)
+        }
+        ("close", [id]) => {
+            let force = is_forced(&option_words, PANES)?;
+            let id = tab_or_pane_id(id, PANES)?;
+            ask(&ControlRequest::ClosePane { id, force }, environment)
+        }
+        (later, _) if LATER_SUBCOMMANDS.contains(&later) => {
+            Err(not_in_this_build(&format!("{PANES} {later}")).into())
+        }
+        _ => Err(needs_a_subcommand().into()),
+    }
+}
+
+fn needs_a_subcommand() -> UsageError {
+    UsageError::new(
+        "panes needs: split, select, close, type, paste, key, show, read, wait, find \
+         or clear-status",
+        PANES,
+    )
+}
+
+/// `--tab`'s split, else the calling pane's, else the one in view.
+fn split_order(
+    arguments: &[String],
+    calling: Option<uuid::Uuid>,
+) -> Result<SplitPaneOrder, UsageError> {
+    let (head, command) = split_at_double_dash(arguments);
+    let (words, option_words) = positionals(head);
+    if !words.is_empty() {
+        return Err(UsageError::new(
+            "panes split takes no words; a command goes after --",
+            PANES,
+        ));
+    }
+    let options =
+        CommandOptions::parse(&option_words, &["tab", "agent", "prompt"], &["down"], PANES)?;
+    let command = command_to_run(command, &options, PANES)?;
+    let tab_id = options
+        .get("tab")
+        .map(|id| tab_or_pane_id(id, PANES))
+        .transpose()?;
+    Ok(SplitPaneOrder {
+        axis: if options.has("down") {
+            SplitAxis::Vertical
+        } else {
+            SplitAxis::Horizontal
+        },
+        tab_id,
+        pane_id: if tab_id.is_none() { calling } else { None },
+        agent_id: options.get("agent").map(str::to_owned),
+        task: options.get("prompt").map(str::to_owned),
+        command,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn words(line: &[&str]) -> Vec<String> {
+        line.iter().map(|word| (*word).to_owned()).collect()
+    }
+
+    const TAB: &str = "E621E1F8-C36C-495A-93FC-0C247A3E6E5F";
+
+    #[test]
+    fn a_split_goes_right_unless_asked_down_and_names_the_tab_given() {
+        let order = split_order(&words(&["--tab", TAB]), None).unwrap();
+        assert_eq!(order.axis, SplitAxis::Horizontal);
+        assert_eq!(
+            order.tab_id.map(|id| id.to_string().to_uppercase()),
+            Some(TAB.to_owned())
+        );
+        let down = split_order(&words(&["--down", "--tab", TAB]), None).unwrap();
+        assert_eq!(down.axis, SplitAxis::Vertical);
+    }
+
+    #[test]
+    fn a_split_with_no_tab_splits_the_calling_pane_and_a_named_tab_ignores_it() {
+        let calling = Uuid::new_v4();
+        let order = split_order(&[], Some(calling)).unwrap();
+        assert_eq!((order.tab_id, order.pane_id), (None, Some(calling)));
+        let named = split_order(&words(&["--tab", TAB]), Some(calling)).unwrap();
+        assert_eq!(named.pane_id, None);
+    }
+
+    #[test]
+    fn a_split_takes_its_command_after_the_double_dash_and_no_words_before_it() {
+        let order = split_order(&words(&["--", "git", "show"]), None).unwrap();
+        assert_eq!(order.command, Some(words(&["git", "show"])));
+        assert!(split_order(&words(&["stray"]), None).is_err());
+        assert!(split_order(&words(&["--tab", "nope"]), None).is_err());
+    }
+}

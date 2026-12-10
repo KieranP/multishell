@@ -11,8 +11,9 @@ itself. Newest at the bottom.
 - **Where panes start and which shell is the destination's to decide**, or the
   next launch opens one project's shell in another's checkout. The live tab is
   turned to on landing, so the destination stays warm.
-- **Tabs carry their own pasteboard type**, because projects drag as text to
-  reorder and one type for both would offer each drag the other's targets.
+- **A dragged tab is a value of its own type**, `DraggedTab`, because projects
+  drag to reorder too and one type for both would offer each drag the other's
+  targets.
 - **Costs of the move**: the shell stays in its old directory until the user
   changes it, so a dropped file writes against the tab's new worktree, and a
   worktree left with no tabs loses what was on screen.
@@ -42,26 +43,18 @@ itself. Newest at the bottom.
   a release that reaches no target leaves a highlight with no drag behind it, so
   a target has to be there, and lighting every terminal would be a second way to
   do what the strip does.
-- **A drag released over nothing ends with its drag session.** No drop runs for
-  it, and without this every group kept a clear drop target over its terminal
-  until the next drag began. AppKit ends the session after any drop has run, so
-  a drop that did land reads the drag first. The session names no items for an
-  `.onDrag` drag, so the tab comes from the drag's start.
-- **A dragged tab closed mid-drag ends the drag with it.** One whose button is
-  rebuilt, as when the strip starts or stops scrolling, keeps it: the session's
-  end reaches only the button that began the drag, so this one ends once the
-  mouse button is seen up, polled every 100 ms, plus 250 ms so a drop that
-  landed reads it first.
+- **The tab area, not the tab, holds a drag.** GPUI runs no drop for a drag
+  released over nothing, so the area settles it on the first render that finds
+  no drag going on. A drop that landed has already taken the drag by then. A
+  button rebuilt mid-drag, as when the strip starts or stops scrolling, loses
+  nothing, and a dragged tab closed mid-drag leaves nothing to put back.
 - **A drag nothing takes, Escape included, puts the tab back**, as does a drop
   refusing it. The shuffle has moved it by then, so the drag keeps the
   neighbours it started between.
 - **Its own strip clear of the tabs keeps it** where the shuffle left it, the
   pointer having passed the last tab to get there.
-- **Every drop reads the tab from the drag, not the payload**, which can load
-  after the session has ended and put the tab back. The payload is empty; only
-  its type is read.
 - **No drag leaves the app.** Finder took a tab or a project and made a file of
-  it, so both refuse every operation outside the app.
+  it in the Swift build; a GPUI drag never leaves its window.
 - **No band is drawn where halving the group would put either half under the
   pane minimum**, rather than make two groups nobody can read.
 - **The active tab is the focused group's**, which is what a keystroke, a split
@@ -79,10 +72,8 @@ itself. Newest at the bottom.
 - **Everything meaning "the tab on screen" became "in this group"**, including
   the notification not raised because of it. The Done that clears when seen has
   since narrowed to the focused pane (terminals/sessions.md).
-- **A dragged tab is its own preview.** AppKit draws the preview for a SwiftUI
-  drag itself and holds it on screen for most of a second after the mouse comes
-  up, wherever the tab landed, and nothing in the API reaches that disposal. So
-  the drag gets a clear one-point preview and there is nothing to hold.
+- **A dragged tab is its own preview.** The tab moves in its strip and fades
+  where it lifted, so the drag draws an empty preview rather than a second tab.
 - **Along its own strip the tab moves as the pointer passes each neighbour**, as
   a tab strip does everywhere.
 - **The arithmetic deciding that has to agree with the store's exactly**, or the
@@ -98,8 +89,8 @@ itself. Newest at the bottom.
   Saves coalesce, so a drag that pauses between neighbours writes once per
   pause.
 - **Nothing follows the cursor outside a strip**, a departure from the Mac
-  convention. Bringing a ghost back means owning the drag as an AppKit source,
-  and the tab's click, double click and middle click with it.
+  convention kept from the Swift build. GPUI draws a preview from any view, so a
+  ghost is now a small change if users ask for one.
 - **A tab dropped in another group takes the keyboard with it.** The drop
   activates it there, so focus has to follow or the first responder is a surface
   nobody can see.
@@ -118,13 +109,18 @@ itself. Newest at the bottom.
 - **`tabs move` places a tab beside another of its worktree, in any group**, as
   a drop on that tab does. With no drag going on, a group it empties can close
   at once.
+- **A tab never moves to a worktree on another host**, by drag or by
+  `tabs move`: its shell runs on the host it started on. That host's rows do not
+  light under the drag.
+- **A pane's saved id is its daemon session's**, so a relaunch reattaches to a
+  remote shell the daemon still runs, and opens a fresh one where the program
+  has ended. A local pane's shell ends with the app, as Swift's did.
 
 ## Reviewed and left as is
 
 - **A tab may keep its hover after it is dragged** (round 15, unproven): a drag
   session holds the pointer, so the face hears no exit, and the next move over
   it corrects it.
-- **The least a split gives a pane is `SplitMath.minimumPaneLength`, not
-  `UIMetrics`'s.** The views' measurements live in `UIMetrics`, but a request's
-  shares are checked against it in AppCore, which cannot reach the app's
-  `UIMetrics`; it sits beside the drag arithmetic that already takes it.
+- **The least a split gives a pane is `split_math::MINIMUM_PANE_LENGTH`**, one
+  constant the divider drag, the drop bands and a helper's shares all check,
+  beside the arithmetic that takes it.

@@ -400,3 +400,67 @@ Newest at the bottom. Each entry says what landed and how it was checked.
   quit the host's daemon and the shell were still running. The same script
   from a Linux app under Xvfb (`linux-shoot8.sh`) gave the same, copying its
   own build. Shots in `.build/screenshots/step8/macos/` and `linux/`.
+- Step 9, groups and splits: a tab splits right or down (strip buttons,
+  Cmd+D and Cmd+Shift+D, Ctrl+Shift+D and Ctrl+Alt+D off macOS), dividers
+  drag between panes and between groups down to 80 points a side, and a tab
+  dragged onto a band down a group's edge makes a group on that side. Tabs
+  drag between groups with an insertion line and onto a worktree row of the
+  same host. Pane and group focus keys walk in reading order and wrap; the
+  focused pane has the ring and the others fade by the theme's inactive pane
+  opacity; sidebar pane rows carry the split badge. Tabs, panes and groups
+  are kept by the core store and saved to the state file as Swift wrote
+  them; the app's own tab list is gone. A pane's id is its daemon session's,
+  so a relaunch reattaches to a remote program still running. The helper
+  gained `panes split`, `select` and `close`, `tabs close`, `move` and
+  `resize`, and `worktrees resize-groups`. New modules: core `store/tabs`,
+  the app's `tabs/` `group_view`, `navigation`, `open_panes`, `split_drag`,
+  `split_math` and `tab_drag`, `window_requests/pane_requests`, and the
+  `split_divider` and `empty_drag_preview` components.
+- Fixed test first while checking it: a tab could move by `tabs move
+  --worktree` to a worktree on another host, where its shell does not run.
+- Step 9's review fixed, test first: a worktree selected while its stage ran
+  never got its tab area once the stage ended; `worktrees list` counted panes
+  as `tabCount`; a strip's split button in an unfocused group left the
+  keyboard in the other group; a tab moved to another worktree did not bring
+  that worktree into view; a divider drag ended after a pane closed could
+  save its weights onto another split of as many children; `tabs move X
+  --before X` was refused where Swift answered done; `panes split` refused
+  an agent before a missing tab. The unproven one is listed in TODO.md.
+- Checked: `.build/screenshots/step9/shoot9.sh` set up capture.sh's groups
+  and splits on the fixture, resized, quit, relaunched, closed a pane and
+  joined the groups, on macOS and under Xvfb (`macos/`, `linux/`). Against
+  the Swift baseline the strip, split, ring and divider sizes match; the
+  differences are the right group's parser.rs file tab (step 12), the agent
+  marks and dashboard (step 10), the header's play button, menu and Files
+  toggle, and tab counts in the sidebar, since this fixture leaves
+  opensTerminalOnSelect on where capture.sh turns it off.
+  The strip's buttons had sat at the strip's far end; they follow the tabs
+  now, as Swift's do. `shoot9-remote.sh` split and grouped three ticking
+  programs on the Linux container over ssh; after quit all three ran on, and
+  the relaunched app showed each at tick 17 in its place (`remote/`).
+- Swift tests ported: the store's TabGroups, Panes, ClosedTabSuccession,
+  CrossWorktree, Focus and TabTitles suites, PaneNode editing, SplitMath and
+  its sizes, PaneSplitIdentity, TabDragState, the helper's pane commands and
+  calling pane. Not ported, by reason: the AppModel control suites (Panes,
+  SplitOrders, TabMoves, Resizing) and the AppModel tab suites (TabDrag and
+  Drops, PaneFocus, TabGroups, TabMoves, TabActivation) need a GPUI window
+  and were checked through the helper instead; the FileTabs and AllChanges
+  variants wait for step 12; AccessibilityText+TabStrip waits for
+  accessibility labels; UIMetricsTests and View+InAppDragSource test AppKit.
+- Checked: `make lint` and `make test` on macOS (1653 tests) and in the Linux
+  container (1659), both counts taking in the highlight and process crates,
+  which the working tree's Cargo.toml lists as members. One full macOS run,
+  under load from a parallel build, timed out two daemon session tests; they
+  passed alone and in the next full run.
+- Before the step 9 commit: the selected worktree's header, as Swift's
+  WorktreeHeader drew it (project icon, project › name with the branch
+  prefix dimmed and the leaf in the highlight colour, a renamed worktree's
+  branch, and the folder cut at its start or hidden below eight letters);
+  its fit is a plain function with WorktreeHeaderTests' cases. And the
+  workspace now settles areas, panes and focus when the store or a stage
+  changes, not in `render`: a hidden macOS window drew only for a
+  screenshot, so a selection change opened no first tab there while Xvfb's
+  did, and the same fixture gave different sidebars. No GPUI test harness
+  reaches that; the shot pair showed it, and after the change both
+  platforms' groups-and-splits shots have the same counts (8 terminals).
+  The line measure moved from the sidebar to `text_width.rs` for both.

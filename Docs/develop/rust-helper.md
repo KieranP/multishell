@@ -39,9 +39,10 @@ not reach a user until packaging (step 19) installs it as `multishell`.
   helper. With no app connected the helper gets `noWindow`.
 
 The requests in this build are `info`, `quit`, `window size`, `debug screenshot`
-(window or one pane), `tabs open`, `tabs select`, `config global set`,
-`projects list` and `projects add`, and `worktrees` `list`, `add`, `remove`,
-`show`, `rename`, `select`, `hide` and `unhide`. Any
+(window or one pane), `tabs` `open`, `select`, `close`, `move` and `resize`,
+`panes` `split`, `select` and `close`, `config global set`, `projects list` and
+`projects add`, and `worktrees` `list`, `add`, `remove`, `show`, `rename`,
+`select`, `hide`, `unhide` and `resize-groups`. Any
 other command or subcommand the Swift helper knew, and `help environment`,
 exits 2 with "X is not in this build of Multishell yet", a usage error, so a
 script sees the same code as for a typo. A refusal's hint keeps Swift's words
@@ -55,8 +56,13 @@ with a later step.
   `noAgentChosen`, until agents arrive at step 10.
 - **`worktrees show` and `list` carry no git status, merge state or pull
   request** until step 7 reads them, and `state` comes only from the tabs.
-  `worktrees auto-rename`, `clear-status`, `resize-groups` and `update` are
-  not in this build.
+  `worktrees auto-rename`, `clear-status` and `update` are not in this build.
+- **`tabs resize` answers `done`**, where Swift described the tab: `tabs show`,
+  which reads its layout, is not in this build. `--force` on `tabs close` and
+  `panes close` changes nothing until agents can be busy (step 10), and
+  `panes split --agent` is refused with `noAgent`.
+- **A tab moved to a worktree on another host is refused** with `tabNotMoved`:
+  its shell runs on the host it started on, and Swift had no hosts.
 - **`config global set` takes only `themeID`, naming a built-in theme**, and
   saves it. Any other key is `noSetting`.
 - **`projects add` that fails only refuses** (`projectNotAdded`). Swift also

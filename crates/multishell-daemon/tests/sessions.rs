@@ -241,3 +241,34 @@ async fn a_tab_command_runs_then_leaves_its_shell_at_a_prompt() {
     assert!(ran < text.find(INPUT_START_MARK).unwrap(), "{text:?}");
     assert_eq!(exit, None, "{text:?}");
 }
+
+#[tokio::test]
+async fn opening_a_pane_whose_session_still_runs_reattaches_to_it() {
+    let home = tempfile::tempdir().unwrap();
+    let client = connect_in_process(DaemonSetup::default()).await.unwrap();
+    let launch = shell_script(&home, "read line; printf 'got %s.' \"$line\"");
+    let first = client.open_session(launch.clone()).await.unwrap();
+
+    let again = client.open_session(launch).await.unwrap();
+
+    assert_eq!(again, first);
+    let mut attachment = client.attach(again).await.unwrap();
+    client.send_input(again, b"once\r".to_vec()).unwrap();
+    let (text, _) = output_until(&mut attachment, "got once.").await;
+    assert!(text.contains("got once."), "{text:?}");
+}
+
+#[tokio::test]
+async fn opening_a_pane_whose_program_has_ended_starts_it_afresh() {
+    let home = tempfile::tempdir().unwrap();
+    let client = connect_in_process(DaemonSetup::default()).await.unwrap();
+    let launch = shell_script(&home, "printf done");
+    let first = client.open_session(launch.clone()).await.unwrap();
+    let mut attachment = client.attach(first).await.unwrap();
+    let (_, exit) = output_until(&mut attachment, "never printed").await;
+    assert_eq!(exit, Some(SessionExit::Code(0)));
+
+    let again = client.open_session(launch).await.unwrap();
+
+    assert_ne!(again, first);
+}
