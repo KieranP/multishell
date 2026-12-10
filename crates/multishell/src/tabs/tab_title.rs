@@ -3,8 +3,11 @@
 
 use std::path::Path;
 
+use multishell_core::model::tabs::TerminalTab;
+use multishell_daemon::SessionSummary;
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::terminal;
 use crate::words::t;
 
 /// Claude Code's `✳` and Gemini CLI 0.66's `✋ ⏲ ◇ ✦`, matched by first scalar
@@ -19,14 +22,37 @@ const ELIDED_PATH_START: &str = "…/";
 
 /// Where the tab's worktree is, which a shell's directory title is read against.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct TitlePlace<'a> {
-    pub(crate) worktree: &'a str,
-    pub(crate) home: &'a str,
+struct TitlePlace<'a> {
+    worktree: &'a str,
+    home: &'a str,
+}
+
+/// A pane's title wherever it is drawn or named: its tab's name where the user
+/// gave one, else what the pane says of itself, else the title it was saved with.
+pub(crate) fn pane_title(
+    tab: &TerminalTab,
+    saved_title: Option<&str>,
+    summary: Option<&SessionSummary>,
+) -> String {
+    let worktree = tab.worktree_id.to_string_lossy();
+    let home = terminal::home_directory();
+    let home = home.to_string_lossy();
+    shown_title(
+        tab.custom_title.as_deref(),
+        summary
+            .and_then(|summary| summary.title.as_deref())
+            .or(saved_title.filter(|title| !title.is_empty())),
+        summary.and_then(|summary| summary.directory.as_deref()),
+        Some(TitlePlace {
+            worktree: &worktree,
+            home: &home,
+        }),
+    )
 }
 
 /// The user's name, else the program's title, else the program's directory,
 /// as a terminal titles an untitled pane; a tab with none of them is a shell.
-pub(super) fn shown_title(
+fn shown_title(
     custom_title: Option<&str>,
     reported_title: Option<&str>,
     directory: Option<&Path>,

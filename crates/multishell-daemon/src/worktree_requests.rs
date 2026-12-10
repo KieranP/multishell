@@ -21,13 +21,13 @@ use crate::worktrees::{
 pub(crate) struct RunningOperations(Arc<Mutex<HashMap<Uuid, oneshot::Sender<()>>>>);
 
 impl RunningOperations {
-    fn start(&self, operation: Uuid) -> oneshot::Receiver<()> {
+    pub(crate) fn start(&self, operation: Uuid) -> oneshot::Receiver<()> {
         let (stop, stopped) = oneshot::channel();
         self.entries().insert(operation, stop);
         stopped
     }
 
-    fn finish(&self, operation: Uuid) {
+    pub(crate) fn finish(&self, operation: Uuid) {
         self.entries().remove(&operation);
     }
 
@@ -43,7 +43,7 @@ impl RunningOperations {
     }
 }
 
-type Answering = Pin<Box<dyn Future<Output = Result<ReplyBody, RequestFailure>> + Send>>;
+pub(crate) type Answering = Pin<Box<dyn Future<Output = Result<ReplyBody, RequestFailure>> + Send>>;
 
 /// The answer to a request about git or a worktree, to await off the read
 /// loop; `None` for any other request, which is answered in line.
@@ -137,7 +137,7 @@ pub(crate) fn answer_later(
     Some(answering)
 }
 
-fn git() -> Result<PathBuf, RequestFailure> {
+pub(crate) fn git() -> Result<PathBuf, RequestFailure> {
     git_on_path().ok_or_else(|| RequestFailure::Git("git is not on the PATH".to_owned()))
 }
 

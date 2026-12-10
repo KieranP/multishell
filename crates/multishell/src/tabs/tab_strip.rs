@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, ClickEvent, Context, DragMoveEvent, ElementId, FontWeight, Hsla, IntoElement,
+    AnyElement, App, ClickEvent, Context, DragMoveEvent, ElementId, FontWeight, Hsla, IntoElement,
     ScrollHandle, SharedString, div, point, prelude::*, px, svg,
 };
 
@@ -16,16 +16,18 @@ use super::strip_layout::{Overflow, StripEnd, TabStripLayout};
 use super::tab_area::{GroupView, TabArea, TabDrop};
 use super::tab_drag::{DraggedTab, Insertion, TabLook};
 use super::tab_state::{clear_target_reach, dot_color_key, dot_kind};
+use crate::agents::{agent_at_prompt, pane_mark};
 use crate::appearance::Appearance;
 use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
 use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::components::state_dot::state_dot;
-use crate::icons::{Icon, SPLIT_ASPECT_RATIO, TERMINAL_ASPECT_RATIO};
+use crate::icons::{Icon, SPLIT_ASPECT_RATIO};
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, MENU_CHEVRON_GAP, Metrics, TAB_ITEM_GAP,
     TAB_SIDE_INSET,
 };
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
+use crate::workspace_state::saved_workspace;
 
 const NEW_TAB_BUTTON_GROUP: &str = "new-tab-button";
 const CLOSE_BUTTON_GROUP: &str = "close-tab-button";
@@ -75,6 +77,13 @@ struct TabFace {
 }
 
 impl TabArea {
+    /// Which agent the tab draws the mark of: its focused pane's.
+    fn tab_agent(&self, tab: &TerminalTab, cx: &App) -> Option<String> {
+        let pane = tab.focused_session_id;
+        let session = saved_workspace(cx).and_then(|workspace| workspace.session(pane));
+        agent_at_prompt(self.panes.read(cx).summary(pane, cx), session).map(str::to_owned)
+    }
+
     pub(super) fn strip(
         &mut self,
         group: &GroupView,
@@ -384,6 +393,7 @@ impl TabArea {
                     .child(state_glyph(
                         for_state,
                         self.tab_state(tab, cx),
+                        self.tab_agent(tab, cx),
                         GlyphGround {
                             ring: color(InterfaceColorKey::Background),
                             wash: is_washed(is_shown, is_hovered).then(|| {
@@ -673,11 +683,14 @@ struct GlyphGround {
     wash: Option<Hsla>,
 }
 
-/// The tab's terminal glyph, its state badged on the corner. While there is a
-/// state the glyph is a button that clears it.
+/// The mark of the agent at the focused pane's prompt, else the terminal
+/// glyph, its state badged on the corner. While there is a state the glyph is
+/// a button that clears it.
+#[allow(clippy::too_many_arguments)]
 fn state_glyph(
     tab: TerminalTab,
     state: Option<SessionState>,
+    agent: Option<String>,
     ground: GlyphGround,
     theme: &Theme,
     metrics: Metrics,
@@ -691,7 +704,7 @@ fn state_glyph(
         state_dot(dot_kind(state), color, layout.diameter)
     });
     let badged = with_corner_badge(
-        glyph(Icon::Terminal, size, TERMINAL_ASPECT_RATIO, text_color),
+        pane_mark(agent.as_deref(), size, text_color, theme),
         badge,
         layout,
         ground.ring,

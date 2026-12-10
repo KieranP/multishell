@@ -5,7 +5,8 @@ mod help_group;
 mod text_style;
 mod texts;
 
-use crate::commands::{CONFIG, DEBUG, INFO, PROJECTS, QUIT, TABS, WINDOW, WORKTREES};
+use crate::agent_hooks::{AGENT_HOOK, INSTALL_AGENT_HOOKS, REMOVE_AGENT_HOOKS};
+use crate::commands::{BOARD, CONFIG, DEBUG, INFO, PROJECTS, QUIT, TABS, UI, WINDOW, WORKTREES};
 use crate::daemon::DAEMON;
 use crate::relay::RELAY;
 use crate::reports::{COMMAND_FINISHED, COMMAND_STARTED, STATE};
@@ -19,15 +20,21 @@ pub(crate) const VERSION_TOPIC: &str = "--version";
 pub(crate) const VERSION_WORD: &str = "version";
 
 /// The commands each usage text covers, its help titled by them all.
-const TOPIC_TEXTS: [(&[&str], &str); 11] = [
+const TOPIC_TEXTS: [(&[&str], &str); 14] = [
     (&[VERSION_TOPIC], texts::VERSION),
     (&[STATE], texts::STATE),
     (
         &[COMMAND_STARTED, COMMAND_FINISHED, RELAY],
         texts::SHELL_REPORTS,
     ),
+    (
+        &[AGENT_HOOK, INSTALL_AGENT_HOOKS, REMOVE_AGENT_HOOKS],
+        texts::AGENT_HOOKS,
+    ),
     (&[INFO, QUIT], texts::APP),
     (&[CONFIG], texts::CONFIG),
+    (&[BOARD], texts::BOARD),
+    (&[UI], texts::UI),
     (&[DEBUG], texts::DEBUG),
     (&[PROJECTS], texts::PROJECTS),
     (&[TABS], texts::TABS),
@@ -82,12 +89,20 @@ const OVERVIEW_GROUPS: [HelpGroup; 6] = [
         title: "Interface",
         entries: &[
             HelpEntry {
+                name: BOARD,
+                summary: "The Agents Dashboard as drawn",
+            },
+            HelpEntry {
+                name: UI,
+                summary: "Show and hide the Agents Dashboard",
+            },
+            HelpEntry {
                 name: WINDOW,
                 summary: "The window's size",
             },
             HelpEntry {
                 name: DEBUG,
-                summary: "Screenshots",
+                summary: "Screenshots, banners, a pane's state as a hook reports it",
             },
         ],
     },
@@ -97,6 +112,10 @@ const OVERVIEW_GROUPS: [HelpGroup; 6] = [
             HelpEntry {
                 name: STATE,
                 summary: "Report a pane's state, as a hook does",
+            },
+            HelpEntry {
+                name: AGENT_HOOK,
+                summary: "Report the state an agent's hook payload stands for",
             },
             HelpEntry {
                 name: COMMAND_STARTED,
@@ -109,6 +128,14 @@ const OVERVIEW_GROUPS: [HelpGroup; 6] = [
             HelpEntry {
                 name: RELAY,
                 summary: "Report bash's commands from one process",
+            },
+            HelpEntry {
+                name: INSTALL_AGENT_HOOKS,
+                summary: "Write the hooks into an agent's file",
+            },
+            HelpEntry {
+                name: REMOVE_AGENT_HOOKS,
+                summary: "Take them back out",
             },
         ],
     },
@@ -221,6 +248,15 @@ fn every_topic() -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_agent_hooks_help_names_every_agent_with_hooks_in_order() {
+        let known: Vec<&str> = multishell_daemon::agent_hooks::integrations()
+            .map(|it| it.id)
+            .collect();
+        let sentence = format!("Known agents:\n    {}.", known.join(", "));
+        assert!(texts::AGENT_HOOKS.contains(&sentence), "{sentence}");
+    }
 
     #[test]
     fn the_overview_lists_every_command_and_each_has_help() {

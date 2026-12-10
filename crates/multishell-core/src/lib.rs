@@ -3,6 +3,7 @@
 //! No GPUI and no runtime, so the app and the daemon both link it.
 
 mod file_write;
+pub mod integrations;
 pub mod model;
 pub mod on_disk;
 pub mod shared;

@@ -1,6 +1,6 @@
 use std::os::fd::{AsRawFd, BorrowedFd};
 
-pub(super) fn set_nonblocking(descriptor: BorrowedFd<'_>) {
+pub(crate) fn set_nonblocking(descriptor: BorrowedFd<'_>) {
     let fd = descriptor.as_raw_fd();
     // SAFETY: fcntl on a descriptor the borrow keeps open.
     unsafe {

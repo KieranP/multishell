@@ -28,6 +28,12 @@ impl UtcTime {
         }
     }
 
+    /// Before 1970 reads as 1970, which no moment the app records is.
+    pub fn from_system_time(moment: std::time::SystemTime) -> UtcTime {
+        let since_epoch = moment.duration_since(std::time::UNIX_EPOCH);
+        UtcTime::from_unix_seconds(since_epoch.unwrap_or_default().as_secs())
+    }
+
     /// `2026-12-11T09:30:05Z`, as `JSONEncoder`'s `.iso8601` wrote a date.
     pub fn iso_8601(self) -> String {
         self.iso_8601_with_time_separator(':')
@@ -64,6 +70,15 @@ fn civil_date(days: u64) -> (u64, u64, u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_system_time_is_its_whole_seconds_since_1970() {
+        let moment = std::time::UNIX_EPOCH + std::time::Duration::from_millis(1_700_000_000_900);
+        assert_eq!(
+            UtcTime::from_system_time(moment),
+            UtcTime::from_unix_seconds(1_700_000_000)
+        );
+    }
 
     #[test]
     fn a_moment_is_written_as_its_utc_date_and_time() {

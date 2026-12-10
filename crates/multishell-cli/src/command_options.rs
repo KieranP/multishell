@@ -65,6 +65,11 @@ impl CommandOptions {
         (self.get(name) == Some("true")).then_some(true)
     }
 
+    /// `false` alone, for a field whose absence means true.
+    pub(crate) fn only_if_false(&self, name: &str) -> Option<bool> {
+        (self.get(name) == Some("false")).then_some(false)
+    }
+
     fn number<Number: std::str::FromStr>(&self, name: &str) -> Result<Option<Number>, UsageError> {
         let Some(value) = self.get(name) else {
             return Ok(None);
@@ -130,5 +135,17 @@ mod tests {
         let options =
             CommandOptions::parse(&words(&["--shell", "true"]), &["shell"], &[], "state").unwrap();
         assert_eq!(options.only_if_true("shell"), Some(true));
+    }
+
+    #[test]
+    fn only_false_itself_reads_as_false() {
+        let read = |value: &str| {
+            CommandOptions::parse(&words(&["--wakes", value]), &["wakes"], &[], "state")
+                .unwrap()
+                .only_if_false("wakes")
+        };
+        assert_eq!(read("false"), Some(false));
+        assert_eq!(read("true"), None);
+        assert_eq!(read("no"), None);
     }
 }

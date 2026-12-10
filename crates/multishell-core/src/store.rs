@@ -2,6 +2,7 @@
 //! and never over state that could not be read. The caller owns the store;
 //! every change goes through a method here, which says whether a save is due.
 
+mod agent_sessions;
 mod broken_file_backup;
 mod save_order;
 mod state_file;
@@ -168,6 +169,11 @@ impl WorkspaceStore {
     /// is kept, and the app draws its fallback.
     pub fn set_theme_id(&mut self, id: &str) {
         id.clone_into(&mut self.workspace.appearance.theme_id);
+    }
+
+    /// The Agents Dashboard's one filter, kept for the next launch.
+    pub fn set_shows_all_terminals(&mut self, shows: bool) {
+        self.workspace.shows_all_terminals = shows;
     }
 }
 

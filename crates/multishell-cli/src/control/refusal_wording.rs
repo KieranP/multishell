@@ -1,14 +1,21 @@
 //! Each refusal in the words the helper exits with, as the Swift helper said them.
 
+use multishell_core::shared::agents::startable_ids;
 use multishell_daemon::control::ControlRefusal;
 use multishell_daemon::control::wire_uuid::text;
 
 pub(crate) fn wording(refusal: &ControlRefusal) -> String {
     match refusal {
+        ControlRefusal::AgentNotInstalled { id } => {
+            format!("{id} is not on the login shell's PATH")
+        }
         ControlRefusal::AgentWorking {} => {
             "an agent is working there; --force goes ahead anyway".to_owned()
         }
         ControlRefusal::Alert { title, message } => format!("{title} {message}"),
+        ControlRefusal::AutoRenameUnavailable { id } => {
+            format!("Auto Rename is greyed out for worktree {id}")
+        }
         ControlRefusal::CommitsOnNoBranch {
             id,
             count: Some(count),
@@ -23,7 +30,10 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
             format!("git would refuse the branch name {name}")
         }
         ControlRefusal::InvalidValue { key, value } => format!("{key} takes no value \"{value}\""),
-        ControlRefusal::NoAgent { id } => format!("no agent {id}; this build starts none yet"),
+        ControlRefusal::NoAgent { id } => format!(
+            "no agent {id}; the agents are {}",
+            startable_ids().collect::<Vec<_>>().join(", ")
+        ),
         ControlRefusal::NoAgentChosen {} => {
             "the project prefers no agent; name one with --agent".to_owned()
         }
@@ -77,6 +87,10 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::NoWorktree { id } => {
             format!("no worktree {id}; `multishell worktrees list` names them")
         }
+        ControlRefusal::PaneNotLive { id } => format!(
+            "pane {} has no shell yet; `multishell worktrees select WORKTREE_ID` starts its worktree's",
+            text(*id)
+        ),
         ControlRefusal::ProjectNotAdded { path } => format!("{path} was not added as a project"),
         ControlRefusal::RemovalVetoed { id, message } => {
             format!("worktree {id} was not removed: {message}")
@@ -147,6 +161,10 @@ mod tests {
             "no tab 00000000-0000-0000-0000-00000000ABCD; `multishell tabs list` names them"
         );
         assert!(wording(&ControlRefusal::NoPane { id }).starts_with("no pane 00000000-"));
+        assert!(
+            wording(&ControlRefusal::PaneNotLive { id })
+                .starts_with("pane 00000000-0000-0000-0000-00000000ABCD has no shell yet")
+        );
     }
 
     #[test]

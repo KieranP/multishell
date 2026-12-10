@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod tests;
 mod worktree_header;
 
 use std::collections::{HashMap, HashSet};
@@ -13,9 +15,16 @@ use multishell_core::shared::id::SessionId;
 use multishell_daemon::SessionState;
 use uuid::Uuid;
 
+use crate::agents::{
+    self, AgentBoard, AgentBoardEvent, AgentBoardView, BoardCover, BoardLane, board_cards,
+};
+use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::empty_drag_preview::EmptyDragPreview;
+use crate::git_state::GitState;
+use crate::hosts::Hosts;
 use crate::metrics::{HAIRLINE_THICKNESS, HEADER_HEIGHT};
+use crate::notifications;
 use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
 use crate::sidebar::{
     INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, dragged_sidebar_width, sidebar_width_range,
@@ -26,7 +35,8 @@ use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::workspace_state::{WorkspaceState, change, saved_workspace};
 use crate::worktrees::{
     NewWorktreeSheet, NewWorktreeSheetEvent, SettledSelection, WorktreeStages, WorktreeTabs,
-    display_name, show_creation, shown_creation, stage_of, stage_view, tabs_of,
+    display_name, forget_auto_renames_but, show_creation, shown_creation, stage_of, stage_view,
+    tabs_of,
 };
 use worktree_header::{HeaderText, abbreviated_path, worktree_header};
 
@@ -45,13 +55,19 @@ pub(crate) struct Workspace {
     /// which starts its shells, and dropped when it leaves the store.
     tab_areas: HashMap<WorktreeId, Entity<TabArea>>,
     panes: Entity<OpenPanes>,
+    /// Built on each change of a pane or the store, drawn only while shown,
+    /// since the Dock badge and the sidebar's counts read it either way.
+    board: Entity<AgentBoardView>,
     /// The selection as last rendered, so a change to it opens a first tab.
     settled_selection: SettledSelection,
     /// The worktree whose area last took the keyboard.
     focused_worktree: Option<WorktreeId>,
+    /// The worktree last told to its host as looked at, with that host.
+    seen_worktree: Option<(Option<String>, WorktreeId)>,
     sheet: Option<(AnyView, Subscription)>,
     _sidebar_events: Subscription,
-    _settling: [Subscription; 2],
+    _board_events: Subscription,
+    _settling: [Subscription; 3],
     /// Not clamped: a window narrowed and widened again gets it back.
     sidebar_width: f32,
     sidebar_drag: Option<SidebarDrag>,
@@ -69,7 +85,7 @@ struct SidebarResize;
 
 impl Workspace {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
-        let sidebar = cx.new(|_| Sidebar::new());
+        let sidebar = cx.new(Sidebar::new);
         let sidebar_events = cx.subscribe_in(
             &sidebar,
             window,
@@ -86,7 +102,26 @@ impl Workspace {
             },
         );
         let panes = cx.new(|_| OpenPanes::default());
-        cx.observe(&panes, |_, _, cx| cx.notify()).detach();
+        cx.observe(&panes, |workspace, _, cx| {
+            workspace.refresh_board(cx);
+            cx.notify();
+        })
+        .detach();
+        let board = cx.new(AgentBoardView::new);
+        let board_events = cx.subscribe(&board, |workspace, _, event, cx| {
+            let AgentBoardEvent::ShowPane(pane) = event;
+            workspace.show_pane(pane.uuid(), cx);
+        });
+        // A card's git counts are read when the board is built.
+        cx.observe_global::<GitState>(|workspace, cx| workspace.refresh_board(cx))
+            .detach();
+        cx.default_global::<BoardCover>();
+        let cover_changes = cx.observe_global_in::<BoardCover>(window, Workspace::cover_changed);
+        notifications::set_window_looked_at(window.is_window_active(), cx);
+        cx.observe_window_activation(window, |_, window, cx| {
+            notifications::set_window_looked_at(window.is_window_active(), cx);
+        })
+        .detach();
         // Settled on each change, not each frame: an unattended macOS window is
         // hidden and draws only for a screenshot, where Xvfb's draws every frame.
         let saved_changes = cx.observe_global_in::<WorkspaceState>(window, Workspace::settle);
@@ -96,14 +131,46 @@ impl Workspace {
             sidebar,
             tab_areas: HashMap::new(),
             panes,
+            board,
             settled_selection: SettledSelection::default(),
             focused_worktree: None,
+            seen_worktree: None,
             sheet: None,
             _sidebar_events: sidebar_events,
-            _settling: [saved_changes, stage_changes],
+            _board_events: board_events,
+            _settling: [saved_changes, stage_changes, cover_changes],
             sidebar_width: INITIAL_SIDEBAR_WIDTH,
             sidebar_drag: None,
         }
+    }
+
+    /// Tells a host which of its worktrees is looked at, as it changes, so
+    /// the worktree's own Done clears as a pane's does.
+    fn update_seen_worktree(&mut self, window: &Window, cx: &App) {
+        let saved = saved_workspace(cx);
+        let looked_at = looked_at_worktree(
+            saved.and_then(|it| it.selected_worktree_id.as_ref()),
+            window.is_window_active(),
+            agents::is_board_shown(cx),
+        )
+        .and_then(|worktree| {
+            let host = saved?.host_of(worktree)?.map(str::to_owned);
+            Some((host, worktree.clone()))
+        });
+        if looked_at == self.seen_worktree {
+            return;
+        }
+        if let Some((host, _)) = &self.seen_worktree
+            && looked_at
+                .as_ref()
+                .is_none_or(|(next_host, _)| next_host != host)
+        {
+            send_seen_worktree(host.as_deref(), None, cx);
+        }
+        if let Some((host, worktree)) = &looked_at {
+            send_seen_worktree(host.as_deref(), Some(worktree.clone()), cx);
+        }
+        self.seen_worktree = looked_at;
     }
 
     pub(crate) fn panes(&self) -> &Entity<OpenPanes> {
@@ -144,6 +211,7 @@ impl Workspace {
         };
         self.tab_area_of(&worktree, cx);
         show_creation(None, cx);
+        agents::set_board_shown(false, cx);
         change(cx, |store| {
             store.select_worktree(Some(&worktree));
             store.activate_tab(id);
@@ -163,11 +231,22 @@ impl Workspace {
         };
         self.tab_area_of(&worktree, cx);
         show_creation(None, cx);
+        agents::set_board_shown(false, cx);
         change(cx, |store| {
-            store.select_worktree(Some(&worktree));
+            store.reveal_worktree(&worktree);
             store.focus_session(id);
         });
         true
+    }
+
+    /// Selects the worktree from a banner about it; nothing for one gone.
+    pub(crate) fn show_worktree(&mut self, worktree: &WorktreeId, cx: &mut Context<Workspace>) {
+        if self.tab_area_of(worktree, cx).is_none() {
+            return;
+        }
+        show_creation(None, cx);
+        agents::set_board_shown(false, cx);
+        change(cx, |store| store.reveal_worktree(worktree));
     }
 
     /// What `worktrees list` and the sidebar read of each worktree's tabs:
@@ -182,12 +261,13 @@ impl Workspace {
             .iter()
             .map(|worktree| {
                 let id = worktree.id();
+                let pane_states = workspace.sessions_in(id).filter_map(|session| {
+                    panes
+                        .summary(session.id, cx)
+                        .and_then(|summary| summary.state)
+                });
                 let state =
-                    SessionState::most_urgent(workspace.sessions_in(id).filter_map(|session| {
-                        panes
-                            .summary(session.id, cx)
-                            .and_then(|summary| summary.state)
-                    }));
+                    SessionState::most_urgent(pane_states.chain(agents::worktree_state(id, cx)));
                 (id.clone(), tabs_of(workspace, id, state))
             })
             .collect()
@@ -254,7 +334,55 @@ impl Workspace {
         self.settle_tab_areas(cx);
         self.settle_panes(window, cx);
         self.focus_selected(window, cx);
+        self.refresh_board(cx);
+        if let Some(workspace) = saved_workspace(cx) {
+            let saved: HashSet<SessionId> = workspace.sessions.iter().map(|it| it.id).collect();
+            let listed: HashSet<WorktreeId> = workspace
+                .worktrees
+                .iter()
+                .map(|it| it.id().clone())
+                .collect();
+            agents::forget_panes_but(|pane| saved.contains(&pane), cx);
+            agents::forget_worktrees_but(|worktree| listed.contains(worktree), cx);
+            forget_auto_renames_but(|worktree| listed.contains(worktree), cx);
+        }
+        notifications::withdraw_gone(cx);
+        notifications::withdraw_in_view(cx);
         cx.notify();
+    }
+
+    /// The board covers the panes, so the keyboard leaves them, which tells
+    /// each shell it is no longer seen; hidden, the selected worktree takes it back.
+    fn cover_changed(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if agents::is_board_shown(cx) {
+            window.focus(&self.board.focus_handle(cx), cx);
+        } else {
+            self.focused_worktree = None;
+            self.focus_selected(window, cx);
+        }
+        notifications::withdraw_in_view(cx);
+        cx.notify();
+    }
+
+    /// The board's cards, the sidebar's counts and the Dock's badge, from
+    /// the panes as they are now.
+    fn refresh_board(&mut self, cx: &mut Context<Workspace>) {
+        let shows_all_terminals = saved_workspace(cx).is_some_and(|it| it.shows_all_terminals);
+        let board = self.agent_board(cx);
+        notifications::show_badge_count(board.count(BoardLane::Waiting), cx);
+        let counts = board.sidebar_counts();
+        self.sidebar
+            .update(cx, |sidebar, _| sidebar.set_board_counts(counts));
+        self.board.update(cx, |view, cx| {
+            view.set_board(board, shows_all_terminals);
+            cx.notify();
+        });
+    }
+
+    /// What `board list` prints: the board as it would be drawn.
+    pub(crate) fn agent_board(&self, cx: &App) -> AgentBoard {
+        let shows_all_terminals = saved_workspace(cx).is_some_and(|it| it.shows_all_terminals);
+        AgentBoard::new(board_cards(self.panes.read(cx), cx), shows_all_terminals)
     }
 
     /// Makes the selected worktree's area, opening a first tab where the
@@ -283,7 +411,7 @@ impl Workspace {
                 .unwrap_or(workspace.opens_terminal_on_select);
         self.tab_area_of(&id, cx);
         if opens_first_tab {
-            change(cx, |store| store.open_tab(&id, None, None));
+            crate::agent_launch::open_default_tab(&id, None, cx);
         }
     }
 
@@ -302,7 +430,7 @@ impl Workspace {
     }
 
     fn focus_selected(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
-        if self.sheet.is_some() {
+        if self.sheet.is_some() || agents::is_board_shown(cx) {
             return;
         }
         let selected = saved_workspace(cx).and_then(|it| it.selected_worktree_id.clone());
@@ -340,6 +468,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.update_seen_worktree(window, cx);
         let appearance = cx.global::<Appearance>();
         let theme = appearance.theme;
         let ui_font_family = appearance.ui_font_family.clone();
@@ -350,6 +479,8 @@ impl Render for Workspace {
         for area in self.tab_areas.values() {
             area.update(cx, |area, _| area.set_width(detail_width));
         }
+        self.board
+            .update(cx, |board, _| board.set_width(detail_width));
         let worktree_tabs = self.worktree_tabs(cx);
         let selected_rows = saved_workspace(cx)
             .and_then(|it| it.selected_worktree_id.as_ref())
@@ -360,7 +491,12 @@ impl Render for Workspace {
             sidebar.set_width(sidebar_width);
             sidebar.set_worktree_tabs(worktree_tabs, selected_rows);
         });
-        let body = self.detail_body(cx);
+        let is_board_shown = agents::is_board_shown(cx);
+        let body = if is_board_shown {
+            None
+        } else {
+            self.detail_body(cx)
+        };
         let sheet = self.sheet.as_ref().map(|(sheet, _)| {
             div()
                 .absolute()
@@ -404,8 +540,12 @@ impl Render for Workspace {
             .min_w_0()
             .h_full()
             .bg(theme.interface_color(InterfaceColorKey::Background, InterfaceSection::Detail))
-            .child(self.header(detail_width, window, cx))
-            .child(div().flex_1().min_h_0().children(body));
+            .when(is_board_shown, |detail| detail.child(self.board.clone()))
+            .when(!is_board_shown, |detail| {
+                detail
+                    .child(self.header(detail_width, window, cx))
+                    .child(div().flex_1().min_h_0().children(body))
+            });
 
         div()
             .relative()
@@ -430,4 +570,45 @@ impl Render for Workspace {
             .child(grab)
             .children(sheet)
     }
+}
+
+/// The worktree a person sees: the selected one, in a window they are looking
+/// at, with the board not over it.
+fn looked_at_worktree(
+    selected: Option<&WorktreeId>,
+    is_window_active: bool,
+    is_board_shown: bool,
+) -> Option<&WorktreeId> {
+    selected.filter(|_| is_window_active && !is_board_shown)
+}
+
+/// A new connection to `host` has been told no worktree is seen, so each
+/// window showing one of its worktrees tells it again at its next draw.
+pub(crate) fn host_reconnected(host: &str, cx: &mut App) {
+    for window in cx.windows() {
+        let Some(window) = window.downcast::<Workspace>() else {
+            continue;
+        };
+        let _closed = window.update(cx, |workspace, _, cx| {
+            if let Some((Some(seen_host), _)) = &workspace.seen_worktree
+                && seen_host == host
+            {
+                workspace.seen_worktree = None;
+                cx.notify();
+            }
+        });
+    }
+}
+
+fn send_seen_worktree(host: Option<&str>, worktree: Option<WorktreeId>, cx: &App) {
+    let Some(client) = Hosts::client(host, cx) else {
+        return;
+    };
+    let sent = client.set_seen_worktree(worktree);
+    cx.background_spawn(async move {
+        if let Err(error) = sent.await {
+            log_error("telling a host which worktree is looked at", &error);
+        }
+    })
+    .detach();
 }

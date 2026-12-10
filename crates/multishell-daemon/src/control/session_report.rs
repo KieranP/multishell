@@ -7,6 +7,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use uuid::Uuid;
 
 use super::wire_uuid;
+use super::worker_report::{WorkerPhase, WorkerReport};
 use multishell_core::shared::json::socket_line;
 
 pub const REPORT_PROTOCOL_VERSION: u32 = 1;
@@ -18,7 +19,13 @@ const LONGEST_DURATION_SECONDS: f64 = 7.0 * 24.0 * 60.0 * 60.0;
 /// macOS's PATH_MAX; a longer one is no directory a worktree could be.
 const LONGEST_PATH_BYTES: usize = 1024;
 /// Longer than any agent's id, and dropped rather than cut: a cut one names another.
-const LONGEST_IDENTIFIER: usize = 128;
+pub(crate) const LONGEST_IDENTIFIER: usize = 128;
+/// The places a roster holds and the shells a report names, or an agent never
+/// ending its workers or a Stop naming thousands grows it for good.
+pub const ROSTER_CAPACITY: usize = 64;
+/// About what a roster holds, its places and the ids its overflow place
+/// holds; a list this long may have been cut, and prunes nothing.
+pub const LONGEST_WORKERS_OUT: usize = 1024;
 
 /// What a report says of its session, as the helper's command line spells it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -67,8 +74,8 @@ impl ReportedState {
     }
 }
 
-/// The fields the shell integration and `multishell state` send now; the
-/// agents' own (workers, turns, conversations) join with agents.
+/// One report: what the shell integration, a hook or a script says of a pane.
+/// Each optional field is left out of the line where `None`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SessionStateReport {
     #[serde(rename = "v", default = "first_version")]
@@ -101,6 +108,64 @@ pub struct SessionStateReport {
     /// Set on the reports the shell integration sends.
     #[serde(rename = "shell", default, skip_serializing_if = "Option::is_none")]
     pub is_from_shell_integration: Option<bool>,
+    /// Set where the report moves a dot and another about the same thing will
+    /// raise the banner.
+    #[serde(rename = "silent", default, skip_serializing_if = "Option::is_none")]
+    pub is_silent: Option<bool>,
+    /// Set on a notification that names no worker and may only announce a
+    /// prompt a silent request raised; see agents/subagents.md.
+    #[serde(rename = "announces", default, skip_serializing_if = "Option::is_none")]
+    pub announces_raised_prompt: Option<bool>,
+    /// What a helper from before named workers wrote: `1` started, `-1` ended.
+    #[serde(rename = "subagents", default, skip_serializing_if = "Option::is_none")]
+    pub legacy_worker_count: Option<i64>,
+    /// A worker starting, calling a tool or ending.
+    #[serde(rename = "subagent", default, skip_serializing_if = "Option::is_none")]
+    pub worker: Option<WorkerReport>,
+    /// A worker or shell launched in the background, listed under its
+    /// launcher from the start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launched: Option<WorkerReport>,
+    /// A task the agent killed, drawn as failed with all it held.
+    #[serde(rename = "killed", default, skip_serializing_if = "Option::is_none")]
+    pub killed_task_id: Option<String>,
+    /// Set on the prompt that starts a turn.
+    #[serde(rename = "turn", default, skip_serializing_if = "Option::is_none")]
+    pub starts_turn: Option<bool>,
+    /// Set on an agent's session start.
+    #[serde(rename = "start", default, skip_serializing_if = "Option::is_none")]
+    pub starts_session: Option<bool>,
+    /// The shells the agent left running at its Stop, by pid.
+    #[serde(rename = "shells", default, skip_serializing_if = "Option::is_none")]
+    pub background_shells: Option<Vec<i32>>,
+    /// Set on a Stop from an agent that takes another turn when its work ends.
+    #[serde(rename = "resumes", default, skip_serializing_if = "Option::is_none")]
+    pub resumes_after_workers: Option<bool>,
+    /// The agent's own id for the conversation, from one that runs a
+    /// subagent as a conversation of its own.
+    #[serde(
+        rename = "conversation",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub conversation_id: Option<String>,
+    /// Everything a Stop says is still out, shells aside.
+    #[serde(rename = "out", default, skip_serializing_if = "Option::is_none")]
+    pub workers_out: Option<Vec<WorkerReport>>,
+    /// Set on a Stop the agent takes another turn straight after.
+    #[serde(rename = "follows", default, skip_serializing_if = "Option::is_none")]
+    pub turn_follows: Option<bool>,
+    /// Set where the agent waits on its own question though its message says
+    /// permission; the app words it.
+    #[serde(rename = "question", default, skip_serializing_if = "Option::is_none")]
+    pub asks_question: Option<bool>,
+    /// The agent's own id for the conversation at the pane, which a relaunch
+    /// resumes by.
+    #[serde(rename = "resumable", default, skip_serializing_if = "Option::is_none")]
+    pub resumable_conversation_id: Option<String>,
+    /// Set on an Idle the agent's background work outlives.
+    #[serde(rename = "keeps", default, skip_serializing_if = "Option::is_none")]
+    pub keeps_background_work: Option<bool>,
 }
 
 fn first_version() -> u32 {
@@ -120,7 +185,49 @@ impl SessionStateReport {
             agent_id: None,
             command: None,
             is_from_shell_integration: None,
+            is_silent: None,
+            announces_raised_prompt: None,
+            legacy_worker_count: None,
+            worker: None,
+            launched: None,
+            killed_task_id: None,
+            starts_turn: None,
+            starts_session: None,
+            background_shells: None,
+            resumes_after_workers: None,
+            conversation_id: None,
+            workers_out: None,
+            turn_follows: None,
+            asks_question: None,
+            resumable_conversation_id: None,
+            keeps_background_work: None,
         }
+    }
+
+    /// The roster change the report carries, an older helper's count read as
+    /// an unnamed worker starting or ending.
+    pub fn worker_change(&self) -> Option<WorkerReport> {
+        if let Some(worker) = &self.worker {
+            return Some(worker.clone());
+        }
+        match self.legacy_worker_count {
+            Some(count) if count > 0 => Some(WorkerReport::new(
+                WorkerReport::ANONYMOUS_ID,
+                WorkerPhase::Started,
+            )),
+            Some(count) if count < 0 => Some(WorkerReport::new(
+                WorkerReport::ANONYMOUS_ID,
+                WorkerPhase::Ended,
+            )),
+            _ => None,
+        }
+    }
+
+    /// The list of workers out, `None` where it may have been cut at the cap.
+    pub fn complete_workers_out(&self) -> Option<&[WorkerReport]> {
+        self.workers_out
+            .as_deref()
+            .filter(|out| out.len() < LONGEST_WORKERS_OUT)
     }
 
     /// `None` for anything that is not one well-formed report. Any process of
@@ -144,19 +251,62 @@ impl SessionStateReport {
         self.working_directory = self
             .working_directory
             .filter(|path| path.len() <= LONGEST_PATH_BYTES);
-        self.message = self.message.map(|message| truncated(&message));
+        self.message = self
+            .message
+            .map(|message| truncated(&message, LONGEST_MESSAGE));
         self.duration = self.duration.filter(|seconds| {
             seconds.is_finite() && (0.0..=LONGEST_DURATION_SECONDS).contains(seconds)
         });
         self.agent_id = self.agent_id.and_then(bounded_identifier);
         self.command = self.command.as_deref().and_then(command_word);
+        // An app reading only the count would add a worker per tool call.
+        if let Some(worker) = &self.worker {
+            self.legacy_worker_count = match worker.phase {
+                WorkerPhase::Started => Some(1),
+                WorkerPhase::Ended => Some(-1),
+                WorkerPhase::Working => None,
+            };
+        }
+        self.worker = self.worker.map(WorkerReport::bounded);
+        self.launched = self
+            .launched
+            .map(WorkerReport::bounded)
+            .filter(|it| !it.is_anonymous());
+        self.killed_task_id = self.killed_task_id.and_then(bounded_identifier);
+        self.background_shells = self
+            .background_shells
+            .map(|pids| pids.into_iter().take(ROSTER_CAPACITY).collect());
+        self.conversation_id = self.conversation_id.and_then(bounded_identifier);
+        self.workers_out = self.workers_out.map(|list| {
+            list.into_iter()
+                .map(WorkerReport::bounded)
+                .filter(|it| !it.is_anonymous())
+                .take(LONGEST_WORKERS_OUT)
+                .collect()
+        });
+        self.resumable_conversation_id = self
+            .resumable_conversation_id
+            .and_then(resumable_conversation);
         self
     }
 }
 
-fn truncated(message: &str) -> String {
+/// `deserialize_with` for a report inside a request: any process of the user's
+/// may write one, so it is capped as a report line is.
+pub(crate) fn bounded_report<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Box<SessionStateReport>, D::Error> {
+    SessionStateReport::deserialize(deserializer).map(|report| Box::new(report.bounded()))
+}
+
+/// A message another source sends, as OSC 7501's, cut as a report's is.
+pub(crate) fn bounded_message(message: &str) -> String {
+    truncated(message, LONGEST_MESSAGE)
+}
+
+pub(crate) fn truncated(message: &str, limit: usize) -> String {
     let mut characters = message.graphemes(true);
-    let kept: String = characters.by_ref().take(LONGEST_MESSAGE).collect();
+    let kept: String = characters.by_ref().take(limit).collect();
     if characters.next().is_some() {
         kept + "…"
     } else {
@@ -164,9 +314,19 @@ fn truncated(message: &str) -> String {
     }
 }
 
-fn bounded_identifier(id: String) -> Option<String> {
+pub(crate) fn bounded_identifier(id: String) -> Option<String> {
     let count = id.graphemes(true).count();
     (count > 0 && count <= LONGEST_IDENTIFIER).then_some(id)
+}
+
+/// Letters, digits and `-_.` alone, and no leading dash: it goes on the
+/// agent's command line, where it must not read as a flag.
+fn resumable_conversation(id: String) -> Option<String> {
+    let id = bounded_identifier(id)?;
+    let is_plain = id
+        .chars()
+        .all(|it| it.is_ascii_alphanumeric() || matches!(it, '-' | '_' | '.'));
+    (is_plain && !id.starts_with('-')).then_some(id)
 }
 
 /// The first word without its path: the reader's rule, any process being able to write a line.
@@ -305,6 +465,82 @@ mod tests {
         for written in ["/", "//", "   ", ""] {
             assert_eq!(command_of(written), None, "[{written}]");
         }
+    }
+
+    #[test]
+    fn a_full_report_round_trips_on_one_line() {
+        let mut report = SessionStateReport::new(ReportedState::Attention);
+        report.session = Some(Uuid::from_u128(7));
+        report.working_directory = Some("/w/repo".to_owned());
+        report.pid = Some(4242);
+        report.message = Some("Needs permission".to_owned());
+        report.duration = Some(12.5);
+        report.agent_id = Some("claude".to_owned());
+        report.is_silent = Some(true);
+        report.asks_question = Some(true);
+        let line = report.encoded_line();
+        assert!(line.ends_with('\n') && !line.trim_end().contains('\n'));
+        assert_eq!(SessionStateReport::parse(&line), Some(report));
+    }
+
+    #[test]
+    fn a_resumable_conversation_is_kept_only_where_it_cannot_read_as_a_flag() {
+        let kept = |id: &str| {
+            let mut report = SessionStateReport::new(ReportedState::Running);
+            report.resumable_conversation_id = Some(id.to_owned());
+            report.bounded().resumable_conversation_id
+        };
+        let uuid = "0cb916d2-4a1e-4b9f-9c1d-6f2e1a3b5c7d";
+        assert_eq!(kept(uuid).as_deref(), Some(uuid));
+        for refused in ["--dangerously-skip-permissions", "a b", "a;rm"] {
+            assert_eq!(kept(refused), None, "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_silent_report_carries_its_flag_and_an_ordinary_one_leaves_it_out() {
+        let mut silent = SessionStateReport::new(ReportedState::Attention);
+        silent.is_silent = Some(true);
+        assert!(silent.encoded_line().contains("\"silent\":true"));
+        assert!(
+            !SessionStateReport::new(ReportedState::Attention)
+                .encoded_line()
+                .contains("silent")
+        );
+    }
+
+    #[test]
+    fn a_worker_writes_the_count_an_older_app_reads_and_a_tool_call_writes_none() {
+        let mut started = SessionStateReport::new(ReportedState::Running);
+        started.worker = Some(WorkerReport::new("a", WorkerPhase::Started));
+        assert!(started.encoded_line().contains("\"subagents\":1"));
+        let mut working = SessionStateReport::new(ReportedState::Running);
+        working.worker = Some(WorkerReport::new("a", WorkerPhase::Working));
+        assert!(!working.encoded_line().contains("subagents"));
+        let legacy = SessionStateReport::parse(r#"{"state":"running","subagents":-1}"#).unwrap();
+        assert_eq!(
+            legacy.worker_change(),
+            Some(WorkerReport::new("", WorkerPhase::Ended))
+        );
+    }
+
+    #[test]
+    fn a_stop_names_as_many_workers_out_as_a_roster_holds_and_only_named_ones() {
+        let mut report = SessionStateReport::new(ReportedState::Done);
+        report.workers_out = Some(
+            (0..LONGEST_WORKERS_OUT + 5)
+                .map(|it| WorkerReport::new(&format!("w{it}"), WorkerPhase::Started))
+                .chain([WorkerReport::new("", WorkerPhase::Started)])
+                .collect(),
+        );
+        report.background_shells = Some((0..100).collect());
+        let bounded = report.bounded();
+        assert_eq!(
+            bounded.workers_out.as_ref().unwrap().len(),
+            LONGEST_WORKERS_OUT
+        );
+        assert_eq!(bounded.complete_workers_out(), None);
+        assert_eq!(bounded.background_shells.unwrap().len(), ROSTER_CAPACITY);
     }
 
     #[test]

@@ -132,9 +132,11 @@ of what is out and the workers launched under others. Newest at the bottom.
   confirmed. An agent typed with no hooks installed counts, the command having
   named it.
 - **Debug Info covers the panes as the board does**, so under it too no pane is
-  in view, no Done is seen and no banner held back. An agent's pid is still
-  polled only for the board, Debug Info showing no agents
-  (agents/board-and-pane-rows.md).
+  in view, no Done is seen and no banner held back.
+- **The daemon polls an agent's pid whenever one has reported**, every two
+  seconds, with the board up or not: the daemon does not know whether a board is
+  open, and the poll stops when the agent goes. The Swift app polled it only for
+  the board. Cost: one `kill(pid, 0)` per watched pid per tick.
 - **A create's or removal's pane covers the tabs the same way**, a failed one
   until its Dismiss, which sees what the tabs then show. Seen through it, a Done
   behind a vetoed removal raised no dot and no banner.

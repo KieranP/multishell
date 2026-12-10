@@ -66,6 +66,7 @@ fn launch(shell: &str, home: &Path, pane: Uuid, socket: &Path) -> SessionLaunch 
             ("MULTISHELL_SOCKET".to_owned(), socket.display().to_string()),
             ("MULTISHELL_WORKTREE_PATH".to_owned(), "/w/repo".to_owned()),
         ],
+        agent: None,
     }
 }
 

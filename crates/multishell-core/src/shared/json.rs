@@ -1,8 +1,15 @@
 //! JSON written as Swift's `JSONEncoder` wrote it, so a state file or a
 //! committed `.multishell.json` reads back byte for byte and diffs cleanly.
 
+pub mod comments;
+mod key_order;
+pub mod lone_surrogates;
+pub mod object_keys;
+
 use serde::Serialize;
 use serde_json::{Number, Value};
+
+use key_order::KeyOrder;
 
 /// Past 2^53 a double is no longer every integer, and Swift spells it with
 /// an exponent from there.
@@ -15,7 +22,25 @@ const SMALLEST_PLAIN_EXPONENT: i32 = -4;
 /// container opened over a blank line.
 pub fn pretty_text<T: Serialize>(value: &T) -> serde_json::Result<String> {
     let mut out = String::new();
-    write_value(&serde_json::to_value(value)?, Some(0), &mut out);
+    write_value(
+        &serde_json::to_value(value)?,
+        Some(0),
+        KeyOrder::Bytes,
+        &mut out,
+    );
+    Ok(out)
+}
+
+/// `pretty_text` with keys in the order `JSONSerialization`'s `.sortedKeys`
+/// gave, for a file Swift wrote that way: an agent's hook settings.
+pub fn pretty_text_in_serialization_order<T: Serialize>(value: &T) -> serde_json::Result<String> {
+    let mut out = String::new();
+    write_value(
+        &serde_json::to_value(value)?,
+        Some(0),
+        KeyOrder::Serialization,
+        &mut out,
+    );
     Ok(out)
 }
 
@@ -28,14 +53,19 @@ pub fn file_bytes<T: Serialize>(value: &T) -> serde_json::Result<Vec<u8>> {
 /// socket: a report, a request and a reply alike.
 pub fn socket_line<T: Serialize>(value: &T) -> serde_json::Result<String> {
     let mut out = String::new();
-    write_value(&serde_json::to_value(value)?, None, &mut out);
+    write_value(
+        &serde_json::to_value(value)?,
+        None,
+        KeyOrder::Bytes,
+        &mut out,
+    );
     out.push('\n');
     Ok(out)
 }
 
 /// `indent` is the pretty depth, `None` for compact. Keys are sorted here
 /// rather than trusting `Map`, which keeps insertion order under a feature.
-fn write_value(value: &Value, indent: Option<usize>, out: &mut String) {
+fn write_value(value: &Value, indent: Option<usize>, order: KeyOrder, out: &mut String) {
     match value {
         Value::Null => out.push_str("null"),
         Value::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
@@ -43,15 +73,15 @@ fn write_value(value: &Value, indent: Option<usize>, out: &mut String) {
         Value::String(text) => write_string(text, out),
         Value::Array(items) => {
             let items: Vec<(Option<&str>, &Value)> = items.iter().map(|it| (None, it)).collect();
-            write_container(('[', ']'), &items, indent, out);
+            write_container(('[', ']'), &items, indent, order, out);
         }
         Value::Object(map) => {
             let mut entries: Vec<(Option<&str>, &Value)> = map
                 .iter()
                 .map(|(key, it)| (Some(key.as_str()), it))
                 .collect();
-            entries.sort_by(|a, b| a.0.cmp(&b.0));
-            write_container(('{', '}'), &entries, indent, out);
+            entries.sort_by(|a, b| order.compare(a.0.unwrap_or(""), b.0.unwrap_or("")));
+            write_container(('{', '}'), &entries, indent, order, out);
         }
     }
 }
@@ -60,6 +90,7 @@ fn write_container(
     (open, close): (char, char),
     entries: &[(Option<&str>, &Value)],
     indent: Option<usize>,
+    order: KeyOrder,
     out: &mut String,
 ) {
     out.push(open);
@@ -72,7 +103,7 @@ fn write_container(
                 write_string(key, out);
                 out.push(':');
             }
-            write_value(value, None, out);
+            write_value(value, None, order, out);
         }
         out.push(close);
         return;
@@ -87,7 +118,7 @@ fn write_container(
             write_string(key, out);
             out.push_str(" : ");
         }
-        write_value(value, Some(depth + 1), out);
+        write_value(value, Some(depth + 1), order, out);
     }
     if !entries.is_empty() {
         out.push('\n');

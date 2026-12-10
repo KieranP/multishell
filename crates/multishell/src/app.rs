@@ -7,22 +7,25 @@ use gpui::{
     TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px, size,
 };
 
+use crate::agents;
 use crate::appearance::{Appearance, ui_font_family};
 use crate::components::text_field;
 use crate::git_state;
 use crate::hosts::Hosts;
 use crate::icons::Icons;
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
+use crate::notifications;
 use crate::screenshot;
 use crate::tabs;
 use crate::terminal;
 use crate::theme::{Theme, default_theme, theme_or_default};
 use crate::window_requests::MainWindow;
+use crate::words::t;
 use crate::workspace::Workspace;
 use crate::workspace_state::{self, saved_workspace};
 use crate::worktrees;
 
-actions!(multishell, [Quit]);
+actions!(multishell, [Quit, ToggleAgentBoard]);
 
 const APP_NAME: &str = "Multishell";
 const INITIAL_WINDOW_WIDTH: f32 = 1200.0;
@@ -37,7 +40,10 @@ pub fn run() {
     let application = gpui_platform::application().with_assets(Icons);
     application.run(|cx: &mut App| {
         cx.on_action(|_: &Quit, cx| cx.quit());
+        cx.on_action(|_: &ToggleAgentBoard, cx| agents::toggle_board(cx));
+        notifications::init(cx);
         workspace_state::load(cx);
+        notifications::withdraw_last_runs(cx);
         let (theme, ui_font_size) = saved_appearance(cx);
         cx.set_global(Appearance {
             theme,
@@ -55,7 +61,13 @@ pub fn run() {
         git_state::start(is_unattended, cx);
         worktrees::refresh_every_project(cx);
         bind_keys(cx);
-        cx.set_menus([Menu::new(APP_NAME).items([MenuItem::action("Quit Multishell", Quit)])]);
+        cx.set_menus([
+            Menu::new(APP_NAME).items([MenuItem::action("Quit Multishell", Quit)]),
+            Menu::new(t!("menu-view")).items([MenuItem::action(
+                t!("label-agents-dashboard"),
+                ToggleAgentBoard,
+            )]),
+        ]);
         open_workspace_window(cx, screenshot_path, is_unattended);
         if !is_unattended {
             cx.activate(true);
@@ -75,8 +87,16 @@ fn saved_appearance(cx: &App) -> (&'static Theme, f32) {
     })
 }
 
-fn quit_keys(os: OperatingSystem) -> &'static str {
-    window_keys(os, "cmd-q", "ctrl-shift-q")
+/// Bound wherever the keyboard is. Ctrl+Shift+A is the terminal's Select
+/// All off macOS, so the board takes Ctrl+Alt+A there.
+fn app_shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
+    vec![
+        (window_keys(os, "cmd-q", "ctrl-shift-q"), Box::new(Quit)),
+        (
+            window_keys(os, "cmd-shift-a", "ctrl-alt-a"),
+            Box::new(ToggleAgentBoard),
+        ),
+    ]
 }
 
 /// Picks `mac` on macOS and `other` elsewhere. Off macOS a window command adds
@@ -95,9 +115,11 @@ pub(crate) fn window_keys(
 
 fn bind_keys(cx: &mut App) {
     let os = cx.platform_info().os;
-    match KeyBinding::load(quit_keys(os), Box::new(Quit), None, false, None, cx) {
-        Ok(binding) => cx.bind_keys([binding]),
-        Err(error) => log_error("binding Quit", &error),
+    for (keys, action) in app_shortcuts(os) {
+        match KeyBinding::load(keys, action, None, false, None, cx) {
+            Ok(binding) => cx.bind_keys([binding]),
+            Err(error) => log_error(&format!("binding {keys}"), &error),
+        }
     }
     bind_keys_in(tabs::KEY_CONTEXT, tabs::shortcuts(os), cx);
     bind_keys_in(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
@@ -183,7 +205,11 @@ mod tests {
     #[test]
     fn every_shortcut_parses_on_macos_and_linux() {
         for os in [OperatingSystem::Mac, OperatingSystem::Linux] {
-            for (keys, _) in tabs::shortcuts(os).iter().chain(&text_field::shortcuts()) {
+            let shortcuts = tabs::shortcuts(os)
+                .into_iter()
+                .chain(text_field::shortcuts())
+                .chain(app_shortcuts(os));
+            for (keys, _) in shortcuts {
                 assert!(
                     Keystroke::parse_with_os(keys, os).is_ok(),
                     "{keys} on {os:?}"
@@ -196,7 +222,8 @@ mod tests {
     fn no_window_shortcut_on_linux_takes_a_control_letter_from_the_shell() {
         let linux = OperatingSystem::Linux;
         let tab_keys = tabs::shortcuts(linux).into_iter().map(|(keys, _)| keys);
-        for keys in tab_keys.chain([quit_keys(linux)]) {
+        let app_keys = app_shortcuts(linux).into_iter().map(|(keys, _)| keys);
+        for keys in tab_keys.chain(app_keys) {
             let keystroke = Keystroke::parse_with_os(keys, OperatingSystem::Linux).unwrap();
             let modifiers = keystroke.modifiers;
             let is_bare_control_letter = modifiers.control

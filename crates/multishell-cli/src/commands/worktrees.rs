@@ -1,5 +1,5 @@
-//! `worktrees list`, `add`, `remove`, `show`, `rename`, `select`, `hide` and
-//! `unhide`.
+//! `worktrees list`, `add`, `remove`, `show`, `rename`, `select`,
+//! `auto-rename`, `hide` and `unhide`.
 
 use multishell_daemon::control::{
     ControlRequest, NewWorktreeOrder, ProjectReference, WorktreeRemovalOrder, control_id,
@@ -13,7 +13,7 @@ use crate::control::{ask, ask_without_timeout};
 use crate::usage_error::{Outcome, UsageError};
 
 /// The Swift helper's other `worktrees` subcommands.
-const LATER_SUBCOMMANDS: [&str; 3] = ["auto-rename", "clear-status", "update"];
+const LATER_SUBCOMMANDS: [&str; 2] = ["clear-status", "update"];
 
 pub(super) fn run_worktrees(arguments: &[String], environment: &Environment) -> Outcome {
     let Some((subcommand, rest)) = arguments.split_first() else {
@@ -61,6 +61,11 @@ pub(super) fn run_worktrees(arguments: &[String], environment: &Environment) -> 
             let id = worktree_id(&words[0], WORKTREES)?;
             let name = words.get(1).filter(|it| !it.is_empty()).cloned();
             ask(&ControlRequest::RenameWorktree { id, name }, environment)
+        }
+        ("auto-rename", [id]) => {
+            no_options(&option_words, WORKTREES)?;
+            let id = worktree_id(id, WORKTREES)?;
+            ask(&ControlRequest::AutoRenameWorktree { id }, environment)
         }
         ("select", [id]) => {
             no_options(&option_words, WORKTREES)?;

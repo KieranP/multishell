@@ -4,14 +4,15 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::PoisonError;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 use tokio::sync::mpsc;
 
 use super::screen::{Screen, ScreenEvent};
-use super::session_state::StateRules;
+use super::session_state::StateKeeper;
+use super::state_wakes::{self, StateWakes};
 use super::working_directory::{ReportedDirectory, reported_directory};
 use super::{Registry, SessionCommand};
 use crate::connection::ConnectionId;
@@ -19,7 +20,7 @@ use crate::control::wire_uuid;
 use crate::process::{self, Launch};
 use crate::protocol::{
     Event, Frame, ReplyBody, ReplyMessage, RequestFailure, RequestId, SessionExit, SessionId,
-    SessionLaunch, SessionSummary,
+    SessionLaunch, SessionSummary, StateNews,
 };
 use crate::pty::{self, Pty};
 use crate::shell_integration::{IntegrationFiles, ShellStart, command_then_shell, shell_start};
@@ -75,7 +76,9 @@ pub(super) struct Session {
     /// Every holder of the pty's other side has closed it.
     is_pty_closed: bool,
     exit: Option<SessionExit>,
-    rules: StateRules,
+    keeper: StateKeeper,
+    wakes: StateWakes,
+    /// The title and directory; the keeper fills in the rest as it is sent.
     summary: SessionSummary,
     /// The clients showing it in the pane they are looked at in.
     seen_by: Vec<ConnectionId>,
@@ -129,7 +132,8 @@ impl Session {
             is_closing: false,
             is_pty_closed: false,
             exit: None,
-            rules: StateRules::default(),
+            keeper: StateKeeper::new(launch.agent.clone()),
+            wakes: StateWakes::default(),
             summary: SessionSummary::default(),
             seen_by: Vec::new(),
         })
@@ -181,6 +185,7 @@ impl Session {
                     process::kill(self.pid);
                     kill_deadline = None;
                 }
+                () = state_wakes::sleep_until(self.wakes.next()) => self.wake().await,
                 ended = &mut exit => break ended,
             }
         };
@@ -247,12 +252,21 @@ impl Session {
                 is_seen,
             } => self.set_seen(connection, is_seen).await,
             SessionCommand::ClearState => {
-                self.rules.clear();
-                self.publish_state().await;
+                self.change_state(|keeper, now| {
+                    keeper.clear(now);
+                    Vec::new()
+                })
+                .await;
             }
-            SessionCommand::Report(reported) => {
-                self.rules.note_report(reported);
-                self.publish_state().await;
+            // A session no longer live takes no reports, as Swift's dropped
+            // a report for a pane whose shell had gone.
+            SessionCommand::Report(report) => {
+                if self.exit.is_none() {
+                    self.change_state(|keeper, now| {
+                        keeper.take_report(&report, now, |pid| !process::is_taken(pid))
+                    })
+                    .await;
+                }
             }
             SessionCommand::Input(bytes) => {
                 if !self.is_closing && self.exit.is_none() {
@@ -287,7 +301,7 @@ impl Session {
             session: self.id,
             bytes: self.screen.snapshot().unwrap_or_default(),
         };
-        let summary = self.changed_event();
+        let summary = self.changed_event(Instant::now());
         if frames.send(reply).await.is_err()
             || frames.send(snapshot).await.is_err()
             || frames.send(summary).await.is_err()
@@ -315,34 +329,45 @@ impl Session {
             bytes: bytes.to_vec(),
         };
         self.broadcast(output).await;
-        let before = self.summary.clone();
+        let now = Instant::now();
+        let before = self.summary_at(now);
+        let mut news = Vec::new();
         for event in self.screen.take_events() {
-            self.note(event);
+            news.extend(self.note(event, now));
         }
-        self.summary.state = self.rules.state();
-        if self.summary != before {
-            self.broadcast(self.changed_event()).await;
-        }
+        self.publish(before, news, now).await;
     }
 
-    fn note(&mut self, event: ScreenEvent) {
+    fn note(&mut self, event: ScreenEvent, now: Instant) -> Option<StateNews> {
         match event {
-            ScreenEvent::Bell => self.rules.note_activity(),
+            ScreenEvent::Bell => self.keeper.note_activity(now),
             ScreenEvent::Title(title) => {
                 self.summary.title = (!title.is_empty()).then_some(title);
-                self.rules.note_activity();
+                self.keeper.note_activity(now);
             }
             ScreenEvent::Directory(report) => match reported_directory(&report) {
                 ReportedDirectory::Path(path) => self.summary.directory = Some(path),
                 ReportedDirectory::Unknown => self.summary.directory = None,
                 ReportedDirectory::Elsewhere => {}
             },
-            ScreenEvent::PromptStarted => self.rules.note_prompt_started(),
-            ScreenEvent::CommandStarted => self.rules.note_command_started(),
+            ScreenEvent::PromptStarted => self.keeper.note_prompt_started(now),
+            ScreenEvent::CommandStarted => self.keeper.note_command_started(now),
             ScreenEvent::CommandFinished(exit_code) => {
-                self.rules.note_command_finished(exit_code);
+                self.keeper.note_command_finished(exit_code, now);
+            }
+            ScreenEvent::ProgramStatus(status) => {
+                let pid = self.foreground_pid();
+                return self.keeper.take_program_status(&status, pid, now);
             }
         }
+        None
+    }
+
+    /// The pty's foreground process group, whose leader is the program in front.
+    fn foreground_pid(&self) -> Option<i32> {
+        rustix::termios::tcgetpgrp(self.controller.get_ref())
+            .ok()
+            .map(|pid| pid.as_raw_nonzero().get())
     }
 
     async fn set_seen(&mut self, connection: ConnectionId, is_seen: bool) {
@@ -350,22 +375,75 @@ impl Session {
         if is_seen {
             self.seen_by.push(connection);
         }
-        self.rules.set_seen(!self.seen_by.is_empty());
-        self.publish_state().await;
+        let is_seen = !self.seen_by.is_empty();
+        self.change_state(|keeper, now| {
+            keeper.set_seen(is_seen, now);
+            Vec::new()
+        })
+        .await;
     }
 
-    /// Tells the subscribers where the state moved.
-    async fn publish_state(&mut self) {
-        if self.summary.state != self.rules.state() {
-            self.summary.state = self.rules.state();
-            self.broadcast(self.changed_event()).await;
+    /// The poll for gone processes, or the sweep of failed workers, is due.
+    async fn wake(&mut self) {
+        let due = self.wakes.take_due(Instant::now());
+        self.change_state(|keeper, now| {
+            let mut news = Vec::new();
+            if due.polls {
+                news = keeper.sweep_gone_pids(now, |pid| !process::is_taken(pid));
+            }
+            if due.sweeps {
+                keeper.remove_failed_workers(now);
+            }
+            news
+        })
+        .await;
+    }
+
+    async fn change_state(
+        &mut self,
+        change: impl FnOnce(&mut StateKeeper, Instant) -> Vec<StateNews>,
+    ) {
+        let now = Instant::now();
+        let before = self.summary_at(now);
+        let news = change(&mut self.keeper, now);
+        self.publish(before, news, now).await;
+    }
+
+    /// Tells the subscribers where the summary moved, then what was news,
+    /// and sets when the state next wants looking at.
+    async fn publish(&mut self, before: SessionSummary, news: Vec<StateNews>, now: Instant) {
+        let after = self.summary_at(now);
+        if after != before {
+            self.broadcast(Frame::Event(Event::SessionChanged {
+                session: self.id,
+                summary: after,
+            }))
+            .await;
         }
+        for news in news {
+            self.broadcast(Frame::Event(Event::SessionNews {
+                session: self.id,
+                news,
+            }))
+            .await;
+        }
+        let is_tracking = !self.keeper.watched_pids().is_empty() && self.exit.is_none();
+        self.wakes
+            .plan(is_tracking, self.keeper.next_failed_worker_sweep(), now);
     }
 
-    fn changed_event(&self) -> Frame {
+    /// Built at one instant, so two built at the same one differ only where
+    /// something moved.
+    fn summary_at(&self, now: Instant) -> SessionSummary {
+        let mut summary = self.summary.clone();
+        self.keeper.fill(&mut summary, now);
+        summary
+    }
+
+    fn changed_event(&self, now: Instant) -> Frame {
         Frame::Event(Event::SessionChanged {
             session: self.id,
-            summary: self.summary.clone(),
+            summary: self.summary_at(now),
         })
     }
 

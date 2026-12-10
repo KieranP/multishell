@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::time::Instant;
 
 use gpui::{
     Action, App, Bounds, Context, Entity, FocusHandle, Focusable, IntoElement, OperatingSystem,
@@ -14,18 +15,20 @@ use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_core::shared::id::SessionId;
 use multishell_core::shared::layout::{SplitAxis, TabPlacement};
-use multishell_daemon::SessionState;
+use multishell_daemon::{SessionState, WorkerSummary};
 use uuid::Uuid;
 
-use super::navigation::{TabPosition, neighbouring_group, neighbouring_pane, pane_number, tab_at};
+use super::navigation::{
+    TabPosition, neighbouring_group, neighbouring_pane, numbered_panes, tab_at,
+};
 use super::open_panes::OpenPanes;
 use super::split_drag::{SplitDrag, SplitOwner};
 use super::tab_drag::{Band, TabDragState, TabHome};
-use super::tab_title::{TitlePlace, shown_title};
+use super::tab_title::pane_title;
+use crate::agents;
 use crate::app::{Shortcut, window_keys};
 use crate::appearance::Appearance;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
-use crate::terminal;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 use crate::workspace_state::{change, change_if_changed, saved_workspace};
@@ -147,6 +150,10 @@ pub(crate) struct PaneRow {
     pub(crate) title: String,
     pub(crate) state: Option<SessionState>,
     pub(crate) is_focused: bool,
+    pub(crate) agent: Option<String>,
+    /// When the state began, for the row's time in it.
+    pub(crate) since: Option<Instant>,
+    pub(crate) workers: Vec<WorkerSummary>,
 }
 
 /// Where a pane the helper names is.
@@ -253,27 +260,11 @@ impl TabArea {
         self.pane_title(tab, tab.focused_session_id, cx)
     }
 
-    /// The tab's name where the user gave one, else what the pane says of itself.
     fn pane_title(&self, tab: &TerminalTab, pane: SessionId, cx: &App) -> String {
-        let summary = self.panes.read(cx).summary(pane, cx);
         let saved = saved_workspace(cx)
             .and_then(|workspace| workspace.session(pane))
-            .map(|session| session.title.as_str())
-            .filter(|title| !title.is_empty());
-        let worktree = self.worktree.to_string_lossy();
-        let home = terminal::home_directory();
-        let home = home.to_string_lossy();
-        shown_title(
-            tab.custom_title.as_deref(),
-            summary
-                .and_then(|summary| summary.title.as_deref())
-                .or(saved),
-            summary.and_then(|summary| summary.directory.as_deref()),
-            Some(TitlePlace {
-                worktree: &worktree,
-                home: &home,
-            }),
-        )
+            .map(|session| session.title.as_str());
+        pane_title(tab, saved, self.panes.read(cx).summary(pane, cx))
     }
 
     /// Each pane in tab order, as the sidebar lists them under the worktree.
@@ -284,18 +275,21 @@ impl TabArea {
         let active = active_pane(workspace, &self.worktree);
         let mut rows = Vec::new();
         for tab in workspace.tabs_in(&self.worktree) {
-            let panes = tab.session_ids();
-            for (index, pane) in panes.iter().enumerate() {
+            for (pane, number) in numbered_panes(tab) {
+                let summary = self.panes.read(cx).summary(pane, cx);
                 rows.push(PaneRow {
                     pane: pane.uuid(),
-                    number: pane_number(index, panes.len()),
-                    title: self.pane_title(tab, *pane, cx),
-                    state: self
-                        .panes
-                        .read(cx)
-                        .summary(*pane, cx)
-                        .and_then(|summary| summary.state),
-                    is_focused: active == Some(*pane),
+                    number,
+                    title: self.pane_title(tab, pane, cx),
+                    state: summary.and_then(|summary| summary.state),
+                    is_focused: active == Some(pane),
+                    agent: agents::agent_at_prompt(summary, workspace.session(pane))
+                        .map(str::to_owned),
+                    since: summary
+                        .and_then(|summary| agents::began_for(pane, summary.detail.age, cx)),
+                    workers: summary
+                        .map(|summary| summary.detail.workers.clone())
+                        .unwrap_or_default(),
                 });
             }
         }
@@ -671,7 +665,9 @@ impl Render for TabArea {
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|area, _: &NewTab, _, cx| area.open_tab(None, cx)))
+            .on_action(cx.listener(|area, _: &NewTab, _, cx| {
+                crate::agent_launch::open_default_tab(&area.worktree.clone(), None, cx);
+            }))
             .on_action(cx.listener(|area, _: &CloseTab, _, cx| area.close_active_tab(cx)))
             .on_action(cx.listener(|area, _: &ClosePane, _, cx| area.close_active_pane(cx)))
             .on_action(cx.listener(|area, _: &SplitRight, _, cx| {

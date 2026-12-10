@@ -6,6 +6,7 @@ mod branch_scan;
 mod branches;
 mod folder_kind;
 mod merges;
+mod rename_material;
 mod status;
 #[cfg(test)]
 pub(crate) mod test_repository;
@@ -34,6 +35,7 @@ pub use folder_kind::FolderKind;
 pub(crate) use folder_kind::folder_kind;
 pub use merges::{MergeEvidence, MergeState};
 pub(crate) use merges::{merge_read_slots, read_merges};
+pub(crate) use rename_material::{DIFF_BYTE_LIMIT, RenameMaterial, rename_material};
 pub use status::{StatusCounting, WorktreeStatus};
 pub(crate) use status::{UntrackedLineMemo, read_status};
 pub use worktree_list::ListedWorktree;

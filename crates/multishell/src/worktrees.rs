@@ -2,6 +2,7 @@
 //! store, and created and removed in stages around their hooks. See
 //! Docs/design/worktrees/.
 
+mod auto_rename;
 mod creation;
 mod hooks;
 mod new_worktree_sheet;
@@ -31,6 +32,10 @@ use crate::hosts::Hosts;
 use crate::terminal::ShellHome;
 use crate::workspace_state::{change, saved_workspace};
 
+pub(crate) use auto_rename::{
+    AutoRenameState, auto_rename, auto_rename_state, clear_auto_rename_failure,
+    forget_auto_renames_but,
+};
 pub(crate) use creation::{CreationFailure, NewWorktree, create_worktree};
 pub(crate) use new_worktree_sheet::{NewWorktreeSheet, NewWorktreeSheetEvent};
 pub(crate) use removal::{RemovalFailure, RemovalOrder, remove_worktree};
@@ -263,7 +268,7 @@ pub(crate) fn worktree_entry(
 }
 
 /// As a report spells it.
-fn state_word(state: SessionState) -> &'static str {
+pub(crate) fn state_word(state: SessionState) -> &'static str {
     match state {
         SessionState::Running => "running",
         SessionState::Waiting => "attention",
@@ -332,6 +337,9 @@ fn status_record(status: &WorktreeStatus) -> Value {
     }
     record
 }
+
+#[cfg(test)]
+pub(crate) use auto_rename::set_state_for_test as set_auto_rename_state_for_test;
 
 #[cfg(test)]
 mod tests {

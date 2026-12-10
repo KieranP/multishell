@@ -261,6 +261,12 @@ pub(crate) async fn read_status_now(
 }
 
 #[cfg(test)]
+pub(crate) fn hear_status_for_test(worktree: PathBuf, status: WorktreeStatus, cx: &mut App) {
+    cx.default_global::<GitState>();
+    take_event(GitStateEvent::Status { worktree, status }, cx);
+}
+
+#[cfg(test)]
 mod tests {
     use std::path::Path;
 

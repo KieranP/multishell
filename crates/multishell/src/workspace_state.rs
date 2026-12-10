@@ -75,3 +75,8 @@ pub(crate) fn change_if_changed(
     }
     changed
 }
+
+#[cfg(test)]
+pub(crate) fn set_store_for_test(store: WorkspaceStore, cx: &mut App) {
+    cx.set_global(WorkspaceState { store });
+}

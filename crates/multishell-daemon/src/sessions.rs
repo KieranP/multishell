@@ -1,10 +1,13 @@
 //! Every terminal session on this host. libghostty's terminal is not `Send`,
 //! so each session is a task on one thread of their own, reached by channels.
 
+mod agent_states;
 mod screen;
 mod session;
 mod session_state;
+mod state_wakes;
 mod working_directory;
+mod worktree_states;
 
 use std::collections::HashMap;
 use std::io;
@@ -17,10 +20,12 @@ use tokio::task::LocalSet;
 use uuid::Uuid;
 
 use crate::connection::ConnectionId;
-use crate::control::{ReportedState, SessionStateReport};
+use crate::control::SessionStateReport;
+use crate::git_watch::GitWatchOrder;
 use crate::protocol::{Frame, RequestFailure, RequestId, SessionId, SessionLaunch, TerminalSize};
 use crate::shell_integration::IntegrationFiles;
 use session::Session;
+use worktree_states::{WatchedFolder, WorktreeMessage, WorktreeStates};
 
 /// What a connection asks of a running session.
 pub(crate) enum SessionCommand {
@@ -41,7 +46,7 @@ pub(crate) enum SessionCommand {
     },
     ClearState,
     /// What a hook or the shell's integration reported over the helper's socket.
-    Report(ReportedState),
+    Report(Box<SessionStateReport>),
     Close,
 }
 
@@ -74,6 +79,8 @@ enum ThreadMessage {
 #[derive(Clone)]
 pub(crate) struct Sessions {
     messages: mpsc::UnboundedSender<ThreadMessage>,
+    /// The states reports naming only a directory leave on a worktree.
+    worktrees: mpsc::UnboundedSender<WorktreeMessage>,
     registry: Registry,
     next_session: Arc<AtomicU64>,
 }
@@ -87,6 +94,7 @@ impl Sessions {
         integration_folder: Option<&Path>,
     ) -> io::Result<Sessions> {
         let (messages, received) = mpsc::unbounded_channel();
+        let (worktrees, worktree_messages) = mpsc::unbounded_channel();
         let registry = Registry::default();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_io()
@@ -104,13 +112,16 @@ impl Sessions {
         std::thread::Builder::new()
             .name("multishell-sessions".to_owned())
             .spawn(move || {
-                LocalSet::new().block_on(
+                let local = LocalSet::new();
+                local.spawn_local(WorktreeStates::default().run(worktree_messages));
+                local.block_on(
                     &runtime,
                     run_sessions(received, thread_registry, integration),
                 );
             })?;
         Ok(Sessions {
             messages,
+            worktrees,
             registry,
             next_session: Arc::new(AtomicU64::new(1)),
         })
@@ -163,18 +174,50 @@ impl Sessions {
             .ok_or(RequestFailure::NoSuchSession(session))
     }
 
-    /// To the session of the pane the report names. One naming no pane, or
-    /// one not running here, is dropped: any process may write a line.
+    /// To the session of the pane the report names. One naming a pane not
+    /// running here is dropped, never matched by directory: any process may
+    /// write a line. One naming only a directory marks the worktree holding it.
     pub(crate) fn report(&self, report: &SessionStateReport) {
         let Some(pane) = report.session else {
+            if let Some(directory) = &report.working_directory {
+                let _thread_gone = self.worktrees.send(WorktreeMessage::Report {
+                    report: Box::new(report.clone()),
+                    spellings: worktree_states::spellings(Path::new(directory)),
+                });
+            }
             return;
         };
         let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(registered) = registry.values().find(|it| it.pane == pane) {
             let _ended_meanwhile = registered
                 .commands
-                .send(SessionCommand::Report(report.state));
+                .send(SessionCommand::Report(Box::new(report.clone())));
         }
+    }
+
+    /// The worktrees a connection's git watch order names, whose states it
+    /// is sent from then on. Their links are resolved off the async threads.
+    pub(crate) async fn watch_worktrees(
+        &self,
+        connection: ConnectionId,
+        frames: mpsc::Sender<Frame>,
+        order: &GitWatchOrder,
+    ) {
+        let folders: Vec<PathBuf> = order
+            .projects
+            .iter()
+            .flat_map(|project| project.worktrees.iter().map(|it| it.folder.clone()))
+            .collect();
+        let watched = tokio::task::spawn_blocking(move || {
+            folders.into_iter().map(WatchedFolder::resolving).collect()
+        })
+        .await
+        .unwrap_or_default();
+        let _thread_gone = self.worktrees.send(WorktreeMessage::Watch {
+            connection,
+            frames,
+            worktrees: watched,
+        });
     }
 
     /// Whether a session's program is still running, which keeps a host's
@@ -184,8 +227,16 @@ impl Sessions {
         registry.values().any(|registered| !registered.has_exited)
     }
 
+    pub(crate) fn set_seen_worktree(&self, connection: ConnectionId, worktree: Option<PathBuf>) {
+        let _thread_gone = self.worktrees.send(WorktreeMessage::Seen {
+            connection,
+            worktree,
+        });
+    }
+
     /// A connection that went away is no longer sent anything.
     pub(crate) fn detach_everywhere(&self, connection: ConnectionId) {
+        let _thread_gone = self.worktrees.send(WorktreeMessage::Forget(connection));
         let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
         for registered in registry.values() {
             let _gone_already = registered

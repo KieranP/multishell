@@ -46,8 +46,19 @@ pub(crate) fn shows_focus_ring(is_split: bool, group_count: usize) -> bool {
 }
 
 /// Which pane of its tab a row is, counted from one; `None` for a tab's only pane.
-pub(crate) fn pane_number(index: usize, pane_count: usize) -> Option<usize> {
+fn pane_number(index: usize, pane_count: usize) -> Option<usize> {
     (pane_count > 1).then_some(index + 1)
+}
+
+/// A tab's panes as the sidebar and the board list them, each with its number.
+pub(crate) fn numbered_panes(tab: &TerminalTab) -> Vec<(SessionId, Option<usize>)> {
+    let order = tab.root.session_ids_in_reading_order();
+    let count = order.len();
+    order
+        .into_iter()
+        .enumerate()
+        .map(|(index, pane)| (pane, pane_number(index, count)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -121,6 +132,22 @@ mod tests {
         assert!(!shows_focus_ring(false, 1));
         assert!(shows_focus_ring(true, 1));
         assert!(shows_focus_ring(false, 2));
+    }
+
+    #[test]
+    fn a_grid_numbers_its_panes_along_the_top_row_before_the_lower_left() {
+        let (tab, [top_left, bottom_left, right]) = grid();
+        assert_eq!(
+            numbered_panes(&tab),
+            [
+                (top_left, Some(1)),
+                (right, Some(2)),
+                (bottom_left, Some(3))
+            ]
+        );
+        let only = SessionId::new();
+        let single = TerminalTab::with_session(PathBuf::from("/w"), GroupId::new(), only);
+        assert_eq!(numbered_panes(&single), [(only, None)]);
     }
 
     #[test]

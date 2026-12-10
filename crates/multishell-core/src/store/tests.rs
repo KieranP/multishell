@@ -808,6 +808,21 @@ fn selecting_a_worktree_a_refresh_dropped_changes_nothing() {
 }
 
 #[test]
+fn revealing_a_worktree_selects_it_and_expands_its_collapsed_project() {
+    let (workspace, _) = consistent_workspace();
+    let (_directory, mut store) = store_holding(&workspace);
+    let main = workspace.worktrees[0].id().clone();
+    let project = workspace.projects[0].id().clone();
+    store.select_worktree(None);
+    store.set_expanded(&project, false);
+
+    store.reveal_worktree(&main);
+
+    assert_eq!(store.workspace().selected_worktree_id, Some(main));
+    assert!(store.workspace().projects[0].is_expanded);
+}
+
+#[test]
 fn a_custom_name_is_kept_on_one_line_and_a_blank_one_hands_back_to_the_branch() {
     let (workspace, _) = consistent_workspace();
     let id = workspace.worktrees[0].id().clone();

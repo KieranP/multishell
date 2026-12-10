@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use crate::agent_hooks;
 use crate::control::{ControlRequest, SessionStateReport};
 use crate::helper_socket::{SocketFailure, SocketReplyChannel, UnixSocketServer};
 use crate::sessions::Sessions;
@@ -37,6 +38,9 @@ impl Daemon {
     /// From inside a tokio runtime, which serves the socket. A socket that
     /// will not start is reported and left out: the terminals work without it.
     pub(crate) fn start(setup: &DaemonSetup) -> io::Result<Daemon> {
+        if let (Some(socket), Some(helper)) = (&setup.socket, &setup.helper) {
+            agent_hooks::point_beside_socket(socket, helper);
+        }
         let sessions =
             Sessions::start(setup.helper.as_deref(), setup.integration_folder.as_deref())?;
         let window_requests = WindowRequests::default();

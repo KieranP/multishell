@@ -25,9 +25,31 @@ usage: multishell config global set KEY VALUE
 ";
 
 pub(crate) const DEBUG: &str = "\
+usage: multishell debug notifications
+    Print the Dock badge and the banners posted this run, oldest first,
+    each with the pane it is about and whether it is still up.
+usage: multishell debug report PANE_ID STATE [--agent ID] [--message TEXT]
+    Report STATE for the pane as an agent's hook would, and print the
+    pane as it then is: the dot, banner and board follow.
 usage: multishell debug screenshot [FILE] [--pane PANE_ID]
     Write the main window, or one pane on screen, to FILE as a PNG, or
     with no FILE to a new one under /tmp, and print its path.
+";
+
+pub(crate) const BOARD: &str = "\
+usage: multishell board list
+    Print the Agents Dashboard as JSON, as it would draw now: its columns,
+    most urgent first, and in each its cards, by pane, tab, worktree,
+    agent, isAction and state. Agents' and project actions' panes are
+    always there; Show all terminals adds the other shells.
+";
+
+pub(crate) const UI: &str = "\
+usage: multishell ui show board|all-terminals
+    Open what the menu item or click opens: the Agents Dashboard, or its
+    Show all terminals.
+usage: multishell ui hide board|all-terminals
+    Close what `ui show` opened.
 ";
 
 pub(crate) const PROJECTS: &str = "\
@@ -83,6 +105,10 @@ usage: multishell worktrees rename WORKTREE_ID [--] [NAME]
     Name its row; no NAME hands the name back to the branch.
 usage: multishell worktrees select WORKTREE_ID
     Select it, as a click on its row does.
+usage: multishell worktrees auto-rename WORKTREE_ID
+    Start Auto Rename, as its menu item does, and return once it starts.
+    `sidebar list` says while it runs and why it left the name where it
+    did. Refused where the item is greyed out.
 usage: multishell worktrees hide|unhide WORKTREE_ID
     Move its row out of its project's list or back. Refused for the
     project's own checkout.
@@ -97,15 +123,47 @@ usage: multishell window size WIDTH HEIGHT
 pub(crate) const STATE: &str = "\
 usage: multishell state <running|attention|done|error|idle> [--session ID]
                         [--cwd PATH] [--pid PID] [--message TEXT]
-                        [--agent ID] [--shell true]
+                        [--agent ID]
+                        [--subagent ID --subagent-phase <started|working|ended>
+                         [--subagent-type NAME] [--subagent-parent ID]
+                         [--subagent-wakes false]]
+                        [--new-turn true] [--shell true] [--resumes true]
+                        [--out ID,ID...]
     Report a state for the terminal this runs in, to the app whose tab it
     is. Defaults come from the environment the app sets:
-    MULTISHELL_PANE_ID, MULTISHELL_WORKTREE_PATH and MULTISHELL_SOCKET.
-    The pid is sent only where --pid gives it. --agent names the agent at
-    the prompt, by catalogue id, so the app can tell an agent's pane from
-    a plain shell; the agents' own hooks set it. --shell says the
-    injected shell integration sent this, which is what may take back
-    the mark a command put on a pane; nothing else sets it.
+    MULTISHELL_PANE_ID, MULTISHELL_WORKTREE_PATH,
+    MULTISHELL_SOCKET, MULTISHELL_APP_PID. The pid defaults to the
+    nearest ancestor that is not a shell: the program that ran this, or
+    the shell or its login when the next ancestor is the app. --agent names
+    the agent at the prompt, by catalogue id, so the app can tell an
+    agent's pane from a plain shell; the agents' own hooks set it.
+    --subagent names a worker the agent has out, so the app can list
+    it: started and ended are its ends, working a tool call inside it.
+    --subagent-parent names the worker that launched it, which the app
+    lists it under.
+    --subagent-wakes false marks an end the agent takes no turn over,
+    such as a cancelled worker's. --resumes true on a done says the
+    agent takes a turn when the work it left out ends, and --out
+    lists every worker still out at it, empty for none.
+    --new-turn marks the prompt starting a turn, after which no worker
+    of the last one is still out. --shell says the injected shell
+    integration sent this, which is what may take back the mark a
+    command put on a pane; nothing else sets it.
+";
+
+/// Names every agent `agent_hooks::integrations` lists, which a test checks.
+pub(crate) const AGENT_HOOKS: &str = "\
+usage: multishell agent-hook --agent ID [--event NAME]
+    Read that agent's hook payload from stdin and report the state its
+    event stands for. --event names the event for an agent whose payload
+    does not, as Antigravity's does not. Always exits 0. Known agents:
+    claude, codex, gemini, antigravity, copilot, opencode.
+usage: multishell install-agent-hooks --agent ID [--print]
+    Write the hooks into that agent's own file and print the agent and
+    the file, or with --print leave it and print what a write would put
+    in an empty one, as it is, to redirect into the file.
+usage: multishell remove-agent-hooks --agent ID
+    Take this app's hooks back out of that agent's file, leaving the rest.
 ";
 
 pub(crate) const SHELL_REPORTS: &str = "\

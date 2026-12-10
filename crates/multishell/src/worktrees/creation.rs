@@ -15,6 +15,7 @@ use uuid::Uuid;
 use super::hooks::{HookStage, HookWorktree, first_creation_stage, hook_outcome, run_stage_hook};
 use super::refresh_project;
 use super::stages::{self, Stage, StageFailure};
+use crate::agent_launch::{self, FirstTab};
 use crate::hosts::Hosts;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
@@ -28,6 +29,7 @@ pub(crate) struct NewWorktree {
     /// `None` starts a new branch at the default branch.
     pub(crate) start_point: Option<String>,
     pub(crate) selects: bool,
+    pub(crate) first_tab: FirstTab,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,6 +142,7 @@ impl Creation {
         }
         let id = added?;
         let port = cx.update(|cx| {
+            agent_launch::expect_first_tab(&id, self.order.first_tab.clone(), cx);
             if self.order.selects {
                 change(cx, |store| store.select_worktree(Some(&id)));
                 stages::show_creation(None, cx);
@@ -260,7 +263,10 @@ async fn run_post_create_hook(
 ) {
     let hooked = run_stage_hook(HookStage::PostCreate, project, worktree, id, client, cx).await;
     cx.update(|cx| match hooked {
-        Ok(()) | Err(HookFailure::Stopped) => stages::end(id, cx),
+        Ok(()) | Err(HookFailure::Stopped) => {
+            stages::end(id, cx);
+            agent_launch::open_held_back_tab(id, cx);
+        }
         Err(failure) => stages::fail(
             id,
             StageFailure::PostCreateHook {

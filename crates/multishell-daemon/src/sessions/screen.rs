@@ -5,11 +5,15 @@
 use std::mem;
 
 use libghostty_vt::Terminal;
-use libghostty_vt::effect::{self, SemanticPrompt, SemanticPromptKind};
+use libghostty_vt::effect::{
+    self, ProgramStatusKind, ProgramStatusState, SemanticPrompt, SemanticPromptKind,
+};
 use libghostty_vt::error::Error;
 use libghostty_vt::fmt::{Extras, Format, Formatter};
 use libghostty_vt::report::SizeReportSize;
 
+use super::agent_states::{BlockedReason, ProgramState, ProgramStatus};
+use crate::control::bounded_message;
 use crate::protocol::TerminalSize;
 
 /// Something the program's output told the terminal, in the order it came.
@@ -23,6 +27,8 @@ pub(super) enum ScreenEvent {
     PromptStarted,
     CommandStarted,
     CommandFinished(Option<i32>),
+    /// What the program said of itself over OSC 7501.
+    ProgramStatus(ProgramStatus),
 }
 
 /// What libghostty asks of its host while it parses, gathered for the session.
@@ -80,6 +86,49 @@ impl effect::OnSemanticPrompt for Answers {
     }
 }
 
+impl effect::OnProgramStatus for Answers {
+    fn on_program_status<'t>(
+        &mut self,
+        _terminal: &'t Terminal<'_>,
+        report: effect::ProgramStatus<'t>,
+    ) {
+        // A state or kind a later libghostty adds is not one the session reads.
+        let Some(state) = report.state().ok().and_then(program_state) else {
+            return;
+        };
+        let text =
+            |bytes: &[u8]| (!bytes.is_empty()).then(|| String::from_utf8_lossy(bytes).into_owned());
+        self.events.push(ScreenEvent::ProgramStatus(ProgramStatus {
+            state,
+            blocked_reason: report.kind().ok().and_then(blocked_reason),
+            record_id: text(report.id()),
+            app: text(report.app()),
+            message: text(report.message()).map(|message| bounded_message(&message)),
+        }));
+    }
+}
+
+fn program_state(state: ProgramStatusState) -> Option<ProgramState> {
+    match state {
+        ProgramStatusState::Idle => Some(ProgramState::Idle),
+        ProgramStatusState::Working => Some(ProgramState::Working),
+        ProgramStatusState::Done => Some(ProgramState::Done),
+        ProgramStatusState::Blocked => Some(ProgramState::Blocked),
+        ProgramStatusState::Error => Some(ProgramState::Failed),
+        ProgramStatusState::Clear => Some(ProgramState::Clear),
+        _ => None,
+    }
+}
+
+fn blocked_reason(kind: ProgramStatusKind) -> Option<BlockedReason> {
+    match kind {
+        ProgramStatusKind::Permission => Some(BlockedReason::Permission),
+        ProgramStatusKind::Question => Some(BlockedReason::Question),
+        ProgramStatusKind::Auth => Some(BlockedReason::Auth),
+        _ => None,
+    }
+}
+
 pub(super) struct Screen {
     terminal: Terminal<'static>,
     size: TerminalSize,
@@ -99,7 +148,8 @@ impl Screen {
             .with_on_bell()?
             .with_on_title_changed()?
             .with_on_pwd_changed()?
-            .with_on_semantic_prompt()?;
+            .with_on_semantic_prompt()?
+            .with_on_program_status()?;
         let mut screen = Screen { terminal, size };
         screen.resize(size)?;
         Ok(screen)
@@ -226,6 +276,37 @@ mod tests {
             ]
         );
         assert!(screen.take_events().is_empty());
+    }
+
+    #[test]
+    fn a_program_status_query_is_answered_and_its_reports_are_told() {
+        let mut screen = Screen::new(size(20, 4)).unwrap();
+        assert!(
+            screen
+                .write(b"\x1b]7501;?\x1b\\")
+                .starts_with(b"\x1b]7501;?:states=")
+        );
+        screen.write(b"\x1b]7501;state=working:app=claude-code:msg=QnVpbGRpbmc=\x1b\\");
+        screen.write(b"\x1b]7501;state=blocked:kind=question:id=task1\x1b\\");
+        screen.write(b"\x1bc");
+        let working = ProgramStatus {
+            app: Some("claude-code".to_owned()),
+            message: Some("Building".to_owned()),
+            ..ProgramStatus::new(ProgramState::Working)
+        };
+        let blocked = ProgramStatus {
+            blocked_reason: Some(BlockedReason::Question),
+            record_id: Some("task1".to_owned()),
+            ..ProgramStatus::new(ProgramState::Blocked)
+        };
+        assert_eq!(
+            screen.take_events(),
+            [
+                ScreenEvent::ProgramStatus(working),
+                ScreenEvent::ProgramStatus(blocked),
+                ScreenEvent::ProgramStatus(ProgramStatus::new(ProgramState::Clear)),
+            ]
+        );
     }
 
     #[test]

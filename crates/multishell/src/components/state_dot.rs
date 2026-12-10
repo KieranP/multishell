@@ -32,6 +32,8 @@ pub(crate) enum StateDotKind {
     RingAroundDot,
     /// Moves, for a state that is ongoing.
     OrbitingArc,
+    /// The orbit held still, where nothing is under way to move it.
+    StillArc,
 }
 
 /// `diameter` across, its shape centred in that square.
@@ -69,7 +71,7 @@ pub(crate) fn state_dot(kind: StateDotKind, color: Hsla, diameter: f32) -> AnyEl
                 .child(div().size(px(centre)).rounded_full().bg(color))
                 .into_any_element()
         }
-        StateDotKind::OrbitingArc => {
+        StateDotKind::OrbitingArc | StateDotKind::StillArc => {
             // The icons' stroke is 0.24 of their box, Swift's weight for any dot of 7 pt or more.
             let layer = |icon: Icon| {
                 svg()
@@ -78,16 +80,19 @@ pub(crate) fn state_dot(kind: StateDotKind, color: Hsla, diameter: f32) -> AnyEl
                     .size(px(diameter))
                     .text_color(color)
             };
-            frame
-                .relative()
-                .child(
-                    layer(Icon::OrbitTrack)
-                        .with_transformation(Transformation::alpha(ORBIT_TRACK_OPACITY)),
-                )
-                .child(layer(Icon::OrbitArc).with_timed_transformation(
-                    TimedTransformation::rotation(ORBIT_PERIOD, Transformation::default()),
+            let track = layer(Icon::OrbitTrack)
+                .with_transformation(Transformation::alpha(ORBIT_TRACK_OPACITY));
+            let arc = layer(Icon::OrbitArc);
+            let arc = if kind == StateDotKind::OrbitingArc {
+                arc.with_timed_transformation(TimedTransformation::rotation(
+                    ORBIT_PERIOD,
+                    Transformation::default(),
                 ))
                 .into_any_element()
+            } else {
+                arc.into_any_element()
+            };
+            frame.relative().child(track).child(arc).into_any_element()
         }
     }
 }

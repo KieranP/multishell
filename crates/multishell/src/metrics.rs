@@ -48,6 +48,15 @@ const STRIP_BUTTON_HOVER_MINIMUM_INSET: f32 = 2.0;
 pub(crate) const SIDEBAR_GLYPH_GAP: f32 = 7.0;
 /// Between a detail placeholder's caption and the buttons under it.
 pub(crate) const PLACEHOLDER_FOOTER_GAP: f32 = 22.0;
+/// A state dot standing alone: a worktree's, a board column's.
+pub(crate) const STATE_DOT_DIAMETER: f32 = 7.0;
+/// A state dot in a line of text: a pane row's, a worker's, a Failed card's,
+/// the Agents Dashboard row's counts.
+pub(crate) const INLINE_STATE_DOT_DIAMETER: f32 = 6.0;
+
+/// A line of wrapping text over its font size: SF's own line in SwiftUI, where
+/// GPUI's default of 1.618 drew each board card a line taller than Swift's.
+pub(crate) const TEXT_LINE_HEIGHT: f32 = 1.2;
 
 /// The chrome's sizes at one UI font size.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -155,6 +164,30 @@ impl Metrics {
         (self.body_size * 2.6).round()
     }
 
+    /// The least a board column is drawn at; past it the board scrolls.
+    pub(crate) fn board_column_min_width(self) -> f32 {
+        (self.body_size * 16.0).round()
+    }
+
+    /// Between two board columns.
+    pub(crate) fn board_gap(self) -> f32 {
+        (self.body_size * 0.8).round()
+    }
+
+    pub(crate) fn board_padding(self) -> f32 {
+        (self.body_size * 0.9).round()
+    }
+
+    /// The mark or terminal glyph on a board card's first line.
+    pub(crate) fn card_pane_glyph_size(self) -> f32 {
+        self.badge() + 4.0
+    }
+
+    /// The chevron between a card's project and worktree.
+    pub(crate) fn card_breadcrumb_chevron_size(self) -> f32 {
+        self.badge() - 3.0
+    }
+
     /// The chevron after the New Tab plus, small enough to read as a mark on
     /// the plus rather than a second glyph.
     pub(crate) fn menu_chevron_size(self) -> f32 {
@@ -232,6 +265,15 @@ mod tests {
         assert_eq!(metrics.row_height(), 28.0);
         assert_eq!(metrics.project_icon_slot(), 17.0);
         assert_eq!(metrics.badge(), 10.0);
+    }
+
+    #[test]
+    fn the_default_font_draws_the_swift_apps_board() {
+        let metrics = Metrics::new(DEFAULT_UI_FONT_SIZE);
+        assert_eq!(metrics.board_column_min_width(), 208.0);
+        assert_eq!(metrics.board_gap(), 10.0);
+        assert_eq!(metrics.board_padding(), 12.0);
+        assert_eq!(metrics.card_pane_glyph_size(), 14.0);
     }
 
     #[test]

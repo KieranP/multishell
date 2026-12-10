@@ -15,7 +15,7 @@ use libghostty_vt::key::Key;
 use libghostty_vt::terminal::ScrollViewport;
 use multishell_daemon::{
     Client, ClientError, RequestFailure, SessionId, SessionLaunch, SessionSummary, SessionUpdate,
-    TerminalSize,
+    StateNews, TerminalSize,
 };
 use uuid::Uuid;
 
@@ -38,10 +38,13 @@ const SHELL_FEATURES_VARIABLE: &str = "GHOSTTY_SHELL_FEATURES";
 pub(crate) enum TerminalPaneEvent {
     /// The program ended; Swift closes the pane then, and so does this.
     Exited,
-    /// Its title, directory or state moved.
-    Changed,
+    /// Its title, directory or state moved, to the summary it carries: a
+    /// later update in the batch may have moved it on by the time it is heard.
+    Changed(Box<SessionSummary>),
     /// It took the keyboard, from a click or a shortcut.
     Focused,
+    /// Its dot moved in a way worth a banner, as it happened.
+    News(StateNews),
 }
 
 pub(crate) struct TerminalPane {
@@ -53,6 +56,8 @@ pub(crate) struct TerminalPane {
     home: ShellHome,
     /// Run through the shell before it takes over, as `tabs open -- COMMAND` asks.
     command: Option<Vec<String>>,
+    /// The agent `command` starts, whose conversation the daemon keeps.
+    agent: Option<String>,
     session: Option<SessionId>,
     screen: Option<Screen>,
     settings: TerminalSettings,
@@ -87,6 +92,7 @@ impl TerminalPane {
         id: Uuid,
         home: ShellHome,
         command: Option<Vec<String>>,
+        agent: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -113,6 +119,7 @@ impl TerminalPane {
             id,
             home,
             command,
+            agent,
             session: None,
             screen: None,
             settings,
@@ -161,6 +168,16 @@ impl TerminalPane {
         }
     }
 
+    /// A state for the pane as its hook would send it; `None` before the
+    /// shell has started, with no session there to take it.
+    pub(crate) fn report_state(
+        &self,
+        report: multishell_daemon::control::SessionStateReport,
+    ) -> Option<impl Future<Output = Result<(), multishell_daemon::ClientError>> + use<>> {
+        self.session?;
+        Some(self.client.as_ref()?.report(report))
+    }
+
     fn update_seen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let is_seen = self.focus_handle.is_focused(window) && window.is_window_active();
         if is_seen != self.is_seen {
@@ -198,6 +215,7 @@ impl TerminalPane {
                 .cloned()
                 .chain([(SHELL_FEATURES_VARIABLE.to_owned(), features)])
                 .collect(),
+            agent: self.agent.clone(),
         };
         cx.spawn(async move |this, cx| {
             let Some(mut client) = connecting.await else {
@@ -266,13 +284,19 @@ impl TerminalPane {
                     }
                 }
                 SessionUpdate::Changed(summary) => {
-                    self.summary = summary;
-                    cx.emit(TerminalPaneEvent::Changed);
+                    self.summary = summary.clone();
+                    cx.emit(TerminalPaneEvent::Changed(Box::new(summary)));
                 }
+                SessionUpdate::News(news) => cx.emit(TerminalPaneEvent::News(news)),
                 SessionUpdate::Exited(_) => cx.emit(TerminalPaneEvent::Exited),
             }
         }
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn apply_for_test(&mut self, updates: Vec<SessionUpdate>, cx: &mut Context<Self>) {
+        self.apply(updates, cx);
     }
 
     /// Called from layout, so a new size reaches the shell before the next frame.

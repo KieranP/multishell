@@ -20,11 +20,11 @@ user's settings file. Newest at the bottom.
   report, a mount answering only after its timeout stalled the window each time.
   Foundation leaves a missing path's links unresolved, so one kept then is
   resolved again once something off the main actor sees the directory.
-- **The pid a report names is what the app polls** to clear a Working the agent
-  never took back.
-- **The app hands each session its own pid**, or the helper's walk past the
-  shells reaches the app itself, whose pid never goes. A report naming the app's
-  pid, from an older helper, is taken as naming none.
+- **The pid a report names is what the session's daemon polls** to clear a
+  Working the agent never took back.
+- **A report naming the daemon's own pid is taken as naming none**: from a
+  prompt in one of its panes, the helper's walk past the shells reaches the
+  daemon, whose pid never goes.
 - **A report carries only what the app cannot see**: a duration so a fast
   command posts no banner, the agent, since a pane's agent is usually started by
   hand, and what only the agent knows of its workers and conversation.

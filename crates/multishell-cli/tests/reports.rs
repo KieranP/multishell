@@ -2,7 +2,7 @@
 
 mod support;
 
-use multishell_daemon::control::{ReportedState, SessionStateReport};
+use multishell_daemon::control::{ReportedState, SessionStateReport, WorkerPhase, WorkerReport};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -76,6 +76,169 @@ fn every_option_the_integrations_pass_reaches_the_report() {
     assert_eq!(sent.message.as_deref(), Some("build failed"));
     assert_eq!(sent.agent_id.as_deref(), Some("opencode"));
     assert_eq!(sent.is_from_shell_integration, Some(true));
+    assert_eq!(sent.starts_turn, Some(true));
+}
+
+#[test]
+fn state_can_say_the_agent_resumes_and_that_an_end_wakes_no_turn() {
+    let listener = Listener::new(None);
+    let socket = listener.path_text();
+    let environment = [("MULTISHELL_SOCKET", socket.as_str())];
+
+    let stop = run(
+        &["state", "done", "--agent", "opencode", "--resumes", "true"],
+        &environment,
+    );
+    assert!(stop.succeeded(), "{}", stop.standard_error);
+    let end = run(
+        &[
+            "state",
+            "running",
+            "--agent",
+            "opencode",
+            "--subagent",
+            "ses_1",
+            "--subagent-phase",
+            "ended",
+            "--subagent-wakes",
+            "false",
+        ],
+        &environment,
+    );
+    assert!(end.succeeded(), "{}", end.standard_error);
+    let orphan = run(
+        &["state", "running", "--subagent-wakes", "false"],
+        &environment,
+    );
+    assert_eq!(orphan.status, 2);
+    assert!(orphan.standard_error.contains("--subagent-wakes"));
+
+    let lines = listener.lines_up_to_a_barrier();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(report(&lines[0]).resumes_after_workers, Some(true));
+    let mut ended = WorkerReport::new("ses_1", WorkerPhase::Ended);
+    ended.wakes_agent = Some(false);
+    assert_eq!(report(&lines[1]).worker, Some(ended));
+}
+
+#[test]
+fn state_can_list_what_is_still_out_including_nothing() {
+    let listener = Listener::new(None);
+    let socket = listener.path_text();
+    for out in ["ses_1,ses_2", ""] {
+        let stop = run(
+            &["state", "done", "--agent", "opencode", "--out", out],
+            &[("MULTISHELL_SOCKET", &socket)],
+        );
+        assert!(stop.succeeded(), "{}", stop.standard_error);
+    }
+
+    let lines = listener.wait_for_lines(2);
+    let out = |line: &str| {
+        report(line)
+            .workers_out
+            .map(|workers| workers.into_iter().map(|it| it.id).collect::<Vec<_>>())
+    };
+    assert_eq!(
+        out(&lines[0]),
+        Some(vec!["ses_1".to_owned(), "ses_2".to_owned()])
+    );
+    assert_eq!(out(&lines[1]), Some(vec![]));
+}
+
+#[test]
+fn a_stop_listing_more_workers_than_a_line_holds_still_arrives_without_the_list() {
+    let listener = Listener::new(None);
+    let socket = listener.path_text();
+    let ids: Vec<String> = (0..1000)
+        .map(|_| format!("{}{}{}", Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()))
+        .collect();
+
+    let stop = run(
+        &[
+            "state",
+            "done",
+            "--agent",
+            "opencode",
+            "--out",
+            &ids.join(","),
+        ],
+        &[("MULTISHELL_SOCKET", &socket)],
+    );
+
+    assert!(stop.succeeded(), "{}", stop.standard_error);
+    let sent = report(&listener.wait_for_lines(1)[0]);
+    assert_eq!(sent.state, ReportedState::Done);
+    assert_eq!(sent.workers_out, None);
+}
+
+#[test]
+fn state_names_a_worker_only_with_its_id_and_phase_together() {
+    let listener = Listener::new(None);
+    let socket = listener.path_text();
+    let environment = [("MULTISHELL_SOCKET", socket.as_str())];
+
+    let output = run(
+        &[
+            "state",
+            "running",
+            "--agent",
+            "opencode",
+            "--subagent",
+            "ses_1",
+            "--subagent-phase",
+            "working",
+            "--subagent-type",
+            "explore",
+            "--subagent-parent",
+            "ses_0",
+        ],
+        &environment,
+    );
+    assert!(output.succeeded(), "{}", output.standard_error);
+
+    let half_said = run(&["state", "running", "--subagent", "ses_1"], &environment);
+    assert_eq!(half_said.status, 2);
+    assert!(half_said.standard_error.contains("--subagent-phase"));
+    let phase_alone = run(
+        &["state", "running", "--subagent-phase", "ended"],
+        &environment,
+    );
+    assert_eq!(phase_alone.status, 2);
+    let type_alone = run(
+        &["state", "running", "--subagent-type", "explore"],
+        &environment,
+    );
+    assert_eq!(type_alone.status, 2);
+    assert!(type_alone.standard_error.contains("--subagent"));
+    let parent_alone = run(
+        &["state", "running", "--subagent-parent", "ses_0"],
+        &environment,
+    );
+    assert!(
+        parent_alone
+            .standard_error
+            .contains("--subagent-parent needs --subagent")
+    );
+
+    let lines = listener.lines_up_to_a_barrier();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let mut working = WorkerReport::new("ses_1", WorkerPhase::Working);
+    working.kind = Some("explore".to_owned());
+    working.parent_id = Some("ses_0".to_owned());
+    assert_eq!(report(&lines[0]).worker, Some(working));
+}
+
+#[test]
+fn a_state_without_a_pid_names_the_nearest_ancestor_that_is_not_a_shell() {
+    let listener = Listener::new(None);
+    let socket = listener.path_text();
+
+    let output = run(&["state", "running"], &[("MULTISHELL_SOCKET", &socket)]);
+
+    assert!(output.succeeded(), "{}", output.standard_error);
+    let sent = report(&listener.wait_for_lines(1)[0]);
+    assert_eq!(sent.pid, Some(std::process::id() as i32));
 }
 
 #[test]

@@ -464,3 +464,113 @@ Newest at the bottom. Each entry says what landed and how it was checked.
   reaches that; the shot pair showed it, and after the change both
   platforms' groups-and-splits shots have the same counts (8 terminals).
   The line measure moved from the sidebar to `text_width.rs` for both.
+- Step 10, agents: each host's daemon keeps every session's agent state,
+  Swift's SessionStates rules ported whole: reports, workers and their
+  roster, program holds from OSC 7501, pid polls and failed-worker sweeps, and
+  a report naming only a directory marking the deepest watched worktree. The
+  app draws the summary it is sent (state, age, message, workers, agent,
+  conversation) and posts banners from `SessionNews` and `WorktreeNews`;
+  PROTOCOL_VERSION is 5. The helper gained `agent-hook` (always exit 0; the
+  retired `claude-hook` is silent), `install-agent-hooks` and
+  `remove-agent-hooks` with every agent's hook files, the `--pid` ancestry
+  walk, `board list`, `ui show` and `hide`, `debug report` and `debug
+  notifications`. Tabs open with an agent from the catalogue or the custom
+  command, found on the host's login PATH and resumed by conversation id; a
+  busy agent refuses `tabs close`, `panes close` and `quit` without
+  `--force`. The Agents Dashboard and its sidebar row, the tab and pane-row
+  marks with the worker chip, notifications and the Dock badge, and Auto
+  Rename (`worktrees auto-rename`) run on local and remote worktrees. New
+  modules: the daemon's `sessions/agent_states/`, `state_wakes`,
+  `worktree_states`, `agent_hooks/`, `agent_detection`, `agent_requests`,
+  `auto_rename/`, `bounded_run`, `login_environment/` and
+  `git/rename_material`; the app's `agents/`, `notifications/`,
+  `agent_launch/`, `worktrees/auto_rename`, `sidebar/agents_row` and
+  `pane_row`, `window_requests/board_requests` and the `knob_toggle`
+  component; the helper's `agent_hooks`, `commands/board` and `commands/ui`.
+  Core files that joined: `agents*`, `shared/agents*`, `shared/hooks*`,
+  `integrations*`, `resources/opencode`, `model/workspace/agent_settings`,
+  `store/agent_sessions` and `shared/json/key_order`; `sessions*` was
+  deleted.
+- Fixed test first while building it: a report line too long for the socket
+  kept its `out` list and lost the report; a question asked through a
+  permission message posted the permission banner; split panes were numbered
+  in tree order, not Swift's reading order, on sidebar rows and board cards;
+  board cards drew a line taller than Swift's (GPUI's 1.618 line height,
+  now SF's 1.2 through `TEXT_LINE_HEIGHT`); a card's branch too long for its
+  line was cut mid-letter where Swift's gave `…/leaf`, so the card now fits
+  it with the sidebar's `branch_name_form`; the hook-printing CLI test gave
+  its two runs different data folders, which failed on Linux; the app's GPUI
+  tests had no `TestAppContext` on Linux.
+- Step 10's review fixed, test first: a worktree's own Done never cleared
+  (the app now tells each host which worktree is looked at,
+  `SetSeenWorktree`); a `reportPaneState` request or a wire `Report` skipped
+  the report's bounds, so a resumable id such as `--dangerously-…` reached a
+  relaunch; hook files sorted keys by bytes where Swift's JSONSerialization
+  sorted them case-blind and by number; board cards kept stale git counts; a
+  removed worktree's reported state and Auto Rename failure came back with a
+  worktree made at the same path; a removal refused or cancelled stopped the
+  worktree's Auto Rename, and one removed outside the app left it running;
+  dismissing a failed post-create hook never opened the held-back first tab;
+  a card or banner left a collapsed project collapsed; pid 0 or below read as
+  alive for good; a directory with `..` marked the worktree it climbed out
+  of; a helper path holding `"`, `$` or `\` broke the hook line; Auto Rename
+  spawned its agent after a stop that came during the git reads. The rest
+  are in TODO.md.
+- Swift tests ported: SessionStates and its extensions (Workers, Program
+  Status, ResumingAgents, BackgroundWorkers, WorkerPrompts, ClaudeCapture,
+  RosterLimit, BackgroundShells), WorkerRoster, ProgramStatusRecords,
+  PromptAgents and most of AppModel+ProgramStatus and +SessionReports as
+  keeper tests (382 in all); the agent integrations and hook files (147),
+  OpenCodePlugin under node (100), the CLI's AgentHookReports and
+  HookInstallation; the board, workers, notification policy and log,
+  elapsed, layout, pane-row fit, marks and cards (85); rename material,
+  Auto Rename reply, failure, prompt and choice, launch arguments, agent
+  settings and the default tab. Not ported, by reason: SessionStates'
+  aggregation and key pruning (the app's, checked by the new workspace
+  tests); app routing, banner wording and focus policy in the AppModel
+  suites (no Swift-style harness; the GPUI tests and the helper cover the
+  paths that changed); Notifications and NotificationSettings (banners need
+  a bundle, settings wait for step 16); accessibility (GPUI has no tree);
+  board-only pid polling (the daemon polls always); OneShotRunner (replaced
+  by bounded_run's); the sheet and dialog UI tests (not built); the Codex
+  trust note and displayPath (nothing calls them).
+- Checked: `.build/screenshots/step10/shoot10.sh` set capture.sh's agent
+  states through `debug report`, then ran fake Claude and Codex binaries
+  that report through their installed hooks and OSC 7501, quit with agents
+  busy, relaunched them by conversation id and ran Auto Rename, on macOS and
+  under Xvfb (`macos/`, `linux/`), all in a scratch HOME. Against the Swift
+  baseline the dashboard's columns, cards, chips and sidebar row match; the
+  differences are the sidebar's missing PR and CI badges (step 14), which
+  leave room for `feature/search` whole where Swift fell back to `search`,
+  the header's globe button (step 8), and tab counts, which the fixture's
+  extra shells raise where Swift's had file tabs (step 12).
+  `shoot10-remote.sh` installed Claude's hooks with the container host's own
+  helper and ran two fake agents there over ssh; the board showed one
+  waiting on Bash permission and one working with two workers, both on the
+  remote worktree, and `tabs close` was refused while one worked
+  (`remote/`).
+- Step 10's leftovers fixed, test first: a reconnected host was never told
+  the shown worktree again, so a Done landing there stayed; worktree states
+  that came before their listener registered were lost (the client now keeps
+  each worktree's state for a late listener); a narrowed watch order left the
+  dropped worktrees' states standing; a directory report before the app's
+  first watch order was dropped (now kept, up to 64, for it); Auto Rename's
+  reader thread blocked for good on a child left holding the agent's output,
+  and kept the whole output (now a task, stopped 250 ms after the exit, 1 MiB
+  kept); a long commit subject could take the prompt past Linux's 128 KiB
+  argument (each subject is cut at 300 bytes); a SessionChanged heard after a
+  later one in the batch read the later summary, leaving a finish's runtime
+  on the next finish; the hidden board's clock kept waking it; a pane row with
+  a chip and no state cut its title 7 px early (the spacer's gap went
+  uncounted); the `ui` and `debug` refusals listed fewer words than Swift's.
+  The fix's own regression, ssh's errors no longer read once its program was
+  let go of, was caught by a test before it shipped. Without a test: the
+  window's notifications now start from its active state, as GPUI's test
+  platform always delivers the first activation. Checked and left: a failed
+  `FindAgents` and `install-agent-hooks --print` with no home, as TODO.md
+  says. Step 6's `a_stop_while_the_new_index_settles_takes_the_worktree_back`
+  failed one run in eight on Linux, when its checkout landed in a second's
+  last 100 ms; it now starts just after a second turns (16 of 16 passed).
+- Checked: `make lint` and `make test` on macOS (2463 tests) and in the Linux
+  container (2467). Two macOS runs failed a session launch with
+  `Unknown error: -6`, a flake the step 8 commit shows too (TODO.md).

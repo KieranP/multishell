@@ -2,6 +2,7 @@
 //! and as the state file holds it. Collections are flat and joined by id;
 //! array order is display order.
 
+mod agent_settings;
 mod lookup;
 mod port_blocks;
 mod repair;

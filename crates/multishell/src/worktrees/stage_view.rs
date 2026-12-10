@@ -106,7 +106,7 @@ pub(crate) fn stage_view(folder: &Path, stage: &WorktreeStage, theme: &Theme) ->
     let button = if stage.failure.is_some() {
         Some(
             block_button("dismiss-stage", t!("action-dismiss"), None, colors)
-                .on_click(move |_, _, cx| stages::end(&key, cx)),
+                .on_click(move |_, _, cx| stages::dismiss(&key, cx)),
         )
     } else if is_cancellable(stage) {
         Some(

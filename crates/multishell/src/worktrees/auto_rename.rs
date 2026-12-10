@@ -1,0 +1,432 @@
+//! Auto Rename as the app runs it: which agent, the run on the worktree's
+//! host, and what the outcome does to the row's name. The git branch keeps
+//! its name; see Docs/design/agents/auto-rename.md.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use gpui::{App, Global};
+use multishell_core::model::project::HostName;
+use multishell_core::model::worktree::WorktreeId;
+use multishell_core::shared::agents::{Agent, agent};
+use multishell_daemon::{
+    ClientError, RenameFailure, RenameOutcome, RenameRun, RequestFailure, SessionState, StateNews,
+};
+use uuid::Uuid;
+
+use super::{display_name, stage_of};
+use crate::agent_launch::known_agents;
+use crate::app::log_error;
+use crate::git_state;
+use crate::hosts::{Hosts, host_of_project};
+use crate::notifications::hear_worktree_news;
+use crate::words::t;
+use crate::workspace_state::{change, saved_workspace};
+
+/// What the row shows of a run, until a failure is cleared.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum AutoRenameState {
+    Running,
+    Failed(String),
+}
+
+/// A run under way, as it was when it started.
+struct Run {
+    operation: Uuid,
+    host: Option<HostName>,
+    agent_name: &'static str,
+    branch: Option<String>,
+    name_at_start: Option<String>,
+}
+
+#[derive(Default)]
+struct AutoRenames {
+    states: HashMap<WorktreeId, AutoRenameState>,
+    runs: HashMap<WorktreeId, Run>,
+    stops_on_quit: bool,
+}
+
+impl Global for AutoRenames {}
+
+/// The agent, model and effort a run uses, each checked against the
+/// catalogue so nothing it does not list reaches a CLI.
+#[derive(Debug, PartialEq, Eq)]
+struct RenameChoice {
+    agent: &'static Agent,
+    model: Option<String>,
+    effort: Option<String>,
+}
+
+/// No Rename agent means the project's agent at its own defaults; a custom
+/// command or no agent means nothing to run.
+fn rename_choice(
+    rename_agent: Option<&str>,
+    model: Option<&str>,
+    effort: Option<&str>,
+    project_agent: Option<&str>,
+) -> Option<RenameChoice> {
+    let Some(rename_agent) = rename_agent else {
+        return project_agent.and_then(agent).map(|agent| RenameChoice {
+            agent,
+            model: None,
+            effort: None,
+        });
+    };
+    let agent = agent(rename_agent)?;
+    let one_shot = &agent.one_shot;
+    let model = model.filter(|it| one_shot.offers_model(it));
+    let effort = effort.filter(|it| one_shot.offers_effort(it, model));
+    Some(RenameChoice {
+        agent,
+        model: model.map(str::to_owned),
+        effort: effort.map(str::to_owned),
+    })
+}
+
+pub(crate) fn auto_rename_state<'a>(worktree: &Path, cx: &'a App) -> Option<&'a AutoRenameState> {
+    cx.try_global::<AutoRenames>()?.states.get(worktree)
+}
+
+/// The failure has been read.
+pub(crate) fn clear_auto_rename_failure(worktree: &Path, cx: &mut App) {
+    let renames = cx.default_global::<AutoRenames>();
+    if matches!(
+        renames.states.get(worktree),
+        Some(AutoRenameState::Failed(_))
+    ) {
+        renames.states.remove(worktree);
+    }
+}
+
+/// The run that `auto_rename` would start, `None` where the item is off:
+/// a bare worktree, one running or mid-stage, no base read yet, no agent.
+fn planned_run(worktree: &Path, cx: &App) -> Option<(RenameRun, &'static str)> {
+    let workspace = saved_workspace(cx)?;
+    let listed = workspace.worktree(worktree)?;
+    let project = workspace.project(&listed.project_id)?;
+    let is_running = auto_rename_state(worktree, cx) == Some(&AutoRenameState::Running);
+    // A bare repository's empty index reads as the branch deleting every file.
+    if listed.is_bare || is_running || stage_of(worktree, cx).is_some() {
+        return None;
+    }
+    git_state::trunk_of(project.id(), cx)?;
+    let choice = rename_choice(
+        workspace.rename_agent_id.as_deref(),
+        workspace.rename_model.as_deref(),
+        workspace.rename_effort.as_deref(),
+        workspace.effective_agent_id(project),
+    )?;
+    let run = RenameRun {
+        worktree: listed.folder().to_path_buf(),
+        project: project.folder().to_path_buf(),
+        default_branch_override: project.settings.default_branch.clone(),
+        agent: choice.agent.id.to_owned(),
+        model: choice.model,
+        effort: choice.effort,
+    };
+    Some((run, choice.agent.name))
+}
+
+/// `false` where the item is off. The name lands when the agent answers.
+pub(crate) fn auto_rename(worktree: &Path, cx: &mut App) -> bool {
+    let Some((run, agent_name)) = planned_run(worktree, cx) else {
+        return false;
+    };
+    let Some(workspace) = saved_workspace(cx) else {
+        return false;
+    };
+    let Some(listed) = workspace.worktree(worktree) else {
+        return false;
+    };
+    let host = host_of_project(&listed.project_id, cx);
+    let started = Run {
+        operation: Uuid::new_v4(),
+        host: host.clone(),
+        agent_name,
+        branch: listed.branch.clone(),
+        name_at_start: workspace.custom_worktree_names.get(worktree).cloned(),
+    };
+    let id = worktree.to_path_buf();
+    if known_agents(host.as_deref(), cx).is_none() {
+        let message = t!("auto-rename-still-looking", agent = agent_name);
+        cx.default_global::<AutoRenames>()
+            .states
+            .insert(id, AutoRenameState::Failed(message));
+        return true;
+    }
+    let Some(client) = Hosts::client(host.as_deref(), cx) else {
+        return false;
+    };
+    stop_runs_on_quit(cx);
+    let operation = started.operation;
+    let renames = cx.default_global::<AutoRenames>();
+    renames.states.insert(id.clone(), AutoRenameState::Running);
+    renames.runs.insert(id.clone(), started);
+    let running = client.auto_rename(operation, run);
+    cx.spawn(async move |cx| {
+        let outcome = running.await;
+        cx.update(|cx| finish(&id, operation, outcome, cx));
+    })
+    .detach();
+    true
+}
+
+/// A worktree gone from the store takes its row's state and stops its run:
+/// the agent would otherwise spend the user's quota for up to 90 seconds in a
+/// folder gone. A removal refused or cancelled leaves the run be.
+pub(crate) fn forget_auto_renames_but(kept: impl Fn(&Path) -> bool, cx: &mut App) {
+    let Some(renames) = cx.try_global::<AutoRenames>() else {
+        return;
+    };
+    let is_any_gone = renames
+        .states
+        .keys()
+        .chain(renames.runs.keys())
+        .any(|it| !kept(it));
+    if !is_any_gone {
+        return;
+    }
+    let renames = cx.default_global::<AutoRenames>();
+    renames.states.retain(|worktree, _| kept(worktree));
+    let gone: Vec<WorktreeId> = renames
+        .runs
+        .keys()
+        .filter(|it| !kept(it))
+        .cloned()
+        .collect();
+    let stopped: Vec<Run> = gone
+        .iter()
+        .filter_map(|it| renames.runs.remove(it))
+        .collect();
+    for run in &stopped {
+        send_stop(run, cx);
+    }
+}
+
+fn send_stop(run: &Run, cx: &App) {
+    if let Some(client) = Hosts::client(run.host.as_deref(), cx) {
+        drop(client.stop_operation(run.operation));
+    }
+}
+
+/// A quit leaves no timer to end a run on a host whose daemon outlives it.
+fn stop_runs_on_quit(cx: &mut App) {
+    let renames = cx.default_global::<AutoRenames>();
+    if renames.stops_on_quit {
+        return;
+    }
+    renames.stops_on_quit = true;
+    cx.on_app_quit(|cx| {
+        let stops: Vec<_> = cx
+            .try_global::<AutoRenames>()
+            .into_iter()
+            .flat_map(|renames| renames.runs.values())
+            .filter_map(|run| {
+                let client = Hosts::client(run.host.as_deref(), cx)?;
+                Some(client.stop_operation(run.operation))
+            })
+            .collect();
+        async move {
+            for stop in stops {
+                let _gone_or_ended = stop.await;
+            }
+        }
+    })
+    .detach();
+}
+
+/// Drops what no longer stands: a run stopped or replaced, the worktree
+/// gone, or a branch neither the start nor the read saw. A name given
+/// meanwhile beats the agent's.
+fn finish(
+    worktree: &Path,
+    operation: Uuid,
+    outcome: Result<RenameOutcome, ClientError>,
+    cx: &mut App,
+) {
+    let renames = cx.default_global::<AutoRenames>();
+    if renames
+        .runs
+        .get(worktree)
+        .is_none_or(|run| run.operation != operation)
+    {
+        return;
+    }
+    let Some(run) = renames.runs.remove(worktree) else {
+        return;
+    };
+    renames.states.remove(worktree);
+    let outcome = match outcome {
+        Ok(outcome) => outcome,
+        Err(ClientError::Refused(RequestFailure::Stopped)) => return,
+        Err(error) => RenameOutcome {
+            branch: run.branch.clone(),
+            result: Err(RenameFailure::CouldNotStart {
+                reason: error.to_string(),
+            }),
+        },
+    };
+    let Some(workspace) = saved_workspace(cx) else {
+        return;
+    };
+    let Some(listed) = workspace.worktree(worktree) else {
+        return;
+    };
+    if listed.branch != outcome.branch && listed.branch != run.branch {
+        return;
+    }
+    match outcome.result {
+        Ok(name) => {
+            let name_now = workspace.custom_worktree_names.get(worktree);
+            if name_now == run.name_at_start.as_ref() {
+                change(cx, |store| store.set_custom_name(worktree, Some(&name)));
+            }
+        }
+        Err(failure) => {
+            let message = failure_message(&failure, run.agent_name);
+            let worktree_name = display_name(workspace, listed);
+            log_error(&format!("auto-renaming {worktree_name}"), &message);
+            let news = failure_news(&failure, &message);
+            cx.default_global::<AutoRenames>()
+                .states
+                .insert(worktree.to_path_buf(), AutoRenameState::Failed(message));
+            if let Some(news) = news {
+                hear_worktree_news(worktree, &news, cx);
+            }
+        }
+    }
+}
+
+/// A failure the agent's run brought, possibly a minute after the click, goes
+/// out as a Failed banner; one git's reads bring is the row's to say.
+fn failure_news(failure: &RenameFailure, message: &str) -> Option<StateNews> {
+    failure.arrives_late().then(|| StateNews {
+        state: SessionState::Failed,
+        message: Some(message.to_owned()),
+        duration: None,
+        is_silent: false,
+        asks_question: false,
+    })
+}
+
+fn failure_message(failure: &RenameFailure, agent: &str) -> String {
+    match failure {
+        RenameFailure::AgentFailed { status, said } if said.is_empty() => {
+            t!("auto-rename-agent-exited", agent = agent, status = *status)
+        }
+        RenameFailure::AgentFailed { said, .. } => {
+            t!("auto-rename-agent-said", agent = agent, said = said.clone())
+        }
+        RenameFailure::CouldNotStart { reason } => {
+            t!(
+                "auto-rename-could-not-start",
+                agent = agent,
+                reason = reason.clone()
+            )
+        }
+        RenameFailure::NoName => t!("auto-rename-no-name", agent = agent),
+        RenameFailure::NoSharedHistory { base } => {
+            t!("auto-rename-no-shared-history", base = base.clone())
+        }
+        RenameFailure::NothingToName => t!("auto-rename-nothing-to-name"),
+        RenameFailure::NotInstalled => t!("auto-rename-not-installed", agent = agent),
+        RenameFailure::TimedOut { seconds } => {
+            t!("auto-rename-timed-out", agent = agent, seconds = *seconds)
+        }
+        RenameFailure::UnreadableBranch { reason } => {
+            t!("auto-rename-unreadable-branch", reason = reason.clone())
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn set_state_for_test(worktree: &Path, state: AutoRenameState, cx: &mut App) {
+    cx.default_global::<AutoRenames>()
+        .states
+        .insert(worktree.to_path_buf(), state);
+}
+
+#[cfg(test)]
+mod tests {
+    use multishell_core::shared::agents::CUSTOM_ID;
+
+    use super::*;
+
+    fn resolve(
+        agent: Option<&str>,
+        model: Option<&str>,
+        effort: Option<&str>,
+        project_agent: Option<&str>,
+    ) -> Option<RenameChoice> {
+        rename_choice(agent, model, effort, project_agent)
+    }
+
+    #[test]
+    fn the_chosen_agent_runs_at_the_chosen_model_and_effort() {
+        let chosen = resolve(
+            Some("codex"),
+            Some("gpt-6-luna"),
+            Some("high"),
+            Some("claude"),
+        )
+        .unwrap();
+        assert_eq!(chosen.agent.id, "codex");
+        assert_eq!(chosen.model.as_deref(), Some("gpt-6-luna"));
+        assert_eq!(chosen.effort.as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn with_no_rename_agent_the_projects_agent_runs_at_its_own_defaults() {
+        let fallback = resolve(None, Some("haiku"), Some("low"), Some("gemini")).unwrap();
+        assert_eq!(fallback.agent.id, "gemini");
+        assert_eq!((fallback.model, fallback.effort), (None, None));
+    }
+
+    #[test]
+    fn a_custom_command_or_no_agent_has_nothing_to_run() {
+        assert_eq!(resolve(None, None, None, Some(CUSTOM_ID)), None);
+        assert_eq!(resolve(None, None, None, None), None);
+        assert_eq!(
+            resolve(Some("future-agent"), None, None, Some("claude")),
+            None
+        );
+    }
+
+    #[test]
+    fn a_model_or_effort_the_catalogue_does_not_list_goes_unpassed() {
+        let unknown_model = resolve(Some("claude"), Some("claude-2"), Some("low"), None).unwrap();
+        assert_eq!(unknown_model.model, None);
+        assert_eq!(unknown_model.effort.as_deref(), Some("low"));
+        let unknown_effort = resolve(Some("codex"), Some("gpt-5.5"), Some("ultra"), None).unwrap();
+        assert_eq!(unknown_effort.model.as_deref(), Some("gpt-5.5"));
+        assert_eq!(unknown_effort.effort, None);
+    }
+
+    #[test]
+    fn an_agent_with_no_effort_flag_is_handed_none() {
+        let gemini = resolve(Some("gemini"), Some("flash"), Some("high"), None).unwrap();
+        assert_eq!(gemini.effort, None);
+    }
+
+    #[test]
+    fn only_a_failure_the_agent_brought_is_a_failed_banner_saying_why() {
+        let late = failure_news(&RenameFailure::TimedOut { seconds: 90 }, "gave no name").unwrap();
+        assert_eq!(late.state, SessionState::Failed);
+        assert_eq!(late.message.as_deref(), Some("gave no name"));
+        assert_eq!(failure_news(&RenameFailure::NothingToName, "nothing"), None);
+    }
+
+    #[test]
+    fn an_agent_that_said_nothing_is_worded_by_its_exit_status() {
+        let silent = RenameFailure::AgentFailed {
+            status: 2,
+            said: String::new(),
+        };
+        let spoke = RenameFailure::AgentFailed {
+            status: 2,
+            said: "not logged in".to_owned(),
+        };
+        assert!(failure_message(&silent, "Codex").contains("exit status"));
+        assert!(failure_message(&spoke, "Codex").contains("not logged in"));
+    }
+}

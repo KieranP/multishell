@@ -2,9 +2,20 @@ action-cancel = Cancel
 action-dismiss = Dismiss
 action-ok = OK
 action-remove-project = Remove Project…
+auto-rename-agent-exited = { $agent } stopped with exit status { $status } and said nothing.
+auto-rename-agent-said = { $agent } said: { $said }
+auto-rename-could-not-start = { $agent } could not be started: { $reason }
+auto-rename-no-name = { $agent } answered with no name.
+auto-rename-no-shared-history = This branch shares no history with { $base }, so there is nothing to compare it with.
+auto-rename-not-installed = { $agent } is not on your PATH. Settings > Agents says which agent Auto Rename runs.
+auto-rename-nothing-to-name = Nothing is committed or staged on this branch, so there is nothing to name it from.
+auto-rename-still-looking = Multishell is still asking your login shell where { $agent } is. Try again in a moment.
+auto-rename-timed-out = { $agent } gave no name within { $seconds } seconds.
+auto-rename-unreadable-branch = git could not read the branch: { $reason }
 branch-name-clashes = git will not make { $branch } beside the branch { $existing }: it keeps one as a folder of the other.
 branch-name-exists = A branch named { $branch } already exists. Choose it as an existing branch, or pick another name.
 empty-no-terminals-shell-detail = Open a shell in this worktree.
+error-agent-not-installed-message = The tab opened as a plain shell. Install { $agent }, or choose another agent in Settings > Agents, then quit and reopen Multishell.
 error-branch-not-deleted = Worktree removed, but branch { $branch } was not deleted
 error-host-unreachable-title = Cannot reach { $host }
 error-hook-did-not-finish = did not finish
@@ -14,6 +25,7 @@ error-invalid-branch-name = git would refuse the branch name { $name }.
 error-not-a-repository-message = { $path } is not inside a repository and is not a bare one, or git could not read it.
 error-not-a-repository-title = Not a git repository
 error-not-a-repository-on-host = { $path } on { $host } is not inside a repository, or another host has a project at that path.
+error-not-installed-title = { $agent } is not installed
 error-post-delete-hook = Worktree removed, but its hook { $outcome }
 error-pre-create-hook = Worktree not created: its pre-create hook { $outcome }
 error-worktree-busy = It is being created or removed, or shows a failed stage until its Dismiss.
@@ -21,6 +33,7 @@ error-worktree-not-created = Worktree not created
 error-worktree-not-listed = git made { $path } but does not list it.
 error-worktree-not-removed = Worktree not removed
 error-worktree-path-listed = { $path } is already a worktree of this project.
+menu-view = View
 menu-new-shell-tab = New Shell Tab
 menu-new-worktree = New Worktree…
 menu-remove-worktree = Remove Worktree…
@@ -124,3 +137,43 @@ worktree-removal-moves = Moves { $name } to the Trash and removes it from git.
 worktree-removal-remove = Remove Worktree
 worktree-removal-remove-with-branch = Remove Worktree and Branch
 worktree-removal-title = Remove worktree { $name }?
+board-empty-hint = A pane appears here once an agent reports from it. Agent hooks are installed under Settings › Agents.
+board-show-all-terminals = Show all terminals
+card-go-to-terminal = Go to Terminal
+label-agents-dashboard = Agents Dashboard
+board-summary = { $terminals } · { $waiting }
+card-done = Done · { $elapsed }
+card-failed = Failed · { $elapsed }
+count-background-shells = { $count ->
+    [one] { $count } background shell
+   *[other] { $count } background shells
+}
+count-failed-workers = { $count } failed
+count-subagents = { $count ->
+    [one] { $count } subagent
+   *[other] { $count } subagents
+}
+count-terminals = { $count ->
+    [one] { $count } terminal
+   *[other] { $count } terminals
+}
+count-waiting-on-you = { $count } waiting on you
+elapsed-hours = { $hours }h { $minutes }m
+elapsed-minutes = { $minutes }m
+elapsed-minutes-seconds = { $minutes }m { $seconds }s
+elapsed-seconds = { $seconds }s
+elapsed-seconds-precise = { $seconds }s
+lane-done = Done
+lane-idle = Idle
+lane-waiting = Waiting on you
+lane-working = Working
+notification-agent-question = An agent needs your input
+notification-attention = Waiting on you.
+notification-done = Finished.
+notification-error = Finished with an error.
+notification-title = { $subject } · { $project } › { $worktree }
+option-custom-command = Custom command
+state-running = Working
+worker-background-shell = background shell
+worker-occurrences = ×{ $count }
+worker-unnamed = subagent

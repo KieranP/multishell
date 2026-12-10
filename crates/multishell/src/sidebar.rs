@@ -2,17 +2,20 @@
 //! the Projects header, a row per project with its worktrees under it, and
 //! the counts at its foot.
 
+mod agents_row;
+mod pane_row;
 mod project_drag;
 mod project_row;
 mod sidebar_width;
 mod worktree_row;
 
 use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, DragMoveEvent, EventEmitter, FontWeight, Hsla,
     IntoElement, MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point, PromptLevel,
-    Render, SharedString, Window, div, prelude::*, px, svg,
+    Render, SharedString, Task, Window, div, prelude::*, px, svg,
 };
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
@@ -21,6 +24,7 @@ use multishell_core::shared::layout::ProjectPlacement;
 use multishell_daemon::SessionState;
 use uuid::Uuid;
 
+use crate::agents::{self, BoardLane};
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::context_menu::{ContextMenuColors, ContextMenuItem, context_menu};
@@ -42,18 +46,22 @@ use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees::{
     self, WorktreeStage, WorktreeTabs, pending_creations, show_creation, shown_creation,
 };
+use agents_row::{AGENTS_ROW_BOTTOM_GAP, agents_row};
+use pane_row::pane_row;
 use project_drag::{DraggedProject, ProjectInsertion, drop_placement};
 use project_row::{
     ClickHandler, HostLabel, host_label, project_row, project_row_look, toggle_area,
 };
 use worktree_row::{
-    RowGitState, StageProgress, WorktreeRowLook, badge_room, badges_width, branch_name_form,
-    name_room, pane_row, worktree_dot_for, worktree_row,
+    RowGitState, StageProgress, WorktreeRowLook, badge_room, badges_width, name_room,
+    worktree_dot_for, worktree_row,
 };
 
 pub(crate) use project_row::{DIMMED_PROJECT_ICON_OPACITY, project_icon};
 pub(crate) use sidebar_width::{INITIAL_SIDEBAR_WIDTH, dragged_sidebar_width, sidebar_width_range};
-pub(crate) use worktree_row::split_branch_name;
+pub(crate) use worktree_row::{
+    BranchNameForm, branch_name_form, git_counts, git_counts_width, split_branch_name,
+};
 
 /// Below the Projects label, before the first row.
 const SECTION_HEADER_BOTTOM_GAP: f32 = 2.0;
@@ -74,6 +82,8 @@ pub(crate) struct Sidebar {
     /// Set by the workspace, which holds the tab areas.
     worktree_tabs: HashMap<WorktreeId, WorktreeTabs>,
     selected_rows: Vec<PaneRow>,
+    board_counts: Vec<(BoardLane, usize)>,
+    _clock: Task<()>,
 }
 
 /// What the sidebar asks of the workspace around it.
@@ -124,13 +134,15 @@ impl Render for DraggedProjectPreview {
 }
 
 impl Sidebar {
-    pub(crate) fn new() -> Sidebar {
+    pub(crate) fn new(cx: &mut Context<Sidebar>) -> Sidebar {
         Sidebar {
             width: INITIAL_SIDEBAR_WIDTH,
             menu: None,
             insertion: None,
             worktree_tabs: HashMap::new(),
             selected_rows: Vec::new(),
+            board_counts: Vec::new(),
+            _clock: agents::redraw_every(agents::ELAPSED_TICK, cx),
         }
     }
 
@@ -145,6 +157,10 @@ impl Sidebar {
     ) {
         self.worktree_tabs = worktree_tabs;
         self.selected_rows = selected_rows;
+    }
+
+    pub(crate) fn set_board_counts(&mut self, counts: Vec<(BoardLane, usize)>) {
+        self.board_counts = counts;
     }
 
     /// Worktrees with a shell at work or waiting, which the sort can put first.
@@ -507,7 +523,9 @@ impl Sidebar {
         for worktree in worktrees::shown_worktrees(workspace, project.id(), &active, trunk) {
             let id = worktree.id().clone();
             let tabs = self.worktree_tabs.get(&id).copied().unwrap_or_default();
-            let is_selected = showing_creation.is_none() && selected == Some(&id);
+            // The board stands in for the selected worktree as a stage does.
+            let is_selected =
+                showing_creation.is_none() && !agents::is_board_shown(cx) && selected == Some(&id);
             let status = git_state::status_of(&id, cx);
             let git = RowGitState {
                 is_locked: worktree.is_locked,
@@ -519,7 +537,11 @@ impl Sidebar {
             let name = name_form(&worktrees::display_name(workspace, worktree), badges(fit));
             let look = WorktreeRowLook {
                 name,
-                dot: worktree_dot_for(tabs.state, stage_progress(worktrees::stage_of(&id, cx))),
+                dot: worktree_dot_for(
+                    tabs.state,
+                    stage_progress(worktrees::stage_of(&id, cx))
+                        .or_else(|| auto_rename_progress(&id, cx)),
+                ),
                 tab_count: tabs.terminal_count,
                 is_selected,
                 git,
@@ -535,6 +557,8 @@ impl Sidebar {
                 )
                 .on_click(move |_, _, cx| {
                     show_creation(None, cx);
+                    agents::set_board_shown(false, cx);
+                    worktrees::clear_auto_rename_failure(&select, cx);
                     change(cx, |store| store.select_worktree(Some(&select)));
                 })
                 .can_drop({
@@ -566,11 +590,19 @@ impl Sidebar {
             if is_selected {
                 rows.extend(self.selected_rows.iter().enumerate().map(|(index, row)| {
                     let pane = row.pane;
-                    pane_row(("pane-row", index), row, theme, metrics)
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            cx.emit(SidebarEvent::ShowPane(pane));
-                        }))
-                        .into_any_element()
+                    pane_row(
+                        ("pane-row", index),
+                        row,
+                        row_width,
+                        theme,
+                        metrics,
+                        width_of,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(SidebarEvent::ShowPane(pane));
+                    }))
+                    .into_any_element()
                 }));
             }
         }
@@ -579,7 +611,8 @@ impl Sidebar {
                 name: name_form(&stage.branch, 0.0),
                 dot: worktree_dot_for(None, stage_progress(Some(&stage))),
                 tab_count: 0,
-                is_selected: showing_creation.as_ref() == Some(&folder),
+                is_selected: !agents::is_board_shown(cx)
+                    && showing_creation.as_ref() == Some(&folder),
                 git: RowGitState::default(),
                 fit: row_badge_fit(room, |_| 0.0),
             };
@@ -590,7 +623,10 @@ impl Sidebar {
                     theme,
                     metrics,
                 )
-                .on_click(move |_, _, cx| show_creation(Some(&folder), cx))
+                .on_click(move |_, _, cx| {
+                    agents::set_board_shown(false, cx);
+                    show_creation(Some(&folder), cx);
+                })
                 .into_any_element(),
             );
         }
@@ -667,6 +703,16 @@ impl Render for Sidebar {
                     .flex()
                     .flex_col()
                     .gap(px(SIDEBAR_ROW_SPACING))
+                    .child(
+                        agents_row(
+                            &self.board_counts,
+                            agents::is_board_shown(cx),
+                            theme,
+                            metrics,
+                        )
+                        .mb(px(AGENTS_ROW_BOTTOM_GAP))
+                        .on_click(|_, _, cx| agents::set_board_shown(true, cx)),
+                    )
                     .child(projects_section_header(theme, metrics))
                     .children(blocks),
             )
@@ -744,6 +790,14 @@ fn stage_progress(stage: Option<&WorktreeStage>) -> Option<StageProgress> {
     stage.map(|stage| match stage.failure {
         Some(_) => StageProgress::Failed,
         None => StageProgress::Running,
+    })
+}
+
+/// A run shows as a stage does, its failure until the row is clicked.
+fn auto_rename_progress(worktree: &Path, cx: &App) -> Option<StageProgress> {
+    worktrees::auto_rename_state(worktree, cx).map(|state| match state {
+        worktrees::AutoRenameState::Running => StageProgress::Running,
+        worktrees::AutoRenameState::Failed(_) => StageProgress::Failed,
     })
 }
 

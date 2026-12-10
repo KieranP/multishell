@@ -369,6 +369,16 @@ mod tests {
         let folder = scratch.path().canonicalize().unwrap().join("feat");
         let git = git_for_tests();
         let (stop, stopped) = oneshot::channel();
+        // The settling waits for the next second: begun just after one turns,
+        // it outlasts the checkout and the pause below.
+        while SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .subsec_millis()
+            > 50
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         let adding = {
             let (git, addition) = (git.clone(), addition(&top, &folder, "feat"));
             tokio::spawn(async move { add_worktree(&git, &addition, stopped).await })

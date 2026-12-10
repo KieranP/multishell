@@ -1,5 +1,6 @@
-//! `debug screenshot`: the app draws, the helper writes the file, so the app
-//! never writes to a path a request names.
+//! `debug screenshot`, where the app draws and the helper writes the file, so
+//! the app never writes to a path a request names; `debug notifications`; and
+//! `debug report`, a state as a hook would send it.
 
 use std::fs::OpenOptions;
 use std::io::{self, Write};
@@ -8,41 +9,74 @@ use std::time::SystemTime;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use multishell_daemon::control::{ControlRefusal, ControlRequest};
+use multishell_daemon::control::{
+    ControlRefusal, ControlRequest, ReportedState, SessionStateReport,
+};
 
 use super::{DEBUG, not_in_this_build};
 use crate::Environment;
 use crate::arguments::{absolute_path, positionals, tab_or_pane_id};
 use crate::command_options::CommandOptions;
-use crate::control::{output, refused};
+use crate::control::{ask, output, refused};
 use crate::json_output::print_json;
+use crate::reports::state_list;
 use crate::usage_error::{Failure, Outcome, UsageError};
 
 /// /tmp is shared, so a name already there is passed over; past this many the
 /// write gives up.
 const MOST_NAME_ATTEMPTS: u32 = 100;
 /// The Swift helper's other `debug` subcommands.
-const LATER_SUBCOMMANDS: [&str; 10] = [
-    "git",
-    "info",
-    "log",
-    "mark",
-    "memory",
-    "notifications",
-    "report",
-    "samples",
-    "services",
-    "tools",
+const LATER_SUBCOMMANDS: [&str; 8] = [
+    "git", "info", "log", "mark", "memory", "samples", "services", "tools",
 ];
 
 pub(super) fn run_debug(arguments: &[String], environment: &Environment) -> Outcome {
     match arguments.split_first() {
         Some((subcommand, rest)) if subcommand == "screenshot" => run_screenshot(rest, environment),
+        Some((subcommand, rest)) if subcommand == "report" => run_report(rest, environment),
+        Some((subcommand, [])) if subcommand == "notifications" => {
+            ask(&ControlRequest::DebugNotifications {}, environment)
+        }
         Some((later, _)) if LATER_SUBCOMMANDS.contains(&later.as_str()) => {
             Err(not_in_this_build(&format!("{DEBUG} {later}")).into())
         }
-        _ => Err(UsageError::new("debug needs: screenshot", DEBUG).into()),
+        _ => Err(UsageError::new(
+            "debug needs one of: tools, info, samples, memory, notifications, git, mark, \
+             report, screenshot, log, services",
+            DEBUG,
+        )
+        .into()),
     }
+}
+
+/// Through the app's own handling of a hook's report, so the dot, banner
+/// and board follow; prints the pane as it then is.
+fn run_report(arguments: &[String], environment: &Environment) -> Outcome {
+    ask(&report_request(arguments)?, environment)
+}
+
+fn report_request(arguments: &[String]) -> Result<ControlRequest, UsageError> {
+    let (words, option_words) = positionals(arguments);
+    let [pane, state] = words.as_slice() else {
+        return Err(report_needs());
+    };
+    let state = ReportedState::from_word(state).ok_or_else(report_needs)?;
+    let options = CommandOptions::parse(&option_words, &["agent", "message"], &[], DEBUG)?;
+    Ok(ControlRequest::ReportPaneState {
+        report: Box::new(SessionStateReport {
+            session: Some(tab_or_pane_id(pane, DEBUG)?),
+            message: options.get("message").map(str::to_owned),
+            agent_id: options.get("agent").map(str::to_owned),
+            ..SessionStateReport::new(state)
+        }),
+    })
+}
+
+fn report_needs() -> UsageError {
+    UsageError::new(
+        format!("debug report needs PANE_ID and one of: {}", state_list()),
+        DEBUG,
+    )
 }
 
 fn run_screenshot(arguments: &[String], environment: &Environment) -> Outcome {
@@ -140,6 +174,49 @@ mod tests {
         assert_eq!(std::fs::read(target.path()).unwrap(), [9]);
         assert_ne!(written, planted);
         assert_eq!(read.unwrap(), [1, 2, 3]);
+    }
+
+    fn words(line: &str) -> Vec<String> {
+        line.split(' ').map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_report_names_the_pane_its_state_and_what_the_options_add() {
+        let id = "E621E1F8-C36C-495A-93FC-0C247A3E6E5F";
+        let request = report_request(&words(&format!(
+            "{id} error --agent claude --message failed"
+        )))
+        .unwrap();
+        let ControlRequest::ReportPaneState { report } = request else {
+            panic!("{request:?}");
+        };
+        assert_eq!(report.state, ReportedState::Error);
+        assert_eq!(report.session.unwrap().to_string().to_uppercase(), id);
+        assert_eq!(report.agent_id.as_deref(), Some("claude"));
+        assert_eq!(report.message.as_deref(), Some("failed"));
+    }
+
+    #[test]
+    fn debug_with_no_subcommand_lists_every_one_the_swift_helper_did() {
+        let Err(Failure::Usage(error)) = run_debug(&[], &Environment::new()) else {
+            panic!("no usage error");
+        };
+        assert_eq!(
+            error.message,
+            "debug needs one of: tools, info, samples, memory, notifications, git, mark, \
+             report, screenshot, log, services"
+        );
+    }
+
+    #[test]
+    fn a_report_without_a_known_state_lists_the_states() {
+        let error =
+            report_request(&words("E621E1F8-C36C-495A-93FC-0C247A3E6E5F busy")).unwrap_err();
+        assert_eq!(
+            error.message,
+            "debug report needs PANE_ID and one of: idle, running, attention, done, error"
+        );
+        assert!(report_request(&[]).is_err());
     }
 
     #[test]

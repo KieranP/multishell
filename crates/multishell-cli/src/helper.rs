@@ -4,6 +4,10 @@
 use multishell_daemon::control::{CONTROL_PROTOCOL_VERSION, REPORT_PROTOCOL_VERSION};
 
 use crate::Environment;
+use crate::agent_hooks::{
+    AGENT_HOOK, CLAUDE_HOOK, INSTALL_AGENT_HOOKS, REMOVE_AGENT_HOOKS, run_agent_hook,
+    run_install_agent_hooks, run_remove_agent_hooks,
+};
 use crate::commands::{not_in_this_build, run_control};
 use crate::daemon::{DAEMON, run_daemon};
 use crate::json_output::print_json;
@@ -20,7 +24,14 @@ const HELP_FLAGS: [&str; 2] = ["--help", "-h"];
 /// Where a help flag is a subcommand's and never an option's value: `tabs -h`, `tabs open -h`.
 const SUBCOMMAND_WORDS: usize = 2;
 /// What hooks run, whose words are data: `--command -h` names a command.
-const REPORT_COMMANDS: [&str; 4] = [STATE, COMMAND_STARTED, COMMAND_FINISHED, RELAY];
+const REPORT_COMMANDS: [&str; 6] = [
+    STATE,
+    COMMAND_STARTED,
+    COMMAND_FINISHED,
+    RELAY,
+    AGENT_HOOK,
+    CLAUDE_HOOK,
+];
 const USAGE_EXIT: i32 = 2;
 /// Swift's help on what a pane's shell is given, which lands with `open`.
 const ENVIRONMENT_TOPIC: &str = "environment";
@@ -55,6 +66,9 @@ fn run_command(arguments: &[String], environment: &Environment) -> Outcome {
         COMMAND_STARTED => run_command_started(rest, environment),
         COMMAND_FINISHED => run_command_finished(rest, environment),
         RELAY => run_relay(rest, environment),
+        AGENT_HOOK | CLAUDE_HOOK => run_agent_hook(rest, environment),
+        INSTALL_AGENT_HOOKS => run_install_agent_hooks(rest, environment),
+        REMOVE_AGENT_HOOKS => run_remove_agent_hooks(rest, environment),
         DAEMON => run_daemon(rest),
         VERSION_TOPIC | VERSION_WORD => print_version(rest),
         help if HELP_COMMANDS.contains(&help) => {

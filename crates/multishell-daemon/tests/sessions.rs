@@ -40,6 +40,7 @@ fn shell_script(home: &TempDir, script: &str) -> SessionLaunch {
             ("HISTFILE".to_owned(), String::new()),
             ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
         ],
+        agent: None,
     }
 }
 
@@ -60,7 +61,8 @@ async fn output_until(attachment: &mut Attachment, wanted: &str) -> (String, Opt
     let gathered = timeout(PATIENCE, async {
         while let Some(update) = attachment.updates.recv().await {
             match update {
-                SessionUpdate::Snapshot(_) | SessionUpdate::Changed(_) => {}
+                SessionUpdate::Snapshot(_) | SessionUpdate::Changed(_) | SessionUpdate::News(_) => {
+                }
                 SessionUpdate::Output(bytes) => {
                     text.push_str(&String::from_utf8_lossy(&bytes));
                     if text.contains(wanted) {

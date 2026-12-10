@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use gpui::{App, Bounds, Pixels};
-use multishell_core::model::tabs::{PaneNode, TabId, TerminalTab};
+use multishell_core::model::tabs::{PaneNode, TabId, TabRef, TerminalTab};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::shared::id::SessionId;
 use multishell_core::shared::layout::{SplitAxis, TabPlacement};
@@ -16,6 +16,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{json_reply, main_window, no_window};
+use crate::agent_launch;
 use crate::tabs::{
     MINIMUM_PANE_LENGTH, SPLIT_DIVIDER_THICKNESS, ShareRefusal, share_refusal, split_room,
 };
@@ -62,11 +63,24 @@ fn splittable_tab(
         let id = control_id::worktree(&tab.worktree_id.display().to_string());
         return Err(ControlRefusal::WorktreeNotReady { id });
     }
-    match (&order.agent_id, &order.task) {
-        (Some(agent), _) => Err(ControlRefusal::NoAgent { id: agent.clone() }),
-        (None, Some(_)) => Err(ControlRefusal::NoAgentChosen {}),
-        (None, None) => Ok(tab),
+    Ok(tab)
+}
+
+/// A command wins over an agent; an agent named or a task alone starts one.
+fn pane_agent(
+    order: &SplitPaneOrder,
+    worktree: &Path,
+    cx: &App,
+) -> Result<Option<String>, ControlRefusal> {
+    if order.command.is_some() {
+        return Ok(None);
     }
+    agent_launch::agent_to_start(
+        order.agent_id.as_deref(),
+        order.task.as_deref(),
+        agent_launch::preferred_agent(worktree, cx).as_deref(),
+        agent_launch::agents_of_worktree(worktree, cx),
+    )
 }
 
 /// The new pane takes the focus only in the tab in view, so a user coming
@@ -79,6 +93,10 @@ pub(super) fn split_pane(order: &SplitPaneOrder, cx: &mut App) -> ControlReply {
         Ok(tab) => tab,
         Err(refusal) => return refused(refusal),
     };
+    let agent = match pane_agent(order, &tab.worktree_id, cx) {
+        Ok(agent) => agent,
+        Err(refusal) => return refused(refusal),
+    };
     let is_in_view = workspace.selected_worktree_id.as_ref() == Some(&tab.worktree_id)
         && workspace.active_tab(&tab.worktree_id).map(|it| it.id) == Some(tab.id);
     let target = order
@@ -88,13 +106,19 @@ pub(super) fn split_pane(order: &SplitPaneOrder, cx: &mut App) -> ControlReply {
         return no_window();
     };
     let command = order.command.clone();
+    let task = order.task.clone();
     let axis = order.axis;
     let split = handle.update(cx, |workspace, _, cx| {
         workspace.tab_area_of(&tab.worktree_id, cx);
-        change(cx, |store| {
-            store.split_pane(target, axis, command, is_in_view)
-        })
-        .flatten()
+        match &agent {
+            Some(agent) => {
+                agent_launch::split_agent_pane(target, axis, agent, task.as_deref(), is_in_view, cx)
+            }
+            None => change(cx, |store| {
+                store.split_pane(target, axis, command, is_in_view)
+            })
+            .flatten(),
+        }
     });
     match split {
         Ok(Some(pane)) => json_reply(&json!({ "pane": wire_uuid::text(pane.uuid()) })),
@@ -114,8 +138,8 @@ pub(super) fn select_pane(id: Uuid, cx: &mut App) -> ControlReply {
     }
 }
 
-/// No agent runs in this build, so `force` has nothing to override.
-pub(super) fn close_pane(id: Uuid, cx: &mut App) -> ControlReply {
+/// Refused over a working agent unless `force`, as quitting is.
+pub(super) fn close_pane(id: Uuid, force: bool, cx: &mut App) -> ControlReply {
     let session = SessionId::from_uuid(id);
     if saved_workspace(cx)
         .and_then(|it| it.tab_owning(session))
@@ -123,14 +147,24 @@ pub(super) fn close_pane(id: Uuid, cx: &mut App) -> ControlReply {
     {
         return refused(ControlRefusal::NoPane { id });
     }
+    if !force && agent_launch::is_agent_working_in(&[session], cx) {
+        return refused(ControlRefusal::AgentWorking {});
+    }
     change(cx, |store| store.close_session(session));
     ControlReply::done()
 }
 
-pub(super) fn close_tab(id: Uuid, cx: &mut App) -> ControlReply {
+pub(super) fn close_tab(id: Uuid, force: bool, cx: &mut App) -> ControlReply {
     let tab = TabId::from_uuid(id);
-    if saved_workspace(cx).and_then(|it| it.tab_ref(tab)).is_none() {
+    let Some(found) = saved_workspace(cx).and_then(|it| it.tab_ref(tab)) else {
         return refused(ControlRefusal::NoTab { id });
+    };
+    let sessions = match found {
+        TabRef::Terminal(terminal) => terminal.session_ids(),
+        TabRef::AllChanges(_) | TabRef::File(_) => Vec::new(),
+    };
+    if !force && agent_launch::is_agent_working_in(&sessions, cx) {
+        return refused(ControlRefusal::AgentWorking {});
     }
     change(cx, |store| store.close_tab(tab));
     ControlReply::done()

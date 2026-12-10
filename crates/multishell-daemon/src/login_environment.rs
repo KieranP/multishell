@@ -1,0 +1,227 @@
+//! The environment a terminal on this host has, from one `env -0` through
+//! the login shell: a daemon the Finder or ssh started has a poorer PATH.
+
+mod environment_dump;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use tokio::sync::OnceCell;
+
+use crate::bounded_run::{BoundedEnd, run_bounded};
+use crate::process::{Launch, ProgramOutput};
+use crate::shell_integration::command_line_invocation;
+use crate::worktrees::hook_shell;
+use environment_dump::{START_MARKER, parse_environment_dump};
+
+/// Slow rc files exist, but past this the daemon would rather run with a
+/// poorer PATH than leave the agents unfound.
+const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(8);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LoginEnvironment {
+    /// The login shell asked, which a tab's command also runs through.
+    pub(crate) shell: PathBuf,
+    pub(crate) variables: HashMap<String, String>,
+    /// Why the daemon's own environment stands in: the shell could not run,
+    /// timed out, or printed no PATH.
+    pub(crate) fallback_reason: Option<String>,
+}
+
+impl LoginEnvironment {
+    /// Asked once a daemon, as the Swift app asked once a run.
+    pub(crate) async fn of_this_host() -> &'static LoginEnvironment {
+        static CAPTURED: OnceCell<LoginEnvironment> = OnceCell::const_new();
+        CAPTURED
+            .get_or_init(|| async {
+                let home = std::env::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+                LoginEnvironment::capture(&hook_shell(), &home, &[], LOGIN_SHELL_TIMEOUT).await
+            })
+            .await
+    }
+
+    /// `extra` is laid over the daemon's own environment, as a test's
+    /// scratch home is. Never fails: the reason goes in `fallback_reason`.
+    pub(crate) async fn capture(
+        shell: &Path,
+        home: &Path,
+        extra: &[(String, String)],
+        bound: Duration,
+    ) -> LoginEnvironment {
+        let (program, flags) = command_line_invocation(shell);
+        let mut arguments: Vec<String> = flags.iter().map(|it| (*it).to_owned()).collect();
+        arguments.push(format!("printf '\\n%s\\n' {START_MARKER}; env -0"));
+        let mut environment = extra.to_vec();
+        // An interactive bash truncates an inherited history file and ksh rewrites it.
+        environment.push(("HISTFILE".to_owned(), String::new()));
+        let launch = Launch {
+            program: &program,
+            argument_zero: program.as_os_str().to_owned(),
+            arguments: &arguments,
+            directory: home,
+            environment: &environment,
+            removed: &[],
+        };
+        let fallback = |reason: String| LoginEnvironment::fallback(&program, reason);
+        let output = match run_bounded(&launch, bound, None).await {
+            Ok(BoundedEnd::Exited(output)) => output,
+            Ok(BoundedEnd::TimedOut | BoundedEnd::Stopped) => {
+                return fallback(format!("timed out after {} seconds", bound.as_secs_f64()));
+            }
+            Err(error) => return fallback(error.to_string()),
+        };
+        if !output.succeeded() {
+            return fallback(failure_reason(&output));
+        }
+        let variables = parse_environment_dump(&String::from_utf8_lossy(&output.standard_output));
+        if !variables.contains_key("PATH") {
+            return fallback("the shell printed no PATH".to_owned());
+        }
+        LoginEnvironment {
+            shell: program,
+            variables,
+            fallback_reason: None,
+        }
+    }
+
+    pub(crate) fn path(&self) -> Option<&str> {
+        self.variables.get("PATH").map(String::as_str)
+    }
+
+    fn fallback(shell: &Path, reason: String) -> LoginEnvironment {
+        LoginEnvironment {
+            shell: shell.to_owned(),
+            variables: std::env::vars_os()
+                .map(|(key, value)| {
+                    (
+                        key.to_string_lossy().into_owned(),
+                        value.to_string_lossy().into_owned(),
+                    )
+                })
+                .collect(),
+            fallback_reason: Some(reason),
+        }
+    }
+}
+
+fn failure_reason(output: &ProgramOutput) -> String {
+    let said = String::from_utf8_lossy(&output.standard_error)
+        .trim()
+        .to_owned();
+    if said.is_empty() {
+        format!("exit status {:?}", output.exit)
+    } else {
+        said
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use multishell_test_support::shells::{ScratchShell, is_installed, long_history};
+
+    use super::*;
+
+    const ZSH: &str = "/bin/zsh";
+    const PATIENCE: Duration = Duration::from_secs(20);
+
+    async fn capture(shell: &ScratchShell, bound: Duration) -> LoginEnvironment {
+        LoginEnvironment::capture(&shell.path, shell.home(), &shell.environment(), bound).await
+    }
+
+    #[tokio::test]
+    async fn a_login_shell_answers_with_the_path_its_own_rc_files_built() {
+        if !is_installed(ZSH) {
+            return;
+        }
+        let shell = ScratchShell::new(ZSH);
+        shell.write_startup_file(".zshrc", "export PATH=/opt/marker/bin:$PATH\n");
+
+        let environment = capture(&shell, PATIENCE).await;
+
+        assert!(
+            environment
+                .path()
+                .is_some_and(|path| path.starts_with("/opt/marker/bin:")),
+            "{environment:?}"
+        );
+        assert_eq!(environment.fallback_reason, None);
+        assert_eq!(environment.shell, Path::new(ZSH));
+    }
+
+    #[tokio::test]
+    async fn a_greeting_shaped_like_an_assignment_is_not_taken_for_a_variable() {
+        if !is_installed(ZSH) {
+            return;
+        }
+        let shell = ScratchShell::new(ZSH);
+        shell.write_startup_file(".zshrc", "printf 'motd=welcome back'\n");
+
+        let environment = capture(&shell, PATIENCE).await;
+
+        assert_eq!(environment.variables.get("motd"), None);
+        assert_eq!(
+            environment.variables.get("HOME").map(PathBuf::from),
+            Some(shell.home().to_path_buf())
+        );
+    }
+
+    #[tokio::test]
+    async fn the_capture_leaves_zsh_history_alone_though_an_rc_file_names_it() {
+        if !is_installed(ZSH) {
+            return;
+        }
+        let shell = ScratchShell::new(ZSH);
+        let history = shell.home().join(".zsh_history");
+        std::fs::write(&history, long_history()).unwrap();
+        shell.write_startup_file(
+            ".zshrc",
+            &format!(
+                "HISTFILE={}\nSAVEHIST=10\nsetopt share_history inc_append_history\n",
+                history.display()
+            ),
+        );
+
+        capture(&shell, PATIENCE).await;
+
+        assert_eq!(std::fs::read_to_string(&history).unwrap(), long_history());
+    }
+
+    #[tokio::test]
+    async fn the_capture_leaves_a_history_file_its_environment_names_alone() {
+        if !is_installed("/bin/bash") {
+            return;
+        }
+        let shell = ScratchShell::new("/bin/bash");
+        let history = shell.home().join("bash_history");
+        std::fs::write(&history, long_history()).unwrap();
+        shell.write_startup_file(".bash_profile", "HISTFILESIZE=10\n");
+        let mut environment = shell.environment();
+        environment.push(("HISTFILE".to_owned(), history.display().to_string()));
+
+        LoginEnvironment::capture(&shell.path, shell.home(), &environment, PATIENCE).await;
+
+        assert_eq!(std::fs::read_to_string(&history).unwrap(), long_history());
+    }
+
+    #[tokio::test]
+    async fn a_shell_that_hangs_falls_back_to_the_daemons_own_environment_and_says_why() {
+        if !is_installed(ZSH) {
+            return;
+        }
+        let shell = ScratchShell::new(ZSH);
+        shell.write_startup_file(".zshrc", "sleep 30\n");
+
+        let started = Instant::now();
+        let environment = capture(&shell, Duration::from_millis(300)).await;
+
+        assert_eq!(
+            environment.fallback_reason.as_deref(),
+            Some("timed out after 0.3 seconds")
+        );
+        assert_eq!(environment.path(), std::env::var("PATH").ok().as_deref());
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+}

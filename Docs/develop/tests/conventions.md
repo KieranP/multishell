@@ -36,8 +36,8 @@ The conventions a new test follows. Why each rule holds is in `design/`.
   waiting out other suites' descriptors. `MULTISHELL_SLOW_TESTS=1 make test`
   runs them here.
 - **Claude's subagent hooks replay from captured runs** in
-  `Tests/MultishellAppCoreTests/Fixtures/ClaudeHookCaptures`, through
-  SessionStatesTests+ClaudeCapture. Hand-written payloads held only the order we
+  `crates/multishell-daemon/src/sessions/agent_states/tests/claude_hook_captures`,
+  through that folder's `claude_capture.rs`. Hand-written payloads held only the order we
   expected. Claude sends SubagentStop at every pause of a subagent as well as
   its end, still so in 2.1.337, and each hook is its own process, so one run
   logged the main agent's prompt from a hand-back before the stop of the worker

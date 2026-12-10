@@ -62,10 +62,9 @@ bottom.
   `diff`, git computing a large branch's once. Cost: git's whole diff is read
   before the cut, so a branch adding a large generated text file holds it in
   memory for the run.
-- **Whether there is anything to name is read from what the status read and the
-  branch scan already hold**, so a menu costs no git. The scan, not the
-  worktree's listed `HEAD`: a commit moves a ref the scan reads at once, and the
-  listing waits.
+- **Whether there is anything to name is the run's first read, on the host**:
+  the app holds no count of a branch's commits to judge it by. Cost: a branch
+  with nothing on it is offered the run, and says so on the row after git.
 - **A bare repository's row is never offered**: its empty index reads as a
   branch deleting every file.
 - **Before the login shell has answered, a run says the agent is still being
@@ -84,13 +83,13 @@ bottom.
   the error last. Its styling is taken out, a login shell's `FORCE_COLOR`
   reaching the Node CLIs.
 - **Removing the worktree or quitting stops its run**: the agent otherwise spent
-  the user's quota for up to 90 seconds in a directory gone, or with no timer
-  left after a quit to end it.
+  the user's quota for up to 90 seconds in a directory gone. The bound is the
+  daemon's, which outlives a quit, so a stop that never arrives still ends it.
 - **A failure stays on the row as a warning until clicked, and posts a banner
   behind the Failed toggle**, the user's pick on 2026-10-24 over an alert, which
   could land up to 90 seconds after the click on whatever was being typed. A
-  failure known at the click gets no banner, the row the user is looking at
-  answering it. Cost: the banner shares the worktree's key with a directory
+  failure from git's reads gets no banner, coming back within a second of the
+  click to the row the user is looking at. Cost: the banner shares the worktree's key with a directory
   report's banner, so either takes the other's back as it goes.
 - **VoiceOver says the row's Auto Rename failed, and the reason as its hint**,
   up to 300 characters of an agent's words being too many for every visit.
@@ -98,6 +97,13 @@ bottom.
   seconds, and past that nobody is watching the row. Cost: the bound and a
   removal's stop cover the agent, not the git reads before it, which take no
   stopper; a hung volume holds the row's spinner until git returns.
+- **The whole run is the worktree's host's**: its daemon reads git, runs the
+  CLI with its login shell's environment and answers a cleaned name or why not.
+  A remote project's worktree is named by the agent installed there, and the
+  app only sets the name.
+- **A run's environment is the login shell's, not the daemon's**: a daemon
+  started over ssh carries ssh's few variables, where the agent's sign-in may
+  need the user's own.
 
 ## Reviewed and left as is
 

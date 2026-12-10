@@ -9,6 +9,8 @@ use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::id::SessionId;
 use multishell_daemon::SessionSummary;
 
+use crate::agent_launch::{self, PaneStart};
+use crate::agents;
 use crate::terminal::{ShellHome, TerminalPane, TerminalPaneEvent};
 use crate::theme::Theme;
 use crate::workspace_state::{change, change_if_changed};
@@ -85,16 +87,45 @@ impl OpenPanes {
         let before = self.panes.len();
         self.panes.retain(|id, _| saved.contains(id));
         let changed = self.panes.len() != before || !launches.is_empty();
-        for PaneLaunch { id, home, command } in launches {
-            let pane = cx.new(|cx| TerminalPane::new(id.uuid(), home, command, window, cx));
-            let events = cx.subscribe(&pane, move |_, _, event, cx| match event {
+        for PaneLaunch {
+            id,
+            mut home,
+            command,
+        } in launches
+        {
+            let started = agent_launch::pane_start(id, home.host.as_deref(), cx);
+            home.environment.extend(started.environment);
+            let PaneStart {
+                command: agent_command,
+                agent,
+                missing_agent,
+                ..
+            } = started;
+            if let Some(name) = missing_agent {
+                agent_launch::alert_missing_agent(&name, window, cx);
+            }
+            let command = agent_command.or(command);
+            let pane = cx.new(|cx| TerminalPane::new(id.uuid(), home, command, agent, window, cx));
+            let events = cx.subscribe(&pane, move |_, pane, event, cx| match event {
                 TerminalPaneEvent::Exited => {
                     change(cx, |store| store.close_session(id));
                 }
                 TerminalPaneEvent::Focused => {
                     change_if_changed(cx, |store| store.focus_session(id));
                 }
-                TerminalPaneEvent::Changed => cx.notify(),
+                TerminalPaneEvent::Changed(summary) => {
+                    if let Some(conversation) = &summary.conversation {
+                        change_if_changed(cx, |store| {
+                            store.set_agent_conversation(id, conversation)
+                        });
+                    }
+                    agents::hear_summary(id, summary, cx);
+                    cx.notify();
+                }
+                TerminalPaneEvent::News(news) => {
+                    let summary = pane.read(cx).summary().clone();
+                    agents::hear_news(id, news, &summary, cx);
+                }
             });
             self.panes.insert(
                 id,

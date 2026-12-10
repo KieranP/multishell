@@ -13,6 +13,7 @@ mod reply;
 mod server;
 
 pub use client::{request, send};
+pub(crate) use descriptor::set_nonblocking;
 pub use error::{SocketError, SocketFailure, SocketFailureKind, SocketNoAnswer};
 pub(crate) use reply::{SocketReply, SocketReplyChannel};
 pub use server::MAX_LINE_LEN;

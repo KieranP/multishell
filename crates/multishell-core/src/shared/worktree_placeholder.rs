@@ -2,6 +2,9 @@
 //! `{{branch}}`; see Docs/design/agents/launch-arguments.md. An editor line
 //! has only `{path}`.
 
+use crate::model::project::Project;
+use crate::model::worktree::Worktree;
+
 /// One placeholder, whose name inside the braces never changes: users have
 /// typed it into settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -80,6 +83,24 @@ pub struct PlaceholderValues {
 }
 
 impl PlaceholderValues {
+    /// `worktree_name` and `port` are the workspace's, which the records alone
+    /// cannot answer.
+    pub fn of(
+        project: &Project,
+        worktree: &Worktree,
+        worktree_name: String,
+        port: Option<u16>,
+    ) -> PlaceholderValues {
+        PlaceholderValues {
+            branch: worktree.branch.clone().unwrap_or_else(|| worktree.name()),
+            port,
+            project_name: project.name(),
+            project_path: project.folder().display().to_string(),
+            worktree_name,
+            worktree_path: worktree.folder().display().to_string(),
+        }
+    }
+
     pub fn value(&self, placeholder: WorktreePlaceholder) -> Option<String> {
         let text = match placeholder {
             WorktreePlaceholder::Branch => &self.branch,
@@ -206,6 +227,26 @@ mod tests {
             "--name=feat/{{project}}"
         );
         assert_eq!(values.expand("--w={{worktree}}"), "--w={{project_path}}");
+    }
+
+    #[test]
+    fn a_detached_worktree_stands_for_its_branch_by_its_short_sha() {
+        let project = Project::new(std::path::Path::new("/code/widgets"));
+        let mut worktree = Worktree::new(
+            std::path::Path::new("/code/widgets-worktrees/fix"),
+            project.id().clone(),
+            "abc1234def".to_owned(),
+        );
+        let detached = PlaceholderValues::of(&project, &worktree, "fix".to_owned(), None);
+        worktree.branch = Some("kieran/fix".to_owned());
+        let on_branch =
+            PlaceholderValues::of(&project, &worktree, "The fix".to_owned(), Some(3040));
+
+        assert_eq!(detached.branch, "abc1234");
+        assert_eq!(on_branch.branch, "kieran/fix");
+        assert_eq!(on_branch.project_name, "widgets");
+        assert_eq!(on_branch.worktree_path, "/code/widgets-worktrees/fix");
+        assert_eq!(on_branch.expand("{{worktree}}:{{port}}"), "The fix:3040");
     }
 
     #[test]

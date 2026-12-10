@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 use uuid::Uuid;
 
+use crate::agent_launch::{self, FirstTab};
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::git_state;
@@ -33,6 +34,7 @@ use crate::worktrees::{
     self, CreationFailure, NewWorktree, RemovalFailure, RemovalOrder, WorktreeTabs,
 };
 
+mod board_requests;
 mod pane_requests;
 
 /// What `info` names the one window by, as the Swift app named its main window.
@@ -66,11 +68,7 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
     let ask = asked.ask;
     let reply = match asked.request {
         ControlRequest::Info {} => info(cx),
-        // No agent runs in this build yet, so no quit is refused for one.
-        ControlRequest::Quit { force: _ } => {
-            cx.defer(|cx| cx.quit());
-            ControlReply::done()
-        }
+        ControlRequest::Quit { force } => quit(force, cx),
         ControlRequest::ResizeWindow { width, height } => resize(width, height, cx),
         ControlRequest::Screenshot { pane } => return screenshot(pane, ask, client, cx),
         ControlRequest::NewTab { order } => new_tab(&order, cx),
@@ -87,12 +85,13 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         }
         ControlRequest::DescribeWorktree { id } => return describe_worktree(id, ask, client, cx),
         ControlRequest::RenameWorktree { id, name } => rename_worktree(&id, name.as_deref(), cx),
+        ControlRequest::AutoRenameWorktree { id } => auto_rename_worktree(&id, cx),
         ControlRequest::SelectWorktree { id } => select_worktree(&id, cx),
         ControlRequest::SetWorktreeHidden { id, hidden } => set_worktree_hidden(&id, hidden, cx),
         ControlRequest::SplitPane { order } => pane_requests::split_pane(&order, cx),
         ControlRequest::SelectPane { id } => pane_requests::select_pane(id, cx),
-        ControlRequest::ClosePane { id, force: _ } => pane_requests::close_pane(id, cx),
-        ControlRequest::CloseTab { id, force: _ } => pane_requests::close_tab(id, cx),
+        ControlRequest::ClosePane { id, force } => pane_requests::close_pane(id, force, cx),
+        ControlRequest::CloseTab { id, force } => pane_requests::close_tab(id, force, cx),
         ControlRequest::MoveTab {
             id,
             placement,
@@ -108,6 +107,13 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         ControlRequest::ResizeSplit { tab, path, shares } => {
             pane_requests::resize_split(tab, &path, &shares, cx)
         }
+        ControlRequest::ListBoard {} => board_requests::list_board(cx),
+        ControlRequest::DebugNotifications {} => board_requests::debug_notifications(cx),
+        ControlRequest::ReportPaneState { report } => {
+            return board_requests::report_pane_state(*report, ask, client, cx);
+        }
+        ControlRequest::ShowView { view } => board_requests::show_view(view, true, cx),
+        ControlRequest::HideView { view } => board_requests::show_view(view, false, cx),
     };
     client.answer_window_request(ask, reply);
 }
@@ -264,13 +270,34 @@ fn pane_crop(place: PanePlace, pane: Uuid) -> Result<Option<Bounds<Pixels>>, Con
     }
 }
 
-/// No agent starts in this build yet, so asking for one is refused.
-fn new_tab_refusal(order: &NewTabOrder) -> Option<ControlRefusal> {
-    match (&order.agent_id, &order.task) {
-        (Some(agent), _) => Some(ControlRefusal::NoAgent { id: agent.clone() }),
-        (None, Some(_)) => Some(ControlRefusal::NoAgentChosen {}),
-        (None, None) => None,
+/// Refused over a working agent unless forced, rather than asked: a dialog
+/// nobody at the command line sees would stand until someone clicks it.
+fn quit(force: bool, cx: &mut App) -> ControlReply {
+    let sessions: Vec<_> = saved_workspace(cx)
+        .map(|workspace| workspace.sessions.iter().map(|it| it.id).collect())
+        .unwrap_or_default();
+    if !force && agent_launch::is_agent_working_in(&sessions, cx) {
+        return ControlReply::refused(ControlRefusal::AgentWorking {});
     }
+    cx.defer(|cx| cx.quit());
+    ControlReply::done()
+}
+
+/// A command wins over an agent; an agent named or a task alone starts one.
+fn tab_agent(
+    order: &NewTabOrder,
+    worktree: &Path,
+    cx: &App,
+) -> Result<Option<String>, ControlRefusal> {
+    if order.command.is_some() {
+        return Ok(None);
+    }
+    agent_launch::agent_to_start(
+        order.agent_id.as_deref(),
+        order.task.as_deref(),
+        agent_launch::preferred_agent(worktree, cx).as_deref(),
+        agent_launch::agents_of_worktree(worktree, cx),
+    )
 }
 
 /// In its worktree's tabs, which need not be the ones shown.
@@ -279,16 +306,23 @@ fn new_tab(order: &NewTabOrder, cx: &mut App) -> ControlReply {
         Ok(worktree) => worktree,
         Err(refusal) => return ControlReply::refused(refusal),
     };
-    if let Some(refusal) = new_tab_refusal(order) {
-        return ControlReply::refused(refusal);
-    }
+    let agent = match tab_agent(order, &worktree, cx) {
+        Ok(agent) => agent,
+        Err(refusal) => return ControlReply::refused(refusal),
+    };
     let Some(handle) = main_window(cx) else {
         return no_window();
     };
     let command = order.command.clone();
+    let task = order.task.clone();
     let opened = handle.update(cx, |workspace, _, cx| {
         workspace.tab_area_of(&worktree, cx)?;
-        change(cx, |store| store.open_tab(&worktree, None, command)).flatten()
+        match &agent {
+            Some(agent) => {
+                agent_launch::open_agent_tab(&worktree, None, agent, task.as_deref(), cx)
+            }
+            None => change(cx, |store| store.open_tab(&worktree, None, command)).flatten(),
+        }
     });
     match opened {
         Ok(Some(tab)) => json_reply(&json!({
@@ -422,19 +456,40 @@ fn new_worktree_project(reference: &ProjectReference, cx: &App) -> Result<PathBu
     }
 }
 
+/// The first tab's agent, the project's own where a task comes alone.
+fn first_tab(
+    order: &NewWorktreeOrder,
+    project: &Path,
+    cx: &App,
+) -> Result<FirstTab, ControlRefusal> {
+    let preferred = saved_workspace(cx)
+        .and_then(|workspace| workspace.effective_agent_id(workspace.project(project)?))
+        .map(str::to_owned);
+    let host = crate::hosts::host_of_project(project, cx);
+    let agent = agent_launch::agent_to_start(
+        order.agent_id.as_deref(),
+        order.task.as_deref(),
+        preferred.as_deref(),
+        agent_launch::known_agents(host.as_deref(), cx),
+    )?;
+    Ok(match agent {
+        Some(id) => FirstTab::Agent {
+            id,
+            task: order.task.clone(),
+        },
+        None => FirstTab::BySettings,
+    })
+}
+
 /// Replied once git has made it; the post-create hook runs on in the pane.
 fn new_worktree(order: NewWorktreeOrder, ask: WindowAsk, client: Client, cx: &mut App) {
-    let agent_refusal = match (&order.agent_id, &order.task) {
-        (Some(agent), _) => Some(ControlRefusal::NoAgent { id: agent.clone() }),
-        (None, Some(_)) => Some(ControlRefusal::NoAgentChosen {}),
-        (None, None) => None,
-    };
-    let project = new_worktree_project(&order.project, cx);
-    let project = match (agent_refusal, project) {
-        (Some(refusal), _) | (None, Err(refusal)) => {
+    let planned = new_worktree_project(&order.project, cx)
+        .and_then(|project| Ok((first_tab(&order, &project, cx)?, project)));
+    let (first_tab, project) = match planned {
+        Ok(planned) => planned,
+        Err(refusal) => {
             return client.answer_window_request(ask, ControlReply::refused(refusal));
         }
-        (None, Ok(project)) => project,
     };
     let creating = worktrees::create_worktree(
         NewWorktree {
@@ -443,6 +498,7 @@ fn new_worktree(order: NewWorktreeOrder, ask: WindowAsk, client: Client, cx: &mu
             creates_branch: order.creates_branch,
             start_point: order.start_point,
             selects: order.selects_worktree,
+            first_tab,
         },
         cx,
     );
@@ -492,6 +548,13 @@ fn remove_worktree(order: WorktreeRemovalOrder, ask: WindowAsk, client: Client, 
             ControlReply::refused(ControlRefusal::NoWorktree { id }),
         );
     };
+    let sessions: Vec<_> = saved_workspace(cx)
+        .map(|workspace| workspace.sessions_in(&worktree).map(|it| it.id).collect())
+        .unwrap_or_default();
+    if !order.force && agent_launch::is_agent_working_in(&sessions, cx) {
+        return client
+            .answer_window_request(ask, ControlReply::refused(ControlRefusal::AgentWorking {}));
+    }
     let deletes_branch = match (
         order.deletes_branch && !keeps_branch,
         order.forces_branch_deletion,
@@ -608,6 +671,19 @@ fn rename_worktree(id: &str, name: Option<&str>, cx: &mut App) -> ControlReply {
     }
 }
 
+/// Answered once it starts; the name lands when the agent answers.
+fn auto_rename_worktree(id: &str, cx: &mut App) -> ControlReply {
+    let worktree = match known_worktree(id, cx) {
+        Ok(worktree) => worktree,
+        Err(refusal) => return ControlReply::refused(refusal),
+    };
+    if worktrees::auto_rename(&worktree, cx) {
+        ControlReply::done()
+    } else {
+        ControlReply::refused(ControlRefusal::AutoRenameUnavailable { id: id.to_owned() })
+    }
+}
+
 fn select_worktree(id: &str, cx: &mut App) -> ControlReply {
     match ready_worktree(id, cx) {
         Ok(worktree) => {
@@ -669,38 +745,6 @@ mod tests {
     use gpui::point;
 
     use super::*;
-
-    fn order(worktree: &str) -> NewTabOrder {
-        NewTabOrder {
-            worktree_id: worktree.to_owned(),
-            agent_id: None,
-            task: None,
-            command: None,
-        }
-    }
-
-    #[test]
-    fn a_new_tab_is_refused_for_an_agent_this_build_cannot_start() {
-        assert_eq!(new_tab_refusal(&order("w-00000001")), None);
-        let agent = NewTabOrder {
-            agent_id: Some("claude".to_owned()),
-            ..order("w-00000001")
-        };
-        assert_eq!(
-            new_tab_refusal(&agent),
-            Some(ControlRefusal::NoAgent {
-                id: "claude".to_owned()
-            })
-        );
-        let prompt = NewTabOrder {
-            task: Some("Fix it".to_owned()),
-            ..order("w-00000001")
-        };
-        assert_eq!(
-            new_tab_refusal(&prompt),
-            Some(ControlRefusal::NoAgentChosen {})
-        );
-    }
 
     #[test]
     fn a_folder_inside_a_linked_worktree_names_that_worktrees_project() {

@@ -2,6 +2,11 @@
 //! what their shells report and the helper's socket, served to the app over
 //! the protocol. Docs/develop/rust-daemon.md.
 
+mod agent_detection;
+pub mod agent_hooks;
+mod agent_requests;
+mod auto_rename;
+mod bounded_run;
 mod client;
 mod connection;
 pub mod control;
@@ -11,6 +16,7 @@ mod git;
 mod git_watch;
 pub mod helper_socket;
 mod host_daemon;
+mod login_environment;
 mod process;
 mod protocol;
 mod pty;
@@ -22,7 +28,11 @@ mod window_requests;
 mod worktree_requests;
 pub mod worktrees;
 
-pub use client::{Attachment, Client, ClientError, SessionUpdate, WindowRequest};
+pub use agent_detection::HostAgents;
+pub use auto_rename::{RenameFailure, RenameOutcome, RenameRun};
+pub use client::{
+    Attachment, Client, ClientError, SessionUpdate, WindowRequest, WorktreeStateEvent,
+};
 pub use connection::connect_in_process;
 pub use daemon::DaemonSetup;
 pub use git::{
@@ -35,7 +45,8 @@ pub use git_watch::{
 pub use host_daemon::{HostDaemonError, IDLE_EXIT, relay_standard_streams, serve_host};
 pub use protocol::{
     FrameError, HandshakeError, LaunchCommand, RequestFailure, SessionExit, SessionId,
-    SessionLaunch, SessionState, SessionSummary, TerminalSize, WindowAsk,
+    SessionLaunch, SessionState, SessionSummary, StateDetail, StateNews, TerminalSize, WindowAsk,
+    WorkerSummary,
 };
 pub use remote_host::{
     BuildShelf, HostStatus, HostSystem, RemoteFailure, RemoteHost, keep_connected, ssh_on_path,

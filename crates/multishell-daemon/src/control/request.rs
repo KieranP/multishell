@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::session_report::{SessionStateReport, bounded_report};
 use super::wire_uuid;
 use multishell_core::shared::json::socket_line;
 use multishell_core::shared::layout::{SplitAxis, TabPlacement};
@@ -80,6 +81,10 @@ pub enum ControlRequest {
     SelectWorktree {
         id: String,
     },
+    /// Answered once the run has started; its name lands later.
+    AutoRenameWorktree {
+        id: String,
+    },
     SetWorktreeHidden {
         id: String,
         hidden: bool,
@@ -132,6 +137,51 @@ pub enum ControlRequest {
         path: Vec<usize>,
         shares: Vec<f64>,
     },
+    /// The Agents Dashboard as built for drawing, whether or not it is up.
+    ListBoard {},
+    /// The banners posted this run and the Dock badge.
+    DebugNotifications {},
+    /// A state for the pane its session names, as a hook reporting it would.
+    ReportPaneState {
+        #[serde(rename = "_0", deserialize_with = "bounded_report")]
+        report: Box<SessionStateReport>,
+    },
+    ShowView {
+        #[serde(rename = "_0")]
+        view: ControlView,
+    },
+    HideView {
+        #[serde(rename = "_0")]
+        view: ControlView,
+    },
+}
+
+/// What `ui show` opens and `ui hide` closes, by the word the command line
+/// spells it with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ControlView {
+    #[serde(rename = "board")]
+    AgentBoard,
+    /// The board's Show all terminals, not only agents' and actions' panes.
+    #[serde(rename = "all-terminals")]
+    AllTerminals,
+}
+
+impl ControlView {
+    pub const ALL: [ControlView; 2] = [ControlView::AgentBoard, ControlView::AllTerminals];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            ControlView::AgentBoard => "board",
+            ControlView::AllTerminals => "all-terminals",
+        }
+    }
+
+    pub fn from_word(word: &str) -> Option<ControlView> {
+        ControlView::ALL
+            .into_iter()
+            .find(|view| view.word() == word)
+    }
 }
 
 /// A pane the command line asks for beside another.
@@ -246,10 +296,24 @@ impl ControlRequest {
 
 #[cfg(test)]
 mod tests {
+    use super::super::session_report::ReportedState;
     use super::*;
 
     fn id() -> Uuid {
         Uuid::from_u128(0xE621_E1F8_C36C_495A_93FC_0C24_7A3E_6E5F)
+    }
+
+    #[test]
+    fn a_pane_state_request_bounds_its_report_as_a_report_line_is_bounded() {
+        let message = "m".repeat(5000);
+        let line = format!(
+            r#"{{"request":{{"reportPaneState":{{"_0":{{"state":"running","agent":"claude","message":"{message}","resumable":"--dangerously-skip-permissions","v":1}}}}}},"v":1}}"#
+        );
+        let Some(ControlRequest::ReportPaneState { report }) = ControlRequest::parse(&line) else {
+            panic!("not read");
+        };
+        assert_eq!(report.resumable_conversation_id, None);
+        assert!(report.message.unwrap().chars().count() < 5000);
     }
 
     #[test]
@@ -352,6 +416,32 @@ mod tests {
                 r#"{"request":{"removeWorktree":{"_0":{"deletesBranch":true,"force":false,"forcesBranchDeletion":false,"worktreeID":"w-8b1e04aa"}}},"v":1}"#,
             ),
             (
+                ControlRequest::ListBoard {},
+                r#"{"request":{"listBoard":{}},"v":1}"#,
+            ),
+            (
+                ControlRequest::DebugNotifications {},
+                r#"{"request":{"debugNotifications":{}},"v":1}"#,
+            ),
+            (
+                ControlRequest::ShowView {
+                    view: ControlView::AgentBoard,
+                },
+                r#"{"request":{"showView":{"_0":"board"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::HideView {
+                    view: ControlView::AllTerminals,
+                },
+                r#"{"request":{"hideView":{"_0":"all-terminals"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::AutoRenameWorktree {
+                    id: "w-8b1e04aa".to_owned(),
+                },
+                r#"{"request":{"autoRenameWorktree":{"id":"w-8b1e04aa"}},"v":1}"#,
+            ),
+            (
                 ControlRequest::RenameWorktree {
                     id: "w-8b1e04aa".to_owned(),
                     name: None,
@@ -452,6 +542,19 @@ mod tests {
                     r#"{{"request":{{"resizeSplit":{{"path":[0,1],"shares":[1,3],"tab":"{id_text}"}}}},"v":1}}"#
                 ),
             ),
+            (
+                ControlRequest::ReportPaneState {
+                    report: Box::new(SessionStateReport {
+                        session: Some(id()),
+                        message: Some("Tests failed".to_owned()),
+                        agent_id: Some("claude".to_owned()),
+                        ..SessionStateReport::new(ReportedState::Error)
+                    }),
+                },
+                format!(
+                    r#"{{"request":{{"reportPaneState":{{"_0":{{"agent":"claude","message":"Tests failed","session":"{id_text}","state":"error","v":1}}}}}},"v":1}}"#
+                ),
+            ),
         ];
         for (request, line) in lines {
             assert_eq!(request.encoded_line(), format!("{line}\n"));
@@ -497,7 +600,7 @@ mod tests {
             None
         );
         assert_eq!(
-            ControlRequest::parse(r#"{"request":{"listBoard":{}},"v":1}"#),
+            ControlRequest::parse(r#"{"request":{"listSidebar":{}},"v":1}"#),
             None
         );
         assert_eq!(

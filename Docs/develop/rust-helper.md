@@ -41,8 +41,10 @@ not reach a user until packaging (step 19) installs it as `multishell`.
 The requests in this build are `info`, `quit`, `window size`, `debug screenshot`
 (window or one pane), `tabs` `open`, `select`, `close`, `move` and `resize`,
 `panes` `split`, `select` and `close`, `config global set`, `projects list` and
-`projects add`, and `worktrees` `list`, `add`, `remove`, `show`, `rename`,
-`select`, `hide`, `unhide` and `resize-groups`. Any
+`projects add`, `worktrees` `list`, `add`, `remove`, `show`, `rename`, `auto-rename`,
+`select`, `hide`, `unhide` and `resize-groups`, `board list`, `ui show` and
+`ui hide` (`board` and `all-terminals` only), `debug report` and `debug notifications`, and the
+hooks' `agent-hook`, `install-agent-hooks` and `remove-agent-hooks`. Any
 other command or subcommand the Swift helper knew, and `help environment`,
 exits 2 with "X is not in this build of Multishell yet", a usage error, so a
 script sees the same code as for a typo. A refusal's hint keeps Swift's words
@@ -51,16 +53,11 @@ with a later step.
 
 ## Differences from Swift, and why
 
-- **An agent option is refused** on `tabs open` and `worktrees add` with
-  `noAgent`, worded "this build starts none yet", and `--task` alone with
-  `noAgentChosen`, until agents arrive at step 10.
 - **`worktrees show` and `list` carry no git status, merge state or pull
   request** until step 7 reads them, and `state` comes only from the tabs.
-  `worktrees auto-rename`, `clear-status` and `update` are not in this build.
+  `worktrees clear-status` and `update` are not in this build.
 - **`tabs resize` answers `done`**, where Swift described the tab: `tabs show`,
-  which reads its layout, is not in this build. `--force` on `tabs close` and
-  `panes close` changes nothing until agents can be busy (step 10), and
-  `panes split --agent` is refused with `noAgent`.
+  which reads its layout, is not in this build.
 - **A tab moved to a worktree on another host is refused** with `tabNotMoved`:
   its shell runs on the host it started on, and Swift had no hosts.
 - **`config global set` takes only `themeID`, naming a built-in theme**, and
@@ -74,16 +71,17 @@ with a later step.
 - **`info` lists one window**, `main`, and never says it is minimized: GPUI has
   no query for that, so `window size` cannot refuse `windowMinimized`.
   `presented` is empty and `areDebugToolsEnabled` false until those land.
-- **`state`'s worker and turn options** (`--subagent` and its kin, `--new-turn`,
-  `--resumes`, `--out`) are read and dropped, so a hook passing them still
-  reports; workers arrive at step 10.
+- **Each build links its own helper for the hooks.** A release's hook lines
+  run `bin/multishell` in the state folder (below) through `$HOME`, as Swift's
+  did; a debug build's run `bin.debug-NAME/multishell` beside it, where every
+  Swift build re-pointed the one link. The daemon points the link at its
+  helper when it serves the socket, on whichever host it runs, where Swift's
+  app did at launch.
 - **The unreachable message** leaves out "`multishell open` starts it", since
   `open` is not in this build.
 - **`relay` checks for its shell once a second** while the pipe is quiet, with
   `poll` and `kill(pid, 0)`. Swift woke on the exit itself through kqueue; one
   path for macOS and Linux costs a second's lag, and only after the shell ends.
-- **No ancestry walk for `--pid`.** Swift fell back to the first ancestor that
-  was an agent; with no agents, the shell's own pid is sent as given.
 
 ## The socket's place
 

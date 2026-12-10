@@ -10,13 +10,15 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot, watch};
 use uuid::Uuid;
 
-use crate::control::{ControlReply, ControlRequest};
+use crate::agent_detection::HostAgents;
+use crate::auto_rename::{RenameOutcome, RenameRun};
+use crate::control::{ControlReply, ControlRequest, SessionStateReport};
 use crate::git::{FolderKind, ListedWorktree, WorktreeStatus};
 use crate::git_watch::{GitStateEvent, GitWatchOrder};
 use crate::protocol::{
     Event, Frame, FrameError, HandshakeError, Hello, ReplyBody, RequestBody, RequestFailure,
-    RequestId, RequestMessage, SessionExit, SessionId, SessionLaunch, SessionSummary, TerminalSize,
-    WindowAsk, read_frame, write_frame,
+    RequestId, RequestMessage, SessionExit, SessionId, SessionLaunch, SessionState, SessionSummary,
+    StateDetail, StateNews, TerminalSize, WindowAsk, read_frame, write_frame,
 };
 use crate::worktrees::{
     BranchOutcome, BranchRemoval, HookRun, RemovalFacts, WorktreeAddition, WorktreeRemoval,
@@ -45,13 +47,29 @@ pub enum ClientError {
 
 /// What an attached session sends, in order: one snapshot and its summary,
 /// then its output and each change to the summary, then its exit.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum SessionUpdate {
     /// The screen and history as VT text, for a terminal of the attach's size.
     Snapshot(Vec<u8>),
     Output(Vec<u8>),
     Changed(SessionSummary),
+    /// A change of the dot worth a banner, as it landed; never in a snapshot.
+    News(StateNews),
     Exited(SessionExit),
+}
+
+/// What a report naming only a directory left on a watched worktree.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WorktreeStateEvent {
+    Changed {
+        worktree: PathBuf,
+        state: Option<SessionState>,
+        detail: StateDetail,
+    },
+    News {
+        worktree: PathBuf,
+        news: StateNews,
+    },
 }
 
 /// A helper's request only a window answers, which `Client::answer_window_request` answers.
@@ -77,11 +95,20 @@ struct PendingReplies {
 }
 type SessionStreams = HashMap<SessionId, mpsc::Sender<SessionUpdate>>;
 
+/// Each worktree's state is kept as it changes, so whoever takes the events
+/// over, however late, starts from what stands.
+#[derive(Default)]
+struct WorktreeStateRoute {
+    events: Option<mpsc::UnboundedSender<WorktreeStateEvent>>,
+    standing: HashMap<PathBuf, (SessionState, StateDetail)>,
+}
+
 struct Routes {
     replies: Mutex<PendingReplies>,
     sessions: Mutex<SessionStreams>,
     window_requests: Mutex<Option<mpsc::UnboundedSender<WindowRequest>>>,
     git_state: Mutex<Option<mpsc::UnboundedSender<GitStateEvent>>>,
+    worktree_states: Mutex<WorktreeStateRoute>,
     /// Set once the daemon's side of the stream has ended.
     is_closed: watch::Sender<bool>,
 }
@@ -93,6 +120,7 @@ impl Default for Routes {
             sessions: Mutex::default(),
             window_requests: Mutex::default(),
             git_state: Mutex::default(),
+            worktree_states: Mutex::default(),
             is_closed: watch::Sender::new(false),
         }
     }
@@ -310,6 +338,16 @@ impl Client {
         async move { reply.await.map(|_| ()) }
     }
 
+    /// The worktree shown in a window being looked at, which clears its own
+    /// Done and keeps a new one from landing; `None` where none is.
+    pub fn set_seen_worktree(
+        &self,
+        worktree: Option<PathBuf>,
+    ) -> impl Future<Output = Result<(), ClientError>> + use<> {
+        let reply = self.request(RequestBody::SetSeenWorktree { worktree });
+        async move { reply.await.map(|_| ()) }
+    }
+
     /// The user's own clear of the session's dot.
     pub fn clear_state(
         &self,
@@ -346,6 +384,31 @@ impl Client {
         events
     }
 
+    /// What reports naming only a directory leave on watched worktrees, from
+    /// now on; a later call takes them over.
+    pub fn worktree_state_events(&self) -> mpsc::UnboundedReceiver<WorktreeStateEvent> {
+        let (sender, events) = mpsc::unbounded_channel();
+        let mut route = self.routes.worktree_states();
+        for (worktree, (state, detail)) in &route.standing {
+            let _nobody_listens = sender.send(WorktreeStateEvent::Changed {
+                worktree: worktree.clone(),
+                state: Some(*state),
+                detail: detail.clone(),
+            });
+        }
+        route.events = Some(sender);
+        events
+    }
+
+    /// Handled as a hook's report over the helper's socket is.
+    pub fn report(
+        &self,
+        report: SessionStateReport,
+    ) -> impl Future<Output = Result<(), ClientError>> + use<> {
+        let reply = self.request(RequestBody::Report(Box::new(report)));
+        async move { reply.await.map(|_| ()) }
+    }
+
     /// Replaces what the git watch covers; sent as it is called.
     pub fn watch_git(&self, order: GitWatchOrder) {
         drop(self.request(RequestBody::WatchGit(order)));
@@ -360,6 +423,32 @@ impl Client {
         match self.request(RequestBody::ReadStatus { worktree }).await? {
             ReplyBody::Status(status) => Ok(status),
             _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// Asked once of the login shell a daemon runs, the answer kept after.
+    pub fn find_agents(&self) -> impl Future<Output = Result<HostAgents, ClientError>> + use<> {
+        let reply = self.request(RequestBody::FindAgents);
+        async move {
+            match reply.await? {
+                ReplyBody::Agents(agents) => Ok(agents),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// Fails `Stopped` where `stop_operation(operation)` came first.
+    pub fn auto_rename(
+        &self,
+        operation: Uuid,
+        run: RenameRun,
+    ) -> impl Future<Output = Result<RenameOutcome, ClientError>> + use<> {
+        let reply = self.request(RequestBody::AutoRename { operation, run });
+        async move {
+            match reply.await? {
+                ReplyBody::Renamed(outcome) => Ok(outcome),
+                _ => Err(ClientError::UnexpectedReply),
+            }
         }
     }
 
@@ -437,6 +526,32 @@ impl Routes {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn worktree_states(&self) -> std::sync::MutexGuard<'_, WorktreeStateRoute> {
+        self.worktree_states
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn send_worktree_state(&self, event: WorktreeStateEvent) {
+        let mut route = self.worktree_states();
+        if let WorktreeStateEvent::Changed {
+            worktree,
+            state,
+            detail,
+        } = &event
+        {
+            match state {
+                Some(state) => route
+                    .standing
+                    .insert(worktree.clone(), (*state, detail.clone())),
+                None => route.standing.remove(worktree),
+            };
+        }
+        if let Some(events) = &route.events {
+            let _nobody_listens = events.send(event);
+        }
+    }
+
     async fn deliver(&self, frame: Frame) {
         let (session, update) = match frame {
             Frame::Reply(reply) => {
@@ -452,6 +567,25 @@ impl Routes {
             }
             Frame::Event(Event::SessionChanged { session, summary }) => {
                 (session, SessionUpdate::Changed(summary))
+            }
+            Frame::Event(Event::SessionNews { session, news }) => {
+                (session, SessionUpdate::News(news))
+            }
+            Frame::Event(Event::WorktreeChanged {
+                worktree,
+                state,
+                detail,
+            }) => {
+                self.send_worktree_state(WorktreeStateEvent::Changed {
+                    worktree,
+                    state,
+                    detail,
+                });
+                return;
+            }
+            Frame::Event(Event::WorktreeNews { worktree, news }) => {
+                self.send_worktree_state(WorktreeStateEvent::News { worktree, news });
+                return;
             }
             Frame::Event(Event::WindowRequest { ask, request }) => {
                 if let Some(requests) = &*self.window_requests() {
@@ -498,6 +632,7 @@ impl Routes {
         self.sessions().clear();
         *self.window_requests() = None;
         *self.git_state() = None;
+        *self.worktree_states() = WorktreeStateRoute::default();
         self.is_closed.send_replace(true);
     }
 }

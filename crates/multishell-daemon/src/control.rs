@@ -6,6 +6,7 @@ pub mod control_id;
 mod reply;
 mod request;
 mod session_report;
+mod worker_report;
 
 pub mod wire_uuid;
 
@@ -14,7 +15,12 @@ pub use multishell_core::shared::json::pretty_text as pretty_json;
 pub use multishell_core::shared::layout::{SplitAxis, TabPlacement, all_weights_usable};
 pub use reply::{ControlRefusal, ControlReply};
 pub use request::{
-    CONTROL_PROTOCOL_VERSION, ControlRequest, NewTabOrder, NewWorktreeOrder, ProjectReference,
-    SplitPaneOrder, WorktreeRemovalOrder,
+    CONTROL_PROTOCOL_VERSION, ControlRequest, ControlView, NewTabOrder, NewWorktreeOrder,
+    ProjectReference, SplitPaneOrder, WorktreeRemovalOrder,
 };
-pub use session_report::{REPORT_PROTOCOL_VERSION, ReportedState, SessionStateReport};
+pub(crate) use session_report::{LONGEST_IDENTIFIER, bounded_message, bounded_report};
+pub use session_report::{
+    LONGEST_WORKERS_OUT, REPORT_PROTOCOL_VERSION, ROSTER_CAPACITY, ReportedState,
+    SessionStateReport,
+};
+pub use worker_report::{WorkerPhase, WorkerReport};

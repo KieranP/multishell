@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 
+use crate::agent_requests;
 use crate::client::{Client, ClientError};
 use crate::daemon::{Daemon, DaemonSetup};
 use crate::git_watch::GitWatchHandle;
@@ -22,7 +23,7 @@ const OUTGOING_FRAMES: usize = 256;
 const IN_PROCESS_BUFFER: usize = 256 * 1024;
 
 /// Tells one connection's subscriptions from another's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ConnectionId(u64);
 
 #[derive(Debug, thiserror::Error)]
@@ -129,7 +130,9 @@ async fn answer(
     outgoing: &mpsc::Sender<Frame>,
     git_watch: &mut Option<GitWatchHandle>,
 ) {
-    if let Some(answering) = worktree_requests::answer_later(&request.body, &daemon.operations) {
+    let answer_later = worktree_requests::answer_later(&request.body, &daemon.operations)
+        .or_else(|| agent_requests::answer_later(&request.body, &daemon.operations));
+    if let Some(answering) = answer_later {
         let outgoing = outgoing.clone();
         tokio::spawn(async move {
             let reply = Frame::Reply(ReplyMessage {
@@ -177,6 +180,14 @@ async fn answer(
         RequestBody::ClearState { session } => sessions
             .send(session, SessionCommand::ClearState)
             .map(|()| ReplyBody::Done),
+        RequestBody::SetSeenWorktree { worktree } => {
+            sessions.set_seen_worktree(connection, worktree);
+            Ok(ReplyBody::Done)
+        }
+        RequestBody::Report(report) => {
+            sessions.report(&report);
+            Ok(ReplyBody::Done)
+        }
         // A session that ended on its own is as closed as the client asked.
         RequestBody::CloseSession { session } => {
             let _ended_already = sessions.send(session, SessionCommand::Close);
@@ -201,6 +212,9 @@ async fn answer(
             Ok(ReplyBody::Done)
         }
         RequestBody::WatchGit(order) => {
+            sessions
+                .watch_worktrees(connection, outgoing.clone(), &order)
+                .await;
             git_watch
                 .get_or_insert_with(|| GitWatchHandle::start(outgoing.clone()))
                 .order(order);
@@ -229,7 +243,9 @@ async fn answer(
         | RequestBody::RemovalFacts { .. }
         | RequestBody::RemoveWorktree(_)
         | RequestBody::RemoveBranch(_)
-        | RequestBody::RunHook { .. } => unreachable!("answered later above"),
+        | RequestBody::RunHook { .. }
+        | RequestBody::FindAgents
+        | RequestBody::AutoRename { .. } => unreachable!("answered later above"),
     };
     let reply = Frame::Reply(ReplyMessage {
         id: request.id,

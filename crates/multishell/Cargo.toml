@@ -33,6 +33,10 @@ uuid.workspace = true
 # test-support compiles in Window::render_to_image, which the screenshot reads.
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui_platform = { version = "0.3.0", features = ["font-kit", "test-support"] }
+# The Dock icon's badge, which GPUI does not set.
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSDockTile", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
 
 # Without a display backend, gpui_platform_linux runs headless and opens no window.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -42,6 +46,8 @@ x11rb = "0.13"
 
 [dev-dependencies]
 fluent-syntax = "0.12"
+# TestAppContext; macOS has it through gpui_platform's test-support already.
+gpui = { version = "0.3.0", features = ["test-support"] }
 tempfile.workspace = true
 
 [lints]

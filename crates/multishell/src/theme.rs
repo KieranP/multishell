@@ -61,6 +61,8 @@ pub(crate) struct Theme {
     interface_colors: BTreeMap<InterfaceSection, BTreeMap<InterfaceColorKey, String>>,
     own_state_dot_scale: Option<f32>,
     own_inactive_pane_opacity: Option<f32>,
+    /// By agent id; `""` draws that agent's mark in the text colour.
+    agent_mark_colors: BTreeMap<String, String>,
 }
 
 /// Why a theme file would not load.
@@ -134,6 +136,11 @@ impl TryFrom<Value> for Theme {
             own_inactive_pane_opacity: section(&file, "terminal")
                 .and_then(|terminal| terminal.get("inactive_pane_opacity")?.as_f64())
                 .map(|opacity| opacity as f32),
+            agent_mark_colors: section(interface, "agent_marks")
+                .into_iter()
+                .flatten()
+                .filter_map(|(id, text)| Some((id.clone(), text.as_str()?.to_owned())))
+                .collect(),
         })
     }
 }
@@ -216,6 +223,24 @@ impl Theme {
             .or(self.base().own_state_dot_scale)
             .unwrap_or(*STATE_DOT_SCALES.start())
             .clamp(*STATE_DOT_SCALES.start(), *STATE_DOT_SCALES.end())
+    }
+
+    /// The colour an agent's mark is drawn in; `None` draws it in the text
+    /// colour beside it, as a blank entry asks.
+    pub(crate) fn agent_mark_rgb(&self, agent_id: &str) -> Option<Rgb> {
+        let own = self.agent_mark_colors.get(agent_id);
+        for text in [own, self.base().agent_mark_colors.get(agent_id)]
+            .into_iter()
+            .flatten()
+        {
+            if is_blank(text) {
+                return None;
+            }
+            if let Some(rgb) = Rgb::parse_hex(text) {
+                return Some(rgb);
+            }
+        }
+        None
     }
 
     /// What every pane but its tab's focused one draws at, where the tab is split.
@@ -531,6 +556,29 @@ mod tests {
         assert_eq!(
             theme(r#""ui": { "state_dot_scale": "big" }"#).state_dot_scale(),
             1.3
+        );
+    }
+
+    #[test]
+    fn an_agent_mark_is_the_themes_own_colour_else_the_bases_and_blank_is_none() {
+        let own = theme(r##""ui": { "agent_marks": { "codex": "#a0f0c0", "claude": "" } }"##);
+        assert_eq!(own.agent_mark_rgb("codex"), Some(MINT));
+        assert_eq!(own.agent_mark_rgb("claude"), None);
+        assert_eq!(
+            own.agent_mark_rgb("gemini"),
+            dark().agent_mark_rgb("gemini")
+        );
+        assert!(dark().agent_mark_rgb("claude").is_some());
+        assert_eq!(dark().agent_mark_rgb("codex"), None);
+        assert_eq!(dark().agent_mark_rgb("wezterm-agent"), None);
+    }
+
+    #[test]
+    fn an_agent_mark_that_will_not_parse_is_the_bases() {
+        let theme = theme(r##""ui": { "agent_marks": { "claude": "orange" } }"##);
+        assert_eq!(
+            theme.agent_mark_rgb("claude"),
+            dark().agent_mark_rgb("claude")
         );
     }
 

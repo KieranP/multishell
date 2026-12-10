@@ -7,23 +7,22 @@ mod linux;
 mod macos;
 
 use std::ffi::{CStr, CString, OsStr, OsString};
-use std::fs::File;
-use std::io::{self, Read};
+use std::io;
 use std::mem::MaybeUninit;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::io::unix::AsyncFd;
-use tokio::sync::oneshot;
 
 #[cfg(target_os = "linux")]
 use linux as sys;
 #[cfg(target_os = "macos")]
 use macos as sys;
 
+use crate::helper_socket::set_nonblocking;
 use crate::protocol::SessionExit;
 
 /// What a session's program is started as.
@@ -85,8 +84,8 @@ pub(crate) async fn run_to_end(launch: &Launch<'_>) -> io::Result<ProgramOutput>
     Ok(program.output(exit).await)
 }
 
-/// A program started with its output read on threads of its own, so the
-/// caller can stop its group before it ends.
+/// A program started with its output read as it comes, so the caller can
+/// stop its group before it ends.
 pub(crate) struct CapturedProgram {
     pub(crate) pid: i32,
     standard_output: PipeReader,
@@ -95,6 +94,12 @@ pub(crate) struct CapturedProgram {
 
 impl CapturedProgram {
     pub(crate) fn start(launch: &Launch<'_>) -> io::Result<CapturedProgram> {
+        CapturedProgram::start_keeping(launch, usize::MAX)
+    }
+
+    /// Keeps at most `kept` bytes of each stream, reading on past them so the
+    /// program is never held up writing.
+    pub(crate) fn start_keeping(launch: &Launch<'_>, kept: usize) -> io::Result<CapturedProgram> {
         let (output_reader, output_writer) = sys::close_on_exec_pipe()?;
         let (error_reader, error_writer) = sys::close_on_exec_pipe()?;
         let pid = spawn_detached(launch, None, &output_writer, &error_writer)?;
@@ -102,13 +107,13 @@ impl CapturedProgram {
         drop((output_writer, error_writer));
         Ok(CapturedProgram {
             pid,
-            standard_output: PipeReader::start(output_reader)?,
-            standard_error: PipeReader::start(error_reader)?,
+            standard_output: PipeReader::start(output_reader, kept)?,
+            standard_error: PipeReader::start(error_reader, kept)?,
         })
     }
 
     /// What it wrote, once it has exited.
-    pub(crate) async fn output(self, exit: SessionExit) -> ProgramOutput {
+    pub(crate) async fn output(mut self, exit: SessionExit) -> ProgramOutput {
         ProgramOutput {
             exit,
             standard_output: self.standard_output.collected().await,
@@ -139,7 +144,7 @@ impl PipedProgram {
         drop((input_reader, output_writer, error_writer));
         let program = PipedProgram {
             pid,
-            standard_error: PipeReader::start(error_reader)?,
+            standard_error: PipeReader::start(error_reader, usize::MAX)?,
         };
         let pipes = ProgramPipes {
             input: input_writer,
@@ -149,7 +154,7 @@ impl PipedProgram {
     }
 
     /// What it wrote to its standard error, once it has exited.
-    pub(crate) async fn standard_error(self) -> Vec<u8> {
+    pub(crate) async fn standard_error(mut self) -> Vec<u8> {
         self.standard_error.collected().await
     }
 }
@@ -185,43 +190,59 @@ fn spawn_detached(
 
 /// One pipe read to its end on a thread, which a background job holding the
 /// pipe open leaves running after the program has gone.
+/// Reads until the pipe closes or it is collected: its end then closes, so a
+/// child left holding the pipe writes to no one.
 struct PipeReader {
     bytes: Arc<Mutex<Vec<u8>>>,
-    closed: oneshot::Receiver<()>,
+    reading: tokio::task::JoinHandle<()>,
 }
 
 impl PipeReader {
-    fn start(reader: OwnedFd) -> io::Result<PipeReader> {
+    fn start(reader: OwnedFd, kept: usize) -> io::Result<PipeReader> {
+        set_nonblocking(reader.as_fd());
+        // SAFETY: the reader is owned here and moves into the AsyncFd whole.
+        let reader = unsafe { AsyncFd::register(reader) }?;
         let bytes = Arc::new(Mutex::new(Vec::new()));
-        let (closing, closed) = oneshot::channel();
         let sink = Arc::clone(&bytes);
-        std::thread::Builder::new()
-            .name("program output".to_owned())
-            .spawn(move || {
-                read_into(reader, &sink);
-                let _ = closing.send(());
-            })?;
-        Ok(PipeReader { bytes, closed })
+        let reading = tokio::spawn(async move { read_into(reader, &sink, kept).await });
+        Ok(PipeReader { bytes, reading })
     }
 
-    async fn collected(self) -> Vec<u8> {
-        let _ = tokio::time::timeout(OUTPUT_GRACE_AFTER_EXIT, self.closed).await;
+    async fn collected(&mut self) -> Vec<u8> {
+        let _ = tokio::time::timeout(OUTPUT_GRACE_AFTER_EXIT, &mut self.reading).await;
+        self.reading.abort();
         std::mem::take(&mut *self.bytes.lock().unwrap_or_else(|it| it.into_inner()))
     }
 }
 
-fn read_into(reader: OwnedFd, sink: &Mutex<Vec<u8>>) {
-    let mut file = File::from(reader);
+/// A run ended by its bound or a stop is let go of uncollected. A piped
+/// program is not: ssh reads on and writes its errors after the caller lets go.
+impl Drop for CapturedProgram {
+    fn drop(&mut self) {
+        self.standard_output.reading.abort();
+        self.standard_error.reading.abort();
+    }
+}
+
+async fn read_into(reader: AsyncFd<OwnedFd>, sink: &Mutex<Vec<u8>>, kept: usize) {
     let mut chunk = [0; 8192];
     loop {
-        match file.read(&mut chunk) {
-            Ok(0) => return,
-            Ok(count) => sink
-                .lock()
-                .unwrap_or_else(|it| it.into_inner())
-                .extend_from_slice(&chunk[..count]),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(_) => return,
+        let Ok(mut ready) = reader.readable().await else {
+            return;
+        };
+        let read = |reader: &AsyncFd<OwnedFd>| {
+            rustix::io::read(reader.get_ref(), &mut chunk).map_err(io::Error::from)
+        };
+        match ready.try_io(read) {
+            Ok(Ok(0)) => return,
+            Ok(Ok(count)) => {
+                let mut bytes = sink.lock().unwrap_or_else(|it| it.into_inner());
+                let room = kept.saturating_sub(bytes.len());
+                bytes.extend_from_slice(&chunk[..count.min(room)]);
+            }
+            Ok(Err(error)) if error.kind() == io::ErrorKind::Interrupted => {}
+            Ok(Err(_)) => return,
+            Err(_would_block) => {}
         }
     }
 }
@@ -345,6 +366,10 @@ pub(crate) async fn stop_group(
 }
 
 pub(crate) fn is_taken(pid: i32) -> bool {
+    // kill(0) and kill(-n) name process groups, which read as alive for good.
+    if pid <= 0 {
+        return false;
+    }
     // SAFETY: signal 0 only checks that the pid exists.
     let answer = unsafe { libc::kill(pid, 0) };
     answer == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
@@ -536,5 +561,38 @@ mod tests {
             Path::new(sys::DEFAULT_SHELL)
         );
         assert_eq!(login_shell(None), Path::new(sys::DEFAULT_SHELL));
+    }
+
+    #[test]
+    fn a_pid_of_zero_or_below_names_no_running_process() {
+        for pid in [0, -1, -2] {
+            assert!(!is_taken(pid), "pid {pid}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_piped_program_let_go_of_still_has_its_errors_read() {
+        let scratch = multishell_test_support::scratch::scratch_dir("piped");
+        let finished = scratch.path().join("finished");
+        let arguments = vec![
+            "-c".to_owned(),
+            format!("sleep 0.3; echo late >&2; : > '{}'", finished.display()),
+        ];
+        let launch = Launch {
+            program: Path::new("/bin/sh"),
+            argument_zero: "sh".into(),
+            arguments: &arguments,
+            directory: scratch.path(),
+            environment: &[],
+            removed: &[],
+        };
+        let (program, _pipes) = PipedProgram::start(&launch).unwrap();
+        let pid = program.pid;
+
+        drop(program);
+        let exit = wait_for_exit(pid).await.unwrap();
+
+        assert_eq!(exit, SessionExit::Code(0));
+        assert!(finished.exists());
     }
 }

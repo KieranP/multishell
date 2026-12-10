@@ -14,6 +14,7 @@ use multishell_daemon::{Client, is_valid_branch_name};
 use super::creation::{CreationFailure, NewWorktree, create_worktree, planned_worktree};
 use super::stage_view::stage_wording;
 use super::stages;
+use crate::agent_launch::FirstTab;
 use crate::appearance::Appearance;
 use crate::components::block_button::{BlockButtonColors, block_button};
 use crate::components::sheet::{
@@ -119,6 +120,7 @@ impl NewWorktreeSheet {
             creates_branch: true,
             start_point: None,
             selects: true,
+            first_tab: FirstTab::BySettings,
         };
         let creating = create_worktree(order, cx);
         self.creating = Some(folder);

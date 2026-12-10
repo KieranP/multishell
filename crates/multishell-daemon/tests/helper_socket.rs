@@ -37,6 +37,7 @@ fn launch(home: &Path, pane: Uuid, command: Option<LaunchCommand>) -> SessionLau
             ("HISTFILE".to_owned(), String::new()),
             ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
         ],
+        agent: None,
     }
 }
 

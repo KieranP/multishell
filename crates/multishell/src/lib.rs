@@ -2,6 +2,8 @@
 //!
 //! Each module is a feature; Docs/develop/rust-port.md says how they divide.
 
+mod agent_launch;
+mod agents;
 mod app;
 mod appearance;
 mod components;
@@ -9,6 +11,7 @@ mod git_state;
 mod hosts;
 mod icons;
 mod metrics;
+mod notifications;
 mod projects;
 mod screenshot;
 mod sidebar;

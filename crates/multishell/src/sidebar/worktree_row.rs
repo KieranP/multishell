@@ -8,11 +8,11 @@ use multishell_daemon::{SessionState, WorktreeStatus};
 
 use crate::components::state_dot::{StateDotKind, state_dot};
 use crate::git_state::{GitBadge, GitBadgeForm, GitBadgePart, RowBadgeFit};
-use crate::icons::{Icon, SPLIT_ASPECT_RATIO, TERMINAL_ASPECT_RATIO};
+use crate::icons::Icon;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_GLYPH_GAP, SIDEBAR_ROW_SIDE_INSET,
 };
-use crate::tabs::{PaneRow, dot_color_key, dot_kind};
+use crate::tabs::{dot_color_key, dot_kind};
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -45,6 +45,17 @@ pub(crate) enum BranchNameForm {
     Leaf {
         leaf: String,
     },
+}
+
+impl BranchNameForm {
+    /// The dimmed part, if any, and the leaf, as a row or card draws them.
+    pub(crate) fn into_drawn(self) -> (Option<String>, String) {
+        match self {
+            BranchNameForm::Whole { prefix, leaf } => (Some(prefix), leaf),
+            BranchNameForm::ElidedPrefix { leaf } => (Some(ELIDED_PREFIX.to_owned()), leaf),
+            BranchNameForm::Leaf { leaf } => (None, leaf),
+        }
+    }
 }
 
 /// The widest form of `name` that fits `room`, as `width_of` measures it.
@@ -148,19 +159,7 @@ pub(crate) fn badges_width(
             .as_ref()
             .and_then(|status| GitBadge::of(status, form))
         {
-            let parts: Vec<f32> = badge
-                .0
-                .iter()
-                .map(|(_, text)| {
-                    width_of(
-                        text,
-                        TextFace::Interface(FontWeight::MEDIUM),
-                        metrics.badge(),
-                    )
-                })
-                .collect();
-            let gaps = parts.len().saturating_sub(1) as f32 * BADGE_PART_GAP;
-            widths.push(parts.iter().sum::<f32>() + gaps);
+            widths.push(git_counts_width(&badge, metrics, width_of));
         }
     }
     if fit.shows_count && tab_count > 0 {
@@ -212,11 +211,7 @@ pub(crate) fn worktree_row(
     metrics: Metrics,
 ) -> Stateful<Div> {
     let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
-    let (dimmed, leaf) = match look.name {
-        BranchNameForm::Whole { prefix, leaf } => (Some(prefix), leaf),
-        BranchNameForm::ElidedPrefix { leaf } => (Some(ELIDED_PREFIX.to_owned()), leaf),
-        BranchNameForm::Leaf { leaf } => (None, leaf),
-    };
+    let (dimmed, leaf) = look.name.into_drawn();
     let name = div()
         .flex_1()
         .flex()
@@ -329,31 +324,56 @@ fn git_badges(
         .as_ref()
         .and_then(|status| GitBadge::of(status, form))
     {
-        let parts = badge.0.into_iter().map(|(part, text)| {
-            let color = match part {
-                GitBadgePart::Insertions => git_color(InterfaceColorKey::Added),
-                GitBadgePart::Deletions => git_color(InterfaceColorKey::Removed),
-                GitBadgePart::UnscoredFiles => git_color(InterfaceColorKey::Changed),
-                GitBadgePart::Ahead | GitBadgePart::Behind => {
-                    panel(InterfaceColorKey::TextSecondary)
-                }
-            };
-            div().text_color(color).child(SharedString::from(text))
-        });
-        badges.push(
-            div()
-                .flex_none()
-                .flex()
-                .flex_row()
-                .gap(px(BADGE_PART_GAP))
-                .whitespace_nowrap()
-                .text_size(px(metrics.badge()))
-                .font_weight(FontWeight::MEDIUM)
-                .children(parts)
-                .into_any_element(),
-        );
+        let arrows = panel(InterfaceColorKey::TextSecondary);
+        badges.push(git_counts(badge, arrows, theme, metrics));
     }
     badges
+}
+
+/// The line counts in git's colours, the arrows in `arrows`.
+/// What `git_counts` draws `badge` across.
+pub(crate) fn git_counts_width(badge: &GitBadge, metrics: Metrics, width_of: TextWidth) -> f32 {
+    let parts: Vec<f32> = badge
+        .0
+        .iter()
+        .map(|(_, text)| {
+            width_of(
+                text,
+                TextFace::Interface(FontWeight::MEDIUM),
+                metrics.badge(),
+            )
+        })
+        .collect();
+    let gaps = parts.len().saturating_sub(1) as f32 * BADGE_PART_GAP;
+    parts.iter().sum::<f32>() + gaps
+}
+
+pub(crate) fn git_counts(
+    badge: GitBadge,
+    arrows: Hsla,
+    theme: &Theme,
+    metrics: Metrics,
+) -> AnyElement {
+    let git_color = |key| theme.interface_color(key, InterfaceSection::Git);
+    let parts = badge.0.into_iter().map(|(part, text)| {
+        let color = match part {
+            GitBadgePart::Insertions => git_color(InterfaceColorKey::Added),
+            GitBadgePart::Deletions => git_color(InterfaceColorKey::Removed),
+            GitBadgePart::UnscoredFiles => git_color(InterfaceColorKey::Changed),
+            GitBadgePart::Ahead | GitBadgePart::Behind => arrows,
+        };
+        div().text_color(color).child(SharedString::from(text))
+    });
+    div()
+        .flex_none()
+        .flex()
+        .flex_row()
+        .gap(px(BADGE_PART_GAP))
+        .whitespace_nowrap()
+        .text_size(px(metrics.badge()))
+        .font_weight(FontWeight::MEDIUM)
+        .children(parts)
+        .into_any_element()
 }
 
 fn worktree_dot(dot: WorktreeDot, theme: &Theme, idle: Hsla) -> AnyElement {
@@ -371,85 +391,6 @@ fn worktree_dot(dot: WorktreeDot, theme: &Theme, idle: Hsla) -> AnyElement {
             ROW_DOT_SIZE,
         ),
     }
-}
-
-/// A pane under the selected worktree, numbered where its tab is split; the
-/// one the keyboard is in drawn in the text colour.
-/// Between a pane row's split glyph and its number.
-const PANE_NUMBER_GAP: f32 = 2.0;
-
-pub(crate) fn pane_row(
-    id: impl Into<gpui::ElementId>,
-    row: &PaneRow,
-    theme: &Theme,
-    metrics: Metrics,
-) -> Stateful<Div> {
-    let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
-    let text = if row.is_focused {
-        color(InterfaceColorKey::Text)
-    } else {
-        color(InterfaceColorKey::TextSecondary)
-    };
-    let glyph_height = metrics.glyph();
-    div()
-        .id(id)
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(SIDEBAR_GLYPH_GAP))
-        .h(px(metrics.pane_row_height()))
-        .pl(px(metrics.worktree_indent() + metrics.pane_glyph_size()))
-        .pr(px(SIDEBAR_ROW_SIDE_INSET))
-        .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
-        .hover(|row| row.bg(color(InterfaceColorKey::Fill)))
-        .child(
-            svg()
-                .flex_none()
-                .path(Icon::Terminal.path())
-                .w(px(glyph_height * TERMINAL_ASPECT_RATIO))
-                .h(px(glyph_height))
-                .text_color(text),
-        )
-        .when_some(row.number, |pane, number| {
-            let badge = color(InterfaceColorKey::TextTertiary);
-            pane.child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(PANE_NUMBER_GAP))
-                    .text_size(px(metrics.small()))
-                    .text_color(badge)
-                    .child(
-                        svg()
-                            .path(Icon::SplitRight.path())
-                            .w(px(metrics.small() * SPLIT_ASPECT_RATIO))
-                            .h(px(metrics.small()))
-                            .text_color(badge),
-                    )
-                    .child(SharedString::from(number.to_string())),
-            )
-        })
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_size(px(metrics.secondary()))
-                .when(row.is_focused, |title| {
-                    title.font_weight(FontWeight::MEDIUM)
-                })
-                .text_color(text)
-                .child(SharedString::from(row.title.clone())),
-        )
-        .child(div().flex_1())
-        .when_some(row.state, |pane, state| {
-            pane.child(state_dot(
-                dot_kind(state),
-                theme.interface_color(dot_color_key(state), InterfaceSection::States),
-                ROW_DOT_SIZE,
-            ))
-        })
 }
 
 #[cfg(test)]

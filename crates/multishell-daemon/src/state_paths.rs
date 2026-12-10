@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 const LONGEST_VARIANT_NAME: usize = 14;
 /// Room left for a cut name once `-` and four hex digits of its hash follow.
 const CUT_VARIANT_NAME: usize = 9;
+const HELPER_NAME: &str = "multishell";
 
 /// The state directory and this build's variant, from which every file's path follows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +27,11 @@ impl StatePaths {
         StatePaths { directory, variant }
     }
 
+    /// This build's paths in another directory, such as the one its socket was given in.
+    pub(crate) fn for_this_build_in(directory: PathBuf) -> StatePaths {
+        StatePaths::new(directory, this_build_variant())
+    }
+
     pub fn directory(&self) -> &Path {
         &self.directory
     }
@@ -39,6 +45,14 @@ impl StatePaths {
     pub fn socket_file(&self) -> PathBuf {
         self.directory
             .join(format!("multishell{}.sock", self.variant))
+    }
+
+    /// The path every hook line runs the helper by, a link the daemon points
+    /// at its own helper as it starts, so a moved app breaks no hook.
+    pub fn helper_link(&self) -> PathBuf {
+        self.directory
+            .join(format!("bin{}", self.variant))
+            .join(HELPER_NAME)
     }
 }
 
@@ -146,6 +160,16 @@ mod tests {
             paths.socket_file(),
             Path::new("/state/multishell.debug.sock")
         );
+        assert_eq!(
+            paths.helper_link(),
+            Path::new("/state/bin.debug/multishell")
+        );
+    }
+
+    #[test]
+    fn a_release_links_its_helper_where_the_swift_build_did() {
+        let paths = StatePaths::new(PathBuf::from("/state"), String::new());
+        assert_eq!(paths.helper_link(), Path::new("/state/bin/multishell"));
     }
 
     #[test]
@@ -153,5 +177,6 @@ mod tests {
         let paths = StatePaths::new(PathBuf::from("/state"), this_build_variant());
         assert_ne!(paths.socket_file(), Path::new("/state/multishell.sock"));
         assert_ne!(paths.state_file(), Path::new("/state/state.json"));
+        assert_ne!(paths.helper_link(), Path::new("/state/bin/multishell"));
     }
 }

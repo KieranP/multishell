@@ -210,8 +210,9 @@ mod tests {
     use crate::control::{ControlRefusal, ControlReply, ControlRequest};
     use crate::protocol::messages::{
         LaunchCommand, ReplyBody, RequestBody, RequestId, SessionExit, SessionLaunch, SessionState,
-        SessionSummary, TerminalSize, WindowAsk,
+        SessionSummary, StateDetail, StateNews, TerminalSize, WindowAsk, WorkerSummary,
     };
+    use std::time::Duration;
 
     async fn round_trip(frame: Frame) -> Frame {
         let bytes = frame.encode().unwrap();
@@ -244,6 +245,7 @@ mod tests {
                     directory: "/tmp".into(),
                     size: size(),
                     environment: vec![("HISTFILE".into(), String::new())],
+                    agent: Some("claude".to_owned()),
                 }),
             }),
             Frame::Reply(ReplyMessage {
@@ -260,6 +262,35 @@ mod tests {
                     title: Some("~/src".to_owned()),
                     directory: Some("/Users/me/src".into()),
                     state: Some(SessionState::Failed),
+                    detail: StateDetail {
+                        age: Some(Duration::from_millis(1500)),
+                        message: Some("Tests failed".to_owned()),
+                        asks_question: false,
+                        workers: vec![WorkerSummary {
+                            id: "a1".to_owned(),
+                            kind: Some("Explore".to_owned()),
+                            name: None,
+                            description: Some("Read the parser".to_owned()),
+                            parent: None,
+                            age: Some(Duration::from_secs(3)),
+                            occurrences: 1,
+                            is_shell: false,
+                            has_failed: false,
+                        }],
+                    },
+                    agent: Some("claude".to_owned()),
+                    is_agent_working: false,
+                    conversation: Some("c-1".to_owned()),
+                },
+            }),
+            Frame::Event(Event::SessionNews {
+                session: SessionId(3),
+                news: StateNews {
+                    state: SessionState::Waiting,
+                    message: None,
+                    duration: Some(12.5),
+                    is_silent: false,
+                    asks_question: true,
                 },
             }),
             Frame::Request(RequestMessage {

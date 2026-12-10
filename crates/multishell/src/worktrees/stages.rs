@@ -11,6 +11,7 @@ use multishell_core::model::worktree::WorktreeId;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::agent_launch;
 use crate::hosts::Hosts;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +31,12 @@ impl Stage {
             self,
             Stage::PreCreateHook | Stage::AddingWorktree | Stage::PostCreateHook
         )
+    }
+
+    /// A setup stage: the worktree's first tab waits for it to end or for its
+    /// failure to be dismissed.
+    pub(crate) fn holds_back_first_tab(self) -> bool {
+        self == Stage::PostCreateHook
     }
 
     /// The sheet is gone by the post-create hook, which the pane's Cancel stops.
@@ -196,6 +203,16 @@ pub(crate) fn end(folder: &Path, cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// The pane's Dismiss after a failure: a setup dismissed hands over the first
+/// tab as one that ended does.
+pub(crate) fn dismiss(folder: &Path, cx: &mut App) {
+    let held_back = stage_of(folder, cx).is_some_and(|it| it.stage.holds_back_first_tab());
+    end(folder, cx);
+    if held_back {
+        agent_launch::open_held_back_tab(folder, cx);
+    }
+}
+
 /// Stops the stage's hook or add; the stage's own task then ends it.
 pub(crate) fn cancel(folder: &Path, cx: &mut App) {
     let Some((operation, project)) =
@@ -271,6 +288,60 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    #[test]
+    fn dismissing_a_failed_post_create_hook_opens_the_first_tab_it_held_back() {
+        use std::collections::BTreeSet;
+
+        use multishell_core::model::worktree::Worktree;
+        use multishell_core::store::{StateFile, WorkspaceStore};
+
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let repository = Path::new("/repos/demo");
+        store.add_project(repository, None);
+        store.replace_worktrees(
+            vec![Worktree::new(
+                repository,
+                repository.to_path_buf(),
+                "main".to_owned(),
+            )],
+            repository,
+            &BTreeSet::new(),
+        );
+        let cx = gpui::TestAppContext::single();
+        cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            begin(
+                repository,
+                &repository.to_path_buf(),
+                "main",
+                Stage::PostCreateHook,
+                cx,
+            );
+            agent_launch::expect_first_tab(repository, agent_launch::FirstTab::BySettings, cx);
+            let failure = StageFailure::PostCreateHook {
+                did_finish: true,
+                said: "exit 1".to_owned(),
+            };
+            fail(repository, failure, cx);
+
+            dismiss(repository, cx);
+
+            let workspace = crate::workspace_state::saved_workspace(cx).unwrap();
+            assert_eq!(workspace.tabs_in(repository).count(), 1);
+            assert!(stage_of(repository, cx).is_none());
+        });
+    }
+
+    #[test]
+    fn only_the_post_create_hook_holds_back_the_first_tab_until_dismissed() {
+        assert!(Stage::PostCreateHook.holds_back_first_tab());
+        assert!(!Stage::PreCreateHook.holds_back_first_tab());
+        assert!(!Stage::AddingWorktree.holds_back_first_tab());
+        assert!(!Stage::PreDeleteHook.holds_back_first_tab());
+    }
 
     #[test]
     fn the_sheet_can_cancel_the_pre_create_hook_and_git_add_but_not_the_post_create_hook() {

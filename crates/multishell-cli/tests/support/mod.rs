@@ -62,6 +62,26 @@ pub fn run(arguments: &[&str], environment: &[(&str, &str)]) -> Run {
     }
 }
 
+/// As a hook runs it: `input` on its stdin, then closed.
+pub fn run_with_input(arguments: &[&str], environment: &[(&str, &str)], input: &str) -> Run {
+    let home: TempDir = scratch_dir("helper-home");
+    let mut child = helper_command(arguments, environment, &home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the helper starts");
+    let mut stdin = child.stdin.take().expect("piped");
+    let _ = stdin.write_all(input.as_bytes());
+    drop(stdin);
+    let output = child.wait_with_output().expect("the helper ends");
+    Run {
+        status: output.status.code().unwrap_or(-1),
+        standard_output: String::from_utf8_lossy(&output.stdout).into_owned(),
+        standard_error: String::from_utf8_lossy(&output.stderr).into_owned(),
+    }
+}
+
 /// The helper still running, its input a pipe the test writes to.
 pub struct Running {
     pub child: Child,

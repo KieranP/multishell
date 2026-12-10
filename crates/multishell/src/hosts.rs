@@ -18,7 +18,7 @@ use tokio::sync::watch;
 
 use crate::app::log_error;
 use crate::workspace_state::saved_workspace;
-use crate::{git_state, window_requests, worktrees};
+use crate::{agent_launch, agents, git_state, window_requests, workspace, worktrees};
 
 /// The helper Cargo builds beside the app; see multishell-cli's Cargo.toml.
 const HELPER_FILE_NAME: &str = "multishell-cli";
@@ -68,6 +68,8 @@ impl Hosts {
         let local = runtime.block_on(connect_in_process(daemon_setup()))?;
         let requests = runtime.block_on(local.answer_window_requests())?;
         window_requests::answer_from(requests, local.clone(), None, cx);
+        agents::hear_worktree_states(&local, cx);
+        agent_launch::find_agents(None, &local, cx);
         let is_quitting = Arc::new(AtomicBool::new(false));
         let quitting = local.clone();
         let marks_quitting = is_quitting.clone();
@@ -231,8 +233,11 @@ fn follow_status(host: HostName, mut status: watch::Receiver<HostStatus>, cx: &m
                 cx.update(|cx| match requests {
                     Ok(requests) => {
                         window_requests::answer_from(requests, client.clone(), Some(&host), cx);
+                        agents::hear_worktree_states(&client, cx);
                         git_state::host_connected(&host, &client, cx);
+                        agent_launch::find_agents(Some(&host), &client, cx);
                         worktrees::refresh_host(&host, cx);
+                        workspace::host_reconnected(&host, cx);
                     }
                     Err(error) => log_error("hearing a host's helper", &error),
                 });

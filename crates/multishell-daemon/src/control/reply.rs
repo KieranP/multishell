@@ -20,11 +20,20 @@ pub struct ControlReply {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ControlRefusal {
+    /// Not on the PATH of the login shell of the host the worktree is on.
+    AgentNotInstalled {
+        id: String,
+    },
     AgentWorking {},
     /// What an alert in the window would have said.
     Alert {
         title: String,
         message: String,
+    },
+    /// The menu item would be greyed out: a bare worktree, one renaming or
+    /// busy, no base branch known, or no agent to run.
+    AutoRenameUnavailable {
+        id: String,
     },
     /// `None` where git could not count them.
     CommitsOnNoBranch {
@@ -40,7 +49,7 @@ pub enum ControlRefusal {
         key: String,
         value: String,
     },
-    /// This build starts no agents yet.
+    /// No catalogue agent, nor `custom`, has this id.
     NoAgent {
         id: String,
     },
@@ -84,6 +93,11 @@ pub enum ControlRefusal {
     },
     NoWorktree {
         id: String,
+    },
+    /// In a tab, but its shell has not started or has ended.
+    PaneNotLive {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
     },
     /// Not in a repository git can read, or not there at all.
     ProjectNotAdded {
@@ -223,11 +237,29 @@ mod tests {
                 r#"{"refusal":{"worktreeNotCreated":{}}}"#,
             ),
             (
+                ControlReply::refused(ControlRefusal::AgentNotInstalled {
+                    id: "codex".to_owned(),
+                }),
+                r#"{"refusal":{"agentNotInstalled":{"id":"codex"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::AutoRenameUnavailable {
+                    id: "w-1".to_owned(),
+                }),
+                r#"{"refusal":{"autoRenameUnavailable":{"id":"w-1"}}}"#,
+            ),
+            (
                 ControlReply::refused(ControlRefusal::NoSplit {
                     id: uuid::Uuid::from_u128(0xE621_E1F8_C36C_495A_93FC_0C24_7A3E_6E5F),
                     path: vec![1, 0],
                 }),
                 r#"{"refusal":{"noSplit":{"id":"E621E1F8-C36C-495A-93FC-0C247A3E6E5F","path":[1,0]}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::PaneNotLive {
+                    id: uuid::Uuid::from_u128(0xE621_E1F8_C36C_495A_93FC_0C24_7A3E_6E5F),
+                }),
+                r#"{"refusal":{"paneNotLive":{"id":"E621E1F8-C36C-495A-93FC-0C247A3E6E5F"}}}"#,
             ),
             (
                 ControlReply::refused(ControlRefusal::ShareBelowMinimum { points: 80.0 }),

@@ -1,6 +1,7 @@
 //! The `multishell` command: drives its own build's app, and reports a pane's
 //! state for the shell integration and hooks. Docs/develop/rust-helper.md.
 
+mod agent_hooks;
 mod arguments;
 mod command_options;
 mod commands;

@@ -21,7 +21,9 @@ These land in the app only as a step uses them, and are deleted when empty.
 - **Core** joined the workspace at step 5 with what that step uses: the model,
   the store and the Swift-exact JSON encoder. Files outside its build wait for
   their step: `model/review*`, `choices`' display names, `.multishell.json` and
-  trust, hooks. Its themes and words were dropped; the app has its own.
+  trust. Its themes and words were dropped; the app has its own. Step 10 took
+  `agents*`, `shared/agents*`, `shared/hooks*` and `integrations*`, and deleted
+  `sessions*`, which nothing needed.
 - **Process** (`crates/multishell-process`, untracked). Stopped part way; one
   test is flaky on Linux. The step that takes a piece checks and fixes it. Its
   `socket` module (copied to the daemon at step 4) and its executable lookup
@@ -69,11 +71,12 @@ These land in the app only as a step uses them, and are deleted when empty.
   there); a window reply over 16 MiB (a huge `debug screenshot`) is one frame
   and would end the app's daemon connection; the helper path sits in double
   quotes in the init scripts, so `$`, a backtick, `"` or `\` in a checkout path
-  breaks reporting; `agent-hook` and `claude-hook` exit 2, which Claude Code
-  reads as a blocking error, until step 10 ports them.
-- Shell state, unproven from step 3b's review: posix_spawn after fork is not
-  promised async-signal-safe on macOS; a negative OSC 133;D code reads as Failed
-  where Swift read it as no code.
+  breaks reporting.
+- Shell state, from step 3b's review: posix_spawn after fork is not promised
+  async-signal-safe on macOS, and now seen to fail: a session's launch fails
+  `Unknown error: -6` in about one run in seven of `tests/sessions.rs` (6 of 40
+  at the step 8 commit, so not step 10's). Unproven: a negative OSC 133;D code
+  reads as Failed where Swift read it as no code.
 - Daemon, unproven suspicions from step 3's review: a session dropped mid drain
   SIGHUPs an already reaped pid; a failing kqueue or pidfd wait records exit -1
   and leaves the child running; EINTR on a pty read reads as closed; a failed
@@ -81,18 +84,17 @@ These land in the app only as a step uses them, and are deleted when empty.
   its attachment while closing, which could deadlock the client on a full
   channel. Two session tests do not prove their names: the hang-up one passes on
   the 3 s SIGKILL too, and the early-exit one leans on a 500 ms sleep.
-- Shell integration (3b): OSC 7501 program status, the agents placeholder, and
-  the agent's word, pid and duration in a report for step 10. The dot has no tooltip or
-  accessibility label yet, and its orbit ignores Reduce Motion.
+- Shell integration (3b): the dot has no tooltip or accessibility label yet,
+  and its orbit ignores Reduce Motion.
 - Helper (4): every command but help, `info`, `quit`, `window size`,
   `debug screenshot`, `tabs open`, `select`, `close`, `move` and `resize`,
   `panes split`, `select` and `close`, `config global set themeID`,
   `projects list` and `add`, `worktrees` (steps 6 and 9), the reports and
-  `relay` exits 2 as not in this build; each joins with its step (`open`,
-  `help environment`, the other `projects`, `tabs` and `panes` subcommands,
-  review, agent hooks). Refusal hints name some of those commands, as Swift's did.
-  `tabs open` starts no agent until step 10; `--pid`
-  has no ancestry walk. GPUI cannot tell a minimized window, so `info` never
+  `relay`, and step 10's `board list`, `ui`, `debug report` and
+  `notifications` and agent hooks exits 2 as not in this build; each joins
+  with its step (`open`, `help environment`, the other `projects`, `tabs` and
+  `panes` subcommands, review). Refusal hints name some of those commands, as
+  Swift's did. GPUI cannot tell a minimized window, so `info` never
   says one is and `window size` never refuses one. The Waiting ring does not
   pulse yet. Cargo names the helper `multishell-cli` (see
   Docs/develop/rust-helper.md); packaging installs it as `multishell`.
@@ -161,8 +163,7 @@ These land in the app only as a step uses them, and are deleted when empty.
   share one `.partial` file.
 
 - Groups and splits (9): file and All changes tabs are kept and saved but not
-  drawn in a strip until step 12. `--force` on `tabs close` and `panes close`
-  overrides nothing until agents can be busy (10). The tab context menu's Move
+  drawn in a strip until step 12. The tab context menu's Move
   to New Group and Split items wait for menus (17), and Settings > Shortcuts
   for the keys (16). Under GNOME, Ctrl+Alt+← and → go to the desktop, not
   the group pair. Unchecked on screen, since no agent may drive the desktop:
@@ -174,6 +175,27 @@ These land in the app only as a step uses them, and are deleted when empty.
   The worktree header lands without Swift's play button (actions, step 16),
   worktree menu (17) and Files toggle (11), and draws no project icon kind
   or tint, as the sidebar does not yet.
+
+- Agents (10): no Auto Rename menu item or Settings page for its agent, model
+  and effort (16), and its failure reason is not shown in the window; a
+  worktree with nothing to name is still offered the run, and a name landing
+  while the row's rename field is open is not checked (no such field yet). No
+  quit or close dialogs for a working agent: only the helper refuses (17). The
+  New Worktree sheet has no agent or task fields. Notifications have no
+  settings page (16) and default to all off; an unbundled macOS build posts no
+  banners, and Linux shows no badge. No tooltip on Show all terminals or the
+  worker chip's rows, and no accessibility labels. There is no clear for a
+  worktree's own dot, as no row offers one yet. A hook payload nested past 128
+  levels reports nothing (serde_json's limit, where Swift read 400). A helper
+  path holding a backtick breaks the hook line under sh: fish keeps the
+  backslash sh would need. The worker tooltip's ages can jump while open
+  (unproven). Checked and left: a failed `FindAgents` is not asked again on
+  its connection, but the daemon always answers it, falling back to its own
+  environment, so it fails only as the connection drops, and each new
+  connection asks again; `install-agent-hooks --print` fails only for an
+  account with neither `$HOME` nor a passwd home, where no state folder and
+  so no helper link exists for a hook to run. `Sessions::report` resolving a
+  directory report's links on the caller's thread is unproven as a cost.
 
 ## Steps
 
@@ -206,7 +228,7 @@ capture.sh does.
        running sshd. Every later step is checked on a local and a remote
        project.
 9. [x] **Groups and splits.** Pane trees, drag and drop, drop bands.
-10. [ ] **Agents.** Detection, launch, hooks, reports, workers, program status,
+10. [x] **Agents.** Detection, launch, hooks, reports, workers, program status,
         notifications, Agents Dashboard, auto rename.
 11. [ ] **Files panel.** Files, Changes and Search pages.
 12. [ ] **File tabs.** Highlighted text, diffs, unified and split, find, image

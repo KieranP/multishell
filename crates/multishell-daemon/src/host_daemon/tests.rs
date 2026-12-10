@@ -29,6 +29,7 @@ fn launch(home: &Path, script: &str) -> SessionLaunch {
             ("HOME".to_owned(), home.display().to_string()),
             ("HISTFILE".to_owned(), String::new()),
         ],
+        agent: None,
     }
 }
 

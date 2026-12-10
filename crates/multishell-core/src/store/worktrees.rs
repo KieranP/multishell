@@ -76,6 +76,16 @@ impl WorkspaceStore {
         }
     }
 
+    /// Selects the worktree and expands its project, so its row shows: for a
+    /// banner or a board card that points at it.
+    pub fn reveal_worktree(&mut self, id: &Path) {
+        let Some(project) = self.workspace.worktree(id).map(|it| it.project_id.clone()) else {
+            return;
+        };
+        self.select_worktree(Some(id));
+        self.set_expanded(&project, true);
+    }
+
     /// The user's own name for a worktree, on one line as an agent's command
     /// reads it. Blank clears it, so the branch takes over again.
     pub fn set_custom_name(&mut self, id: &Path, name: Option<&str>) {
