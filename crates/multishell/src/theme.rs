@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use gpui::Hsla;
 use serde_json::{Map, Value};
 
-pub(crate) use builtins::default_theme;
+pub(crate) use builtins::{builtin_theme, default_theme};
 pub(crate) use keys::{InterfaceColorKey, InterfaceSection, TerminalColorKey};
 pub(crate) use rgb::Rgb;
 

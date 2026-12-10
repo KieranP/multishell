@@ -26,7 +26,7 @@ pub(super) const DEFAULT_INPUT: &str = "true\nexit\n";
 const FEATURES_VARIABLE: &str = "GHOSTTY_SHELL_FEATURES";
 const PANE_ID_VARIABLE: &str = "MULTISHELL_PANE_ID";
 pub(super) const LEADING_PATH_VARIABLE: &str = "MULTISHELL_LEADING_PATH";
-const WORKTREE_PATH_VARIABLE: &str = "MULTISHELL_WORKTREE_PATH";
+pub(super) const WORKTREE_PATH_VARIABLE: &str = "MULTISHELL_WORKTREE_PATH";
 const SOCKET_VARIABLE: &str = "MULTISHELL_SOCKET";
 
 pub(super) const PROMPT_START: &str = "\x1b]133;A;cl=line\x07";
@@ -202,15 +202,19 @@ pub(super) fn zsh_tab_environment(
     integration: &Integration,
     features: Option<&str>,
 ) -> Environment {
-    let mut environment = in_pane(
-        with_features(integration.environment(Terminal::Ghostty), features),
-        "zsh-output",
-    );
+    in_session(
+        in_pane(
+            with_features(integration.environment(Terminal::Ghostty), features),
+            "zsh-output",
+        ),
+        &integration.home().join("no-socket"),
+    )
+}
+
+/// A tab's worktree and socket, which answers only where the test listens.
+pub(super) fn in_session(mut environment: Environment, socket: &Path) -> Environment {
     environment.insert(WORKTREE_PATH_VARIABLE.to_owned(), "/w".to_owned());
-    environment.insert(
-        SOCKET_VARIABLE.to_owned(),
-        integration.home().join("no-socket").display().to_string(),
-    );
+    environment.insert(SOCKET_VARIABLE.to_owned(), socket.display().to_string());
     environment
 }
 

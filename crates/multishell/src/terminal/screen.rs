@@ -49,16 +49,12 @@ impl Screen {
     ) -> Result<Self, Error> {
         let mut terminal = Terminal::new(size.columns, size.rows)?;
         terminal
-            .set_default_fg_color(Some(colors.foreground))?
-            .set_default_bg_color(Some(colors.background))?
-            .set_default_cursor_color(Some(colors.cursor))?
-            .set_default_color_palette(Some(libghostty_vt::color::Palette(colors.palette)))?
             .set_default_cursor_style(Some(settings.cursor_shape.vt_style()))?
             .set_default_cursor_blink(settings.cursor_blinks)?
             .set_scrollback_max_bytes(settings.scrollback_bytes)?
             .set_scrollback_max_lines(settings.scrollback_lines)?;
         terminal.resize(size.columns, size.rows, size.cell_width, size.cell_height)?;
-        Ok(Self {
+        let mut screen = Self {
             terminal,
             render: RenderState::new()?,
             row_iterator: RowIterator::new()?,
@@ -71,7 +67,21 @@ impl Screen {
             frame: Frame::default(),
             is_frame_stale: true,
             clock_origin: Instant::now(),
-        })
+        };
+        screen.set_colors(colors)?;
+        Ok(screen)
+    }
+
+    /// A theme changed: the defaults move, and so does every cell drawn in them.
+    pub(crate) fn set_colors(&mut self, colors: &TerminalColors) -> Result<(), Error> {
+        self.terminal
+            .set_default_fg_color(Some(colors.foreground))?
+            .set_default_bg_color(Some(colors.background))?
+            .set_default_cursor_color(Some(colors.cursor))?
+            .set_default_color_palette(Some(libghostty_vt::color::Palette(colors.palette)))?;
+        self.colors = colors.clone();
+        self.is_frame_stale = true;
+        Ok(())
     }
 
     pub(crate) fn write(&mut self, bytes: &[u8]) {

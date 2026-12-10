@@ -7,11 +7,12 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 
 use crate::client::{Client, ClientError};
+use crate::daemon::{Daemon, DaemonSetup};
 use crate::protocol::{
     Frame, FrameError, HandshakeError, Hello, ReplyBody, ReplyMessage, RequestBody, RequestMessage,
     read_frame, write_frame,
 };
-use crate::sessions::{SessionCommand, Sessions};
+use crate::sessions::SessionCommand;
 
 /// Frames queued for one connection before a session waits for it to drain.
 const OUTGOING_FRAMES: usize = 256;
@@ -34,11 +35,11 @@ pub(crate) enum ConnectionError {
 
 /// Starts this host's daemon inside the calling process and connects to it
 /// over an in-memory duplex, so the local path speaks the wire format too.
-pub async fn connect_in_process() -> Result<Client, ClientError> {
-    let sessions = Sessions::start().map_err(ClientError::DaemonDidNotStart)?;
+pub async fn connect_in_process(setup: DaemonSetup) -> Result<Client, ClientError> {
+    let daemon = Daemon::start(&setup).map_err(ClientError::DaemonDidNotStart)?;
     let (app_end, daemon_end) = tokio::io::duplex(IN_PROCESS_BUFFER);
     tokio::spawn(async move {
-        if let Err(error) = serve(daemon_end, sessions).await {
+        if let Err(error) = serve(daemon_end, daemon).await {
             eprintln!("multishell: the in-process daemon's connection ended: {error}");
         }
     });
@@ -46,7 +47,7 @@ pub async fn connect_in_process() -> Result<Client, ClientError> {
 }
 
 /// Answers one client until it disconnects, then detaches it from every session.
-pub(crate) async fn serve<S>(stream: S, sessions: Sessions) -> Result<(), ConnectionError>
+pub(crate) async fn serve<S>(stream: S, daemon: Daemon) -> Result<(), ConnectionError>
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
@@ -66,8 +67,9 @@ where
         }
         Ok::<(), FrameError>(())
     });
-    let read = answer_frames(&mut reader, &sessions, connection, &outgoing).await;
-    sessions.detach_everywhere(connection);
+    let read = answer_frames(&mut reader, &daemon, connection, &outgoing).await;
+    daemon.sessions.detach_everywhere(connection);
+    daemon.window_requests.forget(connection);
     drop(outgoing);
     writing.abort();
     read
@@ -75,15 +77,15 @@ where
 
 async fn answer_frames(
     reader: &mut (impl AsyncRead + Unpin),
-    sessions: &Sessions,
+    daemon: &Daemon,
     connection: ConnectionId,
     outgoing: &mpsc::Sender<Frame>,
 ) -> Result<(), ConnectionError> {
     while let Some(frame) = read_frame(reader).await? {
         match frame {
-            Frame::Request(request) => answer(request, sessions, connection, outgoing).await,
+            Frame::Request(request) => answer(request, daemon, connection, outgoing).await,
             Frame::Input { session, bytes } => {
-                let _closed_meanwhile = sessions.send(session, SessionCommand::Input(bytes));
+                let _closed_meanwhile = daemon.sessions.send(session, SessionCommand::Input(bytes));
             }
             Frame::Hello(_)
             | Frame::Reply(_)
@@ -97,13 +99,14 @@ async fn answer_frames(
 
 async fn answer(
     request: RequestMessage,
-    sessions: &Sessions,
+    daemon: &Daemon,
     connection: ConnectionId,
     outgoing: &mpsc::Sender<Frame>,
 ) {
+    let sessions = &daemon.sessions;
     let result = match request.body {
         RequestBody::OpenSession(launch) => sessions
-            .open(launch)
+            .open(launch, daemon.socket_path())
             .await
             .map(|session| ReplyBody::SessionOpened { session }),
         RequestBody::Attach { session } => {
@@ -141,6 +144,20 @@ async fn answer(
             let _ended_already = sessions.send(session, SessionCommand::Close);
             Ok(ReplyBody::Done)
         }
+        RequestBody::AnswerWindowRequests => {
+            daemon
+                .window_requests
+                .add_answerer(connection, outgoing.clone());
+            Ok(ReplyBody::Done)
+        }
+        RequestBody::WindowReply { ask, reply } => {
+            daemon.window_requests.answer(ask, reply);
+            Ok(ReplyBody::Done)
+        }
+        RequestBody::ShutDown => {
+            daemon.shut_down().await;
+            Ok(ReplyBody::Done)
+        }
     };
     let reply = Frame::Reply(ReplyMessage {
         id: request.id,
@@ -156,7 +173,8 @@ mod tests {
     #[tokio::test]
     async fn the_daemon_answers_a_hello_of_another_protocol_with_its_own_and_hangs_up() {
         let (mut client_end, daemon_end) = tokio::io::duplex(4096);
-        let serving = tokio::spawn(serve(daemon_end, Sessions::start().unwrap()));
+        let daemon = Daemon::start(&DaemonSetup::default()).unwrap();
+        let serving = tokio::spawn(serve(daemon_end, daemon));
         let stranger = Hello {
             protocol: Hello::ours().protocol + 1,
             version: "0.0.0".to_owned(),
@@ -179,7 +197,8 @@ mod tests {
     #[tokio::test]
     async fn a_client_whose_first_frame_is_not_a_hello_is_refused() {
         let (mut client_end, daemon_end) = tokio::io::duplex(4096);
-        let serving = tokio::spawn(serve(daemon_end, Sessions::start().unwrap()));
+        let daemon = Daemon::start(&DaemonSetup::default()).unwrap();
+        let serving = tokio::spawn(serve(daemon_end, daemon));
         let input = Frame::Input {
             session: crate::protocol::SessionId(1),
             bytes: b"x".to_vec(),

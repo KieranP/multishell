@@ -13,6 +13,7 @@ const CLEAR_TARGET_MARGIN: f32 = 2.0;
 pub(super) fn dot_kind(state: SessionState) -> StateDotKind {
     match state {
         SessionState::Running => StateDotKind::OrbitingArc,
+        SessionState::Waiting => StateDotKind::RingAroundDot,
         SessionState::Done => StateDotKind::Filled,
         SessionState::Failed => StateDotKind::Square,
     }
@@ -22,6 +23,7 @@ pub(super) fn dot_kind(state: SessionState) -> StateDotKind {
 pub(super) fn dot_color_key(state: SessionState) -> InterfaceColorKey {
     match state {
         SessionState::Running => InterfaceColorKey::Working,
+        SessionState::Waiting => InterfaceColorKey::Waiting,
         SessionState::Done => InterfaceColorKey::Done,
         SessionState::Failed => InterfaceColorKey::Failed,
     }
@@ -51,8 +53,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn working_orbits_done_is_a_dot_and_failed_a_square() {
+    fn working_orbits_waiting_rings_a_dot_done_is_a_dot_and_failed_a_square() {
         assert_eq!(dot_kind(SessionState::Running), StateDotKind::OrbitingArc);
+        assert_eq!(dot_kind(SessionState::Waiting), StateDotKind::RingAroundDot);
         assert_eq!(dot_kind(SessionState::Done), StateDotKind::Filled);
         assert_eq!(dot_kind(SessionState::Failed), StateDotKind::Square);
     }
@@ -62,6 +65,10 @@ mod tests {
         assert_eq!(
             dot_color_key(SessionState::Running),
             InterfaceColorKey::Working
+        );
+        assert_eq!(
+            dot_color_key(SessionState::Waiting),
+            InterfaceColorKey::Waiting
         );
         assert_eq!(dot_color_key(SessionState::Done), InterfaceColorKey::Done);
         assert_eq!(

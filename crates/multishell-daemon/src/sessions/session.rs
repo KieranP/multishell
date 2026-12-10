@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::PoisonError;
 use std::time::Duration;
@@ -14,13 +15,14 @@ use super::session_state::StateRules;
 use super::working_directory::{ReportedDirectory, reported_directory};
 use super::{Registry, SessionCommand};
 use crate::connection::ConnectionId;
+use crate::control::wire_uuid;
 use crate::process::{self, Launch};
 use crate::protocol::{
     Event, Frame, ReplyBody, ReplyMessage, RequestFailure, RequestId, SessionExit, SessionId,
     SessionLaunch, SessionSummary,
 };
 use crate::pty::{self, Pty};
-use crate::shell_integration::{IntegrationFiles, ShellStart, shell_start};
+use crate::shell_integration::{IntegrationFiles, ShellStart, command_then_shell, shell_start};
 
 /// One read of the pty; larger than a burst's chunk, small enough to stream.
 const READ_CHUNK: usize = 64 * 1024;
@@ -33,6 +35,26 @@ const TERM: &str = "xterm-256color";
 /// The engine is Ghostty's, and the integration's terminal half writes its
 /// marks only where the terminal names itself so.
 const TERM_PROGRAM: &str = "ghostty";
+/// The pane a hook inside the session names when it reports.
+const PANE_ID_VARIABLE: &str = "MULTISHELL_PANE_ID";
+/// Where a hook inside the session reports.
+const SOCKET_VARIABLE: &str = "MULTISHELL_SOCKET";
+/// What a pane of another Multishell gave the process that started this one.
+/// Left in, a session's hooks would report to that app's pane.
+const INHERITED_PANE_VARIABLES: [&str; 12] = [
+    "MULTISHELL_APP_PID",
+    "MULTISHELL_BRANCH",
+    "MULTISHELL_PANE_ID",
+    "MULTISHELL_PORT",
+    "MULTISHELL_PROJECT_NAME",
+    "MULTISHELL_PROJECT_PATH",
+    "MULTISHELL_SOCKET",
+    "MULTISHELL_TAB_ID",
+    "MULTISHELL_TASK",
+    "MULTISHELL_WORKTREE_ID",
+    "MULTISHELL_WORKTREE_NAME",
+    "MULTISHELL_WORKTREE_PATH",
+];
 
 type ExitFuture = Pin<Box<dyn Future<Output = io::Result<SessionExit>>>>;
 
@@ -64,6 +86,7 @@ impl Session {
     pub(super) fn start(
         id: SessionId,
         launch: &SessionLaunch,
+        socket: Option<&Path>,
         integration: Option<&IntegrationFiles>,
     ) -> io::Result<Session> {
         let pty = Pty::open(launch.size)?;
@@ -73,7 +96,11 @@ impl Session {
             ("TERM".to_owned(), TERM.to_owned()),
             ("COLORTERM".to_owned(), "truecolor".to_owned()),
             ("TERM_PROGRAM".to_owned(), TERM_PROGRAM.to_owned()),
+            (PANE_ID_VARIABLE.to_owned(), wire_uuid::text(launch.pane)),
         ];
+        if let Some(socket) = socket {
+            environment.push((SOCKET_VARIABLE.to_owned(), socket.display().to_string()));
+        }
         // The integration's last, so a ZDOTDIR the client set is handed on, not used.
         environment.extend(launch.environment.iter().cloned());
         environment.extend(start.environment);
@@ -86,6 +113,7 @@ impl Session {
                 arguments: &arguments,
                 directory: &launch.directory,
                 environment: &environment,
+                removed: &INHERITED_PANE_VARIABLES,
             },
             pty.replica_path(),
         )?;
@@ -213,6 +241,10 @@ impl Session {
             } => self.set_seen(connection, is_seen).await,
             SessionCommand::ClearState => {
                 self.rules.clear();
+                self.publish_state().await;
+            }
+            SessionCommand::Report(reported) => {
+                self.rules.note_report(reported);
                 self.publish_state().await;
             }
             SessionCommand::Input(bytes) => {
@@ -398,7 +430,11 @@ fn program(launch: &SessionLaunch, integration: Option<&IntegrationFiles>) -> Sh
         .find(|(key, _)| key == "ZDOTDIR")
         .map(|(_, value)| OsString::from(value));
     let zdotdir = asked_zdotdir.or_else(|| std::env::var_os("ZDOTDIR"));
-    shell_start(&shell, integration, zdotdir.as_deref())
+    let start = shell_start(&shell, integration, zdotdir.as_deref());
+    match &launch.tab_command {
+        Some(words) if !words.is_empty() => command_then_shell(words, &shell, &start),
+        _ => start,
+    }
 }
 
 impl Drop for Session {

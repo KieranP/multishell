@@ -1,0 +1,152 @@
+//! `debug screenshot`: the app draws, the helper writes the file, so the app
+//! never writes to a path a request names.
+
+use std::fs::OpenOptions;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use multishell_daemon::control::{ControlRefusal, ControlRequest};
+
+use super::{DEBUG, not_in_this_build};
+use crate::Environment;
+use crate::arguments::{absolute_path, positionals, tab_or_pane_id};
+use crate::command_options::CommandOptions;
+use crate::control::{output, refused};
+use crate::json_output::print_json;
+use crate::usage_error::{Failure, Outcome, UsageError};
+
+/// /tmp is shared, so a name already there is passed over; past this many the
+/// write gives up.
+const MOST_NAME_ATTEMPTS: u32 = 100;
+/// The Swift helper's other `debug` subcommands.
+const LATER_SUBCOMMANDS: [&str; 10] = [
+    "git",
+    "info",
+    "log",
+    "mark",
+    "memory",
+    "notifications",
+    "report",
+    "samples",
+    "services",
+    "tools",
+];
+
+pub(super) fn run_debug(arguments: &[String], environment: &Environment) -> Outcome {
+    match arguments.split_first() {
+        Some((subcommand, rest)) if subcommand == "screenshot" => run_screenshot(rest, environment),
+        Some((later, _)) if LATER_SUBCOMMANDS.contains(&later.as_str()) => {
+            Err(not_in_this_build(&format!("{DEBUG} {later}")).into())
+        }
+        _ => Err(UsageError::new("debug needs: screenshot", DEBUG).into()),
+    }
+}
+
+fn run_screenshot(arguments: &[String], environment: &Environment) -> Outcome {
+    let (words, option_words) = positionals(arguments);
+    if words.len() > 1 {
+        return Err(UsageError::new("debug screenshot takes one FILE at most", DEBUG).into());
+    }
+    let options = CommandOptions::parse(&option_words, &["pane"], &[], DEBUG)?;
+    let pane = options
+        .get("pane")
+        .map(|id| tab_or_pane_id(id, DEBUG))
+        .transpose()?;
+    let encoded = output(&ControlRequest::Screenshot { pane }, environment)?.unwrap_or_default();
+    let image = STANDARD
+        .decode(encoded.trim())
+        .ok()
+        .filter(|image| !image.is_empty())
+        .ok_or_else(|| refused(&ControlRefusal::ScreenshotFailed {}))?;
+    let file = words.first().map(|path| absolute_path(path));
+    let written = write_screenshot(&image, file.as_deref(), SystemTime::now())
+        .map_err(|error| Failure::Said(format!("writing the screenshot: {error}")))?;
+    print_json(&serde_json::json!({ "path": written.display().to_string() }))?;
+    Ok(0)
+}
+
+/// `None` is a new file under /tmp, named for `now`.
+fn write_screenshot(image: &[u8], path: Option<&Path>, now: SystemTime) -> io::Result<PathBuf> {
+    if let Some(path) = path {
+        std::fs::write(path, image)?;
+        return Ok(path.to_owned());
+    }
+    let stem = format!("/tmp/multishell-screenshot-{}", local_timestamp(now));
+    for attempt in 0..MOST_NAME_ATTEMPTS {
+        let suffix = if attempt == 0 {
+            String::new()
+        } else {
+            format!("-{attempt}")
+        };
+        let file = PathBuf::from(format!("{stem}{suffix}.png"));
+        // Exclusive, so neither a file nor a link planted at the name is written through.
+        match OpenOptions::new().write(true).create_new(true).open(&file) {
+            Ok(mut opened) => {
+                opened.write_all(image)?;
+                return Ok(file);
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::from(io::ErrorKind::AlreadyExists))
+}
+
+/// `yyyyMMdd-HHmmss-SSS` in local time, so screenshots in a row keep apart.
+fn local_timestamp(now: SystemTime) -> String {
+    let since_epoch = now
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
+    let seconds = since_epoch.as_secs() as libc::time_t;
+    // SAFETY: all zeroes is a valid `tm`: integers and a null zone name.
+    let mut local: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: both pointers are to live locals of the types localtime_r takes.
+    unsafe { libc::localtime_r(&seconds, &mut local) };
+    format!(
+        "{:04}{:02}{:02}-{:02}{:02}{:02}-{:03}",
+        local.tm_year + 1900,
+        local.tm_mon + 1,
+        local.tm_mday,
+        local.tm_hour,
+        local.tm_min,
+        local.tm_sec,
+        since_epoch.subsec_millis()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn a_screenshot_under_tmp_never_writes_through_a_name_already_there() {
+        let moment = SystemTime::UNIX_EPOCH + Duration::from_secs(86_400 * 365);
+        let planted = write_screenshot(&[0], None, moment).unwrap();
+        let target = tempfile::NamedTempFile::new_in("/tmp").unwrap();
+        std::fs::write(target.path(), [9]).unwrap();
+        std::fs::remove_file(&planted).unwrap();
+        std::os::unix::fs::symlink(target.path(), &planted).unwrap();
+
+        let written = write_screenshot(&[1, 2, 3], None, moment).unwrap();
+
+        let _ = std::fs::remove_file(&planted);
+        let read = std::fs::read(&written);
+        let _ = std::fs::remove_file(&written);
+        assert_eq!(std::fs::read(target.path()).unwrap(), [9]);
+        assert_ne!(written, planted);
+        assert_eq!(read.unwrap(), [1, 2, 3]);
+    }
+
+    #[test]
+    fn the_timestamp_reads_year_to_millisecond() {
+        let moment = SystemTime::UNIX_EPOCH + Duration::from_millis(1_234);
+        let stamp = local_timestamp(moment);
+        assert_eq!(stamp.len(), "yyyyMMdd-HHmmss-SSS".len(), "{stamp}");
+        assert!(stamp.ends_with("-234"), "{stamp}");
+    }
+}

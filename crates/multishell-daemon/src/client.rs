@@ -8,10 +8,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::control::{ControlReply, ControlRequest};
 use crate::protocol::{
     Event, Frame, FrameError, HandshakeError, Hello, ReplyBody, RequestBody, RequestFailure,
     RequestId, RequestMessage, SessionExit, SessionId, SessionLaunch, SessionSummary, TerminalSize,
-    read_frame, write_frame,
+    WindowAsk, read_frame, write_frame,
 };
 
 /// Updates buffered for one session before the connection waits for the app.
@@ -46,6 +47,13 @@ pub enum SessionUpdate {
     Exited(SessionExit),
 }
 
+/// A helper's request only a window answers, which `Client::answer_window_request` answers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WindowRequest {
+    pub ask: WindowAsk,
+    pub request: ControlRequest,
+}
+
 pub struct Attachment {
     /// The size the snapshot was taken at.
     pub size: TerminalSize,
@@ -66,6 +74,7 @@ type SessionStreams = HashMap<SessionId, mpsc::Sender<SessionUpdate>>;
 struct Routes {
     replies: Mutex<PendingReplies>,
     sessions: Mutex<SessionStreams>,
+    window_requests: Mutex<Option<mpsc::UnboundedSender<WindowRequest>>>,
 }
 
 /// Cheap to clone; every clone speaks over the one connection.
@@ -187,6 +196,29 @@ impl Client {
         async move { reply.await.map(|_| ()) }
     }
 
+    /// The helper's requests only a window answers, from now on, each to be
+    /// answered once with `answer_window_request`.
+    pub async fn answer_window_requests(
+        &self,
+    ) -> Result<mpsc::UnboundedReceiver<WindowRequest>, ClientError> {
+        let (sender, requests) = mpsc::unbounded_channel();
+        *self.routes.window_requests() = Some(sender);
+        self.request(RequestBody::AnswerWindowRequests).await?;
+        Ok(requests)
+    }
+
+    /// Sent as it is called; the helper may have gone, which is no failure.
+    pub fn answer_window_request(&self, ask: WindowAsk, reply: ControlReply) {
+        drop(self.request(RequestBody::WindowReply { ask, reply }));
+    }
+
+    /// Stops the daemon's socket and hangs up its sessions, returning once
+    /// they are gone, so a quitting app leaves no socket or startup files.
+    pub fn shut_down(&self) -> impl Future<Output = Result<(), ClientError>> + use<> {
+        let reply = self.request(RequestBody::ShutDown);
+        async move { reply.await.map(|_| ()) }
+    }
+
     /// Sends now and returns the wait for the reply.
     fn request(
         &self,
@@ -223,6 +255,14 @@ impl Routes {
         self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn window_requests(
+        &self,
+    ) -> std::sync::MutexGuard<'_, Option<mpsc::UnboundedSender<WindowRequest>>> {
+        self.window_requests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     async fn deliver(&self, frame: Frame) {
         let (session, update) = match frame {
             Frame::Reply(reply) => {
@@ -238,6 +278,12 @@ impl Routes {
             }
             Frame::Event(Event::SessionChanged { session, summary }) => {
                 (session, SessionUpdate::Changed(summary))
+            }
+            Frame::Event(Event::WindowRequest { ask, request }) => {
+                if let Some(requests) = &*self.window_requests() {
+                    let _nobody_answers = requests.send(WindowRequest { ask, request });
+                }
+                return;
             }
             Frame::Hello(_) | Frame::Request(_) | Frame::Input { .. } => return,
         };
@@ -261,6 +307,7 @@ impl Routes {
         replies.is_disconnected = true;
         drop(replies);
         self.sessions().clear();
+        *self.window_requests() = None;
     }
 }
 

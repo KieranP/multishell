@@ -8,15 +8,18 @@ mod working_directory;
 
 use std::collections::HashMap;
 use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::LocalSet;
+use uuid::Uuid;
 
 use crate::connection::ConnectionId;
+use crate::control::{ReportedState, SessionStateReport};
 use crate::protocol::{Frame, RequestFailure, RequestId, SessionId, SessionLaunch, TerminalSize};
-use crate::shell_integration::{IntegrationFiles, NO_HELPER};
+use crate::shell_integration::IntegrationFiles;
 use session::Session;
 
 /// What a connection asks of a running session.
@@ -37,28 +40,47 @@ pub(crate) enum SessionCommand {
         is_seen: bool,
     },
     ClearState,
+    /// What a hook or the shell's integration reported over the helper's socket.
+    Report(ReportedState),
     Close,
 }
 
-type Registry = Arc<Mutex<HashMap<SessionId, mpsc::UnboundedSender<SessionCommand>>>>;
+/// A running session's commands, and the pane its reports name.
+struct Registered {
+    pane: Uuid,
+    commands: mpsc::UnboundedSender<SessionCommand>,
+}
+
+type Registry = Arc<Mutex<HashMap<SessionId, Registered>>>;
 
 struct OpenRequest {
     session: SessionId,
     launch: SessionLaunch,
+    /// The helper's socket the session's hooks report to, where one is served.
+    socket: Option<PathBuf>,
     reply: oneshot::Sender<Result<(), RequestFailure>>,
+}
+
+/// What the sessions' thread is asked.
+enum ThreadMessage {
+    Open(Box<OpenRequest>),
+    /// Hangs up every session and removes the integration's files.
+    ShutDown(oneshot::Sender<()>),
 }
 
 /// A handle on the sessions' thread; clones share it, and it ends with the last.
 #[derive(Clone)]
 pub(crate) struct Sessions {
-    opens: mpsc::UnboundedSender<OpenRequest>,
+    messages: mpsc::UnboundedSender<ThreadMessage>,
     registry: Registry,
     next_session: Arc<AtomicU64>,
 }
 
 impl Sessions {
-    pub(crate) fn start() -> io::Result<Sessions> {
-        let (opens, open_requests) = mpsc::unbounded_channel();
+    /// `helper` is the `multishell` a shell's integration falls back to
+    /// where it cannot write to the socket itself.
+    pub(crate) fn start(helper: Option<&Path>) -> io::Result<Sessions> {
+        let (messages, received) = mpsc::unbounded_channel();
         let registry = Registry::default();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_io()
@@ -66,7 +88,8 @@ impl Sessions {
             .build()?;
         let thread_registry = registry.clone();
         // Without them a shell still starts, plain, as one with no integration would.
-        let integration = IntegrationFiles::write(NO_HELPER)
+        let helper = helper.map(|path| path.display().to_string());
+        let integration = IntegrationFiles::write(helper.as_deref().unwrap_or_default())
             .inspect_err(|error| {
                 eprintln!("multishell: writing the shell integration failed: {error}");
             })
@@ -76,25 +99,30 @@ impl Sessions {
             .spawn(move || {
                 LocalSet::new().block_on(
                     &runtime,
-                    run_sessions(open_requests, thread_registry, integration),
+                    run_sessions(received, thread_registry, integration),
                 );
             })?;
         Ok(Sessions {
-            opens,
+            messages,
             registry,
             next_session: Arc::new(AtomicU64::new(1)),
         })
     }
 
-    pub(crate) async fn open(&self, launch: SessionLaunch) -> Result<SessionId, RequestFailure> {
+    pub(crate) async fn open(
+        &self,
+        launch: SessionLaunch,
+        socket: Option<PathBuf>,
+    ) -> Result<SessionId, RequestFailure> {
         let session = SessionId(self.next_session.fetch_add(1, Ordering::Relaxed));
         let (reply, opened) = oneshot::channel();
-        self.opens
-            .send(OpenRequest {
+        self.messages
+            .send(ThreadMessage::Open(Box::new(OpenRequest {
                 session,
                 launch,
+                socket,
                 reply,
-            })
+            })))
             .map_err(|_| RequestFailure::ShuttingDown)?;
         opened.await.map_err(|_| RequestFailure::ShuttingDown)??;
         Ok(session)
@@ -108,34 +136,89 @@ impl Sessions {
         let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
         registry
             .get(&session)
-            .and_then(|commands| commands.send(command).ok())
+            .and_then(|registered| registered.commands.send(command).ok())
             .ok_or(RequestFailure::NoSuchSession(session))
+    }
+
+    /// To the session of the pane the report names. One naming no pane, or
+    /// one not running here, is dropped: any process may write a line.
+    pub(crate) fn report(&self, report: &SessionStateReport) {
+        let Some(pane) = report.session else {
+            return;
+        };
+        let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(registered) = registry.values().find(|it| it.pane == pane) {
+            let _ended_meanwhile = registered
+                .commands
+                .send(SessionCommand::Report(report.state));
+        }
     }
 
     /// A connection that went away is no longer sent anything.
     pub(crate) fn detach_everywhere(&self, connection: ConnectionId) {
         let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
-        for commands in registry.values() {
-            let _gone_already = commands.send(SessionCommand::Detach { connection });
+        for registered in registry.values() {
+            let _gone_already = registered
+                .commands
+                .send(SessionCommand::Detach { connection });
+        }
+    }
+
+    /// Returns once every session is hung up and the integration's folder is
+    /// gone; a session opened after is refused.
+    pub(crate) async fn shut_down(&self) {
+        let (done, finished) = oneshot::channel();
+        if self.messages.send(ThreadMessage::ShutDown(done)).is_ok() {
+            let _thread_gone = finished.await;
         }
     }
 }
 
-/// Owns the integration files, so they go when the last session handle does.
+/// Owns the integration files, so they go at a shutdown or when the last
+/// session handle does.
 async fn run_sessions(
-    mut open_requests: mpsc::UnboundedReceiver<OpenRequest>,
+    mut messages: mpsc::UnboundedReceiver<ThreadMessage>,
     registry: Registry,
-    integration: Option<IntegrationFiles>,
+    mut integration: Option<IntegrationFiles>,
 ) {
-    while let Some(request) = open_requests.recv().await {
-        let started = Session::start(request.session, &request.launch, integration.as_ref());
+    let mut is_shut_down = false;
+    while let Some(message) = messages.recv().await {
+        let request = match message {
+            ThreadMessage::Open(request) => request,
+            ThreadMessage::ShutDown(done) => {
+                is_shut_down = true;
+                integration = None;
+                let registry = registry.lock().unwrap_or_else(PoisonError::into_inner);
+                for registered in registry.values() {
+                    let _ended_already = registered.commands.send(SessionCommand::Close);
+                }
+                let _asker_gone = done.send(());
+                continue;
+            }
+        };
+        if is_shut_down {
+            let _asker_gone = request.reply.send(Err(RequestFailure::ShuttingDown));
+            continue;
+        }
+        let started = Session::start(
+            request.session,
+            &request.launch,
+            request.socket.as_deref(),
+            integration.as_ref(),
+        );
         let result = match started {
             Ok(session) => {
                 let (commands, received) = mpsc::unbounded_channel();
                 registry
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
-                    .insert(request.session, commands);
+                    .insert(
+                        request.session,
+                        Registered {
+                            pane: request.launch.pane,
+                            commands,
+                        },
+                    );
                 tokio::task::spawn_local(session.run(received, registry.clone()));
                 Ok(())
             }

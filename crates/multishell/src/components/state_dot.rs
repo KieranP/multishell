@@ -1,5 +1,6 @@
-//! A small mark for a state, in its colour: a filled dot, a square, or an
-//! arc orbiting a faint ring. See Docs/design/agents/board-and-pane-rows.md.
+//! A small mark for a state, in its colour: a filled dot, a square, a ring
+//! around a dot, or an arc orbiting a faint ring. See
+//! Docs/design/agents/board-and-pane-rows.md.
 
 use std::time::Duration;
 
@@ -16,11 +17,17 @@ const ORBIT_TRACK_OPACITY: f32 = 0.3;
 /// A square of the dot's full side weighs more than a circle beside it.
 const SQUARE_SIDE_SHARE: f32 = 0.86;
 const SQUARE_CORNER_SHARE: f32 = 0.18;
+/// Waiting's centre dot and ring, as Swift's StateDot drew them.
+const RING_CENTRE_SHARE: f32 = 0.36;
+const RING_STROKE_SHARE: f32 = 0.18;
+const THINNEST_RING_STROKE: f32 = 1.2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StateDotKind {
     Filled,
     Square,
+    /// Waiting for the user. Swift's pulses; this one holds still for now.
+    RingAroundDot,
     /// Moves, for a state that is ongoing.
     OrbitingArc,
 }
@@ -44,6 +51,15 @@ pub(crate) fn state_dot(kind: StateDotKind, color: Hsla, diameter: f32) -> AnyEl
                         .rounded(px(side * SQUARE_CORNER_SHARE))
                         .bg(color),
                 )
+                .into_any_element()
+        }
+        StateDotKind::RingAroundDot => {
+            let centre = diameter * RING_CENTRE_SHARE;
+            frame
+                .rounded_full()
+                .border(px((diameter * RING_STROKE_SHARE).max(THINNEST_RING_STROKE)))
+                .border_color(color)
+                .child(div().size(px(centre)).rounded_full().bg(color))
                 .into_any_element()
         }
         StateDotKind::OrbitingArc => {

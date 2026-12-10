@@ -33,7 +33,7 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
 - **Requests only a window answers** (`ui show`, `debug screenshot`, a
   notification's click target) go from the host's daemon to the connected app.
   With no app connected, the helper is told so, as it is today when the app is
-  not running.
+  not running. The last client to ask for window requests gets them.
 
 ## Crates
 
@@ -42,7 +42,7 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
   local daemon in-process.
 - `crates/multishell-cli`, the `multishell` binary: the helper's requests, and
   `multishell daemon` to run the library on a remote box. One binary is all a
-  remote host needs.
+  remote host needs. Docs/develop/rust-helper.md covers the helper.
 
 ## The protocol
 

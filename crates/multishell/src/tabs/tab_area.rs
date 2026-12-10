@@ -8,7 +8,9 @@ use gpui::{
     ScrollHandle, Subscription, Window, actions, div, prelude::*,
 };
 
+use gpui::{Bounds, Pixels};
 use multishell_daemon::SessionSummary;
+use uuid::Uuid;
 
 use super::tab_title::shown_title;
 use super::worktree_tabs::{Direction, Tab, TabHome, TabId, TabPosition, WorktreeTabs};
@@ -16,7 +18,7 @@ use crate::app::{Shortcut, window_keys};
 use crate::appearance::Appearance;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::terminal::{self, TerminalPane, TerminalPaneEvent};
-use crate::theme::{InterfaceColorKey, InterfaceSection};
+use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 
 actions!(tabs, [NewTab, CloseTab, ShowNextTab, ShowPreviousTab]);
@@ -72,8 +74,20 @@ pub(crate) struct TabArea {
 
 /// A tab's terminal; dropping it closes the session.
 struct OpenPane {
+    /// What the helper names the tab by.
+    tab: Uuid,
     pane: Entity<TerminalPane>,
     _events: Subscription,
+}
+
+/// Where a pane the helper names is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum PanePlace {
+    Nowhere,
+    /// In a tab that is not shown, so nothing draws it.
+    OffScreen,
+    /// Shown, at these bounds in the window, once it has drawn.
+    Shown(Option<Bounds<Pixels>>),
 }
 
 /// A tab's title swapped for a text field.
@@ -95,7 +109,7 @@ impl TabArea {
         let mut tabs = WorktreeTabs::default();
         let first = tabs.open_tab();
         let mut panes = HashMap::new();
-        panes.insert(first, open_pane(first, window, cx));
+        panes.insert(first, open_pane(first, None, window, cx));
         TabArea {
             tabs,
             panes,
@@ -143,9 +157,58 @@ impl TabArea {
     }
 
     pub(super) fn open_tab(&mut self, window: &mut Window, cx: &mut Context<TabArea>) {
+        self.open_tab_running(None, window, cx);
+    }
+
+    /// Shown, as a new tab is; returns the ids the helper names it and its pane by.
+    pub(crate) fn open_tab_running(
+        &mut self,
+        command: Option<Vec<String>>,
+        window: &mut Window,
+        cx: &mut Context<TabArea>,
+    ) -> (Uuid, Uuid) {
         let id = self.tabs.open_tab();
-        self.panes.insert(id, open_pane(id, window, cx));
+        let open = open_pane(id, command, window, cx);
+        let ids = (open.tab, open.pane.read(cx).id());
+        self.panes.insert(id, open);
         self.focus_shown(window, cx);
+        cx.notify();
+        ids
+    }
+
+    /// `false` where no tab has that id.
+    pub(crate) fn show_tab_with_id(
+        &mut self,
+        tab: Uuid,
+        window: &mut Window,
+        cx: &mut Context<TabArea>,
+    ) -> bool {
+        let found = self.panes.iter().find(|(_, open)| open.tab == tab);
+        let Some((&id, _)) = found else {
+            return false;
+        };
+        self.show_tab(id, window, cx);
+        true
+    }
+
+    pub(crate) fn place_of_pane(&self, pane: Uuid, cx: &App) -> PanePlace {
+        let found = self
+            .panes
+            .iter()
+            .find(|(_, open)| open.pane.read(cx).id() == pane);
+        match found {
+            None => PanePlace::Nowhere,
+            Some((&id, open)) if self.tabs.shown() == Some(id) => {
+                PanePlace::Shown(open.pane.read(cx).drawn_bounds())
+            }
+            Some(_) => PanePlace::OffScreen,
+        }
+    }
+
+    pub(crate) fn set_theme(&self, theme: &Theme, cx: &mut Context<TabArea>) {
+        for open in self.panes.values() {
+            open.pane.update(cx, |pane, cx| pane.set_theme(theme, cx));
+        }
         cx.notify();
     }
 
@@ -291,8 +354,21 @@ impl TabArea {
     }
 }
 
-fn open_pane(id: TabId, window: &mut Window, cx: &mut Context<TabArea>) -> OpenPane {
-    let pane = cx.new(|cx| TerminalPane::new(terminal::home_directory(), window, cx));
+fn open_pane(
+    id: TabId,
+    command: Option<Vec<String>>,
+    window: &mut Window,
+    cx: &mut Context<TabArea>,
+) -> OpenPane {
+    let pane = cx.new(|cx| {
+        TerminalPane::new(
+            Uuid::new_v4(),
+            terminal::home_directory(),
+            command,
+            window,
+            cx,
+        )
+    });
     let events = cx.subscribe_in(
         &pane,
         window,
@@ -302,6 +378,7 @@ fn open_pane(id: TabId, window: &mut Window, cx: &mut Context<TabArea>) -> OpenP
         },
     );
     OpenPane {
+        tab: Uuid::new_v4(),
         pane,
         _events: events,
     }

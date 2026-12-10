@@ -205,9 +205,10 @@ pub(crate) async fn write_frame(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::control::{ControlRefusal, ControlReply, ControlRequest};
     use crate::protocol::messages::{
         LaunchCommand, ReplyBody, RequestBody, RequestId, SessionExit, SessionLaunch, SessionState,
-        SessionSummary, TerminalSize,
+        SessionSummary, TerminalSize, WindowAsk,
     };
 
     async fn round_trip(frame: Frame) -> Frame {
@@ -231,10 +232,12 @@ mod tests {
             Frame::Request(RequestMessage {
                 id: RequestId(7),
                 body: RequestBody::OpenSession(SessionLaunch {
+                    pane: uuid::Uuid::from_u128(9),
                     command: Some(LaunchCommand {
                         program: "/bin/sh".into(),
                         arguments: vec!["-c".into(), "printf hi".into()],
                     }),
+                    tab_command: Some(vec!["npm".into(), "test".into()]),
                     shell: None,
                     directory: "/tmp".into(),
                     size: size(),
@@ -263,6 +266,24 @@ mod tests {
                     session: SessionId(3),
                     is_seen: true,
                 },
+            }),
+            Frame::Event(Event::WindowRequest {
+                ask: WindowAsk(4),
+                request: ControlRequest::ResizeWindow {
+                    width: 1280.0,
+                    height: 800.5,
+                },
+            }),
+            Frame::Request(RequestMessage {
+                id: RequestId(9),
+                body: RequestBody::WindowReply {
+                    ask: WindowAsk(4),
+                    reply: ControlReply::refused(ControlRefusal::NoWindow {}),
+                },
+            }),
+            Frame::Request(RequestMessage {
+                id: RequestId(10),
+                body: RequestBody::ShutDown,
             }),
             Frame::Input {
                 session: SessionId(3),

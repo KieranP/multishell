@@ -130,6 +130,9 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
 - **Highlighting offsets are UTF-8 bytes**, as GPUI's are. Ten of the 35
   grammars are built from pinned archives in `build.rs`, so a cold build needs
   the network; vendoring them is the way out if offline builds come to matter.
+- **The helper keeps Swift's wire format and words**: each line, reply,
+  refusal and exit code is the Swift app's, so hooks and scripts written for
+  it work unchanged. Docs/develop/rust-helper.md lists where it differs.
 - **Screenshots ship in every build**, as Swift's did: macOS turns on gpui's
   `test-support` for `render_to_image` (offscreen Metal, so a hidden window
   shoots; it adds proptest and three small crates), and Linux reads X11 back

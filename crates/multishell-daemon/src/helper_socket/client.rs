@@ -1,0 +1,325 @@
+//! Connects, writes, and for a request reads the answer to EOF. Blocking, and
+//! meant for the command-line helper whose whole job this is; the app never calls it.
+
+use std::io;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+use std::path::Path;
+use std::time::Duration;
+
+use super::address::{connect, new_socket, send_without_signal};
+use super::deadline::Deadline;
+use super::descriptor::set_nonblocking;
+use super::error::{SocketError, SocketFailure, SocketFailureKind, SocketNoAnswer};
+
+const READ_CHUNK: usize = 4096;
+const CONNECT_RETRY_INTERVAL: Duration = Duration::from_millis(10);
+
+/// Writes `text`. `timeout` `None` waits as long as the listener takes to read it.
+pub fn send(text: &str, socket: &Path, timeout: Option<Duration>) -> Result<(), SocketError> {
+    let (connection, deadline) = connected(socket, timeout)?;
+    write(text.as_bytes(), connection.as_fd(), socket, deadline)
+}
+
+/// Writes `text`, closes the writing half, and reads to EOF: empty where the
+/// listener closed without an answer. `timeout` `None` waits as long as it takes.
+pub fn request(
+    text: &str,
+    socket: &Path,
+    timeout: Option<Duration>,
+) -> Result<String, SocketError> {
+    let (connection, deadline) = connected(socket, timeout)?;
+    write(text.as_bytes(), connection.as_fd(), socket, deadline)?;
+    // SAFETY: shutdown takes no pointers.
+    unsafe { libc::shutdown(connection.as_raw_fd(), libc::SHUT_WR) };
+
+    let mut answer = Vec::new();
+    let mut chunk = [0u8; READ_CHUNK];
+    loop {
+        // SAFETY: read writes at most `chunk.len()` bytes into a live buffer.
+        let count = unsafe {
+            libc::read(
+                connection.as_raw_fd(),
+                chunk.as_mut_ptr().cast(),
+                chunk.len(),
+            )
+        };
+        if count > 0 {
+            answer.extend_from_slice(&chunk[..count as usize]);
+            continue;
+        }
+        if count == 0 {
+            return Ok(String::from_utf8_lossy(&answer).into_owned());
+        }
+        let error = io::Error::last_os_error();
+        match (error.kind(), deadline) {
+            (io::ErrorKind::Interrupted, _) => {}
+            (io::ErrorKind::WouldBlock, Some(deadline)) => {
+                wait(libc::POLLIN, connection.as_fd(), deadline, socket)?
+            }
+            _ => return Err(SocketFailure::from_io("read", &error, socket).into()),
+        }
+    }
+}
+
+/// Non-blocking under a deadline, so each wait is the deadline's `poll`.
+fn deadline(timeout: Option<Duration>, connection: BorrowedFd<'_>) -> Option<Deadline> {
+    let timeout = timeout?;
+    set_nonblocking(connection);
+    Some(Deadline::after(timeout))
+}
+
+fn wait(
+    events: libc::c_short,
+    connection: BorrowedFd<'_>,
+    deadline: Deadline,
+    socket: &Path,
+) -> Result<(), SocketNoAnswer> {
+    if deadline.wait_until_ready(connection, events) {
+        return Ok(());
+    }
+    Err(SocketNoAnswer {
+        path: socket.to_path_buf(),
+        timeout: deadline.timeout,
+    })
+}
+
+/// Linux turns a non-blocking connect to a full listen queue away with EAGAIN
+/// where macOS refuses it, so the deadline covers the retries.
+fn connected(
+    socket: &Path,
+    timeout: Option<Duration>,
+) -> Result<(OwnedFd, Option<Deadline>), SocketError> {
+    let connection = new_socket(socket)?;
+    let deadline = deadline(timeout, connection.as_fd());
+    loop {
+        let failure = match connect(connection.as_fd(), socket) {
+            Ok(()) => return Ok((connection, deadline)),
+            Err(failure) => failure,
+        };
+        let is_queue_full = matches!(
+            failure.kind,
+            SocketFailureKind::System {
+                errno: libc::EAGAIN,
+                ..
+            }
+        );
+        match deadline {
+            Some(deadline) if is_queue_full && !deadline.is_past() => {
+                std::thread::sleep(CONNECT_RETRY_INTERVAL);
+            }
+            Some(deadline) if is_queue_full => {
+                return Err(SocketNoAnswer {
+                    path: socket.to_path_buf(),
+                    timeout: deadline.timeout,
+                }
+                .into());
+            }
+            _ => return Err(failure.into()),
+        }
+    }
+}
+
+/// Every byte, a full buffer waited out in the deadline's `poll` or, with
+/// none, in a blocking send.
+fn write(
+    bytes: &[u8],
+    connection: BorrowedFd<'_>,
+    socket: &Path,
+    deadline: Option<Deadline>,
+) -> Result<(), SocketError> {
+    let mut written = 0;
+    while written < bytes.len() {
+        match send_without_signal(connection, &bytes[written..]) {
+            Ok(count) => written += count,
+            Err(error) => match (error.kind(), deadline) {
+                (io::ErrorKind::Interrupted, _) => {}
+                (io::ErrorKind::WouldBlock, Some(deadline)) => {
+                    wait(libc::POLLOUT, connection, deadline, socket)?
+                }
+                _ => return Err(SocketFailure::from_io("write", &error, socket).into()),
+            },
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::net::UnixListener;
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration;
+
+    use multishell_test_support::scratch::ScratchSocket;
+
+    use super::*;
+    use crate::helper_socket::SocketFailureKind;
+
+    /// Bound and listening with a backlog of one, nothing accepting until the
+    /// test does.
+    fn listening(socket: &ScratchSocket) -> UnixListener {
+        let listener = new_socket(socket.path()).unwrap();
+        crate::helper_socket::address::bind(listener.as_fd(), socket.path()).unwrap();
+        // SAFETY: listen takes no pointers.
+        assert_eq!(unsafe { libc::listen(listener.as_raw_fd(), 1) }, 0);
+        UnixListener::from(listener)
+    }
+
+    /// `call` on a thread of its own: `true` where it ran out of time within `within`.
+    fn runs_out_of_time(
+        within: Duration,
+        call: impl FnOnce() -> Result<(), SocketError> + Send + 'static,
+    ) -> bool {
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = sender.send(matches!(call(), Err(SocketError::NoAnswer(_))));
+        });
+        receiver.recv_timeout(within).unwrap_or(false)
+    }
+
+    /// Linux buffers about 200 KB on an unread Unix socket, macOS 8 KB.
+    const LARGER_THAN_ANY_SOCKET_BUFFER: usize = 4_000_000;
+
+    fn bytes_until_the_end(mut connection: impl std::io::Read) -> usize {
+        let mut bytes = Vec::new();
+        let _ = connection.read_to_end(&mut bytes);
+        bytes.len()
+    }
+
+    #[test]
+    fn a_report_to_a_listener_whose_queue_is_full_gives_up_within_its_timeout() {
+        let socket = ScratchSocket::new("srv");
+        let _listener = listening(&socket);
+        for _ in 0..3 {
+            let path = socket.path().to_path_buf();
+            thread::spawn(move || std::os::unix::net::UnixStream::connect(path));
+        }
+        thread::sleep(Duration::from_millis(200));
+        let path = socket.path().to_path_buf();
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let outcome = send("state\n", &path, Some(Duration::from_millis(300)));
+            let _ = sender.send(outcome.is_err());
+        });
+        assert_eq!(receiver.recv_timeout(Duration::from_secs(5)), Ok(true));
+    }
+
+    #[test]
+    fn a_client_with_nobody_listening_gets_an_error_not_a_hang() {
+        let socket = ScratchSocket::new("srv");
+        let failure = send("hello\n", socket.path(), None).unwrap_err();
+        let SocketError::Failure(failure) = failure else {
+            panic!("wrong error: {failure:?}");
+        };
+        assert!(matches!(
+            failure.kind,
+            SocketFailureKind::System {
+                operation: "connect",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_request_to_a_listener_that_never_reads_runs_out_of_time_while_sending() {
+        let socket = ScratchSocket::new("srv");
+        let listener = listening(&socket);
+        let request_text = format!("{}\n", "a".repeat(LARGER_THAN_ANY_SOCKET_BUFFER));
+        let length = request_text.len();
+        let path = socket.path().to_path_buf();
+
+        assert!(runs_out_of_time(Duration::from_secs(5), move || {
+            request(&request_text, &path, Some(Duration::from_millis(300))).map(drop)
+        }));
+        let (connection, _) = listener.accept().unwrap();
+        assert!(
+            bytes_until_the_end(connection) < length,
+            "it gave up mid-send"
+        );
+    }
+
+    #[test]
+    fn a_listener_that_hangs_up_mid_write_is_an_error_not_the_process_killed() {
+        let socket = ScratchSocket::new("srv");
+        let listener = listening(&socket);
+        thread::spawn(move || drop(listener.accept()));
+
+        let outcome = send(&"a".repeat(4_000_000), socket.path(), None);
+
+        assert!(
+            matches!(outcome, Err(SocketError::Failure(_))),
+            "{outcome:?}"
+        );
+    }
+
+    #[test]
+    fn an_answer_that_trickles_in_past_the_timeout_runs_out_of_time() {
+        let socket = ScratchSocket::new("srv");
+        let listener = listening(&socket);
+        thread::spawn(move || {
+            use std::io::{Read, Write};
+            let Ok((mut connection, _)) = listener.accept() else {
+                return;
+            };
+            let mut byte = [0u8];
+            while connection.read(&mut byte).unwrap_or(0) > 0 && byte[0] != b'\n' {}
+            for _ in 0..20 {
+                if connection.write_all(b"a").is_err() {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let path = socket.path().to_path_buf();
+
+        assert!(runs_out_of_time(Duration::from_secs(10), move || {
+            request("ask\n", &path, Some(Duration::from_millis(400))).map(drop)
+        }));
+    }
+
+    #[test]
+    fn a_request_the_listener_reads_in_trickles_runs_out_of_time_while_sending() {
+        let socket = ScratchSocket::new("srv");
+        let listener = listening(&socket);
+        let (total_sender, total_receiver) = mpsc::channel();
+        thread::spawn(move || {
+            use std::io::Read;
+            let Ok((mut connection, _)) = listener.accept() else {
+                return;
+            };
+            let mut chunk = [0u8; 4096];
+            let mut total = 0;
+            for _ in 0..100 {
+                match connection.read(&mut chunk) {
+                    Ok(count) if count > 0 => total += count,
+                    _ => break,
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+            let _ = total_sender.send(total);
+        });
+        let request_text = format!("{}\n", "a".repeat(LARGER_THAN_ANY_SOCKET_BUFFER));
+        let length = request_text.len();
+        let path = socket.path().to_path_buf();
+
+        assert!(runs_out_of_time(Duration::from_secs(10), move || {
+            request(&request_text, &path, Some(Duration::from_millis(400))).map(drop)
+        }));
+        let total = total_receiver
+            .recv_timeout(Duration::from_secs(15))
+            .unwrap();
+        assert!(total < length, "it gave up mid-send");
+    }
+
+    #[test]
+    fn a_send_to_a_listener_that_never_reads_runs_out_of_time() {
+        let socket = ScratchSocket::new("srv");
+        let _listener = listening(&socket);
+        let report = format!("{}\n", "a".repeat(LARGER_THAN_ANY_SOCKET_BUFFER));
+        let path = socket.path().to_path_buf();
+
+        assert!(runs_out_of_time(Duration::from_secs(5), move || {
+            send(&report, &path, Some(Duration::from_millis(300)))
+        }));
+    }
+}

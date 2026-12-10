@@ -20,7 +20,7 @@ pub(super) fn capture_window(window: &mut Window, cx: &mut App) -> Result<RgbaIm
 }
 
 /// Runs `capture` once the window is built; it draws its own frame.
-pub(super) fn when_capturable(
+pub(crate) fn when_capturable(
     window: &Window,
     cx: &mut App,
     capture: impl FnOnce(&mut Window, &mut App) + 'static,

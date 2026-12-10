@@ -5,7 +5,6 @@ use super::harness::{
     ANY_COMMAND_END, DEFAULT_INPUT, INPUT_START, Integration, OUTPUT_START, PROMPT_START, Terminal,
     ZSH, bash_output, bashes, command_end, with_features, zsh_output, zsh_tab_environment,
 };
-use crate::shell_integration::NO_HELPER;
 
 const MARKS: [&str; 3] = [PROMPT_START, INPUT_START, OUTPUT_START];
 
@@ -31,7 +30,7 @@ fn a_real_zsh_writes_the_prompt_marks_under_ghostty_and_none_elsewhere() {
 #[test]
 fn a_real_bash_writes_every_mark_under_ghostty_and_none_elsewhere_with_no_tab_or_helper() {
     for bash in bashes() {
-        let integration = Integration::with_helper(NO_HELPER);
+        let integration = Integration::with_helper("");
         integration.write_home_file(".bashrc", "PS1='> '\n");
         let output = |terminal| {
             integration.interactive_output(bash, integration.environment(terminal), DEFAULT_INPUT)

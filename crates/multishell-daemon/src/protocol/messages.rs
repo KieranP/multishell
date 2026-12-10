@@ -1,6 +1,9 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::control::{ControlReply, ControlRequest, wire_uuid};
 
 /// A session on one daemon, never reused while that daemon runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -30,8 +33,16 @@ pub struct LaunchCommand {
 /// What a new session starts with. The environment is laid over the daemon's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionLaunch {
+    /// The app's pane, which the session's hooks name in their reports as
+    /// `MULTISHELL_PANE_ID`.
+    #[serde(with = "wire_uuid")]
+    pub pane: Uuid,
     /// `None` runs `shell` with its integration.
     pub command: Option<LaunchCommand>,
+    /// Run through `shell` for its PATH, `shell` taking over with its
+    /// integration when it quits; `command` is run instead where both are set.
+    #[serde(default)]
+    pub tab_command: Option<Vec<String>>,
     /// `None` is the daemon user's login shell.
     pub shell: Option<PathBuf>,
     pub directory: PathBuf,
@@ -46,6 +57,8 @@ pub enum SessionState {
     /// A command is working. About the process, so it stays while the pane
     /// is looked at.
     Running,
+    /// Waiting for the user. About the process too, so only its source clears it.
+    Waiting,
     /// Finished since the pane was last looked at; looking clears it.
     Done,
     /// Finished badly; it survives being looked at, a glance not being acting.
@@ -69,7 +82,7 @@ pub enum SessionExit {
     Signal(i32),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RequestBody {
     OpenSession(SessionLaunch),
@@ -98,9 +111,23 @@ pub(crate) enum RequestBody {
     ClearState {
         session: SessionId,
     },
+    /// This client answers the helper's requests only a window can, as
+    /// `WindowRequest` events.
+    AnswerWindowRequests,
+    WindowReply {
+        ask: WindowAsk,
+        reply: ControlReply,
+    },
+    /// Stops serving the helper's socket, hangs up every session and removes
+    /// the integration's files; answered once they are gone.
+    ShutDown,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Pairs the app's answer with the helper's request it forwarded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct WindowAsk(pub(crate) u64);
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct RequestMessage {
     pub(crate) id: RequestId,
     pub(crate) body: RequestBody,
@@ -133,7 +160,7 @@ pub(crate) struct ReplyMessage {
 }
 
 /// Something a daemon tells the clients attached to what it concerns.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Event {
     /// The last of its output has been sent before this.
@@ -145,5 +172,11 @@ pub enum Event {
     SessionChanged {
         session: SessionId,
         summary: SessionSummary,
+    },
+    /// A helper's request only a window answers, for the client that offered
+    /// to answer them; its `WindowReply` goes back down the helper's socket.
+    WindowRequest {
+        ask: WindowAsk,
+        request: ControlRequest,
     },
 }

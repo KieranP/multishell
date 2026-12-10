@@ -14,7 +14,9 @@ endif
 build:
 	cargo build --workspace
 
+# The app hands its shells the helper Cargo builds beside it.
 run:
+	cargo build -p multishell-cli
 	cargo run -p multishell --bin Multishell
 
 test:

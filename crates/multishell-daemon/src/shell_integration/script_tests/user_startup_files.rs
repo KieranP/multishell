@@ -152,6 +152,40 @@ fn zsh_integration_follows_a_zdotdir_set_by_the_users_zprofile() {
     assert_eq!(output, format!("relocated|{relocated}"));
 }
 
+#[test]
+fn a_tabs_zsh_reads_the_zshrc_in_the_users_zdotdir_and_hands_that_zdotdir_back() {
+    if !is_installed(ZSH) {
+        return;
+    }
+    let integration = Integration::new();
+    let own = scratch_dir("user-zdotdir");
+    std::fs::write(
+        own.path().join(".zshrc"),
+        "export MULTISHELL_USER_RC_LOADED=yes\n",
+    )
+    .unwrap();
+    let mut environment = in_pane(integration.environment(Terminal::NotGhostty), "user-rc");
+    environment.insert(
+        USER_ZDOTDIR_VARIABLE.to_owned(),
+        own.path().display().to_string(),
+    );
+    let output = integration.shell_output(
+        ZSH,
+        &[
+            "-i",
+            "-c",
+            "printf 'loaded=%s zdotdir=%s' \"$MULTISHELL_USER_RC_LOADED\" \"$ZDOTDIR\"",
+        ],
+        environment,
+        "",
+        Stderr::Discarded,
+    );
+    assert_eq!(
+        output,
+        format!("loaded=yes zdotdir={}", own.path().display())
+    );
+}
+
 fn zsh_history_file(integration: &Integration, user_zdotdir: Option<&Path>) -> String {
     let mut environment = integration.environment(Terminal::NotGhostty);
     if let Some(user_zdotdir) = user_zdotdir {

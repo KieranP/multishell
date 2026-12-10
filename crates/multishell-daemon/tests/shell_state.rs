@@ -6,8 +6,8 @@ use std::process::Command;
 use std::time::Duration;
 
 use multishell_daemon::{
-    Attachment, Client, SessionId, SessionLaunch, SessionState, SessionSummary, SessionUpdate,
-    TerminalSize, connect_in_process,
+    Attachment, Client, DaemonSetup, SessionId, SessionLaunch, SessionState, SessionSummary,
+    SessionUpdate, TerminalSize, connect_in_process,
 };
 use multishell_test_support::scratch::{physical_path, scratch_dir};
 use multishell_test_support::shells;
@@ -32,7 +32,9 @@ struct ShellSession {
 fn launch(shell: &Path, home: &Path) -> SessionLaunch {
     let home_text = home.display().to_string();
     SessionLaunch {
+        pane: uuid::Uuid::new_v4(),
         command: None,
+        tab_command: None,
         shell: Some(shell.to_owned()),
         directory: home.to_owned(),
         size: TerminalSize {
@@ -62,7 +64,7 @@ fn launch(shell: &Path, home: &Path) -> SessionLaunch {
 impl ShellSession {
     async fn start(shell: &Path) -> ShellSession {
         let home = scratch_dir("shell-state");
-        let client = connect_in_process().await.unwrap();
+        let client = connect_in_process(DaemonSetup::default()).await.unwrap();
         let session = client
             .open_session(launch(shell, home.path()))
             .await

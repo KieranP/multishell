@@ -10,4 +10,4 @@ mod tab_title;
 mod worktree_tabs;
 
 pub(crate) use strip_layout::TabStripWidths;
-pub(crate) use tab_area::{KEY_CONTEXT, TabArea, shortcuts};
+pub(crate) use tab_area::{KEY_CONTEXT, PanePlace, TabArea, shortcuts};

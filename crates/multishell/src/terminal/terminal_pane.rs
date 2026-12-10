@@ -6,7 +6,7 @@ mod pane_element;
 use std::path::PathBuf;
 
 use gpui::{
-    App, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, Font, IntoElement,
+    App, Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, Font, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render,
     ScrollDelta, ScrollEvent, Subscription, Window, div, prelude::*,
 };
@@ -15,6 +15,7 @@ use libghostty_vt::terminal::ScrollViewport;
 use multishell_daemon::{
     Client, ClientError, SessionId, SessionLaunch, SessionSummary, SessionUpdate, TerminalSize,
 };
+use uuid::Uuid;
 
 use super::LoadedSettings;
 use super::config::{KeybindAction, TerminalSettings};
@@ -27,6 +28,7 @@ use super::wheel_scroll::{WheelDelta, WheelScroll};
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::hosts::Hosts;
+use crate::theme::Theme;
 
 const KEY_CONTEXT: &str = "Terminal";
 const SHELL_FEATURES_VARIABLE: &str = "GHOSTTY_SHELL_FEATURES";
@@ -40,7 +42,11 @@ pub(crate) enum TerminalPaneEvent {
 
 pub(crate) struct TerminalPane {
     client: Option<Client>,
+    /// What the helper and the session's hooks name the pane by.
+    id: Uuid,
     directory: PathBuf,
+    /// Run through the shell before it takes over, as `tabs open -- COMMAND` asks.
+    command: Option<Vec<String>>,
     session: Option<SessionId>,
     screen: Option<Screen>,
     settings: TerminalSettings,
@@ -60,7 +66,8 @@ pub(crate) struct TerminalPane {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct PaneLayout {
-    origin: Point<Pixels>,
+    /// The pane in the window, in points.
+    bounds: Bounds<Pixels>,
     insets: GridInsets,
     cell: CellMetrics,
 }
@@ -70,7 +77,13 @@ impl EventEmitter<TerminalPaneEvent> for TerminalPane {}
 impl TerminalPane {
     /// The session opens at the first layout, so the shell starts at the
     /// pane's real size rather than redrawing its prompt on a resize.
-    pub(crate) fn new(directory: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(
+        id: Uuid,
+        directory: PathBuf,
+        command: Option<Vec<String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let settings = cx.global::<LoadedSettings>().0.clone();
         let colors = TerminalColors::new(cx.global::<Appearance>().theme, &settings);
         let font = terminal_font(
@@ -87,7 +100,9 @@ impl TerminalPane {
         ];
         Self {
             client: Hosts::local(cx),
+            id,
             directory,
+            command,
             session: None,
             screen: None,
             settings,
@@ -102,6 +117,26 @@ impl TerminalPane {
             is_seen: false,
             _seen_changes: seen_changes,
         }
+    }
+
+    pub(crate) fn id(&self) -> Uuid {
+        self.id
+    }
+
+    /// Where it was last laid out in the window; `None` before it has drawn.
+    pub(crate) fn drawn_bounds(&self) -> Option<Bounds<Pixels>> {
+        self.layout.map(|layout| layout.bounds)
+    }
+
+    /// Recolours the screen, its text and what the program drew alike.
+    pub(crate) fn set_theme(&mut self, theme: &Theme, cx: &mut Context<Self>) {
+        self.colors = TerminalColors::new(theme, &self.settings);
+        if let Some(screen) = &mut self.screen
+            && let Err(error) = screen.set_colors(&self.colors)
+        {
+            log_error("recolouring a terminal", &error);
+        }
+        cx.notify();
     }
 
     /// What the shell last said of its title, directory and state.
@@ -145,7 +180,9 @@ impl TerminalPane {
             .shell_integration_features
             .environment_value(self.settings.cursor_blinks.unwrap_or(true));
         let launch = SessionLaunch {
+            pane: self.id,
             command: None,
+            tab_command: self.command.clone(),
             shell: None,
             directory: self.directory.clone(),
             size,
@@ -337,8 +374,8 @@ impl TerminalPane {
     fn grid_point(&self, position: Point<Pixels>) -> Option<super::screen::GridPoint> {
         let layout = self.layout?;
         let size = self.screen.as_ref()?.size();
-        let x = f32::from(position.x - layout.origin.x);
-        let y = f32::from(position.y - layout.origin.y);
+        let x = f32::from(position.x - layout.bounds.origin.x);
+        let y = f32::from(position.y - layout.bounds.origin.y);
         Some(cell_at(x, y, layout.insets, layout.cell, size))
     }
 

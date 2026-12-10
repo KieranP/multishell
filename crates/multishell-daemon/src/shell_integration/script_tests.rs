@@ -9,5 +9,8 @@ mod generated_files;
 mod harness;
 mod leading_path;
 mod prompt_marks;
+mod session_reports_bash;
+mod session_reports_fish;
+mod session_reports_zsh;
 mod title;
 mod user_startup_files;

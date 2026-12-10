@@ -1,0 +1,29 @@
+[package]
+name = "multishell-cli"
+version = "0.1.0"
+description = "The multishell command: drives its own build's app and reports a pane's state for hooks and shells."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+# Not `multishell`: macOS's default file system folds case, and the app's
+# `Multishell` shares the target folder. Packaging installs it as `multishell`.
+[[bin]]
+name = "multishell-cli"
+path = "src/main.rs"
+
+[dependencies]
+base64.workspace = true
+libc.workspace = true
+multishell-daemon = { path = "../multishell-daemon" }
+serde_json.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+multishell-test-support = { path = "../multishell-test-support" }
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

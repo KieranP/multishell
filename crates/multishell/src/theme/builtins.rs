@@ -46,6 +46,12 @@ pub(crate) fn default_theme() -> &'static Theme {
     base(true)
 }
 
+/// The built-in whose id the state file and `config global set themeID` name.
+pub(crate) fn builtin_theme(id: &str) -> Option<&'static Theme> {
+    let index = FILES.iter().position(|(file_id, _)| *file_id == id)?;
+    Some(&BUILTINS[index])
+}
+
 /// Multishell Dark or Light: every key set, so each is what a user theme of
 /// its `is_dark` falls back on.
 pub(super) fn base(is_dark: bool) -> &'static Theme {
@@ -56,6 +62,16 @@ pub(super) fn base(is_dark: bool) -> &'static Theme {
 mod tests {
     use super::super::{InterfaceSection, Rgb, TerminalColorKey};
     use super::*;
+
+    #[test]
+    fn a_built_in_is_found_by_its_id_and_another_id_finds_none() {
+        assert!(std::ptr::eq(
+            builtin_theme("multishell.light").unwrap(),
+            base(false)
+        ));
+        assert!(builtin_theme("nord").is_some());
+        assert!(builtin_theme("no-such-theme").is_none());
+    }
 
     #[test]
     fn each_built_in_theme_sets_every_key_every_section_takes() {

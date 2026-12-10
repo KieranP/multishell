@@ -1,0 +1,283 @@
+//! The helper's help: the overview, and each command's forms and details.
+
+mod command_help;
+mod help_group;
+mod text_style;
+mod texts;
+
+use crate::commands::{CONFIG, DEBUG, INFO, QUIT, TABS, WINDOW};
+use crate::relay::RELAY;
+use crate::reports::{COMMAND_FINISHED, COMMAND_STARTED, STATE};
+pub(crate) use command_help::CommandHelp;
+use help_group::{HelpEntry, HelpGroup};
+pub(crate) use text_style::TextStyle;
+
+pub(crate) const HELP_COMMANDS: [&str; 3] = ["help", "--help", "-h"];
+pub(crate) const VERSION_TOPIC: &str = "--version";
+/// What a usage error about the version names its topic, as Swift's did.
+pub(crate) const VERSION_WORD: &str = "version";
+
+/// The commands each usage text covers, its help titled by them all.
+const TOPIC_TEXTS: [(&[&str], &str); 8] = [
+    (&[VERSION_TOPIC], texts::VERSION),
+    (&[STATE], texts::STATE),
+    (
+        &[COMMAND_STARTED, COMMAND_FINISHED, RELAY],
+        texts::SHELL_REPORTS,
+    ),
+    (&[INFO, QUIT], texts::APP),
+    (&[CONFIG], texts::CONFIG),
+    (&[DEBUG], texts::DEBUG),
+    (&[TABS], texts::TABS),
+    (&[WINDOW], texts::WINDOW),
+];
+
+const OVERVIEW_GROUPS: [HelpGroup; 4] = [
+    HelpGroup {
+        title: "App",
+        entries: &[
+            HelpEntry {
+                name: QUIT,
+                summary: "Quit without the confirmation",
+            },
+            HelpEntry {
+                name: INFO,
+                summary: "Pid, files, windows, anything up on screen",
+            },
+            HelpEntry {
+                name: CONFIG,
+                summary: "Change a global setting",
+            },
+            HelpEntry {
+                name: VERSION_TOPIC,
+                summary: "The protocol versions this helper speaks",
+            },
+        ],
+    },
+    HelpGroup {
+        title: "Tabs and panes",
+        entries: &[HelpEntry {
+            name: TABS,
+            summary: "Open and show",
+        }],
+    },
+    HelpGroup {
+        title: "Interface",
+        entries: &[
+            HelpEntry {
+                name: WINDOW,
+                summary: "The window's size",
+            },
+            HelpEntry {
+                name: DEBUG,
+                summary: "Screenshots",
+            },
+        ],
+    },
+    HelpGroup {
+        title: "Hooks and shell integration",
+        entries: &[
+            HelpEntry {
+                name: STATE,
+                summary: "Report a pane's state, as a hook does",
+            },
+            HelpEntry {
+                name: COMMAND_STARTED,
+                summary: "Report a shell command starting",
+            },
+            HelpEntry {
+                name: COMMAND_FINISHED,
+                summary: "Report it finishing",
+            },
+            HelpEntry {
+                name: RELAY,
+                summary: "Report bash's commands from one process",
+            },
+        ],
+    },
+];
+
+const OVERVIEW_USAGE: HelpGroup = HelpGroup {
+    title: "Usage",
+    entries: &[
+        HelpEntry {
+            name: "multishell <command> <subcommand> [arguments]",
+            summary: "",
+        },
+        HelpEntry {
+            name: "multishell help <command>",
+            summary: "A command's arguments",
+        },
+    ],
+};
+
+const OVERVIEW_EXAMPLES: [&str; 3] = [
+    "multishell tabs open WORKTREE_ID -- npm run dev",
+    "multishell window size 1280 800",
+    "multishell debug screenshot window.png",
+];
+
+const OVERVIEW_NOTES: &str = "\
+Worktree ids look like w-8b1e04aa; tabs and panes have UUIDs, which tabs
+open prints. Output is JSON. A debug build's helper drives the debug app, a
+release build's the release app.";
+
+/// One command's usage text, or `None` for a word that is not a command.
+pub(crate) fn usage_of(topic: &str) -> Option<&'static str> {
+    let topic = if topic == VERSION_WORD {
+        VERSION_TOPIC
+    } else {
+        topic
+    };
+    TOPIC_TEXTS
+        .into_iter()
+        .find(|(words, _)| words.contains(&topic))
+        .map(|(_, text)| text)
+}
+
+/// The overview where no topic or `help` is asked for; `None` for a word
+/// that is no command.
+pub(crate) fn help_on(topic: Option<&str>, style: TextStyle) -> Option<String> {
+    let Some(topic) = topic.filter(|topic| !HELP_COMMANDS.contains(topic)) else {
+        return Some(overview(style));
+    };
+    let text = usage_of(topic)?;
+    let mut covered: Vec<&str> = TOPIC_TEXTS
+        .into_iter()
+        .filter(|(_, it)| *it == text)
+        .flat_map(|(words, _)| words.iter().copied())
+        .collect();
+    covered.sort_by_key(|command| first_form(command, text));
+    // A text covering several commands has no one summary.
+    let summary = match covered.as_slice() {
+        [only] => OVERVIEW_GROUPS
+            .iter()
+            .flat_map(|group| group.entries)
+            .find(|entry| entry.name == *only)
+            .map(|entry| entry.summary),
+        _ => None,
+    };
+    let title = format!("multishell {}", covered.join(", "));
+    Some(CommandHelp::new(text).rendered(&title, summary, style))
+}
+
+/// Where `command`'s first form starts, so a shared text's title follows its order.
+fn first_form(command: &str, text: &str) -> usize {
+    text.find(&format!("usage: multishell {command}"))
+        .unwrap_or(text.len())
+}
+
+pub(crate) fn overview(style: TextStyle) -> String {
+    let mut sections = vec![
+        style.bold("multishell") + ": drive the Multishell app from a shell or an agent",
+        OVERVIEW_USAGE.rendered(style),
+    ];
+    sections.extend(OVERVIEW_GROUPS.iter().map(|group| group.rendered(style)));
+    let mut examples = vec![style.bold("Examples")];
+    examples.extend(
+        OVERVIEW_EXAMPLES
+            .iter()
+            .map(|example| format!("  {example}")),
+    );
+    sections.push(examples.join("\n"));
+    sections.push(OVERVIEW_NOTES.to_owned());
+    sections.join("\n\n") + "\n"
+}
+
+/// Every word `multishell help` takes after it.
+#[cfg(test)]
+fn every_topic() -> Vec<&'static str> {
+    TOPIC_TEXTS
+        .into_iter()
+        .flat_map(|(words, _)| words.iter().copied())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_overview_lists_every_command_and_each_has_help() {
+        let listed: Vec<&str> = OVERVIEW_GROUPS
+            .iter()
+            .flat_map(|group| group.entries)
+            .map(|entry| entry.name)
+            .collect();
+        for topic in every_topic() {
+            assert!(listed.contains(&topic), "{topic} is not in the overview");
+        }
+        for name in listed {
+            assert!(
+                help_on(Some(name), TextStyle::plain()).is_some(),
+                "{name} has no help"
+            );
+        }
+    }
+
+    #[test]
+    fn a_commands_synopsis_holds_every_form_and_each_form_group_is_explained() {
+        for topic in every_topic() {
+            let text = usage_of(topic).unwrap();
+            let help = CommandHelp::new(text);
+            let forms = text
+                .lines()
+                .filter(|line| line.starts_with("usage: "))
+                .count();
+            let unmarked: Vec<&str> = text
+                .lines()
+                .filter(|line| {
+                    !line.starts_with("usage: ") && line.trim_start().starts_with("multishell ")
+                })
+                .collect();
+            let listed = help
+                .synopsis()
+                .iter()
+                .filter(|line| line.starts_with("  multishell "))
+                .count();
+
+            assert_eq!(listed, forms, "{topic}");
+            assert!(
+                unmarked.is_empty(),
+                "{topic} has a form without its usage: {unmarked:?}"
+            );
+            assert!(
+                help.blocks.iter().all(|block| !block.prose.is_empty()),
+                "{topic} has a form unexplained"
+            );
+        }
+    }
+
+    #[test]
+    fn every_form_continues_under_its_first_argument() {
+        for topic in every_topic() {
+            let help = CommandHelp::new(usage_of(topic).unwrap());
+            for form in help.blocks.iter().flat_map(|block| &block.forms) {
+                let Some(continuation) = form.get(1) else {
+                    continue;
+                };
+                let first_argument: usize = form[0]
+                    .split(' ')
+                    .take_while(|word| {
+                        word.chars()
+                            .all(|it| it.is_lowercase() || it == '-' || it == '|')
+                    })
+                    .map(|word| word.chars().count() + 1)
+                    .sum();
+                let indent = continuation.len() - continuation.trim_start().len();
+                assert_eq!(indent, first_argument, "{}", form[0]);
+            }
+        }
+    }
+
+    #[test]
+    fn no_line_of_any_help_runs_past_eighty_columns() {
+        let topics = std::iter::once(None).chain(every_topic().into_iter().map(Some));
+        for topic in topics {
+            let help = help_on(topic, TextStyle::plain()).unwrap();
+            for line in help.lines() {
+                assert!(line.chars().count() <= 80, "{topic:?}: {line}");
+            }
+        }
+    }
+}

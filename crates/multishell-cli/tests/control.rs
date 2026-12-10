@@ -1,0 +1,330 @@
+//! The built `multishell` asking a stand-in app: what each command line asks,
+//! and what it says of a refusal or of no answer.
+
+mod support;
+
+use multishell_daemon::control::{ControlRefusal, ControlReply, ControlRequest, NewTabOrder};
+use support::{Listener, run};
+use uuid::Uuid;
+
+const CONTROL_SOCKET: &str = "MULTISHELL_CONTROL_SOCKET";
+
+fn asked(line: &[&str], reply: ControlReply) -> (support::Run, Vec<ControlRequest>) {
+    let app = Listener::new(Some(reply));
+    let socket = app.path_text();
+    let output = run(line, &[(CONTROL_SOCKET, &socket)]);
+    let requests = app
+        .lines_up_to_a_barrier()
+        .iter()
+        .map(|line| ControlRequest::parse(line).expect("a request"))
+        .collect();
+    (output, requests)
+}
+
+#[test]
+fn each_command_asks_for_what_its_words_say() {
+    let id = Uuid::new_v4();
+    let id_text = id.to_string();
+    let lines: [(&[&str], ControlRequest); 5] = [
+        (&["info"], ControlRequest::Info {}),
+        (
+            &["config", "global", "set", "themeID", "multishell.light"],
+            ControlRequest::WriteGlobalSetting {
+                key: "themeID".to_owned(),
+                value: "multishell.light".to_owned(),
+            },
+        ),
+        (
+            &["window", "size", "1280", "800"],
+            ControlRequest::ResizeWindow {
+                width: 1280.0,
+                height: 800.0,
+            },
+        ),
+        (
+            &[
+                "tabs",
+                "open",
+                "w-89abcdef",
+                "--agent",
+                "claude",
+                "--prompt",
+                "Fix it",
+            ],
+            ControlRequest::NewTab {
+                order: NewTabOrder {
+                    worktree_id: "w-89abcdef".to_owned(),
+                    agent_id: Some("claude".to_owned()),
+                    task: Some("Fix it".to_owned()),
+                    command: None,
+                },
+            },
+        ),
+        (
+            &["tabs", "select", &id_text],
+            ControlRequest::SelectTab { id },
+        ),
+    ];
+    for (line, request) in lines {
+        let (output, requests) = asked(line, ControlReply::done());
+        assert!(output.succeeded(), "{line:?}: {}", output.standard_error);
+        assert_eq!(requests, [request], "{line:?}");
+    }
+}
+
+#[test]
+fn a_tab_command_sends_its_worktree_and_command_and_prints_the_answer() {
+    let (output, requests) = asked(
+        &["tabs", "open", "w-0123abcd", "--", "npm", "run", "--watch"],
+        ControlReply::output("{\"tab\":\"T\"}".to_owned()),
+    );
+
+    assert!(output.succeeded(), "{}", output.standard_error);
+    assert_eq!(output.standard_output, "{\"tab\":\"T\"}\n");
+    let [ControlRequest::NewTab { order }] = requests.as_slice() else {
+        panic!("{requests:?}");
+    };
+    assert_eq!(order.worktree_id, "w-0123abcd");
+    assert_eq!(
+        order.command.as_deref(),
+        Some(&["npm".to_owned(), "run".to_owned(), "--watch".to_owned()][..])
+    );
+    assert_eq!(order.agent_id, None);
+}
+
+#[test]
+fn a_refusal_is_said_in_words_and_exits_one() {
+    let id = Uuid::new_v4();
+    let (output, _) = asked(
+        &["tabs", "select", &id.to_string()],
+        ControlReply::refused(ControlRefusal::NoTab { id }),
+    );
+
+    assert_eq!(output.status, 1);
+    assert!(
+        output
+            .standard_error
+            .contains("`multishell tabs list` names them"),
+        "{}",
+        output.standard_error
+    );
+}
+
+#[test]
+fn a_request_too_long_for_the_app_is_said_so_and_not_sent() {
+    let text = "a".repeat(64 * 1024 + 1);
+    let (output, requests) = asked(
+        &["tabs", "open", "w-0123abcd", "--", &text],
+        ControlReply::done(),
+    );
+
+    assert_eq!(output.status, 1);
+    assert!(
+        output.standard_error.contains("too long"),
+        "{}",
+        output.standard_error
+    );
+    assert!(requests.is_empty());
+}
+
+#[test]
+fn an_app_that_answers_nothing_is_taken_for_an_older_one() {
+    let app = Listener::new(None);
+    let socket = app.path_text();
+
+    let output = run(&["info"], &[(CONTROL_SOCKET, &socket)]);
+
+    assert_eq!(output.status, 1);
+    assert!(
+        output.standard_error.contains("older than this helper"),
+        "{}",
+        output.standard_error
+    );
+}
+
+#[test]
+fn a_path_or_a_name_where_an_id_goes_is_a_usage_error() {
+    for line in [&["tabs", "open", "main"][..], &["tabs", "select", "main"]] {
+        let output = run(line, &[]);
+        assert_eq!(output.status, 2, "{line:?}");
+        assert!(output.standard_error.contains("not a"), "{line:?}");
+    }
+}
+
+#[test]
+fn no_app_listening_exits_one_saying_so() {
+    let output = run(&["info"], &[]);
+
+    assert_eq!(output.status, 1);
+    assert!(
+        output.standard_error.contains("could not reach Multishell"),
+        "{}",
+        output.standard_error
+    );
+}
+
+#[test]
+fn a_control_command_goes_to_its_own_builds_socket_not_the_panes() {
+    let pane_app = Listener::new(Some(ControlReply::done()));
+    let socket = pane_app.path_text();
+
+    let output = run(&["info"], &[("MULTISHELL_SOCKET", &socket)]);
+
+    assert_eq!(output.status, 1);
+    assert!(pane_app.lines_up_to_a_barrier().is_empty());
+}
+
+#[test]
+fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
+    let tab = Uuid::new_v4().to_string();
+    let lines: [&[&str]; 16] = [
+        &["tabs", "open", "--"],
+        &["tabs", "open", "w-89abcdef", "--"],
+        &["tabs", "open", "--agent", "claude", "--", "make"],
+        &["tabs", "frobnicate"],
+        &["tabs", "select"],
+        &["tabs", "select", &tab, "--force"],
+        &["config", "global", "set", "themeID"],
+        &["config", "elsewhere", "list"],
+        &["window", "size", "1280"],
+        &["window", "full-screen", "maybe"],
+        &["info", "extra"],
+        &["quit", "--now"],
+        &["debug", "screenshot", "a.png", "b.png"],
+        &["debug", "screenshot", "--pane", "not-an-id"],
+        &["debug", "screenshot", "--settings"],
+        &["debug", "tools", "maybe"],
+    ];
+    for line in lines {
+        let (output, requests) = asked(line, ControlReply::done());
+        assert_eq!(output.status, 2, "{line:?}: {}", output.standard_error);
+        assert!(requests.is_empty(), "{line:?}");
+    }
+}
+
+#[test]
+fn a_window_size_that_is_no_number_of_points_is_a_usage_error() {
+    for size in [["inf", "600"], ["900", "0"], ["1e300", "600"]] {
+        let line = ["window", "size", size[0], size[1]];
+        assert_eq!(run(&line, &[]).status, 2, "{size:?}");
+    }
+}
+
+#[test]
+fn quitting_an_app_that_has_gone_succeeds_and_a_refusal_is_said() {
+    assert!(run(&["quit"], &[]).succeeded());
+
+    let (refused, requests) = asked(
+        &["quit"],
+        ControlReply::refused(ControlRefusal::AgentWorking {}),
+    );
+
+    assert_eq!(refused.status, 1);
+    assert!(
+        refused.standard_error.contains("--force goes ahead anyway"),
+        "{}",
+        refused.standard_error
+    );
+    assert_eq!(requests, [ControlRequest::Quit { force: false }]);
+}
+
+#[test]
+fn a_screenshot_is_written_where_the_command_says_not_by_the_app() {
+    let folder = tempfile::tempdir_in("/tmp").unwrap();
+    let file = folder.path().join("snap.png");
+    let pane = Uuid::new_v4();
+
+    let (output, requests) = asked(
+        &[
+            "debug",
+            "screenshot",
+            &file.display().to_string(),
+            "--pane",
+            &pane.to_string(),
+        ],
+        ControlReply::output("AQID".to_owned()),
+    );
+
+    assert!(output.succeeded(), "{}", output.standard_error);
+    assert_eq!(std::fs::read(&file).unwrap(), [1, 2, 3]);
+    let printed: serde_json::Value = serde_json::from_str(&output.standard_output).unwrap();
+    assert_eq!(
+        printed,
+        serde_json::json!({ "path": file.display().to_string() })
+    );
+    assert_eq!(requests, [ControlRequest::Screenshot { pane: Some(pane) }]);
+}
+
+#[test]
+fn a_screenshot_with_no_file_is_a_new_one_under_tmp_whose_path_is_printed() {
+    let (output, _) = asked(
+        &["debug", "screenshot"],
+        ControlReply::output("AQID".to_owned()),
+    );
+
+    let printed: serde_json::Value = serde_json::from_str(&output.standard_output).unwrap();
+    let path = printed["path"].as_str().unwrap_or_default().to_owned();
+    let written = std::fs::read(&path);
+    let _ = std::fs::remove_file(&path);
+    assert!(output.succeeded(), "{}", output.standard_error);
+    assert!(
+        path.starts_with("/tmp/multishell-screenshot-") && path.ends_with(".png"),
+        "{path}"
+    );
+    assert_eq!(written.unwrap(), [1, 2, 3]);
+}
+
+#[test]
+fn an_answer_with_no_image_writes_no_file() {
+    let folder = tempfile::tempdir_in("/tmp").unwrap();
+    let file = folder.path().join("snap.png");
+
+    let (output, _) = asked(
+        &["debug", "screenshot", &file.display().to_string()],
+        ControlReply::done(),
+    );
+
+    assert_eq!(output.status, 1);
+    assert!(!file.exists());
+}
+
+#[test]
+fn each_command_a_refusal_points_to_is_one_the_helper_parses_or_says_is_not_in_this_build_yet() {
+    let pane = Uuid::new_v4();
+    let refusals = [
+        ControlRefusal::NoPane { id: pane },
+        ControlRefusal::NoSetting {
+            key: "x".to_owned(),
+        },
+        ControlRefusal::NoTab { id: pane },
+        ControlRefusal::NoWorktree {
+            id: "w-00000000".to_owned(),
+        },
+        ControlRefusal::WindowInFullScreen {},
+    ];
+    let placeholder = |word: &str| match word {
+        "PROJECT_ID" => "p-0123abcd".to_owned(),
+        other => other.to_owned(),
+    };
+    for refusal in refusals {
+        let (said, _) = asked(&["info"], ControlReply::refused(refusal.clone()));
+        let pointed: Vec<&str> = said.standard_error.split('`').skip(1).step_by(2).collect();
+        assert!(!pointed.is_empty(), "{refusal:?} names no command");
+
+        for command in pointed {
+            let words: Vec<String> = command.split(' ').map(placeholder).collect();
+            assert_eq!(words[0], "multishell", "{command}");
+            let arguments: Vec<&str> = words[1..].iter().map(String::as_str).collect();
+            let (output, _) = asked(&arguments, ControlReply::output("{}".to_owned()));
+
+            assert!(
+                output.succeeded()
+                    || output
+                        .standard_error
+                        .contains("is not in this build of Multishell yet"),
+                "{command}: {}",
+                output.standard_error
+            );
+        }
+    }
+}

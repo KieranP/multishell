@@ -1,0 +1,96 @@
+# The helper and its socket
+
+The `multishell` command speaks the Swift app's socket protocol byte for byte,
+so shell integration, agent hooks and the user's own scripts keep working
+against the Rust app. The Swift app on `main` is the reference for every line
+and exit code; where this build differs, this file says so.
+
+## Where things are
+
+- `crates/multishell-cli`: the binary. Argument parsing, help, refusal wording
+  and the reports the shell integration and hooks send.
+- `crates/multishell-daemon/src/helper_socket/`: the socket client and server,
+  newline-framed JSON lines of at most 64 KB, and the socket's lock file.
+- `crates/multishell-daemon/src/control/`: the wire types, `ControlRequest`,
+  `ControlReply`, `ControlRefusal` and `SessionStateReport`, encoded as Swift's
+  `JSONEncoder` did (sorted keys, `_0` for an unlabelled value, upper-case
+  UUIDs).
+- `crates/multishell/src/window_requests.rs`: the app's answers.
+
+The helper links the daemon crate for these types, never GPUI, and builds to
+about 3 MB.
+
+## The binary's name
+
+Cargo builds the helper as `multishell-cli`. macOS's default file system folds
+case, so a `multishell` beside the app's `Multishell` in one target folder is
+the same file, and whichever links last replaces the other. The shell
+integration calls the helper by the path the daemon gives it, so the name does
+not reach a user until packaging (step 19) installs it as `multishell`.
+
+## Who answers what
+
+- **The daemon** reads each line. A session report (`state`, `command-started`,
+  `command-finished`, or a line `relay` reads from a bash shell) goes to the
+  session whose pane id it names and changes its state; a report for no
+  session changes nothing. Reports get no answer, as in Swift.
+- **The app** answers a request: the daemon forwards it over the protocol to the
+  client that last asked for window requests, and writes the reply back to the
+  helper. With no app connected the helper gets `noWindow`.
+
+The requests in this build are `info`, `quit`, `window size`, `debug screenshot`
+(window or one pane), `tabs open`, `tabs select` and `config global set`. Any
+other command or subcommand the Swift helper knew, and `help environment`,
+exits 2 with "X is not in this build of Multishell yet", a usage error, so a
+script sees the same code as for a typo. A refusal's hint keeps Swift's words
+even where it names such a command (`multishell tabs list`), since each lands
+with a later step.
+
+## Differences from Swift, and why
+
+- **`tabs open` takes this machine's home as its one worktree.** There are no
+  projects until step 5, so `w-` plus the home folder's hash is the only id the
+  app answers to. An agent option is refused with `noAgent`, worded "this build
+  starts none yet".
+- **`config global set` takes only `themeID`, naming a built-in theme**, for
+  this run: settings are not saved until step 5. Any other key is
+  `noSetting`.
+- **`info` lists one window**, `main`, and never says it is minimized: GPUI has
+  no query for that, so `window size` cannot refuse `windowMinimized`.
+  `presented` is empty and `areDebugToolsEnabled` false until those land.
+- **`state`'s worker and turn options** (`--subagent` and its kin, `--new-turn`,
+  `--resumes`, `--out`) are read and dropped, so a hook passing them still
+  reports; workers arrive at step 10.
+- **The unreachable message** leaves out "`multishell open` starts it", since
+  `open` is not in this build.
+- **`relay` checks for its shell once a second** while the pipe is quiet, with
+  `poll` and `kill(pid, 0)`. Swift woke on the exit itself through kqueue; one
+  path for macOS and Linux costs a second's lag, and only after the shell ends.
+- **No ancestry walk for `--pid`.** Swift fell back to the first ancestor that
+  was an agent; with no agents, the shell's own pid is sent as given.
+
+## The socket's place
+
+`StatePaths` in the daemon: `~/Library/Application Support/Multishell` on macOS,
+`$XDG_DATA_HOME/multishell` (else `~/.local/share/multishell`) on Linux. A
+release's socket is `multishell.sock`. A debug build's files carry a variant,
+from `MULTISHELL_VARIANT` at compile time or else `debug`, so a debug build
+never answers on the installed app's socket. `MULTISHELL_CONTROL_SOCKET`
+overrides the path in a debug helper only.
+
+## Shutting down
+
+The app's quit handler asks the daemon to shut down: it stops the socket server,
+removing the socket file, then closes every session and removes the shell
+integration's temporary folder. A quit through `multishell quit` is answered
+before the app quits, so the helper sees its reply, then polls until the socket
+is gone.
+
+## Driving the app from a script
+
+`MULTISHELL_SCREENSHOT=FILE` saves one shot of the first frame and quits, at
+the size `MULTISHELL_WINDOW_SIZE` (`1280x800`, in points) asks for.
+
+`MULTISHELL_UNATTENDED=1` opens the window without taking focus, as a screenshot
+run does, for a script that drives it through the helper. Give the app a scratch
+`HOME` and `TMPDIR`, and `HISTFILE=` for its shells.

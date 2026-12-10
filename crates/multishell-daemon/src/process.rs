@@ -31,6 +31,8 @@ pub(crate) struct Launch<'a> {
     pub(crate) directory: &'a Path,
     /// Laid over the daemon's own environment, adding or replacing.
     pub(crate) environment: &'a [(String, String)],
+    /// Names taken out of the daemon's own environment, unless `environment` sets them.
+    pub(crate) removed: &'a [&'a str],
 }
 
 /// The user's login shell: `$SHELL` where it names one, else the platform's.
@@ -48,7 +50,7 @@ pub(crate) fn spawn_in_pty(launch: &Launch<'_>, replica_path: &CStr) -> io::Resu
     for argument in launch.arguments {
         argument_strings.push(c_string(OsStr::new(argument))?);
     }
-    let environment_strings = environment(launch.environment)?;
+    let environment_strings = environment(launch.environment, launch.removed)?;
     let arguments = null_terminated(&argument_strings);
     let environment = null_terminated(&environment_strings);
     let directory = c_string(launch.directory.as_os_str())?;
@@ -158,8 +160,11 @@ fn null_terminated(strings: &[CString]) -> Vec<*mut libc::c_char> {
 }
 
 /// A key overridden twice takes its last value.
-fn environment(overrides: &[(String, String)]) -> io::Result<Vec<CString>> {
-    let overridden = |key: &OsStr| overrides.iter().any(|(name, _)| OsStr::new(name) == key);
+fn environment(overrides: &[(String, String)], removed: &[&str]) -> io::Result<Vec<CString>> {
+    let overridden = |key: &OsStr| {
+        overrides.iter().any(|(name, _)| OsStr::new(name) == key)
+            || removed.iter().any(|name| OsStr::new(name) == key)
+    };
     let last_overrides = overrides
         .iter()
         .enumerate()
@@ -276,16 +281,29 @@ mod tests {
 
     #[test]
     fn a_variable_overridden_twice_takes_its_last_value() {
-        let built = environment(&[
-            ("MULTISHELL_PROBE".to_owned(), "first".to_owned()),
-            ("MULTISHELL_PROBE".to_owned(), "last".to_owned()),
-        ])
+        let built = environment(
+            &[
+                ("MULTISHELL_PROBE".to_owned(), "first".to_owned()),
+                ("MULTISHELL_PROBE".to_owned(), "last".to_owned()),
+            ],
+            &[],
+        )
         .unwrap();
         let probes: Vec<_> = built
             .iter()
             .filter(|entry| entry.to_bytes().starts_with(b"MULTISHELL_PROBE="))
             .collect();
         assert_eq!(probes, [c"MULTISHELL_PROBE=last"]);
+    }
+
+    #[test]
+    fn a_removed_variable_is_left_out_unless_the_launch_sets_it() {
+        let is_path = |entry: &&CString| entry.to_bytes().starts_with(b"PATH=");
+        let removed = environment(&[], &["PATH"]).unwrap();
+        assert!(!removed.iter().any(|entry| is_path(&entry)));
+        let set = environment(&[("PATH".to_owned(), "/x".to_owned())], &["PATH"]).unwrap();
+        let paths: Vec<_> = set.iter().filter(is_path).collect();
+        assert_eq!(paths, [c"PATH=/x"]);
     }
 
     #[test]

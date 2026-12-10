@@ -11,6 +11,6 @@ pub use handshake::HandshakeError;
 pub(crate) use handshake::Hello;
 pub use messages::{
     Event, LaunchCommand, RequestFailure, SessionExit, SessionId, SessionLaunch, SessionState,
-    SessionSummary, TerminalSize,
+    SessionSummary, TerminalSize, WindowAsk,
 };
 pub(crate) use messages::{ReplyBody, ReplyMessage, RequestBody, RequestId, RequestMessage};

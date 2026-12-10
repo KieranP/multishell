@@ -63,7 +63,7 @@ pub(super) fn capture_window(window: &mut Window, _: &mut App) -> Result<RgbaIma
 }
 
 /// Runs `capture` once the window has presented a frame to the X server.
-pub(super) fn when_capturable(
+pub(crate) fn when_capturable(
     window: &Window,
     _: &mut App,
     capture: impl FnOnce(&mut Window, &mut App) + 'static,

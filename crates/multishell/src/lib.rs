@@ -13,6 +13,7 @@ mod sidebar;
 mod tabs;
 mod terminal;
 mod theme;
+mod window_requests;
 mod words;
 mod workspace;
 

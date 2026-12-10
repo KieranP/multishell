@@ -15,11 +15,7 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
-pub(crate) use launch::{ShellStart, shell_start};
-
-/// Until the helper carries reports, a tab's report half has none to run and
-/// stays off; the marks, title and directory work without it.
-pub(crate) const NO_HELPER: &str = "";
+pub(crate) use launch::{ShellStart, command_then_shell, shell_start};
 
 const PRIVATE_FOLDER_MODE: u32 = 0o700;
 const ZSH_FOLDER: &str = "zsh";
@@ -33,6 +29,8 @@ pub(crate) struct IntegrationFiles {
 }
 
 impl IntegrationFiles {
+    /// `helper` is empty where there is none; zsh then reports over the
+    /// socket itself and bash and fish report nothing.
     pub(crate) fn write(helper: &str) -> io::Result<IntegrationFiles> {
         // tempfile leaves a folder's mode to the umask.
         let root = tempfile::Builder::new()
@@ -90,7 +88,7 @@ mod tests {
 
     #[test]
     fn the_folder_goes_with_the_files() {
-        let files = IntegrationFiles::write(NO_HELPER).unwrap();
+        let files = IntegrationFiles::write("").unwrap();
         let root = files.root.path().to_owned();
         drop(files);
         assert!(!root.exists());

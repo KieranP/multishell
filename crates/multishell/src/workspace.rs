@@ -52,6 +52,10 @@ impl Workspace {
         }
     }
 
+    pub(crate) fn tab_area(&self) -> &Entity<TabArea> {
+        &self.tab_area
+    }
+
     fn take_hold_of_edge(&mut self, event: &MouseDownEvent, sidebar_width: f32) {
         self.sidebar_drag = Some(SidebarDrag {
             start_width: sidebar_width,

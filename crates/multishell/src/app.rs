@@ -16,6 +16,7 @@ use crate::screenshot;
 use crate::tabs;
 use crate::terminal;
 use crate::theme::default_theme;
+use crate::window_requests::MainWindow;
 use crate::workspace::Workspace;
 
 actions!(multishell, [Quit]);
@@ -45,10 +46,9 @@ pub fn run() {
         bind_keys(cx);
         cx.set_menus([Menu::new(APP_NAME).items([MenuItem::action("Quit Multishell", Quit)])]);
         let screenshot_path = screenshot::requested_path();
-        let is_shooting = screenshot_path.is_some();
-        open_workspace_window(cx, screenshot_path);
-        // A shot runs beside the user's work, so it never takes focus from them.
-        if !is_shooting {
+        let is_unattended = screenshot_path.is_some() || screenshot::is_unattended_run();
+        open_workspace_window(cx, screenshot_path, is_unattended);
+        if !is_unattended {
             cx.activate(true);
         }
     });
@@ -96,11 +96,12 @@ fn bind_keys_in(context: &str, shortcuts: Vec<Shortcut>, cx: &mut App) {
     }
 }
 
-fn open_workspace_window(cx: &mut App, screenshot_path: Option<PathBuf>) {
+/// An unattended run, a shot or a script driving the helper, never takes
+/// focus from the user's work.
+fn open_workspace_window(cx: &mut App, screenshot_path: Option<PathBuf>, is_unattended: bool) {
     let window_size = screenshot::requested_window_size()
         .unwrap_or_else(|| size(px(INITIAL_WINDOW_WIDTH), px(INITIAL_WINDOW_HEIGHT)));
     let bounds = Bounds::centered(None, window_size, cx);
-    let is_shooting = screenshot_path.is_some();
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions {
@@ -108,12 +109,12 @@ fn open_workspace_window(cx: &mut App, screenshot_path: Option<PathBuf>) {
             appears_transparent: true,
             traffic_light_position: Some(point(px(TRAFFIC_LIGHT_INSET), px(TRAFFIC_LIGHT_INSET))),
         }),
-        focus: !is_shooting,
-        show: !is_shooting || screenshot::SHOWS_WINDOW_FOR_SHOT,
+        focus: !is_unattended,
+        show: !is_unattended || screenshot::SHOWS_WINDOW_FOR_SHOT,
         app_id: Some(APP_NAME.to_lowercase()),
         ..Default::default()
     };
-    cx.open_window(options, move |window, cx| {
+    let opened = cx.open_window(options, move |window, cx| {
         // macOS 27 opens the content a point taller than asked; a resize holds.
         window.resize(window_size);
         if let Some(path) = screenshot_path {
@@ -134,8 +135,12 @@ fn open_workspace_window(cx: &mut App, screenshot_path: Option<PathBuf>) {
             .detach();
         }
         cx.new(|cx| Workspace::new(window, cx))
+    });
+    cx.spawn(async move |cx| match opened.await {
+        Ok(handle) => cx.update(|cx| cx.set_global(MainWindow(handle))),
+        Err(error) => log_error("opening the window", &error),
     })
-    .detach_and_log_err(cx);
+    .detach();
 }
 
 pub(crate) fn log_error(doing: &str, error: &dyn std::fmt::Display) {

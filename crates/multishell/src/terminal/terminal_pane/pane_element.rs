@@ -89,7 +89,7 @@ fn prepaint(
             bottom: pane.settings.padding_y.end,
         };
         let layout = PaneLayout {
-            origin: bounds.origin,
+            bounds,
             insets,
             cell,
         };
@@ -114,8 +114,8 @@ fn prepaint(
 
 fn paint(state: &PaintState, window: &mut Window) {
     let cell = state.layout.cell;
-    let grid_origin =
-        state.layout.origin + point(px(state.layout.insets.left), px(state.layout.insets.top));
+    let grid_origin = state.layout.bounds.origin
+        + point(px(state.layout.insets.left), px(state.layout.insets.top));
     let cell_origin =
         |column: f32, row: f32| grid_origin + point(px(column * cell.width), px(row * cell.height));
     for (row_index, row) in state.frame.rows.iter().enumerate() {

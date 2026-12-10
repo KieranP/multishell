@@ -98,3 +98,56 @@ Newest at the bottom. Each entry says what landed and how it was checked.
   machine (fish over ssh) was taken as a local path; one shell-state test
   read a stale copy and could not fail. It found no fd leak, quoting gap or
   state rule apart from Swift's.
+- Step 4, the helper and its socket. `crates/multishell-cli` builds the
+  `multishell` helper (Cargo names it `multishell-cli`; macOS's file system
+  folds case, and the app's `Multishell` shares the folder). It speaks the
+  Swift helper's socket protocol byte for byte: help and usage, `--version`,
+  `info`, `quit`, `window size`, `debug screenshot`, `tabs open` and `select`,
+  `config global set themeID`, and the reports `state`, `command-started`,
+  `command-finished` and `relay`. Every other Swift command and subcommand
+  exits 2 as not in this build yet. The daemon serves the socket in this
+  build's state folder, sends each report to its pane's session (Waiting now
+  shows as a ring around the dot), and forwards requests to the app, which
+  answers them in `window_requests.rs`. Quitting shuts the daemon down,
+  removing the socket and the shell integration's temporary folder. A tab can
+  run a command through its shell, which then stays at a prompt.
+  Docs/develop/rust-helper.md has the differences from Swift.
+- Checked end to end on macOS and under Xvfb on Linux: the app in a scratch
+  home and `TMPDIR`, with `MULTISHELL_UNATTENDED=1`, driven only by the Rust
+  helper through `info`, `window size 1280 800`, `tabs open` with and without
+  `-- printf`, a wrong worktree (exit 1), `tabs select`, `state attention`
+  for a pane (its ring showed), `config global set themeID multishell.light`
+  (the window turned light), window and pane screenshots, and `quit`. After
+  the quit the socket and the integration folder were gone; the lock file
+  stays, as Swift's did.
+- Tests ported from Swift: the helper's CLI tests for the commands above,
+  the socket client and server (31, all), the report bounds, the socket
+  message source, and the app's answers where they are plain functions. A
+  real zsh, bash and fish report through the built helper, and bash through
+  one relay. The 42 SessionReports script tests are in
+  `shell_integration/script_tests/session_reports_*.rs`.
+- Swift tests not ported, by reason: the command is not in this build (open,
+  panes, review, pr, ci, files, ui, worktrees, projects, debug log, samples
+  and services, hook install, agent hooks, `help environment`, tabs other
+  than open and select; about 150); they need agents (step 10: workers,
+  turns, resumes, agent naming in the scripts, the pid ancestry walk, quit
+  over a working agent); they need projects (step 5: other worktrees, cold
+  sessions, worktree banners); there is no settings window, full screen
+  command, alert or switcher yet; GPUI cannot tell a minimized window. The
+  app's glue for resize, tab open and select, info and quit has no test:
+  `crates/multishell` has no GPUI test context, so the decisions are plain
+  functions with tests and the glue was checked end to end as above. The
+  daemon dropping an answer for a helper that hung up has no outward effect
+  to assert; `reply.rs` tests the hang-up watch itself.
+- `make test`: 1409 tests on macOS, 1408 on Linux; `make lint` clean on
+  both. `make run` now builds the helper first, so a run's bash and fish
+  report too.
+- Fixed while there: two step 4 script tests failed only on Linux. One
+  wrote to fd 62 from dash, which takes no fd above 9; the other had zsh
+  connect three times to a socket nobody accepted, which Linux blocks
+  forever, and hung the Linux run for an hour.
+- Step 4's review fixed, test first: the bash relay held lines in Rust's
+  stdin buffer while its shell lived; socket errors read "(os error 2)" where
+  Swift wrote "(2)"; `--version extra` pointed at `help --version`; and on
+  Linux a report to an app whose listen queue was full hung past its timeout,
+  since Linux answers a non-blocking connect there with EAGAIN.

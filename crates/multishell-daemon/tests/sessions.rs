@@ -4,13 +4,15 @@
 use std::time::Duration;
 
 use multishell_daemon::{
-    Attachment, Client, ClientError, LaunchCommand, RequestFailure, SessionExit, SessionId,
-    SessionLaunch, SessionUpdate, TerminalSize, connect_in_process,
+    Attachment, Client, ClientError, DaemonSetup, LaunchCommand, RequestFailure, SessionExit,
+    SessionId, SessionLaunch, SessionUpdate, TerminalSize, connect_in_process,
 };
 use tempfile::TempDir;
 use tokio::time::timeout;
 
 const PATIENCE: Duration = Duration::from_secs(10);
+/// What a shell with its integration writes where the user starts typing.
+const INPUT_START_MARK: &str = "\x1b]133;B";
 
 fn size(columns: u16, rows: u16) -> TerminalSize {
     TerminalSize {
@@ -24,10 +26,12 @@ fn size(columns: u16, rows: u16) -> TerminalSize {
 /// `/bin/sh -c script` in a scratch home with no history file.
 fn shell_script(home: &TempDir, script: &str) -> SessionLaunch {
     SessionLaunch {
+        pane: uuid::Uuid::new_v4(),
         command: Some(LaunchCommand {
             program: "/bin/sh".into(),
             arguments: vec!["-c".to_owned(), script.to_owned()],
         }),
+        tab_command: None,
         shell: None,
         directory: home.path().to_owned(),
         size: size(80, 24),
@@ -41,7 +45,7 @@ fn shell_script(home: &TempDir, script: &str) -> SessionLaunch {
 
 async fn opened(script: &str) -> (Client, SessionId, TempDir) {
     let home = tempfile::tempdir().unwrap();
-    let client = connect_in_process().await.unwrap();
+    let client = connect_in_process(DaemonSetup::default()).await.unwrap();
     let session = client
         .open_session(shell_script(&home, script))
         .await
@@ -131,7 +135,7 @@ async fn the_pty_is_the_programs_controlling_terminal() {
         program: "/bin/cat".into(),
         arguments: vec!["/dev/tty".to_owned()],
     });
-    let client = connect_in_process().await.unwrap();
+    let client = connect_in_process(DaemonSetup::default()).await.unwrap();
     let session = client.open_session(launch).await.unwrap();
     let mut attachment = client.attach(session).await.unwrap();
     client.send_input(session, b"typed\r".to_vec()).unwrap();
@@ -172,7 +176,7 @@ async fn a_closed_session_hangs_up_its_program_and_goes() {
 #[tokio::test]
 async fn a_program_that_cannot_start_is_refused_with_the_reason() {
     let home = tempfile::tempdir().unwrap();
-    let client = connect_in_process().await.unwrap();
+    let client = connect_in_process(DaemonSetup::default()).await.unwrap();
     let mut launch = shell_script(&home, "true");
     launch.command = Some(LaunchCommand {
         program: home.path().join("missing"),
@@ -218,4 +222,22 @@ async fn a_paste_past_the_frame_limit_reaches_the_program_and_keeps_the_connecti
     let (text, _) = output_until(&mut attachment, "17825792").await;
     assert!(text.contains("17825792"), "{text:?}");
     client.resize(session, size(70, 20)).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_tab_command_runs_then_leaves_its_shell_at_a_prompt() {
+    let home = tempfile::tempdir().unwrap();
+    let mut launch = shell_script(&home, "");
+    launch.command = None;
+    launch.shell = Some("/bin/bash".into());
+    launch.tab_command = Some(vec!["echo".to_owned(), "ran it".to_owned()]);
+    let client = connect_in_process(DaemonSetup::default()).await.unwrap();
+    let session = client.open_session(launch).await.unwrap();
+    let mut attachment = client.attach(session).await.unwrap();
+
+    let (text, exit) = output_until(&mut attachment, INPUT_START_MARK).await;
+
+    let ran = text.find("ran it").expect("the command ran");
+    assert!(ran < text.find(INPUT_START_MARK).unwrap(), "{text:?}");
+    assert_eq!(exit, None, "{text:?}");
 }

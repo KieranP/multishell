@@ -3254,6 +3254,7 @@ dependencies = [
 name = "multishell"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "fluent-bundle",
  "fluent-langneg",
  "fluent-syntax",
@@ -3270,13 +3271,29 @@ dependencies = [
  "tokio",
  "unic-langid",
  "unicode-segmentation",
+ "uuid",
  "x11rb",
+]
+
+[[package]]
+name = "multishell-cli"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "libc",
+ "multishell-daemon",
+ "multishell-test-support",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
 name = "multishell-daemon"
 version = "0.1.0"
 dependencies = [
+ "dirs",
  "libc",
  "libghostty-vt",
  "multishell-test-support",
@@ -3286,6 +3303,8 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "unicode-segmentation",
+ "uuid",
 ]
 
 [[package]]

@@ -8,6 +8,9 @@ use super::IntegrationFiles;
 use super::quoting::any_shell_quoted;
 use super::scripts::USER_ZDOTDIR_VARIABLE;
 
+/// Runs a tab's command where the login shell would refuse `-l -i -c`.
+const FALLBACK_SHELL: &str = "/bin/sh";
+
 /// A shell's program, its name, arguments and the variables it adds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ShellStart {
@@ -64,6 +67,57 @@ pub(crate) fn shell_start(
         _ => {}
     }
     start
+}
+
+/// `words` run through `shell` for its PATH, then `exec` hands the session to
+/// `start`, so a tab's command leaves a shell with its integration behind it.
+pub(crate) fn command_then_shell(words: &[String], shell: &Path, start: &ShellStart) -> ShellStart {
+    let command_line = words
+        .iter()
+        .map(|word| any_shell_quoted(word))
+        .collect::<Vec<_>>()
+        .join(" ");
+    // A newline, not `; `: a line ending in `&` or a comment would swallow the hand-over.
+    let line = format!("{command_line}\n{}", hand_over(start));
+    let (program, flags): (PathBuf, &[&str]) = match executable_name(shell) {
+        "csh" | "tcsh" => (shell.to_owned(), &["-i", "-c"]),
+        "sh" | "bash" | "zsh" | "fish" | "dash" | "ksh" | "mksh" => {
+            (shell.to_owned(), &["-l", "-i", "-c"])
+        }
+        _ => (PathBuf::from(FALLBACK_SHELL), &["-c"]),
+    };
+    let mut arguments: Vec<String> = flags.iter().map(|flag| (*flag).to_owned()).collect();
+    arguments.push(line);
+    ShellStart {
+        argument_zero: program.clone().into_os_string(),
+        program,
+        arguments,
+        environment: Vec::new(),
+    }
+}
+
+/// Through `env`, since csh and tcsh take no `VAR=value` before a command.
+fn hand_over(start: &ShellStart) -> String {
+    let mut words = vec!["exec".to_owned()];
+    if !start.environment.is_empty() {
+        words.push("env".to_owned());
+        words.extend(
+            start
+                .environment
+                .iter()
+                .map(|(key, value)| format!("{key}={value}")),
+        );
+    }
+    words.push(start.program.display().to_string());
+    if start.argument_zero.to_string_lossy().starts_with('-') {
+        words.push("-l".to_owned());
+    }
+    words.extend(start.arguments.iter().cloned());
+    words
+        .iter()
+        .map(|word| any_shell_quoted(word))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// A leading dash on the program's name is how every Unix shell is told it is
@@ -151,6 +205,39 @@ mod tests {
                 any_shell_quoted(&files.fish_init().display().to_string())
             )
         );
+    }
+
+    #[test]
+    fn a_tab_command_runs_through_the_shell_then_hands_over_to_it_with_its_integration() {
+        let files = files();
+        let zsh = shell_start(Path::new("/bin/zsh"), Some(&files), None);
+        let words = ["npm".to_owned(), "run dev".to_owned()];
+
+        let start = command_then_shell(&words, Path::new("/bin/zsh"), &zsh);
+
+        assert_eq!(start.program, Path::new("/bin/zsh"));
+        assert_eq!(start.arguments[..3], ["-l", "-i", "-c"]);
+        let zdotdir = any_shell_quoted(&format!("ZDOTDIR={}", files.zsh_directory().display()));
+        assert_eq!(
+            start.arguments[3],
+            format!("npm 'run dev'\nexec env {zdotdir} /bin/zsh -l")
+        );
+        assert!(start.environment.is_empty());
+    }
+
+    #[test]
+    fn a_shell_that_refuses_the_login_flag_or_is_unknown_runs_the_command_as_it_can() {
+        let words = ["true".to_owned()];
+        let tcsh = shell_start(Path::new("/bin/tcsh"), None, None);
+        let nu = shell_start(Path::new("/opt/nu"), None, None);
+
+        let through_tcsh = command_then_shell(&words, Path::new("/bin/tcsh"), &tcsh);
+        let through_nu = command_then_shell(&words, Path::new("/opt/nu"), &nu);
+
+        assert_eq!(through_tcsh.arguments[..2], ["-i", "-c"]);
+        assert_eq!(through_tcsh.arguments[2], "true\nexec /bin/tcsh -l");
+        assert_eq!(through_nu.program, Path::new(FALLBACK_SHELL));
+        assert_eq!(through_nu.arguments[..1], ["-c"]);
     }
 
     #[test]

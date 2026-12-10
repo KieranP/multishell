@@ -1,0 +1,191 @@
+//! A request from the command line, one JSON line in an envelope carrying the
+//! protocol version. Swift's enum spelling, `{"selectTab":{"id":…}}`, is the
+//! wire format; cases are only ever added.
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use super::swift_json::socket_line;
+use super::wire_uuid;
+
+/// What the helper names its requests by; a request from a newer one is not
+/// read, its cases possibly meaning something else by now.
+pub const CONTROL_PROTOCOL_VERSION: u32 = 1;
+
+/// The requests this build answers. Each step adds those its views need.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ControlRequest {
+    Info {},
+    Quit {
+        force: bool,
+    },
+    /// The main window's content, in points.
+    ResizeWindow {
+        width: f64,
+        height: f64,
+    },
+    /// The main window as drawn, or one pane, as a PNG.
+    Screenshot {
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "wire_uuid::optional"
+        )]
+        pane: Option<Uuid>,
+    },
+    NewTab {
+        #[serde(rename = "_0")]
+        order: NewTabOrder,
+    },
+    SelectTab {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    WriteGlobalSetting {
+        key: String,
+        value: String,
+    },
+}
+
+/// A tab the command line asks for: a shell, an agent or a command.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewTabOrder {
+    /// The worktree's control id, `w-` and eight hex digits.
+    #[serde(rename = "worktreeID")]
+    pub worktree_id: String,
+    #[serde(rename = "agentID", default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// Run through the login shell, a shell taking over when it quits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<Vec<String>>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Envelope {
+    request: ControlRequest,
+    /// Beside the request, where a report never has one, so neither reads as the other.
+    v: u32,
+}
+
+impl ControlRequest {
+    /// `None` for anything else: a report, a stray line, a request this build
+    /// does not answer, or one from a newer helper.
+    pub fn parse(line: &str) -> Option<ControlRequest> {
+        let envelope: Envelope = serde_json::from_str(line.trim()).ok()?;
+        (envelope.v <= CONTROL_PROTOCOL_VERSION).then_some(envelope.request)
+    }
+
+    pub fn encoded_line(&self) -> String {
+        let envelope = Envelope {
+            request: self.clone(),
+            v: CONTROL_PROTOCOL_VERSION,
+        };
+        socket_line(&envelope).expect("a request is plain data")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id() -> Uuid {
+        Uuid::from_u128(0xE621_E1F8_C36C_495A_93FC_0C24_7A3E_6E5F)
+    }
+
+    #[test]
+    fn each_request_is_written_as_the_swift_helper_wrote_it() {
+        let lines = [
+            (ControlRequest::Info {}, r#"{"request":{"info":{}},"v":1}"#),
+            (
+                ControlRequest::Quit { force: true },
+                r#"{"request":{"quit":{"force":true}},"v":1}"#,
+            ),
+            (
+                ControlRequest::ResizeWindow {
+                    width: 1280.0,
+                    height: 800.5,
+                },
+                r#"{"request":{"resizeWindow":{"height":800.5,"width":1280}},"v":1}"#,
+            ),
+            (
+                ControlRequest::Screenshot { pane: None },
+                r#"{"request":{"screenshot":{}},"v":1}"#,
+            ),
+            (
+                ControlRequest::Screenshot { pane: Some(id()) },
+                r#"{"request":{"screenshot":{"pane":"E621E1F8-C36C-495A-93FC-0C247A3E6E5F"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SelectTab { id: id() },
+                r#"{"request":{"selectTab":{"id":"E621E1F8-C36C-495A-93FC-0C247A3E6E5F"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::WriteGlobalSetting {
+                    key: "themeID".to_owned(),
+                    value: "nord".to_owned(),
+                },
+                r#"{"request":{"writeGlobalSetting":{"key":"themeID","value":"nord"}},"v":1}"#,
+            ),
+        ];
+        for (request, line) in lines {
+            assert_eq!(request.encoded_line(), format!("{line}\n"));
+            assert_eq!(ControlRequest::parse(line), Some(request));
+        }
+    }
+
+    #[test]
+    fn a_tab_order_leaves_out_what_it_does_not_ask_for() {
+        let shell = ControlRequest::NewTab {
+            order: NewTabOrder {
+                worktree_id: "w-0123abcd".to_owned(),
+                agent_id: None,
+                task: None,
+                command: None,
+            },
+        };
+        assert_eq!(
+            shell.encoded_line(),
+            "{\"request\":{\"newTab\":{\"_0\":{\"worktreeID\":\"w-0123abcd\"}}},\"v\":1}\n"
+        );
+        let command = ControlRequest::NewTab {
+            order: NewTabOrder {
+                worktree_id: "w-0123abcd".to_owned(),
+                agent_id: Some("claude".to_owned()),
+                task: Some("fix it".to_owned()),
+                command: Some(vec!["git".to_owned(), "log".to_owned()]),
+            },
+        };
+        let line = command.encoded_line();
+        assert_eq!(
+            line,
+            "{\"request\":{\"newTab\":{\"_0\":{\"agentID\":\"claude\",\"command\":[\"git\",\"log\"],\
+             \"task\":\"fix it\",\"worktreeID\":\"w-0123abcd\"}}},\"v\":1}\n"
+        );
+        assert_eq!(ControlRequest::parse(&line), Some(command));
+    }
+
+    #[test]
+    fn a_request_from_a_newer_helper_or_of_an_unknown_kind_is_not_read() {
+        assert_eq!(
+            ControlRequest::parse(r#"{"request":{"info":{}},"v":2}"#),
+            None
+        );
+        assert_eq!(
+            ControlRequest::parse(r#"{"request":{"listBoard":{}},"v":1}"#),
+            None
+        );
+        assert_eq!(
+            ControlRequest::parse(r#"{"v":1,"state":"done","session":"x"}"#),
+            None
+        );
+        assert_eq!(ControlRequest::parse(""), None);
+        assert_eq!(
+            ControlRequest::parse("  {\"request\":{\"info\":{}},\"v\":1}\n"),
+            Some(ControlRequest::Info {})
+        );
+    }
+}

@@ -12,6 +12,7 @@ name = "Multishell"
 path = "src/main.rs"
 
 [dependencies]
+base64.workspace = true
 fluent-bundle = "0.16"
 fluent-langneg = "0.13"
 gpui = "0.3.0"
@@ -25,6 +26,7 @@ thiserror.workspace = true
 tokio.workspace = true
 unic-langid = "0.9"
 unicode-segmentation = "1"
+uuid.workspace = true
 
 # Without font-kit, GPUI's macOS text system is a no-op and draws no text.
 # test-support compiles in Window::render_to_image, which the screenshot reads.
