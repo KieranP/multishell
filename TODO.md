@@ -110,5 +110,9 @@ capture.sh does.
 20. [ ] **Final comparison.** Every view in every theme, light and dark, macOS
         and Linux, against the Swift baseline; each difference fixed or
         recorded.
-21. [ ] **Docs.** Docs/design and Docs/develop describe the Rust app; no Swift
+21. [ ] **Docs.** README.md, REVIEW.md, COMPAT.md and THIRD-PARTY-NOTICES.md
+        rewritten for the Rust app (they still name ThirdParty/, the Ghostty
+        patches and Swift packages; the notices must list the crates and
+        grammars the Rust build ships). Docs/design and Docs/develop describe
+        the Rust app; no Swift
         left anywhere.

@@ -52,3 +52,7 @@ Newest at the bottom. Each entry says what landed and how it was checked.
   drag within a strip slides live with no insertion line, as Swift's did; kept
   as is, the line comes with cross-group drags in step 9.
 - Step 3 (terminals through the daemon) started.
+- Removed ThirdParty/ (the Ghostty submodule, the Ghostty and tree-sitter
+  patches), Scripts/build-ghostty.sh, Scripts/fetch-grammars.sh and
+  .prettierignore. libghostty-vt comes as a git dependency, patch 0002's fix
+  is host-side, and the highlight crate pins its own grammars.
