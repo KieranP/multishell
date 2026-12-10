@@ -30,6 +30,10 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
 - **File system events.** The daemon watches each worktree it was asked about
   and sends what changed, coalesced and paced as design/worktrees/reads.md says.
   The app never watches a remote folder, and reads it only by asking.
+- **Git for a folder.** Adding a project asks the daemon what a folder is:
+  gone, no repository, or a repository and its main worktree. The daemon runs
+  git with the repository-locating variables and the locale cleared, so the
+  app's environment never redirects it and its output parses in English.
 - **Requests only a window answers** (`ui show`, `debug screenshot`, a
   notification's click target) go from the host's daemon to the connected app.
   With no app connected, the helper is told so, as it is today when the app is
@@ -78,8 +82,9 @@ resize goes the other way and both sides reflow.
 - **Installing**: when `multishell` is missing or the wrong version, the app
   copies the build for that host's OS and architecture over the same ssh, to a
   versioned path under the user's home, as editors' remote servers do.
-- **Projects** gain a host. A Swift-written state file has none, which reads as
-  this machine, so it loads unchanged.
+- **Projects** gain a host (`host`, from step 5). A Swift-written state file
+  has none, which reads as this machine, so it loads unchanged. Until step 8
+  a project with a host is never checked for missing.
 
 ## Safety
 

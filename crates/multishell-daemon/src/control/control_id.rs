@@ -3,8 +3,14 @@
 
 use crate::state_paths::stable_hash;
 
+const PROJECT_PREFIX: &str = "p-";
 const WORKTREE_PREFIX: &str = "w-";
 const HASH_DIGITS: usize = 8;
+
+/// The id of the project at `path`, as the app spells the path.
+pub fn project(path: &str) -> String {
+    format!("{PROJECT_PREFIX}{:08x}", stable_hash(path))
+}
 
 /// The id of the worktree at `path`, as the app spells the path.
 pub fn worktree(path: &str) -> String {
@@ -32,6 +38,16 @@ mod tests {
         assert_ne!(id, worktree("/Users/me/gadgets"));
         assert!(is_worktree(&id), "{id}");
         assert_eq!(worktree(""), "w-811c9dc5");
+    }
+
+    #[test]
+    fn a_project_and_its_main_worktree_share_digits_under_their_own_letters() {
+        let project = project("/Users/me/widgets");
+        assert_eq!(
+            project.strip_prefix("p-"),
+            worktree("/Users/me/widgets").strip_prefix("w-")
+        );
+        assert_eq!(super::project(""), "p-811c9dc5");
     }
 
     #[test]

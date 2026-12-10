@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::io;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -9,6 +10,7 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::control::{ControlReply, ControlRequest};
+use crate::git::FolderKind;
 use crate::protocol::{
     Event, Frame, FrameError, HandshakeError, Hello, ReplyBody, RequestBody, RequestFailure,
     RequestId, RequestMessage, SessionExit, SessionId, SessionLaunch, SessionSummary, TerminalSize,
@@ -142,6 +144,14 @@ impl Client {
                 self.routes.sessions().remove(&session);
                 Err(other.err().unwrap_or(ClientError::UnexpectedReply))
             }
+        }
+    }
+
+    /// What `directory` on this host is to git.
+    pub async fn folder_kind(&self, directory: PathBuf) -> Result<FolderKind, ClientError> {
+        match self.request(RequestBody::FolderKind { directory }).await? {
+            ReplyBody::FolderKind(kind) => Ok(kind),
+            _ => Err(ClientError::UnexpectedReply),
         }
     }
 

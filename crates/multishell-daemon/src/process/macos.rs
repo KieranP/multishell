@@ -16,6 +16,16 @@ pub(super) const SPAWN_FLAGS: libc::c_short = libc::POSIX_SPAWN_SETEXEC as libc:
     | libc::POSIX_SPAWN_SETSIGMASK as libc::c_short
     | libc::POSIX_SPAWN_CLOEXEC_DEFAULT as libc::c_short;
 
+/// From `<spawn.h>`; the libc crate leaves it out on Apple targets.
+const POSIX_SPAWN_SETSID: libc::c_short = 0x0400;
+
+/// A program with no terminal: a session of its own, signals as `SPAWN_FLAGS`
+/// leaves them, and only the three standard descriptors handed on.
+pub(super) const DETACHED_SPAWN_FLAGS: libc::c_short = POSIX_SPAWN_SETSID
+    | libc::POSIX_SPAWN_SETSIGDEF as libc::c_short
+    | libc::POSIX_SPAWN_SETSIGMASK as libc::c_short
+    | libc::POSIX_SPAWN_CLOEXEC_DEFAULT as libc::c_short;
+
 const ERROR_NUMBER_SIZE: usize = size_of::<libc::c_int>();
 
 /// `POSIX_SPAWN_SETSID` leaves XNU's session with no terminal; the forked child
@@ -88,7 +98,7 @@ fn take_terminal(replica_path: &CStr) -> Result<(), libc::c_int> {
 
 /// macOS has no pipe2. Cost: a fork on another thread between the two calls
 /// hands its program the writer, and the spawn waits until that program exits.
-fn close_on_exec_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
+pub(super) fn close_on_exec_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     let mut ends = [0; 2];
     // SAFETY: pipe writes two live ints.
     if unsafe { libc::pipe(ends.as_mut_ptr()) } != 0 {

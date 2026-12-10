@@ -46,6 +46,9 @@ cramped names. Newest at the bottom, above "Reviewed and left as is".
   Cost: a volume that takes longer to wake is refused once.
 - **A project whose directory is gone stays dimmed rather than dropped**, an
   unmounted drive not being reason to delete someone's setup.
+- **The project's host answers whether it is gone** (the Rust app, step 5): the
+  daemon that owns the folder stats it, so a remote project is judged where it
+  lives. Until the watcher lands it is asked at launch and on add.
 - **Both ends of a refresh check the project is still listed** before dimming
   it: one removed while its git call was failing was dimmed under a stale id and
   alerted about after it had left.

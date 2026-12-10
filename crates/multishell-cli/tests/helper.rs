@@ -218,7 +218,7 @@ fn a_command_of_the_swift_helper_not_yet_in_this_build_says_so_and_asks_nothing(
     let socket = app.path_text();
 
     let output = run(
-        &["projects", "list"],
+        &["worktrees", "list"],
         &[("MULTISHELL_CONTROL_SOCKET", &socket)],
     );
 
@@ -226,7 +226,7 @@ fn a_command_of_the_swift_helper_not_yet_in_this_build_says_so_and_asks_nothing(
     assert!(
         output
             .standard_error
-            .contains("projects is not in this build of Multishell yet"),
+            .contains("worktrees is not in this build of Multishell yet"),
         "{}",
         output.standard_error
     );

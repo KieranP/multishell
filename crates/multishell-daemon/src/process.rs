@@ -1,5 +1,5 @@
-//! A session's program: started in a session of its own with the pty as its
-//! controlling terminal, its exit awaited without a thread, and reaped.
+//! Programs started in a session of their own: a session's, with the pty as its
+//! terminal, or one run to its end such as git. Exits awaited without a thread.
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -7,9 +7,10 @@ mod linux;
 mod macos;
 
 use std::ffi::{CStr, CString, OsStr, OsString};
-use std::io;
+use std::fs::File;
+use std::io::{self, Read};
 use std::mem::MaybeUninit;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
@@ -42,35 +43,100 @@ pub(crate) fn login_shell(shell_variable: Option<&OsStr>) -> PathBuf {
         .map_or_else(|| PathBuf::from(sys::DEFAULT_SHELL), PathBuf::from)
 }
 
+/// What a program run to its end wrote to its standard output, and how it ended.
+#[derive(Debug)]
+pub(crate) struct ProgramOutput {
+    pub(crate) exit: SessionExit,
+    pub(crate) standard_output: Vec<u8>,
+}
+
+impl ProgramOutput {
+    pub(crate) fn succeeded(&self) -> bool {
+        self.exit == SessionExit::Code(0)
+    }
+}
+
 /// By posix_spawn, as std's `setsid` would fork the app; macOS forks once
 /// regardless, as `sys` says. The replica is the new session's terminal.
 pub(crate) fn spawn_in_pty(launch: &Launch<'_>, replica_path: &CStr) -> io::Result<i32> {
-    let program = c_string(launch.program.as_os_str())?;
-    let mut argument_strings = vec![c_string(&launch.argument_zero)?];
-    for argument in launch.arguments {
-        argument_strings.push(c_string(OsStr::new(argument))?);
-    }
-    let environment_strings = environment(launch.environment, launch.removed)?;
-    let arguments = null_terminated(&argument_strings);
-    let environment = null_terminated(&environment_strings);
-    let directory = c_string(launch.directory.as_os_str())?;
-
-    let attributes = Attributes::new()?;
+    let strings = LaunchStrings::new(launch)?;
+    let attributes = Attributes::new(sys::SPAWN_FLAGS)?;
     let mut actions = FileActions::new()?;
-    actions.open_read_write(0, replica_path)?;
+    actions.open(0, replica_path, libc::O_RDWR)?;
     actions.dup2(0, 1)?;
     actions.dup2(0, 2)?;
-    actions.chdir(&directory)?;
-    sys::spawn_in_new_session(
-        &Spawn {
-            program: &program,
-            actions: &actions,
-            attributes: &attributes,
-            arguments: &arguments,
-            environment: &environment,
-        },
-        replica_path,
-    )
+    actions.chdir(&strings.directory)?;
+    sys::spawn_in_new_session(&strings.spawn(&actions, &attributes), replica_path)
+}
+
+/// Runs a program with no terminal, nothing to read and its errors discarded,
+/// in a session of its own, and collects its output until it exits.
+pub(crate) async fn run_to_end(launch: &Launch<'_>) -> io::Result<ProgramOutput> {
+    let (output_reader, output_writer) = sys::close_on_exec_pipe()?;
+    let pid = spawn_detached(launch, &output_writer)?;
+    // Only the child's copy may stay open, or the read below never ends.
+    drop(output_writer);
+    let standard_output = tokio::task::spawn_blocking(move || read_to_end(output_reader))
+        .await
+        .map_err(io::Error::other)??;
+    Ok(ProgramOutput {
+        exit: wait_for_exit(pid).await?,
+        standard_output,
+    })
+}
+
+/// Apart from `run_to_end`, as the spawn's pointers may not cross an await.
+fn spawn_detached(launch: &Launch<'_>, output: &OwnedFd) -> io::Result<i32> {
+    let strings = LaunchStrings::new(launch)?;
+    let attributes = Attributes::new(sys::DETACHED_SPAWN_FLAGS)?;
+    let mut actions = FileActions::new()?;
+    actions.open(0, c"/dev/null", libc::O_RDONLY)?;
+    actions.dup2(output.as_raw_fd(), 1)?;
+    actions.open(2, c"/dev/null", libc::O_WRONLY)?;
+    actions.chdir(&strings.directory)?;
+    let mut pid = 0;
+    check(strings.spawn(&actions, &attributes).run(&mut pid))?;
+    Ok(pid)
+}
+
+fn read_to_end(reader: OwnedFd) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    File::from(reader).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// A launch's words as C strings, made before a spawn so a forked child
+/// allocates nothing.
+struct LaunchStrings {
+    program: CString,
+    arguments: Vec<CString>,
+    environment: Vec<CString>,
+    directory: CString,
+}
+
+impl LaunchStrings {
+    fn new(launch: &Launch<'_>) -> io::Result<LaunchStrings> {
+        let mut arguments = vec![c_string(&launch.argument_zero)?];
+        for argument in launch.arguments {
+            arguments.push(c_string(OsStr::new(argument))?);
+        }
+        Ok(LaunchStrings {
+            program: c_string(launch.program.as_os_str())?,
+            arguments,
+            environment: environment(launch.environment, launch.removed)?,
+            directory: c_string(launch.directory.as_os_str())?,
+        })
+    }
+
+    fn spawn<'a>(&'a self, actions: &'a FileActions, attributes: &'a Attributes) -> Spawn<'a> {
+        Spawn {
+            program: &self.program,
+            actions,
+            attributes,
+            arguments: null_terminated(&self.arguments),
+            environment: null_terminated(&self.environment),
+        }
+    }
 }
 
 /// Everything a spawn reads, built before it so a forked child allocates nothing.
@@ -78,8 +144,8 @@ struct Spawn<'a> {
     program: &'a CStr,
     actions: &'a FileActions,
     attributes: &'a Attributes,
-    arguments: &'a [*mut libc::c_char],
-    environment: &'a [*mut libc::c_char],
+    arguments: Vec<*mut libc::c_char>,
+    environment: Vec<*mut libc::c_char>,
 }
 
 impl Spawn<'_> {
@@ -191,7 +257,7 @@ fn check(result: libc::c_int) -> io::Result<()> {
 struct Attributes(Box<MaybeUninit<libc::posix_spawnattr_t>>);
 
 impl Attributes {
-    fn new() -> io::Result<Self> {
+    fn new(flags: libc::c_short) -> io::Result<Self> {
         let mut attributes = Box::new(MaybeUninit::uninit());
         // SAFETY: init writes the object it is given.
         check(unsafe { libc::posix_spawnattr_init(attributes.as_mut_ptr()) })?;
@@ -211,7 +277,7 @@ impl Attributes {
             libc::sigemptyset(&raw mut none);
             check(libc::posix_spawnattr_setsigdefault(pointer, &raw const all))?;
             check(libc::posix_spawnattr_setsigmask(pointer, &raw const none))?;
-            check(libc::posix_spawnattr_setflags(pointer, sys::SPAWN_FLAGS))?;
+            check(libc::posix_spawnattr_setflags(pointer, flags))?;
         }
         Ok(attributes)
     }
@@ -242,14 +308,14 @@ impl FileActions {
         self.0.as_ptr()
     }
 
-    fn open_read_write(&mut self, descriptor: libc::c_int, path: &CStr) -> io::Result<()> {
+    fn open(&mut self, descriptor: libc::c_int, path: &CStr, flags: libc::c_int) -> io::Result<()> {
         // SAFETY: the actions were initialised in `new`; the path is copied.
         check(unsafe {
             libc::posix_spawn_file_actions_addopen(
                 self.0.as_mut_ptr(),
                 descriptor,
                 path.as_ptr(),
-                libc::O_RDWR,
+                flags,
                 0,
             )
         })

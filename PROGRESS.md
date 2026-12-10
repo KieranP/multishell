@@ -151,3 +151,46 @@ Newest at the bottom. Each entry says what landed and how it was checked.
   Swift wrote "(2)"; `--version extra` pointed at `help --version`; and on
   Linux a report to an app whose listen queue was full hung past its timeout,
   since Linux answers a non-blocking connect there with EAGAIN.
+- Step 5, projects. `crates/multishell-core` joined the workspace with the
+  model, the store and the Swift-exact JSON encoder; the daemon's copy of the
+  encoder went. The app loads this build's state file at launch, saves after
+  each change in order off the UI thread and once at quit. Settings are typed.
+  The sidebar lists the projects at Swift's sizes: add through the folder
+  picker (the repository's main worktree, whatever folder was picked; a
+  folder in none gets Swift's alert), remove through a right-click menu and a
+  confirmation, reorder by dragging with Swift's insertion line, collapse by
+  the chevron. A project whose folder is gone is dimmed and badged. The
+  daemon answers what a folder is through git (`FolderKind`). The helper
+  gains `projects list` and `projects add`; a theme set through it is now
+  saved.
+- Fixed test first: a written file was 0600 where Swift's were 0644, so a
+  state or `.multishell.json` file was unreadable to others; the words audit
+  missed a `t!` call rustfmt had wrapped after its parenthesis.
+- Checked: a state file the Swift app wrote loads and saves back byte for
+  byte, both in a test fixture and in the app under a scratch home (load,
+  `quit`, `cmp`); setting the theme through the helper changed only
+  `themeID`. Under a scratch home the helper added three repositories, a
+  subfolder of a linked worktree (it named its main worktree's project) and a
+  repository whose folder was then deleted (dimmed after relaunch, listed
+  `isMissing: true`); a folder in no repository was refused, exit 1. The
+  sidebar shot matches the Swift baseline's header buttons, section caption,
+  row height, chevron, folder, + and footer; Swift's rows sit 33 pt lower
+  under its Agents Dashboard row (step 10).
+- Tests ported from Swift: state loading and saving (the store suite and a
+  Swift-written fixture), project add, remove, reorder and collapse, the drop
+  placement rules, the row's dimming, and the two helper commands' encoding,
+  wording and refusals. Not ported: ProjectRowTests (SwiftUI's Equatable,
+  which GPUI has no counterpart for); ProjectRowSlotTests (no fetch or state
+  slot yet, steps 6 and 7); most ProjectRemovalTests (hooks, worktrees and the
+  removal sheet, steps 6 and 17); the picker, menu, drag and alert glue
+  (no GPUI test context). Unchecked on screen, since no agent may drive the
+  desktop: the folder picker, the alert, the right-click menu and removal
+  prompt, dragging, and the chevron's click.
+- `make test`: 1266 tests on macOS and on Linux; `make lint` clean on both.
+  The Linux shot (Xvfb, the same state with its folders made in the
+  container) lays the sidebar out as macOS does, in DejaVu Sans.
+- Step 5's review fixed, test first: a save widened a state file the user
+  had made private (it now keeps an existing file's mode, as Swift's atomic
+  write did), and a `null` setting set the whole state file aside where
+  Swift read it as absent. It confirmed key order, save ordering, git's
+  cleared environment and main-worktree resolution against Swift.

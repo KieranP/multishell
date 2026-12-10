@@ -67,9 +67,10 @@ shape the work:
 
 - **GPUI 0.3.0 from crates.io**, with `font-kit` on macOS (else no text draws)
   and `x11` and `wayland` on Linux (else no window opens).
-- **Four crates**: the GPUI app, a daemon library with no GPUI, the `multishell`
-  binary (helper and `multishell daemon`), and highlighting. `multishell-core`
-  and `multishell-process` are building blocks to empty and delete.
+- **Five crates**: the GPUI app, a daemon library with no GPUI, the `multishell`
+  binary (helper and `multishell daemon`), highlighting, and `multishell-core`,
+  the state file's model and store, which the daemon and the app both read.
+  `multishell-process` is a building block to empty and delete.
 - **A daemon per host.** Ptys, sessions, git, files, agents, hooks and services
   run in it; the app runs one in-process for this machine over the same wire
   format, and reaches others with `ssh -T <host> multishell daemon --stdio`.
@@ -100,12 +101,12 @@ shape the work:
 ## Where things are
 
 - `crates/multishell`: the GPUI app, one module per feature.
-- `crates/multishell-daemon` (from step 3) and `crates/multishell-cli` (from
-  step 4).
+- `crates/multishell-daemon` (from step 3), `crates/multishell-cli` (from
+  step 4) and `crates/multishell-core` (from step 5; files outside its build
+  wait for their step).
 - `crates/multishell-highlight`: tree-sitter highlighting, untracked until step
   12 takes it in.
-- `crates/multishell-core` and `crates/multishell-process`: untracked building
-  blocks. `.build/wip/terminal-engine/` holds an unfinished libghostty-vt
+- `crates/multishell-process`: an untracked building block. `.build/wip/terminal-engine/` holds an unfinished libghostty-vt
   wrapper.
 - The Swift app is on `main`, readable in the detached checkout at
   `.worktrees/swift-reference` or with `git show main:<path>`. Never edit it.

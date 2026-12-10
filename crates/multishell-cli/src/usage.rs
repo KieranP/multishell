@@ -5,7 +5,7 @@ mod help_group;
 mod text_style;
 mod texts;
 
-use crate::commands::{CONFIG, DEBUG, INFO, QUIT, TABS, WINDOW};
+use crate::commands::{CONFIG, DEBUG, INFO, PROJECTS, QUIT, TABS, WINDOW};
 use crate::relay::RELAY;
 use crate::reports::{COMMAND_FINISHED, COMMAND_STARTED, STATE};
 pub(crate) use command_help::CommandHelp;
@@ -18,7 +18,7 @@ pub(crate) const VERSION_TOPIC: &str = "--version";
 pub(crate) const VERSION_WORD: &str = "version";
 
 /// The commands each usage text covers, its help titled by them all.
-const TOPIC_TEXTS: [(&[&str], &str); 8] = [
+const TOPIC_TEXTS: [(&[&str], &str); 9] = [
     (&[VERSION_TOPIC], texts::VERSION),
     (&[STATE], texts::STATE),
     (
@@ -28,11 +28,12 @@ const TOPIC_TEXTS: [(&[&str], &str); 8] = [
     (&[INFO, QUIT], texts::APP),
     (&[CONFIG], texts::CONFIG),
     (&[DEBUG], texts::DEBUG),
+    (&[PROJECTS], texts::PROJECTS),
     (&[TABS], texts::TABS),
     (&[WINDOW], texts::WINDOW),
 ];
 
-const OVERVIEW_GROUPS: [HelpGroup; 4] = [
+const OVERVIEW_GROUPS: [HelpGroup; 5] = [
     HelpGroup {
         title: "App",
         entries: &[
@@ -53,6 +54,13 @@ const OVERVIEW_GROUPS: [HelpGroup; 4] = [
                 summary: "The protocol versions this helper speaks",
             },
         ],
+    },
+    HelpGroup {
+        title: "Projects and worktrees",
+        entries: &[HelpEntry {
+            name: PROJECTS,
+            summary: "List and add",
+        }],
     },
     HelpGroup {
         title: "Tabs and panes",
@@ -118,9 +126,10 @@ const OVERVIEW_EXAMPLES: [&str; 3] = [
 ];
 
 const OVERVIEW_NOTES: &str = "\
-Worktree ids look like w-8b1e04aa; tabs and panes have UUIDs, which tabs
-open prints. Output is JSON. A debug build's helper drives the debug app, a
-release build's the release app.";
+Project ids look like p-3f9a2c1d, which projects list prints, and worktree
+ids like w-8b1e04aa; tabs and panes have UUIDs, which tabs open prints.
+Output is JSON. A debug build's helper drives the debug app, a release
+build's the release app.";
 
 /// One command's usage text, or `None` for a word that is not a command.
 pub(crate) fn usage_of(topic: &str) -> Option<&'static str> {

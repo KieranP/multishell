@@ -8,6 +8,7 @@ mod components;
 mod hosts;
 mod icons;
 mod metrics;
+mod projects;
 mod screenshot;
 mod sidebar;
 mod tabs;
@@ -16,5 +17,6 @@ mod theme;
 mod window_requests;
 mod words;
 mod workspace;
+mod workspace_state;
 
 pub use app::run;

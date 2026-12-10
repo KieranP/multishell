@@ -20,12 +20,21 @@ pub(crate) fn look_up(key: &str) -> String {
     APP.look_up(key, None)
 }
 
-/// `t!("tab-shell")`. A phrase that takes arguments gets its arm when the
-/// first one is written.
+pub(crate) fn look_up_with(key: &str, arguments: &fluent_bundle::FluentArgs) -> String {
+    APP.look_up(key, Some(arguments))
+}
+
+/// `t!("tab-shell")`, or `t!("count-worktrees", count = 3)` for a phrase
+/// that takes arguments, each named as the phrase names it.
 macro_rules! t {
     ($key:literal) => {
         $crate::words::look_up($key)
     };
+    ($key:literal, $($name:ident = $value:expr),+ $(,)?) => {{
+        let mut arguments = fluent_bundle::FluentArgs::new();
+        $(arguments.set(stringify!($name), $value);)+
+        $crate::words::look_up_with($key, &arguments)
+    }};
 }
 pub(crate) use t;
 
@@ -105,5 +114,13 @@ mod tests {
     #[test]
     fn a_lookup_reads_the_embedded_catalogue() {
         assert_eq!(look_up("tab-shell"), "Shell");
+    }
+
+    #[test]
+    fn a_phrase_taking_arguments_reads_them_by_name() {
+        assert_eq!(
+            t!("sidebar-counts", worktrees = 1, terminals = 8),
+            "1 worktree · 8 terminals"
+        );
     }
 }

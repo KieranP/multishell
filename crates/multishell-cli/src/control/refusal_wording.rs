@@ -27,6 +27,7 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::NoWorktree { id } => {
             format!("no worktree {id}; `multishell worktrees list` names them")
         }
+        ControlRefusal::ProjectNotAdded { path } => format!("{path} was not added as a project"),
         ControlRefusal::ReplyNotEncoded {} => "Multishell could not write its answer".to_owned(),
         ControlRefusal::ScreenshotFailed {} => {
             "nothing was drawn to capture; the window or pane is off screen".to_owned()
@@ -55,6 +56,14 @@ mod tests {
             "no tab 00000000-0000-0000-0000-00000000ABCD; `multishell tabs list` names them"
         );
         assert!(wording(&ControlRefusal::NoPane { id }).starts_with("no pane 00000000-"));
+    }
+
+    #[test]
+    fn a_folder_refused_as_a_project_is_named_by_the_path_sent() {
+        let refusal = ControlRefusal::ProjectNotAdded {
+            path: "/tmp/notes".to_owned(),
+        };
+        assert_eq!(wording(&refusal), "/tmp/notes was not added as a project");
     }
 
     #[test]

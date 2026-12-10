@@ -4,8 +4,8 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::swift_json::socket_line;
 use super::wire_uuid;
+use multishell_core::shared::json::socket_line;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ControlReply {
@@ -46,6 +46,10 @@ pub enum ControlRefusal {
     NoWindow {},
     NoWorktree {
         id: String,
+    },
+    /// Not in a repository git can read, or not there at all.
+    ProjectNotAdded {
+        path: String,
     },
     /// The app did what was asked but could not write its answer down.
     ReplyNotEncoded {},
@@ -113,6 +117,12 @@ mod tests {
                     value: "x".to_owned(),
                 }),
                 r#"{"refusal":{"invalidValue":{"key":"themeID","value":"x"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::ProjectNotAdded {
+                    path: "/tmp".to_owned(),
+                }),
+                r#"{"refusal":{"projectNotAdded":{"path":"/tmp"}}}"#,
             ),
         ];
         for (reply, line) in replies {

@@ -88,6 +88,14 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
   `~/Library/Application Support/Multishell`; Linux uses
   `$XDG_DATA_HOME/multishell`, one folder for state, themes and socket. A debug
   build's variant comes from `MULTISHELL_VARIANT` at compile time.
+- **The state file is read and written by `multishell-core`**, below the daemon
+  and the app. Settings are typed: a wrong `appearance` or `worktreeDefaults`
+  fails the file and repair takes over, as Swift's did; any other setting of
+  the wrong type reads as its default and costs only itself. Every setting is
+  written back, so a file Swift wrote saves byte for byte.
+- **Written files are 0666 less the umask**, as Swift's were, not a temporary
+  file's 0600, so a `.multishell.json` in a repository reads for others. A
+  file already there keeps its own mode, as Swift's atomic write kept it.
 - **Path ids are composed (NFC) on macOS**: Foundation wrote decomposed paths,
   git prints composed ones and APFS treats both as one name. A name hashed from
   a Swift-era path, such as a review file's, uses the decomposed spelling. Linux

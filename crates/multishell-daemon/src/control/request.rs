@@ -5,8 +5,8 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::swift_json::socket_line;
 use super::wire_uuid;
+use multishell_core::shared::json::socket_line;
 
 /// What the helper names its requests by; a request from a newer one is not
 /// read, its cases possibly meaning something else by now.
@@ -45,6 +45,11 @@ pub enum ControlRequest {
     WriteGlobalSetting {
         key: String,
         value: String,
+    },
+    ListProjects {},
+    /// An absolute path; the app finds the repository's main worktree.
+    AddProject {
+        path: String,
     },
 }
 
@@ -129,6 +134,16 @@ mod tests {
                     value: "nord".to_owned(),
                 },
                 r#"{"request":{"writeGlobalSetting":{"key":"themeID","value":"nord"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::ListProjects {},
+                r#"{"request":{"listProjects":{}},"v":1}"#,
+            ),
+            (
+                ControlRequest::AddProject {
+                    path: "/code/widgets".to_owned(),
+                },
+                r#"{"request":{"addProject":{"path":"/code/widgets"}},"v":1}"#,
             ),
         ];
         for (request, line) in lines {

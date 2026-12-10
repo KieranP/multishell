@@ -4,7 +4,8 @@
 use crate::tabs::TabStripWidths;
 
 /// Settings > Appearance's UI font size where the user has set none.
-pub(crate) const DEFAULT_UI_FONT_SIZE: f32 = 13.0;
+pub(crate) const DEFAULT_UI_FONT_SIZE: f32 =
+    multishell_core::model::settings::DEFAULT_UI_FONT_SIZE as f32;
 
 /// The sidebar and detail headers, the one size that does not scale with the
 /// font. Not smaller: a hidden title bar still keeps a 40 pt band.
@@ -14,7 +15,14 @@ pub(crate) const PANEL_FOOTER_HEIGHT: f32 = 30.0;
 pub(crate) const HAIRLINE_THICKNESS: f32 = 0.5;
 /// The square a header's glyph button takes around its glyph, which caps the
 /// lit square a strip button draws.
-const HEADER_GLYPH_BUTTON_SIDE: f32 = 28.0;
+pub(crate) const HEADER_GLYPH_BUTTON_SIDE: f32 = 28.0;
+/// A header glyph's box: SF Symbols at the Swift app's 13 pt fill about 12.5
+/// pt of it, as the drawn glyphs' paths fill 12.5 of their 16 units.
+pub(crate) const HEADER_GLYPH_SIDE: f32 = 16.0;
+/// Between a header's glyph buttons.
+pub(crate) const HEADER_GLYPH_BUTTON_GAP: f32 = 2.0;
+/// A panel's header and footer content in from its sides.
+pub(crate) const PANEL_SIDE_INSET: f32 = 14.0;
 /// Round the square a chrome glyph button lights under the pointer.
 pub(crate) const GLYPH_BUTTON_CORNER_RADIUS: f32 = 6.0;
 
@@ -26,6 +34,9 @@ pub(crate) const SIDEBAR_LIST_SIDE_INSET: f32 = 8.0;
 pub(crate) const SIDEBAR_ROW_SIDE_INSET: f32 = 8.0;
 /// Above the sidebar's first row, so the gap holds with or without the filter.
 pub(crate) const SIDEBAR_LIST_TOP_GAP: f32 = 10.0;
+pub(crate) const SIDEBAR_ROW_SPACING: f32 = 1.0;
+/// The + on a project's row, and the sort glyph above it in its column.
+pub(crate) const SIDEBAR_ROW_BUTTON_WIDTH: f32 = 24.0;
 
 pub(crate) const TAB_SIDE_INSET: f32 = 10.0;
 pub(crate) const TAB_ITEM_GAP: f32 = 7.0;
@@ -68,6 +79,22 @@ impl Metrics {
 
     pub(crate) fn glyph(self) -> f32 {
         self.body_size - 2.0
+    }
+
+    /// A count's or the sort glyph's size.
+    pub(crate) fn badge(self) -> f32 {
+        self.body_size - 3.0
+    }
+
+    /// A sidebar row with one line of text.
+    pub(crate) fn row_height(self) -> f32 {
+        (self.body_size * 2.15).round()
+    }
+
+    /// The square a project's icon sits in, wider than the glyph so the
+    /// missing badge on its corner stays inside the row.
+    pub(crate) fn project_icon_slot(self) -> f32 {
+        self.glyph() + 6.0
     }
 
     /// Every tab's glyph, and a pane's on its sidebar row.
@@ -175,9 +202,19 @@ mod tests {
             Metrics::glyph,
             Metrics::tab_height,
             Metrics::tab_close_button_side,
+            Metrics::row_height,
+            Metrics::project_icon_slot,
         ] {
             assert!(size(small) < size(large));
         }
+    }
+
+    #[test]
+    fn the_default_font_draws_the_swift_apps_project_rows() {
+        let metrics = Metrics::new(DEFAULT_UI_FONT_SIZE);
+        assert_eq!(metrics.row_height(), 28.0);
+        assert_eq!(metrics.project_icon_slot(), 17.0);
+        assert_eq!(metrics.badge(), 10.0);
     }
 
     #[test]

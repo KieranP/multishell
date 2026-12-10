@@ -12,12 +12,14 @@ use crate::components::text_field;
 use crate::hosts::Hosts;
 use crate::icons::Icons;
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
+use crate::projects;
 use crate::screenshot;
 use crate::tabs;
 use crate::terminal;
-use crate::theme::default_theme;
+use crate::theme::{Theme, default_theme, theme_or_default};
 use crate::window_requests::MainWindow;
 use crate::workspace::Workspace;
+use crate::workspace_state::{self, saved_workspace};
 
 actions!(multishell, [Quit]);
 
@@ -34,15 +36,18 @@ pub fn run() {
     let application = gpui_platform::application().with_assets(Icons);
     application.run(|cx: &mut App| {
         cx.on_action(|_: &Quit, cx| cx.quit());
+        workspace_state::load(cx);
+        let (theme, ui_font_size) = saved_appearance(cx);
         cx.set_global(Appearance {
-            theme: default_theme(),
-            metrics: Metrics::new(DEFAULT_UI_FONT_SIZE),
+            theme,
+            metrics: Metrics::new(ui_font_size),
             ui_font_family: ui_font_family(cx),
         });
         terminal::init(cx);
         if let Err(error) = Hosts::start(cx) {
             log_error("starting this machine's terminal daemon", &error);
         }
+        projects::find_missing(cx);
         bind_keys(cx);
         cx.set_menus([Menu::new(APP_NAME).items([MenuItem::action("Quit Multishell", Quit)])]);
         let screenshot_path = screenshot::requested_path();
@@ -52,6 +57,18 @@ pub fn run() {
             cx.activate(true);
         }
     });
+}
+
+/// The theme and UI font size the state file names, the defaults where it
+/// was not read.
+fn saved_appearance(cx: &App) -> (&'static Theme, f32) {
+    saved_workspace(cx).map_or((default_theme(), DEFAULT_UI_FONT_SIZE), |workspace| {
+        let appearance = &workspace.appearance;
+        (
+            theme_or_default(&appearance.theme_id),
+            appearance.ui_font_size as f32,
+        )
+    })
 }
 
 fn quit_keys(os: OperatingSystem) -> &'static str {

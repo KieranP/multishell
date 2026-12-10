@@ -5,7 +5,7 @@ use gpui::{
 
 use crate::appearance::Appearance;
 use crate::metrics::{HAIRLINE_THICKNESS, HEADER_HEIGHT};
-use crate::sidebar::{self, INITIAL_SIDEBAR_WIDTH, dragged_sidebar_width, sidebar_width_range};
+use crate::sidebar::{INITIAL_SIDEBAR_WIDTH, Sidebar, dragged_sidebar_width, sidebar_width_range};
 use crate::tabs::TabArea;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 
@@ -15,6 +15,7 @@ const RESIZE_GRAB_WIDTH: f32 = 8.0;
 /// The window's root: the sidebar, its draggable edge, and the worktree's
 /// header over its tab area.
 pub(crate) struct Workspace {
+    sidebar: Entity<Sidebar>,
     tab_area: Entity<TabArea>,
     /// Not clamped: a window narrowed and widened again gets it back.
     sidebar_width: f32,
@@ -46,6 +47,7 @@ impl Workspace {
         let tab_area = cx.new(|cx| TabArea::new(window, cx));
         window.focus(&tab_area.focus_handle(cx), cx);
         Workspace {
+            sidebar: cx.new(|_| Sidebar::new()),
             tab_area,
             sidebar_width: INITIAL_SIDEBAR_WIDTH,
             sidebar_drag: None,
@@ -67,7 +69,7 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let appearance = cx.global::<Appearance>();
-        let (theme, metrics) = (appearance.theme, appearance.metrics);
+        let theme = appearance.theme;
         let ui_font_family = appearance.ui_font_family.clone();
         let window_width = f32::from(window.viewport_size().width);
         let range = sidebar_width_range(window_width);
@@ -75,6 +77,8 @@ impl Render for Workspace {
         let detail_width = window_width - sidebar_width - HAIRLINE_THICKNESS;
         self.tab_area
             .update(cx, |area, _| area.set_width(detail_width));
+        self.sidebar
+            .update(cx, |sidebar, _| sidebar.set_width(sidebar_width));
 
         let edge = div()
             .flex_none()
@@ -129,7 +133,7 @@ impl Render for Workspace {
                     cx.notify();
                 },
             ))
-            .child(sidebar::render(sidebar_width, theme, metrics))
+            .child(self.sidebar.clone())
             .child(edge)
             .child(detail)
             .child(grab)

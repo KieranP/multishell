@@ -40,6 +40,14 @@ pub(crate) fn reply(
     request_to_send: &ControlRequest,
     environment: &Environment,
 ) -> Result<Result<Option<ControlReply>, SocketError>, Failure> {
+    reply_within(request_to_send, environment, Some(ANSWER_TIMEOUT))
+}
+
+fn reply_within(
+    request_to_send: &ControlRequest,
+    environment: &Environment,
+    timeout: Option<Duration>,
+) -> Result<Result<Option<ControlReply>, SocketError>, Failure> {
     let line = request_to_send.encoded_line();
     if line.len() > MAX_LINE_LEN {
         return Err(Failure::Said(format!(
@@ -50,7 +58,7 @@ pub(crate) fn reply(
         )));
     }
     let socket = control_socket(environment)?;
-    Ok(request(&line, &socket, Some(ANSWER_TIMEOUT)).map(|answer| ControlReply::parse(&answer)))
+    Ok(request(&line, &socket, timeout).map(|answer| ControlReply::parse(&answer)))
 }
 
 /// What the app answered: its output, `None` for a plain done. A refusal, or
@@ -59,7 +67,15 @@ pub(crate) fn output(
     request_to_send: &ControlRequest,
     environment: &Environment,
 ) -> Result<Option<String>, Failure> {
-    let answer = match reply(request_to_send, environment)? {
+    output_within(request_to_send, environment, Some(ANSWER_TIMEOUT))
+}
+
+fn output_within(
+    request_to_send: &ControlRequest,
+    environment: &Environment,
+    timeout: Option<Duration>,
+) -> Result<Option<String>, Failure> {
+    let answer = match reply_within(request_to_send, environment, timeout)? {
         Ok(answer) => answer,
         Err(SocketError::Failure(failure)) => {
             return Err(Failure::Said(format!(
@@ -82,7 +98,20 @@ pub(crate) fn ask(
     request_to_send: &ControlRequest,
     environment: &Environment,
 ) -> Result<i32, Failure> {
-    if let Some(text) = output(request_to_send, environment)? {
+    print_answer(output(request_to_send, environment)?)
+}
+
+/// As `ask`, waiting as long as the app takes, for a request it answers
+/// once git has.
+pub(crate) fn ask_without_timeout(
+    request_to_send: &ControlRequest,
+    environment: &Environment,
+) -> Result<i32, Failure> {
+    print_answer(output_within(request_to_send, environment, None)?)
+}
+
+fn print_answer(text: Option<String>) -> Result<i32, Failure> {
+    if let Some(text) = text {
         println!("{text}");
     }
     Ok(0)

@@ -1,6 +1,8 @@
 //! The helper's requests only the window answers, as this machine's daemon
 //! forwards them: the app's info, quitting, the window's size and picture,
-//! tabs and settings. See Docs/develop/rust-helper.md.
+//! projects, tabs and settings. See Docs/develop/rust-helper.md.
+
+use std::path::PathBuf;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -15,11 +17,13 @@ use uuid::Uuid;
 
 use crate::app::log_error;
 use crate::appearance::Appearance;
+use crate::projects;
 use crate::screenshot::{when_capturable, window_png};
 use crate::tabs::PanePlace;
 use crate::terminal;
 use crate::theme::builtin_theme;
 use crate::workspace::Workspace;
+use crate::workspace_state::{change, saved_workspace};
 
 /// What `info` names the one window by, as the Swift app named its main window.
 const MAIN_WINDOW_IDENTIFIER: &str = "main";
@@ -59,6 +63,8 @@ fn answer(asked: WindowRequest, client: Client, cx: &mut App) {
         ControlRequest::NewTab { order } => new_tab(&order, cx),
         ControlRequest::SelectTab { id } => select_tab(id, cx),
         ControlRequest::WriteGlobalSetting { key, value } => write_global_setting(&key, &value, cx),
+        ControlRequest::ListProjects {} => list_projects(cx),
+        ControlRequest::AddProject { path } => return add_project(path, ask, client, cx),
     };
     client.answer_window_request(ask, reply);
 }
@@ -264,12 +270,35 @@ fn select_tab(id: Uuid, cx: &mut App) -> ControlReply {
     }
 }
 
+fn list_projects(cx: &App) -> ControlReply {
+    match saved_workspace(cx) {
+        Some(workspace) => json_reply(&projects::project_list(workspace, cx)),
+        None => json_reply(&json!([])),
+    }
+}
+
+/// Replied once git has named the repository, as Swift's waited for it.
+fn add_project(path: String, ask: WindowAsk, client: Client, cx: &mut App) {
+    let adding = projects::add_project(PathBuf::from(&path), cx);
+    cx.spawn(async move |_| {
+        let reply = match adding.await {
+            Some(id) => json_reply(&json!({
+                "id": control_id::project(&id.display().to_string())
+            })),
+            None => ControlReply::refused(ControlRefusal::ProjectNotAdded { path }),
+        };
+        client.answer_window_request(ask, reply);
+    })
+    .detach();
+}
+
 /// Only the theme so far; the other settings land with the settings window.
 fn write_global_setting(key: &str, value: &str, cx: &mut App) -> ControlReply {
     let theme = match theme_setting(key, value) {
         Ok(theme) => theme,
         Err(refusal) => return ControlReply::refused(refusal),
     };
+    change(cx, |store| store.set_theme_id(value));
     cx.global_mut::<Appearance>().theme = theme;
     if let Some(handle) = main_window(cx) {
         let _closed = handle.update(cx, |workspace, _, cx| {

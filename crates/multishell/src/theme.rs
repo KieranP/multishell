@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use gpui::Hsla;
 use serde_json::{Map, Value};
 
-pub(crate) use builtins::{builtin_theme, default_theme};
+pub(crate) use builtins::{builtin_theme, default_theme, theme_or_default};
 pub(crate) use keys::{InterfaceColorKey, InterfaceSection, TerminalColorKey};
 pub(crate) use rgb::Rgb;
 
@@ -22,7 +22,7 @@ pub(crate) use rgb::Rgb;
 /// every listed key.
 const MISSING: Rgb = Rgb::new(128, 128, 128);
 
-pub(crate) const ANSI_SLOT_COUNT: usize = 16;
+pub(crate) use multishell_core::model::settings::ANSI_SLOT_COUNT;
 
 /// How far `ui.state_dot_scale` may enlarge a state dot: past this a badge
 /// covers more of its glyph than the glyph shows.

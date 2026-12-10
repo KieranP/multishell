@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 
 use crate::client::{Client, ClientError};
 use crate::daemon::{Daemon, DaemonSetup};
+use crate::git;
 use crate::protocol::{
     Frame, FrameError, HandshakeError, Hello, ReplyBody, ReplyMessage, RequestBody, RequestMessage,
     read_frame, write_frame,
@@ -157,6 +158,18 @@ async fn answer(
         RequestBody::ShutDown => {
             daemon.shut_down().await;
             Ok(ReplyBody::Done)
+        }
+        RequestBody::FolderKind { directory } => {
+            let outgoing = outgoing.clone();
+            tokio::spawn(async move {
+                let kind = git::folder_kind(&directory).await;
+                let reply = Frame::Reply(ReplyMessage {
+                    id: request.id,
+                    result: Ok(ReplyBody::FolderKind(kind)),
+                });
+                let _client_gone = outgoing.send(reply).await;
+            });
+            return;
         }
     };
     let reply = Frame::Reply(ReplyMessage {

@@ -1,5 +1,5 @@
-//! JSON as Swift's `JSONEncoder` wrote it with sorted keys and bare slashes,
-//! so a line on the socket and an answer the helper prints match byte for byte.
+//! JSON written as Swift's `JSONEncoder` wrote it, so a state file or a
+//! committed `.multishell.json` reads back byte for byte and diffs cleanly.
 
 use serde::Serialize;
 use serde_json::{Number, Value};
@@ -10,17 +10,23 @@ const LARGEST_EXACT_INTEGER: f64 = 9_007_199_254_740_992.0;
 /// Swift switches to an exponent below this magnitude, as C's `%g` does.
 const SMALLEST_PLAIN_EXPONENT: i32 = -4;
 
-/// As a person reads an answer: indented by two, keys sorted, `" : "`
-/// between key and value, an empty container opened over a blank line.
+/// For a file someone may read or diff, and an answer a person reads:
+/// indented by two, keys sorted, `" : "` between key and value, an empty
+/// container opened over a blank line.
 pub fn pretty_text<T: Serialize>(value: &T) -> serde_json::Result<String> {
     let mut out = String::new();
     write_value(&serde_json::to_value(value)?, Some(0), &mut out);
     Ok(out)
 }
 
+/// `pretty_text` as the bytes a file holds.
+pub fn file_bytes<T: Serialize>(value: &T) -> serde_json::Result<Vec<u8>> {
+    pretty_text(value).map(String::into_bytes)
+}
+
 /// One newline-terminated line of compact JSON with sorted keys, for the
 /// socket: a report, a request and a reply alike.
-pub(crate) fn socket_line<T: Serialize>(value: &T) -> serde_json::Result<String> {
+pub fn socket_line<T: Serialize>(value: &T) -> serde_json::Result<String> {
     let mut out = String::new();
     write_value(&serde_json::to_value(value)?, None, &mut out);
     out.push('\n');
@@ -142,9 +148,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_answer_is_indented_as_swift_wrote_it() {
+    fn a_file_is_indented_as_swift_wrote_it() {
         let value = json!({"b": [1, 2], "a": {"x": "/y"}});
-        let written = pretty_text(&value).unwrap();
+        let written = String::from_utf8(file_bytes(&value).unwrap()).unwrap();
         assert_eq!(
             written,
             "{\n  \"a\" : {\n    \"x\" : \"/y\"\n  },\n  \"b\" : [\n    1,\n    2\n  ]\n}"
@@ -154,13 +160,13 @@ mod tests {
     #[test]
     fn an_empty_container_opens_over_a_blank_line() {
         let value = json!({"a": {"x": {}}, "b": [[], [1]]});
-        let written = pretty_text(&value).unwrap();
+        let written = String::from_utf8(file_bytes(&value).unwrap()).unwrap();
         assert_eq!(
             written,
             "{\n  \"a\" : {\n    \"x\" : {\n\n    }\n  },\n  \"b\" : [\n    [\n\n    ],\n    [\n      1\n    ]\n  ]\n}"
         );
         assert_eq!(
-            pretty_text(&BTreeMap::<String, i32>::new()).unwrap(),
+            String::from_utf8(file_bytes(&BTreeMap::<String, i32>::new()).unwrap()).unwrap(),
             "{\n\n}"
         );
     }

@@ -46,6 +46,12 @@ pub(crate) fn default_theme() -> &'static Theme {
     base(true)
 }
 
+/// What the state file's theme id draws in: that built-in, or the default
+/// where it names none, as a theme since removed does.
+pub(crate) fn theme_or_default(id: &str) -> &'static Theme {
+    builtin_theme(id).unwrap_or_else(default_theme)
+}
+
 /// The built-in whose id the state file and `config global set themeID` name.
 pub(crate) fn builtin_theme(id: &str) -> Option<&'static Theme> {
     let index = FILES.iter().position(|(file_id, _)| *file_id == id)?;
@@ -60,6 +66,8 @@ pub(super) fn base(is_dark: bool) -> &'static Theme {
 
 #[cfg(test)]
 mod tests {
+    use multishell_core::model::settings::DEFAULT_THEME_ID;
+
     use super::super::{InterfaceSection, Rgb, TerminalColorKey};
     use super::*;
 
@@ -128,6 +136,13 @@ mod tests {
         assert!(!base(false).is_dark);
         assert_eq!(base(false).id, "multishell.light");
         assert_eq!(default_theme(), base(true));
+    }
+
+    #[test]
+    fn a_saved_theme_id_draws_its_builtin_and_one_no_builtin_has_draws_the_default() {
+        assert_eq!(default_theme().id, DEFAULT_THEME_ID);
+        assert_eq!(theme_or_default("nord").id, "nord");
+        assert_eq!(theme_or_default("a-theme-since-removed"), default_theme());
     }
 
     #[test]

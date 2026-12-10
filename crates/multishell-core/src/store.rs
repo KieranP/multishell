@@ -1,0 +1,216 @@
+//! The workspace loaded from the state file and saved back to it, in order
+//! and never over state that could not be read. The caller owns the store;
+//! every change goes through a method here, which says whether a save is due.
+
+mod broken_file_backup;
+mod save_order;
+mod state_file;
+
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::Arc;
+
+pub use save_order::{SaveOrder, Ticket};
+pub use state_file::{LoadError, ReadFailure, SaveError, StateFile};
+
+use crate::model::project::{Project, ProjectId};
+use crate::model::workspace::Workspace;
+use crate::model::worktree::WorktreeId;
+use crate::shared::layout::ProjectPlacement;
+
+#[derive(Debug)]
+pub struct WorkspaceStore {
+    workspace: Workspace,
+    file: Arc<StateFile>,
+    /// Set where unread state is still on disk: saving the empty workspace
+    /// over it deletes the user's sidebar.
+    refuses_to_save: bool,
+}
+
+impl WorkspaceStore {
+    /// The state saved in `file`. The error is returned beside the store, not
+    /// instead of it, so the app still starts and can say what happened.
+    pub fn restored_from(file: StateFile) -> (WorkspaceStore, Option<LoadError>) {
+        match file.load() {
+            Ok(mut workspace) => {
+                workspace.repair();
+                workspace.forget_retired_agents();
+                (WorkspaceStore::new(workspace, file), None)
+            }
+            Err(error) => {
+                // A linked file set aside is still at the path, copied rather than moved.
+                let is_set_aside = matches!(error, LoadError::Unreadable { .. });
+                let mut store = WorkspaceStore::new(Workspace::default(), file);
+                store.refuses_to_save = !is_set_aside
+                    && (store.file.may_be_on_disk() || store.file.dangling_link().is_some());
+                (store, Some(error))
+            }
+        }
+    }
+
+    fn new(workspace: Workspace, file: StateFile) -> WorkspaceStore {
+        WorkspaceStore {
+            workspace,
+            file: Arc::new(file),
+            refuses_to_save: false,
+        }
+    }
+
+    pub fn workspace(&self) -> &Workspace {
+        &self.workspace
+    }
+
+    pub fn state_file(&self) -> &Path {
+        self.file.path()
+    }
+
+    /// A file the user moved away is no longer in the way, so saving resumes,
+    /// as it does for a link removed; a target come back waits for relaunch.
+    pub fn refuses_to_save(&mut self) -> bool {
+        if self.refuses_to_save
+            && !self.file.may_be_on_disk()
+            && self.file.dangling_link().is_none()
+        {
+            self.refuses_to_save = false;
+        }
+        self.refuses_to_save
+    }
+
+    /// A save to run off the UI thread, `None` where saving is refused,
+    /// silently: the failed load already told the user their state could not
+    /// be read, and every change would otherwise say so again.
+    pub fn prepare_save(&mut self) -> Option<WorkspaceSave> {
+        if self.refuses_to_save() {
+            return None;
+        }
+        Some(WorkspaceSave {
+            workspace: self.workspace.clone(),
+            ticket: self.file.issue_ticket(),
+            file: Arc::clone(&self.file),
+        })
+    }
+
+    /// The quit save, on the calling thread, landing after whatever is in
+    /// flight through the same order.
+    pub fn save(&mut self) -> Result<(), SaveError> {
+        if self.refuses_to_save() {
+            return Ok(());
+        }
+        self.file.save(&self.workspace).map(drop)
+    }
+
+    /// Adds a project at `folder` unless one is there; whether it was added.
+    pub fn add_project(&mut self, folder: &Path) -> bool {
+        let project = Project::new(folder);
+        if self.workspace.project(project.id()).is_some() {
+            return false;
+        }
+        self.workspace.projects.push(project);
+        true
+    }
+
+    /// Drops the project and every worktree only it lists, with their tabs,
+    /// names and ports; the ids of those worktrees, for the caller's own state.
+    pub fn remove_project(&mut self, id: &Path) -> Vec<WorktreeId> {
+        self.workspace.projects.retain(|project| project.id() != id);
+        let listed: Vec<WorktreeId> = self
+            .workspace
+            .worktrees_of(id)
+            .map(|worktree| worktree.id().clone())
+            .collect();
+        let discarded: Vec<WorktreeId> = listed
+            .into_iter()
+            .filter(|worktree| discard_worktree(&mut self.workspace, worktree, id))
+            .collect();
+        self.workspace.settle_port_blocks(&BTreeSet::new());
+        discarded
+    }
+
+    /// Puts `moving` above or below `anchor`, as a drop on that side of its
+    /// block does. Nothing moves where either is unknown or they are one.
+    pub fn move_project(&mut self, moving: &Path, placement: ProjectPlacement, anchor: &Path) {
+        let projects = &mut self.workspace.projects;
+        let position = |id: &Path| projects.iter().position(|project| project.id() == id);
+        let (Some(from), Some(target)) = (position(moving), position(anchor)) else {
+            return;
+        };
+        if from == target {
+            return;
+        }
+        let destination = match placement {
+            ProjectPlacement::Above => target,
+            ProjectPlacement::Below => target + 1,
+        };
+        let project = projects.remove(from);
+        projects.insert(
+            if destination > from {
+                destination - 1
+            } else {
+                destination
+            },
+            project,
+        );
+    }
+
+    /// Whether the project's worktrees show under its row; the chevron's flag.
+    pub fn set_expanded(&mut self, id: &ProjectId, is_expanded: bool) {
+        let listed = self.workspace.projects.iter_mut();
+        if let Some(project) = listed.into_iter().find(|project| project.id() == id) {
+            project.is_expanded = is_expanded;
+        }
+    }
+
+    /// The theme the window is drawn in, by id; a theme no longer installed
+    /// is kept, and the app draws its fallback.
+    pub fn set_theme_id(&mut self, id: &str) {
+        id.clone_into(&mut self.workspace.appearance.theme_id);
+    }
+}
+
+/// Drops `project`'s record of the worktree, and the worktree's tabs, name and
+/// port with it unless another project lists the same path; whether they went.
+fn discard_worktree(workspace: &mut Workspace, id: &Path, project: &Path) -> bool {
+    workspace
+        .worktrees
+        .retain(|worktree| !(worktree.id() == id && worktree.project_id == project));
+    // Paths are ids, and a repository copied with `cp -R` lists its original's worktrees.
+    if workspace.worktree(id).is_some() {
+        return false;
+    }
+    workspace.custom_worktree_names.remove(id);
+    workspace.hidden_worktree_ids.remove(id);
+    workspace.port_blocks.remove(id);
+    workspace.tabs.retain(|tab| tab.worktree_id != id);
+    workspace.file_tabs.retain(|tab| tab.worktree_id != id);
+    workspace
+        .all_changes_tabs
+        .retain(|tab| tab.worktree_id != id);
+    workspace.tab_groups.retain(|group| group.worktree_id != id);
+    workspace
+        .sessions
+        .retain(|session| session.worktree_id != id);
+    workspace.focused_group_by_worktree.remove(id);
+    if workspace.selected_worktree_id.as_deref() == Some(id) {
+        workspace.selected_worktree_id = None;
+    }
+    true
+}
+
+/// One save: the workspace as it stood and where it goes, ready to write on
+/// any thread. Its ticket keeps saves landing in the order they were asked.
+#[derive(Debug)]
+pub struct WorkspaceSave {
+    workspace: Workspace,
+    file: Arc<StateFile>,
+    ticket: Ticket,
+}
+
+impl WorkspaceSave {
+    /// The bytes written, `None` where a later save landed first.
+    pub fn write(self) -> Result<Option<usize>, SaveError> {
+        self.file.save_as(&self.workspace, &self.ticket)
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -99,29 +99,38 @@ fn read_inline(inline: &ast::InlineExpression<&str>, variables: &mut BTreeSet<St
 
 /// Every `t!` call under `root`. The needle is built so this file holds none.
 pub(super) fn call_sites(root: &Path) -> Vec<CallSite> {
-    let needle = concat!("t", "!(\"");
     let mut sites = Vec::new();
     for file in rust_files(root) {
         let text = fs::read_to_string(&file).expect("a source file reads");
-        for (start, _) in text.match_indices(needle) {
-            let before = &text[..start];
-            let preceded_by_identifier = before
-                .chars()
-                .next_back()
-                .is_some_and(|it| it.is_alphanumeric() || it == '_');
-            let line_start = before.rfind('\n').map_or(0, |it| it + 1);
-            let in_comment = before[line_start..].trim_start().starts_with("//");
-            let after = &text[start + needle.len()..];
-            if preceded_by_identifier || in_comment {
-                continue;
-            }
-            let Some(end) = after.find('"') else { break };
-            sites.push(CallSite {
-                file: file.clone(),
-                key: after[..end].to_owned(),
-                arguments: argument_names(&after[end + 1..]),
-            });
+        sites.extend(sites_in(&file, &text));
+    }
+    sites
+}
+
+fn sites_in(file: &Path, text: &str) -> Vec<CallSite> {
+    let needle = concat!("t", "!(");
+    let mut sites = Vec::new();
+    for (start, _) in text.match_indices(needle) {
+        let before = &text[..start];
+        let preceded_by_identifier = before
+            .chars()
+            .next_back()
+            .is_some_and(|it| it.is_alphanumeric() || it == '_');
+        let line_start = before.rfind('\n').map_or(0, |it| it + 1);
+        let in_comment = before[line_start..].trim_start().starts_with("//");
+        // rustfmt puts the key on a line of its own once the call is long.
+        let Some(after) = text[start + needle.len()..].trim_start().strip_prefix('"') else {
+            continue;
+        };
+        if preceded_by_identifier || in_comment {
+            continue;
         }
+        let Some(end) = after.find('"') else { break };
+        sites.push(CallSite {
+            file: file.to_path_buf(),
+            key: after[..end].to_owned(),
+            arguments: argument_names(&after[end + 1..]),
+        });
     }
     sites
 }
@@ -188,4 +197,18 @@ fn rust_files(root: &Path) -> Vec<PathBuf> {
     }
     files.sort();
     files
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_rustfmt_wrapped_after_its_parenthesis_is_read_with_its_arguments() {
+        let text = concat!("let a = t", "!(\n    \"phrase\",\n    count = 2,\n);");
+        let sites = sites_in(Path::new("a.rs"), text);
+        assert_eq!(sites.len(), 1);
+        assert_eq!(sites[0].key, "phrase");
+        assert_eq!(sites[0].arguments, BTreeSet::from(["count".to_owned()]));
+    }
 }

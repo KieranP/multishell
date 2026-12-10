@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::control::{ControlReply, ControlRequest, wire_uuid};
+use crate::git::FolderKind;
 
 /// A session on one daemon, never reused while that daemon runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -121,6 +122,10 @@ pub(crate) enum RequestBody {
     /// Stops serving the helper's socket, hangs up every session and removes
     /// the integration's files; answered once they are gone.
     ShutDown,
+    /// Answered off the connection's reading, as git may take its time.
+    FolderKind {
+        directory: PathBuf,
+    },
 }
 
 /// Pairs the app's answer with the helper's request it forwarded.
@@ -138,6 +143,7 @@ pub(crate) struct RequestMessage {
 pub(crate) enum ReplyBody {
     SessionOpened { session: SessionId },
     Attached { size: TerminalSize },
+    FolderKind(FolderKind),
     Done,
 }
 

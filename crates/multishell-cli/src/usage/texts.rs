@@ -30,6 +30,14 @@ usage: multishell debug screenshot [FILE] [--pane PANE_ID]
     with no FILE to a new one under /tmp, and print its path.
 ";
 
+pub(crate) const PROJECTS: &str = "\
+usage: multishell projects list
+    Print every project as JSON: its id, name and path.
+usage: multishell projects add [PATH]
+    Add the repository holding PATH, the directory this runs in by
+    default, as New Project does, and print its id.
+";
+
 pub(crate) const TABS: &str = "\
 usage: multishell tabs open WORKTREE_ID [--agent ID] [--prompt TEXT]
                             [-- COMMAND [ARGUMENT...]]

@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation;
 use uuid::Uuid;
 
-use super::swift_json::socket_line;
 use super::wire_uuid;
+use multishell_core::shared::json::socket_line;
 
 pub const REPORT_PROTOCOL_VERSION: u32 = 1;
 

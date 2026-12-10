@@ -1,0 +1,196 @@
+//! A project's row: its chevron, icon and name, which toggle it, and the +
+//! that will start a worktree. A missing project's icon and name are dimmed.
+
+use gpui::{AnyElement, Hsla, IntoElement, Transformation, div, percentage, prelude::*, px, svg};
+
+use crate::components::corner_badge::CornerBadgeLayout;
+use crate::icons::Icon;
+use crate::metrics::{
+    GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_ROW_BUTTON_WIDTH, SIDEBAR_ROW_SIDE_INSET,
+};
+use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
+
+const ITEM_GAP: f32 = 6.0;
+const CHEVRON_COLUMN_WIDTH: f32 = 10.0;
+/// The least room the name leaves before the +.
+const SPACER_MIN_WIDTH: f32 = 4.0;
+const NEW_WORKTREE_GROUP: &str = "new-worktree";
+const ROW_GROUP: &str = "project-row";
+/// Where the missing badge's corner sits past the icon slot's, as Swift set it.
+const MISSING_BADGE_OFFSET: (f32, f32) = (3.0, 2.0);
+
+/// How a project's row reads, apart from its name.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ProjectRowLook {
+    pub(crate) icon_opacity: f32,
+    pub(crate) name_opacity: f32,
+    pub(crate) shows_missing_badge: bool,
+    /// A quarter turn down when its worktrees show.
+    pub(crate) chevron_turn: f32,
+}
+
+pub(crate) fn project_row_look(is_expanded: bool, is_missing: bool) -> ProjectRowLook {
+    ProjectRowLook {
+        icon_opacity: if is_missing { 0.45 } else { 1.0 },
+        name_opacity: if is_missing { 0.5 } else { 1.0 },
+        shows_missing_badge: is_missing,
+        chevron_turn: if is_expanded { 0.25 } else { 0.0 },
+    }
+}
+
+/// The chevron, icon and name, the part of the row a click toggles; the
+/// caller adds the toggle, so a slightly missed + never collapses the row.
+pub(crate) fn toggle_area(
+    name: String,
+    look: ProjectRowLook,
+    theme: &Theme,
+    metrics: Metrics,
+) -> gpui::Div {
+    let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
+    let chevron = svg()
+        .path(Icon::ChevronRight.path())
+        .size(px(metrics.glyph()))
+        .text_color(color(InterfaceColorKey::TextTertiary))
+        .with_transformation(Transformation::rotate(percentage(look.chevron_turn)));
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(ITEM_GAP))
+        .h_full()
+        .min_w_0()
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .justify_center()
+                .w(px(CHEVRON_COLUMN_WIDTH))
+                .child(chevron),
+        )
+        .child(project_icon(look, theme, metrics))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(metrics.body_size()))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(color(InterfaceColorKey::Text))
+                .opacity(look.name_opacity)
+                .child(name),
+        )
+}
+
+/// The folder, tinted as an untinted project's is; a missing project's dimmed
+/// under a question mark on its corner.
+fn project_icon(look: ProjectRowLook, theme: &Theme, metrics: Metrics) -> AnyElement {
+    let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
+    let slot = px(metrics.project_icon_slot());
+    let folder = svg()
+        .path(Icon::Folder.path())
+        .size(px(metrics.pane_glyph_size()))
+        .text_color(color(InterfaceColorKey::TextSecondary))
+        .opacity(look.icon_opacity);
+    let badge_side = CornerBadgeLayout::on_glyph(metrics.glyph(), 1.0).diameter;
+    div()
+        .relative()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(slot)
+        .child(folder)
+        .when(look.shows_missing_badge, |icon| {
+            icon.child(missing_badge(
+                badge_side,
+                color(InterfaceColorKey::TextSecondary),
+                color(InterfaceColorKey::Background),
+            ))
+        })
+        .into_any_element()
+}
+
+fn missing_badge(side: f32, disc: Hsla, mark: Hsla) -> impl IntoElement {
+    div()
+        .absolute()
+        .right(px(-MISSING_BADGE_OFFSET.0))
+        .bottom(px(-MISSING_BADGE_OFFSET.1))
+        .size(px(side))
+        .rounded_full()
+        .bg(disc)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            svg()
+                .path(Icon::QuestionMark.path())
+                .size(px(side))
+                .text_color(mark),
+        )
+}
+
+/// The row around `toggle_area`: its sides inset and the + at its end,
+/// brighter while the row is pointed at and lit under the pointer itself.
+pub(crate) fn project_row(
+    toggle_area: impl IntoElement,
+    new_worktree_id: impl Into<gpui::ElementId>,
+    theme: &Theme,
+    metrics: Metrics,
+) -> gpui::Div {
+    let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
+    let resting = color(InterfaceColorKey::TextTertiary);
+    let row_lit = color(InterfaceColorKey::TextSecondary);
+    let lit = color(InterfaceColorKey::Text);
+    let fill = color(InterfaceColorKey::Fill);
+    let button_side = SIDEBAR_ROW_BUTTON_WIDTH.min(metrics.row_height());
+    let new_worktree = div()
+        .id(new_worktree_id.into())
+        .group(NEW_WORKTREE_GROUP)
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .w(px(SIDEBAR_ROW_BUTTON_WIDTH))
+        .h(px(button_side))
+        .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
+        .hover(|button| button.bg(fill))
+        .child(
+            svg()
+                .path(Icon::Plus.path())
+                .size(px(metrics.glyph()))
+                .text_color(resting)
+                .group_hover(ROW_GROUP, |glyph| glyph.text_color(row_lit))
+                .group_hover(NEW_WORKTREE_GROUP, |glyph| glyph.text_color(lit)),
+        );
+    div()
+        .group(ROW_GROUP)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(ITEM_GAP))
+        .h(px(metrics.row_height()))
+        .px(px(SIDEBAR_ROW_SIDE_INSET))
+        .child(toggle_area)
+        .child(div().flex_1().min_w(px(SPACER_MIN_WIDTH)))
+        .child(new_worktree)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_project_dims_its_icon_and_name_and_badges_the_icon() {
+        let missing = project_row_look(true, true);
+        assert_eq!((missing.icon_opacity, missing.name_opacity), (0.45, 0.5));
+        assert!(missing.shows_missing_badge);
+        let present = project_row_look(true, false);
+        assert_eq!((present.icon_opacity, present.name_opacity), (1.0, 1.0));
+        assert!(!present.shows_missing_badge);
+    }
+
+    #[test]
+    fn the_chevron_turns_down_while_the_project_is_expanded() {
+        assert_eq!(project_row_look(true, false).chevron_turn, 0.25);
+        assert_eq!(project_row_look(false, false).chevron_turn, 0.0);
+    }
+}

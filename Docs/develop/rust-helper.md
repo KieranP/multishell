@@ -39,7 +39,8 @@ not reach a user until packaging (step 19) installs it as `multishell`.
   helper. With no app connected the helper gets `noWindow`.
 
 The requests in this build are `info`, `quit`, `window size`, `debug screenshot`
-(window or one pane), `tabs open`, `tabs select` and `config global set`. Any
+(window or one pane), `tabs open`, `tabs select`, `config global set`,
+`projects list` and `projects add`. Any
 other command or subcommand the Swift helper knew, and `help environment`,
 exits 2 with "X is not in this build of Multishell yet", a usage error, so a
 script sees the same code as for a typo. A refusal's hint keeps Swift's words
@@ -48,13 +49,16 @@ with a later step.
 
 ## Differences from Swift, and why
 
-- **`tabs open` takes this machine's home as its one worktree.** There are no
-  projects until step 5, so `w-` plus the home folder's hash is the only id the
+- **`tabs open` takes this machine's home as its one worktree.** Worktrees
+  arrive at step 6, so `w-` plus the home folder's hash is the only id the
   app answers to. An agent option is refused with `noAgent`, worded "this build
   starts none yet".
-- **`config global set` takes only `themeID`, naming a built-in theme**, for
-  this run: settings are not saved until step 5. Any other key is
-  `noSetting`.
+- **`config global set` takes only `themeID`, naming a built-in theme**, and
+  saves it. Any other key is `noSetting`.
+- **`projects add` that fails only refuses** (`projectNotAdded`). Swift also
+  showed the "Not a git repository" alert in the window; the helper's caller
+  is a script, which reads the refusal. `projects list` has no remote host
+  field yet.
 - **`info` lists one window**, `main`, and never says it is minimized: GPUI has
   no query for that, so `window size` cannot refuse `windowMinimized`.
   `presented` is empty and `areDebugToolsEnabled` false until those land.
@@ -93,4 +97,5 @@ the size `MULTISHELL_WINDOW_SIZE` (`1280x800`, in points) asks for.
 
 `MULTISHELL_UNATTENDED=1` opens the window without taking focus, as a screenshot
 run does, for a script that drives it through the helper. Give the app a scratch
-`HOME` and `TMPDIR`, and `HISTFILE=` for its shells.
+`HOME` and `TMPDIR`, and `HISTFILE=` for its shells. Keep that `HOME` short: a
+socket path over 104 bytes on macOS (108 on Linux) cannot be served.
