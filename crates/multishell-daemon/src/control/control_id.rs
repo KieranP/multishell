@@ -19,7 +19,16 @@ pub fn worktree(path: &str) -> String {
 
 /// Spelled as a worktree's id, checked before the app is asked.
 pub fn is_worktree(text: &str) -> bool {
-    text.strip_prefix(WORKTREE_PREFIX).is_some_and(|digits| {
+    has_hash_after(text, WORKTREE_PREFIX)
+}
+
+/// Spelled as a project's id.
+pub fn is_project(text: &str) -> bool {
+    has_hash_after(text, PROJECT_PREFIX)
+}
+
+fn has_hash_after(text: &str, prefix: &str) -> bool {
+    text.strip_prefix(prefix).is_some_and(|digits| {
         digits.len() == HASH_DIGITS
             && digits
                 .bytes()
@@ -37,6 +46,8 @@ mod tests {
         assert_eq!(id, worktree("/Users/me/widgets"));
         assert_ne!(id, worktree("/Users/me/gadgets"));
         assert!(is_worktree(&id), "{id}");
+        assert!(!is_project(&id));
+        assert!(is_project(&project("/Users/me/widgets")));
         assert_eq!(worktree(""), "w-811c9dc5");
     }
 

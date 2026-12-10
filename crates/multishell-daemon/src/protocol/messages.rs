@@ -4,7 +4,11 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::control::{ControlReply, ControlRequest, wire_uuid};
-use crate::git::FolderKind;
+use crate::git::{FolderKind, ListedWorktree};
+use crate::worktrees::{
+    BranchOutcome, BranchRemoval, HookFailure, HookRun, RemovalFacts, WorktreeAddition,
+    WorktreeRemoval,
+};
 
 /// A session on one daemon, never reused while that daemon runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -64,6 +68,19 @@ pub enum SessionState {
     Done,
     /// Finished badly; it survives being looked at, a glance not being acting.
     Failed,
+}
+
+impl SessionState {
+    /// A worktree with several sessions shows this one: a failure above a
+    /// question, since a question answered still leaves the failure.
+    pub fn most_urgent(states: impl IntoIterator<Item = SessionState>) -> Option<SessionState> {
+        states.into_iter().max_by_key(|state| match state {
+            SessionState::Done => 0,
+            SessionState::Running => 1,
+            SessionState::Waiting => 2,
+            SessionState::Failed => 3,
+        })
+    }
 }
 
 /// What a session's shell and terminal last said of it.
@@ -126,6 +143,37 @@ pub(crate) enum RequestBody {
     FolderKind {
         directory: PathBuf,
     },
+    ListWorktrees {
+        project: PathBuf,
+    },
+    /// `operation` names the add for a `StopOperation`.
+    AddWorktree {
+        #[serde(with = "wire_uuid")]
+        operation: Uuid,
+        addition: WorktreeAddition,
+    },
+    /// The local branch a new `branch` would clash with, before a hook runs.
+    BlockingBranch {
+        project: PathBuf,
+        branch: String,
+    },
+    RemovalFacts {
+        folder: PathBuf,
+        is_detached: bool,
+    },
+    RemoveWorktree(WorktreeRemoval),
+    RemoveBranch(BranchRemoval),
+    /// `operation` names the run for a `StopOperation`.
+    RunHook {
+        #[serde(with = "wire_uuid")]
+        operation: Uuid,
+        run: HookRun,
+    },
+    /// A hook or an add hung up on; nothing for one already ended.
+    StopOperation {
+        #[serde(with = "wire_uuid")]
+        operation: Uuid,
+    },
 }
 
 /// Pairs the app's answer with the helper's request it forwarded.
@@ -144,6 +192,10 @@ pub(crate) enum ReplyBody {
     SessionOpened { session: SessionId },
     Attached { size: TerminalSize },
     FolderKind(FolderKind),
+    Worktrees(Vec<ListedWorktree>),
+    RemovalFacts(RemovalFacts),
+    BlockingBranch(Option<String>),
+    BranchRemoved(BranchOutcome),
     Done,
 }
 
@@ -157,6 +209,14 @@ pub enum RequestFailure {
     LaunchFailed(String),
     #[error("the daemon is shutting down")]
     ShuttingDown,
+    /// git refused, in its own words.
+    #[error("{0}")]
+    Git(String),
+    #[error(transparent)]
+    Hook(HookFailure),
+    /// Ended by a `StopOperation`.
+    #[error("stopped")]
+    Stopped,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -185,4 +245,20 @@ pub enum Event {
         ask: WindowAsk,
         request: ControlRequest,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SessionState::{self, *};
+
+    #[test]
+    fn the_most_urgent_state_wins_with_a_failure_above_a_question() {
+        assert_eq!(
+            SessionState::most_urgent([Done, Waiting, Running]),
+            Some(Waiting)
+        );
+        assert_eq!(SessionState::most_urgent([Waiting, Failed]), Some(Failed));
+        assert_eq!(SessionState::most_urgent([Done, Running]), Some(Running));
+        assert_eq!(SessionState::most_urgent([]), None);
+    }
 }

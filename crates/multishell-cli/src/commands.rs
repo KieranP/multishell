@@ -6,6 +6,7 @@ mod debug;
 mod projects;
 mod tabs;
 mod window;
+mod worktrees;
 
 use crate::Environment;
 use crate::usage_error::{Outcome, UsageError};
@@ -17,9 +18,10 @@ pub(crate) const DEBUG: &str = "debug";
 pub(crate) const PROJECTS: &str = "projects";
 pub(crate) const TABS: &str = "tabs";
 pub(crate) const WINDOW: &str = "window";
+pub(crate) const WORKTREES: &str = "worktrees";
 
 /// The Swift helper's other commands, which land with the views and agents they drive.
-const LATER_COMMANDS: [&str; 15] = [
+const LATER_COMMANDS: [&str; 14] = [
     "actions",
     "agent-hook",
     "board",
@@ -34,7 +36,6 @@ const LATER_COMMANDS: [&str; 15] = [
     "review",
     "sidebar",
     "ui",
-    "worktrees",
 ];
 
 /// `None` for a word that names no command driving the app.
@@ -48,6 +49,7 @@ pub(crate) fn run_control(arguments: &[String], environment: &Environment) -> Op
         PROJECTS => projects::run_projects(rest, environment),
         TABS => tabs::run_tabs(rest, environment),
         WINDOW => window::run_window(rest, environment),
+        WORKTREES => worktrees::run_worktrees(rest, environment),
         later if LATER_COMMANDS.contains(&later) => Err(not_in_this_build(later).into()),
         _ => return None,
     };

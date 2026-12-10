@@ -3,8 +3,6 @@
 
 mod pane_element;
 
-use std::path::PathBuf;
-
 use gpui::{
     App, Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, Font, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render,
@@ -17,7 +15,6 @@ use multishell_daemon::{
 };
 use uuid::Uuid;
 
-use super::LoadedSettings;
 use super::config::{KeybindAction, TerminalSettings};
 use super::grid_geometry::{CellMetrics, GridInsets, cell_at};
 use super::input::{KeyInput, key_input};
@@ -25,6 +22,7 @@ use super::screen::Screen;
 use super::terminal_colors::TerminalColors;
 use super::terminal_font::terminal_font;
 use super::wheel_scroll::{WheelDelta, WheelScroll};
+use super::{LoadedSettings, ShellHome};
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::hosts::Hosts;
@@ -44,7 +42,7 @@ pub(crate) struct TerminalPane {
     client: Option<Client>,
     /// What the helper and the session's hooks name the pane by.
     id: Uuid,
-    directory: PathBuf,
+    home: ShellHome,
     /// Run through the shell before it takes over, as `tabs open -- COMMAND` asks.
     command: Option<Vec<String>>,
     session: Option<SessionId>,
@@ -79,7 +77,7 @@ impl TerminalPane {
     /// pane's real size rather than redrawing its prompt on a resize.
     pub(crate) fn new(
         id: Uuid,
-        directory: PathBuf,
+        home: ShellHome,
         command: Option<Vec<String>>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -101,7 +99,7 @@ impl TerminalPane {
         Self {
             client: Hosts::local(cx),
             id,
-            directory,
+            home,
             command,
             session: None,
             screen: None,
@@ -184,9 +182,15 @@ impl TerminalPane {
             command: None,
             tab_command: self.command.clone(),
             shell: None,
-            directory: self.directory.clone(),
+            directory: self.home.directory.clone(),
             size,
-            environment: vec![(SHELL_FEATURES_VARIABLE.to_owned(), features)],
+            environment: self
+                .home
+                .environment
+                .iter()
+                .cloned()
+                .chain([(SHELL_FEATURES_VARIABLE.to_owned(), features)])
+                .collect(),
         };
         cx.spawn(async move |this, cx| {
             let session = match client.open_session(launch).await {

@@ -13,8 +13,11 @@ use std::mem::MaybeUninit;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use tokio::io::unix::AsyncFd;
+use tokio::sync::oneshot;
 
 #[cfg(target_os = "linux")]
 use linux as sys;
@@ -43,11 +46,16 @@ pub(crate) fn login_shell(shell_variable: Option<&OsStr>) -> PathBuf {
         .map_or_else(|| PathBuf::from(sys::DEFAULT_SHELL), PathBuf::from)
 }
 
-/// What a program run to its end wrote to its standard output, and how it ended.
+/// How long a program's output may keep coming after it exits: past this, a
+/// background job it started holds the pipe, and what came is what it wrote.
+const OUTPUT_GRACE_AFTER_EXIT: Duration = Duration::from_millis(250);
+
+/// What a program run to its end wrote, and how it ended.
 #[derive(Debug)]
 pub(crate) struct ProgramOutput {
     pub(crate) exit: SessionExit,
     pub(crate) standard_output: Vec<u8>,
+    pub(crate) standard_error: Vec<u8>,
 }
 
 impl ProgramOutput {
@@ -69,40 +77,101 @@ pub(crate) fn spawn_in_pty(launch: &Launch<'_>, replica_path: &CStr) -> io::Resu
     sys::spawn_in_new_session(&strings.spawn(&actions, &attributes), replica_path)
 }
 
-/// Runs a program with no terminal, nothing to read and its errors discarded,
-/// in a session of its own, and collects its output until it exits.
+/// Runs a program with no terminal and nothing to read, in a session of its
+/// own, and collects its output until it exits.
 pub(crate) async fn run_to_end(launch: &Launch<'_>) -> io::Result<ProgramOutput> {
-    let (output_reader, output_writer) = sys::close_on_exec_pipe()?;
-    let pid = spawn_detached(launch, &output_writer)?;
-    // Only the child's copy may stay open, or the read below never ends.
-    drop(output_writer);
-    let standard_output = tokio::task::spawn_blocking(move || read_to_end(output_reader))
-        .await
-        .map_err(io::Error::other)??;
-    Ok(ProgramOutput {
-        exit: wait_for_exit(pid).await?,
-        standard_output,
-    })
+    let program = CapturedProgram::start(launch)?;
+    let exit = wait_for_exit(program.pid).await?;
+    Ok(program.output(exit).await)
 }
 
-/// Apart from `run_to_end`, as the spawn's pointers may not cross an await.
-fn spawn_detached(launch: &Launch<'_>, output: &OwnedFd) -> io::Result<i32> {
+/// A program started with its output read on threads of its own, so the
+/// caller can stop its group before it ends.
+pub(crate) struct CapturedProgram {
+    pub(crate) pid: i32,
+    standard_output: PipeReader,
+    standard_error: PipeReader,
+}
+
+impl CapturedProgram {
+    pub(crate) fn start(launch: &Launch<'_>) -> io::Result<CapturedProgram> {
+        let (output_reader, output_writer) = sys::close_on_exec_pipe()?;
+        let (error_reader, error_writer) = sys::close_on_exec_pipe()?;
+        let pid = spawn_detached(launch, &output_writer, &error_writer)?;
+        // Only the child's copies may stay open, or the reads never end.
+        drop((output_writer, error_writer));
+        Ok(CapturedProgram {
+            pid,
+            standard_output: PipeReader::start(output_reader)?,
+            standard_error: PipeReader::start(error_reader)?,
+        })
+    }
+
+    /// What it wrote, once it has exited.
+    pub(crate) async fn output(self, exit: SessionExit) -> ProgramOutput {
+        ProgramOutput {
+            exit,
+            standard_output: self.standard_output.collected().await,
+            standard_error: self.standard_error.collected().await,
+        }
+    }
+}
+
+/// Apart from `CapturedProgram::start`, as the spawn's pointers may not cross an await.
+fn spawn_detached(launch: &Launch<'_>, output: &OwnedFd, errors: &OwnedFd) -> io::Result<i32> {
     let strings = LaunchStrings::new(launch)?;
     let attributes = Attributes::new(sys::DETACHED_SPAWN_FLAGS)?;
     let mut actions = FileActions::new()?;
     actions.open(0, c"/dev/null", libc::O_RDONLY)?;
     actions.dup2(output.as_raw_fd(), 1)?;
-    actions.open(2, c"/dev/null", libc::O_WRONLY)?;
+    actions.dup2(errors.as_raw_fd(), 2)?;
     actions.chdir(&strings.directory)?;
     let mut pid = 0;
     check(strings.spawn(&actions, &attributes).run(&mut pid))?;
     Ok(pid)
 }
 
-fn read_to_end(reader: OwnedFd) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    File::from(reader).read_to_end(&mut bytes)?;
-    Ok(bytes)
+/// One pipe read to its end on a thread, which a background job holding the
+/// pipe open leaves running after the program has gone.
+struct PipeReader {
+    bytes: Arc<Mutex<Vec<u8>>>,
+    closed: oneshot::Receiver<()>,
+}
+
+impl PipeReader {
+    fn start(reader: OwnedFd) -> io::Result<PipeReader> {
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let (closing, closed) = oneshot::channel();
+        let sink = Arc::clone(&bytes);
+        std::thread::Builder::new()
+            .name("program output".to_owned())
+            .spawn(move || {
+                read_into(reader, &sink);
+                let _ = closing.send(());
+            })?;
+        Ok(PipeReader { bytes, closed })
+    }
+
+    async fn collected(self) -> Vec<u8> {
+        let _ = tokio::time::timeout(OUTPUT_GRACE_AFTER_EXIT, self.closed).await;
+        std::mem::take(&mut *self.bytes.lock().unwrap_or_else(|it| it.into_inner()))
+    }
+}
+
+fn read_into(reader: OwnedFd, sink: &Mutex<Vec<u8>>) {
+    let mut file = File::from(reader);
+    let mut chunk = [0; 8192];
+    loop {
+        match file.read(&mut chunk) {
+            Ok(0) => return,
+            Ok(count) => sink
+                .lock()
+                .unwrap_or_else(|it| it.into_inner())
+                .extend_from_slice(&chunk[..count]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return,
+        }
+    }
 }
 
 /// A launch's words as C strings, made before a spawn so a forked child
@@ -195,6 +264,38 @@ fn reap(pid: i32) -> io::Result<SessionExit> {
     } else {
         SessionExit::Code(libc::WEXITSTATUS(status))
     })
+}
+
+/// A program that ignores its hang-up is killed after this.
+pub(crate) const KILL_AFTER_HANG_UP: Duration = Duration::from_secs(3);
+
+/// Hangs up on the program's group, then kills it after the grace even where
+/// the program itself ended sooner. Docs/design/hooks.md says why.
+pub(crate) async fn stop_group(
+    pid: i32,
+    exit: &mut (impl Future<Output = io::Result<SessionExit>> + Unpin),
+) -> io::Result<SessionExit> {
+    hang_up(pid);
+    let hung_up_at = tokio::time::Instant::now();
+    if let Ok(exit) = tokio::time::timeout(KILL_AFTER_HANG_UP, &mut *exit).await {
+        tokio::spawn(async move {
+            tokio::time::sleep_until(hung_up_at + KILL_AFTER_HANG_UP).await;
+            // A child trapping the hang-up outlives the leader. A live pid now is
+            // a stranger's, since the leader is reaped, so its group is left be.
+            if !is_taken(pid) {
+                kill(pid);
+            }
+        });
+        return exit;
+    }
+    kill(pid);
+    exit.await
+}
+
+pub(crate) fn is_taken(pid: i32) -> bool {
+    // SAFETY: signal 0 only checks that the pid exists.
+    let answer = unsafe { libc::kill(pid, 0) };
+    answer == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
 /// Hangs up on the program's process group, as closing a terminal window does.

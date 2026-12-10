@@ -1,0 +1,401 @@
+//! Remove Worktree… from a row: what git says of the worktree, whether to
+//! ask, and the question in Swift's words; see
+//! Docs/design/worktrees/creating-and-removing.md.
+
+use std::future::{Future, poll_fn};
+use std::pin::pin;
+use std::task::Poll;
+use std::time::Duration;
+
+use gpui::{App, AsyncApp, PromptLevel, Window};
+use multishell_core::model::worktree::WorktreeId;
+use multishell_daemon::BranchDeletion;
+use multishell_daemon::worktrees::RemovalFacts;
+
+use super::removal::{RemovalFailure, RemovalNotice, RemovalOrder, branch_notice, remove_worktree};
+use super::{display_name, sort};
+use crate::hosts::Hosts;
+use crate::words::t;
+use crate::workspace_state::saved_workspace;
+
+/// `git status` has no timeout, and on a dead mount the dialog never came up.
+const FACTS_WAIT: Duration = Duration::from_secs(3);
+
+/// What the decision reads of the worktree, the settings and git.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RemovalContext {
+    pub(crate) name: String,
+    /// `None` when detached.
+    pub(crate) branch: Option<String>,
+    /// By the project's setting, else main or master; git's own is in `facts`.
+    pub(crate) is_trunk: bool,
+    pub(crate) confirms: bool,
+    pub(crate) always_deletes_branch: bool,
+    pub(crate) moves_to_trash: bool,
+    pub(crate) live_terminals: usize,
+    /// `None` where git did not answer in time.
+    pub(crate) facts: Option<RemovalFacts>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RemovalDecision {
+    Remove { deletes_branch: bool },
+    Ask(RemovalQuestion),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RemovalQuestion {
+    pub(crate) title: String,
+    pub(crate) message: String,
+    /// Remove Worktree and Remove Worktree and Branch both, the branch
+    /// being the one part the sidebar cannot undo.
+    pub(crate) offers_both: bool,
+    pub(crate) deletes_branch: bool,
+}
+
+pub(crate) fn decide(context: &RemovalContext) -> RemovalDecision {
+    let detected_default = context
+        .facts
+        .as_ref()
+        .and_then(|facts| facts.default_branch.as_deref());
+    let is_default = context.is_trunk || context.branch.as_deref() == detected_default;
+    let has_branch = context.branch.is_some() && !is_default;
+    let deletes_branch = has_branch && context.always_deletes_branch;
+    let offers_both = has_branch && !context.always_deletes_branch;
+    let commits = commits_on_no_branch(context);
+    if !context.confirms && !offers_both && commits == Some(0) {
+        return RemovalDecision::Remove { deletes_branch };
+    }
+    let mut notes = vec![if context.moves_to_trash {
+        t!("worktree-removal-moves", name = context.name.clone())
+    } else {
+        t!("worktree-removal-deletes", name = context.name.clone())
+    }];
+    if let Some(branch) = &context.branch {
+        let branch = branch.clone();
+        notes.push(match (offers_both, deletes_branch) {
+            (true, _) => t!("worktree-removal-branch-asked", branch = branch),
+            (false, true) => t!("worktree-removal-branch-deleted", branch = branch),
+            (false, false) => t!("worktree-removal-branch-kept", branch = branch),
+        });
+    }
+    if let Some(warning) = warning(context, commits) {
+        notes.push(warning);
+    }
+    RemovalDecision::Ask(RemovalQuestion {
+        title: t!("worktree-removal-title", name = context.name.clone()),
+        message: notes.join("\n\n"),
+        offers_both,
+        deletes_branch,
+    })
+}
+
+/// `Some(0)` on a branch, where none can be lost.
+fn commits_on_no_branch(context: &RemovalContext) -> Option<usize> {
+    if context.branch.is_some() {
+        return Some(0);
+    }
+    context.facts.as_ref()?.commits_on_no_branch
+}
+
+fn warning(context: &RemovalContext, commits: Option<usize>) -> Option<String> {
+    let mut notes = Vec::new();
+    match commits {
+        Some(0) => {}
+        None => notes.push(t!("removal-commits-on-no-branch-unread")),
+        Some(count) => notes.push(t!("removal-commits-on-no-branch", count = count)),
+    }
+    match context.facts.as_ref().and_then(|facts| facts.changed_files) {
+        None if context.moves_to_trash => notes.push(t!("removal-changes-unread")),
+        None => notes.push(t!("removal-changes-unread-deleted")),
+        Some(0) => {}
+        Some(count) if context.moves_to_trash => {
+            notes.push(t!("removal-changed-files", count = count));
+        }
+        Some(count) => notes.push(t!("removal-changed-files-deleted", count = count)),
+    }
+    if context.live_terminals > 0 {
+        notes.push(t!(
+            "removal-terminals-closed",
+            count = context.live_terminals
+        ));
+    }
+    (!notes.is_empty()).then(|| notes.join(" "))
+}
+
+/// Reads the worktree, asks where the settings say to, then removes it,
+/// saying in an alert what went wrong.
+pub(crate) fn ask_to_remove(
+    worktree: WorktreeId,
+    live_terminals: usize,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let found = saved_workspace(cx).and_then(|workspace| {
+        let listed = workspace.worktree(&worktree)?;
+        let project = workspace.project(&listed.project_id)?;
+        let trunk = project.settings.default_branch.as_deref();
+        let context = RemovalContext {
+            name: display_name(workspace, listed),
+            branch: listed.branch.clone(),
+            is_trunk: sort::is_trunk(listed.branch.as_deref(), trunk),
+            confirms: workspace.confirms_worktree_removal,
+            always_deletes_branch: workspace.deletes_branch_with_worktree,
+            moves_to_trash: workspace.trashes_removed_worktrees,
+            live_terminals,
+            facts: None,
+        };
+        Some((context, listed.is_detached()))
+    });
+    let (Some((context, is_detached)), Some(client)) = (found, Hosts::local(cx)) else {
+        return;
+    };
+    let folder = worktree.clone();
+    window
+        .spawn(cx, async move |cx| {
+            let reading = client.removal_facts(folder, is_detached);
+            let facts = within(FACTS_WAIT, reading, cx).await.and_then(Result::ok);
+            let context = RemovalContext { facts, ..context };
+            let deletes_branch = match decide(&context) {
+                RemovalDecision::Remove { deletes_branch } => deletes_branch,
+                RemovalDecision::Ask(question) => match ask(&question, cx).await {
+                    Some(deletes_branch) => deletes_branch,
+                    None => return,
+                },
+            };
+            let order = RemovalOrder {
+                worktree,
+                deletes_branch: deletes_branch.then_some(BranchDeletion::Merged),
+                force: true,
+            };
+            let Ok(removing) = cx.update(|_, cx| remove_worktree(order, cx)) else {
+                return;
+            };
+            match removing.await {
+                Ok(notices) => {
+                    for notice in notices {
+                        tell(notice, cx).await;
+                    }
+                }
+                Err(failure) => tell_failure(failure, cx).await,
+            }
+        })
+        .detach();
+}
+
+/// `Some(whether the branch goes too)`, or `None` for Cancel.
+async fn ask(question: &RemovalQuestion, cx: &mut gpui::AsyncWindowContext) -> Option<bool> {
+    let remove = t!("worktree-removal-remove");
+    let with_branch = t!("worktree-removal-remove-with-branch");
+    let cancel = t!("action-cancel");
+    let mut buttons = vec![remove.as_str()];
+    if question.offers_both {
+        buttons.push(with_branch.as_str());
+    }
+    buttons.push(cancel.as_str());
+    let answer = cx
+        .update(|window, cx| {
+            window.prompt(
+                PromptLevel::Warning,
+                &question.title,
+                Some(&question.message),
+                &buttons,
+                cx,
+            )
+        })
+        .ok()?
+        .await
+        .ok()?;
+    match (answer, question.offers_both) {
+        (0, _) => Some(question.deletes_branch),
+        (1, true) => Some(true),
+        _ => None,
+    }
+}
+
+async fn tell(notice: RemovalNotice, cx: &mut gpui::AsyncWindowContext) {
+    let ok = t!("action-ok");
+    let force = t!("removal-force-deletion");
+    let mut buttons = vec![ok.as_str()];
+    if notice.force_deletion.is_some() {
+        buttons.push(force.as_str());
+    }
+    let answer = cx.update(|window, cx| {
+        window.prompt(
+            PromptLevel::Critical,
+            &notice.title,
+            Some(&notice.message),
+            &buttons,
+            cx,
+        )
+    });
+    let Ok(answer) = answer else { return };
+    if answer.await != Ok(1) {
+        return;
+    }
+    let (Some(removal), Ok(Some(client))) =
+        (notice.force_deletion, cx.update(|_, cx| Hosts::local(cx)))
+    else {
+        return;
+    };
+    let outcome = client.remove_branch(removal.clone()).await;
+    let Some(refused) = branch_notice(removal, outcome.map_err(|error| error.to_string())) else {
+        return;
+    };
+    let ok = t!("action-ok");
+    let shown = cx.update(|window, cx| {
+        window.prompt(
+            PromptLevel::Critical,
+            &refused.title,
+            Some(&refused.message),
+            &[ok.as_str()],
+            cx,
+        )
+    });
+    if let Ok(shown) = shown {
+        let _dismissed = shown.await;
+    }
+}
+
+/// A veto or a git refusal stays on the worktree's pane until Dismiss, so
+/// only what has no pane to show it gets an alert.
+async fn tell_failure(failure: RemovalFailure, cx: &mut gpui::AsyncWindowContext) {
+    let (title, message) = match failure {
+        RemovalFailure::NotReady => (t!("error-worktree-not-removed"), t!("error-worktree-busy")),
+        _ => return,
+    };
+    let notice = RemovalNotice {
+        title,
+        message,
+        force_deletion: None,
+    };
+    tell(notice, cx).await;
+}
+
+/// `None` where `future` takes longer than `limit`.
+async fn within<T>(limit: Duration, future: impl Future<Output = T>, cx: &AsyncApp) -> Option<T> {
+    let mut timer = pin!(cx.background_executor().timer(limit));
+    let mut future = pin!(future);
+    poll_fn(|context| {
+        if let Poll::Ready(value) = future.as_mut().poll(context) {
+            return Poll::Ready(Some(value));
+        }
+        timer.as_mut().poll(context).map(|_| None)
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn context(branch: Option<&str>) -> RemovalContext {
+        RemovalContext {
+            name: "feat".to_owned(),
+            branch: branch.map(str::to_owned),
+            is_trunk: false,
+            confirms: false,
+            always_deletes_branch: false,
+            moves_to_trash: true,
+            live_terminals: 0,
+            facts: Some(RemovalFacts {
+                changed_files: Some(0),
+                commits_on_no_branch: Some(0),
+                default_branch: Some("main".to_owned()),
+            }),
+        }
+    }
+
+    #[test]
+    fn a_branch_the_settings_do_not_always_delete_is_asked_about_with_both_buttons() {
+        let RemovalDecision::Ask(question) = decide(&context(Some("feat"))) else {
+            panic!("asked nothing");
+        };
+        assert!(question.offers_both);
+        assert_eq!(question.title, "Remove worktree feat?");
+        assert_eq!(
+            question.message,
+            "Moves feat to the Trash and removes it from git.\n\n\
+             The branch feat is kept unless you remove it too."
+        );
+    }
+
+    #[test]
+    fn with_confirmation_off_and_the_branch_always_deleted_nothing_is_asked() {
+        let always = RemovalContext {
+            always_deletes_branch: true,
+            ..context(Some("feat"))
+        };
+        assert_eq!(
+            decide(&always),
+            RemovalDecision::Remove {
+                deletes_branch: true
+            }
+        );
+        let trunk = RemovalContext {
+            is_trunk: true,
+            ..context(Some("main"))
+        };
+        assert_eq!(
+            decide(&trunk),
+            RemovalDecision::Remove {
+                deletes_branch: false
+            }
+        );
+    }
+
+    #[test]
+    fn the_branch_git_names_as_the_default_is_never_offered_for_deletion() {
+        let mut develop = context(Some("develop"));
+        develop.facts = Some(RemovalFacts {
+            default_branch: Some("develop".to_owned()),
+            ..RemovalFacts::default()
+        });
+        develop.always_deletes_branch = true;
+
+        let deletes_branch = match decide(&develop) {
+            RemovalDecision::Remove { deletes_branch } => deletes_branch,
+            RemovalDecision::Ask(question) => question.offers_both || question.deletes_branch,
+        };
+
+        assert!(!deletes_branch);
+    }
+
+    #[test]
+    fn a_detached_worktrees_commits_on_no_branch_are_asked_about_even_with_confirmation_off() {
+        let mut detached = context(None);
+        detached.facts = Some(RemovalFacts {
+            changed_files: Some(2),
+            commits_on_no_branch: Some(1),
+            default_branch: Some("main".to_owned()),
+        });
+        detached.live_terminals = 3;
+        let RemovalDecision::Ask(question) = decide(&detached) else {
+            panic!("asked nothing");
+        };
+        assert!(!question.offers_both);
+        assert_eq!(
+            question.message,
+            "Moves feat to the Trash and removes it from git.\n\n\
+             It is on no branch and holds 1 commit no branch has, which is lost with it. \
+             It has 2 changed files, kept in the Trash with the directory. \
+             3 open terminals will be closed."
+        );
+    }
+
+    #[test]
+    fn facts_git_did_not_give_in_time_are_said_to_be_unread() {
+        let unread = RemovalContext {
+            confirms: true,
+            moves_to_trash: false,
+            facts: None,
+            ..context(Some("feat"))
+        };
+        let RemovalDecision::Ask(question) = decide(&unread) else {
+            panic!("asked nothing");
+        };
+        assert!(question.message.ends_with(
+            "Its changes could not be read in time; any it has are deleted with the directory."
+        ));
+    }
+}

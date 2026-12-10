@@ -9,6 +9,7 @@ use crate::control::{ControlRequest, SessionStateReport};
 use crate::helper_socket::{SocketFailure, SocketReplyChannel, UnixSocketServer};
 use crate::sessions::Sessions;
 use crate::window_requests::WindowRequests;
+use crate::worktree_requests::RunningOperations;
 
 /// Where the daemon serves the helper's socket and finds the helper.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -24,6 +25,7 @@ pub struct DaemonSetup {
 pub(crate) struct Daemon {
     pub(crate) sessions: Sessions,
     pub(crate) window_requests: WindowRequests,
+    pub(crate) operations: RunningOperations,
     helper_socket: Arc<Mutex<Option<UnixSocketServer>>>,
 }
 
@@ -43,6 +45,7 @@ impl Daemon {
         Ok(Daemon {
             sessions,
             window_requests,
+            operations: RunningOperations::default(),
             helper_socket: Arc::new(Mutex::new(helper_socket)),
         })
     }

@@ -8,12 +8,12 @@ use tokio::sync::mpsc;
 
 use crate::client::{Client, ClientError};
 use crate::daemon::{Daemon, DaemonSetup};
-use crate::git;
 use crate::protocol::{
     Frame, FrameError, HandshakeError, Hello, ReplyBody, ReplyMessage, RequestBody, RequestMessage,
     read_frame, write_frame,
 };
 use crate::sessions::SessionCommand;
+use crate::worktree_requests;
 
 /// Frames queued for one connection before a session waits for it to drain.
 const OUTGOING_FRAMES: usize = 256;
@@ -104,8 +104,20 @@ async fn answer(
     connection: ConnectionId,
     outgoing: &mpsc::Sender<Frame>,
 ) {
+    if let Some(answering) = worktree_requests::answer_later(&request.body, &daemon.operations) {
+        let outgoing = outgoing.clone();
+        tokio::spawn(async move {
+            let reply = Frame::Reply(ReplyMessage {
+                id: request.id,
+                result: answering.await,
+            });
+            let _client_gone = outgoing.send(reply).await;
+        });
+        return;
+    }
+    let body = request.body;
     let sessions = &daemon.sessions;
-    let result = match request.body {
+    let result = match body {
         RequestBody::OpenSession(launch) => sessions
             .open(launch, daemon.socket_path())
             .await
@@ -159,18 +171,18 @@ async fn answer(
             daemon.shut_down().await;
             Ok(ReplyBody::Done)
         }
-        RequestBody::FolderKind { directory } => {
-            let outgoing = outgoing.clone();
-            tokio::spawn(async move {
-                let kind = git::folder_kind(&directory).await;
-                let reply = Frame::Reply(ReplyMessage {
-                    id: request.id,
-                    result: Ok(ReplyBody::FolderKind(kind)),
-                });
-                let _client_gone = outgoing.send(reply).await;
-            });
-            return;
+        RequestBody::StopOperation { operation } => {
+            daemon.operations.stop(operation);
+            Ok(ReplyBody::Done)
         }
+        RequestBody::FolderKind { .. }
+        | RequestBody::ListWorktrees { .. }
+        | RequestBody::AddWorktree { .. }
+        | RequestBody::BlockingBranch { .. }
+        | RequestBody::RemovalFacts { .. }
+        | RequestBody::RemoveWorktree(_)
+        | RequestBody::RemoveBranch(_)
+        | RequestBody::RunHook { .. } => unreachable!("answered later above"),
     };
     let reply = Frame::Reply(ReplyMessage {
         id: request.id,

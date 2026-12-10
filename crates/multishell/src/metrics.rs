@@ -44,6 +44,8 @@ pub(crate) const MENU_CHEVRON_GAP: f32 = 2.0;
 /// The least a strip button's lit square stands in, clear of the strip's hairlines.
 const STRIP_BUTTON_HOVER_MINIMUM_INSET: f32 = 2.0;
 
+/// Between a sidebar row's leading glyph and its name.
+pub(crate) const SIDEBAR_GLYPH_GAP: f32 = 7.0;
 /// Between a detail placeholder's caption and the buttons under it.
 pub(crate) const PLACEHOLDER_FOOTER_GAP: f32 = 22.0;
 
@@ -89,6 +91,21 @@ impl Metrics {
     /// A sidebar row with one line of text.
     pub(crate) fn row_height(self) -> f32 {
         (self.body_size * 2.15).round()
+    }
+
+    /// How far a worktree's row sits in from its project's.
+    pub(crate) fn worktree_indent(self) -> f32 {
+        (self.body_size * 2.0).round()
+    }
+
+    /// A tab's row under its selected worktree.
+    pub(crate) fn pane_row_height(self) -> f32 {
+        (self.body_size * 1.75).round()
+    }
+
+    /// A branch name, in the monospaced face.
+    pub(crate) fn branch_name(self) -> f32 {
+        self.body_size - 1.0
     }
 
     /// The square a project's icon sits in, wider than the glyph so the

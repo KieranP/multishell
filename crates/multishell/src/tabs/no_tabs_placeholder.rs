@@ -5,8 +5,11 @@ use gpui::{Context, IntoElement, SharedString, div, prelude::*, px, svg};
 
 use super::tab_area::TabArea;
 use crate::appearance::Appearance;
+use crate::components::block_button::{
+    BUTTON_TEXT_SIZE, BlockButtonColors, ButtonGlyph, block_button,
+};
 use crate::icons::{Icon, TERMINAL_ASPECT_RATIO};
-use crate::metrics::{HAIRLINE_THICKNESS, PLACEHOLDER_FOOTER_GAP};
+use crate::metrics::PLACEHOLDER_FOOTER_GAP;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 
@@ -18,46 +21,30 @@ const SYMBOL_GAP: f32 = 20.0;
 const CAPTION_SIZE: f32 = 13.0;
 const CAPTION_MAX_WIDTH: f32 = 380.0;
 const PADDING: f32 = 48.0;
-const BUTTON_HEIGHT: f32 = 28.0;
-const BUTTON_CORNER_RADIUS: f32 = 7.0;
-const BUTTON_TEXT_SIZE: f32 = 13.0;
-const BUTTON_ICON_GAP: f32 = 7.0;
-const BUTTON_SIDE_PADDING: f32 = 12.0;
-const BUTTON_GROUP: &str = "placeholder-button";
 
 pub(super) fn render(cx: &mut Context<TabArea>) -> impl IntoElement + use<> {
     let theme = cx.global::<Appearance>().theme;
     let color = |key| theme.interface_color(key, InterfaceSection::Detail);
     let resting = color(InterfaceColorKey::TextSecondary);
     let lit = color(InterfaceColorKey::Text);
-    let shell_button = div()
-        .id("new-shell-tab")
-        .group(BUTTON_GROUP)
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(BUTTON_ICON_GAP))
-        .h(px(BUTTON_HEIGHT))
-        .px(px(BUTTON_SIDE_PADDING))
-        .mt(px(PLACEHOLDER_FOOTER_GAP))
-        .rounded(px(BUTTON_CORNER_RADIUS))
-        .bg(color(InterfaceColorKey::BlockBackground))
-        // Its edge, as the block alone stands barely off the ground in several themes.
-        .border(px(HAIRLINE_THICKNESS))
-        .border_color(color(InterfaceColorKey::Border))
-        .text_size(px(BUTTON_TEXT_SIZE))
-        .text_color(resting)
-        .hover(|button| button.text_color(lit))
-        .child(
-            svg()
-                .path(Icon::Terminal.path())
-                .w(px(BUTTON_TEXT_SIZE * TERMINAL_ASPECT_RATIO))
-                .h(px(BUTTON_TEXT_SIZE))
-                .text_color(resting)
-                .group_hover(BUTTON_GROUP, |glyph| glyph.text_color(lit)),
-        )
-        .child(SharedString::from(t!("menu-new-shell-tab")))
-        .on_click(cx.listener(|area, _, window, cx| area.open_tab(window, cx)));
+    let colors = BlockButtonColors {
+        background: color(InterfaceColorKey::BlockBackground),
+        border: color(InterfaceColorKey::Border),
+        text: resting,
+        hovered_text: lit,
+    };
+    let glyph = ButtonGlyph {
+        icon: Icon::Terminal,
+        width: BUTTON_TEXT_SIZE * TERMINAL_ASPECT_RATIO,
+    };
+    let shell_button = block_button(
+        "new-shell-tab",
+        SharedString::from(t!("menu-new-shell-tab")),
+        Some(glyph),
+        colors,
+    )
+    .mt(px(PLACEHOLDER_FOOTER_GAP))
+    .on_click(cx.listener(|area, _, window, cx| area.open_tab(window, cx)));
 
     div()
         .flex_1()

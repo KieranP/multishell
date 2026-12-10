@@ -194,3 +194,78 @@ Newest at the bottom. Each entry says what landed and how it was checked.
   write did), and a `null` setting set the whole state file aside where
   Swift read it as absent. It confirmed key order, save ordering, git's
   cleared environment and main-worktree resolution against Swift.
+- Step 6, worktrees. The daemon lists a project's worktrees from git, adds
+  one (a new or existing branch, at the default branch or a named start),
+  removes one (to the Trash or deleted, by the setting) and deletes its branch
+  last in a request of its own, and runs the four hooks through the login
+  shell with Swift's variables, folders, timeout and Cancel. The app keeps
+  worktrees, names, hidden ones and port blocks in the Swift state file,
+  refreshes them at launch and on add, and gives each worktree its own tabs,
+  made when it is first selected. The sidebar draws worktree rows under each
+  project (state dot, monospaced name with its prefix dimmed, tab count) and
+  the selected one's tab rows; the footer counts store worktrees and every
+  worktree's tabs. The project row's + opens the New Worktree sheet; row menus
+  offer New Worktree and Remove Worktree, whose prompt words the removal as
+  Swift's did. A create or remove shows its stage in the detail pane, and a
+  failed hook or removal holds it with the hook's output until Dismiss. Tab
+  titles name a directory from the worktree's root (ShownPaneTitle). The
+  helper gains `worktrees list`, `add`, `remove`, `show`, `rename`,
+  `select`, `hide` and `unhide`, and `tabs open` takes any worktree.
+- Fixed test first: a branch was kept when the project's checkout was
+  detached; adding a worktree that was already there answered with the
+  existing one instead of git's refusal; a failed stage's row showed the busy
+  orbit rather than the failure; a hook's child that ignored the hang-up
+  outlived Cancel and the timeout whenever the shell itself ended first.
+- Step 6's review fixed, test first: a failed post-delete hook still let the
+  branch be deleted (it is now kept, and the notice says so, as Swift's
+  did); the repository's own default branch, when origin names one other
+  than main or master, could be deleted; a refused Force Deletion said
+  nothing; `worktrees add --existing` of a tag or commit reported failure for
+  the worktree it made; on Linux, folders differing only in case compared
+  equal, and a Trash entry with no info file made a removal delete outright.
+  The sheet's backdrop now blocks clicks to the rows under it.
+- Step 6's open review findings fixed, test first, each against Swift: the
+  removal prompt no longer offers to delete the branch git names as the
+  default; a create or removal with no hook set starts at git's step; a taken
+  branch (or one a folder of it) and an already listed path are refused
+  before the pre-create hook, in Swift's words; the post-create hook runs on
+  in the pane after the sheet closes and the helper is answered (a 6 s hook
+  held `worktrees add` 7 s, now 1 s); Force Deletion forces only while the
+  branch is at the tip git refused, else `-d` judges it again; the sheet's
+  Cancel stops a running `git worktree add`, or the index settle after it,
+  and takes back the worktree, folders and branch it made.
+- Checked under a scratch home on macOS: three scratch repositories added,
+  three worktrees made through the helper (one selected, two in the
+  background), a bad branch name and a duplicate refused, tabs opened in two
+  worktrees (the shell starts in the worktree's folder),
+  rename, hide refused for a main checkout, removal with `--delete-branch`
+  (folder and branch gone, the other worktree's tabs kept). With hooks set
+  in the state file: pre-create in the project folder with no port,
+  post-create in the worktree with its block's port, pre-delete in the
+  worktree, post-delete in the project, a failing pre-delete vetoing the
+  removal with its stderr on the stage pane and the worktree kept. The
+  sidebar shot lines up with the Swift baseline's worktree rows: dot at
+  40 pt, name at 54 pt, the same row height and tab-row indent, footer
+  "6 worktrees · 4 terminals". Swift's git badges, merge glyph and Agents
+  Dashboard row are steps 7 and 10.
+- Tests ported from Swift: worktree list parsing and the main-worktree
+  rules, adding (new and existing branches, start points, a refused add put
+  back), removal and branch deletion (merged, unmerged, forced, checked out),
+  hook scripts (variables, folders, timeout, stop, output after the profile),
+  port blocks, refresh (new worktrees, ones git dropped, one mid-removal),
+  hiding and renaming, the removal prompt's decision and wording, stage
+  wording, sort's trunk rule, ShownPaneTitle, the worktree placeholder, and
+  the helper's worktree commands' parsing, encoding and refusal wording.
+  Not ported: the New Worktree sheet's Based-on, agent and typed-branch
+  tests (those controls are not built); file lists and `.multishell.json`
+  hooks (step 17); status, merge and pull request reads in removal and the
+  row's badges (step 7); agents on create (step 10); path claims, held
+  removals and a create waiting on a removal (not built); the SwiftUI row and
+  field tests (no GPUI test context).
+- `make test`: 1362 tests on macOS, 1367 on Linux; `make lint` clean on
+  both. The same helper script under Xvfb in the container gives the same
+  results and hook log, and its sidebar shot lays out as macOS's. There the
+  shown window opens a terminal on each selected worktree, as
+  opensTerminalOnSelect asks; macOS's unattended window is never drawn until
+  shot, so it opened none.
+

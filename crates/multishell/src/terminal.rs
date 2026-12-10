@@ -19,6 +19,7 @@ use gpui::{App, Global};
 use crate::app::log_error;
 use config::TerminalSettings;
 
+pub(crate) use terminal_font::EMBEDDED_FAMILY as MONOSPACED_FAMILY;
 pub(crate) use terminal_pane::{TerminalPane, TerminalPaneEvent};
 
 /// The user's Ghostty configuration as the app read it at launch.
@@ -38,7 +39,14 @@ pub(crate) fn init(cx: &mut App) {
     )));
 }
 
-/// Where a shell starts until tabs open in a worktree.
+/// Where a worktree's shells start, and the variables naming it they find.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ShellHome {
+    pub(crate) directory: PathBuf,
+    pub(crate) environment: Vec<(String, String)>,
+}
+
+/// The account's home folder, where the terminal settings are read from.
 pub(crate) fn home_directory() -> PathBuf {
     std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
 }

@@ -72,6 +72,16 @@ pub(crate) fn tab_or_pane_id(text: &str, topic: &'static str) -> Result<Uuid, Us
     })
 }
 
+pub(crate) fn project_id(text: &str, topic: &'static str) -> Result<String, UsageError> {
+    if !control_id::is_project(text) {
+        return Err(UsageError::new(
+            format!("not a project id: {text}; `multishell projects list` names them"),
+            topic,
+        ));
+    }
+    Ok(text.to_owned())
+}
+
 pub(crate) fn worktree_id(text: &str, topic: &'static str) -> Result<String, UsageError> {
     if !control_id::is_worktree(text) {
         return Err(UsageError::new(

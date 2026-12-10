@@ -8,13 +8,17 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
+use uuid::Uuid;
 
 use crate::control::{ControlReply, ControlRequest};
-use crate::git::FolderKind;
+use crate::git::{FolderKind, ListedWorktree};
 use crate::protocol::{
     Event, Frame, FrameError, HandshakeError, Hello, ReplyBody, RequestBody, RequestFailure,
     RequestId, RequestMessage, SessionExit, SessionId, SessionLaunch, SessionSummary, TerminalSize,
     WindowAsk, read_frame, write_frame,
+};
+use crate::worktrees::{
+    BranchOutcome, BranchRemoval, HookRun, RemovalFacts, WorktreeAddition, WorktreeRemoval,
 };
 
 /// Updates buffered for one session before the connection waits for the app.
@@ -153,6 +157,99 @@ impl Client {
             ReplyBody::FolderKind(kind) => Ok(kind),
             _ => Err(ClientError::UnexpectedReply),
         }
+    }
+
+    /// The project's worktrees as git lists them, refused where git's answer
+    /// could drop every tab: empty, or another repository's.
+    pub async fn list_worktrees(
+        &self,
+        project: PathBuf,
+    ) -> Result<Vec<ListedWorktree>, ClientError> {
+        match self.request(RequestBody::ListWorktrees { project }).await? {
+            ReplyBody::Worktrees(worktrees) => Ok(worktrees),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// `operation` names the add, so `stop_operation` can end it.
+    pub async fn add_worktree(
+        &self,
+        operation: Uuid,
+        addition: WorktreeAddition,
+    ) -> Result<(), ClientError> {
+        let body = RequestBody::AddWorktree {
+            operation,
+            addition,
+        };
+        match self.request(body).await? {
+            ReplyBody::Done => Ok(()),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    pub async fn blocking_branch(
+        &self,
+        project: PathBuf,
+        branch: String,
+    ) -> Result<Option<String>, ClientError> {
+        match self
+            .request(RequestBody::BlockingBranch { project, branch })
+            .await?
+        {
+            ReplyBody::BlockingBranch(existing) => Ok(existing),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    pub async fn removal_facts(
+        &self,
+        folder: PathBuf,
+        is_detached: bool,
+    ) -> Result<RemovalFacts, ClientError> {
+        let body = RequestBody::RemovalFacts {
+            folder,
+            is_detached,
+        };
+        match self.request(body).await? {
+            ReplyBody::RemovalFacts(facts) => Ok(facts),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    pub async fn remove_worktree(&self, removal: WorktreeRemoval) -> Result<(), ClientError> {
+        match self.request(RequestBody::RemoveWorktree(removal)).await? {
+            ReplyBody::Done => Ok(()),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    pub async fn remove_branch(
+        &self,
+        removal: BranchRemoval,
+    ) -> Result<BranchOutcome, ClientError> {
+        match self.request(RequestBody::RemoveBranch(removal)).await? {
+            ReplyBody::BranchRemoved(outcome) => Ok(outcome),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// `operation` names the run, so `stop_operation` can end it.
+    pub async fn run_hook(&self, operation: Uuid, run: HookRun) -> Result<(), ClientError> {
+        match self
+            .request(RequestBody::RunHook { operation, run })
+            .await?
+        {
+            ReplyBody::Done => Ok(()),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    pub fn stop_operation(
+        &self,
+        operation: Uuid,
+    ) -> impl Future<Output = Result<(), ClientError>> + use<> {
+        let reply = self.request(RequestBody::StopOperation { operation });
+        async move { reply.await.map(drop) }
     }
 
     pub fn send_input(&self, session: SessionId, bytes: Vec<u8>) -> Result<(), ClientError> {

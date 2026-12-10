@@ -5,7 +5,7 @@ mod help_group;
 mod text_style;
 mod texts;
 
-use crate::commands::{CONFIG, DEBUG, INFO, PROJECTS, QUIT, TABS, WINDOW};
+use crate::commands::{CONFIG, DEBUG, INFO, PROJECTS, QUIT, TABS, WINDOW, WORKTREES};
 use crate::relay::RELAY;
 use crate::reports::{COMMAND_FINISHED, COMMAND_STARTED, STATE};
 pub(crate) use command_help::CommandHelp;
@@ -18,7 +18,7 @@ pub(crate) const VERSION_TOPIC: &str = "--version";
 pub(crate) const VERSION_WORD: &str = "version";
 
 /// The commands each usage text covers, its help titled by them all.
-const TOPIC_TEXTS: [(&[&str], &str); 9] = [
+const TOPIC_TEXTS: [(&[&str], &str); 10] = [
     (&[VERSION_TOPIC], texts::VERSION),
     (&[STATE], texts::STATE),
     (
@@ -31,6 +31,7 @@ const TOPIC_TEXTS: [(&[&str], &str); 9] = [
     (&[PROJECTS], texts::PROJECTS),
     (&[TABS], texts::TABS),
     (&[WINDOW], texts::WINDOW),
+    (&[WORKTREES], texts::WORKTREES),
 ];
 
 const OVERVIEW_GROUPS: [HelpGroup; 5] = [
@@ -57,10 +58,16 @@ const OVERVIEW_GROUPS: [HelpGroup; 5] = [
     },
     HelpGroup {
         title: "Projects and worktrees",
-        entries: &[HelpEntry {
-            name: PROJECTS,
-            summary: "List and add",
-        }],
+        entries: &[
+            HelpEntry {
+                name: PROJECTS,
+                summary: "List and add",
+            },
+            HelpEntry {
+                name: WORKTREES,
+                summary: "Create, show, select, hide, remove",
+            },
+        ],
     },
     HelpGroup {
         title: "Tabs and panes",

@@ -8,7 +8,8 @@ use gpui::{App, Font, FontFallbacks, FontFeatures, FontStyle, FontWeight, Shared
 /// `Appearance.defaultTerminalFontSize` in the Swift app.
 pub(crate) const TERMINAL_FONT_SIZE: f32 = 13.0;
 
-const EMBEDDED_FAMILY: &str = "JetBrains Mono";
+/// Bundled, so the sidebar's branch names have a monospaced face on every machine.
+pub(crate) const EMBEDDED_FAMILY: &str = "JetBrains Mono";
 
 const EMBEDDED_FACES: [&[u8]; 4] = [
     include_bytes!("../../resources/fonts/JetBrainsMono-Regular.ttf"),

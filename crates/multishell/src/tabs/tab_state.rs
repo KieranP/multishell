@@ -10,7 +10,7 @@ use crate::theme::InterfaceColorKey;
 /// How far the clear target reaches past the glyph where no badge does.
 const CLEAR_TARGET_MARGIN: f32 = 2.0;
 
-pub(super) fn dot_kind(state: SessionState) -> StateDotKind {
+pub(crate) fn dot_kind(state: SessionState) -> StateDotKind {
     match state {
         SessionState::Running => StateDotKind::OrbitingArc,
         SessionState::Waiting => StateDotKind::RingAroundDot,
@@ -20,7 +20,7 @@ pub(super) fn dot_kind(state: SessionState) -> StateDotKind {
 }
 
 /// The colour's key in the theme's `states` area.
-pub(super) fn dot_color_key(state: SessionState) -> InterfaceColorKey {
+pub(crate) fn dot_color_key(state: SessionState) -> InterfaceColorKey {
     match state {
         SessionState::Running => InterfaceColorKey::Working,
         SessionState::Waiting => InterfaceColorKey::Waiting,

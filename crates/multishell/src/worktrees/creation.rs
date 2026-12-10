@@ -1,0 +1,380 @@
+//! A new worktree from the sheet or the helper: the pre-create hook, git's
+//! add and a refresh, answered then; the post-create hook runs on in the
+//! worktree's pane. See Docs/design/worktrees/creating-and-removing.md.
+
+use std::path::{Path, PathBuf};
+
+use gpui::{App, AsyncApp, Task};
+use multishell_core::model::project::{Project, ProjectId};
+use multishell_core::model::settings::WorktreeSettings;
+use multishell_core::model::worktree::{Worktree, WorktreeId};
+use multishell_daemon::worktrees::{HookFailure, StartPoint, WorktreeAddition};
+use multishell_daemon::{Client, ClientError, RequestFailure, is_valid_branch_name};
+use uuid::Uuid;
+
+use super::hooks::{HookStage, HookWorktree, first_creation_stage, hook_outcome, run_stage_hook};
+use super::refresh_project;
+use super::stages::{self, Stage, StageFailure};
+use crate::hosts::Hosts;
+use crate::words::t;
+use crate::workspace_state::{change, saved_workspace};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NewWorktree {
+    pub(crate) project: ProjectId,
+    /// As typed: the project's branch prefix goes in front of a new branch.
+    pub(crate) branch: String,
+    pub(crate) creates_branch: bool,
+    /// `None` starts a new branch at the default branch.
+    pub(crate) start_point: Option<String>,
+    pub(crate) selects: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CreationFailure {
+    NoProject,
+    InvalidBranchName(String),
+    /// Another create or a removal holds the path.
+    Busy,
+    /// The pre-create hook or git's add was stopped, the user's own doing.
+    Stopped,
+    /// For an alert, with what the hook or git said.
+    Refused {
+        title: String,
+        message: String,
+    },
+}
+
+/// The branch a create makes and the folder it goes in, as the sheet shows
+/// them before git is asked.
+pub(crate) fn planned_worktree(
+    project: &Project,
+    defaults: &WorktreeSettings,
+    typed: &str,
+    creates_branch: bool,
+) -> (String, PathBuf) {
+    let settings = project.settings.effective_worktree_settings(defaults);
+    let branch = if creates_branch {
+        settings.qualified_branch(typed)
+    } else {
+        typed.trim().to_owned()
+    };
+    let folder = settings.worktree_path(&branch, &project.name(), project.folder());
+    (branch, folder)
+}
+
+/// Its id once git has made it and the list has it. The post-create hook
+/// runs on after, in the pane, so a slow one holds no sheet or helper.
+pub(crate) fn create_worktree(
+    order: NewWorktree,
+    cx: &mut App,
+) -> Task<Result<WorktreeId, CreationFailure>> {
+    let found = saved_workspace(cx).and_then(|workspace| {
+        let project = workspace.project(&order.project)?.clone();
+        let planned = planned_worktree(
+            &project,
+            &workspace.worktree_defaults,
+            &order.branch,
+            order.creates_branch,
+        );
+        Some((project, planned))
+    });
+    let (Some((project, (branch, folder))), Some(client)) = (found, Hosts::local(cx)) else {
+        return Task::ready(Err(CreationFailure::NoProject));
+    };
+    if !is_valid_branch_name(&branch) {
+        return Task::ready(Err(CreationFailure::InvalidBranchName(branch)));
+    }
+    // Claimed, a listed path's row would show a create git is bound to refuse.
+    let listed = saved_workspace(cx).and_then(|workspace| {
+        let worktrees: Vec<&Worktree> = workspace.worktrees_of(project.id()).collect();
+        listed_at(&worktrees, &folder)
+    });
+    if let Some(listed) = listed {
+        return Task::ready(Err(CreationFailure::Refused {
+            title: t!("error-worktree-not-created"),
+            message: t!(
+                "error-worktree-path-listed",
+                path = listed.display().to_string()
+            ),
+        }));
+    }
+    if !stages::begin(
+        &folder,
+        project.id(),
+        &branch,
+        first_creation_stage(&project),
+        cx,
+    ) {
+        return Task::ready(Err(CreationFailure::Busy));
+    }
+    if order.selects {
+        stages::show_creation(Some(&folder), cx);
+    }
+    let creation = Creation {
+        order,
+        project,
+        branch,
+        folder,
+        client,
+    };
+    cx.spawn(async move |cx| creation.run(cx).await)
+}
+
+struct Creation {
+    order: NewWorktree,
+    project: Project,
+    branch: String,
+    folder: PathBuf,
+    client: Client,
+}
+
+impl Creation {
+    async fn run(self, cx: &mut AsyncApp) -> Result<WorktreeId, CreationFailure> {
+        let added = self.add(cx).await;
+        if added.is_err() {
+            cx.update(|cx| stages::end(&self.folder, cx));
+        }
+        let id = added?;
+        let port = cx.update(|cx| {
+            if self.order.selects {
+                change(cx, |store| store.select_worktree(Some(&id)));
+                stages::show_creation(None, cx);
+            }
+            saved_workspace(cx).and_then(|workspace| workspace.port_of(&id))
+        });
+        let worktree = HookWorktree {
+            folder: id.clone(),
+            branch: self.branch.clone(),
+            port,
+        };
+        let (project, client, hooked_id) = (self.project, self.client, id.clone());
+        cx.spawn(async move |cx| {
+            run_post_create_hook(&project, &worktree, &hooked_id, &client, cx).await;
+        })
+        .detach();
+        Ok(id)
+    }
+
+    /// Up to the refresh that lists it, its stage moved to the id git gave it.
+    async fn add(&self, cx: &mut AsyncApp) -> Result<WorktreeId, CreationFailure> {
+        if self.order.creates_branch {
+            let project = self.project.folder().to_path_buf();
+            let blocking = self
+                .client
+                .blocking_branch(project, self.branch.clone())
+                .await;
+            if let Ok(Some(existing)) = blocking {
+                return Err(CreationFailure::Refused {
+                    title: t!("error-worktree-not-created"),
+                    message: branch_taken_message(&self.branch, &existing),
+                });
+            }
+        }
+        let worktree = HookWorktree {
+            folder: self.folder.clone(),
+            branch: self.branch.clone(),
+            port: None,
+        };
+        let pre_create = run_stage_hook(
+            HookStage::PreCreate,
+            &self.project,
+            &worktree,
+            &self.folder,
+            &self.client,
+            cx,
+        )
+        .await;
+        match pre_create {
+            Ok(()) => {}
+            Err(HookFailure::Stopped) => return Err(CreationFailure::Stopped),
+            Err(failure) => {
+                return Err(CreationFailure::Refused {
+                    title: t!("error-pre-create-hook", outcome = hook_outcome(&failure)),
+                    message: failure.to_string(),
+                });
+            }
+        }
+        // The project may have gone while the hook ran.
+        let project_id = self.project.id().clone();
+        let is_still_added = cx.update(|cx| {
+            saved_workspace(cx).is_some_and(|workspace| workspace.project(&project_id).is_some())
+        });
+        if !is_still_added {
+            return Err(CreationFailure::NoProject);
+        }
+        let operation = Uuid::new_v4();
+        cx.update(|cx| stages::advance(&self.folder, Stage::AddingWorktree, Some(operation), cx));
+        let start_point = match &self.order.start_point {
+            Some(named) => StartPoint::Named(named.clone()),
+            None => StartPoint::DefaultBranch {
+                override_name: self.project.settings.default_branch.clone(),
+            },
+        };
+        let addition = WorktreeAddition {
+            project: self.project.folder().to_path_buf(),
+            folder: self.folder.clone(),
+            branch: self.branch.clone(),
+            creates_branch: self.order.creates_branch,
+            start_point,
+        };
+        match self.client.add_worktree(operation, addition).await {
+            Ok(()) => {}
+            Err(ClientError::Refused(RequestFailure::Stopped)) => {
+                return Err(CreationFailure::Stopped);
+            }
+            Err(error) => {
+                return Err(CreationFailure::Refused {
+                    title: t!("error-worktree-not-created"),
+                    message: error.to_string(),
+                });
+            }
+        }
+        cx.update(|cx| refresh_project(project_id.clone(), cx))
+            .await;
+        let listed = cx.update(|cx| listed_on_branch(&project_id, &self.branch, &self.folder, cx));
+        let Some(id) = listed else {
+            return Err(CreationFailure::Refused {
+                title: t!("error-worktree-not-created"),
+                message: t!(
+                    "error-worktree-not-listed",
+                    path = self.folder.display().to_string()
+                ),
+            });
+        };
+        cx.update(|cx| stages::rekey(&self.folder, &id, cx));
+        Ok(id)
+    }
+}
+
+/// Ended where it ran, failed where it failed: its failure shows on the pane.
+async fn run_post_create_hook(
+    project: &Project,
+    worktree: &HookWorktree,
+    id: &WorktreeId,
+    client: &Client,
+    cx: &mut AsyncApp,
+) {
+    let hooked = run_stage_hook(HookStage::PostCreate, project, worktree, id, client, cx).await;
+    cx.update(|cx| match hooked {
+        Ok(()) | Err(HookFailure::Stopped) => stages::end(id, cx),
+        Err(failure) => stages::fail(
+            id,
+            StageFailure::PostCreateHook {
+                did_finish: !matches!(failure, HookFailure::TimedOut { .. }),
+                said: failure.to_string(),
+            },
+            cx,
+        ),
+    });
+}
+
+fn listed_on_branch(project: &Path, branch: &str, folder: &Path, cx: &App) -> Option<WorktreeId> {
+    let workspace = saved_workspace(cx)?;
+    let worktrees: Vec<&Worktree> = workspace.worktrees_of(project).collect();
+    new_worktree_among(&worktrees, branch, folder)
+}
+
+/// By branch first, as git may spell the path otherwise through a symlink;
+/// by folder for a tag or commit checked out detached.
+fn new_worktree_among(worktrees: &[&Worktree], branch: &str, folder: &Path) -> Option<WorktreeId> {
+    worktrees
+        .iter()
+        .find(|worktree| worktree.branch.as_deref() == Some(branch))
+        .map(|worktree| worktree.id().clone())
+        .or_else(|| listed_at(worktrees, folder))
+}
+
+fn listed_at(worktrees: &[&Worktree], folder: &Path) -> Option<WorktreeId> {
+    let resolved = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let folder = resolved(folder);
+    worktrees
+        .iter()
+        .find(|worktree| resolved(worktree.id()) == folder)
+        .map(|worktree| worktree.id().clone())
+}
+
+/// As Swift worded it: the name itself, or one git keeps as a folder of the other.
+fn branch_taken_message(branch: &str, existing: &str) -> String {
+    if existing.to_lowercase() == branch.to_lowercase() {
+        t!("branch-name-exists", branch = existing.to_owned())
+    } else {
+        t!(
+            "branch-name-clashes",
+            branch = branch.to_owned(),
+            existing = existing.to_owned()
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_already_listed_is_found_before_anything_runs() {
+        let project = Path::new("/repos/widgets");
+        let feat = Worktree::new(
+            Path::new("/repos/widgets-worktrees/feat"),
+            project.to_path_buf(),
+            "a1".to_owned(),
+        );
+
+        assert_eq!(
+            listed_at(&[&feat], Path::new("/repos/widgets-worktrees/feat")),
+            Some(feat.id().clone())
+        );
+        assert_eq!(
+            listed_at(&[&feat], Path::new("/repos/widgets-worktrees/other")),
+            None
+        );
+    }
+
+    #[test]
+    fn a_taken_branch_is_worded_as_the_name_itself_or_a_folder_clash() {
+        assert_eq!(
+            branch_taken_message("feat", "feat"),
+            "A branch named feat already exists. Choose it as an existing branch, or pick another name."
+        );
+        assert_eq!(
+            branch_taken_message("feat/tabs", "feat"),
+            "git will not make feat/tabs beside the branch feat: it keeps one as a folder of the other."
+        );
+    }
+
+    #[test]
+    fn a_worktree_checked_out_detached_is_found_by_its_folder() {
+        let project = Path::new("/repos/widgets");
+        let main = Worktree::new(project, project.to_path_buf(), "a1".to_owned());
+        let detached = Worktree::new(
+            Path::new("/repos/widgets-worktrees/v1.0"),
+            project.to_path_buf(),
+            "b2".to_owned(),
+        );
+
+        let found = new_worktree_among(
+            &[&main, &detached],
+            "v1.0",
+            Path::new("/repos/widgets-worktrees/v1.0"),
+        );
+
+        assert_eq!(found, Some(detached.id().clone()));
+    }
+
+    #[test]
+    fn a_new_branch_takes_the_prefix_and_its_folder_is_named_for_it() {
+        let mut project = Project::new(Path::new("/repos/widgets"));
+        project.settings.branch_prefix = Some("kp/".to_owned());
+        let defaults = WorktreeSettings {
+            worktree_directory: "../{project}-worktrees".to_owned(),
+            branch_prefix: String::new(),
+        };
+
+        let (branch, folder) = planned_worktree(&project, &defaults, " feat/tabs ", true);
+
+        assert_eq!(branch, "kp/feat/tabs");
+        assert_eq!(folder, Path::new("/repos/widgets-worktrees/kp-feat-tabs"));
+        let (existing, _) = planned_worktree(&project, &defaults, "main", false);
+        assert_eq!(existing, "main");
+    }
+}

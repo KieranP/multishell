@@ -79,13 +79,7 @@ pub(crate) fn command_then_shell(words: &[String], shell: &Path, start: &ShellSt
         .join(" ");
     // A newline, not `; `: a line ending in `&` or a comment would swallow the hand-over.
     let line = format!("{command_line}\n{}", hand_over(start));
-    let (program, flags): (PathBuf, &[&str]) = match executable_name(shell) {
-        "csh" | "tcsh" => (shell.to_owned(), &["-i", "-c"]),
-        "sh" | "bash" | "zsh" | "fish" | "dash" | "ksh" | "mksh" => {
-            (shell.to_owned(), &["-l", "-i", "-c"])
-        }
-        _ => (PathBuf::from(FALLBACK_SHELL), &["-c"]),
-    };
+    let (program, flags) = command_line_invocation(shell);
     let mut arguments: Vec<String> = flags.iter().map(|flag| (*flag).to_owned()).collect();
     arguments.push(line);
     ShellStart {
@@ -93,6 +87,18 @@ pub(crate) fn command_then_shell(words: &[String], shell: &Path, start: &ShellSt
         program,
         arguments,
         environment: Vec::new(),
+    }
+}
+
+/// The program and flags a command line runs through so it finds the user's
+/// PATH: the login shell where it takes `-l -i -c`, else what it can.
+pub(crate) fn command_line_invocation(shell: &Path) -> (PathBuf, &'static [&'static str]) {
+    match executable_name(shell) {
+        "csh" | "tcsh" => (shell.to_owned(), &["-i", "-c"]),
+        "sh" | "bash" | "zsh" | "fish" | "dash" | "ksh" | "mksh" => {
+            (shell.to_owned(), &["-l", "-i", "-c"])
+        }
+        _ => (PathBuf::from(FALLBACK_SHELL), &["-c"]),
     }
 }
 

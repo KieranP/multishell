@@ -1,16 +1,19 @@
 //! The helper's requests only the window answers, as this machine's daemon
 //! forwards them: the app's info, quitting, the window's size and picture,
-//! projects, tabs and settings. See Docs/develop/rust-helper.md.
+//! projects, worktrees, tabs and settings. See Docs/develop/rust-helper.md.
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use gpui::{App, Bounds, Global, Pixels, WindowHandle, px, size};
+use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_daemon::control::{
-    ControlRefusal, ControlReply, ControlRequest, NewTabOrder, control_id, pretty_json, wire_uuid,
+    ControlRefusal, ControlReply, ControlRequest, NewTabOrder, NewWorktreeOrder, ProjectReference,
+    WorktreeRemovalOrder, control_id, pretty_json, wire_uuid,
 };
-use multishell_daemon::{Client, StatePaths, WindowAsk, WindowRequest};
+use multishell_daemon::{BranchDeletion, Client, StatePaths, WindowAsk, WindowRequest};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 use uuid::Uuid;
@@ -20,10 +23,12 @@ use crate::appearance::Appearance;
 use crate::projects;
 use crate::screenshot::{when_capturable, window_png};
 use crate::tabs::PanePlace;
-use crate::terminal;
 use crate::theme::builtin_theme;
 use crate::workspace::Workspace;
 use crate::workspace_state::{change, saved_workspace};
+use crate::worktrees::{
+    self, CreationFailure, NewWorktree, RemovalFailure, RemovalOrder, WorktreeTabs,
+};
 
 /// What `info` names the one window by, as the Swift app named its main window.
 const MAIN_WINDOW_IDENTIFIER: &str = "main";
@@ -65,6 +70,15 @@ fn answer(asked: WindowRequest, client: Client, cx: &mut App) {
         ControlRequest::WriteGlobalSetting { key, value } => write_global_setting(&key, &value, cx),
         ControlRequest::ListProjects {} => list_projects(cx),
         ControlRequest::AddProject { path } => return add_project(path, ask, client, cx),
+        ControlRequest::ListWorktrees { project } => list_worktrees(project.as_deref(), cx),
+        ControlRequest::NewWorktree { order } => return new_worktree(order, ask, client, cx),
+        ControlRequest::RemoveWorktree { order } => {
+            return remove_worktree(order, ask, client, cx);
+        }
+        ControlRequest::DescribeWorktree { id } => describe_worktree(&id, cx),
+        ControlRequest::RenameWorktree { id, name } => rename_worktree(&id, name.as_deref(), cx),
+        ControlRequest::SelectWorktree { id } => select_worktree(&id, cx),
+        ControlRequest::SetWorktreeHidden { id, hidden } => set_worktree_hidden(&id, hidden, cx),
     };
     client.answer_window_request(ask, reply);
 }
@@ -178,7 +192,7 @@ fn screenshot(pane: Option<Uuid>, ask: WindowAsk, client: Client, cx: &mut App) 
     let shot = handle.update(cx, |workspace, window, cx| {
         let crop = match pane {
             None => Ok(None),
-            Some(id) => pane_crop(workspace.tab_area().read(cx).place_of_pane(id, cx), id),
+            Some(id) => pane_crop(place_of_pane(workspace, id, cx), id),
         };
         let crop = match crop {
             Ok(crop) => crop,
@@ -202,6 +216,15 @@ fn screenshot(pane: Option<Uuid>, ask: WindowAsk, client: Client, cx: &mut App) 
     }
 }
 
+/// Shown only in the selected worktree's area; elsewhere it is off screen.
+fn place_of_pane(workspace: &Workspace, pane: Uuid, cx: &App) -> PanePlace {
+    workspace
+        .tab_areas()
+        .map(|(_, area)| area.read(cx).place_of_pane(pane, cx))
+        .find(|place| *place != PanePlace::Nowhere)
+        .unwrap_or(PanePlace::Nowhere)
+}
+
 /// A pane in a hidden tab, or one not yet drawn, has nothing to capture.
 fn pane_crop(place: PanePlace, pane: Uuid) -> Result<Option<Bounds<Pixels>>, ControlRefusal> {
     match place {
@@ -211,18 +234,8 @@ fn pane_crop(place: PanePlace, pane: Uuid) -> Result<Option<Bounds<Pixels>>, Con
     }
 }
 
-/// The one worktree until projects land: the home folder the tabs open in.
-fn worktree_id() -> String {
-    control_id::worktree(&terminal::home_directory().display().to_string())
-}
-
 /// No agent starts in this build yet, so asking for one is refused.
-fn new_tab_refusal(order: &NewTabOrder, worktree: &str) -> Option<ControlRefusal> {
-    if order.worktree_id != worktree {
-        return Some(ControlRefusal::NoWorktree {
-            id: order.worktree_id.clone(),
-        });
-    }
+fn new_tab_refusal(order: &NewTabOrder) -> Option<ControlRefusal> {
     match (&order.agent_id, &order.task) {
         (Some(agent), _) => Some(ControlRefusal::NoAgent { id: agent.clone() }),
         (None, Some(_)) => Some(ControlRefusal::NoAgentChosen {}),
@@ -230,8 +243,13 @@ fn new_tab_refusal(order: &NewTabOrder, worktree: &str) -> Option<ControlRefusal
     }
 }
 
+/// In its worktree's tabs, which need not be the ones shown.
 fn new_tab(order: &NewTabOrder, cx: &mut App) -> ControlReply {
-    if let Some(refusal) = new_tab_refusal(order, &worktree_id()) {
+    let worktree = match ready_worktree(&order.worktree_id, cx) {
+        Ok(worktree) => worktree,
+        Err(refusal) => return ControlReply::refused(refusal),
+    };
+    if let Some(refusal) = new_tab_refusal(order) {
         return ControlReply::refused(refusal);
     }
     let Some(handle) = main_window(cx) else {
@@ -239,16 +257,17 @@ fn new_tab(order: &NewTabOrder, cx: &mut App) -> ControlReply {
     };
     let command = order.command.clone();
     let opened = handle.update(cx, |workspace, window, cx| {
-        workspace
-            .tab_area()
-            .clone()
-            .update(cx, |area, cx| area.open_tab_running(command, window, cx))
+        let area = workspace.tab_area_of(&worktree, window, cx)?;
+        Some(area.update(cx, |area, cx| area.open_tab_running(command, window, cx)))
     });
     match opened {
-        Ok((tab, pane)) => json_reply(&json!({
+        Ok(Some((tab, pane))) => json_reply(&json!({
             "pane": wire_uuid::text(pane),
             "tab": wire_uuid::text(tab),
         })),
+        Ok(None) => ControlReply::refused(ControlRefusal::NoWorktree {
+            id: order.worktree_id.clone(),
+        }),
         Err(_) => no_window(),
     }
 }
@@ -258,10 +277,7 @@ fn select_tab(id: Uuid, cx: &mut App) -> ControlReply {
         return no_window();
     };
     let shown = handle.update(cx, |workspace, window, cx| {
-        workspace
-            .tab_area()
-            .clone()
-            .update(cx, |area, cx| area.show_tab_with_id(id, window, cx))
+        workspace.show_tab(id, window, cx)
     });
     match shown {
         Ok(true) => ControlReply::done(),
@@ -292,6 +308,269 @@ fn add_project(path: String, ask: WindowAsk, client: Client, cx: &mut App) {
     .detach();
 }
 
+/// The worktree the helper names, refused where it is mid-stage.
+fn ready_worktree(id: &str, cx: &App) -> Result<PathBuf, ControlRefusal> {
+    let worktree = saved_workspace(cx)
+        .and_then(|workspace| worktrees::worktree_with_control_id(workspace, id))
+        .map(|worktree| worktree.id().clone())
+        .ok_or_else(|| ControlRefusal::NoWorktree { id: id.to_owned() })?;
+    if worktrees::stage_of(&worktree, cx).is_some() {
+        return Err(ControlRefusal::WorktreeNotReady { id: id.to_owned() });
+    }
+    Ok(worktree)
+}
+
+fn worktree_tabs(cx: &App) -> HashMap<PathBuf, WorktreeTabs> {
+    main_window(cx)
+        .and_then(|handle| handle.read(cx).ok())
+        .map(|workspace| workspace.worktree_tabs(cx))
+        .unwrap_or_default()
+}
+
+fn list_worktrees(project: Option<&str>, cx: &App) -> ControlReply {
+    let Some(workspace) = saved_workspace(cx) else {
+        return json_reply(&json!([]));
+    };
+    let project = match project {
+        None => None,
+        Some(id) => match project_with_control_id(workspace, id) {
+            Some(project) => Some(project),
+            None => return ControlReply::refused(ControlRefusal::NoProject { id: id.to_owned() }),
+        },
+    };
+    let tabs = worktree_tabs(cx);
+    let entries: Vec<Value> = workspace
+        .worktrees
+        .iter()
+        .filter(|worktree| project.is_none_or(|project| worktree.project_id == *project))
+        .map(|worktree| {
+            let id = worktree.id();
+            let is_busy = worktrees::stage_of(id, cx).is_some();
+            let tabs = tabs.get(id).copied().unwrap_or_default();
+            worktrees::worktree_entry(workspace, worktree, tabs, is_busy)
+        })
+        .collect();
+    json_reply(&Value::Array(entries))
+}
+
+fn project_with_control_id<'a>(workspace: &'a SavedWorkspace, id: &str) -> Option<&'a PathBuf> {
+    workspace
+        .projects
+        .iter()
+        .map(|project| project.id())
+        .find(|project| control_id::project(&project.display().to_string()) == id)
+}
+
+/// The project a worktree or project folder holding `directory` belongs to.
+fn project_holding(workspace: &SavedWorkspace, directory: &Path) -> Option<PathBuf> {
+    let by_worktree = workspace
+        .worktrees
+        .iter()
+        .filter(|worktree| directory.starts_with(worktree.folder()))
+        .max_by_key(|worktree| worktree.folder().as_os_str().len())
+        .map(|worktree| worktree.project_id.clone());
+    by_worktree.or_else(|| {
+        workspace
+            .projects
+            .iter()
+            .find(|project| directory.starts_with(project.folder()))
+            .map(|project| project.id().clone())
+    })
+}
+
+fn new_worktree_project(reference: &ProjectReference, cx: &App) -> Result<PathBuf, ControlRefusal> {
+    let workspace = saved_workspace(cx);
+    match reference {
+        ProjectReference::Id { id } => workspace
+            .and_then(|workspace| project_with_control_id(workspace, id))
+            .cloned()
+            .ok_or_else(|| ControlRefusal::NoProject { id: id.clone() }),
+        ProjectReference::Holding { directory } => workspace
+            .and_then(|workspace| project_holding(workspace, Path::new(directory)))
+            .ok_or_else(|| ControlRefusal::NoProjectHolding {
+                path: directory.clone(),
+            }),
+    }
+}
+
+/// Replied once git has made it; the post-create hook runs on in the pane.
+fn new_worktree(order: NewWorktreeOrder, ask: WindowAsk, client: Client, cx: &mut App) {
+    let agent_refusal = match (&order.agent_id, &order.task) {
+        (Some(agent), _) => Some(ControlRefusal::NoAgent { id: agent.clone() }),
+        (None, Some(_)) => Some(ControlRefusal::NoAgentChosen {}),
+        (None, None) => None,
+    };
+    let project = new_worktree_project(&order.project, cx);
+    let project = match (agent_refusal, project) {
+        (Some(refusal), _) | (None, Err(refusal)) => {
+            return client.answer_window_request(ask, ControlReply::refused(refusal));
+        }
+        (None, Ok(project)) => project,
+    };
+    let creating = worktrees::create_worktree(
+        NewWorktree {
+            project,
+            branch: order.branch,
+            creates_branch: order.creates_branch,
+            start_point: order.start_point,
+            selects: order.selects_worktree,
+        },
+        cx,
+    );
+    cx.spawn(async move |cx| {
+        let created = creating.await;
+        let reply = cx.update(|cx| match created {
+            Ok(id) => {
+                let branch = saved_workspace(cx)
+                    .and_then(|workspace| workspace.worktree(&id))
+                    .and_then(|worktree| worktree.branch.clone());
+                json_reply(&json!({
+                    "branch": branch,
+                    "id": control_id::worktree(&id.display().to_string()),
+                }))
+            }
+            Err(failure) => ControlReply::refused(creation_refusal(failure)),
+        });
+        client.answer_window_request(ask, reply);
+    })
+    .detach();
+}
+
+fn creation_refusal(failure: CreationFailure) -> ControlRefusal {
+    match failure {
+        CreationFailure::InvalidBranchName(name) => ControlRefusal::InvalidBranchName { name },
+        CreationFailure::Refused { title, message } => ControlRefusal::Alert { title, message },
+        CreationFailure::NoProject | CreationFailure::Busy | CreationFailure::Stopped => {
+            ControlRefusal::WorktreeNotCreated {}
+        }
+    }
+}
+
+/// Replied once it is gone and its hooks have run, or refused as Swift's was.
+fn remove_worktree(order: WorktreeRemovalOrder, ask: WindowAsk, client: Client, cx: &mut App) {
+    let id = order.worktree_id.clone();
+    let found = saved_workspace(cx).and_then(|workspace| {
+        let worktree = worktrees::worktree_with_control_id(workspace, &id)?;
+        let trunk = workspace
+            .project(&worktree.project_id)
+            .and_then(|project| project.settings.default_branch.as_deref());
+        let keeps_branch = worktrees::is_trunk(worktree.branch.as_deref(), trunk);
+        Some((worktree.id().clone(), keeps_branch))
+    });
+    let Some((worktree, keeps_branch)) = found else {
+        return client.answer_window_request(
+            ask,
+            ControlReply::refused(ControlRefusal::NoWorktree { id }),
+        );
+    };
+    let deletes_branch = match (
+        order.deletes_branch && !keeps_branch,
+        order.forces_branch_deletion,
+    ) {
+        (false, _) => None,
+        (true, false) => Some(BranchDeletion::Merged),
+        (true, true) => Some(BranchDeletion::Forced),
+    };
+    let removing = worktrees::remove_worktree(
+        RemovalOrder {
+            worktree,
+            deletes_branch,
+            force: order.force,
+        },
+        cx,
+    );
+    cx.spawn(async move |_| {
+        let reply = match removing.await {
+            Ok(notices) => match notices.into_iter().next() {
+                None => ControlReply::done(),
+                Some(notice) => ControlReply::refused(ControlRefusal::Alert {
+                    title: notice.title,
+                    message: notice.message,
+                }),
+            },
+            Err(failure) => ControlReply::refused(removal_refusal(failure, id)),
+        };
+        client.answer_window_request(ask, reply);
+    })
+    .detach();
+}
+
+fn removal_refusal(failure: RemovalFailure, id: String) -> ControlRefusal {
+    match failure {
+        RemovalFailure::NoWorktree => ControlRefusal::NoWorktree { id },
+        RemovalFailure::NotRemovable => ControlRefusal::WorktreeNotRemovable { id },
+        RemovalFailure::NotReady => ControlRefusal::WorktreeNotReady { id },
+        RemovalFailure::CommitsOnNoBranch(count) => ControlRefusal::CommitsOnNoBranch {
+            id,
+            count: count.and_then(|count| i64::try_from(count).ok()),
+        },
+        RemovalFailure::Vetoed(message) => ControlRefusal::RemovalVetoed { id, message },
+        RemovalFailure::NotRemoved => ControlRefusal::WorktreeNotRemoved { id },
+        RemovalFailure::Refused { title, message } => ControlRefusal::Alert { title, message },
+    }
+}
+
+fn describe_worktree(id: &str, cx: &App) -> ControlReply {
+    let Some(workspace) = saved_workspace(cx) else {
+        return ControlReply::refused(ControlRefusal::NoWorktree { id: id.to_owned() });
+    };
+    let Some(worktree) = worktrees::worktree_with_control_id(workspace, id) else {
+        return ControlReply::refused(ControlRefusal::NoWorktree { id: id.to_owned() });
+    };
+    let folder = worktree.id();
+    let stage = worktrees::stage_of(folder, cx);
+    let tabs = worktree_tabs(cx).get(folder).copied().unwrap_or_default();
+    let entry = worktrees::worktree_entry(workspace, worktree, tabs, stage.is_some());
+    json_reply(&worktrees::worktree_description(
+        entry,
+        workspace.port_of(folder),
+        stage,
+    ))
+}
+
+fn known_worktree(id: &str, cx: &App) -> Result<PathBuf, ControlRefusal> {
+    saved_workspace(cx)
+        .and_then(|workspace| worktrees::worktree_with_control_id(workspace, id))
+        .map(|worktree| worktree.id().clone())
+        .ok_or_else(|| ControlRefusal::NoWorktree { id: id.to_owned() })
+}
+
+fn rename_worktree(id: &str, name: Option<&str>, cx: &mut App) -> ControlReply {
+    match known_worktree(id, cx) {
+        Ok(worktree) => {
+            change(cx, |store| store.set_custom_name(&worktree, name));
+            ControlReply::done()
+        }
+        Err(refusal) => ControlReply::refused(refusal),
+    }
+}
+
+fn select_worktree(id: &str, cx: &mut App) -> ControlReply {
+    match ready_worktree(id, cx) {
+        Ok(worktree) => {
+            worktrees::show_creation(None, cx);
+            change(cx, |store| store.select_worktree(Some(&worktree)));
+            ControlReply::done()
+        }
+        Err(refusal) => ControlReply::refused(refusal),
+    }
+}
+
+fn set_worktree_hidden(id: &str, is_hidden: bool, cx: &mut App) -> ControlReply {
+    let worktree = match known_worktree(id, cx) {
+        Ok(worktree) => worktree,
+        Err(refusal) => return ControlReply::refused(refusal),
+    };
+    let is_hideable = saved_workspace(cx)
+        .and_then(|workspace| workspace.worktree(&worktree))
+        .is_some_and(|worktree| worktree.is_hideable());
+    if !is_hideable {
+        return ControlReply::refused(ControlRefusal::WorktreeNotHideable { id: id.to_owned() });
+    }
+    change(cx, |store| store.set_hidden(&worktree, is_hidden));
+    ControlReply::done()
+}
+
 /// Only the theme so far; the other settings land with the settings window.
 fn write_global_setting(key: &str, value: &str, cx: &mut App) -> ControlReply {
     let theme = match theme_setting(key, value) {
@@ -302,10 +581,13 @@ fn write_global_setting(key: &str, value: &str, cx: &mut App) -> ControlReply {
     cx.global_mut::<Appearance>().theme = theme;
     if let Some(handle) = main_window(cx) {
         let _closed = handle.update(cx, |workspace, _, cx| {
-            workspace
-                .tab_area()
-                .clone()
-                .update(cx, |area, cx| area.set_theme(theme, cx));
+            let areas: Vec<_> = workspace
+                .tab_areas()
+                .map(|(_, area)| area.clone())
+                .collect();
+            for area in areas {
+                area.update(cx, |area, cx| area.set_theme(theme, cx));
+            }
         });
     }
     cx.refresh_windows();
@@ -340,20 +622,14 @@ mod tests {
     }
 
     #[test]
-    fn a_new_tab_is_refused_in_another_worktree_and_for_an_agent() {
-        assert_eq!(new_tab_refusal(&order("w-00000001"), "w-00000001"), None);
-        assert_eq!(
-            new_tab_refusal(&order("w-00000002"), "w-00000001"),
-            Some(ControlRefusal::NoWorktree {
-                id: "w-00000002".to_owned()
-            })
-        );
+    fn a_new_tab_is_refused_for_an_agent_this_build_cannot_start() {
+        assert_eq!(new_tab_refusal(&order("w-00000001")), None);
         let agent = NewTabOrder {
             agent_id: Some("claude".to_owned()),
             ..order("w-00000001")
         };
         assert_eq!(
-            new_tab_refusal(&agent, "w-00000001"),
+            new_tab_refusal(&agent),
             Some(ControlRefusal::NoAgent {
                 id: "claude".to_owned()
             })
@@ -363,9 +639,36 @@ mod tests {
             ..order("w-00000001")
         };
         assert_eq!(
-            new_tab_refusal(&prompt, "w-00000001"),
+            new_tab_refusal(&prompt),
             Some(ControlRefusal::NoAgentChosen {})
         );
+    }
+
+    #[test]
+    fn a_folder_inside_a_linked_worktree_names_that_worktrees_project() {
+        let mut workspace = SavedWorkspace::default();
+        workspace
+            .projects
+            .push(multishell_core::model::project::Project::new(Path::new(
+                "/code/widgets",
+            )));
+        workspace
+            .worktrees
+            .push(multishell_core::model::worktree::Worktree::new(
+                Path::new("/code/widgets-worktrees/feat"),
+                PathBuf::from("/code/widgets"),
+                "a".to_owned(),
+            ));
+
+        assert_eq!(
+            project_holding(&workspace, Path::new("/code/widgets-worktrees/feat/src")),
+            Some(PathBuf::from("/code/widgets"))
+        );
+        assert_eq!(
+            project_holding(&workspace, Path::new("/code/widgets/src")),
+            Some(PathBuf::from("/code/widgets"))
+        );
+        assert_eq!(project_holding(&workspace, Path::new("/elsewhere")), None);
     }
 
     #[test]

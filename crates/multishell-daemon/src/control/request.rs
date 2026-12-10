@@ -51,6 +51,77 @@ pub enum ControlRequest {
     AddProject {
         path: String,
     },
+    /// Every worktree, or one project's by its control id.
+    ListWorktrees {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<String>,
+    },
+    NewWorktree {
+        #[serde(rename = "_0")]
+        order: NewWorktreeOrder,
+    },
+    RemoveWorktree {
+        #[serde(rename = "_0")]
+        order: WorktreeRemovalOrder,
+    },
+    DescribeWorktree {
+        id: String,
+    },
+    /// No name hands the row back to the branch.
+    RenameWorktree {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
+    SelectWorktree {
+        id: String,
+    },
+    SetWorktreeHidden {
+        id: String,
+        hidden: bool,
+    },
+}
+
+/// Which project a new worktree goes in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProjectReference {
+    /// The project holding the directory the helper ran in.
+    Holding { directory: String },
+    Id {
+        #[serde(rename = "_0")]
+        id: String,
+    },
+}
+
+/// A worktree the command line asks for, as the New Worktree sheet makes one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewWorktreeOrder {
+    pub branch: String,
+    pub project: ProjectReference,
+    /// False checks out `branch`, which already exists.
+    pub creates_branch: bool,
+    /// `None` starts at the project's default branch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_point: Option<String>,
+    #[serde(rename = "agentID", default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// False leaves the view where it is, for `--background`.
+    pub selects_worktree: bool,
+}
+
+/// A row's Remove without its dialog.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeRemovalOrder {
+    #[serde(rename = "worktreeID")]
+    pub worktree_id: String,
+    pub deletes_branch: bool,
+    pub forces_branch_deletion: bool,
+    pub force: bool,
 }
 
 /// A tab the command line asks for: a shell, an agent or a command.
@@ -144,6 +215,67 @@ mod tests {
                     path: "/code/widgets".to_owned(),
                 },
                 r#"{"request":{"addProject":{"path":"/code/widgets"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::ListWorktrees { project: None },
+                r#"{"request":{"listWorktrees":{}},"v":1}"#,
+            ),
+            (
+                ControlRequest::NewWorktree {
+                    order: NewWorktreeOrder {
+                        branch: "feat/login".to_owned(),
+                        project: ProjectReference::Id {
+                            id: "p-3f9a2c1d".to_owned(),
+                        },
+                        creates_branch: true,
+                        start_point: None,
+                        agent_id: None,
+                        task: None,
+                        selects_worktree: false,
+                    },
+                },
+                r#"{"request":{"newWorktree":{"_0":{"branch":"feat/login","createsBranch":true,"project":{"id":{"_0":"p-3f9a2c1d"}},"selectsWorktree":false}}},"v":1}"#,
+            ),
+            (
+                ControlRequest::NewWorktree {
+                    order: NewWorktreeOrder {
+                        branch: "fix".to_owned(),
+                        project: ProjectReference::Holding {
+                            directory: "/code/widgets/src".to_owned(),
+                        },
+                        creates_branch: true,
+                        start_point: Some("v2".to_owned()),
+                        agent_id: None,
+                        task: None,
+                        selects_worktree: true,
+                    },
+                },
+                r#"{"request":{"newWorktree":{"_0":{"branch":"fix","createsBranch":true,"project":{"holding":{"directory":"/code/widgets/src"}},"selectsWorktree":true,"startPoint":"v2"}}},"v":1}"#,
+            ),
+            (
+                ControlRequest::RemoveWorktree {
+                    order: WorktreeRemovalOrder {
+                        worktree_id: "w-8b1e04aa".to_owned(),
+                        deletes_branch: true,
+                        forces_branch_deletion: false,
+                        force: false,
+                    },
+                },
+                r#"{"request":{"removeWorktree":{"_0":{"deletesBranch":true,"force":false,"forcesBranchDeletion":false,"worktreeID":"w-8b1e04aa"}}},"v":1}"#,
+            ),
+            (
+                ControlRequest::RenameWorktree {
+                    id: "w-8b1e04aa".to_owned(),
+                    name: None,
+                },
+                r#"{"request":{"renameWorktree":{"id":"w-8b1e04aa"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SetWorktreeHidden {
+                    id: "w-8b1e04aa".to_owned(),
+                    hidden: true,
+                },
+                r#"{"request":{"setWorktreeHidden":{"hidden":true,"id":"w-8b1e04aa"}},"v":1}"#,
             ),
         ];
         for (request, line) in lines {

@@ -21,6 +21,21 @@ pub struct ControlReply {
 #[serde(rename_all = "camelCase")]
 pub enum ControlRefusal {
     AgentWorking {},
+    /// What an alert in the window would have said.
+    Alert {
+        title: String,
+        message: String,
+    },
+    /// `None` where git could not count them.
+    CommitsOnNoBranch {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        count: Option<i64>,
+    },
+    InvalidBranchName {
+        #[serde(rename = "_0")]
+        name: String,
+    },
     InvalidValue {
         key: String,
         value: String,
@@ -34,6 +49,12 @@ pub enum ControlRefusal {
     NoPane {
         #[serde(with = "wire_uuid")]
         id: Uuid,
+    },
+    NoProject {
+        id: String,
+    },
+    NoProjectHolding {
+        path: String,
     },
     NoSetting {
         key: String,
@@ -51,6 +72,11 @@ pub enum ControlRefusal {
     ProjectNotAdded {
         path: String,
     },
+    /// The pre-delete hook refused, in its words.
+    RemovalVetoed {
+        id: String,
+        message: String,
+    },
     /// The app did what was asked but could not write its answer down.
     ReplyNotEncoded {},
     /// Off screen, or not yet drawn, so there is nothing to capture.
@@ -59,6 +85,21 @@ pub enum ControlRefusal {
     WindowInFullScreen {},
     /// In the Dock: nothing draws it, and it takes no size.
     WindowMinimized {},
+    WorktreeNotCreated {},
+    WorktreeNotHideable {
+        id: String,
+    },
+    /// Being created or removed, or showing a failed stage.
+    WorktreeNotReady {
+        id: String,
+    },
+    /// The project's own checkout.
+    WorktreeNotRemovable {
+        id: String,
+    },
+    WorktreeNotRemoved {
+        id: String,
+    },
 }
 
 impl ControlReply {
@@ -123,6 +164,23 @@ mod tests {
                     path: "/tmp".to_owned(),
                 }),
                 r#"{"refusal":{"projectNotAdded":{"path":"/tmp"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::InvalidBranchName {
+                    name: "a..b".to_owned(),
+                }),
+                r#"{"refusal":{"invalidBranchName":{"_0":"a..b"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::CommitsOnNoBranch {
+                    id: "w-1".to_owned(),
+                    count: None,
+                }),
+                r#"{"refusal":{"commitsOnNoBranch":{"id":"w-1"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::WorktreeNotCreated {}),
+                r#"{"refusal":{"worktreeNotCreated":{}}}"#,
             ),
         ];
         for (reply, line) in replies {

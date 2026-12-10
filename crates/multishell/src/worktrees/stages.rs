@@ -1,0 +1,300 @@
+//! The create and remove stages under way or failed, keyed by the worktree's
+//! path, which a pending creation has before git makes it. A failed stage
+//! holds its worktree until Dismiss; see Docs/design/worktrees/creating-and-removing.md.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use gpui::{App, AppContext, Global};
+use multishell_core::model::project::ProjectId;
+use multishell_core::model::worktree::WorktreeId;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::hosts::Hosts;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stage {
+    PreCreateHook,
+    AddingWorktree,
+    PostCreateHook,
+    PreDeleteHook,
+    RemovingWorktree { moves_to_trash: bool },
+    PostDeleteHook,
+    DeletingBranch,
+}
+
+impl Stage {
+    pub(crate) fn is_creation(self) -> bool {
+        matches!(
+            self,
+            Stage::PreCreateHook | Stage::AddingWorktree | Stage::PostCreateHook
+        )
+    }
+
+    /// The sheet is gone by the post-create hook, which the pane's Cancel stops.
+    pub(crate) fn is_cancellable_from_sheet(self) -> bool {
+        matches!(self, Stage::PreCreateHook | Stage::AddingWorktree)
+    }
+}
+
+impl Stage {
+    /// As Swift's `worktrees show` named it.
+    fn wire_name(self) -> &'static str {
+        match self {
+            Stage::PreCreateHook => "preCreateHook",
+            Stage::AddingWorktree => "addingWorktree",
+            Stage::PostCreateHook => "postCreateHook",
+            Stage::PreDeleteHook => "preDeleteHook",
+            Stage::RemovingWorktree {
+                moves_to_trash: true,
+            } => "removingWorktree",
+            Stage::RemovingWorktree {
+                moves_to_trash: false,
+            } => "deletingWorktree",
+            Stage::PostDeleteHook => "postDeleteHook",
+            Stage::DeletingBranch => "deletingBranch",
+        }
+    }
+}
+
+/// What a stage that stopped short says until Dismiss, with what the hook or
+/// git said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum StageFailure {
+    PostCreateHook { did_finish: bool, said: String },
+    PreDeleteHook { did_finish: bool, said: String },
+    NotRemoved { said: String },
+}
+
+impl StageFailure {
+    pub(crate) fn said(&self) -> &str {
+        match self {
+            StageFailure::PostCreateHook { said, .. }
+            | StageFailure::PreDeleteHook { said, .. }
+            | StageFailure::NotRemoved { said } => said,
+        }
+    }
+
+    pub(crate) fn did_time_out(&self) -> bool {
+        matches!(
+            self,
+            StageFailure::PostCreateHook {
+                did_finish: false,
+                ..
+            } | StageFailure::PreDeleteHook {
+                did_finish: false,
+                ..
+            }
+        )
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct WorktreeStage {
+    pub(crate) project: ProjectId,
+    pub(crate) branch: String,
+    pub(crate) stage: Stage,
+    pub(crate) failure: Option<StageFailure>,
+    /// The hook or git add running now, for Cancel to stop.
+    operation: Option<Uuid>,
+}
+
+#[cfg(test)]
+impl WorktreeStage {
+    pub(crate) fn new(
+        project: ProjectId,
+        branch: &str,
+        stage: Stage,
+        failure: Option<StageFailure>,
+    ) -> WorktreeStage {
+        WorktreeStage {
+            project,
+            branch: branch.to_owned(),
+            stage,
+            failure,
+            operation: None,
+        }
+    }
+}
+
+#[derive(Default)]
+struct WorktreeStages {
+    by_folder: BTreeMap<PathBuf, WorktreeStage>,
+    /// A creation the detail area shows, before its worktree is in the store.
+    shown_creation: Option<PathBuf>,
+}
+
+impl Global for WorktreeStages {}
+
+fn stages(cx: &mut App) -> &mut WorktreeStages {
+    cx.default_global::<WorktreeStages>()
+}
+
+pub(crate) fn stage_of<'a>(folder: &Path, cx: &'a App) -> Option<&'a WorktreeStage> {
+    cx.try_global::<WorktreeStages>()?.by_folder.get(folder)
+}
+
+/// `false` where the folder already has a stage, which refuses a second.
+pub(crate) fn begin(
+    folder: &Path,
+    project: &ProjectId,
+    branch: &str,
+    stage: Stage,
+    cx: &mut App,
+) -> bool {
+    let stages = stages(cx);
+    if stages.by_folder.contains_key(folder) {
+        return false;
+    }
+    stages.by_folder.insert(
+        folder.to_path_buf(),
+        WorktreeStage {
+            project: project.clone(),
+            branch: branch.to_owned(),
+            stage,
+            failure: None,
+            operation: None,
+        },
+    );
+    cx.refresh_windows();
+    true
+}
+
+/// The next stage, and the operation Cancel stops where it has one.
+pub(crate) fn advance(folder: &Path, stage: Stage, operation: Option<Uuid>, cx: &mut App) {
+    if let Some(entry) = stages(cx).by_folder.get_mut(folder) {
+        entry.stage = stage;
+        entry.operation = operation;
+    }
+    cx.refresh_windows();
+}
+
+/// To the path git listed it at, where that differs from the one asked for.
+pub(crate) fn rekey(from: &Path, to: &Path, cx: &mut App) {
+    let stages = stages(cx);
+    if let Some(entry) = stages.by_folder.remove(from) {
+        stages.by_folder.insert(to.to_path_buf(), entry);
+    }
+}
+
+pub(crate) fn fail(folder: &Path, failure: StageFailure, cx: &mut App) {
+    if let Some(entry) = stages(cx).by_folder.get_mut(folder) {
+        entry.failure = Some(failure);
+        entry.operation = None;
+    }
+    cx.refresh_windows();
+}
+
+/// Done, or dismissed after a failure: the worktree is the user's again.
+pub(crate) fn end(folder: &Path, cx: &mut App) {
+    let stages = stages(cx);
+    stages.by_folder.remove(folder);
+    if stages.shown_creation.as_deref() == Some(folder) {
+        stages.shown_creation = None;
+    }
+    cx.refresh_windows();
+}
+
+/// Stops the stage's hook or add; the stage's own task then ends it.
+pub(crate) fn cancel(folder: &Path, cx: &mut App) {
+    let operation = stage_of(folder, cx).and_then(|entry| entry.operation);
+    if let (Some(operation), Some(client)) = (operation, Hosts::local(cx)) {
+        cx.background_spawn(client.stop_operation(operation))
+            .detach();
+    }
+}
+
+/// Forgotten by a refresh: removed outside the app mid-stage. Its hook is
+/// stopped, as the pane's Cancel would.
+pub(crate) fn forget(folders: &[WorktreeId], cx: &mut App) {
+    for folder in folders {
+        cancel(folder, cx);
+        end(folder, cx);
+    }
+}
+
+pub(crate) fn being_removed(cx: &App) -> BTreeSet<WorktreeId> {
+    cx.try_global::<WorktreeStages>()
+        .map(|stages| {
+            stages
+                .by_folder
+                .iter()
+                .filter(|(_, entry)| !entry.stage.is_creation())
+                .map(|(folder, _)| folder.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Creations not yet in the store, for their project's pending rows.
+pub(crate) fn pending_creations(project: &ProjectId, cx: &App) -> Vec<(PathBuf, WorktreeStage)> {
+    let Some(stages) = cx.try_global::<WorktreeStages>() else {
+        return Vec::new();
+    };
+    stages
+        .by_folder
+        .iter()
+        .filter(|(_, entry)| entry.project == *project && entry.stage.is_creation())
+        .map(|(folder, entry)| (folder.clone(), entry.clone()))
+        .collect()
+}
+
+pub(crate) fn show_creation(folder: Option<&Path>, cx: &mut App) {
+    stages(cx).shown_creation = folder.map(Path::to_path_buf);
+    cx.refresh_windows();
+}
+
+pub(crate) fn shown_creation(cx: &App) -> Option<&Path> {
+    cx.try_global::<WorktreeStages>()?.shown_creation.as_deref()
+}
+
+/// The `operation` of `worktrees show`.
+pub(crate) fn operation_record(stage: &WorktreeStage) -> Value {
+    let mut record = json!({
+        "stage": stage.stage.wire_name(),
+        "isRunning": stage.failure.is_none(),
+        "didTimeOut": stage.failure.as_ref().is_some_and(StageFailure::did_time_out),
+    });
+    if let Some(failure) = &stage.failure {
+        record["failure"] = json!(failure.said());
+    }
+    record
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    #[test]
+    fn the_sheet_can_cancel_the_pre_create_hook_and_git_add_but_not_the_post_create_hook() {
+        assert!(Stage::PreCreateHook.is_cancellable_from_sheet());
+        assert!(Stage::AddingWorktree.is_cancellable_from_sheet());
+        assert!(!Stage::PostCreateHook.is_cancellable_from_sheet());
+    }
+
+    #[test]
+    fn a_failed_stage_is_described_as_stopped_with_what_it_said() {
+        let stage = WorktreeStage::new(
+            Path::new("/code/widgets").to_path_buf(),
+            "feat",
+            Stage::PreDeleteHook,
+            Some(StageFailure::PreDeleteHook {
+                did_finish: false,
+                said: "still building".to_owned(),
+            }),
+        );
+
+        assert_eq!(
+            operation_record(&stage),
+            json!({
+                "stage": "preDeleteHook",
+                "isRunning": false,
+                "didTimeOut": true,
+                "failure": "still building",
+            })
+        );
+    }
+}

@@ -8,6 +8,20 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::AgentWorking {} => {
             "an agent is working there; --force goes ahead anyway".to_owned()
         }
+        ControlRefusal::Alert { title, message } => format!("{title} {message}"),
+        ControlRefusal::CommitsOnNoBranch {
+            id,
+            count: Some(count),
+        } => format!(
+            "worktree {id} holds {count} commit(s) on no branch, which removing it would lose; \
+             --force goes ahead anyway"
+        ),
+        ControlRefusal::CommitsOnNoBranch { id, count: None } => format!(
+            "worktree {id}'s commits on no branch could not be counted; --force goes ahead anyway"
+        ),
+        ControlRefusal::InvalidBranchName { name } => {
+            format!("git would refuse the branch name {name}")
+        }
         ControlRefusal::InvalidValue { key, value } => format!("{key} takes no value \"{value}\""),
         ControlRefusal::NoAgent { id } => format!("no agent {id}; this build starts none yet"),
         ControlRefusal::NoAgentChosen {} => {
@@ -16,6 +30,12 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::NoPane { id } => {
             format!("no pane {}; `multishell tabs list` names them", text(*id))
         }
+        ControlRefusal::NoProject { id } => {
+            format!("no project {id}; `multishell projects list` names them")
+        }
+        ControlRefusal::NoProjectHolding { path } => format!(
+            "no project holds {path}; name a PROJECT_ID, or add it with `multishell projects add`"
+        ),
         ControlRefusal::NoSetting { key } => format!(
             "no setting {key}; `multishell config global list` and \
              `multishell config project PROJECT_ID list` name the keys"
@@ -28,6 +48,9 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
             format!("no worktree {id}; `multishell worktrees list` names them")
         }
         ControlRefusal::ProjectNotAdded { path } => format!("{path} was not added as a project"),
+        ControlRefusal::RemovalVetoed { id, message } => {
+            format!("worktree {id} was not removed: {message}")
+        }
         ControlRefusal::ReplyNotEncoded {} => "Multishell could not write its answer".to_owned(),
         ControlRefusal::ScreenshotFailed {} => {
             "nothing was drawn to capture; the window or pane is off screen".to_owned()
@@ -39,6 +62,19 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::WindowMinimized {} => {
             "the main window is minimized; bring it back from the Dock".to_owned()
         }
+        ControlRefusal::WorktreeNotCreated {} => "the worktree was not created".to_owned(),
+        ControlRefusal::WorktreeNotHideable { id } => {
+            format!("worktree {id} is the project's own checkout, never hidden")
+        }
+        ControlRefusal::WorktreeNotReady { id } => format!(
+            "worktree {id} is being created or removed, shows a failed stage until its pane's \
+             Dismiss, or its directory is missing"
+        ),
+        ControlRefusal::WorktreeNotRemovable { id } => format!(
+            "worktree {id} is the project's own checkout; \
+             `multishell projects remove PROJECT_ID` takes it away"
+        ),
+        ControlRefusal::WorktreeNotRemoved { id } => format!("worktree {id} was not removed"),
     }
 }
 
@@ -47,6 +83,31 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+
+    #[test]
+    fn a_worktree_refusal_is_worded_as_the_swift_helper_worded_it() {
+        assert_eq!(
+            wording(&ControlRefusal::CommitsOnNoBranch {
+                id: "w-1".to_owned(),
+                count: Some(2)
+            }),
+            "worktree w-1 holds 2 commit(s) on no branch, which removing it would lose; \
+             --force goes ahead anyway"
+        );
+        assert_eq!(
+            wording(&ControlRefusal::InvalidBranchName {
+                name: "a..b".to_owned()
+            }),
+            "git would refuse the branch name a..b"
+        );
+        assert_eq!(
+            wording(&ControlRefusal::RemovalVetoed {
+                id: "w-1".to_owned(),
+                message: "tests failed".to_owned()
+            }),
+            "worktree w-1 was not removed: tests failed"
+        );
+    }
 
     #[test]
     fn a_refusal_naming_a_tab_or_pane_spells_its_id_as_tabs_list_does() {

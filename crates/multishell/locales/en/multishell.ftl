@@ -1,13 +1,58 @@
 action-cancel = Cancel
+action-dismiss = Dismiss
 action-ok = OK
 action-remove-project = Remove Project…
+branch-name-clashes = git will not make { $branch } beside the branch { $existing }: it keeps one as a folder of the other.
+branch-name-exists = A branch named { $branch } already exists. Choose it as an existing branch, or pick another name.
 empty-no-terminals-shell-detail = Open a shell in this worktree.
+error-branch-not-deleted = Worktree removed, but branch { $branch } was not deleted
+error-hook-did-not-finish = did not finish
+error-hook-failed = failed
+error-hook-was-stopped = was stopped
+error-invalid-branch-name = git would refuse the branch name { $name }.
 error-not-a-repository-message = { $path } is not inside a repository and is not a bare one, or git could not read it.
 error-not-a-repository-title = Not a git repository
+error-post-delete-hook = Worktree removed, but its hook { $outcome }
+error-pre-create-hook = Worktree not created: its pre-create hook { $outcome }
+error-worktree-busy = It is being created or removed, or shows a failed stage until its Dismiss.
+error-worktree-not-created = Worktree not created
+error-worktree-not-listed = git made { $path } but does not list it.
+error-worktree-not-removed = Worktree not removed
+error-worktree-path-listed = { $path } is already a worktree of this project.
 menu-new-shell-tab = New Shell Tab
+menu-new-worktree = New Worktree…
+menu-remove-worktree = Remove Worktree…
 project-removal-message = Takes the project and its worktrees out of the sidebar. Nothing on disk is touched; the repository and its worktrees stay where they are.
 project-removal-remove = Remove Project
 project-removal-title = Remove project { $name }?
+removal-branch-was-kept = The branch { $branch } was kept.
+removal-changed-files = { $count ->
+    [one] It has { $count } changed file, kept in the Trash with the directory.
+   *[other] It has { $count } changed files, kept in the Trash with the directory.
+}
+removal-changed-files-deleted = { $count ->
+    [one] It has { $count } changed file, deleted with the directory.
+   *[other] It has { $count } changed files, deleted with the directory.
+}
+removal-changes-unread = Its changes could not be read in time; any it has are kept in the Trash with the directory.
+removal-changes-unread-deleted = Its changes could not be read in time; any it has are deleted with the directory.
+removal-commits-on-no-branch = { $count ->
+    [one] It is on no branch and holds { $count } commit no branch has, which is lost with it.
+   *[other] It is on no branch and holds { $count } commits no branch has, which are lost with it.
+}
+removal-commits-on-no-branch-unread = It is on no branch, and git could not count the commits no branch has; any it holds are lost with it.
+removal-force-deletion = Force Deletion
+removal-terminals-closed = { $count ->
+    [one] { $count } open terminal will be closed.
+   *[other] { $count } open terminals will be closed.
+}
+sheet-branch = Branch:
+sheet-branch-prompt = feat/tabs
+sheet-branch-refused = git will not take that as a branch name.
+sheet-create-worktree = Create Worktree
+sheet-creates-from = Creates a linked checkout of { $project }. Location and branch prefix come from project settings.
+sheet-location = Location:
+sheet-new-worktree = New Worktree
 sidebar-counts = { $worktrees ->
     [one] { $worktrees } worktree
    *[other] { $worktrees } worktrees
@@ -18,5 +63,34 @@ sidebar-counts = { $worktrees ->
 sidebar-new-project = New Project
 sidebar-no-projects = No projects yet
 sidebar-projects = Projects
+step-adding-worktree = Running git worktree add…
+step-after-removal-detail = Its terminals close when it is gone.
+step-creation-detail = The first terminal opens here when it finishes.
+step-deleting-branch = Deleting the branch…
+step-deleting-worktree = Deleting the worktree…
+step-deletion-detail = Its terminals close when it is gone; the directory is deleted.
+step-post-create-failed-detail = The worktree was created. Dismiss to open its first terminal.
+step-post-create-hook = Running the post-create hook…
+step-post-create-hook-failed = The post-create hook failed
+step-post-create-hook-timed-out = The post-create hook did not finish
+step-post-delete-hook = Running the post-delete hook…
+step-pre-create-hook = Running the pre-create hook…
+step-pre-delete-detail = The worktree stays if the hook refuses.
+step-pre-delete-failed-detail = The worktree and its terminals stay. Dismiss to go back to them.
+step-pre-delete-hook = Running the pre-delete hook…
+step-pre-delete-hook-refused = The pre-delete hook refused the removal
+step-pre-delete-hook-timed-out = The pre-delete hook did not finish
+step-removal-detail = Its terminals close when it is gone; the directory is in the Trash.
+step-removal-failed-detail = Dismiss to go back to the terminals.
+step-removing-worktree = Moving the worktree to the Trash…
+step-worktree-not-removed = The worktree could not be removed
 tab-name-prompt = Tab name
 tab-shell = Shell
+worktree-removal-branch-asked = The branch { $branch } is kept unless you remove it too.
+worktree-removal-branch-deleted = The branch { $branch } is deleted with it.
+worktree-removal-branch-kept = The branch { $branch } is kept.
+worktree-removal-deletes = Deletes { $name } and removes it from git.
+worktree-removal-moves = Moves { $name } to the Trash and removes it from git.
+worktree-removal-remove = Remove Worktree
+worktree-removal-remove-with-branch = Remove Worktree and Branch
+worktree-removal-title = Remove worktree { $name }?

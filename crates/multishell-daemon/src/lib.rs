@@ -16,11 +16,13 @@ mod sessions;
 mod shell_integration;
 mod state_paths;
 mod window_requests;
+mod worktree_requests;
+pub mod worktrees;
 
 pub use client::{Attachment, Client, ClientError, SessionUpdate, WindowRequest};
 pub use connection::connect_in_process;
 pub use daemon::DaemonSetup;
-pub use git::FolderKind;
+pub use git::{BranchDeletion, FolderKind, ListedWorktree, is_valid_branch_name};
 pub use protocol::{
     FrameError, HandshakeError, LaunchCommand, RequestFailure, SessionExit, SessionId,
     SessionLaunch, SessionState, SessionSummary, TerminalSize, WindowAsk,

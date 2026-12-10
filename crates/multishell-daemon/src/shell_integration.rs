@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
-pub(crate) use launch::{ShellStart, command_then_shell, shell_start};
+pub(crate) use launch::{ShellStart, command_line_invocation, command_then_shell, shell_start};
+pub(crate) use quoting::any_shell_quoted;
 
 const PRIVATE_FOLDER_MODE: u32 = 0o700;
 const ZSH_FOLDER: &str = "zsh";

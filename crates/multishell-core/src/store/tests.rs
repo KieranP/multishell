@@ -711,3 +711,122 @@ fn a_theme_chosen_is_saved_under_appearance_with_the_other_appearance_kept() {
     assert_eq!(reloaded.workspace().appearance.theme_id, "nord");
     assert_eq!(reloaded.workspace().appearance.ui_font_size, 15.0);
 }
+
+fn linked_worktree(workspace: &Workspace, branch: &str) -> Worktree {
+    let project = workspace.projects[0].id().clone();
+    let mut worktree = Worktree::new(&Path::new("/repos").join(branch), project, "b".to_owned());
+    worktree.branch = Some(branch.to_owned());
+    worktree
+}
+
+#[test]
+fn a_refresh_adds_what_git_lists_and_gives_each_new_worktree_a_port_block() {
+    let (workspace, _) = consistent_workspace();
+    let main = workspace.worktrees[0].clone();
+    let feat = linked_worktree(&workspace, "feat");
+    let (_directory, mut store) = store_holding(&workspace);
+
+    let discarded = store.replace_worktrees(
+        vec![main, feat.clone()],
+        Path::new("/repos/demo"),
+        &BTreeSet::new(),
+    );
+
+    assert!(discarded.is_empty());
+    assert_eq!(store.workspace().worktrees.len(), 2);
+    assert_eq!(store.workspace().port_blocks.get(feat.id()), Some(&1));
+}
+
+#[test]
+fn a_worktree_git_no_longer_lists_goes_with_its_tabs_unless_its_removal_is_under_way() {
+    let (mut workspace, _) = consistent_workspace();
+    let main = workspace.worktrees[0].clone();
+    let feat = linked_worktree(&workspace, "feat");
+    let fix = linked_worktree(&workspace, "fix");
+    workspace.worktrees.extend([feat.clone(), fix.clone()]);
+    workspace
+        .custom_worktree_names
+        .insert(feat.id().clone(), "Checkout".to_owned());
+    let (_directory, mut store) = store_holding(&workspace);
+
+    let discarded = store.replace_worktrees(
+        vec![main],
+        Path::new("/repos/demo"),
+        &BTreeSet::from([fix.id().clone()]),
+    );
+
+    assert_eq!(discarded, [feat.id().clone()]);
+    let left: Vec<&Path> = store
+        .workspace()
+        .worktrees
+        .iter()
+        .map(Worktree::folder)
+        .collect();
+    assert_eq!(left, [Path::new("/repos/demo"), Path::new("/repos/fix")]);
+    assert!(store.workspace().custom_worktree_names.is_empty());
+}
+
+#[test]
+fn a_creation_date_once_read_survives_a_listing_that_could_not_read_it() {
+    let (mut workspace, _) = consistent_workspace();
+    let date = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000);
+    workspace.worktrees[0].created_at = Some(date);
+    let mut listed = workspace.worktrees[0].clone();
+    listed.created_at = None;
+    listed.head = "c".to_owned();
+    let (_directory, mut store) = store_holding(&workspace);
+
+    store.replace_worktrees(vec![listed], Path::new("/repos/demo"), &BTreeSet::new());
+
+    assert_eq!(store.workspace().worktrees[0].created_at, Some(date));
+    assert_eq!(store.workspace().worktrees[0].head, "c");
+}
+
+#[test]
+fn selecting_a_worktree_a_refresh_dropped_changes_nothing() {
+    let (workspace, _) = consistent_workspace();
+    let (_directory, mut store) = store_holding(&workspace);
+    let main = workspace.worktrees[0].id().clone();
+
+    store.select_worktree(Some(Path::new("/repos/gone")));
+    assert_eq!(store.workspace().selected_worktree_id, Some(main));
+    store.select_worktree(None);
+    assert_eq!(store.workspace().selected_worktree_id, None);
+}
+
+#[test]
+fn a_custom_name_is_kept_on_one_line_and_a_blank_one_hands_back_to_the_branch() {
+    let (workspace, _) = consistent_workspace();
+    let id = workspace.worktrees[0].id().clone();
+    let (_directory, mut store) = store_holding(&workspace);
+
+    store.set_custom_name(&id, Some("  Checkout\n flow "));
+    assert_eq!(
+        store
+            .workspace()
+            .custom_worktree_names
+            .get(&id)
+            .map(String::as_str),
+        Some("Checkout flow")
+    );
+    store.set_custom_name(&id, Some(" \n"));
+    assert!(store.workspace().custom_worktree_names.is_empty());
+}
+
+#[test]
+fn the_projects_own_checkout_is_never_hidden_and_a_linked_one_hides_and_shows() {
+    let (mut workspace, _) = consistent_workspace();
+    let feat = linked_worktree(&workspace, "feat");
+    workspace.worktrees.push(feat.clone());
+    let main = workspace.worktrees[0].id().clone();
+    let (_directory, mut store) = store_holding(&workspace);
+
+    store.set_hidden(&main, true);
+    store.set_hidden(feat.id(), true);
+    assert_eq!(
+        store.workspace().hidden_worktree_ids,
+        BTreeSet::from([feat.id().clone()])
+    );
+    store.set_hidden(feat.id(), false);
+    assert!(store.workspace().hidden_worktree_ids.is_empty());
+}

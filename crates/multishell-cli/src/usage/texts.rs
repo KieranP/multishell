@@ -50,6 +50,41 @@ usage: multishell tabs select TAB_ID
     Show it, selecting its worktree first where that is out of view.
 ";
 
+pub(crate) const WORKTREES: &str = "\
+usage: multishell worktrees list [PROJECT_ID]
+    Print every worktree, or one project's, as JSON: its id, its
+    project's, its name and path.
+usage: multishell worktrees add [PROJECT_ID] BRANCH [--from REF] [--existing]
+                                [--background]
+    Create a worktree on a new branch, as the New Worktree sheet does,
+    and print its id once it exists, however long the pre-create hook
+    takes; the post-create hook runs on in its pane. With no PROJECT_ID,
+    in the project holding the folder this runs in.
+    --from REF   start the branch at REF rather than the default branch
+    --existing   check out BRANCH, which already exists, instead
+    --background leaves the view where it is: the worktree is not
+                 selected, so several adds can run at once.
+usage: multishell worktrees remove WORKTREE_ID [--delete-branch]
+                                   [--force-delete-branch] [--force]
+    Remove it as its row's Remove does, without the dialog, to the Trash
+    where the settings say. Refused while it is detached with commits no
+    branch holds, unless --force. --delete-branch deletes its branch too,
+    as git branch -d; --force-delete-branch deletes one holding commits
+    no other branch has, as git branch -D. Neither deletes the branch the
+    project's own checkout is on.
+usage: multishell worktrees show WORKTREE_ID
+    Print the worktree as `worktrees list` does, with the port a shell
+    opened there now gets in MULTISHELL_PORT, and any create or remove
+    stage under way or failed, with what the hook or git said.
+usage: multishell worktrees rename WORKTREE_ID [--] [NAME]
+    Name its row; no NAME hands the name back to the branch.
+usage: multishell worktrees select WORKTREE_ID
+    Select it, as a click on its row does.
+usage: multishell worktrees hide|unhide WORKTREE_ID
+    Move its row out of its project's list or back. Refused for the
+    project's own checkout.
+";
+
 pub(crate) const WINDOW: &str = "\
 usage: multishell window size WIDTH HEIGHT
     Size the main window in points, its top edge kept. Refused while it

@@ -1,17 +1,25 @@
 //! The project column: the band under the traffic lights with New Project,
-//! the Projects header, a row per project, and the counts at its foot.
+//! the Projects header, a row per project with its worktrees under it, and
+//! the counts at its foot.
 
 mod project_drag;
 mod project_row;
 mod sidebar_width;
+mod worktree_row;
+
+use std::collections::{BTreeSet, HashMap};
 
 use gpui::{
-    AnyElement, Context, DragMoveEvent, FontWeight, Hsla, IntoElement, MouseButton, MouseDownEvent,
-    PathPromptOptions, Pixels, Point, PromptLevel, Render, SharedString, Window, div, prelude::*,
-    px, svg,
+    AnyElement, Context, DragMoveEvent, EventEmitter, FontWeight, Hsla, IntoElement, MouseButton,
+    MouseDownEvent, PathPromptOptions, Pixels, Point, PromptLevel, Render, SharedString, Window,
+    div, prelude::*, px, svg,
 };
 use multishell_core::model::project::{Project, ProjectId};
+use multishell_core::model::workspace::Workspace as SavedWorkspace;
+use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::layout::ProjectPlacement;
+use multishell_daemon::SessionState;
+use uuid::Uuid;
 
 use crate::app::log_error;
 use crate::appearance::Appearance;
@@ -24,11 +32,16 @@ use crate::metrics::{
     SIDEBAR_ROW_BUTTON_WIDTH, SIDEBAR_ROW_SIDE_INSET, SIDEBAR_ROW_SPACING,
 };
 use crate::projects;
+use crate::tabs::PaneRow;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
-use crate::workspace_state::saved_workspace;
+use crate::workspace_state::{change, saved_workspace};
+use crate::worktrees::{
+    self, WorktreeStage, WorktreeTabs, pending_creations, show_creation, shown_creation,
+};
 use project_drag::{DraggedProject, ProjectInsertion, drop_placement};
 use project_row::{project_row, project_row_look, toggle_area};
+use worktree_row::{StageProgress, WorktreeRowLook, pane_row, worktree_dot_for, worktree_row};
 
 pub(crate) use sidebar_width::{INITIAL_SIDEBAR_WIDTH, dragged_sidebar_width, sidebar_width_range};
 
@@ -46,14 +59,31 @@ const INSERTION_LINE_SIDE_INSET: f32 = 4.0;
 
 pub(crate) struct Sidebar {
     width: f32,
-    menu: Option<ProjectMenu>,
+    menu: Option<RowMenu>,
     insertion: Option<ProjectInsertion>,
+    /// Set by the workspace, which holds the tab areas.
+    worktree_tabs: HashMap<WorktreeId, WorktreeTabs>,
+    selected_rows: Vec<PaneRow>,
 }
 
-/// A project's context menu, open where it was asked for.
-struct ProjectMenu {
-    project: ProjectId,
+/// What the sidebar asks of the workspace around it.
+pub(crate) enum SidebarEvent {
+    NewWorktree(ProjectId),
+    ShowTab(Uuid),
+}
+
+impl EventEmitter<SidebarEvent> for Sidebar {}
+
+/// A row's context menu, open where it was asked for.
+struct RowMenu {
+    row: MenuRow,
     position: Point<Pixels>,
+}
+
+#[derive(Clone)]
+enum MenuRow {
+    Project(ProjectId),
+    Worktree(WorktreeId),
 }
 
 /// A project row following the pointer while it is dragged.
@@ -88,11 +118,36 @@ impl Sidebar {
             width: INITIAL_SIDEBAR_WIDTH,
             menu: None,
             insertion: None,
+            worktree_tabs: HashMap::new(),
+            selected_rows: Vec::new(),
         }
     }
 
     pub(crate) fn set_width(&mut self, width: f32) {
         self.width = width;
+    }
+
+    pub(crate) fn set_worktree_tabs(
+        &mut self,
+        worktree_tabs: HashMap<WorktreeId, WorktreeTabs>,
+        selected_rows: Vec<PaneRow>,
+    ) {
+        self.worktree_tabs = worktree_tabs;
+        self.selected_rows = selected_rows;
+    }
+
+    /// Worktrees with a shell at work or waiting, which the sort can put first.
+    fn active_worktrees(&self) -> BTreeSet<WorktreeId> {
+        self.worktree_tabs
+            .iter()
+            .filter(|(_, tabs)| {
+                matches!(
+                    tabs.state,
+                    Some(SessionState::Running | SessionState::Waiting)
+                )
+            })
+            .map(|(id, _)| id.clone())
+            .collect()
     }
 
     /// The folder picker, then the repository holding the folder picked; a
@@ -161,9 +216,9 @@ impl Sidebar {
         .detach();
     }
 
-    fn open_menu(&mut self, project: ProjectId, event: &MouseDownEvent, cx: &mut Context<Sidebar>) {
-        self.menu = Some(ProjectMenu {
-            project,
+    fn open_menu(&mut self, row: MenuRow, event: &MouseDownEvent, cx: &mut Context<Sidebar>) {
+        self.menu = Some(RowMenu {
+            row,
             position: event.position,
         });
         cx.notify();
@@ -200,7 +255,7 @@ impl Sidebar {
         cx.notify();
     }
 
-    fn header(&self, theme: &Theme, cx: &mut Context<Sidebar>) -> impl IntoElement + use<> {
+    fn header(&self, theme: &Theme, cx: &Context<Sidebar>) -> impl IntoElement + use<> {
         let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
         let button = |id: &'static str, icon: Icon| {
             div()
@@ -245,7 +300,7 @@ impl Sidebar {
         is_dragging: bool,
         theme: &Theme,
         metrics: Metrics,
-        cx: &mut Context<Sidebar>,
+        cx: &Context<Sidebar>,
     ) -> impl IntoElement + use<> {
         let id = project.id().clone();
         let look = project_row_look(project.is_expanded, projects::is_missing(&id, cx));
@@ -256,7 +311,17 @@ impl Sidebar {
                 .id(("toggle-project", index))
                 .on_click(move |_, _, cx| projects::set_expanded(&id, !is_expanded, cx))
         };
-        let row = project_row(toggle, ("new-worktree", index), theme, metrics);
+        let new_worktree_for = id.clone();
+        let new_worktree = cx.listener(move |_, _, _, cx| {
+            cx.emit(SidebarEvent::NewWorktree(new_worktree_for.clone()));
+        });
+        let row = project_row(
+            toggle,
+            ("new-worktree", index),
+            new_worktree,
+            theme,
+            metrics,
+        );
         let insertion = self
             .insertion
             .as_ref()
@@ -277,7 +342,7 @@ impl Sidebar {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |sidebar, event: &MouseDownEvent, _, cx| {
-                    sidebar.open_menu(menu_id.clone(), event, cx);
+                    sidebar.open_menu(MenuRow::Project(menu_id.clone()), event, cx);
                 }),
             )
             .on_drag(DraggedProject(move_id.clone()), move |_, _, _, cx| {
@@ -296,14 +361,12 @@ impl Sidebar {
             )
     }
 
-    fn menu(
-        &self,
-        theme: &Theme,
-        metrics: Metrics,
-        cx: &mut Context<Sidebar>,
-    ) -> Option<AnyElement> {
+    fn menu(&self, theme: &Theme, metrics: Metrics, cx: &Context<Sidebar>) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
-        let project = saved_workspace(cx)?.project(&menu.project)?.clone();
+        let items = match &menu.row {
+            MenuRow::Project(id) => self.project_menu_items(id, cx)?,
+            MenuRow::Worktree(id) => self.worktree_menu_items(id, cx)?,
+        };
         let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
         let colors = ContextMenuColors {
             background: color(InterfaceColorKey::Background),
@@ -311,6 +374,34 @@ impl Sidebar {
             text: color(InterfaceColorKey::Text),
             highlight: color(InterfaceColorKey::SelectionBackground),
         };
+        let dismiss = cx.listener(|sidebar, _: &(), _, cx| {
+            sidebar.menu = None;
+            cx.notify();
+        });
+        Some(context_menu(
+            menu.position,
+            items,
+            colors,
+            metrics.body_size(),
+            move |window, cx| dismiss(&(), window, cx),
+        ))
+    }
+
+    fn project_menu_items(
+        &self,
+        id: &ProjectId,
+        cx: &Context<Sidebar>,
+    ) -> Option<Vec<ContextMenuItem>> {
+        let project = saved_workspace(cx)?.project(id)?.clone();
+        let new_worktree_for = id.clone();
+        let new_worktree = ContextMenuItem::new(
+            t!("menu-new-worktree"),
+            cx.listener(move |sidebar, _, _, cx| {
+                sidebar.menu = None;
+                cx.emit(SidebarEvent::NewWorktree(new_worktree_for.clone()));
+                cx.notify();
+            }),
+        );
         let remove = ContextMenuItem::new(
             t!("action-remove-project"),
             cx.listener(move |sidebar, _, window, cx| {
@@ -319,17 +410,106 @@ impl Sidebar {
                 cx.notify();
             }),
         );
-        let dismiss = cx.listener(|sidebar, _: &(), _, cx| {
-            sidebar.menu = None;
-            cx.notify();
-        });
-        Some(context_menu(
-            menu.position,
-            vec![remove],
-            colors,
-            metrics.body_size(),
-            move |window, cx| dismiss(&(), window, cx),
-        ))
+        Some(vec![new_worktree, remove])
+    }
+
+    /// The project's own checkout has nothing to remove.
+    fn worktree_menu_items(
+        &self,
+        id: &WorktreeId,
+        cx: &Context<Sidebar>,
+    ) -> Option<Vec<ContextMenuItem>> {
+        let worktree = saved_workspace(cx)?.worktree(id)?;
+        if !worktree.is_removable() {
+            return None;
+        }
+        let removing = id.clone();
+        let live_terminals = self.worktree_tabs.get(id).map_or(0, |tabs| tabs.count);
+        let remove = ContextMenuItem::new(
+            t!("menu-remove-worktree"),
+            cx.listener(move |sidebar, _, window, cx| {
+                sidebar.menu = None;
+                worktrees::ask_to_remove(removing.clone(), live_terminals, window, cx);
+                cx.notify();
+            }),
+        );
+        Some(vec![remove])
+    }
+
+    /// The project's worktrees in sort order, its creations under way after
+    /// them, and the selected worktree's tabs under its row.
+    fn worktree_rows(
+        &self,
+        workspace: &SavedWorkspace,
+        project: &Project,
+        theme: &Theme,
+        metrics: Metrics,
+        cx: &Context<Sidebar>,
+    ) -> Vec<AnyElement> {
+        let active = self.active_worktrees();
+        let selected = workspace.selected_worktree_id.as_ref();
+        let showing_creation = shown_creation(cx).map(|it| it.to_path_buf());
+        let mut rows = Vec::new();
+        for worktree in worktrees::shown_worktrees(workspace, project.id(), &active) {
+            let id = worktree.id().clone();
+            let tabs = self.worktree_tabs.get(&id).copied().unwrap_or_default();
+            let is_selected = showing_creation.is_none() && selected == Some(&id);
+            let look = WorktreeRowLook {
+                name: worktrees::display_name(workspace, worktree),
+                dot: worktree_dot_for(tabs.state, stage_progress(worktrees::stage_of(&id, cx))),
+                tab_count: tabs.count,
+                is_selected,
+            };
+            let (select, menu_id) = (id.clone(), id.clone());
+            rows.push(
+                worktree_row(
+                    SharedString::from(format!("worktree-{}", id.display())),
+                    look,
+                    theme,
+                    metrics,
+                )
+                .on_click(move |_, _, cx| {
+                    show_creation(None, cx);
+                    change(cx, |store| store.select_worktree(Some(&select)));
+                })
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |sidebar, event: &MouseDownEvent, _, cx| {
+                        sidebar.open_menu(MenuRow::Worktree(menu_id.clone()), event, cx);
+                    }),
+                )
+                .into_any_element(),
+            );
+            if is_selected {
+                rows.extend(self.selected_rows.iter().enumerate().map(|(index, row)| {
+                    let tab = row.tab;
+                    pane_row(("pane-row", index), row, theme, metrics)
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.emit(SidebarEvent::ShowTab(tab));
+                        }))
+                        .into_any_element()
+                }));
+            }
+        }
+        for (folder, stage) in pending_creations(project.id(), cx) {
+            let look = WorktreeRowLook {
+                name: stage.branch.clone(),
+                dot: worktree_dot_for(None, stage_progress(Some(&stage))),
+                tab_count: 0,
+                is_selected: showing_creation.as_ref() == Some(&folder),
+            };
+            rows.push(
+                worktree_row(
+                    SharedString::from(format!("creating-{}", folder.display())),
+                    look,
+                    theme,
+                    metrics,
+                )
+                .on_click(move |_, _, cx| show_creation(Some(&folder), cx))
+                .into_any_element(),
+            );
+        }
+        rows
     }
 }
 
@@ -355,19 +535,22 @@ impl Render for Sidebar {
         let (theme, metrics) = (appearance.theme, appearance.metrics);
         let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
         let is_dragging = cx.has_active_drag();
-        let listed: Vec<Project> = saved_workspace(cx)
-            .map(|workspace| workspace.projects.clone())
-            .unwrap_or_default();
-        let (worktrees, terminals) = saved_workspace(cx).map_or((0, 0), |workspace| {
-            (workspace.worktrees.len(), workspace.sessions.len())
-        });
-        let blocks: Vec<_> = listed
-            .iter()
-            .enumerate()
-            .map(|(index, project)| {
+        let cx: &Context<Self> = cx;
+        let empty = SavedWorkspace::default();
+        let workspace = saved_workspace(cx).unwrap_or(&empty);
+        let listed = &workspace.projects;
+        let worktrees = workspace.worktrees.len();
+        let terminals: usize = self.worktree_tabs.values().map(|tabs| tabs.count).sum();
+        let mut blocks: Vec<AnyElement> = Vec::new();
+        for (index, project) in listed.iter().enumerate() {
+            blocks.push(
                 self.project_block(index, project, is_dragging, theme, metrics, cx)
-            })
-            .collect();
+                    .into_any_element(),
+            );
+            if project.is_expanded {
+                blocks.extend(self.worktree_rows(workspace, project, theme, metrics, cx));
+            }
+        }
         let empty_message = listed.is_empty().then(|| {
             div()
                 .absolute()
@@ -429,7 +612,7 @@ impl Render for Sidebar {
 }
 
 /// The Projects label, with the sort glyph in the + column; the glyph's menu
-/// orders worktrees, which come with step 6.
+/// of worktree orders is not in this build yet.
 fn projects_section_header(theme: &Theme, metrics: Metrics) -> impl IntoElement + use<> {
     let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
     div()
@@ -464,4 +647,11 @@ fn projects_section_header(theme: &Theme, metrics: Metrics) -> impl IntoElement 
                         ),
                 ),
         )
+}
+
+fn stage_progress(stage: Option<&WorktreeStage>) -> Option<StageProgress> {
+    stage.map(|stage| match stage.failure {
+        Some(_) => StageProgress::Failed,
+        None => StageProgress::Running,
+    })
 }

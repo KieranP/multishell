@@ -11,5 +11,8 @@ pub mod wire_uuid;
 
 pub use multishell_core::shared::json::pretty_text as pretty_json;
 pub use reply::{ControlRefusal, ControlReply};
-pub use request::{CONTROL_PROTOCOL_VERSION, ControlRequest, NewTabOrder};
+pub use request::{
+    CONTROL_PROTOCOL_VERSION, ControlRequest, NewTabOrder, NewWorktreeOrder, ProjectReference,
+    WorktreeRemovalOrder,
+};
 pub use session_report::{REPORT_PROTOCOL_VERSION, ReportedState, SessionStateReport};

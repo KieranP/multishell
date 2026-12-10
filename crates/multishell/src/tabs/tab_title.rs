@@ -1,6 +1,8 @@
 //! What a tab is called: the user's name for it, else what its program last
 //! titled itself, as the strip draws it. See tabs-and-groups/tab-strip.md.
 
+use std::path::Path;
+
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::worktree_tabs::Tab;
@@ -13,26 +15,77 @@ const STATUS_GLYPHS: [char; 5] = ['✳', '✋', '⏲', '◇', '✦'];
 const SPINNER_FRAMES: [std::ops::RangeInclusive<char>; 2] =
     ['\u{2800}'..='\u{28FF}', '\u{25D0}'..='\u{25D1}'];
 
+/// What a shell writes in front of a directory cut to its last parts.
+const ELIDED_PATH_START: &str = "…/";
+
+/// Where the tab's worktree is, which a shell's directory title is read against.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TitlePlace<'a> {
+    pub(crate) worktree: &'a str,
+    pub(crate) home: &'a str,
+}
+
 /// The user's name, else the program's title, else the program's directory,
 /// as a terminal titles an untitled pane; a tab with none of them is a shell.
 pub(super) fn shown_title(
     tab: &Tab,
     reported_title: Option<&str>,
-    directory: Option<&std::path::Path>,
+    directory: Option<&Path>,
+    place: Option<TitlePlace<'_>>,
 ) -> String {
     if let Some(custom) = tab.custom_title() {
         return custom.to_owned();
     }
     if let Some(reported) = reported_title {
-        return shown_reported_title(reported).to_owned();
+        return shown_reported_title(reported, place);
     }
     directory.map_or_else(|| t!("tab-shell"), |path| path.display().to_string())
 }
 
-/// Without its leading status glyph and trailing blanks. The worktree-relative
-/// form comes with worktrees.
-fn shown_reported_title(reported: &str) -> &str {
-    without_status_glyph(without_trailing_blanks(reported))
+/// Without its leading status glyph and trailing blanks, and a directory inside
+/// the worktree relative to it: "Shell" at its root.
+fn shown_reported_title(reported: &str, place: Option<TitlePlace<'_>>) -> String {
+    let title = without_status_glyph(without_trailing_blanks(reported));
+    match place.and_then(|place| relative_path(title, place)) {
+        Some(relative) if relative.is_empty() => t!("tab-shell"),
+        Some(relative) => relative,
+        None => title.to_owned(),
+    }
+}
+
+/// A shell's directory title relative to the worktree, empty at its root,
+/// `None` outside it. Shells write it whole, from `~`, or as `…/` and the last parts.
+fn relative_path(title: &str, place: TitlePlace<'_>) -> Option<String> {
+    if let Some(elided) = title.strip_prefix(ELIDED_PATH_START) {
+        return tail_after(&slash_separated(elided), &slash_separated(place.worktree));
+    }
+    let from_home = place
+        .worktree
+        .strip_prefix(place.home)
+        .filter(|rest| rest.starts_with('/'))
+        .map(|rest| format!("~{rest}"));
+    for root in std::iter::once(place.worktree.to_owned()).chain(from_home) {
+        if title == root {
+            return Some(String::new());
+        }
+        if let Some(below) = title.strip_prefix(&format!("{root}/")) {
+            return Some(below.to_owned());
+        }
+    }
+    None
+}
+
+/// What follows the worktree's own last parts in a title cut to its end,
+/// matching as many of them as the title still holds.
+fn tail_after(shown: &[&str], worktree: &[&str]) -> Option<String> {
+    (1..=shown.len().min(worktree.len()))
+        .rev()
+        .find(|&count| worktree[worktree.len() - count..] == shown[..count])
+        .map(|count| shown[count..].join("/"))
+}
+
+fn slash_separated(path: &str) -> Vec<&str> {
+    path.split('/').filter(|part| !part.is_empty()).collect()
 }
 
 /// Gemini pads its title to 80 characters; a title of nothing but blanks stays.
@@ -64,8 +117,66 @@ mod tests {
     use super::*;
     use crate::tabs::worktree_tabs::WorktreeTabs;
 
-    fn shown(title: &str) -> &str {
-        shown_reported_title(title)
+    const WORKTREE: &str = "/Users/me/Work/acme-worktrees/feat-auth";
+    const PLACE: TitlePlace<'static> = TitlePlace {
+        worktree: WORKTREE,
+        home: "/Users/me",
+    };
+
+    fn shown(title: &str) -> String {
+        shown_reported_title(title, None)
+    }
+
+    fn shown_in_worktree(title: &str) -> String {
+        shown_reported_title(title, Some(PLACE))
+    }
+
+    #[test]
+    fn a_shell_at_the_worktrees_root_reads_as_a_shell() {
+        assert_eq!(shown_in_worktree(WORKTREE), t!("tab-shell"));
+        assert_eq!(
+            shown_in_worktree("~/Work/acme-worktrees/feat-auth"),
+            t!("tab-shell")
+        );
+        assert_eq!(
+            shown_in_worktree("…/Work/acme-worktrees/feat-auth"),
+            t!("tab-shell")
+        );
+    }
+
+    #[test]
+    fn a_shell_below_the_worktree_names_its_folder_from_the_root() {
+        assert_eq!(
+            shown_in_worktree(&format!("{WORKTREE}/src/routes")),
+            "src/routes"
+        );
+        assert_eq!(
+            shown_in_worktree("~/Work/acme-worktrees/feat-auth/src"),
+            "src"
+        );
+        assert_eq!(shown_in_worktree("…/feat-auth/src/routes"), "src/routes");
+    }
+
+    #[test]
+    fn a_folder_starting_with_a_combining_mark_is_named_from_the_root_too() {
+        assert_eq!(
+            shown_in_worktree(&format!("{WORKTREE}/\u{0301}sub")),
+            "\u{0301}sub"
+        );
+        assert_eq!(shown_in_worktree("…/feat-auth/\u{0301}sub"), "\u{0301}sub");
+    }
+
+    #[test]
+    fn a_shell_outside_the_worktree_keeps_its_title() {
+        assert_eq!(shown_in_worktree("~/Downloads"), "~/Downloads");
+        let sibling = "/Users/me/Work/acme-worktrees/feat-auth-old";
+        assert_eq!(shown_in_worktree(sibling), sibling);
+        assert_eq!(shown_in_worktree("…/src/routes/api"), "…/src/routes/api");
+    }
+
+    #[test]
+    fn with_no_worktree_only_the_status_glyph_goes() {
+        assert_eq!(shown("✳ /Users/me/x"), "/Users/me/x");
     }
 
     #[test]
@@ -127,11 +238,11 @@ mod tests {
         let id = tabs.open_tab();
         let tab = tabs.tab(id).unwrap().clone();
         let directory = Some(Path::new("/srv/app"));
-        assert_eq!(shown_title(&tab, Some("✳ make"), directory), "make");
-        assert_eq!(shown_title(&tab, None, directory), "/srv/app");
-        assert_eq!(shown_title(&tab, None, None), t!("tab-shell"));
+        assert_eq!(shown_title(&tab, Some("✳ make"), directory, None), "make");
+        assert_eq!(shown_title(&tab, None, directory, None), "/srv/app");
+        assert_eq!(shown_title(&tab, None, None, None), t!("tab-shell"));
         tabs.set_custom_title(id, "Mine");
         let named = tabs.tab(id).unwrap();
-        assert_eq!(shown_title(named, Some("make"), directory), "Mine");
+        assert_eq!(shown_title(named, Some("make"), directory, None), "Mine");
     }
 }

@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::hosts::Hosts;
 use crate::workspace_state::{change, saved_workspace};
+use crate::worktrees;
 
 /// Projects whose folder was not there when last looked for, drawn dimmed.
 /// Checked at launch and on adding; a folder's return waits for the watcher.
@@ -55,7 +56,8 @@ pub(crate) fn find_missing(cx: &mut App) {
 }
 
 /// Adds the repository holding `folder` under its main worktree, so a subfolder
-/// or linked worktree names the same project; `None` where git names none.
+/// or linked worktree names the same project, then lists its worktrees and
+/// selects its own checkout; `None` where git names none.
 pub(crate) fn add_project(folder: PathBuf, cx: &mut App) -> Task<Option<ProjectId>> {
     let client = Hosts::local(cx);
     cx.spawn(async move |cx| {
@@ -64,10 +66,13 @@ pub(crate) fn add_project(folder: PathBuf, cx: &mut App) -> Task<Option<ProjectI
             return None;
         };
         let id = Project::new(&main_worktree).id().clone();
-        cx.update(|cx| {
+        let listing = cx.update(|cx| {
             change(cx, |store| store.add_project(&main_worktree));
             forget_missing(&id, cx);
+            worktrees::refresh_project(id.clone(), cx)
         });
+        listing.await;
+        cx.update(|cx| worktrees::select_main_worktree(&id, cx));
         Some(id)
     })
 }

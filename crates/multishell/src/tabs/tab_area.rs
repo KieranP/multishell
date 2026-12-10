@@ -9,15 +9,15 @@ use gpui::{
 };
 
 use gpui::{Bounds, Pixels};
-use multishell_daemon::SessionSummary;
+use multishell_daemon::{SessionState, SessionSummary};
 use uuid::Uuid;
 
-use super::tab_title::shown_title;
+use super::tab_title::{TitlePlace, shown_title};
 use super::worktree_tabs::{Direction, Tab, TabHome, TabId, TabPosition, WorktreeTabs};
 use crate::app::{Shortcut, window_keys};
 use crate::appearance::Appearance;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
-use crate::terminal::{self, TerminalPane, TerminalPaneEvent};
+use crate::terminal::{self, ShellHome, TerminalPane, TerminalPaneEvent};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 
@@ -58,6 +58,7 @@ pub(crate) fn shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
 }
 
 pub(crate) struct TabArea {
+    home: ShellHome,
     tabs: WorktreeTabs,
     panes: HashMap<TabId, OpenPane>,
     focus_handle: FocusHandle,
@@ -78,6 +79,16 @@ struct OpenPane {
     tab: Uuid,
     pane: Entity<TerminalPane>,
     _events: Subscription,
+}
+
+/// One tab as the sidebar's pane rows show it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PaneRow {
+    /// What the helper names the tab by.
+    pub(crate) tab: Uuid,
+    pub(crate) title: String,
+    pub(crate) state: Option<SessionState>,
+    pub(crate) is_shown: bool,
 }
 
 /// Where a pane the helper names is.
@@ -104,13 +115,22 @@ pub(super) struct TabDrag {
 }
 
 impl TabArea {
-    /// Opens with one tab, as selecting a worktree opens a terminal by default.
-    pub(crate) fn new(window: &mut Window, cx: &mut Context<TabArea>) -> TabArea {
+    /// With one tab where `opens_first_tab`, as selecting a worktree opens a
+    /// terminal by default.
+    pub(crate) fn new(
+        home: ShellHome,
+        opens_first_tab: bool,
+        window: &mut Window,
+        cx: &mut Context<TabArea>,
+    ) -> TabArea {
         let mut tabs = WorktreeTabs::default();
-        let first = tabs.open_tab();
         let mut panes = HashMap::new();
-        panes.insert(first, open_pane(first, None, window, cx));
+        if opens_first_tab {
+            let first = tabs.open_tab();
+            panes.insert(first, open_pane(first, &home, None, window, cx));
+        }
         TabArea {
+            home,
             tabs,
             panes,
             focus_handle: cx.focus_handle(),
@@ -142,11 +162,34 @@ impl TabArea {
 
     pub(super) fn shown_title(&self, tab: &Tab, cx: &App) -> String {
         let summary = self.summary(tab.id(), cx);
+        let worktree = self.home.directory.to_string_lossy();
+        let home = terminal::home_directory();
+        let home = home.to_string_lossy();
         shown_title(
             tab,
             summary.and_then(|summary| summary.title.as_deref()),
             summary.and_then(|summary| summary.directory.as_deref()),
+            Some(TitlePlace {
+                worktree: &worktree,
+                home: &home,
+            }),
         )
+    }
+
+    /// Each tab in strip order, as the sidebar lists them under the worktree.
+    pub(crate) fn pane_rows(&self, cx: &App) -> Vec<PaneRow> {
+        self.tabs
+            .tabs()
+            .iter()
+            .filter_map(|tab| {
+                Some(PaneRow {
+                    tab: self.panes.get(&tab.id())?.tab,
+                    title: self.shown_title(tab, cx),
+                    state: self.summary(tab.id(), cx).and_then(|summary| summary.state),
+                    is_shown: self.tabs.shown() == Some(tab.id()),
+                })
+            })
+            .collect()
     }
 
     /// A click on the tab's state dot.
@@ -168,7 +211,7 @@ impl TabArea {
         cx: &mut Context<TabArea>,
     ) -> (Uuid, Uuid) {
         let id = self.tabs.open_tab();
-        let open = open_pane(id, command, window, cx);
+        let open = open_pane(id, &self.home, command, window, cx);
         let ids = (open.tab, open.pane.read(cx).id());
         self.panes.insert(id, open);
         self.focus_shown(window, cx);
@@ -356,19 +399,12 @@ impl TabArea {
 
 fn open_pane(
     id: TabId,
+    home: &ShellHome,
     command: Option<Vec<String>>,
     window: &mut Window,
     cx: &mut Context<TabArea>,
 ) -> OpenPane {
-    let pane = cx.new(|cx| {
-        TerminalPane::new(
-            Uuid::new_v4(),
-            terminal::home_directory(),
-            command,
-            window,
-            cx,
-        )
-    });
+    let pane = cx.new(|cx| TerminalPane::new(Uuid::new_v4(), home.clone(), command, window, cx));
     let events = cx.subscribe_in(
         &pane,
         window,

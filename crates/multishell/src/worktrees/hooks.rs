@@ -1,0 +1,258 @@
+//! A project's four worktree hooks as the daemon runs them: what each is
+//! told and where it starts; see Docs/design/hooks.md.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use gpui::AsyncApp;
+use multishell_core::model::project::Project;
+use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
+use multishell_daemon::worktrees::{HookFailure, HookRun};
+use multishell_daemon::{Client, ClientError, RequestFailure};
+use uuid::Uuid;
+
+use super::stages::{self, Stage};
+use crate::words::t;
+use crate::workspace_state::saved_workspace;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HookStage {
+    PreCreate,
+    PostCreate,
+    PreDelete,
+    PostDelete,
+}
+
+/// The worktree a hook runs for, which a pre-create hook runs before git makes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct HookWorktree {
+    pub(crate) folder: PathBuf,
+    pub(crate) branch: String,
+    /// `None` where it has no port block, which leaves `MULTISHELL_PORT` unset.
+    pub(crate) port: Option<i64>,
+}
+
+const HOOK_VARIABLES: [WorktreePlaceholder; 5] = [
+    WorktreePlaceholder::ProjectPath,
+    WorktreePlaceholder::ProjectName,
+    WorktreePlaceholder::WorktreePath,
+    WorktreePlaceholder::Branch,
+    WorktreePlaceholder::Port,
+];
+
+/// `None` where the stage's field is blank, which runs nothing.
+pub(crate) fn hook_run(
+    stage: HookStage,
+    project: &Project,
+    worktree: &HookWorktree,
+    timeout: Option<Duration>,
+) -> Option<HookRun> {
+    let settings = &project.settings;
+    let script = match stage {
+        HookStage::PreCreate => &settings.pre_create_hook,
+        HookStage::PostCreate => &settings.post_create_hook,
+        HookStage::PreDelete => &settings.pre_delete_hook,
+        HookStage::PostDelete => &settings.post_delete_hook,
+    }
+    .trim();
+    if script.is_empty() {
+        return None;
+    }
+    let environment = HOOK_VARIABLES
+        .into_iter()
+        .filter_map(|variable| {
+            let value = match variable {
+                WorktreePlaceholder::ProjectPath => project.folder().display().to_string(),
+                WorktreePlaceholder::ProjectName => project.name(),
+                WorktreePlaceholder::WorktreePath => worktree.folder.display().to_string(),
+                WorktreePlaceholder::Branch => worktree.branch.clone(),
+                _ => worktree.port?.to_string(),
+            };
+            Some((variable.variable().to_owned(), value))
+        })
+        .collect();
+    let unset = match worktree.port {
+        None => vec![WorktreePlaceholder::Port.variable().to_owned()],
+        Some(_) => Vec::new(),
+    };
+    Some(HookRun {
+        script: script.to_owned(),
+        directory: working_directory(stage, project.folder(), &worktree.folder),
+        environment,
+        unset,
+        timeout,
+    })
+}
+
+/// The pre-create hook where one is set, else git's add, as Swift showed it.
+pub(crate) fn first_creation_stage(project: &Project) -> Stage {
+    match project.settings.pre_create_hook.trim().is_empty() {
+        true => Stage::AddingWorktree,
+        false => Stage::PreCreateHook,
+    }
+}
+
+pub(crate) fn first_removal_stage(project: &Project, moves_to_trash: bool) -> Stage {
+    match project.settings.pre_delete_hook.trim().is_empty() {
+        true => Stage::RemovingWorktree { moves_to_trash },
+        false => Stage::PreDeleteHook,
+    }
+}
+
+impl HookStage {
+    fn shown_as(self) -> Stage {
+        match self {
+            HookStage::PreCreate => Stage::PreCreateHook,
+            HookStage::PostCreate => Stage::PostCreateHook,
+            HookStage::PreDelete => Stage::PreDeleteHook,
+            HookStage::PostDelete => Stage::PostDeleteHook,
+        }
+    }
+}
+
+/// Runs the project's hook for `stage` on its host, the worktree's stage
+/// showing it meanwhile; `Ok` where the field is blank.
+pub(crate) async fn run_stage_hook(
+    stage: HookStage,
+    project: &Project,
+    worktree: &HookWorktree,
+    stage_key: &Path,
+    client: &Client,
+    cx: &mut AsyncApp,
+) -> Result<(), HookFailure> {
+    let timeout = cx.update(|cx| saved_workspace(cx).and_then(|it| it.project_hook_timeout()));
+    let Some(run) = hook_run(stage, project, worktree, timeout) else {
+        return Ok(());
+    };
+    let hook = Uuid::new_v4();
+    cx.update(|cx| stages::advance(stage_key, stage.shown_as(), Some(hook), cx));
+    match client.run_hook(hook, run).await {
+        Ok(()) => Ok(()),
+        Err(ClientError::Refused(RequestFailure::Hook(failure))) => Err(failure),
+        Err(other) => Err(HookFailure::Unstarted(other.to_string())),
+    }
+}
+
+/// How an alert's title ends: "its hook failed", "did not finish" or "was stopped".
+pub(crate) fn hook_outcome(failure: &HookFailure) -> String {
+    match failure {
+        HookFailure::Failed { .. } | HookFailure::Unstarted(_) => t!("error-hook-failed"),
+        HookFailure::TimedOut { .. } => t!("error-hook-did-not-finish"),
+        HookFailure::Stopped => t!("error-hook-was-stopped"),
+    }
+}
+
+/// The worktree once it exists and until it is gone, else the project.
+fn working_directory(stage: HookStage, project: &Path, worktree: &Path) -> PathBuf {
+    match stage {
+        HookStage::PostCreate => worktree,
+        HookStage::PreDelete if worktree.is_dir() => worktree,
+        HookStage::PreCreate | HookStage::PreDelete | HookStage::PostDelete => project,
+    }
+    .to_path_buf()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn project_with(set: impl FnOnce(&mut Project)) -> Project {
+        let mut project = Project::new(Path::new("/repos/widgets"));
+        set(&mut project);
+        project
+    }
+
+    fn feat(port: Option<i64>) -> HookWorktree {
+        HookWorktree {
+            folder: PathBuf::from("/repos/widgets-worktrees/feat"),
+            branch: "feat".to_owned(),
+            port,
+        }
+    }
+
+    #[test]
+    fn a_create_or_removal_with_no_hook_set_starts_at_git() {
+        let blank = project_with(|_| {});
+        let hooked = project_with(|it| {
+            it.settings.pre_create_hook = "make".to_owned();
+            it.settings.pre_delete_hook = "make clean".to_owned();
+        });
+
+        assert_eq!(first_creation_stage(&blank), Stage::AddingWorktree);
+        assert_eq!(first_creation_stage(&hooked), Stage::PreCreateHook);
+        assert_eq!(
+            first_removal_stage(&blank, true),
+            Stage::RemovingWorktree {
+                moves_to_trash: true
+            }
+        );
+        assert_eq!(first_removal_stage(&hooked, false), Stage::PreDeleteHook);
+    }
+
+    #[test]
+    fn a_blank_hook_runs_nothing() {
+        let project = project_with(|it| it.settings.post_create_hook = "  \n".to_owned());
+        assert_eq!(
+            hook_run(HookStage::PostCreate, &project, &feat(None), None),
+            None
+        );
+    }
+
+    #[test]
+    fn a_hook_is_told_its_project_worktree_branch_and_port() {
+        let project = project_with(|it| it.settings.post_create_hook = "npm ci\n".to_owned());
+
+        let run = hook_run(HookStage::PostCreate, &project, &feat(Some(3100)), None).unwrap();
+
+        assert_eq!(run.script, "npm ci");
+        assert_eq!(
+            run.environment,
+            [
+                ("MULTISHELL_PROJECT_PATH", "/repos/widgets"),
+                ("MULTISHELL_PROJECT_NAME", "widgets"),
+                ("MULTISHELL_WORKTREE_PATH", "/repos/widgets-worktrees/feat"),
+                ("MULTISHELL_BRANCH", "feat"),
+                ("MULTISHELL_PORT", "3100"),
+            ]
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        );
+        assert!(run.unset.is_empty());
+        assert_eq!(run.directory, Path::new("/repos/widgets-worktrees/feat"));
+    }
+
+    #[test]
+    fn a_worktree_with_no_port_block_has_its_port_unset_rather_than_inherited() {
+        let project = project_with(|it| it.settings.pre_create_hook = "true".to_owned());
+
+        let run = hook_run(HookStage::PreCreate, &project, &feat(None), None).unwrap();
+
+        assert!(
+            !run.environment
+                .iter()
+                .any(|(name, _)| name == "MULTISHELL_PORT")
+        );
+        assert_eq!(run.unset, ["MULTISHELL_PORT"]);
+    }
+
+    #[test]
+    fn hooks_before_creation_and_after_deletion_start_in_the_project() {
+        let project = Path::new("/repos/widgets");
+        let worktree = Path::new("/repos/widgets-worktrees/gone");
+        assert_eq!(
+            working_directory(HookStage::PreCreate, project, worktree),
+            project
+        );
+        assert_eq!(
+            working_directory(HookStage::PostDelete, project, worktree),
+            project
+        );
+        assert_eq!(
+            working_directory(HookStage::PreDelete, project, worktree),
+            project
+        );
+        assert_eq!(
+            working_directory(HookStage::PostCreate, project, worktree),
+            worktree
+        );
+    }
+}

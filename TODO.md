@@ -87,32 +87,47 @@ These land in the app only as a step uses them, and are deleted when empty.
   channel. Two session tests do not prove their names: the hang-up one passes on
   the 3 s SIGKILL too, and the early-exit one leans on a 500 ms sleep.
 - Shell integration (3b): OSC 7501 program status, the agents placeholder, and
-  the agent's word, pid and duration in a report for step 10; worktree-relative
-  tab titles (ShownPaneTitle's other half) for step 6. The dot has no tooltip or
+  the agent's word, pid and duration in a report for step 10. The dot has no tooltip or
   accessibility label yet, and its orbit ignores Reduce Motion. A long-lived
   remote daemon's integration folder sits in `/tmp`, which a cleaner may empty
   under it (step 8).
 - Helper (4): every command but help, `info`, `quit`, `window size`,
   `debug screenshot`, `tabs open` and `select`, `config global set themeID`,
-  `projects list` and `add`, the reports and `relay` exits 2 as not in this
-  build; each joins with its step (`open`, `help environment`, the other
-  `projects` subcommands, worktrees, panes, review, agent hooks). Refusal hints
-  name some of those commands, as Swift's did. `tabs open` knows only the home
-  folder as a worktree until step 6, and starts no agent until step 10; `--pid`
+  `projects list` and `add`, `worktrees` (step 6), the reports and `relay`
+  exits 2 as not in this build; each joins with its step (`open`,
+  `help environment`, the other `projects` subcommands, panes, review, agent
+  hooks). Refusal hints name some of those commands, as Swift's did.
+  `tabs open` starts no agent until step 10; `--pid`
   has no ancestry walk. GPUI cannot tell a minimized window, so `info` never
   says one is and `window size` never refuses one. The Waiting ring does not
   pulse yet. Cargo names the helper `multishell-cli` (see
   Docs/develop/rust-helper.md); packaging installs it as `multishell`.
 - Projects (5): the project icon's kind and tint, tooltips, the row's fetch and
-  state slots, the sort and filter menus, and the row's + (step 6) are not drawn
-  or do nothing yet. A project is checked for missing at launch and on add only,
+  state slots, and the sort and filter menus are not drawn or do nothing yet. A project is checked for missing at launch and on add only,
   until the watcher (step 7); a project on another host is never checked (step
-  8). The removal prompt does not name live terminals, hooks or worktrees (step
-  6). Git runs from `PATH` with no login-shell `PATH`, `xcrun` shim lookup or
+  8). The removal prompt does not name live terminals, hooks or worktrees. Git runs from `PATH` with no login-shell `PATH`, `xcrun` shim lookup or
   forced config. Themes the user installed are not read; a saved id with no
   built-in draws Multishell Dark. The context menu is drawn by GPUI, not the
   system's. `projects add` that fails only refuses; Swift also showed the alert.
   The project name draws a shade lighter than SF Pro Medium on macOS.
+
+- Worktrees (6): the New Worktree sheet has the branch field, its check, the
+  planned folder and progress, but no Based-on picker, existing-branch toggle
+  or agent choice; the sidebar has no Hidden section, sort menu, rename field,
+  row tooltips or git badges (step 7). A failed stage shows the red square
+  dot where Swift drew a warning triangle at the row's end. Not ported: the
+  linked and copied file lists, the `.multishell.json` hooks and their trust
+  (step 17), the guard against removing a worktree a submodule's work sits
+  in, keeping a port block past its worktree's record, a helper that hangs up
+  stopping its pre-create hook, and waiting on a removal already running.
+  An already listed path is refused before the pre-create hook; Swift ran the
+  hook, claimed nothing and let git refuse, but stages here key on the path.
+  The pre-delete hook's folder check runs in the app, so a remote worktree
+  (step 8) needs it asked of the daemon. An unshown window (`MULTISHELL_UNATTENDED`) lays
+  out, and so starts a tab's shell, only when a screenshot draws it.
+  Unchecked on screen, since no agent may drive the desktop: the sheet, the
+  removal prompt and its Force Deletion notice, the row menus, Cancel and
+  Dismiss clicks.
 
 ## Steps
 
@@ -134,7 +149,7 @@ capture.sh does.
 5. [x] **Projects.** The state directory, the Swift state file loaded and saved
        unchanged, settings typed; add, remove and reorder projects in the
        sidebar; missing projects dimmed; `projects add` and `list`.
-6. [ ] **Worktrees.** Listed per project from git, selected, created and
+6. [x] **Worktrees.** Listed per project from git, selected, created and
        removed, hooks, ports; each worktree with its own tabs.
 7. [ ] **Git state.** Status, line-count badges, ahead arrows, merged branches,
        the watcher and paced reads.

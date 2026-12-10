@@ -20,6 +20,7 @@ use crate::theme::{Theme, default_theme, theme_or_default};
 use crate::window_requests::MainWindow;
 use crate::workspace::Workspace;
 use crate::workspace_state::{self, saved_workspace};
+use crate::worktrees;
 
 actions!(multishell, [Quit]);
 
@@ -48,6 +49,7 @@ pub fn run() {
             log_error("starting this machine's terminal daemon", &error);
         }
         projects::find_missing(cx);
+        worktrees::refresh_every_project(cx);
         bind_keys(cx);
         cx.set_menus([Menu::new(APP_NAME).items([MenuItem::action("Quit Multishell", Quit)])]);
         let screenshot_path = screenshot::requested_path();

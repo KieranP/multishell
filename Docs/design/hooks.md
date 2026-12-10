@@ -25,10 +25,11 @@
 - **A create asked for over the control socket has no sheet**, so the
   `multishell` command that asked stands in for Cancel: its exit, Ctrl-C
   included, stops the pre-create.
-- **Stopped through ProcessStopper**: SIGHUP to the process group then SIGKILL.
+- **Stopped by the daemon**: SIGHUP to the process group, then SIGKILL 3 s on.
   Interactive shells ignore SIGTERM, and a shell with no terminal does not pass
-  SIGHUP on. The SIGKILL is held back only where the group's leader started
-  after the hangup, the pid being free for reuse once the group empties.
+  SIGHUP on. The group's SIGKILL comes after the grace even where the shell
+  ended sooner, and is held back only where a process holds the shell's pid
+  again, the pid being free for reuse once the shell is reaped.
 - **Age alone does not decide it**: a hook's HUP trap can start a child, as
   young as a stranger's. Cost: a stranger's group whose own leader has already
   exited is killed, which needs a pid wrap inside the three-second grace.

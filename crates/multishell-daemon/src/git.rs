@@ -1,14 +1,34 @@
-//! What the daemon asks git about a folder. Git is run, not linked, as the
-//! Swift app did; Docs/design/architecture.md says why.
+//! What the daemon asks git. Git is run, not linked, as the Swift app did;
+//! Docs/design/architecture.md says why.
+
+mod branch_name;
+mod branches;
+mod folder_kind;
+#[cfg(test)]
+pub(crate) mod test_repository;
+mod worktree_list;
 
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
-
 use crate::executable::find_executable;
-use crate::process::{Launch, ProgramOutput, run_to_end};
+use tokio::sync::oneshot;
+
+use crate::process::{
+    CapturedProgram, Launch, ProgramOutput, run_to_end, stop_group, wait_for_exit,
+};
+
+pub use branch_name::is_valid_branch_name;
+pub use branches::BranchDeletion;
+pub(crate) use branches::{
+    branch_blocking, branch_tip, current_branch_ref, default_branch, default_branch_name,
+    delete_branch, has_local_branch, start_point_ref,
+};
+pub use folder_kind::FolderKind;
+pub(crate) use folder_kind::folder_kind;
+pub use worktree_list::ListedWorktree;
+pub(crate) use worktree_list::{list_worktrees, listed_on, record_directory_from_git_file};
 
 /// Variables that point git at another repository than the folder's own.
 const REPOSITORY_LOCATING_VARIABLES: [&str; 15] = [
@@ -29,96 +49,47 @@ const REPOSITORY_LOCATING_VARIABLES: [&str; 15] = [
     "GIT_WORK_TREE",
 ];
 
-/// What a folder is to git, which decides whether it can be a project.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FolderKind {
-    /// Nothing is at the path, so its project shows dimmed.
-    Missing,
-    /// Not in a repository, or git could not read it or is not installed.
-    NotARepository,
-    /// In a repository whose main worktree is at `main_worktree`, which names
-    /// the project whether the folder was that, a subfolder or a linked one.
-    Repository { main_worktree: PathBuf },
+/// git from the daemon's own PATH.
+pub(crate) fn git_on_path() -> Option<PathBuf> {
+    std::env::var_os("PATH").and_then(|path| find_executable("git", &path))
 }
 
-/// What `directory` is to git, answered from the daemon's own PATH.
-pub(crate) async fn folder_kind(directory: &Path) -> FolderKind {
-    let Some(git) = std::env::var_os("PATH").and_then(|path| find_executable("git", &path)) else {
-        return FolderKind::NotARepository;
-    };
-    folder_kind_with(&git, directory).await
-}
+/// git refused, in its own words: its errors, else its output, else the command.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub(crate) struct GitRefusal(pub(crate) String);
 
-async fn folder_kind_with(git: &Path, directory: &Path) -> FolderKind {
-    let exists = {
-        let directory = directory.to_path_buf();
-        tokio::task::spawn_blocking(move || directory.exists()).await
-    };
-    if !exists.unwrap_or(false) {
-        return FolderKind::Missing;
+impl GitRefusal {
+    pub(crate) fn of(output: &ProgramOutput, arguments: &[&str]) -> GitRefusal {
+        let said = [&output.standard_error, &output.standard_output]
+            .into_iter()
+            .map(|stream| String::from_utf8_lossy(stream).trim().to_owned())
+            .find(|text| !text.is_empty());
+        GitRefusal(said.unwrap_or_else(|| format!("git {} failed", arguments.join(" "))))
     }
-    if !run(git, directory, &["rev-parse", "--git-dir"])
+
+    pub(crate) fn unstarted(error: &io::Error) -> GitRefusal {
+        GitRefusal(format!("git could not start: {error}"))
+    }
+}
+
+/// git's output where it succeeded, else what it said.
+pub(crate) async fn output_of(
+    git: &Path,
+    directory: &Path,
+    arguments: &[&str],
+) -> Result<ProgramOutput, GitRefusal> {
+    let output = run(git, directory, arguments)
         .await
-        .is_ok_and(|output| output.succeeded())
-    {
-        return FolderKind::NotARepository;
-    }
-    let main_worktree = main_worktree(git, directory)
-        .await
-        .unwrap_or_else(|| directory.to_path_buf());
-    FolderKind::Repository { main_worktree }
-}
-
-/// The first entry git lists, unless that is a git directory standing in for
-/// a checkout, where `--show-toplevel` names the checkout.
-async fn main_worktree(git: &Path, directory: &Path) -> Option<PathBuf> {
-    let listing = run(git, directory, &["worktree", "list", "--porcelain", "-z"])
-        .await
-        .ok()?;
-    let (main, is_bare) = first_listed_worktree(&listing.standard_output)?;
-    let has_git_entry = {
-        let entry = main.join(".git");
-        tokio::task::spawn_blocking(move || entry.symlink_metadata().is_ok())
-            .await
-            .unwrap_or(true)
-    };
-    if is_bare || has_git_entry {
-        return Some(main);
-    }
-    let arguments = [
-        "rev-parse",
-        "--path-format=absolute",
-        "--git-common-dir",
-        "--show-toplevel",
-    ];
-    let Ok(output) = run(git, directory, &arguments).await else {
-        return Some(main);
-    };
-    let paths = lines(&output.standard_output);
-    match paths.as_slice() {
-        [common, top] if same_place(Path::new(common), &main) => Some(PathBuf::from(top)),
-        _ => Some(main),
+        .map_err(|error| GitRefusal::unstarted(&error))?;
+    if output.succeeded() {
+        Ok(output)
+    } else {
+        Err(GitRefusal::of(&output, arguments))
     }
 }
 
-/// The first record's path and whether it is bare, from NUL-ended fields
-/// with an empty field closing each record.
-fn first_listed_worktree(porcelain: &[u8]) -> Option<(PathBuf, bool)> {
-    let text = String::from_utf8_lossy(porcelain);
-    let record = text.split("\0\0").next()?;
-    let mut path = None;
-    let mut is_bare = false;
-    for field in record.split('\0') {
-        if let Some(listed) = field.strip_prefix("worktree ") {
-            path = Some(PathBuf::from(listed)).filter(|path| !path.as_os_str().is_empty());
-        }
-        is_bare |= field == "bare";
-    }
-    Some((path?, is_bare))
-}
-
-fn lines(output: &[u8]) -> Vec<String> {
+pub(crate) fn lines(output: &[u8]) -> Vec<String> {
     String::from_utf8_lossy(output)
         .lines()
         .filter(|line| !line.is_empty())
@@ -126,143 +97,71 @@ fn lines(output: &[u8]) -> Vec<String> {
         .collect()
 }
 
-fn same_place(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_place(a: &Path, b: &Path) -> bool {
     a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
 /// Git in `directory`, with no repository named by the environment and in
 /// English, as alerts quote git's own words.
-async fn run(git: &Path, directory: &Path, arguments: &[&str]) -> io::Result<ProgramOutput> {
-    let arguments: Vec<String> = arguments
+pub(crate) async fn run(
+    git: &Path,
+    directory: &Path,
+    arguments: &[&str],
+) -> io::Result<ProgramOutput> {
+    let (arguments, removed) = git_arguments_and_removals(arguments);
+    let removed: Vec<&str> = removed.iter().map(String::as_str).collect();
+    run_to_end(&git_launch(git, directory, &arguments, &removed)).await
+}
+
+/// `None` where `stop` came first, the group hung up on then killed.
+pub(crate) async fn run_unless_stopped(
+    git: &Path,
+    directory: &Path,
+    arguments: &[&str],
+    stop: &mut oneshot::Receiver<()>,
+) -> io::Result<Option<ProgramOutput>> {
+    let (arguments, removed) = git_arguments_and_removals(arguments);
+    let removed: Vec<&str> = removed.iter().map(String::as_str).collect();
+    let program = CapturedProgram::start(&git_launch(git, directory, &arguments, &removed))?;
+    let exit = wait_for_exit(program.pid);
+    tokio::pin!(exit);
+    tokio::select! {
+        exit = &mut exit => Ok(Some(program.output(exit?).await)),
+        _ = stop => {
+            stop_group(program.pid, &mut exit).await?;
+            Ok(None)
+        }
+    }
+}
+
+fn git_arguments_and_removals(arguments: &[&str]) -> (Vec<String>, Vec<String>) {
+    let arguments = arguments
         .iter()
         .map(|&argument| argument.to_owned())
         .collect();
-    let locale_variables: Vec<String> = std::env::vars_os()
+    let locale_variables = std::env::vars_os()
         .filter_map(|(name, _)| name.into_string().ok())
-        .filter(|name| name == "LANG" || name == "LANGUAGE" || name.starts_with("LC_"))
-        .collect();
-    let removed: Vec<&str> = REPOSITORY_LOCATING_VARIABLES
+        .filter(|name| name == "LANG" || name == "LANGUAGE" || name.starts_with("LC_"));
+    let removed = REPOSITORY_LOCATING_VARIABLES
         .into_iter()
-        .chain(locale_variables.iter().map(String::as_str))
+        .map(str::to_owned)
+        .chain(locale_variables)
         .collect();
-    run_to_end(&Launch {
-        program: git,
-        argument_zero: OsStr::new("git").to_owned(),
-        arguments: &arguments,
-        directory,
-        environment: &[],
-        removed: &removed,
-    })
-    .await
+    (arguments, removed)
 }
 
-#[cfg(test)]
-mod tests {
-    use std::process::Command;
-
-    use multishell_test_support::scratch::{physical_path, scratch_dir};
-
-    use super::*;
-
-    fn git_for_tests() -> PathBuf {
-        find_executable("git", &std::env::var_os("PATH").unwrap()).expect("git on the PATH")
-    }
-
-    fn git_in(directory: &Path, arguments: &[&str]) {
-        let status = Command::new(git_for_tests())
-            .args([
-                "-c",
-                "init.defaultBranch=main",
-                "-c",
-                "user.name=T",
-                "-c",
-                "user.email=t@t",
-            ])
-            .args(arguments)
-            .current_dir(directory)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .output()
-            .unwrap();
-        assert!(status.status.success(), "{arguments:?}: {status:?}");
-    }
-
-    fn repository() -> (tempfile::TempDir, PathBuf) {
-        let scratch = scratch_dir("git");
-        let top = physical_path(scratch.path()).unwrap().join("widgets");
-        std::fs::create_dir(&top).unwrap();
-        git_in(&top, &["init", "-q"]);
-        git_in(&top, &["commit", "-q", "--allow-empty", "-m", "first"]);
-        (scratch, top)
-    }
-
-    #[tokio::test]
-    async fn a_subfolder_of_a_repository_is_named_by_its_main_worktree() {
-        let (_scratch, top) = repository();
-        let inside = top.join("src");
-        std::fs::create_dir(&inside).unwrap();
-
-        assert_eq!(
-            folder_kind_with(&git_for_tests(), &inside).await,
-            FolderKind::Repository { main_worktree: top }
-        );
-    }
-
-    #[tokio::test]
-    async fn a_linked_worktree_is_named_by_the_main_one() {
-        let (scratch, top) = repository();
-        let linked = physical_path(scratch.path())
-            .unwrap()
-            .join("widgets-search");
-        git_in(&top, &["worktree", "add", "-q", linked.to_str().unwrap()]);
-
-        assert_eq!(
-            folder_kind_with(&git_for_tests(), &linked).await,
-            FolderKind::Repository { main_worktree: top }
-        );
-    }
-
-    #[tokio::test]
-    async fn a_bare_repository_is_its_own_main_worktree() {
-        let scratch = scratch_dir("git");
-        let bare = physical_path(scratch.path()).unwrap().join("widgets.git");
-        std::fs::create_dir(&bare).unwrap();
-        git_in(&bare, &["init", "-q", "--bare"]);
-
-        assert_eq!(
-            folder_kind_with(&git_for_tests(), &bare).await,
-            FolderKind::Repository {
-                main_worktree: bare
-            }
-        );
-    }
-
-    #[tokio::test]
-    async fn a_plain_folder_is_not_a_repository_and_a_gone_one_is_missing() {
-        let scratch = scratch_dir("git");
-        let git = git_for_tests();
-
-        assert_eq!(
-            folder_kind_with(&git, scratch.path()).await,
-            FolderKind::NotARepository
-        );
-        assert_eq!(
-            folder_kind_with(&git, &scratch.path().join("gone")).await,
-            FolderKind::Missing
-        );
-    }
-
-    #[test]
-    fn the_first_listed_record_is_the_main_worktree_and_says_whether_it_is_bare() {
-        let listing = b"worktree /r/w\0HEAD abc\0branch refs/heads/main\0\0worktree /r/x\0bare\0\0";
-        assert_eq!(
-            first_listed_worktree(listing),
-            Some((PathBuf::from("/r/w"), false))
-        );
-        assert_eq!(
-            first_listed_worktree(b"worktree /r/b.git\0bare\0\0"),
-            Some((PathBuf::from("/r/b.git"), true))
-        );
-        assert_eq!(first_listed_worktree(b""), None);
+fn git_launch<'a>(
+    git: &'a Path,
+    directory: &'a Path,
+    arguments: &'a [String],
+    removed: &'a [&'a str],
+) -> Launch<'a> {
+    Launch {
+        program: git,
+        argument_zero: OsStr::new("git").to_owned(),
+        arguments,
+        directory,
+        environment: &[],
+        removed,
     }
 }

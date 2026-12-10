@@ -1,7 +1,10 @@
 //! A project's row: its chevron, icon and name, which toggle it, and the +
-//! that will start a worktree. A missing project's icon and name are dimmed.
+//! that opens the New Worktree sheet. A missing project's icon and name are dimmed.
 
-use gpui::{AnyElement, Hsla, IntoElement, Transformation, div, percentage, prelude::*, px, svg};
+use gpui::{
+    AnyElement, App, ClickEvent, Hsla, IntoElement, Transformation, Window, div, percentage,
+    prelude::*, px, svg,
+};
 
 use crate::components::corner_badge::CornerBadgeLayout;
 use crate::icons::Icon;
@@ -133,6 +136,7 @@ fn missing_badge(side: f32, disc: Hsla, mark: Hsla) -> impl IntoElement {
 pub(crate) fn project_row(
     toggle_area: impl IntoElement,
     new_worktree_id: impl Into<gpui::ElementId>,
+    on_new_worktree: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     theme: &Theme,
     metrics: Metrics,
 ) -> gpui::Div {
@@ -160,7 +164,8 @@ pub(crate) fn project_row(
                 .text_color(resting)
                 .group_hover(ROW_GROUP, |glyph| glyph.text_color(row_lit))
                 .group_hover(NEW_WORKTREE_GROUP, |glyph| glyph.text_color(lit)),
-        );
+        )
+        .on_click(on_new_worktree);
     div()
         .group(ROW_GROUP)
         .flex()

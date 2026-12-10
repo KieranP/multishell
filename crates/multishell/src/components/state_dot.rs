@@ -1,5 +1,5 @@
-//! A small mark for a state, in its colour: a filled dot, a square, a ring
-//! around a dot, or an arc orbiting a faint ring. See
+//! A small mark for a state, in its colour: a filled dot, a square, a ring,
+//! a ring around a dot, or an arc orbiting a faint ring. See
 //! Docs/design/agents/board-and-pane-rows.md.
 
 use std::time::Duration;
@@ -26,6 +26,8 @@ const THINNEST_RING_STROKE: f32 = 1.2;
 pub(crate) enum StateDotKind {
     Filled,
     Square,
+    /// Hollow, for nothing to report.
+    Ring,
     /// Waiting for the user. Swift's pulses; this one holds still for now.
     RingAroundDot,
     /// Moves, for a state that is ongoing.
@@ -53,6 +55,11 @@ pub(crate) fn state_dot(kind: StateDotKind, color: Hsla, diameter: f32) -> AnyEl
                 )
                 .into_any_element()
         }
+        StateDotKind::Ring => frame
+            .rounded_full()
+            .border(px((diameter * RING_STROKE_SHARE).max(THINNEST_RING_STROKE)))
+            .border_color(color)
+            .into_any_element(),
         StateDotKind::RingAroundDot => {
             let centre = diameter * RING_CENTRE_SHARE;
             frame

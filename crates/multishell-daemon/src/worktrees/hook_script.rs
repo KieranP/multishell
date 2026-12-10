@@ -1,0 +1,283 @@
+//! A project's worktree hook run through the login shell, as the Swift app's
+//! ShellCommand ran it; Docs/design/hooks.md says what a hook finds.
+
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tokio::sync::oneshot;
+
+use crate::process::{CapturedProgram, Launch, login_shell, stop_group, wait_for_exit};
+use crate::protocol::SessionExit;
+use crate::shell_integration::{any_shell_quoted, command_line_invocation};
+
+const SCRIPT_VARIABLE: &str = "MULTISHELL_SCRIPT";
+/// The script rides a variable so no shell's quoting reaches it.
+const EVAL_SCRIPT_COMMAND: &str = "exec /bin/sh -c '_multishell_script=$MULTISHELL_SCRIPT; \
+     unset MULTISHELL_SCRIPT; eval \"$_multishell_script\"'";
+/// What the login shell's own startup printed comes before this, and is dropped.
+const OUTPUT_START_MARKER: &str = "--multishell-hook-output--";
+
+/// One hook to run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HookRun {
+    pub script: String,
+    pub directory: PathBuf,
+    pub environment: Vec<(String, String)>,
+    /// Unset after the login shell's startup, which could have set them.
+    pub unset: Vec<String>,
+    /// `None` waits for as long as it takes.
+    pub timeout: Option<Duration>,
+}
+
+/// Why a hook did not finish well, with what it said after the marker.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[serde(rename_all = "snake_case")]
+pub enum HookFailure {
+    #[error("{message}")]
+    Failed { message: String },
+    #[error("{message}")]
+    TimedOut { message: String },
+    #[error("stopped")]
+    Stopped,
+    #[error("the hook could not start: {0}")]
+    Unstarted(String),
+}
+
+/// Through the user's login shell, for the PATH their terminal has.
+pub(crate) fn hook_shell() -> PathBuf {
+    login_shell(std::env::var_os("SHELL").as_deref())
+}
+
+/// Runs to its end, its timeout, or `stop`, the group hung up on then killed.
+pub(crate) async fn run_hook(
+    run: &HookRun,
+    shell: &Path,
+    stop: oneshot::Receiver<()>,
+) -> Result<(), HookFailure> {
+    let (program, flags) = command_line_invocation(shell);
+    let mut arguments: Vec<String> = flags.iter().map(|it| (*it).to_owned()).collect();
+    arguments.push(EVAL_SCRIPT_COMMAND.to_owned());
+    let mut environment = run.environment.clone();
+    environment.push(("HISTFILE".to_owned(), String::new()));
+    environment.push((
+        SCRIPT_VARIABLE.to_owned(),
+        prologue(&run.directory, &run.unset) + &run.script,
+    ));
+    let launch = Launch {
+        program: &program,
+        argument_zero: program_name(&program),
+        arguments: &arguments,
+        directory: &run.directory,
+        environment: &environment,
+        removed: &[],
+    };
+    let program = CapturedProgram::start(&launch)
+        .map_err(|error| HookFailure::Unstarted(error.to_string()))?;
+    let pid = program.pid;
+    let exit = wait_for_exit(pid);
+    tokio::pin!(exit);
+    let deadline = async {
+        match run.timeout {
+            Some(timeout) => tokio::time::sleep(timeout).await,
+            None => std::future::pending().await,
+        }
+    };
+    let (exit, ended_early) = tokio::select! {
+        exit = &mut exit => (exit, None),
+        _ = deadline => (stop_group(pid, &mut exit).await, Some(false)),
+        _ = stop => (stop_group(pid, &mut exit).await, Some(true)),
+    };
+    let exit = exit.map_err(|error| HookFailure::Unstarted(error.to_string()))?;
+    let output = program.output(exit).await;
+    let message = failure_message(&output.standard_output, &output.standard_error);
+    match ended_early {
+        Some(true) => Err(HookFailure::Stopped),
+        Some(false) => Err(HookFailure::TimedOut { message }),
+        None if exit == SessionExit::Code(0) => Ok(()),
+        None => Err(HookFailure::Failed { message }),
+    }
+}
+
+fn program_name(program: &Path) -> std::ffi::OsString {
+    program.file_name().unwrap_or(OsStr::new("sh")).to_owned()
+}
+
+/// `cd` again, as a login profile may move; `set -e` so a failing line fails
+/// the hook; the marker on both streams ends what the profile printed.
+fn prologue(directory: &Path, unset: &[String]) -> String {
+    let unsets: String = unset
+        .iter()
+        .map(|name| format!("unset {}\n", any_shell_quoted(name)))
+        .collect();
+    format!(
+        "cd {} >/dev/null || exit 1\n{unsets}set -e\nprintf '%s\\n' '{OUTPUT_START_MARKER}'\n\
+         printf '%s\\n' '{OUTPUT_START_MARKER}' >&2\n",
+        any_shell_quoted(&directory.to_string_lossy()),
+    )
+}
+
+fn after_marker(text: &str) -> &str {
+    let marker = format!("{OUTPUT_START_MARKER}\n");
+    text.find(&marker)
+        .map_or(text, |start| &text[start + marker.len()..])
+}
+
+/// Each stream after the marker, output first.
+fn failure_message(standard_output: &[u8], standard_error: &[u8]) -> String {
+    [standard_output, standard_error]
+        .into_iter()
+        .map(String::from_utf8_lossy)
+        .map(|stream| after_marker(&stream).trim().to_owned())
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use multishell_test_support::scratch::{physical_path, scratch_dir};
+
+    use super::*;
+    use crate::process::{KILL_AFTER_HANG_UP, is_taken};
+
+    const SH: &str = "/bin/sh";
+
+    /// sh as a login shell reads `$HOME/.profile`, so HOME is the scratch folder.
+    fn hook(script: &str, directory: &Path) -> HookRun {
+        HookRun {
+            script: script.to_owned(),
+            directory: directory.to_path_buf(),
+            environment: vec![
+                ("MULTISHELL_BRANCH".to_owned(), "feat".to_owned()),
+                ("HOME".to_owned(), directory.display().to_string()),
+            ],
+            unset: vec!["MULTISHELL_PORT".to_owned()],
+            timeout: Some(Duration::from_secs(20)),
+        }
+    }
+
+    fn never_stopped() -> oneshot::Receiver<()> {
+        let (stop, stopped) = oneshot::channel();
+        std::mem::forget(stop);
+        stopped
+    }
+
+    #[test]
+    fn the_failure_message_is_what_each_stream_said_after_the_marker() {
+        let output = format!("profile noise\n{OUTPUT_START_MARKER}\nbuilt\n");
+        let errors = format!("{OUTPUT_START_MARKER}\nnpm: not found\n");
+        assert_eq!(
+            failure_message(output.as_bytes(), errors.as_bytes()),
+            "built\nnpm: not found"
+        );
+        assert_eq!(failure_message(b"", b""), "");
+    }
+
+    #[tokio::test]
+    async fn a_hook_runs_in_its_directory_with_its_variables_and_a_failing_line_fails_it() {
+        let scratch = scratch_dir("hook");
+        let directory = physical_path(scratch.path()).unwrap();
+        let script =
+            "printf '%s' \"$MULTISHELL_BRANCH\" > made\npwd >> made\nfalse\necho never > after";
+
+        let failure = run_hook(&hook(script, &directory), Path::new(SH), never_stopped()).await;
+
+        assert_eq!(
+            failure,
+            Err(HookFailure::Failed {
+                message: String::new()
+            })
+        );
+        let made = std::fs::read_to_string(directory.join("made")).unwrap();
+        assert_eq!(made, format!("feat{}\n", directory.display()));
+        assert!(!directory.join("after").exists());
+    }
+
+    #[tokio::test]
+    async fn a_hook_that_says_why_it_failed_is_quoted() {
+        let scratch = scratch_dir("hook");
+        let script = "echo 'missing .env' >&2\nexit 3";
+
+        let failure = run_hook(
+            &hook(script, scratch.path()),
+            Path::new(SH),
+            never_stopped(),
+        )
+        .await;
+
+        assert_eq!(
+            failure,
+            Err(HookFailure::Failed {
+                message: "missing .env".to_owned()
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_hook_past_its_timeout_is_hung_up_on_and_said_to_have_timed_out() {
+        let scratch = scratch_dir("hook");
+        let mut run = hook("echo started\nsleep 30", scratch.path());
+        run.timeout = Some(Duration::from_millis(300));
+
+        let failure = run_hook(&run, Path::new(SH), never_stopped()).await;
+
+        assert_eq!(
+            failure,
+            Err(HookFailure::TimedOut {
+                message: "started".to_owned()
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_child_ignoring_the_hang_up_is_killed_after_the_grace_though_the_hook_ended() {
+        let scratch = scratch_dir("hook");
+        let (stop, stopped) = oneshot::channel();
+        let run = hook(
+            "(trap '' HUP; exec sleep 30) &\necho $! > child\nwait",
+            scratch.path(),
+        );
+        let child_file = scratch.path().join("child");
+        let running = tokio::spawn(async move { run_hook(&run, Path::new(SH), stopped).await });
+        while !child_file.exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let child: i32 = std::fs::read_to_string(&child_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+
+        stop.send(()).unwrap();
+        assert_eq!(running.await.unwrap(), Err(HookFailure::Stopped));
+        tokio::time::sleep(KILL_AFTER_HANG_UP + Duration::from_millis(500)).await;
+
+        assert!(!is_taken(child), "pid {child} outlived the hook's grace");
+    }
+
+    #[tokio::test]
+    async fn a_stopped_hook_ends_as_stopped() {
+        let scratch = scratch_dir("hook");
+        let (stop, stopped) = oneshot::channel();
+        let run = hook("sleep 30", scratch.path());
+        let running = tokio::spawn(async move { run_hook(&run, Path::new(SH), stopped).await });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        stop.send(()).unwrap();
+
+        assert_eq!(running.await.unwrap(), Err(HookFailure::Stopped));
+    }
+
+    #[tokio::test]
+    async fn a_variable_named_for_unsetting_is_gone_inside_the_hook() {
+        let scratch = scratch_dir("hook");
+        let mut run = hook("test -z \"${MULTISHELL_PORT-}\"", scratch.path());
+        run.environment
+            .push(("MULTISHELL_PORT".to_owned(), "3000".to_owned()));
+
+        assert_eq!(run_hook(&run, Path::new(SH), never_stopped()).await, Ok(()));
+    }
+}

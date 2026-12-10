@@ -18,5 +18,6 @@ mod window_requests;
 mod words;
 mod workspace;
 mod workspace_state;
+mod worktrees;
 
 pub use app::run;
