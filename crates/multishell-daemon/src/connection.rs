@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 
 use crate::client::{Client, ClientError};
 use crate::daemon::{Daemon, DaemonSetup};
+use crate::git_watch::GitWatchHandle;
 use crate::protocol::{
     Frame, FrameError, HandshakeError, Hello, ReplyBody, ReplyMessage, RequestBody, RequestMessage,
     read_frame, write_frame,
@@ -82,9 +83,13 @@ async fn answer_frames(
     connection: ConnectionId,
     outgoing: &mpsc::Sender<Frame>,
 ) -> Result<(), ConnectionError> {
+    // Dropped as the connection ends, which ends the watch.
+    let mut git_watch = None;
     while let Some(frame) = read_frame(reader).await? {
         match frame {
-            Frame::Request(request) => answer(request, daemon, connection, outgoing).await,
+            Frame::Request(request) => {
+                answer(request, daemon, connection, outgoing, &mut git_watch).await;
+            }
             Frame::Input { session, bytes } => {
                 let _closed_meanwhile = daemon.sessions.send(session, SessionCommand::Input(bytes));
             }
@@ -103,6 +108,7 @@ async fn answer(
     daemon: &Daemon,
     connection: ConnectionId,
     outgoing: &mpsc::Sender<Frame>,
+    git_watch: &mut Option<GitWatchHandle>,
 ) {
     if let Some(answering) = worktree_requests::answer_later(&request.body, &daemon.operations) {
         let outgoing = outgoing.clone();
@@ -175,6 +181,28 @@ async fn answer(
             daemon.operations.stop(operation);
             Ok(ReplyBody::Done)
         }
+        RequestBody::WatchGit(order) => {
+            git_watch
+                .get_or_insert_with(|| GitWatchHandle::start(outgoing.clone()))
+                .order(order);
+            Ok(ReplyBody::Done)
+        }
+        RequestBody::ReadStatus { worktree } => match git_watch {
+            Some(watch) => {
+                let reading = watch.read_status(worktree);
+                let outgoing = outgoing.clone();
+                tokio::spawn(async move {
+                    let status = reading.await.ok().flatten();
+                    let reply = Frame::Reply(ReplyMessage {
+                        id: request.id,
+                        result: Ok(ReplyBody::Status(status)),
+                    });
+                    let _client_gone = outgoing.send(reply).await;
+                });
+                return;
+            }
+            None => Ok(ReplyBody::Status(None)),
+        },
         RequestBody::FolderKind { .. }
         | RequestBody::ListWorktrees { .. }
         | RequestBody::AddWorktree { .. }

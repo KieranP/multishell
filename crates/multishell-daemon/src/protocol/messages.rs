@@ -4,7 +4,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::control::{ControlReply, ControlRequest, wire_uuid};
-use crate::git::{FolderKind, ListedWorktree};
+use crate::git::{FolderKind, ListedWorktree, WorktreeStatus};
+use crate::git_watch::{GitStateEvent, GitWatchOrder};
 use crate::worktrees::{
     BranchOutcome, BranchRemoval, HookFailure, HookRun, RemovalFacts, WorktreeAddition,
     WorktreeRemoval,
@@ -174,6 +175,14 @@ pub(crate) enum RequestBody {
         #[serde(with = "wire_uuid")]
         operation: Uuid,
     },
+    /// Replaces what this connection's git watch covers; its findings come
+    /// as `GitState` events.
+    WatchGit(GitWatchOrder),
+    /// A watched worktree's status now, past the pace; also sent as an event
+    /// where it changed.
+    ReadStatus {
+        worktree: PathBuf,
+    },
 }
 
 /// Pairs the app's answer with the helper's request it forwarded.
@@ -196,6 +205,7 @@ pub(crate) enum ReplyBody {
     RemovalFacts(RemovalFacts),
     BlockingBranch(Option<String>),
     BranchRemoved(BranchOutcome),
+    Status(Option<WorktreeStatus>),
     Done,
 }
 
@@ -245,6 +255,8 @@ pub enum Event {
         ask: WindowAsk,
         request: ControlRequest,
     },
+    /// What this connection's git watch found.
+    GitState(GitStateEvent),
 }
 
 #[cfg(test)]

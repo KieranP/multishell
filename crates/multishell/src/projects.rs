@@ -13,11 +13,11 @@ use multishell_daemon::control::control_id;
 use serde_json::{Value, json};
 
 use crate::hosts::Hosts;
-use crate::workspace_state::{change, saved_workspace};
+use crate::workspace_state::change;
 use crate::worktrees;
 
-/// Projects whose folder was not there when last looked for, drawn dimmed.
-/// Checked at launch and on adding; a folder's return waits for the watcher.
+/// Projects whose folder is not there, drawn dimmed. The daemon's watch
+/// says when one goes or comes back.
 #[derive(Default)]
 struct MissingProjects(BTreeSet<ProjectId>);
 
@@ -28,31 +28,18 @@ pub(crate) fn is_missing(id: &ProjectId, cx: &App) -> bool {
         .is_some_and(|missing| missing.0.contains(id))
 }
 
-/// Asks this machine's daemon after each project on it, the state file
-/// naming no other host yet.
-pub(crate) fn find_missing(cx: &mut App) {
-    let (Some(client), Some(workspace)) = (Hosts::local(cx), saved_workspace(cx)) else {
-        return;
-    };
-    let folders: Vec<ProjectId> = workspace
-        .projects
-        .iter()
-        .filter(|project| project.host.is_none())
-        .map(|project| project.id().clone())
-        .collect();
-    cx.spawn(async move |cx| {
-        let mut missing = BTreeSet::new();
-        for folder in folders {
-            if let Ok(FolderKind::Missing) = client.folder_kind(folder.clone()).await {
-                missing.insert(folder);
-            }
-        }
-        cx.update(|cx| {
-            cx.set_global(MissingProjects(missing));
-            cx.refresh_windows();
-        });
-    })
-    .detach();
+/// Whether the project came back from missing.
+pub(crate) fn set_missing(id: &ProjectId, is_missing: bool, cx: &mut App) -> bool {
+    if !cx.has_global::<MissingProjects>() {
+        cx.set_global(MissingProjects::default());
+    }
+    let missing = &mut cx.global_mut::<MissingProjects>().0;
+    if is_missing {
+        missing.insert(id.clone());
+        false
+    } else {
+        missing.remove(id)
+    }
 }
 
 /// Adds the repository holding `folder` under its main worktree, so a subfolder

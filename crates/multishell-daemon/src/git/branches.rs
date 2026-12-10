@@ -1,17 +1,13 @@
 //! The branches a worktree is made on and left behind with: the default
 //! branch a new one starts at, a start point's full ref, and deletion.
 
-use std::collections::HashMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use super::branch_scan::{LOCAL_PREFIX, REMOTE_PREFIX, scan_branches};
 use super::{GitRefusal, lines, output_of, run};
 use crate::protocol::SessionExit;
-
-const LOCAL_PREFIX: &str = "refs/heads/";
-const REMOTE_PREFIX: &str = "refs/remotes/";
-const ORIGIN_HEAD: &str = "refs/remotes/origin/HEAD";
 
 /// How a branch left behind by a removal is deleted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,61 +26,14 @@ pub(crate) async fn default_branch(
     project: &Path,
     override_name: Option<&str>,
 ) -> Option<String> {
-    let arguments = [
-        "for-each-ref",
-        "--format=%(refname)%00%(symref)",
-        "refs/heads",
-        "refs/remotes",
-    ];
-    let output = output_of(git, project, &arguments).await.ok()?;
-    let refs: HashMap<String, String> = lines(&output.standard_output)
-        .into_iter()
-        .map(|line| match line.split_once('\0') {
-            Some((name, target)) => (name.to_owned(), target.to_owned()),
-            None => (line, String::new()),
-        })
-        .collect();
-    let origin_head = refs.get(ORIGIN_HEAD).filter(|it| !it.is_empty()).cloned();
-    candidate_refs(override_name, origin_head)
-        .into_iter()
-        .find(|candidate| refs.contains_key(candidate))
+    let scan = scan_branches(git, project, override_name).await?;
+    scan.default_branch.map(|base| base.full_name)
 }
 
 /// The default branch's short name, as a branch of this repository is named.
 pub(crate) async fn default_branch_name(git: &Path, project: &Path) -> Option<String> {
-    let reference = default_branch(git, project, None).await?;
-    let name = reference.strip_prefix(LOCAL_PREFIX).or_else(|| {
-        reference
-            .strip_prefix(REMOTE_PREFIX)?
-            .split_once('/')
-            .map(|(_, name)| name)
-    })?;
-    Some(name.to_owned())
-}
-
-/// In order; a remote-tracking ref beats a local branch of the same name, and
-/// an override falls back to no default at all.
-fn candidate_refs(override_name: Option<&str>, origin_head: Option<String>) -> Vec<String> {
-    let mut refs: Vec<String> = Vec::new();
-    let mut add = |reference: String| {
-        if !refs.contains(&reference) {
-            refs.push(reference);
-        }
-    };
-    if let Some(name) = override_name.map(str::trim).filter(|it| !it.is_empty()) {
-        add(format!("{REMOTE_PREFIX}origin/{name}"));
-        add(format!("{LOCAL_PREFIX}{name}"));
-        add(format!("{REMOTE_PREFIX}{name}"));
-        return refs;
-    }
-    if let Some(target) = origin_head {
-        add(target);
-    }
-    add(format!("{REMOTE_PREFIX}origin/main"));
-    add(format!("{REMOTE_PREFIX}origin/master"));
-    add(format!("{LOCAL_PREFIX}main"));
-    add(format!("{LOCAL_PREFIX}master"));
-    refs
+    let scan = scan_branches(git, project, None).await?;
+    scan.default_branch.map(|base| base.name_without_remote)
 }
 
 /// A local branch git would refuse a new `branch` beside: the same name, or
@@ -186,32 +135,6 @@ pub(crate) async fn delete_branch(
 mod tests {
     use super::*;
     use crate::git::test_repository::{git_for_tests, git_in, repository};
-
-    #[test]
-    fn an_override_is_tried_on_origin_then_locally_and_nothing_else() {
-        assert_eq!(
-            candidate_refs(Some(" trunk "), Some("refs/remotes/origin/main".to_owned())),
-            [
-                "refs/remotes/origin/trunk",
-                "refs/heads/trunk",
-                "refs/remotes/trunk"
-            ]
-        );
-    }
-
-    #[test]
-    fn with_no_override_origins_own_default_leads_then_main_and_master() {
-        assert_eq!(
-            candidate_refs(None, Some("refs/remotes/origin/develop".to_owned())),
-            [
-                "refs/remotes/origin/develop",
-                "refs/remotes/origin/main",
-                "refs/remotes/origin/master",
-                "refs/heads/main",
-                "refs/heads/master"
-            ]
-        );
-    }
 
     #[tokio::test]
     async fn a_repository_on_main_has_main_as_its_default_branch() {

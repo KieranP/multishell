@@ -5,6 +5,7 @@
 mod app;
 mod appearance;
 mod components;
+mod git_state;
 mod hosts;
 mod icons;
 mod metrics;

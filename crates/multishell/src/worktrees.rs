@@ -17,12 +17,14 @@ use gpui::{App, Task};
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
+use multishell_core::shared::utc_time::UtcTime;
 use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
 use multishell_daemon::control::control_id;
-use multishell_daemon::{ListedWorktree, SessionState};
+use multishell_daemon::{ListedWorktree, MergeState, SessionState, WorktreeStatus};
 use serde_json::{Value, json};
 
 use crate::app::log_error;
+use crate::git_state::status_summary;
 use crate::hosts::Hosts;
 use crate::terminal::ShellHome;
 use crate::workspace_state::{change, saved_workspace};
@@ -124,6 +126,7 @@ pub(crate) fn shown_worktrees<'a>(
     workspace: &'a SavedWorkspace,
     project: &'a ProjectId,
     active: &BTreeSet<WorktreeId>,
+    trunk: Option<&str>,
 ) -> Vec<&'a Worktree> {
     let Some(settings) = workspace.project(project).map(|it| &it.settings) else {
         return Vec::new();
@@ -135,7 +138,7 @@ pub(crate) fn shown_worktrees<'a>(
         shows_active_first: settings
             .shows_active_worktrees_first
             .unwrap_or(workspace.shows_active_worktrees_first),
-        trunk: settings.default_branch.as_deref(),
+        trunk,
     };
     let keys = workspace
         .worktrees_of(project)
@@ -227,16 +230,43 @@ fn state_word(state: SessionState) -> &'static str {
     }
 }
 
-/// `worktrees show`'s answer: the list line, the port its shells get, and
-/// any stage under way or failed. Status and merge land with step 7.
+/// What `worktrees show` adds of git's state to the list line.
+pub(crate) struct GitDescription<'a> {
+    pub(crate) status: Option<&'a WorktreeStatus>,
+    /// Read for this answer; `false` where git failed or the worktree is busy,
+    /// `status` then being the last read.
+    pub(crate) is_status_fresh: bool,
+    pub(crate) merge: Option<&'a MergeState>,
+    /// Seconds since the epoch.
+    pub(crate) last_commit: Option<i64>,
+}
+
+/// `worktrees show`'s answer, as the Swift app printed it: the list line, the
+/// port its shells get, its git state and any stage under way or failed.
 pub(crate) fn worktree_description(
     entry: Value,
     port: Option<i64>,
     stage: Option<&WorktreeStage>,
+    git: &GitDescription,
 ) -> Value {
     let mut description = entry;
     if let Some(port) = port {
         description["port"] = json!(port);
+    }
+    if let Some(status) = git.status {
+        description["status"] = status_record(status);
+    }
+    description["isStatusFresh"] = json!(git.is_status_fresh);
+    description["merge"] = json!(match git.merge {
+        Some(MergeState::Merged { .. }) => "merged",
+        Some(MergeState::Unmerged) => "unmerged",
+        None => "unknown",
+    });
+    if let Some(MergeState::Merged { into, .. }) = git.merge {
+        description["mergedInto"] = json!(into);
+    }
+    if let Some(seconds) = git.last_commit.and_then(|it| u64::try_from(it).ok()) {
+        description["lastCommit"] = json!(UtcTime::from_unix_seconds(seconds).iso_8601());
     }
     if let Some(stage) = stage {
         description["operation"] = stages::operation_record(stage);
@@ -244,10 +274,28 @@ pub(crate) fn worktree_description(
     description
 }
 
+/// The counts the row's badge reads, and the words for them.
+fn status_record(status: &WorktreeStatus) -> Value {
+    let mut record = json!({
+        "changedFiles": status.changed_files,
+        "insertions": status.insertions,
+        "deletions": status.deletions,
+        "unscoredFiles": status.unscored_files,
+        "ahead": status.ahead,
+        "behind": status.behind,
+        "summary": status_summary(status),
+    });
+    if let Some(branch) = &status.branch {
+        record["branch"] = json!(branch);
+    }
+    record
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
+    use multishell_core::model::project::Project;
     use multishell_daemon::control::pretty_json;
 
     use super::*;
@@ -286,6 +334,73 @@ mod tests {
         );
         assert_eq!(on_branch["branch"], "feat");
         assert!(on_branch.get("state").is_none());
+    }
+
+    #[test]
+    fn a_description_carries_the_status_merge_and_last_commit_beside_the_list_line() {
+        let status = WorktreeStatus {
+            branch: Some("feat".to_owned()),
+            changed_files: 1,
+            insertions: 4,
+            deletions: 2,
+            ..WorktreeStatus::default()
+        };
+        let merged = MergeState::Merged {
+            evidence: multishell_daemon::MergeEvidence::Ancestor,
+            into: "origin/main".to_owned(),
+        };
+        let git = GitDescription {
+            status: Some(&status),
+            is_status_fresh: true,
+            merge: Some(&merged),
+            last_commit: Some(1_700_000_000),
+        };
+
+        let described = worktree_description(json!({"id": "w"}), Some(3000), None, &git);
+
+        assert_eq!(
+            pretty_json(&described).unwrap(),
+            "{\n  \"id\" : \"w\",\n  \"isStatusFresh\" : true,\n  \
+             \"lastCommit\" : \"2023-11-14T22:13:20Z\",\n  \"merge\" : \"merged\",\n  \
+             \"mergedInto\" : \"origin/main\",\n  \"port\" : 3000,\n  \"status\" : {\n    \
+             \"ahead\" : 0,\n    \"behind\" : 0,\n    \"branch\" : \"feat\",\n    \
+             \"changedFiles\" : 1,\n    \"deletions\" : 2,\n    \"insertions\" : 4,\n    \
+             \"summary\" : \"+4 −2\",\n    \"unscoredFiles\" : 0\n  }\n}"
+        );
+        let unread = GitDescription {
+            status: None,
+            is_status_fresh: false,
+            merge: None,
+            last_commit: None,
+        };
+        let described = worktree_description(json!({}), None, None, &unread);
+        assert_eq!(described["merge"], "unknown");
+        assert!(described.get("status").is_none());
+    }
+
+    #[test]
+    fn the_trunk_row_is_the_branch_git_resolved_not_the_setting_as_typed() {
+        let mut project = Project::new(Path::new("/code/widgets"));
+        project.settings.default_branch = Some("origin/develop".to_owned());
+        let row = |folder: &str, branch: &str| {
+            let mut worktree = Worktree::new(
+                Path::new(folder),
+                project.id().clone(),
+                "abc1234def".to_owned(),
+            );
+            worktree.branch = Some(branch.to_owned());
+            worktree
+        };
+        let workspace = SavedWorkspace {
+            worktrees: vec![row("/code/alpha", "alpha"), row("/code/develop", "develop")],
+            projects: vec![project.clone()],
+            ..SavedWorkspace::default()
+        };
+
+        let shown = shown_worktrees(&workspace, project.id(), &BTreeSet::new(), Some("develop"));
+
+        let branches: Vec<_> = shown.iter().map(|it| it.branch.as_deref()).collect();
+        assert_eq!(branches, [Some("develop"), Some("alpha")]);
     }
 
     #[test]

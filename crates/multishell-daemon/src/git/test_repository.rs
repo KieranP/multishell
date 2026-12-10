@@ -42,3 +42,22 @@ pub(crate) fn repository() -> (tempfile::TempDir, PathBuf) {
     git_in(&top, &["commit", "-q", "--allow-empty", "-m", "first"]);
     (scratch, top)
 }
+
+/// A git that logs each call's arguments to `calls` beside it, then runs
+/// `body`, which may `exec` the real one as `"$GIT" "$@"`.
+pub(crate) fn logging_git(directory: &Path, body: &str) -> PathBuf {
+    let log = directory.join("calls");
+    let real = git_for_tests();
+    let script = format!(
+        "echo \"$*\" >> '{}'\nGIT='{}'\n{body}",
+        log.display(),
+        real.display()
+    );
+    multishell_test_support::scratch::write_script(&script, &directory.join("git")).unwrap()
+}
+
+/// What `logging_git` in `directory` was asked, one call a line.
+pub(crate) fn logged_calls(directory: &Path) -> Vec<String> {
+    let log = std::fs::read_to_string(directory.join("calls")).unwrap_or_default();
+    log.lines().map(str::to_owned).collect()
+}

@@ -22,6 +22,8 @@ error-worktree-path-listed = { $path } is already a worktree of this project.
 menu-new-shell-tab = New Shell Tab
 menu-new-worktree = New Worktree…
 menu-remove-worktree = Remove Worktree…
+merged-removal-note = { $branch } is merged into { $into }.
+merged-removal-note-upstream-gone = { $branch } tracked a remote branch that is gone, so it was likely squash-merged. Check before deleting it: a closed pull request leaves the same trace.
 project-removal-message = Takes the project and its worktrees out of the sidebar. Nothing on disk is touched; the repository and its worktrees stay where they are.
 project-removal-remove = Remove Project
 project-removal-title = Remove project { $name }?
@@ -63,6 +65,21 @@ sidebar-counts = { $worktrees ->
 sidebar-new-project = New Project
 sidebar-no-projects = No projects yet
 sidebar-projects = Projects
+status-ahead = ↑{ $count }
+status-behind = ↓{ $count }
+status-clean = Clean
+status-conflicted = { $count } conflicted
+status-deletions = −{ $count }
+status-insertions = +{ $count }
+status-lines = +{ $insertions } −{ $deletions }
+status-modified = { $count } modified
+status-staged = { $count } staged
+status-unscored = { $count ->
+    [one] { $count } file with no lines to count
+   *[other] { $count } files with no lines to count
+}
+status-unscored-badge = ~{ $count }
+status-untracked = { $count } untracked
 step-adding-worktree = Running git worktree add…
 step-after-removal-detail = Its terminals close when it is gone.
 step-creation-detail = The first terminal opens here when it finishes.

@@ -1,0 +1,366 @@
+//! What one batch of file changes calls for: a change in a project's git
+//! directory can move any of its rows, one in a worktree's files that row
+//! alone. See Docs/design/worktrees/watching-and-status-reads.md.
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
+use std::path::{Component, Path, PathBuf};
+
+/// What under `.git` can move a row; the rest, and any `.lock`, is a command's scratch.
+const GIT_ENTRIES_THAT_MOVE_ROWS: [&str; 10] = [
+    "HEAD",
+    "config",
+    "config.worktree",
+    "index",
+    "info",
+    "modules",
+    "packed-refs",
+    "reftable",
+    "refs",
+    "worktrees",
+];
+
+/// What a linked worktree's own git directory adds: its folder and its lock.
+const LINKED_WORKTREE_RECORDS: [&str; 2] = ["gitdir", "locked"];
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct ChangeTargets {
+    pub(crate) projects_with_git_changes: HashSet<PathBuf>,
+    /// Any change under a project's git directory, scratch included, where its
+    /// worktree records may have moved.
+    pub(crate) projects_with_git_directory_changes: HashSet<PathBuf>,
+    /// Each worktree's changed paths within it; an empty path is the whole
+    /// worktree, as a dropped batch reports it.
+    pub(crate) file_changes_by_worktree: HashMap<PathBuf, Vec<PathBuf>>,
+    /// Worktrees one of whose `.gitignore` files changed.
+    pub(crate) worktrees_with_ignore_rule_changes: HashSet<PathBuf>,
+}
+
+impl ChangeTargets {
+    /// `git_directories` maps each project's folder to its common git directory.
+    pub(crate) fn new(
+        changed: &[PathBuf],
+        git_directories: &HashMap<PathBuf, PathBuf>,
+        worktrees: &[&Path],
+    ) -> ChangeTargets {
+        let mut targets = ChangeTargets::default();
+        for path in changed {
+            for (project, git_directory) in git_directories {
+                if path.starts_with(git_directory) {
+                    targets
+                        .projects_with_git_directory_changes
+                        .insert(project.clone());
+                }
+            }
+            let git = deepest(
+                path,
+                git_directories
+                    .iter()
+                    .map(|(project, directory)| (project.as_path(), directory.as_path())),
+            );
+            let worktree = deepest(path, worktrees.iter().map(|folder| (*folder, *folder)));
+            // The deeper of the two holds it: `.git` sits in the main worktree,
+            // and a bare repository's worktrees can sit in its git directory.
+            if let Some((project, inside)) = git
+                && worktree.is_none_or(|(_, in_worktree)| depth(inside) <= depth(in_worktree))
+            {
+                // Empty where a batch was dropped and everything counts as changed.
+                let moves_rows = git_entry(inside).is_none_or(|entry| {
+                    GIT_ENTRIES_THAT_MOVE_ROWS.contains(&entry)
+                        || LINKED_WORKTREE_RECORDS.contains(&entry)
+                });
+                if moves_rows && !is_git_scratch(inside) {
+                    targets
+                        .projects_with_git_changes
+                        .insert(project.to_path_buf());
+                }
+                continue;
+            }
+            let Some((folder, inside)) = worktree else {
+                continue;
+            };
+            // An embedded repository keeps its `.git` in the worktree, and the
+            // outer status writes its file monitor's cookie there.
+            if let Some(dot_git) = inside.iter().position(|name| name == ".git") {
+                let within: PathBuf = inside.iter().skip(dot_git + 1).collect();
+                if is_git_scratch(&within) {
+                    continue;
+                }
+            }
+            if inside.file_name() == Some(OsStr::new(".gitignore")) {
+                targets
+                    .worktrees_with_ignore_rule_changes
+                    .insert(folder.to_path_buf());
+            }
+            targets
+                .file_changes_by_worktree
+                .entry(folder.to_path_buf())
+                .or_default()
+                .push(inside.to_path_buf());
+        }
+        targets
+    }
+}
+
+/// The deepest base holding `path`, and the path within it: a submodule
+/// added as a project keeps its git directory inside the outer one's.
+fn deepest<'a>(
+    path: &'a Path,
+    bases: impl Iterator<Item = (&'a Path, &'a Path)>,
+) -> Option<(&'a Path, &'a Path)> {
+    bases
+        .filter_map(|(id, base)| Some((id, path.strip_prefix(base).ok()?)))
+        .min_by_key(|(_, inside)| depth(inside))
+}
+
+fn depth(path: &Path) -> usize {
+    path.components().count()
+}
+
+/// The entry a change under `.git` touched: a linked worktree's own git
+/// directory, `worktrees/<name>/`, holds entries of the same names.
+fn git_entry(path: &Path) -> Option<&str> {
+    let mut names = path.components().map(|component| match component {
+        Component::Normal(name) => name.to_str(),
+        _ => None,
+    });
+    let first = names.next()??;
+    if first != "worktrees" {
+        return Some(first);
+    }
+    // The folder itself, made or removed with its worktree.
+    let _name = names.next();
+    Some(names.next().flatten().unwrap_or(first))
+}
+
+/// A lock that may come to nothing, or git's file monitor answering a read:
+/// its cookies go under whichever git directory the read ran in.
+fn is_git_scratch(inside_git_directory: &Path) -> bool {
+    let is_lock = inside_git_directory
+        .extension()
+        .is_some_and(|extension| extension == "lock");
+    is_lock
+        || inside_git_directory.iter().any(|name| {
+            name.to_str()
+                .is_some_and(|name| name.starts_with("fsmonitor--daemon"))
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::folder_watcher::reported_paths;
+    use super::*;
+
+    const PROJECT: &str = "/repos/demo";
+    const NESTED: &str = "/repos/demo/.worktrees/side";
+
+    fn targets(changed: &[&str]) -> ChangeTargets {
+        let changed: Vec<PathBuf> = changed.iter().map(PathBuf::from).collect();
+        let git = HashMap::from([(PathBuf::from(PROJECT), PathBuf::from("/repos/demo/.git"))]);
+        let worktrees = [Path::new(PROJECT), Path::new(NESTED)];
+        ChangeTargets::new(&changed, &git, &worktrees)
+    }
+
+    fn worktrees_of(targets: &ChangeTargets) -> HashSet<PathBuf> {
+        targets.file_changes_by_worktree.keys().cloned().collect()
+    }
+
+    fn only(path: &str) -> HashSet<PathBuf> {
+        HashSet::from([PathBuf::from(path)])
+    }
+
+    #[test]
+    fn a_change_in_the_git_directory_is_the_whole_projects() {
+        let found = targets(&["/repos/demo/.git/refs"]);
+
+        assert_eq!(found.projects_with_git_changes, only(PROJECT));
+        assert!(found.file_changes_by_worktree.is_empty());
+    }
+
+    #[test]
+    fn gits_scratch_files_call_for_nothing() {
+        let scratch = [
+            "objects",
+            "logs",
+            "FETCH_HEAD",
+            "COMMIT_EDITMSG",
+            "index.lock",
+            "fsmonitor--daemon",
+            "worktrees/side/fsmonitor--daemon/cookies",
+            "modules/libs/sub/fsmonitor--daemon/cookies",
+            "worktrees/side/fsmonitor--daemon.ipc",
+        ]
+        .map(|entry| format!("/repos/demo/.git/{entry}"));
+        let found = targets(&scratch.each_ref().map(String::as_str));
+
+        assert!(found.projects_with_git_changes.is_empty());
+        assert!(found.file_changes_by_worktree.is_empty());
+    }
+
+    #[test]
+    fn a_lock_taken_under_the_git_directory_calls_for_nothing_but_a_lock_file_in_a_worktree_does() {
+        let found = targets(&[
+            "/repos/demo/.git/refs/remotes/origin/main.lock",
+            "/repos/demo/Cargo.lock",
+        ]);
+
+        assert!(found.projects_with_git_changes.is_empty());
+        assert_eq!(worktrees_of(&found), only(PROJECT));
+    }
+
+    #[test]
+    fn a_dropped_batch_naming_the_git_directory_itself_is_the_whole_projects() {
+        assert_eq!(
+            targets(&["/repos/demo/.git"]).projects_with_git_changes,
+            only(PROJECT)
+        );
+    }
+
+    #[test]
+    fn a_change_in_a_worktree_is_the_deepest_worktree_holding_it() {
+        assert_eq!(
+            worktrees_of(&targets(&["/repos/demo/.worktrees/side/src"])),
+            only(NESTED)
+        );
+        assert_eq!(worktrees_of(&targets(&["/repos/demo/src"])), only(PROJECT));
+    }
+
+    #[test]
+    fn a_change_outside_every_project_calls_for_nothing() {
+        assert_eq!(targets(&["/elsewhere/src"]), ChangeTargets::default());
+    }
+
+    #[test]
+    fn a_change_in_a_git_directory_inside_another_is_the_inner_projects() {
+        let inner = PathBuf::from("/repos/outer/.git/modules/sub");
+        let git = HashMap::from([
+            (
+                PathBuf::from("/repos/outer"),
+                PathBuf::from("/repos/outer/.git"),
+            ),
+            (inner.clone(), inner.clone()),
+        ]);
+
+        let found = ChangeTargets::new(&[inner.join("refs")], &git, &[]);
+
+        assert_eq!(found.projects_with_git_changes, HashSet::from([inner]));
+    }
+
+    #[test]
+    fn an_edit_in_a_worktree_inside_a_bare_repository_is_that_worktrees() {
+        let bare = Path::new("/repos/repo.git");
+        let inside = Path::new("/repos/repo.git/main");
+        let git = HashMap::from([(bare.to_path_buf(), bare.to_path_buf())]);
+        let worktrees = [bare, inside];
+
+        let found = ChangeTargets::new(&[inside.join("src")], &git, &worktrees);
+
+        assert_eq!(worktrees_of(&found), only("/repos/repo.git/main"));
+        assert!(found.projects_with_git_changes.is_empty());
+    }
+
+    #[test]
+    fn any_change_in_the_git_directory_scratch_included_may_move_its_records() {
+        let found = targets(&["/repos/demo/.git/objects/ab", "/repos/demo/.git/index.lock"]);
+
+        assert!(found.projects_with_git_changes.is_empty());
+        assert_eq!(found.projects_with_git_directory_changes, only(PROJECT));
+        assert!(
+            targets(&["/repos/demo/README.md"])
+                .projects_with_git_directory_changes
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn the_main_worktrees_own_config_is_the_whole_projects() {
+        assert_eq!(
+            targets(&["/repos/demo/.git/config.worktree"]).projects_with_git_changes,
+            only(PROJECT)
+        );
+    }
+
+    #[test]
+    fn a_nested_gitignore_changing_is_its_worktrees_ignore_rule_change() {
+        let found = targets(&["/repos/demo/packages/p/.gitignore", "/repos/demo/src"]);
+
+        assert_eq!(found.worktrees_with_ignore_rule_changes, only(PROJECT));
+        assert_eq!(worktrees_of(&found), only(PROJECT));
+    }
+
+    #[test]
+    fn gits_scratch_in_a_git_directory_inside_a_worktree_calls_for_nothing_but_the_git_entry_itself_does()
+     {
+        let scratch = targets(&[
+            "/repos/demo/sub/.git/fsmonitor--daemon/cookies",
+            "/repos/demo/sub/.git/index.lock",
+            "/repos/demo/sub/.git/fsmonitor--daemon.ipc",
+        ]);
+
+        assert!(scratch.file_changes_by_worktree.is_empty());
+        assert_eq!(
+            worktrees_of(&targets(&["/repos/demo/sub/.git"])),
+            only(PROJECT)
+        );
+    }
+
+    #[test]
+    fn a_dropped_batch_naming_a_worktree_is_all_of_it() {
+        let found = targets(&[NESTED]);
+
+        assert_eq!(
+            found.file_changes_by_worktree[Path::new(NESTED)],
+            [PathBuf::new()]
+        );
+    }
+
+    #[test]
+    fn a_checkout_in_a_linked_worktree_reads_its_project() {
+        let changed = reported_paths(
+            &[PathBuf::from("/repos/demo/.git/worktrees/side/HEAD")],
+            &[PathBuf::from("/repos/demo"), PathBuf::from("/repos/side")],
+            &[PathBuf::from("/repos/demo/.git")],
+        );
+        let git = HashMap::from([(
+            PathBuf::from("/repos/demo"),
+            PathBuf::from("/repos/demo/.git"),
+        )]);
+
+        let found = ChangeTargets::new(
+            &changed,
+            &git,
+            &[Path::new("/repos/demo"), Path::new("/repos/side")],
+        );
+
+        assert_eq!(
+            found.projects_with_git_changes,
+            HashSet::from([PathBuf::from("/repos/demo")])
+        );
+    }
+
+    #[test]
+    fn a_fetch_that_brings_nothing_in_a_linked_worktree_reads_nothing() {
+        let changed = reported_paths(
+            &[
+                PathBuf::from("/repos/demo/.git/worktrees/side/FETCH_HEAD"),
+                PathBuf::from("/repos/demo/.git/FETCH_HEAD"),
+            ],
+            &[PathBuf::from("/repos/demo"), PathBuf::from("/repos/side")],
+            &[PathBuf::from("/repos/demo/.git")],
+        );
+        let git = HashMap::from([(
+            PathBuf::from("/repos/demo"),
+            PathBuf::from("/repos/demo/.git"),
+        )]);
+        let found = ChangeTargets::new(
+            &changed,
+            &git,
+            &[Path::new("/repos/demo"), Path::new("/repos/side")],
+        );
+        assert!(
+            found.projects_with_git_changes.is_empty(),
+            "{changed:?} -> {:?}",
+            found.projects_with_git_changes
+        );
+    }
+}

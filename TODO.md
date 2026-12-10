@@ -103,18 +103,16 @@ These land in the app only as a step uses them, and are deleted when empty.
   pulse yet. Cargo names the helper `multishell-cli` (see
   Docs/develop/rust-helper.md); packaging installs it as `multishell`.
 - Projects (5): the project icon's kind and tint, tooltips, the row's fetch and
-  state slots, and the sort and filter menus are not drawn or do nothing yet. A project is checked for missing at launch and on add only,
-  until the watcher (step 7); a project on another host is never checked (step
-  8). The removal prompt does not name live terminals, hooks or worktrees. Git runs from `PATH` with no login-shell `PATH`, `xcrun` shim lookup or
-  forced config. Themes the user installed are not read; a saved id with no
+  state slots, and the sort and filter menus are not drawn or do nothing yet.
+  A project on another host is never watched or checked for missing (step 8). The removal prompt does not name live terminals, hooks or worktrees. Git runs from `PATH` with no login-shell `PATH` or `xcrun` shim lookup. Themes the user installed are not read; a saved id with no
   built-in draws Multishell Dark. The context menu is drawn by GPUI, not the
   system's. `projects add` that fails only refuses; Swift also showed the alert.
   The project name draws a shade lighter than SF Pro Medium on macOS.
 
 - Worktrees (6): the New Worktree sheet has the branch field, its check, the
   planned folder and progress, but no Based-on picker, existing-branch toggle
-  or agent choice; the sidebar has no Hidden section, sort menu, rename field,
-  row tooltips or git badges (step 7). A failed stage shows the red square
+  or agent choice; the sidebar has no Hidden section, sort menu, rename field
+  or row tooltips. A failed stage shows the red square
   dot where Swift drew a warning triangle at the row's end. Not ported: the
   linked and copied file lists, the `.multishell.json` hooks and their trust
   (step 17), the guard against removing a worktree a submodule's work sits
@@ -128,6 +126,20 @@ These land in the app only as a step uses them, and are deleted when empty.
   Unchecked on screen, since no agent may drive the desktop: the sheet, the
   removal prompt and its Force Deletion notice, the row menus, Cancel and
   Dismiss clicks.
+
+- Git state (7): no badge tooltip. Not read yet: unfinished merges and
+  rebases and pull request evidence (step 14), the Files panel's file list
+  (11), `.multishell.json` changes (17), an embedded repository as a change
+  target of its own. The filter, Hidden section and board do not exist, so no
+  row is wanted for them. Counts group with a comma in every locale. The
+  merge read budget's wiring into the watch's rounds has no test of its own;
+  the log's rules do. Unchecked on screen: window activation turning the
+  watch's frontmost reads on and off (an unattended run counts as
+  frontmost), and the removal dialog led by Remove with Branch. Unproven from
+  step 7's review: a return to the front does not forget the ignore answers
+  (only the round does, where the spec says both); the watch's `is_dir`,
+  `canonicalize` and records reads run on its async task, not a blocking
+  thread.
 
 ## Steps
 
@@ -151,7 +163,7 @@ capture.sh does.
        sidebar; missing projects dimmed; `projects add` and `list`.
 6. [x] **Worktrees.** Listed per project from git, selected, created and
        removed, hooks, ports; each worktree with its own tabs.
-7. [ ] **Git state.** Status, line-count badges, ahead arrows, merged branches,
+7. [x] **Git state.** Status, line-count badges, ahead arrows, merged branches,
        the watcher and paced reads.
 8. [ ] **Remote hosts.** `multishell daemon` over `ssh -T`, a long-lived daemon
        per host that sessions outlive, reattach on reconnect, install of the

@@ -9,11 +9,12 @@ use std::time::Duration;
 
 use gpui::{App, AsyncApp, PromptLevel, Window};
 use multishell_core::model::worktree::WorktreeId;
-use multishell_daemon::BranchDeletion;
 use multishell_daemon::worktrees::RemovalFacts;
+use multishell_daemon::{BranchDeletion, MergeState};
 
 use super::removal::{RemovalFailure, RemovalNotice, RemovalOrder, branch_notice, remove_worktree};
 use super::{display_name, sort};
+use crate::git_state::{self, is_certainly_merged, removal_note};
 use crate::hosts::Hosts;
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
@@ -35,6 +36,8 @@ pub(crate) struct RemovalContext {
     pub(crate) live_terminals: usize,
     /// `None` where git did not answer in time.
     pub(crate) facts: Option<RemovalFacts>,
+    /// `None` until the watch has a verdict, or where the badge never applies.
+    pub(crate) merge: Option<MergeState>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,6 +53,9 @@ pub(crate) struct RemovalQuestion {
     /// Remove Worktree and Remove Worktree and Branch both, the branch
     /// being the one part the sidebar cannot undo.
     pub(crate) offers_both: bool,
+    /// Removing the branch too comes first, for a merge proven rather than
+    /// inferred.
+    pub(crate) leads_with_branch: bool,
     pub(crate) deletes_branch: bool,
 }
 
@@ -79,6 +85,14 @@ pub(crate) fn decide(context: &RemovalContext) -> RemovalDecision {
             (false, false) => t!("worktree-removal-branch-kept", branch = branch),
         });
     }
+    let merge = context.merge.as_ref();
+    if let Some(note) = context
+        .branch
+        .as_deref()
+        .and_then(|branch| removal_note(merge, branch))
+    {
+        notes.push(note);
+    }
     if let Some(warning) = warning(context, commits) {
         notes.push(warning);
     }
@@ -86,6 +100,7 @@ pub(crate) fn decide(context: &RemovalContext) -> RemovalDecision {
         title: t!("worktree-removal-title", name = context.name.clone()),
         message: notes.join("\n\n"),
         offers_both,
+        leads_with_branch: offers_both && is_certainly_merged(merge),
         deletes_branch,
     })
 }
@@ -133,8 +148,7 @@ pub(crate) fn ask_to_remove(
 ) {
     let found = saved_workspace(cx).and_then(|workspace| {
         let listed = workspace.worktree(&worktree)?;
-        let project = workspace.project(&listed.project_id)?;
-        let trunk = project.settings.default_branch.as_deref();
+        let trunk = git_state::trunk_of(&listed.project_id, cx);
         let context = RemovalContext {
             name: display_name(workspace, listed),
             branch: listed.branch.clone(),
@@ -144,6 +158,7 @@ pub(crate) fn ask_to_remove(
             moves_to_trash: workspace.trashes_removed_worktrees,
             live_terminals,
             facts: None,
+            merge: git_state::merge_state_of(listed, cx).cloned(),
         };
         Some((context, listed.is_detached()))
     });
@@ -183,34 +198,60 @@ pub(crate) fn ask_to_remove(
         .detach();
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RemovalButton {
+    Remove,
+    RemoveWithBranch,
+    Cancel,
+}
+
+/// Left to right; removing the branch too leads for a proven merge.
+fn removal_buttons(question: &RemovalQuestion) -> Vec<RemovalButton> {
+    let mut buttons = vec![RemovalButton::Remove];
+    if question.offers_both {
+        buttons.push(RemovalButton::RemoveWithBranch);
+    }
+    if question.leads_with_branch {
+        buttons.reverse();
+    }
+    buttons.push(RemovalButton::Cancel);
+    buttons
+}
+
+fn removal_answer(button: RemovalButton, question: &RemovalQuestion) -> Option<bool> {
+    match button {
+        RemovalButton::Remove => Some(question.deletes_branch),
+        RemovalButton::RemoveWithBranch => Some(true),
+        RemovalButton::Cancel => None,
+    }
+}
+
 /// `Some(whether the branch goes too)`, or `None` for Cancel.
 async fn ask(question: &RemovalQuestion, cx: &mut gpui::AsyncWindowContext) -> Option<bool> {
-    let remove = t!("worktree-removal-remove");
-    let with_branch = t!("worktree-removal-remove-with-branch");
-    let cancel = t!("action-cancel");
-    let mut buttons = vec![remove.as_str()];
-    if question.offers_both {
-        buttons.push(with_branch.as_str());
-    }
-    buttons.push(cancel.as_str());
+    let buttons = removal_buttons(question);
+    let labels: Vec<String> = buttons
+        .iter()
+        .map(|button| match button {
+            RemovalButton::Remove => t!("worktree-removal-remove"),
+            RemovalButton::RemoveWithBranch => t!("worktree-removal-remove-with-branch"),
+            RemovalButton::Cancel => t!("action-cancel"),
+        })
+        .collect();
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let answer = cx
         .update(|window, cx| {
             window.prompt(
                 PromptLevel::Warning,
                 &question.title,
                 Some(&question.message),
-                &buttons,
+                &labels,
                 cx,
             )
         })
         .ok()?
         .await
         .ok()?;
-    match (answer, question.offers_both) {
-        (0, _) => Some(question.deletes_branch),
-        (1, true) => Some(true),
-        _ => None,
-    }
+    removal_answer(*buttons.get(answer)?, question)
 }
 
 async fn tell(notice: RemovalNotice, cx: &mut gpui::AsyncWindowContext) {
@@ -303,6 +344,7 @@ mod tests {
                 commits_on_no_branch: Some(0),
                 default_branch: Some("main".to_owned()),
             }),
+            merge: None,
         }
     }
 
@@ -318,6 +360,49 @@ mod tests {
             "Moves feat to the Trash and removes it from git.\n\n\
              The branch feat is kept unless you remove it too."
         );
+    }
+
+    #[test]
+    fn a_branch_proven_merged_leads_with_removing_it_and_says_where_it_landed() {
+        let merged = RemovalContext {
+            merge: Some(MergeState::Merged {
+                evidence: multishell_daemon::MergeEvidence::Ancestor,
+                into: "origin/main".to_owned(),
+            }),
+            ..context(Some("feat"))
+        };
+        let RemovalDecision::Ask(question) = decide(&merged) else {
+            panic!("asked nothing");
+        };
+        assert!(question.leads_with_branch);
+        assert!(
+            question
+                .message
+                .ends_with("feat is merged into origin/main.")
+        );
+    }
+
+    #[test]
+    fn a_branch_only_likely_squash_merged_keeps_removing_the_worktree_alone_first() {
+        let squashed = RemovalContext {
+            merge: Some(MergeState::Merged {
+                evidence: multishell_daemon::MergeEvidence::UpstreamGone,
+                into: "origin/main".to_owned(),
+            }),
+            ..context(Some("feat"))
+        };
+        let RemovalDecision::Ask(question) = decide(&squashed) else {
+            panic!("asked nothing");
+        };
+        assert_eq!(
+            removal_buttons(&question),
+            [
+                RemovalButton::Remove,
+                RemovalButton::RemoveWithBranch,
+                RemovalButton::Cancel
+            ]
+        );
+        assert!(question.message.contains("likely squash-merged"));
     }
 
     #[test]

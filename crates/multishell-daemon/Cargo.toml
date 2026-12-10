@@ -12,6 +12,7 @@ dirs = "6"
 libc.workspace = true
 libghostty-vt.workspace = true
 multishell-core = { path = "../multishell-core" }
+notify = "9"
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -9,10 +9,10 @@ use gpui::{
 
 use crate::appearance::{Appearance, ui_font_family};
 use crate::components::text_field;
+use crate::git_state;
 use crate::hosts::Hosts;
 use crate::icons::Icons;
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
-use crate::projects;
 use crate::screenshot;
 use crate::tabs;
 use crate::terminal;
@@ -48,12 +48,14 @@ pub fn run() {
         if let Err(error) = Hosts::start(cx) {
             log_error("starting this machine's terminal daemon", &error);
         }
-        projects::find_missing(cx);
+        let screenshot_path = screenshot::requested_path();
+        let is_unattended = screenshot_path.is_some() || screenshot::is_unattended_run();
+        // No window of an unattended run comes to the front, and its git
+        // state must still be read.
+        git_state::start(is_unattended, cx);
         worktrees::refresh_every_project(cx);
         bind_keys(cx);
         cx.set_menus([Menu::new(APP_NAME).items([MenuItem::action("Quit Multishell", Quit)])]);
-        let screenshot_path = screenshot::requested_path();
-        let is_unattended = screenshot_path.is_some() || screenshot::is_unattended_run();
         open_workspace_window(cx, screenshot_path, is_unattended);
         if !is_unattended {
             cx.activate(true);
@@ -153,7 +155,13 @@ fn open_workspace_window(cx: &mut App, screenshot_path: Option<PathBuf>, is_unat
             })
             .detach();
         }
-        cx.new(|cx| Workspace::new(window, cx))
+        cx.new(|cx| {
+            cx.observe_window_activation(window, |_, window, cx| {
+                git_state::set_frontmost(window.is_window_active(), cx);
+            })
+            .detach();
+            Workspace::new(window, cx)
+        })
     });
     cx.spawn(async move |cx| match opened.await {
         Ok(handle) => cx.update(|cx| cx.set_global(MainWindow(handle))),

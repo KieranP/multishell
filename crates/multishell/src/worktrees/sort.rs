@@ -70,10 +70,10 @@ impl SortRule<'_> {
     }
 }
 
-/// The project's default branch setting, else main or master; never deleted
-/// with its worktree.
-pub(crate) fn is_trunk(branch: Option<&str>, setting: Option<&str>) -> bool {
-    branch.is_some_and(|branch| match setting {
+/// The project's default branch as git's scan resolved it, else main or
+/// master; never deleted with its worktree.
+pub(crate) fn is_trunk(branch: Option<&str>, trunk: Option<&str>) -> bool {
+    branch.is_some_and(|branch| match trunk {
         Some(trunk) => branch == trunk,
         None => FALLBACK_TRUNK_NAMES.contains(&branch),
     })

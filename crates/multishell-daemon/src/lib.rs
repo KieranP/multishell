@@ -8,6 +8,7 @@ pub mod control;
 mod daemon;
 mod executable;
 mod git;
+mod git_watch;
 pub mod helper_socket;
 mod process;
 mod protocol;
@@ -22,7 +23,13 @@ pub mod worktrees;
 pub use client::{Attachment, Client, ClientError, SessionUpdate, WindowRequest};
 pub use connection::connect_in_process;
 pub use daemon::DaemonSetup;
-pub use git::{BranchDeletion, FolderKind, ListedWorktree, is_valid_branch_name};
+pub use git::{
+    BranchDeletion, FolderKind, ListedWorktree, MergeEvidence, MergeState, StatusCounting,
+    WorktreeStatus, is_valid_branch_name,
+};
+pub use git_watch::{
+    DefaultBranchName, GitStateEvent, GitWatchOrder, WatchedProject, WatchedWorktree,
+};
 pub use protocol::{
     FrameError, HandshakeError, LaunchCommand, RequestFailure, SessionExit, SessionId,
     SessionLaunch, SessionState, SessionSummary, TerminalSize, WindowAsk,

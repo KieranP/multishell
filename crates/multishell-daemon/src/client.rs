@@ -11,7 +11,8 @@ use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
 use crate::control::{ControlReply, ControlRequest};
-use crate::git::{FolderKind, ListedWorktree};
+use crate::git::{FolderKind, ListedWorktree, WorktreeStatus};
+use crate::git_watch::{GitStateEvent, GitWatchOrder};
 use crate::protocol::{
     Event, Frame, FrameError, HandshakeError, Hello, ReplyBody, RequestBody, RequestFailure,
     RequestId, RequestMessage, SessionExit, SessionId, SessionLaunch, SessionSummary, TerminalSize,
@@ -81,6 +82,7 @@ struct Routes {
     replies: Mutex<PendingReplies>,
     sessions: Mutex<SessionStreams>,
     window_requests: Mutex<Option<mpsc::UnboundedSender<WindowRequest>>>,
+    git_state: Mutex<Option<mpsc::UnboundedSender<GitStateEvent>>>,
 }
 
 /// Cheap to clone; every clone speaks over the one connection.
@@ -314,6 +316,30 @@ impl Client {
         Ok(requests)
     }
 
+    /// What the git watch finds, from now on; a later call takes them over.
+    pub fn git_state_events(&self) -> mpsc::UnboundedReceiver<GitStateEvent> {
+        let (sender, events) = mpsc::unbounded_channel();
+        *self.routes.git_state() = Some(sender);
+        events
+    }
+
+    /// Replaces what the git watch covers; sent as it is called.
+    pub fn watch_git(&self, order: GitWatchOrder) {
+        drop(self.request(RequestBody::WatchGit(order)));
+    }
+
+    /// A watched worktree's status now, past the pace; `None` where it is not
+    /// watched or git could not answer.
+    pub async fn read_status(
+        &self,
+        worktree: PathBuf,
+    ) -> Result<Option<WorktreeStatus>, ClientError> {
+        match self.request(RequestBody::ReadStatus { worktree }).await? {
+            ReplyBody::Status(status) => Ok(status),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
     /// Sent as it is called; the helper may have gone, which is no failure.
     pub fn answer_window_request(&self, ask: WindowAsk, reply: ControlReply) {
         drop(self.request(RequestBody::WindowReply { ask, reply }));
@@ -370,6 +396,12 @@ impl Routes {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn git_state(&self) -> std::sync::MutexGuard<'_, Option<mpsc::UnboundedSender<GitStateEvent>>> {
+        self.git_state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     async fn deliver(&self, frame: Frame) {
         let (session, update) = match frame {
             Frame::Reply(reply) => {
@@ -389,6 +421,12 @@ impl Routes {
             Frame::Event(Event::WindowRequest { ask, request }) => {
                 if let Some(requests) = &*self.window_requests() {
                     let _nobody_answers = requests.send(WindowRequest { ask, request });
+                }
+                return;
+            }
+            Frame::Event(Event::GitState(event)) => {
+                if let Some(events) = &*self.git_state() {
+                    let _nobody_listens = events.send(event);
                 }
                 return;
             }
@@ -415,6 +453,7 @@ impl Routes {
         drop(replies);
         self.sessions().clear();
         *self.window_requests() = None;
+        *self.git_state() = None;
     }
 }
 

@@ -1,0 +1,218 @@
+//! One FSEvents stream on macOS, inotify on Linux, over every worktree
+//! folder and git directory, and each project's parent for its presence.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use notify::{Config, Event, PathOp, RecommendedWatcher, Watcher};
+use tokio::sync::mpsc;
+
+/// How long FSEvents gathers a burst before reporting it.
+const EVENT_LATENCY: Duration = Duration::from_millis(150);
+
+/// What the watcher saw: paths as the system names them, or a batch that was
+/// dropped or coalesced and names nothing usable.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum WatcherBatch {
+    Changed(Vec<PathBuf>),
+    Everything,
+}
+
+pub(crate) struct FolderWatcher {
+    watcher: RecommendedWatcher,
+    watched: HashSet<(PathBuf, bool)>,
+}
+
+impl FolderWatcher {
+    pub(crate) fn start(
+        batches: mpsc::UnboundedSender<WatcherBatch>,
+    ) -> notify::Result<FolderWatcher> {
+        let handler = move |event: notify::Result<Event>| {
+            let batch = match event {
+                Ok(event) if event.need_rescan() || event.paths.is_empty() => {
+                    WatcherBatch::Everything
+                }
+                Ok(event) => WatcherBatch::Changed(event.paths),
+                Err(_) => WatcherBatch::Everything,
+            };
+            let _watch_ended = batches.send(batch);
+        };
+        let config = Config::default().with_fsevent_latency(EVENT_LATENCY);
+        Ok(FolderWatcher {
+            watcher: RecommendedWatcher::new(handler, config)?,
+            watched: HashSet::new(),
+        })
+    }
+
+    /// Watches these and nothing else. A folder that cannot be watched, gone
+    /// or unreadable, is left to the round and tried again at the next call.
+    pub(crate) fn watch_only(&mut self, recursive: &[PathBuf], shallow: &[PathBuf]) {
+        let wanted: HashSet<(PathBuf, bool)> = recursive
+            .iter()
+            .map(|path| (path.clone(), true))
+            .chain(shallow.iter().map(|path| (path.clone(), false)))
+            .collect();
+        for (path, _) in self.watched.difference(&wanted) {
+            let _already_gone = self
+                .watcher
+                .update_paths(vec![PathOp::unwatch(path.clone())]);
+        }
+        let mut watched: HashSet<(PathBuf, bool)> =
+            self.watched.intersection(&wanted).cloned().collect();
+        for (path, is_recursive) in wanted.difference(&self.watched) {
+            let operation = match is_recursive {
+                true => PathOp::watch_recursive(path.clone()),
+                false => PathOp::watch_non_recursive(path.clone()),
+            };
+            if self.watcher.update_paths(vec![operation]).is_ok() {
+                watched.insert((path.clone(), *is_recursive));
+            }
+        }
+        self.watched = watched;
+    }
+}
+
+/// Each change as routing reads it: whole under a git directory, where
+/// `FETCH_HEAD` and `HEAD` share a folder, else as `reported_path` folds it.
+pub(crate) fn reported_paths(
+    changed: &[PathBuf],
+    worktrees: &[PathBuf],
+    git_directories: &[PathBuf],
+) -> Vec<PathBuf> {
+    let roots: Vec<PathBuf> = worktrees.iter().chain(git_directories).cloned().collect();
+    changed
+        .iter()
+        .filter_map(|path| {
+            if git_directories.iter().any(|git| path.starts_with(git)) {
+                return Some(path.clone());
+            }
+            reported_path(path, &roots)
+        })
+        .collect()
+}
+
+/// The folder holding the change, or the entry itself at the top of a
+/// watched folder; names a reader must tell apart keep their whole path.
+fn reported_path(changed: &Path, roots: &[PathBuf]) -> Option<PathBuf> {
+    let root = roots
+        .iter()
+        .filter(|root| changed.starts_with(root))
+        .max_by_key(|root| root.components().count())?;
+    let relative = changed.strip_prefix(root).ok()?;
+    let Some(name) = relative.file_name() else {
+        return Some(changed.to_path_buf());
+    };
+    let name = name.to_string_lossy();
+    let keeps_whole_path =
+        name.ends_with(".lock") || name == ".gitignore" || name.starts_with("fsmonitor--daemon");
+    match relative.parent() {
+        Some(parent) if !keeps_whole_path && !parent.as_os_str().is_empty() => {
+            Some(root.join(parent))
+        }
+        _ => Some(changed.to_path_buf()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reported(changed: &str) -> Option<PathBuf> {
+        let roots = [
+            PathBuf::from("/repos/demo"),
+            PathBuf::from("/repos/demo/.git"),
+        ];
+        reported_path(Path::new(changed), &roots)
+    }
+
+    #[test]
+    fn a_change_is_reported_as_the_folder_holding_it_within_the_deepest_watched_folder() {
+        assert_eq!(
+            reported("/repos/demo/src/a/main.rs"),
+            Some("/repos/demo/src/a".into())
+        );
+        assert_eq!(
+            reported("/repos/demo/.git/refs/heads/main"),
+            Some("/repos/demo/.git/refs/heads".into())
+        );
+    }
+
+    #[test]
+    fn an_entry_at_the_top_of_a_watched_folder_keeps_its_name() {
+        assert_eq!(
+            reported("/repos/demo/.git/HEAD"),
+            Some("/repos/demo/.git/HEAD".into())
+        );
+        assert_eq!(
+            reported("/repos/demo/.git/FETCH_HEAD"),
+            Some("/repos/demo/.git/FETCH_HEAD".into())
+        );
+        assert_eq!(reported("/repos/demo"), Some("/repos/demo".into()));
+    }
+
+    #[test]
+    fn a_lock_a_gitignore_and_a_file_monitors_cookie_keep_their_whole_path() {
+        for path in [
+            "/repos/demo/.git/refs/remotes/origin/main.lock",
+            "/repos/demo/packages/p/.gitignore",
+            "/repos/demo/.git/worktrees/side/fsmonitor--daemon.ipc",
+        ] {
+            assert_eq!(reported(path), Some(path.into()));
+        }
+    }
+
+    #[test]
+    fn a_change_outside_every_watched_folder_is_not_reported() {
+        assert_eq!(reported("/elsewhere/file"), None);
+    }
+
+    #[tokio::test]
+    async fn a_file_written_in_a_watched_folder_is_reported() {
+        let scratch = multishell_test_support::scratch::scratch_dir("watch");
+        let root = std::fs::canonicalize(scratch.path()).unwrap();
+        let (sender, mut batches) = mpsc::unbounded_channel();
+        let mut watcher = FolderWatcher::start(sender).unwrap();
+        watcher.watch_only(std::slice::from_ref(&root), &[]);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        std::fs::create_dir(root.join("src")).unwrap();
+        std::fs::write(root.join("src/a.txt"), "a").unwrap();
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let mut seen = false;
+        while !seen {
+            let batch = tokio::time::timeout_at(deadline, batches.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            seen = match batch {
+                WatcherBatch::Changed(paths) => {
+                    paths.iter().any(|path| path.starts_with(root.join("src")))
+                }
+                WatcherBatch::Everything => true,
+            };
+        }
+    }
+
+    #[tokio::test]
+    async fn a_folder_missing_when_first_armed_is_watched_once_it_exists() {
+        let scratch = multishell_test_support::scratch::scratch_dir("watch");
+        let root = std::fs::canonicalize(scratch.path()).unwrap().join("later");
+        let (sender, mut batches) = mpsc::unbounded_channel();
+        let mut watcher = FolderWatcher::start(sender).unwrap();
+        watcher.watch_only(std::slice::from_ref(&root), &[]);
+        std::fs::create_dir(&root).unwrap();
+        watcher.watch_only(std::slice::from_ref(&root), &[]);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        std::fs::write(root.join("a.txt"), "a").unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let mut seen = false;
+        while let Ok(Some(batch)) = tokio::time::timeout_at(deadline, batches.recv()).await {
+            if let WatcherBatch::Changed(paths) = batch {
+                seen |= paths.iter().any(|path| path.starts_with(&root));
+            }
+        }
+        assert!(seen);
+    }
+}

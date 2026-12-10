@@ -14,4 +14,5 @@ pub mod platform;
 pub mod session_state;
 pub mod swift_case;
 pub mod swift_date;
+pub mod utc_time;
 pub mod worktree_placeholder;

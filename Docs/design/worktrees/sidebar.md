@@ -48,7 +48,7 @@ cramped names. Newest at the bottom, above "Reviewed and left as is".
   unmounted drive not being reason to delete someone's setup.
 - **The project's host answers whether it is gone** (the Rust app, step 5): the
   daemon that owns the folder stats it, so a remote project is judged where it
-  lives. Until the watcher lands it is asked at launch and on add.
+  lives. Its watcher reports the folder going and coming back (step 7).
 - **Both ends of a refresh check the project is still listed** before dimming
   it: one removed while its git call was failing was dimmed under a stale id and
   alerted about after it had left.

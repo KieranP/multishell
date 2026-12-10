@@ -27,9 +27,9 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
   daemon applies the report to the session and sends the change to every app
   subscribed to it. OSC 7501 and OSC 133 from the session's own output take the
   same path.
-- **File system events.** The daemon watches each worktree it was asked about
-  and sends what changed, coalesced and paced as design/worktrees/reads.md says.
-  The app never watches a remote folder, and reads it only by asking.
+- **Git state.** The daemon watches the worktrees the app names and sends what
+  git says of them, paced as design/worktrees/watching-and-status-reads.md
+  says. The app never watches a remote folder, and reads it only by asking.
 - **Git for a folder.** Adding a project asks the daemon what a folder is:
   gone, no repository, or a repository and its main worktree. The daemon runs
   git with the repository-locating variables and the locale cleared, so the
@@ -84,6 +84,24 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
   (`objc2-foundation`), which uses the account's Trash whatever `HOME` says.
   Linux moves it to the freedesktop home trash. A volume with no Trash, or
   the setting off, deletes outright.
+
+## Git state
+
+- **`WatchGit`** carries the whole order each time: the host's projects, their
+  worktrees with branch and whether each is wanted, the counting setting and
+  whether a window is in front. A whole order rather than changes, so the
+  daemon never holds a list that drifted from the app's.
+- **One watch per connection**, made by its first `WatchGit` and ended with the
+  connection.
+- **Events**, under `Event::GitState`: `Status` when a row's counts change,
+  `Branches` (the resolved default branch and each branch's last commit),
+  `Merges`, `ProjectPresence` and `WorktreesChanged`, the last for the app to
+  list the project again after a checkout or a worktree made outside it.
+- **`ReadStatus`** reads one worktree now, past the pace and in the background,
+  for `worktrees show`. `None` where git failed or the connection has no watch.
+- **The watcher is the `notify` crate**: FSEvents on macOS, inotify on Linux.
+  git runs with `column.ui`, `log.showSignature` and `status.showUntrackedFiles`
+  forced through `GIT_CONFIG_COUNT`, as merged-branch.md says.
 
 ## Terminals across the wire
 

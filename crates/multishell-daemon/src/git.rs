@@ -2,8 +2,11 @@
 //! Docs/design/architecture.md says why.
 
 mod branch_name;
+mod branch_scan;
 mod branches;
 mod folder_kind;
+mod merges;
+mod status;
 #[cfg(test)]
 pub(crate) mod test_repository;
 mod worktree_list;
@@ -20,6 +23,7 @@ use crate::process::{
 };
 
 pub use branch_name::is_valid_branch_name;
+pub(crate) use branch_scan::{BranchScan, DefaultBranch, scan_branches};
 pub use branches::BranchDeletion;
 pub(crate) use branches::{
     branch_blocking, branch_tip, current_branch_ref, default_branch, default_branch_name,
@@ -27,6 +31,10 @@ pub(crate) use branches::{
 };
 pub use folder_kind::FolderKind;
 pub(crate) use folder_kind::folder_kind;
+pub use merges::{MergeEvidence, MergeState};
+pub(crate) use merges::{merge_read_slots, read_merges};
+pub use status::{StatusCounting, WorktreeStatus};
+pub(crate) use status::{UntrackedLineMemo, read_status};
 pub use worktree_list::ListedWorktree;
 pub(crate) use worktree_list::{list_worktrees, listed_on, record_directory_from_git_file};
 
@@ -47,6 +55,14 @@ const REPOSITORY_LOCATING_VARIABLES: [&str; 15] = [
     "GIT_REPLACE_REF_BASE",
     "GIT_SHALLOW_FILE",
     "GIT_WORK_TREE",
+];
+
+/// Signature lines read as reflog work, hidden untracked files as a clean tree,
+/// and columns put every merged branch on one line: each badged a branch wrongly.
+const FORCED_CONFIGURATION: [(&str, &str); 3] = [
+    ("column.ui", "never"),
+    ("log.showSignature", "false"),
+    ("status.showUntrackedFiles", "normal"),
 ];
 
 /// git from the daemon's own PATH.
@@ -97,6 +113,11 @@ pub(crate) fn lines(output: &[u8]) -> Vec<String> {
         .collect()
 }
 
+/// A count git printed alone on its line, as `rev-list --count` does.
+pub(crate) fn count_in(output: &[u8]) -> Option<usize> {
+    std::str::from_utf8(output).ok()?.trim().parse().ok()
+}
+
 pub(crate) fn same_place(a: &Path, b: &Path) -> bool {
     a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
@@ -110,7 +131,15 @@ pub(crate) async fn run(
 ) -> io::Result<ProgramOutput> {
     let (arguments, removed) = git_arguments_and_removals(arguments);
     let removed: Vec<&str> = removed.iter().map(String::as_str).collect();
-    run_to_end(&git_launch(git, directory, &arguments, &removed)).await
+    let environment = forced_configuration_environment();
+    run_to_end(&git_launch(
+        git,
+        directory,
+        &arguments,
+        &environment,
+        &removed,
+    ))
+    .await
 }
 
 /// `None` where `stop` came first, the group hung up on then killed.
@@ -122,7 +151,9 @@ pub(crate) async fn run_unless_stopped(
 ) -> io::Result<Option<ProgramOutput>> {
     let (arguments, removed) = git_arguments_and_removals(arguments);
     let removed: Vec<&str> = removed.iter().map(String::as_str).collect();
-    let program = CapturedProgram::start(&git_launch(git, directory, &arguments, &removed))?;
+    let environment = forced_configuration_environment();
+    let launch = git_launch(git, directory, &arguments, &environment, &removed);
+    let program = CapturedProgram::start(&launch)?;
     let exit = wait_for_exit(program.pid);
     tokio::pin!(exit);
     tokio::select! {
@@ -150,10 +181,25 @@ fn git_arguments_and_removals(arguments: &[&str]) -> (Vec<String>, Vec<String>) 
     (arguments, removed)
 }
 
+/// As `GIT_CONFIG_*`, which git reads above every config file, rather than
+/// `-c`, which a failure would quote in its arguments; see merged-branch.md.
+fn forced_configuration_environment() -> Vec<(String, String)> {
+    let mut environment = vec![(
+        "GIT_CONFIG_COUNT".to_owned(),
+        FORCED_CONFIGURATION.len().to_string(),
+    )];
+    for (index, (key, value)) in FORCED_CONFIGURATION.into_iter().enumerate() {
+        environment.push((format!("GIT_CONFIG_KEY_{index}"), key.to_owned()));
+        environment.push((format!("GIT_CONFIG_VALUE_{index}"), value.to_owned()));
+    }
+    environment
+}
+
 fn git_launch<'a>(
     git: &'a Path,
     directory: &'a Path,
     arguments: &'a [String],
+    environment: &'a [(String, String)],
     removed: &'a [&'a str],
 ) -> Launch<'a> {
     Launch {
@@ -161,7 +207,7 @@ fn git_launch<'a>(
         argument_zero: OsStr::new("git").to_owned(),
         arguments,
         directory,
-        environment: &[],
+        environment,
         removed,
     }
 }

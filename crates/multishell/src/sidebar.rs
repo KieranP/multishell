@@ -10,9 +10,9 @@ mod worktree_row;
 use std::collections::{BTreeSet, HashMap};
 
 use gpui::{
-    AnyElement, Context, DragMoveEvent, EventEmitter, FontWeight, Hsla, IntoElement, MouseButton,
-    MouseDownEvent, PathPromptOptions, Pixels, Point, PromptLevel, Render, SharedString, Window,
-    div, prelude::*, px, svg,
+    AnyElement, Context, DragMoveEvent, EventEmitter, Font, FontWeight, Hsla, IntoElement,
+    MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point, PromptLevel, Render,
+    SharedString, TextRun, Window, div, font, prelude::*, px, svg,
 };
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
@@ -24,6 +24,7 @@ use uuid::Uuid;
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::context_menu::{ContextMenuColors, ContextMenuItem, context_menu};
+use crate::git_state::{self, row_badge_fit, shows_merged_badge};
 use crate::icons::Icon;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, HEADER_GLYPH_BUTTON_GAP,
@@ -33,6 +34,7 @@ use crate::metrics::{
 };
 use crate::projects;
 use crate::tabs::PaneRow;
+use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
@@ -41,7 +43,10 @@ use crate::worktrees::{
 };
 use project_drag::{DraggedProject, ProjectInsertion, drop_placement};
 use project_row::{project_row, project_row_look, toggle_area};
-use worktree_row::{StageProgress, WorktreeRowLook, pane_row, worktree_dot_for, worktree_row};
+use worktree_row::{
+    RowGitState, StageProgress, TextFace, TextWidth, WorktreeRowLook, badge_room, badges_width,
+    branch_name_form, name_room, pane_row, worktree_dot_for, worktree_row,
+};
 
 pub(crate) use sidebar_width::{INITIAL_SIDEBAR_WIDTH, dragged_sidebar_width, sidebar_width_range};
 
@@ -444,21 +449,40 @@ impl Sidebar {
         project: &Project,
         theme: &Theme,
         metrics: Metrics,
+        width_of: TextWidth,
         cx: &Context<Sidebar>,
     ) -> Vec<AnyElement> {
+        let row_width = self.width - 2.0 * SIDEBAR_LIST_SIDE_INSET;
+        let room = badge_room(row_width, metrics, width_of);
+        let name_width = |text: &str| width_of(text, TextFace::Monospaced, metrics.branch_name());
+        let name_form = |name: &str, badges: f32| {
+            branch_name_form(name, name_room(row_width, metrics, badges), &name_width)
+        };
         let active = self.active_worktrees();
         let selected = workspace.selected_worktree_id.as_ref();
         let showing_creation = shown_creation(cx).map(|it| it.to_path_buf());
         let mut rows = Vec::new();
-        for worktree in worktrees::shown_worktrees(workspace, project.id(), &active) {
+        let trunk = git_state::trunk_of(project.id(), cx);
+        for worktree in worktrees::shown_worktrees(workspace, project.id(), &active, trunk) {
             let id = worktree.id().clone();
             let tabs = self.worktree_tabs.get(&id).copied().unwrap_or_default();
             let is_selected = showing_creation.is_none() && selected == Some(&id);
+            let status = git_state::status_of(&id, cx);
+            let git = RowGitState {
+                is_locked: worktree.is_locked,
+                shows_merged: shows_merged_badge(git_state::merge_state_of(worktree, cx), status),
+                status: status.cloned(),
+            };
+            let badges = |fit| badges_width(&git, tabs.count, fit, metrics, width_of);
+            let fit = row_badge_fit(room, badges);
+            let name = name_form(&worktrees::display_name(workspace, worktree), badges(fit));
             let look = WorktreeRowLook {
-                name: worktrees::display_name(workspace, worktree),
+                name,
                 dot: worktree_dot_for(tabs.state, stage_progress(worktrees::stage_of(&id, cx))),
                 tab_count: tabs.count,
                 is_selected,
+                git,
+                fit,
             };
             let (select, menu_id) = (id.clone(), id.clone());
             rows.push(
@@ -493,10 +517,12 @@ impl Sidebar {
         }
         for (folder, stage) in pending_creations(project.id(), cx) {
             let look = WorktreeRowLook {
-                name: stage.branch.clone(),
+                name: name_form(&stage.branch, 0.0),
                 dot: worktree_dot_for(None, stage_progress(Some(&stage))),
                 tab_count: 0,
                 is_selected: showing_creation.as_ref() == Some(&folder),
+                git: RowGitState::default(),
+                fit: row_badge_fit(room, |_| 0.0),
             };
             rows.push(
                 worktree_row(
@@ -530,9 +556,31 @@ fn insertion_line(placement: ProjectPlacement, color: Hsla) -> impl IntoElement 
 }
 
 impl Render for Sidebar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let appearance = cx.global::<Appearance>();
         let (theme, metrics) = (appearance.theme, appearance.metrics);
+        let text_system = window.text_system().clone();
+        let ui_font_family = appearance.ui_font_family.clone();
+        let width_of = move |text: &str, face: TextFace, size: f32| {
+            let font = match face {
+                TextFace::Interface(weight) => Font {
+                    weight,
+                    ..font(ui_font_family.clone())
+                },
+                TextFace::Monospaced => font(MONOSPACED_FAMILY),
+            };
+            let run = TextRun {
+                len: text.len(),
+                font,
+                color: Hsla::default(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let line =
+                text_system.shape_line(SharedString::from(text.to_owned()), px(size), &[run], None);
+            f32::from(line.width)
+        };
         let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
         let is_dragging = cx.has_active_drag();
         let cx: &Context<Self> = cx;
@@ -548,7 +596,8 @@ impl Render for Sidebar {
                     .into_any_element(),
             );
             if project.is_expanded {
-                blocks.extend(self.worktree_rows(workspace, project, theme, metrics, cx));
+                blocks
+                    .extend(self.worktree_rows(workspace, project, theme, metrics, &width_of, cx));
             }
         }
         let empty_message = listed.is_empty().then(|| {

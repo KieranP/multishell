@@ -269,3 +269,83 @@ Newest at the bottom. Each entry says what landed and how it was checked.
   opensTerminalOnSelect asks; macOS's unattended window is never drawn until
   shot, so it opened none.
 
+- Step 7, git state. Each host's daemon now reads what the badges need:
+  `git status` with the line counts (tracked numstat against `HEAD` or the
+  empty tree, untracked files counted by reading them, within Swift's caps
+  and memo), ahead and behind, ↑ past the default branch for a branch with
+  no upstream, the default branch and each branch's last commit from one ref
+  scan, and merged-branch verdicts (reflog, patch ids, gone upstream, in
+  Swift's order). It watches each worktree and common `.git` with `notify`
+  (FSEvents, inotify), folds and routes changes as Swift did, skips changes
+  git ignores, paces reads by their cost, reads only wanted rows and only
+  while a window is in front, and keeps a sixty-second round (five seconds on
+  a shared volume). git runs with Swift's forced config. The app sends the
+  watch an order whenever the workspace or the front window changes and
+  takes its events: row statuses, branches, merges, a project folder going
+  and coming back (replacing the launch-only check), and a worktree list to
+  refresh after a checkout or an outside `git worktree add`. Worktree rows
+  draw the lock, the merged glyph and `+N −M ~K ↑a ↓b`, dropping the tab
+  count, then the file count, then the arrows when crowded. The removal
+  prompt adds the merge note and leads with Remove with Branch for a proven
+  merge. `worktrees show` reads git first and adds `status` (with
+  `summary`), `isStatusFresh`, `merge`, `mergedInto` and `lastCommit`.
+- Fixed test first: the trunk row and the removal prompt's trunk check read
+  the default branch setting as typed, so `origin/develop` never matched the
+  `develop` worktree; both now take the branch git's scan resolved, as Swift
+  did. Each project's merge reads had a width of eight of their own; one
+  width is now shared across the watch, as merged-branch.md says.
+- Step 7's review fixed, test first: a project missing when first watched
+  never had its git directory found when it came back, so its worktrees,
+  commits and checkouts went unseen; with no git on the daemon's `PATH` a due
+  branch scan woke the watch at once forever; a folder that could not be
+  watched was recorded as watched and never tried again; a fetch run in a
+  linked worktree, finding nothing, re-read every row of the project; a read
+  begun before a worktree was forgotten could still count once a later read
+  had failed. The prompt's button order became a tested plain function.
+- Then, test first: a cramped worktree name now gives up its prefix before
+  its leaf, as Swift's BranchNameText did: whole, then `…/leaf`, then the
+  leaf cut in its middle; the row keeps `abc…` of it in the monospaced face
+  before a badge drops, where it measured three of the UI face's `m`. Reads
+  are throttled as Swift's were, each width shared across the watch: four
+  branch scans and eight status reads at once (a read's cost timed from its
+  slot), and MergeReadLog's budget: a round re-asks moved verdicts until
+  their last costs reach 2 s across its projects, always one a project,
+  never-read branches first, and a tick with re-asks left over starts
+  another round.
+- Checked under a scratch home on macOS (.build/screenshots/step7/, the
+  capture fixture through `fixture7.sh` and `shoot7.sh`): `worktrees show`
+  gave the Swift baseline's `+16 −10` for feature/search and `+1 −1` for
+  chore/types. Made outside the app while it ran, a lock, a new worktree, a
+  commit and a merge pushed to the fake origin each showed in the sidebar
+  within four seconds with no helper call: the lock glyph, the new row, ↑1
+  on chore/types and the merged glyph on feat/landed (`merge: merged`,
+  `mergedInto: origin/main`). Moving the site project away dimmed it
+  (`isMissing: true`); moving it back cleared it. Against the Swift sidebar
+  shot the badge sits where Swift's does in the same colours; the
+  differences are the PR and CI glyphs (step 14) and the agent states
+  (step 10). Two long branches show the cramped name's forms: `…/` and the
+  leaf, and a leaf cut in its middle. The same scripts under Xvfb in the
+  container (`linux-shoot.sh`) gave the same counts, verdicts and presence,
+  and the same sidebar in DejaVu Sans, whose wider badges leave
+  feature/search as `…/search`; there the shown window opens a shell
+  on each selected worktree, as at step 6.
+- Tests ported from Swift: StatusEntry, WorktreeStatusParser, the numstat
+  rules, UntrackedLineCounter, WorktreeGit+Status (+Changes, +Unpushed),
+  BranchRef, DefaultBranch, the branch scan, the reflog, cherry and merged
+  parsers, WorktreeGit+Merges and its ambiguous names, ReadWidth,
+  StatusReadLog, StatusReadPace, FileChangeTargets, IgnoreVerdicts and
+  ignored paths, the worktree records (reftable included, skipped where git
+  predates it, as the container's 2.39 does), ReadsWriteNothing for the
+  status read, GitStatusBadge, GitStatusBadgeFit, WorktreeStatus+Badge and
+  WorktreeMergeState. The AppModel status, branch scan, directory watch and
+  polling suites became nine tests of the daemon's watch over the
+  in-process protocol, and the app's wanted-row rule tests, MergeReadLog,
+  and BranchNameText's three forms. Not ported: the Overtaken, RemovedProject,
+  WhileBeingWritten and refresh-race tests, whose races the watch's single
+  loop and read tickets replace; FileChangesTests (the Files panel, step
+  11), RevealedRows and VisibleRows (no filter or board); Fetch,
+  PublishedUpstreams, FallbackUpstreams and UnfinishedUpdate (step 14);
+  ProgramStatus and CI words (steps 10 and 14); RealWatcherProbe, whose
+  FSEvents check the watch tests make through `notify`.
+- `make test`: 1528 tests on macOS, 1533 on Linux; `make lint` clean on
+  both.

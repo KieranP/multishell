@@ -13,7 +13,7 @@ base64 = "0.23"
 libc = "0.2.191"
 # Main at this rev builds Ghostty's vt-1.0.2 (573c4a21) from source with Zig 0.17.
 libghostty-vt = { git = "https://github.com/uzaaft/libghostty-rs", rev = "89a9fb1ff115026ec3c0c52953f9fe8ba520b96c" }
-rustix = { version = "1.1", features = ["process", "pty", "termios"] }
+rustix = { version = "1.1", features = ["fs", "process", "pty", "termios"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"

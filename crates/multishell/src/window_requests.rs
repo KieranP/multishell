@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use crate::app::log_error;
 use crate::appearance::Appearance;
+use crate::git_state;
 use crate::projects;
 use crate::screenshot::{when_capturable, window_png};
 use crate::tabs::PanePlace;
@@ -75,7 +76,7 @@ fn answer(asked: WindowRequest, client: Client, cx: &mut App) {
         ControlRequest::RemoveWorktree { order } => {
             return remove_worktree(order, ask, client, cx);
         }
-        ControlRequest::DescribeWorktree { id } => describe_worktree(&id, cx),
+        ControlRequest::DescribeWorktree { id } => return describe_worktree(id, ask, client, cx),
         ControlRequest::RenameWorktree { id, name } => rename_worktree(&id, name.as_deref(), cx),
         ControlRequest::SelectWorktree { id } => select_worktree(&id, cx),
         ControlRequest::SetWorktreeHidden { id, hidden } => set_worktree_hidden(&id, hidden, cx),
@@ -510,7 +511,28 @@ fn removal_refusal(failure: RemovalFailure, id: String) -> ControlRefusal {
     }
 }
 
-fn describe_worktree(id: &str, cx: &App) -> ControlReply {
+/// Git is read first, past the pace and in the background too, unless the
+/// worktree is mid-stage.
+fn describe_worktree(id: String, ask: WindowAsk, client: Client, cx: &mut App) {
+    let known = known_worktree(&id, cx);
+    let is_busy = known
+        .as_ref()
+        .is_ok_and(|folder| worktrees::stage_of(folder, cx).is_some());
+    cx.spawn(async move |cx| {
+        let reply = match known {
+            Err(refusal) => ControlReply::refused(refusal),
+            Ok(folder) => {
+                let is_status_fresh =
+                    !is_busy && git_state::read_status_now(folder, client.clone(), cx).await;
+                cx.update(|cx| description(&id, is_status_fresh, cx))
+            }
+        };
+        client.answer_window_request(ask, reply);
+    })
+    .detach();
+}
+
+fn description(id: &str, is_status_fresh: bool, cx: &App) -> ControlReply {
     let Some(workspace) = saved_workspace(cx) else {
         return ControlReply::refused(ControlRefusal::NoWorktree { id: id.to_owned() });
     };
@@ -521,10 +543,17 @@ fn describe_worktree(id: &str, cx: &App) -> ControlReply {
     let stage = worktrees::stage_of(folder, cx);
     let tabs = worktree_tabs(cx).get(folder).copied().unwrap_or_default();
     let entry = worktrees::worktree_entry(workspace, worktree, tabs, stage.is_some());
+    let git = worktrees::GitDescription {
+        status: git_state::status_of(folder, cx),
+        is_status_fresh,
+        merge: git_state::merge_state_of(worktree, cx),
+        last_commit: git_state::last_commit_of(worktree, cx),
+    };
     json_reply(&worktrees::worktree_description(
         entry,
         workspace.port_of(folder),
         stage,
+        &git,
     ))
 }
 
