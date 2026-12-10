@@ -1,12 +1,12 @@
 (version 1)
-; Writes only to the build tree, SwiftPM's caches and the temporary directories, so
+; Writes only to the build tree, Cargo's caches and the temporary directories, so
 ; a test reaching the account's own files fails; see Docs/develop/tests/conventions.md.
 (allow default)
 (deny file-write*)
 (allow file-write*
+  (subpath (string-append (param "REPO") "/target"))
   (subpath (string-append (param "REPO") "/.build"))
-  (subpath (string-append (param "HOME") "/Library/Caches/org.swift.swiftpm"))
-  (subpath (string-append (param "HOME") "/Library/org.swift.swiftpm"))
+  (subpath (string-append (param "HOME") "/.cargo"))
   (subpath "/private/tmp")
   (subpath "/private/var/folders")
   (literal "/dev/null")

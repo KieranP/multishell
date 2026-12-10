@@ -6,3 +6,4 @@
 .worktrees/
 /build/
 xcuserdata/
+/target/

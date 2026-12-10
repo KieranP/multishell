@@ -1,0 +1,85 @@
+# How the Rust app is put together
+
+State belongs to the thing it describes. Each tab, pane, panel and window part
+is a GPUI entity holding its own state, a few shared models hold what many read,
+and no object holds everything. Docs/design says what each part does; this file
+says where it lives.
+
+## Shared models
+
+App-wide entities, created at launch and reached through one GPUI global
+(`AppState`) that holds their handles:
+
+- **`Store`**: the persisted workspace (projects, worktrees, tabs, groups,
+  settings), and nothing else. It is the only writer, so every change goes
+  through its methods. It saves after a quiet spell, in order, off the main
+  thread, as design/state-and-store.md says. It emits `StoreEvent`s that name
+  what changed, so a subscriber redraws only for its own part.
+- **`Repositories`**: what git says about each project and worktree. That covers
+  status, line counts, merge verdicts, default-branch scans, last commits,
+  missing projects, the directory watcher and the paced reads
+  (design/worktrees/, design/merged-branch.md). It reads through the `git`
+  module and writes the store only for what the store persists.
+- **`Sessions`**: every terminal session's runtime life. That covers which are
+  live, the state dots, reported agents and workers, titles, notifications and
+  the reconcile against the store (design/terminals/sessions.md,
+  design/agents/). It owns the control socket, and turns each line into a report
+  applied here or a request routed to the entity that answers it.
+- **`Services`**: pull requests and CI per project (design/services/).
+- **`Environment`**: the captured login shell environment, the git and tool
+  lookups, and agent, shell and editor detection.
+- **`Themes`**: the theme catalogue and the active theme, with their reload.
+
+## Views
+
+- **`Workspace`** is the main window's root. It holds the sidebar, the worktree
+  in view, the panel, and a modal layer for the quick switcher and dialogs, as
+  Zed's workspace holds its modals.
+- **`Sidebar`**: projects, worktrees, pane rows, the filter. Filter text,
+  collapsed sections and drags live here, since nothing else reads them.
+- **`WorktreeView`**, one per worktree shown: its `PaneGroup` tree of tabs,
+  groups and splits (design/tabs-and-groups/), and whatever covers the detail.
+- **Tabs** are entities by kind: `TerminalTab` (its panes and their find bars),
+  `FileTab` (reading, scroll, find, change steps, review composer),
+  `AllChangesTab` (reading, collapsed files, opened folds, top file), and
+  `RenderedTab`. A tab's state is a field of its entity and drops with the tab,
+  with no clean-up to forget.
+- **`Panel`**, one per worktree: the Files, Changes, Search, Review, PR and CI
+  pages, each an entity holding its page's reads.
+- **`QuickSwitcher`**, **`AgentsDashboard`**, **`DebugTools`** and each dialog
+  are views in the modal layer or the detail cover.
+- **`SettingsWindow`** is the second window's root, with its location and
+  search.
+
+## Rules
+
+- **Decisions are plain functions over plain values**, in the feature's module,
+  tested without a window: what a row shows, which tab a close selects, what a
+  drop does. A view calls them and renders the answer.
+- **An entity owns its state, and others ask through its methods**, never by
+  reaching into its fields. Cross-entity reactions go through `cx.subscribe` and
+  `cx.observe`, not callbacks stored on a model.
+- **Live things follow the store.** A store change emits an event. `Sessions`
+  and the views reconcile live surfaces and entities to the store, with one path
+  for open, close, removal, exit and relaunch.
+- **Async work runs on tokio** through the bridge in `async_bridge`, and comes
+  back to an entity through `cx.spawn` / `WeakEntity::update`. A coalesced or
+  paced read is a `Task` held in the entity's field. Replacing that field drops
+  the task.
+- **Keyboard commands are GPUI actions**, with key bindings built from the
+  defaults and the user's overrides (design/shortcuts.md). Menus are built from
+  the same actions.
+- **The desktop goes through `platform`**: notifications, the dock or taskbar
+  badge, opening URLs and files, the Trash, secure input. A `Platform` trait
+  exists so tests use a fake that opens nothing.
+- **Tests** use `gpui::TestAppContext` for an entity's behaviour, and plain
+  `#[test]`s for decisions. A test of the store, git or sessions runs against a
+  scratch directory and a real git.
+
+## Modules
+
+`crates/multishell/src/`: `app` (startup, `AppState`, menus, actions), `store`,
+`git`, `process`, `sessions`, `terminal`, `agents`, `services`, `workspace`,
+`sidebar`, `tabs`, `files` (file, All changes and rendered tabs), `panel`,
+`review`, `quick_switcher`, `board`, `settings`, `dialogs`, `theme`, `debug`,
+`platform`, `words`, `async_bridge`. A module grows submodules by concern.
