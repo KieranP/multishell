@@ -1,0 +1,297 @@
+//! Every chrome size, derived from the UI font size so one setting scales the
+//! sidebar, tabs and header together and rows never clip their text.
+
+use crate::tabs::TabStripWidths;
+
+/// Settings > Appearance's UI font size where the user has set none.
+pub(crate) const DEFAULT_UI_FONT_SIZE: f32 = 13.0;
+
+/// The sidebar and detail headers, the one size that does not scale with the
+/// font. Not smaller: a hidden title bar still keeps a 40 pt band.
+pub(crate) const HEADER_HEIGHT: f32 = 40.0;
+/// Every column's foot, so switching pages never moves the panel's bottom edge.
+pub(crate) const PANEL_FOOTER_HEIGHT: f32 = 30.0;
+pub(crate) const HAIRLINE_THICKNESS: f32 = 0.5;
+/// The square a header's glyph button takes around its glyph, which caps the
+/// lit square a strip button draws.
+const HEADER_GLYPH_BUTTON_SIDE: f32 = 28.0;
+/// Round the square a chrome glyph button lights under the pointer.
+pub(crate) const GLYPH_BUTTON_CORNER_RADIUS: f32 = 6.0;
+
+/// The Projects header, and the quick switcher's section titles.
+pub(crate) const SECTION_HEADER_HEIGHT: f32 = 22.0;
+/// The list's gap to the sidebar's edges, which every row's selection keeps.
+pub(crate) const SIDEBAR_LIST_SIDE_INSET: f32 = 8.0;
+/// One inset for every sidebar row's sides, so trailing badges line up.
+pub(crate) const SIDEBAR_ROW_SIDE_INSET: f32 = 8.0;
+/// Above the sidebar's first row, so the gap holds with or without the filter.
+pub(crate) const SIDEBAR_LIST_TOP_GAP: f32 = 10.0;
+
+pub(crate) const TAB_SIDE_INSET: f32 = 10.0;
+pub(crate) const TAB_ITEM_GAP: f32 = 7.0;
+pub(crate) const MENU_CHEVRON_GAP: f32 = 2.0;
+/// The least a strip button's lit square stands in, clear of the strip's hairlines.
+const STRIP_BUTTON_HOVER_MINIMUM_INSET: f32 = 2.0;
+
+/// Between a detail placeholder's caption and the buttons under it.
+pub(crate) const PLACEHOLDER_FOOTER_GAP: f32 = 22.0;
+
+/// The chrome's sizes at one UI font size.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Metrics {
+    body_size: f32,
+}
+
+impl Metrics {
+    pub(crate) fn new(ui_font_size: f32) -> Metrics {
+        Metrics {
+            body_size: ui_font_size,
+        }
+    }
+
+    pub(crate) fn body_size(self) -> f32 {
+        self.body_size
+    }
+
+    pub(crate) fn secondary(self) -> f32 {
+        self.body_size - 1.0
+    }
+
+    pub(crate) fn caption(self) -> f32 {
+        self.body_size - 2.0
+    }
+
+    /// The close button's X.
+    pub(crate) fn small(self) -> f32 {
+        self.body_size - 4.0
+    }
+
+    pub(crate) fn glyph(self) -> f32 {
+        self.body_size - 2.0
+    }
+
+    /// Every tab's glyph, and a pane's on its sidebar row.
+    pub(crate) fn pane_glyph_size(self) -> f32 {
+        self.glyph() + 2.0
+    }
+
+    pub(crate) fn tab_height(self) -> f32 {
+        (self.body_size * 2.6).round()
+    }
+
+    /// What a tab is drawn at when the strip has room for it.
+    pub(crate) fn tab_max_width(self) -> f32 {
+        (self.body_size * 14.6).round()
+    }
+
+    /// The square a tab's close button takes around its glyph.
+    pub(crate) fn tab_close_button_side(self) -> f32 {
+        (self.body_size * 1.55).round()
+    }
+
+    /// What every tab draws besides its title: side insets, the mark, the close
+    /// button's room and a gap either side of the title and its spacer.
+    fn tab_fixed_parts_width(self) -> f32 {
+        TAB_SIDE_INSET * 2.0
+            + self.pane_glyph_size()
+            + TAB_ITEM_GAP * 3.0
+            + self.tab_close_button_side()
+    }
+
+    /// The least a tab is ever drawn at: below this the mark, title and close
+    /// button have nowhere to go. See tabs-and-groups/tab-strip.md.
+    pub(crate) fn tab_min_width(self) -> f32 {
+        (self.body_size * 7.8)
+            .round()
+            .max(self.tab_fixed_parts_width() + self.body_size * 2.0)
+    }
+
+    /// A split button at the end of a strip, which never scrolls away.
+    pub(crate) fn split_button_width(self) -> f32 {
+        (self.body_size * 2.6).round()
+    }
+
+    /// The chevron after the New Tab plus, small enough to read as a mark on
+    /// the plus rather than a second glyph.
+    pub(crate) fn menu_chevron_size(self) -> f32 {
+        (self.glyph() * 0.6).round()
+    }
+
+    /// A split's width plus the gap and the chevron, so the plus and chevron
+    /// sit as far from the lit square's sides as a split's glyph.
+    pub(crate) fn new_tab_button_width(self) -> f32 {
+        self.split_button_width() + MENU_CHEVRON_GAP + self.menu_chevron_size()
+    }
+
+    /// A split glyph's inset, which the New Tab plus shares.
+    pub(crate) fn strip_glyph_inset(self) -> f32 {
+        (self.split_button_width() - self.glyph()) / 2.0
+    }
+
+    /// Inside a strip button, so its lit square is a header glyph's size where
+    /// it fits.
+    pub(crate) fn strip_button_hover_inset(self) -> f32 {
+        STRIP_BUTTON_HOVER_MINIMUM_INSET.max((self.tab_height() - HEADER_GLYPH_BUTTON_SIDE) / 2.0)
+    }
+
+    /// The New Tab button and the two splits.
+    fn strip_buttons_width(self) -> f32 {
+        self.new_tab_button_width() + self.split_button_width() * 2.0
+    }
+
+    /// The arrow at either end of a strip with more tabs that way.
+    pub(crate) fn tab_arrow_width(self) -> f32 {
+        (self.body_size * 1.7).round()
+    }
+
+    /// What the strip's fitting rules are worked from.
+    pub(crate) fn tab_strip_widths(self) -> TabStripWidths {
+        TabStripWidths {
+            buttons: self.strip_buttons_width(),
+            new_tab_button: self.new_tab_button_width(),
+            arrow: self.tab_arrow_width(),
+            minimum_tab: self.tab_min_width(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Settings > Appearance's slider, 10 to 18 pt.
+    fn every_ui_font_size() -> impl Iterator<Item = Metrics> {
+        (10..=18).map(|size| Metrics::new(size as f32))
+    }
+
+    #[test]
+    fn every_size_grows_with_the_base() {
+        let small = Metrics::new(11.0);
+        let large = Metrics::new(16.0);
+        for size in [
+            Metrics::body_size,
+            Metrics::secondary,
+            Metrics::caption,
+            Metrics::glyph,
+            Metrics::tab_height,
+            Metrics::tab_close_button_side,
+        ] {
+            assert!(size(small) < size(large));
+        }
+    }
+
+    #[test]
+    fn the_default_font_draws_the_swift_apps_strip() {
+        let metrics = Metrics::new(DEFAULT_UI_FONT_SIZE);
+        assert_eq!(metrics.tab_height(), 34.0);
+        assert_eq!(metrics.tab_max_width(), 190.0);
+        assert_eq!(metrics.tab_min_width(), 101.0);
+        assert_eq!(metrics.tab_close_button_side(), 20.0);
+        assert_eq!(metrics.split_button_width(), 34.0);
+        assert_eq!(metrics.new_tab_button_width(), 43.0);
+        assert_eq!(metrics.tab_arrow_width(), 22.0);
+        assert_eq!(metrics.strip_button_hover_inset(), 3.0);
+    }
+
+    /// Written out rather than recomputed from `Metrics`: with the same
+    /// expression on both sides the test cannot see the widths change.
+    #[test]
+    fn the_splits_show_at_the_threshold_and_not_a_point_earlier() {
+        for (size, threshold) in [(10.0, 206.0), (13.0, 256.0), (18.0, 355.0)] {
+            let widths = Metrics::new(size).tab_strip_widths();
+            assert!(widths.shows_splits(threshold), "never at {size}");
+            assert!(
+                !widths.shows_splits(threshold - 1.0),
+                "a point early at {size}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_strips_tabs_have_what_its_buttons_leave() {
+        let widths = Metrics::new(13.0).tab_strip_widths();
+        assert_eq!(
+            widths.tabs_available(256.0),
+            145.0,
+            "the button and both splits come off"
+        );
+        assert_eq!(
+            widths.tabs_available(255.0),
+            212.0,
+            "only New Tab comes off below it"
+        );
+    }
+
+    #[test]
+    fn a_scrolling_strips_viewport_is_what_its_two_gutters_leave() {
+        let widths = Metrics::new(13.0).tab_strip_widths();
+        assert_eq!(widths.scrolling_viewport(145.0), 101.0);
+        assert_eq!(widths.scrolling_viewport(144.0), 144.0);
+    }
+
+    #[test]
+    fn a_tab_strips_measures_hold_what_they_draw_at_every_size() {
+        for metrics in every_ui_font_size() {
+            let size = metrics.body_size();
+            let furniture = TAB_SIDE_INSET * 2.0
+                + metrics.pane_glyph_size()
+                + TAB_ITEM_GAP * 3.0
+                + metrics.tab_close_button_side();
+            assert!(
+                metrics.tab_min_width() >= furniture + size * 2.0,
+                "no room for a title at {size}"
+            );
+            assert!(metrics.tab_min_width() < metrics.tab_max_width(), "{size}");
+            assert!(
+                metrics.split_button_width() >= metrics.glyph() * 2.0,
+                "a split needs a target at {size}"
+            );
+            assert!(
+                metrics.new_tab_button_width()
+                    >= metrics.strip_glyph_inset()
+                        + metrics.glyph()
+                        + MENU_CHEVRON_GAP
+                        + metrics.menu_chevron_size(),
+                "the plus and its chevron overrun the button at {size}"
+            );
+            assert!(
+                metrics.menu_chevron_size() < metrics.glyph(),
+                "the chevron reads as a mark at {size}"
+            );
+            let widths = metrics.tab_strip_widths();
+            let shows_at = metrics.strip_buttons_width()
+                + 2.0 * metrics.tab_arrow_width()
+                + metrics.tab_min_width();
+            assert!(widths.shows_splits(shows_at), "never at {size}");
+            assert!(
+                !widths.shows_splits(shows_at - 1.0),
+                "a point early at {size}"
+            );
+            assert!(
+                widths.arrow_gutter(widths.tabs_available(shows_at)) > 0.0,
+                "the splits cost the strip its arrows at {size}"
+            );
+            assert!(
+                metrics.tab_arrow_width() >= size,
+                "the arrow's glyph does not fit at {size}"
+            );
+            assert!(
+                metrics.tab_min_width() > 2.0 * metrics.tab_arrow_width(),
+                "two gutters must leave room for a tab at {size}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_strip_buttons_lit_square_stays_clear_of_the_hairlines_at_every_size() {
+        for metrics in every_ui_font_size() {
+            let inset = metrics.strip_button_hover_inset();
+            assert!(inset >= STRIP_BUTTON_HOVER_MINIMUM_INSET);
+            assert!(
+                metrics.tab_height() - 2.0 * inset <= HEADER_GLYPH_BUTTON_SIDE,
+                "the lit square outgrows a header glyph's at {}",
+                metrics.body_size()
+            );
+        }
+    }
+}

@@ -1,0 +1,341 @@
+//! A one-line field's text and selection, and what each key does to them.
+//! Offsets are UTF-8 bytes; the input system's UTF-16 converts at its edge.
+
+use std::ops::Range;
+
+use unicode_segmentation::UnicodeSegmentation;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct EditedText {
+    text: String,
+    selection: Range<usize>,
+    /// Whether the caret is at the selection's start, as after Shift+Left.
+    is_reversed: bool,
+    /// Text an input method is still composing, drawn underlined.
+    marked: Option<Range<usize>>,
+}
+
+impl EditedText {
+    /// Opens with every character selected, as a field the app focuses does,
+    /// so typing replaces the name and an arrow keeps it.
+    pub(crate) fn new(initial: &str) -> EditedText {
+        EditedText {
+            text: initial.to_owned(),
+            selection: 0..initial.len(),
+            is_reversed: false,
+            marked: None,
+        }
+    }
+
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub(crate) fn selection(&self) -> Range<usize> {
+        self.selection.clone()
+    }
+
+    pub(crate) fn is_reversed(&self) -> bool {
+        self.is_reversed
+    }
+
+    pub(crate) fn marked(&self) -> Option<Range<usize>> {
+        self.marked.clone()
+    }
+
+    pub(crate) fn caret(&self) -> usize {
+        if self.is_reversed {
+            self.selection.start
+        } else {
+            self.selection.end
+        }
+    }
+
+    pub(crate) fn selected_text(&self) -> &str {
+        &self.text[self.selection.clone()]
+    }
+
+    /// Left collapses a selection to its start, else steps one character.
+    pub(crate) fn move_left(&mut self) {
+        let to = if self.selection.is_empty() {
+            self.previous_boundary(self.caret())
+        } else {
+            self.selection.start
+        };
+        self.place_caret(to);
+    }
+
+    pub(crate) fn move_right(&mut self) {
+        let to = if self.selection.is_empty() {
+            self.next_boundary(self.caret())
+        } else {
+            self.selection.end
+        };
+        self.place_caret(to);
+    }
+
+    pub(crate) fn select_left(&mut self) {
+        self.select_to(self.previous_boundary(self.caret()));
+    }
+
+    pub(crate) fn select_right(&mut self) {
+        self.select_to(self.next_boundary(self.caret()));
+    }
+
+    pub(crate) fn move_to_start(&mut self) {
+        self.place_caret(0);
+    }
+
+    pub(crate) fn move_to_end(&mut self) {
+        self.place_caret(self.text.len());
+    }
+
+    pub(crate) fn select_all(&mut self) {
+        self.selection = 0..self.text.len();
+        self.is_reversed = false;
+    }
+
+    /// Deletes the selection, else the character before the caret.
+    pub(crate) fn delete_backward(&mut self) {
+        if self.selection.is_empty() {
+            self.select_to(self.previous_boundary(self.caret()));
+        }
+        self.replace(None, "");
+    }
+
+    pub(crate) fn delete_forward(&mut self) {
+        if self.selection.is_empty() {
+            self.select_to(self.next_boundary(self.caret()));
+        }
+        self.replace(None, "");
+    }
+
+    /// Puts the caret at `offset`, held to the text and a character boundary.
+    pub(crate) fn place_caret(&mut self, offset: usize) {
+        let offset = self.boundary_at_or_before(offset);
+        self.selection = offset..offset;
+        self.is_reversed = false;
+    }
+
+    /// Moves the caret end of the selection, the other end staying put.
+    pub(crate) fn select_to(&mut self, offset: usize) {
+        let offset = self.boundary_at_or_before(offset);
+        if self.is_reversed {
+            self.selection.start = offset;
+        } else {
+            self.selection.end = offset;
+        }
+        if self.selection.end < self.selection.start {
+            self.is_reversed = !self.is_reversed;
+            self.selection = self.selection.end..self.selection.start;
+        }
+    }
+
+    /// Typed or pasted text over `range`, else over the composition, else the
+    /// selection. One line: a line break becomes a space.
+    pub(crate) fn replace(&mut self, range: Option<Range<usize>>, new_text: &str) {
+        let range = self.clamped(range.or(self.marked.clone()).unwrap_or(self.selection()));
+        let new_text = one_line(new_text);
+        self.text.replace_range(range.clone(), &new_text);
+        let caret = range.start + new_text.len();
+        self.selection = caret..caret;
+        self.is_reversed = false;
+        self.marked = None;
+    }
+
+    /// An input method's text still being composed, `selected` within it.
+    pub(crate) fn replace_and_mark(
+        &mut self,
+        range: Option<Range<usize>>,
+        new_text: &str,
+        selected: Option<Range<usize>>,
+    ) {
+        let range = self.clamped(range.or(self.marked.clone()).unwrap_or(self.selection()));
+        let new_text = one_line(new_text);
+        self.text.replace_range(range.clone(), &new_text);
+        let inserted = range.start..range.start + new_text.len();
+        self.marked = (!inserted.is_empty()).then(|| inserted.clone());
+        self.selection = match selected {
+            Some(within) => {
+                let start = (inserted.start + within.start).min(inserted.end);
+                let end = (inserted.start + within.end).min(inserted.end);
+                start..end
+            }
+            None => inserted.end..inserted.end,
+        };
+        self.is_reversed = false;
+    }
+
+    pub(crate) fn unmark(&mut self) {
+        self.marked = None;
+    }
+
+    pub(crate) fn set_selection(&mut self, range: Range<usize>) {
+        self.selection = self.clamped(range);
+        self.is_reversed = false;
+    }
+
+    pub(crate) fn offset_from_utf16(&self, offset: usize) -> usize {
+        let mut utf8 = 0;
+        let mut utf16 = 0;
+        for character in self.text.chars() {
+            if utf16 >= offset {
+                break;
+            }
+            utf16 += character.len_utf16();
+            utf8 += character.len_utf8();
+        }
+        utf8
+    }
+
+    pub(crate) fn offset_to_utf16(&self, offset: usize) -> usize {
+        self.text[..offset.min(self.text.len())]
+            .chars()
+            .map(char::len_utf16)
+            .sum()
+    }
+
+    pub(crate) fn range_from_utf16(&self, range: &Range<usize>) -> Range<usize> {
+        self.offset_from_utf16(range.start)..self.offset_from_utf16(range.end)
+    }
+
+    pub(crate) fn range_to_utf16(&self, range: &Range<usize>) -> Range<usize> {
+        self.offset_to_utf16(range.start)..self.offset_to_utf16(range.end)
+    }
+
+    fn clamped(&self, range: Range<usize>) -> Range<usize> {
+        let end = self.boundary_at_or_before(range.end);
+        self.boundary_at_or_before(range.start).min(end)..end
+    }
+
+    fn boundary_at_or_before(&self, offset: usize) -> usize {
+        let mut offset = offset.min(self.text.len());
+        while !self.text.is_char_boundary(offset) {
+            offset -= 1;
+        }
+        offset
+    }
+
+    fn previous_boundary(&self, offset: usize) -> usize {
+        self.text
+            .grapheme_indices(true)
+            .rev()
+            .find_map(|(index, _)| (index < offset).then_some(index))
+            .unwrap_or(0)
+    }
+
+    fn next_boundary(&self, offset: usize) -> usize {
+        self.text
+            .grapheme_indices(true)
+            .find_map(|(index, _)| (index > offset).then_some(index))
+            .unwrap_or(self.text.len())
+    }
+}
+
+fn one_line(text: &str) -> String {
+    text.replace(['\r', '\n'], " ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at_end(text: &str) -> EditedText {
+        let mut edited = EditedText::new(text);
+        edited.move_to_end();
+        edited
+    }
+
+    #[test]
+    fn a_field_opens_with_its_whole_name_selected_so_typing_replaces_it() {
+        let mut edited = EditedText::new("Shell");
+        assert_eq!(edited.selected_text(), "Shell");
+        edited.replace(None, "build");
+        assert_eq!(edited.text(), "build");
+        assert_eq!(edited.caret(), 5);
+    }
+
+    #[test]
+    fn an_arrow_collapses_the_selection_to_that_side() {
+        let mut edited = EditedText::new("Shell");
+        edited.move_left();
+        assert_eq!(edited.selection(), 0..0);
+        edited.select_all();
+        edited.move_right();
+        assert_eq!(edited.selection(), 5..5);
+    }
+
+    #[test]
+    fn backspace_deletes_a_whole_character_and_nothing_at_the_start() {
+        let mut edited = at_end("ab👍🏽");
+        edited.delete_backward();
+        assert_eq!(edited.text(), "ab");
+        edited.move_to_start();
+        edited.delete_backward();
+        assert_eq!(edited.text(), "ab");
+    }
+
+    #[test]
+    fn delete_removes_the_character_after_the_caret() {
+        let mut edited = EditedText::new("abc");
+        edited.move_to_start();
+        edited.delete_forward();
+        assert_eq!(edited.text(), "bc");
+        edited.move_to_end();
+        edited.delete_forward();
+        assert_eq!(edited.text(), "bc");
+    }
+
+    #[test]
+    fn shift_arrows_grow_the_selection_from_the_caret_and_can_cross_it() {
+        let mut edited = at_end("abcd");
+        edited.select_left();
+        edited.select_left();
+        assert_eq!(edited.selected_text(), "cd");
+        assert!(edited.is_reversed());
+        edited.place_caret(1);
+        edited.select_right();
+        assert_eq!(edited.selected_text(), "b");
+        edited.select_left();
+        edited.select_left();
+        assert_eq!(edited.selection(), 0..1);
+        assert!(edited.is_reversed());
+    }
+
+    #[test]
+    fn pasted_lines_become_one() {
+        let mut edited = at_end("a");
+        edited.replace(None, "b\nc\r\nd");
+        assert_eq!(edited.text(), "ab c  d");
+    }
+
+    #[test]
+    fn a_composition_replaces_itself_until_it_is_committed() {
+        let mut edited = at_end("a");
+        edited.replace_and_mark(None, "ka", Some(2..2));
+        assert_eq!(edited.marked(), Some(1..3));
+        edited.replace_and_mark(None, "か", None);
+        assert_eq!(edited.text(), "aか");
+        edited.replace(None, "家");
+        assert_eq!(edited.text(), "a家");
+        assert_eq!(edited.marked(), None);
+        assert_eq!(edited.caret(), "a家".len());
+    }
+
+    #[test]
+    fn input_system_offsets_convert_through_utf16() {
+        let edited = EditedText::new("a😀b");
+        assert_eq!(edited.offset_to_utf16(5), 3);
+        assert_eq!(edited.offset_from_utf16(3), 5);
+        assert_eq!(edited.range_from_utf16(&(1..3)), 1..5);
+    }
+
+    #[test]
+    fn an_offset_inside_a_character_or_past_the_end_is_held_to_one_before_it() {
+        let mut edited = EditedText::new("é!");
+        edited.place_caret(1);
+        assert_eq!(edited.caret(), 0);
+        edited.set_selection(1..99);
+        assert_eq!(edited.selection(), 0..3);
+    }
+}

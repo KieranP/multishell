@@ -21,3 +21,16 @@ Newest at the bottom. Each entry says what landed and how it was checked.
   Checked by running the binary for a few seconds on macOS, and under Xvfb with
   software Vulkan in the Linux container; both stayed up until stopped. Clippy
   clean. AGENTS.md rewritten for Rust; PORT.md says how to resume the port.
+
+## 2026-12-11
+
+- Commit 3, step 2 (tabs): the sidebar, header band, tab strip and placeholder
+  at Swift sizes in the default dark theme. Tabs open, close, select (click,
+  Ctrl+Tab, Cmd+1 to 9), rename in place and reorder by dragging, and the strip
+  fits and scrolls by Swift's TabStripLayout rules. The app saves a PNG of its
+  own window (`MULTISHELL_SCREENSHOT`, `Scripts/screenshots/rust.sh`) without
+  taking focus: Metal offscreen on macOS, X11 GetImage under Xvfb. Checked: 171
+  tests on macOS and 174 on Linux, clippy clean on both, both apps stayed up
+  until stopped, and 2560x1600 shots match the Swift baseline's sidebar,
+  header, strip and tab sizes. Linux draws in DejaVu Sans, the only font in
+  the container. Hover, rename and drag are unchecked on screen.

@@ -9,10 +9,14 @@ image=multishell-rust-linux:$tag
 if ! podman image exists "$image"; then
   podman build -t "$image" -f "$root/Scripts/linux/Containerfile" "$root/Scripts/linux"
 fi
+# The podman VM has 3.8 GB, and full debug info with more jobs gets the linker
+# killed for memory.
 exec podman run --rm --init \
   -v "$root:/src" \
   -v multishell-cargo-registry:/usr/local/cargo/registry \
   -e CARGO_TARGET_DIR="/src/target/linux${MULTISHELL_TARGET_SUFFIX:-}" \
   -e HISTFILE= \
+  -e CARGO_PROFILE_DEV_DEBUG=line-tables-only \
+  -e CARGO_BUILD_JOBS="${MULTISHELL_LINUX_JOBS:-2}" \
   -w /src \
   "$image" "$@"

@@ -1,0 +1,90 @@
+//! The chrome's glyphs, drawn where the Swift app drew SF Symbols, embedded
+//! and served to GPUI's SVG renderer, which tints each in its text colour.
+
+use std::borrow::Cow;
+
+use gpui::{AssetSource, SharedString};
+
+macro_rules! icons {
+    ($($variant:ident = $file:literal),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub(crate) enum Icon {
+            $($variant),+
+        }
+
+        impl Icon {
+            #[cfg(test)]
+            const ALL: &[Icon] = &[$(Icon::$variant),+];
+
+            pub(crate) fn path(self) -> &'static str {
+                match self {
+                    $(Icon::$variant => concat!("icons/", $file)),+
+                }
+            }
+        }
+
+        const FILES: &[(&str, &[u8])] = &[
+            $((concat!("icons/", $file), include_bytes!(concat!("../resources/icons/", $file)))),+
+        ];
+    };
+}
+
+icons! {
+    ArrowLeft = "arrow-left.svg",
+    ArrowRight = "arrow-right.svg",
+    Close = "close.svg",
+    MenuChevron = "menu-chevron.svg",
+    Plus = "plus.svg",
+    SplitDown = "split-down.svg",
+    SplitRight = "split-right.svg",
+    Terminal = "terminal.svg",
+}
+
+/// The terminal glyph is wider than tall, as Apple's `apple.terminal` is.
+pub(crate) const TERMINAL_ASPECT_RATIO: f32 = 1.25;
+/// The split glyphs' rectangle, a little wider than tall.
+pub(crate) const SPLIT_ASPECT_RATIO: f32 = 1.125;
+
+/// Every icon above, by the path its `Icon` names.
+pub(crate) struct Icons;
+
+impl AssetSource for Icons {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        Ok(FILES
+            .iter()
+            .find(|(name, _)| *name == path)
+            .map(|(_, bytes)| Cow::Borrowed(*bytes)))
+    }
+
+    fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
+        Ok(FILES
+            .iter()
+            .filter(|(name, _)| name.starts_with(path))
+            .map(|(name, _)| SharedString::from(*name))
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_icon_loads_as_an_svg_by_the_path_it_names() {
+        for icon in Icon::ALL {
+            let bytes = Icons.load(icon.path()).unwrap().unwrap();
+            let text = std::str::from_utf8(&bytes).unwrap();
+            assert!(text.starts_with("<svg"), "{icon:?}");
+        }
+    }
+
+    #[test]
+    fn a_path_no_icon_names_loads_nothing() {
+        assert!(Icons.load("icons/missing.svg").unwrap().is_none());
+    }
+
+    #[test]
+    fn the_icon_folder_lists_every_icon() {
+        assert_eq!(Icons.list("icons/").unwrap().len(), Icon::ALL.len());
+    }
+}
