@@ -1,5 +1,5 @@
-//! A name typed in place, on a tab and later a worktree's row: Return and a
-//! click elsewhere commit, Escape does not. GPUI has no text field of its own.
+//! A one-line text field, themed by its owner: Return commits, Escape
+//! cancels, and every edit is reported. GPUI has no text field of its own.
 
 mod edited_text;
 
@@ -18,7 +18,7 @@ use crate::app::Shortcut;
 use edited_text::EditedText;
 
 actions!(
-    name_field,
+    text_field,
     [
         Commit,
         Cancel,
@@ -37,7 +37,7 @@ actions!(
     ]
 );
 
-pub(crate) const KEY_CONTEXT: &str = "NameField";
+pub(crate) const KEY_CONTEXT: &str = "TextField";
 const CARET_WIDTH: f32 = 1.0;
 
 pub(crate) fn shortcuts() -> Vec<Shortcut> {
@@ -65,53 +65,51 @@ pub(crate) fn shortcuts() -> Vec<Shortcut> {
     shortcuts
 }
 
-/// What the field was left with, for its owner to store or drop.
+/// What happened to the field's text, for its owner to act on.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum NameFieldEvent {
+pub(crate) enum TextFieldEvent {
+    Changed(String),
     Commit(String),
     Cancel,
 }
 
 /// The colours a field takes from the area it is drawn in.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct NameFieldColors {
+pub(crate) struct TextFieldColors {
     pub(crate) text: Hsla,
-    pub(crate) prompt: Hsla,
+    pub(crate) placeholder: Hsla,
     pub(crate) selection: Hsla,
 }
 
-pub(crate) struct NameField {
+pub(crate) struct TextField {
     focus_handle: FocusHandle,
     edited: EditedText,
-    prompt: SharedString,
-    colors: NameFieldColors,
+    placeholder: SharedString,
+    colors: TextFieldColors,
+    commits_when_left: bool,
     is_selecting_with_pointer: bool,
     last_line: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
     _blur: Subscription,
 }
 
-impl EventEmitter<NameFieldEvent> for NameField {}
+impl EventEmitter<TextFieldEvent> for TextField {}
 
-impl NameField {
-    /// Takes the keyboard at once, its whole text selected.
+impl TextField {
+    /// An empty field; the builders below set what a use needs.
     pub(crate) fn new(
-        initial: &str,
-        prompt: SharedString,
-        colors: NameFieldColors,
+        colors: TextFieldColors,
         window: &mut Window,
-        cx: &mut Context<NameField>,
-    ) -> NameField {
+        cx: &mut Context<TextField>,
+    ) -> TextField {
         let focus_handle = cx.focus_handle();
-        window.focus(&focus_handle, cx);
-        let blur = cx.on_blur(&focus_handle, window, |field, _, cx| {
-            cx.emit(NameFieldEvent::Commit(field.edited.text().to_owned()));
-        });
-        NameField {
+        let blur = cx.on_blur(&focus_handle, window, |field, _, cx| field.leave(cx));
+        TextField {
             focus_handle,
-            edited: EditedText::new(initial),
-            prompt,
+            edited: EditedText::new(""),
+            placeholder: SharedString::default(),
             colors,
+            commits_when_left: false,
             is_selecting_with_pointer: false,
             last_line: None,
             last_bounds: None,
@@ -119,32 +117,60 @@ impl NameField {
         }
     }
 
-    fn edit(&mut self, change: impl FnOnce(&mut EditedText), cx: &mut Context<NameField>) {
+    /// Starts with `text`, all of it selected.
+    pub(crate) fn with_text(mut self, text: &str) -> TextField {
+        self.edited = EditedText::new(text);
+        self
+    }
+
+    pub(crate) fn with_placeholder(mut self, placeholder: SharedString) -> TextField {
+        self.placeholder = placeholder;
+        self
+    }
+
+    /// Commits when focus or a click goes elsewhere, as an edit made in place
+    /// does; a search field keeps its text and says nothing.
+    pub(crate) fn commits_when_left(mut self) -> TextField {
+        self.commits_when_left = true;
+        self
+    }
+
+    fn leave(&mut self, cx: &mut Context<TextField>) {
+        if self.commits_when_left {
+            cx.emit(TextFieldEvent::Commit(self.edited.text().to_owned()));
+        }
+    }
+
+    fn edit(&mut self, change: impl FnOnce(&mut EditedText), cx: &mut Context<TextField>) {
+        let before = self.edited.text().to_owned();
         change(&mut self.edited);
+        if self.edited.text() != before {
+            cx.emit(TextFieldEvent::Changed(self.edited.text().to_owned()));
+        }
         cx.notify();
     }
 
-    fn commit(&mut self, _: &Commit, _: &mut Window, cx: &mut Context<NameField>) {
-        cx.emit(NameFieldEvent::Commit(self.edited.text().to_owned()));
+    fn commit(&mut self, _: &Commit, _: &mut Window, cx: &mut Context<TextField>) {
+        cx.emit(TextFieldEvent::Commit(self.edited.text().to_owned()));
     }
 
-    fn cancel(&mut self, _: &Cancel, _: &mut Window, cx: &mut Context<NameField>) {
-        cx.emit(NameFieldEvent::Cancel);
+    fn cancel(&mut self, _: &Cancel, _: &mut Window, cx: &mut Context<TextField>) {
+        cx.emit(TextFieldEvent::Cancel);
     }
 
-    fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<NameField>) {
+    fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<TextField>) {
         let selected = self.edited.selected_text();
         if !selected.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(selected.to_owned()));
         }
     }
 
-    fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<NameField>) {
+    fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<TextField>) {
         self.copy(&Copy, window, cx);
         self.edit(|edited| edited.replace(None, ""), cx);
     }
 
-    fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<NameField>) {
+    fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<TextField>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
             self.edit(|edited| edited.replace(None, &text), cx);
         }
@@ -175,14 +201,14 @@ impl NameField {
     }
 }
 
-impl Focusable for NameField {
+impl Focusable for TextField {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
     }
 }
 
-impl Render for NameField {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<NameField>) -> impl IntoElement {
+impl Render for TextField {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<TextField>) -> impl IntoElement {
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
@@ -224,9 +250,7 @@ impl Render for NameField {
             .on_action(cx.listener(Self::paste))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::pointer_down))
             // A click on chrome that takes no focus would not blur the field.
-            .on_mouse_down_out(cx.listener(|field, _, _, cx| {
-                cx.emit(NameFieldEvent::Commit(field.edited.text().to_owned()));
-            }))
+            .on_mouse_down_out(cx.listener(|field, _, _, cx| field.leave(cx)))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|field, _, _, _| field.is_selecting_with_pointer = false),
@@ -240,7 +264,7 @@ impl Render for NameField {
     }
 }
 
-impl EntityInputHandler for NameField {
+impl EntityInputHandler for TextField {
     fn text_for_range(
         &mut self,
         range: Range<usize>,
@@ -347,7 +371,7 @@ impl EntityInputHandler for NameField {
 /// The field's line, caret and selection, painted from the text it holds,
 /// and the place the platform's input system is handed the keyboard.
 struct FieldText {
-    field: Entity<NameField>,
+    field: Entity<TextField>,
 }
 
 struct FieldPaint {
@@ -394,7 +418,7 @@ impl Element for FieldText {
         let edited = &field.edited;
         let style = window.text_style();
         let (shown, color) = if edited.text().is_empty() {
-            (field.prompt.clone(), field.colors.prompt)
+            (field.placeholder.clone(), field.colors.placeholder)
         } else {
             (
                 SharedString::from(edited.text().to_owned()),
@@ -503,7 +527,7 @@ impl Element for FieldText {
             window,
             cx,
         ) {
-            crate::app::log_error("drawing a name field", &error);
+            crate::app::log_error("drawing a text field", &error);
         }
         if focus_handle.is_focused(window)
             && let Some(caret) = paint.caret.take()

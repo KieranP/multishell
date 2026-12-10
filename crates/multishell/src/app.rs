@@ -7,7 +7,7 @@ use gpui::{
 };
 
 use crate::appearance::{Appearance, ui_font_family};
-use crate::components::name_field;
+use crate::components::text_field;
 use crate::icons::Icons;
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
 use crate::screenshot;
@@ -53,7 +53,7 @@ fn bind_keys(cx: &mut App) {
         Err(error) => log_error("binding Quit", &error),
     }
     bind_keys_in(tabs::KEY_CONTEXT, tabs::shortcuts(), cx);
-    bind_keys_in(name_field::KEY_CONTEXT, name_field::shortcuts(), cx);
+    bind_keys_in(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
 }
 
 /// Keys as GPUI spells them and the action they run.
@@ -120,7 +120,7 @@ mod tests {
 
     #[test]
     fn every_shortcut_parses_on_macos_and_linux() {
-        for (keys, _) in tabs::shortcuts().iter().chain(&name_field::shortcuts()) {
+        for (keys, _) in tabs::shortcuts().iter().chain(&text_field::shortcuts()) {
             for os in [OperatingSystem::Mac, OperatingSystem::Linux] {
                 assert!(
                     Keystroke::parse_with_os(keys, os).is_ok(),

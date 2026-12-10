@@ -43,7 +43,7 @@ These land in the app only as a step uses them.
 
 - Tabs: the New Tab menu and the tab context menu; Close Pane apart from
   Close Tab; tooltips and accessibility labels; persisting the sidebar width
-  and tabs; word-wise caret moves in the name field; checking the traffic
+  and tabs; word-wise caret moves in the text field; checking the traffic
   lights' inset on screen (the screenshot leaves them out).
 - Linux: install Inter (or the font the shots settle on) in the container, so
   shots compare closer to San Francisco than DejaVu does.
@@ -59,10 +59,13 @@ capture.sh does.
        rename and drag reorder, overflow arrows, the no-tab placeholder, and
        the app saving a PNG of its own window.
 3. [ ] **Terminals through the daemon.** `crates/multishell-daemon` with the
-       protocol and the in-process connection; the daemon runs the pty and a
-       libghostty-vt per session, the app attaches, draws and sends keys. A
-       tab runs the user's shell with shell integration, titles and state
-       dots.
+       protocol over an in-process duplex; the daemon runs the pty and a
+       libghostty-vt per session; the app attaches with a snapshot, draws,
+       types, resizes, scrolls back, selects and copies. A tab runs the
+       user's login shell.
+3b. [ ] **Shell integration and state.** The zsh, bash and fish integration,
+       OSC 7 directory, OSC 133 marks, titles from the shell, and the tab's
+       state dot.
 4. [ ] **Helper and socket.** The `multishell-cli` crate, the daemon serving
        the helper's socket with the same protocol, and the requests only a
        window answers forwarded to the app: `info`, `quit`, `window size`,

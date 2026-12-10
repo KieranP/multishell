@@ -9,7 +9,7 @@ use gpui::{
 use super::worktree_tabs::{Direction, Tab, TabHome, TabId, TabPosition, WorktreeTabs};
 use crate::app::Shortcut;
 use crate::appearance::Appearance;
-use crate::components::name_field::{NameField, NameFieldColors, NameFieldEvent};
+use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 
@@ -60,10 +60,10 @@ pub(crate) struct TabArea {
     pub(super) drag: Option<TabDrag>,
 }
 
-/// A tab's title swapped for a name field.
+/// A tab's title swapped for a text field.
 pub(super) struct Rename {
     pub(super) tab: TabId,
-    pub(super) field: Entity<NameField>,
+    pub(super) field: Entity<TextField>,
     _events: Subscription,
 }
 
@@ -144,14 +144,20 @@ impl TabArea {
         } else {
             InterfaceSection::TabBar
         };
-        let colors = NameFieldColors {
+        let colors = TextFieldColors {
             text: theme.interface_color(InterfaceColorKey::Text, section),
-            prompt: theme.interface_color(InterfaceColorKey::TextTertiary, section),
+            placeholder: theme.interface_color(InterfaceColorKey::TextTertiary, section),
             selection: theme.interface_color(InterfaceColorKey::SelectionBackground, section),
         };
         let title = shown_title(tab);
-        let field =
-            cx.new(|cx| NameField::new(&title, t!("tab-name-prompt").into(), colors, window, cx));
+        let field = cx.new(|cx| {
+            TextField::new(colors, window, cx)
+                .with_text(&title)
+                .with_placeholder(t!("tab-name-prompt").into())
+                .commits_when_left()
+        });
+        let focus_handle = field.focus_handle(cx);
+        window.focus(&focus_handle, cx);
         let events = cx.subscribe_in(&field, window, move |area, _, event, window, cx| {
             area.end_renaming(id, event, window, cx);
         });
@@ -168,15 +174,17 @@ impl TabArea {
     fn end_renaming(
         &mut self,
         id: TabId,
-        event: &NameFieldEvent,
+        event: &TextFieldEvent,
         window: &mut Window,
         cx: &mut Context<TabArea>,
     ) {
-        if self.rename.as_ref().map(|rename| rename.tab) != Some(id) {
+        if matches!(event, TextFieldEvent::Changed(_))
+            || self.rename.as_ref().map(|rename| rename.tab) != Some(id)
+        {
             return;
         }
         self.rename = None;
-        if let NameFieldEvent::Commit(name) = event {
+        if let TextFieldEvent::Commit(name) = event {
             self.tabs.set_custom_title(id, name);
         }
         window.focus(&self.focus_handle, cx);

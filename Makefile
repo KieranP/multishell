@@ -9,10 +9,13 @@ ifneq ($(SANDBOX_EXEC),)
 SANDBOX = $(SANDBOX_EXEC) -D REPO="$(CURDIR)" -D HOME="$(HOME)" -f Scripts/test-sandbox.sb
 endif
 
-.PHONY: build test lint format
+.PHONY: build run test lint format
 
 build:
 	cargo build --workspace
+
+run:
+	cargo run -p multishell --bin Multishell
 
 test:
 	cargo test --workspace --no-run
