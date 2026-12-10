@@ -55,8 +55,12 @@ where state lives.
 ## Where things are
 
 - `crates/multishell`: the GPUI app, one module per feature.
-- `crates/multishell-cli` (to come): the `multishell` helper, and the protocol
-  it shares with the app.
+- `crates/multishell-daemon` (from step 3): what runs on the machine a worktree
+  lives on, in-process locally and over ssh remotely; see
+  Docs/develop/rust-daemon.md. Remote hosts are new to the port, beyond what
+  the Swift app did.
+- `crates/multishell-cli` (from step 4): the `multishell` helper and
+  `multishell daemon`.
 - `crates/multishell-highlight`: tree-sitter highlighting.
 - `crates/multishell-process` and `crates/multishell-core`: building blocks from
   the first agents. Pull their pieces into the app as each slice needs them,

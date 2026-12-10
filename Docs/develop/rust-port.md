@@ -1,41 +1,40 @@
 # The Rust port
 
 The goal is a native, idiomatic Rust Multishell with the same window and the
-same features as the Swift app, running on macOS and Linux. It is written
-fresh. The Swift app says what the program does, never how to build it.
+same features as the Swift app, running on macOS and Linux. It is written fresh.
+The Swift app says what the program does, never how to build it.
 
 What binds is what a user sees and does, Swift-written state files loading
-unchanged, and the helper's socket protocol. The engineering choices recorded
-in `Docs/design/`, Docs/develop and the Swift code are open, and a choice is
-kept only where its reason still holds for users. Each design file is updated
-as its feature lands, to say what the Rust app does and why.
+unchanged, and the helper's socket protocol. The engineering choices recorded in
+`Docs/design/`, Docs/develop and the Swift code are open, and a choice is kept
+only where its reason still holds for users. Each design file is updated as its
+feature lands, to say what the Rust app does and why.
 
 The Swift code is gone from this branch. Read it in the checkout of `main` at
 `.worktrees/swift-reference`, or with `git show main:<path>`.
 
 ## Crates
 
-The program is organised by what it does, not by Swift's five libraries. There
-are three crates, each for a concrete reason:
+The program is organised by what it does, not by Swift's five libraries.
+Docs/develop/rust-daemon.md says how the app and the daemon divide.
 
-| Crate                         | Holds                                                                                                                                                                                                     |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crates/multishell`           | The app: a GPUI binary and a library of feature modules under `src/` (workspace, sidebar, terminal, tabs, files, git, services, agents, settings, theme, store, process, debug, words).                   |
-| `crates/multishell-cli`       | The `multishell` helper binary, and a library of what the helper and the app both speak: the control protocol, session reports, agent hook payloads, the socket, state paths and the process-table reads. |
-| `crates/multishell-highlight` | Tree-sitter highlighting and its grammars.                                                                                                                                                                |
+- `crates/multishell`: the GPUI app, a binary and a library of feature modules
+  (workspace, sidebar, tabs, terminal views, panel, settings, theme, store,
+  debug, words).
+- `crates/multishell-daemon`: what runs on the machine a worktree lives on:
+  ptys and sessions, git, files, agents and hooks, services, the helper's
+  socket, and the protocol. No GPUI. The app runs it in-process for this
+  machine.
+- `crates/multishell-cli`: the `multishell` binary, the helper's requests and
+  `multishell daemon` for a remote host.
+- `crates/multishell-highlight`: tree-sitter highlighting and its grammars.
 
-- **The helper is its own crate** because hooks run it on every agent event.
-  Linking GPUI would load the GUI frameworks into each of those runs. Zed's
-  `cli` crate is split off for the same reason, and the app depends on it for
-  the protocol.
+- **The daemon and the helper never link GPUI**: hooks run the helper on every
+  agent event, and a remote host may have no display.
 - **Highlighting is its own crate** because it compiles 35 C grammars. Kept
   apart, an edit to the app never rebuilds them.
-- **Everything else is a module of the app crate.** Modules are features, and a
-  feature holds its state, its decisions and its views. Decisions are plain
-  functions over plain data, tested without a window. Views read them and
-  forward the user's answer, so Docs/develop/layout.md's rule that views decide
-  nothing still holds. A module splits into a crate only when build time proves
-  it should.
+- **Everything else is a module.** A module splits into a crate only when
+  build time proves it should.
 
 ## Decisions
 
@@ -69,19 +68,53 @@ are three crates, each for a concrete reason:
   (libghostty-rs) pinned to a git rev at vt-1.0.2, with our own GPUI renderer,
   input mapping and pty. libghostty's embedding API is macOS-only. vt 1.0 has
   OSC 7501, per-terminal memory, OSC 133 marks, Kitty keys, find and paste
-  safety built in, so patches 0004 to 0007 go and Ghostty's VT behaviour
-  stays. `alacritty_terminal`, as Zed uses it, would need a fork for 7501 and
-  133. Cost: we own what Ghostty's app layer did, and every build needs Zig
-  0.17.
+  safety built in, so patches 0004 to 0007 go and Ghostty's VT behaviour stays.
+  `alacritty_terminal`, as Zed uses it, would need a fork for 7501 and 133.
+  Cost: we own what Ghostty's app layer did, and every build needs Zig 0.17.
 
-## Open questions
-
-- **The rendered page on Linux.** design/files/rendered-tabs.md picked WebKit so
-  a README's raw HTML draws as on GitHub. GPUI can host a `WKWebView` on macOS
-  (its `NativeView`), but has no child view on Linux. The options are an HTML
-  renderer drawn into GPUI on both platforms (Blitz), WebKit on macOS with
-  another renderer on Linux, or the native renderer the owner turned down. That
-  needs the owner's pick.
+- **State lives where it did on macOS**,
+  `~/Library/Application Support/Multishell`; Linux uses
+  `$XDG_DATA_HOME/multishell`, one folder for state, themes and socket. A debug
+  build's variant comes from `MULTISHELL_VARIANT` at compile time.
+- **Path ids are composed (NFC) on macOS**: Foundation wrote decomposed paths,
+  git prints composed ones and APFS treats both as one name. A name hashed from
+  a Swift-era path, such as a review file's, uses the decomposed spelling. Linux
+  leaves path bytes alone.
+- **Persisted JSON is written by our own encoder**, byte-identical to Swift's
+  `JSONEncoder` (key order, `" : "`, number spelling), so a committed
+  `.multishell.json` diffs cleanly and socket lines match. Swift's enum shape
+  (`{"case":{"_0":…}}`) stays the wire format.
+- **Shell scripts, themes and the OpenCode plugin are embedded** with
+  `include_str!`, not found on disk.
+- **Words**: a Swift key `group.name` is the Fluent id `group-name`; arguments
+  have names; no isolation marks. Tests read the `t!` calls from the source and
+  check the catalogue against them. Report length limits count graphemes.
+- **Our own controls, in the app's `components` module**, not gpui-kit's
+  `gpui-base`: it builds on `gpui-pre`, a renamed snapshot whose types do not
+  mix with crates.io `gpui`. Revisit if it moves to the `gpui` crate.
+- **Chrome sizes are Swift's UIMetrics** at UI font size 13, in `metrics.rs`.
+  The UI font is `.SystemUIFont` on macOS. On Linux GPUI maps that to IBM Plex
+  Sans, so the app picks the first installed of Inter, Adwaita Sans,
+  Cantarell, Noto Sans, Ubuntu and DejaVu Sans.
+- **A window opens a point taller than asked on macOS 27**, so the app resizes
+  it once after opening and a screenshot waits for that.
+- **Blitz draws rendered pages on both platforms**, Markdown through comrak with
+  our own tag filter. GPUI has no child view on Linux, so WebKit would mean two
+  renderers. A spike (2026-12-10, Blitz 0.3.0-beta.7) drew four READMEs
+  recognisably as GitHub does, built a long README's layout in 12 to 20 ms and
+  rastered a window in 3 to 5 ms; links, text order and find geometry all come
+  from public API. What it gets wrong is handled host-side: our own stylesheet
+  (GitHub's `display: block` tables break it), `align` floats, a pre-pass for
+  `<picture>` and `srcset`, alt text for failed images. Percentage cell widths
+  and several find ranges behind text need a Blitz patch. Cost: a beta with API
+  churn and about 300 crates.
+- **Highlighting offsets are UTF-8 bytes**, as GPUI's are. Ten of the 35
+  grammars are built from pinned archives in `build.rs`, so a cold build needs
+  the network; vendoring them is the way out if offline builds come to matter.
+- **Screenshots ship in every build**, as Swift's did: macOS turns on gpui's
+  `test-support` for `render_to_image` (offscreen Metal, so a hidden window
+  shoots; it adds proptest and three small crates), and Linux reads X11 back
+  with `GetImage`, as gpui has no Linux `render_to_image`.
 
 ## Conventions
 
@@ -96,8 +129,8 @@ are three crates, each for a concrete reason:
   `a_line_split_across_appends_comes_out_whole`. Every Swift test's behaviour is
   ported; one for an Apple-only API gets a Linux twin or a
   `#[cfg(target_os = "macos")]`.
-- **OS branches** (`#[cfg(target_os = ...)]`) only in the `process` and
-  `platform` modules and the cli crate's system reads. A type with two
+- **OS branches** (`#[cfg(target_os = ...)]`) only in the `process`, `platform`
+  and `screenshot` modules and the daemon's system reads. A type with two
   implementations keeps one API and puts each in `macos.rs` and `linux.rs` under
   its module.
 - **Comments say why, two lines at most**, as CLAUDE.md says.

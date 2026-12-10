@@ -1,0 +1,96 @@
+# The daemon
+
+Everything that touches a machine's files, processes and git runs in a daemon,
+and the GPUI app is a client of one daemon per machine. On this Mac or Linux box
+the app runs the daemon inside its own process. Another machine runs it as
+`multishell daemon`, reached over the user's own `ssh`, so agents can work on
+worktrees on other boxes with the whole app working on them.
+
+## What runs where
+
+| Daemon, one per host                                        | App, one per desktop                                     |
+| ----------------------------------------------------------- | -------------------------------------------------------- |
+| Ptys and shells, with a libghostty-vt per session for state | Rendering, input, the libghostty-vt each pane draws from |
+| Session states, agent detection, reports, workers, hooks    | Windows, views, themes, settings, shortcuts              |
+| Git reads, the watcher, paced reads, worktree create/remove | The workspace state file (projects, tabs, groups)        |
+| File reads, the Files panel's lists, search, image bytes    | Notifications, the dock badge, opening URLs and editors  |
+| Pull request and CI reads (`gh` runs where the repo is)     | Which host each project lives on                         |
+| The helper's socket on that host                            | The daemons it connects to                               |
+
+A rule decides the edge: anything that must read the worktree's machine is the
+daemon's; anything a person sees or that belongs to the desktop is the app's.
+
+## What flows to the app
+
+- **Agent status.** An agent on a host runs its hooks there; each calls that
+  host's `multishell`, which reports to that host's daemon over its socket. The
+  daemon applies the report to the session and sends the change to every app
+  subscribed to it. OSC 7501 and OSC 133 from the session's own output take the
+  same path.
+- **File system events.** The daemon watches each worktree it was asked about
+  and sends what changed, coalesced and paced as design/worktrees/reads.md says.
+  The app never watches a remote folder, and reads it only by asking.
+- **Requests only a window answers** (`ui show`, `debug screenshot`, a
+  notification's click target) go from the host's daemon to the connected app.
+  With no app connected, the helper is told so, as it is today when the app is
+  not running.
+
+## Crates
+
+- `crates/multishell-daemon`, a library with no GPUI: the per-host work above,
+  the protocol, and the helper's socket server. The app links it to run the
+  local daemon in-process.
+- `crates/multishell-cli`, the `multishell` binary: the helper's requests, and
+  `multishell daemon` to run the library on a remote box. One binary is all a
+  remote host needs.
+
+## The protocol
+
+- **Frames**: a length, a kind, a body. Control bodies are JSON through serde,
+  so a capture reads in a terminal; a pty's output and a file's bytes travel as
+  raw bodies tagged by their session or request, with no base64.
+- **Shape**: requests with ids and their replies; subscriptions that stream
+  events (a session's state, a worktree's git status, a watched folder); and
+  per-session byte streams in both directions.
+- **One code path locally and remotely**: the in-process daemon talks the same
+  frames over an in-memory duplex, so every local test runs the wire format.
+- **Versioned**: the first frame on a connection names the protocol and daemon
+  versions. A mismatch on a remote host offers to install the matching daemon.
+
+## Terminals across the wire
+
+The daemon keeps each session's libghostty-vt as the truth: it sees OSC 133
+marks, OSC 7501 program status, titles and bells where they happen, so state
+dots and agent states come from the host whatever the app is doing. On attach it
+sends a snapshot of the screen and scrollback as VT text, then streams the raw
+output. The app feeds both into its own libghostty-vt and draws from that. Keys
+are encoded in the app, which has the terminal's modes, and sent as bytes; a
+resize goes the other way and both sides reflow.
+
+## Remote hosts
+
+- **Connecting**: `ssh -T <destination> multishell daemon --stdio`, through the
+  user's ssh config, agent and keys. Multishell holds no credentials.
+- **Lasting**: `--stdio` connects to the host's long-lived daemon over its
+  socket, starting it if none runs. Sessions outlive a dropped connection or a
+  closed app, and the app reattaches on reconnect. The in-process local daemon
+  ends with the app, as the Swift app's sessions did.
+- **Installing**: when `multishell` is missing or the wrong version, the app
+  copies the build for that host's OS and architecture over the same ssh, to a
+  versioned path under the user's home, as editors' remote servers do.
+- **Projects** gain a host. A Swift-written state file has none, which reads as
+  this machine, so it loads unchanged.
+
+## Safety
+
+- No daemon listens on TCP. Remote access is ssh's to grant, as that user.
+- Each host's socket sits in a folder only its user can enter.
+- Opening a URL, a file in an editor or a notification always happens on the
+  desktop, never on the host that asked.
+
+## Checking
+
+Local behaviour runs through the in-process daemon in every test. The Linux
+container doubles as a remote host: it runs sshd, and integration tests connect
+to it from macOS and from a second container. Each step after Remote hosts is
+checked on a local project and on a remote one.

@@ -15,19 +15,22 @@ App-wide entities, created at launch and reached through one GPUI global
   through its methods. It saves after a quiet spell, in order, off the main
   thread, as design/state-and-store.md says. It emits `StoreEvent`s that name
   what changed, so a subscriber redraws only for its own part.
-- **`Repositories`**: what git says about each project and worktree. That covers
-  status, line counts, merge verdicts, default-branch scans, last commits,
-  missing projects, the directory watcher and the paced reads
-  (design/worktrees/, design/merged-branch.md). It reads through the `git`
-  module and writes the store only for what the store persists.
-- **`Sessions`**: every terminal session's runtime life. That covers which are
-  live, the state dots, reported agents and workers, titles, notifications and
-  the reconcile against the store (design/terminals/sessions.md,
-  design/agents/). It owns the control socket, and turns each line into a report
-  applied here or a request routed to the entity that answers it.
+- **`Hosts`**: one connection per machine projects live on, the in-process
+  daemon for this one (design in rust-daemon.md). The models below are the
+  app's view of what each host's daemon reports, kept by subscription; the
+  reading itself happens in the daemon.
+- **`Repositories`**: what git says about each project and worktree: status,
+  line counts, merge verdicts, default-branch scans, last commits, missing
+  projects (design/worktrees/, design/merged-branch.md). The daemon owns the
+  watcher and the paced reads.
+- **`Sessions`**: every terminal session's state dot, reported agents and
+  workers, titles and notifications (design/terminals/sessions.md,
+  design/agents/), and the reconcile against the store. The daemon owns the
+  ptys and the helper's socket, and forwards to the app the requests only a
+  window can answer.
 - **`Services`**: pull requests and CI per project (design/services/).
-- **`Environment`**: the captured login shell environment, the git and tool
-  lookups, and agent, shell and editor detection.
+- **`Environment`**: per host, the captured login shell environment, the git
+  and tool lookups, and agent, shell and editor detection.
 - **`Themes`**: the theme catalogue and the active theme, with their reload.
 
 ## Views
@@ -79,7 +82,9 @@ App-wide entities, created at launch and reached through one GPUI global
 ## Modules
 
 `crates/multishell/src/`: `app` (startup, `AppState`, menus, actions), `store`,
-`git`, `process`, `sessions`, `terminal`, `agents`, `services`, `workspace`,
-`sidebar`, `tabs`, `files` (file, All changes and rendered tabs), `panel`,
-`review`, `quick_switcher`, `board`, `settings`, `dialogs`, `theme`, `debug`,
-`platform`, `words`, `async_bridge`. A module grows submodules by concern.
+`hosts`, `sessions`, `terminal`, `workspace`, `sidebar`, `tabs`, `files` (file,
+All changes and rendered tabs), `panel`, `review`, `quick_switcher`, `board`,
+`settings`, `dialogs`, `theme`, `debug`, `platform`, `words`, `async_bridge`.
+`crates/multishell-daemon/src/`: `protocol`, `connection`, `pty`, `sessions`,
+`git`, `files`, `agents`, `hooks`, `services`, `socket`, `environment`. A
+module grows submodules by concern.
