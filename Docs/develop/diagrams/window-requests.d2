@@ -1,0 +1,30 @@
+shape: sequence-diagram
+
+helper: "multishell ui show"
+socket: "Daemon: helper socket"
+control: "Daemon: control"
+client: "App: Client"
+window: "App: window_requests"
+
+setup: "At launch" {
+  shape: edge-group
+  client -> control: "AnswerWindowRequests\n(the last client to ask gets them)"
+}
+
+ask: "A request only a window answers" {
+  shape: edge-group
+  helper -> socket: "one JSON line"
+  socket -> control: "ControlRequest"
+  control -> client: "Event::WindowRequest {ask, request}"
+  client -> window: "WindowRequest"
+  window -> client: "answer"
+  client -> control: "WindowReply {ask, reply}"
+  control -> socket: "ControlReply"
+  socket -> helper: "reply, then EOF"
+}
+
+none: "No app connected" {
+  shape: edge-group
+  helper -> socket: "one JSON line"
+  socket -> helper: "refused: NoWindow"
+}

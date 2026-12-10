@@ -1,0 +1,46 @@
+shape: sequence-diagram
+
+pane: "App: TerminalPane"
+screen: "App: libghostty screen"
+client: "Client"
+daemon: "Daemon session thread"
+vt: "Daemon: libghostty-vt"
+pty: "pty and program"
+
+attach: "Attach" {
+  shape: edge-group
+  pane -> client: "attach(session)"
+  client -> daemon: "Attach"
+  daemon -> vt: "snapshot at the pane's size"
+  daemon -> client: "Attached {size}, then Snapshot (VT text)"
+  client -> pane: "SessionUpdate::Snapshot"
+  pane -> screen: "feed snapshot"
+}
+
+output: "Output" {
+  shape: edge-group
+  pty -> daemon: "bytes"
+  daemon -> vt: "feed: OSC 133, OSC 7501,\ntitles, bells, queries"
+  daemon -> client: "raw output frame"
+  client -> pane: "SessionUpdate::Output"
+  pane -> screen: "feed"
+  screen -> pane: "frame, painted by pane_element"
+}
+
+input: "Keys and size" {
+  shape: edge-group
+  pane -> screen: "encode key with the terminal's modes"
+  pane -> client: "send_input(bytes)"
+  client -> daemon: "input frame"
+  daemon -> pty: "write"
+  pane -> client: "resize(size) on layout"
+  client -> daemon: "Resize"
+  daemon -> pty: "tcsetwinsize; both screens reflow"
+}
+
+exit: "Exit" {
+  shape: edge-group
+  pty -> daemon: "program ends"
+  daemon -> client: "last output, then SessionExited"
+  client -> pane: "SessionUpdate::Exited"
+}
