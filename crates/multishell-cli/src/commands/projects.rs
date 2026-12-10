@@ -5,8 +5,11 @@ use multishell_daemon::control::ControlRequest;
 use super::{PROJECTS, not_in_this_build};
 use crate::Environment;
 use crate::arguments::{absolute_path, no_options, positionals};
+use crate::command_options::CommandOptions;
 use crate::control::{ask, ask_without_timeout};
 use crate::usage_error::{Outcome, UsageError};
+
+const HOST_OPTION: &str = "host";
 
 /// The Swift helper's other `projects` subcommands.
 const LATER_SUBCOMMANDS: [&str; 8] = [
@@ -31,9 +34,16 @@ pub(super) fn run_projects(arguments: &[String], environment: &Environment) -> O
             ask(&ControlRequest::ListProjects {}, environment)
         }
         ("add", [] | [_]) => {
-            no_options(&option_words, PROJECTS)?;
-            let request = ControlRequest::AddProject {
-                path: project_path(words.first().map(String::as_str)),
+            let options = CommandOptions::parse(&option_words, &[HOST_OPTION], &[], PROJECTS)?;
+            let request = match options.get(HOST_OPTION) {
+                None => ControlRequest::AddProject {
+                    path: project_path(words.first().map(String::as_str)),
+                    host: None,
+                },
+                Some(host) => ControlRequest::AddProject {
+                    path: path_on_host(words.first().map(String::as_str))?,
+                    host: Some(destination(host)?),
+                },
             };
             ask_without_timeout(&request, environment)
         }
@@ -49,8 +59,27 @@ fn project_path(given: Option<&str>) -> String {
     absolute_path(given.unwrap_or(".")).display().to_string()
 }
 
+/// Nothing here says where a relative path on another host starts.
+fn path_on_host(given: Option<&str>) -> Result<String, UsageError> {
+    match given {
+        Some(path) if path.starts_with('/') => Ok(path.to_owned()),
+        _ => Err(UsageError::new(
+            "a project on another host needs its absolute path",
+            PROJECTS,
+        )),
+    }
+}
+
+/// ssh would read a name starting with a dash as an option.
+fn destination(host: &str) -> Result<String, UsageError> {
+    if host.is_empty() || host.starts_with('-') {
+        return Err(UsageError::new(format!("not a host: {host}"), PROJECTS));
+    }
+    Ok(host.to_owned())
+}
+
 fn needs_a_subcommand() -> UsageError {
-    UsageError::new("projects needs: list or add [PATH]", PROJECTS)
+    UsageError::new("projects needs: list or add [PATH] [--host HOST]", PROJECTS)
 }
 
 #[cfg(test)]

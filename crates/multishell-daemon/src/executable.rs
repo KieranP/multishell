@@ -3,12 +3,14 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 /// Finds a program on `search_path`. From the Finder the daemon's own PATH
-/// is the system directories only; Swift read the login shell's.
+/// is the system directories only; Swift read the login shell's. Absolute,
+/// as the program is started in another directory.
 pub(crate) fn find_executable(name: &str, search_path: &OsStr) -> Option<PathBuf> {
     std::env::split_paths(search_path)
         .filter(|directory| !directory.as_os_str().is_empty())
         .map(|directory| directory.join(name))
         .find(|candidate| is_runnable_file(candidate))
+        .and_then(|found| std::path::absolute(found).ok())
 }
 
 /// A file that can be run. Execute permission alone passes a directory, as
@@ -47,6 +49,27 @@ mod tests {
         assert_eq!(find_executable("claude", path), Some(fake));
         assert_eq!(find_executable("codex", path), None);
         assert!(find_executable("sh", path).is_some());
+    }
+
+    #[test]
+    fn a_tool_found_through_a_relative_path_entry_is_named_by_its_absolute_path() {
+        let directory = scratch_dir("path");
+        let tool = write_script("exit 0", &directory.path().join("ssh")).unwrap();
+        let here = std::env::current_dir().unwrap();
+        let to_root = "../".repeat(here.components().count() - 1);
+        let relative = format!(
+            "{to_root}{}",
+            directory
+                .path()
+                .display()
+                .to_string()
+                .trim_start_matches('/')
+        );
+
+        let found = find_executable("ssh", OsStr::new(&relative)).unwrap();
+
+        assert!(found.is_absolute(), "{}", found.display());
+        assert_eq!(found.canonicalize().unwrap(), tool.canonicalize().unwrap());
     }
 
     #[test]

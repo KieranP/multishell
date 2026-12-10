@@ -100,9 +100,11 @@ impl WorkspaceStore {
         self.file.save(&self.workspace).map(drop)
     }
 
-    /// Adds a project at `folder` unless one is there; whether it was added.
-    pub fn add_project(&mut self, folder: &Path) -> bool {
-        let project = Project::new(folder);
+    /// Adds a project at `folder` on `host`, `None` for this machine, unless
+    /// one is at that path on any host, as a project's id is its path alone.
+    pub fn add_project(&mut self, folder: &Path, host: Option<&str>) -> bool {
+        let mut project = Project::new(folder);
+        project.host = host.map(str::to_owned);
         if self.workspace.project(project.id()).is_some() {
             return false;
         }

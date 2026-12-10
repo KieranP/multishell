@@ -58,8 +58,16 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
   per-session byte streams in both directions.
 - **One code path locally and remotely**: the in-process daemon talks the same
   frames over an in-memory duplex, so every local test runs the wire format.
-- **Versioned**: the first frame on a connection names the protocol and daemon
-  versions. A mismatch on a remote host offers to install the matching daemon.
+- **Versioned**: the first frame on a connection names the protocol version,
+  and a mismatch stops the handshake. Version 4 carries paths as bytes, and
+  the daemon's hello its home, which a `~` worktree folder expands to. A
+  remote host never runs another build, as below, so a mismatch there means a
+  stale socket, not a choice to offer.
+- **Paths are bytes.** A path that is UTF-8 goes as a JSON string, any other as
+  `{"bytes":[…]}` (`protocol/wire_path.rs`). A value JSON refuses fails its
+  own request with `Unencodable`, never the process or the connection. Git's
+  paths are read as bytes too; branch names, hook `cd` lines and git's
+  arguments are still text.
 
 ## Worktrees
 
@@ -115,18 +123,44 @@ resize goes the other way and both sides reflow.
 
 ## Remote hosts
 
-- **Connecting**: `ssh -T <destination> multishell daemon --stdio`, through the
-  user's ssh config, agent and keys. Multishell holds no credentials.
-- **Lasting**: `--stdio` connects to the host's long-lived daemon over its
-  socket, starting it if none runs. Sessions outlive a dropped connection or a
-  closed app, and the app reattaches on reconnect. The in-process local daemon
-  ends with the app, as the Swift app's sessions did.
-- **Installing**: when `multishell` is missing or the wrong version, the app
-  copies the build for that host's OS and architecture over the same ssh, to a
-  versioned path under the user's home, as editors' remote servers do.
-- **Projects** gain a host (`host`, from step 5). A Swift-written state file
-  has none, which reads as this machine, so it loads unchanged. Until step 8
-  a project with a host is never checked for missing.
+Docs/design/remote-hosts.md says what a user sees.
+
+- **Connecting**: `ssh -T -o BatchMode=yes … -- <host> <build> daemon --stdio`,
+  through the user's ssh config, agent and keys, with `ssh` from the app's PATH
+  (`/usr/bin/ssh` where none is). Multishell holds no credentials, and
+  BatchMode refuses a password prompt that no terminal could answer. Keepalives
+  of 15 s, three missed, notice a dead link in under a minute.
+- **Each build is its own install**: `~/.multishell-server/<id>/multishell`,
+  where `<id>` is the first 16 hex digits of the SHA-256 of the build's bytes.
+  A probe over ssh prints `uname -s`, `uname -m` and the ids installed; a
+  missing id is copied over the same ssh into a 0700 folder as `.partial` and
+  renamed in whole. A rebuild is a new id, so a host never runs a build other
+  than the app's, and old ids stay until removed by hand.
+- **Which build**: the helper beside the app for a host of this machine's OS
+  and architecture, else `multishell-<os>-<arch>` beside the app (Rust's names,
+  `linux-aarch64`). Packaging (step 19) has to ship those; a host with none is
+  unreachable, saying which system it lacks.
+- **Lasting**: `daemon --stdio` relays its pipes to `daemon.sock` in the
+  build's folder, starting `multishell daemon` in a session of its own where
+  none listens, logging to `daemon.log` there. Sessions outlive a dropped
+  connection; the app reconnects at once, then after 1 s doubling to 30 s,
+  and each pane reattaches to its session and redraws from its snapshot. The
+  relay writes a marker first, so a startup file's output is skipped.
+- **Ending**: the host's daemon ends 10 minutes after the last app leaves and
+  the last shell exits, or on a `ShutDown`. The app never sends a remote host
+  `ShutDown`, and a pane closed by a quit leaves its remote shell running.
+- **Shell startup files** sit in `shell-integration/` in the build's folder,
+  not `/tmp`, where a cleaner could empty it under a daemon that runs for days.
+- **The helper on a host** reaches that host's daemon at its usual socket, so
+  `multishell projects add` run there adds the project on that host, and
+  hooks report as they do locally. A second app's daemon of the same build on
+  that host would find the socket taken and serve shells without it.
+- **Projects** carry a host (`host`, from step 5); none is this machine, so a
+  Swift-written state file loads unchanged. A project's id is its path alone,
+  so one path is a project on one host only; adding it on a second is refused.
+- **Per host**: the app sends each host's daemon a `WatchGit` order of that
+  host's projects, so a remote project is checked for missing like a local one,
+  and routes each worktree request to the project's host.
 
 ## Safety
 

@@ -1,0 +1,184 @@
+//! What the app asks a host's ssh to run: a look at its system and builds, a
+//! build's copy, and the relay to its daemon. Each runs through `sh -c` where
+//! it needs a shell, as the user's own shell may be fish or csh.
+
+use super::build_shelf::{HostSystem, is_build_id};
+
+/// Where builds sit on a host, from its user's home, where ssh starts a command.
+pub(crate) const INSTALL_FOLDER: &str = ".multishell-server";
+const BUILD_FILE_NAME: &str = "multishell";
+/// Printed first, so a startup file that prints on a host never reads as an answer.
+const PROBE_MARKER: &str = "--multishell-probe--";
+
+/// No prompt (a password asked with no terminal would hang), and a dead
+/// connection noticed in under a minute.
+const SSH_OPTIONS: [&str; 9] = [
+    "-T",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ConnectTimeout=10",
+    "-o",
+    "ServerAliveInterval=15",
+    "-o",
+    "ServerAliveCountMax=3",
+];
+
+/// ssh's arguments to run `command` on `destination`; `--` keeps a
+/// destination from reading as an option.
+pub(crate) fn ssh_arguments(destination: &str, command: &str) -> Vec<String> {
+    SSH_OPTIONS
+        .iter()
+        .map(|option| (*option).to_owned())
+        .chain(["--".to_owned(), destination.to_owned(), command.to_owned()])
+        .collect()
+}
+
+/// The host's system, then every build installed there.
+pub(crate) fn probe_command() -> String {
+    format!(
+        "sh -c 'echo {PROBE_MARKER}; uname -s; uname -m; \
+         ls -1d {INSTALL_FOLDER}/*/{BUILD_FILE_NAME} 2>/dev/null; true'"
+    )
+}
+
+/// What the probe found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Probe {
+    pub(crate) system: HostSystem,
+    pub(crate) installed: Vec<String>,
+}
+
+pub(crate) fn parse_probe(output: &[u8]) -> Option<Probe> {
+    let text = String::from_utf8_lossy(output);
+    let mut lines = text
+        .lines()
+        .skip_while(|line| line.trim() != PROBE_MARKER)
+        .skip(1);
+    let (kernel, machine) = (lines.next()?, lines.next()?);
+    let installed = lines
+        .filter_map(|line| {
+            let id = line
+                .strip_prefix(INSTALL_FOLDER)?
+                .strip_prefix('/')?
+                .strip_suffix(BUILD_FILE_NAME)?
+                .strip_suffix('/')?;
+            is_build_id(id).then(|| id.to_owned())
+        })
+        .collect();
+    Some(Probe {
+        system: HostSystem::from_uname(kernel, machine),
+        installed,
+    })
+}
+
+/// Reads the build from standard input into a private folder, renamed in only
+/// once all `length` bytes came, as `cat` ends quietly on a cut connection.
+pub(crate) fn install_command(id: &str, length: u64) -> String {
+    let folder = format!("{INSTALL_FOLDER}/{id}");
+    let partial = format!("{folder}/{BUILD_FILE_NAME}.partial");
+    format!(
+        "sh -c 'umask 077 && mkdir -p {folder} && cat > {partial} \
+         && test $(wc -c < {partial}) -eq {length} && chmod 700 {partial} \
+         && mv -f {partial} {folder}/{BUILD_FILE_NAME}'"
+    )
+}
+
+pub(crate) fn relay_command(id: &str) -> String {
+    format!("{INSTALL_FOLDER}/{id}/{BUILD_FILE_NAME} daemon --stdio")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_probe_skips_what_a_startup_file_printed_and_keeps_only_whole_builds() {
+        let output = format!(
+            "Welcome to the box\n{PROBE_MARKER}\nLinux\naarch64\n\
+             {INSTALL_FOLDER}/0123456789abcdef/multishell\n\
+             {INSTALL_FOLDER}/not-a-build/multishell\n"
+        );
+
+        let probe = parse_probe(output.as_bytes()).unwrap();
+
+        assert_eq!(probe.system.to_string(), "linux-aarch64");
+        assert_eq!(probe.installed, ["0123456789abcdef"]);
+    }
+
+    #[test]
+    fn a_probe_with_no_marker_or_no_system_is_no_answer() {
+        assert_eq!(parse_probe(b"Linux\naarch64\n"), None);
+        assert_eq!(
+            parse_probe(format!("{PROBE_MARKER}\nLinux\n").as_bytes()),
+            None
+        );
+    }
+
+    #[test]
+    fn ssh_is_told_never_to_prompt_and_the_destination_comes_after_the_options() {
+        let arguments = ssh_arguments("build-box", "true");
+        assert!(arguments.contains(&"BatchMode=yes".to_owned()));
+        assert_eq!(
+            arguments[arguments.len() - 3..],
+            ["--", "build-box", "true"]
+        );
+    }
+
+    #[test]
+    fn every_command_names_the_build_by_its_folder_under_the_home() {
+        assert_eq!(
+            relay_command("0123456789abcdef"),
+            ".multishell-server/0123456789abcdef/multishell daemon --stdio"
+        );
+        let install = install_command("0123456789abcdef", 1);
+        assert!(
+            install.starts_with("sh -c 'umask 077 && mkdir -p .multishell-server/0123456789abcdef")
+        );
+        assert!(
+            install.ends_with("multishell.partial .multishell-server/0123456789abcdef/multishell'")
+        );
+    }
+
+    fn run_install(bytes: &[u8], length: u64) -> (tempfile::TempDir, std::process::ExitStatus) {
+        use std::io::Write;
+        let home = tempfile::tempdir().unwrap();
+        let mut install = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(install_command("0123456789abcdef", length))
+            .current_dir(home.path())
+            .env("HISTFILE", "")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        install.stdin.take().unwrap().write_all(bytes).unwrap();
+        let status = install.wait().unwrap();
+        (home, status)
+    }
+
+    #[test]
+    fn a_copy_cut_short_fails_and_is_never_named_as_the_build() {
+        let (home, status) = run_install(b"fifteen bytes..", 20);
+
+        let installed = home
+            .path()
+            .join(INSTALL_FOLDER)
+            .join("0123456789abcdef")
+            .join(BUILD_FILE_NAME);
+        assert!(!status.success());
+        assert!(!installed.exists());
+    }
+
+    #[test]
+    fn a_whole_copy_is_named_as_the_build() {
+        let (home, status) = run_install(b"fifteen bytes..", 15);
+
+        let installed = home
+            .path()
+            .join(INSTALL_FOLDER)
+            .join("0123456789abcdef")
+            .join(BUILD_FILE_NAME);
+        assert!(status.success());
+        assert_eq!(std::fs::read(installed).unwrap(), b"fifteen bytes..");
+    }
+}

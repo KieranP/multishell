@@ -30,7 +30,9 @@ pub enum StartPoint {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorktreeAddition {
+    #[serde(with = "crate::protocol::wire_path")]
     pub project: PathBuf,
+    #[serde(with = "crate::protocol::wire_path")]
     pub folder: PathBuf,
     pub branch: String,
     /// False checks out `branch`, which already exists.

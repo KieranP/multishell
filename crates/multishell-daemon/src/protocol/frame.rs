@@ -84,6 +84,8 @@ pub enum FrameError {
     },
     #[error("a session's frame is shorter than its session id")]
     MissingSessionTag,
+    #[error("a message would not encode as JSON: {0}")]
+    Unencodable(serde_json::Error),
 }
 
 impl Frame {
@@ -99,12 +101,12 @@ impl Frame {
         }
     }
 
-    pub(crate) fn encode(&self) -> Vec<u8> {
+    pub(crate) fn encode(&self) -> Result<Vec<u8>, FrameError> {
         let body = match self {
-            Frame::Hello(hello) => json(hello),
-            Frame::Request(request) => json(request),
-            Frame::Reply(reply) => json(reply),
-            Frame::Event(event) => json(event),
+            Frame::Hello(hello) => json(hello)?,
+            Frame::Request(request) => json(request)?,
+            Frame::Reply(reply) => json(reply)?,
+            Frame::Event(event) => json(event)?,
             Frame::Input { session, bytes }
             | Frame::Output { session, bytes }
             | Frame::Snapshot { session, bytes } => {
@@ -118,7 +120,7 @@ impl Frame {
         frame.extend_from_slice(&(body.len() as u32).to_be_bytes());
         frame.push(self.kind() as u8);
         frame.extend_from_slice(&body);
-        frame
+        Ok(frame)
     }
 
     fn decode(kind: u8, body: Vec<u8>) -> Result<Frame, FrameError> {
@@ -145,8 +147,8 @@ impl Frame {
     }
 }
 
-fn json(value: &impl serde::Serialize) -> Vec<u8> {
-    serde_json::to_vec(value).expect("protocol messages hold only JSON-safe values")
+fn json(value: &impl serde::Serialize) -> Result<Vec<u8>, FrameError> {
+    serde_json::to_vec(value).map_err(FrameError::Unencodable)
 }
 
 fn from_json<T: serde::de::DeserializeOwned>(
@@ -197,7 +199,7 @@ pub(crate) async fn write_frame(
     writer: &mut (impl AsyncWrite + Unpin),
     frame: &Frame,
 ) -> Result<(), FrameError> {
-    writer.write_all(&frame.encode()).await?;
+    writer.write_all(&frame.encode()?).await?;
     writer.flush().await?;
     Ok(())
 }
@@ -212,7 +214,7 @@ mod tests {
     };
 
     async fn round_trip(frame: Frame) -> Frame {
-        let bytes = frame.encode();
+        let bytes = frame.encode().unwrap();
         read_frame(&mut bytes.as_slice()).await.unwrap().unwrap()
     }
 
@@ -304,6 +306,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_path_that_is_not_utf8_crosses_the_wire_byte_for_byte() {
+        use std::os::unix::ffi::OsStrExt;
+        let odd = std::path::PathBuf::from(std::ffi::OsStr::from_bytes(b"/srv/caf\xe9"));
+        let frame = Frame::Request(RequestMessage {
+            id: RequestId(1),
+            body: RequestBody::ListWorktrees {
+                project: odd.clone(),
+            },
+        });
+        let read = round_trip(frame.clone()).await;
+        assert_eq!(read, frame);
+        let Frame::Request(RequestMessage {
+            body: RequestBody::ListWorktrees { project },
+            ..
+        }) = read
+        else {
+            panic!("{read:?}");
+        };
+        assert_eq!(project.as_os_str().as_bytes(), b"/srv/caf\xe9");
+    }
+
+    #[test]
+    fn a_value_json_refuses_fails_its_frame_rather_than_the_process() {
+        struct Refused;
+        impl serde::Serialize for Refused {
+            fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+                Err(serde::ser::Error::custom("no"))
+            }
+        }
+        assert!(matches!(json(&Refused), Err(FrameError::Unencodable(_))));
+    }
+
+    #[tokio::test]
     async fn frames_written_back_to_back_read_one_at_a_time() {
         let first = Frame::Output {
             session: SessionId(1),
@@ -313,7 +348,7 @@ mod tests {
             session: SessionId(2),
             bytes: b"two".to_vec(),
         };
-        let bytes = [first.encode(), second.encode()].concat();
+        let bytes = [first.encode().unwrap(), second.encode().unwrap()].concat();
         let mut reader = bytes.as_slice();
         assert_eq!(read_frame(&mut reader).await.unwrap(), Some(first));
         assert_eq!(read_frame(&mut reader).await.unwrap(), Some(second));
@@ -322,7 +357,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_frame_of_an_unknown_kind_is_refused() {
-        let mut bytes = Frame::Hello(Hello::ours()).encode();
+        let mut bytes = Frame::Hello(Hello::ours()).encode().unwrap();
         bytes[4] = 99;
         assert!(matches!(
             read_frame(&mut bytes.as_slice()).await,
@@ -371,7 +406,8 @@ mod tests {
             session: SessionId(1),
             bytes: b"hello".to_vec(),
         }
-        .encode();
+        .encode()
+        .unwrap();
         for cut in [2, HEADER_LENGTH + 3] {
             assert!(matches!(
                 read_frame(&mut &bytes[..cut]).await,

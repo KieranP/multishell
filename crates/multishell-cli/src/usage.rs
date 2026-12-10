@@ -6,6 +6,7 @@ mod text_style;
 mod texts;
 
 use crate::commands::{CONFIG, DEBUG, INFO, PROJECTS, QUIT, TABS, WINDOW, WORKTREES};
+use crate::daemon::DAEMON;
 use crate::relay::RELAY;
 use crate::reports::{COMMAND_FINISHED, COMMAND_STARTED, STATE};
 pub(crate) use command_help::CommandHelp;
@@ -18,7 +19,7 @@ pub(crate) const VERSION_TOPIC: &str = "--version";
 pub(crate) const VERSION_WORD: &str = "version";
 
 /// The commands each usage text covers, its help titled by them all.
-const TOPIC_TEXTS: [(&[&str], &str); 10] = [
+const TOPIC_TEXTS: [(&[&str], &str); 11] = [
     (&[VERSION_TOPIC], texts::VERSION),
     (&[STATE], texts::STATE),
     (
@@ -32,9 +33,10 @@ const TOPIC_TEXTS: [(&[&str], &str); 10] = [
     (&[TABS], texts::TABS),
     (&[WINDOW], texts::WINDOW),
     (&[WORKTREES], texts::WORKTREES),
+    (&[DAEMON], texts::DAEMON),
 ];
 
-const OVERVIEW_GROUPS: [HelpGroup; 5] = [
+const OVERVIEW_GROUPS: [HelpGroup; 6] = [
     HelpGroup {
         title: "App",
         entries: &[
@@ -109,6 +111,13 @@ const OVERVIEW_GROUPS: [HelpGroup; 5] = [
                 summary: "Report bash's commands from one process",
             },
         ],
+    },
+    HelpGroup {
+        title: "Remote hosts",
+        entries: &[HelpEntry {
+            name: DAEMON,
+            summary: "Serve this host's shells to an app over ssh",
+        }],
     },
 ];
 

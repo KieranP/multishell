@@ -61,8 +61,10 @@ with a later step.
   saves it. Any other key is `noSetting`.
 - **`projects add` that fails only refuses** (`projectNotAdded`). Swift also
   showed the "Not a git repository" alert in the window; the helper's caller
-  is a script, which reads the refusal. `projects list` has no remote host
-  field yet.
+  is a script, which reads the refusal.
+- **`projects add --host HOST`** and the `host` field of `projects list` are
+  new: Swift had no remote hosts. `daemon` is new too; the app runs it on a
+  host over ssh (Docs/design/remote-hosts.md), and a user never needs to.
 - **`info` lists one window**, `main`, and never says it is minimized: GPUI has
   no query for that, so `window size` cannot refuse `windowMinimized`.
   `presented` is empty and `areDebugToolsEnabled` false until those land.

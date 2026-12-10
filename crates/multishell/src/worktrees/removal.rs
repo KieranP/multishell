@@ -61,8 +61,10 @@ pub(crate) fn remove_worktree(
         let project = workspace.project(&worktree.project_id)?.clone();
         Some((worktree, project, workspace.trashes_removed_worktrees))
     });
-    let (Some((worktree, project, moves_to_trash)), Some(client)) = (found, Hosts::local(cx))
-    else {
+    let Some((worktree, project, moves_to_trash)) = found else {
+        return Task::ready(Err(RemovalFailure::NoWorktree));
+    };
+    let Some(client) = Hosts::client(project.host.as_deref(), cx) else {
         return Task::ready(Err(RemovalFailure::NoWorktree));
     };
     if !worktree.is_removable() {

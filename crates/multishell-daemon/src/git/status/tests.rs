@@ -448,3 +448,18 @@ async fn the_base_itself_and_a_branch_with_no_commits_yet_are_not_counted_past_t
     assert!(unborn.is_unborn);
     assert_eq!(unborn.ahead, 0);
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn an_untracked_file_whose_name_is_not_utf8_has_its_lines_counted() {
+    use std::os::unix::ffi::OsStrExt;
+    let (_scratch, top) = repository();
+    commit(&top, "README.md", "first\n");
+    let odd = top.join(std::ffi::OsStr::from_bytes(b"caf\xe9.txt"));
+    std::fs::write(odd, "one\ntwo\nthree\n").unwrap();
+
+    let status = status_of(&top, StatusCounting::default()).await;
+
+    assert_eq!((status.untracked, status.insertions), (1, 3));
+    assert_eq!(status.unscored_files, 0);
+}

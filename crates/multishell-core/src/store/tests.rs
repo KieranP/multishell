@@ -186,9 +186,9 @@ fn a_save_prepared_earlier_never_lands_over_one_prepared_later() {
     let directory = scratch_dir("ordered-save");
     let file = directory.path().join("state.json");
     let (mut store, _) = store_at(&file);
-    store.add_project(Path::new("/repos/a"));
+    store.add_project(Path::new("/repos/a"), None);
     let first = store.prepare_save().unwrap();
-    store.add_project(Path::new("/repos/b"));
+    store.add_project(Path::new("/repos/b"), None);
     let second = store.prepare_save().unwrap();
 
     assert!(second.write().unwrap().is_some_and(|written| written > 0));
@@ -206,7 +206,7 @@ fn a_save_lands_from_another_thread() {
     let directory = scratch_dir("threaded-save");
     let file = directory.path().join("state.json");
     let (mut store, _) = store_at(&file);
-    store.add_project(Path::new("/repos/a"));
+    store.add_project(Path::new("/repos/a"), None);
     let save = store.prepare_save().unwrap();
 
     std::thread::spawn(move || save.write())
@@ -234,7 +234,7 @@ fn a_state_file_moved_away_mid_session_lets_saving_resume() {
 
     set_mode(directory.path(), 0o755);
     fs::rename(&file, directory.path().join("kept.json")).unwrap();
-    store.add_project(Path::new("/repos/other"));
+    store.add_project(Path::new("/repos/other"), None);
     store.save().unwrap();
 
     assert!(!store.refuses_to_save());
@@ -255,7 +255,7 @@ fn a_state_file_in_a_folder_that_cannot_be_searched_is_never_saved_over() {
 
     let (mut store, error) = store_at(&file);
     set_mode(directory.path(), 0o755);
-    store.add_project(Path::new("/repos/other"));
+    store.add_project(Path::new("/repos/other"), None);
     let _ = store.save();
 
     assert!(error.is_some());
@@ -284,7 +284,7 @@ fn a_state_file_that_cannot_be_moved_aside_is_never_saved_over() {
         store.workspace().projects.is_empty(),
         "it did start empty; that is the danger"
     );
-    store.add_project(Path::new("/repos/other"));
+    store.add_project(Path::new("/repos/other"), None);
     store.save().unwrap();
     assert!(store.prepare_save().is_none());
 
@@ -434,7 +434,7 @@ fn a_linked_state_file_that_will_not_decode_keeps_its_link_and_is_saved_through(
     symlink(&target, &link).unwrap();
 
     let (mut store, error) = store_at(&link);
-    store.add_project(Path::new("/repos/other"));
+    store.add_project(Path::new("/repos/other"), None);
     store.save().unwrap();
 
     let Some(LoadError::Unreadable { backup, .. }) = error else {
@@ -456,7 +456,7 @@ fn a_linked_state_file_whose_target_is_away_is_said_so_and_not_saved_through() {
     symlink(&target, &link).unwrap();
 
     let (mut store, error) = store_at(&link);
-    store.add_project(Path::new("/repos/other"));
+    store.add_project(Path::new("/repos/other"), None);
     store.save().unwrap();
 
     assert!(
@@ -512,9 +512,22 @@ fn a_retired_agent_is_forgotten_on_restore() {
 fn a_project_already_listed_is_not_added_twice() {
     let directory = scratch_dir("state");
     let (mut store, _) = store_at(&directory.path().join("state.json"));
-    assert!(store.add_project(Path::new("/repos/demo")));
-    assert!(!store.add_project(Path::new("/repos/demo/")));
+    assert!(store.add_project(Path::new("/repos/demo"), None));
+    assert!(!store.add_project(Path::new("/repos/demo/"), None));
     assert_eq!(store.workspace().projects.len(), 1);
+}
+
+#[test]
+fn a_project_added_on_another_host_keeps_that_host_and_the_same_path_is_not_added_again_anywhere() {
+    let directory = scratch_dir("state");
+    let (mut store, _) = store_at(&directory.path().join("state.json"));
+
+    assert!(store.add_project(Path::new("/srv/demo"), Some("build-box")));
+    assert!(!store.add_project(Path::new("/srv/demo"), None));
+
+    let projects = &store.workspace().projects;
+    assert_eq!(projects.len(), 1);
+    assert_eq!(projects[0].host.as_deref(), Some("build-box"));
 }
 
 #[test]
@@ -645,7 +658,7 @@ fn store_with_projects(names: &[&str]) -> (TempDir, WorkspaceStore) {
     let directory = scratch_dir("state");
     let (mut store, _) = store_at(&directory.path().join("state.json"));
     for name in names {
-        store.add_project(&Path::new("/repos").join(name));
+        store.add_project(&Path::new("/repos").join(name), None);
     }
     (directory, store)
 }

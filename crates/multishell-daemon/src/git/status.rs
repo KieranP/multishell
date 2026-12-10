@@ -7,7 +7,9 @@ mod porcelain;
 mod untracked_lines;
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 
 use multishell_core::model::settings::{DiffAlgorithm, GitStatusIndicator};
 use serde::{Deserialize, Serialize};
@@ -235,8 +237,8 @@ async fn numstat_since_last_commit(
 }
 
 /// Every new file, as `-uall` lists them without costing the untracked
-/// cache; only as many as the line count reads are kept as strings.
-async fn untracked_files(git: &Path, folder: &Path) -> Option<(usize, Vec<String>)> {
+/// cache; only as many as the line count reads are kept.
+async fn untracked_files(git: &Path, folder: &Path) -> Option<(usize, Vec<PathBuf>)> {
     let arguments = [
         "--no-optional-locks",
         "ls-files",
@@ -249,7 +251,7 @@ async fn untracked_files(git: &Path, folder: &Path) -> Option<(usize, Vec<String
     let count = records.clone().count();
     let paths = records
         .take(untracked_lines::FILE_LIMIT)
-        .map(|path| String::from_utf8_lossy(path).into_owned())
+        .map(|path| PathBuf::from(OsStr::from_bytes(path)))
         .collect();
     Some((count, paths))
 }

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use gpui::{App, Bounds, Global, Pixels, WindowHandle, px, size};
+use multishell_core::model::project::HostName;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_daemon::control::{
     ControlRefusal, ControlReply, ControlRequest, NewTabOrder, NewWorktreeOrder, ProjectReference,
@@ -21,6 +22,7 @@ use uuid::Uuid;
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::git_state;
+use crate::hosts::Hosts;
 use crate::projects;
 use crate::screenshot::{when_capturable, window_png};
 use crate::tabs::PanePlace;
@@ -40,22 +42,25 @@ pub(crate) struct MainWindow(pub(crate) WindowHandle<Workspace>);
 
 impl Global for MainWindow {}
 
-/// Answers each request as it comes, until the daemon goes.
+/// Answers each request as it comes, until the daemon goes. `host` is the
+/// daemon's, `None` for this machine's.
 pub(crate) fn answer_from(
     mut requests: UnboundedReceiver<WindowRequest>,
     client: Client,
+    host: Option<&str>,
     cx: &mut App,
 ) {
+    let host = host.map(str::to_owned);
     cx.spawn(async move |cx| {
         while let Some(asked) = requests.recv().await {
             let client = client.clone();
-            cx.update(|cx| answer(asked, client, cx));
+            cx.update(|cx| answer(asked, client, host.clone(), cx));
         }
     })
     .detach();
 }
 
-fn answer(asked: WindowRequest, client: Client, cx: &mut App) {
+fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, cx: &mut App) {
     let ask = asked.ask;
     let reply = match asked.request {
         ControlRequest::Info {} => info(cx),
@@ -70,7 +75,9 @@ fn answer(asked: WindowRequest, client: Client, cx: &mut App) {
         ControlRequest::SelectTab { id } => select_tab(id, cx),
         ControlRequest::WriteGlobalSetting { key, value } => write_global_setting(&key, &value, cx),
         ControlRequest::ListProjects {} => list_projects(cx),
-        ControlRequest::AddProject { path } => return add_project(path, ask, client, cx),
+        ControlRequest::AddProject { path, host } => {
+            return add_project(path, host.or(asking_host), ask, client, cx);
+        }
         ControlRequest::ListWorktrees { project } => list_worktrees(project.as_deref(), cx),
         ControlRequest::NewWorktree { order } => return new_worktree(order, ask, client, cx),
         ControlRequest::RemoveWorktree { order } => {
@@ -295,8 +302,9 @@ fn list_projects(cx: &App) -> ControlReply {
 }
 
 /// Replied once git has named the repository, as Swift's waited for it.
-fn add_project(path: String, ask: WindowAsk, client: Client, cx: &mut App) {
-    let adding = projects::add_project(PathBuf::from(&path), cx);
+/// On the host the request names, else the host of the helper that asked.
+fn add_project(path: String, host: Option<HostName>, ask: WindowAsk, client: Client, cx: &mut App) {
+    let adding = projects::add_project(PathBuf::from(&path), host, cx);
     cx.spawn(async move |_| {
         let reply = match adding.await {
             Some(id) => json_reply(&json!({
@@ -522,8 +530,14 @@ fn describe_worktree(id: String, ask: WindowAsk, client: Client, cx: &mut App) {
         let reply = match known {
             Err(refusal) => ControlReply::refused(refusal),
             Ok(folder) => {
-                let is_status_fresh =
-                    !is_busy && git_state::read_status_now(folder, client.clone(), cx).await;
+                let worktree_host = cx.update(|cx| {
+                    let project = saved_workspace(cx)?.worktree(&folder)?.project_id.clone();
+                    Hosts::of_project(&project, cx)
+                });
+                let is_status_fresh = match worktree_host {
+                    Some(host) if !is_busy => git_state::read_status_now(folder, host, cx).await,
+                    _ => false,
+                };
                 cx.update(|cx| description(&id, is_status_fresh, cx))
             }
         };

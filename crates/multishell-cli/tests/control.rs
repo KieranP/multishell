@@ -25,13 +25,21 @@ fn asked(line: &[&str], reply: ControlReply) -> (support::Run, Vec<ControlReques
 fn each_command_asks_for_what_its_words_say() {
     let id = Uuid::new_v4();
     let id_text = id.to_string();
-    let lines: [(&[&str], ControlRequest); 7] = [
+    let lines: [(&[&str], ControlRequest); 8] = [
         (&["info"], ControlRequest::Info {}),
         (&["projects", "list"], ControlRequest::ListProjects {}),
         (
             &["projects", "add", "/repo"],
             ControlRequest::AddProject {
                 path: "/repo".to_owned(),
+                host: None,
+            },
+        ),
+        (
+            &["projects", "add", "/srv/repo", "--host", "me@build-box"],
+            ControlRequest::AddProject {
+                path: "/srv/repo".to_owned(),
+                host: Some("me@build-box".to_owned()),
             },
         ),
         (
@@ -184,9 +192,12 @@ fn a_control_command_goes_to_its_own_builds_socket_not_the_panes() {
 #[test]
 fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
     let tab = Uuid::new_v4().to_string();
-    let lines: [&[&str]; 19] = [
+    let lines: [&[&str]; 22] = [
         &["projects", "remove"],
         &["projects", "add", "a", "b"],
+        &["projects", "add", "relative/path", "--host", "build-box"],
+        &["projects", "add", "--host", "build-box"],
+        &["projects", "add", "/srv/repo", "--host", "-oProxyCommand=x"],
         &["projects", "list", "--all"],
         &["tabs", "open", "--"],
         &["tabs", "open", "w-89abcdef", "--"],

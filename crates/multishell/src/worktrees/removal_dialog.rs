@@ -160,9 +160,12 @@ pub(crate) fn ask_to_remove(
             facts: None,
             merge: git_state::merge_state_of(listed, cx).cloned(),
         };
-        Some((context, listed.is_detached()))
+        Some((context, listed.is_detached(), listed.project_id.clone()))
     });
-    let (Some((context, is_detached)), Some(client)) = (found, Hosts::local(cx)) else {
+    let Some((context, is_detached, project)) = found else {
+        return;
+    };
+    let Some(client) = Hosts::of_project(&project, cx) else {
         return;
     };
     let folder = worktree.clone();
@@ -274,9 +277,10 @@ async fn tell(notice: RemovalNotice, cx: &mut gpui::AsyncWindowContext) {
     if answer.await != Ok(1) {
         return;
     }
-    let (Some(removal), Ok(Some(client))) =
-        (notice.force_deletion, cx.update(|_, cx| Hosts::local(cx)))
-    else {
+    let Some(removal) = notice.force_deletion else {
+        return;
+    };
+    let Ok(Some(client)) = cx.update(|_, cx| Hosts::of_project(&removal.project, cx)) else {
         return;
     };
     let outcome = client.remove_branch(removal.clone()).await;

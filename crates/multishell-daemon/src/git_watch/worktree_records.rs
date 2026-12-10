@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::git::{lines, output_of};
+use crate::git::{output_of, path_lines};
 
 /// Where git keeps refs in reftable, every `HEAD` file names `.invalid` and
 /// the branch is in the stack this lists, which every ref write changes.
@@ -41,7 +41,7 @@ impl WorktreeRecords {
 pub(crate) async fn common_git_directory(git: &Path, project: &Path) -> Option<PathBuf> {
     let arguments = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
     let output = output_of(git, project, &arguments).await.ok()?;
-    let common = lines(&output.standard_output).into_iter().next()?;
+    let common = path_lines(&output.standard_output).into_iter().next()?;
     std::fs::canonicalize(common).ok()
 }
 

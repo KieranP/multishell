@@ -5,6 +5,7 @@ use multishell_daemon::control::{CONTROL_PROTOCOL_VERSION, REPORT_PROTOCOL_VERSI
 
 use crate::Environment;
 use crate::commands::{not_in_this_build, run_control};
+use crate::daemon::{DAEMON, run_daemon};
 use crate::json_output::print_json;
 use crate::relay::{RELAY, run_relay};
 use crate::reports::{
@@ -54,6 +55,7 @@ fn run_command(arguments: &[String], environment: &Environment) -> Outcome {
         COMMAND_STARTED => run_command_started(rest, environment),
         COMMAND_FINISHED => run_command_finished(rest, environment),
         RELAY => run_relay(rest, environment),
+        DAEMON => run_daemon(rest),
         VERSION_TOPIC | VERSION_WORD => print_version(rest),
         help if HELP_COMMANDS.contains(&help) => {
             Ok(print_help(rest.first().map(String::as_str), environment))

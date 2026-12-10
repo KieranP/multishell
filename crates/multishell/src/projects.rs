@@ -1,11 +1,13 @@
 //! The projects in the sidebar: added from a folder git names a repository,
 //! removed, reordered and collapsed, and which of them are missing from disk.
 
+mod remote_project_sheet;
+
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use gpui::{App, Global, Task};
-use multishell_core::model::project::{Project, ProjectId};
+use multishell_core::model::project::{HostName, Project, ProjectId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::shared::layout::ProjectPlacement;
 use multishell_daemon::FolderKind;
@@ -13,8 +15,9 @@ use multishell_daemon::control::control_id;
 use serde_json::{Value, json};
 
 use crate::hosts::Hosts;
-use crate::workspace_state::change;
+use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees;
+pub(crate) use remote_project_sheet::{RemoteProjectSheet, RemoteProjectSheetEvent};
 
 /// Projects whose folder is not there, drawn dimmed. The daemon's watch
 /// says when one goes or comes back.
@@ -42,22 +45,35 @@ pub(crate) fn set_missing(id: &ProjectId, is_missing: bool, cx: &mut App) -> boo
     }
 }
 
-/// Adds the repository holding `folder` under its main worktree, so a subfolder
-/// or linked worktree names the same project, then lists its worktrees and
-/// selects its own checkout; `None` where git names none.
-pub(crate) fn add_project(folder: PathBuf, cx: &mut App) -> Task<Option<ProjectId>> {
-    let client = Hosts::local(cx);
+/// Adds the repository holding `folder` on `host`, `None` for this machine,
+/// under its main worktree, so a subfolder or linked worktree names the same
+/// project, then lists its worktrees and selects its own checkout; `None`
+/// where git names none, the host cannot be reached, or the path is taken.
+pub(crate) fn add_project(
+    folder: PathBuf,
+    host: Option<HostName>,
+    cx: &mut App,
+) -> Task<Option<ProjectId>> {
+    let connecting = Hosts::when_connected(host.as_deref(), true, cx);
     cx.spawn(async move |cx| {
-        let kind = client?.folder_kind(folder).await.ok()?;
+        let kind = connecting.await?.folder_kind(folder).await.ok()?;
         let FolderKind::Repository { main_worktree } = kind else {
             return None;
         };
         let id = Project::new(&main_worktree).id().clone();
         let listing = cx.update(|cx| {
-            change(cx, |store| store.add_project(&main_worktree));
+            change(cx, |store| {
+                store.add_project(&main_worktree, host.as_deref())
+            });
+            let is_on_host = saved_workspace(cx)
+                .and_then(|workspace| workspace.project(&id))
+                .is_some_and(|project| project.host == host);
+            if !is_on_host {
+                return None;
+            }
             forget_missing(&id, cx);
-            worktrees::refresh_project(id.clone(), cx)
-        });
+            Some(worktrees::refresh_project(id.clone(), cx))
+        })?;
         listing.await;
         cx.update(|cx| worktrees::select_main_worktree(&id, cx));
         Some(id)
@@ -104,13 +120,17 @@ fn project_entries(workspace: &SavedWorkspace, missing: &BTreeSet<ProjectId>) ->
         .iter()
         .map(|project| {
             let path = project.id().display().to_string();
-            json!({
+            let mut entry = json!({
                 "id": control_id::project(&path),
                 "isMissing": missing.contains(project.id()),
                 "name": project.name(),
                 "path": path,
                 "worktreeCount": workspace.worktrees_of(project.id()).count(),
-            })
+            });
+            if let Some(host) = &project.host {
+                entry["host"] = json!(host);
+            }
+            entry
         })
         .collect();
     Value::Array(entries)
@@ -124,6 +144,21 @@ mod tests {
     use multishell_daemon::control::pretty_json;
 
     use super::*;
+
+    #[test]
+    fn a_project_on_another_host_is_listed_with_its_host_and_one_here_without() {
+        let mut remote = Project::new(Path::new("/srv/api"));
+        remote.host = Some("build-box".to_owned());
+        let workspace = SavedWorkspace {
+            projects: vec![remote, Project::new(Path::new("/code/site"))],
+            ..SavedWorkspace::default()
+        };
+
+        let listed = project_entries(&workspace, &BTreeSet::new());
+
+        assert_eq!(listed[0]["host"], json!("build-box"));
+        assert!(listed[1].get("host").is_none());
+    }
 
     #[test]
     fn each_project_is_listed_with_its_id_name_path_worktree_count_and_whether_it_is_missing() {

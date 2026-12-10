@@ -47,9 +47,12 @@ pub enum ControlRequest {
         value: String,
     },
     ListProjects {},
-    /// An absolute path; the app finds the repository's main worktree.
+    /// An absolute path; the app finds the repository's main worktree. On
+    /// `host`, as ssh names it, where given; else on the asking helper's host.
     AddProject {
         path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
     },
     /// Every worktree, or one project's by its control id.
     ListWorktrees {
@@ -213,8 +216,16 @@ mod tests {
             (
                 ControlRequest::AddProject {
                     path: "/code/widgets".to_owned(),
+                    host: None,
                 },
                 r#"{"request":{"addProject":{"path":"/code/widgets"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::AddProject {
+                    path: "/srv/widgets".to_owned(),
+                    host: Some("me@build-box".to_owned()),
+                },
+                r#"{"request":{"addProject":{"host":"me@build-box","path":"/srv/widgets"}},"v":1}"#,
             ),
             (
                 ControlRequest::ListWorktrees { project: None },

@@ -7,12 +7,15 @@ use serde::{Deserialize, Serialize};
 
 use super::disposal::dispose_of;
 use crate::git::{
-    GitRefusal, list_worktrees, listed_on, output_of, record_directory_from_git_file, same_place,
+    GitRefusal, list_worktrees, listed_on, output_of, path_lines, record_directory_from_git_file,
+    same_place,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorktreeRemoval {
+    #[serde(with = "crate::protocol::wire_path")]
     pub project: PathBuf,
+    #[serde(with = "crate::protocol::wire_path")]
     pub folder: PathBuf,
     pub moves_to_trash: bool,
 }
@@ -92,7 +95,7 @@ async fn remove_stale_record(git: &Path, project: &Path, folder: &Path) -> Resul
 async fn record_naming(git: &Path, project: &Path, folder: &Path) -> Option<PathBuf> {
     let arguments = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
     let output = output_of(git, project, &arguments).await.ok()?;
-    let common = PathBuf::from(String::from_utf8_lossy(&output.standard_output).trim());
+    let common = path_lines(&output.standard_output).into_iter().next()?;
     let entries = std::fs::read_dir(common.join("worktrees")).ok()?;
     entries
         .filter_map(Result::ok)

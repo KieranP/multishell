@@ -23,3 +23,8 @@ RUN case "$(uname -m)" in \
   && tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1 \
   && rm /tmp/zig.tar.xz \
   && ln -s /opt/zig/zig /usr/local/bin/zig
+# sshd for the remote host check: Scripts/linux-ssh-host.sh runs it.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends openssh-server \
+  && rm -rf /var/lib/apt/lists/* \
+  && mkdir -p /run/sshd

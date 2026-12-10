@@ -10,9 +10,9 @@ mod worktree_row;
 use std::collections::{BTreeSet, HashMap};
 
 use gpui::{
-    AnyElement, Context, DragMoveEvent, EventEmitter, Font, FontWeight, Hsla, IntoElement,
-    MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point, PromptLevel, Render,
-    SharedString, TextRun, Window, div, font, prelude::*, px, svg,
+    AnyElement, App, ClickEvent, Context, DragMoveEvent, EventEmitter, Font, FontWeight, Hsla,
+    IntoElement, MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point, PromptLevel,
+    Render, SharedString, TextRun, Window, div, font, prelude::*, px, svg,
 };
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
@@ -25,6 +25,7 @@ use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::context_menu::{ContextMenuColors, ContextMenuItem, context_menu};
 use crate::git_state::{self, row_badge_fit, shows_merged_badge};
+use crate::hosts::{HostState, Hosts};
 use crate::icons::Icon;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, HEADER_GLYPH_BUTTON_GAP,
@@ -42,7 +43,9 @@ use crate::worktrees::{
     self, WorktreeStage, WorktreeTabs, pending_creations, show_creation, shown_creation,
 };
 use project_drag::{DraggedProject, ProjectInsertion, drop_placement};
-use project_row::{project_row, project_row_look, toggle_area};
+use project_row::{
+    ClickHandler, HostLabel, host_label, project_row, project_row_look, toggle_area,
+};
 use worktree_row::{
     RowGitState, StageProgress, TextFace, TextWidth, WorktreeRowLook, badge_room, badges_width,
     branch_name_form, name_room, pane_row, worktree_dot_for, worktree_row,
@@ -74,6 +77,7 @@ pub(crate) struct Sidebar {
 /// What the sidebar asks of the workspace around it.
 pub(crate) enum SidebarEvent {
     NewWorktree(ProjectId),
+    NewRemoteProject,
     ShowTab(Uuid),
 }
 
@@ -174,7 +178,8 @@ impl Sidebar {
                 _ => None,
             };
             let Some(folder) = folder else { return };
-            let Ok(adding) = cx.update(|_, cx| projects::add_project(folder.clone(), cx)) else {
+            let Ok(adding) = cx.update(|_, cx| projects::add_project(folder.clone(), None, cx))
+            else {
                 return;
             };
             if adding.await.is_some() {
@@ -292,6 +297,10 @@ impl Sidebar {
             .px(px(PANEL_SIDE_INSET))
             .child(button("filter-projects", Icon::MagnifyingGlass))
             .child(
+                button("new-remote-project", Icon::Globe)
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::NewRemoteProject))),
+            )
+            .child(
                 button("new-project", Icon::FolderPlus).on_click(
                     cx.listener(|sidebar, _, window, cx| sidebar.new_project(window, cx)),
                 ),
@@ -308,11 +317,34 @@ impl Sidebar {
         cx: &Context<Sidebar>,
     ) -> impl IntoElement + use<> {
         let id = project.id().clone();
-        let look = project_row_look(project.is_expanded, projects::is_missing(&id, cx));
+        let host_state = project
+            .host
+            .as_deref()
+            .and_then(|host| Hosts::state_of(host, cx));
+        let is_reachable = project.host.is_none() || host_state == Some(HostState::Connected);
+        let look = project_row_look(
+            project.is_expanded,
+            projects::is_missing(&id, cx),
+            is_reachable,
+        );
+        let host = project.host.clone().map(|host| HostLabel {
+            text: host_label(&host, host_state.as_ref()),
+            on_click: match &host_state {
+                Some(HostState::Unreachable(reason)) => {
+                    let reason = reason.clone();
+                    Some(
+                        Box::new(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                            say_unreachable(&host, &reason, window, cx);
+                        }) as ClickHandler,
+                    )
+                }
+                _ => None,
+            },
+        });
         let toggle = {
             let id = id.clone();
             let is_expanded = project.is_expanded;
-            toggle_area(project.name(), look, theme, metrics)
+            toggle_area(project.name(), host, look, theme, metrics)
                 .id(("toggle-project", index))
                 .on_click(move |_, _, cx| projects::set_expanded(&id, !is_expanded, cx))
         };
@@ -703,4 +735,16 @@ fn stage_progress(stage: Option<&WorktreeStage>) -> Option<StageProgress> {
         Some(_) => StageProgress::Failed,
         None => StageProgress::Running,
     })
+}
+
+/// Why the host could not be reached, in ssh's or its own words.
+fn say_unreachable(host: &str, reason: &str, window: &mut Window, cx: &mut App) {
+    let ok = t!("action-ok");
+    drop(window.prompt(
+        PromptLevel::Warning,
+        &t!("error-host-unreachable-title", host = host),
+        Some(reason),
+        &[ok.as_str()],
+        cx,
+    ));
 }

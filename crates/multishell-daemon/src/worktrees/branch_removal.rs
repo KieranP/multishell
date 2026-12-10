@@ -11,6 +11,7 @@ use crate::git::{
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BranchRemoval {
+    #[serde(with = "crate::protocol::wire_path")]
     pub project: PathBuf,
     pub branch: String,
     pub deletion: BranchDeletion,

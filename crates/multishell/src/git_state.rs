@@ -1,5 +1,5 @@
-//! What git says of each worktree row, as this machine's daemon watches and
-//! reports it: status, the default branch, last commits and merges. See
+//! What git says of each worktree row, as the daemon of its project's host
+//! watches and reports it: status, the default branch, last commits and merges. See
 //! Docs/design/worktrees/watching-and-status-reads.md.
 
 mod badge;
@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use gpui::{App, Global};
-use multishell_core::model::project::ProjectId;
+use multishell_core::model::project::{HostName, ProjectId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::Worktree;
 use multishell_daemon::{
@@ -35,15 +35,16 @@ pub(crate) struct GitState {
     is_frontmost: bool,
     /// A shot or a script driving the helper reads as a window in front.
     is_always_frontmost: bool,
-    sent: Option<GitWatchOrder>,
+    /// The last order each host's daemon was sent, `None` naming this machine.
+    sent: HashMap<Option<HostName>, GitWatchOrder>,
 }
 
 impl Global for GitState {}
 
-/// Hears the local daemon's watch, and sends it what to watch each time the
-/// workspace or the window's place in front changes.
+/// Hears the local daemon's watch, and sends each host's daemon what to
+/// watch each time the workspace or the window's place in front changes.
 pub(crate) fn start(is_always_frontmost: bool, cx: &mut App) {
-    let Some(client) = Hosts::local(cx) else {
+    let Some(client) = Hosts::client(None, cx) else {
         return;
     };
     cx.set_global(GitState {
@@ -52,6 +53,19 @@ pub(crate) fn start(is_always_frontmost: bool, cx: &mut App) {
     });
     hear(&client, cx);
     cx.observe_global::<WorkspaceState>(send_order).detach();
+    send_order(cx);
+}
+
+/// A fresh connection to `host` has no order yet, and its events are heard
+/// from it alone.
+pub(crate) fn host_connected(host: &str, client: &Client, cx: &mut App) {
+    if !cx.has_global::<GitState>() {
+        return;
+    }
+    cx.global_mut::<GitState>()
+        .sent
+        .remove(&Some(host.to_owned()));
+    hear(client, cx);
     send_order(cx);
 }
 
@@ -117,29 +131,56 @@ fn take_event(event: GitStateEvent, cx: &mut App) {
 }
 
 fn send_order(cx: &mut App) {
-    let (Some(state), Some(workspace), Some(client)) = (
-        cx.try_global::<GitState>(),
-        saved_workspace(cx),
-        Hosts::local(cx),
-    ) else {
+    let (Some(state), Some(workspace)) = (cx.try_global::<GitState>(), saved_workspace(cx)) else {
         return;
     };
-    let order = watch_order(workspace, state.is_frontmost || state.is_always_frontmost);
-    if state.sent.as_ref() == Some(&order) {
-        return;
+    let is_frontmost = state.is_frontmost || state.is_always_frontmost;
+    let orders: Vec<(Option<HostName>, Client, GitWatchOrder)> =
+        ordered_hosts(workspace, state.sent.keys())
+            .into_iter()
+            .filter_map(|host| {
+                let client = Hosts::client(host.as_deref(), cx)?;
+                let order = watch_order(workspace, host.as_deref(), is_frontmost);
+                (state.sent.get(&host) != Some(&order)).then_some((host, client, order))
+            })
+            .collect();
+    for (host, client, order) in orders {
+        client.watch_git(order.clone());
+        cx.global_mut::<GitState>().sent.insert(host, order);
     }
-    client.watch_git(order.clone());
-    cx.global_mut::<GitState>().sent = Some(order);
 }
 
-/// Every project on this machine and its worktrees; a row is wanted where
-/// the sidebar shows it, it is selected, or a checkout there would move it.
-fn watch_order(workspace: &SavedWorkspace, is_frontmost: bool) -> GitWatchOrder {
+/// This machine, each host a project names, and each one sent an order before,
+/// which an empty order then stops watching a removed project.
+fn ordered_hosts<'a>(
+    workspace: &SavedWorkspace,
+    sent: impl Iterator<Item = &'a Option<HostName>>,
+) -> Vec<Option<HostName>> {
+    let mut hosts: Vec<Option<HostName>> = workspace
+        .projects
+        .iter()
+        .filter_map(|project| project.host.clone())
+        .map(Some)
+        .chain(sent.cloned())
+        .collect();
+    hosts.push(None);
+    hosts.sort();
+    hosts.dedup();
+    hosts
+}
+
+/// Every project on `host` and its worktrees; a row is wanted where the
+/// sidebar shows it, it is selected, or a checkout there would move it.
+fn watch_order(
+    workspace: &SavedWorkspace,
+    host: Option<&str>,
+    is_frontmost: bool,
+) -> GitWatchOrder {
     let selected = workspace.selected_worktree_id.as_ref();
     let projects = workspace
         .projects
         .iter()
-        .filter(|project| project.host.is_none())
+        .filter(|project| project.host.as_deref() == host)
         .map(|project| WatchedProject {
             folder: project.id().clone(),
             default_branch_override: project.settings.default_branch.clone(),
@@ -251,7 +292,7 @@ mod tests {
             ..SavedWorkspace::default()
         };
 
-        let order = watch_order(&workspace, true);
+        let order = watch_order(&workspace, None, true);
 
         let wanted: Vec<(&Path, bool)> = order
             .projects
@@ -281,13 +322,13 @@ mod tests {
             ..SavedWorkspace::default()
         };
 
-        let order = watch_order(&workspace, true);
+        let order = watch_order(&workspace, None, true);
 
         assert!(!order.projects[0].worktrees[0].is_wanted);
     }
 
     #[test]
-    fn a_project_on_another_host_is_not_watched_here() {
+    fn each_hosts_order_holds_its_own_projects_and_no_others() {
         let mut remote = Project::new(Path::new("/srv/api"));
         remote.host = Some("build-box".to_owned());
         let workspace = SavedWorkspace {
@@ -295,13 +336,26 @@ mod tests {
             ..SavedWorkspace::default()
         };
 
-        let order = watch_order(&workspace, false);
+        let folders = |host| -> Vec<PathBuf> {
+            watch_order(&workspace, host, false)
+                .projects
+                .into_iter()
+                .map(|it| it.folder)
+                .collect()
+        };
 
-        let folders: Vec<&Path> = order
-            .projects
-            .iter()
-            .map(|it| it.folder.as_path())
-            .collect();
-        assert_eq!(folders, [Path::new("/code/site")]);
+        assert_eq!(folders(None), [Path::new("/code/site")]);
+        assert_eq!(folders(Some("build-box")), [Path::new("/srv/api")]);
+        assert!(folders(Some("elsewhere")).is_empty());
+    }
+
+    #[test]
+    fn a_host_whose_last_project_went_is_still_sent_an_order() {
+        let workspace = SavedWorkspace::default();
+        let sent = [Some("build-box".to_owned())];
+
+        let hosts = ordered_hosts(&workspace, sent.iter());
+
+        assert_eq!(hosts, [None, Some("build-box".to_owned())]);
     }
 }

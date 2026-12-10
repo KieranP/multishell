@@ -15,6 +15,7 @@ mod wheel_scroll;
 use std::path::PathBuf;
 
 use gpui::{App, Global};
+use multishell_core::model::project::HostName;
 
 use crate::app::log_error;
 use config::TerminalSettings;
@@ -44,6 +45,8 @@ pub(crate) fn init(cx: &mut App) {
 pub(crate) struct ShellHome {
     pub(crate) directory: PathBuf,
     pub(crate) environment: Vec<(String, String)>,
+    /// `None` for this machine.
+    pub(crate) host: Option<HostName>,
 }
 
 /// The account's home folder, where the terminal settings are read from.

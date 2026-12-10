@@ -57,10 +57,27 @@ pub(crate) fn refresh_every_project(cx: &mut App) {
     }
 }
 
+/// Lists the worktrees of each project on `host`, as a connection to it opens.
+pub(crate) fn refresh_host(host: &str, cx: &mut App) {
+    let projects: Vec<ProjectId> = saved_workspace(cx)
+        .map(|workspace| {
+            workspace
+                .projects
+                .iter()
+                .filter(|it| it.host.as_deref() == Some(host))
+                .map(|it| it.id().clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    for project in projects {
+        refresh_project(project, cx).detach();
+    }
+}
+
 /// Replaces the project's worktrees with git's list, keeping those being
 /// removed, and selects the main worktree where nothing is selected.
 pub(crate) fn refresh_project(project: ProjectId, cx: &mut App) -> Task<()> {
-    let Some(client) = Hosts::local(cx) else {
+    let Some(client) = Hosts::of_project(&project, cx) else {
         return Task::ready(());
     };
     cx.spawn(async move |cx| {
@@ -172,6 +189,9 @@ pub(crate) fn shell_home(workspace: &SavedWorkspace, worktree: &Worktree) -> She
     ShellHome {
         directory: folder.to_path_buf(),
         environment,
+        host: workspace
+            .project(&worktree.project_id)
+            .and_then(|project| project.host.clone()),
     }
 }
 

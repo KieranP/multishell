@@ -16,4 +16,4 @@ pub use client::{request, send};
 pub use error::{SocketError, SocketFailure, SocketFailureKind, SocketNoAnswer};
 pub(crate) use reply::{SocketReply, SocketReplyChannel};
 pub use server::MAX_LINE_LEN;
-pub(crate) use server::UnixSocketServer;
+pub(crate) use server::{UnixSocketServer, listen_claimed};

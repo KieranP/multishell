@@ -97,7 +97,7 @@ impl CapturedProgram {
     pub(crate) fn start(launch: &Launch<'_>) -> io::Result<CapturedProgram> {
         let (output_reader, output_writer) = sys::close_on_exec_pipe()?;
         let (error_reader, error_writer) = sys::close_on_exec_pipe()?;
-        let pid = spawn_detached(launch, &output_writer, &error_writer)?;
+        let pid = spawn_detached(launch, None, &output_writer, &error_writer)?;
         // Only the child's copies may stay open, or the reads never end.
         drop((output_writer, error_writer));
         Ok(CapturedProgram {
@@ -117,12 +117,64 @@ impl CapturedProgram {
     }
 }
 
-/// Apart from `CapturedProgram::start`, as the spawn's pointers may not cross an await.
-fn spawn_detached(launch: &Launch<'_>, output: &OwnedFd, errors: &OwnedFd) -> io::Result<i32> {
+/// A program talked to over its standard input and output, as ssh is; what it
+/// says on its standard error is kept for when it fails.
+pub(crate) struct PipedProgram {
+    pub(crate) pid: i32,
+    standard_error: PipeReader,
+}
+
+/// The ends the caller keeps: what the program reads, and what it writes.
+pub(crate) struct ProgramPipes {
+    pub(crate) input: OwnedFd,
+    pub(crate) output: OwnedFd,
+}
+
+impl PipedProgram {
+    pub(crate) fn start(launch: &Launch<'_>) -> io::Result<(PipedProgram, ProgramPipes)> {
+        let (input_reader, input_writer) = sys::close_on_exec_pipe()?;
+        let (output_reader, output_writer) = sys::close_on_exec_pipe()?;
+        let (error_reader, error_writer) = sys::close_on_exec_pipe()?;
+        let pid = spawn_detached(launch, Some(&input_reader), &output_writer, &error_writer)?;
+        drop((input_reader, output_writer, error_writer));
+        let program = PipedProgram {
+            pid,
+            standard_error: PipeReader::start(error_reader)?,
+        };
+        let pipes = ProgramPipes {
+            input: input_writer,
+            output: output_reader,
+        };
+        Ok((program, pipes))
+    }
+
+    /// What it wrote to its standard error, once it has exited.
+    pub(crate) async fn standard_error(self) -> Vec<u8> {
+        self.standard_error.collected().await
+    }
+}
+
+/// Starts a program that outlives the caller, in a session of its own, with
+/// nothing to read and its output and errors written to `log`.
+pub(crate) fn spawn_unattended(launch: &Launch<'_>, log: &OwnedFd) -> io::Result<i32> {
+    spawn_detached(launch, None, log, log)
+}
+
+/// Apart from `CapturedProgram::start`, as the spawn's pointers may not cross
+/// an await. `None` for `input` gives the program nothing to read.
+fn spawn_detached(
+    launch: &Launch<'_>,
+    input: Option<&OwnedFd>,
+    output: &OwnedFd,
+    errors: &OwnedFd,
+) -> io::Result<i32> {
     let strings = LaunchStrings::new(launch)?;
     let attributes = Attributes::new(sys::DETACHED_SPAWN_FLAGS)?;
     let mut actions = FileActions::new()?;
-    actions.open(0, c"/dev/null", libc::O_RDONLY)?;
+    match input {
+        Some(input) => actions.dup2(input.as_raw_fd(), 0)?,
+        None => actions.open(0, c"/dev/null", libc::O_RDONLY)?,
+    }
     actions.dup2(output.as_raw_fd(), 1)?;
     actions.dup2(errors.as_raw_fd(), 2)?;
     actions.chdir(&strings.directory)?;

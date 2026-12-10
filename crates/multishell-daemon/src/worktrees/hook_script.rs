@@ -23,12 +23,17 @@ const OUTPUT_START_MARKER: &str = "--multishell-hook-output--";
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HookRun {
     pub script: String,
+    #[serde(with = "crate::protocol::wire_path")]
     pub directory: PathBuf,
     pub environment: Vec<(String, String)>,
     /// Unset after the login shell's startup, which could have set them.
     pub unset: Vec<String>,
     /// `None` waits for as long as it takes.
     pub timeout: Option<Duration>,
+    /// Where it starts instead when `directory` is no folder on this host,
+    /// as a pre-delete hook's worktree may already be.
+    #[serde(default, with = "crate::protocol::wire_path::option")]
+    pub directory_if_gone: Option<PathBuf>,
 }
 
 /// Why a hook did not finish well, with what it said after the marker.
@@ -56,6 +61,7 @@ pub(crate) async fn run_hook(
     shell: &Path,
     stop: oneshot::Receiver<()>,
 ) -> Result<(), HookFailure> {
+    let directory = starting_directory(run).await;
     let (program, flags) = command_line_invocation(shell);
     let mut arguments: Vec<String> = flags.iter().map(|it| (*it).to_owned()).collect();
     arguments.push(EVAL_SCRIPT_COMMAND.to_owned());
@@ -63,13 +69,13 @@ pub(crate) async fn run_hook(
     environment.push(("HISTFILE".to_owned(), String::new()));
     environment.push((
         SCRIPT_VARIABLE.to_owned(),
-        prologue(&run.directory, &run.unset) + &run.script,
+        prologue(directory, &run.unset) + &run.script,
     ));
     let launch = Launch {
         program: &program,
         argument_zero: program_name(&program),
         arguments: &arguments,
-        directory: &run.directory,
+        directory,
         environment: &environment,
         removed: &[],
     };
@@ -97,6 +103,16 @@ pub(crate) async fn run_hook(
         Some(false) => Err(HookFailure::TimedOut { message }),
         None if exit == SessionExit::Code(0) => Ok(()),
         None => Err(HookFailure::Failed { message }),
+    }
+}
+
+async fn starting_directory(run: &HookRun) -> &Path {
+    let is_folder = tokio::fs::metadata(&run.directory)
+        .await
+        .is_ok_and(|metadata| metadata.is_dir());
+    match &run.directory_if_gone {
+        Some(instead) if !is_folder => instead,
+        _ => &run.directory,
     }
 }
 
@@ -155,6 +171,7 @@ mod tests {
             ],
             unset: vec!["MULTISHELL_PORT".to_owned()],
             timeout: Some(Duration::from_secs(20)),
+            directory_if_gone: None,
         }
     }
 
@@ -193,6 +210,22 @@ mod tests {
         let made = std::fs::read_to_string(directory.join("made")).unwrap();
         assert_eq!(made, format!("feat{}\n", directory.display()));
         assert!(!directory.join("after").exists());
+    }
+
+    #[tokio::test]
+    async fn a_hook_whose_folder_is_gone_on_the_host_starts_in_the_one_named_for_that() {
+        let scratch = scratch_dir("hook");
+        let project = physical_path(scratch.path()).unwrap();
+        let mut run = hook("pwd > ran-in", &project.join("removed-worktree"));
+        run.environment
+            .push(("HOME".to_owned(), project.display().to_string()));
+        run.directory_if_gone = Some(project.clone());
+
+        let outcome = run_hook(&run, Path::new(SH), never_stopped()).await;
+
+        assert_eq!(outcome, Ok(()));
+        let ran_in = std::fs::read_to_string(project.join("ran-in")).unwrap();
+        assert_eq!(ran_in, format!("{}\n", project.display()));
     }
 
     #[tokio::test]

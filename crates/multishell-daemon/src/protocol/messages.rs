@@ -32,6 +32,7 @@ pub struct TerminalSize {
 /// A program and its arguments, run in place of the login shell.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchCommand {
+    #[serde(with = "crate::protocol::wire_path")]
     pub program: PathBuf,
     pub arguments: Vec<String>,
 }
@@ -50,7 +51,9 @@ pub struct SessionLaunch {
     #[serde(default)]
     pub tab_command: Option<Vec<String>>,
     /// `None` is the daemon user's login shell.
+    #[serde(default, with = "crate::protocol::wire_path::option")]
     pub shell: Option<PathBuf>,
+    #[serde(with = "crate::protocol::wire_path")]
     pub directory: PathBuf,
     pub size: TerminalSize,
     pub environment: Vec<(String, String)>,
@@ -90,6 +93,7 @@ pub struct SessionSummary {
     /// The title the program last set; `None` where it set none or cleared it.
     pub title: Option<String>,
     /// The directory the shell last reported.
+    #[serde(default, with = "crate::protocol::wire_path::option")]
     pub directory: Option<PathBuf>,
     pub state: Option<SessionState>,
 }
@@ -142,9 +146,11 @@ pub(crate) enum RequestBody {
     ShutDown,
     /// Answered off the connection's reading, as git may take its time.
     FolderKind {
+        #[serde(with = "crate::protocol::wire_path")]
         directory: PathBuf,
     },
     ListWorktrees {
+        #[serde(with = "crate::protocol::wire_path")]
         project: PathBuf,
     },
     /// `operation` names the add for a `StopOperation`.
@@ -155,10 +161,12 @@ pub(crate) enum RequestBody {
     },
     /// The local branch a new `branch` would clash with, before a hook runs.
     BlockingBranch {
+        #[serde(with = "crate::protocol::wire_path")]
         project: PathBuf,
         branch: String,
     },
     RemovalFacts {
+        #[serde(with = "crate::protocol::wire_path")]
         folder: PathBuf,
         is_detached: bool,
     },
@@ -181,6 +189,7 @@ pub(crate) enum RequestBody {
     /// A watched worktree's status now, past the pace; also sent as an event
     /// where it changed.
     ReadStatus {
+        #[serde(with = "crate::protocol::wire_path")]
         worktree: PathBuf,
     },
 }
@@ -227,6 +236,8 @@ pub enum RequestFailure {
     /// Ended by a `StopOperation`.
     #[error("stopped")]
     Stopped,
+    #[error("the answer would not encode: {0}")]
+    Unencodable(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

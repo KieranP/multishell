@@ -13,6 +13,7 @@ mod worktree_list;
 
 use std::ffi::OsStr;
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use crate::executable::find_executable;
@@ -113,6 +114,15 @@ pub(crate) fn lines(output: &[u8]) -> Vec<String> {
         .collect()
 }
 
+/// Paths git printed one to a line, each byte kept: Linux names need not be UTF-8.
+pub(crate) fn path_lines(output: &[u8]) -> Vec<PathBuf> {
+    output
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| PathBuf::from(OsStr::from_bytes(line)))
+        .collect()
+}
+
 /// A count git printed alone on its line, as `rev-list --count` does.
 pub(crate) fn count_in(output: &[u8]) -> Option<usize> {
     std::str::from_utf8(output).ok()?.trim().parse().ok()
@@ -209,5 +219,17 @@ fn git_launch<'a>(
         directory,
         environment,
         removed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_git_printed_keeps_bytes_that_are_not_utf8() {
+        let paths = path_lines(b"/srv/caf\xe9/.git\n/srv/caf\xe9\n");
+        let bytes: Vec<&[u8]> = paths.iter().map(|it| it.as_os_str().as_bytes()).collect();
+        assert_eq!(bytes, [&b"/srv/caf\xe9/.git"[..], b"/srv/caf\xe9"]);
     }
 }

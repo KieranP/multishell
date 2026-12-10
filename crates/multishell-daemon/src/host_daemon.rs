@@ -1,0 +1,236 @@
+//! A host's long-lived daemon, `multishell daemon`: it serves app connections
+//! on a socket in its build's folder, so its sessions outlive any one of them,
+//! and `multishell daemon --stdio` relays ssh's pipes to it, starting it if
+//! none runs. Docs/develop/rust-daemon.md.
+
+use std::fs::OpenOptions;
+use std::io::{self, Read, Write};
+use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use crate::connection::serve;
+use crate::daemon::{Daemon, DaemonSetup};
+use crate::helper_socket::{SocketFailure, listen_claimed};
+use crate::process::{Launch, spawn_unattended};
+use crate::state_paths::StatePaths;
+
+/// Beside the build, in a folder only its user enters; a build of its own
+/// keeps a daemon of its own, so a new build never speaks to an old one.
+const SOCKET_NAME: &str = "daemon.sock";
+const LOG_NAME: &str = "daemon.log";
+const INTEGRATION_FOLDER_NAME: &str = "shell-integration";
+/// With no app connected and no program running, the daemon ends after this.
+pub const IDLE_EXIT: Duration = Duration::from_secs(10 * 60);
+/// How long a relay waits for the daemon it started to listen.
+const START_WAIT: Duration = Duration::from_secs(10);
+const START_POLL: Duration = Duration::from_millis(50);
+const SERVE_COMMAND: &str = "daemon";
+const RELAY_BUFFER_LENGTH: usize = 64 * 1024;
+/// The relay's first output, so the app can read past what a startup file on
+/// the host printed before it.
+pub(crate) const STDIO_MARKER: &[u8] = b"\n--multishell-daemon-stdio--\n";
+
+#[derive(Debug, thiserror::Error)]
+pub enum HostDaemonError {
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error(transparent)]
+    Socket(#[from] SocketFailure),
+    #[error("{0} is in no folder")]
+    NoFolder(PathBuf),
+    #[error("the daemon did not start listening; {0} may say why")]
+    NotListening(PathBuf),
+}
+
+/// Where a build's daemon keeps its socket, log and shell startup files: the
+/// folder the build sits in.
+#[derive(Clone, Debug)]
+struct BuildFolder(PathBuf);
+
+impl BuildFolder {
+    fn of(executable: &Path) -> Result<BuildFolder, HostDaemonError> {
+        executable
+            .parent()
+            .filter(|folder| !folder.as_os_str().is_empty())
+            .map(|folder| BuildFolder(folder.to_path_buf()))
+            .ok_or_else(|| HostDaemonError::NoFolder(executable.to_path_buf()))
+    }
+
+    fn socket(&self) -> PathBuf {
+        self.0.join(SOCKET_NAME)
+    }
+
+    fn log(&self) -> PathBuf {
+        self.0.join(LOG_NAME)
+    }
+
+    fn integration(&self) -> PathBuf {
+        self.0.join(INTEGRATION_FOLDER_NAME)
+    }
+}
+
+/// Serves until it has been idle for `idle_exit`; refused where another
+/// daemon of this build already serves.
+pub fn serve_host(executable: &Path, idle_exit: Duration) -> Result<(), HostDaemonError> {
+    let folder = BuildFolder::of(executable)?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .thread_name("multishell-host-daemon")
+        .enable_all()
+        .build()?;
+    // The helper's usual socket, so a hook or a shell outside a session finds it.
+    let helper_socket = StatePaths::for_this_build().map(|paths| paths.socket_file());
+    runtime.block_on(serve_until_idle(
+        &folder,
+        executable,
+        helper_socket,
+        idle_exit,
+    ))
+}
+
+async fn serve_until_idle(
+    folder: &BuildFolder,
+    executable: &Path,
+    helper_socket: Option<PathBuf>,
+    idle_exit: Duration,
+) -> Result<(), HostDaemonError> {
+    let socket = folder.socket();
+    let (listener, claim) = listen_claimed(&socket)?;
+    let setup = DaemonSetup {
+        socket: helper_socket,
+        helper: Some(executable.to_path_buf()),
+        integration_folder: Some(folder.integration()),
+    };
+    let daemon = Daemon::start(&setup)?;
+    let connections = Arc::new(AtomicUsize::new(0));
+    let check_every = (idle_exit / 4).min(Duration::from_secs(1));
+    let mut idle_since = Some(Instant::now());
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => {
+                let Ok((stream, _)) = accepted else {
+                    tokio::time::sleep(check_every).await;
+                    continue;
+                };
+                connections.fetch_add(1, Ordering::SeqCst);
+                let (daemon, connections) = (daemon.clone(), connections.clone());
+                tokio::spawn(async move {
+                    if let Err(error) = serve(stream, daemon).await {
+                        eprintln!("multishell: an app's connection ended: {error}");
+                    }
+                    connections.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+            () = tokio::time::sleep(check_every) => {}
+        }
+        if daemon.has_shut_down() {
+            break;
+        }
+        let is_idle =
+            connections.load(Ordering::SeqCst) == 0 && !daemon.sessions.has_running_program();
+        match (is_idle, idle_since) {
+            (false, _) => idle_since = None,
+            (true, None) => idle_since = Some(Instant::now()),
+            (true, Some(since)) if since.elapsed() >= idle_exit => break,
+            (true, Some(_)) => {}
+        }
+    }
+    daemon.shut_down().await;
+    let _gone_already = std::fs::remove_file(&socket);
+    drop(claim);
+    Ok(())
+}
+
+/// Relays standard input to the build's daemon and its answers to standard
+/// output until either side ends, starting the daemon where none listens.
+pub fn relay_standard_streams(executable: &Path) -> Result<(), HostDaemonError> {
+    let folder = BuildFolder::of(executable)?;
+    let socket = folder.socket();
+    let stream = match UnixStream::connect(&socket) {
+        Ok(stream) => stream,
+        Err(_) => {
+            start_daemon(executable, &folder)?;
+            connect_within(&socket, START_WAIT)
+                .ok_or_else(|| HostDaemonError::NotListening(folder.log()))?
+        }
+    };
+    let input = std::fs::File::from(io::stdin().as_fd().try_clone_to_owned()?);
+    let output = std::fs::File::from(io::stdout().as_fd().try_clone_to_owned()?);
+    relay(stream, input, output)?;
+    Ok(())
+}
+
+/// In a session of its own, so it outlives the relay and the ssh connection.
+fn start_daemon(executable: &Path, folder: &BuildFolder) -> Result<(), HostDaemonError> {
+    let log = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(folder.log())?;
+    let launch = Launch {
+        program: executable,
+        argument_zero: "multishell".into(),
+        arguments: &[SERVE_COMMAND.to_owned()],
+        directory: &folder.0,
+        environment: &[],
+        removed: &[],
+    };
+    spawn_unattended(&launch, &OwnedFd::from(log))?;
+    Ok(())
+}
+
+fn connect_within(socket: &Path, wait: Duration) -> Option<UnixStream> {
+    let started = Instant::now();
+    loop {
+        if let Ok(stream) = UnixStream::connect(socket) {
+            return Some(stream);
+        }
+        if started.elapsed() >= wait {
+            return None;
+        }
+        std::thread::sleep(START_POLL);
+    }
+}
+
+/// Unbuffered both ways: a frame held in a buffer would wait for the next.
+fn relay(
+    stream: UnixStream,
+    mut input: std::fs::File,
+    mut output: std::fs::File,
+) -> io::Result<()> {
+    let mut to_daemon = stream.try_clone()?;
+    let mut from_daemon = stream;
+    output.write_all(STDIO_MARKER)?;
+    std::thread::Builder::new()
+        .name("relay to daemon".to_owned())
+        .spawn(move || {
+            let _ended = pass_on(&mut input, &mut to_daemon);
+            let _closed_already = to_daemon.shutdown(std::net::Shutdown::Write);
+        })?;
+    // Ends when the daemon hangs up, or when ssh's side of standard output has.
+    let _ended = pass_on(&mut from_daemon, &mut output);
+    Ok(())
+}
+
+/// Plain reads and writes. On Linux `io::copy` splices, and a splice waiting
+/// on an empty pipe holds the pipe's lock, so ssh's write into it never lands.
+fn pass_on(from: &mut impl Read, to: &mut impl Write) -> io::Result<()> {
+    let mut buffer = vec![0; RELAY_BUFFER_LENGTH];
+    loop {
+        let read = match from.read(&mut buffer) {
+            Ok(0) => return Ok(()),
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        to.write_all(&buffer[..read])?;
+    }
+}
+
+#[cfg(test)]
+mod tests;

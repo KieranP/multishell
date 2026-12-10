@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use gpui::{
-    AnyElement, App, Context, CursorStyle, DragMoveEvent, Entity, Focusable, MouseButton,
+    AnyElement, AnyView, App, Context, CursorStyle, DragMoveEvent, Entity, Focusable, MouseButton,
     MouseDownEvent, Subscription, Window, div, hsla, prelude::*, px,
 };
 use multishell_core::model::project::ProjectId;
@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::appearance::Appearance;
 use crate::metrics::{HAIRLINE_THICKNESS, HEADER_HEIGHT};
+use crate::projects::{RemoteProjectSheet, RemoteProjectSheetEvent};
 use crate::sidebar::{
     INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, dragged_sidebar_width, sidebar_width_range,
 };
@@ -38,7 +39,7 @@ pub(crate) struct Workspace {
     tab_areas: HashMap<WorktreeId, Entity<TabArea>>,
     /// The worktree whose area last took the keyboard.
     focused_worktree: Option<WorktreeId>,
-    sheet: Option<(Entity<NewWorktreeSheet>, Subscription)>,
+    sheet: Option<(AnyView, Subscription)>,
     _sidebar_events: Subscription,
     /// Not clamped: a window narrowed and widened again gets it back.
     sidebar_width: f32,
@@ -73,6 +74,9 @@ impl Workspace {
             |workspace, _, event, window, cx| match event {
                 SidebarEvent::NewWorktree(project) => {
                     workspace.open_new_worktree_sheet(project.clone(), window, cx);
+                }
+                SidebarEvent::NewRemoteProject => {
+                    workspace.open_remote_project_sheet(window, cx);
                 }
                 SidebarEvent::ShowTab(tab) => {
                     workspace.show_tab(*tab, window, cx);
@@ -160,12 +164,26 @@ impl Workspace {
         let sheet = cx.new(|cx| NewWorktreeSheet::new(project, window, cx));
         let events = cx.subscribe_in(&sheet, window, |workspace, _, event, window, cx| {
             let NewWorktreeSheetEvent::Closed = event;
-            workspace.sheet = None;
-            workspace.focused_worktree = None;
-            workspace.focus_selected(window, cx);
-            cx.notify();
+            workspace.close_sheet(window, cx);
         });
-        self.sheet = Some((sheet, events));
+        self.sheet = Some((sheet.into(), events));
+        cx.notify();
+    }
+
+    fn open_remote_project_sheet(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let sheet = cx.new(|cx| RemoteProjectSheet::new(window, cx));
+        let events = cx.subscribe_in(&sheet, window, |workspace, _, event, window, cx| {
+            let RemoteProjectSheetEvent::Closed = event;
+            workspace.close_sheet(window, cx);
+        });
+        self.sheet = Some((sheet.into(), events));
+        cx.notify();
+    }
+
+    fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.sheet = None;
+        self.focused_worktree = None;
+        self.focus_selected(window, cx);
         cx.notify();
     }
 

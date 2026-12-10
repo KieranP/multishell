@@ -3,15 +3,19 @@
 
 mod pane_element;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use gpui::{
-    App, Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, Font, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render,
-    ScrollDelta, ScrollEvent, Subscription, Window, div, prelude::*,
+    App, AsyncApp, Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, Font,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    Point, Render, ScrollDelta, ScrollEvent, Subscription, WeakEntity, Window, div, prelude::*,
 };
 use libghostty_vt::key::Key;
 use libghostty_vt::terminal::ScrollViewport;
 use multishell_daemon::{
-    Client, ClientError, SessionId, SessionLaunch, SessionSummary, SessionUpdate, TerminalSize,
+    Client, ClientError, RequestFailure, SessionId, SessionLaunch, SessionSummary, SessionUpdate,
+    TerminalSize,
 };
 use uuid::Uuid;
 
@@ -39,7 +43,9 @@ pub(crate) enum TerminalPaneEvent {
 }
 
 pub(crate) struct TerminalPane {
+    /// The daemon of the pane's host, as last connected.
     client: Option<Client>,
+    is_quitting: Arc<AtomicBool>,
     /// What the helper and the session's hooks name the pane by.
     id: Uuid,
     home: ShellHome,
@@ -97,7 +103,8 @@ impl TerminalPane {
             cx.observe_window_activation(window, Self::update_seen),
         ];
         Self {
-            client: Hosts::local(cx),
+            client: None,
+            is_quitting: Hosts::quitting_flag(cx),
             id,
             home,
             command,
@@ -169,10 +176,9 @@ impl TerminalPane {
     }
 
     fn start(&mut self, size: TerminalSize, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone() else {
-            return;
-        };
         self.is_starting = true;
+        let host = self.home.host.clone();
+        let connecting = Hosts::when_connected(host.as_deref(), false, cx);
         let features = self
             .settings
             .shell_integration_features
@@ -193,11 +199,15 @@ impl TerminalPane {
                 .collect(),
         };
         cx.spawn(async move |this, cx| {
+            let Some(mut client) = connecting.await else {
+                return;
+            };
             let session = match client.open_session(launch).await {
                 Ok(session) => session,
                 Err(error) => return log_error("opening a terminal session", &error),
             };
             let is_open = this.update(cx, |pane, cx| {
+                pane.client = Some(client.clone());
                 pane.session = Some(session);
                 if pane.is_seen {
                     pane.send_seen(cx);
@@ -207,22 +217,25 @@ impl TerminalPane {
                 let _closed_or_gone = client.close_session(session).await;
                 return;
             }
-            let mut attachment = match client.attach(session).await {
-                Ok(attachment) => attachment,
-                Err(error) => return log_error("attaching to a terminal session", &error),
-            };
-            let size = attachment.size;
-            let started = this.update(cx, |pane, cx| pane.open_screen(size, cx));
-            if started.is_err() {
-                let _closed_or_gone = client.close_session(session).await;
-                return;
-            }
-            while let Some(first) = attachment.updates.recv().await {
-                let mut updates = vec![first];
-                while let Ok(next) = attachment.updates.try_recv() {
-                    updates.push(next);
+            loop {
+                match follow_session(&this, &client, session, cx).await {
+                    SessionEnd::Exited | SessionEnd::PaneClosed => return,
+                    SessionEnd::Disconnected if host.is_none() => return,
+                    SessionEnd::Disconnected => {}
                 }
-                if this.update(cx, |pane, cx| pane.apply(updates, cx)).is_err() {
+                let reconnecting =
+                    cx.update(|cx| Hosts::when_connected(host.as_deref(), false, cx));
+                let Some(reconnected) = reconnecting.await else {
+                    return;
+                };
+                client = reconnected;
+                let has_pane = this.update(cx, |pane, cx| {
+                    pane.client = Some(client.clone());
+                    if pane.is_seen {
+                        pane.send_seen(cx);
+                    }
+                });
+                if has_pane.is_err() {
                     let _closed_or_gone = client.close_session(session).await;
                     return;
                 }
@@ -231,6 +244,7 @@ impl TerminalPane {
         .detach();
     }
 
+    /// A fresh screen each attach, as the snapshot that follows redraws it whole.
     fn open_screen(&mut self, size: TerminalSize, cx: &mut Context<Self>) {
         match Screen::new(size, &self.settings, &self.colors) {
             Ok(screen) => self.screen = Some(screen),
@@ -487,12 +501,71 @@ impl Focusable for TerminalPane {
 }
 
 impl Drop for TerminalPane {
-    /// A closed tab's shell is hung up; the request goes as it is made.
+    /// A closed tab's shell is hung up; the request goes as it is made. A
+    /// remote shell outlives the app's quit, as its host's daemon does.
     fn drop(&mut self) {
-        if let (Some(client), Some(session)) = (&self.client, self.session) {
+        let outlives_quit = self.home.host.is_some() && self.is_quitting.load(Ordering::SeqCst);
+        if let (Some(client), Some(session)) = (&self.client, self.session)
+            && !outlives_quit
+        {
             drop(client.close_session(session));
         }
     }
+}
+
+/// Why a pane stopped hearing its session.
+enum SessionEnd {
+    Exited,
+    PaneClosed,
+    /// The connection to its host dropped; the session may run on there.
+    Disconnected,
+}
+
+/// Attaches and feeds the pane until the session ends, the pane goes, or
+/// the connection does.
+async fn follow_session(
+    this: &WeakEntity<TerminalPane>,
+    client: &Client,
+    session: SessionId,
+    cx: &mut AsyncApp,
+) -> SessionEnd {
+    let mut attachment = match client.attach(session).await {
+        Ok(attachment) => attachment,
+        Err(ClientError::Refused(RequestFailure::NoSuchSession(_))) => {
+            let _pane_gone = this.update(cx, |_, cx| cx.emit(TerminalPaneEvent::Exited));
+            return SessionEnd::Exited;
+        }
+        Err(_) if client.is_closed() => return SessionEnd::Disconnected,
+        Err(error) => {
+            log_error("attaching to a terminal session", &error);
+            return SessionEnd::PaneClosed;
+        }
+    };
+    let size = attachment.size;
+    if this
+        .update(cx, |pane, cx| pane.open_screen(size, cx))
+        .is_err()
+    {
+        let _closed_or_gone = client.close_session(session).await;
+        return SessionEnd::PaneClosed;
+    }
+    while let Some(first) = attachment.updates.recv().await {
+        let mut updates = vec![first];
+        while let Ok(next) = attachment.updates.try_recv() {
+            updates.push(next);
+        }
+        let has_exited = updates
+            .iter()
+            .any(|update| matches!(update, SessionUpdate::Exited(_)));
+        if this.update(cx, |pane, cx| pane.apply(updates, cx)).is_err() {
+            let _closed_or_gone = client.close_session(session).await;
+            return SessionEnd::PaneClosed;
+        }
+        if has_exited {
+            return SessionEnd::Exited;
+        }
+    }
+    SessionEnd::Disconnected
 }
 
 impl Render for TerminalPane {

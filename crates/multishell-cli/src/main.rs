@@ -5,6 +5,7 @@ mod arguments;
 mod command_options;
 mod commands;
 mod control;
+mod daemon;
 mod helper;
 mod json_output;
 mod relay;

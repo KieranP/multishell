@@ -50,7 +50,7 @@ fn script(text: &str) -> Option<LaunchCommand> {
 async fn serving(socket: &ScratchSocket) -> Client {
     let setup = DaemonSetup {
         socket: Some(socket.path().to_owned()),
-        helper: None,
+        ..DaemonSetup::default()
     };
     connect_in_process(setup).await.unwrap()
 }

@@ -6,12 +6,14 @@ branch-name-clashes = git will not make { $branch } beside the branch { $existin
 branch-name-exists = A branch named { $branch } already exists. Choose it as an existing branch, or pick another name.
 empty-no-terminals-shell-detail = Open a shell in this worktree.
 error-branch-not-deleted = Worktree removed, but branch { $branch } was not deleted
+error-host-unreachable-title = Cannot reach { $host }
 error-hook-did-not-finish = did not finish
 error-hook-failed = failed
 error-hook-was-stopped = was stopped
 error-invalid-branch-name = git would refuse the branch name { $name }.
 error-not-a-repository-message = { $path } is not inside a repository and is not a bare one, or git could not read it.
 error-not-a-repository-title = Not a git repository
+error-not-a-repository-on-host = { $path } on { $host } is not inside a repository, or another host has a project at that path.
 error-post-delete-hook = Worktree removed, but its hook { $outcome }
 error-pre-create-hook = Worktree not created: its pre-create hook { $outcome }
 error-worktree-busy = It is being created or removed, or shows a failed stage until its Dismiss.
@@ -53,7 +55,15 @@ sheet-branch-prompt = feat/tabs
 sheet-branch-refused = git will not take that as a branch name.
 sheet-create-worktree = Create Worktree
 sheet-creates-from = Creates a linked checkout of { $project }. Location and branch prefix come from project settings.
+sheet-add-project = Add Project
+sheet-adding-on = Connecting to { $host }…
+sheet-host = Host:
+sheet-host-prompt = me@build-box
 sheet-location = Location:
+sheet-new-remote-project = New Remote Project
+sheet-path = Path:
+sheet-path-prompt = /home/me/src/widgets
+sheet-remote-project-note = A repository on another machine, reached with ssh as you would reach it. Multishell copies itself there on first connect.
 sheet-new-worktree = New Worktree
 sidebar-counts = { $worktrees ->
     [one] { $worktrees } worktree
@@ -62,6 +72,9 @@ sidebar-counts = { $worktrees ->
     [one] { $terminals } terminal
    *[other] { $terminals } terminals
 }
+sidebar-host-connecting = { $host } · connecting…
+sidebar-host-installing = { $host } · copying Multishell…
+sidebar-host-unreachable = { $host } · unreachable
 sidebar-new-project = New Project
 sidebar-no-projects = No projects yet
 sidebar-projects = Projects

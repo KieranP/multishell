@@ -52,6 +52,7 @@ pub(crate) fn planned_worktree(
     defaults: &WorktreeSettings,
     typed: &str,
     creates_branch: bool,
+    home: Option<&Path>,
 ) -> (String, PathBuf) {
     let settings = project.settings.effective_worktree_settings(defaults);
     let branch = if creates_branch {
@@ -59,7 +60,7 @@ pub(crate) fn planned_worktree(
     } else {
         typed.trim().to_owned()
     };
-    let folder = settings.worktree_path(&branch, &project.name(), project.folder());
+    let folder = settings.worktree_path(&branch, &project.name(), project.folder(), home);
     (branch, folder)
 }
 
@@ -71,15 +72,17 @@ pub(crate) fn create_worktree(
 ) -> Task<Result<WorktreeId, CreationFailure>> {
     let found = saved_workspace(cx).and_then(|workspace| {
         let project = workspace.project(&order.project)?.clone();
+        let client = Hosts::client(project.host.as_deref(), cx)?;
         let planned = planned_worktree(
             &project,
             &workspace.worktree_defaults,
             &order.branch,
             order.creates_branch,
+            client.home(),
         );
-        Some((project, planned))
+        Some((project, planned, client))
     });
-    let (Some((project, (branch, folder))), Some(client)) = (found, Hosts::local(cx)) else {
+    let Some((project, (branch, folder), client)) = found else {
         return Task::ready(Err(CreationFailure::NoProject));
     };
     if !is_valid_branch_name(&branch) {
@@ -370,11 +373,31 @@ mod tests {
             branch_prefix: String::new(),
         };
 
-        let (branch, folder) = planned_worktree(&project, &defaults, " feat/tabs ", true);
+        let (branch, folder) = planned_worktree(&project, &defaults, " feat/tabs ", true, None);
 
         assert_eq!(branch, "kp/feat/tabs");
         assert_eq!(folder, Path::new("/repos/widgets-worktrees/kp-feat-tabs"));
-        let (existing, _) = planned_worktree(&project, &defaults, "main", false);
+        let (existing, _) = planned_worktree(&project, &defaults, "main", false, None);
         assert_eq!(existing, "main");
+    }
+
+    #[test]
+    fn a_tilde_in_the_folder_setting_leads_to_the_home_on_the_project_s_host() {
+        let mut project = Project::new(Path::new("/home/dev/code/widgets"));
+        project.host = Some("build-box".to_owned());
+        let defaults = WorktreeSettings {
+            worktree_directory: "~/trees/{project}".to_owned(),
+            branch_prefix: String::new(),
+        };
+
+        let (_, folder) = planned_worktree(
+            &project,
+            &defaults,
+            "feat",
+            true,
+            Some(Path::new("/home/dev")),
+        );
+
+        assert_eq!(folder, Path::new("/home/dev/trees/widgets/feat"));
     }
 }

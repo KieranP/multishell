@@ -64,10 +64,15 @@ impl WorktreeSettings {
     /// The folder new worktrees are made in. Blank is the default: an empty
     /// path would resolve to the repository itself, putting worktrees inside
     /// the main checkout as untracked files.
-    pub fn worktree_container(&self, project_name: &str, project_folder: &Path) -> PathBuf {
+    pub fn worktree_container(
+        &self,
+        project_name: &str,
+        project_folder: &Path,
+        home: Option<&Path>,
+    ) -> PathBuf {
         let written =
             trimmed_or_none(&self.worktree_directory).unwrap_or(DEFAULT_WORKTREE_DIRECTORY);
-        let expanded = expanding_tilde(&written.replace(PROJECT_TOKEN, project_name));
+        let expanded = expanding_tilde(&written.replace(PROJECT_TOKEN, project_name), home);
         normalized(&project_folder.join(expanded))
     }
 
@@ -78,6 +83,7 @@ impl WorktreeSettings {
         branch: &str,
         project_name: &str,
         project_folder: &Path,
+        home: Option<&Path>,
     ) -> PathBuf {
         // By char: a slash before a combining mark is one grapheme a
         // grapheme search would miss.
@@ -88,7 +94,7 @@ impl WorktreeSettings {
         if slug.is_empty() || slug == "." || slug == ".." {
             slug = "_".to_owned();
         }
-        self.worktree_container(project_name, project_folder)
+        self.worktree_container(project_name, project_folder, home)
             .join(slug)
     }
 }
@@ -105,15 +111,15 @@ pub(crate) fn qualified_branch(name: &str, prefix: &str) -> String {
 }
 
 /// `~` and `~/` only, where a shell would also take `~name` to that user's
-/// home.
-fn expanding_tilde(path: &str) -> PathBuf {
+/// home. `home` is the project's host's, not always this machine's.
+fn expanding_tilde(path: &str, home: Option<&Path>) -> PathBuf {
     let rest = match path.strip_prefix('~') {
         Some("") => "",
         Some(rest) if rest.starts_with('/') => &rest[1..],
         _ => return PathBuf::from(path),
     };
-    match dirs::home_dir() {
-        Some(home) if rest.is_empty() => home,
+    match home {
+        Some(home) if rest.is_empty() => home.to_owned(),
         Some(home) => home.join(rest),
         None => PathBuf::from(path),
     }
@@ -134,11 +140,11 @@ mod tests {
             worktree_directory: directory.to_owned(),
             ..WorktreeSettings::default()
         }
-        .worktree_container(PROJECT, folder())
+        .worktree_container(PROJECT, folder(), None)
     }
 
     fn checkout(branch: &str) -> PathBuf {
-        WorktreeSettings::default().worktree_path(branch, PROJECT, folder())
+        WorktreeSettings::default().worktree_path(branch, PROJECT, folder(), None)
     }
 
     #[test]
@@ -200,7 +206,7 @@ mod tests {
     #[test]
     fn the_default_container_is_a_sibling_named_after_the_project() {
         assert_eq!(
-            WorktreeSettings::default().worktree_container(PROJECT, folder()),
+            WorktreeSettings::default().worktree_container(PROJECT, folder(), None),
             Path::new("/Users/dev/Work/multishell-worktrees")
         );
     }
@@ -245,7 +251,7 @@ mod tests {
 
     #[test]
     fn no_branch_name_can_put_a_worktree_outside_the_container() {
-        let container = WorktreeSettings::default().worktree_container(PROJECT, folder());
+        let container = WorktreeSettings::default().worktree_container(PROJECT, folder(), None);
         for name in [
             "..",
             ".",
@@ -270,20 +276,20 @@ mod tests {
     }
 
     #[test]
-    fn tilde_expands_to_the_home_directory() {
-        let home = dirs::home_dir().unwrap();
+    fn tilde_expands_to_the_home_directory_it_is_given() {
+        let home = Path::new("/home/dev");
         let settings = |directory: &str| WorktreeSettings {
             worktree_directory: directory.to_owned(),
             ..WorktreeSettings::default()
         };
         let repo = Path::new("/w/repo");
         assert_eq!(
-            settings("~/trees").worktree_container("repo", repo),
+            settings("~/trees").worktree_container("repo", repo, Some(home)),
             normalized(&home.join("trees"))
         );
         assert_eq!(
-            settings("~").worktree_container("repo", repo),
-            normalized(&home)
+            settings("~").worktree_container("repo", repo, Some(home)),
+            normalized(home)
         );
     }
 
@@ -294,7 +300,7 @@ mod tests {
             ..WorktreeSettings::default()
         };
         assert_eq!(
-            settings.worktree_container("repo", Path::new("/w/repo")),
+            settings.worktree_container("repo", Path::new("/w/repo"), None),
             Path::new("/srv/trees/repo")
         );
     }
@@ -307,11 +313,11 @@ mod tests {
         };
         let repo = Path::new("/w/repo");
         assert_eq!(
-            settings("odd~name").worktree_container("repo", repo),
+            settings("odd~name").worktree_container("repo", repo, None),
             Path::new("/w/repo/odd~name")
         );
         assert_eq!(
-            settings("~bob/trees").worktree_container("repo", repo),
+            settings("~bob/trees").worktree_container("repo", repo, None),
             Path::new("/w/repo/~bob/trees")
         );
     }

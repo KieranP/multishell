@@ -32,10 +32,13 @@ usage: multishell debug screenshot [FILE] [--pane PANE_ID]
 
 pub(crate) const PROJECTS: &str = "\
 usage: multishell projects list
-    Print every project as JSON: its id, name and path.
-usage: multishell projects add [PATH]
+    Print every project as JSON: its id, name and path, and the host of
+    one on another machine.
+usage: multishell projects add [PATH] [--host HOST]
     Add the repository holding PATH, the directory this runs in by
-    default, as New Project does, and print its id.
+    default, as New Project does, and print its id. Run in a shell on
+    another host, it adds the project on that host. --host HOST, as ssh
+    names it, adds the one at the absolute PATH there instead.
 ";
 
 pub(crate) const TABS: &str = "\
@@ -120,4 +123,13 @@ usage: multishell relay [--pid N]
     lines from stdin until it closes or process N exits, reporting each
     as the two commands above do. One per bash shell, whose pid is N, so
     a command costs no process launch.
+";
+
+pub(crate) const DAEMON: &str = "\
+usage: multishell daemon [--stdio]
+    Serve this host's shells and git state to the app, which runs it over
+    ssh from where it copied this build. Shells outlive the connection, and
+    the daemon ends ten minutes after the last app leaves and the last shell
+    exits. --stdio relays standard input and output to the daemon, starting
+    it if none runs; that is what the app's ssh runs.
 ";

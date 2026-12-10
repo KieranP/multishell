@@ -10,9 +10,11 @@ mod executable;
 mod git;
 mod git_watch;
 pub mod helper_socket;
+mod host_daemon;
 mod process;
 mod protocol;
 mod pty;
+mod remote_host;
 mod sessions;
 mod shell_integration;
 mod state_paths;
@@ -30,8 +32,12 @@ pub use git::{
 pub use git_watch::{
     DefaultBranchName, GitStateEvent, GitWatchOrder, WatchedProject, WatchedWorktree,
 };
+pub use host_daemon::{HostDaemonError, IDLE_EXIT, relay_standard_streams, serve_host};
 pub use protocol::{
     FrameError, HandshakeError, LaunchCommand, RequestFailure, SessionExit, SessionId,
     SessionLaunch, SessionState, SessionSummary, TerminalSize, WindowAsk,
+};
+pub use remote_host::{
+    BuildShelf, HostStatus, HostSystem, RemoteFailure, RemoteHost, keep_connected, ssh_on_path,
 };
 pub use state_paths::StatePaths;

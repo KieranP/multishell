@@ -29,14 +29,14 @@ struct MemoEntry {
 /// Each untracked file's count by size and date, so an unmoved tree is
 /// stat'ed rather than read; per worktree, only the files the last count saw.
 #[derive(Clone, Default)]
-pub(crate) struct UntrackedLineMemo(Arc<Mutex<HashMap<PathBuf, HashMap<String, MemoEntry>>>>);
+pub(crate) struct UntrackedLineMemo(Arc<Mutex<HashMap<PathBuf, HashMap<PathBuf, MemoEntry>>>>);
 
 impl UntrackedLineMemo {
-    fn entries(&self, directory: &Path) -> HashMap<String, MemoEntry> {
+    fn entries(&self, directory: &Path) -> HashMap<PathBuf, MemoEntry> {
         self.locked().get(directory).cloned().unwrap_or_default()
     }
 
-    fn replace(&self, entries: HashMap<String, MemoEntry>, directory: &Path) {
+    fn replace(&self, entries: HashMap<PathBuf, MemoEntry>, directory: &Path) {
         self.locked().insert(directory.to_path_buf(), entries);
     }
 
@@ -44,7 +44,7 @@ impl UntrackedLineMemo {
         self.locked().remove(directory);
     }
 
-    fn locked(&self) -> std::sync::MutexGuard<'_, HashMap<PathBuf, HashMap<String, MemoEntry>>> {
+    fn locked(&self) -> std::sync::MutexGuard<'_, HashMap<PathBuf, HashMap<PathBuf, MemoEntry>>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -52,7 +52,7 @@ impl UntrackedLineMemo {
 /// Each path's lines in order, every line an insertion; a binary, empty or
 /// unread file unscored, and every path past `FILE_LIMIT` not counted.
 pub(crate) fn count_untracked_lines(
-    paths: &[String],
+    paths: &[PathBuf],
     directory: &Path,
     memo: Option<&UntrackedLineMemo>,
 ) -> Vec<FileLines> {
@@ -146,7 +146,7 @@ mod tests {
     use crate::git::status::file_lines::LineCounts;
 
     fn counted_in(paths: &[&str], root: &Path, memo: Option<&UntrackedLineMemo>) -> LineCounts {
-        let paths: Vec<String> = paths.iter().map(|it| (*it).to_owned()).collect();
+        let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
         LineCounts::summing(count_untracked_lines(&paths, root, memo))
     }
 
@@ -235,7 +235,9 @@ mod tests {
     fn a_file_that_would_cross_the_total_budget_is_skipped_and_the_rest_are_still_counted() {
         let root = scratch_dir("untracked");
         let full = TOTAL_BYTE_LIMIT / PER_FILE_BYTE_LIMIT - 1;
-        let mut paths: Vec<String> = (0..full).map(|index| format!("{index}.txt")).collect();
+        let mut paths: Vec<PathBuf> = (0..full)
+            .map(|index| PathBuf::from(format!("{index}.txt")))
+            .collect();
         for path in &paths {
             write_lines(&root.path().join(path), PER_FILE_BYTE_LIMIT);
         }
@@ -243,7 +245,7 @@ mod tests {
         write_lines(&root.path().join("nearly-full.txt"), headroom - 2048);
         write_lines(&root.path().join("crosses.txt"), 4096);
         write_lines(&root.path().join("after.txt"), 4);
-        paths.extend(["nearly-full.txt", "crosses.txt", "after.txt"].map(str::to_owned));
+        paths.extend(["nearly-full.txt", "crosses.txt", "after.txt"].map(PathBuf::from));
 
         let counted = LineCounts::summing(count_untracked_lines(&paths, root.path(), None));
 
@@ -256,8 +258,8 @@ mod tests {
     fn a_file_that_could_not_be_read_leaves_the_budget_to_the_rest() {
         let root = scratch_dir("untracked");
         let full = TOTAL_BYTE_LIMIT / PER_FILE_BYTE_LIMIT;
-        let mut paths: Vec<String> = (0..full)
-            .map(|index| format!("locked{index}.txt"))
+        let mut paths: Vec<PathBuf> = (0..full)
+            .map(|index| PathBuf::from(format!("locked{index}.txt")))
             .collect();
         for path in &paths {
             let file = root.path().join(path);
@@ -265,7 +267,7 @@ mod tests {
             set_mode(&file, 0);
         }
         std::fs::write(root.path().join("after.txt"), "a\nb\n").unwrap();
-        paths.push("after.txt".to_owned());
+        paths.push(PathBuf::from("after.txt"));
         let is_root = std::fs::read(root.path().join("locked0.txt")).is_ok();
 
         let counted = LineCounts::summing(count_untracked_lines(&paths, root.path(), None));
@@ -282,8 +284,8 @@ mod tests {
     #[test]
     fn the_files_past_the_file_cap_are_not_counted_at_all() {
         let root = scratch_dir("untracked");
-        let paths: Vec<String> = (0..FILE_LIMIT + 20)
-            .map(|index| format!("{index}.txt"))
+        let paths: Vec<PathBuf> = (0..FILE_LIMIT + 20)
+            .map(|index| PathBuf::from(format!("{index}.txt")))
             .collect();
         for path in &paths {
             std::fs::write(root.path().join(path), "a\n").unwrap();
@@ -302,7 +304,7 @@ mod tests {
         let root = scratch_dir("untracked");
         std::fs::write(root.path().join("two.txt"), "a\nb\n").unwrap();
         std::fs::write(root.path().join("blob.bin"), [0, 1]).unwrap();
-        let paths = ["two.txt", "blob.bin", "gone.txt"].map(str::to_owned);
+        let paths = ["two.txt", "blob.bin", "gone.txt"].map(PathBuf::from);
 
         assert_eq!(
             count_untracked_lines(&paths, root.path(), None),
@@ -319,8 +321,8 @@ mod tests {
 
     #[test]
     fn a_path_past_the_file_cap_is_listed_as_not_counted() {
-        let paths: Vec<String> = (0..=FILE_LIMIT)
-            .map(|index| format!("{index}.txt"))
+        let paths: Vec<PathBuf> = (0..=FILE_LIMIT)
+            .map(|index| PathBuf::from(format!("{index}.txt")))
             .collect();
 
         let lines = count_untracked_lines(&paths, Path::new("/nonexistent"), None);

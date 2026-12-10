@@ -5,38 +5,27 @@
 use std::path::PathBuf;
 
 use gpui::{
-    App, Context, Entity, EventEmitter, Focusable, FontWeight, PromptLevel, SharedString,
-    Subscription, Window, div, prelude::*, px,
+    App, Context, Entity, EventEmitter, Focusable, PromptLevel, SharedString, Subscription, Window,
+    div, prelude::*, px,
 };
 use multishell_core::model::project::ProjectId;
-use multishell_daemon::is_valid_branch_name;
+use multishell_daemon::{Client, is_valid_branch_name};
 
 use super::creation::{CreationFailure, NewWorktree, create_worktree, planned_worktree};
 use super::stage_view::stage_wording;
 use super::stages;
 use crate::appearance::Appearance;
 use crate::components::block_button::{BlockButtonColors, block_button};
-use crate::components::state_dot::{StateDotKind, state_dot};
+use crate::components::sheet::{
+    LABEL_WIDTH, NOTE_SIZE, ROW_GAP, button_row, field_box, labelled_row, progress_note,
+    sheet_frame,
+};
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
-use crate::metrics::HAIRLINE_THICKNESS;
+use crate::hosts::Hosts;
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
-
-// Fixed, as Swift's sheet was.
-const SHEET_WIDTH: f32 = 460.0;
-const SHEET_PADDING: f32 = 20.0;
-const SHEET_CORNER_RADIUS: f32 = 10.0;
-const TITLE_SIZE: f32 = 15.0;
-const TEXT_SIZE: f32 = 13.0;
-const NOTE_SIZE: f32 = 12.0;
-const LABEL_WIDTH: f32 = 72.0;
-const ROW_GAP: f32 = 12.0;
-const FIELD_HEIGHT: f32 = 24.0;
-const FIELD_SIDE_PADDING: f32 = 6.0;
-const FIELD_CORNER_RADIUS: f32 = 5.0;
-const PROGRESS_DOT_SIZE: f32 = 10.0;
 
 pub(crate) enum NewWorktreeSheetEvent {
     Closed,
@@ -106,8 +95,14 @@ impl NewWorktreeSheet {
     fn planned(&self, cx: &App) -> Option<(String, PathBuf, String)> {
         let workspace = saved_workspace(cx)?;
         let project = workspace.project(&self.project)?;
-        let (branch, folder) =
-            planned_worktree(project, &workspace.worktree_defaults, &self.typed, true);
+        let client = Hosts::client(project.host.as_deref(), cx);
+        let (branch, folder) = planned_worktree(
+            project,
+            &workspace.worktree_defaults,
+            &self.typed,
+            true,
+            client.as_ref().and_then(Client::home),
+        );
         Some((branch, folder, project.name()))
     }
 
@@ -178,37 +173,12 @@ impl Render for NewWorktreeSheet {
             return div();
         };
         let check = branch_check(&branch, &self.typed);
-        let step = self
+        let stage = self
             .creating
             .as_ref()
-            .and_then(|folder| stages::stage_of(folder, cx))
-            .map(|stage| stage_wording(stage).0);
-        let is_cancellable = self
-            .creating
-            .as_ref()
-            .and_then(|folder| stages::stage_of(folder, cx))
-            .is_some_and(|stage| stage.stage.is_cancellable_from_sheet());
-        let label = |text: String| {
-            div()
-                .flex_none()
-                .w(px(LABEL_WIDTH))
-                .text_color(color(InterfaceColorKey::TextSecondary))
-                .child(SharedString::from(text))
-        };
-        let field = div()
-            .flex_1()
-            .min_w_0()
-            .h(px(FIELD_HEIGHT))
-            .px(px(FIELD_SIDE_PADDING))
-            .flex()
-            .items_center()
-            .rounded(px(FIELD_CORNER_RADIUS))
-            .bg(color(InterfaceColorKey::FieldBackground))
-            .border(px(HAIRLINE_THICKNESS))
-            .border_color(color(InterfaceColorKey::FieldBorder))
-            .font_family(MONOSPACED_FAMILY)
-            .child(self.field.clone());
-        let row = || div().flex().flex_row().items_center().gap(px(ROW_GAP));
+            .and_then(|folder| stages::stage_of(folder, cx));
+        let step = stage.map(|stage| stage_wording(stage).0);
+        let is_cancellable = stage.is_some_and(|stage| stage.stage.is_cancellable_from_sheet());
         let colors = BlockButtonColors {
             background: color(InterfaceColorKey::FieldBackground),
             border: color(InterfaceColorKey::FieldBorder),
@@ -224,90 +194,41 @@ impl Render for NewWorktreeSheet {
         let create = block_button("sheet-create", t!("sheet-create-worktree"), None, colors)
             .when(!can_create, |button| button.opacity(0.5))
             .on_click(cx.listener(|sheet, _, window, cx| sheet.create(window, cx)));
-        let progress = step.map(|step| {
+        let progress = step.map(|step| progress_note(step, theme));
+        sheet_frame(
+            t!("sheet-new-worktree"),
+            t!("sheet-creates-from", project = project_name),
+            theme,
+        )
+        .child(labelled_row(
+            t!("sheet-branch"),
+            field_box(self.field.clone(), theme),
+            theme,
+        ))
+        .when(check.is_refused, |sheet| {
+            sheet.child(
+                div()
+                    .pl(px(LABEL_WIDTH + ROW_GAP))
+                    .text_size(px(NOTE_SIZE))
+                    .text_color(
+                        theme.interface_color(InterfaceColorKey::Failed, InterfaceSection::States),
+                    )
+                    .child(SharedString::from(t!("sheet-branch-refused"))),
+            )
+        })
+        .child(labelled_row(
+            t!("sheet-location"),
             div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(6.0))
+                .flex_1()
                 .min_w_0()
+                .truncate()
+                .font_family(MONOSPACED_FAMILY)
                 .text_size(px(NOTE_SIZE))
                 .text_color(color(InterfaceColorKey::TextSecondary))
-                .child(state_dot(
-                    StateDotKind::OrbitingArc,
-                    theme.interface_color(InterfaceColorKey::Working, InterfaceSection::States),
-                    PROGRESS_DOT_SIZE,
-                ))
-                .child(div().truncate().child(SharedString::from(step)))
-        });
-        div()
-            .w(px(SHEET_WIDTH))
-            .p(px(SHEET_PADDING))
-            .flex()
-            .flex_col()
-            .gap(px(ROW_GAP))
-            .rounded(px(SHEET_CORNER_RADIUS))
-            .bg(color(InterfaceColorKey::Background))
-            .border(px(HAIRLINE_THICKNESS))
-            .border_color(color(InterfaceColorKey::Border))
-            .text_size(px(TEXT_SIZE))
-            .text_color(color(InterfaceColorKey::Text))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.0))
-                    .child(
-                        div()
-                            .text_size(px(TITLE_SIZE))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(SharedString::from(t!("sheet-new-worktree"))),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(NOTE_SIZE))
-                            .text_color(color(InterfaceColorKey::TextSecondary))
-                            .child(SharedString::from(t!(
-                                "sheet-creates-from",
-                                project = project_name
-                            ))),
-                    ),
-            )
-            .child(row().child(label(t!("sheet-branch"))).child(field))
-            .when(check.is_refused, |sheet| {
-                sheet.child(
-                    div()
-                        .pl(px(LABEL_WIDTH + ROW_GAP))
-                        .text_size(px(NOTE_SIZE))
-                        .text_color(
-                            theme.interface_color(
-                                InterfaceColorKey::Failed,
-                                InterfaceSection::States,
-                            ),
-                        )
-                        .child(SharedString::from(t!("sheet-branch-refused"))),
-                )
-            })
-            .child(
-                row().child(label(t!("sheet-location"))).child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .font_family(MONOSPACED_FAMILY)
-                        .text_size(px(NOTE_SIZE))
-                        .text_color(color(InterfaceColorKey::TextSecondary))
-                        .child(SharedString::from(folder.display().to_string())),
-                ),
-            )
-            .child(
-                row()
-                    .pt(px(8.0))
-                    .children(progress)
-                    .child(div().flex_1())
-                    .child(cancel)
-                    .child(create),
-            )
+                .child(SharedString::from(folder.display().to_string())),
+            theme,
+        ))
+        .child(button_row(progress).child(cancel).child(create))
     }
 }
 

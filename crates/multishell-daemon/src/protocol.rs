@@ -4,6 +4,7 @@
 mod frame;
 mod handshake;
 mod messages;
+pub(crate) mod wire_path;
 
 pub use frame::FrameError;
 pub(crate) use frame::{Frame, read_frame, write_frame};

@@ -19,6 +19,7 @@ pub struct GitWatchOrder {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WatchedProject {
+    #[serde(with = "crate::protocol::wire_path")]
     pub folder: PathBuf,
     /// The project's own setting, which detection never overrides.
     pub default_branch_override: Option<String>,
@@ -27,6 +28,7 @@ pub struct WatchedProject {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WatchedWorktree {
+    #[serde(with = "crate::protocol::wire_path")]
     pub folder: PathBuf,
     /// As the app last listed it; a status naming another asks for a list.
     pub branch: Option<String>,
@@ -50,10 +52,12 @@ pub struct DefaultBranchName {
 #[serde(rename_all = "snake_case")]
 pub enum GitStateEvent {
     Status {
+        #[serde(with = "crate::protocol::wire_path")]
         worktree: PathBuf,
         status: WorktreeStatus,
     },
     Branches {
+        #[serde(with = "crate::protocol::wire_path")]
         project: PathBuf,
         default_branch: Option<DefaultBranchName>,
         /// Seconds since the epoch, by local branch name.
@@ -61,12 +65,20 @@ pub enum GitStateEvent {
     },
     /// Every verdict the project has, by branch; a branch absent is unknown.
     Merges {
+        #[serde(with = "crate::protocol::wire_path")]
         project: PathBuf,
         states: HashMap<String, MergeState>,
     },
     /// Sent once for each project first watched, then on each change.
-    ProjectPresence { project: PathBuf, is_missing: bool },
+    ProjectPresence {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+        is_missing: bool,
+    },
     /// git's worktree records moved, or a worktree's branch is not the one
     /// the order names: the app lists the project's worktrees again.
-    WorktreesChanged { project: PathBuf },
+    WorktreesChanged {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+    },
 }

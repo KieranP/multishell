@@ -43,7 +43,7 @@ fn every_generated_file_parses_in_its_shell() {
 
 #[test]
 fn the_files_written_are_the_scripts_generated_for_the_helper_given() {
-    let files = IntegrationFiles::write(HELPER).unwrap();
+    let files = IntegrationFiles::write(HELPER, None).unwrap();
     let mut written: Vec<String> = fs::read_dir(files.zsh_directory())
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())

@@ -2,12 +2,12 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use uuid::Uuid;
 
 use crate::control::{ControlReply, ControlRequest};
@@ -77,12 +77,25 @@ struct PendingReplies {
 }
 type SessionStreams = HashMap<SessionId, mpsc::Sender<SessionUpdate>>;
 
-#[derive(Default)]
 struct Routes {
     replies: Mutex<PendingReplies>,
     sessions: Mutex<SessionStreams>,
     window_requests: Mutex<Option<mpsc::UnboundedSender<WindowRequest>>>,
     git_state: Mutex<Option<mpsc::UnboundedSender<GitStateEvent>>>,
+    /// Set once the daemon's side of the stream has ended.
+    is_closed: watch::Sender<bool>,
+}
+
+impl Default for Routes {
+    fn default() -> Routes {
+        Routes {
+            replies: Mutex::default(),
+            sessions: Mutex::default(),
+            window_requests: Mutex::default(),
+            git_state: Mutex::default(),
+            is_closed: watch::Sender::new(false),
+        }
+    }
 }
 
 /// Cheap to clone; every clone speaks over the one connection.
@@ -92,6 +105,7 @@ pub struct Client {
     outgoing: mpsc::UnboundedSender<Frame>,
     routes: Arc<Routes>,
     next_request: Arc<AtomicU64>,
+    home: Option<Arc<Path>>,
 }
 
 impl Client {
@@ -108,16 +122,19 @@ impl Client {
         };
         hello.check()?;
         let (outgoing, mut queued) = mpsc::unbounded_channel::<Frame>();
+        let routes = Arc::new(Routes::default());
+        let writing_routes = routes.clone();
         tokio::spawn(async move {
             while let Some(frame) = queued.recv().await {
-                if write_frame(&mut writer, &frame).await.is_err() {
-                    break;
+                match write_frame(&mut writer, &frame).await {
+                    Err(FrameError::Unencodable(error)) => writing_routes.fail(&frame, &error),
+                    Err(_) => break,
+                    Ok(()) => {}
                 }
             }
             // The read half keeps the stream open, so only this tells the daemon.
             let _closed_already = writer.shutdown().await;
         });
-        let routes = Arc::new(Routes::default());
         let reading_routes = routes.clone();
         tokio::spawn(async move {
             while let Ok(Some(frame)) = read_frame(&mut reader).await {
@@ -129,7 +146,13 @@ impl Client {
             outgoing,
             routes,
             next_request: Arc::new(AtomicU64::new(1)),
+            home: hello.home.map(Arc::from),
         })
+    }
+
+    /// The daemon's home folder, where `~` leads on its host.
+    pub fn home(&self) -> Option<&Path> {
+        self.home.as_deref()
     }
 
     pub async fn open_session(&self, launch: SessionLaunch) -> Result<SessionId, ClientError> {
@@ -352,6 +375,18 @@ impl Client {
         async move { reply.await.map(|_| ()) }
     }
 
+    pub fn is_closed(&self) -> bool {
+        *self.routes.is_closed.borrow()
+    }
+
+    /// Resolves once the connection has ended, at once where it already has.
+    pub fn closed(&self) -> impl Future<Output = ()> + use<> {
+        let mut is_closed = self.routes.is_closed.subscribe();
+        async move {
+            let _sender_gone = is_closed.wait_for(|closed| *closed).await;
+        }
+    }
+
     /// Sends now and returns the wait for the reply.
     fn request(
         &self,
@@ -445,6 +480,15 @@ impl Routes {
         }
     }
 
+    /// A request that would not encode fails alone; the connection stays.
+    fn fail(&self, frame: &Frame, error: &serde_json::Error) {
+        if let Frame::Request(request) = frame
+            && let Some(waiting) = self.replies().waiting.remove(&request.id)
+        {
+            let _asker_gone = waiting.send(Err(RequestFailure::Unencodable(error.to_string())));
+        }
+    }
+
     /// Every wait for a reply ends, and every session's updates with it.
     fn disconnect(&self) {
         let mut replies = self.replies();
@@ -454,6 +498,7 @@ impl Routes {
         self.sessions().clear();
         *self.window_requests() = None;
         *self.git_state() = None;
+        self.is_closed.send_replace(true);
     }
 }
 
@@ -482,5 +527,25 @@ mod tests {
             matches!(second, Ok(Err(ClientError::Disconnected))),
             "{second:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_client_hears_when_the_daemon_hangs_up_and_after_it_has() {
+        let (client_end, mut daemon_end) = tokio::io::duplex(4096);
+        let connecting = tokio::spawn(Client::connect(client_end));
+        read_frame(&mut daemon_end).await.unwrap();
+        write_frame(&mut daemon_end, &Frame::Hello(Hello::ours()))
+            .await
+            .unwrap();
+        let client = connecting.await.unwrap().unwrap();
+        let closing = client.closed();
+
+        drop(daemon_end);
+
+        let heard = tokio::time::timeout(Duration::from_secs(5), closing).await;
+        assert!(heard.is_ok());
+        let again = tokio::time::timeout(Duration::from_secs(5), client.closed()).await;
+        assert!(again.is_ok());
+        assert!(client.is_closed());
     }
 }

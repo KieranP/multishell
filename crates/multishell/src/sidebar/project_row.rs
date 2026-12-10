@@ -1,5 +1,6 @@
 //! A project's row: its chevron, icon and name, which toggle it, and the +
-//! that opens the New Worktree sheet. A missing project's icon and name are dimmed.
+//! that opens the New Worktree sheet. A missing project's icon and name are
+//! dimmed, as are those of one whose host is not connected, named after it.
 
 use gpui::{
     AnyElement, App, ClickEvent, Hsla, IntoElement, Transformation, Window, div, percentage,
@@ -7,11 +8,13 @@ use gpui::{
 };
 
 use crate::components::corner_badge::CornerBadgeLayout;
+use crate::hosts::HostState;
 use crate::icons::Icon;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_ROW_BUTTON_WIDTH, SIDEBAR_ROW_SIDE_INSET,
 };
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
+use crate::words::t;
 
 const ITEM_GAP: f32 = 6.0;
 const CHEVRON_COLUMN_WIDTH: f32 = 10.0;
@@ -32,19 +35,45 @@ pub(crate) struct ProjectRowLook {
     pub(crate) chevron_turn: f32,
 }
 
-pub(crate) fn project_row_look(is_expanded: bool, is_missing: bool) -> ProjectRowLook {
+/// `is_reachable` is false for a project whose host is not connected.
+pub(crate) fn project_row_look(
+    is_expanded: bool,
+    is_missing: bool,
+    is_reachable: bool,
+) -> ProjectRowLook {
+    let is_dimmed = is_missing || !is_reachable;
     ProjectRowLook {
-        icon_opacity: if is_missing { 0.45 } else { 1.0 },
-        name_opacity: if is_missing { 0.5 } else { 1.0 },
+        icon_opacity: if is_dimmed { 0.45 } else { 1.0 },
+        name_opacity: if is_dimmed { 0.5 } else { 1.0 },
         shows_missing_badge: is_missing,
         chevron_turn: if is_expanded { 0.25 } else { 0.0 },
     }
 }
 
+/// What a remote project's row says after its name: its host, and how the
+/// connection to it stands until it is up.
+pub(crate) fn host_label(host: &str, state: Option<&HostState>) -> String {
+    match state {
+        Some(HostState::Connected) => host.to_owned(),
+        Some(HostState::Installing) => t!("sidebar-host-installing", host = host),
+        Some(HostState::Unreachable(_)) => t!("sidebar-host-unreachable", host = host),
+        Some(HostState::Connecting) | None => t!("sidebar-host-connecting", host = host),
+    }
+}
+
 /// The chevron, icon and name, the part of the row a click toggles; the
 /// caller adds the toggle, so a slightly missed + never collapses the row.
+pub(crate) type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// A remote project's host and what a click on it does.
+pub(crate) struct HostLabel {
+    pub(crate) text: String,
+    pub(crate) on_click: Option<ClickHandler>,
+}
+
 pub(crate) fn toggle_area(
     name: String,
+    host: Option<HostLabel>,
     look: ProjectRowLook,
     theme: &Theme,
     metrics: Metrics,
@@ -81,6 +110,23 @@ pub(crate) fn toggle_area(
                 .opacity(look.name_opacity)
                 .child(name),
         )
+        .when_some(host, |area, host| {
+            let label = div()
+                .id("project-host")
+                .flex_shrink(1.0)
+                .min_w_0()
+                .truncate()
+                .text_size(px(metrics.secondary()))
+                .text_color(color(InterfaceColorKey::TextTertiary))
+                .child(host.text);
+            area.child(match host.on_click {
+                Some(on_click) => label.cursor_pointer().on_click(move |event, window, cx| {
+                    cx.stop_propagation();
+                    on_click(event, window, cx);
+                }),
+                None => label,
+            })
+        })
 }
 
 /// The folder, tinted as an untinted project's is; a missing project's dimmed
@@ -185,17 +231,50 @@ mod tests {
 
     #[test]
     fn a_missing_project_dims_its_icon_and_name_and_badges_the_icon() {
-        let missing = project_row_look(true, true);
+        let missing = project_row_look(true, true, true);
         assert_eq!((missing.icon_opacity, missing.name_opacity), (0.45, 0.5));
         assert!(missing.shows_missing_badge);
-        let present = project_row_look(true, false);
+        let present = project_row_look(true, false, true);
         assert_eq!((present.icon_opacity, present.name_opacity), (1.0, 1.0));
         assert!(!present.shows_missing_badge);
     }
 
     #[test]
+    fn a_project_whose_host_is_not_connected_is_dimmed_without_the_missing_badge() {
+        let unreachable = project_row_look(true, false, false);
+        assert_eq!(
+            (unreachable.icon_opacity, unreachable.name_opacity),
+            (0.45, 0.5)
+        );
+        assert!(!unreachable.shows_missing_badge);
+    }
+
+    #[test]
+    fn a_hosts_label_says_how_its_connection_stands_until_it_is_up() {
+        assert_eq!(
+            host_label("build-box", Some(&HostState::Connected)),
+            "build-box"
+        );
+        assert_eq!(
+            host_label("build-box", Some(&HostState::Connecting)),
+            "build-box · connecting…"
+        );
+        assert_eq!(
+            host_label("build-box", Some(&HostState::Installing)),
+            "build-box · copying Multishell…"
+        );
+        assert_eq!(
+            host_label(
+                "build-box",
+                Some(&HostState::Unreachable("refused".to_owned()))
+            ),
+            "build-box · unreachable"
+        );
+    }
+
+    #[test]
     fn the_chevron_turns_down_while_the_project_is_expanded() {
-        assert_eq!(project_row_look(true, false).chevron_turn, 0.25);
-        assert_eq!(project_row_look(false, false).chevron_turn, 0.0);
+        assert_eq!(project_row_look(true, false, true).chevron_turn, 0.25);
+        assert_eq!(project_row_look(false, false, true).chevron_turn, 0.0);
     }
 }

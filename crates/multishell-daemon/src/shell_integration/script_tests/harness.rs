@@ -76,7 +76,7 @@ impl Integration {
 
     pub(super) fn with_helper(helper: &str) -> Integration {
         Integration {
-            files: IntegrationFiles::write(helper).unwrap(),
+            files: IntegrationFiles::write(helper, None).unwrap(),
             home: scratch_dir("script-home"),
         }
     }

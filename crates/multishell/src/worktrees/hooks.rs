@@ -75,12 +75,15 @@ pub(crate) fn hook_run(
         None => vec![WorktreePlaceholder::Port.variable().to_owned()],
         Some(_) => Vec::new(),
     };
+    let (directory, directory_if_gone) =
+        working_directory(stage, project.folder(), &worktree.folder);
     Some(HookRun {
         script: script.to_owned(),
-        directory: working_directory(stage, project.folder(), &worktree.folder),
+        directory,
         environment,
         unset,
         timeout,
+        directory_if_gone,
     })
 }
 
@@ -142,14 +145,18 @@ pub(crate) fn hook_outcome(failure: &HookFailure) -> String {
     }
 }
 
-/// The worktree once it exists and until it is gone, else the project.
-fn working_directory(stage: HookStage, project: &Path, worktree: &Path) -> PathBuf {
+/// The worktree once it exists and until it is gone, else the project. A
+/// pre-delete hook's worktree may be gone already, which only its host can tell.
+fn working_directory(
+    stage: HookStage,
+    project: &Path,
+    worktree: &Path,
+) -> (PathBuf, Option<PathBuf>) {
     match stage {
-        HookStage::PostCreate => worktree,
-        HookStage::PreDelete if worktree.is_dir() => worktree,
-        HookStage::PreCreate | HookStage::PreDelete | HookStage::PostDelete => project,
+        HookStage::PostCreate => (worktree.to_path_buf(), None),
+        HookStage::PreDelete => (worktree.to_path_buf(), Some(project.to_path_buf())),
+        HookStage::PreCreate | HookStage::PostDelete => (project.to_path_buf(), None),
     }
-    .to_path_buf()
 }
 
 #[cfg(test)]
@@ -238,21 +245,19 @@ mod tests {
     fn hooks_before_creation_and_after_deletion_start_in_the_project() {
         let project = Path::new("/repos/widgets");
         let worktree = Path::new("/repos/widgets-worktrees/gone");
-        assert_eq!(
-            working_directory(HookStage::PreCreate, project, worktree),
-            project
-        );
-        assert_eq!(
-            working_directory(HookStage::PostDelete, project, worktree),
-            project
-        );
+        let starts_in = |stage| working_directory(stage, project, worktree);
+        assert_eq!(starts_in(HookStage::PreCreate), (project.into(), None));
+        assert_eq!(starts_in(HookStage::PostDelete), (project.into(), None));
+        assert_eq!(starts_in(HookStage::PostCreate), (worktree.into(), None));
+    }
+
+    #[test]
+    fn a_pre_delete_hook_leaves_its_host_to_judge_whether_the_worktree_is_there() {
+        let project = Path::new("/repos/widgets");
+        let worktree = Path::new("/repos/widgets-worktrees/feat");
         assert_eq!(
             working_directory(HookStage::PreDelete, project, worktree),
-            project
-        );
-        assert_eq!(
-            working_directory(HookStage::PostCreate, project, worktree),
-            worktree
+            (worktree.into(), Some(project.into()))
         );
     }
 }

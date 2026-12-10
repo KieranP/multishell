@@ -146,7 +146,7 @@ mod tests {
     use super::*;
 
     fn files() -> IntegrationFiles {
-        IntegrationFiles::write("/x/multishell").unwrap()
+        IntegrationFiles::write("/x/multishell", None).unwrap()
     }
 
     #[test]

@@ -198,8 +198,12 @@ pub(crate) fn end(folder: &Path, cx: &mut App) {
 
 /// Stops the stage's hook or add; the stage's own task then ends it.
 pub(crate) fn cancel(folder: &Path, cx: &mut App) {
-    let operation = stage_of(folder, cx).and_then(|entry| entry.operation);
-    if let (Some(operation), Some(client)) = (operation, Hosts::local(cx)) {
+    let Some((operation, project)) =
+        stage_of(folder, cx).and_then(|entry| Some((entry.operation?, entry.project.clone())))
+    else {
+        return;
+    };
+    if let Some(client) = Hosts::of_project(&project, cx) {
         cx.background_spawn(client.stop_operation(operation))
             .detach();
     }

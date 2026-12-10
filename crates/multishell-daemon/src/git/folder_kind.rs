@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::worktree_list::parse_listing;
-use super::{git_on_path, lines, run, same_place};
+use super::{git_on_path, path_lines, run, same_place};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -16,7 +16,10 @@ pub enum FolderKind {
     NotARepository,
     /// In a repository whose main worktree is at `main_worktree`, which names
     /// the project whether the folder was that, a subfolder or a linked one.
-    Repository { main_worktree: PathBuf },
+    Repository {
+        #[serde(with = "crate::protocol::wire_path")]
+        main_worktree: PathBuf,
+    },
 }
 
 /// What `directory` is to git, answered from the daemon's own PATH.
@@ -72,9 +75,8 @@ async fn main_worktree(git: &Path, directory: &Path) -> Option<PathBuf> {
     let Ok(output) = run(git, directory, &arguments).await else {
         return Some(main.folder);
     };
-    let paths = lines(&output.standard_output);
-    match paths.as_slice() {
-        [common, top] if same_place(Path::new(common), &main.folder) => Some(PathBuf::from(top)),
+    match path_lines(&output.standard_output).as_slice() {
+        [common, top] if same_place(common, &main.folder) => Some(top.clone()),
         _ => Some(main.folder),
     }
 }

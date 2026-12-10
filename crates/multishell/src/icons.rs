@@ -36,6 +36,7 @@ icons! {
     Close = "close.svg",
     Folder = "folder.svg",
     FolderPlus = "folder-plus.svg",
+    Globe = "globe.svg",
     Lock = "lock.svg",
     MagnifyingGlass = "magnifying-glass.svg",
     Merge = "merge.svg",

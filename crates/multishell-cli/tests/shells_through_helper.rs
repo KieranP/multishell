@@ -84,8 +84,8 @@ impl ShellTab {
         let home = scratch_dir("through-helper");
         let (helper, helper_log) = counting_helper(home.path());
         let setup = DaemonSetup {
-            socket: None,
             helper: Some(helper),
+            ..DaemonSetup::default()
         };
         let client = connect_in_process(setup).await.unwrap();
         let app = Listener::new(None);

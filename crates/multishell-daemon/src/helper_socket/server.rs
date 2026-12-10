@@ -72,18 +72,7 @@ impl UnixSocketServer {
         if listening.is_some() {
             return Ok(());
         }
-        if let Some(directory) = self.path.parent() {
-            std::fs::create_dir_all(directory)
-                .map_err(|error| SocketFailure::from_io("create directory", &error, directory))?;
-        }
-        // A start that fails drops the claim before the failure is reported:
-        // it is not listening, and a claim would say the opposite.
-        let claim = SocketClaim::take(&self.path)?;
-        self.probe_and_unlink_stale()?;
-        let listener = self.bind_and_listen()?;
-        set_nonblocking(listener.as_fd());
-        let listener = UnixListener::from_std(listener.into())
-            .map_err(|error| SocketFailure::from_io("listen", &error, &self.path))?;
+        let (listener, claim) = listen_claimed(&self.path)?;
         let (stop, stopped) = watch::channel(());
         tokio::spawn(accept_connections(
             listener,
@@ -109,63 +98,79 @@ impl UnixSocketServer {
         let _ = std::fs::remove_file(&self.path);
         drop(claim);
     }
+}
 
-    fn probe_and_unlink_stale(&self) -> Result<(), SocketFailure> {
-        if std::fs::symlink_metadata(&self.path).is_err() {
-            return Ok(());
-        }
-        let probe = new_socket(&self.path)?;
-        // Non-blocking, as Linux waits out a full backlog where macOS refuses it.
-        set_nonblocking(probe.as_fd());
-        match connect(probe.as_fd(), &self.path) {
-            Ok(()) => Err(SocketFailure::new(SocketFailureKind::InUse, &self.path)),
-            Err(SocketFailure {
-                kind:
-                    SocketFailureKind::System {
-                        errno: libc::EAGAIN | libc::EINPROGRESS,
-                        ..
-                    },
-                ..
-            }) => Err(SocketFailure::new(SocketFailureKind::InUse, &self.path)),
-            Err(_) => {
-                // Refused, or not a socket at all, and the claim is ours: nobody is behind it.
-                let _ = std::fs::remove_file(&self.path);
-                Ok(())
-            }
+/// From inside a runtime: listens at `path`, its folder made if missing, with
+/// the claim saying this process serves it. A crashed instance's socket is
+/// unlinked once no one holds the claim and a connect is refused.
+pub(crate) fn listen_claimed(path: &Path) -> Result<(UnixListener, SocketClaim), SocketFailure> {
+    if let Some(directory) = path.parent() {
+        std::fs::create_dir_all(directory)
+            .map_err(|error| SocketFailure::from_io("create directory", &error, directory))?;
+    }
+    // A start that fails drops the claim before the failure is reported:
+    // it is not listening, and a claim would say the opposite.
+    let claim = SocketClaim::take(path)?;
+    probe_and_unlink_stale(path)?;
+    let listener = bind_and_listen(path)?;
+    set_nonblocking(listener.as_fd());
+    let listener = UnixListener::from_std(listener.into())
+        .map_err(|error| SocketFailure::from_io("listen", &error, path))?;
+    Ok((listener, claim))
+}
+
+fn probe_and_unlink_stale(path: &Path) -> Result<(), SocketFailure> {
+    if std::fs::symlink_metadata(path).is_err() {
+        return Ok(());
+    }
+    let probe = new_socket(path)?;
+    // Non-blocking, as Linux waits out a full backlog where macOS refuses it.
+    set_nonblocking(probe.as_fd());
+    match connect(probe.as_fd(), path) {
+        Ok(()) => Err(SocketFailure::new(SocketFailureKind::InUse, path)),
+        Err(SocketFailure {
+            kind:
+                SocketFailureKind::System {
+                    errno: libc::EAGAIN | libc::EINPROGRESS,
+                    ..
+                },
+            ..
+        }) => Err(SocketFailure::new(SocketFailureKind::InUse, path)),
+        Err(_) => {
+            // Refused, or not a socket at all, and the claim is ours: nobody is behind it.
+            let _ = std::fs::remove_file(path);
+            Ok(())
         }
     }
+}
 
-    /// The listening socket, at `path` with mode 0600. Bound beside the path and
-    /// renamed in, so the path is never briefly world-readable under the umask.
-    fn bind_and_listen(&self) -> Result<OwnedFd, SocketFailure> {
-        let mut staging = self.path.as_os_str().to_owned();
-        staging.push(".b");
-        let staging = PathBuf::from(staging);
-        // The staging name is what binds, so its length is the limit; the
-        // failure names the socket (Docs/develop/state-on-disk.md).
-        if staging.as_os_str().as_bytes().len() > MAX_PATH_LEN {
-            return Err(SocketFailure::new(
-                SocketFailureKind::PathTooLong,
-                &self.path,
-            ));
-        }
-        let socket = new_socket(&staging)?;
+/// The listening socket, at `path` with mode 0600. Bound beside the path and
+/// renamed in, so the path is never briefly world-readable under the umask.
+fn bind_and_listen(path: &Path) -> Result<OwnedFd, SocketFailure> {
+    let mut staging = path.as_os_str().to_owned();
+    staging.push(".b");
+    let staging = PathBuf::from(staging);
+    // The staging name is what binds, so its length is the limit; the
+    // failure names the socket (Docs/develop/state-on-disk.md).
+    if staging.as_os_str().as_bytes().len() > MAX_PATH_LEN {
+        return Err(SocketFailure::new(SocketFailureKind::PathTooLong, path));
+    }
+    let socket = new_socket(&staging)?;
+    let _ = std::fs::remove_file(&staging);
+    bind(socket.as_fd(), &staging)?;
+    let _ = std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o600));
+    if let Err(error) = std::fs::rename(&staging, path) {
         let _ = std::fs::remove_file(&staging);
-        bind(socket.as_fd(), &staging)?;
-        let _ = std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o600));
-        if let Err(error) = std::fs::rename(&staging, &self.path) {
-            let _ = std::fs::remove_file(&staging);
-            return Err(SocketFailure::from_io("rename", &error, &self.path));
-        }
-        // SAFETY: listen takes no pointers. Every pane's shell reports each
-        // command, and a backlog of sixteen refused a burst while the app was busy.
-        if unsafe { libc::listen(socket.as_raw_fd(), libc::SOMAXCONN) } != 0 {
-            let failure = SocketFailure::last_os_error("listen", &self.path);
-            let _ = std::fs::remove_file(&self.path);
-            return Err(failure);
-        }
-        Ok(socket)
+        return Err(SocketFailure::from_io("rename", &error, path));
     }
+    // SAFETY: listen takes no pointers. Every pane's shell reports each
+    // command, and a backlog of sixteen refused a burst while the app was busy.
+    if unsafe { libc::listen(socket.as_raw_fd(), libc::SOMAXCONN) } != 0 {
+        let failure = SocketFailure::last_os_error("listen", path);
+        let _ = std::fs::remove_file(path);
+        return Err(failure);
+    }
+    Ok(socket)
 }
 
 impl Drop for UnixSocketServer {

@@ -1,6 +1,8 @@
 //! A project's worktrees as `git worktree list --porcelain -z` gives them,
 //! checked to be its own; see Docs/design/worktrees/sidebar.md.
 
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -16,6 +18,7 @@ const LIST_ARGUMENTS: [&str; 4] = ["worktree", "list", "--porcelain", "-z"];
 /// One worktree as git lists it, dated by its directory.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListedWorktree {
+    #[serde(with = "crate::protocol::wire_path")]
     pub folder: PathBuf,
     pub head: String,
     /// Short, as `feat/tabs`; `None` when detached or bare.
@@ -90,29 +93,30 @@ pub(crate) async fn listed_on(
 /// Records of NUL-ended fields, an empty field closing each; the first is the
 /// main worktree. Free of the filesystem, so fixture text tests it.
 pub(crate) fn parse_listing(porcelain: &[u8]) -> Vec<ListedWorktree> {
-    let text = String::from_utf8_lossy(porcelain);
     let mut worktrees = Vec::new();
-    let mut fields: Vec<(&str, &str)> = Vec::new();
-    for field in text.split('\0').chain(std::iter::once("")) {
+    let mut fields: Vec<(&[u8], &[u8])> = Vec::new();
+    for field in porcelain.split(|byte| *byte == 0).chain([&[][..]]) {
         if !field.is_empty() {
-            fields.push(field.split_once(' ').unwrap_or((field, "")));
+            let space = field.iter().position(|byte| *byte == b' ');
+            fields.push(space.map_or((field, &[][..]), |at| (&field[..at], &field[at + 1..])));
             continue;
         }
         let value = |key: &str| {
             fields
                 .iter()
                 .rev()
-                .find(|(name, _)| *name == key)
+                .find(|(name, _)| *name == key.as_bytes())
                 .map(|(_, value)| *value)
         };
+        let text = |key: &str| value(key).map(String::from_utf8_lossy);
         if let Some(path) = value("worktree").filter(|path| !path.is_empty()) {
             worktrees.push(ListedWorktree {
-                folder: PathBuf::from(path),
-                head: value("HEAD").unwrap_or_default().to_owned(),
-                branch: value("branch").map(short_local_branch),
+                folder: PathBuf::from(OsStr::from_bytes(path)),
+                head: text("HEAD").unwrap_or_default().into_owned(),
+                branch: text("branch").map(|reference| short_local_branch(&reference)),
                 is_primary: worktrees.is_empty(),
                 is_locked: value("locked").is_some(),
-                is_initializing: value("locked") == Some("initializing"),
+                is_initializing: value("locked") == Some(b"initializing"),
                 is_bare: value("bare").is_some(),
                 created_at: None,
             });
@@ -129,14 +133,14 @@ fn short_local_branch(reference: &str) -> String {
         .to_owned()
 }
 
-/// A path as the filesystem resolves it, case folded where macOS's disk is.
-fn comparable(path: &Path) -> String {
+/// A path as the filesystem resolves it, case folded where macOS's disk is;
+/// its names are UTF-8 there, and any bytes elsewhere.
+fn comparable(path: &Path) -> OsString {
     let resolved = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let text = resolved.to_string_lossy();
     if cfg!(target_os = "macos") {
-        text.to_lowercase()
+        resolved.to_string_lossy().to_lowercase().into()
     } else {
-        text.into_owned()
+        resolved.into_os_string()
     }
 }
 
@@ -279,6 +283,12 @@ worktree /Users/dev/My Projects/demo app\0HEAD 78\0branch refs/heads/main\0\0",
             worktrees[1].folder,
             Path::new("/Users/dev/My Projects/demo app")
         );
+    }
+
+    #[test]
+    fn a_folder_whose_name_is_not_utf8_is_listed_byte_for_byte() {
+        let worktrees = parse_listing(b"worktree /srv/caf\xe9\0HEAD 1\0branch refs/heads/main\0\0");
+        assert_eq!(worktrees[0].folder.as_os_str().as_bytes(), b"/srv/caf\xe9");
     }
 
     #[test]

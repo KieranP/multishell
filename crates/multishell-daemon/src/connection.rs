@@ -10,8 +10,8 @@ use crate::client::{Client, ClientError};
 use crate::daemon::{Daemon, DaemonSetup};
 use crate::git_watch::GitWatchHandle;
 use crate::protocol::{
-    Frame, FrameError, HandshakeError, Hello, ReplyBody, ReplyMessage, RequestBody, RequestMessage,
-    read_frame, write_frame,
+    Frame, FrameError, HandshakeError, Hello, ReplyBody, ReplyMessage, RequestBody, RequestFailure,
+    RequestMessage, read_frame, write_frame,
 };
 use crate::sessions::SessionCommand;
 use crate::worktree_requests;
@@ -65,7 +65,15 @@ where
     let (outgoing, mut queued) = mpsc::channel::<Frame>(OUTGOING_FRAMES);
     let writing = tokio::spawn(async move {
         while let Some(frame) = queued.recv().await {
-            write_frame(&mut writer, &frame).await?;
+            match write_frame(&mut writer, &frame).await {
+                Err(FrameError::Unencodable(error)) => {
+                    eprintln!("multishell: a frame for the app would not encode: {error}");
+                    if let Some(failure) = failure_in_place_of(&frame, &error) {
+                        write_frame(&mut writer, &failure).await?;
+                    }
+                }
+                written => written?,
+            }
         }
         Ok::<(), FrameError>(())
     });
@@ -75,6 +83,17 @@ where
     drop(outgoing);
     writing.abort();
     read
+}
+
+/// A reply that would not encode still answers its request, as a failure.
+fn failure_in_place_of(frame: &Frame, error: &serde_json::Error) -> Option<Frame> {
+    let Frame::Reply(reply) = frame else {
+        return None;
+    };
+    Some(Frame::Reply(ReplyMessage {
+        id: reply.id,
+        result: Err(RequestFailure::Unencodable(error.to_string())),
+    }))
 }
 
 async fn answer_frames(
@@ -231,6 +250,7 @@ mod tests {
         let stranger = Hello {
             protocol: Hello::ours().protocol + 1,
             version: "0.0.0".to_owned(),
+            home: None,
         };
         write_frame(&mut client_end, &Frame::Hello(stranger))
             .await
@@ -245,6 +265,27 @@ mod tests {
                 HandshakeError::VersionMismatch { .. }
             ))
         ));
+    }
+
+    #[test]
+    fn a_reply_that_will_not_encode_is_answered_as_a_failure_and_nothing_else_is() {
+        let error = serde_json::from_str::<u8>("x").unwrap_err();
+        let reply = Frame::Reply(ReplyMessage {
+            id: crate::protocol::RequestId(4),
+            result: Ok(ReplyBody::Done),
+        });
+        assert!(matches!(
+            failure_in_place_of(&reply, &error),
+            Some(Frame::Reply(ReplyMessage {
+                id: crate::protocol::RequestId(4),
+                result: Err(RequestFailure::Unencodable(_)),
+            }))
+        ));
+        let output = Frame::Output {
+            session: crate::protocol::SessionId(1),
+            bytes: Vec::new(),
+        };
+        assert_eq!(failure_in_place_of(&output, &error), None);
     }
 
     #[tokio::test]
@@ -274,6 +315,7 @@ mod tests {
         let stranger = Hello {
             protocol: Hello::ours().protocol + 1,
             version: "0.0.0".to_owned(),
+            home: None,
         };
         write_frame(&mut daemon_end, &Frame::Hello(stranger))
             .await

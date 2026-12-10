@@ -188,6 +188,13 @@ impl Session {
         // Only another reaper could have taken the status; -1 reads as a failure.
         let exit = ended.unwrap_or(SessionExit::Code(-1));
         self.exit = Some(exit);
+        if let Some(registered) = registry
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_mut(&self.id)
+        {
+            registered.has_exited = true;
+        }
         for subscriber in &self.subscribers {
             let _gone = subscriber.frames.send(self.exit_event(exit)).await;
         }

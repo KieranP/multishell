@@ -62,11 +62,6 @@ These land in the app only as a step uses them, and are deleted when empty.
   clear_screen, reset, font size and jump_to_prompt keybinds; re-reading the
   Ghostty config and theme after launch. Unchecked by hand: the wheel's
   direction (Zed's sign), live typing, copy and paste.
-- Proven crash, Linux only: a non-UTF-8 path panics `protocol/frame.rs`'s
-  `json()` (serde_json refuses the `PathBuf`), and `git.rs` reads git's output
-  lossily. APFS allows only UTF-8 names, so macOS cannot hit it. Settle in
-  step 8 how frames carry path bytes (a string when UTF-8, else bytes), and
-  make encoding fail the request rather than panic.
 - The process crate's `socket*` and executable code are dead copies now
   that the daemon holds them; delete them when the process crate joins.
 - Helper, unproven from step 4's review: zsh's `zsocket` connects blocking, so
@@ -88,9 +83,7 @@ These land in the app only as a step uses them, and are deleted when empty.
   the 3 s SIGKILL too, and the early-exit one leans on a 500 ms sleep.
 - Shell integration (3b): OSC 7501 program status, the agents placeholder, and
   the agent's word, pid and duration in a report for step 10. The dot has no tooltip or
-  accessibility label yet, and its orbit ignores Reduce Motion. A long-lived
-  remote daemon's integration folder sits in `/tmp`, which a cleaner may empty
-  under it (step 8).
+  accessibility label yet, and its orbit ignores Reduce Motion.
 - Helper (4): every command but help, `info`, `quit`, `window size`,
   `debug screenshot`, `tabs open` and `select`, `config global set themeID`,
   `projects list` and `add`, `worktrees` (step 6), the reports and `relay`
@@ -104,7 +97,7 @@ These land in the app only as a step uses them, and are deleted when empty.
   Docs/develop/rust-helper.md); packaging installs it as `multishell`.
 - Projects (5): the project icon's kind and tint, tooltips, the row's fetch and
   state slots, and the sort and filter menus are not drawn or do nothing yet.
-  A project on another host is never watched or checked for missing (step 8). The removal prompt does not name live terminals, hooks or worktrees. Git runs from `PATH` with no login-shell `PATH` or `xcrun` shim lookup. Themes the user installed are not read; a saved id with no
+  The removal prompt does not name live terminals, hooks or worktrees. Git runs from `PATH` with no login-shell `PATH` or `xcrun` shim lookup. Themes the user installed are not read; a saved id with no
   built-in draws Multishell Dark. The context menu is drawn by GPUI, not the
   system's. `projects add` that fails only refuses; Swift also showed the alert.
   The project name draws a shade lighter than SF Pro Medium on macOS.
@@ -120,8 +113,7 @@ These land in the app only as a step uses them, and are deleted when empty.
   stopping its pre-create hook, and waiting on a removal already running.
   An already listed path is refused before the pre-create hook; Swift ran the
   hook, claimed nothing and let git refuse, but stages here key on the path.
-  The pre-delete hook's folder check runs in the app, so a remote worktree
-  (step 8) needs it asked of the daemon. An unshown window (`MULTISHELL_UNATTENDED`) lays
+  An unshown window (`MULTISHELL_UNATTENDED`) lays
   out, and so starts a tab's shell, only when a screenshot draws it.
   Unchecked on screen, since no agent may drive the desktop: the sheet, the
   removal prompt and its Force Deletion notice, the row menus, Cancel and
@@ -140,6 +132,32 @@ These land in the app only as a step uses them, and are deleted when empty.
   (only the round does, where the spec says both); the watch's `is_dir`,
   `canonicalize` and records reads run on its async task, not a blocking
   thread.
+
+- Remote hosts (8): git's arguments, a hook's `cd` line, branch names and a
+  session's environment are still text, so a worktree whose folder is not
+  UTF-8 is read and listed but not made or removed. Builds for another system
+  must sit beside the app as `multishell-<os>-<arch>` until packaging (step
+  19) ships them, and a host's old builds are never removed. Until tabs are
+  saved, a relaunched app cannot find the shells it left on a host. A host no
+  project names any longer, a mistyped one included, stays connected (or
+  retried every 30 s) until quit, so its daemon never reaches its idle exit.
+  Keys typed while a host is away are dropped. The host's socket path
+  (`~/.multishell-server/<id>/daemon.sock`) has to fit `sun_path`, so a home
+  longer than about 55 bytes cannot serve. Two apps of one build on one host
+  share its daemon, and the helper there answers to the last to connect. The
+  New Remote Project sheet has no Tab between its fields, and like the other
+  sheets was not clicked through on screen. A host whose ssh prompts (a
+  password, a new host key) is unreachable, with ssh's refusal as the reason.
+  Unproven from step 8's review: a connection that stops reading (a half-open
+  ssh) blocks its session's broadcast, freezing the program and any other
+  attach to it; a drop during attach can read as the pane closing, and a
+  failed open leaves a remote pane blank with no retry; a new host daemon
+  numbers sessions from 1 again, so a pane holding an old id could attach to
+  another's; git events sent between a reconnect and its window-request round
+  trip are dropped; a remote add refused for another host or a dropped
+  connection alerts "not a repository"; a tab closed while its host is away
+  leaves its shell running there; two aliases for one host installing at once
+  share one `.partial` file.
 
 ## Steps
 
@@ -165,7 +183,7 @@ capture.sh does.
        removed, hooks, ports; each worktree with its own tabs.
 7. [x] **Git state.** Status, line-count badges, ahead arrows, merged branches,
        the watcher and paced reads.
-8. [ ] **Remote hosts.** `multishell daemon` over `ssh -T`, a long-lived daemon
+8. [x] **Remote hosts.** `multishell daemon` over `ssh -T`, a long-lived daemon
        per host that sessions outlive, reattach on reconnect, install of the
        matching build, a host per project. New to the port, so it gets its
        design file under Docs/design. Checked against the Linux container

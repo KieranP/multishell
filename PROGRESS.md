@@ -349,3 +349,54 @@ Newest at the bottom. Each entry says what landed and how it was checked.
   FSEvents check the watch tests make through `notify`.
 - `make test`: 1528 tests on macOS, 1533 on Linux; `make lint` clean on
   both.
+
+- Step 8, remote hosts. `multishell daemon` serves one host's daemon on
+  `daemon.sock` beside its build, keeps its shell integration there (0700,
+  emptied at start), and ends ten idle minutes after its last connection and
+  last running program. `daemon --stdio` relays ssh's standard streams to it,
+  starting it in a session of its own where none listens. The app reaches a
+  host with `ssh -T` in batch mode, probes `uname` and the builds there, copies
+  its own build to `~/.multishell-server/<id>/multishell` (the first 16 hex
+  digits of its sha256) when missing, and keeps the connection: at once after a
+  drop, then after 1 s doubling to 30 s. A build for another system comes
+  from `multishell-<os>-<arch>` beside the app. Each project has a host, set by
+  New Remote Project (the header's globe) or `projects add --host`; its row
+  names the host and says connecting, copying or unreachable (clicked, ssh's
+  words). Worktrees, hooks, ports, git state and terminals route to the
+  project's host; panes reattach to their session after a drop and leave it
+  running when the app quits. The host's helper answers through the app that
+  connected last. PROTOCOL_VERSION is 4: paths travel as a string when UTF-8,
+  else as bytes, and a reply that cannot be encoded fails only its request.
+  New design file: Docs/design/remote-hosts.md.
+- Leftovers fixed: the non-UTF-8 frame panic (seen failing on Linux first);
+  git's paths read as bytes (an untracked non-UTF-8 file counted 0 lines
+  before, seen failing on Linux); the pre-delete hook's folder check runs on
+  the daemon; a remote project is watched and checked for missing by its
+  host's daemon; the long-lived daemon's integration folder left `/tmp`.
+- Fixed test first while checking it: a relative `PATH` entry gave ssh as a
+  relative path, which failed once the spawn changed directory
+  (`find_executable` now answers absolute); the relay's `io::copy` splices on
+  Linux, and a splice waiting on an empty pipe held its lock, so sshd's write
+  into the pipe hung in D state and the relay never passed on the hello; it
+  now reads and writes plainly. A shutdown request left a host daemon serving.
+- Step 8's review fixed, test first: `cat` ends quietly on a cut connection,
+  so a copy cut short was renamed in as the build and the host stayed
+  unreachable on it; the install now checks the length before the rename. A
+  `~` worktree folder setting led to this machine's home for a remote project;
+  the daemon's hello now gives its home and the plan uses the host's. A host
+  whose last project was removed was never sent an empty order, so its daemon
+  went on watching the project. The rest is listed in TODO.md.
+- Checked against the Linux container running sshd
+  (`Scripts/linux-ssh-host.sh`, a scratch key and config passed with `-F`;
+  `.build/screenshots/step8/shoot8.sh`). From the macOS app under a scratch
+  home: `projects add /home/dev/code/widgets --host linux-box` copied the
+  Linux build to the host (0700 folder), listed both worktrees, read
+  feature/remote as `+4 −1 · 1 modified · 1 untracked`, and ran a terminal
+  there printing `tick N on Linux aarch64`. Killing the app's ssh: a new one
+  started within a second, the pane went on from the host's screen with no
+  tick lost, and git state read the same. The host's own helper, in an ssh
+  shell there, listed the project, and `projects add` in its worktree
+  answered with the same project. After
+  quit the host's daemon and the shell were still running. The same script
+  from a Linux app under Xvfb (`linux-shoot8.sh`) gave the same, copying its
+  own build. Shots in `.build/screenshots/step8/macos/` and `linux/`.

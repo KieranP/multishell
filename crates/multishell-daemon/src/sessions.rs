@@ -49,6 +49,8 @@ pub(crate) enum SessionCommand {
 struct Registered {
     pane: Uuid,
     commands: mpsc::UnboundedSender<SessionCommand>,
+    /// Its program has ended; the session stays until closed, to be attached to.
+    has_exited: bool,
 }
 
 type Registry = Arc<Mutex<HashMap<SessionId, Registered>>>;
@@ -78,8 +80,12 @@ pub(crate) struct Sessions {
 
 impl Sessions {
     /// `helper` is the `multishell` a shell's integration falls back to
-    /// where it cannot write to the socket itself.
-    pub(crate) fn start(helper: Option<&Path>) -> io::Result<Sessions> {
+    /// where it cannot write to the socket itself; `integration_folder` as
+    /// `DaemonSetup` says.
+    pub(crate) fn start(
+        helper: Option<&Path>,
+        integration_folder: Option<&Path>,
+    ) -> io::Result<Sessions> {
         let (messages, received) = mpsc::unbounded_channel();
         let registry = Registry::default();
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -89,11 +95,12 @@ impl Sessions {
         let thread_registry = registry.clone();
         // Without them a shell still starts, plain, as one with no integration would.
         let helper = helper.map(|path| path.display().to_string());
-        let integration = IntegrationFiles::write(helper.as_deref().unwrap_or_default())
-            .inspect_err(|error| {
-                eprintln!("multishell: writing the shell integration failed: {error}");
-            })
-            .ok();
+        let integration =
+            IntegrationFiles::write(helper.as_deref().unwrap_or_default(), integration_folder)
+                .inspect_err(|error| {
+                    eprintln!("multishell: writing the shell integration failed: {error}");
+                })
+                .ok();
         std::thread::Builder::new()
             .name("multishell-sessions".to_owned())
             .spawn(move || {
@@ -152,6 +159,13 @@ impl Sessions {
                 .commands
                 .send(SessionCommand::Report(report.state));
         }
+    }
+
+    /// Whether a session's program is still running, which keeps a host's
+    /// long-lived daemon up with no app connected.
+    pub(crate) fn has_running_program(&self) -> bool {
+        let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
+        registry.values().any(|registered| !registered.has_exited)
     }
 
     /// A connection that went away is no longer sent anything.
@@ -217,6 +231,7 @@ async fn run_sessions(
                         Registered {
                             pane: request.launch.pane,
                             commands,
+                            has_exited: false,
                         },
                     );
                 tokio::task::spawn_local(session.run(received, registry.clone()));

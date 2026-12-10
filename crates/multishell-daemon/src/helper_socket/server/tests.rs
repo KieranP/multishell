@@ -144,7 +144,7 @@ fn the_listening_socket_is_not_inherited_by_a_program_the_app_starts() {
     let socket = ScratchSocket::new("srv");
     let server = UnixSocketServer::new(socket.path(), |_, _| {});
 
-    let listener = server.bind_and_listen().unwrap();
+    let listener = bind_and_listen(server.path()).unwrap();
 
     assert!(closes_on_exec(listener.as_fd()));
 }
@@ -210,8 +210,7 @@ fn a_live_server_whose_backlog_is_full_turns_a_probe_away_as_in_use() {
     }
     assert!(full, "the backlog never filled, so nothing is being tested");
 
-    let second = UnixSocketServer::new(socket.path(), |_, _| {});
-    let failure = second.probe_and_unlink_stale().unwrap_err();
+    let failure = probe_and_unlink_stale(socket.path()).unwrap_err();
 
     assert_eq!(failure.kind, SocketFailureKind::InUse);
     assert!(socket.path().exists());

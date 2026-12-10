@@ -3,6 +3,7 @@
 
 use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::control::{ControlRequest, SessionStateReport};
@@ -19,6 +20,8 @@ pub struct DaemonSetup {
     /// The `multishell` the shell integration runs where it cannot write to
     /// the socket itself.
     pub helper: Option<PathBuf>,
+    /// Where the shells' startup files go; `None` makes a temporary folder.
+    pub integration_folder: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -27,13 +30,15 @@ pub(crate) struct Daemon {
     pub(crate) window_requests: WindowRequests,
     pub(crate) operations: RunningOperations,
     helper_socket: Arc<Mutex<Option<UnixSocketServer>>>,
+    has_shut_down: Arc<AtomicBool>,
 }
 
 impl Daemon {
     /// From inside a tokio runtime, which serves the socket. A socket that
     /// will not start is reported and left out: the terminals work without it.
     pub(crate) fn start(setup: &DaemonSetup) -> io::Result<Daemon> {
-        let sessions = Sessions::start(setup.helper.as_deref())?;
+        let sessions =
+            Sessions::start(setup.helper.as_deref(), setup.integration_folder.as_deref())?;
         let window_requests = WindowRequests::default();
         let helper_socket = setup.socket.clone().and_then(|path| {
             serve_helper_socket(path, &sessions, &window_requests)
@@ -47,6 +52,7 @@ impl Daemon {
             window_requests,
             operations: RunningOperations::default(),
             helper_socket: Arc::new(Mutex::new(helper_socket)),
+            has_shut_down: Arc::default(),
         })
     }
 
@@ -70,6 +76,12 @@ impl Daemon {
             server.stop();
         }
         self.sessions.shut_down().await;
+        self.has_shut_down.store(true, Ordering::SeqCst);
+    }
+
+    /// A host's long-lived daemon ends once asked to shut down.
+    pub(crate) fn has_shut_down(&self) -> bool {
+        self.has_shut_down.load(Ordering::SeqCst)
     }
 }
 

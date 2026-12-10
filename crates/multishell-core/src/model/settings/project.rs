@@ -759,7 +759,8 @@ mod tests {
         assert_eq!(
             effective.worktree_container(
                 "multishell",
-                std::path::Path::new("/Users/dev/Work/multishell")
+                std::path::Path::new("/Users/dev/Work/multishell"),
+                None
             ),
             std::path::Path::new("/Users/dev/Work/multishell-worktrees")
         );
