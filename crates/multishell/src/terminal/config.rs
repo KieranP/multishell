@@ -1,0 +1,29 @@
+//! The user's Ghostty configuration: found and read by Ghostty's rules, then
+//! turned into the settings a pane honours.
+
+mod allow_list;
+mod bold_color;
+mod cell_adjustment;
+mod clipboard_access;
+mod config_files;
+mod config_line;
+mod copy_on_select;
+mod cursor_shape;
+mod key_trigger;
+mod keybind_action;
+mod keybinds;
+mod middle_click_action;
+mod mouse_shift_capture;
+mod padding;
+mod right_click_action;
+mod scroll_multiplier;
+mod scroll_to_bottom;
+mod setting;
+mod shell_integration_features;
+mod terminal_settings;
+mod value;
+
+pub(crate) use bold_color::BoldColor;
+pub(crate) use keybind_action::KeybindAction;
+pub(crate) use scroll_multiplier::ScrollMultiplier;
+pub(crate) use terminal_settings::TerminalSettings;

@@ -1,0 +1,204 @@
+//! The daemon's side of one connection, over any byte stream: the in-process
+//! duplex locally, ssh's pipes remotely.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::mpsc;
+
+use crate::client::{Client, ClientError};
+use crate::protocol::{
+    Frame, FrameError, HandshakeError, Hello, ReplyBody, ReplyMessage, RequestBody, RequestMessage,
+    read_frame, write_frame,
+};
+use crate::sessions::{SessionCommand, Sessions};
+
+/// Frames queued for one connection before a session waits for it to drain.
+const OUTGOING_FRAMES: usize = 256;
+/// The in-process duplex's buffer each way.
+const IN_PROCESS_BUFFER: usize = 256 * 1024;
+
+/// Tells one connection's subscriptions from another's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ConnectionId(u64);
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ConnectionError {
+    #[error(transparent)]
+    Frame(#[from] FrameError),
+    #[error(transparent)]
+    Handshake(#[from] HandshakeError),
+    #[error("a client sent a frame only a daemon sends")]
+    UnexpectedFrame,
+}
+
+/// Starts this host's daemon inside the calling process and connects to it
+/// over an in-memory duplex, so the local path speaks the wire format too.
+pub async fn connect_in_process() -> Result<Client, ClientError> {
+    let sessions = Sessions::start().map_err(ClientError::DaemonDidNotStart)?;
+    let (app_end, daemon_end) = tokio::io::duplex(IN_PROCESS_BUFFER);
+    tokio::spawn(async move {
+        if let Err(error) = serve(daemon_end, sessions).await {
+            eprintln!("multishell: the in-process daemon's connection ended: {error}");
+        }
+    });
+    Client::connect(app_end).await
+}
+
+/// Answers one client until it disconnects, then detaches it from every session.
+pub(crate) async fn serve<S>(stream: S, sessions: Sessions) -> Result<(), ConnectionError>
+where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+{
+    static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
+    let connection = ConnectionId(NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed));
+    let (mut reader, mut writer) = tokio::io::split(stream);
+    let Some(Frame::Hello(hello)) = read_frame(&mut reader).await? else {
+        return Err(HandshakeError::NoHello.into());
+    };
+    write_frame(&mut writer, &Frame::Hello(Hello::ours())).await?;
+    hello.check()?;
+
+    let (outgoing, mut queued) = mpsc::channel::<Frame>(OUTGOING_FRAMES);
+    let writing = tokio::spawn(async move {
+        while let Some(frame) = queued.recv().await {
+            write_frame(&mut writer, &frame).await?;
+        }
+        Ok::<(), FrameError>(())
+    });
+    let read = answer_frames(&mut reader, &sessions, connection, &outgoing).await;
+    sessions.detach_everywhere(connection);
+    drop(outgoing);
+    writing.abort();
+    read
+}
+
+async fn answer_frames(
+    reader: &mut (impl AsyncRead + Unpin),
+    sessions: &Sessions,
+    connection: ConnectionId,
+    outgoing: &mpsc::Sender<Frame>,
+) -> Result<(), ConnectionError> {
+    while let Some(frame) = read_frame(reader).await? {
+        match frame {
+            Frame::Request(request) => answer(request, sessions, connection, outgoing).await,
+            Frame::Input { session, bytes } => {
+                let _closed_meanwhile = sessions.send(session, SessionCommand::Input(bytes));
+            }
+            Frame::Hello(_)
+            | Frame::Reply(_)
+            | Frame::Event(_)
+            | Frame::Output { .. }
+            | Frame::Snapshot { .. } => return Err(ConnectionError::UnexpectedFrame),
+        }
+    }
+    Ok(())
+}
+
+async fn answer(
+    request: RequestMessage,
+    sessions: &Sessions,
+    connection: ConnectionId,
+    outgoing: &mpsc::Sender<Frame>,
+) {
+    let result = match request.body {
+        RequestBody::OpenSession(launch) => sessions
+            .open(launch)
+            .await
+            .map(|session| ReplyBody::SessionOpened { session }),
+        RequestBody::Attach { session } => {
+            let attach = SessionCommand::Attach {
+                connection,
+                request: request.id,
+                frames: outgoing.clone(),
+            };
+            match sessions.send(session, attach) {
+                // The session replies itself, ahead of its snapshot.
+                Ok(()) => return,
+                Err(failure) => Err(failure),
+            }
+        }
+        RequestBody::Detach { session } => sessions
+            .send(session, SessionCommand::Detach { connection })
+            .map(|()| ReplyBody::Done),
+        RequestBody::Resize { session, size } => sessions
+            .send(session, SessionCommand::Resize(size))
+            .map(|()| ReplyBody::Done),
+        // A session that ended on its own is as closed as the client asked.
+        RequestBody::CloseSession { session } => {
+            let _ended_already = sessions.send(session, SessionCommand::Close);
+            Ok(ReplyBody::Done)
+        }
+    };
+    let reply = Frame::Reply(ReplyMessage {
+        id: request.id,
+        result,
+    });
+    let _client_gone = outgoing.send(reply).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_daemon_answers_a_hello_of_another_protocol_with_its_own_and_hangs_up() {
+        let (mut client_end, daemon_end) = tokio::io::duplex(4096);
+        let serving = tokio::spawn(serve(daemon_end, Sessions::start().unwrap()));
+        let stranger = Hello {
+            protocol: Hello::ours().protocol + 1,
+            version: "0.0.0".to_owned(),
+        };
+        write_frame(&mut client_end, &Frame::Hello(stranger))
+            .await
+            .unwrap();
+        assert_eq!(
+            read_frame(&mut client_end).await.unwrap(),
+            Some(Frame::Hello(Hello::ours()))
+        );
+        assert!(matches!(
+            serving.await.unwrap(),
+            Err(ConnectionError::Handshake(
+                HandshakeError::VersionMismatch { .. }
+            ))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_client_whose_first_frame_is_not_a_hello_is_refused() {
+        let (mut client_end, daemon_end) = tokio::io::duplex(4096);
+        let serving = tokio::spawn(serve(daemon_end, Sessions::start().unwrap()));
+        let input = Frame::Input {
+            session: crate::protocol::SessionId(1),
+            bytes: b"x".to_vec(),
+        };
+        write_frame(&mut client_end, &input).await.unwrap();
+        assert!(matches!(
+            serving.await.unwrap(),
+            Err(ConnectionError::Handshake(HandshakeError::NoHello))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_client_refuses_a_daemon_of_another_protocol() {
+        let (client_end, mut daemon_end) = tokio::io::duplex(4096);
+        let connecting = tokio::spawn(Client::connect(client_end));
+        assert!(matches!(
+            read_frame(&mut daemon_end).await.unwrap(),
+            Some(Frame::Hello(_))
+        ));
+        let stranger = Hello {
+            protocol: Hello::ours().protocol + 1,
+            version: "0.0.0".to_owned(),
+        };
+        write_frame(&mut daemon_end, &Frame::Hello(stranger))
+            .await
+            .unwrap();
+        assert!(matches!(
+            connecting.await.unwrap(),
+            Err(ClientError::Handshake(
+                HandshakeError::VersionMismatch { .. }
+            ))
+        ));
+    }
+}

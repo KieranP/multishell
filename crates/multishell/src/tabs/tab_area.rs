@@ -1,15 +1,18 @@
 //! A worktree's tab strip over its shown tab, or the placeholder while it has
 //! none; it owns the worktree's tabs and answers the tab commands.
 
+use std::collections::HashMap;
+
 use gpui::{
-    Action, App, Context, Entity, FocusHandle, Focusable, IntoElement, Render, ScrollHandle,
-    Subscription, Window, actions, div, prelude::*,
+    Action, App, Context, Entity, FocusHandle, Focusable, IntoElement, OperatingSystem, Render,
+    ScrollHandle, Subscription, Window, actions, div, prelude::*,
 };
 
 use super::worktree_tabs::{Direction, Tab, TabHome, TabId, TabPosition, WorktreeTabs};
-use crate::app::Shortcut;
+use crate::app::{Shortcut, window_keys};
 use crate::appearance::Appearance;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
+use crate::terminal::{self, TerminalPane, TerminalPaneEvent};
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 
@@ -26,12 +29,15 @@ struct ShowTab {
 
 /// Close Pane and Close Tab are one key each in the Swift app; both close
 /// the tab until a tab can hold two panes. Cmd+1 to Cmd+9 are new.
-pub(crate) fn shortcuts() -> Vec<Shortcut> {
+pub(crate) fn shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
     let show = |position| Box::new(ShowTab { position });
     vec![
-        ("secondary-t", Box::new(NewTab)),
-        ("secondary-w", Box::new(CloseTab)),
-        ("secondary-shift-w", Box::new(CloseTab)),
+        (window_keys(os, "cmd-t", "ctrl-shift-t"), Box::new(NewTab)),
+        (window_keys(os, "cmd-w", "ctrl-shift-w"), Box::new(CloseTab)),
+        (
+            window_keys(os, "cmd-shift-w", "ctrl-alt-w"),
+            Box::new(CloseTab),
+        ),
         ("ctrl-tab", Box::new(ShowNextTab)),
         ("ctrl-shift-tab", Box::new(ShowPreviousTab)),
         ("secondary-1", show(TabPosition::Number(1))),
@@ -48,6 +54,7 @@ pub(crate) fn shortcuts() -> Vec<Shortcut> {
 
 pub(crate) struct TabArea {
     tabs: WorktreeTabs,
+    panes: HashMap<TabId, OpenPane>,
     focus_handle: FocusHandle,
     /// Set by the workspace, which lays out the columns, so the strip fits its
     /// tabs without measuring itself a frame late.
@@ -58,6 +65,12 @@ pub(crate) struct TabArea {
     pub(super) hovered: Option<TabId>,
     pub(super) rename: Option<Rename>,
     pub(super) drag: Option<TabDrag>,
+}
+
+/// A tab's terminal; dropping it closes the session.
+struct OpenPane {
+    pane: Entity<TerminalPane>,
+    _exited: Subscription,
 }
 
 /// A tab's title swapped for a text field.
@@ -75,11 +88,14 @@ pub(super) struct TabDrag {
 
 impl TabArea {
     /// Opens with one tab, as selecting a worktree opens a terminal by default.
-    pub(crate) fn new(cx: &mut Context<TabArea>) -> TabArea {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<TabArea>) -> TabArea {
         let mut tabs = WorktreeTabs::default();
-        tabs.open_tab();
+        let first = tabs.open_tab();
+        let mut panes = HashMap::new();
+        panes.insert(first, open_pane(first, window, cx));
         TabArea {
             tabs,
+            panes,
             focus_handle: cx.focus_handle(),
             width: 0.0,
             strip_scroll: ScrollHandle::new(),
@@ -103,14 +119,26 @@ impl TabArea {
     }
 
     pub(super) fn open_tab(&mut self, window: &mut Window, cx: &mut Context<TabArea>) {
-        self.tabs.open_tab();
-        window.focus(&self.focus_handle, cx);
+        let id = self.tabs.open_tab();
+        self.panes.insert(id, open_pane(id, window, cx));
+        self.focus_shown(window, cx);
         cx.notify();
     }
 
-    pub(super) fn close_tab(&mut self, id: TabId, cx: &mut Context<TabArea>) {
+    /// The shown tab's terminal takes the keys, else the area itself.
+    fn focus_shown(&self, window: &mut Window, cx: &mut Context<TabArea>) {
+        let focus_handle = self.focus_handle(cx);
+        window.focus(&focus_handle, cx);
+    }
+
+    pub(super) fn close_tab(&mut self, id: TabId, window: &mut Window, cx: &mut Context<TabArea>) {
+        let was_shown = self.tabs.shown() == Some(id);
         if !self.tabs.close_tab(id) {
             return;
+        }
+        self.panes.remove(&id);
+        if was_shown {
+            self.focus_shown(window, cx);
         }
         if self.rename.as_ref().is_some_and(|rename| rename.tab == id) {
             self.rename = None;
@@ -123,7 +151,7 @@ impl TabArea {
 
     pub(super) fn show_tab(&mut self, id: TabId, window: &mut Window, cx: &mut Context<TabArea>) {
         if self.tabs.show_tab(id) {
-            window.focus(&self.focus_handle, cx);
+            self.focus_shown(window, cx);
             cx.notify();
         }
     }
@@ -187,7 +215,7 @@ impl TabArea {
         if let TextFieldEvent::Commit(name) = event {
             self.tabs.set_custom_title(id, name);
         }
-        window.focus(&self.focus_handle, cx);
+        self.focus_shown(window, cx);
         cx.notify();
     }
 
@@ -233,9 +261,24 @@ impl TabArea {
         change: impl FnOnce(&mut WorktreeTabs) -> bool,
     ) {
         if change(&mut self.tabs) {
-            window.focus(&self.focus_handle, cx);
+            self.focus_shown(window, cx);
             cx.notify();
         }
+    }
+}
+
+fn open_pane(id: TabId, window: &mut Window, cx: &mut Context<TabArea>) -> OpenPane {
+    let pane = cx.new(|cx| TerminalPane::new(terminal::home_directory(), window, cx));
+    let exited = cx.subscribe_in(
+        &pane,
+        window,
+        move |area, _, event, window, cx| match event {
+            TerminalPaneEvent::Exited => area.close_tab(id, window, cx),
+        },
+    );
+    OpenPane {
+        pane,
+        _exited: exited,
     }
 }
 
@@ -247,8 +290,14 @@ pub(super) fn shown_title(tab: &Tab) -> String {
 }
 
 impl Focusable for TabArea {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.tabs
+            .shown()
+            .and_then(|shown| self.panes.get(&shown))
+            .map_or_else(
+                || self.focus_handle.clone(),
+                |open| open.pane.focus_handle(cx),
+            )
     }
 }
 
@@ -256,10 +305,13 @@ impl Render for TabArea {
     fn render(&mut self, _: &mut Window, cx: &mut Context<TabArea>) -> impl IntoElement {
         self.settle_abandoned_drag(cx);
         let theme = cx.global::<Appearance>().theme;
-        let body = if self.tabs.shown().is_some() {
+        let shown_pane = self.tabs.shown().and_then(|shown| self.panes.get(&shown));
+        let body = if let Some(open) = shown_pane {
             div()
                 .flex_1()
+                .min_h_0()
                 .bg(theme.terminal_background())
+                .child(open.pane.clone())
                 .into_any_element()
         } else {
             super::no_tabs_placeholder::render(cx).into_any_element()
@@ -268,9 +320,9 @@ impl Render for TabArea {
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|area, _: &NewTab, window, cx| area.open_tab(window, cx)))
-            .on_action(cx.listener(|area, _: &CloseTab, _, cx| {
+            .on_action(cx.listener(|area, _: &CloseTab, window, cx| {
                 if let Some(shown) = area.tabs.shown() {
-                    area.close_tab(shown, cx);
+                    area.close_tab(shown, window, cx);
                 }
             }))
             .on_action(cx.listener(|area, action: &ShowTab, window, cx| {

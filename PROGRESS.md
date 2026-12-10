@@ -56,3 +56,14 @@ Newest at the bottom. Each entry says what landed and how it was checked.
   patches), Scripts/build-ghostty.sh, Scripts/fetch-grammars.sh and
   .prettierignore. libghostty-vt comes as a git dependency, patch 0002's fix
   is host-side, and the highlight crate pins its own grammars.
+- Step 3, terminals through the daemon: `crates/multishell-daemon` runs each
+  tab's login shell in a pty with a libghostty-vt per session, over the
+  framed protocol on an in-process duplex; each pane attaches with a VT
+  snapshot, then draws, types, resizes, scrolls back, selects and copies.
+  JetBrains Mono is embedded. A review fixed five bugs test first: Cmd
+  character keybinds never fired, a request after a hang-up waited forever,
+  a paste over 16 MiB dropped every session, dropping the client left its
+  shells running, and wide or combining text got the wrong underline width.
+  Window shortcuts add Shift on Linux so Ctrl+W and Ctrl+T reach readline.
+  The terminal shot matches Swift's within 0.2% on macOS and Linux; glyphs
+  are a shade thinner on macOS (GPUI's rasteriser).

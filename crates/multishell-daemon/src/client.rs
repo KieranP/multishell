@@ -1,0 +1,269 @@
+//! The app's side of a connection to one host's daemon.
+
+use std::collections::HashMap;
+use std::io;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+use tokio::sync::{mpsc, oneshot};
+
+use crate::protocol::{
+    Event, Frame, FrameError, HandshakeError, Hello, ReplyBody, RequestBody, RequestFailure,
+    RequestId, RequestMessage, SessionExit, SessionId, SessionLaunch, TerminalSize, read_frame,
+    write_frame,
+};
+
+/// Updates buffered for one session before the connection waits for the app.
+const SESSION_UPDATES: usize = 256;
+/// A paste goes in frames of at most this, well inside the frame limit.
+const INPUT_CHUNK: usize = 64 * 1024;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ClientError {
+    #[error("the daemon could not start: {0}")]
+    DaemonDidNotStart(#[source] io::Error),
+    #[error(transparent)]
+    Frame(#[from] FrameError),
+    #[error(transparent)]
+    Handshake(#[from] HandshakeError),
+    #[error(transparent)]
+    Refused(#[from] RequestFailure),
+    #[error("the connection to the daemon has closed")]
+    Disconnected,
+    #[error("the daemon answered with a reply of another request's kind")]
+    UnexpectedReply,
+}
+
+/// What an attached session sends, in order: one snapshot, then its output,
+/// then its exit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SessionUpdate {
+    /// The screen and history as VT text, for a terminal of the attach's size.
+    Snapshot(Vec<u8>),
+    Output(Vec<u8>),
+    Exited(SessionExit),
+}
+
+pub struct Attachment {
+    /// The size the snapshot was taken at.
+    pub size: TerminalSize,
+    pub updates: mpsc::Receiver<SessionUpdate>,
+}
+
+type ReplySender = oneshot::Sender<Result<ReplyBody, RequestFailure>>;
+
+#[derive(Default)]
+struct PendingReplies {
+    waiting: HashMap<RequestId, ReplySender>,
+    /// Set when the connection closes; no reply can come after it.
+    is_disconnected: bool,
+}
+type SessionStreams = HashMap<SessionId, mpsc::Sender<SessionUpdate>>;
+
+#[derive(Default)]
+struct Routes {
+    replies: Mutex<PendingReplies>,
+    sessions: Mutex<SessionStreams>,
+}
+
+/// Cheap to clone; every clone speaks over the one connection.
+#[derive(Clone)]
+pub struct Client {
+    /// Unbounded so a send happens as it is called, keeping keys in order.
+    outgoing: mpsc::UnboundedSender<Frame>,
+    routes: Arc<Routes>,
+    next_request: Arc<AtomicU64>,
+}
+
+impl Client {
+    /// Says hello and checks the daemon's, then reads and writes in tasks on
+    /// the current tokio runtime.
+    pub(crate) async fn connect<S>(stream: S) -> Result<Client, ClientError>
+    where
+        S: AsyncRead + AsyncWrite + Send + 'static,
+    {
+        let (mut reader, mut writer) = tokio::io::split(stream);
+        write_frame(&mut writer, &Frame::Hello(Hello::ours())).await?;
+        let Some(Frame::Hello(hello)) = read_frame(&mut reader).await? else {
+            return Err(HandshakeError::NoHello.into());
+        };
+        hello.check()?;
+        let (outgoing, mut queued) = mpsc::unbounded_channel::<Frame>();
+        tokio::spawn(async move {
+            while let Some(frame) = queued.recv().await {
+                if write_frame(&mut writer, &frame).await.is_err() {
+                    break;
+                }
+            }
+            // The read half keeps the stream open, so only this tells the daemon.
+            let _closed_already = writer.shutdown().await;
+        });
+        let routes = Arc::new(Routes::default());
+        let reading_routes = routes.clone();
+        tokio::spawn(async move {
+            while let Ok(Some(frame)) = read_frame(&mut reader).await {
+                reading_routes.deliver(frame).await;
+            }
+            reading_routes.disconnect();
+        });
+        Ok(Client {
+            outgoing,
+            routes,
+            next_request: Arc::new(AtomicU64::new(1)),
+        })
+    }
+
+    pub async fn open_session(&self, launch: SessionLaunch) -> Result<SessionId, ClientError> {
+        match self.request(RequestBody::OpenSession(launch)).await? {
+            ReplyBody::SessionOpened { session } => Ok(session),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// The session's size and its updates, the snapshot first.
+    pub async fn attach(&self, session: SessionId) -> Result<Attachment, ClientError> {
+        let (sender, updates) = mpsc::channel(SESSION_UPDATES);
+        self.routes.sessions().insert(session, sender);
+        let reply = self.request(RequestBody::Attach { session }).await;
+        match reply {
+            Ok(ReplyBody::Attached { size }) => Ok(Attachment { size, updates }),
+            other => {
+                self.routes.sessions().remove(&session);
+                Err(other.err().unwrap_or(ClientError::UnexpectedReply))
+            }
+        }
+    }
+
+    pub fn send_input(&self, session: SessionId, bytes: Vec<u8>) -> Result<(), ClientError> {
+        for chunk in bytes.chunks(INPUT_CHUNK) {
+            self.outgoing
+                .send(Frame::Input {
+                    session,
+                    bytes: chunk.to_vec(),
+                })
+                .map_err(|_| ClientError::Disconnected)?;
+        }
+        Ok(())
+    }
+
+    /// Sent as it is called, so resizes arrive in the order they were made.
+    pub fn resize(
+        &self,
+        session: SessionId,
+        size: TerminalSize,
+    ) -> impl Future<Output = Result<(), ClientError>> + use<> {
+        let reply = self.request(RequestBody::Resize { session, size });
+        async move { reply.await.map(|_| ()) }
+    }
+
+    pub fn close_session(
+        &self,
+        session: SessionId,
+    ) -> impl Future<Output = Result<(), ClientError>> + use<> {
+        self.routes.sessions().remove(&session);
+        let reply = self.request(RequestBody::CloseSession { session });
+        async move { reply.await.map(|_| ()) }
+    }
+
+    /// Sends now and returns the wait for the reply.
+    fn request(
+        &self,
+        body: RequestBody,
+    ) -> impl Future<Output = Result<ReplyBody, ClientError>> + use<> {
+        let id = RequestId(self.next_request.fetch_add(1, Ordering::Relaxed));
+        let (reply, answered) = oneshot::channel();
+        self.routes.wait_for_reply(id, reply);
+        let sent = self
+            .outgoing
+            .send(Frame::Request(RequestMessage { id, body }))
+            .map_err(|_| ClientError::Disconnected);
+        async move {
+            sent?;
+            Ok(answered.await.map_err(|_| ClientError::Disconnected)??)
+        }
+    }
+}
+
+impl Routes {
+    fn replies(&self) -> std::sync::MutexGuard<'_, PendingReplies> {
+        self.replies.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Once disconnected the sender is dropped, so the wait fails at once.
+    fn wait_for_reply(&self, id: RequestId, reply: ReplySender) {
+        let mut replies = self.replies();
+        if !replies.is_disconnected {
+            replies.waiting.insert(id, reply);
+        }
+    }
+
+    fn sessions(&self) -> std::sync::MutexGuard<'_, SessionStreams> {
+        self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    async fn deliver(&self, frame: Frame) {
+        let (session, update) = match frame {
+            Frame::Reply(reply) => {
+                if let Some(waiting) = self.replies().waiting.remove(&reply.id) {
+                    let _asker_gone = waiting.send(reply.result);
+                }
+                return;
+            }
+            Frame::Snapshot { session, bytes } => (session, SessionUpdate::Snapshot(bytes)),
+            Frame::Output { session, bytes } => (session, SessionUpdate::Output(bytes)),
+            Frame::Event(Event::SessionExited { session, exit }) => {
+                (session, SessionUpdate::Exited(exit))
+            }
+            Frame::Hello(_) | Frame::Request(_) | Frame::Input { .. } => return,
+        };
+        let is_last = matches!(update, SessionUpdate::Exited(_));
+        let stream = if is_last {
+            self.sessions().remove(&session)
+        } else {
+            self.sessions().get(&session).cloned()
+        };
+        if let Some(stream) = stream
+            && stream.send(update).await.is_err()
+        {
+            self.sessions().remove(&session);
+        }
+    }
+
+    /// Every wait for a reply ends, and every session's updates with it.
+    fn disconnect(&self) {
+        let mut replies = self.replies();
+        replies.waiting.clear();
+        replies.is_disconnected = true;
+        drop(replies);
+        self.sessions().clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_request_made_after_the_daemon_hung_up_fails_rather_than_waiting_forever() {
+        let (client_end, mut daemon_end) = tokio::io::duplex(4096);
+        let connecting = tokio::spawn(Client::connect(client_end));
+        read_frame(&mut daemon_end).await.unwrap();
+        write_frame(&mut daemon_end, &Frame::Hello(Hello::ours()))
+            .await
+            .unwrap();
+        let client = connecting.await.unwrap().unwrap();
+        let first = client.close_session(SessionId(1));
+        read_frame(&mut daemon_end).await.unwrap();
+        drop(daemon_end);
+        assert!(matches!(first.await, Err(ClientError::Disconnected)));
+        let second =
+            tokio::time::timeout(Duration::from_secs(5), client.close_session(SessionId(2))).await;
+        assert!(
+            matches!(second, Ok(Err(ClientError::Disconnected))),
+            "{second:?}"
+        );
+    }
+}

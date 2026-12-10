@@ -1,17 +1,20 @@
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{
-    Action, App, Bounds, KeyBinding, KeyBindingContextPredicate, Menu, MenuItem, TitlebarOptions,
-    WindowBounds, WindowOptions, actions, point, prelude::*, px, size,
+    Action, App, Bounds, KeyBinding, KeyBindingContextPredicate, Menu, MenuItem, OperatingSystem,
+    TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px, size,
 };
 
 use crate::appearance::{Appearance, ui_font_family};
 use crate::components::text_field;
+use crate::hosts::Hosts;
 use crate::icons::Icons;
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
 use crate::screenshot;
 use crate::tabs;
+use crate::terminal;
 use crate::theme::default_theme;
 use crate::workspace::Workspace;
 
@@ -23,6 +26,7 @@ const INITIAL_WINDOW_HEIGHT: f32 = 800.0;
 /// Centres macOS's 14 pt buttons in the 40 pt header band, and sets them as
 /// far in from the window's left edge.
 const TRAFFIC_LIGHT_INSET: f32 = 13.0;
+const SHELL_SETTLE_BEFORE_SHOT: Duration = Duration::from_secs(1);
 
 /// Starts the app and opens the workspace window; returns when the app quits.
 pub fn run() {
@@ -34,6 +38,10 @@ pub fn run() {
             metrics: Metrics::new(DEFAULT_UI_FONT_SIZE),
             ui_font_family: ui_font_family(cx),
         });
+        terminal::init(cx);
+        if let Err(error) = Hosts::start(cx) {
+            log_error("starting this machine's terminal daemon", &error);
+        }
         bind_keys(cx);
         cx.set_menus([Menu::new(APP_NAME).items([MenuItem::action("Quit Multishell", Quit)])]);
         let screenshot_path = screenshot::requested_path();
@@ -46,13 +54,31 @@ pub fn run() {
     });
 }
 
+fn quit_keys(os: OperatingSystem) -> &'static str {
+    window_keys(os, "cmd-q", "ctrl-shift-q")
+}
+
+/// Picks `mac` on macOS and `other` elsewhere. Off macOS a window command adds
+/// Shift, as Ghostty's do, since Ctrl+letter belongs to readline and the tty.
+pub(crate) fn window_keys(
+    os: OperatingSystem,
+    mac: &'static str,
+    other: &'static str,
+) -> &'static str {
+    if os == OperatingSystem::Mac {
+        mac
+    } else {
+        other
+    }
+}
+
 fn bind_keys(cx: &mut App) {
-    // `secondary` is Cmd on macOS and Ctrl elsewhere.
-    match KeyBinding::load("secondary-q", Box::new(Quit), None, false, None, cx) {
+    let os = cx.platform_info().os;
+    match KeyBinding::load(quit_keys(os), Box::new(Quit), None, false, None, cx) {
         Ok(binding) => cx.bind_keys([binding]),
         Err(error) => log_error("binding Quit", &error),
     }
-    bind_keys_in(tabs::KEY_CONTEXT, tabs::shortcuts(), cx);
+    bind_keys_in(tabs::KEY_CONTEXT, tabs::shortcuts(os), cx);
     bind_keys_in(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
 }
 
@@ -92,8 +118,12 @@ fn open_workspace_window(cx: &mut App, screenshot_path: Option<PathBuf>) {
         window.resize(window_size);
         if let Some(path) = screenshot_path {
             let handle = window.window_handle();
-            // Queued behind the resize, which the platform applies on a later turn.
+            // Queued behind the resize, which the platform applies on a later turn,
+            // and after the first tab's shell has drawn its prompt.
             cx.spawn(async move |cx| {
+                cx.background_executor()
+                    .timer(SHELL_SETTLE_BEFORE_SHOT)
+                    .await;
                 let shot = handle.update(cx, |_, window, cx| {
                     screenshot::save_when_drawn_and_quit(window, cx, path);
                 });
@@ -114,19 +144,35 @@ pub(crate) fn log_error(doing: &str, error: &dyn std::fmt::Display) {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Keystroke, OperatingSystem};
+    use gpui::Keystroke;
 
     use super::*;
 
     #[test]
     fn every_shortcut_parses_on_macos_and_linux() {
-        for (keys, _) in tabs::shortcuts().iter().chain(&text_field::shortcuts()) {
-            for os in [OperatingSystem::Mac, OperatingSystem::Linux] {
+        for os in [OperatingSystem::Mac, OperatingSystem::Linux] {
+            for (keys, _) in tabs::shortcuts(os).iter().chain(&text_field::shortcuts()) {
                 assert!(
                     Keystroke::parse_with_os(keys, os).is_ok(),
                     "{keys} on {os:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn no_window_shortcut_on_linux_takes_a_control_letter_from_the_shell() {
+        let linux = OperatingSystem::Linux;
+        let tab_keys = tabs::shortcuts(linux).into_iter().map(|(keys, _)| keys);
+        for keys in tab_keys.chain([quit_keys(linux)]) {
+            let keystroke = Keystroke::parse_with_os(keys, OperatingSystem::Linux).unwrap();
+            let modifiers = keystroke.modifiers;
+            let is_bare_control_letter = modifiers.control
+                && !modifiers.shift
+                && !modifiers.alt
+                && keystroke.key.len() == 1
+                && keystroke.key.chars().all(|c| c.is_ascii_alphabetic());
+            assert!(!is_bare_control_letter, "{keys}");
         }
     }
 }

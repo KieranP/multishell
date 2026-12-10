@@ -22,6 +22,28 @@ pub(crate) use rgb::Rgb;
 /// every listed key.
 const MISSING: Rgb = Rgb::new(128, 128, 128);
 
+pub(crate) const ANSI_SLOT_COUNT: usize = 16;
+
+/// What the `ansi` map is keyed by, in palette order: normal 0-7 then bright 8-15.
+const ANSI_SLOT_NAMES: [&str; ANSI_SLOT_COUNT] = [
+    "black",
+    "red",
+    "green",
+    "yellow",
+    "blue",
+    "magenta",
+    "cyan",
+    "white",
+    "bright_black",
+    "bright_red",
+    "bright_green",
+    "bright_yellow",
+    "bright_blue",
+    "bright_magenta",
+    "bright_cyan",
+    "bright_white",
+];
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Theme {
     id: String,
@@ -29,6 +51,7 @@ pub(crate) struct Theme {
     /// Picks the base theme the rest falls back on, and the window's appearance.
     is_dark: bool,
     terminal_colors: BTreeMap<TerminalColorKey, String>,
+    ansi_colors: BTreeMap<usize, String>,
     interface_colors: BTreeMap<InterfaceSection, BTreeMap<InterfaceColorKey, String>>,
 }
 
@@ -91,6 +114,11 @@ impl TryFrom<Value> for Theme {
                 |key| key.name(),
                 section(&file, "terminal"),
             ),
+            ansi_colors: colors(
+                &std::array::from_fn::<usize, ANSI_SLOT_COUNT, _>(|slot| slot),
+                |slot| ANSI_SLOT_NAMES[slot],
+                section(section(&file, "terminal"), "ansi"),
+            ),
             interface_colors,
         })
     }
@@ -143,6 +171,14 @@ impl Theme {
             }
         }
         Some(MISSING)
+    }
+
+    /// One of the sixteen colours programs name by number.
+    pub(crate) fn ansi_rgb(&self, slot: usize) -> Rgb {
+        resolved(
+            self.ansi_colors.get(&slot),
+            self.base().ansi_colors.get(&slot),
+        )
     }
 
     pub(crate) fn interface_rgb(&self, key: InterfaceColorKey, section: InterfaceSection) -> Rgb {
@@ -238,6 +274,14 @@ mod tests {
         for &key in TerminalColorKey::ALL {
             assert_eq!(bare.terminal_rgb(key), dark().terminal_rgb(key));
         }
+    }
+
+    #[test]
+    fn the_ansi_map_is_read_by_name_and_a_slot_left_out_is_the_bases() {
+        let theme = theme(r##""terminal": { "ansi": { "bright_white": "#a0f0c0" } }"##);
+        assert_eq!(theme.ansi_rgb(15), MINT);
+        assert_eq!(theme.ansi_rgb(0), dark().ansi_rgb(0));
+        assert_ne!(dark().ansi_rgb(1), MISSING);
     }
 
     #[test]

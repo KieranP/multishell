@@ -1,0 +1,396 @@
+//! One pane: a daemon session, the libghostty screen fed from it, and the
+//! keys, mouse and wheel that reach it. `pane_element` paints it.
+
+mod pane_element;
+
+use std::path::PathBuf;
+
+use gpui::{
+    App, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, Font, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render,
+    ScrollDelta, ScrollEvent, Window, div, prelude::*,
+};
+use libghostty_vt::key::Key;
+use libghostty_vt::terminal::ScrollViewport;
+use multishell_daemon::{Client, SessionId, SessionLaunch, SessionUpdate, TerminalSize};
+
+use super::LoadedSettings;
+use super::config::{KeybindAction, TerminalSettings};
+use super::grid_geometry::{CellMetrics, GridInsets, cell_at};
+use super::input::{KeyInput, key_input};
+use super::screen::Screen;
+use super::terminal_colors::TerminalColors;
+use super::terminal_font::terminal_font;
+use super::wheel_scroll::{WheelDelta, WheelScroll};
+use crate::app::log_error;
+use crate::appearance::Appearance;
+use crate::hosts::Hosts;
+
+const KEY_CONTEXT: &str = "Terminal";
+
+pub(crate) enum TerminalPaneEvent {
+    /// The program ended; Swift closes the tab then, and so does this.
+    Exited,
+}
+
+pub(crate) struct TerminalPane {
+    client: Option<Client>,
+    directory: PathBuf,
+    session: Option<SessionId>,
+    screen: Option<Screen>,
+    settings: TerminalSettings,
+    colors: TerminalColors,
+    font: Font,
+    focus_handle: FocusHandle,
+    /// Where the grid was last laid out, for the pointer and the next resize.
+    layout: Option<PaneLayout>,
+    wheel: WheelScroll,
+    is_selecting: bool,
+    is_starting: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PaneLayout {
+    origin: Point<Pixels>,
+    insets: GridInsets,
+    cell: CellMetrics,
+}
+
+impl EventEmitter<TerminalPaneEvent> for TerminalPane {}
+
+impl TerminalPane {
+    /// The session opens at the first layout, so the shell starts at the
+    /// pane's real size rather than redrawing its prompt on a resize.
+    pub(crate) fn new(directory: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let settings = cx.global::<LoadedSettings>().0.clone();
+        let colors = TerminalColors::new(cx.global::<Appearance>().theme, &settings);
+        let font = terminal_font(
+            &settings.font_families,
+            &window.text_system().all_font_names(),
+        );
+        Self {
+            client: Hosts::local(cx),
+            directory,
+            session: None,
+            screen: None,
+            settings,
+            colors,
+            font,
+            focus_handle: cx.focus_handle(),
+            layout: None,
+            wheel: WheelScroll::default(),
+            is_selecting: false,
+            is_starting: false,
+        }
+    }
+
+    fn start(&mut self, size: TerminalSize, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        self.is_starting = true;
+        let launch = SessionLaunch {
+            command: None,
+            directory: self.directory.clone(),
+            size,
+            environment: Vec::new(),
+        };
+        cx.spawn(async move |this, cx| {
+            let session = match client.open_session(launch).await {
+                Ok(session) => session,
+                Err(error) => return log_error("opening a terminal session", &error),
+            };
+            let is_open = this.update(cx, |pane, _| pane.session = Some(session));
+            if is_open.is_err() {
+                let _closed_or_gone = client.close_session(session).await;
+                return;
+            }
+            let mut attachment = match client.attach(session).await {
+                Ok(attachment) => attachment,
+                Err(error) => return log_error("attaching to a terminal session", &error),
+            };
+            let size = attachment.size;
+            let started = this.update(cx, |pane, cx| pane.open_screen(size, cx));
+            if started.is_err() {
+                let _closed_or_gone = client.close_session(session).await;
+                return;
+            }
+            while let Some(first) = attachment.updates.recv().await {
+                let mut updates = vec![first];
+                while let Ok(next) = attachment.updates.try_recv() {
+                    updates.push(next);
+                }
+                if this.update(cx, |pane, cx| pane.apply(updates, cx)).is_err() {
+                    let _closed_or_gone = client.close_session(session).await;
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn open_screen(&mut self, size: TerminalSize, cx: &mut Context<Self>) {
+        match Screen::new(size, &self.settings, &self.colors) {
+            Ok(screen) => self.screen = Some(screen),
+            Err(error) => log_error("starting a terminal screen", &error),
+        }
+        cx.notify();
+    }
+
+    fn apply(&mut self, updates: Vec<SessionUpdate>, cx: &mut Context<Self>) {
+        for update in updates {
+            match update {
+                SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) => {
+                    if let Some(screen) = &mut self.screen {
+                        screen.write(&bytes);
+                        if self.settings.scroll_to_bottom.on_output {
+                            screen.scroll(ScrollViewport::Bottom);
+                        }
+                    }
+                }
+                SessionUpdate::Exited(_) => cx.emit(TerminalPaneEvent::Exited),
+            }
+        }
+        cx.notify();
+    }
+
+    /// Called from layout, so a new size reaches the shell before the next frame.
+    fn fit(&mut self, layout: PaneLayout, size: TerminalSize, cx: &mut Context<Self>) {
+        self.layout = Some(layout);
+        if self.session.is_none() && !self.is_starting {
+            self.start(size, cx);
+            return;
+        }
+        let (Some(screen), Some(session), Some(client)) =
+            (&mut self.screen, self.session, &self.client)
+        else {
+            return;
+        };
+        if screen.size() == size {
+            return;
+        }
+        if let Err(error) = screen.resize(size) {
+            return log_error("resizing a terminal screen", &error);
+        }
+        let resized = client.resize(session, size);
+        cx.background_spawn(async move {
+            if let Err(error) = resized.await {
+                log_error("resizing a terminal session", &error);
+            }
+        })
+        .detach();
+    }
+
+    fn send(&self, bytes: Vec<u8>) {
+        if bytes.is_empty() {
+            return;
+        }
+        if let (Some(client), Some(session)) = (&self.client, self.session)
+            && let Err(error) = client.send_input(session, bytes)
+        {
+            log_error("sending input to a terminal session", &error);
+        }
+    }
+
+    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = key_input(&event.keystroke) else {
+            return;
+        };
+        cx.stop_propagation();
+        if let Some(action) = self.settings.keybinds.action_for_key(&input).cloned() {
+            self.run_keybind(action, cx);
+            return;
+        }
+        self.type_key(&input, cx);
+    }
+
+    fn type_key(&mut self, input: &KeyInput, cx: &mut Context<Self>) {
+        let Some(screen) = &mut self.screen else {
+            return;
+        };
+        let bytes = match screen.encode_key(input) {
+            Ok(bytes) => bytes,
+            Err(error) => return log_error("encoding a key", &error),
+        };
+        if bytes.is_empty() {
+            return;
+        }
+        if self.settings.selection_clear_on_typing {
+            screen.clear_selection();
+        }
+        if self.settings.scroll_to_bottom.on_keystroke {
+            screen.scroll(ScrollViewport::Bottom);
+        }
+        self.send(bytes);
+        cx.notify();
+    }
+
+    /// Actions about fonts, prompts and mouse reporting come with those
+    /// features; until then their keys do nothing.
+    fn run_keybind(&mut self, action: KeybindAction, cx: &mut Context<Self>) {
+        let Some(screen) = &mut self.screen else {
+            return;
+        };
+        let rows = screen.size().rows as isize;
+        match action {
+            KeybindAction::CopyToClipboard => {
+                if let Some(text) = screen.selected_text() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }
+            }
+            KeybindAction::PasteFromClipboard | KeybindAction::PasteFromSelection => {
+                let text = cx.read_from_clipboard().and_then(|item| item.text());
+                if let Some(text) = text {
+                    let bytes = screen.encode_paste(&text);
+                    screen.scroll(ScrollViewport::Bottom);
+                    self.send(bytes);
+                }
+            }
+            KeybindAction::SelectAll => screen.select_all(),
+            KeybindAction::ScrollToTop => screen.scroll(ScrollViewport::Top),
+            KeybindAction::ScrollToBottom => screen.scroll(ScrollViewport::Bottom),
+            KeybindAction::ScrollPageUp => screen.scroll(ScrollViewport::Delta(-rows)),
+            KeybindAction::ScrollPageDown => screen.scroll(ScrollViewport::Delta(rows)),
+            KeybindAction::ScrollPageFractional(fraction) => {
+                let delta = (rows as f32 * fraction).round() as isize;
+                screen.scroll(ScrollViewport::Delta(delta));
+            }
+            KeybindAction::ScrollPageLines(lines) => {
+                screen.scroll(ScrollViewport::Delta(lines as isize));
+            }
+            KeybindAction::WriteBytes(bytes) => self.send(bytes),
+            KeybindAction::ClearScreen
+            | KeybindAction::Reset
+            | KeybindAction::JumpToPrompt(_)
+            | KeybindAction::IncreaseFontSize(_)
+            | KeybindAction::DecreaseFontSize(_)
+            | KeybindAction::ResetFontSize
+            | KeybindAction::ToggleMouseReporting
+            | KeybindAction::Ignore => {}
+        }
+        cx.notify();
+    }
+
+    fn grid_point(&self, position: Point<Pixels>) -> Option<super::screen::GridPoint> {
+        let layout = self.layout?;
+        let size = self.screen.as_ref()?.size();
+        let x = f32::from(position.x - layout.origin.x);
+        let y = f32::from(position.y - layout.origin.y);
+        Some(cell_at(x, y, layout.insets, layout.cell, size))
+    }
+
+    fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus_handle, cx);
+        let Some(point) = self.grid_point(event.position) else {
+            return;
+        };
+        if let Some(screen) = &mut self.screen {
+            screen.selection_press(point);
+            self.is_selecting = true;
+            cx.notify();
+        }
+    }
+
+    fn mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_selecting || event.pressed_button != Some(MouseButton::Left) {
+            return;
+        }
+        let Some(point) = self.grid_point(event.position) else {
+            return;
+        };
+        if let Some(screen) = &mut self.screen {
+            screen.selection_drag(point);
+            cx.notify();
+        }
+    }
+
+    fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.is_selecting) {
+            return;
+        }
+        let Some(point) = self.grid_point(event.position) else {
+            return;
+        };
+        if let Some(screen) = &mut self.screen {
+            screen.selection_release(point);
+            cx.notify();
+        }
+    }
+
+    /// The other screen with alternate scroll on takes the wheel as arrow
+    /// keys; anywhere else it moves through the scrollback.
+    fn scroll_wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let (Some(layout), Some(screen)) = (self.layout, &mut self.screen) else {
+            return;
+        };
+        let delta = match event.delta {
+            ScrollDelta::Lines(lines) => WheelDelta::Lines(lines.y),
+            ScrollDelta::Pixels(points) => WheelDelta::Points(f32::from(points.y)),
+        };
+        let rows = self.wheel.rows(
+            delta,
+            layout.cell.height,
+            self.settings.mouse_scroll_multiplier,
+        );
+        if rows == 0 {
+            return;
+        }
+        if screen.takes_wheel_as_arrows() {
+            let (key, name) = if rows > 0 {
+                (Key::ArrowUp, "up")
+            } else {
+                (Key::ArrowDown, "down")
+            };
+            let arrow = KeyInput {
+                key,
+                modifiers: gpui::Modifiers::default(),
+                text: None,
+                unshifted: None,
+            };
+            let mut bytes = Vec::new();
+            for _ in 0..rows.unsigned_abs() {
+                match screen.encode_key(&arrow) {
+                    Ok(encoded) => bytes.extend(encoded),
+                    Err(error) => return log_error(&format!("encoding {name}"), &error),
+                }
+            }
+            self.send(bytes);
+        } else {
+            screen.scroll(ScrollViewport::Delta(-(rows as isize)));
+            cx.notify();
+        }
+    }
+}
+
+impl Focusable for TerminalPane {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Drop for TerminalPane {
+    /// A closed tab's shell is hung up; the request goes as it is made.
+    fn drop(&mut self) {
+        if let (Some(client), Some(session)) = (&self.client, self.session) {
+            drop(client.close_session(session));
+        }
+    }
+}
+
+impl Render for TerminalPane {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("terminal-pane")
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus_handle)
+            .size_full()
+            .bg(pane_element::hsla(self.colors.background))
+            .on_key_down(cx.listener(Self::key_down))
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+            .on_mouse_move(cx.listener(Self::mouse_move))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
+            .on_scroll(cx.listener(Self::scroll_wheel))
+            .child(pane_element::grid(cx.entity()))
+    }
+}

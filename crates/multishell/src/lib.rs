@@ -5,11 +5,13 @@
 mod app;
 mod appearance;
 mod components;
+mod hosts;
 mod icons;
 mod metrics;
 mod screenshot;
 mod sidebar;
 mod tabs;
+mod terminal;
 mod theme;
 mod words;
 mod workspace;

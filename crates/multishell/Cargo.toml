@@ -17,9 +17,12 @@ fluent-langneg = "0.13"
 gpui = "0.3.0"
 gpui_platform = "0.3.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
-serde_json = "1"
+libghostty-vt.workspace = true
+multishell-daemon = { path = "../multishell-daemon" }
+serde_json.workspace = true
 sys-locale = "0.3"
 thiserror.workspace = true
+tokio.workspace = true
 unic-langid = "0.9"
 unicode-segmentation = "1"
 
@@ -36,6 +39,7 @@ x11rb = "0.13"
 
 [dev-dependencies]
 fluent-syntax = "0.12"
+tempfile.workspace = true
 
 [lints]
 workspace = true

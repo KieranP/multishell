@@ -1,15 +1,23 @@
 [workspace]
 resolver = "3"
-members = ["crates/multishell"]
+members = ["crates/multishell", "crates/multishell-daemon"]
 
 [workspace.package]
 edition = "2024"
 license = "AGPL-3.0-only"
 publish = false
-rust-version = "1.90"
+rust-version = "1.96"
 
 [workspace.dependencies]
+libc = "0.2.191"
+# Main at this rev builds Ghostty's vt-1.0.2 (573c4a21) from source with Zig 0.17.
+libghostty-vt = { git = "https://github.com/uzaaft/libghostty-rs", rev = "89a9fb1ff115026ec3c0c52953f9fe8ba520b96c" }
+rustix = { version = "1.1", features = ["process", "pty", "termios"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
 thiserror = "2"
+tokio = { version = "1.54", features = ["fs", "io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

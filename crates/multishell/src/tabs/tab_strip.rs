@@ -325,9 +325,9 @@ impl TabArea {
                     cx.notify();
                 }
             }))
-            .on_aux_click(cx.listener(move |area, event: &ClickEvent, _, cx| {
+            .on_aux_click(cx.listener(move |area, event: &ClickEvent, window, cx| {
                 if event.is_middle_click() {
-                    area.close_tab(id, cx);
+                    area.close_tab(id, window, cx);
                 }
             }))
             // While renaming, a click or drag in the field places the caret or
@@ -429,9 +429,9 @@ fn close_button(
                 .text_color(resting)
                 .group_hover(CLOSE_BUTTON_GROUP, |glyph| glyph.text_color(lit)),
         )
-        .on_click(cx.listener(move |area, _, _, cx| {
+        .on_click(cx.listener(move |area, _, window, cx| {
             cx.stop_propagation();
-            area.close_tab(id, cx);
+            area.close_tab(id, window, cx);
         }))
 }
 

@@ -43,7 +43,7 @@ impl Render for ResizePreview {
 impl Workspace {
     /// Hands the keyboard to the tab area, where the tab commands are answered.
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
-        let tab_area = cx.new(TabArea::new);
+        let tab_area = cx.new(|cx| TabArea::new(window, cx));
         window.focus(&tab_area.focus_handle(cx), cx);
         Workspace {
             tab_area,

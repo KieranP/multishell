@@ -1,0 +1,23 @@
+[package]
+name = "multishell-daemon"
+version = "0.1.0"
+description = "What runs on the machine a worktree lives on: its ptys and sessions, and the protocol the app speaks to them."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+libc.workspace = true
+libghostty-vt.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

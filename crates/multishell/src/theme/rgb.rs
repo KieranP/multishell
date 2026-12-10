@@ -26,6 +26,11 @@ impl Rgb {
         }
     }
 
+    /// Red, green and blue, for a consumer that takes no alpha.
+    pub(crate) fn channels(self) -> [u8; 3] {
+        [self.red, self.green, self.blue]
+    }
+
     pub(crate) fn opaque(self) -> Rgb {
         Rgb::new(self.red, self.green, self.blue)
     }

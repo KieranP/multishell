@@ -71,6 +71,13 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
   safety built in, so patches 0004 to 0007 go and Ghostty's VT behaviour stays.
   `alacritty_terminal`, as Zed uses it, would need a fork for 7501 and 133.
   Cost: we own what Ghostty's app layer did, and every build needs Zig 0.17.
+  Each pane runs its own libghostty-vt, fed the daemon's VT snapshot (palette
+  left out, else 256 OSC 4 entries override the theme) and then its stream.
+  Glyphs paint one per cell: GPUI's line layout spaces by the font's 7.8 pt
+  advance and drifts off Ghostty's whole-pixel 8 pt cells.
+- **Window shortcuts add Shift off macOS** (Ctrl+Shift+T, W and Q; Ctrl+Alt+W
+  closes the tab), as Ghostty's Linux keys do, since GPUI binds before the
+  pane sees a key and Ctrl+W and Ctrl+T belong to readline.
 
 - **State lives where it did on macOS**,
   `~/Library/Application Support/Multishell`; Linux uses

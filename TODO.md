@@ -56,6 +56,24 @@ These land in the app only as a step uses them, and are deleted when empty.
 - Tabs: the New Tab menu and the tab context menu; Close Pane apart from
   Close Tab; tooltips and accessibility labels; persisting the sidebar width
   and tabs; word-wise caret moves in the text field.
+- Terminals: cursor blink; IME and dead keys (no input handler yet); mouse
+  reporting to programs; autoscroll while dragging past the edge; the
+  clear_screen, reset, font size and jump_to_prompt keybinds; re-reading the
+  Ghostty config and theme after launch. Unchecked by hand: the wheel's
+  direction (Zed's sign), live typing, copy and paste.
+- Daemon, unproven suspicions from step 3's review: a session dropped mid
+  drain SIGHUPs an already reaped pid; a failing kqueue or pidfd wait records
+  exit -1 and leaves the child running; EINTR on a pty read reads as closed;
+  a failed `AsyncFd::register` after spawn leaks the child; the pane's start
+  task holds its attachment while closing, which could deadlock the client on
+  a full channel. Two session tests do not prove their names: the hang-up one
+  passes on the 3 s SIGKILL too, and the early-exit one leans on a 500 ms
+  sleep.
+- Core: three multishell-core tests expect sorted JSON keys, but gpui turns on
+  serde_json's `preserve_order` for the whole workspace. Find out whether
+  Core's Swift-identical encoder relies on sorted maps (then the state files
+  it writes differ, a bug) or only the tests do; settle it when Core joins the
+  workspace in step 3b, so `make test` passes with it.
 
 ## Steps
 
@@ -67,11 +85,7 @@ capture.sh does.
 2. [x] **Tabs.** Chrome at Swift sizes, a strip with new, close, select,
        rename and drag reorder, overflow arrows, the no-tab placeholder, and
        the app saving a PNG of its own window.
-3. [ ] **Terminals through the daemon** (an agent is on it). `crates/multishell-daemon` with the
-       protocol over an in-process duplex; the daemon runs the pty and a
-       libghostty-vt per session; the app attaches with a snapshot, draws,
-       types, resizes, scrolls back, selects and copies. A tab runs the
-       user's login shell.
+3. [x] **Terminals through the daemon.** See PROGRESS.md.
 3b. [ ] **Shell integration and state.** The zsh, bash and fish integration,
        OSC 7 directory, OSC 133 marks, titles from the shell, and the tab's
        state dot.

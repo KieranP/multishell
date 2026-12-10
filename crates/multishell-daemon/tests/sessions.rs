@@ -1,0 +1,206 @@
+//! Sessions run through the in-process daemon, so every test crosses the wire
+//! format the app uses.
+
+use std::time::Duration;
+
+use multishell_daemon::{
+    Attachment, Client, ClientError, LaunchCommand, RequestFailure, SessionExit, SessionId,
+    SessionLaunch, SessionUpdate, TerminalSize, connect_in_process,
+};
+use tempfile::TempDir;
+use tokio::time::timeout;
+
+const PATIENCE: Duration = Duration::from_secs(10);
+
+fn size(columns: u16, rows: u16) -> TerminalSize {
+    TerminalSize {
+        columns,
+        rows,
+        cell_width: 8,
+        cell_height: 16,
+    }
+}
+
+/// `/bin/sh -c script` in a scratch home with no history file.
+fn shell_script(home: &TempDir, script: &str) -> SessionLaunch {
+    SessionLaunch {
+        command: Some(LaunchCommand {
+            program: "/bin/sh".into(),
+            arguments: vec!["-c".to_owned(), script.to_owned()],
+        }),
+        directory: home.path().to_owned(),
+        size: size(80, 24),
+        environment: vec![
+            ("HOME".to_owned(), home.path().display().to_string()),
+            ("HISTFILE".to_owned(), String::new()),
+            ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
+        ],
+    }
+}
+
+async fn opened(script: &str) -> (Client, SessionId, TempDir) {
+    let home = tempfile::tempdir().unwrap();
+    let client = connect_in_process().await.unwrap();
+    let session = client
+        .open_session(shell_script(&home, script))
+        .await
+        .unwrap();
+    (client, session, home)
+}
+
+/// Output after the snapshot, gathered until it contains `wanted` or the
+/// session exits.
+async fn output_until(attachment: &mut Attachment, wanted: &str) -> (String, Option<SessionExit>) {
+    let mut text = String::new();
+    let gathered = timeout(PATIENCE, async {
+        while let Some(update) = attachment.updates.recv().await {
+            match update {
+                SessionUpdate::Snapshot(_) => {}
+                SessionUpdate::Output(bytes) => {
+                    text.push_str(&String::from_utf8_lossy(&bytes));
+                    if text.contains(wanted) {
+                        return None;
+                    }
+                }
+                SessionUpdate::Exited(exit) => return Some(exit),
+            }
+        }
+        None
+    })
+    .await;
+    (text, gathered.expect("the session went quiet"))
+}
+
+#[tokio::test]
+async fn a_session_streams_its_programs_output_then_its_exit() {
+    let (client, session, _home) = opened("printf hi; exit 3").await;
+    let mut attachment = client.attach(session).await.unwrap();
+    let (text, exit) = output_until(&mut attachment, "never printed").await;
+    assert!(text.contains("hi"), "{text:?}");
+    assert_eq!(exit, Some(SessionExit::Code(3)));
+    assert!(attachment.updates.recv().await.is_none());
+}
+
+#[tokio::test]
+async fn a_session_that_exits_before_the_attach_is_still_seen_to_exit() {
+    let (client, session, _home) = opened("printf early").await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut attachment = client.attach(session).await.unwrap();
+    let Some(SessionUpdate::Snapshot(bytes)) = attachment.updates.recv().await else {
+        panic!("the first update was not a snapshot");
+    };
+    assert!(String::from_utf8_lossy(&bytes).contains("early"));
+    assert_eq!(
+        attachment.updates.recv().await,
+        Some(SessionUpdate::Exited(SessionExit::Code(0)))
+    );
+}
+
+#[tokio::test]
+async fn typed_input_reaches_the_program_and_is_echoed() {
+    let (client, session, _home) = opened(r#"read line; printf "got %s." "$line""#).await;
+    let mut attachment = client.attach(session).await.unwrap();
+    client.send_input(session, b"hello\r".to_vec()).unwrap();
+    let (text, _) = output_until(&mut attachment, "got hello.").await;
+    assert!(text.starts_with("hello"), "the pty echoes first: {text:?}");
+    assert!(text.contains("got hello."), "{text:?}");
+}
+
+#[tokio::test]
+async fn a_resize_reaches_the_size_the_program_reads() {
+    let (client, session, _home) = opened(r#"read x; printf "size %s." "$(stty size)""#).await;
+    let mut attachment = client.attach(session).await.unwrap();
+    client.resize(session, size(50, 12)).await.unwrap();
+    client.send_input(session, b"\r".to_vec()).unwrap();
+    let (text, _) = output_until(&mut attachment, "size 12 50.").await;
+    assert!(text.contains("size 12 50."), "{text:?}");
+}
+
+#[tokio::test]
+async fn the_pty_is_the_programs_controlling_terminal() {
+    let (client, session, _home) = opened("printf x > /dev/tty && printf ' ok.'").await;
+    let mut attachment = client.attach(session).await.unwrap();
+    let (text, _) = output_until(&mut attachment, " ok.").await;
+    assert!(text.contains("x ok."), "{text:?}");
+}
+
+#[tokio::test]
+async fn an_attach_after_output_starts_with_a_snapshot_holding_it() {
+    let (client, session, _home) = opened("printf 'before.'; read x").await;
+    let mut first = client.attach(session).await.unwrap();
+    output_until(&mut first, "before.").await;
+    let mut second = client.attach(session).await.unwrap();
+    let Some(SessionUpdate::Snapshot(bytes)) = second.updates.recv().await else {
+        panic!("the first update was not a snapshot");
+    };
+    assert!(String::from_utf8_lossy(&bytes).contains("before."));
+    assert_eq!(second.size, size(80, 24));
+}
+
+#[tokio::test]
+async fn a_closed_session_hangs_up_its_program_and_goes() {
+    let (client, session, _home) = opened("trap 'exit 0' HUP; while :; do sleep 1; done").await;
+    client.attach(session).await.unwrap();
+    client.close_session(session).await.unwrap();
+    let gone = timeout(PATIENCE, async {
+        loop {
+            match client.attach(session).await {
+                Err(ClientError::Refused(RequestFailure::NoSuchSession(_))) => return,
+                _ => tokio::time::sleep(Duration::from_millis(50)).await,
+            }
+        }
+    })
+    .await;
+    assert!(gone.is_ok(), "the session outlived its close");
+}
+
+#[tokio::test]
+async fn a_program_that_cannot_start_is_refused_with_the_reason() {
+    let home = tempfile::tempdir().unwrap();
+    let client = connect_in_process().await.unwrap();
+    let mut launch = shell_script(&home, "true");
+    launch.command = Some(LaunchCommand {
+        program: home.path().join("missing"),
+        arguments: Vec::new(),
+    });
+    let refused = client.open_session(launch).await;
+    assert!(
+        matches!(
+            refused,
+            Err(ClientError::Refused(RequestFailure::LaunchFailed(_)))
+        ),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn dropping_the_last_client_of_the_in_process_daemon_hangs_up_its_programs() {
+    let (client, session, home) =
+        opened("trap 'touch hung-up; exit 0' HUP; printf ready.; while :; do sleep 0.1; done")
+            .await;
+    let mut attachment = client.attach(session).await.unwrap();
+    output_until(&mut attachment, "ready.").await;
+    drop(client);
+    let marker = home.path().join("hung-up");
+    let hung_up = timeout(PATIENCE, async {
+        while !marker.exists() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    assert!(hung_up.is_ok(), "the program outlived its client");
+}
+
+#[tokio::test]
+async fn a_paste_past_the_frame_limit_reaches_the_program_and_keeps_the_connection() {
+    let (client, session, _home) =
+        opened("stty raw -echo; printf ready.; head -c 17825792 | wc -c | tr -d ' '").await;
+    let mut attachment = client.attach(session).await.unwrap();
+    output_until(&mut attachment, "ready.").await;
+    client
+        .send_input(session, vec![b'x'; 17 * 1024 * 1024])
+        .unwrap();
+    let (text, _) = output_until(&mut attachment, "17825792").await;
+    assert!(text.contains("17825792"), "{text:?}");
+    client.resize(session, size(70, 20)).await.unwrap();
+}

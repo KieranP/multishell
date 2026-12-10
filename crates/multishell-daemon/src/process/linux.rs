@@ -1,0 +1,33 @@
+use std::io;
+use std::os::fd::{FromRawFd, OwnedFd};
+
+use tokio::io::Interest;
+
+use super::ExitWatch;
+
+/// The shell nearly every distribution gives a new account.
+pub(super) const DEFAULT_SHELL: &str = "/bin/bash";
+
+/// A session of its own, every signal at its default and none blocked. With no
+/// close-by-default flag, every descriptor the daemon opens is close-on-exec.
+pub(super) const SPAWN_FLAGS: libc::c_short = libc::POSIX_SPAWN_SETSID
+    | libc::POSIX_SPAWN_SETSIGDEF as libc::c_short
+    | libc::POSIX_SPAWN_SETSIGMASK as libc::c_short;
+
+/// A pidfd, readable once `pid` exits; `None` for a pid already gone.
+pub(super) fn exit_watch(pid: i32) -> io::Result<Option<ExitWatch>> {
+    // SAFETY: pidfd_open takes a pid and flags, no pointers.
+    let descriptor = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+    if descriptor < 0 {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::ESRCH) {
+            return Ok(None);
+        }
+        return Err(error);
+    }
+    // SAFETY: pidfd_open returned a fresh descriptor nothing else owns.
+    let pidfd = unsafe { OwnedFd::from_raw_fd(descriptor as i32) };
+    // SAFETY: the watch owns the pidfd, so it stays open while registered.
+    let watch = unsafe { ExitWatch::register_with_interest(pidfd, Interest::READABLE) }?;
+    Ok(Some(watch))
+}

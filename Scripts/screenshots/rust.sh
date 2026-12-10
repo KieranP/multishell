@@ -32,6 +32,23 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 rm -f "$shot"
 
+# The first tab's shell: the Swift terminal shot's git log and prompt, fixed.
+shell="$scratch/shell"
+cat > "$shell" <<'EOF'
+#!/bin/sh
+y='\033[33m' r='\033[1;31m' g='\033[1;32m' c='\033[1;36m' gr='\033[31m' o='\033[m'
+printf "* ${y}f381362 (${r}origin/fix/parser-crash${y}, ${g}fix/parser-crash${y})${o} Refuse an empty line\r\n"
+printf "${gr}|${o} * ${y}0e2b6c1 (${c}HEAD${o} -> ${g}feature/search${y}, ${r}origin/feature/search${y})${o} Add fuzzy search\r\n"
+printf "${gr}|${o} * ${y}63f187a (${r}origin/main${y}, ${g}release/1.0${y}, ${g}main${y})${o} Add the command line tool\r\n"
+printf "${gr}|/${o}\r\n"
+printf "* ${y}b0f2322${o} Document the widget format\r\n"
+printf "* ${y}c62780b${o} Add the parser\r\n"
+printf "* ${y}28c23bb${o} Start the widget crate\r\n"
+printf 'widgets-search $ '
+exec sleep 600
+EOF
+chmod +x "$shell"
+
 run_until_quit() {
     "$@" &
     local pid=$!
@@ -50,7 +67,7 @@ run_until_quit() {
 
 case "$(uname -s)" in
     Darwin)
-        run_until_quit env -i HOME="$scratch" HISTFILE= PATH="$clean_path" \
+        run_until_quit env -i HOME="$scratch" HISTFILE= PATH="$clean_path" SHELL="$shell" \
             MULTISHELL_WINDOW_SIZE="$window_size" MULTISHELL_SCREENSHOT="$shot" "$app"
         ;;
     Linux)
@@ -58,9 +75,9 @@ case "$(uname -s)" in
         # 32-bit one read back black. A window that leaves the screen fails GetImage.
         run_until_quit xvfb-run -a -s "-screen 0 $xvfb_screen -extension COMPOSITE" sh -c '
             exec env -i HOME="$1" HISTFILE= PATH="$2" DISPLAY="$DISPLAY" \
-                XAUTHORITY="$XAUTHORITY" GPUI_X11_SCALE_FACTOR=2 \
+                XAUTHORITY="$XAUTHORITY" GPUI_X11_SCALE_FACTOR=2 SHELL="$6" \
                 MULTISHELL_WINDOW_SIZE="$3" MULTISHELL_SCREENSHOT="$4" "$5"
-        ' sh "$scratch" "$clean_path" "$window_size" "$shot" "$app"
+        ' sh "$scratch" "$clean_path" "$window_size" "$shot" "$app" "$shell"
         ;;
     *)
         echo "no screenshot for $(uname -s)" >&2
