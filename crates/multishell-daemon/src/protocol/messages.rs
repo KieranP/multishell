@@ -30,11 +30,36 @@ pub struct LaunchCommand {
 /// What a new session starts with. The environment is laid over the daemon's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionLaunch {
-    /// `None` runs the login shell of the daemon's user.
+    /// `None` runs `shell` with its integration.
     pub command: Option<LaunchCommand>,
+    /// `None` is the daemon user's login shell.
+    pub shell: Option<PathBuf>,
     pub directory: PathBuf,
     pub size: TerminalSize,
     pub environment: Vec<(String, String)>,
+}
+
+/// What a session's dot says. No state is the absence of one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionState {
+    /// A command is working. About the process, so it stays while the pane
+    /// is looked at.
+    Running,
+    /// Finished since the pane was last looked at; looking clears it.
+    Done,
+    /// Finished badly; it survives being looked at, a glance not being acting.
+    Failed,
+}
+
+/// What a session's shell and terminal last said of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionSummary {
+    /// The title the program last set; `None` where it set none or cleared it.
+    pub title: Option<String>,
+    /// The directory the shell last reported.
+    pub directory: Option<PathBuf>,
+    pub state: Option<SessionState>,
 }
 
 /// How a session's program ended.
@@ -61,6 +86,16 @@ pub(crate) enum RequestBody {
         size: TerminalSize,
     },
     CloseSession {
+        session: SessionId,
+    },
+    /// Whether this client shows the session in the pane with the keyboard of
+    /// a window being looked at.
+    SetSeen {
+        session: SessionId,
+        is_seen: bool,
+    },
+    /// The user's own clear of the session's state.
+    ClearState {
         session: SessionId,
     },
 }
@@ -105,5 +140,10 @@ pub enum Event {
     SessionExited {
         session: SessionId,
         exit: SessionExit,
+    },
+    /// Sent after the snapshot on attach, then on each change.
+    SessionChanged {
+        session: SessionId,
+        summary: SessionSummary,
     },
 }

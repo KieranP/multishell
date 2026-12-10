@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::pin::Pin;
@@ -8,15 +9,18 @@ use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 use tokio::sync::mpsc;
 
-use super::screen::Screen;
+use super::screen::{Screen, ScreenEvent};
+use super::session_state::StateRules;
+use super::working_directory::{ReportedDirectory, reported_directory};
 use super::{Registry, SessionCommand};
 use crate::connection::ConnectionId;
 use crate::process::{self, Launch};
 use crate::protocol::{
     Event, Frame, ReplyBody, ReplyMessage, RequestFailure, RequestId, SessionExit, SessionId,
-    SessionLaunch,
+    SessionLaunch, SessionSummary,
 };
 use crate::pty::{self, Pty};
+use crate::shell_integration::{IntegrationFiles, ShellStart, shell_start};
 
 /// One read of the pty; larger than a burst's chunk, small enough to stream.
 const READ_CHUNK: usize = 64 * 1024;
@@ -26,6 +30,9 @@ const OUTPUT_GRACE_AFTER_EXIT: Duration = Duration::from_millis(250);
 /// A program that ignores its hang-up is killed after this.
 const KILL_AFTER_HANG_UP: Duration = Duration::from_secs(3);
 const TERM: &str = "xterm-256color";
+/// The engine is Ghostty's, and the integration's terminal half writes its
+/// marks only where the terminal names itself so.
+const TERM_PROGRAM: &str = "ghostty";
 
 type ExitFuture = Pin<Box<dyn Future<Output = io::Result<SessionExit>>>>;
 
@@ -46,30 +53,32 @@ pub(super) struct Session {
     /// Every holder of the pty's other side has closed it.
     is_pty_closed: bool,
     exit: Option<SessionExit>,
+    rules: StateRules,
+    summary: SessionSummary,
+    /// The clients showing it in the pane they are looked at in.
+    seen_by: Vec<ConnectionId>,
 }
 
 impl Session {
     /// Spawns the program in a new pty; the session runs once `run` is awaited.
-    pub(super) fn start(id: SessionId, launch: &SessionLaunch) -> io::Result<Session> {
+    pub(super) fn start(
+        id: SessionId,
+        launch: &SessionLaunch,
+        integration: Option<&IntegrationFiles>,
+    ) -> io::Result<Session> {
         let pty = Pty::open(launch.size)?;
         let screen = Screen::new(launch.size).map_err(io::Error::other)?;
+        let start = program(launch, integration);
         let mut environment = vec![
             ("TERM".to_owned(), TERM.to_owned()),
             ("COLORTERM".to_owned(), "truecolor".to_owned()),
+            ("TERM_PROGRAM".to_owned(), TERM_PROGRAM.to_owned()),
         ];
+        // The integration's last, so a ZDOTDIR the client set is handed on, not used.
         environment.extend(launch.environment.iter().cloned());
-        let (program, argument_zero, arguments) = match &launch.command {
-            Some(command) => (
-                command.program.clone(),
-                command.program.clone().into_os_string(),
-                command.arguments.clone(),
-            ),
-            None => {
-                let shell = process::login_shell(std::env::var_os("SHELL").as_deref());
-                let argument_zero = process::login_argument_zero(&shell);
-                (shell, argument_zero, Vec::new())
-            }
-        };
+        environment.extend(start.environment);
+        let (program, argument_zero, arguments) =
+            (start.program, start.argument_zero, start.arguments);
         let pid = process::spawn_in_pty(
             &Launch {
                 program: &program,
@@ -92,6 +101,9 @@ impl Session {
             is_closing: false,
             is_pty_closed: false,
             exit: None,
+            rules: StateRules::default(),
+            summary: SessionSummary::default(),
+            seen_by: Vec::new(),
         })
     }
 
@@ -190,9 +202,19 @@ impl Session {
                 request,
                 frames,
             } => self.attach(connection, request, frames).await,
-            SessionCommand::Detach { connection } => self
-                .subscribers
-                .retain(|subscriber| subscriber.connection != connection),
+            SessionCommand::Detach { connection } => {
+                self.subscribers
+                    .retain(|subscriber| subscriber.connection != connection);
+                self.set_seen(connection, false).await;
+            }
+            SessionCommand::SetSeen {
+                connection,
+                is_seen,
+            } => self.set_seen(connection, is_seen).await,
+            SessionCommand::ClearState => {
+                self.rules.clear();
+                self.publish_state().await;
+            }
             SessionCommand::Input(bytes) => {
                 if !self.is_closing && self.exit.is_none() {
                     self.pending_input.extend_from_slice(&bytes);
@@ -226,7 +248,11 @@ impl Session {
             session: self.id,
             bytes: self.screen.snapshot().unwrap_or_default(),
         };
-        if frames.send(reply).await.is_err() || frames.send(snapshot).await.is_err() {
+        let summary = self.changed_event();
+        if frames.send(reply).await.is_err()
+            || frames.send(snapshot).await.is_err()
+            || frames.send(summary).await.is_err()
+        {
             return;
         }
         if let Some(exit) = self.exit {
@@ -238,18 +264,77 @@ impl Session {
         self.subscribers.push(Subscriber { connection, frames });
     }
 
+    /// The output goes out before the change it made, so an app's screen
+    /// already shows what its tab's title or dot says.
     async fn take_output(&mut self, bytes: &[u8]) {
         let answers = self.screen.write(bytes);
         if !self.is_closing {
             self.pending_input.extend_from_slice(&answers);
         }
+        let output = Frame::Output {
+            session: self.id,
+            bytes: bytes.to_vec(),
+        };
+        self.broadcast(output).await;
+        let before = self.summary.clone();
+        for event in self.screen.take_events() {
+            self.note(event);
+        }
+        self.summary.state = self.rules.state();
+        if self.summary != before {
+            self.broadcast(self.changed_event()).await;
+        }
+    }
+
+    fn note(&mut self, event: ScreenEvent) {
+        match event {
+            ScreenEvent::Bell => self.rules.note_activity(),
+            ScreenEvent::Title(title) => {
+                self.summary.title = (!title.is_empty()).then_some(title);
+                self.rules.note_activity();
+            }
+            ScreenEvent::Directory(report) => match reported_directory(&report) {
+                ReportedDirectory::Path(path) => self.summary.directory = Some(path),
+                ReportedDirectory::Unknown => self.summary.directory = None,
+                ReportedDirectory::Elsewhere => {}
+            },
+            ScreenEvent::PromptStarted => self.rules.note_prompt_started(),
+            ScreenEvent::CommandStarted => self.rules.note_command_started(),
+            ScreenEvent::CommandFinished(exit_code) => {
+                self.rules.note_command_finished(exit_code);
+            }
+        }
+    }
+
+    async fn set_seen(&mut self, connection: ConnectionId, is_seen: bool) {
+        self.seen_by.retain(|seer| *seer != connection);
+        if is_seen {
+            self.seen_by.push(connection);
+        }
+        self.rules.set_seen(!self.seen_by.is_empty());
+        self.publish_state().await;
+    }
+
+    /// Tells the subscribers where the state moved.
+    async fn publish_state(&mut self) {
+        if self.summary.state != self.rules.state() {
+            self.summary.state = self.rules.state();
+            self.broadcast(self.changed_event()).await;
+        }
+    }
+
+    fn changed_event(&self) -> Frame {
+        Frame::Event(Event::SessionChanged {
+            session: self.id,
+            summary: self.summary.clone(),
+        })
+    }
+
+    /// To each subscriber; one whose channel has gone is dropped.
+    async fn broadcast(&mut self, frame: Frame) {
         let mut gone = Vec::new();
         for (index, subscriber) in self.subscribers.iter().enumerate() {
-            let frame = Frame::Output {
-                session: self.id,
-                bytes: bytes.to_vec(),
-            };
-            if subscriber.frames.send(frame).await.is_err() {
+            if subscriber.frames.send(frame.clone()).await.is_err() {
                 gone.push(index);
             }
         }
@@ -290,6 +375,30 @@ impl Session {
             }
         }
     }
+}
+
+/// The command asked for, else the shell with its integration.
+fn program(launch: &SessionLaunch, integration: Option<&IntegrationFiles>) -> ShellStart {
+    if let Some(command) = &launch.command {
+        return ShellStart {
+            program: command.program.clone(),
+            argument_zero: command.program.clone().into_os_string(),
+            arguments: command.arguments.clone(),
+            environment: Vec::new(),
+        };
+    }
+    let shell = launch
+        .shell
+        .clone()
+        .unwrap_or_else(|| process::login_shell(std::env::var_os("SHELL").as_deref()));
+    let asked_zdotdir = launch
+        .environment
+        .iter()
+        .rev()
+        .find(|(key, _)| key == "ZDOTDIR")
+        .map(|(_, value)| OsString::from(value));
+    let zdotdir = asked_zdotdir.or_else(|| std::env::var_os("ZDOTDIR"));
+    shell_start(&shell, integration, zdotdir.as_deref())
 }
 
 impl Drop for Session {

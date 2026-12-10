@@ -124,6 +124,18 @@ async fn answer(
         RequestBody::Resize { session, size } => sessions
             .send(session, SessionCommand::Resize(size))
             .map(|()| ReplyBody::Done),
+        RequestBody::SetSeen { session, is_seen } => sessions
+            .send(
+                session,
+                SessionCommand::SetSeen {
+                    connection,
+                    is_seen,
+                },
+            )
+            .map(|()| ReplyBody::Done),
+        RequestBody::ClearState { session } => sessions
+            .send(session, SessionCommand::ClearState)
+            .map(|()| ReplyBody::Done),
         // A session that ended on its own is as closed as the client asked.
         RequestBody::CloseSession { session } => {
             let _ended_already = sessions.send(session, SessionCommand::Close);

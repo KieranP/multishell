@@ -40,17 +40,8 @@ pub(crate) fn login_shell(shell_variable: Option<&OsStr>) -> PathBuf {
         .map_or_else(|| PathBuf::from(sys::DEFAULT_SHELL), PathBuf::from)
 }
 
-/// A leading dash on the program's name is how every Unix shell is told it is
-/// a login shell, as `login` and `exec -l` start one.
-pub(crate) fn login_argument_zero(shell: &Path) -> OsString {
-    let name = shell.file_name().unwrap_or(shell.as_os_str());
-    let mut argument = OsString::from("-");
-    argument.push(name);
-    argument
-}
-
-/// By posix_spawn, as std's `setsid` would fork the app. The replica is opened
-/// after the new session starts, which makes it the controlling terminal.
+/// By posix_spawn, as std's `setsid` would fork the app; macOS forks once
+/// regardless, as `sys` says. The replica is the new session's terminal.
 pub(crate) fn spawn_in_pty(launch: &Launch<'_>, replica_path: &CStr) -> io::Result<i32> {
     let program = c_string(launch.program.as_os_str())?;
     let mut argument_strings = vec![c_string(&launch.argument_zero)?];
@@ -68,20 +59,43 @@ pub(crate) fn spawn_in_pty(launch: &Launch<'_>, replica_path: &CStr) -> io::Resu
     actions.dup2(0, 1)?;
     actions.dup2(0, 2)?;
     actions.chdir(&directory)?;
-    let mut pid = 0;
-    // SAFETY: every pointer is to a live, NUL-terminated string or a
-    // null-terminated array of them, and both objects are initialised.
-    check(unsafe {
-        libc::posix_spawn(
-            &raw mut pid,
-            program.as_ptr(),
-            actions.as_ptr(),
-            attributes.as_ptr(),
-            arguments.as_ptr(),
-            environment.as_ptr(),
-        )
-    })?;
-    Ok(pid)
+    sys::spawn_in_new_session(
+        &Spawn {
+            program: &program,
+            actions: &actions,
+            attributes: &attributes,
+            arguments: &arguments,
+            environment: &environment,
+        },
+        replica_path,
+    )
+}
+
+/// Everything a spawn reads, built before it so a forked child allocates nothing.
+struct Spawn<'a> {
+    program: &'a CStr,
+    actions: &'a FileActions,
+    attributes: &'a Attributes,
+    arguments: &'a [*mut libc::c_char],
+    environment: &'a [*mut libc::c_char],
+}
+
+impl Spawn<'_> {
+    /// posix_spawn's own error number, as it returns one rather than setting errno.
+    fn run(&self, pid: &mut libc::pid_t) -> libc::c_int {
+        // SAFETY: every pointer is to a live, NUL-terminated string or a
+        // null-terminated array of them, and both objects are initialised.
+        unsafe {
+            libc::posix_spawn(
+                pid,
+                self.program.as_ptr(),
+                self.actions.as_ptr(),
+                self.attributes.as_ptr(),
+                self.arguments.as_ptr(),
+                self.environment.as_ptr(),
+            )
+        }
+    }
 }
 
 /// Resolves once `pid` has exited, with how it ended, reaping it.
@@ -143,15 +157,16 @@ fn null_terminated(strings: &[CString]) -> Vec<*mut libc::c_char> {
         .collect()
 }
 
+/// A key overridden twice takes its last value.
 fn environment(overrides: &[(String, String)]) -> io::Result<Vec<CString>> {
     let overridden = |key: &OsStr| overrides.iter().any(|(name, _)| OsStr::new(name) == key);
+    let last_overrides = overrides
+        .iter()
+        .enumerate()
+        .filter(|(index, (key, _))| !overrides[index + 1..].iter().any(|(later, _)| later == key));
     std::env::vars_os()
         .filter(|(key, _)| !overridden(key))
-        .chain(
-            overrides
-                .iter()
-                .map(|(key, value)| (OsString::from(key), OsString::from(value))),
-        )
+        .chain(last_overrides.map(|(_, (key, value))| (OsString::from(key), OsString::from(value))))
         .map(|(key, value)| {
             let mut entry = key.into_vec();
             entry.push(b'=');
@@ -260,12 +275,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_login_shell_is_named_with_a_leading_dash() {
-        assert_eq!(login_argument_zero(Path::new("/bin/zsh")), "-zsh");
-        assert_eq!(
-            login_argument_zero(Path::new("/opt/homebrew/bin/fish")),
-            "-fish"
-        );
+    fn a_variable_overridden_twice_takes_its_last_value() {
+        let built = environment(&[
+            ("MULTISHELL_PROBE".to_owned(), "first".to_owned()),
+            ("MULTISHELL_PROBE".to_owned(), "last".to_owned()),
+        ])
+        .unwrap();
+        let probes: Vec<_> = built
+            .iter()
+            .filter(|entry| entry.to_bytes().starts_with(b"MULTISHELL_PROBE="))
+            .collect();
+        assert_eq!(probes, [c"MULTISHELL_PROBE=last"]);
     }
 
     #[test]

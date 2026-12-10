@@ -10,6 +10,7 @@ pub(crate) use frame::{Frame, read_frame, write_frame};
 pub use handshake::HandshakeError;
 pub(crate) use handshake::Hello;
 pub use messages::{
-    Event, LaunchCommand, RequestFailure, SessionExit, SessionId, SessionLaunch, TerminalSize,
+    Event, LaunchCommand, RequestFailure, SessionExit, SessionId, SessionLaunch, SessionState,
+    SessionSummary, TerminalSize,
 };
 pub(crate) use messages::{ReplyBody, ReplyMessage, RequestBody, RequestId, RequestMessage};

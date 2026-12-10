@@ -206,7 +206,8 @@ pub(crate) async fn write_frame(
 mod tests {
     use super::*;
     use crate::protocol::messages::{
-        LaunchCommand, ReplyBody, RequestBody, RequestId, SessionExit, SessionLaunch, TerminalSize,
+        LaunchCommand, ReplyBody, RequestBody, RequestId, SessionExit, SessionLaunch, SessionState,
+        SessionSummary, TerminalSize,
     };
 
     async fn round_trip(frame: Frame) -> Frame {
@@ -234,6 +235,7 @@ mod tests {
                         program: "/bin/sh".into(),
                         arguments: vec!["-c".into(), "printf hi".into()],
                     }),
+                    shell: None,
                     directory: "/tmp".into(),
                     size: size(),
                     environment: vec![("HISTFILE".into(), String::new())],
@@ -246,6 +248,21 @@ mod tests {
             Frame::Event(Event::SessionExited {
                 session: SessionId(3),
                 exit: SessionExit::Signal(1),
+            }),
+            Frame::Event(Event::SessionChanged {
+                session: SessionId(3),
+                summary: SessionSummary {
+                    title: Some("~/src".to_owned()),
+                    directory: Some("/Users/me/src".into()),
+                    state: Some(SessionState::Failed),
+                },
+            }),
+            Frame::Request(RequestMessage {
+                id: RequestId(8),
+                body: RequestBody::SetSeen {
+                    session: SessionId(3),
+                    is_seen: true,
+                },
             }),
             Frame::Input {
                 session: SessionId(3),

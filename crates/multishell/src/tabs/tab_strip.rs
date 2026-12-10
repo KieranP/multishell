@@ -6,10 +6,15 @@ use gpui::{
     Render, SharedString, Window, div, point, prelude::*, px, svg,
 };
 
+use multishell_daemon::SessionState;
+
 use super::strip_layout::{Overflow, StripEnd, TabStripLayout};
-use super::tab_area::{TabArea, shown_title};
+use super::tab_area::TabArea;
+use super::tab_state::{clear_target_reach, dot_color_key, dot_kind};
 use super::worktree_tabs::{Tab, TabId};
 use crate::appearance::Appearance;
+use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
+use crate::components::state_dot::state_dot;
 use crate::icons::{Icon, SPLIT_ASPECT_RATIO, TERMINAL_ASPECT_RATIO};
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, MENU_CHEVRON_GAP, Metrics, TAB_ITEM_GAP,
@@ -251,7 +256,7 @@ impl TabArea {
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis_middle()
-                .child(SharedString::from(shown_title(tab)))
+                .child(SharedString::from(self.shown_title(tab, cx)))
                 .into_any_element(),
         };
 
@@ -295,11 +300,22 @@ impl TabArea {
                     .text_size(px(metrics.secondary()))
                     .when(is_shown, |face| face.font_weight(FontWeight::MEDIUM))
                     .text_color(text_color)
-                    .child(glyph(
-                        Icon::Terminal,
-                        metrics.pane_glyph_size(),
-                        TERMINAL_ASPECT_RATIO,
+                    .child(state_glyph(
+                        id,
+                        self.summary(id, cx).and_then(|summary| summary.state),
+                        GlyphGround {
+                            ring: color(InterfaceColorKey::Background),
+                            wash: is_washed(is_shown, is_hovered).then(|| {
+                                theme.interface_color(
+                                    InterfaceColorKey::Fill,
+                                    InterfaceSection::TabBar,
+                                )
+                            }),
+                        },
+                        theme,
+                        metrics,
                         text_color,
+                        cx,
                     ))
                     .child(title)
                     .child(div().flex_1().min_w_0())
@@ -505,6 +521,59 @@ fn strip_buttons(
                 .child(split(Icon::SplitRight))
                 .child(split(Icon::SplitDown))
         })
+}
+
+/// What a tab's glyph sits on, which its badge is ringed in.
+struct GlyphGround {
+    ring: Hsla,
+    wash: Option<Hsla>,
+}
+
+/// The tab's terminal glyph, its state badged on the corner. While there is a
+/// state the glyph is a button that clears it.
+fn state_glyph(
+    id: TabId,
+    state: Option<SessionState>,
+    ground: GlyphGround,
+    theme: &Theme,
+    metrics: Metrics,
+    text_color: Hsla,
+    cx: &mut Context<TabArea>,
+) -> AnyElement {
+    let size = metrics.pane_glyph_size();
+    let layout = CornerBadgeLayout::on_glyph(size, theme.state_dot_scale());
+    let badge = state.map(|state| {
+        let color = theme.interface_color(dot_color_key(state), InterfaceSection::States);
+        state_dot(dot_kind(state), color, layout.diameter)
+    });
+    let badged = with_corner_badge(
+        glyph(Icon::Terminal, size, TERMINAL_ASPECT_RATIO, text_color),
+        badge,
+        layout,
+        ground.ring,
+        ground.wash,
+    );
+    if state.is_none() {
+        return badged.into_any_element();
+    }
+    let reach = clear_target_reach(layout);
+    div()
+        .id(element_id("tab-state", id))
+        .flex_none()
+        .pt(px(reach.top))
+        .pl(px(reach.left))
+        .pb(px(reach.bottom))
+        .pr(px(reach.right))
+        .mt(px(-reach.top))
+        .ml(px(-reach.left))
+        .mb(px(-reach.bottom))
+        .mr(px(-reach.right))
+        .child(badged)
+        .on_click(cx.listener(move |area, _, _, cx| {
+            cx.stop_propagation();
+            area.clear_state(id, cx);
+        }))
+        .into_any_element()
 }
 
 /// A glyph `size` tall, `aspect_ratio` times as wide.

@@ -1,9 +1,10 @@
+use std::ffi::CStr;
 use std::io;
 use std::os::fd::{FromRawFd, OwnedFd};
 
 use tokio::io::Interest;
 
-use super::ExitWatch;
+use super::{ExitWatch, Spawn, check};
 
 /// The shell nearly every distribution gives a new account.
 pub(super) const DEFAULT_SHELL: &str = "/bin/bash";
@@ -13,6 +14,14 @@ pub(super) const DEFAULT_SHELL: &str = "/bin/bash";
 pub(super) const SPAWN_FLAGS: libc::c_short = libc::POSIX_SPAWN_SETSID
     | libc::POSIX_SPAWN_SETSIGDEF as libc::c_short
     | libc::POSIX_SPAWN_SETSIGMASK as libc::c_short;
+
+/// glibc starts the session before the file actions, so the replica they
+/// open becomes the controlling terminal.
+pub(super) fn spawn_in_new_session(spawn: &Spawn<'_>, _replica_path: &CStr) -> io::Result<i32> {
+    let mut pid = 0;
+    check(spawn.run(&mut pid))?;
+    Ok(pid)
+}
 
 /// A pidfd, readable once `pid` exits; `None` for a pid already gone.
 pub(super) fn exit_watch(pid: i32) -> io::Result<Option<ExitWatch>> {

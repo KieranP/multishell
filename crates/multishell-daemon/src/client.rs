@@ -10,8 +10,8 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::protocol::{
     Event, Frame, FrameError, HandshakeError, Hello, ReplyBody, RequestBody, RequestFailure,
-    RequestId, RequestMessage, SessionExit, SessionId, SessionLaunch, TerminalSize, read_frame,
-    write_frame,
+    RequestId, RequestMessage, SessionExit, SessionId, SessionLaunch, SessionSummary, TerminalSize,
+    read_frame, write_frame,
 };
 
 /// Updates buffered for one session before the connection waits for the app.
@@ -35,13 +35,14 @@ pub enum ClientError {
     UnexpectedReply,
 }
 
-/// What an attached session sends, in order: one snapshot, then its output,
-/// then its exit.
+/// What an attached session sends, in order: one snapshot and its summary,
+/// then its output and each change to the summary, then its exit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SessionUpdate {
     /// The screen and history as VT text, for a terminal of the attach's size.
     Snapshot(Vec<u8>),
     Output(Vec<u8>),
+    Changed(SessionSummary),
     Exited(SessionExit),
 }
 
@@ -157,6 +158,26 @@ impl Client {
         async move { reply.await.map(|_| ()) }
     }
 
+    /// Whether the session is in the pane with the keyboard of a window being
+    /// looked at, which clears a Done and keeps a new one from landing.
+    pub fn set_seen(
+        &self,
+        session: SessionId,
+        is_seen: bool,
+    ) -> impl Future<Output = Result<(), ClientError>> + use<> {
+        let reply = self.request(RequestBody::SetSeen { session, is_seen });
+        async move { reply.await.map(|_| ()) }
+    }
+
+    /// The user's own clear of the session's dot.
+    pub fn clear_state(
+        &self,
+        session: SessionId,
+    ) -> impl Future<Output = Result<(), ClientError>> + use<> {
+        let reply = self.request(RequestBody::ClearState { session });
+        async move { reply.await.map(|_| ()) }
+    }
+
     pub fn close_session(
         &self,
         session: SessionId,
@@ -214,6 +235,9 @@ impl Routes {
             Frame::Output { session, bytes } => (session, SessionUpdate::Output(bytes)),
             Frame::Event(Event::SessionExited { session, exit }) => {
                 (session, SessionUpdate::Exited(exit))
+            }
+            Frame::Event(Event::SessionChanged { session, summary }) => {
+                (session, SessionUpdate::Changed(summary))
             }
             Frame::Hello(_) | Frame::Request(_) | Frame::Input { .. } => return,
         };

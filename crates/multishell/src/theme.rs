@@ -2,7 +2,7 @@
 //! out, of the wrong type or that will not parse is its base theme's, so a
 //! typo costs that colour and not the theme. See Docs/design/appearance/themes.md.
 //!
-//! Only the `terminal` and `ui` colours are read so far. A file's other keys
+//! Only the `terminal` and `ui` colours and the dot scale are read so far. A file's other keys
 //! load untouched and take their lookups when a view first draws them.
 
 mod builtins;
@@ -23,6 +23,10 @@ pub(crate) use rgb::Rgb;
 const MISSING: Rgb = Rgb::new(128, 128, 128);
 
 pub(crate) const ANSI_SLOT_COUNT: usize = 16;
+
+/// How far `ui.state_dot_scale` may enlarge a state dot: past this a badge
+/// covers more of its glyph than the glyph shows.
+const STATE_DOT_SCALES: std::ops::RangeInclusive<f32> = 1.0..=1.4;
 
 /// What the `ansi` map is keyed by, in palette order: normal 0-7 then bright 8-15.
 const ANSI_SLOT_NAMES: [&str; ANSI_SLOT_COUNT] = [
@@ -53,6 +57,7 @@ pub(crate) struct Theme {
     terminal_colors: BTreeMap<TerminalColorKey, String>,
     ansi_colors: BTreeMap<usize, String>,
     interface_colors: BTreeMap<InterfaceSection, BTreeMap<InterfaceColorKey, String>>,
+    own_state_dot_scale: Option<f32>,
 }
 
 /// Why a theme file would not load.
@@ -120,6 +125,9 @@ impl TryFrom<Value> for Theme {
                 section(section(&file, "terminal"), "ansi"),
             ),
             interface_colors,
+            own_state_dot_scale: interface
+                .and_then(|interface| interface.get("state_dot_scale")?.as_f64())
+                .map(|scale| scale as f32),
         })
     }
 }
@@ -194,6 +202,14 @@ impl Theme {
         section: InterfaceSection,
     ) -> Hsla {
         self.interface_rgb(key, section).into()
+    }
+
+    /// What every state dot's design size is multiplied by.
+    pub(crate) fn state_dot_scale(&self) -> f32 {
+        self.own_state_dot_scale
+            .or(self.base().own_state_dot_scale)
+            .unwrap_or(*STATE_DOT_SCALES.start())
+            .clamp(*STATE_DOT_SCALES.start(), *STATE_DOT_SCALES.end())
     }
 
     /// A pane's own background, which a tab's body is drawn in; opaque, as
@@ -459,6 +475,27 @@ mod tests {
         assert_eq!(
             with_terminal(ring, None).terminal_rgb(ring),
             dark().terminal_rgb(ring)
+        );
+    }
+
+    #[test]
+    fn the_dot_scale_is_the_themes_own_kept_within_its_range_else_the_bases() {
+        assert_eq!(dark().state_dot_scale(), 1.3);
+        assert_eq!(
+            theme(r#""ui": { "state_dot_scale": 1.1 }"#).state_dot_scale(),
+            1.1
+        );
+        assert_eq!(
+            theme(r#""ui": { "state_dot_scale": 3 }"#).state_dot_scale(),
+            1.4
+        );
+        assert_eq!(
+            theme(r#""ui": { "state_dot_scale": 0.5 }"#).state_dot_scale(),
+            1.0
+        );
+        assert_eq!(
+            theme(r#""ui": { "state_dot_scale": "big" }"#).state_dot_scale(),
+            1.3
         );
     }
 

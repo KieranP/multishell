@@ -67,3 +67,34 @@ Newest at the bottom. Each entry says what landed and how it was checked.
   Window shortcuts add Shift on Linux so Ctrl+W and Ctrl+T reach readline.
   The terminal shot matches Swift's within 0.2% on macOS and Linux; glyphs
   are a shade thinner on macOS (GPUI's rasteriser).
+- Step 3b, shell integration and state. The daemon writes the zsh, bash and
+  fish startup files into a private temporary folder, then starts zsh through
+  `ZDOTDIR`, bash with `--init-file`, and fish with `-C`. Its libghostty reads
+  the shell's OSC 133 marks, OSC 7 directory, titles and bell, and keeps each
+  session's title, directory and state (Working, Done or Failed). Each client
+  says whether it shows the session in a pane being looked at, which clears
+  Done, and a click on the dot clears any state. The tab shows the user's name,
+  else the shell's title without an agent's status glyph, else the directory.
+  The tab glyph carries Swift's corner badge: an orbiting arc, a dot or a
+  square, sized by the theme's `state_dot_scale`. bash now writes its own
+  `133;D` and runs its hooks for the marks with no helper.
+- Fixed test first while there: on macOS a session's program had no
+  controlling terminal: fish refused to start and zsh ran without one. The
+  earlier test passed only because sh takes the terminal itself.
+  Core's three key-order tests now sort what they read; the encoder already
+  sorted, so no state file differed.
+- Checked: real zsh, bash and fish 4 through the daemon on macOS (Done,
+  Failed, Working, seen, clear, title and `cd`), and zsh and bash on Linux,
+  whose fish 3.6 writes no marks. The Swift script tests are ported as 88
+  tests in `shell_integration/script_tests/`; skipped ones were already in
+  `scripts.rs`, wait for the socket (SessionReports, step 4) or name what Rust
+  has no counterpart for. `make test`: 1205 tests on macOS, 1204 on Linux;
+  `make lint` clean on both.
+  `Scripts/screenshots/rust.sh` adds `shell-state.png`: a real zsh types
+  `false`, and the tab shows its title and a Failed square on macOS and Linux.
+  Not checked on screen: the orbit's motion, the click that clears, and a dot
+  clearing as the pane takes focus.
+- Step 3b's review fixed, test first: a directory report naming another
+  machine (fish over ssh) was taken as a local path; one shell-state test
+  read a stale copy and could not fail. It found no fd leak, quoting gap or
+  state rule apart from Swift's.

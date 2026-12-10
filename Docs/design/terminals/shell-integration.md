@@ -12,9 +12,9 @@ Newest at the bottom.
   ours is the only one in a pane; two integrations printing marks from their own
   hooks fought over the prompt. develop/dependencies.md has its scripts'
   licence.
-- **bash is launched through `sh`**: libghostty runs a command as `exec -l`,
-  which makes bash a login shell, and a login bash skips `--init-file`. Run
-  straight, a bash tab got none of our hooks.
+- **bash is started straight, named without a dash**, as `--init-file <ours>
+  -i`: a login bash skips `--init-file`. Swift went through `sh` only because
+  libghostty ran a command as `exec -l`.
 - **A session starts with no `ZDOTDIR` of the user's**, as a stock terminal
   does, unless the app's own environment has one, as after a launch from a
   shell; that one is handed on for ours to chain to.
@@ -162,11 +162,11 @@ Newest at the bottom.
   on every redraw, so a prompt framework rebuilding it in a hook cannot leave
   the claim out; bash writes the whole set itself and prints its start mark, or
   readline edits at the wrong column.
-- **zsh ends a command with its status** (`133;D`), which is where the engine's
-  finished-command signal comes from; bash writes none, its exit code being the
-  socket's alone. All of it only where the terminal names itself, half a set
-  opening a prompt that never ends. Cost: no click-to-move on the later lines of
-  a multi-line buffer.
+- **Every shell ends a command with its status** (`133;D`), bash too, as the
+  daemon reads a pane's state from the marks (terminals/sessions.md). All of it
+  only where the terminal names itself, half a set opening a prompt that never
+  ends; bash's hooks run for its marks with no helper. Cost: no click-to-move
+  on the later lines of a multi-line buffer.
 - **The input mark goes on the end of a prompt only once**, our zsh hook leaving
   it off a prompt a framework already ended with one.
 - **zsh titles a pane and shapes its cursor as Ghostty's own integration does**,

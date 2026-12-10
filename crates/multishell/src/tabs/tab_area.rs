@@ -8,6 +8,9 @@ use gpui::{
     ScrollHandle, Subscription, Window, actions, div, prelude::*,
 };
 
+use multishell_daemon::SessionSummary;
+
+use super::tab_title::shown_title;
 use super::worktree_tabs::{Direction, Tab, TabHome, TabId, TabPosition, WorktreeTabs};
 use crate::app::{Shortcut, window_keys};
 use crate::appearance::Appearance;
@@ -70,7 +73,7 @@ pub(crate) struct TabArea {
 /// A tab's terminal; dropping it closes the session.
 struct OpenPane {
     pane: Entity<TerminalPane>,
-    _exited: Subscription,
+    _events: Subscription,
 }
 
 /// A tab's title swapped for a text field.
@@ -116,6 +119,27 @@ impl TabArea {
 
     pub(super) fn width(&self) -> f32 {
         self.width
+    }
+
+    /// What the tab's shell last said of itself; nothing before it has started.
+    pub(super) fn summary<'a>(&'a self, id: TabId, cx: &'a App) -> Option<&'a SessionSummary> {
+        Some(self.panes.get(&id)?.pane.read(cx).summary())
+    }
+
+    pub(super) fn shown_title(&self, tab: &Tab, cx: &App) -> String {
+        let summary = self.summary(tab.id(), cx);
+        shown_title(
+            tab,
+            summary.and_then(|summary| summary.title.as_deref()),
+            summary.and_then(|summary| summary.directory.as_deref()),
+        )
+    }
+
+    /// A click on the tab's state dot.
+    pub(super) fn clear_state(&self, id: TabId, cx: &App) {
+        if let Some(open) = self.panes.get(&id) {
+            open.pane.read(cx).clear_state(cx);
+        }
     }
 
     pub(super) fn open_tab(&mut self, window: &mut Window, cx: &mut Context<TabArea>) {
@@ -177,7 +201,7 @@ impl TabArea {
             placeholder: theme.interface_color(InterfaceColorKey::TextTertiary, section),
             selection: theme.interface_color(InterfaceColorKey::SelectionBackground, section),
         };
-        let title = shown_title(tab);
+        let title = self.shown_title(tab, cx);
         let field = cx.new(|cx| {
             TextField::new(colors, window, cx)
                 .with_text(&title)
@@ -269,24 +293,18 @@ impl TabArea {
 
 fn open_pane(id: TabId, window: &mut Window, cx: &mut Context<TabArea>) -> OpenPane {
     let pane = cx.new(|cx| TerminalPane::new(terminal::home_directory(), window, cx));
-    let exited = cx.subscribe_in(
+    let events = cx.subscribe_in(
         &pane,
         window,
         move |area, _, event, window, cx| match event {
             TerminalPaneEvent::Exited => area.close_tab(id, window, cx),
+            TerminalPaneEvent::Changed => cx.notify(),
         },
     );
     OpenPane {
         pane,
-        _exited: exited,
+        _events: events,
     }
-}
-
-/// The user's name, else the shell's title, which comes with terminals.
-pub(super) fn shown_title(tab: &Tab) -> String {
-    tab.custom_title()
-        .map(str::to_owned)
-        .unwrap_or_else(|| t!("tab-shell"))
 }
 
 impl Focusable for TabArea {

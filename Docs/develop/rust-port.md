@@ -48,6 +48,11 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
   when asked for `setsid`, and the Swift code chose posix_spawn with
   `POSIX_SPAWN_SETSID` to avoid forking the app. Children reset every signal to
   its default, since Rust's runtime ignores SIGPIPE and a child inherits that.
+  **Except a session's program on macOS**: XNU leaves that session without a
+  terminal, so zsh and fish ran with none, and fish would not start. The
+  daemon forks once, takes the replica with `TIOCSCTTY`, then execs through
+  posix_spawn's `POSIX_SPAWN_SETEXEC`, keeping its other attributes. libghostty
+  forked for every Swift pane the same way.
 - **A child's exit is awaited, not waited on a thread**: kqueue `EVFILT_PROC` on
   macOS, a pidfd on Linux, each behind tokio's `AsyncFd`.
 - **Fluent for user-visible words**, in the app's `words` module, looked up by
@@ -92,7 +97,14 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
   `.multishell.json` diffs cleanly and socket lines match. Swift's enum shape
   (`{"case":{"_0":…}}`) stays the wire format.
 - **Shell scripts, themes and the OpenCode plugin are embedded** with
-  `include_str!`, not found on disk.
+  `include_str!`, not found on disk. The daemon writes the shells' startup
+  files at each start into a temporary folder only the user can enter, removed
+  when it ends, so a new build's scripts take over with nothing to clean up.
+- **A session names its terminal `TERM_PROGRAM=ghostty`**, as Swift's did: the
+  engine is Ghostty's, and the scripts write marks only where it says so.
+- **The daemon owns a session's title, directory and state**, read from the
+  marks its own libghostty sees, so a remote host's tabs work the same way.
+  Each client says when it shows the session in a pane being looked at.
 - **Words**: a Swift key `group.name` is the Fluent id `group-name`; arguments
   have names; no isolation marks. Tests read the `t!` calls from the source and
   check the catalogue against them. Report length limits count graphemes.

@@ -19,8 +19,8 @@ These land in the app only as a step uses them, and are deleted when empty.
 - **Core** (`crates/multishell-core`, untracked, 431 tests). Ready: state
   file load and save with repair, themes, model values, words, the Swift-exact
   JSON encoder. Unwritten: typed settings in place of raw JSON, store
-  mutations past `add_project`, `.multishell.json` and trust, hooks, shell
-  launch and integration scripts, session reports, the control wire types.
+  mutations past `add_project`, `.multishell.json` and trust, hooks, session
+  reports, the control wire types. Its shell scripts moved to the daemon in 3b.
 - **Process** (`crates/multishell-process`, untracked). Stopped part way; one
   test is flaky on Linux. The step that takes a piece checks and fixes it.
 - **Highlighting** (`crates/multishell-highlight`, untracked, 245 tests on
@@ -61,6 +61,11 @@ These land in the app only as a step uses them, and are deleted when empty.
   clear_screen, reset, font size and jump_to_prompt keybinds; re-reading the
   Ghostty config and theme after launch. Unchecked by hand: the wheel's
   direction (Zed's sign), live typing, copy and paste.
+- Shell state, unproven from step 3b's review: posix_spawn after fork is
+  not promised async-signal-safe on macOS; a negative OSC 133;D code reads as
+  Failed where Swift read it as no code; the integration temp folder is
+  removed only when the session loop ends, so a quit may leave one per launch
+  in `$TMPDIR` (check at step 4, when the daemon gets a shutdown path).
 - Daemon, unproven suspicions from step 3's review: a session dropped mid
   drain SIGHUPs an already reaped pid; a failing kqueue or pidfd wait records
   exit -1 and leaves the child running; EINTR on a pty read reads as closed;
@@ -69,11 +74,13 @@ These land in the app only as a step uses them, and are deleted when empty.
   a full channel. Two session tests do not prove their names: the hang-up one
   passes on the 3 s SIGKILL too, and the early-exit one leans on a 500 ms
   sleep.
-- Core: three multishell-core tests expect sorted JSON keys, but gpui turns on
-  serde_json's `preserve_order` for the whole workspace. Find out whether
-  Core's Swift-identical encoder relies on sorted maps (then the state files
-  it writes differ, a bug) or only the tests do; settle it when Core joins the
-  workspace in step 3b, so `make test` passes with it.
+- Shell integration (3b): the session reports over the helper's socket (the
+  agent's word, pid and duration, and Waiting) wait for step 4; OSC 7501
+  program status, the agents placeholder and the dot's Waiting kind for step
+  10; worktree-relative tab titles (ShownPaneTitle's other half) for step 6.
+  The dot has no tooltip or accessibility label yet, and its orbit ignores
+  Reduce Motion. A long-lived remote daemon's integration folder sits in
+  `/tmp`, which a cleaner may empty under it (step 8).
 
 ## Steps
 
@@ -86,7 +93,7 @@ capture.sh does.
        rename and drag reorder, overflow arrows, the no-tab placeholder, and
        the app saving a PNG of its own window.
 3. [x] **Terminals through the daemon.** See PROGRESS.md.
-3b. [ ] **Shell integration and state.** The zsh, bash and fish integration,
+3b. [x] **Shell integration and state.** The zsh, bash and fish integration,
        OSC 7 directory, OSC 133 marks, titles from the shell, and the tab's
        state dot.
 4. [ ] **Helper and socket.** The `multishell-cli` crate, the daemon serving

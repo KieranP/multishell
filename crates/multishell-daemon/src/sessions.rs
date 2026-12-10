@@ -3,6 +3,8 @@
 
 mod screen;
 mod session;
+mod session_state;
+mod working_directory;
 
 use std::collections::HashMap;
 use std::io;
@@ -14,6 +16,7 @@ use tokio::task::LocalSet;
 
 use crate::connection::ConnectionId;
 use crate::protocol::{Frame, RequestFailure, RequestId, SessionId, SessionLaunch, TerminalSize};
+use crate::shell_integration::{IntegrationFiles, NO_HELPER};
 use session::Session;
 
 /// What a connection asks of a running session.
@@ -29,6 +32,11 @@ pub(crate) enum SessionCommand {
     },
     Input(Vec<u8>),
     Resize(TerminalSize),
+    SetSeen {
+        connection: ConnectionId,
+        is_seen: bool,
+    },
+    ClearState,
     Close,
 }
 
@@ -57,10 +65,19 @@ impl Sessions {
             .enable_time()
             .build()?;
         let thread_registry = registry.clone();
+        // Without them a shell still starts, plain, as one with no integration would.
+        let integration = IntegrationFiles::write(NO_HELPER)
+            .inspect_err(|error| {
+                eprintln!("multishell: writing the shell integration failed: {error}");
+            })
+            .ok();
         std::thread::Builder::new()
             .name("multishell-sessions".to_owned())
             .spawn(move || {
-                LocalSet::new().block_on(&runtime, run_sessions(open_requests, thread_registry));
+                LocalSet::new().block_on(
+                    &runtime,
+                    run_sessions(open_requests, thread_registry, integration),
+                );
             })?;
         Ok(Sessions {
             opens,
@@ -104,9 +121,14 @@ impl Sessions {
     }
 }
 
-async fn run_sessions(mut open_requests: mpsc::UnboundedReceiver<OpenRequest>, registry: Registry) {
+/// Owns the integration files, so they go when the last session handle does.
+async fn run_sessions(
+    mut open_requests: mpsc::UnboundedReceiver<OpenRequest>,
+    registry: Registry,
+    integration: Option<IntegrationFiles>,
+) {
     while let Some(request) = open_requests.recv().await {
-        let started = Session::start(request.session, &request.launch);
+        let started = Session::start(request.session, &request.launch, integration.as_ref());
         let result = match started {
             Ok(session) => {
                 let (commands, received) = mpsc::unbounded_channel();

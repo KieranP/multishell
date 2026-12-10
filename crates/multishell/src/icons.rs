@@ -34,6 +34,8 @@ icons! {
     ArrowRight = "arrow-right.svg",
     Close = "close.svg",
     MenuChevron = "menu-chevron.svg",
+    OrbitArc = "orbit-arc.svg",
+    OrbitTrack = "orbit-track.svg",
     Plus = "plus.svg",
     SplitDown = "split-down.svg",
     SplitRight = "split-right.svg",

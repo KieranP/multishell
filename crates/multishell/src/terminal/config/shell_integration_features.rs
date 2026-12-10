@@ -18,10 +18,6 @@ impl ShellIntegrationFeatures {
 
     /// The form the scripts read: each feature on, comma separated, with the
     /// cursor's blink as `cursor:blink` or `cursor:steady`.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "shell integration is a later slice")
-    )]
     pub(crate) fn environment_value(self, cursor_blinks: bool) -> String {
         Self::NAMES
             .iter()

@@ -28,6 +28,7 @@ fn shell_script(home: &TempDir, script: &str) -> SessionLaunch {
             program: "/bin/sh".into(),
             arguments: vec!["-c".to_owned(), script.to_owned()],
         }),
+        shell: None,
         directory: home.path().to_owned(),
         size: size(80, 24),
         environment: vec![
@@ -55,7 +56,7 @@ async fn output_until(attachment: &mut Attachment, wanted: &str) -> (String, Opt
     let gathered = timeout(PATIENCE, async {
         while let Some(update) = attachment.updates.recv().await {
             match update {
-                SessionUpdate::Snapshot(_) => {}
+                SessionUpdate::Snapshot(_) | SessionUpdate::Changed(_) => {}
                 SessionUpdate::Output(bytes) => {
                     text.push_str(&String::from_utf8_lossy(&bytes));
                     if text.contains(wanted) {
@@ -90,6 +91,10 @@ async fn a_session_that_exits_before_the_attach_is_still_seen_to_exit() {
         panic!("the first update was not a snapshot");
     };
     assert!(String::from_utf8_lossy(&bytes).contains("early"));
+    assert!(matches!(
+        attachment.updates.recv().await,
+        Some(SessionUpdate::Changed(_))
+    ));
     assert_eq!(
         attachment.updates.recv().await,
         Some(SessionUpdate::Exited(SessionExit::Code(0)))
@@ -116,12 +121,22 @@ async fn a_resize_reaches_the_size_the_program_reads() {
     assert!(text.contains("size 12 50."), "{text:?}");
 }
 
+/// Not through sh: bash and sh take the terminal on by themselves, which hid
+/// that zsh and fish were given none.
 #[tokio::test]
 async fn the_pty_is_the_programs_controlling_terminal() {
-    let (client, session, _home) = opened("printf x > /dev/tty && printf ' ok.'").await;
+    let home = tempfile::tempdir().unwrap();
+    let mut launch = shell_script(&home, "");
+    launch.command = Some(LaunchCommand {
+        program: "/bin/cat".into(),
+        arguments: vec!["/dev/tty".to_owned()],
+    });
+    let client = connect_in_process().await.unwrap();
+    let session = client.open_session(launch).await.unwrap();
     let mut attachment = client.attach(session).await.unwrap();
-    let (text, _) = output_until(&mut attachment, " ok.").await;
-    assert!(text.contains("x ok."), "{text:?}");
+    client.send_input(session, b"typed\r".to_vec()).unwrap();
+    let (text, exit) = output_until(&mut attachment, "typed\r\ntyped").await;
+    assert_eq!(exit, None, "{text:?}");
 }
 
 #[tokio::test]

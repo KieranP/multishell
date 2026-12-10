@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 /// Raised whenever a frame or message changes shape, so an app and a daemon
 /// from different builds stop at the handshake rather than misreading.
-const PROTOCOL_VERSION: u32 = 1;
+const PROTOCOL_VERSION: u32 = 2;
 
 /// The first frame each side sends.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

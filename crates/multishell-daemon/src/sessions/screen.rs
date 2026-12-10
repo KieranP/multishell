@@ -1,21 +1,36 @@
 //! A session's terminal as the daemon keeps it: the truth an attaching app is
-//! given, and what answers the program's queries whatever the app is doing.
+//! given, what answers the program's queries whatever the app is doing, and
+//! what the shell says of itself through it.
 
 use std::mem;
 
 use libghostty_vt::Terminal;
-use libghostty_vt::effect;
+use libghostty_vt::effect::{self, SemanticPrompt, SemanticPromptKind};
 use libghostty_vt::error::Error;
 use libghostty_vt::fmt::{Extras, Format, Formatter};
 use libghostty_vt::report::SizeReportSize;
 
 use crate::protocol::TerminalSize;
 
+/// Something the program's output told the terminal, in the order it came.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum ScreenEvent {
+    Bell,
+    /// Empty where the program cleared it.
+    Title(String),
+    /// The raw report, which `working_directory` reads.
+    Directory(Vec<u8>),
+    PromptStarted,
+    CommandStarted,
+    CommandFinished(Option<i32>),
+}
+
 /// What libghostty asks of its host while it parses, gathered for the session.
 struct Answers {
     /// Replies to the program's queries, bound for the pty.
     replies: Vec<u8>,
     size: SizeReportSize,
+    events: Vec<ScreenEvent>,
 }
 
 impl effect::OnPtyWrite for Answers {
@@ -27,6 +42,41 @@ impl effect::OnPtyWrite for Answers {
 impl effect::OnSize for Answers {
     fn on_size(&mut self, _terminal: &Terminal<'_>) -> Option<SizeReportSize> {
         Some(self.size)
+    }
+}
+
+impl effect::OnBell for Answers {
+    fn on_bell(&mut self, _terminal: &Terminal<'_>) {
+        self.events.push(ScreenEvent::Bell);
+    }
+}
+
+impl effect::OnTitleChanged for Answers {
+    fn on_title_changed(&mut self, terminal: &Terminal<'_>) {
+        let title = terminal.title().unwrap_or_default();
+        self.events.push(ScreenEvent::Title(
+            String::from_utf8_lossy(title).into_owned(),
+        ));
+    }
+}
+
+impl effect::OnPwdChanged for Answers {
+    fn on_pwd_changed(&mut self, terminal: &Terminal<'_>) {
+        let report = terminal.pwd().unwrap_or_default();
+        self.events.push(ScreenEvent::Directory(report.to_vec()));
+    }
+}
+
+impl effect::OnSemanticPrompt for Answers {
+    fn on_semantic_prompt<'t>(&mut self, _terminal: &'t Terminal<'_>, report: SemanticPrompt<'t>) {
+        // A step a later libghostty adds is not one the session acts on.
+        let event = match report.kind() {
+            Ok(SemanticPromptKind::PromptStart) => ScreenEvent::PromptStarted,
+            Ok(SemanticPromptKind::OutputStart) => ScreenEvent::CommandStarted,
+            Ok(SemanticPromptKind::CommandEnd) => ScreenEvent::CommandFinished(report.exit_code()),
+            _ => return,
+        };
+        self.events.push(event);
     }
 }
 
@@ -42,9 +92,14 @@ impl Screen {
             .register_effects(Answers {
                 replies: Vec::new(),
                 size: report_size(size),
+                events: Vec::new(),
             })?
             .with_on_pty_write()?
-            .with_on_size()?;
+            .with_on_size()?
+            .with_on_bell()?
+            .with_on_title_changed()?
+            .with_on_pwd_changed()?
+            .with_on_semantic_prompt()?;
         let mut screen = Screen { terminal, size };
         screen.resize(size)?;
         Ok(screen)
@@ -58,6 +113,11 @@ impl Screen {
     pub(super) fn write(&mut self, bytes: &[u8]) -> Vec<u8> {
         self.terminal.vt_write(bytes);
         mem::take(&mut self.answers().replies)
+    }
+
+    /// What the output written since the last call told the terminal.
+    pub(super) fn take_events(&mut self) -> Vec<ScreenEvent> {
+        mem::take(&mut self.answers().events)
     }
 
     pub(super) fn resize(&mut self, size: TerminalSize) -> Result<(), Error> {
@@ -146,6 +206,26 @@ mod tests {
         let mut screen = Screen::new(size(20, 4)).unwrap();
         screen.write(b"ab");
         assert_eq!(screen.write(b"\x1b[6n"), b"\x1b[1;3R");
+    }
+
+    #[test]
+    fn a_shells_marks_title_directory_and_bell_are_told_in_order() {
+        let mut screen = Screen::new(size(20, 4)).unwrap();
+        screen.write(b"\x1b]133;A\x07$ \x1b]133;C\x07\x1b]2;make\x07\x07\x1b]133;D;2\x07");
+        screen.write(b"\x1b]7;kitty-shell-cwd://h/tmp\x07\x1b]133;D\x07");
+        assert_eq!(
+            screen.take_events(),
+            [
+                ScreenEvent::PromptStarted,
+                ScreenEvent::CommandStarted,
+                ScreenEvent::Title("make".to_owned()),
+                ScreenEvent::Bell,
+                ScreenEvent::CommandFinished(Some(2)),
+                ScreenEvent::Directory(b"kitty-shell-cwd://h/tmp".to_vec()),
+                ScreenEvent::CommandFinished(None),
+            ]
+        );
+        assert!(screen.take_events().is_empty());
     }
 
     #[test]

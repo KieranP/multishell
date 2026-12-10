@@ -8,11 +8,13 @@ use std::path::PathBuf;
 use gpui::{
     App, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, Font, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render,
-    ScrollDelta, ScrollEvent, Window, div, prelude::*,
+    ScrollDelta, ScrollEvent, Subscription, Window, div, prelude::*,
 };
 use libghostty_vt::key::Key;
 use libghostty_vt::terminal::ScrollViewport;
-use multishell_daemon::{Client, SessionId, SessionLaunch, SessionUpdate, TerminalSize};
+use multishell_daemon::{
+    Client, ClientError, SessionId, SessionLaunch, SessionSummary, SessionUpdate, TerminalSize,
+};
 
 use super::LoadedSettings;
 use super::config::{KeybindAction, TerminalSettings};
@@ -27,10 +29,13 @@ use crate::appearance::Appearance;
 use crate::hosts::Hosts;
 
 const KEY_CONTEXT: &str = "Terminal";
+const SHELL_FEATURES_VARIABLE: &str = "GHOSTTY_SHELL_FEATURES";
 
 pub(crate) enum TerminalPaneEvent {
     /// The program ended; Swift closes the tab then, and so does this.
     Exited,
+    /// Its title, directory or state moved.
+    Changed,
 }
 
 pub(crate) struct TerminalPane {
@@ -47,6 +52,10 @@ pub(crate) struct TerminalPane {
     wheel: WheelScroll,
     is_selecting: bool,
     is_starting: bool,
+    summary: SessionSummary,
+    /// It has the keyboard in a window being looked at, as the daemon was last told.
+    is_seen: bool,
+    _seen_changes: [Subscription; 3],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,6 +77,14 @@ impl TerminalPane {
             &settings.font_families,
             &window.text_system().all_font_names(),
         );
+        let focus_handle = cx.focus_handle();
+        let seen_changes = [
+            cx.on_focus_in(&focus_handle, window, Self::update_seen),
+            cx.on_focus_out(&focus_handle, window, |pane, _, window, cx| {
+                pane.update_seen(window, cx);
+            }),
+            cx.observe_window_activation(window, Self::update_seen),
+        ];
         Self {
             client: Hosts::local(cx),
             directory,
@@ -76,11 +93,45 @@ impl TerminalPane {
             settings,
             colors,
             font,
-            focus_handle: cx.focus_handle(),
+            focus_handle,
             layout: None,
             wheel: WheelScroll::default(),
             is_selecting: false,
             is_starting: false,
+            summary: SessionSummary::default(),
+            is_seen: false,
+            _seen_changes: seen_changes,
+        }
+    }
+
+    /// What the shell last said of its title, directory and state.
+    pub(crate) fn summary(&self) -> &SessionSummary {
+        &self.summary
+    }
+
+    /// The user's own clear of the pane's state, for a dot they have dealt with.
+    pub(crate) fn clear_state(&self, cx: &App) {
+        if let (Some(client), Some(session)) = (&self.client, self.session) {
+            log_failure(
+                "clearing a terminal's state",
+                client.clear_state(session),
+                cx,
+            );
+        }
+    }
+
+    fn update_seen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let is_seen = self.focus_handle.is_focused(window) && window.is_window_active();
+        if is_seen != self.is_seen {
+            self.is_seen = is_seen;
+            self.send_seen(cx);
+        }
+    }
+
+    fn send_seen(&self, cx: &App) {
+        if let (Some(client), Some(session)) = (&self.client, self.session) {
+            let sent = client.set_seen(session, self.is_seen);
+            log_failure("telling a terminal it is seen", sent, cx);
         }
     }
 
@@ -89,18 +140,28 @@ impl TerminalPane {
             return;
         };
         self.is_starting = true;
+        let features = self
+            .settings
+            .shell_integration_features
+            .environment_value(self.settings.cursor_blinks.unwrap_or(true));
         let launch = SessionLaunch {
             command: None,
+            shell: None,
             directory: self.directory.clone(),
             size,
-            environment: Vec::new(),
+            environment: vec![(SHELL_FEATURES_VARIABLE.to_owned(), features)],
         };
         cx.spawn(async move |this, cx| {
             let session = match client.open_session(launch).await {
                 Ok(session) => session,
                 Err(error) => return log_error("opening a terminal session", &error),
             };
-            let is_open = this.update(cx, |pane, _| pane.session = Some(session));
+            let is_open = this.update(cx, |pane, cx| {
+                pane.session = Some(session);
+                if pane.is_seen {
+                    pane.send_seen(cx);
+                }
+            });
             if is_open.is_err() {
                 let _closed_or_gone = client.close_session(session).await;
                 return;
@@ -148,6 +209,10 @@ impl TerminalPane {
                         }
                     }
                 }
+                SessionUpdate::Changed(summary) => {
+                    self.summary = summary;
+                    cx.emit(TerminalPaneEvent::Changed);
+                }
                 SessionUpdate::Exited(_) => cx.emit(TerminalPaneEvent::Exited),
             }
         }
@@ -172,13 +237,11 @@ impl TerminalPane {
         if let Err(error) = screen.resize(size) {
             return log_error("resizing a terminal screen", &error);
         }
-        let resized = client.resize(session, size);
-        cx.background_spawn(async move {
-            if let Err(error) = resized.await {
-                log_error("resizing a terminal session", &error);
-            }
-        })
-        .detach();
+        log_failure(
+            "resizing a terminal session",
+            client.resize(session, size),
+            cx,
+        );
     }
 
     fn send(&self, bytes: Vec<u8>) {
@@ -360,6 +423,20 @@ impl TerminalPane {
             cx.notify();
         }
     }
+}
+
+/// The request goes as it is made; only a failure is awaited, to be logged.
+fn log_failure(
+    what: &'static str,
+    request: impl Future<Output = Result<(), ClientError>> + Send + 'static,
+    cx: &App,
+) {
+    cx.background_spawn(async move {
+        if let Err(error) = request.await {
+            log_error(what, &error);
+        }
+    })
+    .detach();
 }
 
 impl Focusable for TerminalPane {

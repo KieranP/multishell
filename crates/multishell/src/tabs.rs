@@ -4,7 +4,9 @@
 mod no_tabs_placeholder;
 mod strip_layout;
 mod tab_area;
+mod tab_state;
 mod tab_strip;
+mod tab_title;
 mod worktree_tabs;
 
 pub(crate) use strip_layout::TabStripWidths;

@@ -1,0 +1,70 @@
+//! A small mark for a state, in its colour: a filled dot, a square, or an
+//! arc orbiting a faint ring. See Docs/design/agents/board-and-pane-rows.md.
+
+use std::time::Duration;
+
+use gpui::{
+    AnyElement, Hsla, IntoElement, TimedTransformation, Transformation, div, prelude::*, px, svg,
+};
+
+use crate::icons::Icon;
+
+/// The orbit's arc takes this long to go round once.
+const ORBIT_PERIOD: Duration = Duration::from_millis(1100);
+/// Faint enough that the arc on the track reads as what moves.
+const ORBIT_TRACK_OPACITY: f32 = 0.3;
+/// A square of the dot's full side weighs more than a circle beside it.
+const SQUARE_SIDE_SHARE: f32 = 0.86;
+const SQUARE_CORNER_SHARE: f32 = 0.18;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StateDotKind {
+    Filled,
+    Square,
+    /// Moves, for a state that is ongoing.
+    OrbitingArc,
+}
+
+/// `diameter` across, its shape centred in that square.
+pub(crate) fn state_dot(kind: StateDotKind, color: Hsla, diameter: f32) -> AnyElement {
+    let frame = div()
+        .flex_none()
+        .size(px(diameter))
+        .flex()
+        .items_center()
+        .justify_center();
+    match kind {
+        StateDotKind::Filled => frame.rounded_full().bg(color).into_any_element(),
+        StateDotKind::Square => {
+            let side = diameter * SQUARE_SIDE_SHARE;
+            frame
+                .child(
+                    div()
+                        .size(px(side))
+                        .rounded(px(side * SQUARE_CORNER_SHARE))
+                        .bg(color),
+                )
+                .into_any_element()
+        }
+        StateDotKind::OrbitingArc => {
+            // The icons' stroke is 0.24 of their box, Swift's weight for any dot of 7 pt or more.
+            let layer = |icon: Icon| {
+                svg()
+                    .path(icon.path())
+                    .absolute()
+                    .size(px(diameter))
+                    .text_color(color)
+            };
+            frame
+                .relative()
+                .child(
+                    layer(Icon::OrbitTrack)
+                        .with_transformation(Transformation::alpha(ORBIT_TRACK_OPACITY)),
+                )
+                .child(layer(Icon::OrbitArc).with_timed_transformation(
+                    TimedTransformation::rotation(ORBIT_PERIOD, Transformation::default()),
+                ))
+                .into_any_element()
+        }
+    }
+}

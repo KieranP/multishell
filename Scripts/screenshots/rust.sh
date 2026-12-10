@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds the Rust app and saves <out-dir>/window.png, at the Swift baseline's
-# 1280x800 points and 2x. Run it on the Mac for macOS, and through
+# 1280x800 points and 2x, and <out-dir>/shell-state.png, whose tab's title and
+# Failed dot come from a real zsh through its integration. Run it on the Mac for macOS, and through
 # Scripts/linux-run.sh for Linux under Xvfb; out-dir must then be in the checkout.
 set -euo pipefail
 
@@ -12,7 +13,6 @@ fi
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 mkdir -p "$1"
 out="$(cd "$1" && pwd -P)"
-shot="$out/window.png"
 window_size=1280x800
 # Room for the 2560x1600 window wherever the X server places it.
 xvfb_screen=3200x2000x24
@@ -28,9 +28,8 @@ case "$target_dir" in
 esac
 app="$target_dir/debug/Multishell"
 
-scratch="$(mktemp -d)"
+scratch="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$scratch"' EXIT
-rm -f "$shot"
 
 # The first tab's shell: the Swift terminal shot's git log and prompt, fixed.
 shell="$scratch/shell"
@@ -49,6 +48,20 @@ exec sleep 600
 EOF
 chmod +x "$shell"
 
+# A zsh that types `false` at its first prompt, as a user would, so the
+# integration's marks fail the command and its precmd titles the tab.
+zsh_home="$scratch/zsh-home"
+mkdir -p "$zsh_home"
+cat > "$zsh_home/.zshrc" <<'EOF'
+PS1='widgets-search $ '
+autoload -Uz add-zle-hook-widget
+_shot_types_false_once() {
+  add-zle-hook-widget -d line-init _shot_types_false_once
+  zle -U $'false\n'
+}
+add-zle-hook-widget line-init _shot_types_false_once
+EOF
+
 run_until_quit() {
     "$@" &
     local pid=$!
@@ -65,28 +78,36 @@ run_until_quit() {
     wait "$pid" || true
 }
 
-case "$(uname -s)" in
-    Darwin)
-        run_until_quit env -i HOME="$scratch" HISTFILE= PATH="$clean_path" SHELL="$shell" \
-            MULTISHELL_WINDOW_SIZE="$window_size" MULTISHELL_SCREENSHOT="$shot" "$app"
-        ;;
-    Linux)
-        # Without Composite, GPUI takes a 24-bit visual: lavapipe's frames in a
-        # 32-bit one read back black. A window that leaves the screen fails GetImage.
-        run_until_quit xvfb-run -a -s "-screen 0 $xvfb_screen -extension COMPOSITE" sh -c '
-            exec env -i HOME="$1" HISTFILE= PATH="$2" DISPLAY="$DISPLAY" \
-                XAUTHORITY="$XAUTHORITY" GPUI_X11_SCALE_FACTOR=2 SHELL="$6" \
-                MULTISHELL_WINDOW_SIZE="$3" MULTISHELL_SCREENSHOT="$4" "$5"
-        ' sh "$scratch" "$clean_path" "$window_size" "$shot" "$app" "$shell"
-        ;;
-    *)
-        echo "no screenshot for $(uname -s)" >&2
+# shoot <png> <home> <shell>: the app's first frame after its shell settles.
+shoot() {
+    local shot="$1" home="$2" login_shell="$3"
+    rm -f "$shot"
+    case "$(uname -s)" in
+        Darwin)
+            run_until_quit env -i HOME="$home" ZDOTDIR="$home" HISTFILE= PATH="$clean_path" \
+                SHELL="$login_shell" MULTISHELL_WINDOW_SIZE="$window_size" \
+                MULTISHELL_SCREENSHOT="$shot" "$app"
+            ;;
+        Linux)
+            # Without Composite, GPUI takes a 24-bit visual: lavapipe's frames in a
+            # 32-bit one read back black. A window that leaves the screen fails GetImage.
+            run_until_quit xvfb-run -a -s "-screen 0 $xvfb_screen -extension COMPOSITE" sh -c '
+                exec env -i HOME="$1" ZDOTDIR="$1" HISTFILE= PATH="$2" DISPLAY="$DISPLAY" \
+                    XAUTHORITY="$XAUTHORITY" GPUI_X11_SCALE_FACTOR=2 SHELL="$6" \
+                    MULTISHELL_WINDOW_SIZE="$3" MULTISHELL_SCREENSHOT="$4" "$5"
+            ' sh "$home" "$clean_path" "$window_size" "$shot" "$app" "$login_shell"
+            ;;
+        *)
+            echo "no screenshot for $(uname -s)" >&2
+            exit 1
+            ;;
+    esac
+        if [ ! -s "$shot" ]; then
+        echo "the app saved no screenshot at $shot" >&2
         exit 1
-        ;;
-esac
+    fi
+    echo "$shot"
+}
 
-if [ ! -s "$shot" ]; then
-    echo "the app saved no screenshot at $shot" >&2
-    exit 1
-fi
-echo "$shot"
+shoot "$out/window.png" "$scratch" "$shell"
+shoot "$out/shell-state.png" "$zsh_home" "$(command -v zsh)"
