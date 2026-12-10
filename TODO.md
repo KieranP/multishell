@@ -5,48 +5,57 @@ in steps. Each step runs on macOS and Linux, passes lint and tests, and is
 compared with the Swift baseline before the next begins. Done steps move to
 PROGRESS.md with how they were checked.
 
-## Building blocks being written now
+## Needs the owner
 
-These land in the app only as a step uses them.
+- The dark baseline: switch System Settings to Dark for one capture run, once
+  the Swift debug build has its own bundle id.
+- Tried by the owner on 2026-12-11: the tabs step works. Still to look at on
+  screen: the traffic lights' place in the header band.
 
-- [ ] Process: spawning, stopping, sockets, kernel reads
-      (`crates/multishell-process`). Stopped part way, with one test flaky on
-      Linux. A step that needs a piece takes it from there, checks it and
-      fixes it.
-- [x] Core: state file load and save, themes, model values, words
-      (`crates/multishell-core`, 431 tests). Pulled in per step. Still to do
-      there: typed settings in place of raw JSON, store mutations past
-      `add_project`, `.multishell.json`, hooks, shell launch, session reports,
-      the control wire types. Written files must keep Swift's 0644 mode, not
-      tempfile's 0600. The decisions in its report go into rust-port.md when
-      it folds in.
-- [x] Highlighting (`crates/multishell-highlight`), 245 tests on both
-      platforms; joins the app at step 11
-- [ ] Terminal: Ghostty config, keybinds, colours and key mapping are in
-      `crates/multishell/src/terminal` (55 tests, macOS only so far). The
-      unfinished engine wrapper, frame builder, find and selection are in
-      `.build/wip/terminal-engine/`. Still to write: pty (reader, writer and
-      waiter threads, `setsid` and `TIOCSCTTY`), the GPUI entity, view and
-      element, image cache, links. libghostty-vt needs `rust-version` 1.96.
-- [x] Swift baseline: 309 light-appearance shots in `.build/screenshots/swift/`
-      (12 themes x 24 views, settings pages once), INDEX.md and MISSING.md
-      beside them. Still to take: the dark set (needs the owner to switch
-      System Settings to Dark), and the pull-request shots again (each caught
-      "Reading the checks"; capture.sh now waits 8 s). Dialogs, sheets, menus
-      and tooltips cannot be shot through the helper. Never rerun it until
-      the debug build has its own bundle id, as its launches wrote to the
-      account's `io.multishell.app.plist`. The helper calls `capture.sh`
-      makes are the list the Rust helper must answer in step 7.
-- [x] Blitz spike for rendered tabs: Blitz chosen (rust-port.md)
+## Building blocks
+
+These land in the app only as a step uses them, and are deleted when empty.
+
+- **Core** (`crates/multishell-core`, untracked, 431 tests). Ready: state
+  file load and save with repair, themes, model values, words, the Swift-exact
+  JSON encoder. Unwritten: typed settings in place of raw JSON, store
+  mutations past `add_project`, `.multishell.json` and trust, hooks, shell
+  launch and integration scripts, session reports, the control wire types.
+- **Process** (`crates/multishell-process`, untracked). Stopped part way; one
+  test is flaky on Linux. The step that takes a piece checks and fixes it.
+- **Highlighting** (`crates/multishell-highlight`, untracked, 245 tests on
+  both platforms). Joins at step 12.
+- **Terminal** material is with step 3: `crates/multishell/src/terminal/`
+  (config, keybinds, colours, key map) and `.build/wip/terminal-engine/`.
+- **Swift baseline** (`.build/screenshots/swift/`): 309 light shots, 12 themes
+  by 24 views, settings pages once. Missing: the dark set, the pull-request
+  page after its checks load (capture.sh now waits 8 s), and dialogs, sheets,
+  menus and tooltips, which the helper cannot shoot. The helper calls
+  capture.sh makes are what the Rust helper must answer.
+
+## Open issues to settle as their step lands
+
+- Swift debug builds share `io.multishell.app` with the installed app; give
+  them their own bundle id before any capture rerun. The Rust app must never
+  share the installed app's identity or state either.
+- Written files must keep Swift's 0644 mode; Core's tempfile writes give 0600,
+  which matters for a `.multishell.json` in a repo (step 16, Export).
+- `portable_name` counts chars where Swift counted graphemes, so a worktree
+  name with combining marks gets a different debug file name.
+- Linux has no answer yet for where an editor app is found.
+- Five permission tests do nothing in the container, which runs as root.
+- The OpenCode plugin's ~100 node tests need `nodejs` in the container.
+- Ten grammars build from pinned archives, so a cold build needs the network.
+- Docs/design/files/syntax-highlighting.md still names the `(?>` group and
+  UTF-16 offsets; Swift's DiffHighlightingTests port with the diff model.
+- Linux draws in DejaVu Sans; install the font the shots settle on (Inter or
+  another) in the container.
 
 ## Left over from finished steps
 
 - Tabs: the New Tab menu and the tab context menu; Close Pane apart from
   Close Tab; tooltips and accessibility labels; persisting the sidebar width
-  and tabs; word-wise caret moves in the text field; checking the traffic
-  lights' inset on screen (the screenshot leaves them out).
-- Linux: install Inter (or the font the shots settle on) in the container, so
-  shots compare closer to San Francisco than DejaVu does.
+  and tabs; word-wise caret moves in the text field.
 
 ## Steps
 
@@ -58,7 +67,7 @@ capture.sh does.
 2. [x] **Tabs.** Chrome at Swift sizes, a strip with new, close, select,
        rename and drag reorder, overflow arrows, the no-tab placeholder, and
        the app saving a PNG of its own window.
-3. [ ] **Terminals through the daemon.** `crates/multishell-daemon` with the
+3. [ ] **Terminals through the daemon** (an agent is on it). `crates/multishell-daemon` with the
        protocol over an in-process duplex; the daemon runs the pty and a
        libghostty-vt per session; the app attaches with a snapshot, draws,
        types, resizes, scrolls back, selects and copies. A tab runs the

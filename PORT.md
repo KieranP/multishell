@@ -1,7 +1,8 @@
 # Picking up the Rust rewrite
 
 Read this first when resuming the port. It says what done means, how the work is
-run, and where everything is.
+run, what has been decided and where everything is. TODO.md says what is next,
+and PROGRESS.md what has landed.
 
 ## The goal
 
@@ -25,61 +26,102 @@ Each Rust screenshot matches the Swift app's side by side in layout, sizes,
 colours, fonts and text. Every difference is fixed or recorded with a reason,
 and the Linux screenshots match the macOS ones.
 
+Beyond the Swift app, the port adds remote hosts: agents and worktrees on other
+machines, reached over ssh through a daemon, with the whole app working on them
+(Docs/develop/rust-daemon.md).
+
 ## What binds and what does not
 
 The app is written fresh, as an idiomatic Rust GUI application. The Swift app is
 a reference for what the program does, never for how it was built. Its
 structure, its one AppModel, its file and type layout, and the engineering
 choices in Docs/design are all open. What binds is what a user sees and does,
-Swift state files loading, and the socket protocol. Docs/develop/rust-port.md
-has the decisions taken so far, and Docs/develop/rust-app-architecture.md says
-where state lives.
+Swift state files loading, and the socket protocol.
 
 ## How the work runs
 
-- **In slices, each one working before the next.** The order is in TODO.md:
-  boot, tabs, terminals, projects, worktrees, and so on. A slice is done when it
-  runs on macOS and Linux, lint and tests pass, and its views have been compared
-  with the Swift baseline once the helper can take screenshots.
+- **In small vertical slices, each working before the next.** The order is in
+  TODO.md and may be changed when a better order shows, especially where one
+  step relies on another. A slice is done when it runs on macOS and Linux, lint
+  and tests pass on both, and its views have been compared with the Swift
+  baseline.
 - **Commit each slice before starting the next**, on this branch, with a subject
   tag (`[Feature]`, `[Bugfix]`, `[Refinement]`, `[Performance]` or `[Docs]`).
-  Stage only the slice's own files: other agents may have work in progress in
-  the tree.
-- **Keep TODO.md and PROGRESS.md current.** TODO.md holds what remains, in
-  order. PROGRESS.md is a dated log of what landed and how it was checked.
-- **Parallel agents** suit building blocks that do not depend on each other.
-  Give each its own crate or module, its own `CARGO_TARGET_DIR`
-  (`target/agent-<name>`) and `MULTISHELL_TARGET_SUFFIX`. Agents never
-  `git add`, commit or stash; the lead stages and commits.
+  Stage only the slice's own files, as other agents may have work in progress in
+  the tree. Check the staged tree on its own before committing: export it with
+  `git checkout-index -a --prefix=<scratch>/`, copy `Cargo.lock` in, and run
+  `make lint` and `make test` there. Cargo prunes the lockfile to what the
+  commit uses; stage that one.
+- **One agent per step**, building the code its step needs in order, taking what
+  it can from the building-block crates. The lead reviews, checks both platforms
+  and commits. Agents never `git add`, commit or stash.
+- **Each agent uses an absolute `CARGO_TARGET_DIR`**
+  (`/…/rust/target/agent-<name>`) and its own `MULTISHELL_TARGET_SUFFIX` for
+  Linux. A relative one once built into `crates/multishell/src/target`.
+- **Keep TODO.md and PROGRESS.md current** as each step lands.
+
+## Decisions so far
+
+Docs/develop/rust-port.md has each with its reason; these are the ones that
+shape the work:
+
+- **GPUI 0.3.0 from crates.io**, with `font-kit` on macOS (else no text draws)
+  and `x11` and `wayland` on Linux (else no window opens).
+- **Four crates**: the GPUI app, a daemon library with no GPUI, the `multishell`
+  binary (helper and `multishell daemon`), and highlighting. `multishell-core`
+  and `multishell-process` are building blocks to empty and delete.
+- **A daemon per host.** Ptys, sessions, git, files, agents, hooks and services
+  run in it; the app runs one in-process for this machine over the same wire
+  format, and reaches others with `ssh -T <host> multishell daemon --stdio`.
+- **libghostty-vt for the terminal**, on both sides of the daemon: the daemon's
+  copy is the truth, the app's draws.
+- **Our own controls in `crates/multishell/src/components/`**, generic in name
+  and behaviour so any feature can reuse them (`text_field`, not `name_field`).
+  Not gpui-kit's `gpui-base`: it needs `gpui-pre`, whose types do not mix with
+  crates.io `gpui`. Revisit if it moves to the `gpui` crate.
+- **Blitz for rendered tabs** on both platforms.
+- **Swift's sizes and look**: metrics from UIMetrics in `metrics.rs`, the Swift
+  theme files embedded unchanged, Fluent for words.
+- **Screenshots in every build**: `MULTISHELL_SCREENSHOT=/x.png` with
+  `MULTISHELL_WINDOW_SIZE=1280x800` shoots the window without taking focus,
+  until step 4's `multishell debug screenshot` replaces the trigger.
+
+## Running it
+
+- `make run` starts the app from the working tree; `make test` and `make lint`
+  check it.
+- `Scripts/linux-run.sh make test` runs the same on Linux, in the container on
+  the podman VM (`podman machine start` first). The VM has 3.8 GB, so the script
+  builds with line-table debug info and two jobs.
+- `Scripts/screenshots/rust.sh <out-dir>` shoots the Rust app;
+  `Scripts/linux-run.sh Scripts/screenshots/rust.sh <out-dir>` does it on Linux
+  under Xvfb.
 
 ## Where things are
 
 - `crates/multishell`: the GPUI app, one module per feature.
-- `crates/multishell-daemon` (from step 3): what runs on the machine a worktree
-  lives on, in-process locally and over ssh remotely; see
-  Docs/develop/rust-daemon.md. Remote hosts are new to the port, beyond what
-  the Swift app did.
-- `crates/multishell-cli` (from step 4): the `multishell` helper and
-  `multishell daemon`.
-- `crates/multishell-highlight`: tree-sitter highlighting.
-- `crates/multishell-process` and `crates/multishell-core`: building blocks from
-  the first agents. Pull their pieces into the app as each slice needs them,
-  then delete the crates.
-- The Swift app is on `main`. Read it from a detached checkout:
-  `git worktree add --detach ../swift-reference main` from the main checkout, or
-  `git show main:<path>`.
-- The Swift baseline screenshots are in `.build/screenshots/swift/`.
-  `Scripts/screenshots/` rebuilds them and takes the Rust ones.
-- `Scripts/linux-run.sh <command>` runs anything in the Linux container, on the
-  podman VM (`podman machine start` first).
+- `crates/multishell-daemon` (from step 3) and `crates/multishell-cli` (from
+  step 4).
+- `crates/multishell-highlight`: tree-sitter highlighting, untracked until step
+  12 takes it in.
+- `crates/multishell-core` and `crates/multishell-process`: untracked building
+  blocks. `.build/wip/terminal-engine/` holds an unfinished libghostty-vt
+  wrapper.
+- The Swift app is on `main`, readable in the detached checkout at
+  `.worktrees/swift-reference` or with `git show main:<path>`. Never edit it.
+- The Swift baseline is in `.build/screenshots/swift/` with INDEX.md and
+  MISSING.md; `Scripts/screenshots/fixture.sh` and `capture.sh` rebuild it. Rust
+  shots go to `.build/screenshots/rust/`.
 
 ## Rules that came from incidents
 
 - A test or probe shell runs with `HISTFILE=` empty and a scratch `HOME`.
 - Nothing may write to `~/.claude`, an agent's config, rc or history files, or
-  the installed app's state.
-- Never drive the desktop: no synthetic clicks or keys, no Apple events. Look at
-  the app only through its helper's `debug screenshot`.
+  the installed app's state. The Swift debug build shares the installed app's
+  bundle id, so its launches wrote the account's preferences: never launch it
+  again until it has its own.
+- Never drive the desktop: no synthetic clicks or keys, no Apple events, no
+  screen capture. Look at the app only through its own screenshot.
 - Never `git stash`; park work in a throwaway commit instead.
 - One shell command per tool call; no `&&` chains.
 - AGENTS.md has the code rules.

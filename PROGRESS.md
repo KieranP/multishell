@@ -4,7 +4,7 @@ Newest at the bottom. Each entry says what landed and how it was checked.
 
 ## 2026-12-10
 
-- Cargo workspace at the root; Swift sources, tests, manifests, lint configs,
+- 987cfba2 removed the Swift app. Cargo workspace at the root; Swift sources, tests, manifests, lint configs,
   Swift-only scripts and the Swift CI workflow deleted. The Swift app stays
   readable in the detached checkout of main at `.worktrees/swift-reference`.
 - Makefile for the Rust build: `build`, `test` (in the write sandbox, with no
@@ -12,11 +12,11 @@ Newest at the bottom. Each entry says what landed and how it was checked.
 - `Scripts/linux-run.sh` and `Scripts/linux/Containerfile`: a Debian container
   on the podman VM with zsh, bash, fish, tcsh, ksh, dash, git and GPUI's Linux
   libraries, and Xvfb to run the app; the image is tagged by the Containerfile's hash.
-- Decisions recorded in Docs/develop/rust-port.md: GPUI, tokio, three crates
-  (app, helper with the shared protocol, highlighting), Fluent words, Linux
-  equivalents, libghostty-vt for the terminal. Where state lives is in
+- Decisions recorded in Docs/develop/rust-port.md: GPUI, tokio, Fluent words,
+  Linux equivalents, libghostty-vt for the terminal. The crate split was
+  redrawn on 2026-12-11 around the daemon. Where state lives is in
   Docs/develop/rust-app-architecture.md.
-- Commit 2, step 1 (boot): `crates/multishell` opens a GPUI window titled
+- b81840b5, step 1 (boot): `crates/multishell` opens a GPUI window titled
   Multishell, with Quit on Cmd+Q (Ctrl+Q on Linux) and in the app menu.
   Checked by running the binary for a few seconds on macOS, and under Xvfb with
   software Vulkan in the Linux container; both stayed up until stopped. Clippy
@@ -24,7 +24,7 @@ Newest at the bottom. Each entry says what landed and how it was checked.
 
 ## 2026-12-11
 
-- Commit 3, step 2 (tabs): the sidebar, header band, tab strip and placeholder
+- 4b67ce19, step 2 (tabs): the sidebar, header band, tab strip and placeholder
   at Swift sizes in the default dark theme. Tabs open, close, select (click,
   Ctrl+Tab, Cmd+1 to 9), rename in place and reorder by dragging, and the strip
   fits and scrolls by Swift's TabStripLayout rules. The app saves a PNG of its
@@ -34,3 +34,21 @@ Newest at the bottom. Each entry says what landed and how it was checked.
   until stopped, and 2560x1600 shots match the Swift baseline's sidebar,
   header, strip and tab sizes. Linux draws in DejaVu Sans, the only font in
   the container. Hover, rename and drag are unchecked on screen.
+- Building blocks finished or stopped, all untracked until a step takes them:
+  Core (431 tests on macOS, 430 on Linux), highlighting (245 on both), the
+  terminal's config and key map (55 on macOS), the process crate (stopped part
+  way). Blitz picked for rendered tabs from a spike. The Swift baseline holds
+  309 light shots; its capture launches wrote the account's preferences file,
+  so it stays stopped until the Swift debug build has its own bundle id. The
+  owner checked the file afterwards and found it fine.
+- 7967b31c planned the daemon (Docs/develop/rust-daemon.md): a daemon per
+  host, in-process here and over ssh elsewhere, with agent status and file
+  events flowing to the app through it. Recorded the decisions so far,
+  including our own components over gpui-kit's `gpui-base`.
+- becac7f8 made the text field a generic component (`components/text_field`):
+  the owner chooses focus and commit-on-leave, every edit is reported. `make
+  run` added. Checked: 171 tests and clippy clean on macOS.
+- The owner tried the app on screen: tabs, rename and Cmd shortcuts work. A tab
+  drag within a strip slides live with no insertion line, as Swift's did; kept
+  as is, the line comes with cross-group drags in step 9.
+- Step 3 (terminals through the daemon) started.
