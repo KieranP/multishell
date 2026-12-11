@@ -47,8 +47,9 @@ App-wide entities, created at launch and reached through one GPUI global
   `AllChangesTab` (reading, collapsed files, opened folds, top file), and
   `RenderedTab`. A tab's state is a field of its entity and drops with the tab,
   with no clean-up to forget.
-- **`Panel`**, one per worktree: the Files, Changes, Search, Review, PR and CI
-  pages, each an entity holding its page's reads.
+- **`FilesPanel`**, one for the window: the Files, Changes and Search pages,
+  then Review, PR and CI. It keeps each worktree's opened folders, filter and
+  search for the run, and only the worktree in view's listing.
 - **`QuickSwitcher`**, **`AgentsDashboard`**, **`DebugTools`** and each dialog
   are views in the modal layer or the detail cover.
 - **`SettingsWindow`** is the second window's root, with its location and

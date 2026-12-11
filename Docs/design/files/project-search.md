@@ -12,18 +12,18 @@ Newest at the bottom.
   for about 11,550 matches, with no 5 MB binary to bundle and sign. It searches
   the files the panel lists, the index plus `--untracked`, through every ignore
   source git reads, where ripgrep's own `.gitignore` reading could differ.
-- **Files git ignores are left out, behind a seam.** The results take file hits
-  from an `AsyncThrowingStream` and put each file in path order, whatever sent
-  it. Ignored files would be a second stream walking the ignored folders the
-  panel already lists from disk, merged into the same results; nothing in the
-  page changes. No protocol or empty case is written for it now.
+- **Files git ignores are left out, behind a seam.** The daemon's results take
+  each file's hits through one `add`, in path order, whatever sent them. Ignored
+  files would be a second reader walking the ignored folders the panel already
+  lists from disk, adding to the same results; nothing in the page changes. No
+  protocol or empty case is written for it now.
 - **Files forced in past the ignore rules get a grep of their own.**
   `--untracked` passes over every tracked file a rule matches, `built/` or
   `*.log`, as `git add -f` puts in (git 2.56.1).
-  `ls-files -ci --exclude-standard` lists them while the first grep runs, 0.14 s
-  on 100,000 tracked files against the grep's 1.04 s, and a grep of those paths
-  alone follows, merged into path order. Most worktrees have none, so no second
-  grep.
+  `ls-files -ci --exclude-standard` lists them, 0.14 s on 100,000 tracked files
+  against the grep's 1.04 s, and a grep of those paths alone follows, merged
+  into path order. Most worktrees have none, so no second grep. The Rust daemon
+  lists them after the first grep, not beside it, so one stop ends both.
 - **Matches found by colour, not by searching the line again.** `--color=always`
   with only `color.grep.match` set wraps each match in `ESC[7m` and `ESC[m`, so
   a regular expression, a case fold and a whole word mark exactly what git
@@ -36,25 +36,26 @@ Newest at the bottom.
 - **Regular expressions are POSIX extended, `-E`**, which every git has; `-P`
   needs a git built with PCRE. An expression git refuses shows its message under
   the field.
-- **git runs in `en_US.UTF-8`, `LC_ALL` set for the search alone.** An app
-  opened from Finder has no locale, and in C git folds no case past ASCII and
+- **git runs in `en_US.UTF-8` on macOS and `C.UTF-8` on Linux, `LC_ALL` set for
+  the search alone**, glibc having no `en_US.UTF-8` until it is generated. An
+  app opened from Finder has no locale, and in C git folds no case past ASCII and
   splits a character at `.`. English keeps git's messages the English the app's
   alerts read.
 - **Whole Word drops what git's `-w` lets through.** git reads a word's edge by
   the byte in any locale, so `caf` matched inside `café`; the parser drops a
   match touching a letter, digit, mark or `_`, and a line left with none.
-- **Streamed, a file at a time.** `ProcessRunner` forwards stdout chunks as they
-  come, so a large repository shows its first files before git ends. Ending the
-  stream stops git through its `ProcessStopper`, as cancelling a task does not
-  kill a child. git stops just past the cap without the reader too, as the
-  stream holds every batch not yet read and a busy main thread reads none. Past
-  it, not at it: the reader marks the list capped only on a match it cuts.
+- **Read as git prints, answered once.** The daemon parses git's output as it
+  comes and stops git just past the cap, past it and not at it: the list is
+  marked capped only on a match it cuts. The app gets the whole list in one
+  reply, so a large repository shows nothing until git ends, where the Swift app
+  showed its first files as they came; a reply per batch would need a request
+  that answers more than once, which the protocol has no form for. A new query
+  sends a stop for the running one, which ends its git.
 - **Text holding a newline finds nothing, and git never runs.** git splits a
   pattern at each newline and finds a line holding either part.
 - **150 ms after the last key, and one search at a time per worktree.** A new
   query ends the running `git grep` first. The old rows stay until the new
-  search's first batch, so the list does not blank on each key; typed back to
-  the query they answer, they stay until the search ends.
+  search ends, so the list does not blank on each key.
 - **Capped at 5,000 matches, a line at 1,000 characters around its first
   match.** A minified file git tracks could otherwise hold the list for seconds.
   A file comes from the parser 1,000 lines at a time too, so one huge file
@@ -64,6 +65,11 @@ Newest at the bottom.
   git lists with no match coloured, an expression matching empty text such as
   `^`, counts as one, or the cap would never come. The row cuts again to keep
   the first match within 16 characters of its start in a narrow panel.
+- **The Rust app searches again when the worktree's git status moves while the
+  page shows**, the list swapped in once the new search ends. A change git
+  ignores moves no status, nor does a change to git's own files. Cost: an edit
+  that leaves a file's change and line counts as they were searches nothing
+  until the next. The Swift app's rule, which the watcher's paths would bring:
 - **Searched again when the worktree's files change while the page shows** in a
   window someone can see, the whole list swapped in once the new search ends,
   one at a time with one asked meanwhile running after. A change git ignores
@@ -89,7 +95,7 @@ Newest at the bottom.
   line selected, so Return opens its first line. Not saved: a stale list after a
   relaunch would mislead.
 - **A match opens its file tab with the find bar holding the text that
-  matched**, the match on that line selected, so Cmd+G walks the rest of the
+  matched** (with file tabs, step 12 of the Rust port), the match on that line selected, so Cmd+G walks the rest of the
   file. Find in a file tab is literal and folds case, so a regular expression's
   match is found as its text. The line on disk and the column git matched at are
   taken by the tab's next find of that text, read or not, so a whole word's
@@ -101,8 +107,8 @@ Newest at the bottom.
   file's lines are skipped. A line selected before its file was collapsed is
   stepped from where it sits, and Return still opens it. Return typed before the
   new text's search lands waits for its first file, so it never opens a line of
-  the text before. `onKeyPress` on the field, not an `NSTextField` subclass as
-  the quick switcher has.
+  the text before; the Rust app opens from the rows shown. A key context around
+  the field binds Up and Down, which a one-line field leaves free.
 - **No replace.** File tabs are read only, and edits across a project are an
   agent's job here.
 - **`multishell files search TEXT`** sets the page's query on the worktree in
@@ -154,9 +160,9 @@ Newest at the bottom.
 - **A match past column 10,000 selects nothing, or the same text earlier on its
   line.** A file tab cuts each line there, so the match is not on screen, and
   the tab moves only through its find.
-- **Files sort by Swift's string order, not git's bytes.** A decomposed name,
-  `e` and U+0301, sorts after `f.txt` where git sends it before. Each piece of
-  it still merges into one row, as the order is kept as the list grows.
+- **Files keep git's byte order.** A second piece of one path, from the grep of
+  forced-in files, joins its row. The Swift app sorted by its string order, so a
+  decomposed name sorted after `f.txt`.
 - **The tests that `files search` and a query typed back keep the list shown
   wait a second for it to change.** A kept search holds its batches until git
   ends, so there is no event to wait on; the second starts once fake git has
@@ -178,10 +184,9 @@ Newest at the bottom.
 - **The toggles' `Aa`, `wd` and `.*` are not in the catalogue.** They are
   glyphs, the same in every language, drawn verbatim from a `String`; their help
   text is translated.
-- **One name tracked in both NFC and NFD makes one row.** Swift's string `==`
-  folds the two, so their lines merge; on APFS they are one file anyway. Keying
-  results and row IDs by bytes would be for a repository committed elsewhere
-  with both names.
+- **One name tracked in both NFC and NFD makes two rows in the Rust app**,
+  results keyed by bytes; Swift's string `==` folded them into one. On APFS
+  they are one file anyway.
 - **A change outside the paths field's paths still searches again.** The rerun
   reads only those paths, so it costs what the search does; dropping changes
   here would mean a second reading of git's pathspec rules, globs and magic.

@@ -5,12 +5,14 @@ mod branch_name;
 mod branch_scan;
 mod branches;
 mod executable;
+mod file_listing;
 mod folder_kind;
 mod merges;
 mod rename_material;
 mod status;
 #[cfg(test)]
 pub(crate) mod test_repository;
+mod text_search;
 mod worktree_list;
 
 use std::ffi::{OsStr, OsString};
@@ -18,11 +20,13 @@ use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+use tokio::io::AsyncReadExt;
 use tokio::sync::oneshot;
 
 use crate::process::{
-    CapturedProgram, Launch, ProgramOutput, run_to_end, stop_group, wait_for_exit,
+    CapturedProgram, Launch, ProgramOutput, StreamedProgram, run_to_end, stop_group, wait_for_exit,
 };
+use crate::protocol::SessionExit;
 
 pub use branch_name::is_valid_branch_name;
 pub(crate) use branch_scan::{BranchScan, DefaultBranch, scan_branches};
@@ -35,13 +39,23 @@ pub(crate) use branches::{
 pub(crate) use executable::git_on_path;
 use executable::login_variables;
 pub(crate) use executable::{find_git_through_login_shell, git_executable};
+pub use file_listing::{
+    ChangeKind, ChangesSince, FileChange, FileListing, FileListingOrder, FolderEntry,
+    ListedComparison, TRACKED_PATH_LIMIT,
+};
+pub(crate) use file_listing::{folder_entries, list_files};
 pub use folder_kind::FolderKind;
 pub(crate) use folder_kind::folder_kind;
 pub use merges::{MergeEvidence, MergeState};
 pub(crate) use merges::{merge_read_slots, read_merges};
 pub(crate) use rename_material::{DIFF_BYTE_LIMIT, RenameMaterial, rename_material};
-pub use status::{StatusCounting, WorktreeStatus};
+pub use status::{FileLines, StatusCounting, WorktreeStatus};
 pub(crate) use status::{UntrackedLineMemo, read_status, untracked_files};
+pub use text_search::{
+    MATCH_LIMIT, TextSearchFailure, TextSearchFileHits, TextSearchHit, TextSearchQuery,
+    TextSearchResults,
+};
+pub(crate) use text_search::{SearchOutcome, search_text};
 pub use worktree_list::ListedWorktree;
 pub(crate) use worktree_list::{list_worktrees, listed_on, record_directory_from_git_file};
 
@@ -179,6 +193,68 @@ pub(crate) async fn run_unless_stopped(
         _ = stop => {
             stop_group(pid, &mut exit).await?;
             Ok(None)
+        }
+    }
+}
+
+/// How a streamed run ended: on its own, cut short by its reader, or stopped.
+pub(crate) enum StreamEnd {
+    Exited {
+        exit: SessionExit,
+        standard_error: Vec<u8>,
+    },
+    CutShort,
+    Stopped,
+}
+
+/// Git with `locale` set, its standard output handed to `read` as it comes;
+/// `read` returning `false` stops the group, as `stop` does.
+pub(crate) async fn stream_unless_stopped(
+    git: &Path,
+    directory: &Path,
+    arguments: &[impl AsRef<OsStr>],
+    locale: &str,
+    stop: &mut oneshot::Receiver<()>,
+    mut read: impl FnMut(&[u8]) -> bool,
+) -> io::Result<StreamEnd> {
+    let (arguments, removed) = git_arguments_and_removals(arguments);
+    let removed: Vec<&str> = removed.iter().map(String::as_str).collect();
+    let mut environment = git_environment(login_variables());
+    environment.push(("LC_ALL".to_owned(), locale.to_owned()));
+    let launch = git_launch(git, directory, &arguments, &environment, &removed);
+    let (mut program, child) = StreamedProgram::start(&launch)?;
+    let pid = child.pid;
+    let exit = wait_for_exit(child);
+    tokio::pin!(exit);
+    if let Some(mut output) = program.standard_output.take() {
+        let mut chunk = vec![0; 64 * 1024];
+        loop {
+            tokio::select! {
+                _ = &mut *stop => {
+                    stop_group(pid, &mut exit).await?;
+                    return Ok(StreamEnd::Stopped);
+                }
+                count = output.read(&mut chunk) => match count {
+                    Ok(0) => break,
+                    Ok(count) if !read(&chunk[..count]) => {
+                        stop_group(pid, &mut exit).await?;
+                        return Ok(StreamEnd::CutShort);
+                    }
+                    Ok(_) => {}
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                },
+            }
+        }
+    }
+    tokio::select! {
+        exit = &mut exit => Ok(StreamEnd::Exited {
+            exit: exit?,
+            standard_error: program.standard_error().await,
+        }),
+        _ = stop => {
+            stop_group(pid, &mut exit).await?;
+            Ok(StreamEnd::Stopped)
         }
     }
 }

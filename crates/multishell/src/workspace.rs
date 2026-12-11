@@ -21,14 +21,20 @@ use crate::agents::{
 use crate::app::{FilterProjects, log_error};
 use crate::appearance::Appearance;
 use crate::components::empty_drag_preview::EmptyDragPreview;
+use crate::files_panel::{
+    FilesPanel, FilesPanelEvent, INITIAL_PANEL_WIDTH, files_panel_toggle, panel_width_range,
+};
 use crate::git_state::GitState;
 use crate::hosts::Hosts;
-use crate::metrics::{HAIRLINE_THICKNESS, HEADER_HEIGHT};
+use crate::metrics::{
+    HAIRLINE_THICKNESS, HEADER_GLYPH_BUTTON_SIDE, HEADER_HEIGHT, PANEL_SIDE_INSET,
+};
 use crate::notifications;
+use crate::panel_widths::{PanelEdge, dragged_width, save_width, saved_width, widths_file};
 use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
 use crate::sidebar::{
-    INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, dragged_sidebar_width, icon_tint_slot,
-    project_glyph, save_sidebar_width, saved_sidebar_width, sidebar_width_range, widths_file,
+    INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, icon_tint_slot, project_glyph,
+    sidebar_width_range,
 };
 use crate::tabs::{OpenPanes, PanePlace, TabArea};
 use crate::text_width::line_width_in;
@@ -43,15 +49,15 @@ use crate::worktrees::{
 pub(crate) use worktree_header::abbreviated_path;
 use worktree_header::{HeaderText, worktree_header};
 
-/// How wide the sidebar's edge answers the pointer, wider than its hairline.
+/// How wide a panel's edge answers the pointer, wider than its hairline.
 const RESIZE_GRAB_WIDTH: f32 = 8.0;
 
 /// Dims the window behind a sheet.
 const SHEET_BACKDROP_OPACITY: f32 = 0.3;
 const SHEET_TOP_GAP: f32 = 80.0;
 
-/// The window's root: the sidebar, its draggable edge, and the selected
-/// worktree's header over its tab area.
+/// The window's root: the sidebar, the selected worktree's header over its
+/// tab area, and the Files panel, each panel's edge draggable.
 pub(crate) struct Workspace {
     sidebar: Entity<Sidebar>,
     /// Each worktree's tab area, made when it is first selected or asked for,
@@ -68,16 +74,20 @@ pub(crate) struct Workspace {
     /// The worktree last told to its host as looked at, with that host.
     seen_worktree: Option<(Option<String>, WorktreeId)>,
     sheet: Option<(AnyView, Subscription)>,
+    files_panel: Entity<FilesPanel>,
     _sidebar_events: Subscription,
     _board_events: Subscription,
+    _files_panel_events: Subscription,
     _settling: [Subscription; 3],
     /// Not clamped: a window narrowed and widened again gets it back.
     sidebar_width: f32,
-    sidebar_drag: Option<SidebarDrag>,
+    sidebar_drag: Option<EdgeDrag>,
+    files_panel_width: f32,
+    files_panel_drag: Option<EdgeDrag>,
 }
 
-/// Where the sidebar's edge was taken hold of.
-struct SidebarDrag {
+/// Where a panel's edge was taken hold of.
+struct EdgeDrag {
     start_width: f32,
     start_x: f32,
 }
@@ -85,6 +95,10 @@ struct SidebarDrag {
 /// What dragging the sidebar's edge carries.
 #[derive(Clone, Copy)]
 struct SidebarResize;
+
+/// What dragging the Files panel's edge carries.
+#[derive(Clone, Copy)]
+struct FilesPanelResize;
 
 impl Workspace {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
@@ -117,6 +131,11 @@ impl Workspace {
             cx.notify();
         })
         .detach();
+        let files_panel = cx.new(|cx| FilesPanel::new(window, cx));
+        // File tabs answer an opening from step 12; until then a click opens nothing.
+        let files_panel_events = cx.subscribe(&files_panel, |_, _, event, _| match event {
+            FilesPanelEvent::OpenFile(_) => {}
+        });
         let board = cx.new(AgentBoardView::new);
         let board_events = cx.subscribe(&board, |workspace, _, event, cx| {
             let AgentBoardEvent::ShowPane(pane) = event;
@@ -146,13 +165,19 @@ impl Workspace {
             focused_worktree: None,
             seen_worktree: None,
             sheet: None,
+            files_panel,
             _sidebar_events: sidebar_events,
             _board_events: board_events,
+            _files_panel_events: files_panel_events,
             _settling: [saved_changes, stage_changes, cover_changes],
             sidebar_width: widths_file()
-                .and_then(|file| saved_sidebar_width(&file))
+                .and_then(|file| saved_width(&file, PanelEdge::Sidebar))
                 .unwrap_or(INITIAL_SIDEBAR_WIDTH),
             sidebar_drag: None,
+            files_panel_width: widths_file()
+                .and_then(|file| saved_width(&file, PanelEdge::FilesPanel))
+                .unwrap_or(INITIAL_PANEL_WIDTH),
+            files_panel_drag: None,
         }
     }
 
@@ -183,6 +208,10 @@ impl Workspace {
             send_seen_worktree(host.as_deref(), Some(worktree.clone()), cx);
         }
         self.seen_worktree = looked_at;
+    }
+
+    pub(crate) fn files_panel(&self) -> &Entity<FilesPanel> {
+        &self.files_panel
     }
 
     pub(crate) fn panes(&self) -> &Entity<OpenPanes> {
@@ -314,8 +343,9 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The selected worktree's header, else a clear band where the title bar sits.
-    fn header(&self, width: f32, window: &Window, cx: &App) -> AnyElement {
+    /// The selected worktree's header, else a clear band where the title bar
+    /// sits; it carries the Files panel's toggle while the panel is shut.
+    fn header(&self, width: f32, shows_panel: bool, window: &Window, cx: &App) -> AnyElement {
         let appearance = cx.global::<Appearance>();
         let text = saved_workspace(cx).and_then(|workspace| {
             let worktree = workspace.selected_worktree()?;
@@ -337,7 +367,33 @@ impl Workspace {
             return div().flex_none().h(px(HEADER_HEIGHT)).into_any_element();
         };
         let width_of = line_width_in(window, appearance.ui_font_family.clone());
-        worktree_header(text, width, appearance.theme, appearance.metrics, &width_of)
+        if shows_panel {
+            return worktree_header(text, width, appearance.theme, appearance.metrics, &width_of);
+        }
+        let toggle_width = HEADER_GLYPH_BUTTON_SIDE + PANEL_SIDE_INSET;
+        let header = worktree_header(
+            text,
+            width - toggle_width,
+            appearance.theme,
+            appearance.metrics,
+            &width_of,
+        );
+        div()
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .bg(appearance
+                .theme
+                .interface_color(InterfaceColorKey::Background, InterfaceSection::Header))
+            .child(div().flex_1().min_w_0().child(header))
+            .child(
+                div()
+                    .flex_none()
+                    .pr(px(PANEL_SIDE_INSET))
+                    .child(files_panel_toggle(false, appearance.theme)),
+            )
+            .into_any_element()
     }
 
     /// Brings the areas, panes and keyboard in line with the saved workspace.
@@ -516,8 +572,15 @@ impl Workspace {
     }
 
     fn take_hold_of_edge(&mut self, event: &MouseDownEvent, sidebar_width: f32) {
-        self.sidebar_drag = Some(SidebarDrag {
+        self.sidebar_drag = Some(EdgeDrag {
             start_width: sidebar_width,
+            start_x: f32::from(event.position.x),
+        });
+    }
+
+    fn take_hold_of_panel_edge(&mut self, event: &MouseDownEvent, panel_width: f32) {
+        self.files_panel_drag = Some(EdgeDrag {
+            start_width: panel_width,
             start_x: f32::from(event.position.x),
         });
     }
@@ -532,7 +595,20 @@ impl Render for Workspace {
         let window_width = f32::from(window.viewport_size().width);
         let range = sidebar_width_range(window_width);
         let sidebar_width = self.sidebar_width.clamp(*range.start(), *range.end());
-        let detail_width = window_width - sidebar_width - HAIRLINE_THICKNESS;
+        let area_width = window_width - sidebar_width - HAIRLINE_THICKNESS;
+        let panel_range = panel_width_range(area_width);
+        let panel_width = self
+            .files_panel_width
+            .clamp(*panel_range.start(), *panel_range.end());
+        let shows_panel = saved_workspace(cx).is_some_and(|it| it.shows_files_panel)
+            && worktree_in_view(cx).is_some();
+        let detail_width = if shows_panel {
+            area_width - panel_width - HAIRLINE_THICKNESS
+        } else {
+            area_width
+        };
+        self.files_panel
+            .update(cx, |panel, _| panel.set_width(panel_width));
         for area in self.tab_areas.values() {
             area.update(cx, |area, _| area.set_width(detail_width));
         }
@@ -600,9 +676,40 @@ impl Render for Workspace {
             .when(is_board_shown, |detail| detail.child(self.board.clone()))
             .when(!is_board_shown, |detail| {
                 detail
-                    .child(self.header(detail_width, window, cx))
+                    .child(self.header(detail_width, shows_panel, window, cx))
                     .child(div().flex_1().min_h_0().children(body))
             });
+
+        let panel_edge_x = sidebar_width + HAIRLINE_THICKNESS + detail_width;
+        let panel = shows_panel.then(|| {
+            let edge = div()
+                .flex_none()
+                .w(px(HAIRLINE_THICKNESS))
+                .h_full()
+                .bg(theme.interface_color(InterfaceColorKey::Border, InterfaceSection::FilesPanel));
+            let grab = div()
+                .id("files-panel-edge")
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(px(
+                    panel_edge_x + (HAIRLINE_THICKNESS - RESIZE_GRAB_WIDTH) / 2.0
+                ))
+                .w(px(RESIZE_GRAB_WIDTH))
+                .cursor(CursorStyle::ResizeLeftRight)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |workspace, event: &MouseDownEvent, _, _| {
+                        workspace.take_hold_of_panel_edge(event, panel_width);
+                    }),
+                )
+                .on_drag(FilesPanelResize, |_, _, _, cx| cx.new(|_| EmptyDragPreview));
+            (edge, self.files_panel.clone(), grab)
+        });
+        let (panel_edge, panel, panel_grab) = match panel {
+            Some((edge, panel, grab)) => (Some(edge), Some(panel), Some(grab)),
+            None => (None, None, None),
+        };
 
         div()
             .relative()
@@ -622,14 +729,34 @@ impl Render for Workspace {
                     };
                     let translation = f32::from(event.event.position.x) - drag.start_x;
                     workspace.sidebar_width =
-                        dragged_sidebar_width(drag.start_width, translation, range.clone());
+                        dragged_width(drag.start_width, translation, range.clone());
                     cx.notify();
                 },
             ))
+            .on_drag_move(cx.listener(
+                move |workspace, event: &DragMoveEvent<FilesPanelResize>, _, cx| {
+                    let Some(drag) = &workspace.files_panel_drag else {
+                        return;
+                    };
+                    let translation = f32::from(event.event.position.x) - drag.start_x;
+                    workspace.files_panel_width =
+                        dragged_width(drag.start_width, -translation, panel_range.clone());
+                    cx.notify();
+                },
+            ))
+            .on_drop(cx.listener(|workspace, _: &FilesPanelResize, _, _| {
+                workspace.files_panel_drag = None;
+                let saving = widths_file().map(|file| {
+                    save_width(&file, PanelEdge::FilesPanel, workspace.files_panel_width)
+                });
+                if let Some(Err(error)) = saving {
+                    log_error("saving the Files panel width", &error);
+                }
+            }))
             .on_drop(cx.listener(|workspace, _: &SidebarResize, _, _| {
                 workspace.sidebar_drag = None;
-                let saving =
-                    widths_file().map(|file| save_sidebar_width(&file, workspace.sidebar_width));
+                let saving = widths_file()
+                    .map(|file| save_width(&file, PanelEdge::Sidebar, workspace.sidebar_width));
                 if let Some(Err(error)) = saving {
                     log_error("saving the sidebar width", &error);
                 }
@@ -637,14 +764,17 @@ impl Render for Workspace {
             .child(self.sidebar.clone())
             .child(edge)
             .child(detail)
+            .children(panel_edge)
+            .children(panel)
             .child(grab)
+            .children(panel_grab)
             .children(sheet)
     }
 }
 
 /// The worktree whose tabs the detail draws: none under the board or a stage,
-/// as `detail_body` decides.
-fn worktree_in_view(cx: &App) -> Option<&WorktreeId> {
+/// as `detail_body` decides. The Files panel lists it.
+pub(crate) fn worktree_in_view(cx: &App) -> Option<&WorktreeId> {
     let creation_staged = shown_creation(cx).is_some_and(|folder| stage_of(folder, cx).is_some());
     if agents::is_board_shown(cx) || creation_staged {
         return None;

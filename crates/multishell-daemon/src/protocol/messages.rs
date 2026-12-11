@@ -7,7 +7,10 @@ use uuid::Uuid;
 use crate::agent_detection::HostAgents;
 use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport, bounded_report, wire_uuid};
-use crate::git::{FolderKind, ListedWorktree, NewWorktreeBranches, WorktreeStatus};
+use crate::git::{
+    FileListing, FileListingOrder, FolderEntry, FolderKind, ListedWorktree, NewWorktreeBranches,
+    TextSearchFailure, TextSearchQuery, TextSearchResults, WorktreeStatus,
+};
 use crate::git_watch::{GitStateEvent, GitWatchOrder};
 use crate::worktrees::{
     BranchOutcome, BranchRemoval, FilePlacing, FilesNotPlaced, HookFailure, HookRun, RemovalFacts,
@@ -308,6 +311,27 @@ pub(crate) enum RequestBody {
         operation: Uuid,
         run: RenameRun,
     },
+    /// What the Files panel lists of a worktree.
+    ListFiles {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        order: FileListingOrder,
+    },
+    /// One level of a folder git ignores whole, `folder` relative to `worktree`.
+    ReadFolder {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        folder: String,
+    },
+    /// `operation` names the search for a `StopOperation`, which a newer
+    /// query sends.
+    SearchText {
+        #[serde(with = "wire_uuid")]
+        operation: Uuid,
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        query: TextSearchQuery,
+    },
 }
 
 /// Pairs the app's answer with the helper's request it forwarded.
@@ -342,6 +366,9 @@ pub(crate) enum ReplyBody {
     FilesPlaced {
         skipped: Vec<String>,
     },
+    Files(Box<FileListing>),
+    FolderEntries(Vec<FolderEntry>),
+    TextFound(Result<TextSearchResults, TextSearchFailure>),
     Done,
 }
 
@@ -358,6 +385,8 @@ pub enum RequestFailure {
     /// git refused, in its own words.
     #[error("{0}")]
     Git(String),
+    #[error("git is not on the PATH")]
+    NoGit,
     #[error(transparent)]
     Hook(HookFailure),
     #[error(transparent)]

@@ -4,7 +4,8 @@
 use gpui::{Div, Role, SharedString, Stateful, div, prelude::*, px};
 use multishell_daemon::SessionState;
 
-use super::project_row::{chevron, chevron_turn, collapsed_state, collapsed_state_dot};
+use super::project_row::{collapsed_state, collapsed_state_dot};
+use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_GLYPH_GAP, SIDEBAR_ROW_SIDE_INSET,
 };
@@ -48,7 +49,11 @@ pub(super) fn hidden_section_row(
                 .flex()
                 .justify_center()
                 .w(px(metrics.pane_glyph_size()))
-                .child(chevron(chevron_turn(is_expanded), metrics.small(), text)),
+                .child(disclosure_chevron(
+                    chevron_turn(is_expanded),
+                    metrics.small(),
+                    text,
+                )),
         )
         .child(
             div()

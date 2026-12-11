@@ -11,6 +11,7 @@ use tokio::sync::mpsc;
 use crate::agent_requests;
 use crate::client::{Client, ClientError};
 use crate::daemon::{Daemon, DaemonSetup};
+use crate::file_requests;
 use crate::git_watch::GitWatchHandle;
 use crate::protocol::{
     Frame, FrameError, HandshakeError, Hello, ReplyBody, ReplyMessage, RequestBody, RequestFailure,
@@ -260,7 +261,10 @@ async fn answer(
         | RequestBody::RunHook { .. }
         | RequestBody::PlaceFiles { .. }
         | RequestBody::FindAgents
-        | RequestBody::AutoRename { .. }) => {
+        | RequestBody::AutoRename { .. }
+        | RequestBody::ListFiles { .. }
+        | RequestBody::ReadFolder { .. }
+        | RequestBody::SearchText { .. }) => {
             reply_later(request.id, &later, &daemon.operations, outgoing);
             return;
         }
@@ -279,7 +283,8 @@ fn reply_later(
     outgoing: &mpsc::Sender<Frame>,
 ) {
     let answering = worktree_requests::answer_later(body, operations)
-        .or_else(|| agent_requests::answer_later(body, operations));
+        .or_else(|| agent_requests::answer_later(body, operations))
+        .or_else(|| file_requests::answer_later(body, operations));
     let outgoing = outgoing.clone();
     tokio::spawn(async move {
         let result = match answering {

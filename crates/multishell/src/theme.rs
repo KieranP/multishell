@@ -12,7 +12,7 @@ use gpui::Hsla;
 use serde_json::{Map, Value};
 
 pub(crate) use builtins::{base as base_theme, default_theme, known_theme, theme_or_default};
-pub(crate) use keys::{InterfaceColorKey, InterfaceSection, TerminalColorKey};
+pub(crate) use keys::{FileColorKey, InterfaceColorKey, InterfaceSection, TerminalColorKey};
 pub(crate) use rgb::Rgb;
 
 /// A key no theme sets: one its section does not list. The base themes set
@@ -58,6 +58,7 @@ pub(crate) struct Theme {
     /// A project's icon tint, by the palette slot its settings name.
     project_icon_colors: BTreeMap<usize, String>,
     interface_colors: BTreeMap<InterfaceSection, BTreeMap<InterfaceColorKey, String>>,
+    file_colors: BTreeMap<FileColorKey, String>,
     own_state_dot_scale: Option<f32>,
     own_inactive_pane_opacity: Option<f32>,
     /// By agent id; `""` draws that agent's mark in the text colour.
@@ -134,6 +135,7 @@ impl TryFrom<Value> for Theme {
                 section(interface, "project_icons"),
             ),
             interface_colors,
+            file_colors: colors(FileColorKey::ALL, |key| key.name(), section(&file, "file")),
             own_state_dot_scale: interface
                 .and_then(|interface| interface.get("state_dot_scale")?.as_f64())
                 .map(|scale| scale as f32),
@@ -230,6 +232,14 @@ impl Theme {
         section: InterfaceSection,
     ) -> Hsla {
         self.interface_rgb(key, section).into()
+    }
+
+    pub(crate) fn file_color(&self, key: FileColorKey) -> Hsla {
+        resolved(
+            self.file_colors.get(&key),
+            self.base().file_colors.get(&key),
+        )
+        .into()
     }
 
     /// What every state dot's design size is multiplied by.

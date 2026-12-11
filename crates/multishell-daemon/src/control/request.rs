@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::session_report::{SessionStateReport, bounded_report};
 use super::wire_uuid;
+use crate::git::TextSearchQuery;
 use multishell_core::shared::json::socket_line;
 use multishell_core::shared::layout::{SplitAxis, TabPlacement};
 
@@ -153,6 +154,24 @@ pub enum ControlRequest {
     HideView {
         #[serde(rename = "_0")]
         view: ControlView,
+    },
+    /// The Files panel's rows as drawn, on its Files or Changes page.
+    ListFiles {},
+    FilterFiles {
+        text: String,
+    },
+    SetFilesFolderExpanded {
+        path: String,
+        expanded: bool,
+    },
+    /// Answered once git has, with what the Search page then shows.
+    SearchFiles {
+        #[serde(rename = "_0")]
+        query: TextSearchQuery,
+    },
+    /// A menu item by its titles, `["View", "Files Pane"]`, as a click would.
+    PerformMenuItem {
+        path: Vec<String>,
     },
 }
 
@@ -559,6 +578,51 @@ mod tests {
         for (request, line) in lines {
             assert_eq!(request.encoded_line().unwrap(), format!("{line}\n"));
             assert_eq!(ControlRequest::parse(&line), Some(request));
+        }
+    }
+
+    #[test]
+    fn each_files_panel_request_is_written_as_the_swift_helper_wrote_it() {
+        let lines = [
+            (
+                ControlRequest::ListFiles {},
+                r#"{"request":{"listFiles":{}},"v":1}"#,
+            ),
+            (
+                ControlRequest::FilterFiles {
+                    text: "view".to_owned(),
+                },
+                r#"{"request":{"filterFiles":{"text":"view"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SetFilesFolderExpanded {
+                    path: "src".to_owned(),
+                    expanded: true,
+                },
+                r#"{"request":{"setFilesFolderExpanded":{"expanded":true,"path":"src"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SearchFiles {
+                    query: TextSearchQuery {
+                        text: "widget".to_owned(),
+                        matches_case: true,
+                        matches_whole_word: false,
+                        is_regular_expression: false,
+                        paths: "src/".to_owned(),
+                    },
+                },
+                r#"{"request":{"searchFiles":{"_0":{"isRegularExpression":false,"matchesCase":true,"matchesWholeWord":false,"paths":"src/","text":"widget"}}},"v":1}"#,
+            ),
+            (
+                ControlRequest::PerformMenuItem {
+                    path: vec!["View".to_owned(), "Files Pane".to_owned()],
+                },
+                r#"{"request":{"performMenuItem":{"path":["View","Files Pane"]}},"v":1}"#,
+            ),
+        ];
+        for (request, line) in lines {
+            assert_eq!(request.encoded_line().unwrap(), format!("{line}\n"));
+            assert_eq!(ControlRequest::parse(line), Some(request));
         }
     }
 

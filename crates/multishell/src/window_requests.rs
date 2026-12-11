@@ -35,6 +35,7 @@ use crate::worktrees::{
 };
 
 mod board_requests;
+mod files_requests;
 mod pane_requests;
 
 /// What `info` names the one window by, as the Swift app named its main window.
@@ -117,6 +118,15 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         }
         ControlRequest::ShowView { view } => board_requests::show_view(view, true, cx),
         ControlRequest::HideView { view } => board_requests::show_view(view, false, cx),
+        ControlRequest::ListFiles {} => files_requests::list_files(cx),
+        ControlRequest::FilterFiles { text } => files_requests::filter_files(&text, cx),
+        ControlRequest::SetFilesFolderExpanded { path, expanded } => {
+            files_requests::set_folder_expanded(&path, expanded, cx)
+        }
+        ControlRequest::SearchFiles { query } => {
+            return files_requests::search_files(query, ask, client, cx);
+        }
+        ControlRequest::PerformMenuItem { path } => files_requests::perform_menu_item(&path, cx),
     };
     client.answer_window_request(ask, reply);
 }
@@ -718,6 +728,11 @@ fn set_worktree_hidden(id: &str, is_hidden: bool, cx: &mut App) -> ControlReply 
 
 /// Only the theme so far; the other settings land with the settings window.
 fn write_global_setting(key: &str, value: &str, cx: &mut App) -> ControlReply {
+    match files_requests::panel_setting(key, value) {
+        Some(Ok(setting)) => return files_requests::write_panel_setting(setting, cx),
+        Some(Err(refusal)) => return ControlReply::refused(refusal),
+        None => {}
+    }
     let theme = match theme_setting(key, value) {
         Ok(theme) => theme,
         Err(refusal) => return ControlReply::refused(refusal),

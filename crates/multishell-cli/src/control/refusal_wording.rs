@@ -26,6 +26,21 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::CommitsOnNoBranch { id, count: None } => format!(
             "worktree {id}'s commits on no branch could not be counted; --force goes ahead anyway"
         ),
+        ControlRefusal::FilesPanelListsNoFiles {} => "the Files panel is shut, or open on a page \
+             with no files: `multishell ui menu \"View > Files Pane\"` opens it on its list"
+            .to_owned(),
+        ControlRefusal::GitNotFound {} => {
+            "git is not on the login shell's PATH, so nothing is read from it".to_owned()
+        }
+        ControlRefusal::NoFilesFolder { path } => format!(
+            "the Files panel lists no folder {path}; `multishell files list` names its rows"
+        ),
+        ControlRefusal::NoMenuItem { path } => {
+            format!("no menu item {path}; `multishell ui menu` lists them")
+        }
+        ControlRefusal::SearchCancelled {} => {
+            "the search was cleared, or its worktree gone, before git answered".to_owned()
+        }
         ControlRefusal::InvalidBranchName { name } => {
             format!("git would refuse the branch name {name}")
         }

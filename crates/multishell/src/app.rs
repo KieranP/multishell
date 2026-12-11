@@ -12,6 +12,7 @@ use multishell_daemon::StatePaths;
 use crate::agents;
 use crate::appearance::{Appearance, ui_font_family};
 use crate::components::text_field;
+use crate::files_panel::{self, PanelPage};
 use crate::git_state;
 use crate::hosts::Hosts;
 use crate::icons::Icons;
@@ -28,7 +29,17 @@ use crate::workspace::Workspace;
 use crate::workspace_state::{self, saved_workspace};
 use crate::worktrees;
 
-actions!(multishell, [Quit, ToggleAgentBoard, FilterProjects]);
+actions!(
+    multishell,
+    [
+        Quit,
+        ToggleAgentBoard,
+        FilterProjects,
+        ShowFilesPane,
+        ShowChangesPane,
+        ShowSearchPane
+    ]
+);
 
 const APP_NAME: &str = "Multishell";
 /// The window's app id on Linux, which names its desktop entry.
@@ -56,6 +67,11 @@ pub fn run() {
     application.run(|cx: &mut App| {
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.on_action(|_: &ToggleAgentBoard, cx| agents::toggle_board(cx));
+        cx.on_action(|_: &ShowFilesPane, cx| files_panel::toggle_pane(PanelPage::Files, cx));
+        cx.on_action(|_: &ShowChangesPane, cx| {
+            files_panel::toggle_pane(PanelPage::Changes, cx);
+        });
+        cx.on_action(|_: &ShowSearchPane, cx| files_panel::toggle_pane(PanelPage::Search, cx));
         notifications::init(cx);
         workspace_state::load(cx);
         notifications::withdraw_last_runs(cx);
@@ -77,18 +93,47 @@ pub fn run() {
         platform::follow_reduce_motion(cx);
         worktrees::refresh_every_project(cx);
         bind_keys(cx);
-        cx.set_menus([
-            Menu::new(APP_NAME).items([MenuItem::action(t!("menu-quit"), Quit)]),
-            Menu::new(t!("menu-view")).items([
-                MenuItem::action(t!("label-agents-dashboard"), ToggleAgentBoard),
-                MenuItem::action(t!("menu-filter-projects"), FilterProjects),
-            ]),
-        ]);
+        cx.set_menus(app_menus());
         open_workspace_window(cx, screenshot_path, is_unattended);
         if !is_unattended {
             cx.activate(true);
         }
     });
+}
+
+/// The menu bar, which `ui menu` reaches by its items' names too.
+fn app_menus() -> Vec<Menu> {
+    vec![
+        Menu::new(APP_NAME).items([MenuItem::action(t!("menu-quit"), Quit)]),
+        Menu::new(t!("menu-view")).items([
+            MenuItem::action(t!("label-agents-dashboard"), ToggleAgentBoard),
+            MenuItem::action(t!("menu-filter-projects"), FilterProjects),
+            MenuItem::separator(),
+            MenuItem::action(t!("menu-files-pane"), ShowFilesPane),
+            MenuItem::action(t!("menu-changes-pane"), ShowChangesPane),
+            MenuItem::action(t!("menu-search-pane"), ShowSearchPane),
+        ]),
+    ]
+}
+
+/// What the menu item at `path`, a menu's name then each item's, runs.
+pub(crate) fn menu_action(path: &[String]) -> Option<Box<dyn Action>> {
+    let (menu_name, item_names) = path.split_first()?;
+    let menu = app_menus()
+        .into_iter()
+        .find(|menu| menu.name.as_ref() == menu_name)?;
+    let mut items = menu.items;
+    let (last, submenus) = item_names.split_last()?;
+    for name in submenus {
+        items = items.into_iter().find_map(|item| match item {
+            MenuItem::Submenu(menu) if menu.name.as_ref() == name => Some(menu.items),
+            _ => None,
+        })?;
+    }
+    items.into_iter().find_map(|item| match item {
+        MenuItem::Action { name, action, .. } if name.as_ref() == last => Some(action),
+        _ => None,
+    })
 }
 
 /// The theme and UI font size the state file names, the defaults where it
@@ -113,6 +158,18 @@ fn app_shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
             Box::new(ToggleAgentBoard),
         ),
         (filter_projects_keys(os), Box::new(FilterProjects)),
+        (
+            window_keys(os, "cmd-shift-f", "ctrl-alt-f"),
+            Box::new(ShowFilesPane),
+        ),
+        (
+            window_keys(os, "cmd-shift-c", "ctrl-alt-c"),
+            Box::new(ShowChangesPane),
+        ),
+        (
+            window_keys(os, "cmd-shift-s", "ctrl-alt-s"),
+            Box::new(ShowSearchPane),
+        ),
     ]
 }
 
@@ -176,6 +233,11 @@ fn bind_keys(cx: &mut App) {
     }
     bind_keys_in(tabs::KEY_CONTEXT, tabs::shortcuts(os), cx);
     bind_keys_in(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
+    bind_keys_in(
+        files_panel::SEARCH_KEY_CONTEXT,
+        files_panel::search_shortcuts(),
+        cx,
+    );
     bind_keys_in(
         text_field::MULTI_LINE_KEY_CONTEXT,
         text_field::multi_line_shortcuts(),
@@ -283,6 +345,7 @@ mod tests {
                 .into_iter()
                 .chain(text_field::shortcuts())
                 .chain(text_field::multi_line_shortcuts())
+                .chain(files_panel::search_shortcuts())
                 .chain(app_shortcuts(os));
             for (keys, _) in shortcuts {
                 assert!(
@@ -291,6 +354,36 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn no_two_window_shortcuts_share_keys() {
+        for os in [OperatingSystem::Mac, OperatingSystem::Linux] {
+            let mut keys: Vec<&str> = tabs::shortcuts(os)
+                .into_iter()
+                .chain(app_shortcuts(os))
+                .map(|(keys, _)| keys)
+                .collect();
+            let count = keys.len();
+            keys.sort_unstable();
+            keys.dedup();
+            assert_eq!(keys.len(), count, "{os:?}");
+        }
+    }
+
+    #[test]
+    fn a_menu_item_is_found_by_its_menu_and_name_and_nothing_else_is() {
+        let path = |words: &[&str]| {
+            words
+                .iter()
+                .map(|word| (*word).to_owned())
+                .collect::<Vec<_>>()
+        };
+        let action = menu_action(&path(&["View", "Search Pane"])).unwrap();
+        assert!(action.partial_eq(&ShowSearchPane));
+        assert!(menu_action(&path(&["View", "Nothing"])).is_none());
+        assert!(menu_action(&path(&["View"])).is_none());
+        assert!(menu_action(&[]).is_none());
     }
 
     #[test]

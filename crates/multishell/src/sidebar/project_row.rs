@@ -3,12 +3,12 @@
 //! dimmed, as are those of one whose host is not connected, named after it.
 
 use gpui::{
-    AnyElement, App, ClickEvent, Hsla, IntoElement, Role, Svg, Transformation, Window, div,
-    percentage, prelude::*, px, svg,
+    AnyElement, App, ClickEvent, Hsla, IntoElement, Role, Window, div, prelude::*, px, svg,
 };
 use multishell_daemon::SessionState;
 
 use crate::components::corner_badge::CornerBadgeLayout;
+use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::state_dot::state_dot;
 use crate::components::tooltip::WithTooltip;
 use crate::hosts::HostState;
@@ -60,20 +60,6 @@ pub(crate) fn project_row_look(
         shows_missing_badge: is_missing,
         chevron_turn: chevron_turn(is_expanded),
     }
-}
-
-/// A quarter turn down while what it collapses shows.
-pub(super) fn chevron_turn(is_expanded: bool) -> f32 {
-    if is_expanded { 0.25 } else { 0.0 }
-}
-
-/// The chevron a collapsible row starts with, turned by `chevron_turn`.
-pub(super) fn chevron(turn: f32, size: f32, color: Hsla) -> Svg {
-    svg()
-        .path(Icon::ChevronRight.path())
-        .size(px(size))
-        .text_color(color)
-        .with_transformation(Transformation::rotate(percentage(turn)))
 }
 
 /// The most urgent state of the rows collapsed away, named in its tooltip.
@@ -197,7 +183,7 @@ pub(crate) fn toggle_area(
     metrics: Metrics,
 ) -> gpui::Stateful<gpui::Div> {
     let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
-    let chevron = chevron(
+    let chevron = disclosure_chevron(
         look.chevron_turn,
         metrics.glyph(),
         color(InterfaceColorKey::TextTertiary),

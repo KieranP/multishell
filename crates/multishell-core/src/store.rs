@@ -16,9 +16,10 @@ pub use save_order::{SaveOrder, Ticket};
 pub use state_file::{LoadError, ReadFailure, SaveError, StateFile};
 
 use crate::model::project::{Project, ProjectId};
-use crate::model::settings::WorktreeSortOrder;
+use crate::model::settings::{ChangeScope, WorktreeSortOrder};
 use crate::model::workspace::Workspace;
 use crate::model::worktree::WorktreeId;
+use crate::shared::files_panel::FilesPanelMode;
 use crate::shared::layout::ProjectPlacement;
 
 #[derive(Debug)]
@@ -183,6 +184,23 @@ impl WorkspaceStore {
     /// The Agents Dashboard's one filter, kept for the next launch.
     pub fn set_shows_all_terminals(&mut self, shows: bool) {
         self.workspace.shows_all_terminals = shows;
+    }
+
+    pub fn set_shows_files_panel(&mut self, shows: bool) {
+        self.workspace.shows_files_panel = shows;
+    }
+
+    pub fn set_files_panel_mode(&mut self, mode: FilesPanelMode) {
+        self.workspace.files_panel_mode = mode;
+    }
+
+    pub fn set_change_scope(&mut self, scope: ChangeScope) {
+        self.workspace.change_scope = scope;
+    }
+
+    /// Show Hidden Files: what git ignores listed greyed in the Files panel.
+    pub fn set_shows_ignored_files(&mut self, shows: bool) {
+        self.workspace.shows_ignored_files = shows;
     }
 }
 

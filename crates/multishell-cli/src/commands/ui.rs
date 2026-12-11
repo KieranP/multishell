@@ -9,7 +9,7 @@ use crate::control::ask;
 use crate::usage_error::{Outcome, UsageError};
 
 /// The Swift helper's other `ui` subcommands.
-const LATER_SUBCOMMANDS: [&str; 4] = ["dismiss", "filter", "menu", "switcher"];
+const LATER_SUBCOMMANDS: [&str; 3] = ["dismiss", "filter", "switcher"];
 /// The Swift helper's other views, which land with the windows they open.
 const LATER_VIEWS: [&str; 2] = ["project-settings", "settings"];
 /// What only `ui show` opens beside the views, a worktree's services' pages.
@@ -39,6 +39,10 @@ pub(super) fn run_ui(arguments: &[String], environment: &Environment) -> Outcome
         ("show" | "hide", _) => {
             return Err(UsageError::new(format!("ui {subcommand} takes one VIEW"), UI).into());
         }
+        ("menu", []) => return Err(not_in_this_build(&format!("{UI} menu")).into()),
+        ("menu", titles) => ControlRequest::PerformMenuItem {
+            path: menu_path(titles),
+        },
         (later, _) if LATER_SUBCOMMANDS.contains(&later) => {
             return Err(not_in_this_build(&format!("{UI} {later}")).into());
         }
@@ -46,6 +50,14 @@ pub(super) fn run_ui(arguments: &[String], environment: &Environment) -> Outcome
     };
     no_options(&option_words, UI)?;
     ask(&request, environment)
+}
+
+/// One word as `View > Files Pane`, or each title a word of its own.
+fn menu_path(titles: &[String]) -> Vec<String> {
+    match titles {
+        [path] => path.split(" > ").map(str::to_owned).collect(),
+        titles => titles.to_vec(),
+    }
 }
 
 /// `also` are the words the command takes beside a view, listed after them.
@@ -102,6 +114,16 @@ mod tests {
             refusal("hide ci"),
             "no view ci; the views are board, all-terminals, project-settings, settings"
         );
+    }
+
+    #[test]
+    fn a_menu_path_is_one_word_split_at_its_arrows_or_a_word_a_title() {
+        let path = |words: &[&str]| {
+            menu_path(&words.iter().map(|it| (*it).to_owned()).collect::<Vec<_>>())
+        };
+
+        assert_eq!(path(&["View > Files Pane"]), ["View", "Files Pane"]);
+        assert_eq!(path(&["View", "Files Pane"]), ["View", "Files Pane"]);
     }
 
     #[test]

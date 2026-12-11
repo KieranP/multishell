@@ -3,8 +3,13 @@
 pub(crate) mod block_button;
 pub(crate) mod context_menu;
 pub(crate) mod corner_badge;
+pub(crate) mod disclosure_chevron;
 pub(crate) mod empty_drag_preview;
+pub(crate) mod field_well;
+pub(crate) mod glyph_button;
+pub(crate) mod glyph_tabs;
 pub(crate) mod knob_toggle;
+pub(crate) mod panel_footer;
 pub(crate) mod pop_up_button;
 pub(crate) mod segmented_control;
 pub(crate) mod sheet;

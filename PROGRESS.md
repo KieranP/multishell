@@ -604,3 +604,30 @@ What each commit on the rust branch added, changed and fixed, oldest first. Fixe
 - A daemon start hung on Linux probing an old build's daemon with a full backlog
 - The removal prompt counted a new folder of untracked files as one change
 - A share below the minimum rounded its points where Swift truncated them
+
+## f3901fd1 Grow the task field to eight lines, and fix stale panes, glyphs and sheets
+
+### Added
+
+- Text fields' multi-line mode, 3 to 8 lines then scrolling, with Option+Return for a line break
+- An icon slot in pop-ups and menus, and each project's icon in the New Worktree picker
+- Screen-reader labels on the new remote project button and the Agents Dashboard row
+
+### Changed
+
+- One-line fields clip to their box and scroll to keep the caret in view
+- Sheets follow the system's light or dark, through `sheet_theme`
+- `worktree_tabs` groups tabs in one pass: 11.2 to 1.0 ms at 100 worktrees of 5 tabs
+- A row measures its badges at most five times a frame, not six
+- `requested_agent`, the chevron and state dot, the sidebar's field colours and the row width are each one shared helper
+- A pasted CRLF becomes one space in a one-line field
+
+### Fixed
+
+- A project dropped over its worktree rows did not move
+- Pane bounds were read from another worktree's panes after a switch
+- A report's `startedAt` drifted by the age of the summary it read
+- A worktree recreated in the same folder showed the old git counts
+- A glyph after a combining mark drew a cell off
+- Ghostty's `font-feature` lines were ignored, and a comma list was refused whole
+- The New Worktree sheet's agent toggle drew a grey pill with no knob

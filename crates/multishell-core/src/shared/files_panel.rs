@@ -38,6 +38,25 @@ impl FilesPanelMode {
         matches!(self, Self::Files | Self::Changes)
     }
 
+    /// The word `config global set filesPanelMode` takes, as the Swift
+    /// helper spelled it.
+    pub fn command_name(self) -> &'static str {
+        match self {
+            Self::Changes => "git",
+            Self::CiRuns => "ci",
+            Self::Files => "files",
+            Self::PullRequest => "pull-request",
+            Self::Review => "review",
+            Self::Search => "search",
+        }
+    }
+
+    pub fn from_command_name(word: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|mode| mode.command_name() == word)
+    }
+
     /// The services' page this mode shows, `None` for one listing files or
     /// comments.
     pub fn service_page(self) -> Option<ServicePage> {
@@ -73,6 +92,24 @@ impl ServicePage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_mode_is_named_on_the_command_line_as_the_swift_helper_named_it() {
+        let names: Vec<&str> = FilesPanelMode::ALL
+            .map(FilesPanelMode::command_name)
+            .to_vec();
+        assert_eq!(
+            names,
+            ["git", "ci", "files", "pull-request", "review", "search"]
+        );
+        for mode in FilesPanelMode::ALL {
+            assert_eq!(
+                FilesPanelMode::from_command_name(mode.command_name()),
+                Some(mode)
+            );
+        }
+        assert_eq!(FilesPanelMode::from_command_name("all"), None);
+    }
 
     #[test]
     fn each_mode_is_saved_as_the_word_earlier_builds_wrote() {

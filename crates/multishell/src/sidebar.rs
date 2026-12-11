@@ -33,16 +33,18 @@ use crate::appearance::Appearance;
 use crate::components::context_menu::{
     ContextMenuColors, ContextMenuItem, MenuPlacement, context_menu, dismissing,
 };
+use crate::components::field_well::{FieldWell, FieldWellColors, field_well};
+use crate::components::glyph_button::{GlyphButtonColors, glyph_button};
+use crate::components::panel_footer::panel_footer;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::components::tooltip::WithTooltip;
 use crate::git_state::{self, merged_summary, row_badge_fit, shows_merged_badge, status_summary};
 use crate::hosts::{HostState, Hosts};
 use crate::icons::Icon;
 use crate::metrics::{
-    GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, HEADER_GLYPH_BUTTON_GAP,
-    HEADER_GLYPH_BUTTON_SIDE, HEADER_GLYPH_SIDE, HEADER_HEIGHT, Metrics, PANEL_FOOTER_HEIGHT,
-    PANEL_SIDE_INSET, SECTION_HEADER_HEIGHT, SIDEBAR_LIST_SIDE_INSET, SIDEBAR_LIST_TOP_GAP,
-    SIDEBAR_ROW_BUTTON_WIDTH, SIDEBAR_ROW_SIDE_INSET, SIDEBAR_ROW_SPACING,
+    GLYPH_BUTTON_CORNER_RADIUS, HEADER_GLYPH_BUTTON_GAP, HEADER_HEIGHT, Metrics, PANEL_SIDE_INSET,
+    SECTION_HEADER_HEIGHT, SIDEBAR_LIST_SIDE_INSET, SIDEBAR_LIST_TOP_GAP, SIDEBAR_ROW_BUTTON_WIDTH,
+    SIDEBAR_ROW_SIDE_INSET, SIDEBAR_ROW_SPACING,
 };
 use crate::projects;
 use crate::spoken::{self, SpokenProject, SpokenWorktree};
@@ -73,10 +75,7 @@ use worktree_row::{
 pub(crate) use project_row::{
     DIMMED_PROJECT_ICON_OPACITY, icon_tint_slot, project_glyph, project_icon,
 };
-pub(crate) use sidebar_width::{
-    INITIAL_SIDEBAR_WIDTH, dragged_sidebar_width, save_sidebar_width, saved_sidebar_width,
-    sidebar_width_range, widths_file,
-};
+pub(crate) use sidebar_width::{INITIAL_SIDEBAR_WIDTH, sidebar_width_range};
 #[cfg(test)]
 pub(crate) use worktree_row::NAME_FIELD_SELECTOR;
 pub(crate) use worktree_row::{
@@ -94,9 +93,6 @@ const SORT_GLYPH_OPACITY: f32 = 0.7;
 const SORT_GLYPH_SCALE: f32 = 1.4;
 const INSERTION_LINE_THICKNESS: f32 = 2.0;
 const INSERTION_LINE_SIDE_INSET: f32 = 4.0;
-/// Swift's field well under a panel's field: the body size times this, rounded.
-const FIELD_WELL_HEIGHT_SCALE: f32 = 1.85;
-const FIELD_WELL_CORNER_RADIUS: f32 = 6.0;
 
 pub(crate) struct Sidebar {
     width: f32,
@@ -480,28 +476,20 @@ impl Sidebar {
         let keys = format!(" ({})", shortcut_label(filter_projects_keys(os), os));
         let filter_projects_help = t!("sidebar-filter-projects", keys = keys);
         let button = |id: &'static str, icon: Icon, is_lit: bool| {
-            let resting = if is_lit {
+            let glyph = if is_lit {
                 color(InterfaceColorKey::Text)
             } else {
                 color(InterfaceColorKey::TextSecondary)
             };
-            div()
-                .id(id)
-                .group(id)
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(px(HEADER_GLYPH_BUTTON_SIDE))
-                .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
-                .hover(|button| button.bg(color(InterfaceColorKey::Fill)))
-                .child(
-                    svg()
-                        .path(icon.path())
-                        .size(px(HEADER_GLYPH_SIDE))
-                        .text_color(resting)
-                        .group_hover(id, |glyph| glyph.text_color(color(InterfaceColorKey::Text))),
-                )
+            glyph_button(
+                id,
+                icon,
+                GlyphButtonColors {
+                    glyph,
+                    hovered_glyph: color(InterfaceColorKey::Text),
+                    hover_fill: color(InterfaceColorKey::Fill),
+                },
+            )
         };
         div()
             .flex_none()
@@ -831,40 +819,25 @@ impl Sidebar {
     fn filter_well(&self, theme: &Theme, metrics: Metrics) -> Option<impl IntoElement + use<>> {
         let filter = self.filter_field.as_ref()?;
         let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
-        let clear = self.listing.is_filtering().then(|| {
-            let field = filter.field.clone();
-            div()
-                .id("clear-filter")
-                .flex_none()
-                .role(Role::Button)
-                .aria_label(t!("sidebar-clear-filter"))
-                .with_tooltip(t!("sidebar-clear-filter"))
-                .child(
-                    svg()
-                        .path(Icon::Close.path())
-                        .size(px(metrics.glyph()))
-                        .text_color(color(InterfaceColorKey::TextTertiary)),
-                )
-                .on_click(move |_, window, cx| {
-                    field.update(cx, |field, cx| field.clear(cx));
-                    window.focus(&field.focus_handle(cx), cx);
-                })
-        });
+        let well = FieldWell {
+            field: filter.field.clone(),
+            leading_glyph: None,
+            clear_label: self
+                .listing
+                .is_filtering()
+                .then(|| t!("sidebar-clear-filter").into()),
+            accessories: Vec::new(),
+            text_size: metrics.secondary(),
+        };
+        let colors = FieldWellColors {
+            fill: color(InterfaceColorKey::Fill),
+            glyph: color(InterfaceColorKey::TextTertiary),
+        };
         Some(
-            div().flex_none().px(px(SIDEBAR_LIST_SIDE_INSET)).child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(6.0))
-                    .h(px((metrics.body_size() * FIELD_WELL_HEIGHT_SCALE).round()))
-                    .px(px(SIDEBAR_ROW_SIDE_INSET))
-                    .rounded(px(FIELD_WELL_CORNER_RADIUS))
-                    .bg(color(InterfaceColorKey::Fill))
-                    .text_size(px(metrics.secondary()))
-                    .child(div().flex_1().min_w_0().child(filter.field.clone()))
-                    .children(clear),
-            ),
+            div()
+                .flex_none()
+                .px(px(SIDEBAR_LIST_SIDE_INSET))
+                .child(field_well("clear-filter", well, colors, metrics)),
         )
     }
 
@@ -1230,17 +1203,12 @@ impl Render for Sidebar {
             worktrees = worktrees,
             terminals = terminals
         );
-        let footer = div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .h(px(PANEL_FOOTER_HEIGHT))
-            .px(px(PANEL_SIDE_INSET))
-            .border_t(px(HAIRLINE_THICKNESS))
-            .border_color(color(InterfaceColorKey::Border))
-            .text_size(px(metrics.caption()))
-            .text_color(color(InterfaceColorKey::TextTertiary))
-            .child(SharedString::from(counts));
+        let footer = panel_footer(
+            color(InterfaceColorKey::Border),
+            color(InterfaceColorKey::TextTertiary),
+            metrics,
+        )
+        .child(SharedString::from(counts));
         let menu = self.menu(theme, metrics, cx);
         div()
             .flex()

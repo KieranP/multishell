@@ -152,6 +152,37 @@ impl CapturedProgram {
     }
 }
 
+/// A program whose standard output the caller reads as it comes, so it can
+/// stop the group once it has read enough; its standard error is kept.
+pub(crate) struct StreamedProgram {
+    pub(crate) standard_output: Option<tokio::process::ChildStdout>,
+    standard_error: PipeReader,
+}
+
+impl StreamedProgram {
+    pub(crate) fn start(
+        launch: &Launch<'_, impl AsRef<OsStr>>,
+    ) -> io::Result<(StreamedProgram, Child)> {
+        let mut child = spawn_detached(launch, Stdio::null(), Stdio::piped(), Stdio::piped())?;
+        let program = StreamedProgram {
+            standard_output: child.handle.stdout().take(),
+            standard_error: PipeReader::start(child.handle.stderr().take(), usize::MAX),
+        };
+        Ok((program, child))
+    }
+
+    /// What it wrote to its standard error, once it has exited.
+    pub(crate) async fn standard_error(mut self) -> Vec<u8> {
+        self.standard_error.collected().await
+    }
+}
+
+impl Drop for StreamedProgram {
+    fn drop(&mut self) {
+        self.standard_error.reading.abort();
+    }
+}
+
 /// A program talked to over its standard input and output, as ssh is; what it
 /// says on its standard error is kept for when it fails.
 pub(crate) struct PipedProgram {

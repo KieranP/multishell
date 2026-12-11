@@ -598,3 +598,35 @@ fn clicking_the_selected_row_with_the_filter_open_gives_the_keyboard_back_to_its
         .unwrap();
     assert!(has_keyboard);
 }
+
+#[test]
+fn a_helper_search_answers_for_the_worktree_it_asked_after_another_comes_into_view() {
+    let (_folder, mut store) = store_with_one_project();
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    let (mut cx, window) = window_over(store);
+    cx.run_until_parked();
+    let query = multishell_daemon::TextSearchQuery {
+        text: "widget".to_owned(),
+        ..Default::default()
+    };
+
+    let (asked, mut waiting) = window
+        .update(&mut cx, |workspace, _, cx| {
+            workspace
+                .files_panel
+                .update(cx, |panel, cx| panel.search_now(query, cx))
+        })
+        .unwrap()
+        .unwrap();
+    cx.update(|cx| change(cx, |store| store.select_worktree(Some(Path::new(FEATURE)))));
+    cx.run_until_parked();
+
+    let in_view = window
+        .update(&mut cx, |workspace, _, cx| {
+            workspace.files_panel.read(cx).worktree().cloned()
+        })
+        .unwrap();
+    assert_eq!(in_view, Some(PathBuf::from(FEATURE)));
+    assert_eq!(asked, PathBuf::from(REPOSITORY));
+    assert!(waiting.try_recv().is_ok());
+}

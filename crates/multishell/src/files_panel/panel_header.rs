@@ -1,0 +1,93 @@
+//! The panel's band in the title bar's row: a glyph per page, and the toggle
+//! that shuts it, which the worktree's header carries while it is shut.
+
+use gpui::{Div, Role, Stateful, div, prelude::*, px};
+
+use super::pane_toggle::PanelPage;
+use crate::components::glyph_button::{GlyphButtonColors, glyph_button};
+use crate::components::glyph_tabs::{GlyphTab, GlyphTabColors, glyph_tabs};
+use crate::components::tooltip::WithTooltip;
+use crate::icons::Icon;
+use crate::metrics::{HAIRLINE_THICKNESS, HEADER_HEIGHT, PANEL_SIDE_INSET};
+use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
+use crate::words::t;
+
+/// Swift's tabs sat this far in from the panel's leading edge.
+const TABS_LEADING_INSET: f32 = 8.0;
+
+pub(super) fn panel_header(page: PanelPage, theme: &Theme) -> Div {
+    let color = |key| theme.interface_color(key, InterfaceSection::Header);
+    let tab = |icon, label: String, tab_page: PanelPage| GlyphTab {
+        icon,
+        label: label.into(),
+        is_chosen: page == tab_page,
+        on_click: Box::new(move |_, _, cx| super::set_page(tab_page, cx)),
+    };
+    let tabs = vec![
+        tab(Icon::FileTree, t!("files-panel-files"), PanelPage::Files),
+        tab(
+            Icon::MagnifyingGlass,
+            t!("files-panel-search"),
+            PanelPage::Search,
+        ),
+        tab(
+            Icon::ChangedDocument,
+            t!("files-panel-changes"),
+            PanelPage::Changes,
+        ),
+    ];
+    let colors = GlyphTabColors {
+        glyph: color(InterfaceColorKey::TextTertiary),
+        chosen_glyph: color(InterfaceColorKey::Text),
+        underline: color(InterfaceColorKey::TextSecondary),
+        hover_fill: color(InterfaceColorKey::Fill),
+    };
+    div()
+        .flex_none()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .h(px(HEADER_HEIGHT))
+        .pl(px(TABS_LEADING_INSET))
+        .pr(px(PANEL_SIDE_INSET))
+        .bg(color(InterfaceColorKey::Background))
+        .border_b(px(HAIRLINE_THICKNESS))
+        .border_color(color(InterfaceColorKey::Border))
+        .child(
+            glyph_tabs("files-panel-page", tabs, colors)
+                .id("files-panel-pages")
+                .role(Role::TabList)
+                .aria_label(t!("files-panel-which")),
+        )
+        .child(files_panel_toggle(true, theme))
+}
+
+/// Lit in the header's accent while the panel shows.
+pub(crate) fn files_panel_toggle(is_open: bool, theme: &Theme) -> Stateful<Div> {
+    let color = |key| theme.interface_color(key, InterfaceSection::Header);
+    let resting = if is_open {
+        color(InterfaceColorKey::Accent)
+    } else {
+        color(InterfaceColorKey::TextSecondary)
+    };
+    let hovered_glyph = if is_open {
+        resting
+    } else {
+        color(InterfaceColorKey::Text)
+    };
+    glyph_button(
+        "files-panel-toggle",
+        Icon::SidebarRight,
+        GlyphButtonColors {
+            glyph: resting,
+            hovered_glyph,
+            hover_fill: color(InterfaceColorKey::Fill),
+        },
+    )
+    .role(Role::Button)
+    .aria_label(t!("files-panel-toggle"))
+    .aria_selected(is_open)
+    .with_tooltip(t!("files-panel-toggle-help"))
+    .on_click(|_, _, cx| super::toggle_panel(cx))
+}

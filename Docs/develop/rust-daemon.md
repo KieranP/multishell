@@ -118,6 +118,20 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
   `column.ui`, `log.showSignature` and `status.showUntrackedFiles` forced
   through `GIT_CONFIG_COUNT`, as merged-branch.md says.
 
+## The Files panel
+
+Version 8 added these, each run off the read loop.
+
+- **`ListFiles`** answers a worktree's paths, ignored entries, changes and
+  counts in one reply, so the tree and its footer come from one read. The order
+  carries the base (`HEAD` or a branch), the counting setting and whether to
+  list ignored entries; `NoGit` where the host has no git.
+- **`ReadFolder`** lists an ignored folder's entries from disk, a link counting
+  as a folder only where it leads to one inside the worktree.
+- **`SearchText`** runs `git grep` and answers the whole list once, or git's
+  refusal; a `StopOperation` with its id ends git and answers `Stopped`.
+  Docs/design/files/project-search.md says why each part went its way.
+
 ## Terminals across the wire
 
 The daemon keeps each session's libghostty-vt as the truth: it sees OSC 133

@@ -299,3 +299,56 @@ menu-new-agent-tab = New Agent Tab
 sidebar-name-prompt = Name
 board-show-all-terminals-info = Show terminals with no agent at the prompt
 action-reveal-in-file-manager = Show in File Manager
+menu-files-pane = Files Pane
+menu-changes-pane = Changes Pane
+menu-search-pane = Search Pane
+files-panel-title = Files
+files-panel-files = Files
+files-panel-search = Search
+files-panel-changes = Changes
+files-panel-which = What the panel shows
+files-panel-toggle = Files Panel
+files-panel-toggle-help = Show or hide the Files panel
+files-panel-filter = Filter files
+files-panel-clear-filter = Clear Filter
+files-panel-modified = Modified
+files-panel-branch = Branch
+files-panel-change-scope-help = Modified counts against the last commit; Branch, everything since the base branch, committed or not
+files-panel-changed-files = { $count ->
+    [one] { $count } changed file ·
+   *[other] { $count } changed files ·
+}
+files-panel-no-changed-files = No changed files
+files-panel-no-changes-since = No changes since { $base }
+files-panel-no-base-branch = No base branch to compare with
+files-panel-no-shared-history = No history shared with { $base }
+files-panel-changes-unreadable = Could not read the changes since { $base }
+files-panel-more-new-files = { $count ->
+    [one] { $count } more new file not listed.
+   *[other] { $count } more new files not listed.
+}
+files-panel-tracked-cap = Listing stops at { $count } tracked files.
+files-panel-left-out = · { $omissions }
+files-panel-git-not-found = Multishell runs git from your PATH and could not find it.
+search-page-summary = { $matches } in { $files }
+search-page-match-count = { $count ->
+    [one] { $count } match
+   *[other] { $count } matches
+}
+search-page-file-count = { $count ->
+    [one] { $count } file
+   *[other] { $count } files
+}
+search-page-capped = First { $summary }
+search-page-prompt = Search { $name }
+search-page-prompt-detail = Every file git tracks or would add. Files git ignores are left out.
+search-page-searching = Searching…
+search-page-no-matches = No matches
+search-page-git-failed-silently = git grep ended with status { $status } and said nothing.
+search-page-field = Search files
+search-page-clear = Clear Search
+search-page-match-case = Match Case
+search-page-whole-word = Whole Word
+search-page-regular-expression = Regular Expression
+search-page-paths = Paths, e.g. src/ !*.test.js
+search-page-paths-help = Git pathspecs split at spaces; one starting ! leaves its paths out

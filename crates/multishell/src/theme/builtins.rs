@@ -46,6 +46,7 @@ fn unloaded(id: &str) -> Theme {
         ansi_colors: BTreeMap::new(),
         project_icon_colors: BTreeMap::new(),
         interface_colors: BTreeMap::new(),
+        file_colors: BTreeMap::new(),
         own_state_dot_scale: None,
         own_inactive_pane_opacity: None,
         agent_mark_colors: BTreeMap::new(),

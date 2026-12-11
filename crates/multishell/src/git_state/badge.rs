@@ -42,17 +42,9 @@ impl GitBadge {
         }
         let mut parts = Vec::new();
         if status.is_dirty() {
-            let separator = grouping_separator();
-            let insertions = line_count_text(status.insertions, &separator);
-            let deletions = line_count_text(status.deletions, &separator);
-            parts.push((
-                GitBadgePart::Insertions,
-                t!("status-insertions", count = insertions),
-            ));
-            parts.push((
-                GitBadgePart::Deletions,
-                t!("status-deletions", count = deletions),
-            ));
+            let (insertions, deletions) = line_count_words(status.insertions, status.deletions);
+            parts.push((GitBadgePart::Insertions, insertions));
+            parts.push((GitBadgePart::Deletions, deletions));
         }
         if form == GitBadgeForm::Full && status.unscored_files > 0 {
             let files = status.unscored_files;
@@ -122,6 +114,17 @@ pub(crate) fn status_summary(status: &WorktreeStatus) -> String {
         return t!("status-clean");
     }
     parts.join(" · ")
+}
+
+/// `+16,621` and `−10`, as a badge words a change's lines.
+pub(crate) fn line_count_words(insertions: usize, deletions: usize) -> (String, String) {
+    let separator = grouping_separator();
+    let insertions = line_count_text(insertions, &separator);
+    let deletions = line_count_text(deletions, &separator);
+    (
+        t!("status-insertions", count = insertions),
+        t!("status-deletions", count = deletions),
+    )
 }
 
 /// `16,621` from five digits, plain below, grouped by the user's `separator`.

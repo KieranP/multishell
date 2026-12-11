@@ -3,8 +3,9 @@
 
 use std::collections::HashMap;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FileLines {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileLines {
     Counted {
         insertions: usize,
         deletions: usize,
@@ -45,34 +46,37 @@ impl LineCounts {
 
 /// `<added>\t<removed>\t<path>` a record, `-` for both on a binary file.
 pub(crate) fn parse_numstat(output: &[u8]) -> HashMap<String, FileLines> {
-    let mut lines_by_path = HashMap::new();
-    for record in output.split(|byte| *byte == 0).filter(|it| !it.is_empty()) {
-        let mut fields = record.splitn(3, |byte| *byte == b'\t');
-        let (Some(added), Some(removed), Some(path)) =
-            (fields.next(), fields.next(), fields.next())
-        else {
-            continue;
-        };
-        if path.is_empty() {
-            continue;
-        }
-        let number = |field: &[u8]| std::str::from_utf8(field).ok()?.parse::<usize>().ok();
-        // Both columns are `-` on a binary file and numbers otherwise. Taking
-        // anything else as zero put a file with no lines on the badge.
-        let lines = match (number(added), number(removed)) {
-            (Some(insertions), Some(deletions)) if insertions > 0 || deletions > 0 => {
-                FileLines::Counted {
-                    insertions,
-                    deletions,
-                }
-            }
-            (Some(_), Some(_)) => FileLines::Unscored,
-            _ if added == b"-" && removed == b"-" => FileLines::Unscored,
-            _ => continue,
-        };
-        lines_by_path.insert(String::from_utf8_lossy(path).into_owned(), lines);
+    output
+        .split(|byte| *byte == 0)
+        .filter_map(numstat_record)
+        .collect()
+}
+
+/// One record's path and lines; `None` for anything else.
+pub(crate) fn numstat_record(record: &[u8]) -> Option<(String, FileLines)> {
+    let mut fields = record.splitn(3, |byte| *byte == b'\t');
+    let (Some(added), Some(removed), Some(path)) = (fields.next(), fields.next(), fields.next())
+    else {
+        return None;
+    };
+    if path.is_empty() {
+        return None;
     }
-    lines_by_path
+    let number = |field: &[u8]| std::str::from_utf8(field).ok()?.parse::<usize>().ok();
+    // Both columns are `-` on a binary file and numbers otherwise. Taking
+    // anything else as zero put a file with no lines on the badge.
+    let lines = match (number(added), number(removed)) {
+        (Some(insertions), Some(deletions)) if insertions > 0 || deletions > 0 => {
+            FileLines::Counted {
+                insertions,
+                deletions,
+            }
+        }
+        (Some(_), Some(_)) => FileLines::Unscored,
+        _ if added == b"-" && removed == b"-" => FileLines::Unscored,
+        _ => return None,
+    };
+    Some((String::from_utf8_lossy(path).into_owned(), lines))
 }
 
 #[cfg(test)]

@@ -41,6 +41,10 @@ pub enum ControlRefusal {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         count: Option<i64>,
     },
+    /// The Files panel is shut, or open on a page with no files.
+    FilesPanelListsNoFiles {},
+    /// No git on the PATH of the login shell of the worktree's host.
+    GitNotFound {},
     InvalidBranchName {
         #[serde(rename = "_0")]
         name: String,
@@ -55,9 +59,17 @@ pub enum ControlRefusal {
     },
     /// A prompt with no agent named, where no project prefers one.
     NoAgentChosen {},
+    /// The Files panel lists no folder at this path.
+    NoFilesFolder {
+        path: String,
+    },
     /// The worktree has no groups, so no tab, to resize.
     NoGroups {
         id: String,
+    },
+    /// The menu holds no item at this path, its titles joined with ` > `.
+    NoMenuItem {
+        path: String,
     },
     NoPane {
         #[serde(with = "wire_uuid")]
@@ -112,6 +124,8 @@ pub enum ControlRefusal {
     ReplyNotEncoded {},
     /// Off screen, or not yet drawn, so there is nothing to capture.
     ScreenshotFailed {},
+    /// The search was cleared or replaced before git answered.
+    SearchCancelled {},
     /// A share leaving a pane or group narrower than a drag would, in points.
     ShareBelowMinimum {
         points: f64,

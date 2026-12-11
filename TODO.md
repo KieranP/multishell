@@ -63,6 +63,9 @@ Waiting for a later step:
 - Menus and dialogs (17): the Split and Fetch items, quit and close dialogs for
   a working agent, the unsafe-paste confirmation.
 - Settings (16): Auto Rename's agent, model and effort, notifications, keys.
+- File tabs (12): the Files panel's file open, All changes button and row menu
+  items that open a file; the find text a search passes to its tab.
+- Review, PR and CI pages (13, 14): a saved panel mode naming one shows Files.
 - File tabs (12): file and All changes tabs are kept and saved but not drawn;
   embedded repositories become change targets with their readers.
 - The repository's `.multishell.json` file lists and their checks wait with
@@ -85,6 +88,10 @@ Left, with a reason:
 - Auto Rename's nothing-to-name check lacks branch tips in the app, so "at the
   base's tip" is refused by the daemon, not before the run.
 - Right-click word select is not built.
+- Search answers once git ends, with the old rows kept until then, as the
+  protocol has no reply that answers more than once; files sort in git's byte
+  order; Linux greps in `C.UTF-8`; the page searches again when git counts move,
+  not on every watched path.
 - On macOS a refused connect reads as no daemon, so a wedged old build's daemon
   does not keep its folder from removal after 30 unused days.
 - Linux sheets follow the desktop's light or dark only where GPUI can read it;
@@ -137,7 +144,7 @@ capture.sh does.
 9. [x] **Groups and splits.** Pane trees, drag and drop, drop bands.
 10. [x] **Agents.** Detection, launch, hooks, reports, workers, program status,
         notifications, Agents Dashboard, auto rename.
-11. [ ] **Files panel.** Files, Changes and Search pages.
+11. [x] **Files panel.** Files, Changes and Search pages.
 12. [ ] **File tabs.** Highlighted text, diffs, unified and split, find, image
         tabs, All changes tab, rendered tabs (Blitz).
 13. [ ] **Review.** Comments, Review page, Send handoff.

@@ -58,6 +58,14 @@ impl TerminalColorKey {
 }
 
 theme_keys! {
+    /// A colour of the `file` section, which file tabs and what finds in
+    /// files draw in.
+    listed FileColorKey {
+        FindMatch = "find_match",
+    }
+}
+
+theme_keys! {
     /// A colour an area of the `ui` section may set; which ones it takes is
     /// `InterfaceSection::color_keys`.
     InterfaceColorKey {

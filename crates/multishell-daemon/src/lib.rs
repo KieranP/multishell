@@ -12,6 +12,7 @@ mod connection;
 pub mod control;
 mod daemon;
 mod executable;
+mod file_requests;
 mod git;
 mod git_watch;
 pub mod helper_socket;
@@ -36,8 +37,11 @@ pub use client::{
 pub use connection::connect_in_process;
 pub use daemon::DaemonSetup;
 pub use git::{
-    BranchDeletion, FolderKind, ListedWorktree, MergeEvidence, MergeState, NewWorktreeBranches,
-    StatusCounting, WorktreeStatus, is_valid_branch_name,
+    BranchDeletion, ChangeKind, ChangesSince, FileChange, FileLines, FileListing, FileListingOrder,
+    FolderEntry, FolderKind, ListedComparison, ListedWorktree, MATCH_LIMIT, MergeEvidence,
+    MergeState, NewWorktreeBranches, StatusCounting, TRACKED_PATH_LIMIT, TextSearchFailure,
+    TextSearchFileHits, TextSearchHit, TextSearchQuery, TextSearchResults, WorktreeStatus,
+    is_valid_branch_name,
 };
 pub use git_watch::{
     DefaultBranchName, GitStateEvent, GitWatchOrder, WatchedProject, WatchedWorktree,

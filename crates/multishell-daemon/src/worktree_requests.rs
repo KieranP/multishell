@@ -178,12 +178,10 @@ pub(crate) fn answer_later(
 }
 
 pub(crate) async fn git() -> Result<PathBuf, RequestFailure> {
-    git_executable()
-        .await
-        .ok_or_else(|| RequestFailure::Git("git is not on the PATH".to_owned()))
+    git_executable().await.ok_or(RequestFailure::NoGit)
 }
 
-fn refused(refusal: GitRefusal) -> RequestFailure {
+pub(crate) fn refused(refusal: GitRefusal) -> RequestFailure {
     RequestFailure::Git(refusal.0)
 }
 

@@ -18,8 +18,8 @@ use multishell_daemon::{
 };
 
 pub(crate) use badge::{
-    GitBadge, GitBadgeForm, GitBadgePart, RowBadgeFit, is_certainly_merged, merged_summary,
-    removal_note, row_badge_fit, shows_merged_badge, status_summary,
+    GitBadge, GitBadgeForm, GitBadgePart, RowBadgeFit, is_certainly_merged, line_count_words,
+    merged_summary, removal_note, row_badge_fit, shows_merged_badge, status_summary,
 };
 
 use crate::agents::{self, BoardCover};

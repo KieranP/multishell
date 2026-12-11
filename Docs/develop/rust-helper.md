@@ -45,7 +45,8 @@ The requests in this build are `info`, `quit`, `window size`, `debug screenshot`
 `panes` `split`, `select` and `close`, `config global set`, `projects list` and
 `projects add`, `worktrees` `list`, `add`, `remove`, `show`, `rename`,
 `auto-rename`, `select`, `hide`, `unhide` and `resize-groups`, `board list`,
-`ui show` and `ui hide` (`board` and `all-terminals` only), `debug report` and
+`ui show` and `ui hide` (`board` and `all-terminals` only), `ui menu`, `files`
+`list`, `filter`, `expand`, `collapse` and `search`, `debug report` and
 `debug notifications`, and the hooks' `agent-hook`, `install-agent-hooks` and
 `remove-agent-hooks`. Any other command or subcommand the Swift helper knew,
 `debug screenshot --settings` and `help environment` exit 2 with "X is not in
@@ -62,8 +63,15 @@ command (`multishell tabs list`), since each lands with a later step.
   which reads its layout, is not in this build.
 - **A tab moved to a worktree on another host is refused** with `tabNotMoved`:
   its shell runs on the host it started on, and Swift had no hosts.
-- **`config global set` takes only `themeID`, naming a built-in theme**, and
-  saves it. Any other key is `noSetting`.
+- **`config global set` takes `themeID`, naming a built-in theme, and the Files
+  panel's `filesPanelMode`, `changeScope` and `showsIgnoredFiles`**, and saves
+  it. Any other key is `noSetting`.
+- **`ui menu` with no path is not in this build**, where Swift listed the menu
+  items; with one it performs the item. No item is ever greyed out, so
+  `menuItemDisabled` is never sent.
+- **`files search` answers once the whole search ends**, as Swift's did; the
+  app's search is not streamed either. A search cleared or replaced first is
+  `searchCancelled`, and a host with no git `gitNotFound`.
 - **`projects add` that fails only refuses** (`projectNotAdded`). Swift also
   showed the "Not a git repository" alert in the window; the helper's caller is
   a script, which reads the refusal.

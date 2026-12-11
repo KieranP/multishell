@@ -13,7 +13,10 @@ use uuid::Uuid;
 use crate::agent_detection::HostAgents;
 use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport};
-use crate::git::{FolderKind, ListedWorktree, NewWorktreeBranches, WorktreeStatus};
+use crate::git::{
+    FileListing, FileListingOrder, FolderEntry, FolderKind, ListedWorktree, NewWorktreeBranches,
+    TextSearchFailure, TextSearchQuery, TextSearchResults, WorktreeStatus,
+};
 use crate::git_watch::{GitStateEvent, GitWatchOrder};
 use crate::protocol::{
     Event, Frame, FrameError, HandshakeError, Hello, ReplyBody, RequestBody, RequestFailure,
@@ -566,6 +569,58 @@ impl Client {
         async move {
             match reply.await? {
                 ReplyBody::Renamed(outcome) => Ok(outcome),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// What the Files panel lists of `worktree`.
+    pub fn list_files(
+        &self,
+        worktree: PathBuf,
+        order: FileListingOrder,
+    ) -> impl Future<Output = Result<FileListing, ClientError>> + use<> {
+        let reply = self.request(RequestBody::ListFiles { worktree, order });
+        async move {
+            match reply.await? {
+                ReplyBody::Files(listing) => Ok(*listing),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// One level of a folder git ignores whole, `folder` relative to `worktree`.
+    pub fn read_folder(
+        &self,
+        worktree: PathBuf,
+        folder: String,
+    ) -> impl Future<Output = Result<Vec<FolderEntry>, ClientError>> + use<> {
+        let reply = self.request(RequestBody::ReadFolder { worktree, folder });
+        async move {
+            match reply.await? {
+                ReplyBody::FolderEntries(entries) => Ok(entries),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// Fails `Stopped` where `stop_operation(operation)` came first; git's
+    /// own refusal is an answer.
+    pub fn search_text(
+        &self,
+        operation: Uuid,
+        worktree: PathBuf,
+        query: TextSearchQuery,
+    ) -> impl Future<Output = Result<Result<TextSearchResults, TextSearchFailure>, ClientError>> + use<>
+    {
+        let reply = self.request(RequestBody::SearchText {
+            operation,
+            worktree,
+            query,
+        });
+        async move {
+            match reply.await? {
+                ReplyBody::TextFound(found) => Ok(found),
                 _ => Err(ClientError::UnexpectedReply),
             }
         }

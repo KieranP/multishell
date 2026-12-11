@@ -87,7 +87,7 @@ async fn changed_file_count(git: &Path, folder: &Path, porcelain: &[u8]) -> usiz
     if tracked == entries.len() {
         return tracked;
     }
-    match untracked_files(git, folder).await {
+    match untracked_files(git, folder, 0).await {
         Some((untracked, _)) => tracked + untracked,
         None => entries.len(),
     }

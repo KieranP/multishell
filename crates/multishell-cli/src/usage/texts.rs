@@ -20,8 +20,10 @@ usage: multishell info
 pub(crate) const CONFIG: &str = "\
 usage: multishell config global set KEY VALUE
     Change a setting, through what the Settings window does. This build
-    takes themeID, a built-in theme's id such as multishell.light, and
-    refuses the other keys until their settings land.
+    takes themeID, a built-in theme's id such as multishell.light;
+    filesPanelMode, files, git or search; changeScope, modified or
+    branch; and showsIgnoredFiles, true or false. It refuses the other
+    keys until their settings land.
 ";
 
 pub(crate) const DEBUG: &str = "\
@@ -50,6 +52,34 @@ usage: multishell ui show board|all-terminals
     Show all terminals.
 usage: multishell ui hide board|all-terminals
     Close what `ui show` opened.
+usage: multishell ui menu \"TITLE > TITLE...\"
+usage: multishell ui menu TITLE TITLE...
+    Choose the item, as a click on it: `ui menu \"View > Files Pane\"`, or
+    each title a word. Refused where it is greyed out.
+";
+
+pub(crate) const FILES: &str = "\
+usage: multishell files list
+    Print the Files panel's list as JSON, as it draws it now: the
+    worktree, files or git, the filter, whether git's list is still
+    being read, and each row with its depth, change and line counts.
+    Refused while the panel is shut or shows Search (`ui menu \"View >
+    Files Pane\"` opens it), and while the main window is closed.
+usage: multishell files filter [TEXT]
+    Filter the list as typing in its field does; no TEXT clears it.
+    Prints the list.
+usage: multishell files expand|collapse PATH
+    Open or close the folder at PATH in the list, as its chevron does,
+    and print the list. PATH is the row's, as `files list` prints it.
+usage: multishell files search TEXT [--case] [--word] [--regex] [--paths SPECS]
+    Search the files git tracks or would add in the worktree in view, as
+    the panel's Search page does, and print what it found as JSON once git
+    has answered: each file and its matching lines. It stops past 5,000
+    matches, though a first line holding more is kept whole. --case matches
+    case, --word whole words, --regex reads TEXT as a POSIX extended
+    expression. --paths takes git pathspecs split at spaces; one starting !
+    leaves its paths out. A TEXT starting with - goes last, after --:
+    `files search --case -- -x`.
 ";
 
 pub(crate) const PROJECTS: &str = "\

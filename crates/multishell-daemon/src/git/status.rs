@@ -15,10 +15,13 @@ use multishell_core::model::settings::{DiffAlgorithm, GitStatusIndicator};
 use serde::{Deserialize, Serialize};
 
 use super::{DefaultBranch, GitRefusal, count_in, lines, output_of};
-use file_lines::{FileLines, LineCounts, parse_numstat};
+use file_lines::{LineCounts, parse_numstat};
+
+pub use file_lines::FileLines;
+pub(crate) use file_lines::numstat_record;
 use porcelain::StatusEntry;
 
-pub(crate) use untracked_lines::UntrackedLineMemo;
+pub(crate) use untracked_lines::{UntrackedLineMemo, count_untracked_lines};
 
 /// What `git status` says of a worktree now. Runtime only, so no stale badge
 /// survives a relaunch.
@@ -116,7 +119,8 @@ pub(crate) async fn read_status(
     // Kept at status's collapsed count where the list fails, so a tree with
     // new files never reads as clean.
     if tracked.len() < entries.len()
-        && let Some((count, paths)) = untracked_files(git, folder).await
+        && let Some((count, paths)) =
+            untracked_files(git, folder, untracked_lines::FILE_LIMIT).await
     {
         status.untracked = count;
         status.changed_files = tracked.len() + count;
@@ -236,9 +240,13 @@ async fn numstat_since_last_commit(
     succeeded_output(git, folder, &arguments).await
 }
 
-/// Every new file, as `-uall` lists them without costing the untracked
-/// cache; only as many as the line count reads are kept.
-pub(crate) async fn untracked_files(git: &Path, folder: &Path) -> Option<(usize, Vec<PathBuf>)> {
+/// Every new file counted, as `-uall` lists them without costing the
+/// untracked cache, and the first `kept` of them.
+pub(crate) async fn untracked_files(
+    git: &Path,
+    folder: &Path,
+    kept: usize,
+) -> Option<(usize, Vec<PathBuf>)> {
     let arguments = [
         "--no-optional-locks",
         "ls-files",
@@ -250,7 +258,7 @@ pub(crate) async fn untracked_files(git: &Path, folder: &Path) -> Option<(usize,
     let records = output.split(|byte| *byte == 0).filter(|it| !it.is_empty());
     let count = records.clone().count();
     let paths = records
-        .take(untracked_lines::FILE_LIMIT)
+        .take(kept)
         .map(|path| PathBuf::from(OsStr::from_bytes(path)))
         .collect();
     Some((count, paths))
