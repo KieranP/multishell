@@ -2,6 +2,9 @@
 //! loop: the login shell and the agent take as long as they take.
 
 use crate::agent_detection::host_agents;
+use crate::agent_hooks::{
+    AgentHookChange, AgentHookFile, AgentHookRefusal, change_hooks, helper_reference, hook_files,
+};
 use crate::auto_rename::{RUN_BOUND, auto_rename};
 use crate::login_environment::LoginEnvironment;
 use crate::protocol::{ReplyBody, RequestBody, RequestFailure};
@@ -37,7 +40,33 @@ pub(crate) fn answer_later(
                 renamed
             })
         }
+        RequestBody::ReadAgentHooks => Box::pin(agent_hooks_after(None)),
+        RequestBody::ChangeAgentHooks { agent, change } => {
+            Box::pin(agent_hooks_after(Some((agent.clone(), *change))))
+        }
         _ => return None,
     };
     Some(answering)
+}
+
+/// Every agent's file once `change` is made, in the login shell's
+/// environment, where the agents look for their files.
+async fn agent_hooks_after(
+    change: Option<(String, AgentHookChange)>,
+) -> Result<ReplyBody, RequestFailure> {
+    let variables = LoginEnvironment::of_this_host().await.variables.clone();
+    let reading = tokio::task::spawn_blocking(move || -> Result<Vec<AgentHookFile>, _> {
+        let helper = helper_reference(&variables).ok_or(AgentHookRefusal::NoHelperLink)?;
+        if let Some((agent, change)) = change {
+            change_hooks(&agent, change, &variables, &helper)?;
+        }
+        Ok(hook_files(&variables, &helper))
+    });
+    match reading.await {
+        Ok(read) => read
+            .map(ReplyBody::AgentHooks)
+            .map_err(RequestFailure::AgentHooks),
+        // Only a runtime shutting down cancels a blocking task; nothing here panics.
+        Err(_) => Err(RequestFailure::ShuttingDown),
+    }
 }

@@ -247,6 +247,10 @@ capture.sh does.
     - [x] 16g. Hooks, Actions and Integrations pages, in part.
     - [ ] 16h. Agent hooks rows per agent and Install CLI…, from the daemon's
           `agent_hooks`.
+        - [x] The daemon's `ReadAgentHooks` and `ChangeAgentHooks`; a row per
+              agent with Add, Update and Remove, and an alert on a refusal.
+        - [ ] Show: the file as written, in a popover with Copy.
+        - [ ] Install CLI…, and the tool's state read from its link.
     - [ ] 16i. Actions' Keys column and drag reordering; the editor catalogue.
     - [ ] 16j. The repository's `.multishell.json`: shared settings, trust,
           confinement and Export.

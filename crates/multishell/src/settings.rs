@@ -1,6 +1,7 @@
 //! Multishell > Settings: every project's settings and each one's own, in one
 //! window with a sidebar of pages. See Docs/design/settings.md.
 
+mod agent_hooks;
 mod app_pages;
 mod colors;
 mod controls;

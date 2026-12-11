@@ -150,6 +150,15 @@ Version 9 added these, each run off the read loop.
   `Missing`, `TooLarge`, `Unreadable`), and whether the file is gone.
   Docs/design/files/file-tabs.md and image-tabs.md say why each part.
 
+## Agent hooks
+
+Version 10 added these, each run off the read loop.
+
+- **`ReadAgentHooks`** answers each agent's hook file and whether ours are in
+  it, current or an older build's, found in the login shell's environment, as
+  the agents find them. `ChangeAgentHooks` installs or removes one agent's and
+  answers the same list, or a refusal the app words, naming the file.
+
 ## Terminals across the wire
 
 The daemon keeps each session's libghostty-vt as the truth: it sees OSC 133

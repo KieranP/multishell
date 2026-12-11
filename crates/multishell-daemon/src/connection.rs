@@ -266,7 +266,9 @@ async fn answer(
         | RequestBody::ReadFolder { .. }
         | RequestBody::SearchText { .. }
         | RequestBody::OpenFile { .. }
-        | RequestBody::ReadFile { .. }) => {
+        | RequestBody::ReadFile { .. }
+        | RequestBody::ReadAgentHooks
+        | RequestBody::ChangeAgentHooks { .. }) => {
             reply_later(request.id, &later, &daemon.operations, outgoing);
             return;
         }

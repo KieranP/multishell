@@ -7,6 +7,7 @@ mod merging;
 use std::fs;
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::hook_file::{self, HookFileError, Settings};
@@ -17,7 +18,8 @@ const HELPER_NAME: &str = "multishell";
 
 /// Whether an installed file holds what this build writes. Nothing rewrites
 /// one unasked; see Docs/design/agents/reports-and-hooks.md.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum InstallState {
     Absent,
     Stale,

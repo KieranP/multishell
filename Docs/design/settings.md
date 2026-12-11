@@ -229,6 +229,10 @@ user sees still binds.
   it: wrapped at any hyphen, a path broke mid-folder.
 - **Agent hooks' row buttons are symbols in fixed slots**, so the status and
   buttons line up whatever a row offers, the words having differed in width.
-  The Rust page lists only the command line tool's state so far; its agent rows
-  and Install CLI… wait, though the daemon's `agent_hooks` already reads,
-  installs and removes each agent's hooks.
+  A row is listed for an agent on the login shell's PATH and for one whose
+  hooks are still in its file, so leftovers can be taken out.
+- **The page reads each agent's file from this machine's daemon as it opens**,
+  in the login shell's environment, and each Add, Update or Remove answers with
+  every file as it left them. A refusal raises an alert naming the file. Its
+  Show button, which Swift's alert points at, and Install CLI… are not yet in
+  the Rust app.

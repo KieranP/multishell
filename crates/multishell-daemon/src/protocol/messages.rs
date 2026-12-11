@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::agent_detection::HostAgents;
+use crate::agent_hooks::{AgentHookChange, AgentHookFile, AgentHookRefusal};
 use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport, bounded_report, wire_uuid};
 use crate::file_reading::{FileOpening, FileRead, FileReadOrder};
@@ -346,6 +347,13 @@ pub(crate) enum RequestBody {
         path: String,
         order: FileReadOrder,
     },
+    /// Each agent's hook file on the host and whether ours are in it.
+    ReadAgentHooks,
+    /// Answered with every agent's file as the change left it.
+    ChangeAgentHooks {
+        agent: String,
+        change: AgentHookChange,
+    },
 }
 
 /// Pairs the app's answer with the helper's request it forwarded.
@@ -385,6 +393,7 @@ pub(crate) enum ReplyBody {
     TextFound(Result<TextSearchResults, TextSearchFailure>),
     FileOpening(FileOpening),
     FileRead(Box<FileRead>),
+    AgentHooks(Vec<AgentHookFile>),
     Done,
 }
 
@@ -407,6 +416,8 @@ pub enum RequestFailure {
     Hook(HookFailure),
     #[error(transparent)]
     Files(FilesNotPlaced),
+    #[error(transparent)]
+    AgentHooks(AgentHookRefusal),
     /// Ended by a `StopOperation`.
     #[error("stopped")]
     Stopped,

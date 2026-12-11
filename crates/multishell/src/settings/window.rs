@@ -10,6 +10,7 @@ use gpui::{
 };
 use multishell_core::model::settings::{KeyCombination, ShortcutCommand};
 use multishell_core::store::WorkspaceStore;
+use multishell_daemon::agent_hooks::AgentHookFile;
 
 use super::colors::{SettingsColors, is_dark};
 use super::controls::{field_box, pop_up_face, switch};
@@ -18,7 +19,7 @@ use super::labels::{page_title, part_title, section_title};
 use super::location::{SettingsLocation, SettingsPage, SettingsScope};
 use super::shortcuts::RecordedKeys;
 use super::sidebar::SIDEBAR_WIDTH;
-use super::{app_pages, project_pages, shortcuts};
+use super::{agent_hooks, app_pages, project_pages, shortcuts};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
     ContextMenuItem, MenuPlacement, context_menu, dismissing, scrolling_context_menu,
@@ -69,6 +70,8 @@ pub(crate) struct SettingsView {
     pub(super) recorded: Option<RecordedKeys>,
     pub(super) is_asking_to_restore: bool,
     pub(super) shells: Vec<String>,
+    /// Each agent's hook file as the host last read it, empty until it answers.
+    pub(super) agent_hook_files: Vec<AgentHookFile>,
     focus_handle: FocusHandle,
     sidebar_focus: FocusHandle,
     scroll: ScrollHandle,
@@ -129,6 +132,7 @@ impl SettingsView {
             });
         })
         .detach();
+        agent_hooks::page_opened(location.section, cx);
         let focus_handle = cx.focus_handle();
         let sidebar_focus = cx.focus_handle();
         window.focus(&sidebar_focus, cx);
@@ -143,6 +147,7 @@ impl SettingsView {
             recorded: None,
             is_asking_to_restore: false,
             shells: Vec::new(),
+            agent_hook_files: Vec::new(),
             focus_handle,
             sidebar_focus,
             scroll: ScrollHandle::new(),
@@ -193,6 +198,7 @@ impl SettingsView {
             self.is_asking_to_restore = false;
             self.open_menu = None;
             self.scroll.set_offset(gpui::Point::default());
+            agent_hooks::page_opened(self.location.section, cx);
         }
         cx.notify();
     }
