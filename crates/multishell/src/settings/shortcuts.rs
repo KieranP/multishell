@@ -145,6 +145,25 @@ pub(crate) fn combination_of(keystroke: &Keystroke) -> Option<KeyCombination> {
     KeyCombination::from_spelling(&combination.spelled()).filter(|it| *it == combination)
 }
 
+/// What a key typed on a recording Shortcuts or Actions row asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RecorderInput {
+    Cancel,
+    /// Delete with no modifier: no keys.
+    Clear,
+    Keys(KeyCombination),
+}
+
+/// `None` for a key no shortcut can be, which goes on to the window.
+pub(crate) fn recorder_input(keystroke: &Keystroke) -> Option<RecorderInput> {
+    let is_bare = !keystroke.modifiers.modified();
+    match keystroke.key.as_str() {
+        "escape" if is_bare => Some(RecorderInput::Cancel),
+        "backspace" if is_bare => Some(RecorderInput::Clear),
+        _ => combination_of(keystroke).map(RecorderInput::Keys),
+    }
+}
+
 /// The cards of a Shortcuts part, top to bottom as its menu lists them.
 pub(crate) fn groups_of(section: SettingsSection) -> &'static [&'static [ShortcutCommand]] {
     use ShortcutCommand::*;
@@ -640,20 +659,22 @@ pub(super) fn intercept(
     if matches!(view.recorded, Some(RecordedKeys::Taken { .. })) {
         return false;
     }
-    let is_bare = !keystroke.modifiers.modified();
-    if is_bare && keystroke.key == "escape" {
-        view.end_recording(cx);
-    } else if is_bare && keystroke.key == "backspace" {
-        remove_keys(command, cx);
-        view.end_recording(cx);
-    } else if let Some(keys) = combination_of(keystroke) {
-        view.recorded = take_keys(command, keys, cx);
-        if view.recorded.is_none() {
-            view.recording = None;
-        }
-        cx.notify();
-    } else {
+    let Some(input) = recorder_input(keystroke) else {
         return false;
+    };
+    match input {
+        RecorderInput::Cancel => view.end_recording(cx),
+        RecorderInput::Clear => {
+            remove_keys(command, cx);
+            view.end_recording(cx);
+        }
+        RecorderInput::Keys(keys) => {
+            view.recorded = take_keys(command, keys, cx);
+            if view.recorded.is_none() {
+                view.recording = None;
+            }
+            cx.notify();
+        }
     }
     true
 }
@@ -777,6 +798,26 @@ mod tests {
         );
         let shift_alone = Keystroke::parse("shift").ok();
         assert_eq!(shift_alone.as_ref().and_then(combination_of), None);
+    }
+
+    #[test]
+    fn bare_escape_cancels_bare_delete_clears_and_a_modified_one_is_keys() {
+        let input = |typed: &'static str| {
+            Keystroke::parse(typed)
+                .ok()
+                .as_ref()
+                .and_then(recorder_input)
+        };
+        assert_eq!(input("escape"), Some(RecorderInput::Cancel));
+        assert_eq!(input("backspace"), Some(RecorderInput::Clear));
+        assert_eq!(
+            input("cmd-backspace"),
+            Some(RecorderInput::Keys(KeyCombination::new(
+                ShortcutKey::Backspace,
+                ShortcutModifiers::COMMAND
+            )))
+        );
+        assert_eq!(input("shift"), None);
     }
 
     #[test]

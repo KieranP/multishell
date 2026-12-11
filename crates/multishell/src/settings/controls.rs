@@ -184,6 +184,17 @@ pub(crate) fn symbol_button(
         )
 }
 
+/// A symbol button only as wide as its glyph, where a column is too tight for
+/// the slot every other one holds.
+pub(crate) fn tight_symbol_button(
+    id: impl Into<ElementId>,
+    icon: Icon,
+    help: impl Into<SharedString>,
+    colors: SettingsColors,
+) -> Stateful<Div> {
+    symbol_button(id, icon, help, colors).w(px(SYMBOL_GLYPH_SIZE))
+}
+
 /// The room a symbol button takes, held empty so rows without one line up.
 pub(crate) fn glyph_slot() -> AnyElement {
     div()

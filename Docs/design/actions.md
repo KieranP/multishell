@@ -4,6 +4,11 @@ Named commands a project's worktrees keep needing, Start Server or Run
 Migrations, run on request in a tab of their own (issue 47). Newest at the
 bottom.
 
+The Rust app has the Actions page, its Keys column included, but no play menu
+or runs yet, and does not read `.multishell.json`. Until it does, a removal
+frees an action's keys and a rename carries them as for a file read with no
+actions; the rules below on the file's actions wait for it.
+
 - **Per project only.** A command such as `bin/rails db:migrate` means nothing
   outside its repository, so there is no global list.
 - **An action never starts on its own.** Starting a server when a worktree is

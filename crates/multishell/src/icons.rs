@@ -57,6 +57,7 @@ icons! {
     MarkOpenCode = "marks/opencode.svg",
     Merge = "merge.svg",
     MenuChevron = "menu-chevron.svg",
+    MinusCircle = "minus-circle.svg",
     OrbitArc = "orbit-arc.svg",
     OrbitTrack = "orbit-track.svg",
     Plus = "plus.svg",
@@ -97,6 +98,7 @@ icons! {
     UseGlobal = "use-global.svg",
     WaitingRing = "waiting-ring.svg",
     Warning = "warning.svg",
+    XCircle = "x-circle.svg",
 }
 
 /// The terminal glyph is wider than tall, as Apple's `apple.terminal` is.

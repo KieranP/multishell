@@ -248,6 +248,10 @@ capture.sh does.
     - [ ] 16h. Agent hooks rows per agent and Install CLI…, from the daemon's
           `agent_hooks`.
     - [ ] 16i. Actions' Keys column and drag reordering; the editor catalogue.
+      - [x] The Keys column: keys recorded, cleared and judged in place, a
+            name written on Return or on leaving its field.
+      - [ ] Drag reordering.
+      - [ ] The editor catalogue and its detection of installed editors.
     - [ ] 16j. The repository's `.multishell.json`: shared settings, trust,
           confinement and Export.
     - [ ] 16k. Asking for notification permission; integration tool status
