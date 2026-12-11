@@ -4,15 +4,17 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-use crate::git::{self, GitRefusal, git_on_path, list_worktrees};
+use crate::git::{self, GitRefusal, git_executable, list_worktrees};
 use crate::protocol::{ReplyBody, RequestBody, RequestFailure};
 use crate::worktrees::{
-    AddFailure, add_worktree, hook_shell, removal_facts, remove_branch, remove_worktree, run_hook,
+    AddFailure, add_worktree, hook_shell, place_files, removal_facts, remove_branch,
+    remove_worktree, run_hook,
 };
 
 /// The hooks and adds under way, by the id the app gave each, so a Cancel
@@ -60,7 +62,7 @@ pub(crate) fn answer_later(
         RequestBody::ListWorktrees { project } => {
             let project = project.clone();
             Box::pin(async move {
-                list_worktrees(&git()?, &project)
+                list_worktrees(&git().await?, &project)
                     .await
                     .map(ReplyBody::Worktrees)
                     .map_err(refused)
@@ -73,7 +75,7 @@ pub(crate) fn answer_later(
             let (operation, addition) = (*operation, addition.clone());
             let stopped = operations.start(operation);
             Box::pin(async move {
-                let added = match git() {
+                let added = match git().await {
                     Ok(git) => add_worktree(&git, &addition, stopped)
                         .await
                         .map_err(|failure| match failure {
@@ -86,11 +88,22 @@ pub(crate) fn answer_later(
                 added.map(|()| ReplyBody::Done)
             })
         }
+        RequestBody::NewWorktreeBranches {
+            project,
+            default_branch_override,
+        } => {
+            let (project, named) = (project.clone(), default_branch_override.clone());
+            Box::pin(async move {
+                Ok(ReplyBody::NewWorktreeBranches(
+                    git::new_worktree_branches(&git().await?, &project, named.as_deref()).await,
+                ))
+            })
+        }
         RequestBody::BlockingBranch { project, branch } => {
             let (project, branch) = (project.clone(), branch.clone());
             Box::pin(async move {
                 Ok(ReplyBody::BlockingBranch(
-                    git::branch_blocking(&git()?, &project, &branch).await,
+                    git::branch_blocking(&git().await?, &project, &branch).await,
                 ))
             })
         }
@@ -101,14 +114,14 @@ pub(crate) fn answer_later(
             let (folder, is_detached) = (folder.clone(), *is_detached);
             Box::pin(async move {
                 Ok(ReplyBody::RemovalFacts(
-                    removal_facts(&git()?, &folder, is_detached).await,
+                    removal_facts(&git().await?, &folder, is_detached).await,
                 ))
             })
         }
         RequestBody::RemoveWorktree(removal) => {
             let removal = removal.clone();
             Box::pin(async move {
-                remove_worktree(&git()?, &removal)
+                remove_worktree(&git().await?, &removal)
                     .await
                     .map(|()| ReplyBody::Done)
                     .map_err(refused)
@@ -118,7 +131,7 @@ pub(crate) fn answer_later(
             let removal = removal.clone();
             Box::pin(async move {
                 Ok(ReplyBody::BranchRemoved(
-                    remove_branch(&git()?, &removal).await,
+                    remove_branch(&git().await?, &removal).await,
                 ))
             })
         }
@@ -132,15 +145,81 @@ pub(crate) fn answer_later(
                 ran.map(|()| ReplyBody::Done).map_err(RequestFailure::Hook)
             })
         }
+        RequestBody::PlaceFiles { operation, placing } => {
+            let (operation, placing) = (*operation, placing.clone());
+            let stopped = operations.start(operation);
+            Box::pin(async move {
+                let is_stopped = Arc::new(AtomicBool::new(false));
+                let watch = tokio::spawn({
+                    let is_stopped = is_stopped.clone();
+                    async move {
+                        if stopped.await.is_ok() {
+                            is_stopped.store(true, Ordering::Relaxed);
+                        }
+                    }
+                });
+                // A large copy is plain file work, off the runtime's threads.
+                let placed = tokio::task::spawn_blocking(move || {
+                    place_files(&placing, &|| is_stopped.load(Ordering::Relaxed))
+                })
+                .await;
+                operations.finish(operation);
+                watch.abort();
+                match placed {
+                    Ok(Ok(skipped)) => Ok(ReplyBody::FilesPlaced { skipped }),
+                    Ok(Err(not_placed)) => Err(RequestFailure::Files(not_placed)),
+                    Err(error) => Err(RequestFailure::LaunchFailed(error.to_string())),
+                }
+            })
+        }
         _ => return None,
     };
     Some(answering)
 }
 
-pub(crate) fn git() -> Result<PathBuf, RequestFailure> {
-    git_on_path().ok_or_else(|| RequestFailure::Git("git is not on the PATH".to_owned()))
+pub(crate) async fn git() -> Result<PathBuf, RequestFailure> {
+    git_executable()
+        .await
+        .ok_or_else(|| RequestFailure::Git("git is not on the PATH".to_owned()))
 }
 
 fn refused(refusal: GitRefusal) -> RequestFailure {
     RequestFailure::Git(refusal.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::worktrees::{FilePlacement, FilePlacing};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_file_list_is_placed_off_the_read_loop_and_answers_what_it_skipped() {
+        let scratch = tempfile::tempdir().unwrap();
+        let (repository, worktree) = (scratch.path().join("repo"), scratch.path().join("tree"));
+        std::fs::create_dir_all(&repository).unwrap();
+        std::fs::create_dir_all(&worktree).unwrap();
+        std::fs::write(repository.join(".env"), "").unwrap();
+        let body = RequestBody::PlaceFiles {
+            operation: Uuid::new_v4(),
+            placing: FilePlacing {
+                repository,
+                worktree: worktree.clone(),
+                placement: FilePlacement::Copy,
+                list: ".env\n~/.aws".to_owned(),
+            },
+        };
+
+        let answer = answer_later(&body, &RunningOperations::default())
+            .unwrap()
+            .await;
+
+        assert_eq!(
+            answer,
+            Ok(ReplyBody::FilesPlaced {
+                skipped: vec!["~/.aws".to_owned()]
+            })
+        );
+        assert!(worktree.join(".env").exists());
+    }
 }

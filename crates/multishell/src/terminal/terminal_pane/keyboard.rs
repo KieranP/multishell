@@ -91,7 +91,7 @@ impl TerminalPane {
 
     /// Whether the action could act, which decides where a `performable:`
     /// binding's key goes.
-    fn run_keybind(&mut self, action: KeybindAction, cx: &mut Context<Self>) -> bool {
+    pub(super) fn run_keybind(&mut self, action: KeybindAction, cx: &mut Context<Self>) -> bool {
         let performed = match action {
             KeybindAction::PasteFromClipboard => {
                 let text = cx.read_from_clipboard().and_then(|item| item.text());
@@ -118,7 +118,7 @@ impl TerminalPane {
                 true
             }
             KeybindAction::ToggleMouseReporting => {
-                self.settings.mouse_reporting = !self.settings.mouse_reporting;
+                self.mouse_reporting_toggle = Some(!self.reports_mouse());
                 true
             }
             KeybindAction::WriteBytes(bytes) => {

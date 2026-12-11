@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::branch_scan::{LOCAL_PREFIX, REMOTE_PREFIX, scan_branches};
+use super::branch_scan::{LOCAL_PREFIX, REMOTE_PREFIX, branch_refs, scan_branches};
 use super::{GitRefusal, lines, output_of, run};
 use crate::protocol::SessionExit;
 
@@ -17,6 +17,63 @@ pub enum BranchDeletion {
     Merged,
     /// As `git branch -D`.
     Forced,
+}
+
+/// What the New Worktree sheet asks of a project's repository, in one go.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewWorktreeBranches {
+    /// False for an unborn HEAD, where git has nothing to branch from.
+    pub has_commits: bool,
+    pub local: Vec<String>,
+    pub remote: Vec<String>,
+    /// The default branch, local before remote; HEAD's own branch, maybe
+    /// other work, only where there is none.
+    pub suggested_base: String,
+}
+
+pub(crate) async fn new_worktree_branches(
+    git: &Path,
+    project: &Path,
+    override_name: Option<&str>,
+) -> NewWorktreeBranches {
+    let has_commits = run(git, project, &["rev-parse", "--verify", "--quiet", "HEAD"])
+        .await
+        .is_ok_and(|output| output.succeeded());
+    let refs = branch_refs(git, project).await.unwrap_or_default();
+    let names = |prefix: &str| -> Vec<String> {
+        refs.iter()
+            .filter(|it| it.symref.is_none())
+            .filter_map(|it| it.full_name.strip_prefix(prefix))
+            .map(str::to_owned)
+            .collect()
+    };
+    let (local, remote) = (names(LOCAL_PREFIX), names(REMOTE_PREFIX));
+    let trunk = scan_branches(git, project, override_name)
+        .await
+        .and_then(|scan| scan.default_branch);
+    let suggested = trunk.and_then(|trunk| {
+        if local.contains(&trunk.name_without_remote) {
+            Some(trunk.name_without_remote)
+        } else {
+            remote
+                .contains(&trunk.short_name)
+                .then_some(trunk.short_name)
+        }
+    });
+    let suggested_base = match suggested {
+        Some(base) => base,
+        None => output_of(git, project, &["rev-parse", "--abbrev-ref", "HEAD"])
+            .await
+            .ok()
+            .and_then(|output| lines(&output.standard_output).into_iter().next())
+            .unwrap_or_else(|| "HEAD".to_owned()),
+    };
+    NewWorktreeBranches {
+        has_commits,
+        local,
+        remote,
+        suggested_base,
+    }
 }
 
 /// The full ref of the project's default branch: the override, else what the
@@ -149,6 +206,40 @@ mod tests {
             default_branch(&git_for_tests(), &top, Some("nope")).await,
             None
         );
+    }
+
+    #[tokio::test]
+    async fn the_sheet_is_offered_every_branch_and_the_default_one_as_its_base() {
+        let (_scratch, top) = repository();
+        git_in(&top, &["checkout", "-q", "-b", "side"]);
+        git_in(&top, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        git_in(
+            &top,
+            &[
+                "symbolic-ref",
+                "refs/remotes/origin/HEAD",
+                "refs/remotes/origin/main",
+            ],
+        );
+
+        let read = new_worktree_branches(&git_for_tests(), &top, None).await;
+
+        assert!(read.has_commits);
+        assert_eq!(read.local, ["main", "side"]);
+        assert_eq!(read.remote, ["origin/main"]);
+        assert_eq!(read.suggested_base, "main");
+    }
+
+    #[tokio::test]
+    async fn an_unborn_repository_has_no_commits_and_suggests_its_own_head() {
+        let scratch = tempfile::tempdir().unwrap();
+        git_in(scratch.path(), &["init", "-q", "-b", "trunk"]);
+
+        let read = new_worktree_branches(&git_for_tests(), scratch.path(), None).await;
+
+        assert!(!read.has_commits);
+        assert!(read.local.is_empty());
+        assert_eq!(read.suggested_base, "HEAD");
     }
 
     #[tokio::test]

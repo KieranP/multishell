@@ -98,6 +98,21 @@ pub(crate) fn first_held(held: &[MouseButton]) -> Option<MouseButton> {
         .min_by_key(|button| program_button(*button) as i32)
 }
 
+/// Held buttons a move with none pressed shows were let go unheard, as over
+/// a pane not painted then. X11 never names back or forward in a move.
+pub(crate) fn released_unheard(
+    held: &[MouseButton],
+    pressed: Option<MouseButton>,
+) -> Vec<MouseButton> {
+    if pressed.is_some() {
+        return Vec::new();
+    }
+    held.iter()
+        .copied()
+        .filter(|button| !matches!(button, MouseButton::Navigate(_)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,6 +176,17 @@ mod tests {
         let held = [MouseButton::Middle, MouseButton::Left];
         assert_eq!(first_held(&held), Some(MouseButton::Left));
         assert_eq!(first_held(&[]), None);
+    }
+
+    #[test]
+    fn a_move_with_no_button_pressed_lets_go_of_all_but_back_and_forward() {
+        let back = MouseButton::Navigate(NavigationDirection::Back);
+        let held = [MouseButton::Left, back, MouseButton::Right];
+        assert_eq!(
+            released_unheard(&held, None),
+            [MouseButton::Left, MouseButton::Right]
+        );
+        assert!(released_unheard(&held, Some(MouseButton::Left)).is_empty());
     }
 
     #[test]

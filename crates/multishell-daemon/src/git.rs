@@ -4,6 +4,7 @@
 mod branch_name;
 mod branch_scan;
 mod branches;
+mod executable;
 mod folder_kind;
 mod merges;
 mod rename_material;
@@ -17,7 +18,6 @@ use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-use crate::executable::find_executable;
 use tokio::sync::oneshot;
 
 use crate::process::{
@@ -26,11 +26,15 @@ use crate::process::{
 
 pub use branch_name::is_valid_branch_name;
 pub(crate) use branch_scan::{BranchScan, DefaultBranch, scan_branches};
-pub use branches::BranchDeletion;
+pub use branches::{BranchDeletion, NewWorktreeBranches};
 pub(crate) use branches::{
     branch_blocking, branch_tip, current_branch_ref, default_branch, default_branch_name,
-    delete_branch, has_local_branch, start_point_ref,
+    delete_branch, has_local_branch, new_worktree_branches, start_point_ref,
 };
+#[cfg(test)]
+pub(crate) use executable::git_on_path;
+use executable::login_variables;
+pub(crate) use executable::{find_git_through_login_shell, git_executable};
 pub use folder_kind::FolderKind;
 pub(crate) use folder_kind::folder_kind;
 pub use merges::{MergeEvidence, MergeState};
@@ -67,11 +71,6 @@ const FORCED_CONFIGURATION: [(&str, &str); 3] = [
     ("log.showSignature", "false"),
     ("status.showUntrackedFiles", "normal"),
 ];
-
-/// git from the daemon's own PATH.
-pub(crate) fn git_on_path() -> Option<PathBuf> {
-    std::env::var_os("PATH").and_then(|path| find_executable("git", &path))
-}
 
 /// git refused, in its own words: its errors, else its output, else the command.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -149,7 +148,7 @@ pub(crate) async fn run(
 ) -> io::Result<ProgramOutput> {
     let (arguments, removed) = git_arguments_and_removals(arguments);
     let removed: Vec<&str> = removed.iter().map(String::as_str).collect();
-    let environment = forced_configuration_environment();
+    let environment = git_environment(login_variables());
     run_to_end(&git_launch(
         git,
         directory,
@@ -169,7 +168,7 @@ pub(crate) async fn run_unless_stopped(
 ) -> io::Result<Option<ProgramOutput>> {
     let (arguments, removed) = git_arguments_and_removals(arguments);
     let removed: Vec<&str> = removed.iter().map(String::as_str).collect();
-    let environment = forced_configuration_environment();
+    let environment = git_environment(login_variables());
     let launch = git_launch(git, directory, &arguments, &environment, &removed);
     let (program, child) = CapturedProgram::start(&launch)?;
     let pid = child.pid;
@@ -182,6 +181,13 @@ pub(crate) async fn run_unless_stopped(
             Ok(None)
         }
     }
+}
+
+fn is_repository_or_locale_variable(name: &str) -> bool {
+    REPOSITORY_LOCATING_VARIABLES.contains(&name)
+        || name == "LANG"
+        || name == "LANGUAGE"
+        || name.starts_with("LC_")
 }
 
 fn git_arguments_and_removals(arguments: &[impl AsRef<OsStr>]) -> (Vec<OsString>, Vec<String>) {
@@ -200,13 +206,23 @@ fn git_arguments_and_removals(arguments: &[impl AsRef<OsStr>]) -> (Vec<OsString>
     (arguments, removed)
 }
 
-/// As `GIT_CONFIG_*`, which git reads above every config file, rather than
-/// `-c`, which a failure would quote in its arguments; see merged-branch.md.
-fn forced_configuration_environment() -> Vec<(String, String)> {
-    let mut environment = vec![(
+/// The login shell's variables, so `git-lfs`, credential helpers and an SSH
+/// command set there are found, less any naming a repository or a locale.
+/// Then the forced configuration as `GIT_CONFIG_*`, which git reads above
+/// every config file, rather than `-c`, which a failure would quote; see
+/// merged-branch.md and architecture.md.
+fn git_environment(login: &[(String, String)]) -> Vec<(String, String)> {
+    let mut environment: Vec<(String, String)> = login
+        .iter()
+        .filter(|(name, _)| {
+            !is_repository_or_locale_variable(name) && !name.starts_with("GIT_CONFIG_")
+        })
+        .cloned()
+        .collect();
+    environment.push((
         "GIT_CONFIG_COUNT".to_owned(),
         FORCED_CONFIGURATION.len().to_string(),
-    )];
+    ));
     for (index, (key, value)) in FORCED_CONFIGURATION.into_iter().enumerate() {
         environment.push((format!("GIT_CONFIG_KEY_{index}"), key.to_owned()));
         environment.push((format!("GIT_CONFIG_VALUE_{index}"), value.to_owned()));
@@ -234,6 +250,28 @@ fn git_launch<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn git_runs_with_the_login_shells_variables_but_not_its_repository_locale_or_config() {
+        let login = [
+            ("PATH", "/opt/homebrew/bin:/usr/bin"),
+            ("SSH_AUTH_SOCK", "/tmp/agent.sock"),
+            ("GIT_DIR", "/elsewhere/.git"),
+            ("LC_ALL", "de_DE.UTF-8"),
+            ("GIT_CONFIG_KEY_0", "core.pager"),
+        ]
+        .map(|(name, value)| (name.to_owned(), value.to_owned()));
+
+        let environment = git_environment(&login);
+
+        let names: Vec<&str> = environment.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names[..2], ["PATH", "SSH_AUTH_SOCK"]);
+        assert!(!names.contains(&"GIT_DIR") && !names.contains(&"LC_ALL"));
+        let key = environment
+            .iter()
+            .find(|(name, _)| name == "GIT_CONFIG_KEY_0");
+        assert_eq!(key.map(|(_, value)| value.as_str()), Some("column.ui"));
+    }
 
     #[test]
     fn a_path_git_printed_keeps_bytes_that_are_not_utf8() {

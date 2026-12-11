@@ -412,7 +412,7 @@ mod tests {
     }
 
     #[test]
-    fn a_word_selection_grows_from_the_caret_and_option_backspace_deletes_the_word() {
+    fn a_word_selection_grows_from_the_caret_and_a_word_delete_takes_the_whole_word() {
         let mut edited = at_end("feat tabs");
         edited.select_word_left();
         assert_eq!(edited.selected_text(), "tabs");

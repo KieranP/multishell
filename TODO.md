@@ -58,23 +58,22 @@ These land in the app only as a step uses them, and are deleted when empty.
 
 ## Left over from finished steps
 
-Being finished now (UI and small fixes): the New Worktree sheet's Based-on
-picker, existing-branch toggle, agent and task fields; the Hidden section and
-the worktree sort menu; the linked and copied file lists; the projects' sort and
-filter menus and the removal prompt's text; git found through the login
-environment and `xcrun`; removing a host's old builds; embedded repositories as
-change targets; Reduce Motion and the taskbar badge on Linux; the project icon's
-kind; zsh reports through the helper on Linux; and the last review's small
-findings (rename click, back and forward buttons, debug builds' panel widths,
-two tests that do not prove their names, the mouse reporting toggle on reread,
-`split_keys`, a release unseen mid-drag).
+Being fixed in the review pass: the New Worktree sheet's task field is one line
+where Swift's grows from 3 to 8, and the sheet has no project picker.
 
 Waiting for a later step:
 
 - Menus and dialogs (17): the Split and Fetch items, quit and close dialogs for
   a working agent, the unsafe-paste confirmation.
 - Settings (16): Auto Rename's agent, model and effort, notifications, keys.
-- File tabs (12): file and All changes tabs are kept and saved but not drawn.
+- File tabs (12): file and All changes tabs are kept and saved but not drawn;
+  embedded repositories become change targets with their readers.
+- The repository's `.multishell.json` file lists and their checks wait with
+  `.multishell.json` in `.build/wip/multishell-core-pending`.
+- The project sort override and the icon picker (16): 25 of Swift's icon names
+  draw a bundled glyph, the rest the folder, as SF Symbols cannot be bundled.
+- A Linux dock shows the badge only once packaging (19) installs
+  `multishell.desktop`.
 - The helper's commands not in this build exit 2 and join with their step.
 - Builds for other systems sit beside the app until packaging (19).
 
@@ -89,6 +88,9 @@ Left, with a reason:
 - Auto Rename's nothing-to-name check lacks branch tips in the app, so "at the
   base's tip" is refused by the daemon, not before the run.
 - Right-click word select is not built.
+- A copied directory is walked and copied file by file, not cloned whole.
+- A remote build copied before the `last-used` marker counts its copy time as
+  its last use.
 - Unproven: a late kill after a failed wait could reach a reused process group;
   ending an add forgets hosts without the 2 s grace; a worktree appearing at a
   symlinked alias during its pre-create hook while a removal starts on it; the
@@ -97,8 +99,9 @@ Left, with a reason:
 
 Only the owner can check, on screen: live typing, key repeat, IME candidates,
 cursor blink, trackpad speed, VoiceOver and Orca labels, the waiting pulse,
-drags, sheets, menus and dialogs, and the project name's weight against SF Pro
-Medium.
+drags, sheets, menus and dialogs, the sort menu, the filter field, the Hidden
+section, the hand-drawn project glyphs, and the project name's weight against SF
+Pro Medium.
 
 ## Steps
 

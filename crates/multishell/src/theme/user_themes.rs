@@ -4,8 +4,6 @@
 use std::path::Path;
 use std::sync::LazyLock;
 
-use multishell_daemon::StatePaths;
-
 use super::Theme;
 use crate::app::log_error;
 
@@ -13,7 +11,7 @@ const THEMES_FOLDER: &str = "themes";
 
 /// Read once a run: Swift watched the folder, which this build does not yet.
 static USER_THEMES: LazyLock<Vec<Theme>> = LazyLock::new(|| {
-    let Some(paths) = StatePaths::for_this_build() else {
+    let Some(paths) = crate::app::state_paths() else {
         return Vec::new();
     };
     let read = read_user_themes(&paths.directory().join(THEMES_FOLDER));

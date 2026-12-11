@@ -75,14 +75,8 @@ pub(crate) fn shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
             window_keys(os, "cmd-shift-w", "ctrl-alt-w"),
             Box::new(CloseTab),
         ),
-        (
-            window_keys(os, "cmd-d", "ctrl-shift-d"),
-            Box::new(SplitRight),
-        ),
-        (
-            window_keys(os, "cmd-shift-d", "ctrl-alt-d"),
-            Box::new(SplitDown),
-        ),
+        (split_keys(SplitAxis::Horizontal, os), Box::new(SplitRight)),
+        (split_keys(SplitAxis::Vertical, os), Box::new(SplitDown)),
         (
             window_keys(os, "cmd-]", "ctrl-super-]"),
             Box::new(FocusNextPane),
@@ -115,6 +109,14 @@ pub(crate) fn shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
         ("secondary-8", show(TabPosition::Number(8))),
         ("secondary-9", show(TabPosition::Last)),
     ]
+}
+
+/// Bound here and named by the strip's split buttons.
+pub(super) fn split_keys(axis: SplitAxis, os: OperatingSystem) -> &'static str {
+    match axis {
+        SplitAxis::Horizontal => window_keys(os, "cmd-d", "ctrl-shift-d"),
+        SplitAxis::Vertical => window_keys(os, "cmd-shift-d", "ctrl-alt-d"),
+    }
 }
 
 pub(crate) struct TabArea {

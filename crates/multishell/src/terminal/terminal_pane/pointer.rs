@@ -13,7 +13,8 @@ use super::TerminalPane;
 use crate::terminal::config::MiddleClickAction;
 use crate::terminal::input::ghostty_mods;
 use crate::terminal::pointer_routing::{
-    MouseCapture, WheelRoute, first_held, program_button, wheel_arrow, wheel_route,
+    MouseCapture, WheelRoute, first_held, program_button, released_unheard, wheel_arrow,
+    wheel_route,
 };
 use crate::terminal::screen::PointerReport;
 use crate::terminal::selection_clipboard;
@@ -45,10 +46,16 @@ impl PointerState {
 }
 
 impl TerminalPane {
+    /// The file's `mouse-reporting`, unless the pane's toggle has turned it.
+    pub(super) fn reports_mouse(&self) -> bool {
+        self.mouse_reporting_toggle
+            .unwrap_or(self.settings.mouse_reporting)
+    }
+
     fn capture(&self) -> Option<MouseCapture> {
         let screen = self.screen.as_ref()?;
         Some(MouseCapture::new(
-            self.settings.mouse_reporting,
+            self.reports_mouse(),
             screen.program_tracks_mouse(),
             self.settings.mouse_shift_capture,
         ))
@@ -105,6 +112,7 @@ impl TerminalPane {
 
     /// A move over the pane with no button of its held.
     pub(super) fn hover(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.take_unheard_releases(event, cx);
         if !self.pointer.is_holding_a_button() {
             self.pointer_moved(event, cx);
         }
@@ -112,8 +120,23 @@ impl TerminalPane {
 
     /// A move anywhere in the window while a button pressed on the pane is held.
     pub(super) fn drag(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        self.take_unheard_releases(event, cx);
         if self.pointer.is_holding_a_button() {
             self.pointer_moved(event, cx);
+        }
+    }
+
+    /// A pane not painted when a button went up hears no release, so the
+    /// next move ends what it began: the selection, the program's press.
+    fn take_unheard_releases(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        for button in released_unheard(&self.pointer.held, event.pressed_button) {
+            let release = MouseUpEvent {
+                button,
+                position: event.position,
+                modifiers: event.modifiers,
+                click_count: 1,
+            };
+            self.mouse_up(&release, cx);
         }
     }
 

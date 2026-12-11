@@ -46,9 +46,10 @@ fn store_with_one_project() -> (TempDir, WorkspaceStore) {
 
 fn window_over(store: WorkspaceStore) -> (TestAppContext, WindowHandle<Workspace>) {
     let mut cx = TestAppContext::single();
+    let terminal_home = tempfile::tempdir().unwrap();
     cx.update(|cx| {
         crate::workspace_state::set_store_for_test(store, cx);
-        crate::terminal::init(cx);
+        crate::terminal::init_for_test(terminal_home.path(), cx);
         cx.set_global(Appearance {
             theme: default_theme(),
             metrics: Metrics::new(DEFAULT_UI_FONT_SIZE),
@@ -295,4 +296,194 @@ fn a_reconnected_host_is_told_the_seen_worktree_again_and_another_host_is_not() 
         after_another_reconnect,
         Some((Some("other".to_owned()), worktree.clone()))
     );
+}
+
+#[test]
+fn clicking_into_the_rename_field_of_an_unselected_worktree_keeps_it_open() {
+    let (_folder, mut store) = store_with_one_project();
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    let (mut cx, window) = window_over(store);
+    cx.run_until_parked();
+    let feature = PathBuf::from(FEATURE);
+    let sidebar = window
+        .update(&mut cx, |workspace, _, _| workspace.sidebar.clone())
+        .unwrap();
+    window
+        .update(&mut cx, |_, window, cx| {
+            window.activate_window();
+            sidebar.update(cx, |sidebar, cx| {
+                sidebar.rename_for_test(&feature, window, cx)
+            });
+        })
+        .unwrap();
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+    visual.run_until_parked();
+    let field = visual
+        .debug_bounds(crate::sidebar::NAME_FIELD_SELECTOR)
+        .unwrap();
+
+    visual.simulate_click(field.center(), gpui::Modifiers::none());
+
+    let renaming = sidebar.read_with(&visual, |sidebar, _| sidebar.renaming_for_test().cloned());
+    assert_eq!(renaming, Some(feature));
+    let selected = visual.update(|_, cx| saved_workspace(cx).unwrap().selected_worktree_id.clone());
+    assert_eq!(selected, Some(PathBuf::from(REPOSITORY)));
+}
+
+#[test]
+fn the_mouses_back_and_forward_buttons_reach_a_pane() {
+    let (_folder, mut store) = store_with_one_project();
+    let pane = store
+        .open_tab(Path::new(REPOSITORY), None, None)
+        .unwrap()
+        .focused_session_id;
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    let (mut cx, window) = window_over(store);
+    cx.run_until_parked();
+    let terminal = window
+        .update(&mut cx, |workspace, window, cx| {
+            window.activate_window();
+            workspace.panes().read(cx).pane(pane).unwrap().clone()
+        })
+        .unwrap();
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+    visual.run_until_parked();
+    let bounds = visual.debug_bounds(crate::terminal::PANE_SELECTOR).unwrap();
+
+    for direction in [
+        gpui::NavigationDirection::Back,
+        gpui::NavigationDirection::Forward,
+    ] {
+        let button = gpui::MouseButton::Navigate(direction);
+        visual.simulate_mouse_down(bounds.center(), button, gpui::Modifiers::none());
+        let is_held = terminal.read_with(&visual, |pane, _| pane.holds_a_button_for_test());
+        visual.simulate_mouse_up(bounds.center(), button, gpui::Modifiers::none());
+        assert!(is_held, "{direction:?}");
+    }
+}
+
+#[test]
+fn a_pane_hidden_mid_drag_takes_the_release_when_the_pointer_comes_back() {
+    let (_folder, mut store) = store_with_one_project();
+    let pane = store
+        .open_tab(Path::new(REPOSITORY), None, None)
+        .unwrap()
+        .focused_session_id;
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    let (mut cx, window) = window_over(store);
+    cx.run_until_parked();
+    let terminal = window
+        .update(&mut cx, |workspace, window, cx| {
+            window.activate_window();
+            workspace.panes().read(cx).pane(pane).unwrap().clone()
+        })
+        .unwrap();
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+    visual.run_until_parked();
+    let bounds = visual.debug_bounds(crate::terminal::PANE_SELECTOR).unwrap();
+    let left = gpui::MouseButton::Left;
+
+    visual.simulate_mouse_down(bounds.center(), left, gpui::Modifiers::none());
+    visual.update(|_, cx| change(cx, |store| store.select_worktree(Some(Path::new(FEATURE)))));
+    visual.run_until_parked();
+    visual.simulate_mouse_up(bounds.center(), left, gpui::Modifiers::none());
+    visual.update(|_, cx| {
+        change(cx, |store| {
+            store.select_worktree(Some(Path::new(REPOSITORY)))
+        })
+    });
+    visual.run_until_parked();
+    visual.simulate_mouse_move(bounds.center(), None, gpui::Modifiers::none());
+
+    let is_held = terminal.read_with(&visual, |pane, _| pane.holds_a_button_for_test());
+    assert!(!is_held);
+}
+
+#[test]
+fn a_panes_mouse_reporting_toggle_outlasts_a_settings_reread() {
+    let (_folder, mut store) = store_with_one_project();
+    let pane = store
+        .open_tab(Path::new(REPOSITORY), None, None)
+        .unwrap()
+        .focused_session_id;
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    let (mut cx, window) = window_over(store);
+    cx.run_until_parked();
+    let terminal = window
+        .update(&mut cx, |workspace, _, cx| {
+            workspace.panes().read(cx).pane(pane).unwrap().clone()
+        })
+        .unwrap();
+
+    terminal.update(&mut cx, |pane, cx| pane.toggle_mouse_reporting_for_test(cx));
+    cx.update(|cx| {
+        crate::terminal::change_settings_for_test(
+            |settings| settings.cursor_blinks = Some(false),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    let reports = terminal.read_with(&cx, |pane, _| pane.reports_mouse_for_test());
+    assert!(!reports);
+}
+
+#[test]
+fn showing_a_pane_in_a_hidden_worktree_opens_the_hidden_section() {
+    let (_folder, mut store) = store_with_one_project();
+    let pane = store
+        .open_tab(Path::new(FEATURE), None, None)
+        .unwrap()
+        .focused_session_id;
+    store.set_hidden(Path::new(FEATURE), true);
+    let (mut cx, window) = window_over(store);
+    let sidebar = window
+        .update(&mut cx, |workspace, _, _| workspace.sidebar.clone())
+        .unwrap();
+    let listed = sidebar.read_with(&cx, |sidebar, cx| sidebar.listed_for_test(cx));
+    assert_eq!(listed, [PathBuf::from(REPOSITORY)]);
+
+    window
+        .update(&mut cx, |workspace, _, cx| {
+            workspace.show_pane(pane.uuid(), cx)
+        })
+        .unwrap();
+
+    let listed = sidebar.read_with(&cx, |sidebar, cx| sidebar.listed_for_test(cx));
+    assert_eq!(listed, [PathBuf::from(REPOSITORY), PathBuf::from(FEATURE)]);
+}
+
+#[test]
+fn typing_in_the_filter_narrows_the_rows_and_showing_a_pane_it_left_out_clears_it() {
+    let (_folder, mut store) = store_with_one_project();
+    let pane = store
+        .open_tab(Path::new(FEATURE), None, None)
+        .unwrap()
+        .focused_session_id;
+    let (mut cx, window) = window_over(store);
+    let sidebar = window
+        .update(&mut cx, |workspace, _, _| workspace.sidebar.clone())
+        .unwrap();
+    window
+        .update(&mut cx, |_, window, cx| {
+            window.activate_window();
+            sidebar.update(cx, |sidebar, cx| sidebar.open_filter_for_test(window, cx));
+        })
+        .unwrap();
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+    visual.run_until_parked();
+
+    visual.simulate_input("main");
+
+    let listed = sidebar.read_with(&visual, |sidebar, cx| sidebar.listed_for_test(cx));
+    assert_eq!(listed, [PathBuf::from(REPOSITORY)]);
+    window
+        .update(&mut visual, |workspace, _, cx| {
+            workspace.show_pane(pane.uuid(), cx)
+        })
+        .unwrap();
+    let text = sidebar.read_with(&visual, |sidebar, _| {
+        sidebar.filter_text_for_test().to_owned()
+    });
+    assert_eq!(text, "");
 }

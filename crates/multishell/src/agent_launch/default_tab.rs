@@ -16,7 +16,12 @@ use crate::workspace_state::{change, saved_workspace};
 /// A created worktree's first tab, as its creator asked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum FirstTab {
-    Agent { id: String, task: Option<String> },
+    Agent {
+        id: String,
+        task: Option<String>,
+    },
+    /// The sheet's agent switch turned off, whatever the create settings say.
+    Shell,
     BySettings,
 }
 
@@ -91,6 +96,7 @@ fn default_agent(
         .and_then(|it| workspace.project(&it.project_id))?;
     let starts_agent = match opening {
         Opening::Created(FirstTab::Agent { id, task }) => return Some((id, task)),
+        Opening::Created(FirstTab::Shell) => return None,
         Opening::Created(FirstTab::BySettings) => workspace.auto_starts_agent_on_create(project),
         Opening::Plain => workspace.auto_starts_agent(project),
     };
@@ -148,6 +154,16 @@ mod tests {
             default_agent(&workspace, &worktree, created()),
             Some(("codex".to_owned(), None))
         );
+    }
+
+    #[test]
+    fn a_shell_its_creator_asked_for_starts_no_agent_whatever_the_settings() {
+        let (mut workspace, worktree) = workspace();
+        workspace.auto_starts_agent_on_create = true;
+
+        let asked = Opening::Created(FirstTab::Shell);
+
+        assert_eq!(default_agent(&workspace, &worktree, asked), None);
     }
 
     #[test]

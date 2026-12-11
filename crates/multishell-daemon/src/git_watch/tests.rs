@@ -4,7 +4,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::*;
 use crate::git::test_repository::{git_in, repository};
-use crate::git::{MergeEvidence, StatusCounting};
+use crate::git::{MergeEvidence, StatusCounting, git_on_path};
 use crate::{Client, DaemonSetup, connect_in_process};
 
 /// Long enough for FSEvents' latency, the settle and git on a busy machine.
@@ -349,7 +349,7 @@ async fn a_project_created_after_its_first_watch_reports_new_worktrees() {
 async fn with_no_git_on_the_path_a_due_scan_does_not_wake_the_watch_again_at_once() {
     let (_scratch, top) = repository();
     let (frames, _received) = mpsc::channel(16);
-    let mut watch = GitWatch::new(frames);
+    let mut watch = GitWatch::new(frames, git_on_path());
     watch.git = None;
     watch
         .apply_order(order_of(&top, vec![worktree(&top, "main", true)], true))
@@ -376,7 +376,7 @@ async fn finished_within(watch: &mut GitWatch, wait: Duration) -> Option<Finishe
 async fn a_status_read_waits_for_one_of_the_watchs_eight_slots() {
     let (_scratch, top) = repository();
     let (frames, _received) = mpsc::channel(16);
-    let mut watch = GitWatch::new(frames);
+    let mut watch = GitWatch::new(frames, git_on_path());
     watch
         .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
         .await;
@@ -401,7 +401,7 @@ async fn a_status_read_waits_for_one_of_the_watchs_eight_slots() {
 async fn a_branch_scan_waits_for_one_of_the_watchs_four_slots() {
     let (_scratch, top) = repository();
     let (frames, _received) = mpsc::channel(16);
-    let mut watch = GitWatch::new(frames);
+    let mut watch = GitWatch::new(frames, git_on_path());
     watch
         .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
         .await;
@@ -425,7 +425,7 @@ async fn a_branch_scan_waits_for_one_of_the_watchs_four_slots() {
 async fn a_return_to_the_front_forgets_what_git_said_it_ignores() {
     let (_scratch, top) = repository();
     let (frames, _received) = mpsc::channel(16);
-    let mut watch = GitWatch::new(frames);
+    let mut watch = GitWatch::new(frames, git_on_path());
     watch
         .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
         .await;
@@ -469,7 +469,7 @@ async fn two_projects_read_before(
     budget: Duration,
 ) -> (GitWatch, mpsc::Receiver<Frame>) {
     let (frames, received) = mpsc::channel(16);
-    let mut watch = GitWatch::new(frames);
+    let mut watch = GitWatch::new(frames, git_on_path());
     let mut order = order_of(
         first,
         vec![

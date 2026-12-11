@@ -9,7 +9,10 @@ use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::settings::WorktreeSettings;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_core::on_disk::comparable_path;
-use multishell_daemon::worktrees::{HookFailure, StartPoint, WorktreeAddition};
+use multishell_daemon::worktrees::{
+    FilePlacement, FilePlacing, FilesNotPlaced, HookFailure, StartPoint, WorktreeAddition,
+    listed_paths,
+};
 use multishell_daemon::{Client, ClientError, RequestFailure, is_valid_branch_name};
 use uuid::Uuid;
 
@@ -19,6 +22,7 @@ use super::stages::{self, Stage, StageFailure};
 use crate::agent_launch::{self, FirstTab};
 use crate::hosts::Hosts;
 use crate::words::t;
+use crate::workspace::alert_in_main_window;
 use crate::workspace_state::{change, saved_workspace};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -170,7 +174,9 @@ impl Creation {
         };
         let (project, client, hooked_id) = (self.project, self.client, id.clone());
         cx.spawn(async move |cx| {
-            run_post_create_hook(&project, &worktree, &hooked_id, &client, cx).await;
+            if place_listed_files(&project, &hooked_id, &client, cx).await {
+                run_post_create_hook(&project, &worktree, &hooked_id, &client, cx).await;
+            }
         })
         .detach();
         Ok(id)
@@ -273,6 +279,110 @@ impl Creation {
     }
 }
 
+/// The project's file lists in the order they are placed, blank ones left out.
+pub(crate) fn file_lists(project: &Project) -> Vec<(FilePlacement, &str)> {
+    let settings = &project.settings;
+    [
+        (FilePlacement::Link, settings.linked_paths.as_str()),
+        (FilePlacement::Copy, settings.copied_paths.as_str()),
+    ]
+    .into_iter()
+    .filter(|(_, list)| !listed_paths(list).is_empty())
+    .collect()
+}
+
+/// Places each list in its own stage; `false` where one failed or the user
+/// stopped it, which ends the setup there. Entries that named somewhere else
+/// are said once, in the failure where there is one.
+async fn place_listed_files(
+    project: &Project,
+    worktree: &WorktreeId,
+    client: &Client,
+    cx: &mut AsyncApp,
+) -> bool {
+    let mut skipped = Vec::new();
+    for (placement, list) in file_lists(project) {
+        if cx.update(|cx| stages::is_stopped(worktree, cx)) {
+            break;
+        }
+        let operation = Uuid::new_v4();
+        let stage = match placement {
+            FilePlacement::Link => Stage::LinkingFiles,
+            FilePlacement::Copy => Stage::CopyingFiles,
+        };
+        cx.update(|cx| stages::advance(worktree, stage, Some(operation), cx));
+        let placing = FilePlacing {
+            repository: project.folder().to_path_buf(),
+            worktree: worktree.clone(),
+            placement,
+            list: list.to_owned(),
+        };
+        let failure = match client.place_files(operation, placing).await {
+            Ok(more) => {
+                skipped.extend(more);
+                continue;
+            }
+            Err(ClientError::Refused(RequestFailure::Files(not_placed))) => {
+                skipped.extend(not_placed.skipped.iter().cloned());
+                if not_placed.was_stopped && not_placed.failures.is_empty() {
+                    break;
+                }
+                files_not_placed_message(&not_placed, &skipped)
+            }
+            Err(error) => {
+                alert_skipped(&skipped, cx);
+                error.to_string()
+            }
+        };
+        cx.update(|cx| stages::fail(worktree, StageFailure::FilesNotPlaced { said: failure }, cx));
+        return false;
+    }
+    alert_skipped(&skipped, cx);
+    if cx.update(|cx| stages::is_stopped(worktree, cx)) {
+        cx.update(|cx| {
+            stages::end(worktree, cx);
+            agent_launch::open_held_back_tab(worktree, cx);
+        });
+        return false;
+    }
+    true
+}
+
+/// Each path with the system's words, then the entries skipped, if any.
+fn files_not_placed_message(not_placed: &FilesNotPlaced, skipped: &[String]) -> String {
+    let paths = not_placed
+        .failures
+        .iter()
+        .map(|failure| format!("{}: {}", failure.path, failure.said))
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::iter::once(paths)
+        .chain(skipped_message(skipped))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+/// What an entry must be, and the entries that were not; none for none.
+fn skipped_message(skipped: &[String]) -> Option<String> {
+    if skipped.is_empty() {
+        return None;
+    }
+    let entries: Vec<String> = skipped.iter().map(|entry| format!("• {entry}")).collect();
+    Some(format!(
+        "{}\n\n{}",
+        t!("error-files-skipped-message"),
+        entries.join("\n")
+    ))
+}
+
+/// Said and gone past: an entry of the user's own naming elsewhere is a typo
+/// worth a word, not worth their post-create hook.
+fn alert_skipped(skipped: &[String], cx: &mut AsyncApp) {
+    if let Some(message) = skipped_message(skipped) {
+        cx.update(|cx| alert_in_main_window(&t!("error-files-skipped-title"), &message, cx));
+    }
+}
+
 /// Ended where it ran, failed where it failed: its failure shows on the pane.
 async fn run_post_create_hook(
     project: &Project,
@@ -340,6 +450,44 @@ fn branch_taken_message(branch: &str, existing: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_linked_list_is_placed_before_the_copied_one_and_a_list_of_comments_is_none() {
+        let mut project = Project::new(Path::new("/repos/widgets"));
+        project.settings.linked_paths = "# shared\n\n".to_owned();
+        project.settings.copied_paths = ".env".to_owned();
+        assert_eq!(file_lists(&project), [(FilePlacement::Copy, ".env")]);
+
+        project.settings.linked_paths = "node_modules".to_owned();
+        assert_eq!(
+            file_lists(&project),
+            [
+                (FilePlacement::Link, "node_modules"),
+                (FilePlacement::Copy, ".env")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_list_that_failed_names_each_path_with_its_cause_then_the_entries_skipped() {
+        let not_placed = FilesNotPlaced {
+            placement: FilePlacement::Copy,
+            failures: vec![multishell_daemon::worktrees::PathNotPlaced {
+                path: "node_modules".to_owned(),
+                said: "Permission denied".to_owned(),
+            }],
+            skipped: Vec::new(),
+            was_stopped: false,
+        };
+
+        assert_eq!(
+            files_not_placed_message(&not_placed, &[]),
+            "node_modules: Permission denied"
+        );
+        let message = files_not_placed_message(&not_placed, &["~/.aws".to_owned()]);
+        assert!(message.starts_with("node_modules: Permission denied\n\nAn entry is a path"));
+        assert!(message.ends_with("placed:\n\n• ~/.aws"));
+    }
 
     #[test]
     fn a_folder_already_listed_is_found_before_anything_runs() {

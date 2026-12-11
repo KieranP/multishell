@@ -442,6 +442,7 @@ fn daemon_setup() -> DaemonSetup {
         socket,
         helper: helper_beside_the_app(),
         integration_folder: None,
+        finds_git_through_login_shell: true,
     }
 }
 

@@ -3,19 +3,22 @@
 //! the counts at its foot.
 
 mod agents_row;
+mod hidden_section_row;
+mod listing;
 mod pane_row;
 mod project_drag;
 mod project_row;
 mod sidebar_width;
+mod sort_menu;
 mod worktree_menu;
 mod worktree_row;
 
 use std::collections::{BTreeSet, HashMap};
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, DragMoveEvent, EventEmitter, FontWeight, Hsla,
-    IntoElement, MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point, PromptLevel,
-    Render, Role, SharedString, Task, Window, div, prelude::*, px, svg,
+    AnyElement, App, ClickEvent, Context, DragMoveEvent, Entity, EventEmitter, Focusable,
+    FontWeight, Hsla, IntoElement, MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point,
+    PromptLevel, Render, Role, SharedString, Subscription, Task, Window, div, prelude::*, px, svg,
 };
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
@@ -25,11 +28,13 @@ use multishell_daemon::SessionState;
 use uuid::Uuid;
 
 use crate::agents::{self, BoardLane};
-use crate::app::log_error;
+use crate::app::{filter_projects_keys, log_error, shortcut_label};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
     ContextMenuColors, ContextMenuItem, MenuPlacement, context_menu, dismissing,
 };
+use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
+use crate::components::tooltip::WithTooltip;
 use crate::git_state::{self, merged_summary, row_badge_fit, shows_merged_badge, status_summary};
 use crate::hosts::{HostState, Hosts};
 use crate::icons::Icon;
@@ -51,6 +56,8 @@ use crate::worktrees::{
     stage_wording,
 };
 use agents_row::{AGENTS_ROW_BOTTOM_GAP, agents_row};
+use hidden_section_row::hidden_section_row;
+use listing::{ListingEntry, ListingState, empty_message};
 use pane_row::pane_row;
 use project_drag::{DraggedProject, ProjectInsertion, drop_placement};
 use project_row::{
@@ -62,11 +69,15 @@ use worktree_row::{
     RowGitState, WorktreeRowLook, badge_room, badges_width, name_room, row_activities, worktree_row,
 };
 
-pub(crate) use project_row::{DIMMED_PROJECT_ICON_OPACITY, icon_tint_slot, project_icon};
+pub(crate) use project_row::{
+    DIMMED_PROJECT_ICON_OPACITY, icon_tint_slot, project_glyph, project_icon,
+};
 pub(crate) use sidebar_width::{
     INITIAL_SIDEBAR_WIDTH, dragged_sidebar_width, save_sidebar_width, saved_sidebar_width,
     sidebar_width_range, widths_file,
 };
+#[cfg(test)]
+pub(crate) use worktree_row::NAME_FIELD_SELECTOR;
 pub(crate) use worktree_row::{
     BranchNameForm, branch_name_form, git_counts, git_counts_width, split_branch_name,
 };
@@ -82,11 +93,18 @@ const SORT_GLYPH_OPACITY: f32 = 0.7;
 const SORT_GLYPH_SCALE: f32 = 1.4;
 const INSERTION_LINE_THICKNESS: f32 = 2.0;
 const INSERTION_LINE_SIDE_INSET: f32 = 4.0;
+/// Swift's field well under a panel's field: the body size times this, rounded.
+const FIELD_WELL_HEIGHT_SCALE: f32 = 1.85;
+const FIELD_WELL_CORNER_RADIUS: f32 = 6.0;
 
 pub(crate) struct Sidebar {
     width: f32,
     menu: Option<RowMenu>,
+    sort_menu: Option<OpenSortMenu>,
     naming: Option<WorktreeNaming>,
+    listing: ListingState,
+    /// Up while the magnifier has opened it; closing clears its text.
+    filter_field: Option<FilterField>,
     insertion: Option<ProjectInsertion>,
     /// Set by the workspace, which holds the tab areas.
     worktree_tabs: HashMap<WorktreeId, WorktreeTabs>,
@@ -95,8 +113,19 @@ pub(crate) struct Sidebar {
     _clock: Task<()>,
 }
 
+/// The sort glyph's menu, open.
+#[derive(Clone, Copy, PartialEq)]
+struct OpenSortMenu;
+
+struct FilterField {
+    field: Entity<TextField>,
+    _events: Subscription,
+}
+
 /// What the sidebar asks of the workspace around it.
 pub(crate) enum SidebarEvent {
+    /// The filter closed, so the keyboard goes back to the active pane.
+    ReturnKeyboard,
     NewWorktree(ProjectId),
     NewRemoteProject,
     ShowPane(Uuid),
@@ -150,7 +179,10 @@ impl Sidebar {
         Sidebar {
             width: INITIAL_SIDEBAR_WIDTH,
             menu: None,
+            sort_menu: None,
             naming: None,
+            listing: ListingState::default(),
+            filter_field: None,
             insertion: None,
             worktree_tabs: HashMap::new(),
             selected_rows: Vec::new(),
@@ -174,6 +206,140 @@ impl Sidebar {
 
     pub(crate) fn set_board_counts(&mut self, counts: Vec<(BoardLane, usize)>) {
         self.board_counts = counts;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn rename_for_test(
+        &mut self,
+        id: &WorktreeId,
+        window: &mut Window,
+        cx: &mut Context<Sidebar>,
+    ) {
+        self.begin_naming(id, window, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn renaming_for_test(&self) -> Option<&WorktreeId> {
+        self.naming.as_ref().map(|naming| &naming.worktree)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn open_filter_for_test(&mut self, window: &mut Window, cx: &mut Context<Sidebar>) {
+        self.toggle_filter(window, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn filter_text_for_test(&self) -> &str {
+        &self.listing.filter_text
+    }
+
+    #[cfg(test)]
+    pub(crate) fn listed_for_test(&self, cx: &App) -> Vec<WorktreeId> {
+        let Some(workspace) = saved_workspace(cx) else {
+            return Vec::new();
+        };
+        self.listing
+            .entries(workspace)
+            .iter()
+            .filter(|entry| entry.is_expanded)
+            .flat_map(|entry| {
+                let hidden = entry.shows_hidden_worktrees().then_some(&entry.hidden);
+                entry.worktrees.iter().chain(hidden.into_iter().flatten())
+            })
+            .map(|worktree| worktree.id().clone())
+            .collect()
+    }
+
+    /// The magnifier: the field up with the keyboard in it, or closed.
+    fn toggle_filter(&mut self, window: &mut Window, cx: &mut Context<Sidebar>) {
+        if self.filter_field.is_some() {
+            self.close_filter(cx);
+        } else {
+            self.filter_projects(window, cx);
+        }
+    }
+
+    /// Filter Projects: the field up with the keyboard in it, its text kept.
+    pub(crate) fn filter_projects(&mut self, window: &mut Window, cx: &mut Context<Sidebar>) {
+        if let Some(filter) = &self.filter_field {
+            window.focus(&filter.field.focus_handle(cx), cx);
+            return;
+        }
+        let theme = cx.global::<Appearance>().theme;
+        let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
+        let colors = TextFieldColors {
+            text: color(InterfaceColorKey::Text),
+            placeholder: color(InterfaceColorKey::TextTertiary),
+            selection: color(InterfaceColorKey::SelectionBackground),
+        };
+        let field = cx.new(|cx| {
+            TextField::new(colors, window, cx).with_placeholder(t!("sidebar-filter").into())
+        });
+        window.focus(&field.focus_handle(cx), cx);
+        let events = cx.subscribe(&field, |sidebar, _, event, cx| match event {
+            TextFieldEvent::Changed(text) => {
+                sidebar.listing.set_filter_text(text.clone());
+                cx.notify();
+            }
+            TextFieldEvent::Cancel => sidebar.close_filter(cx),
+            TextFieldEvent::Commit(_) => {}
+        });
+        self.filter_field = Some(FilterField {
+            field,
+            _events: events,
+        });
+        cx.notify();
+    }
+
+    /// Closing clears the text, so no row is missing with nothing saying why.
+    fn close_filter(&mut self, cx: &mut Context<Sidebar>) {
+        self.filter_field = None;
+        self.listing.set_filter_text(String::new());
+        cx.emit(SidebarEvent::ReturnKeyboard);
+        cx.notify();
+    }
+
+    /// Opens what hides `worktree`'s row: its Hidden section, the project
+    /// collapsed under the filter, or the filter's text where it leaves the row out.
+    pub(crate) fn reveal(&mut self, worktree: &WorktreeId, cx: &mut Context<Sidebar>) {
+        let Some(workspace) = saved_workspace(cx) else {
+            return;
+        };
+        let Some(project) = workspace.worktree(worktree).map(|it| it.project_id.clone()) else {
+            return;
+        };
+        if workspace.hidden_worktree_ids.contains(worktree) {
+            self.listing
+                .expanded_hidden_sections
+                .insert(project.clone());
+        }
+        let is_listed = self.listing.entries(workspace).iter().any(|entry| {
+            entry
+                .worktrees
+                .iter()
+                .chain(&entry.hidden)
+                .any(|it| it.id() == worktree)
+        });
+        if !is_listed && let Some(filter) = &self.filter_field {
+            filter.field.update(cx, |field, cx| field.clear(cx));
+        }
+        self.listing.collapsed_while_filtering.remove(&project);
+        cx.notify();
+    }
+
+    /// The chevron: the stored flag, or while filtering a collapse for that text alone.
+    fn toggle_expansion(
+        &mut self,
+        project: &ProjectId,
+        is_expanded: bool,
+        cx: &mut Context<Sidebar>,
+    ) {
+        if self.listing.is_filtering() {
+            self.listing.toggle_while_filtering(project);
+            cx.notify();
+        } else {
+            projects::set_expanded(project, !is_expanded, cx);
+        }
     }
 
     /// Worktrees with a shell at work or waiting, which the sort can put first.
@@ -232,7 +398,7 @@ impl Sidebar {
         .detach();
     }
 
-    /// Asks first, naming what goes and what stays on disk.
+    /// Asks first, naming what goes, the shells it closes, and what stays on disk.
     fn confirm_removal(
         &mut self,
         project: &Project,
@@ -240,12 +406,21 @@ impl Sidebar {
         cx: &mut Context<Sidebar>,
     ) {
         let id = project.id().clone();
+        let live_terminals = saved_workspace(cx)
+            .map(|workspace| {
+                projects::worktrees_closed_by_removing(workspace, &id)
+                    .into_iter()
+                    .filter_map(|worktree| self.worktree_tabs.get(worktree))
+                    .map(|tabs| tabs.terminal_count)
+                    .sum()
+            })
+            .unwrap_or(0);
         let remove = t!("project-removal-remove");
         let cancel = t!("action-cancel");
         let answer = window.prompt(
             PromptLevel::Warning,
             &t!("project-removal-title", name = project.name()),
-            Some(&t!("project-removal-message")),
+            Some(&projects::removal_message(live_terminals)),
             &[remove.as_str(), cancel.as_str()],
             cx,
         );
@@ -298,7 +473,15 @@ impl Sidebar {
 
     fn header(&self, theme: &Theme, cx: &Context<Sidebar>) -> impl IntoElement + use<> {
         let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
-        let button = |id: &'static str, icon: Icon| {
+        let os = cx.platform_info().os;
+        let keys = format!(" ({})", shortcut_label(filter_projects_keys(os), os));
+        let filter_projects_help = t!("sidebar-filter-projects", keys = keys);
+        let button = |id: &'static str, icon: Icon, is_lit: bool| {
+            let resting = if is_lit {
+                color(InterfaceColorKey::Text)
+            } else {
+                color(InterfaceColorKey::TextSecondary)
+            };
             div()
                 .id(id)
                 .group(id)
@@ -313,7 +496,7 @@ impl Sidebar {
                     svg()
                         .path(icon.path())
                         .size(px(HEADER_GLYPH_SIDE))
-                        .text_color(color(InterfaceColorKey::TextSecondary))
+                        .text_color(resting)
                         .group_hover(id, |glyph| glyph.text_color(color(InterfaceColorKey::Text))),
                 )
         };
@@ -326,27 +509,42 @@ impl Sidebar {
             .gap(px(HEADER_GLYPH_BUTTON_GAP))
             .h(px(HEADER_HEIGHT))
             .px(px(PANEL_SIDE_INSET))
-            .child(button("filter-projects", Icon::MagnifyingGlass))
             .child(
-                button("new-remote-project", Icon::Globe)
+                button(
+                    "filter-projects",
+                    Icon::MagnifyingGlass,
+                    self.filter_field.is_some(),
+                )
+                .role(Role::Button)
+                .aria_label(t!("sidebar-filter-projects", keys = ""))
+                .with_tooltip(filter_projects_help)
+                .on_click(cx.listener(|sidebar, _, window, cx| sidebar.toggle_filter(window, cx))),
+            )
+            .child(
+                button("new-remote-project", Icon::Globe, false)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::NewRemoteProject))),
             )
             .child(
-                button("new-project", Icon::FolderPlus).on_click(
-                    cx.listener(|sidebar, _, window, cx| sidebar.new_project(window, cx)),
-                ),
+                button("new-project", Icon::FolderPlus, false)
+                    .role(Role::Button)
+                    .aria_label(t!("sidebar-new-project"))
+                    .with_tooltip(t!("sidebar-new-project"))
+                    .on_click(
+                        cx.listener(|sidebar, _, window, cx| sidebar.new_project(window, cx)),
+                    ),
             )
     }
 
     fn project_block(
         &self,
         index: usize,
-        project: &Project,
+        entry: &ListingEntry<'_>,
         is_dragging: bool,
         theme: &Theme,
         metrics: Metrics,
         cx: &Context<Sidebar>,
     ) -> impl IntoElement + use<> {
+        let (project, is_expanded) = (entry.project, entry.is_expanded);
         let id = project.id().clone();
         let host_state = project
             .host
@@ -354,7 +552,7 @@ impl Sidebar {
             .and_then(|host| Hosts::state_of(host, cx));
         let is_reachable = project.host.is_none() || host_state == Some(HostState::Connected);
         let is_missing = projects::is_missing(&id, cx);
-        let look = project_row_look(project.is_expanded, is_missing, is_reachable);
+        let look = project_row_look(is_expanded, is_missing, is_reachable);
         let host = project.host.clone().map(|host| HostLabel {
             text: host_label(&host, host_state.as_ref()),
             on_click: match &host_state {
@@ -384,21 +582,21 @@ impl Sidebar {
                 .iter()
                 .filter_map(|worktree| self.worktree_tabs.get(*worktree)?.state),
         );
-        let shown_state = collapsed_state(project.is_expanded, state);
+        let shown_state = collapsed_state(is_expanded, state);
         let spoken = spoken::project(SpokenProject {
             name: &project.name(),
-            is_expanded: project.is_expanded,
+            is_expanded,
             is_missing,
             state: shown_state,
             worktree_count: worktrees_here.len(),
         });
         let toggle = {
             let id = id.clone();
-            let is_expanded = project.is_expanded;
             let facts = ToggleFacts {
                 is_expanded,
                 folder: project.id().display().to_string(),
                 is_missing,
+                glyph: project_glyph(project.settings.icon_glyph.as_deref()),
                 tint: icon_tint_slot(project.settings.icon_tint()),
                 collapsed_state: shown_state,
             };
@@ -414,7 +612,9 @@ impl Sidebar {
             .role(Role::Button)
             .aria_label(spoken)
             .aria_expanded(is_expanded)
-            .on_click(move |_, _, cx| projects::set_expanded(&id, !is_expanded, cx))
+            .on_click(cx.listener(move |sidebar, _, _, cx| {
+                sidebar.toggle_expansion(&id, is_expanded, cx);
+            }))
         };
         let new_worktree_for = id.clone();
         let new_worktree = cx.listener(move |_, _, _, cx| {
@@ -508,17 +708,171 @@ impl Sidebar {
         Some(vec![new_worktree, remove])
     }
 
-    /// The project's worktrees in sort order, its creations under way after
-    /// them, and the selected worktree's tabs under its row.
+    /// The Projects label, with the sort menu in the + column, beside the
+    /// rows it orders.
+    fn projects_section_header(
+        &self,
+        theme: &Theme,
+        metrics: Metrics,
+        cx: &Context<Sidebar>,
+    ) -> impl IntoElement + use<> {
+        let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
+        let menu = self.sort_menu.map(|open| {
+            let colors = ContextMenuColors::of(theme);
+            let items = self.sort_menu_items(colors.text, metrics.small(), cx);
+            let dismiss = dismissing(open, |sidebar: &mut Sidebar| &mut sidebar.sort_menu, cx);
+            div().absolute().top_full().right_0().child(context_menu(
+                MenuPlacement::InPlace,
+                items,
+                colors,
+                metrics.body_size(),
+                dismiss,
+            ))
+        });
+        let glyph_group = "sort-worktrees";
+        let resting = color(InterfaceColorKey::TextTertiary).opacity(SORT_GLYPH_OPACITY);
+        let lit = color(InterfaceColorKey::Text);
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .h(px(SECTION_HEADER_HEIGHT))
+            .mb(px(SECTION_HEADER_BOTTOM_GAP))
+            .px(px(SIDEBAR_ROW_SIDE_INSET))
+            .child(
+                div()
+                    .text_size(px(metrics.caption()))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(color(InterfaceColorKey::TextTertiary))
+                    .child(SharedString::from(t!("sidebar-projects"))),
+            )
+            .child(
+                div()
+                    .id(glyph_group)
+                    .group(glyph_group)
+                    .relative()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(SIDEBAR_ROW_BUTTON_WIDTH))
+                    .h_full()
+                    .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
+                    .hover(|button| button.bg(color(InterfaceColorKey::Fill)))
+                    .role(Role::Button)
+                    .aria_label(t!("sidebar-sort-worktrees"))
+                    .with_tooltip(t!("sidebar-sort-worktrees"))
+                    .on_click(cx.listener(|sidebar, _, _, cx| {
+                        sidebar.sort_menu = match sidebar.sort_menu {
+                            Some(_) => None,
+                            None => Some(OpenSortMenu),
+                        };
+                        cx.notify();
+                    }))
+                    .child(
+                        svg()
+                            .path(Icon::Sort.path())
+                            .size(px(metrics.badge() * SORT_GLYPH_SCALE))
+                            .text_color(resting)
+                            .group_hover(glyph_group, |glyph| glyph.text_color(lit)),
+                    )
+                    .children(menu),
+            )
+    }
+
+    /// The Hidden row under a project's other worktrees.
+    fn hidden_section(
+        &self,
+        index: usize,
+        entry: &ListingEntry<'_>,
+        theme: &Theme,
+        metrics: Metrics,
+        cx: &Context<Sidebar>,
+    ) -> AnyElement {
+        let state = SessionState::most_urgent(
+            entry
+                .hidden
+                .iter()
+                .filter_map(|worktree| self.worktree_tabs.get(worktree.id())?.state),
+        );
+        let project = entry.project.id().clone();
+        hidden_section_row(
+            ("hidden-section", index),
+            entry.is_hidden_section_expanded,
+            entry.hidden.len(),
+            state,
+            theme,
+            metrics,
+        )
+        .on_click(cx.listener(move |sidebar, _, _, cx| {
+            sidebar.listing.toggle_hidden_section(&project);
+            cx.notify();
+        }))
+        .into_any_element()
+    }
+
+    /// The filter's field, in a well under the header while it is up.
+    fn filter_well(&self, theme: &Theme, metrics: Metrics) -> Option<impl IntoElement + use<>> {
+        let filter = self.filter_field.as_ref()?;
+        let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
+        let clear = self.listing.is_filtering().then(|| {
+            let field = filter.field.clone();
+            div()
+                .id("clear-filter")
+                .flex_none()
+                .role(Role::Button)
+                .aria_label(t!("sidebar-clear-filter"))
+                .with_tooltip(t!("sidebar-clear-filter"))
+                .child(
+                    svg()
+                        .path(Icon::Close.path())
+                        .size(px(metrics.glyph()))
+                        .text_color(color(InterfaceColorKey::TextTertiary)),
+                )
+                .on_click(move |_, window, cx| {
+                    field.update(cx, |field, cx| field.clear(cx));
+                    window.focus(&field.focus_handle(cx), cx);
+                })
+        });
+        Some(
+            div().flex_none().px(px(SIDEBAR_LIST_SIDE_INSET)).child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .h(px((metrics.body_size() * FIELD_WELL_HEIGHT_SCALE).round()))
+                    .px(px(SIDEBAR_ROW_SIDE_INSET))
+                    .rounded(px(FIELD_WELL_CORNER_RADIUS))
+                    .bg(color(InterfaceColorKey::Fill))
+                    .text_size(px(metrics.secondary()))
+                    .child(div().flex_1().min_w_0().child(filter.field.clone()))
+                    .children(clear),
+            ),
+        )
+    }
+
+    /// The entry's shown or hidden worktrees in sort order, with the selected
+    /// worktree's tabs under its row; the shown ones end with the project's
+    /// creations under way.
     fn worktree_rows(
         &self,
-        workspace: &SavedWorkspace,
-        project: &Project,
+        entry: &ListingEntry<'_>,
+        part: RowPart,
         theme: &Theme,
         metrics: Metrics,
         width_of: TextWidth,
         cx: &Context<Sidebar>,
     ) -> Vec<AnyElement> {
+        let Some(workspace) = saved_workspace(cx) else {
+            return Vec::new();
+        };
+        let project = entry.project;
+        let (listed, includes_creations) = match part {
+            RowPart::Shown => (&entry.worktrees, true),
+            RowPart::Hidden => (&entry.hidden, false),
+        };
         let row_width = self.width - 2.0 * SIDEBAR_LIST_SIDE_INSET;
         let room = badge_room(row_width, metrics, width_of);
         let name_width = |text: &str| width_of(text, TextFace::Monospaced, metrics.branch_name());
@@ -534,7 +888,8 @@ impl Sidebar {
         let showing_creation = shown_creation(cx).map(|it| it.to_path_buf());
         let mut rows = Vec::new();
         let trunk = git_state::trunk_of(project.id(), cx);
-        for worktree in worktrees::shown_worktrees(workspace, project.id(), &active, trunk) {
+        for worktree in worktrees::sorted_worktrees(workspace, project.id(), listed, &active, trunk)
+        {
             let id = worktree.id().clone();
             let tabs = self.worktree_tabs.get(&id).copied().unwrap_or_default();
             // The board stands in for the selected worktree as a stage does.
@@ -673,7 +1028,12 @@ impl Sidebar {
                 }));
             }
         }
-        for (folder, stage) in pending_creations(project.id(), cx) {
+        let creations = if includes_creations {
+            pending_creations(project.id(), cx)
+        } else {
+            Vec::new()
+        };
+        for (folder, stage) in creations {
             let (title, has_failed) = stage_title(&stage);
             let activities = row_activities(Some((title.clone(), has_failed)), None);
             let activity_width = badges_width(
@@ -734,6 +1094,12 @@ impl Sidebar {
     }
 }
 
+#[derive(Clone, Copy)]
+enum RowPart {
+    Shown,
+    Hidden,
+}
+
 /// On the side of the block the dragged project would land.
 fn insertion_line(placement: ProjectPlacement, color: Hsla) -> impl IntoElement {
     let line = div()
@@ -760,7 +1126,7 @@ impl Render for Sidebar {
         let cx: &Context<Self> = cx;
         let empty = SavedWorkspace::default();
         let workspace = saved_workspace(cx).unwrap_or(&empty);
-        let listed = &workspace.projects;
+        let entries = self.listing.entries(workspace);
         let worktrees = workspace.worktrees.len();
         let terminals: usize = self
             .worktree_tabs
@@ -768,17 +1134,31 @@ impl Render for Sidebar {
             .map(|tabs| tabs.terminal_count)
             .sum();
         let mut blocks: Vec<AnyElement> = Vec::new();
-        for (index, project) in listed.iter().enumerate() {
+        for (index, entry) in entries.iter().enumerate() {
             blocks.push(
-                self.project_block(index, project, is_dragging, theme, metrics, cx)
+                self.project_block(index, entry, is_dragging, theme, metrics, cx)
                     .into_any_element(),
             );
-            if project.is_expanded {
-                blocks
-                    .extend(self.worktree_rows(workspace, project, theme, metrics, &width_of, cx));
+            if !entry.is_expanded {
+                continue;
+            }
+            blocks.extend(self.worktree_rows(entry, RowPart::Shown, theme, metrics, &width_of, cx));
+            if entry.shows_hidden_section_row() {
+                blocks.push(self.hidden_section(index, entry, theme, metrics, cx));
+            }
+            if entry.shows_hidden_worktrees() {
+                blocks.extend(self.worktree_rows(
+                    entry,
+                    RowPart::Hidden,
+                    theme,
+                    metrics,
+                    &width_of,
+                    cx,
+                ));
             }
         }
-        let empty_message = listed.is_empty().then(|| {
+        let message = empty_message(!workspace.projects.is_empty(), entries.len());
+        let empty_message = message.map(|message| {
             div()
                 .absolute()
                 .inset_0()
@@ -787,7 +1167,7 @@ impl Render for Sidebar {
                 .justify_center()
                 .text_size(px(metrics.secondary()))
                 .text_color(color(InterfaceColorKey::TextTertiary))
-                .child(SharedString::from(t!("sidebar-no-projects")))
+                .child(SharedString::from(message))
         });
         let list = div()
             .id("project-list")
@@ -813,7 +1193,7 @@ impl Render for Sidebar {
                         .mb(px(AGENTS_ROW_BOTTOM_GAP))
                         .on_click(|_, _, cx| agents::set_board_shown(true, cx)),
                     )
-                    .child(projects_section_header(theme, metrics))
+                    .child(self.projects_section_header(theme, metrics, cx))
                     .children(blocks),
             )
             .children(empty_message);
@@ -842,48 +1222,11 @@ impl Render for Sidebar {
             .h_full()
             .bg(color(InterfaceColorKey::Background))
             .child(self.header(theme, cx))
+            .children(self.filter_well(theme, metrics))
             .child(list)
             .child(footer)
             .children(menu)
     }
-}
-
-/// The Projects label, with the sort glyph in the + column; the glyph's menu
-/// of worktree orders is not in this build yet.
-fn projects_section_header(theme: &Theme, metrics: Metrics) -> impl IntoElement + use<> {
-    let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
-    div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .h(px(SECTION_HEADER_HEIGHT))
-        .mb(px(SECTION_HEADER_BOTTOM_GAP))
-        .px(px(SIDEBAR_ROW_SIDE_INSET))
-        .child(
-            div()
-                .text_size(px(metrics.caption()))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(color(InterfaceColorKey::TextTertiary))
-                .child(SharedString::from(t!("sidebar-projects"))),
-        )
-        .child(
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .w(px(SIDEBAR_ROW_BUTTON_WIDTH))
-                .h_full()
-                .child(
-                    svg()
-                        .path(Icon::Sort.path())
-                        .size(px(metrics.badge() * SORT_GLYPH_SCALE))
-                        .text_color(
-                            color(InterfaceColorKey::TextTertiary).opacity(SORT_GLYPH_OPACITY),
-                        ),
-                ),
-        )
 }
 
 /// What the row's glyph for a stage says, and whether it failed.

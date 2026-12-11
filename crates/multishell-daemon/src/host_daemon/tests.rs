@@ -33,6 +33,16 @@ fn launch(home: &Path, script: &str) -> SessionLaunch {
     }
 }
 
+/// As `serve_host` sets it up, less the login shell, which a test never starts.
+fn setup_for(folder: &BuildFolder, executable: &Path) -> DaemonSetup {
+    DaemonSetup {
+        socket: None,
+        helper: Some(executable.to_path_buf()),
+        integration_folder: Some(folder.integration()),
+        finds_git_through_login_shell: false,
+    }
+}
+
 /// A build folder and a daemon serving it, as `multishell daemon` would.
 struct Serving {
     scratch: tempfile::TempDir,
@@ -47,9 +57,9 @@ impl Serving {
         let executable = folder.0.join("multishell");
         let served = {
             let folder = folder.clone();
-            tokio::spawn(
-                async move { serve_until_idle(&folder, &executable, None, idle_exit).await },
-            )
+            tokio::spawn(async move {
+                serve_until_idle(&folder, &setup_for(&folder, &executable), idle_exit).await
+            })
         };
         timeout(PATIENCE, async {
             while tokio::net::UnixStream::connect(folder.socket())
@@ -159,7 +169,8 @@ async fn a_second_daemon_for_the_same_build_is_refused() {
     let serving = Serving::start(LONG_IDLE).await;
     let executable = serving.folder.0.join("multishell");
 
-    let second = serve_until_idle(&serving.folder, &executable, None, LONG_IDLE).await;
+    let setup = setup_for(&serving.folder, &executable);
+    let second = serve_until_idle(&serving.folder, &setup, LONG_IDLE).await;
 
     assert!(
         matches!(second, Err(HostDaemonError::Socket(_))),

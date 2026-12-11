@@ -1,10 +1,13 @@
-use std::io::Read;
+use std::fs;
+use std::io::{ErrorKind, Read};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use multishell_test_support::detached::Stderr;
+use multishell_test_support::scratch::scratch_dir;
 use multishell_test_support::shells::is_installed;
 
 use super::harness::{
@@ -20,6 +23,8 @@ const DONE: &str = "\"state\":\"done\"";
 /// A pane id the report reader takes as a session: it reads only a UUID.
 const SESSION: &str = "01234567-89AB-CDEF-0123-456789ABCDEF";
 const REPORT_WAIT: Duration = Duration::from_secs(10);
+/// zsh writes its own lines only on macOS; this tests them on Linux too.
+const CONNECTING_ITSELF: &str = "OSTYPE=darwin";
 /// A locale whose decimal separator is a comma, where this machine has it.
 const COMMA_LOCALE: &str = "de_DE.UTF-8";
 
@@ -97,6 +102,38 @@ fn zsh_marks_each_line_it_sends_as_its_own_and_names_no_plain_command() {
 }
 
 #[test]
+fn a_linux_zsh_sends_its_reports_through_the_helper_and_never_connects_itself() {
+    if !is_installed(ZSH) {
+        return;
+    }
+    let helper_home = scratch_dir("recording-helper");
+    let arguments = helper_home.path().join("arguments");
+    let helper = helper_home.path().join("helper");
+    let quoted_arguments = any_shell_quoted(&arguments.display().to_string());
+    fs::write(
+        &helper,
+        format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> {quoted_arguments}\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+    let integration = Integration::with_helper(&helper.display().to_string());
+    let socket = integration.home().join("s");
+    let listener = UnixListener::bind(&socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let script = format!(
+        "{}\nOSTYPE=linux-gnu\n_multishell_preexec 'git status'",
+        sourcing_zshrc(&integration)
+    );
+
+    zsh_script_output(&integration, &script, Some(&socket));
+
+    let sent = fs::read_to_string(&arguments).unwrap_or_default();
+    assert!(sent.contains("command-started --pid"), "{sent:?}");
+    let connection = listener.accept().map(|_| ()).map_err(|error| error.kind());
+    assert_eq!(connection, Err(ErrorKind::WouldBlock));
+}
+
+#[test]
 fn zsh_under_no_unset_still_installs_the_reports() {
     if !is_installed(ZSH) {
         return;
@@ -125,6 +162,7 @@ fn zsh_reports_leave_the_users_reply_alone() {
     let sent = accepting_every_line(&socket);
     let script = format!(
         "{}\n\
+         {CONNECTING_ITSELF}\n\
          REPLY=kept\n\
          _multishell_preexec true\n\
          _multishell_precmd\n\
@@ -344,9 +382,10 @@ fn zsh_sending(
             .iter()
             .map(|(key, value)| ((*key).to_owned(), (*value).to_owned())),
     );
+    let script = format!("{CONNECTING_ITSELF}; {script}");
     let printed = integration.shell_output(
         ZSH,
-        &["-i", "-c", script],
+        &["-i", "-c", &script],
         environment,
         "",
         Stderr::Discarded,

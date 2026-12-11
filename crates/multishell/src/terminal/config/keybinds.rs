@@ -169,17 +169,22 @@ mod tests {
     #[test]
     fn a_users_binding_replaces_the_default_for_its_trigger() {
         let mut keybinds = Keybinds::default();
-        keybinds.apply("super+k=text:hello").unwrap();
-        keybinds.apply("ctrl+shift+k=text:hello").unwrap();
-        let platform = if cfg!(target_os = "macos") {
-            modifiers(true, false, false)
+        let (select_all, platform) = if cfg!(target_os = "macos") {
+            ("super+a", modifiers(true, false, false))
         } else {
-            modifiers(false, true, true)
+            ("ctrl+shift+a", modifiers(false, true, true))
         };
         assert_eq!(
-            keybinds.action_for(platform, Key::K, Some('k')),
+            keybinds.action_for(platform, Key::A, Some('a')),
+            Some(&KeybindAction::SelectAll)
+        );
+        let count = keybinds.bindings.len();
+        keybinds.apply(&format!("{select_all}=text:hello")).unwrap();
+        assert_eq!(
+            keybinds.action_for(platform, Key::A, Some('a')),
             Some(&KeybindAction::WriteBytes(b"hello".to_vec()))
         );
+        assert_eq!(keybinds.bindings.len(), count);
     }
 
     #[test]
@@ -255,15 +260,20 @@ mod tests {
     #[test]
     fn ghosttys_copy_paste_and_clear_defaults_are_performable() {
         let keybinds = Keybinds::default();
-        let platform = if cfg!(target_os = "macos") {
-            modifiers(true, false, false)
-        } else {
-            modifiers(false, true, true)
-        };
-        let copy = keybinds.binding_for(platform, Key::C, Some('c')).unwrap();
-        assert!(copy.lets_key_through(false));
-        let select_all = keybinds.binding_for(platform, Key::A, Some('a')).unwrap();
-        assert!(!select_all.lets_key_through(false));
+        let performable: Vec<&KeybindAction> = keybinds
+            .bindings
+            .iter()
+            .filter(|binding| binding.lets_key_through(false))
+            .map(|binding| &binding.action)
+            .collect();
+        let mut expected = vec![
+            &KeybindAction::CopyToClipboard,
+            &KeybindAction::PasteFromClipboard,
+        ];
+        if cfg!(target_os = "macos") {
+            expected.push(&KeybindAction::ClearScreen);
+        }
+        assert_eq!(performable, expected);
     }
 
     #[test]

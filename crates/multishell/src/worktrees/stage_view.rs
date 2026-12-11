@@ -30,6 +30,14 @@ const OUTPUT_CORNER_RADIUS: f32 = 6.0;
 pub(crate) fn stage_wording(stage: &WorktreeStage) -> (String, String) {
     if let Some(failure) = &stage.failure {
         return match failure {
+            StageFailure::FilesNotPlaced { .. } => (
+                match stage.stage {
+                    Stage::LinkingFiles => t!("step-files-not-linked"),
+                    _ => t!("step-files-not-copied"),
+                },
+                // Not "the hook did not run": a project may list files and have no hook.
+                t!("step-files-failed-detail"),
+            ),
             StageFailure::PostCreateHook { did_finish, .. } => (
                 if *did_finish {
                     t!("step-post-create-hook-failed")
@@ -55,6 +63,8 @@ pub(crate) fn stage_wording(stage: &WorktreeStage) -> (String, String) {
     match stage.stage {
         Stage::PreCreateHook => (t!("step-pre-create-hook"), t!("step-creation-detail")),
         Stage::AddingWorktree => (t!("step-adding-worktree"), t!("step-creation-detail")),
+        Stage::LinkingFiles => (t!("step-linking-files"), t!("step-creation-detail")),
+        Stage::CopyingFiles => (t!("step-copying-files"), t!("step-creation-detail")),
         Stage::PostCreateHook => (t!("step-post-create-hook"), t!("step-creation-detail")),
         Stage::PreDeleteHook => (t!("step-pre-delete-hook"), t!("step-pre-delete-detail")),
         Stage::RemovingWorktree {
@@ -74,6 +84,8 @@ fn is_cancellable(stage: &WorktreeStage) -> bool {
         && matches!(
             stage.stage,
             Stage::PreCreateHook
+                | Stage::LinkingFiles
+                | Stage::CopyingFiles
                 | Stage::PostCreateHook
                 | Stage::PreDeleteHook
                 | Stage::PostDeleteHook
@@ -185,6 +197,22 @@ mod tests {
 
     fn stage(stage: Stage, failure: Option<StageFailure>) -> WorktreeStage {
         WorktreeStage::new(PathBuf::from("/code/widgets"), "feat", stage, failure)
+    }
+
+    #[test]
+    fn a_file_list_that_failed_says_which_list_and_that_nothing_else_ran() {
+        let failed = stage(
+            Stage::LinkingFiles,
+            Some(StageFailure::FilesNotPlaced {
+                said: "node_modules: Permission denied".to_owned(),
+            }),
+        );
+        assert_eq!(
+            stage_wording(&failed).0,
+            "Some files were not linked into the worktree"
+        );
+        assert!(stage_wording(&failed).1.contains("nothing else ran in it"));
+        assert!(is_cancellable(&stage(Stage::CopyingFiles, None)));
     }
 
     #[test]

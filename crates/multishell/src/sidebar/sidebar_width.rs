@@ -4,8 +4,6 @@
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
-use multishell_daemon::StatePaths;
-
 pub(crate) const MINIMUM_SIDEBAR_WIDTH: f32 = 180.0;
 /// Where a machine that has never moved the divider starts.
 pub(crate) const INITIAL_SIDEBAR_WIDTH: f32 = 248.0;
@@ -27,13 +25,11 @@ pub(crate) fn dragged_sidebar_width(
     (start.clamp(least, most) + translation).clamp(least, most)
 }
 
-/// Kept per machine beside the state file, not in it: a width is about
-/// this screen, as Swift kept it in its defaults.
-const WIDTHS_FILE: &str = "panel-widths.json";
 const SIDEBAR_KEY: &str = "sidebarWidth";
 
+/// A width is about this screen, so it is kept beside the state file.
 pub(crate) fn widths_file() -> Option<PathBuf> {
-    StatePaths::for_this_build().map(|paths| paths.directory().join(WIDTHS_FILE))
+    crate::app::state_paths().map(|paths| paths.widths_file())
 }
 
 /// `None` for a machine that never moved the edge, or a file it cannot read.
@@ -61,7 +57,7 @@ mod tests {
     #[test]
     fn a_saved_sidebar_width_is_read_back_and_other_widths_are_kept() {
         let folder = tempfile::tempdir().expect("a scratch folder");
-        let file = folder.path().join(WIDTHS_FILE);
+        let file = folder.path().join("panel-widths.json");
         std::fs::write(&file, r#"{"filesPanelWidth": 320}"#).expect("a widths file");
         save_sidebar_width(&file, 301.0).expect("the width saved");
         assert_eq!(saved_sidebar_width(&file), Some(301.0));
@@ -72,7 +68,7 @@ mod tests {
     #[test]
     fn a_missing_or_broken_widths_file_gives_no_width() {
         let folder = tempfile::tempdir().expect("a scratch folder");
-        let file = folder.path().join(WIDTHS_FILE);
+        let file = folder.path().join("panel-widths.json");
         assert_eq!(saved_sidebar_width(&file), None);
         std::fs::write(&file, "{").expect("a broken file");
         assert_eq!(saved_sidebar_width(&file), None);

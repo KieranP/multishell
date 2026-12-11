@@ -446,3 +446,76 @@ What each commit on the rust branch added, changed and fixed, oldest first. Fixe
 
 - A macOS session launch failed `Unknown error: -6`; the pty's open is retried up to five times on it
 - A session test raced output into the attach's snapshot
+
+## bca69037 Rewrite PROGRESS.md as each commit's additions, changes and fixes
+
+### Changed
+
+- PROGRESS.md lists each commit's additions, changes and fixes, one line per item
+- Prettier leaves PROGRESS.md unwrapped so an item stays on one line
+
+## 73f2f4de Bring PORT.md up to date for agents resuming the port
+
+### Changed
+
+- PORT.md says where the port stands, with features paused until the base is stable
+- PORT.md covers cloned caches for exports, one Linux container at a time and leftovers fixed rather than filed
+- PORT.md records the no-unsafe rule and the Trash, signing and `pgrep` incidents
+
+## 4413faf3 Fix the leftovers of steps 1 to 10 in terminals, the UI and the daemon
+
+### Added
+
+- Cursor blink at Ghostty's 600 ms, relit by output and focus
+- IME and dead keys through GPUI's input handler, with the composing text underlined
+- Mouse reporting to programs through libghostty's encoder, with Shift taking selection back
+- Autoscroll while a selection drag passes the pane's edge
+- The `clear_screen`, `reset`, font size and `jump_to_prompt` keybinds, with `ClearScreen` and `ResetScreen` requests
+- The Ghostty config reread when the app becomes active, as Swift did
+- A tooltip component, on tabs, dots, badges, rows, the worker chip and Show all terminals
+- Accessibility roles and labels on tabs, rows, the knob toggle and the worker chip
+- The New Tab menu, the tab context menu and the worktree menu, in Swift's order
+- Inline worktree rename, user-installed themes and a saved sidebar width
+- Word-wise caret moves, and Tab between a sheet's text fields
+- A pulsing Waiting ring, and Reduce Motion on macOS
+- The project icon's tint and the row's state slot
+- A failed Auto Rename's reason behind a warning triangle on the row
+- Clear Status on a worktree, with the daemon's `ClearWorktreeState`
+- A guard against removing a worktree whose submodule has commits on no remote
+- Window replies over 16 MiB go in parts
+
+### Changed
+
+- Counts group by the user's locale
+- A failed stage draws Swift's warning triangle, not a red square
+- A Mac trackpad scrolls at Ghostty's doubled speed
+- A connection that stops reading lets go of its session for others
+- Unused hosts are let go of once nothing names them
+- Git reads on the watch's task go through a blocking thread
+- A worktree at a folder that is not UTF-8 is left out of the sidebar
+
+### Fixed
+
+- A new host daemon numbered sessions from 1 again, so a pane could attach to another's shell
+- Git events sent between a reconnect and its first listener were lost
+- Two installs of one build at once shared one `.partial` file
+- A remote add refused for another host or a dropped connection alerted "not a repository"
+- A tab closed while its host was away left its shell running there
+- A failed remote open left the pane blank with no retry
+- A helper path holding `$`, a backtick, `"` or `\` broke the init scripts and fish's hook line
+- A negative OSC 133;D code read as Failed where Swift read no code
+- A hook payload nested past 128 levels reported nothing
+- A daemon dropped mid drain sent SIGHUP to an already reaped pid
+- A failing wait on a child recorded exit -1 and left the child running
+- Closing a session whose exit waited on a full channel hung the client
+- The "session went quiet" test flake, from output landing in the attach's snapshot
+- A return to the front kept git's ignore answers
+- A cancel arriving between operations was lost and the next one ran
+- A worktree under removal dropped its port block once git forgot its record
+- A context menu's dismiss closed the menu a right click on another row had just opened
+- Wheel scroll on the alternate screen sent arrows to a program tracking the mouse
+- `scroll_page_fractional` rounded where Ghostty truncates
+- The middle-click paste read the clipboard, not Linux's primary selection
+- A name landing while the rename field was open replaced what was being typed
+- `ClearWorktreeState` could not carry a path that is not UTF-8
+- A listed worktree at a folder that is not UTF-8 made every state save fail

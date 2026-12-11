@@ -1,10 +1,11 @@
 # The functions init.zsh installs where the app gave the session a socket:
 # what it is told of each command. Docs/design/agents/reports-and-hooks.md.
 
-# $1 is the JSON line; the rest is the helper's argv for the fallback.
+# $1 is the JSON line; the rest is the helper's argv. Linux blocks a connect
+# to a full backlog, so there the helper, which times out, carries every report.
 _multishell_send() {
   local line="$1"; shift
-  if (( ${+builtins[zsocket]} )); then
+  if [[ $OSTYPE == darwin* ]] && (( ${+builtins[zsocket]} )); then
     # zsocket answers in REPLY, which is the user's: a `read` leaves its line there.
     local fd REPLY
     zsocket "$MULTISHELL_SOCKET" 2>/dev/null || return 0

@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use gpui::{
     AnyElement, AnyView, App, Context, CursorStyle, DragMoveEvent, Entity, Focusable, MouseButton,
-    MouseDownEvent, Subscription, Window, div, hsla, prelude::*, px,
+    MouseDownEvent, PromptLevel, Subscription, Window, div, hsla, prelude::*, px,
 };
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::tabs::TabId;
@@ -18,7 +18,7 @@ use uuid::Uuid;
 use crate::agents::{
     self, AgentBoard, AgentBoardEvent, AgentBoardView, BoardCover, BoardLane, board_cards,
 };
-use crate::app::log_error;
+use crate::app::{FilterProjects, log_error};
 use crate::appearance::Appearance;
 use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::git_state::GitState;
@@ -28,11 +28,12 @@ use crate::notifications;
 use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
 use crate::sidebar::{
     INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, dragged_sidebar_width, icon_tint_slot,
-    save_sidebar_width, saved_sidebar_width, sidebar_width_range, widths_file,
+    project_glyph, save_sidebar_width, saved_sidebar_width, sidebar_width_range, widths_file,
 };
 use crate::tabs::{OpenPanes, TabArea};
 use crate::text_width::line_width_in;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
+use crate::words::t;
 use crate::workspace_state::{WorkspaceState, change, saved_workspace};
 use crate::worktrees::{
     NewWorktreeSheet, NewWorktreeSheetEvent, SettledSelection, WorktreeStages, WorktreeTabs,
@@ -102,6 +103,10 @@ impl Workspace {
                 }
                 SidebarEvent::ClearWorktreeState(worktree) => {
                     workspace.clear_worktree_state(worktree, cx);
+                }
+                SidebarEvent::ReturnKeyboard => {
+                    workspace.focused_worktree = None;
+                    workspace.focus_selected(window, cx);
                 }
             },
         );
@@ -218,6 +223,8 @@ impl Workspace {
         self.tab_area_of(&worktree, cx);
         show_creation(None, cx);
         agents::set_board_shown(false, cx);
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.reveal(&worktree, cx));
         change(cx, |store| {
             store.select_worktree(Some(&worktree));
             store.activate_tab(id);
@@ -238,6 +245,8 @@ impl Workspace {
         self.tab_area_of(&worktree, cx);
         show_creation(None, cx);
         agents::set_board_shown(false, cx);
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.reveal(&worktree, cx));
         change(cx, |store| {
             store.reveal_worktree(&worktree);
             store.focus_session(id);
@@ -252,6 +261,8 @@ impl Workspace {
         }
         show_creation(None, cx);
         agents::set_board_shown(false, cx);
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.reveal(worktree, cx));
         change(cx, |store| store.reveal_worktree(worktree));
     }
 
@@ -326,6 +337,7 @@ impl Workspace {
                 branch_beside_custom_name: custom_name.map(|_| worktree.name()),
                 path: abbreviated_path(worktree.folder(), home.as_deref()),
                 is_project_missing: projects::is_missing(project.id(), cx),
+                icon_glyph: project_glyph(project.settings.icon_glyph.as_deref()),
                 icon_tint: icon_tint_slot(project.settings.icon_tint()),
             })
         });
@@ -587,6 +599,11 @@ impl Render for Workspace {
             .flex_row()
             .size_full()
             .font_family(ui_font_family)
+            .on_action(cx.listener(|workspace, _: &FilterProjects, window, cx| {
+                workspace
+                    .sidebar
+                    .update(cx, |sidebar, cx| sidebar.filter_projects(window, cx));
+            }))
             .on_drag_move(cx.listener(
                 move |workspace, event: &DragMoveEvent<SidebarResize>, _, cx| {
                     let Some(drag) = &workspace.sidebar_drag else {
@@ -622,6 +639,28 @@ fn looked_at_worktree(
     is_board_shown: bool,
 ) -> Option<&WorktreeId> {
     selected.filter(|_| is_window_active && !is_board_shown)
+}
+
+/// An alert over the workspace window, for what has no window of its own to
+/// say it in; nothing before that window opens.
+pub(crate) fn alert_in_main_window(title: &str, message: &str, cx: &mut App) {
+    let Some(window) = cx
+        .windows()
+        .into_iter()
+        .find_map(|it| it.downcast::<Workspace>())
+    else {
+        return;
+    };
+    let ok = t!("action-ok");
+    let _closed = window.update(cx, |_, window, cx| {
+        drop(window.prompt(
+            PromptLevel::Warning,
+            title,
+            Some(message),
+            &[ok.as_str()],
+            cx,
+        ));
+    });
 }
 
 /// A new connection to `host` has been told no worktree is seen, so each

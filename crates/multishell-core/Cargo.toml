@@ -12,11 +12,9 @@ serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
+unicode-normalization = "0.1"
 unicode-segmentation.workspace = true
 uuid.workspace = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
-unicode-normalization = "0.1"
 
 [dev-dependencies]
 multishell-test-support = { path = "../multishell-test-support" }

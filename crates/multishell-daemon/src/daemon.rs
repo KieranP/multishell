@@ -23,6 +23,9 @@ pub struct DaemonSetup {
     pub helper: Option<PathBuf>,
     /// Where the shells' startup files go; `None` makes a temporary folder.
     pub integration_folder: Option<PathBuf>,
+    /// git as a terminal on the host finds it, through the login shell's
+    /// PATH; off, the daemon's own PATH, as a test wants.
+    pub finds_git_through_login_shell: bool,
 }
 
 #[derive(Clone)]
@@ -38,6 +41,9 @@ impl Daemon {
     /// From inside a tokio runtime, which serves the socket. A socket that
     /// will not start is reported and left out: the terminals work without it.
     pub(crate) fn start(setup: &DaemonSetup) -> io::Result<Daemon> {
+        if setup.finds_git_through_login_shell {
+            crate::git::find_git_through_login_shell();
+        }
         if let (Some(socket), Some(helper)) = (&setup.socket, &setup.helper) {
             agent_hooks::point_beside_socket(socket, helper);
         }

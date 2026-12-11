@@ -40,6 +40,13 @@ impl StatePaths {
         self.directory.join(format!("state{}.json", self.variant))
     }
 
+    /// The window's panel widths, per machine and kept out of the state file,
+    /// as Swift kept them in its defaults.
+    pub fn widths_file(&self) -> PathBuf {
+        self.directory
+            .join(format!("panel-widths{}.json", self.variant))
+    }
+
     /// Where hooks and the helper reach this host's daemon. In the state
     /// directory rather than a temporary one, so a hook finds it untold.
     pub fn socket_file(&self) -> PathBuf {
@@ -164,6 +171,17 @@ mod tests {
             paths.helper_link(),
             Path::new("/state/bin.debug/multishell")
         );
+    }
+
+    #[test]
+    fn a_debug_build_keeps_its_own_panel_widths_and_a_release_keeps_swifts_name() {
+        let debug = StatePaths::new(PathBuf::from("/state"), debug_variant(None));
+        let release = StatePaths::new(PathBuf::from("/state"), String::new());
+        assert_eq!(
+            debug.widths_file(),
+            Path::new("/state/panel-widths.debug.json")
+        );
+        assert_eq!(release.widths_file(), Path::new("/state/panel-widths.json"));
     }
 
     #[test]

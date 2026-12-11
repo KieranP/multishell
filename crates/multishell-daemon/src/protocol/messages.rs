@@ -7,11 +7,11 @@ use uuid::Uuid;
 use crate::agent_detection::HostAgents;
 use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport, bounded_report, wire_uuid};
-use crate::git::{FolderKind, ListedWorktree, WorktreeStatus};
+use crate::git::{FolderKind, ListedWorktree, NewWorktreeBranches, WorktreeStatus};
 use crate::git_watch::{GitStateEvent, GitWatchOrder};
 use crate::worktrees::{
-    BranchOutcome, BranchRemoval, HookFailure, HookRun, RemovalFacts, WorktreeAddition,
-    WorktreeRemoval,
+    BranchOutcome, BranchRemoval, FilePlacing, FilesNotPlaced, HookFailure, HookRun, RemovalFacts,
+    WorktreeAddition, WorktreeRemoval,
 };
 
 /// A session on one daemon, never reused while it runs; each daemon counts
@@ -253,6 +253,12 @@ pub(crate) enum RequestBody {
         operation: Uuid,
         addition: WorktreeAddition,
     },
+    /// What the New Worktree sheet offers to branch from or check out.
+    NewWorktreeBranches {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+        default_branch_override: Option<String>,
+    },
     /// The local branch a new `branch` would clash with, before a hook runs.
     BlockingBranch {
         #[serde(with = "crate::protocol::wire_path")]
@@ -271,6 +277,13 @@ pub(crate) enum RequestBody {
         #[serde(with = "wire_uuid")]
         operation: Uuid,
         run: HookRun,
+    },
+    /// One of a project's file lists put into a new worktree; `operation`
+    /// names it for a `StopOperation`.
+    PlaceFiles {
+        #[serde(with = "wire_uuid")]
+        operation: Uuid,
+        placing: FilePlacing,
     },
     /// A hook or an add hung up on; nothing for one already ended.
     StopOperation {
@@ -310,16 +323,25 @@ pub(crate) struct RequestMessage {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ReplyBody {
-    SessionOpened { session: SessionId },
-    Attached { size: TerminalSize },
+    SessionOpened {
+        session: SessionId,
+    },
+    Attached {
+        size: TerminalSize,
+    },
     FolderKind(FolderKind),
     Worktrees(Vec<ListedWorktree>),
     RemovalFacts(RemovalFacts),
     BlockingBranch(Option<String>),
+    NewWorktreeBranches(NewWorktreeBranches),
     BranchRemoved(BranchOutcome),
     Status(Option<WorktreeStatus>),
     Agents(HostAgents),
     Renamed(RenameOutcome),
+    /// The entries a file list skipped for naming somewhere else.
+    FilesPlaced {
+        skipped: Vec<String>,
+    },
     Done,
 }
 
@@ -338,6 +360,8 @@ pub enum RequestFailure {
     Git(String),
     #[error(transparent)]
     Hook(HookFailure),
+    #[error(transparent)]
+    Files(FilesNotPlaced),
     /// Ended by a `StopOperation`.
     #[error("stopped")]
     Stopped,

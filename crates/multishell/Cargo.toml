@@ -43,6 +43,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
 raw-window-handle = "0.6"
 x11rb = "0.13"
+# The launcher entry's badge and the settings portal's Reduce Motion; GPUI's
+# Linux platform links this version already.
+zbus = { version = "6.6", default-features = false, features = ["default-rt"] }
 
 [dev-dependencies]
 fluent-syntax = "0.12"

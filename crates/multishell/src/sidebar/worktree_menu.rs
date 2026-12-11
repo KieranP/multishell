@@ -226,7 +226,12 @@ impl Sidebar {
     }
 
     /// The row's names swap for a field holding its custom name, empty for none.
-    fn begin_naming(&mut self, id: &WorktreeId, window: &mut Window, cx: &mut Context<Sidebar>) {
+    pub(super) fn begin_naming(
+        &mut self,
+        id: &WorktreeId,
+        window: &mut Window,
+        cx: &mut Context<Sidebar>,
+    ) {
         let initial = saved_workspace(cx)
             .and_then(|workspace| workspace.custom_worktree_names.get(id).cloned())
             .unwrap_or_default();

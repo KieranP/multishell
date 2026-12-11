@@ -1,0 +1,233 @@
+//! The projects and rows the sidebar lists, narrowed by the filter's text:
+//! a project whose name matches keeps every row, and matching folds case
+//! and accents. See Docs/design/worktrees/sidebar.md.
+
+use std::collections::BTreeSet;
+
+use multishell_core::model::project::{Project, ProjectId};
+use multishell_core::model::workspace::Workspace as SavedWorkspace;
+use multishell_core::model::worktree::Worktree;
+use multishell_core::shared::text::folded_contains;
+
+use crate::words::t;
+use crate::worktrees::display_name;
+
+pub(crate) struct ListingEntry<'a> {
+    pub(crate) project: &'a Project,
+    pub(crate) worktrees: Vec<&'a Worktree>,
+    /// Those the user hid, in a section of their own under the rest; the
+    /// filter narrows them as it does the others.
+    pub(crate) hidden: Vec<&'a Worktree>,
+    /// While the filter has text it holds every project open, bar those
+    /// collapsed under it.
+    pub(crate) is_expanded: bool,
+    /// Collapsed until clicked, and the filter leaves it so.
+    pub(crate) is_hidden_section_expanded: bool,
+}
+
+impl ListingEntry<'_> {
+    pub(crate) fn shows_hidden_section_row(&self) -> bool {
+        self.is_expanded && !self.hidden.is_empty()
+    }
+
+    pub(crate) fn shows_hidden_worktrees(&self) -> bool {
+        self.shows_hidden_section_row() && self.is_hidden_section_expanded
+    }
+}
+
+/// What the sidebar keeps for the listing besides the saved workspace.
+#[derive(Default)]
+pub(crate) struct ListingState {
+    pub(crate) filter_text: String,
+    /// Projects whose chevron was clicked while the filter had text.
+    pub(crate) collapsed_while_filtering: BTreeSet<ProjectId>,
+    pub(crate) expanded_hidden_sections: BTreeSet<ProjectId>,
+}
+
+impl ListingState {
+    /// The text the rows are matched against, so two that differ only in the
+    /// spaces around them find the same rows.
+    pub(crate) fn matched_text(&self) -> &str {
+        self.filter_text.trim()
+    }
+
+    pub(crate) fn is_filtering(&self) -> bool {
+        !self.matched_text().is_empty()
+    }
+
+    /// The chevron: while filtering it collapses the project for that text
+    /// alone; otherwise the caller sets the stored flag.
+    pub(crate) fn toggle_while_filtering(&mut self, project: &ProjectId) {
+        if !self.collapsed_while_filtering.remove(project) {
+            self.collapsed_while_filtering.insert(project.clone());
+        }
+    }
+
+    pub(crate) fn toggle_hidden_section(&mut self, project: &ProjectId) {
+        if !self.expanded_hidden_sections.remove(project) {
+            self.expanded_hidden_sections.insert(project.clone());
+        }
+    }
+
+    /// A new text drops the collapses made under the last one.
+    pub(crate) fn set_filter_text(&mut self, text: String) {
+        if text.trim() != self.matched_text() {
+            self.collapsed_while_filtering.clear();
+        }
+        self.filter_text = text;
+    }
+
+    pub(crate) fn entries<'a>(&self, workspace: &'a SavedWorkspace) -> Vec<ListingEntry<'a>> {
+        let text = self.matched_text();
+        let is_filtering = self.is_filtering();
+        workspace
+            .projects
+            .iter()
+            .filter_map(|project| {
+                let mut listed: Vec<&Worktree> = workspace.worktrees_of(project.id()).collect();
+                if is_filtering && !folded_contains(&project.name(), text) {
+                    listed.retain(|worktree| {
+                        folded_contains(&worktree.name(), text)
+                            || folded_contains(&display_name(workspace, worktree), text)
+                    });
+                    if listed.is_empty() {
+                        return None;
+                    }
+                }
+                let (hidden, worktrees) = listed
+                    .into_iter()
+                    .partition(|it| workspace.hidden_worktree_ids.contains(it.id()));
+                let is_expanded = if is_filtering {
+                    !self.collapsed_while_filtering.contains(project.id())
+                } else {
+                    project.is_expanded
+                };
+                Some(ListingEntry {
+                    project,
+                    worktrees,
+                    hidden,
+                    is_expanded,
+                    is_hidden_section_expanded: self
+                        .expanded_hidden_sections
+                        .contains(project.id()),
+                })
+            })
+            .collect()
+    }
+}
+
+/// What the list says in place of rows, `None` while it shows some.
+pub(crate) fn empty_message(has_projects: bool, entries_shown: usize) -> Option<String> {
+    if !has_projects {
+        Some(t!("sidebar-no-projects"))
+    } else if entries_shown == 0 {
+        Some(t!("sidebar-nothing-matches"))
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    fn workspace() -> SavedWorkspace {
+        let widgets = Project::new(Path::new("/code/widgets"));
+        let mut site = Project::new(Path::new("/code/site"));
+        site.is_expanded = false;
+        let row = |project: &Project, folder: &str, branch: &str, is_primary: bool| {
+            let mut worktree =
+                Worktree::new(Path::new(folder), project.id().clone(), "a".to_owned());
+            worktree.branch = Some(branch.to_owned());
+            worktree.is_primary = is_primary;
+            worktree
+        };
+        let mut workspace = SavedWorkspace {
+            worktrees: vec![
+                row(&widgets, "/code/widgets", "main", true),
+                row(&widgets, "/code/w-cafe", "feat/café", false),
+                row(&widgets, "/code/w-old", "old", false),
+                row(&site, "/code/site", "main", true),
+            ],
+            projects: vec![widgets, site],
+            ..SavedWorkspace::default()
+        };
+        workspace
+            .hidden_worktree_ids
+            .insert(Path::new("/code/w-old").to_path_buf());
+        workspace
+            .custom_worktree_names
+            .insert(Path::new("/code/w-old").to_path_buf(), "Legacy".to_owned());
+        workspace
+    }
+
+    fn branches(worktrees: &[&Worktree]) -> Vec<String> {
+        worktrees.iter().map(|it| it.name()).collect()
+    }
+
+    #[test]
+    fn a_hidden_worktree_is_listed_in_its_projects_hidden_section_collapsed_until_clicked() {
+        let workspace = workspace();
+        let mut state = ListingState::default();
+        let entries = state.entries(&workspace);
+        assert_eq!(branches(&entries[0].worktrees), ["main", "feat/café"]);
+        assert_eq!(branches(&entries[0].hidden), ["old"]);
+        assert!(entries[0].shows_hidden_section_row());
+        assert!(!entries[0].shows_hidden_worktrees());
+
+        state.toggle_hidden_section(workspace.projects[0].id());
+
+        assert!(state.entries(&workspace)[0].shows_hidden_worktrees());
+    }
+
+    #[test]
+    fn a_filter_keeps_every_row_of_a_project_it_names_and_only_matching_rows_of_others() {
+        let workspace = workspace();
+        let mut state = ListingState::default();
+        state.set_filter_text(" CAFE ".to_owned());
+        let entries = state.entries(&workspace);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(branches(&entries[0].worktrees), ["feat/café"]);
+        assert!(entries[0].hidden.is_empty());
+
+        state.set_filter_text("site".to_owned());
+        let entries = state.entries(&workspace);
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].is_expanded);
+    }
+
+    #[test]
+    fn a_filter_finds_a_hidden_row_by_its_custom_name_and_leaves_the_section_collapsed() {
+        let workspace = workspace();
+        let mut state = ListingState::default();
+        state.set_filter_text("legacy".to_owned());
+        let entries = state.entries(&workspace);
+        assert_eq!(branches(&entries[0].hidden), ["old"]);
+        assert!(entries[0].shows_hidden_section_row());
+        assert!(!entries[0].shows_hidden_worktrees());
+    }
+
+    #[test]
+    fn a_collapse_under_one_filter_text_lasts_until_the_text_changes() {
+        let workspace = workspace();
+        let widgets = workspace.projects[0].id().clone();
+        let mut state = ListingState::default();
+        state.set_filter_text("main".to_owned());
+        state.toggle_while_filtering(&widgets);
+        assert!(!state.entries(&workspace)[0].is_expanded);
+
+        state.set_filter_text("main ".to_owned());
+        assert!(!state.entries(&workspace)[0].is_expanded);
+        state.set_filter_text("mai".to_owned());
+        assert!(state.entries(&workspace)[0].is_expanded);
+    }
+
+    #[test]
+    fn the_list_says_there_are_no_projects_or_that_nothing_matches() {
+        assert_eq!(empty_message(false, 0), Some(t!("sidebar-no-projects")));
+        assert_eq!(empty_message(true, 0), Some(t!("sidebar-nothing-matches")));
+        assert_eq!(empty_message(true, 2), None);
+    }
+}

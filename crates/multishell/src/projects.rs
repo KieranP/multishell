@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use gpui::{App, AsyncApp, Global, Task};
 use multishell_core::model::project::{HostName, Project, ProjectId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
+use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::layout::ProjectPlacement;
 use multishell_daemon::control::control_id;
 use multishell_daemon::{Client, ClientError, FolderKind};
@@ -166,6 +167,34 @@ pub(crate) fn remove_project(id: &ProjectId, cx: &mut App) {
     forget_missing(id, cx);
 }
 
+/// What the removal prompt says goes and what stays; nothing on disk is touched.
+pub(crate) fn removal_message(live_terminals: usize) -> String {
+    let mut notes = vec![t!("project-removal-takes")];
+    if live_terminals > 0 {
+        notes.push(t!("removal-terminals-closed", count = live_terminals));
+    }
+    notes.push(t!("project-removal-nothing-on-disk"));
+    notes.join(" ")
+}
+
+/// The project's worktrees whose shells close with it: one another project
+/// also lists keeps them.
+pub(crate) fn worktrees_closed_by_removing<'a>(
+    workspace: &'a SavedWorkspace,
+    project: &'a ProjectId,
+) -> Vec<&'a WorktreeId> {
+    workspace
+        .worktrees_of(project)
+        .map(|worktree| worktree.id())
+        .filter(|id| {
+            !workspace
+                .worktrees
+                .iter()
+                .any(|other| other.id() == *id && other.project_id != *project)
+        })
+        .collect()
+}
+
 pub(crate) fn move_project(
     moving: &ProjectId,
     placement: ProjectPlacement,
@@ -249,6 +278,39 @@ mod tests {
         let refusal = ProjectNotAdded::HostAway(Some(said.clone()));
         let (_, message) = not_added_alert(&refusal, "/srv/api", Some("box"));
         assert_eq!(message, said);
+    }
+
+    #[test]
+    fn the_removal_prompt_names_the_terminals_it_closes_between_what_goes_and_what_stays() {
+        assert_eq!(
+            removal_message(2),
+            "Takes the project and its worktrees out of the sidebar. \
+             2 open terminals will be closed. \
+             Nothing on disk is touched; the repository and its worktrees stay where they are."
+        );
+        assert!(!removal_message(0).contains("terminal"));
+    }
+
+    #[test]
+    fn a_worktree_another_project_also_lists_keeps_its_terminals_when_one_is_removed() {
+        let widgets = Project::new(Path::new("/code/widgets"));
+        let other = Project::new(Path::new("/code/other"));
+        let listed_by = |project: &Project, path: &str| {
+            Worktree::new(Path::new(path), project.id().clone(), "a".to_owned())
+        };
+        let workspace = SavedWorkspace {
+            worktrees: vec![
+                listed_by(&widgets, "/code/widgets"),
+                listed_by(&widgets, "/code/shared"),
+                listed_by(&other, "/code/shared"),
+            ],
+            projects: vec![widgets.clone(), other],
+            ..SavedWorkspace::default()
+        };
+
+        let closed = worktrees_closed_by_removing(&workspace, widgets.id());
+
+        assert_eq!(closed, [Path::new("/code/widgets")]);
     }
 
     #[test]

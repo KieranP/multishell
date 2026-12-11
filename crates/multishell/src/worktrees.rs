@@ -5,6 +5,7 @@
 mod auto_rename;
 mod creation;
 mod hooks;
+mod new_worktree_draft;
 mod new_worktree_sheet;
 mod removal;
 mod removal_dialog;
@@ -168,10 +169,11 @@ pub(crate) fn display_name(workspace: &SavedWorkspace, worktree: &Worktree) -> S
         .unwrap_or_else(|| worktree.name())
 }
 
-/// The project's rows in the order the sort settings say, its hidden ones left out.
-pub(crate) fn shown_worktrees<'a>(
-    workspace: &'a SavedWorkspace,
-    project: &'a ProjectId,
+/// `worktrees`, all of `project`'s, in the order its sort settings say.
+pub(crate) fn sorted_worktrees<'a>(
+    workspace: &SavedWorkspace,
+    project: &ProjectId,
+    worktrees: &[&'a Worktree],
     active: &BTreeSet<WorktreeId>,
     trunk: Option<&str>,
 ) -> Vec<&'a Worktree> {
@@ -187,10 +189,9 @@ pub(crate) fn shown_worktrees<'a>(
             .unwrap_or(workspace.shows_active_worktrees_first),
         trunk,
     };
-    let keys = workspace
-        .worktrees_of(project)
-        .filter(|it| !workspace.hidden_worktree_ids.contains(it.id()))
-        .map(|worktree| sort::SortKey {
+    let keys = worktrees
+        .iter()
+        .map(|&worktree| sort::SortKey {
             worktree,
             name: display_name(workspace, worktree),
             is_active: active.contains(worktree.id()),
@@ -521,7 +522,14 @@ mod tests {
             ..SavedWorkspace::default()
         };
 
-        let shown = shown_worktrees(&workspace, project.id(), &BTreeSet::new(), Some("develop"));
+        let listed: Vec<&Worktree> = workspace.worktrees.iter().collect();
+        let shown = sorted_worktrees(
+            &workspace,
+            project.id(),
+            &listed,
+            &BTreeSet::new(),
+            Some("develop"),
+        );
 
         let branches: Vec<_> = shown.iter().map(|it| it.branch.as_deref()).collect();
         assert_eq!(branches, [Some("develop"), Some("alpha")]);

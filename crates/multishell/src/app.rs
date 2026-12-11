@@ -7,6 +7,8 @@ use gpui::{
     TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px, size,
 };
 
+use multishell_daemon::StatePaths;
+
 use crate::agents;
 use crate::appearance::{Appearance, ui_font_family};
 use crate::components::text_field;
@@ -26,15 +28,27 @@ use crate::workspace::Workspace;
 use crate::workspace_state::{self, saved_workspace};
 use crate::worktrees;
 
-actions!(multishell, [Quit, ToggleAgentBoard]);
+actions!(multishell, [Quit, ToggleAgentBoard, FilterProjects]);
 
 const APP_NAME: &str = "Multishell";
+/// The window's app id on Linux, which names its desktop entry.
+pub(crate) const APP_ID: &str = "multishell";
 const INITIAL_WINDOW_WIDTH: f32 = 1200.0;
 const INITIAL_WINDOW_HEIGHT: f32 = 800.0;
 /// Centres macOS's 14 pt buttons in the 40 pt header band, and sets them as
 /// far in from the window's left edge.
 const TRAFFIC_LIGHT_INSET: f32 = 13.0;
 const SHELL_SETTLE_BEFORE_SHOT: Duration = Duration::from_secs(1);
+
+/// This build's state folder. A test gets none, so it never reads the
+/// account's widths or themes.
+pub(crate) fn state_paths() -> Option<StatePaths> {
+    if cfg!(test) {
+        None
+    } else {
+        StatePaths::for_this_build()
+    }
+}
 
 /// Starts the app and opens the workspace window; returns when the app quits.
 pub fn run() {
@@ -65,10 +79,10 @@ pub fn run() {
         bind_keys(cx);
         cx.set_menus([
             Menu::new(APP_NAME).items([MenuItem::action("Quit Multishell", Quit)]),
-            Menu::new(t!("menu-view")).items([MenuItem::action(
-                t!("label-agents-dashboard"),
-                ToggleAgentBoard,
-            )]),
+            Menu::new(t!("menu-view")).items([
+                MenuItem::action(t!("label-agents-dashboard"), ToggleAgentBoard),
+                MenuItem::action(t!("menu-filter-projects"), FilterProjects),
+            ]),
         ]);
         open_workspace_window(cx, screenshot_path, is_unattended);
         if !is_unattended {
@@ -98,7 +112,12 @@ fn app_shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
             window_keys(os, "cmd-shift-a", "ctrl-alt-a"),
             Box::new(ToggleAgentBoard),
         ),
+        (filter_projects_keys(os), Box::new(FilterProjects)),
     ]
+}
+
+pub(crate) fn filter_projects_keys(os: OperatingSystem) -> &'static str {
+    window_keys(os, "alt-cmd-p", "ctrl-alt-p")
 }
 
 /// Picks `mac` on macOS and `other` elsewhere. Off macOS a window command adds
@@ -113,6 +132,38 @@ pub(crate) fn window_keys(
     } else {
         other
     }
+}
+
+/// Keys as GPUI spells them (`cmd-shift-d`), as a menu or tooltip names
+/// them: `⇧⌘D` in Apple's modifier order on macOS, `Ctrl+Alt+D` elsewhere.
+pub(crate) fn shortcut_label(keys: &str, os: OperatingSystem) -> String {
+    let mut parts: Vec<&str> = keys.split('-').collect();
+    let key = parts.pop().unwrap_or_default();
+    let key = match key.chars().count() {
+        1 => key.to_uppercase(),
+        _ => capitalized(key),
+    };
+    if os == OperatingSystem::Mac {
+        const MAC_ORDER: [(&str, &str); 4] =
+            [("ctrl", "⌃"), ("alt", "⌥"), ("shift", "⇧"), ("cmd", "⌘")];
+        let modifiers: String = MAC_ORDER
+            .iter()
+            .filter(|(name, _)| parts.contains(name))
+            .map(|(_, symbol)| *symbol)
+            .collect();
+        return format!("{modifiers}{key}");
+    }
+    let mut words: Vec<String> = parts.into_iter().map(capitalized).collect();
+    words.push(key);
+    words.join("+")
+}
+
+fn capitalized(word: &str) -> String {
+    let mut chars = word.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 fn bind_keys(cx: &mut App) {
@@ -131,7 +182,7 @@ fn bind_keys(cx: &mut App) {
 pub(crate) type Shortcut = (&'static str, Box<dyn Action>);
 
 /// Binds each shortcut where the focused view's key context is `context`.
-fn bind_keys_in(context: &str, shortcuts: Vec<Shortcut>, cx: &mut App) {
+pub(crate) fn bind_keys_in(context: &str, shortcuts: Vec<Shortcut>, cx: &mut App) {
     let predicate = Rc::new(KeyBindingContextPredicate::Identifier(context.into()));
     for (keys, action) in shortcuts {
         match KeyBinding::load(keys, action, Some(predicate.clone()), false, None, cx) {
@@ -156,7 +207,7 @@ fn open_workspace_window(cx: &mut App, screenshot_path: Option<PathBuf>, is_unat
         }),
         focus: !is_unattended,
         show: !is_unattended || screenshot::SHOWS_WINDOW_FOR_SHOT,
-        app_id: Some(APP_NAME.to_lowercase()),
+        app_id: Some(APP_ID.to_owned()),
         ..Default::default()
     };
     let opened = cx.open_window(options, move |window, cx| {
@@ -206,6 +257,19 @@ mod tests {
     use gpui::Keystroke;
 
     use super::*;
+
+    #[test]
+    fn a_shortcut_is_named_in_apples_modifier_order_on_macos_and_in_words_elsewhere() {
+        assert_eq!(shortcut_label("cmd-shift-d", OperatingSystem::Mac), "⇧⌘D");
+        assert_eq!(
+            shortcut_label("ctrl-alt-left", OperatingSystem::Mac),
+            "⌃⌥Left"
+        );
+        assert_eq!(
+            shortcut_label("ctrl-alt-d", OperatingSystem::Linux),
+            "Ctrl+Alt+D"
+        );
+    }
 
     #[test]
     fn every_shortcut_parses_on_macos_and_linux() {

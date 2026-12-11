@@ -7,6 +7,9 @@ use gpui::App;
 
 use crate::words::t;
 
+#[cfg(target_os = "linux")]
+mod settings_portal;
+
 /// Read once a run: a badge asks on every draw.
 static GROUPING_SEPARATOR: LazyLock<String> = LazyLock::new(read_grouping_separator);
 
@@ -62,25 +65,50 @@ pub(crate) fn reveal_in_file_browser_label() -> String {
 
 /// GPUI holds the flag and stills timed motion by it, but never reads the
 /// system's; read at launch and as the window comes forward.
-pub(crate) fn follow_reduce_motion(cx: &mut App) {
-    cx.set_reduce_motion(reduces_motion());
-}
-
 #[cfg(target_os = "macos")]
-fn reduces_motion() -> bool {
-    objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+pub(crate) fn follow_reduce_motion(cx: &mut App) {
+    let reduces =
+        objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
+    cx.set_reduce_motion(reduces);
 }
 
-/// The desktop portal's `reduced-motion` setting needs a D-Bus client, which
-/// this build does not link.
-#[cfg(not(target_os = "macos"))]
-fn reduces_motion() -> bool {
-    false
+/// Asked of the settings portal off the main thread, as a bus call can wait.
+#[cfg(target_os = "linux")]
+pub(crate) fn follow_reduce_motion(cx: &mut App) {
+    use gpui::AppContext as _;
+
+    let read = cx.background_spawn(settings_portal::reduces_motion());
+    cx.spawn(async move |cx| {
+        if let Some(reduces) = read.await {
+            cx.update(|cx| cx.set_reduce_motion(reduces));
+        }
+    })
+    .detach();
+}
+
+/// The portal's `reduced-motion` where the desktop sets it; else GNOME's
+/// animations switch, which older portals offer alone.
+#[cfg(any(target_os = "linux", test))]
+fn reduces_motion_from(reduced_motion: Option<u32>, enables_animations: Option<bool>) -> bool {
+    const REDUCED: u32 = 1;
+    match reduced_motion {
+        Some(preference) => preference == REDUCED,
+        None => enables_animations == Some(false),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_portals_reduced_motion_wins_and_gnomes_switch_answers_without_it() {
+        assert!(reduces_motion_from(Some(1), Some(true)));
+        assert!(!reduces_motion_from(Some(0), Some(false)));
+        assert!(reduces_motion_from(None, Some(false)));
+        assert!(!reduces_motion_from(None, Some(true)));
+        assert!(!reduces_motion_from(None, None));
+    }
 
     #[test]
     fn a_locale_groups_with_its_own_separator_and_english_with_a_comma() {

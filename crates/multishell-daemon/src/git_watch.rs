@@ -20,7 +20,7 @@ use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::time::Instant;
 
 use crate::git::{
-    BranchScan, MergeState, UntrackedLineMemo, WorktreeStatus, git_on_path, merge_read_slots,
+    BranchScan, MergeState, UntrackedLineMemo, WorktreeStatus, git_executable, merge_read_slots,
     read_merges, read_status, scan_branches,
 };
 use crate::protocol::{Event, Frame};
@@ -59,7 +59,10 @@ enum Command {
 impl GitWatchHandle {
     pub(crate) fn start(frames: mpsc::Sender<Frame>) -> GitWatchHandle {
         let (commands, received) = mpsc::unbounded_channel();
-        tokio::spawn(GitWatch::new(frames).run(received));
+        tokio::spawn(async move {
+            let git = git_executable().await;
+            GitWatch::new(frames, git).run(received).await;
+        });
         GitWatchHandle(commands)
     }
 
@@ -189,10 +192,10 @@ struct GitWatch {
 }
 
 impl GitWatch {
-    fn new(frames: mpsc::Sender<Frame>) -> GitWatch {
+    fn new(frames: mpsc::Sender<Frame>, git: Option<PathBuf>) -> GitWatch {
         let (finished, finished_reads) = mpsc::unbounded_channel();
         GitWatch {
-            git: git_on_path(),
+            git,
             frames,
             outbox: Vec::new(),
             order: GitWatchOrder::default(),

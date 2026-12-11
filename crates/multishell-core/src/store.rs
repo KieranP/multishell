@@ -17,6 +17,7 @@ pub use save_order::{SaveOrder, Ticket};
 pub use state_file::{LoadError, ReadFailure, SaveError, StateFile};
 
 use crate::model::project::{Project, ProjectId};
+use crate::model::settings::WorktreeSortOrder;
 use crate::model::workspace::Workspace;
 use crate::model::worktree::WorktreeId;
 use crate::shared::layout::ProjectPlacement;
@@ -169,6 +170,16 @@ impl WorkspaceStore {
     /// is kept, and the app draws its fallback.
     pub fn set_theme_id(&mut self, id: &str) {
         id.clone_into(&mut self.workspace.appearance.theme_id);
+    }
+
+    /// The sidebar's worktree order, which a project's own setting overrides.
+    pub fn set_worktree_sort_order(&mut self, order: WorktreeSortOrder) {
+        self.workspace.worktree_sort_order = order;
+    }
+
+    /// Whether worktrees with a shell at work or waiting are listed first.
+    pub fn set_shows_active_worktrees_first(&mut self, shows: bool) {
+        self.workspace.shows_active_worktrees_first = shows;
     }
 
     /// The Agents Dashboard's one filter, kept for the next launch.

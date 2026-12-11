@@ -3366,6 +3366,7 @@ dependencies = [
  "unicode-segmentation",
  "uuid",
  "x11rb",
+ "zbus 6.6.0",
 ]
 
 [[package]]
@@ -3423,6 +3424,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "unicode-normalization",
  "unicode-segmentation",
  "uuid",
 ]

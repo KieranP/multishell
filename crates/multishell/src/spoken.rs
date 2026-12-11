@@ -79,6 +79,23 @@ pub(crate) fn project(project: SpokenProject<'_>) -> String {
     parts.join(", ")
 }
 
+/// The Hidden row under a project's worktrees, its state while collapsed.
+pub(crate) fn hidden_section(
+    is_expanded: bool,
+    worktree_count: usize,
+    state: Option<SessionState>,
+) -> String {
+    let mut parts = vec![
+        t!("spoken-hidden-section"),
+        disclosure(is_expanded),
+        t!("count-worktrees", count = worktree_count),
+    ];
+    if state.is_some() {
+        parts.push(state_name(state));
+    }
+    parts.join(", ")
+}
+
 pub(crate) struct SpokenWorktree<'a> {
     pub(crate) branch: &'a str,
     pub(crate) custom_name: Option<&'a str>,
@@ -184,6 +201,18 @@ mod tests {
         assert_eq!(
             said,
             "build, tab, Claude Code, agent, selected, split, Waiting on you"
+        );
+    }
+
+    #[test]
+    fn a_collapsed_hidden_section_says_its_count_and_the_state_it_holds() {
+        assert_eq!(
+            hidden_section(false, 2, Some(SessionState::Waiting)),
+            "Hidden worktrees, collapsed, 2 worktrees, Waiting on you"
+        );
+        assert_eq!(
+            hidden_section(true, 1, None),
+            "Hidden worktrees, expanded, 1 worktree"
         );
     }
 

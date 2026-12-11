@@ -18,6 +18,8 @@ use crate::hosts::Hosts;
 pub(crate) enum Stage {
     PreCreateHook,
     AddingWorktree,
+    LinkingFiles,
+    CopyingFiles,
     PostCreateHook,
     PreDeleteHook,
     RemovingWorktree { moves_to_trash: bool },
@@ -29,14 +31,21 @@ impl Stage {
     pub(crate) fn is_creation(self) -> bool {
         matches!(
             self,
-            Stage::PreCreateHook | Stage::AddingWorktree | Stage::PostCreateHook
+            Stage::PreCreateHook
+                | Stage::AddingWorktree
+                | Stage::LinkingFiles
+                | Stage::CopyingFiles
+                | Stage::PostCreateHook
         )
     }
 
     /// A setup stage: the worktree's first tab waits for it to end or for its
     /// failure to be dismissed.
     pub(crate) fn holds_back_first_tab(self) -> bool {
-        self == Stage::PostCreateHook
+        matches!(
+            self,
+            Stage::LinkingFiles | Stage::CopyingFiles | Stage::PostCreateHook
+        )
     }
 
     /// The sheet is gone by the post-create hook, which the pane's Cancel stops.
@@ -51,6 +60,8 @@ impl Stage {
         match self {
             Stage::PreCreateHook => "preCreateHook",
             Stage::AddingWorktree => "addingWorktree",
+            Stage::LinkingFiles => "linkingFiles",
+            Stage::CopyingFiles => "copyingFiles",
             Stage::PostCreateHook => "postCreateHook",
             Stage::PreDeleteHook => "preDeleteHook",
             Stage::RemovingWorktree {
@@ -69,6 +80,7 @@ impl Stage {
 /// git said.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum StageFailure {
+    FilesNotPlaced { said: String },
     PostCreateHook { did_finish: bool, said: String },
     PreDeleteHook { did_finish: bool, said: String },
     NotRemoved { said: String },
@@ -79,6 +91,7 @@ impl StageFailure {
         match self {
             StageFailure::PostCreateHook { said, .. }
             | StageFailure::PreDeleteHook { said, .. }
+            | StageFailure::FilesNotPlaced { said }
             | StageFailure::NotRemoved { said } => said,
         }
     }
@@ -368,7 +381,9 @@ mod tests {
     }
 
     #[test]
-    fn only_the_post_create_hook_holds_back_the_first_tab_until_dismissed() {
+    fn only_the_file_lists_and_post_create_hook_hold_back_the_first_tab_until_dismissed() {
+        assert!(Stage::LinkingFiles.holds_back_first_tab());
+        assert!(Stage::CopyingFiles.holds_back_first_tab());
         assert!(Stage::PostCreateHook.holds_back_first_tab());
         assert!(!Stage::PreCreateHook.holds_back_first_tab());
         assert!(!Stage::AddingWorktree.holds_back_first_tab());

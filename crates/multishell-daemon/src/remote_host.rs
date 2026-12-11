@@ -15,7 +15,9 @@ use tokio::io::AsyncReadExt;
 use tokio::net::unix::pipe;
 use tokio::sync::{oneshot, watch};
 
+pub(crate) use build_shelf::is_build_id;
 pub use build_shelf::{BuildShelf, HostSystem};
+pub(crate) use ssh_commands::INSTALL_FOLDER;
 
 use crate::client::Client;
 use crate::executable::find_executable;

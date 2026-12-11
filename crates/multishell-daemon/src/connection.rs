@@ -247,10 +247,12 @@ async fn answer(
         | RequestBody::ListWorktrees { .. }
         | RequestBody::AddWorktree { .. }
         | RequestBody::BlockingBranch { .. }
+        | RequestBody::NewWorktreeBranches { .. }
         | RequestBody::RemovalFacts { .. }
         | RequestBody::RemoveWorktree(_)
         | RequestBody::RemoveBranch(_)
         | RequestBody::RunHook { .. }
+        | RequestBody::PlaceFiles { .. }
         | RequestBody::FindAgents
         | RequestBody::AutoRename { .. }) => {
             let answering = worktree_requests::answer_later(&later, &daemon.operations)

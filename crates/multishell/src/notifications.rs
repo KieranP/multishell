@@ -184,7 +184,7 @@ pub(crate) fn show_badge_count(count: usize, cx: &mut App) {
     let notifications = cx.default_global::<Notifications>();
     if notifications.badge != count {
         notifications.badge = count;
-        dock_badge::show_badge(count);
+        dock_badge::show_badge(count, cx);
     }
 }
 

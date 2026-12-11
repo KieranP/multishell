@@ -1,5 +1,7 @@
 //! Small string rules the helper and the app share.
 
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// An ASCII letter or digit, `-` or `_`: safe in a file name and a socket path.
@@ -54,9 +56,29 @@ pub fn truncated(text: &str, limit: usize) -> String {
     }
 }
 
+/// Whether `text` holds `part` with case and accents set aside, as Swift's
+/// `localizedStandardContains` read: `Cafe` finds `café`.
+pub fn folded_contains(text: &str, part: &str) -> bool {
+    folded(text).contains(&folded(part))
+}
+
+fn folded(text: &str) -> String {
+    text.nfd()
+        .filter(|character| !is_combining_mark(*character))
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folded_search_sets_case_and_accents_aside() {
+        assert!(folded_contains("feat/Café-menu", "cafe"));
+        assert!(folded_contains("Widgets", "DGE"));
+        assert!(!folded_contains("widgets", "gadget"));
+    }
 
     #[test]
     fn a_portable_name_respells_what_a_socket_path_cannot_hold() {

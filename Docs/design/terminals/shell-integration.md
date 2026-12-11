@@ -231,9 +231,9 @@ Newest at the bottom.
   and reported six figures.
 - **The worktree path is escaped on the zsh-built line**: git refuses a control
   character in a branch name but not in a parent directory, and a raw tab or
-  newline made every line from that tab unparseable, in silence. Any stock zsh
-  takes the socket path, so the helper that encodes correctly was never reached.
-  bash always goes through the helper.
+  newline made every line from that tab unparseable, in silence.
+- **zsh on Linux reports through the helper**: Linux blocks `zsocket`'s connect
+  on a full backlog where macOS refuses it, and the helper gives up after 2 s.
 - **bash writes to one resident helper per shell**, `multishell relay` behind a
   process substitution, since bash 3.2 cannot open a socket. A helper launched
   per report cost 9.4 ms a command, nearly all of it launch; a pipe keeps the

@@ -36,6 +36,7 @@ const BADGE_PART_GAP: f32 = 4.0;
 const NAME_KEPT_SAMPLE: &str = "abc…";
 /// Stands in for the part of a branch name before its last slash.
 const ELIDED_PREFIX: &str = "…/";
+pub(crate) const NAME_FIELD_SELECTOR: &str = "worktree-name-field";
 
 /// How much of a branch name a row draws, widest first.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -278,7 +279,11 @@ pub(crate) fn worktree_row(
             .flex_col()
             .text_size(px(metrics.secondary()))
             .font_weight(FontWeight::MEDIUM)
-            .child(field)
+            .child(
+                div()
+                    .debug_selector(|| NAME_FIELD_SELECTOR.to_owned())
+                    .child(field),
+            )
             .child(branch_line(look.branch))
             .into_any_element(),
         (None, Some(custom_name)) => div()

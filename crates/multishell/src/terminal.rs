@@ -24,6 +24,8 @@ use crate::app::log_error;
 use config::TerminalSettings;
 
 pub(crate) use terminal_font::EMBEDDED_FAMILY as MONOSPACED_FAMILY;
+#[cfg(test)]
+pub(crate) use terminal_pane::PANE_SELECTOR;
 pub(crate) use terminal_pane::{TerminalPane, TerminalPaneEvent};
 
 /// The user's Ghostty configuration as last read, and where it was read
@@ -49,6 +51,21 @@ pub(crate) fn init(cx: &mut App) {
     }
     let xdg_config_home = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
     load_settings(home_directory(), xdg_config_home, cx);
+}
+
+/// As `init`, with the settings read from `home` rather than the account's.
+#[cfg(test)]
+pub(crate) fn init_for_test(home: &std::path::Path, cx: &mut App) {
+    if let Err(error) = terminal_font::load_embedded_faces(cx) {
+        log_error("loading the terminal font", &error);
+    }
+    load_settings(home.to_path_buf(), None, cx);
+}
+
+/// A reread that found `change` made to the file.
+#[cfg(test)]
+pub(crate) fn change_settings_for_test(change: impl FnOnce(&mut TerminalSettings), cx: &mut App) {
+    change(&mut cx.global_mut::<LoadedSettings>().settings);
 }
 
 fn load_settings(home: PathBuf, xdg_config_home: Option<PathBuf>, cx: &mut App) {

@@ -11,13 +11,17 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::connection::{StallLimited, serve};
 use crate::daemon::{Daemon, DaemonSetup};
 use crate::helper_socket::{SocketFailure, listen_claimed};
 use crate::process::{Launch, spawn_unattended};
 use crate::state_paths::StatePaths;
+
+mod unused_builds;
+
+use unused_builds::{IN_USE_TOUCH_EVERY, UNUSED_FOR};
 
 /// Beside the build, in a folder only its user enters; a build of its own
 /// keeps a daemon of its own, so a new build never speaks to an old one.
@@ -87,28 +91,30 @@ pub fn serve_host(executable: &Path, idle_exit: Duration) -> Result<(), HostDaem
         .build()?;
     // The helper's usual socket, so a hook or a shell outside a session finds it.
     let helper_socket = StatePaths::for_this_build().map(|paths| paths.socket_file());
-    runtime.block_on(serve_until_idle(
-        &folder,
-        executable,
-        helper_socket,
-        idle_exit,
-    ))
-}
-
-async fn serve_until_idle(
-    folder: &BuildFolder,
-    executable: &Path,
-    helper_socket: Option<PathBuf>,
-    idle_exit: Duration,
-) -> Result<(), HostDaemonError> {
-    let socket = folder.socket();
-    let (listener, claim) = listen_claimed(&socket)?;
     let setup = DaemonSetup {
         socket: helper_socket,
         helper: Some(executable.to_path_buf()),
         integration_folder: Some(folder.integration()),
+        finds_git_through_login_shell: true,
     };
-    let daemon = Daemon::start(&setup)?;
+    runtime.block_on(serve_until_idle(&folder, &setup, idle_exit))
+}
+
+async fn serve_until_idle(
+    folder: &BuildFolder,
+    setup: &DaemonSetup,
+    idle_exit: Duration,
+) -> Result<(), HostDaemonError> {
+    let socket = folder.socket();
+    let (listener, claim) = listen_claimed(&socket)?;
+    let daemon = Daemon::start(setup)?;
+    for removed in unused_builds::remove_unused_builds(&folder.0, SystemTime::now(), UNUSED_FOR) {
+        eprintln!(
+            "multishell: removed {}, which no app has used for a month",
+            removed.display()
+        );
+    }
+    let mut marked_at: Option<Instant> = None;
     let connections = Arc::new(AtomicUsize::new(0));
     let check_every = (idle_exit / 4).min(Duration::from_secs(1));
     let mut idle_since = Some(Instant::now());
@@ -134,6 +140,10 @@ async fn serve_until_idle(
         if daemon.has_shut_down() {
             break;
         }
+        if marked_at.is_none_or(|at| at.elapsed() >= IN_USE_TOUCH_EVERY) {
+            let _unmarked = unused_builds::mark_used(&folder.0);
+            marked_at = Some(Instant::now());
+        }
         let is_idle =
             connections.load(Ordering::SeqCst) == 0 && !daemon.sessions.has_running_program();
         match (is_idle, idle_since) {
@@ -153,6 +163,7 @@ async fn serve_until_idle(
 /// output until either side ends, starting the daemon where none listens.
 pub fn relay_standard_streams(executable: &Path) -> Result<(), HostDaemonError> {
     let folder = BuildFolder::of(executable)?;
+    let _unmarked = unused_builds::mark_used(&folder.0);
     let socket = folder.socket();
     let stream = match UnixStream::connect(&socket) {
         Ok(stream) => stream,

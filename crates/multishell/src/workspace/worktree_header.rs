@@ -28,6 +28,7 @@ pub(super) struct HeaderText {
     pub(super) branch_beside_custom_name: Option<String>,
     pub(super) path: String,
     pub(super) is_project_missing: bool,
+    pub(super) icon_glyph: Icon,
     pub(super) icon_tint: Option<usize>,
 }
 
@@ -179,6 +180,7 @@ pub(super) fn worktree_header(
         .whitespace_nowrap()
         .bg(color(InterfaceColorKey::Background))
         .child(project_icon(
+            text.icon_glyph,
             opacity,
             text.is_project_missing,
             text.icon_tint,

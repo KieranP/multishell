@@ -25,7 +25,7 @@ const DISABLED_TEXT_OPACITY: f32 = 0.35;
 /// Kept off the window's edges, as a menu near one opens back toward the middle.
 const WINDOW_MARGIN: f32 = 8.0;
 
-type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+use super::ClickHandler;
 
 /// What a menu item does to the view that opened the menu.
 pub(crate) type ViewAction<V> = Box<dyn Fn(&mut V, &mut Window, &mut Context<V>)>;

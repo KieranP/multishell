@@ -32,7 +32,8 @@ says how it is built.
 - **The first connect copies Multishell there**, to `~/.multishell-server/`,
   into a folder only you can enter. The row says _copying Multishell…_ while it
   goes. Later connects find it. A new build of the app copies itself again
-  beside the old, which stays until removed by hand.
+  beside the old. A build no app has connected to for a month is removed when
+  another build's daemon starts there, unless its own daemon still runs.
 - **No other build runs.** Each app build talks only to its own copy, so an app
   and a host never disagree about what a message means.
 

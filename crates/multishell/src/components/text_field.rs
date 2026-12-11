@@ -174,6 +174,16 @@ impl TextField {
         self
     }
 
+    /// Empties the field, reporting the change as an edit would.
+    pub(crate) fn clear(&mut self, cx: &mut Context<TextField>) {
+        self.set_text("", cx);
+    }
+
+    /// Replaces the text, caret at its end, reporting the change as an edit would.
+    pub(crate) fn set_text(&mut self, text: &str, cx: &mut Context<TextField>) {
+        self.edit(|edited| *edited = EditedText::new(text), cx);
+    }
+
     fn leave(&mut self, cx: &mut Context<TextField>) {
         if self.commits_when_left {
             cx.emit(TextFieldEvent::Commit(self.edited.text().to_owned()));
@@ -222,7 +232,10 @@ impl TextField {
         line.closest_index_for_x(position.x - bounds.left())
     }
 
+    /// The click is the field's alone: a row holding it would otherwise take
+    /// it as its own and move the keyboard away.
     fn pointer_down(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
         self.is_selecting_with_pointer = true;
         let offset = self.offset_at(event.position);
         if event.modifiers.shift {
@@ -621,37 +634,30 @@ mod tests {
     #[test]
     fn tab_moves_to_the_next_field_and_shift_tab_back() {
         let mut cx = TestAppContext::single();
+        cx.update(|cx| crate::app::bind_keys_in(KEY_CONTEXT, shortcuts(), cx));
         let colors = TextFieldColors {
             text: hsla(0.0, 0.0, 0.0, 1.0),
             placeholder: hsla(0.0, 0.0, 0.5, 1.0),
             selection: hsla(0.6, 0.5, 0.5, 0.3),
         };
-        let window = cx.add_window(|window, cx| TwoFields {
+        let (fields, cx) = cx.add_window_view(|window, cx| TwoFields {
             first: cx.new(|cx| TextField::new(colors, window, cx)),
             second: cx.new(|cx| TextField::new(colors, window, cx)),
         });
-        let focused_field = |cx: &mut TestAppContext| {
-            window
-                .update(cx, |fields, window, cx| {
-                    let is_on =
-                        |field: &Entity<TextField>| field.focus_handle(cx).is_focused(window);
-                    (is_on(&fields.first), is_on(&fields.second))
-                })
-                .unwrap()
-        };
-        window
-            .update(&mut cx, |fields, window, cx| {
-                window.focus(&fields.first.focus_handle(cx), cx);
+        let focused_field = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| {
+                let fields = fields.read(cx);
+                let is_on = |field: &Entity<TextField>| field.focus_handle(cx).is_focused(window);
+                (is_on(&fields.first), is_on(&fields.second))
             })
-            .unwrap();
+        };
+        cx.update(|window, cx| window.focus(&fields.read(cx).first.focus_handle(cx), cx));
         cx.run_until_parked();
 
-        cx.dispatch_action(window.into(), FocusNextField);
-        cx.run_until_parked();
-        assert_eq!(focused_field(&mut cx), (false, true));
+        cx.simulate_keystrokes("tab");
+        assert_eq!(focused_field(cx), (false, true));
 
-        cx.dispatch_action(window.into(), FocusPreviousField);
-        cx.run_until_parked();
-        assert_eq!(focused_field(&mut cx), (true, false));
+        cx.simulate_keystrokes("shift-tab");
+        assert_eq!(focused_field(cx), (true, false));
     }
 }

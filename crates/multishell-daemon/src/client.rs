@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::agent_detection::HostAgents;
 use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport};
-use crate::git::{FolderKind, ListedWorktree, WorktreeStatus};
+use crate::git::{FolderKind, ListedWorktree, NewWorktreeBranches, WorktreeStatus};
 use crate::git_watch::{GitStateEvent, GitWatchOrder};
 use crate::protocol::{
     Event, Frame, FrameError, HandshakeError, Hello, ReplyBody, RequestBody, RequestFailure,
@@ -21,7 +21,8 @@ use crate::protocol::{
     StateDetail, StateNews, TerminalSize, WindowAsk, read_frame, write_frame,
 };
 use crate::worktrees::{
-    BranchOutcome, BranchRemoval, HookRun, RemovalFacts, WorktreeAddition, WorktreeRemoval,
+    BranchOutcome, BranchRemoval, FilePlacing, HookRun, RemovalFacts, WorktreeAddition,
+    WorktreeRemoval,
 };
 
 /// Updates buffered for one session before the connection waits for the app.
@@ -294,6 +295,21 @@ impl Client {
         }
     }
 
+    pub async fn new_worktree_branches(
+        &self,
+        project: PathBuf,
+        default_branch_override: Option<String>,
+    ) -> Result<NewWorktreeBranches, ClientError> {
+        let body = RequestBody::NewWorktreeBranches {
+            project,
+            default_branch_override,
+        };
+        match self.request(body).await? {
+            ReplyBody::NewWorktreeBranches(read) => Ok(read),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
     pub async fn blocking_branch(
         &self,
         project: PathBuf,
@@ -347,6 +363,22 @@ impl Client {
             .await?
         {
             ReplyBody::Done => Ok(()),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// `operation` names the list's run, so `stop_operation` can end it.
+    /// Returns the entries skipped for naming somewhere else.
+    pub async fn place_files(
+        &self,
+        operation: Uuid,
+        placing: FilePlacing,
+    ) -> Result<Vec<String>, ClientError> {
+        match self
+            .request(RequestBody::PlaceFiles { operation, placing })
+            .await?
+        {
+            ReplyBody::FilesPlaced { skipped } => Ok(skipped),
             _ => Err(ClientError::UnexpectedReply),
         }
     }

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::worktree_list::parse_listing;
-use super::{git_on_path, path_lines, run, same_place};
+use super::{git_executable, path_lines, run, same_place};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -22,9 +22,9 @@ pub enum FolderKind {
     },
 }
 
-/// What `directory` is to git, answered from the daemon's own PATH.
+/// What `directory` is to git.
 pub(crate) async fn folder_kind(directory: &Path) -> FolderKind {
-    let Some(git) = git_on_path() else {
+    let Some(git) = git_executable().await else {
         return FolderKind::NotARepository;
     };
     folder_kind_with(&git, directory).await

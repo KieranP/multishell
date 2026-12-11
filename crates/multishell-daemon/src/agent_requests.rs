@@ -23,7 +23,7 @@ pub(crate) fn answer_later(
             // Registered before the read loop reads on, so a stop right behind it finds it.
             let stopped = operations.start(operation);
             Box::pin(async move {
-                let renamed = match git() {
+                let renamed = match git().await {
                     Ok(git) => {
                         let environment = LoginEnvironment::of_this_host().await;
                         auto_rename(&git, &run, environment, RUN_BOUND, stopped)

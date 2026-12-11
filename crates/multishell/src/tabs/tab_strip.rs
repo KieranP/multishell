@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, DragMoveEvent, ElementId, FontWeight, Hsla, IntoElement,
-    MouseButton, MouseDownEvent, Role, ScrollHandle, SharedString, div, point, prelude::*, px, svg,
+    MouseButton, MouseDownEvent, OperatingSystem, Role, ScrollHandle, SharedString, div, point,
+    prelude::*, px, svg,
 };
 
 use multishell_core::model::tabs::{GroupId, TabId, TerminalTab};
@@ -13,12 +14,13 @@ use multishell_core::shared::layout::{SplitAxis, TabPlacement};
 use multishell_daemon::SessionState;
 
 use super::strip_layout::{Overflow, StripEnd, TabStripLayout};
-use super::tab_area::{GroupView, TabArea, TabDrop};
+use super::tab_area::{GroupView, TabArea, TabDrop, split_keys};
 use super::tab_drag::{DraggedTab, Insertion, TabLook};
 use super::tab_menus::OpenTabMenu;
 use super::tab_state::{clear_target_reach, dot_color_key, dot_kind};
 use crate::agent_launch::agent_display_name;
 use crate::agents::{agent_at_prompt, pane_mark};
+use crate::app::shortcut_label;
 use crate::appearance::Appearance;
 use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
 use crate::components::empty_drag_preview::EmptyDragPreview;
@@ -56,19 +58,9 @@ fn is_text_lit(is_shown: bool, is_in_focused_group: bool) -> bool {
     is_shown && is_in_focused_group
 }
 
-/// The keys a split button names, as `shortcuts` binds them on this system.
-fn split_keys(axis: SplitAxis, is_mac: bool) -> &'static str {
-    match (axis, is_mac) {
-        (SplitAxis::Horizontal, true) => "⌘D",
-        (SplitAxis::Vertical, true) => "⇧⌘D",
-        (SplitAxis::Horizontal, false) => "Ctrl+Shift+D",
-        (SplitAxis::Vertical, false) => "Ctrl+Alt+D",
-    }
-}
-
 /// The keys act on the focused group, so only its buttons name them.
-fn split_help(axis: SplitAxis, is_focused_group: bool, is_mac: bool) -> String {
-    let keys = format!(" ({})", split_keys(axis, is_mac));
+fn split_help(axis: SplitAxis, is_focused_group: bool, os: OperatingSystem) -> String {
+    let keys = format!(" ({})", shortcut_label(split_keys(axis, os), os));
     match (axis, is_focused_group) {
         (SplitAxis::Horizontal, true) => t!("tab-split-right-here", keys = keys),
         (SplitAxis::Vertical, true) => t!("tab-split-down-here", keys = keys),
@@ -697,7 +689,7 @@ impl TabArea {
         let lit = color(InterfaceColorKey::Text);
         let inset = px(metrics.strip_button_hover_inset());
         let is_menu_open = self.menu == Some(OpenTabMenu::NewTab(group));
-        let is_mac = cfg!(target_os = "macos");
+        let os = cx.platform_info().os;
         let new_tab = div()
             .id(ElementId::NamedChild(
                 Arc::new(ElementId::Uuid(group.uuid())),
@@ -768,7 +760,7 @@ impl TabArea {
                 .child(glyph(icon, metrics.glyph(), SPLIT_ASPECT_RATIO, resting))
                 .role(Role::Button)
                 .aria_label(label)
-                .with_tooltip(split_help(axis, is_focused_group, is_mac))
+                .with_tooltip(split_help(axis, is_focused_group, os))
                 .when_some(shown, |button, tab| {
                     button
                         .on_click(cx.listener(move |area, _, _, cx| area.split_tab(tab, axis, cx)))
@@ -899,15 +891,15 @@ mod tests {
     #[test]
     fn only_the_focused_groups_split_buttons_name_their_keys() {
         assert_eq!(
-            split_help(SplitAxis::Horizontal, true, true),
+            split_help(SplitAxis::Horizontal, true, OperatingSystem::Mac),
             "Split Right (⌘D)"
         );
         assert_eq!(
-            split_help(SplitAxis::Vertical, true, false),
+            split_help(SplitAxis::Vertical, true, OperatingSystem::Linux),
             "Split Down (Ctrl+Alt+D)"
         );
         assert_eq!(
-            split_help(SplitAxis::Vertical, false, true),
+            split_help(SplitAxis::Vertical, false, OperatingSystem::Mac),
             "Split Down in This Group"
         );
     }

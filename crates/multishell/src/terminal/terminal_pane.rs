@@ -9,7 +9,8 @@ use std::time::Instant;
 
 use gpui::{
     App, AsyncApp, Bounds, Context, EventEmitter, FocusHandle, Focusable, Font, IntoElement,
-    MouseButton, Pixels, Point, Render, Subscription, Task, WeakEntity, Window, div, prelude::*,
+    MouseButton, NavigationDirection, Pixels, Point, Render, Subscription, Task, WeakEntity,
+    Window, div, prelude::*,
 };
 use libghostty_vt::terminal::ScrollViewport;
 use multishell_daemon::{
@@ -33,6 +34,7 @@ use keyboard::KeyboardState;
 use pointer::PointerState;
 
 const KEY_CONTEXT: &str = "Terminal";
+pub(crate) const PANE_SELECTOR: &str = "terminal-pane";
 const SHELL_FEATURES_VARIABLE: &str = "GHOSTTY_SHELL_FEATURES";
 
 pub(crate) enum TerminalPaneEvent {
@@ -69,6 +71,8 @@ pub(crate) struct TerminalPane {
     /// Where the grid was last laid out, for the pointer and the next resize.
     layout: Option<PaneLayout>,
     pointer: PointerState,
+    /// Ghostty's `toggle_mouse_reporting`, which a reread of the file keeps.
+    mouse_reporting_toggle: Option<bool>,
     keyboard: KeyboardState,
     blink: CursorBlink,
     /// Repaints at each change of a blinking cursor while the pane has the keyboard.
@@ -144,6 +148,7 @@ impl TerminalPane {
             focus_handle,
             layout: None,
             pointer: PointerState::default(),
+            mouse_reporting_toggle: None,
             keyboard: KeyboardState::default(),
             blink: CursorBlink::new(Instant::now()),
             blink_timer: None,
@@ -381,6 +386,21 @@ impl TerminalPane {
     }
 
     #[cfg(test)]
+    pub(crate) fn toggle_mouse_reporting_for_test(&mut self, cx: &mut Context<Self>) {
+        self.run_keybind(super::config::KeybindAction::ToggleMouseReporting, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reports_mouse_for_test(&self) -> bool {
+        self.reports_mouse()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn holds_a_button_for_test(&self) -> bool {
+        self.pointer.is_holding_a_button()
+    }
+
+    #[cfg(test)]
     pub(crate) fn apply_for_test(&mut self, updates: Vec<SessionUpdate>, cx: &mut Context<Self>) {
         self.apply(updates, cx);
     }
@@ -522,6 +542,7 @@ impl Render for TerminalPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("terminal-pane")
+            .debug_selector(|| PANE_SELECTOR.to_owned())
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .size_full()
@@ -531,6 +552,14 @@ impl Render for TerminalPane {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(Self::mouse_down),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Forward),
+                cx.listener(Self::mouse_down),
+            )
             .on_mouse_move(cx.listener(Self::hover))
             .on_scroll(cx.listener(Self::scroll_wheel))
             .child(pane_element::grid(cx.entity()))

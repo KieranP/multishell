@@ -169,8 +169,9 @@ is drawn as. Newest at the bottom.
 - **The board's key is ⌘⇧A on macOS and Ctrl+Alt+A elsewhere**: Ctrl+Shift+A is
   the terminal's Select All off macOS, as Ghostty binds it.
 - **The Dock badge counts the Waiting column as filtered**, set through AppKit's
-  dock tile, which GPUI does not reach. Linux has none: a launcher count goes
-  over D-Bus, which this build does not speak.
+  dock tile, which GPUI does not reach. On Linux it goes out as Unity's
+  LauncherEntry signal for `multishell.desktop`, over one session-bus
+  connection held for the run, as a dock drops the count when its sender goes.
 - **A banner's tag is its pane's or worktree's id**, which outlives a run, so
   launch takes back a banner for every saved pane and worktree rather than a
   list of what the last run posted. An unbundled build posts none, GPUI's

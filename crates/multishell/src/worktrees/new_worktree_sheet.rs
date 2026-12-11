@@ -1,62 +1,78 @@
-//! The New Worktree sheet: a branch name, where its folder will go, and
-//! Create, which stays up through the pre-create hook and git's add so its
-//! Cancel can stop them. See Docs/design/worktrees/creating-and-removing.md.
+//! The New Worktree sheet: a new branch and what it is based on, or an
+//! existing one; where its folder will go; and whether its first tab starts
+//! an agent on a task. Create stays up through the pre-create hook and git's
+//! add so its Cancel can stop them. See Docs/design/worktrees/creating-and-removing.md.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use gpui::{
-    App, Context, Entity, EventEmitter, Focusable, PromptLevel, SharedString, Subscription, Window,
-    div, prelude::*, px,
+    AnyElement, App, Context, Entity, EventEmitter, Focusable, Hsla, PromptLevel, SharedString,
+    Subscription, Window, div, prelude::*, px, svg,
 };
 use multishell_core::model::project::ProjectId;
-use multishell_daemon::{Client, is_valid_branch_name};
+use multishell_daemon::Client;
 
 use super::creation::{CreationFailure, NewWorktree, create_worktree, planned_worktree};
+use super::new_worktree_draft::{NewWorktreeDraft, dashing_unusual_characters};
 use super::stage_view::stage_wording;
 use super::stages;
-use crate::agent_launch::FirstTab;
+use crate::agent_launch::{agent_display_name, known_agents, new_tab_agent_ids};
 use crate::appearance::Appearance;
 use crate::components::block_button::{BlockButtonColors, block_button};
+use crate::components::context_menu::{
+    ContextMenuColors, ContextMenuItem, MenuPlacement, context_menu, dismissing,
+};
+use crate::components::knob_toggle::{KnobToggleColors, knob_toggle};
+use crate::components::pop_up_button::{PopUpButtonColors, pop_up_button};
+use crate::components::segmented_control::{Segment, SegmentedControlColors, segmented_control};
 use crate::components::sheet::{
     LABEL_WIDTH, NOTE_SIZE, ROW_GAP, button_row, field_box, labelled_row, progress_note,
     sheet_frame,
 };
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::hosts::Hosts;
+use crate::icons::Icon;
 use crate::terminal::MONOSPACED_FAMILY;
-use crate::theme::{InterfaceColorKey, InterfaceSection};
+use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
+
+const CONTROL_TEXT_SIZE: f32 = 13.0;
+const MARK_SIZE: f32 = 11.0;
 
 pub(crate) enum NewWorktreeSheetEvent {
     Closed,
 }
 
+/// The pop-up whose list is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SheetMenu {
+    BaseBranch,
+    ExistingBranch,
+    Agent,
+}
+
 pub(crate) struct NewWorktreeSheet {
     project: ProjectId,
-    field: Entity<TextField>,
-    typed: String,
+    draft: NewWorktreeDraft,
+    branch_field: Entity<TextField>,
+    task_field: Entity<TextField>,
+    menu: Option<SheetMenu>,
     /// The folder of the create under way, which keeps the sheet up.
     creating: Option<PathBuf>,
-    _events: Subscription,
+    _events: [Subscription; 2],
 }
 
 impl EventEmitter<NewWorktreeSheetEvent> for NewWorktreeSheet {}
 
-/// Whether Create may be pressed, and the note under the field.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct BranchCheck {
-    pub(crate) can_create: bool,
-    pub(crate) is_refused: bool,
-}
-
-pub(crate) fn branch_check(qualified: &str, typed: &str) -> BranchCheck {
-    let is_blank = typed.trim().is_empty();
-    let is_refused = !is_blank && !is_valid_branch_name(qualified);
-    BranchCheck {
-        can_create: !is_blank && !is_refused,
-        is_refused,
-    }
+/// What the plan for the draft says: the branch as git gets it, the folder,
+/// and the prefix the field shows in front of what is typed.
+struct Plan {
+    qualified: String,
+    folder: PathBuf,
+    prefix: String,
+    project_name: String,
 }
 
 impl NewWorktreeSheet {
@@ -72,58 +88,159 @@ impl NewWorktreeSheet {
             placeholder: color(InterfaceColorKey::FieldTextSecondary),
             selection: color(InterfaceColorKey::SelectionBackground),
         };
-        let field = cx.new(|cx| {
+        let branch_field = cx.new(|cx| {
             TextField::new(colors, window, cx).with_placeholder(t!("sheet-branch-prompt").into())
         });
-        window.focus(&field.focus_handle(cx), cx);
-        let events = cx.subscribe_in(&field, window, |sheet, _, event, window, cx| {
+        let task_field = cx.new(|cx| {
+            TextField::new(colors, window, cx).with_placeholder(t!("sheet-task-prompt").into())
+        });
+        window.focus(&branch_field.focus_handle(cx), cx);
+        let branch_events =
+            cx.subscribe_in(&branch_field, window, |sheet, field, event, window, cx| {
+                match event {
+                    TextFieldEvent::Changed(text) => {
+                        let fixed = dashing_unusual_characters(text);
+                        if fixed != *text {
+                            field.update(cx, |field, cx| field.set_text(&fixed, cx));
+                        }
+                        sheet.draft.branch = fixed;
+                    }
+                    TextFieldEvent::Commit(_) => sheet.create(window, cx),
+                    TextFieldEvent::Cancel => sheet.cancel(cx),
+                }
+                cx.notify();
+            });
+        let task_events = cx.subscribe_in(&task_field, window, |sheet, _, event, window, cx| {
             match event {
-                TextFieldEvent::Changed(text) => sheet.typed = text.clone(),
+                TextFieldEvent::Changed(text) => sheet.draft.task = text.clone(),
                 TextFieldEvent::Commit(_) => sheet.create(window, cx),
                 TextFieldEvent::Cancel => sheet.cancel(cx),
             }
             cx.notify();
         });
-        NewWorktreeSheet {
+        let draft = saved_workspace(cx)
+            .and_then(|workspace| {
+                let found = workspace.project(&project)?;
+                Some(NewWorktreeDraft::new(
+                    workspace.auto_starts_agent_on_create(found),
+                    workspace.effective_agent_id(found).map(str::to_owned),
+                    Vec::new(),
+                ))
+            })
+            .unwrap_or_else(|| NewWorktreeDraft::new(false, None, Vec::new()));
+        let mut sheet = NewWorktreeSheet {
             project,
-            field,
-            typed: String::new(),
+            draft,
+            branch_field,
+            task_field,
+            menu: None,
             creating: None,
-            _events: events,
-        }
+            _events: [branch_events, task_events],
+        };
+        sheet.load_branches(cx);
+        sheet
     }
 
-    fn planned(&self, cx: &App) -> Option<(String, PathBuf, String)> {
+    /// Asked once, as the sheet opens on its one project.
+    fn load_branches(&mut self, cx: &mut Context<NewWorktreeSheet>) {
+        let asked = saved_workspace(cx).and_then(|workspace| {
+            let project = workspace.project(&self.project)?;
+            let client = Hosts::client(project.host.as_deref(), cx)?;
+            Some((
+                client,
+                project.folder().to_path_buf(),
+                project.settings.default_branch.clone(),
+            ))
+        });
+        let Some((client, folder, default_branch)) = asked else {
+            return;
+        };
+        cx.spawn(async move |sheet, cx| {
+            let Ok(read) = client.new_worktree_branches(folder, default_branch).await else {
+                return;
+            };
+            let _closed = sheet.update(cx, |sheet, cx| {
+                let checked_out = sheet.checked_out(cx);
+                sheet.draft.finish_loading(read, &checked_out);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The project's branches a worktree already has, which git will not
+    /// check out twice.
+    fn checked_out(&self, cx: &App) -> BTreeSet<String> {
+        saved_workspace(cx)
+            .map(|workspace| {
+                workspace
+                    .worktrees_of(&self.project)
+                    .filter_map(|it| it.branch.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn plan(&self, cx: &App) -> Option<Plan> {
         let workspace = saved_workspace(cx)?;
         let project = workspace.project(&self.project)?;
         let client = Hosts::client(project.host.as_deref(), cx);
-        let (branch, folder) = planned_worktree(
+        let (qualified, folder) = planned_worktree(
             project,
             &workspace.worktree_defaults,
-            &self.typed,
-            true,
+            &self.draft.branch,
+            self.draft.creates_branch,
             client.as_ref().and_then(Client::home),
         );
-        Some((branch, folder, project.name()))
+        let prefix = project
+            .settings
+            .effective_worktree_settings(&workspace.worktree_defaults)
+            .branch_prefix;
+        Some(Plan {
+            qualified,
+            folder,
+            prefix,
+            project_name: project.name(),
+        })
+    }
+
+    /// The agents a first tab could start, as the New Tab menu offers them;
+    /// the host's scan can land while the sheet is up.
+    fn offer_agents(&mut self, cx: &App) {
+        let Some(workspace) = saved_workspace(cx) else {
+            return;
+        };
+        let host = workspace
+            .project(&self.project)
+            .and_then(|it| it.host.clone());
+        let offered = new_tab_agent_ids(
+            known_agents(host.as_deref(), cx),
+            &workspace.custom_agent_command,
+        );
+        if offered != self.draft.offered_agent_ids {
+            self.draft.offer_agents(offered);
+        }
     }
 
     fn create(&mut self, window: &mut Window, cx: &mut Context<NewWorktreeSheet>) {
-        let Some((branch, folder, _)) = self.planned(cx) else {
+        let Some(plan) = self.plan(cx) else {
             return;
         };
-        if self.creating.is_some() || !branch_check(&branch, &self.typed).can_create {
+        let checked_out = self.checked_out(cx);
+        if self.creating.is_some() || !self.draft.can_create(&checked_out, &plan.qualified) {
             return;
         }
         let order = NewWorktree {
             project: self.project.clone(),
-            branch: self.typed.clone(),
-            creates_branch: true,
-            start_point: None,
+            branch: self.draft.branch.clone(),
+            creates_branch: self.draft.creates_branch,
+            start_point: self.draft.start_point(),
             selects: true,
-            first_tab: FirstTab::BySettings,
+            first_tab: self.draft.first_tab(),
         };
         let creating = create_worktree(order, std::future::pending(), cx);
-        self.creating = Some(folder);
+        self.creating = Some(plan.folder);
+        self.menu = None;
         cx.spawn_in(window, async move |sheet, cx| {
             let created = creating.await;
             let _closed = sheet.update_in(cx, |sheet, window, cx| {
@@ -144,6 +261,241 @@ impl NewWorktreeSheet {
             Some(folder) => stages::cancel(folder, cx),
             None => cx.emit(NewWorktreeSheetEvent::Closed),
         }
+    }
+
+    fn toggle_menu(&mut self, menu: SheetMenu, cx: &mut Context<NewWorktreeSheet>) {
+        if self.creating.is_some() {
+            return;
+        }
+        self.menu = match self.menu {
+            Some(open) if open == menu => None,
+            _ => Some(menu),
+        };
+        cx.notify();
+    }
+
+    /// The pop-up for `menu`, its list under it while open.
+    fn pop_up(
+        &self,
+        menu: SheetMenu,
+        chosen: String,
+        label: String,
+        items: Vec<ContextMenuItem>,
+        theme: &Theme,
+        cx: &Context<NewWorktreeSheet>,
+    ) -> AnyElement {
+        let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
+        let colors = PopUpButtonColors {
+            background: color(InterfaceColorKey::FieldBackground),
+            border: color(InterfaceColorKey::FieldBorder),
+            text: color(InterfaceColorKey::FieldText),
+            chevron: color(InterfaceColorKey::TextSecondary),
+        };
+        let list = (self.menu == Some(menu)).then(|| {
+            let dismiss = dismissing(menu, |sheet: &mut NewWorktreeSheet| &mut sheet.menu, cx);
+            div().absolute().top_full().left_0().child(context_menu(
+                MenuPlacement::InPlace,
+                items,
+                ContextMenuColors::of(theme),
+                CONTROL_TEXT_SIZE,
+                dismiss,
+            ))
+        });
+        pop_up_button(("sheet-pop-up", menu as usize), label, chosen, colors)
+            .on_click(cx.listener(move |sheet, _, _, cx| sheet.toggle_menu(menu, cx)))
+            .children(list)
+            .into_any_element()
+    }
+
+    /// One item per choice, the chosen one checked, each picking itself.
+    fn choices(
+        &self,
+        names: &[String],
+        chosen: &str,
+        mark_color: Hsla,
+        choice: Choice,
+        cx: &Context<NewWorktreeSheet>,
+    ) -> Vec<ContextMenuItem> {
+        names
+            .iter()
+            .map(|name| {
+                let picked = name.clone();
+                ContextMenuItem::new(
+                    (choice.label_of)(name),
+                    cx.listener(move |sheet, _, _, cx| {
+                        (choice.pick)(&mut sheet.draft, picked.clone());
+                        sheet.menu = None;
+                        cx.notify();
+                    }),
+                )
+                .with_mark(check_mark(name == chosen, mark_color))
+            })
+            .collect()
+    }
+
+    fn note(text: String, color: Hsla) -> AnyElement {
+        div()
+            .pl(px(LABEL_WIDTH + ROW_GAP))
+            .text_size(px(NOTE_SIZE))
+            .text_color(color)
+            .child(SharedString::from(text))
+            .into_any_element()
+    }
+
+    fn branch_rows(&self, plan: &Plan, theme: &Theme, cx: &Context<Self>) -> Vec<AnyElement> {
+        let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
+        let warning = theme.interface_color(InterfaceColorKey::Failed, InterfaceSection::States);
+        let checked_out = self.checked_out(cx);
+        let draft = &self.draft;
+        let mut rows = Vec::new();
+        if draft.creates_branch {
+            let prefix = (!plan.prefix.is_empty()).then(|| {
+                div()
+                    .flex_none()
+                    .font_family(MONOSPACED_FAMILY)
+                    .text_color(color(InterfaceColorKey::TextSecondary))
+                    .child(SharedString::from(plan.prefix.clone()))
+            });
+            let field = div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(2.0))
+                .children(prefix)
+                .child(field_box(self.branch_field.clone(), theme));
+            rows.push(labelled_row(t!("sheet-branch"), field, theme).into_any_element());
+            if draft.is_branch_name_refused(&plan.qualified) {
+                rows.push(Self::note(t!("sheet-branch-refused"), warning));
+            }
+            let mark = color(InterfaceColorKey::Text);
+            let pick = Choice::branch(|draft, name| draft.base_branch = name);
+            let mut items =
+                self.choices(draft.local_branches(), &draft.base_branch, mark, pick, cx);
+            if !draft.remote_branches().is_empty() {
+                items.push(ContextMenuItem::Separator);
+                items.extend(self.choices(
+                    draft.remote_branches(),
+                    &draft.base_branch,
+                    mark,
+                    pick,
+                    cx,
+                ));
+            }
+            let base = self.pop_up(
+                SheetMenu::BaseBranch,
+                draft.base_branch.clone(),
+                t!("sheet-based-on"),
+                items,
+                theme,
+                cx,
+            );
+            rows.push(labelled_row(t!("sheet-based-on"), base, theme).into_any_element());
+        } else if draft.shows_all_checked_out_note(&checked_out) {
+            rows.push(Self::note(
+                t!("sheet-all-branches-checked-out"),
+                color(InterfaceColorKey::TextSecondary),
+            ));
+        } else {
+            let available = draft.available_branches(&checked_out);
+            let pick = Choice::branch(|draft, name| draft.branch = name);
+            let mark = color(InterfaceColorKey::Text);
+            let items = self.choices(&available, &draft.branch, mark, pick, cx);
+            let picker = self.pop_up(
+                SheetMenu::ExistingBranch,
+                draft.branch.clone(),
+                t!("sheet-branch"),
+                items,
+                theme,
+                cx,
+            );
+            rows.push(labelled_row(t!("sheet-branch"), picker, theme).into_any_element());
+        }
+        rows
+    }
+
+    fn agent_rows(&self, theme: &Theme, cx: &Context<Self>) -> Vec<AnyElement> {
+        let draft = &self.draft;
+        if !draft.offers_agents() {
+            return Vec::new();
+        }
+        let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
+        let toggle = knob_toggle(
+            "sheet-start-agent",
+            t!("sheet-start-agent"),
+            draft.starts_agent,
+            CONTROL_TEXT_SIZE,
+            KnobToggleColors {
+                label: color(InterfaceColorKey::TextSecondary),
+                track_on: color(InterfaceColorKey::Accent),
+                track_off: color(InterfaceColorKey::Fill),
+                knob: color(InterfaceColorKey::Knob),
+            },
+        )
+        .on_click(cx.listener(|sheet, _, _, cx| {
+            sheet.draft.starts_agent = !sheet.draft.starts_agent;
+            cx.notify();
+        }));
+        let mut rows = vec![toggle.into_any_element()];
+        if draft.starts_agent {
+            let choice = Choice {
+                label_of: agent_display_name,
+                pick: NewWorktreeDraft::pick_agent,
+            };
+            let items = self.choices(
+                &draft.offered_agent_ids,
+                &draft.agent_id,
+                color(InterfaceColorKey::Text),
+                choice,
+                cx,
+            );
+            let picker = self.pop_up(
+                SheetMenu::Agent,
+                agent_display_name(&draft.agent_id),
+                t!("sheet-agent"),
+                items,
+                theme,
+                cx,
+            );
+            rows.push(labelled_row(t!("sheet-agent"), picker, theme).into_any_element());
+            rows.push(
+                labelled_row(
+                    t!("sheet-task"),
+                    field_box(self.task_field.clone(), theme),
+                    theme,
+                )
+                .into_any_element(),
+            );
+        }
+        rows
+    }
+}
+
+/// How a pop-up's items read and what picking one does to the draft.
+#[derive(Clone, Copy)]
+struct Choice {
+    label_of: fn(&str) -> String,
+    pick: fn(&mut NewWorktreeDraft, String),
+}
+
+impl Choice {
+    fn branch(pick: fn(&mut NewWorktreeDraft, String)) -> Choice {
+        Choice {
+            label_of: str::to_owned,
+            pick,
+        }
+    }
+}
+
+fn check_mark(is_checked: bool, color: Hsla) -> AnyElement {
+    match is_checked {
+        true => svg()
+            .path(Icon::Checkmark.path())
+            .size(px(MARK_SIZE))
+            .text_color(color)
+            .into_any_element(),
+        false => div().into_any_element(),
     }
 }
 
@@ -169,12 +521,13 @@ fn alert(failure: CreationFailure, window: &mut Window, cx: &mut App) {
 
 impl Render for NewWorktreeSheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.offer_agents(cx);
         let theme = cx.global::<Appearance>().theme;
         let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
-        let Some((branch, folder, project_name)) = self.planned(cx) else {
+        let Some(plan) = self.plan(cx) else {
             return div();
         };
-        let check = branch_check(&branch, &self.typed);
+        let checked_out = self.checked_out(cx);
         let stage = self
             .creating
             .as_ref()
@@ -192,32 +545,62 @@ impl Render for NewWorktreeSheet {
                 button.opacity(0.5)
             })
             .on_click(cx.listener(|sheet, _, _, cx| sheet.cancel(cx)));
-        let can_create = check.can_create && self.creating.is_none();
-        let create = block_button("sheet-create", t!("sheet-create-worktree"), None, colors)
+        let can_create =
+            self.draft.can_create(&checked_out, &plan.qualified) && self.creating.is_none();
+        let create = block_button("sheet-create", self.draft.create_title(), None, colors)
             .when(!can_create, |button| button.opacity(0.5))
             .on_click(cx.listener(|sheet, _, window, cx| sheet.create(window, cx)));
         let progress = step.map(|step| progress_note(step, theme));
+        let mode = |creates: bool, label: String| Segment {
+            label: label.into(),
+            is_chosen: self.draft.creates_branch == creates,
+            on_click: Box::new(cx.listener(move |sheet, _, window, cx| {
+                if sheet.creating.is_some() {
+                    return;
+                }
+                let checked_out = sheet.checked_out(cx);
+                sheet.draft.set_creates_branch(creates, &checked_out);
+                sheet.menu = None;
+                if creates {
+                    // The field shows what was typed before the visit to the picker.
+                    let typed = sheet.draft.branch.clone();
+                    sheet
+                        .branch_field
+                        .update(cx, |field, cx| field.set_text(&typed, cx));
+                    window.focus(&sheet.branch_field.focus_handle(cx), cx);
+                }
+                cx.notify();
+            })),
+        };
+        let modes = segmented_control(
+            "sheet-branch-mode",
+            vec![
+                mode(true, t!("sheet-new-branch")),
+                mode(false, t!("sheet-existing-branch")),
+            ],
+            CONTROL_TEXT_SIZE,
+            SegmentedControlColors {
+                background: color(InterfaceColorKey::FieldBackground),
+                border: color(InterfaceColorKey::FieldBorder),
+                chosen_background: color(InterfaceColorKey::SelectionBackground),
+                text: color(InterfaceColorKey::TextSecondary),
+                chosen_text: color(InterfaceColorKey::Text),
+            },
+        );
+        let no_commits = self.draft.shows_no_commits_note().then(|| {
+            Self::note(
+                t!("sheet-no-commits"),
+                theme.interface_color(InterfaceColorKey::Waiting, InterfaceSection::States),
+            )
+        });
         sheet_frame(
             t!("sheet-new-worktree"),
-            t!("sheet-creates-from", project = project_name),
+            t!("sheet-creates-from", project = plan.project_name.clone()),
             theme,
         )
-        .child(labelled_row(
-            t!("sheet-branch"),
-            field_box(self.field.clone(), theme),
-            theme,
-        ))
-        .when(check.is_refused, |sheet| {
-            sheet.child(
-                div()
-                    .pl(px(LABEL_WIDTH + ROW_GAP))
-                    .text_size(px(NOTE_SIZE))
-                    .text_color(
-                        theme.interface_color(InterfaceColorKey::Failed, InterfaceSection::States),
-                    )
-                    .child(SharedString::from(t!("sheet-branch-refused"))),
-            )
-        })
+        .children(no_commits)
+        .child(modes)
+        .children(self.branch_rows(&plan, theme, cx))
         .child(labelled_row(
             t!("sheet-location"),
             div()
@@ -227,33 +610,10 @@ impl Render for NewWorktreeSheet {
                 .font_family(MONOSPACED_FAMILY)
                 .text_size(px(NOTE_SIZE))
                 .text_color(color(InterfaceColorKey::TextSecondary))
-                .child(SharedString::from(folder.display().to_string())),
+                .child(SharedString::from(plan.folder.display().to_string())),
             theme,
         ))
+        .children(self.agent_rows(theme, cx))
         .child(button_row(progress).child(cancel).child(create))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn create_waits_for_a_name_git_would_take_and_only_a_refused_one_gets_the_note() {
-        assert_eq!(
-            branch_check("", "  "),
-            BranchCheck {
-                can_create: false,
-                is_refused: false
-            }
-        );
-        assert_eq!(
-            branch_check("feat..tabs", "feat..tabs"),
-            BranchCheck {
-                can_create: false,
-                is_refused: true
-            }
-        );
-        assert!(branch_check("kp/feat", "feat").can_create);
     }
 }
