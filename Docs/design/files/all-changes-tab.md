@@ -25,9 +25,11 @@ where it falls short of the Swift build, Costs says so.
 - **Each file is read by the file tab's reader, order and highlighter, four at a
   time**, so a file reads and colours the same in both. A file that changes
   while its read is out is read again when it lands, or its rows stayed stale.
-- **Every file is read, not only those near the screen.** Simpler than reading
-  by scroll, and the row cap below still bounds memory. Cost: a first read of a
-  large worktree reads files nobody scrolls to.
+- **Only the files near the screen are read** (owner's ask): those the list lays
+  out, the screen and 400 points below and above it, bar collapsed ones. A file
+  read once keeps its rows; one a change outdates away from the screen keeps
+  them until the list nears it and its new read lands, as dropping them to
+  Reading emptied the tab on a commit.
 - **A hidden tab lets go of its rows and lists again when shown**, as a file tab
   is.
 - **The tab holds at most 200,000 rows across its files**; past that a file
@@ -42,6 +44,10 @@ where it falls short of the Swift build, Costs says so.
   by the file on disk's line numbers, so a re-read keeps them.
 - **A header's chevron collapses its file, for the run only**, by tab and path;
   the owner did not need it kept across launches.
+- **The header of the file at the top is held over its rows** once its own has
+  scrolled past (owner's report), keeping the box's rounded top. The next
+  file's header pushes it up, and while pushed it takes no clicks: it reaches
+  under the bar, and in Swift one click on Split also opened the file.
 - **The header names the file, its folder dimmed, its change letter and
   counts**, a deleted file's name struck through, and ends in a button that
   opens the file by the Files panel's rule: text or an image in its own tab, a
@@ -67,7 +73,7 @@ where it falls short of the Swift build, Costs says so.
 
 Left out of the Rust build for now, each drawn or kept by the Swift build:
 
-- find, the sticky header of the file at the top, review cards and comments,
+- find, review cards and comments,
   each file scrolling sideways on its own, the Changes rotor, and the bar's menu
   with collapse and expand all;
 - the lit row in Changes for the file at the top, the box around the stepped

@@ -1,6 +1,8 @@
 //! What the All changes tab draws: its bar, then each changed file in a box
 //! of its own, folded to its changes. See Docs/design/files/all-changes-tab.md.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
@@ -40,6 +42,7 @@ const CHIP_CORNER_RADIUS: f32 = 4.0;
 const HEADER_GLYPH_SIDE: f32 = 12.0;
 const OPEN_GLYPH_SIDE: f32 = 14.0;
 const FOLD_HEIGHT_EXTRA: f32 = 6.0;
+pub(super) const STICKY_HEADER_SELECTOR: &str = "all-changes-sticky-header";
 
 /// The colours one render draws its items in.
 #[derive(Clone, Copy)]
@@ -317,6 +320,7 @@ impl Render for AllChangesTab {
         let appearance = cx.global::<Appearance>();
         let (theme, metrics) = (appearance.theme, appearance.metrics);
         let bar = self.bar(theme, metrics, cx);
+        let mut sticky = None;
         let body = if self.files.is_empty() {
             self.empty_body(theme, metrics, cx)
         } else {
@@ -337,11 +341,56 @@ impl Render for AllChangesTab {
                 columns: self.columns(digit_width, height),
             });
             let entity = cx.entity();
+            let drawn_sticky = self.sticky_header(HEADER_HEIGHT);
+            sticky = drawn_sticky.and_then(|held| {
+                let file = self.files.get(held.file)?;
+                let is_collapsed = self.is_collapsed(&file.change.path);
+                let header = header(
+                    held.file,
+                    file,
+                    is_collapsed,
+                    held.takes_clicks(),
+                    &look,
+                    &entity,
+                );
+                Some(
+                    div()
+                        .debug_selector(|| STICKY_HEADER_SELECTOR.to_owned())
+                        .absolute()
+                        .top(px(-held.pushed_up))
+                        .left_0()
+                        .right_0()
+                        .when(held.takes_clicks(), |sticky| {
+                            sticky.block_mouse_except_scroll()
+                        })
+                        .child(header),
+                )
+            });
             let items = self.items.clone();
+            let laid_out: Rc<Cell<Vec<usize>>> = Rc::default();
+            let mut is_note_owed = true;
             list(self.list.clone(), move |index, _, cx| {
                 let Some(item) = items.get(index) else {
                     return div().into_any_element();
                 };
+                let mut files = laid_out.take();
+                files.push(item.file());
+                laid_out.set(files);
+                if is_note_owed {
+                    is_note_owed = false;
+                    let (laid_out, entity) = (laid_out.clone(), entity.clone());
+                    // Runs once the frame's layout is done, so it sees every item laid
+                    // out; a list built again places the held header only after layout.
+                    cx.defer(move |cx| {
+                        let files = laid_out.take();
+                        entity.update(cx, |view, cx| {
+                            view.note_laid_out(&files, cx);
+                            if view.sticky_header(HEADER_HEIGHT) != drawn_sticky {
+                                cx.notify();
+                            }
+                        });
+                    });
+                }
                 let view = entity.read(cx);
                 let Some(file) = view.files.get(item.file()) else {
                     return div().into_any_element();
@@ -361,7 +410,15 @@ impl Render for AllChangesTab {
             .size_full()
             .bg(theme.interface_color(InterfaceColorKey::Background, InterfaceSection::FileTab))
             .child(bar)
-            .child(div().flex_1().min_h_0().child(body))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(body)
+                    .children(sticky),
+            )
     }
 }
 
@@ -387,7 +444,7 @@ fn item_element(
 ) -> AnyElement {
     let colors = look.colors;
     match item {
-        Item::Header { file: index } => header(*index, file, is_collapsed, look, entity),
+        Item::Header { file: index } => header(*index, file, is_collapsed, true, look, entity),
         Item::Row {
             file: index,
             row: drawn,
@@ -437,6 +494,7 @@ fn header(
     index: usize,
     file: &ChangedFile,
     is_collapsed: bool,
+    takes_clicks: bool,
     look: &ItemsLook,
     entity: &Entity<AllChangesTab>,
 ) -> AnyElement {
@@ -502,9 +560,13 @@ fn header(
                                 .size(px(HEADER_GLYPH_SIDE))
                                 .text_color(colors.text_secondary),
                         )
-                        .with_tooltip(toggle_label)
-                        .on_click(move |_, _, cx| {
-                            collapsing.update(cx, |view, cx| view.toggle_collapsed(index, cx));
+                        .when(takes_clicks, |chevron| {
+                            chevron
+                                .with_tooltip(toggle_label)
+                                .on_click(move |_, _, cx| {
+                                    collapsing
+                                        .update(cx, |view, cx| view.toggle_collapsed(index, cx));
+                                })
                         }),
                 )
                 .child(
@@ -562,10 +624,13 @@ fn header(
                                 .size(px(OPEN_GLYPH_SIDE))
                                 .text_color(colors.text_secondary),
                         )
-                        .with_tooltip(t!("all-changes-open-file"))
-                        .on_click(move |_, _, cx| {
-                            let worktree = opening.read(cx).worktree.clone();
-                            open_file_in_tab(&worktree, &path, cx);
+                        .when(takes_clicks, |button| {
+                            button.with_tooltip(t!("all-changes-open-file")).on_click(
+                                move |_, _, cx| {
+                                    let worktree = opening.read(cx).worktree.clone();
+                                    open_file_in_tab(&worktree, &path, cx);
+                                },
+                            )
                         }),
                 ),
         )
