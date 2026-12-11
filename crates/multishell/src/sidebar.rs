@@ -13,7 +13,7 @@ mod sort_menu;
 mod worktree_menu;
 mod worktree_row;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, DragMoveEvent, Entity, EventEmitter, Focusable,
@@ -339,20 +339,6 @@ impl Sidebar {
         } else {
             projects::set_expanded(project, !is_expanded, cx);
         }
-    }
-
-    /// Worktrees with a shell at work or waiting, which the sort can put first.
-    fn active_worktrees(&self) -> BTreeSet<WorktreeId> {
-        self.worktree_tabs
-            .iter()
-            .filter(|(_, tabs)| {
-                matches!(
-                    tabs.state,
-                    Some(SessionState::Running | SessionState::Waiting)
-                )
-            })
-            .map(|(id, _)| id.clone())
-            .collect()
     }
 
     /// The folder picker, then the repository holding the folder picked; a
@@ -866,7 +852,7 @@ impl Sidebar {
         let name_form = |name: &str, badges: f32| {
             branch_name_form(name, name_room(row_width, metrics, badges), &name_width)
         };
-        let active = self.active_worktrees();
+        let active = worktrees::active_worktrees(&self.worktree_tabs);
         let selected = workspace.selected_worktree_id.as_ref();
         let drop_fill = theme.interface_color(
             InterfaceColorKey::Selection,

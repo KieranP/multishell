@@ -1019,7 +1019,7 @@ pub(crate) fn changes_listing_order(worktree: &WorktreeId, cx: &App) -> Option<F
     listing_key(worktree, PanelPage::Changes, cx).map(|key| key.order)
 }
 
-fn listing_key(worktree: &WorktreeId, page: PanelPage, cx: &App) -> Option<ListingKey> {
+pub(crate) fn listing_key(worktree: &WorktreeId, page: PanelPage, cx: &App) -> Option<ListingKey> {
     let workspace = saved_workspace(cx)?;
     let project = &workspace.worktree(worktree)?.project_id;
     let base = git_state::default_branch_of(project, cx);
@@ -1042,7 +1042,7 @@ fn listing_key(worktree: &WorktreeId, page: PanelPage, cx: &App) -> Option<Listi
     })
 }
 
-fn client_of(worktree: &WorktreeId, cx: &App) -> Option<Client> {
+pub(crate) fn client_of(worktree: &WorktreeId, cx: &App) -> Option<Client> {
     let project = &saved_workspace(cx)?.worktree(worktree)?.project_id;
     Hosts::of_project(project, cx)
 }

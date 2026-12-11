@@ -230,12 +230,11 @@ capture.sh does.
     - [ ] 14a. Core: the service model and the daemon running `gh`, paced.
     - [ ] 14b. GitHub: the pull request page, merge path and base updates.
     - [ ] 14c. CI: the checks page and its states on rows.
-15. [x] **Quick switcher.** 2a974a8b on its worktree branch; merges after
-        step 12.
+15. [x] **Quick switcher.** Merged from 2a974a8b.
     - [x] 15a. Cmd+P and Shift+Cmd+P, with scopes stepped by Tab.
     - [x] 15b. Matching and ranking, with waiting agents lifted.
     - [x] 15c. Recent worktrees, places, files and commands.
-    - [x] 15d. Choosing a row; a file row waits for file tabs.
+    - [x] 15d. Choosing a row; a file row opens its tab.
     - [x] 15e. `ui switcher` and `ui dismiss`.
 16. [x] **Settings window.** 2906780e on its worktree branch; merges after
         step 12.

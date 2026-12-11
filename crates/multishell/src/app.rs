@@ -20,6 +20,7 @@ use crate::icons::Icons;
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
 use crate::notifications;
 use crate::platform;
+use crate::quick_switcher;
 use crate::screenshot;
 use crate::tabs;
 use crate::terminal;
@@ -38,7 +39,9 @@ actions!(
         FilterProjects,
         ShowFilesPane,
         ShowChangesPane,
-        ShowSearchPane
+        ShowSearchPane,
+        ToggleQuickSwitcher,
+        ToggleQuickSwitcherCommands
     ]
 );
 
@@ -107,6 +110,12 @@ fn app_menus() -> Vec<Menu> {
     vec![
         Menu::new(APP_NAME).items([MenuItem::action(t!("menu-quit"), Quit)]),
         Menu::new(t!("menu-view")).items([
+            MenuItem::action(t!("menu-quick-switcher"), ToggleQuickSwitcher),
+            MenuItem::action(
+                t!("menu-quick-switcher-commands"),
+                ToggleQuickSwitcherCommands,
+            ),
+            MenuItem::separator(),
             MenuItem::action(t!("label-agents-dashboard"), ToggleAgentBoard),
             MenuItem::action(t!("menu-filter-projects"), FilterProjects),
             MenuItem::separator(),
@@ -137,6 +146,76 @@ pub(crate) fn menu_action(path: &[String]) -> Option<Box<dyn Action>> {
     })
 }
 
+/// A menu item the quick switcher's Commands scope lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MenuCommand {
+    /// The menu's name, then each item's.
+    pub(crate) path: Vec<String>,
+    /// The keys as the menu draws them.
+    pub(crate) shortcut: Option<String>,
+    pub(crate) is_checked: bool,
+    pub(crate) is_in_app_menu: bool,
+}
+
+/// Every enabled item of the menu bar but the switcher's own, in order. Two of
+/// one path would only ever run the first, so a later one is left out.
+pub(crate) fn menu_commands(os: OperatingSystem) -> Vec<MenuCommand> {
+    let shortcuts = app_shortcuts(os);
+    let mut commands: Vec<MenuCommand> = Vec::new();
+    for (index, menu) in app_menus().into_iter().enumerate() {
+        let path = vec![menu.name.to_string()];
+        let mut items = Vec::new();
+        menu_items(menu.items, path, &mut items);
+        for (path, action, is_checked) in items {
+            let is_switchers_own = action.partial_eq(&ToggleQuickSwitcher)
+                || action.partial_eq(&ToggleQuickSwitcherCommands);
+            if is_switchers_own || commands.iter().any(|it| it.path == path) {
+                continue;
+            }
+            let keys = shortcuts
+                .iter()
+                .find(|(_, bound)| bound.partial_eq(action.as_ref()))
+                .map(|(keys, _)| shortcut_label(keys, os));
+            commands.push(MenuCommand {
+                path,
+                shortcut: keys,
+                is_checked,
+                is_in_app_menu: index == 0,
+            });
+        }
+    }
+    commands
+}
+
+/// The enabled items under `path`, submenus walked in place.
+fn menu_items(
+    items: Vec<MenuItem>,
+    path: Vec<String>,
+    found: &mut Vec<(Vec<String>, Box<dyn Action>, bool)>,
+) {
+    for item in items {
+        match item {
+            MenuItem::Action {
+                name,
+                action,
+                checked,
+                disabled: false,
+                ..
+            } => {
+                let mut item_path = path.clone();
+                item_path.push(name.to_string());
+                found.push((item_path, action, checked));
+            }
+            MenuItem::Submenu(menu) => {
+                let mut menu_path = path.clone();
+                menu_path.push(menu.name.to_string());
+                menu_items(menu.items, menu_path, found);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The theme and UI font size the state file names, the defaults where it
 /// was not read.
 fn saved_appearance(cx: &App) -> (&'static Theme, f32) {
@@ -160,6 +239,14 @@ fn app_shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
         ),
         (filter_projects_keys(os), Box::new(FilterProjects)),
         (
+            window_keys(os, "cmd-p", "ctrl-shift-p"),
+            Box::new(ToggleQuickSwitcher),
+        ),
+        (
+            switcher_commands_keys(os),
+            Box::new(ToggleQuickSwitcherCommands),
+        ),
+        (
             window_keys(os, "cmd-shift-f", "ctrl-alt-f"),
             Box::new(ShowFilesPane),
         ),
@@ -176,6 +263,11 @@ fn app_shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
 
 pub(crate) fn filter_projects_keys(os: OperatingSystem) -> &'static str {
     window_keys(os, "alt-cmd-p", "ctrl-alt-p")
+}
+
+/// Off macOS Ctrl+Alt+P is Filter Projects, so Commands adds Shift to it.
+fn switcher_commands_keys(os: OperatingSystem) -> &'static str {
+    window_keys(os, "cmd-shift-p", "ctrl-alt-shift-p")
 }
 
 /// Picks `mac` on macOS and `other` elsewhere. Off macOS a window command adds
@@ -245,14 +337,24 @@ fn bind_keys(cx: &mut App) {
         text_field::multi_line_shortcuts(),
         cx,
     );
+    bind_keys_in(quick_switcher::KEY_CONTEXT, quick_switcher::shortcuts(), cx);
+    bind_keys_in(
+        quick_switcher::FIELD_KEY_CONTEXT,
+        quick_switcher::field_shortcuts(),
+        cx,
+    );
 }
 
 /// Keys as GPUI spells them and the action they run.
 pub(crate) type Shortcut = (&'static str, Box<dyn Action>);
 
-/// Binds each shortcut where the focused view's key context is `context`.
+/// Binds each shortcut where the focused view's key context matches
+/// `context`, `TextField` or `QuickSwitcher > TextField`.
 pub(crate) fn bind_keys_in(context: &str, shortcuts: Vec<Shortcut>, cx: &mut App) {
-    let predicate = Rc::new(KeyBindingContextPredicate::Identifier(context.into()));
+    let predicate = match KeyBindingContextPredicate::parse(context) {
+        Ok(predicate) => Rc::new(predicate),
+        Err(error) => return log_error(&format!("reading the key context {context}"), &error),
+    };
     for (keys, action) in shortcuts {
         match KeyBinding::load(keys, action, Some(predicate.clone()), false, None, cx) {
             Ok(binding) => cx.bind_keys([binding]),
@@ -323,6 +425,8 @@ pub(crate) fn log_error(doing: &str, error: &dyn std::fmt::Display) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use gpui::Keystroke;
 
     use super::*;
@@ -349,6 +453,8 @@ mod tests {
                 .chain(text_field::shortcuts())
                 .chain(text_field::multi_line_shortcuts())
                 .chain(files_panel::search_shortcuts())
+                .chain(quick_switcher::shortcuts())
+                .chain(quick_switcher::field_shortcuts())
                 .chain(app_shortcuts(os));
             for (keys, _) in shortcuts {
                 assert!(
@@ -387,6 +493,38 @@ mod tests {
         assert!(menu_action(&path(&["View", "Nothing"])).is_none());
         assert!(menu_action(&path(&["View"])).is_none());
         assert!(menu_action(&[]).is_none());
+    }
+
+    #[test]
+    fn the_commands_list_each_menu_item_once_with_its_keys_and_the_app_menu_marked() {
+        let commands = menu_commands(OperatingSystem::Mac);
+        let quit = commands
+            .iter()
+            .find(|it| it.path == ["Multishell", "Quit Multishell"])
+            .unwrap();
+        assert_eq!(quit.shortcut.as_deref(), Some("⌘Q"));
+        assert!(quit.is_in_app_menu);
+        let files = commands
+            .iter()
+            .find(|it| it.path == ["View", "Files Pane"])
+            .unwrap();
+        assert_eq!(files.shortcut.as_deref(), Some("⇧⌘F"));
+        assert!(!files.is_in_app_menu);
+        let paths: HashSet<&Vec<String>> = commands.iter().map(|it| &it.path).collect();
+        assert_eq!(paths.len(), commands.len());
+    }
+
+    #[test]
+    fn the_commands_leave_out_the_switchers_own_two_items() {
+        let commands = menu_commands(OperatingSystem::Mac);
+        let titles: Vec<&str> = commands
+            .iter()
+            .filter_map(|it| it.path.last())
+            .map(String::as_str)
+            .collect();
+        assert!(titles.contains(&"Agents Dashboard"));
+        assert!(!titles.contains(&"Quick Switcher…"));
+        assert!(!titles.contains(&"Quick Switcher Commands…"));
     }
 
     #[test]

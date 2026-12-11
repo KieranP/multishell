@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::agents::{
     self, AgentBoard, AgentBoardEvent, AgentBoardView, BoardCover, BoardLane, board_cards,
 };
-use crate::app::{FilterProjects, log_error};
+use crate::app::{FilterProjects, ToggleQuickSwitcher, ToggleQuickSwitcherCommands, log_error};
 use crate::appearance::Appearance;
 use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::files_panel::{
@@ -36,6 +36,9 @@ use crate::metrics::{
 use crate::notifications;
 use crate::panel_widths::{PanelEdge, dragged_width, save_width, saved_width, widths_file};
 use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
+use crate::quick_switcher::{
+    self, QuickSwitcher, QuickSwitcherEvent, SwitcherChoice, SwitcherScope, note_selected,
+};
 use crate::sidebar::{
     INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, icon_tint_slot, project_glyph,
     sidebar_width_range,
@@ -77,7 +80,9 @@ pub(crate) struct Workspace {
     focused_worktree: Option<WorktreeId>,
     /// The worktree last told to its host as looked at, with that host.
     seen_worktree: Option<(Option<String>, WorktreeId)>,
-    sheet: Option<(AnyView, Subscription)>,
+    /// What `ui dismiss` names it by, beside it.
+    sheet: Option<(AnyView, &'static str, Subscription)>,
+    quick_switcher: Option<(Entity<QuickSwitcher>, Subscription)>,
     files_panel: Entity<FilesPanel>,
     _sidebar_events: Subscription,
     _board_events: Subscription,
@@ -180,6 +185,7 @@ impl Workspace {
             focused_worktree: None,
             seen_worktree: None,
             sheet: None,
+            quick_switcher: None,
             files_panel,
             _sidebar_events: sidebar_events,
             _board_events: board_events,
@@ -341,7 +347,7 @@ impl Workspace {
             let NewWorktreeSheetEvent::Closed = event;
             workspace.close_sheet(window, cx);
         });
-        self.sheet = Some((sheet.into(), events));
+        self.sheet = Some((sheet.into(), "new-worktree", events));
         cx.notify();
     }
 
@@ -351,15 +357,137 @@ impl Workspace {
             let RemoteProjectSheetEvent::Closed = event;
             workspace.close_sheet(window, cx);
         });
-        self.sheet = Some((sheet.into(), events));
+        self.sheet = Some((sheet.into(), "remote-project", events));
         cx.notify();
     }
 
     fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         self.sheet = None;
+        self.return_keyboard(window, cx);
+        cx.notify();
+    }
+
+    /// The selected worktree's area takes the keyboard back.
+    pub(crate) fn return_keyboard(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         self.focused_worktree = None;
         self.focus_selected(window, cx);
+    }
+
+    pub(crate) fn quick_switcher(&self) -> Option<&Entity<QuickSwitcher>> {
+        self.quick_switcher.as_ref().map(|(switcher, _)| switcher)
+    }
+
+    /// Cmd+P and Shift+Cmd+P: its own key again closes it, the other one
+    /// changes its scope.
+    fn toggle_quick_switcher(
+        &mut self,
+        scope: SwitcherScope,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        match self.quick_switcher() {
+            Some(switcher) if switcher.read(cx).scope() == scope => {
+                self.close_quick_switcher(window, cx);
+            }
+            Some(switcher) => switcher.update(cx, |switcher, cx| switcher.set_scope(scope, cx)),
+            None => self.open_quick_switcher(scope, window, cx),
+        }
+    }
+
+    /// Opened where it is shut, else moved to `scope` where one is given;
+    /// `false` under a sheet, which holds the keyboard.
+    pub(crate) fn show_quick_switcher(
+        &mut self,
+        scope: Option<SwitcherScope>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> bool {
+        match (self.quick_switcher(), scope) {
+            (Some(switcher), Some(scope)) => {
+                switcher.update(cx, |switcher, cx| switcher.set_scope(scope, cx));
+            }
+            (Some(_), None) => {}
+            (None, scope) => {
+                self.open_quick_switcher(scope.unwrap_or(SwitcherScope::All), window, cx)
+            }
+        }
+        self.quick_switcher.is_some()
+    }
+
+    fn open_quick_switcher(
+        &mut self,
+        scope: SwitcherScope,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.sheet.is_some() {
+            return;
+        }
+        let panes = self.panes.clone();
+        let switcher = cx.new(|cx| QuickSwitcher::new(scope, panes, window, cx));
+        let events =
+            cx.subscribe_in(
+                &switcher,
+                window,
+                |workspace, _, event, window, cx| match event {
+                    QuickSwitcherEvent::Closed => workspace.close_quick_switcher(window, cx),
+                    QuickSwitcherEvent::LostKeyboard => {
+                        workspace.dismiss_quick_switcher(cx);
+                    }
+                    QuickSwitcherEvent::Chose(target) => {
+                        workspace.choose_switcher_row(target.clone(), window, cx);
+                    }
+                },
+            );
+        window.focus(&switcher.focus_handle(cx), cx);
+        self.quick_switcher = Some((switcher, events));
         cx.notify();
+    }
+
+    /// Escape, or a click outside it, hands the keyboard back to the pane.
+    fn close_quick_switcher(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if self.dismiss_quick_switcher(cx) {
+            self.return_keyboard(window, cx);
+        }
+    }
+
+    /// Takes it down, leaving the keyboard where it is; `false` where it was down.
+    fn dismiss_quick_switcher(&mut self, cx: &mut Context<Workspace>) -> bool {
+        let was_up = self.quick_switcher.take().is_some();
+        cx.notify();
+        was_up
+    }
+
+    /// A row chosen by Return, a click or a request. File tabs answer a
+    /// file's opening from step 12; until then a chosen file opens nothing.
+    pub(crate) fn choose_switcher_row(
+        &mut self,
+        target: quick_switcher::SwitcherTarget,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> SwitcherChoice {
+        self.dismiss_quick_switcher(cx);
+        let choice = quick_switcher::choose(self, target, window, cx);
+        if let SwitcherChoice::OpeningFile(opening) = &choice {
+            self.open_file(opening.clone(), None, window, cx);
+        }
+        choice
+    }
+
+    /// `ui dismiss`: the switcher, else the sheet, by the kind it is; `None`
+    /// where neither is up.
+    pub(crate) fn dismiss_presentation(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Option<&'static str> {
+        if self.quick_switcher.is_some() {
+            self.close_quick_switcher(window, cx);
+            return Some("quick-switcher");
+        }
+        let kind = self.sheet.as_ref().map(|(_, kind, _)| *kind)?;
+        self.close_sheet(window, cx);
+        Some(kind)
     }
 
     /// The selected worktree's header, else a clear band where the title bar
@@ -417,6 +545,8 @@ impl Workspace {
 
     /// Brings the areas, panes and keyboard in line with the saved workspace.
     fn settle(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let selected = saved_workspace(cx).and_then(|it| it.selected_worktree_id.clone());
+        note_selected(selected.as_ref(), cx);
         self.settle_tab_areas(cx);
         self.settle_shown_file(cx);
         self.settle_panes(window, cx);
@@ -560,7 +690,7 @@ impl Workspace {
     }
 
     fn focus_selected(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
-        if self.sheet.is_some() || agents::is_board_shown(cx) {
+        if self.sheet.is_some() || self.quick_switcher.is_some() || agents::is_board_shown(cx) {
             return;
         }
         let selected = saved_workspace(cx).and_then(|it| it.selected_worktree_id.clone());
@@ -684,6 +814,10 @@ impl Render for Workspace {
             .and_then(|id| self.tab_areas.get(id))
             .map(|area| area.read(cx).pane_rows(cx))
             .unwrap_or_default();
+        if let Some(switcher) = self.quick_switcher() {
+            let tabs = worktree_tabs.clone();
+            switcher.update(cx, |switcher, _| switcher.set_worktree_tabs(tabs));
+        }
         self.sidebar.update(cx, |sidebar, _| {
             sidebar.set_width(sidebar_width);
             sidebar.set_worktree_tabs(worktree_tabs, selected_rows);
@@ -694,7 +828,8 @@ impl Render for Workspace {
         } else {
             self.detail_body(cx)
         };
-        let sheet = self.sheet.as_ref().map(|(sheet, _)| {
+        let switcher = self.quick_switcher().cloned();
+        let sheet = self.sheet.as_ref().map(|(sheet, _, _)| {
             div()
                 .absolute()
                 .inset_0()
@@ -794,6 +929,16 @@ impl Render for Workspace {
                     .sidebar
                     .update(cx, |sidebar, cx| sidebar.filter_projects(window, cx));
             }))
+            .on_action(
+                cx.listener(|workspace, _: &ToggleQuickSwitcher, window, cx| {
+                    workspace.toggle_quick_switcher(SwitcherScope::All, window, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|workspace, _: &ToggleQuickSwitcherCommands, window, cx| {
+                    workspace.toggle_quick_switcher(SwitcherScope::Commands, window, cx);
+                }),
+            )
             .on_drag_move(cx.listener(
                 move |workspace, event: &DragMoveEvent<SidebarResize>, _, cx| {
                     let Some(drag) = &workspace.sidebar_drag else {
@@ -836,6 +981,7 @@ impl Render for Workspace {
             .child(grab)
             .children(panel_grab)
             .children(sheet)
+            .children(switcher)
     }
 }
 

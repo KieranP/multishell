@@ -154,6 +154,9 @@ the bottom.
 - **Off macOS a file tab's find is Ctrl+F, Ctrl+G and Ctrl+Shift+G**, no Shift
   added: a file tab runs no shell to want Ctrl alone. Close Find has no key of
   its own there; Escape in the field closes it.
+- **Off macOS the quick switcher is Ctrl+Shift+P and its Commands
+  Ctrl+Alt+Shift+P**, the Mac's with Shift added: Ctrl+P belongs to the shell,
+  and Ctrl+Alt+P is already Filter Projects there.
 - **Reviewed and left as is**:
   - Filter Projects stays ⌥⌘P, the owner's call on 2026-11-20, though ⌥⌘F is the
     Mac's "go to the search field" and ⌥⌘J Xcode's Filter in Navigator. ⌥⌘F

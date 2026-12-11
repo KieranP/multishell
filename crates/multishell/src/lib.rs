@@ -17,6 +17,7 @@ mod notifications;
 mod panel_widths;
 mod platform;
 mod projects;
+mod quick_switcher;
 mod screenshot;
 mod sidebar;
 mod spoken;

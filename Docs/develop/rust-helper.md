@@ -45,7 +45,8 @@ The requests in this build are `info`, `quit`, `window size`, `debug screenshot`
 `panes` `split`, `select` and `close`, `config global set`, `projects list` and
 `projects add`, `worktrees` `list`, `add`, `remove`, `show`, `rename`,
 `auto-rename`, `select`, `hide`, `unhide` and `resize-groups`, `board list`,
-`ui show` and `ui hide` (`board` and `all-terminals` only), `ui menu`, `files`
+`ui show` and `ui hide` (`board` and `all-terminals` only), `ui menu`,
+`ui switcher`, `ui dismiss`, `files`
 `list`, `filter`, `expand`, `collapse` and `search`, `debug report` and
 `debug notifications`, and the hooks' `agent-hook`, `install-agent-hooks` and
 `remove-agent-hooks`. Any other command or subcommand the Swift helper knew,
@@ -66,6 +67,11 @@ command (`multishell tabs list`), since each lands with a later step.
 - **`config global set` takes `themeID`, naming a built-in theme, and the Files
   panel's `filesPanelMode`, `changeScope` and `showsIgnoredFiles`**, and saves
   it. Any other key is `noSetting`.
+- **`ui dismiss` takes down the quick switcher, else the New Worktree or
+  Remote Project sheet**, naming it `quick-switcher`, `new-worktree` or
+  `remote-project`; the alerts and name fields Swift's could dismiss are not in
+  this build. `ui switcher --choose` on a file row answers `done` and opens
+  nothing until file tabs land.
 - **`ui menu` with no path is not in this build**, where Swift listed the menu
   items; with one it performs the item. No item is ever greyed out, so
   `menuItemDisabled` is never sent.

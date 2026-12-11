@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::session_report::{SessionStateReport, bounded_report};
 use super::wire_uuid;
 use crate::git::TextSearchQuery;
+use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_core::shared::json::socket_line;
 use multishell_core::shared::layout::{SplitAxis, TabPlacement};
 
@@ -173,6 +174,14 @@ pub enum ControlRequest {
     PerformMenuItem {
         path: Vec<String>,
     },
+    /// Opens the quick switcher where it is shut, then sets what the order
+    /// gives, in the order a person would.
+    QuickSwitcher {
+        #[serde(rename = "_0")]
+        order: QuickSwitcherOrder,
+    },
+    /// Takes down what is presented over the window, the topmost first.
+    DismissPresentation {},
 }
 
 /// What `ui show` opens and `ui hide` closes, by the word the command line
@@ -287,6 +296,21 @@ pub struct NewTabOrder {
     /// Run through the login shell, a shell taking over when it quits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<Vec<String>>,
+}
+
+/// What `ui switcher` asks of the quick switcher; `None` leaves that part be.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickSwitcherOrder {
+    /// The scope by its command name, `all` or `files`, checked by the app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<CycleDirection>,
+    #[serde(default)]
+    pub chooses_selected: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -618,6 +642,27 @@ mod tests {
                     path: vec!["View".to_owned(), "Files Pane".to_owned()],
                 },
                 r#"{"request":{"performMenuItem":{"path":["View","Files Pane"]}},"v":1}"#,
+            ),
+            (
+                ControlRequest::QuickSwitcher {
+                    order: QuickSwitcherOrder {
+                        scope: Some("commands".to_owned()),
+                        text: Some("split".to_owned()),
+                        step: Some(CycleDirection::Next),
+                        chooses_selected: true,
+                    },
+                },
+                r#"{"request":{"quickSwitcher":{"_0":{"choosesSelected":true,"scope":"commands","step":{"next":{}},"text":"split"}}},"v":1}"#,
+            ),
+            (
+                ControlRequest::QuickSwitcher {
+                    order: QuickSwitcherOrder::default(),
+                },
+                r#"{"request":{"quickSwitcher":{"_0":{"choosesSelected":false}}},"v":1}"#,
+            ),
+            (
+                ControlRequest::DismissPresentation {},
+                r#"{"request":{"dismissPresentation":{}},"v":1}"#,
             ),
         ];
         for (request, line) in lines {
