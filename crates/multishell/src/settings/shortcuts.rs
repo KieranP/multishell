@@ -175,6 +175,15 @@ pub(crate) fn groups_of(section: SettingsSection) -> &'static [&'static [Shortcu
     }
 }
 
+/// How many of a part's commands hold a change, which its sidebar row shows.
+pub(crate) fn changed_count(overrides: &ShortcutOverrides, section: SettingsSection) -> usize {
+    groups_of(section)
+        .iter()
+        .flat_map(|commands| commands.iter())
+        .filter(|command| overrides.get(**command).is_some())
+        .count()
+}
+
 /// The menu item's title, which the page lists the command by.
 pub(crate) fn command_title(command: ShortcutCommand) -> String {
     use ShortcutCommand::*;
@@ -331,7 +340,7 @@ pub(crate) fn warning_text(keys: KeyCombination) -> Option<String> {
     })
 }
 
-fn overrides(cx: &App) -> ShortcutOverrides {
+pub(super) fn overrides(cx: &App) -> ShortcutOverrides {
     saved_workspace(cx)
         .map(|it| it.shortcut_overrides.clone())
         .unwrap_or_default()
@@ -756,6 +765,24 @@ mod tests {
         for command in ShortcutCommand::ALL {
             assert!(listed.contains(&command), "{command:?}");
         }
+    }
+
+    #[test]
+    fn a_parts_changed_count_counts_only_the_changes_among_its_own_commands() {
+        let mut overrides = ShortcutOverrides::default();
+        overrides.set(
+            Some(ShortcutOverride::Keys(command_keys('k'))),
+            ShortcutCommand::SplitRight,
+        );
+        overrides.set(Some(ShortcutOverride::NoKeys), ShortcutCommand::SplitDown);
+        overrides.set(Some(ShortcutOverride::NoKeys), ShortcutCommand::NewTab);
+        assert_eq!(
+            changed_count(&overrides, SettingsSection::ShortcutsTerminal),
+            2
+        );
+        assert_eq!(changed_count(&overrides, SettingsSection::ShortcutsFile), 1);
+        assert_eq!(changed_count(&overrides, SettingsSection::ShortcutsView), 0);
+        assert_eq!(changed_count(&overrides, SettingsSection::General), 0);
     }
 
     #[test]

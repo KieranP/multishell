@@ -98,9 +98,10 @@ user sees still binds.
   turns display-only reads off, and a repository without the service already
   shows nothing (services/reads.md).
 - **Help goes behind an (i).** Captions doubled every form's height and were
-  read once. A caption is left only for a value computed live. In the Rust app
-  the (i) shows its help as a tooltip under the pointer; Swift's click popover
-  is not yet there.
+  read once. A caption is left only for a value computed live. The (i) shows
+  its help as a tooltip where the pointer rests and in a popover on a click, a
+  tooltip alone being easy to miss. A press on the (i) again or anywhere outside
+  the popover closes it; Escape does not, as the popover never takes the keys.
 - **An (i) holds at most 200 characters once filled in**, leaving what another
   row's (i) says to it. The translation tests and AgentHooksRowTests hold the
   count.

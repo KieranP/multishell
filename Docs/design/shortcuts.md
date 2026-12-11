@@ -160,6 +160,9 @@ the bottom.
 - **Off macOS the quick switcher is Ctrl+Shift+P and its Commands
   Ctrl+Alt+Shift+P**, the Mac's with Shift added: Ctrl+P belongs to the shell,
   and Ctrl+Alt+P is already Filter Projects there.
+- **A part's sidebar row counts the commands changed in it**, so a change made
+  and forgotten is found without opening every part. A command left with no
+  keys by Replace counts, holding a change of its own.
 - **Reviewed and left as is**:
   - Filter Projects stays ⌥⌘P, the owner's call on 2026-11-20, though ⌥⌘F is the
     Mac's "go to the search field" and ⌥⌘J Xcode's Filter in Navigator. ⌥⌘F

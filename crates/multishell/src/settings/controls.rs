@@ -8,6 +8,7 @@ use gpui::{
 use super::colors::SettingsColors;
 use super::form::{CONTROL_SPACING, CONTROL_TEXT_SIZE, ROW_TEXT_SIZE};
 use crate::components::knob_toggle::{KnobToggleColors, knob_switch};
+use crate::components::popover::Popover;
 use crate::components::text_field::TextField;
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
@@ -132,14 +133,15 @@ pub(crate) fn switch(
         .when(!is_enabled, |switch| switch.opacity(DISABLED_OPACITY))
 }
 
-/// The (i) beside a label, its help shown when the pointer rests on it.
+/// The (i) beside a label: its help as a tooltip where the pointer rests, and
+/// in a popover on a click, a tooltip alone being easy to miss.
 pub(crate) fn info_button(
     id: impl Into<SharedString>,
     text: SharedString,
     colors: SettingsColors,
 ) -> AnyElement {
     let id: SharedString = id.into();
-    div()
+    let trigger = div()
         .id(SharedString::from(format!("{id}-info")))
         .role(Role::Button)
         .aria_label(text.clone())
@@ -148,14 +150,22 @@ pub(crate) fn info_button(
         .items_center()
         .justify_center()
         .size(px(GLYPH_BUTTON_SIDE))
-        .with_tooltip(text)
+        .cursor_pointer()
+        .with_tooltip(text.clone())
         .child(
             svg()
                 .path(Icon::InfoCircle.path())
                 .size(px(INFO_GLYPH_SIZE))
                 .text_color(colors.secondary_text),
-        )
-        .into_any_element()
+        );
+    Popover::new(
+        format!("{id}-info-popover"),
+        trigger,
+        text,
+        CONTROL_TEXT_SIZE,
+        colors.popover(),
+    )
+    .into_any_element()
 }
 
 /// A one-glyph button: Refresh, Reveal, Use Global. `help` names it.

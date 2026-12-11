@@ -4,6 +4,7 @@
 use gpui::{Hsla, Rgba, Window, WindowAppearance, hsla, rgb};
 
 use crate::components::context_menu::ContextMenuColors;
+use crate::components::popover::PopoverColors;
 use crate::components::text_field::TextFieldColors;
 
 /// `dark` or `light` draws the window so whatever the system says, which a
@@ -78,6 +79,15 @@ impl SettingsColors {
             border: self.outline,
             text: self.text,
             highlight: self.well,
+        }
+    }
+
+    /// An (i)'s bubble, on a menu's face as both float over the page.
+    pub(crate) fn popover(&self) -> PopoverColors {
+        PopoverColors {
+            background: self.control,
+            border: self.outline,
+            text: self.text,
         }
     }
 

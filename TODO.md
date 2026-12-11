@@ -250,8 +250,10 @@ capture.sh does.
     - [ ] 16i. Actions' Keys column and drag reordering; the editor catalogue.
     - [ ] 16j. The repository's `.multishell.json`: shared settings, trust,
           confinement and Export.
-    - [ ] 16k. Asking for notification permission; integration tool status
-          lines; changed-shortcut counts in the sidebar; (i) popovers on click.
+    - [ ] 16k. Settings odds and ends.
+      - [x] Changed-shortcut counts in the sidebar; (i) popovers on click.
+      - [ ] Integration tool status lines.
+      - [ ] Asking for notification permission.
 17. [ ] **Dialogs, alerts and menus.**
     - [ ] 17a. A generic alert, and the quit and close prompts for a working
           agent.
