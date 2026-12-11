@@ -17,11 +17,16 @@ pub(crate) struct ListedPage<'a> {
     pub(crate) scope: ChangeScope,
     pub(crate) filter: &'a str,
     pub(crate) is_reading: bool,
+    /// The file whose tab is in front, or at the top of the All changes tab
+    /// in front, its row lit.
+    pub(crate) shown_file: Option<&'a str>,
 }
 
-/// No file tab is in front of any group yet, so no row says it is shown.
 pub(crate) fn files_listing(listed: ListedPage<'_>, rows: &[FileTreeRow]) -> Value {
-    let rows: Vec<Value> = rows.iter().map(row_listing).collect();
+    let rows: Vec<Value> = rows
+        .iter()
+        .map(|row| row_listing(row, row.is_shown(listed.shown_file)))
+        .collect();
     let mut listing = json!({
         "worktree": listed.worktree,
         "page": listed.page.mode().command_name(),
@@ -38,7 +43,7 @@ pub(crate) fn files_listing(listed: ListedPage<'_>, rows: &[FileTreeRow]) -> Val
     listing
 }
 
-fn row_listing(row: &FileTreeRow) -> Value {
+fn row_listing(row: &FileTreeRow, is_shown: bool) -> Value {
     let mut listed = Map::new();
     listed.insert("path".to_owned(), json!(row.path));
     listed.insert("name".to_owned(), json!(row.name));
@@ -56,7 +61,7 @@ fn row_listing(row: &FileTreeRow) -> Value {
         listed.insert("deletions".to_owned(), json!(deletions));
     }
     listed.insert("isIgnored".to_owned(), json!(row.is_ignored));
-    listed.insert("isShown".to_owned(), json!(false));
+    listed.insert("isShown".to_owned(), json!(is_shown));
     Value::Object(listed)
 }
 
@@ -151,6 +156,7 @@ mod tests {
             scope: ChangeScope::Branch,
             filter: "",
             is_reading: false,
+            shown_file: Some("b.rs"),
         }
     }
 
@@ -167,6 +173,14 @@ mod tests {
         assert_eq!(listing["rows"][0]["insertions"], 2);
         assert!(listing["rows"][1].get("change").is_none());
         assert!(listing["rows"][1].get("parentFolder").is_none());
+    }
+
+    #[test]
+    fn only_the_file_whose_tab_is_in_front_is_listed_as_shown() {
+        let rows = [row("a.rs", None, None), row("b.rs", None, None)];
+        let listing = files_listing(listed(PanelPage::Files), &rows);
+        assert_eq!(listing["rows"][0]["isShown"], false);
+        assert_eq!(listing["rows"][1]["isShown"], true);
     }
 
     #[test]

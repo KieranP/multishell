@@ -13,7 +13,7 @@ use super::footer_text::{FooterText, ListingRead, footer_text};
 use super::pane_toggle::PanelPage;
 use super::{FilesPanel, LIST_BOTTOM_INSET, LIST_SIDE_INSET, field_area};
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
-use crate::components::field_well::{FieldWell, FieldWellColors, field_well};
+use crate::components::field_well::{FieldWell, FieldWellColors, field_well, well_height};
 use crate::components::panel_footer::panel_footer;
 use crate::components::segmented_control::{Segment, SegmentedControlColors, segmented_control};
 use crate::components::tooltip::WithTooltip;
@@ -39,6 +39,7 @@ const CHANGE_LETTER_CORNER_RADIUS: f32 = 4.0;
 const LINE_COUNT_GAP: f32 = 5.0;
 /// Over Changes' switch, apart from the filter's own inset.
 const SCOPE_SWITCH_TOP_INSET: f32 = 8.0;
+const FILTER_ACCESSORY_GAP: f32 = 6.0;
 
 pub(super) fn file_list_page(
     panel: &mut FilesPanel,
@@ -104,15 +105,61 @@ pub(super) fn file_list_page(
         .when(page == PanelPage::Changes, |page| {
             page.child(scope_switch(theme, metrics, cx))
         })
-        .child(field_area().child(field_well(
-            "clear-files-filter",
-            filter,
-            well_colors,
-            metrics,
-        )))
+        .child(
+            field_area().child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(FILTER_ACCESSORY_GAP))
+                    .child(
+                        field_well("clear-files-filter", filter, well_colors, metrics)
+                            .flex_1()
+                            .min_w_0(),
+                    )
+                    .when(offers_all_changes_tab(page), |area| {
+                        area.child(all_changes_button(panel, theme, metrics))
+                    }),
+            ),
+        )
         .child(list)
         .child(footer_band(footer, theme, metrics))
         .into_any_element()
+}
+
+/// The button beside the filter that opens the All changes tab.
+fn offers_all_changes_tab(page: PanelPage) -> bool {
+    page == PanelPage::Changes
+}
+
+/// The worktree's All changes tab, opened or turned to, in a square the
+/// filter's height and fill.
+fn all_changes_button(panel: &FilesPanel, theme: &Theme, metrics: Metrics) -> Stateful<Div> {
+    let color = |key| theme.interface_color(key, InterfaceSection::FilesPanel);
+    let label: SharedString = t!("files-panel-open-all-changes").into();
+    let worktree = panel.worktree.clone();
+    div()
+        .id("open-all-changes")
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .with_tooltip(label)
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(well_height(metrics)))
+        .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
+        .bg(color(InterfaceColorKey::Fill))
+        .child(row_glyph(
+            Icon::PlusMinus,
+            color(InterfaceColorKey::TextSecondary),
+            metrics,
+        ))
+        .on_click(move |_, _, cx| {
+            if let Some(worktree) = &worktree {
+                let _opened = change(cx, |store| store.open_all_changes_tab(worktree));
+            }
+        })
 }
 
 /// Modified or Branch, in the header's colours, as the panel's selection is
@@ -469,6 +516,13 @@ mod tests {
             wider - bare,
             2.0 * LEVEL_INDENT + counts + letter + 2.0 * ROW_ITEM_GAP
         );
+    }
+
+    #[test]
+    fn only_the_changes_page_offers_the_all_changes_tab() {
+        assert!(offers_all_changes_tab(PanelPage::Changes));
+        assert!(!offers_all_changes_tab(PanelPage::Files));
+        assert!(!offers_all_changes_tab(PanelPage::Search));
     }
 
     #[test]

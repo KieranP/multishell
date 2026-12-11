@@ -64,6 +64,7 @@ fn with_listing(
                 scope,
                 filter: panel.filter(),
                 is_reading: panel.is_reading(),
+                shown_file: panel.shown_file(),
             };
             Ok(files_listing(listed, &rows))
         })

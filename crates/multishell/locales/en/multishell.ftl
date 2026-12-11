@@ -311,6 +311,7 @@ files-panel-toggle = Files Panel
 files-panel-toggle-help = Show or hide the Files panel
 files-panel-filter = Filter files
 files-panel-clear-filter = Clear Filter
+files-panel-open-all-changes = Show All Changes in One Tab
 files-panel-modified = Modified
 files-panel-branch = Branch
 files-panel-change-scope-help = Modified counts against the last commit; Branch, everything since the base branch, committed or not
