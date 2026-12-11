@@ -2,8 +2,8 @@
 
 The goal and what binds it are in Docs/develop/rust-port.md. The app is rebuilt
 in steps. Each step runs on macOS and Linux, passes lint and tests, and is
-compared with the Swift baseline before the next begins. Done steps move to
-PROGRESS.md with how they were checked.
+compared with the Swift baseline before the next begins. Each commit gets a
+PROGRESS.md section of what it added, changed and fixed.
 
 ## Needs the owner
 

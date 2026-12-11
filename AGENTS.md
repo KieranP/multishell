@@ -45,8 +45,8 @@ rewrite and what is open. Read it before anything else.
 ## Where the rest is
 
 - [TODO.md](TODO.md) lists what the port still needs, and
-  [PROGRESS.md](PROGRESS.md) what landed and how it was checked. Update both as
-  work lands.
+  [PROGRESS.md](PROGRESS.md) what each commit added, changed and fixed, one line
+  per item. Update both as work lands.
 
 - [Docs/DEVELOP.md](Docs/DEVELOP.md) indexes `Docs/develop/`. The Rust port's
   files there are current; the rest describe the Swift build until rewritten.
