@@ -37,9 +37,7 @@ the first slice of each of 12i to 12l and 16h to 16k was merged on 2026-12-12. B
 audit against the Swift app on 2026-12-11 reopened earlier steps with the
 features they lacked; TODO.md lists every open sub-step.
 
-The working tree holds 12j's last slice (the bar's menu and a failed Branch
-read's message), written but unchecked: its `make test` hung for 14 minutes in
-the daemon crate's test binary at 0% CPU. Find that test first. The unfinished
+12j is complete. The unfinished
 slices of 12l, 16h, 16i, 16j and 16k are WIP commits on branches
 `worktree-agent-a642560808bdb2a51` (de969c97), `settings-16h` (37c12721),
 `settings-16i` (18b6e9c2), `settings-16j` (7eb67ac2) and `settings-16k`
