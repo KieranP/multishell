@@ -12,7 +12,7 @@ mod status;
 pub(crate) mod test_repository;
 mod worktree_list;
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -79,12 +79,18 @@ pub(crate) fn git_on_path() -> Option<PathBuf> {
 pub(crate) struct GitRefusal(pub(crate) String);
 
 impl GitRefusal {
-    pub(crate) fn of(output: &ProgramOutput, arguments: &[&str]) -> GitRefusal {
+    pub(crate) fn of(output: &ProgramOutput, arguments: &[impl AsRef<OsStr>]) -> GitRefusal {
         let said = [&output.standard_error, &output.standard_output]
             .into_iter()
             .map(|stream| String::from_utf8_lossy(stream).trim().to_owned())
             .find(|text| !text.is_empty());
-        GitRefusal(said.unwrap_or_else(|| format!("git {} failed", arguments.join(" "))))
+        GitRefusal(said.unwrap_or_else(|| {
+            let words: Vec<_> = arguments
+                .iter()
+                .map(|it| it.as_ref().to_string_lossy())
+                .collect();
+            format!("git {} failed", words.join(" "))
+        }))
     }
 
     pub(crate) fn unstarted(error: &io::Error) -> GitRefusal {
@@ -96,7 +102,7 @@ impl GitRefusal {
 pub(crate) async fn output_of(
     git: &Path,
     directory: &Path,
-    arguments: &[&str],
+    arguments: &[impl AsRef<OsStr>],
 ) -> Result<ProgramOutput, GitRefusal> {
     let output = run(git, directory, arguments)
         .await
@@ -139,7 +145,7 @@ pub(crate) fn same_place(a: &Path, b: &Path) -> bool {
 pub(crate) async fn run(
     git: &Path,
     directory: &Path,
-    arguments: &[&str],
+    arguments: &[impl AsRef<OsStr>],
 ) -> io::Result<ProgramOutput> {
     let (arguments, removed) = git_arguments_and_removals(arguments);
     let removed: Vec<&str> = removed.iter().map(String::as_str).collect();
@@ -158,7 +164,7 @@ pub(crate) async fn run(
 pub(crate) async fn run_unless_stopped(
     git: &Path,
     directory: &Path,
-    arguments: &[&str],
+    arguments: &[impl AsRef<OsStr>],
     stop: &mut oneshot::Receiver<()>,
 ) -> io::Result<Option<ProgramOutput>> {
     let (arguments, removed) = git_arguments_and_removals(arguments);
@@ -178,10 +184,10 @@ pub(crate) async fn run_unless_stopped(
     }
 }
 
-fn git_arguments_and_removals(arguments: &[&str]) -> (Vec<String>, Vec<String>) {
+fn git_arguments_and_removals(arguments: &[impl AsRef<OsStr>]) -> (Vec<OsString>, Vec<String>) {
     let arguments = arguments
         .iter()
-        .map(|&argument| argument.to_owned())
+        .map(|argument| argument.as_ref().to_owned())
         .collect();
     let locale_variables = std::env::vars_os()
         .filter_map(|(name, _)| name.into_string().ok())
@@ -211,10 +217,10 @@ fn forced_configuration_environment() -> Vec<(String, String)> {
 fn git_launch<'a>(
     git: &'a Path,
     directory: &'a Path,
-    arguments: &'a [String],
+    arguments: &'a [OsString],
     environment: &'a [(String, String)],
     removed: &'a [&'a str],
-) -> Launch<'a> {
+) -> Launch<'a, OsString> {
     Launch {
         program: git,
         argument_zero: OsStr::new("git").to_owned(),

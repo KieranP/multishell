@@ -9,8 +9,11 @@ use super::messages::{Event, ReplyMessage, RequestMessage, SessionId};
 const HEADER_LENGTH: usize = 5;
 const SESSION_TAG_LENGTH: usize = 8;
 /// Far past any one read of a pty or a control message; a length beyond it is
-/// a stream gone out of step, not a frame.
+/// a stream gone out of step, not a frame. A longer body goes in parts.
 const MAX_BODY_LENGTH: usize = 16 * 1024 * 1024;
+/// A body joined from parts, such as a large window's screenshot, past this
+/// is refused rather than held.
+const MAX_JOINED_LENGTH: usize = 256 * 1024 * 1024;
 
 /// The kind byte on the wire. Numbers are never reused, so an old peer reads a
 /// kind it does not know as an error rather than as something else.
@@ -24,6 +27,9 @@ enum FrameKind {
     Input = 5,
     Output = 6,
     Snapshot = 7,
+    /// A leading piece of a body past `MAX_BODY_LENGTH`; the pieces join the
+    /// next frame of another kind, which carries the rest.
+    Part = 8,
 }
 
 impl FrameKind {
@@ -36,6 +42,7 @@ impl FrameKind {
             FrameKind::Input,
             FrameKind::Output,
             FrameKind::Snapshot,
+            FrameKind::Part,
         ]
         .into_iter()
         .find(|kind| *kind as u8 == byte)
@@ -73,7 +80,7 @@ pub enum FrameError {
     Io(#[from] io::Error),
     #[error("the stream ended inside a frame")]
     Truncated,
-    #[error("a frame of {length} bytes is past the {MAX_BODY_LENGTH} byte limit")]
+    #[error("a frame of {length} bytes is past the limit for one frame or its joined parts")]
     TooLong { length: usize },
     #[error("frame kind {0} is not one this build knows")]
     UnknownKind(u8),
@@ -116,10 +123,22 @@ impl Frame {
                 body
             }
         };
-        let mut frame = Vec::with_capacity(HEADER_LENGTH + body.len());
-        frame.extend_from_slice(&(body.len() as u32).to_be_bytes());
-        frame.push(self.kind() as u8);
-        frame.extend_from_slice(&body);
+        // As a value JSON refuses, so the frame fails alone and the connection stays.
+        if body.len() > MAX_JOINED_LENGTH {
+            return Err(FrameError::Unencodable(serde::ser::Error::custom(format!(
+                "a body of {} bytes is past the {MAX_JOINED_LENGTH} byte limit",
+                body.len()
+            ))));
+        }
+        let pieces = body.len().div_ceil(MAX_BODY_LENGTH).max(1);
+        let mut frame = Vec::with_capacity(pieces * HEADER_LENGTH + body.len());
+        let mut rest = body.as_slice();
+        while rest.len() > MAX_BODY_LENGTH {
+            let (piece, after) = rest.split_at(MAX_BODY_LENGTH);
+            push_frame(&mut frame, FrameKind::Part, piece);
+            rest = after;
+        }
+        push_frame(&mut frame, self.kind(), rest);
         Ok(frame)
     }
 
@@ -142,9 +161,17 @@ impl Frame {
                 let (session, bytes) = session_tagged(body)?;
                 Frame::Snapshot { session, bytes }
             }
+            FrameKind::Part => return Err(FrameError::UnknownKind(kind as u8)),
         };
         Ok(frame)
     }
+}
+
+/// A body no longer than `MAX_BODY_LENGTH`, behind its length and kind.
+fn push_frame(frame: &mut Vec<u8>, kind: FrameKind, body: &[u8]) {
+    frame.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    frame.push(kind as u8);
+    frame.extend_from_slice(body);
 }
 
 fn json(value: &impl serde::Serialize) -> Result<Vec<u8>, FrameError> {
@@ -167,10 +194,40 @@ fn session_tagged(mut body: Vec<u8>) -> Result<(SessionId, Vec<u8>), FrameError>
     Ok((SessionId(u64::from_be_bytes(tag)), body))
 }
 
-/// The next frame, or `None` where the stream ended cleanly between frames.
+/// The next frame, its parts joined, or `None` where the stream ended
+/// cleanly between frames.
 pub(crate) async fn read_frame(
     reader: &mut (impl AsyncRead + Unpin),
 ) -> Result<Option<Frame>, FrameError> {
+    let mut joined = Vec::new();
+    loop {
+        let Some((kind, body)) = read_piece(reader).await? else {
+            return if joined.is_empty() {
+                Ok(None)
+            } else {
+                Err(FrameError::Truncated)
+            };
+        };
+        if joined.len() + body.len() > MAX_JOINED_LENGTH {
+            return Err(FrameError::TooLong {
+                length: joined.len() + body.len(),
+            });
+        }
+        if kind != FrameKind::Part as u8 {
+            if joined.is_empty() {
+                return Frame::decode(kind, body).map(Some);
+            }
+            joined.extend_from_slice(&body);
+            return Frame::decode(kind, joined).map(Some);
+        }
+        joined.extend_from_slice(&body);
+    }
+}
+
+/// One frame on the wire, its kind byte and body; `None` at a clean end.
+async fn read_piece(
+    reader: &mut (impl AsyncRead + Unpin),
+) -> Result<Option<(u8, Vec<u8>)>, FrameError> {
     let mut header = [0; HEADER_LENGTH];
     let mut filled = 0;
     while filled < HEADER_LENGTH {
@@ -192,7 +249,7 @@ pub(crate) async fn read_frame(
             FrameError::Io(error)
         }
     })?;
-    Frame::decode(header[4], body).map(Some)
+    Ok(Some((header[4], body)))
 }
 
 pub(crate) async fn write_frame(
@@ -358,6 +415,17 @@ mod tests {
         assert_eq!(project.as_os_str().as_bytes(), b"/srv/caf\xe9");
     }
 
+    #[tokio::test]
+    async fn clearing_a_worktree_whose_path_is_not_utf8_crosses_the_wire() {
+        use std::os::unix::ffi::OsStrExt;
+        let odd = std::path::PathBuf::from(std::ffi::OsStr::from_bytes(b"/srv/caf\xe9"));
+        let frame = Frame::Request(RequestMessage {
+            id: RequestId(1),
+            body: RequestBody::ClearWorktreeState { worktree: odd },
+        });
+        assert_eq!(round_trip(frame.clone()).await, frame);
+    }
+
     #[test]
     fn a_value_json_refuses_fails_its_frame_rather_than_the_process() {
         struct Refused;
@@ -404,6 +472,46 @@ mod tests {
             read_frame(&mut bytes.as_slice()).await,
             Err(FrameError::TooLong { .. })
         ));
+    }
+
+    #[tokio::test]
+    async fn a_body_past_the_frame_limit_goes_in_parts_and_reads_back_whole() {
+        let long = Frame::Output {
+            session: SessionId(7),
+            bytes: vec![b'x'; 2 * MAX_BODY_LENGTH + 3],
+        };
+        let after = Frame::Output {
+            session: SessionId(8),
+            bytes: b"next".to_vec(),
+        };
+        let bytes = [long.encode().unwrap(), after.encode().unwrap()].concat();
+        assert_eq!(bytes[HEADER_LENGTH - 1], FrameKind::Part as u8);
+        let mut reader = bytes.as_slice();
+        assert_eq!(read_frame(&mut reader).await.unwrap(), Some(long));
+        assert_eq!(read_frame(&mut reader).await.unwrap(), Some(after));
+    }
+
+    #[tokio::test]
+    async fn a_stream_ending_after_a_part_is_cut_off_not_ended() {
+        let long = Frame::Output {
+            session: SessionId(7),
+            bytes: vec![b'x'; MAX_BODY_LENGTH + 1],
+        };
+        let bytes = long.encode().unwrap();
+        let first_part = &bytes[..HEADER_LENGTH + MAX_BODY_LENGTH];
+        assert!(matches!(
+            read_frame(&mut &first_part[..]).await,
+            Err(FrameError::Truncated)
+        ));
+    }
+
+    #[test]
+    fn a_body_past_the_joined_limit_fails_alone_as_unencodable() {
+        let huge = Frame::Output {
+            session: SessionId(7),
+            bytes: vec![0; MAX_JOINED_LENGTH + 1],
+        };
+        assert!(matches!(huge.encode(), Err(FrameError::Unencodable(_))));
     }
 
     #[tokio::test]

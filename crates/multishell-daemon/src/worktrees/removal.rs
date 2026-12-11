@@ -1,9 +1,13 @@
 //! Taking a worktree away: its directory to the Trash, then git's record;
 //! see Docs/design/worktrees/creating-and-removing.md.
 
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+mod submodule_work;
 
 use super::disposal::dispose_of;
 use crate::git::{
@@ -30,7 +34,7 @@ pub(crate) async fn remove_worktree(
         if !is_checkout(git, project, folder).await {
             return remove_stale_record(git, project, folder).await;
         }
-        refuse_over_inner_worktree(git, project, folder).await?;
+        refuse_over_held_work(git, project, folder).await?;
         dispose_of(folder, removal.moves_to_trash)
             .await
             .map_err(|error| {
@@ -46,8 +50,11 @@ pub(crate) async fn remove_worktree(
 /// One `--force` for a tree git cannot inspect, the second for a lock. Only
 /// after the directory has gone: with it there, git would unlink it.
 async fn remove_record(git: &Path, project: &Path, folder: &Path) -> Result<(), GitRefusal> {
-    let path = folder.display().to_string();
-    let arguments = ["worktree", "remove", "--force", "--force", &path];
+    let arguments = ["worktree", "remove", "--force", "--force"]
+        .map(OsStr::new)
+        .into_iter()
+        .chain([folder.as_os_str()])
+        .collect::<Vec<_>>();
     let Err(refusal) = output_of(git, project, &arguments).await else {
         return Ok(());
     };
@@ -101,18 +108,19 @@ async fn record_naming(git: &Path, project: &Path, folder: &Path) -> Option<Path
         .filter_map(Result::ok)
         .map(|it| it.path())
         .find(|record| {
-            let Ok(text) = std::fs::read_to_string(record.join("gitdir")) else {
+            let Ok(bytes) = std::fs::read(record.join("gitdir")) else {
                 return false;
             };
-            let target = record.join(text.trim());
+            let target = record.join(OsStr::from_bytes(bytes.trim_ascii()));
             target
                 .parent()
                 .is_some_and(|checkout| same_place(checkout, folder))
         })
 }
 
-/// Another worktree inside this one would go with its directory.
-async fn refuse_over_inner_worktree(
+/// Another worktree inside this one would go with its directory, and a
+/// submodule's unpushed work with the record holding its repository.
+async fn refuse_over_held_work(
     git: &Path,
     project: &Path,
     folder: &Path,
@@ -128,21 +136,45 @@ async fn refuse_over_inner_worktree(
             .unwrap_or_else(|_| other.folder.clone());
         path != outer && path.starts_with(&outer)
     });
-    match inner {
-        Some(inner) => Err(GitRefusal(format!(
+    if let Some(inner) = inner {
+        return Err(GitRefusal(format!(
             "{} holds the worktree {}, which would go with it",
             folder.display(),
             inner.folder.display()
-        ))),
-        None => Ok(()),
+        )));
     }
+    if submodule_work::submodules_hold_work(git, folder).await? {
+        return Err(GitRefusal(format!(
+            "{} holds submodule work no remote has",
+            folder.display()
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::git::has_local_branch;
-    use crate::git::test_repository::{git_for_tests, git_in, repository};
+    use crate::git::test_repository::{
+        git_for_tests, git_in, logging_git, repository, upstream_at, worktree_with_submodule,
+    };
+
+    /// APFS refuses such a name, so only what git is handed can be seen here.
+    #[tokio::test]
+    async fn a_folder_whose_name_is_not_utf8_reaches_git_byte_for_byte() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let (scratch, top) = repository();
+        let git = logging_git(scratch.path(), "exit 1");
+        let mut name = scratch.path().as_os_str().as_bytes().to_vec();
+        name.extend_from_slice(b"/feat-\xff");
+        let folder = PathBuf::from(std::ffi::OsStr::from_bytes(&name));
+
+        let _refused = remove_worktree(&git, &removal(&top, &folder)).await;
+
+        let calls = std::fs::read(scratch.path().join("calls")).unwrap();
+        assert!(calls.windows(name.len()).any(|it| it == name), "{calls:?}");
+    }
 
     fn linked(scratch: &tempfile::TempDir, top: &Path, branch: &str) -> PathBuf {
         let folder = scratch.path().canonicalize().unwrap().join(branch);
@@ -208,6 +240,26 @@ mod tests {
         assert_eq!(outcome, Ok(()));
         assert!(folder.join("theirs.txt").exists());
         assert_eq!(listed_on(&git, &top, &folder, None).await, Some(false));
+    }
+
+    #[tokio::test]
+    async fn a_worktree_whose_submodule_has_a_commit_on_no_remote_is_refused_and_keeps_it() {
+        let (scratch, top) = repository();
+        let upstream = scratch.path().join("upstream");
+        upstream_at(&upstream);
+        let folder = worktree_with_submodule(&top, "sub", &upstream);
+        let submodule = folder.join("sub");
+        std::fs::write(submodule.join("local.txt"), "local\n").unwrap();
+        git_in(&submodule, &["add", "local.txt"]);
+        git_in(&submodule, &["commit", "-q", "-m", "local"]);
+
+        let refusal = remove_worktree(&git_for_tests(), &removal(&top, &folder))
+            .await
+            .unwrap_err();
+
+        assert!(refusal.0.contains("holds submodule work"), "{refusal}");
+        assert!(submodule.join(".git").exists());
+        assert_eq!(git_in(&submodule, &["log", "-1", "--format=%s"]), "local");
     }
 
     #[tokio::test]

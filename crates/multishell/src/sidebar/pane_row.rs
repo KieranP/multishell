@@ -3,18 +3,22 @@
 
 use std::time::Instant;
 
-use gpui::{App, Div, ElementId, FontWeight, SharedString, Stateful, div, prelude::*, px};
+use gpui::{App, Div, ElementId, FontWeight, Role, SharedString, Stateful, div, prelude::*, px};
 use multishell_core::shared::id::SessionId;
 
+use crate::agent_launch::agent_display_name;
+use crate::agents::worker_count_text;
 use crate::agents::{
     chip_width, pane_mark, position_badge, position_badge_width, short_elapsed_since, worker_chip,
 };
 use crate::components::state_dot::state_dot;
+use crate::components::tooltip::WithTooltip;
 use crate::icons::TERMINAL_ASPECT_RATIO;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, INLINE_STATE_DOT_DIAMETER, Metrics, SIDEBAR_GLYPH_GAP,
     SIDEBAR_ROW_SIDE_INSET,
 };
+use crate::spoken::{self, SpokenPane, state_name};
 use crate::tabs::{PaneRow, dot_color_key, dot_kind};
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth};
@@ -108,8 +112,21 @@ pub(super) fn pane_row(
         pane_row_fit(room, state_color.map(|_| dot), chip, elapsed)
     };
     let pane = SessionId::from_uuid(row.pane);
+    let agent_name = row.agent.as_deref().map(agent_display_name);
+    let spoken = spoken::pane(SpokenPane {
+        title: &row.title,
+        agent_name: agent_name.as_deref(),
+        position: row.number.map(|number| (number, row.pane_count)),
+        is_focused: row.is_focused,
+        state: row.state,
+        workers: (!row.workers.is_empty()).then(|| worker_count_text(&row.workers)),
+        elapsed: elapsed.clone(),
+    });
     div()
         .id(id)
+        .role(Role::Button)
+        .aria_label(spoken)
+        .aria_selected(row.is_focused)
         .flex()
         .flex_row()
         .items_center()
@@ -150,11 +167,13 @@ pub(super) fn pane_row(
         .when_some(row.state.zip(state_color), |line, (state, state_color)| {
             line.child(
                 div()
+                    .id(SharedString::from(format!("pane-row-state-{}", row.pane)))
                     .flex_none()
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap(px(RAIL_GAP))
+                    .with_tooltip(state_name(Some(state)))
                     .child(state_dot(dot_kind(state), state_color, dot))
                     .when_some(elapsed.filter(|_| fit.shows_elapsed), |rail, elapsed| {
                         rail.child(

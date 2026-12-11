@@ -3,19 +3,27 @@
 //! and its tab count; and under the selected one, a row per tab. See
 //! worktrees/sidebar.md.
 
-use gpui::{AnyElement, Div, FontWeight, Hsla, SharedString, Stateful, div, prelude::*, px, svg};
+use gpui::{
+    AnyElement, Div, Entity, FontWeight, Hsla, Role, SharedString, Stateful, div, prelude::*, px,
+    svg,
+};
 use multishell_daemon::{SessionState, WorktreeStatus};
 
 use crate::components::state_dot::{StateDotKind, state_dot};
-use crate::git_state::{GitBadge, GitBadgeForm, GitBadgePart, RowBadgeFit};
+use crate::components::text_field::TextField;
+use crate::components::tooltip::WithTooltip;
+use crate::git_state::{GitBadge, GitBadgeForm, GitBadgePart, RowBadgeFit, status_summary};
 use crate::icons::Icon;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_GLYPH_GAP, SIDEBAR_ROW_SIDE_INSET,
 };
+use crate::spoken::state_name;
 use crate::tabs::{dot_color_key, dot_kind};
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
+use crate::words::t;
+use crate::worktrees::AutoRenameState;
 
 /// Swift's StateDot on a sidebar row.
 const ROW_DOT_SIZE: f32 = 7.0;
@@ -81,34 +89,37 @@ pub(crate) fn branch_name_form(
     BranchNameForm::Leaf { leaf }
 }
 
-/// What a worktree's dot says.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WorktreeDot {
-    /// Nothing to report: a hollow ring.
-    Idle,
-    State(SessionState),
-    /// Being created or removed.
-    Busy,
+/// What runs on a row, or failed there, each drawn at its end with its words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RowActivity {
+    Running(String),
+    Failed(String),
+    /// A click clears it, its reason read.
+    AutoRenameFailed(String),
 }
 
-/// Where a worktree's create or remove has got to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StageProgress {
-    Running,
-    Failed,
-}
-
-/// A stage shows over the tabs' state: nothing else can happen there meanwhile.
-pub(crate) fn worktree_dot_for(
-    state: Option<SessionState>,
-    stage: Option<StageProgress>,
-) -> WorktreeDot {
-    match (stage, state) {
-        (Some(StageProgress::Running), _) => WorktreeDot::Busy,
-        (Some(StageProgress::Failed), _) => WorktreeDot::State(SessionState::Failed),
-        (None, Some(state)) => WorktreeDot::State(state),
-        (None, None) => WorktreeDot::Idle,
+/// A create or remove first, then Auto Rename, as Swift's row drew them.
+/// `stage` is its title and whether it failed.
+pub(crate) fn row_activities(
+    stage: Option<(String, bool)>,
+    auto_rename: Option<&AutoRenameState>,
+) -> Vec<RowActivity> {
+    let mut activities = Vec::new();
+    match stage {
+        Some((title, true)) => activities.push(RowActivity::Failed(title)),
+        Some((title, false)) => activities.push(RowActivity::Running(title)),
+        None => {}
     }
+    match auto_rename {
+        Some(AutoRenameState::Running) => {
+            activities.push(RowActivity::Running(t!("sidebar-auto-renaming")));
+        }
+        Some(AutoRenameState::Failed(reason)) => activities.push(RowActivity::AutoRenameFailed(
+            t!("sidebar-auto-rename-failed", reason = reason.clone()),
+        )),
+        None => {}
+    }
+    activities
 }
 
 /// Its name as drawn: the part through the last slash dimmed, the rest not.
@@ -130,7 +141,18 @@ pub(crate) struct RowGitState {
 
 pub(crate) struct WorktreeRowLook {
     pub(crate) name: BranchNameForm,
-    pub(crate) dot: WorktreeDot,
+    /// The user's name, drawn over the branch, which drops to a second line.
+    pub(crate) custom_name: Option<String>,
+    /// Open while the user renames it, over the branch line.
+    pub(crate) name_field: Option<Entity<TextField>>,
+    pub(crate) branch: String,
+    /// `Main worktree`, `Linked worktree`: what the dot's tooltip names.
+    pub(crate) kind: String,
+    /// The tabs' most urgent state; `None` draws the idle ring.
+    pub(crate) state: Option<SessionState>,
+    pub(crate) activities: Vec<RowActivity>,
+    pub(crate) merged_tooltip: Option<String>,
+    pub(crate) spoken: String,
     pub(crate) tab_count: usize,
     pub(crate) is_selected: bool,
     pub(crate) git: RowGitState,
@@ -142,11 +164,12 @@ pub(crate) struct WorktreeRowLook {
 pub(crate) fn badges_width(
     git: &RowGitState,
     tab_count: usize,
+    activity_count: usize,
     fit: RowBadgeFit,
     metrics: Metrics,
     width_of: TextWidth,
 ) -> f32 {
-    let mut widths = Vec::new();
+    let mut widths = vec![metrics.badge(); activity_count];
     if let Some(form) = fit.git {
         if git.is_locked {
             widths.push(metrics.small());
@@ -204,15 +227,27 @@ pub(crate) fn name_room(row_width: f32, metrics: Metrics, badges_width: f32) -> 
     name_and_badges_width(row_width, metrics) - badges
 }
 
+/// `clear_auto_rename_failure` runs on a click on that warning.
 pub(crate) fn worktree_row(
     id: impl Into<gpui::ElementId>,
     look: WorktreeRowLook,
+    clear_auto_rename_failure: impl Fn(&mut gpui::App) + 'static,
     theme: &Theme,
     metrics: Metrics,
 ) -> Stateful<Div> {
+    let id: gpui::ElementId = id.into();
     let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
     let (dimmed, leaf) = look.name.into_drawn();
-    let name = div()
+    let name_has_two_lines = look.custom_name.is_some() || look.name_field.is_some();
+    let branch_line = |branch: String| {
+        div()
+            .truncate()
+            .font_family(MONOSPACED_FAMILY)
+            .text_size(px(metrics.badge()))
+            .text_color(color(InterfaceColorKey::TextTertiary))
+            .child(SharedString::from(branch))
+    };
+    let branch_name = div()
         .flex_1()
         .flex()
         .flex_row()
@@ -235,10 +270,58 @@ pub(crate) fn worktree_row(
                 .text_color(color(InterfaceColorKey::Text))
                 .child(SharedString::from(leaf)),
         );
-    let git_badges = look
-        .fit
-        .git
-        .map(|form| git_badges(&look.git, form, theme, metrics));
+    let name: AnyElement = match (look.name_field, look.custom_name) {
+        (Some(field), _) => div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .text_size(px(metrics.secondary()))
+            .font_weight(FontWeight::MEDIUM)
+            .child(field)
+            .child(branch_line(look.branch))
+            .into_any_element(),
+        (None, Some(custom_name)) => div()
+            .id((id.clone(), "name"))
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .truncate()
+                    .text_size(px(metrics.secondary()))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(color(InterfaceColorKey::Text))
+                    .child(SharedString::from(custom_name)),
+            )
+            .child(branch_line(look.branch.clone()))
+            .with_tooltip(look.branch)
+            .into_any_element(),
+        (None, None) => branch_name.into_any_element(),
+    };
+    let row_height = if name_has_two_lines {
+        metrics.custom_name_row_height()
+    } else {
+        metrics.row_height()
+    };
+    let activities = activity_glyphs(
+        &id,
+        look.activities,
+        clear_auto_rename_failure,
+        theme,
+        metrics,
+    );
+    let git_badges = look.fit.git.map(|form| {
+        git_badges(
+            &id,
+            &look.git,
+            look.merged_tooltip.clone(),
+            form,
+            theme,
+            metrics,
+        )
+    });
     let count = (look.fit.shows_count && look.tab_count > 0).then(|| {
         div()
             .flex_none()
@@ -252,14 +335,24 @@ pub(crate) fn worktree_row(
             .text_size(px(metrics.badge()))
             .text_color(color(InterfaceColorKey::TextSecondary))
             .child(SharedString::from(look.tab_count.to_string()))
+            .id((id.clone(), "count"))
+            .with_tooltip(t!("count-terminals", count = look.tab_count))
     });
+    let dot_tooltip = t!(
+        "sidebar-kind-and-state",
+        kind = look.kind,
+        state = state_name(look.state)
+    );
     div()
-        .id(id)
+        .id(id.clone())
+        .role(Role::Button)
+        .aria_label(look.spoken)
+        .aria_selected(look.is_selected)
         .flex()
         .flex_row()
         .items_center()
         .gap(px(SIDEBAR_GLYPH_GAP))
-        .h(px(metrics.row_height()))
+        .h(px(row_height))
         .pl(px(metrics.worktree_indent()))
         .pr(px(SIDEBAR_ROW_SIDE_INSET))
         .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
@@ -271,61 +364,144 @@ pub(crate) fn worktree_row(
         })
         .child(
             div()
+                .id((id, "dot"))
                 .flex_none()
                 .flex()
                 .justify_center()
                 .w(px(metrics.pane_glyph_size()))
                 .child(worktree_dot(
-                    look.dot,
+                    look.state,
                     theme,
                     color(InterfaceColorKey::TextTertiary),
-                )),
+                ))
+                .with_tooltip(dot_tooltip),
         )
         .child(name)
+        .children(activities)
         .children(git_badges.into_iter().flatten())
         .children(count)
+}
+
+/// One look for anything under way, the orbit, and one for anything that
+/// failed, the warning, so each reads one way.
+fn activity_glyphs(
+    row: &gpui::ElementId,
+    activities: Vec<RowActivity>,
+    clear_auto_rename_failure: impl Fn(&mut gpui::App) + 'static,
+    theme: &Theme,
+    metrics: Metrics,
+) -> Vec<AnyElement> {
+    let side = metrics.badge();
+    let failure = theme.interface_color(InterfaceColorKey::Failed, InterfaceSection::States);
+    let working = theme.interface_color(
+        InterfaceColorKey::TextSecondary,
+        InterfaceSection::ProjectsPanel,
+    );
+    let warning = move || {
+        svg()
+            .path(Icon::Warning.path())
+            .size(px(side))
+            .text_color(failure)
+    };
+    let mut clear = Some(clear_auto_rename_failure);
+    activities
+        .into_iter()
+        .enumerate()
+        .map(|(index, activity)| {
+            let slot = div()
+                .id(gpui::ElementId::NamedChild(
+                    std::sync::Arc::new(row.clone()),
+                    format!("activity-{index}").into(),
+                ))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(side));
+            match activity {
+                RowActivity::Running(text) => slot
+                    .child(state_dot(StateDotKind::OrbitingArc, working, side))
+                    .role(Role::ProgressIndicator)
+                    .aria_label(text.clone())
+                    .with_tooltip(text),
+                RowActivity::Failed(text) => slot
+                    .child(warning())
+                    .role(Role::Image)
+                    .aria_label(text.clone())
+                    .with_tooltip(text),
+                RowActivity::AutoRenameFailed(text) => {
+                    let slot = slot
+                        .child(warning())
+                        .role(Role::Button)
+                        .aria_label(text.clone())
+                        .with_tooltip(text);
+                    match clear.take() {
+                        Some(clear) => slot.on_click(move |_, _, cx| {
+                            cx.stop_propagation();
+                            clear(cx);
+                        }),
+                        None => slot,
+                    }
+                }
+            }
+            .into_any_element()
+        })
+        .collect()
 }
 
 /// The lock, the merged glyph, then the counts, each its own child so the
 /// row's gap sits between them.
 fn git_badges(
+    row: &gpui::ElementId,
     git: &RowGitState,
+    merged_tooltip: Option<String>,
     form: GitBadgeForm,
     theme: &Theme,
     metrics: Metrics,
 ) -> Vec<AnyElement> {
     let panel = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
     let git_color = |key| theme.interface_color(key, InterfaceSection::Git);
-    let glyph = |icon: Icon, side: f32, color: Hsla| {
-        svg()
+    let glyph = |part: &'static str, icon: Icon, side: f32, color: Hsla, tooltip: String| {
+        div()
+            .id((row.clone(), part))
             .flex_none()
-            .path(icon.path())
-            .size(px(side))
-            .text_color(color)
+            .role(Role::Image)
+            .aria_label(tooltip.clone())
+            .child(svg().path(icon.path()).size(px(side)).text_color(color))
+            .with_tooltip(tooltip)
             .into_any_element()
     };
     let mut badges = Vec::new();
     if git.is_locked {
         badges.push(glyph(
+            "lock",
             Icon::Lock,
             metrics.small(),
             panel(InterfaceColorKey::TextTertiary),
+            t!("sidebar-locked"),
         ));
     }
     if git.shows_merged {
         badges.push(glyph(
+            "merged",
             Icon::Merge,
             metrics.badge(),
             git_color(InterfaceColorKey::Merged),
+            merged_tooltip.unwrap_or_default(),
         ));
     }
-    if let Some(badge) = git
-        .status
-        .as_ref()
-        .and_then(|status| GitBadge::of(status, form))
+    if let Some(status) = git.status.as_ref()
+        && let Some(badge) = GitBadge::of(status, form)
     {
         let arrows = panel(InterfaceColorKey::TextSecondary);
-        badges.push(git_counts(badge, arrows, theme, metrics));
+        badges.push(
+            div()
+                .id((row.clone(), "git"))
+                .flex_none()
+                .child(git_counts(badge, arrows, theme, metrics))
+                .with_tooltip(status_summary(status))
+                .into_any_element(),
+        );
     }
     badges
 }
@@ -376,18 +552,12 @@ pub(crate) fn git_counts(
         .into_any_element()
 }
 
-fn worktree_dot(dot: WorktreeDot, theme: &Theme, idle: Hsla) -> AnyElement {
-    let state_color = |key| theme.interface_color(key, InterfaceSection::States);
-    match dot {
-        WorktreeDot::Idle => state_dot(StateDotKind::Ring, idle, ROW_DOT_SIZE),
-        WorktreeDot::Busy => state_dot(
-            StateDotKind::OrbitingArc,
-            state_color(InterfaceColorKey::Working),
-            ROW_DOT_SIZE,
-        ),
-        WorktreeDot::State(state) => state_dot(
+fn worktree_dot(state: Option<SessionState>, theme: &Theme, idle: Hsla) -> AnyElement {
+    match state {
+        None => state_dot(StateDotKind::Ring, idle, ROW_DOT_SIZE),
+        Some(state) => state_dot(
             dot_kind(state),
-            state_color(dot_color_key(state)),
+            theme.interface_color(dot_color_key(state), InterfaceSection::States),
             ROW_DOT_SIZE,
         ),
     }
@@ -398,23 +568,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_worktree_mid_stage_shows_busy_over_its_tabs_state() {
+    fn a_stage_running_or_failed_comes_before_auto_rename_at_the_rows_end() {
+        let failed = AutoRenameState::Failed("no name".to_owned());
         assert_eq!(
-            worktree_dot_for(Some(SessionState::Failed), Some(StageProgress::Running)),
-            WorktreeDot::Busy
+            row_activities(
+                Some(("Running git worktree add…".to_owned(), false)),
+                Some(&failed)
+            ),
+            [
+                RowActivity::Running("Running git worktree add…".to_owned()),
+                RowActivity::AutoRenameFailed(
+                    "Auto Rename failed: no name\nClick to clear.".to_owned()
+                ),
+            ]
         );
         assert_eq!(
-            worktree_dot_for(Some(SessionState::Done), None),
-            WorktreeDot::State(SessionState::Done)
+            row_activities(Some(("The post-create hook failed".to_owned(), true)), None),
+            [RowActivity::Failed(
+                "The post-create hook failed".to_owned()
+            )]
         );
-        assert_eq!(worktree_dot_for(None, None), WorktreeDot::Idle);
+        assert!(row_activities(None, None).is_empty());
     }
 
     #[test]
-    fn a_worktree_whose_stage_failed_shows_the_failure_until_dismissed() {
+    fn a_running_auto_rename_says_it_is_asking_the_agent() {
         assert_eq!(
-            worktree_dot_for(Some(SessionState::Running), Some(StageProgress::Failed)),
-            WorktreeDot::State(SessionState::Failed)
+            row_activities(None, Some(&AutoRenameState::Running)),
+            [RowActivity::Running(
+                "Auto Rename is asking the agent for a name".to_owned()
+            )]
         );
     }
 

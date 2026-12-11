@@ -8,13 +8,14 @@
 mod builtins;
 mod keys;
 mod rgb;
+mod user_themes;
 
 use std::collections::BTreeMap;
 
 use gpui::Hsla;
 use serde_json::{Map, Value};
 
-pub(crate) use builtins::{builtin_theme, default_theme, theme_or_default};
+pub(crate) use builtins::{default_theme, known_theme, theme_or_default};
 pub(crate) use keys::{InterfaceColorKey, InterfaceSection, TerminalColorKey};
 pub(crate) use rgb::Rgb;
 
@@ -58,6 +59,8 @@ pub(crate) struct Theme {
     is_dark: bool,
     terminal_colors: BTreeMap<TerminalColorKey, String>,
     ansi_colors: BTreeMap<usize, String>,
+    /// A project's icon tint, by the palette slot its settings name.
+    project_icon_colors: BTreeMap<usize, String>,
     interface_colors: BTreeMap<InterfaceSection, BTreeMap<InterfaceColorKey, String>>,
     own_state_dot_scale: Option<f32>,
     own_inactive_pane_opacity: Option<f32>,
@@ -129,6 +132,11 @@ impl TryFrom<Value> for Theme {
                 |slot| ANSI_SLOT_NAMES[slot],
                 section(section(&file, "terminal"), "ansi"),
             ),
+            project_icon_colors: colors(
+                &std::array::from_fn::<usize, ANSI_SLOT_COUNT, _>(|slot| slot),
+                |slot| ANSI_SLOT_NAMES[slot],
+                section(interface, "project_icons"),
+            ),
             interface_colors,
             own_state_dot_scale: interface
                 .and_then(|interface| interface.get("state_dot_scale")?.as_f64())
@@ -177,6 +185,10 @@ impl Theme {
         builtins::base(self.is_dark)
     }
 
+    pub(crate) fn is_dark(&self) -> bool {
+        self.is_dark
+    }
+
     /// `None` for a key set to `""`, which only the keys that take none allow.
     pub(crate) fn terminal_rgb(&self, key: TerminalColorKey) -> Option<Rgb> {
         let own = self.terminal_colors.get(&key);
@@ -199,6 +211,13 @@ impl Theme {
         resolved(
             self.ansi_colors.get(&slot),
             self.base().ansi_colors.get(&slot),
+        )
+    }
+
+    pub(crate) fn project_icon_rgb(&self, slot: usize) -> Rgb {
+        resolved(
+            self.project_icon_colors.get(&slot),
+            self.base().project_icon_colors.get(&slot),
         )
     }
 
@@ -333,6 +352,14 @@ mod tests {
         for &key in TerminalColorKey::ALL {
             assert_eq!(bare.terminal_rgb(key), dark().terminal_rgb(key));
         }
+    }
+
+    #[test]
+    fn a_project_icon_tint_is_read_by_slot_name_and_a_slot_left_out_is_the_bases() {
+        let theme = theme(r##""ui": { "project_icons": { "bright_white": "#a0f0c0" } }"##);
+        assert_eq!(theme.project_icon_rgb(15), MINT);
+        assert_eq!(theme.project_icon_rgb(1), dark().project_icon_rgb(1));
+        assert_ne!(dark().project_icon_rgb(1), MISSING);
     }
 
     #[test]

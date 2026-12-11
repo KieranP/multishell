@@ -17,7 +17,7 @@ pub(crate) fn command(agent: &str, helper: &str, event: Option<&str>) -> String 
 }
 
 /// The path escaped for double quotes, a leading `$HOME` left to expand. A
-/// backtick stays bare: fish keeps the backslash sh would need before one.
+/// backtick steps out into single quotes: fish keeps the backslash sh needs.
 fn double_quoted(helper: &str) -> String {
     let (home, rest) = match helper.strip_prefix(HOME_VARIABLE) {
         Some(rest) => (HOME_VARIABLE, rest),
@@ -25,10 +25,14 @@ fn double_quoted(helper: &str) -> String {
     };
     let mut escaped = home.to_owned();
     for character in rest.chars() {
-        if matches!(character, '"' | '\\' | '$') {
-            escaped.push('\\');
+        match character {
+            '`' => escaped.push_str("\"'`'\""),
+            '"' | '\\' | '$' => {
+                escaped.push('\\');
+                escaped.push(character);
+            }
+            other => escaped.push(other),
         }
-        escaped.push(character);
     }
     escaped
 }
@@ -113,6 +117,31 @@ mod tests {
         let line = command("codex", &fake.display().to_string(), None);
         assert_eq!(status_of(&line), Some(0));
         assert!(marker.exists(), "{line}");
+        assert!(is_our_hook(&line), "{line}");
+    }
+
+    #[test]
+    fn a_helper_path_holding_a_backtick_is_the_one_sh_and_fish_run() {
+        let directory = scratch_dir("hooks");
+        let folder = directory.path().join("a`b $c \"d\" \\e");
+        std::fs::create_dir_all(&folder).unwrap();
+        let marker = directory.path().join("ran");
+        let fake = folder.join("multishell");
+        write_script(&format!("touch '{}'", marker.display()), &fake).unwrap();
+        let line = command("codex", &fake.display().to_string(), None);
+        let environment = multishell_test_support::shells::bare_shell_environment(directory.path());
+        for shell in std::iter::once("/bin/sh").chain(multishell_test_support::shells::fish()) {
+            std::fs::remove_file(&marker).ok();
+            let status = Command::new(shell)
+                .args(["-c", &line])
+                .env_clear()
+                .envs(environment.iter().map(|(key, value)| (key, value)))
+                .stdin(Stdio::null())
+                .status()
+                .unwrap();
+            assert_eq!(status.code(), Some(0), "{shell}: {line}");
+            assert!(marker.exists(), "{shell}: {line}");
+        }
         assert!(is_our_hook(&line), "{line}");
     }
 

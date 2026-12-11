@@ -10,6 +10,7 @@ mod split_math;
 mod strip_layout;
 mod tab_area;
 mod tab_drag;
+mod tab_menus;
 mod tab_state;
 mod tab_strip;
 mod tab_title;

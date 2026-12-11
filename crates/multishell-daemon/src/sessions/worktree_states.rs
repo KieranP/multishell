@@ -33,6 +33,8 @@ pub(super) enum WorktreeMessage {
         connection: ConnectionId,
         worktree: Option<PathBuf>,
     },
+    /// The user's own clear of the worktree's dot.
+    Clear(PathBuf),
     Forget(ConnectionId),
 }
 
@@ -143,6 +145,7 @@ impl WorktreeStates {
                 connection,
                 worktree,
             } => self.see(connection, worktree).await,
+            WorktreeMessage::Clear(worktree) => self.clear(&worktree).await,
             WorktreeMessage::Forget(connection) => {
                 self.seen.remove(&connection);
                 self.watchers
@@ -207,6 +210,17 @@ impl WorktreeStates {
         let before = shown(&self.entries[index].1, now);
         self.entries[index].1.mutate(now, AgentState::mark_seen);
         self.publish(index, before, Vec::new(), now).await;
+    }
+
+    async fn clear(&mut self, worktree: &Path) {
+        let Some(index) = self.entries.iter().position(|(it, _)| it == worktree) else {
+            return;
+        };
+        let now = Instant::now();
+        let before = shown(&self.entries[index].1, now);
+        self.entries[index].1.mutate(now, AgentState::clear_key);
+        self.publish(index, before, Vec::new(), now).await;
+        self.plan(now);
     }
 
     /// Keys stay a subset of the worktrees someone watches.

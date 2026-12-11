@@ -6,15 +6,16 @@ mod remote_project_sheet;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use gpui::{App, Global, Task};
+use gpui::{App, AsyncApp, Global, Task};
 use multishell_core::model::project::{HostName, Project, ProjectId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::shared::layout::ProjectPlacement;
-use multishell_daemon::FolderKind;
 use multishell_daemon::control::control_id;
+use multishell_daemon::{Client, ClientError, FolderKind};
 use serde_json::{Value, json};
 
-use crate::hosts::Hosts;
+use crate::hosts::{HostState, Hosts};
+use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees;
 pub(crate) use remote_project_sheet::{RemoteProjectSheet, RemoteProjectSheetEvent};
@@ -45,39 +46,118 @@ pub(crate) fn set_missing(id: &ProjectId, is_missing: bool, cx: &mut App) -> boo
     }
 }
 
+/// Why a project was not added.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ProjectNotAdded {
+    /// The host could not be reached, in ssh's or the host's words where it
+    /// said why, or its connection dropped mid-add.
+    HostAway(Option<String>),
+    NotARepository,
+    /// The path is a project on another host already; `None` is this machine.
+    OnAnotherHost(Option<HostName>),
+}
+
 /// Adds the repository holding `folder` on `host`, `None` for this machine,
 /// under its main worktree, so a subfolder or linked worktree names the same
-/// project, then lists its worktrees and selects its own checkout; `None`
-/// where git names none, the host cannot be reached, or the path is taken.
+/// project, then lists its worktrees and selects its own checkout.
 pub(crate) fn add_project(
     folder: PathBuf,
     host: Option<HostName>,
     cx: &mut App,
-) -> Task<Option<ProjectId>> {
+) -> Task<Result<ProjectId, ProjectNotAdded>> {
+    if let Some(host) = &host {
+        Hosts::begin_adding(host, cx);
+    }
     let connecting = Hosts::when_connected(host.as_deref(), true, cx);
     cx.spawn(async move |cx| {
-        let kind = connecting.await?.folder_kind(folder).await.ok()?;
-        let FolderKind::Repository { main_worktree } = kind else {
-            return None;
+        let added = match connecting.await {
+            Some(client) => add_through(&client, folder, host.clone(), cx).await,
+            None => Err(ProjectNotAdded::HostAway(
+                cx.update(|cx| unreachable_reason(host.as_deref(), cx)),
+            )),
         };
-        let id = Project::new(&main_worktree).id().clone();
-        let listing = cx.update(|cx| {
-            change(cx, |store| {
-                store.add_project(&main_worktree, host.as_deref())
-            });
-            let is_on_host = saved_workspace(cx)
-                .and_then(|workspace| workspace.project(&id))
-                .is_some_and(|project| project.host == host);
-            if !is_on_host {
-                return None;
-            }
-            forget_missing(&id, cx);
-            Some(worktrees::refresh_project(id.clone(), cx))
-        })?;
-        listing.await;
-        cx.update(|cx| worktrees::select_main_worktree(&id, cx));
-        Some(id)
+        if let Some(host) = &host {
+            cx.update(|cx| Hosts::end_adding(host, cx));
+        }
+        added
     })
+}
+
+async fn add_through(
+    client: &Client,
+    folder: PathBuf,
+    host: Option<HostName>,
+    cx: &mut AsyncApp,
+) -> Result<ProjectId, ProjectNotAdded> {
+    let kind = match client.folder_kind(folder).await {
+        Ok(kind) => kind,
+        Err(ClientError::Disconnected) => return Err(ProjectNotAdded::HostAway(None)),
+        Err(_) => return Err(ProjectNotAdded::NotARepository),
+    };
+    let FolderKind::Repository { main_worktree } = kind else {
+        return Err(ProjectNotAdded::NotARepository);
+    };
+    let id = Project::new(&main_worktree).id().clone();
+    let listing = cx.update(|cx| {
+        change(cx, |store| {
+            store.add_project(&main_worktree, host.as_deref())
+        });
+        let owner = saved_workspace(cx)
+            .and_then(|workspace| workspace.project(&id))
+            .map(|project| project.host.clone());
+        if let Some(other) = owner.filter(|owner| *owner != host) {
+            return Err(ProjectNotAdded::OnAnotherHost(other));
+        }
+        forget_missing(&id, cx);
+        Ok(worktrees::refresh_project(id.clone(), cx))
+    })?;
+    listing.await;
+    cx.update(|cx| worktrees::select_main_worktree(&id, cx));
+    Ok(id)
+}
+
+/// Read before the add lets go of a host no project names.
+fn unreachable_reason(host: Option<&str>, cx: &App) -> Option<String> {
+    match Hosts::state_of(host?, cx)? {
+        HostState::Unreachable(reason) => Some(reason),
+        _ => None,
+    }
+}
+
+/// The alert's title and message for an add of `path` on `host` that failed.
+pub(crate) fn not_added_alert(
+    refusal: &ProjectNotAdded,
+    path: &str,
+    host: Option<&str>,
+) -> (String, String) {
+    match (refusal, host) {
+        (ProjectNotAdded::HostAway(reason), Some(host)) => (
+            t!("error-host-unreachable-title", host = host),
+            reason
+                .clone()
+                .unwrap_or_else(|| t!("error-host-dropped", path = path, host = host)),
+        ),
+        (ProjectNotAdded::NotARepository, Some(host)) => (
+            t!("error-not-a-repository-title"),
+            t!("error-not-a-repository-on-host", path = path, host = host),
+        ),
+        (ProjectNotAdded::HostAway(_) | ProjectNotAdded::NotARepository, None) => (
+            t!("error-not-a-repository-title"),
+            t!("error-not-a-repository-message", path = path),
+        ),
+        (ProjectNotAdded::OnAnotherHost(Some(other)), _) => (
+            t!("error-project-not-added-title"),
+            t!(
+                "error-project-on-another-host",
+                path = path,
+                host = other.as_str()
+            ),
+        ),
+        (ProjectNotAdded::OnAnotherHost(None), _) => (
+            t!("error-project-not-added-title"),
+            t!("error-project-on-this-computer", path = path),
+        ),
+    }
 }
 
 /// Its worktrees, tabs and shells go with it; nothing on disk is touched.
@@ -144,6 +224,32 @@ mod tests {
     use multishell_daemon::control::pretty_json;
 
     use super::*;
+
+    #[test]
+    fn an_add_refused_for_a_project_on_another_host_names_that_host_not_a_missing_repository() {
+        let refusal = ProjectNotAdded::OnAnotherHost(Some("build-box".to_owned()));
+
+        let (title, message) = not_added_alert(&refusal, "/srv/api", Some("other-box"));
+
+        assert_ne!(title, t!("error-not-a-repository-title"));
+        assert!(message.contains("build-box"), "{message}");
+    }
+
+    #[test]
+    fn an_add_whose_connection_dropped_says_so_unless_the_host_said_why() {
+        let (title, message) =
+            not_added_alert(&ProjectNotAdded::HostAway(None), "/srv/api", Some("box"));
+        assert_eq!(title, t!("error-host-unreachable-title", host = "box"));
+        assert_eq!(
+            message,
+            t!("error-host-dropped", path = "/srv/api", host = "box")
+        );
+
+        let said = "ssh: Connection refused".to_owned();
+        let refusal = ProjectNotAdded::HostAway(Some(said.clone()));
+        let (_, message) = not_added_alert(&refusal, "/srv/api", Some("box"));
+        assert_eq!(message, said);
+    }
 
     #[test]
     fn a_project_on_another_host_is_listed_with_its_host_and_one_here_without() {

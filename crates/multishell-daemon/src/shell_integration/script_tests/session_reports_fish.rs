@@ -20,19 +20,21 @@ fn fish_run(fish: &str, input: &str) -> FishRun {
     fish_run_in_pane(fish, "fish-home", input)
 }
 
-/// A fish in `pane` with a helper, under the home and spaced path it is
-/// written as, that writes down what it is sent.
+/// A fish in `pane` with a helper, under a spaced path, that writes down
+/// what it is sent.
 fn fish_run_in_pane(fish: &str, pane: &str, input: &str) -> FishRun {
-    let integration = Integration::with_helper("$HOME/Application Support/multishell");
+    let helper_home = scratch_dir("fish-helper");
+    let helper_directory = helper_home.path().join("Application Support");
+    let helper = helper_directory.join("multishell");
+    let integration = Integration::with_helper(&helper.display().to_string());
     let log = integration.home().join("sent");
-    let helper_directory = integration.home().join("Application Support");
     fs::create_dir_all(&helper_directory).unwrap();
     write_script(
         &format!(
             "printf '%s\\n' \"$*\" >> {}",
             any_shell_quoted(&log.display().to_string())
         ),
-        &helper_directory.join("multishell"),
+        &helper,
     )
     .unwrap();
     let environment = in_pane(integration.environment(Terminal::NotGhostty), pane);

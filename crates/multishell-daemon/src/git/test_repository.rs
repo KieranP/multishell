@@ -61,3 +61,45 @@ pub(crate) fn logged_calls(directory: &Path) -> Vec<String> {
     let log = std::fs::read_to_string(directory.join("calls")).unwrap_or_default();
     log.lines().map(str::to_owned).collect()
 }
+
+/// git with file URLs allowed, as a submodule from a scratch folder needs.
+pub(crate) fn git_allowing_files(directory: &Path, arguments: &[&str]) -> String {
+    let mut allowing = vec!["-c", "protocol.file.allow=always"];
+    allowing.extend_from_slice(arguments);
+    git_in(directory, &allowing)
+}
+
+/// A repository with one committed file, `readme.txt`, at `folder`.
+pub(crate) fn upstream_at(folder: &Path) {
+    std::fs::create_dir_all(folder).unwrap();
+    git_in(folder, &["init", "-q"]);
+    std::fs::write(folder.join("readme.txt"), "first\n").unwrap();
+    git_in(folder, &["add", "readme.txt"]);
+    git_in(folder, &["commit", "-q", "-m", "first"]);
+}
+
+/// The project at `top` given a submodule at `path` from `upstream`, then a
+/// linked worktree `feature` beside it with its submodules initialised:
+/// that worktree's folder.
+pub(crate) fn worktree_with_submodule(top: &Path, path: &str, upstream: &Path) -> PathBuf {
+    let upstream = upstream.to_str().unwrap();
+    git_allowing_files(top, &["submodule", "add", "-q", upstream, path]);
+    git_in(top, &["commit", "-q", "-m", "add the submodule"]);
+    let folder = top.with_file_name("feature");
+    git_in(
+        top,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "feature",
+            folder.to_str().unwrap(),
+        ],
+    );
+    git_allowing_files(
+        &folder,
+        &["submodule", "update", "--init", "--recursive", "-q"],
+    );
+    folder
+}

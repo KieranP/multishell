@@ -122,7 +122,7 @@ impl NewWorktreeSheet {
             selects: true,
             first_tab: FirstTab::BySettings,
         };
-        let creating = create_worktree(order, cx);
+        let creating = create_worktree(order, std::future::pending(), cx);
         self.creating = Some(folder);
         cx.spawn_in(window, async move |sheet, cx| {
             let created = creating.await;

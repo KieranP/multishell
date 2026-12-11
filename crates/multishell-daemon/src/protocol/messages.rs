@@ -14,7 +14,8 @@ use crate::worktrees::{
     WorktreeRemoval,
 };
 
-/// A session on one daemon, never reused while that daemon runs.
+/// A session on one daemon, never reused while it runs; each daemon counts
+/// from a random start, so one started again gives no earlier id out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SessionId(pub(crate) u64);
 
@@ -206,10 +207,23 @@ pub(crate) enum RequestBody {
     ClearState {
         session: SessionId,
     },
+    /// Ghostty's `clear_screen` keybind, done to the session's terminal.
+    ClearScreen {
+        session: SessionId,
+    },
+    /// Ghostty's `reset` keybind, done to the session's terminal.
+    ResetScreen {
+        session: SessionId,
+    },
     /// The worktree this client shows in a window being looked at, if any,
     /// which clears its own Done and keeps a new one from landing.
     SetSeenWorktree {
         worktree: Option<PathBuf>,
+    },
+    /// The user's own clear of the dot a worktree's directory reports left.
+    ClearWorktreeState {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
     },
     /// A report as a hook would send it, handled as the helper's socket
     /// handles one; `debug report` sends it to the pane's host.
@@ -357,6 +371,8 @@ pub enum Event {
         ask: WindowAsk,
         request: ControlRequest,
     },
+    /// The helper behind `ask` hung up before its answer.
+    WindowRequestWithdrawn { ask: WindowAsk },
     /// What this connection's git watch found.
     GitState(GitStateEvent),
     /// A change of a session's dot worth a banner, sent once as it lands.

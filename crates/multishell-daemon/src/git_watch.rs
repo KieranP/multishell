@@ -163,7 +163,9 @@ enum Finished {
     },
     GitDirectory {
         project: PathBuf,
+        real_folder: Option<PathBuf>,
         common: Option<PathBuf>,
+        records: WorktreeRecords,
     },
 }
 
@@ -225,9 +227,9 @@ impl GitWatch {
                     Some(Command::Order(order)) => self.apply_order(order).await,
                     Some(Command::ReadStatus { worktree, reply }) => self.force_read(&worktree, reply),
                 },
-                Some(batch) = batches.recv() => self.take_batch(batch),
+                Some(batch) = batches.recv() => self.take_batch(batch).await,
                 Some(done) = finished.recv() => self.finish(done),
-                _ = ticks.tick() => self.tick(),
+                _ = ticks.tick() => self.tick().await,
                 () = sleep_until(wake), if wake.is_some() => self.start_due_work(),
             }
             for event in std::mem::take(&mut self.outbox) {
@@ -346,6 +348,10 @@ impl GitWatch {
         if counting_changed {
             self.log.invalidate();
         }
+        if came_to_front {
+            // The global excludes file may have changed while behind, raising no event.
+            self.forget_ignore_answers();
+        }
         self.order = order;
         self.arm_watcher();
         if counting_changed || came_to_front {
@@ -363,20 +369,27 @@ impl GitWatch {
     }
 
     async fn watch_project(&self, project: &WatchedProject) -> ProjectWatch {
-        let real_folder = std::fs::canonicalize(&project.folder).ok();
+        let folder = project.folder.clone();
+        let (real_folder, is_missing) =
+            off_the_runtime(move || (std::fs::canonicalize(&folder).ok(), !folder.is_dir()))
+                .await
+                .unwrap_or((None, true));
         let common = match (&self.git, &real_folder) {
             (Some(git), Some(folder)) => common_git_directory(git, folder).await,
             _ => None,
         };
         ProjectWatch {
-            is_missing: !project.folder.is_dir(),
-            records: common
-                .as_deref()
-                .map(WorktreeRecords::read)
-                .unwrap_or_default(),
+            is_missing,
+            records: read_records(common.clone()).await,
             real_folder,
             common,
             ..ProjectWatch::default()
+        }
+    }
+
+    fn forget_ignore_answers(&self) {
+        for row in self.rows.values() {
+            row.ignore.with(|verdicts| verdicts.forget_all());
         }
     }
 
@@ -609,25 +622,32 @@ impl GitWatch {
                 states,
                 costs,
             } => self.finish_merges(&project, states, costs),
-            Finished::GitDirectory { project, common } => {
-                self.finish_git_directory(&project, common)
-            }
+            Finished::GitDirectory {
+                project,
+                real_folder,
+                common,
+                records,
+            } => self.finish_git_directory(&project, real_folder, common, records),
         }
     }
 
     /// A project back from missing is watched and read as a new one, and
     /// listed again: a worktree added before its records were read is in them.
-    fn finish_git_directory(&mut self, project: &Path, common: Option<PathBuf>) {
+    fn finish_git_directory(
+        &mut self,
+        project: &Path,
+        real_folder: Option<PathBuf>,
+        common: Option<PathBuf>,
+        records: WorktreeRecords,
+    ) {
         let Some(watch) = self.projects.get_mut(project) else {
             return;
         };
         self.outbox.push(GitStateEvent::WorktreesChanged {
             project: project.to_path_buf(),
         });
-        watch.records = common
-            .as_deref()
-            .map(WorktreeRecords::read)
-            .unwrap_or_default();
+        watch.real_folder = real_folder;
+        watch.records = records;
         watch.common = common;
         self.arm_watcher();
         let rows: Vec<PathBuf> = self
@@ -833,7 +853,7 @@ impl GitWatch {
         }
     }
 
-    fn take_batch(&mut self, batch: WatcherBatch) {
+    async fn take_batch(&mut self, batch: WatcherBatch) {
         let worktrees: Vec<PathBuf> = self
             .rows
             .values()
@@ -848,7 +868,7 @@ impl GitWatch {
             WatcherBatch::Changed(paths) => reported_paths(&paths, &worktrees, &git_directories),
             WatcherBatch::Everything => worktrees.into_iter().chain(git_directories).collect(),
         };
-        self.check_presence();
+        self.check_presence().await;
         if changed.is_empty() {
             return;
         }
@@ -864,7 +884,7 @@ impl GitWatch {
             .collect();
         let targets = ChangeTargets::new(&changed, &git_directories, &real_folders);
         for project in &targets.projects_with_git_directory_changes {
-            self.check_records(project);
+            self.check_records(project).await;
         }
         for row in self.rows.values() {
             if targets.projects_with_git_changes.contains(&row.project)
@@ -889,14 +909,14 @@ impl GitWatch {
         }
     }
 
-    fn check_records(&mut self, project: &Path) {
+    async fn check_records(&mut self, project: &Path) {
+        let Some(common) = self.projects.get(project).and_then(|it| it.common.clone()) else {
+            return;
+        };
+        let records = read_records(Some(common)).await;
         let Some(watch) = self.projects.get_mut(project) else {
             return;
         };
-        let Some(common) = &watch.common else {
-            return;
-        };
-        let records = WorktreeRecords::read(common);
         if records != watch.records {
             watch.records = records;
             self.outbox.push(GitStateEvent::WorktreesChanged {
@@ -907,10 +927,24 @@ impl GitWatch {
 
     /// A project that comes back is a new folder, so its watches are armed
     /// again and its git directory found again.
-    fn check_presence(&mut self) {
+    async fn check_presence(&mut self) {
+        let folders: Vec<PathBuf> = self.projects.keys().cloned().collect();
+        let presence = off_the_runtime(move || {
+            folders
+                .into_iter()
+                .map(|folder| {
+                    let is_missing = !folder.is_dir();
+                    (folder, is_missing)
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
         let mut came_back = Vec::new();
-        for (folder, watch) in &mut self.projects {
-            let is_missing = !folder.is_dir();
+        for (folder, is_missing) in presence {
+            let Some(watch) = self.projects.get_mut(&folder) else {
+                continue;
+            };
             if is_missing != watch.is_missing {
                 watch.is_missing = is_missing;
                 self.outbox.push(GitStateEvent::ProjectPresence {
@@ -918,7 +952,7 @@ impl GitWatch {
                     is_missing,
                 });
                 if !is_missing {
-                    came_back.push(folder.clone());
+                    came_back.push(folder);
                 }
             }
         }
@@ -926,17 +960,26 @@ impl GitWatch {
             return;
         }
         for project in came_back {
-            let Some(watch) = self.projects.get_mut(&project) else {
-                continue;
-            };
-            watch.real_folder = std::fs::canonicalize(&project).ok();
-            let (Some(git), Some(folder)) = (self.git.clone(), watch.real_folder.clone()) else {
+            let Some(git) = self.git.clone() else {
                 continue;
             };
             let finished = self.finished.clone();
             tokio::spawn(async move {
-                let common = common_git_directory(&git, &folder).await;
-                let _watch_ended = finished.send(Finished::GitDirectory { project, common });
+                let named = project.clone();
+                let real_folder = off_the_runtime(move || std::fs::canonicalize(named).ok())
+                    .await
+                    .flatten();
+                let common = match &real_folder {
+                    Some(folder) => common_git_directory(&git, folder).await,
+                    None => None,
+                };
+                let records = read_records(common.clone()).await;
+                let _watch_ended = finished.send(Finished::GitDirectory {
+                    project,
+                    real_folder,
+                    common,
+                    records,
+                });
             });
         }
         if let Some(watcher) = &mut self.watcher {
@@ -945,14 +988,12 @@ impl GitWatch {
         self.arm_watcher();
     }
 
-    fn tick(&mut self) {
+    async fn tick(&mut self) {
         self.ticks += 1;
-        self.check_presence();
+        self.check_presence().await;
         if self.ticks.is_multiple_of(TICKS_PER_ROUND) {
-            for row in self.rows.values() {
-                // The global excludes file raises no event.
-                row.ignore.with(|verdicts| verdicts.forget_all());
-            }
+            // The global excludes file raises no event.
+            self.forget_ignore_answers();
             self.read_everything();
             return;
         }
@@ -997,7 +1038,7 @@ fn merge_bases(project: &WatchedProject, scan: &BranchScan) -> HashMap<String, M
 /// Each folder's real path and whether it sits on a shared volume, off the
 /// watch's task: a stalled mount would hold it until the mount timed out.
 async fn resolve_folders(folders: Vec<PathBuf>) -> HashMap<PathBuf, (PathBuf, bool)> {
-    let resolving = tokio::task::spawn_blocking(move || {
+    off_the_runtime(move || {
         folders
             .into_iter()
             .map(|folder| {
@@ -1006,8 +1047,27 @@ async fn resolve_folders(folders: Vec<PathBuf>) -> HashMap<PathBuf, (PathBuf, bo
                 (folder, (real, is_shared))
             })
             .collect()
-    });
-    resolving.await.unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// File system work for the watch, on a blocking thread: a stalled mount would
+/// otherwise hold its runtime thread, and every request served there.
+async fn off_the_runtime<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    tokio::task::spawn_blocking(work).await.ok()
+}
+
+/// What git's records say now; none for a project with no git directory.
+async fn read_records(common: Option<PathBuf>) -> WorktreeRecords {
+    let Some(common) = common else {
+        return WorktreeRecords::default();
+    };
+    off_the_runtime(move || WorktreeRecords::read(&common))
+        .await
+        .unwrap_or_default()
 }
 
 async fn sleep_until(wake: Option<Instant>) {

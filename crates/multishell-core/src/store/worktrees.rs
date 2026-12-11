@@ -26,8 +26,11 @@ impl WorkspaceStore {
             .filter(|it| removing.contains(it.id()) && !listed.contains(it.id()))
             .cloned()
             .collect();
+        // The state file keys a worktree's port, tabs and name by its path as
+        // JSON text, as Swift's did, so one that is not UTF-8 failed every save.
         let fresh: Vec<Worktree> = discovered
             .into_iter()
+            .filter(|it| it.id().to_str().is_some())
             .chain(still_removing)
             .map(|it| self.keeping_known_creation_date(it))
             .collect();

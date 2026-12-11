@@ -5,6 +5,7 @@ mod antigravity;
 mod launched_task;
 
 use multishell_core::shared::json::lone_surrogates::with_lone_surrogate_escapes_replaced;
+use serde::Deserialize as _;
 use serde_json::{Map, Value};
 
 pub(crate) use antigravity::{
@@ -117,16 +118,59 @@ impl AgentHookPayload {
     }
 }
 
+/// Swift read a payload 400 levels deep, where serde_json alone stops at 128.
+/// Past this, parsing, which recurses, could run out of a thread's stack.
+const MOST_NESTING: usize = 512;
+
 /// Node writes a lone surrogate escape where an agent cut text inside an
 /// emoji, and a strict parser refuses the whole payload over one in a field never read.
 fn json_object(data: &[u8]) -> Option<Map<String, Value>> {
-    let value = serde_json::from_slice::<Value>(data)
-        .or_else(|_| serde_json::from_slice(&with_lone_surrogate_escapes_replaced(data)))
+    if nesting(data) > MOST_NESTING {
+        return None;
+    }
+    let value = value_at_any_depth(data)
+        .or_else(|_| value_at_any_depth(&with_lone_surrogate_escapes_replaced(data)))
         .ok()?;
     match value {
         Value::Object(object) => Some(object),
         _ => None,
     }
+}
+
+fn value_at_any_depth(data: &[u8]) -> serde_json::Result<Value> {
+    let mut deserializer = serde_json::Deserializer::from_slice(data);
+    deserializer.disable_recursion_limit();
+    let value = Value::deserialize(&mut deserializer)?;
+    deserializer.end()?;
+    Ok(value)
+}
+
+/// How deep arrays and objects open, counted without recursing; brackets
+/// inside strings do not count.
+fn nesting(data: &[u8]) -> usize {
+    let (mut depth, mut deepest) = (0_usize, 0_usize);
+    let (mut is_in_string, mut is_escaped) = (false, false);
+    for &byte in data {
+        if is_in_string {
+            match byte {
+                _ if is_escaped => is_escaped = false,
+                b'\\' => is_escaped = true,
+                b'"' => is_in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match byte {
+            b'"' => is_in_string = true,
+            b'[' | b'{' => {
+                depth += 1;
+                deepest = deepest.max(depth);
+            }
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    deepest
 }
 
 fn background_task(task: &Value) -> Option<BackgroundTask> {
@@ -203,6 +247,32 @@ mod tests {
         assert_eq!(copilot.event_name, "Notification");
         assert_eq!(copilot.working_directory.as_deref(), Some("/w/repo"));
         assert_eq!(copilot.message.as_deref(), Some("Permission needed"));
+    }
+
+    fn nested(depth: usize) -> Vec<u8> {
+        let open = "[".repeat(depth);
+        let close = "]".repeat(depth);
+        format!(r#"{{ "hook_event_name": "Stop", "cwd": "/w", "tool_input": {open}{close} }}"#)
+            .into_bytes()
+    }
+
+    #[test]
+    fn a_payload_nested_four_hundred_deep_still_leaves_the_event() {
+        let payload = AgentHookPayload::parse(&nested(400)).unwrap();
+        assert_eq!(payload.event_name, "Stop");
+    }
+
+    #[test]
+    fn a_payload_nested_past_any_stack_is_refused_without_a_crash() {
+        assert_eq!(AgentHookPayload::parse(&nested(1_000_000)), None);
+    }
+
+    #[test]
+    fn brackets_inside_a_string_do_not_count_as_nesting() {
+        let brackets = "[{".repeat(600);
+        let json = format!(r#"{{ "hook_event_name": "Stop", "message": "\"{brackets}" }}"#);
+        let payload = AgentHookPayload::parse(json.as_bytes()).unwrap();
+        assert_eq!(payload.event_name, "Stop");
     }
 
     #[test]

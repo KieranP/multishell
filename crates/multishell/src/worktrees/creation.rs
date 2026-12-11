@@ -8,6 +8,7 @@ use gpui::{App, AsyncApp, Task};
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::settings::WorktreeSettings;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
+use multishell_core::on_disk::comparable_path;
 use multishell_daemon::worktrees::{HookFailure, StartPoint, WorktreeAddition};
 use multishell_daemon::{Client, ClientError, RequestFailure, is_valid_branch_name};
 use uuid::Uuid;
@@ -68,8 +69,10 @@ pub(crate) fn planned_worktree(
 
 /// Its id once git has made it and the list has it. The post-create hook
 /// runs on after, in the pane, so a slow one holds no sheet or helper.
+/// `stopped_by` ending stops it as the sheet's Cancel does.
 pub(crate) fn create_worktree(
     order: NewWorktree,
+    stopped_by: impl Future<Output = ()> + 'static,
     cx: &mut App,
 ) -> Task<Result<WorktreeId, CreationFailure>> {
     let found = saved_workspace(cx).and_then(|workspace| {
@@ -116,6 +119,13 @@ pub(crate) fn create_worktree(
     if order.selects {
         stages::show_creation(Some(&folder), cx);
     }
+    let stopping = cx.spawn({
+        let folder = folder.clone();
+        async move |cx| {
+            stopped_by.await;
+            cx.update(|cx| stages::cancel(&folder, cx));
+        }
+    });
     let creation = Creation {
         order,
         project,
@@ -123,7 +133,11 @@ pub(crate) fn create_worktree(
         folder,
         client,
     };
-    cx.spawn(async move |cx| creation.run(cx).await)
+    cx.spawn(async move |cx| {
+        let created = creation.run(cx).await;
+        drop(stopping);
+        created
+    })
 }
 
 struct Creation {
@@ -177,6 +191,9 @@ impl Creation {
                 });
             }
         }
+        if cx.update(|cx| stages::is_stopped(&self.folder, cx)) {
+            return Err(CreationFailure::Stopped);
+        }
         let worktree = HookWorktree {
             folder: self.folder.clone(),
             branch: self.branch.clone(),
@@ -208,6 +225,9 @@ impl Creation {
         });
         if !is_still_added {
             return Err(CreationFailure::NoProject);
+        }
+        if cx.update(|cx| stages::is_stopped(&self.folder, cx)) {
+            return Err(CreationFailure::Stopped);
         }
         let operation = Uuid::new_v4();
         cx.update(|cx| stages::advance(&self.folder, Stage::AddingWorktree, Some(operation), cx));
@@ -294,12 +314,13 @@ fn new_worktree_among(worktrees: &[&Worktree], branch: &str, folder: &Path) -> O
         .or_else(|| listed_at(worktrees, folder))
 }
 
+/// Links resolved where the folder is gone: a removal running keeps its row,
+/// and a create there would take its entry and port block.
 fn listed_at(worktrees: &[&Worktree], folder: &Path) -> Option<WorktreeId> {
-    let resolved = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let folder = resolved(folder);
+    let folder = comparable_path(folder);
     worktrees
         .iter()
-        .find(|worktree| resolved(worktree.id()) == folder)
+        .find(|worktree| comparable_path(worktree.id()) == folder)
         .map(|worktree| worktree.id().clone())
 }
 
@@ -336,6 +357,25 @@ mod tests {
         assert_eq!(
             listed_at(&[&feat], Path::new("/repos/widgets-worktrees/other")),
             None
+        );
+    }
+
+    #[test]
+    fn a_row_whose_folder_is_gone_is_found_through_a_link_to_its_parent() {
+        let directory = tempfile::tempdir().unwrap();
+        let real = directory.path().canonicalize().unwrap().join("worktrees");
+        std::fs::create_dir(&real).unwrap();
+        let link = directory.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let removing = Worktree::new(
+            &real.join("feat"),
+            directory.path().to_path_buf(),
+            "a1".to_owned(),
+        );
+
+        assert_eq!(
+            listed_at(&[&removing], &link.join("feat")),
+            Some(removing.id().clone())
         );
     }
 

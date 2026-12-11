@@ -32,6 +32,7 @@ struct Answerer {
 /// A helper waiting on the answer of the client it was forwarded to.
 struct Waiting {
     connection: ConnectionId,
+    frames: mpsc::Sender<Frame>,
     reply: SocketReply,
 }
 
@@ -73,14 +74,19 @@ impl WindowRequests {
         state.next_ask += 1;
         let requests = self.clone();
         reply.watch_for_hang_up(move || {
-            requests.state().waiting.remove(&ask);
+            let withdrawn = requests.state().waiting.remove(&ask);
+            if let Some(Waiting { frames, .. }) = withdrawn {
+                send_event(frames, Event::WindowRequestWithdrawn { ask });
+            }
         });
-        state.waiting.insert(ask, Waiting { connection, reply });
+        let waiting = Waiting {
+            connection,
+            frames: frames.clone(),
+            reply,
+        };
+        state.waiting.insert(ask, waiting);
         drop(state);
-        let event = Frame::Event(Event::WindowRequest { ask, request });
-        tokio::spawn(async move {
-            let _client_gone = frames.send(event).await;
-        });
+        send_event(frames, Event::WindowRequest { ask, request });
     }
 
     /// An answer for a helper that has gone is dropped.
@@ -90,6 +96,12 @@ impl WindowRequests {
             send_encoded(waiting.reply, &reply);
         }
     }
+}
+
+fn send_event(frames: mpsc::Sender<Frame>, event: Event) {
+    tokio::spawn(async move {
+        let _client_gone = frames.send(Frame::Event(event)).await;
+    });
 }
 
 /// A reply that will not encode is dropped, which the helper reads as no answer.

@@ -7,11 +7,11 @@ use gpui::{
     App, Context, Entity, EventEmitter, Focusable, PromptLevel, Subscription, Window, prelude::*,
 };
 
+use super::ProjectNotAdded;
 use crate::appearance::Appearance;
 use crate::components::block_button::{BlockButtonColors, block_button};
 use crate::components::sheet::{button_row, field_box, labelled_row, progress_note, sheet_frame};
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
-use crate::hosts::{HostState, Hosts};
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 
@@ -90,10 +90,9 @@ impl RemoteProjectSheet {
             let added = adding.await;
             let _closed = sheet.update_in(cx, |sheet, window, cx| {
                 sheet.is_adding = false;
-                if added.is_some() {
-                    cx.emit(RemoteProjectSheetEvent::Closed);
-                } else {
-                    say_not_added(&host, &path, window, cx);
+                match added {
+                    Ok(_) => cx.emit(RemoteProjectSheetEvent::Closed),
+                    Err(refusal) => say_not_added(&refusal, &host, &path, window, cx),
                 }
                 cx.notify();
             });
@@ -108,16 +107,14 @@ impl RemoteProjectSheet {
     }
 }
 
-fn say_not_added(host: &str, path: &str, window: &mut Window, cx: &mut App) {
-    let (title, message) = match Hosts::state_of(host, cx) {
-        Some(HostState::Unreachable(reason)) => {
-            (t!("error-host-unreachable-title", host = host), reason)
-        }
-        _ => (
-            t!("error-not-a-repository-title"),
-            t!("error-not-a-repository-on-host", path = path, host = host),
-        ),
-    };
+fn say_not_added(
+    refusal: &ProjectNotAdded,
+    host: &str,
+    path: &str,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let (title, message) = super::not_added_alert(refusal, path, Some(host));
     let ok = t!("action-ok");
     drop(window.prompt(
         PromptLevel::Critical,

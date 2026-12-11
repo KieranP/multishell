@@ -168,9 +168,9 @@ async fn output_until(updates: &mut tokio::sync::mpsc::Receiver<SessionUpdate>, 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_host_without_this_build_gets_a_private_copy_and_a_later_connection_finds_it_there() {
     let fake = FakeHost::new();
-    let mut first_status = keep_connected(fake.host(this_build()));
+    let mut first_link = keep_connected(fake.host(this_build()));
     let mut seen = Vec::new();
-    let first = connected(&mut first_status, &mut seen).await;
+    let first = connected(&mut first_link.status, &mut seen).await;
 
     let installed = fake.installed_builds();
     assert_eq!(installed.len(), 1, "{installed:?}");
@@ -180,15 +180,15 @@ async fn a_host_without_this_build_gets_a_private_copy_and_a_later_connection_fi
     );
     assert!(seen.contains(&"installing".to_owned()), "{seen:?}");
     stop_daemon(&first).await;
-    drop(first_status);
+    drop(first_link);
 
     let copies_before = fake
         .ssh_log()
         .iter()
         .filter(|(_, command)| command.contains("cat >"))
         .count();
-    let mut second_status = keep_connected(fake.host(this_build()));
-    let second = connected(&mut second_status, &mut Vec::new()).await;
+    let mut second_link = keep_connected(fake.host(this_build()));
+    let second = connected(&mut second_link.status, &mut Vec::new()).await;
     let copies_after = fake
         .ssh_log()
         .iter()
@@ -202,8 +202,8 @@ async fn a_host_without_this_build_gets_a_private_copy_and_a_later_connection_fi
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_outlives_its_ssh_and_the_reconnected_app_attaches_to_it_as_it_was() {
     let fake = FakeHost::new();
-    let mut status = keep_connected(fake.host(this_build()));
-    let first = connected(&mut status, &mut Vec::new()).await;
+    let mut link = keep_connected(fake.host(this_build()));
+    let first = connected(&mut link.status, &mut Vec::new()).await;
     let session = first
         .open_session(launch(
             fake.home.path(),
@@ -224,7 +224,7 @@ async fn a_session_outlives_its_ssh_and_the_reconnected_app_attaches_to_it_as_it
     timeout(PATIENCE, first.closed())
         .await
         .expect("the client never heard ssh die");
-    let second = connected(&mut status, &mut Vec::new()).await;
+    let second = connected(&mut link.status, &mut Vec::new()).await;
     let mut reattached = second.attach(session).await.unwrap();
     output_until(&mut reattached.updates, "before").await;
     second.send_input(session, b"typed\r".to_vec()).unwrap();
@@ -246,7 +246,7 @@ async fn a_host_ssh_cannot_reach_is_unreachable_in_ssh_s_own_words() {
         ..fake.host(this_build())
     };
 
-    let reason = unreachable_reason(&mut keep_connected(host)).await;
+    let reason = unreachable_reason(&mut keep_connected(host).status).await;
 
     assert!(reason.contains("Connection refused"), "{reason}");
 }
@@ -255,9 +255,29 @@ async fn a_host_ssh_cannot_reach_is_unreachable_in_ssh_s_own_words() {
 async fn a_host_this_app_has_no_build_for_is_unreachable_and_says_which_system_it_is() {
     let fake = FakeHost::new();
 
-    let reason = unreachable_reason(&mut keep_connected(fake.host(BuildShelf::default()))).await;
+    let reason =
+        unreachable_reason(&mut keep_connected(fake.host(BuildShelf::default())).status).await;
 
     let system = multishell_daemon::HostSystem::this_machine().to_string();
     assert!(reason.contains(&system), "{reason}");
     assert!(fake.installed_builds().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_let_go_of_hangs_up_even_while_another_waits_on_its_status() {
+    let fake = FakeHost::new();
+    let mut link = keep_connected(fake.host(this_build()));
+    let client = connected(&mut link.status, &mut Vec::new()).await;
+    let mut waiting = link.status.clone();
+
+    drop(link);
+
+    timeout(PATIENCE, client.closed())
+        .await
+        .expect("the host stayed connected");
+    let ended = timeout(PATIENCE, waiting.changed()).await;
+    assert!(matches!(ended, Ok(Err(_))), "the status went on: {ended:?}");
+    let mut again = keep_connected(fake.host(this_build()));
+    let stopper = connected(&mut again.status, &mut Vec::new()).await;
+    stop_daemon(&stopper).await;
 }

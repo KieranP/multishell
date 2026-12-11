@@ -780,6 +780,26 @@ fn a_worktree_git_no_longer_lists_goes_with_its_tabs_unless_its_removal_is_under
 }
 
 #[test]
+fn a_worktree_under_removal_keeps_its_port_block_after_git_drops_its_record() {
+    let (mut workspace, _) = consistent_workspace();
+    let main = workspace.worktrees[0].clone();
+    let fix = linked_worktree(&workspace, "fix");
+    workspace.worktrees.push(fix.clone());
+    workspace.port_blocks.insert(fix.id().clone(), 4);
+    let (_directory, mut store) = store_holding(&workspace);
+
+    store.replace_worktrees(
+        vec![main.clone()],
+        Path::new("/repos/demo"),
+        &BTreeSet::from([fix.id().clone()]),
+    );
+    assert_eq!(store.workspace().port_blocks.get(fix.id()), Some(&4));
+
+    store.replace_worktrees(vec![main], Path::new("/repos/demo"), &BTreeSet::new());
+    assert_eq!(store.workspace().port_blocks.get(fix.id()), None);
+}
+
+#[test]
 fn a_creation_date_once_read_survives_a_listing_that_could_not_read_it() {
     let (mut workspace, _) = consistent_workspace();
     let date = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000);
@@ -857,4 +877,20 @@ fn the_projects_own_checkout_is_never_hidden_and_a_linked_one_hides_and_shows() 
     );
     store.set_hidden(feat.id(), false);
     assert!(store.workspace().hidden_worktree_ids.is_empty());
+}
+
+#[test]
+fn a_listed_worktree_whose_folder_is_not_utf8_is_left_out_so_the_state_still_saves() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let (workspace, _) = consistent_workspace();
+    let main = workspace.worktrees[0].clone();
+    let project = workspace.projects[0].id().clone();
+    let folder = Path::new(std::ffi::OsStr::from_bytes(b"/repos/feat-\xff"));
+    let odd = Worktree::new(folder, project, "b".to_owned());
+    let (_directory, mut store) = store_holding(&workspace);
+
+    store.replace_worktrees(vec![main, odd], Path::new("/repos/demo"), &BTreeSet::new());
+
+    store.save().unwrap();
+    assert!(store.workspace().worktree(folder).is_none());
 }

@@ -28,6 +28,7 @@ pub(super) struct HeaderText {
     pub(super) branch_beside_custom_name: Option<String>,
     pub(super) path: String,
     pub(super) is_project_missing: bool,
+    pub(super) icon_tint: Option<usize>,
 }
 
 /// How much of the folder's path the header draws.
@@ -180,6 +181,7 @@ pub(super) fn worktree_header(
         .child(project_icon(
             opacity,
             text.is_project_missing,
+            text.icon_tint,
             InterfaceSection::Header,
             theme,
             metrics,

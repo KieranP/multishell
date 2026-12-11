@@ -5,6 +5,7 @@
 use multishell_core::model::worktree::Worktree;
 use multishell_daemon::{MergeEvidence, MergeState, WorktreeStatus};
 
+use crate::platform::grouping_separator;
 use crate::words::t;
 
 /// Counts from this many digits are grouped, where `+16621` was hard to
@@ -41,8 +42,9 @@ impl GitBadge {
         }
         let mut parts = Vec::new();
         if status.is_dirty() {
-            let insertions = line_count_text(status.insertions);
-            let deletions = line_count_text(status.deletions);
+            let separator = grouping_separator();
+            let insertions = line_count_text(status.insertions, &separator);
+            let deletions = line_count_text(status.deletions, &separator);
             parts.push((
                 GitBadgePart::Insertions,
                 t!("status-insertions", count = insertions),
@@ -122,8 +124,8 @@ pub(crate) fn status_summary(status: &WorktreeStatus) -> String {
     parts.join(" · ")
 }
 
-/// `16,621` from five digits, plain below.
-pub(crate) fn line_count_text(count: usize) -> String {
+/// `16,621` from five digits, plain below, grouped by the user's `separator`.
+pub(crate) fn line_count_text(count: usize, separator: &str) -> String {
     let digits = count.to_string();
     if count < GROUPED_FROM {
         return digits;
@@ -131,7 +133,7 @@ pub(crate) fn line_count_text(count: usize) -> String {
     let mut grouped = String::new();
     for (index, digit) in digits.chars().enumerate() {
         if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            grouped.push(',');
+            grouped.push_str(separator);
         }
         grouped.push(digit);
     }
@@ -207,6 +209,24 @@ pub(crate) fn shows_merged_badge(
 /// deleting the branch.
 pub(crate) fn is_certainly_merged(state: Option<&MergeState>) -> bool {
     matches!(state, Some(MergeState::Merged { evidence, .. }) if *evidence != MergeEvidence::UpstreamGone)
+}
+
+/// The merged glyph's words: where it landed, and whether that is proof
+/// enough to remove it. `None` for a branch that has not landed.
+pub(crate) fn merged_summary(state: Option<&MergeState>) -> Option<String> {
+    let Some(MergeState::Merged { evidence, into }) = state else {
+        return None;
+    };
+    let summary = match evidence {
+        MergeEvidence::Ancestor => t!("merged-into", into = into.clone()),
+        MergeEvidence::PatchEquivalent => t!("merged-into-rebased", into = into.clone()),
+        MergeEvidence::UpstreamGone => t!("merged-upstream-gone"),
+    };
+    Some(if is_certainly_merged(state) {
+        t!("merged-safe-to-remove", summary = summary)
+    } else {
+        summary
+    })
 }
 
 /// What the removal dialog says of a merged branch, `None` for another.
@@ -312,10 +332,36 @@ mod tests {
     }
 
     #[test]
+    fn a_merged_glyph_says_where_it_landed_and_only_proof_says_it_is_safe_to_remove() {
+        let merged = |evidence| MergeState::Merged {
+            evidence,
+            into: "origin/main".to_owned(),
+        };
+        assert_eq!(
+            merged_summary(Some(&merged(MergeEvidence::Ancestor))).as_deref(),
+            Some("Merged into origin/main · safe to remove")
+        );
+        assert_eq!(
+            merged_summary(Some(&merged(MergeEvidence::UpstreamGone))).as_deref(),
+            Some("Its upstream branch is gone from the remote")
+        );
+        assert_eq!(merged_summary(Some(&MergeState::Unmerged)), None);
+    }
+
+    #[test]
     fn counts_are_grouped_from_five_digits() {
-        assert_eq!(line_count_text(9_999), "9999");
-        assert_eq!(line_count_text(16_621), "16,621");
-        assert_eq!(line_count_text(1_234_567), "1,234,567");
+        assert_eq!(line_count_text(9_999, ","), "9999");
+        assert_eq!(line_count_text(16_621, ","), "16,621");
+        assert_eq!(line_count_text(1_234_567, ","), "1,234,567");
+    }
+
+    #[test]
+    fn counts_are_grouped_with_the_locales_separator() {
+        assert_eq!(line_count_text(16_621, "."), "16.621");
+        assert_eq!(
+            line_count_text(1_234_567, "\u{202F}"),
+            "1\u{202F}234\u{202F}567"
+        );
     }
 
     #[test]

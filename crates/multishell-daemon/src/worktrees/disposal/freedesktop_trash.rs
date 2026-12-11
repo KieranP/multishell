@@ -2,6 +2,7 @@
 //! managers on Linux restore from. A path on another volume is refused.
 
 use std::io::{self, Write};
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 
 pub(super) fn move_to_home_trash(path: &Path) -> io::Result<()> {
@@ -22,19 +23,20 @@ fn move_into_trash(path: &Path, trash: &Path, deleted_at: &str) -> io::Result<()
     let base = path
         .file_name()
         .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?
-        .to_string_lossy()
-        .into_owned();
+        .to_owned();
     let mut attempt = 1;
     let (name, info_path, mut record) = loop {
-        let name = match attempt {
-            1 => base.clone(),
-            _ => format!("{base}.{attempt}"),
-        };
+        let mut name = base.clone();
+        if attempt > 1 {
+            name.push(format!(".{attempt}"));
+        }
         attempt += 1;
         if files.join(&name).symlink_metadata().is_ok() {
             continue;
         }
-        let info_path = info.join(format!("{name}.trashinfo"));
+        let mut info_name = name.clone();
+        info_name.push(".trashinfo");
+        let info_path = info.join(info_name);
         match std::fs::File::create_new(&info_path) {
             Ok(record) => break (name, info_path, record),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -44,7 +46,7 @@ fn move_into_trash(path: &Path, trash: &Path, deleted_at: &str) -> io::Result<()
     let written = write!(
         record,
         "[Trash Info]\nPath={}\nDeletionDate={deleted_at}\n",
-        percent_encoded(&path.to_string_lossy())
+        percent_encoded(path.as_os_str().as_bytes())
     );
     let moved = written.and_then(|()| std::fs::rename(path, files.join(&name)));
     if moved.is_err() {
@@ -54,9 +56,9 @@ fn move_into_trash(path: &Path, trash: &Path, deleted_at: &str) -> io::Result<()
 }
 
 /// As a URL path: every byte but the unreserved ones and `/` escaped.
-fn percent_encoded(path: &str) -> String {
-    path.bytes()
-        .map(|byte| match byte {
+fn percent_encoded(path: &[u8]) -> String {
+    path.iter()
+        .map(|&byte| match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
                 char::from(byte).to_string()
             }
@@ -121,6 +123,24 @@ mod tests {
         assert!(trash.join("files/feat/orphan").is_dir());
         assert!(trash.join("files/feat.2").is_dir());
         assert!(!trash.join("info/feat.trashinfo").exists());
+    }
+
+    #[test]
+    fn a_directory_whose_name_is_not_utf8_keeps_its_name_in_the_trash() {
+        use std::ffi::OsStr;
+        let scratch = scratch_dir("trash");
+        let name = OsStr::from_bytes(b"feat-\xff");
+        let folder = scratch.path().join(name);
+        std::fs::create_dir(&folder).unwrap();
+        let trash = scratch.path().join("Trash");
+
+        move_into_trash(&folder, &trash, "2026-12-11T09:30:00").unwrap();
+
+        assert!(trash.join("files").join(name).is_dir());
+        let mut info_name = name.to_owned();
+        info_name.push(".trashinfo");
+        let info = std::fs::read_to_string(trash.join("info").join(info_name)).unwrap();
+        assert!(info.contains("/feat-%FF\n"), "{info}");
     }
 
     #[test]

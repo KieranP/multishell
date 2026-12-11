@@ -74,13 +74,15 @@ pub(crate) fn parse_probe(output: &[u8]) -> Option<Probe> {
 
 /// Reads the build from standard input into a private folder, renamed in only
 /// once all `length` bytes came, as `cat` ends quietly on a cut connection.
+/// Each copy has its own partial file, `$$` the shell's pid, so two aliases
+/// of one host installing at once never write into one file.
 pub(crate) fn install_command(id: &str, length: u64) -> String {
     let folder = format!("{INSTALL_FOLDER}/{id}");
-    let partial = format!("{folder}/{BUILD_FILE_NAME}.partial");
+    let partial = format!("{folder}/{BUILD_FILE_NAME}.partial.$$");
     format!(
-        "sh -c 'umask 077 && mkdir -p {folder} && cat > {partial} \
-         && test $(wc -c < {partial}) -eq {length} && chmod 700 {partial} \
-         && mv -f {partial} {folder}/{BUILD_FILE_NAME}'"
+        "sh -c 'umask 077 && mkdir -p {folder} && trap \"rm -f {partial}\" EXIT \
+         && cat > {partial} && test $(wc -c < {partial}) -eq {length} \
+         && chmod 700 {partial} && mv -f {partial} {folder}/{BUILD_FILE_NAME}'"
     )
 }
 
@@ -90,6 +92,8 @@ pub(crate) fn relay_command(id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     #[test]
@@ -136,7 +140,8 @@ mod tests {
             install.starts_with("sh -c 'umask 077 && mkdir -p .multishell-server/0123456789abcdef")
         );
         assert!(
-            install.ends_with("multishell.partial .multishell-server/0123456789abcdef/multishell'")
+            install
+                .ends_with("multishell.partial.$$ .multishell-server/0123456789abcdef/multishell'")
         );
     }
 
@@ -154,6 +159,59 @@ mod tests {
         install.stdin.take().unwrap().write_all(bytes).unwrap();
         let status = install.wait().unwrap();
         (home, status)
+    }
+
+    fn start_install(home: &Path, length: u64) -> std::process::Child {
+        std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(install_command("0123456789abcdef", length))
+            .current_dir(home)
+            .env("HISTFILE", "")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
+    fn partial_copies(home: &Path) -> usize {
+        let folder = home.join(INSTALL_FOLDER).join("0123456789abcdef");
+        std::fs::read_dir(folder).map_or(0, |entries| {
+            entries
+                .flatten()
+                .filter(|entry| entry.file_name().to_string_lossy().contains("partial"))
+                .count()
+        })
+    }
+
+    #[test]
+    fn two_copies_of_one_build_at_once_both_land_whole() {
+        use std::io::Write;
+        let home = tempfile::tempdir().unwrap();
+        let bytes = b"fifteen bytes..";
+        let mut slow = start_install(home.path(), 15);
+        let mut slow_input = slow.stdin.take().unwrap();
+        slow_input.write_all(&bytes[..5]).unwrap();
+        slow_input.flush().unwrap();
+        let started = std::time::Instant::now();
+        while partial_copies(home.path()) == 0 {
+            assert!(started.elapsed() < std::time::Duration::from_secs(10));
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+
+        let mut fast = start_install(home.path(), 15);
+        fast.stdin.take().unwrap().write_all(bytes).unwrap();
+        let fast_status = fast.wait().unwrap();
+        slow_input.write_all(&bytes[5..]).unwrap();
+        drop(slow_input);
+        let slow_status = slow.wait().unwrap();
+
+        let installed = home
+            .path()
+            .join(INSTALL_FOLDER)
+            .join("0123456789abcdef")
+            .join(BUILD_FILE_NAME);
+        assert!(fast_status.success() && slow_status.success());
+        assert_eq!(std::fs::read(installed).unwrap(), bytes);
+        assert_eq!(partial_copies(home.path()), 0);
     }
 
     #[test]

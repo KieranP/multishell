@@ -31,12 +31,10 @@ impl CopyOnSelect {
         }
     }
 
-    #[expect(dead_code, reason = "copy on select is a later slice")]
     pub(crate) fn copies_to_clipboard(self) -> bool {
         matches!(self, Self::Clipboard | Self::Both)
     }
 
-    #[expect(dead_code, reason = "copy on select is a later slice")]
     pub(crate) fn copies_to_primary(self) -> bool {
         matches!(self, Self::Primary | Self::Both)
     }

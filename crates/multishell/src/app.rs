@@ -15,6 +15,7 @@ use crate::hosts::Hosts;
 use crate::icons::Icons;
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
 use crate::notifications;
+use crate::platform;
 use crate::screenshot;
 use crate::tabs;
 use crate::terminal;
@@ -59,6 +60,7 @@ pub fn run() {
         // No window of an unattended run comes to the front, and its git
         // state must still be read.
         git_state::start(is_unattended, cx);
+        platform::follow_reduce_motion(cx);
         worktrees::refresh_every_project(cx);
         bind_keys(cx);
         cx.set_menus([
@@ -180,6 +182,9 @@ fn open_workspace_window(cx: &mut App, screenshot_path: Option<PathBuf>, is_unat
         cx.new(|cx| {
             cx.observe_window_activation(window, |_, window, cx| {
                 git_state::set_frontmost(window.is_window_active(), cx);
+                if window.is_window_active() {
+                    platform::follow_reduce_motion(cx);
+                }
             })
             .detach();
             Workspace::new(window, cx)

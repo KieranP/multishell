@@ -1,6 +1,8 @@
 //! The daemon's side of one connection, over any byte stream: the in-process
 //! duplex locally, ssh's pipes remotely.
 
+mod stall_limit;
+
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -16,6 +18,7 @@ use crate::protocol::{
 };
 use crate::sessions::SessionCommand;
 use crate::worktree_requests;
+pub(crate) use stall_limit::StallLimited;
 
 /// Frames queued for one connection before a session waits for it to drain.
 const OUTGOING_FRAMES: usize = 256;
@@ -64,7 +67,7 @@ where
     hello.check()?;
 
     let (outgoing, mut queued) = mpsc::channel::<Frame>(OUTGOING_FRAMES);
-    let writing = tokio::spawn(async move {
+    let mut writing = tokio::spawn(async move {
         while let Some(frame) = queued.recv().await {
             match write_frame(&mut writer, &frame).await {
                 Err(FrameError::Unencodable(error)) => {
@@ -78,7 +81,14 @@ where
         }
         Ok::<(), FrameError>(())
     });
-    let read = answer_frames(&mut reader, &daemon, connection, &outgoing).await;
+    // A writer that gave up ends the connection, as a peer taking nothing is gone.
+    let read = tokio::select! {
+        read = answer_frames(&mut reader, &daemon, connection, &outgoing) => read,
+        written = &mut writing => match written {
+            Ok(Err(error)) => Err(error.into()),
+            _ => Ok(()),
+        },
+    };
     daemon.sessions.detach_everywhere(connection);
     daemon.window_requests.forget(connection);
     drop(outgoing);
@@ -167,8 +177,18 @@ async fn answer(
         RequestBody::ClearState { session } => sessions
             .send(session, SessionCommand::ClearState)
             .map(|()| ReplyBody::Done),
+        RequestBody::ClearScreen { session } => sessions
+            .send(session, SessionCommand::ClearScreen)
+            .map(|()| ReplyBody::Done),
+        RequestBody::ResetScreen { session } => sessions
+            .send(session, SessionCommand::ResetScreen)
+            .map(|()| ReplyBody::Done),
         RequestBody::SetSeenWorktree { worktree } => {
             sessions.set_seen_worktree(connection, worktree);
+            Ok(ReplyBody::Done)
+        }
+        RequestBody::ClearWorktreeState { worktree } => {
+            sessions.clear_worktree_state(worktree);
             Ok(ReplyBody::Done)
         }
         RequestBody::Report(report) => {
@@ -257,6 +277,8 @@ async fn answer(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[tokio::test]
@@ -319,6 +341,60 @@ mod tests {
             serving.await.unwrap(),
             Err(ConnectionError::Handshake(HandshakeError::NoHello))
         ));
+    }
+
+    async fn served(daemon: &Daemon, stall_limit: Duration) -> Client {
+        let (app_end, daemon_end) = tokio::io::duplex(IN_PROCESS_BUFFER);
+        tokio::spawn(serve(
+            StallLimited::new(daemon_end, stall_limit),
+            daemon.clone(),
+        ));
+        Client::connect(app_end).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_stops_reading_lets_go_of_its_session_for_another() {
+        let daemon = Daemon::start(&DaemonSetup::default()).unwrap();
+        let stalled = served(&daemon, Duration::from_millis(300)).await;
+        let home = tempfile::tempdir().unwrap();
+        let launch = crate::protocol::SessionLaunch {
+            pane: uuid::Uuid::new_v4(),
+            command: Some(crate::protocol::LaunchCommand {
+                program: "/bin/sh".into(),
+                arguments: vec!["-c".to_owned(), r#"yes "$(printf '\033[H')""#.to_owned()],
+            }),
+            tab_command: None,
+            shell: None,
+            directory: home.path().to_owned(),
+            size: crate::protocol::TerminalSize {
+                columns: 80,
+                rows: 24,
+                cell_width: 8,
+                cell_height: 16,
+            },
+            environment: vec![("HISTFILE".to_owned(), String::new())],
+            agent: None,
+        };
+        let session = stalled.open_session(launch).await.unwrap();
+        let never_read = stalled.attach(session).await.unwrap();
+        while never_read.updates.capacity() > 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        // Cursor moves parse fast, so the flood fills the duplex and the queue behind.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+
+        let other = served(&daemon, Duration::from_secs(60)).await;
+        let attached = tokio::time::timeout(Duration::from_secs(10), async {
+            let mut attachment = other.attach(session).await.unwrap();
+            while !matches!(
+                attachment.updates.recv().await,
+                Some(crate::client::SessionUpdate::Output(_))
+            ) {}
+        })
+        .await;
+
+        assert!(attached.is_ok(), "the stalled connection held the session");
+        other.close_session(session).await.unwrap();
     }
 
     #[tokio::test]

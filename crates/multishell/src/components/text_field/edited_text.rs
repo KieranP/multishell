@@ -82,6 +82,48 @@ impl EditedText {
         self.select_to(self.next_boundary(self.caret()));
     }
 
+    /// Option+Left on macOS, Ctrl+Left elsewhere: to the start of this or
+    /// the previous word, past any spaces and marks.
+    pub(crate) fn move_word_left(&mut self) {
+        let to = if self.selection.is_empty() {
+            self.previous_word_start(self.caret())
+        } else {
+            self.previous_word_start(self.selection.start)
+        };
+        self.place_caret(to);
+    }
+
+    pub(crate) fn move_word_right(&mut self) {
+        let to = if self.selection.is_empty() {
+            self.next_word_end(self.caret())
+        } else {
+            self.next_word_end(self.selection.end)
+        };
+        self.place_caret(to);
+    }
+
+    pub(crate) fn select_word_left(&mut self) {
+        self.select_to(self.previous_word_start(self.caret()));
+    }
+
+    pub(crate) fn select_word_right(&mut self) {
+        self.select_to(self.next_word_end(self.caret()));
+    }
+
+    pub(crate) fn delete_word_backward(&mut self) {
+        if self.selection.is_empty() {
+            self.select_to(self.previous_word_start(self.caret()));
+        }
+        self.replace(None, "");
+    }
+
+    pub(crate) fn delete_word_forward(&mut self) {
+        if self.selection.is_empty() {
+            self.select_to(self.next_word_end(self.caret()));
+        }
+        self.replace(None, "");
+    }
+
     pub(crate) fn move_to_start(&mut self) {
         self.place_caret(0);
     }
@@ -224,12 +266,32 @@ impl EditedText {
             .unwrap_or(0)
     }
 
+    fn previous_word_start(&self, offset: usize) -> usize {
+        self.text
+            .split_word_bound_indices()
+            .rfind(|(start, word)| *start < offset && is_word(word))
+            .map_or(0, |(start, _)| start)
+    }
+
+    fn next_word_end(&self, offset: usize) -> usize {
+        self.text
+            .split_word_bound_indices()
+            .map(|(start, word)| (start + word.len(), word))
+            .find(|(end, word)| *end > offset && is_word(word))
+            .map_or(self.text.len(), |(end, _)| end)
+    }
+
     fn next_boundary(&self, offset: usize) -> usize {
         self.text
             .grapheme_indices(true)
             .find_map(|(index, _)| (index > offset).then_some(index))
             .unwrap_or(self.text.len())
     }
+}
+
+/// A segment a word move stops at, rather than a run of spaces or marks.
+fn is_word(segment: &str) -> bool {
+    segment.chars().any(char::is_alphanumeric)
 }
 
 fn one_line(text: &str) -> String {
@@ -328,6 +390,38 @@ mod tests {
         assert_eq!(edited.offset_to_utf16(5), 3);
         assert_eq!(edited.offset_from_utf16(3), 5);
         assert_eq!(edited.range_from_utf16(&(1..3)), 1..5);
+    }
+
+    #[test]
+    fn a_word_move_skips_the_spaces_and_marks_before_the_next_word() {
+        let mut edited = at_end("fix the  login-v2 bug");
+        edited.move_word_left();
+        assert_eq!(edited.caret(), "fix the  login-v2 ".len());
+        edited.move_word_left();
+        assert_eq!(edited.caret(), "fix the  login-".len());
+        edited.move_word_left();
+        assert_eq!(edited.caret(), "fix the  ".len());
+        edited.move_to_start();
+        edited.move_word_right();
+        assert_eq!(edited.caret(), "fix".len());
+        edited.move_word_right();
+        assert_eq!(edited.caret(), "fix the".len());
+        edited.place_caret(1);
+        edited.move_word_left();
+        assert_eq!(edited.caret(), 0);
+    }
+
+    #[test]
+    fn a_word_selection_grows_from_the_caret_and_option_backspace_deletes_the_word() {
+        let mut edited = at_end("feat tabs");
+        edited.select_word_left();
+        assert_eq!(edited.selected_text(), "tabs");
+        edited.move_to_end();
+        edited.delete_word_backward();
+        assert_eq!(edited.text(), "feat ");
+        edited.move_to_start();
+        edited.delete_word_forward();
+        assert_eq!(edited.text(), " ");
     }
 
     #[test]

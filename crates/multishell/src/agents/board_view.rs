@@ -20,9 +20,12 @@ use super::mark::pane_mark;
 use super::pane_position::position_badge;
 use super::worker_chip::worker_chip;
 use crate::appearance::Appearance;
-use crate::components::context_menu::{ContextMenuColors, ContextMenuItem, context_menu};
+use crate::components::context_menu::{
+    ContextMenuColors, ContextMenuItem, MenuPlacement, context_menu, dismissing,
+};
 use crate::components::knob_toggle::{KnobToggleColors, knob_toggle};
 use crate::components::state_dot::{StateDotKind, state_dot};
+use crate::components::tooltip::WithTooltip;
 use crate::git_state::{GitBadge, GitBadgeForm};
 use crate::icons::Icon;
 use crate::metrics::{
@@ -71,6 +74,7 @@ pub(crate) struct AgentBoardView {
 }
 
 /// A card's context menu, open where it was asked for.
+#[derive(Clone, Copy, PartialEq)]
 struct CardMenu {
     pane: SessionId,
     position: Point<Pixels>,
@@ -128,6 +132,7 @@ impl AgentBoardView {
                 knob: color(InterfaceColorKey::Knob),
             },
         )
+        .with_tooltip(t!("board-show-all-terminals-info"))
         .on_click(cx.listener(|board, _, _, cx| {
             let shows = !board.shows_all_terminals;
             change(cx, |store| store.set_shows_all_terminals(shows));
@@ -392,7 +397,6 @@ impl AgentBoardView {
     ) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
         let pane = menu.pane;
-        let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
         let go = ContextMenuItem::new(
             t!("card-go-to-terminal"),
             cx.listener(move |board, _, _, cx| {
@@ -401,21 +405,13 @@ impl AgentBoardView {
                 cx.notify();
             }),
         );
-        let dismiss = cx.listener(|board, _: &(), _, cx| {
-            board.menu = None;
-            cx.notify();
-        });
+        let dismiss = dismissing(*menu, |board: &mut AgentBoardView| &mut board.menu, cx);
         Some(context_menu(
-            menu.position,
+            MenuPlacement::At(menu.position),
             vec![go],
-            ContextMenuColors {
-                background: color(InterfaceColorKey::Background),
-                border: color(InterfaceColorKey::Border),
-                text: color(InterfaceColorKey::Text),
-                highlight: color(InterfaceColorKey::SelectionBackground),
-            },
+            ContextMenuColors::of(theme),
             metrics.body_size(),
-            move |window, cx| dismiss(&(), window, cx),
+            dismiss,
         ))
     }
 }

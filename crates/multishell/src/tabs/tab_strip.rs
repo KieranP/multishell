@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, DragMoveEvent, ElementId, FontWeight, Hsla, IntoElement,
-    ScrollHandle, SharedString, div, point, prelude::*, px, svg,
+    MouseButton, MouseDownEvent, Role, ScrollHandle, SharedString, div, point, prelude::*, px, svg,
 };
 
 use multishell_core::model::tabs::{GroupId, TabId, TerminalTab};
@@ -15,18 +15,23 @@ use multishell_daemon::SessionState;
 use super::strip_layout::{Overflow, StripEnd, TabStripLayout};
 use super::tab_area::{GroupView, TabArea, TabDrop};
 use super::tab_drag::{DraggedTab, Insertion, TabLook};
+use super::tab_menus::OpenTabMenu;
 use super::tab_state::{clear_target_reach, dot_color_key, dot_kind};
+use crate::agent_launch::agent_display_name;
 use crate::agents::{agent_at_prompt, pane_mark};
 use crate::appearance::Appearance;
 use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
 use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::components::state_dot::state_dot;
+use crate::components::tooltip::WithTooltip;
 use crate::icons::{Icon, SPLIT_ASPECT_RATIO};
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, MENU_CHEVRON_GAP, Metrics, TAB_ITEM_GAP,
     TAB_SIDE_INSET,
 };
+use crate::spoken::{SpokenTab, state_name, terminal_tab};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
+use crate::words::t;
 use crate::workspace_state::saved_workspace;
 
 const NEW_TAB_BUTTON_GROUP: &str = "new-tab-button";
@@ -49,6 +54,36 @@ fn is_washed(is_shown: bool, is_hovered: bool) -> bool {
 /// group's shown tab.
 fn is_text_lit(is_shown: bool, is_in_focused_group: bool) -> bool {
     is_shown && is_in_focused_group
+}
+
+/// The keys a split button names, as `shortcuts` binds them on this system.
+fn split_keys(axis: SplitAxis, is_mac: bool) -> &'static str {
+    match (axis, is_mac) {
+        (SplitAxis::Horizontal, true) => "⌘D",
+        (SplitAxis::Vertical, true) => "⇧⌘D",
+        (SplitAxis::Horizontal, false) => "Ctrl+Shift+D",
+        (SplitAxis::Vertical, false) => "Ctrl+Alt+D",
+    }
+}
+
+/// The keys act on the focused group, so only its buttons name them.
+fn split_help(axis: SplitAxis, is_focused_group: bool, is_mac: bool) -> String {
+    let keys = format!(" ({})", split_keys(axis, is_mac));
+    match (axis, is_focused_group) {
+        (SplitAxis::Horizontal, true) => t!("tab-split-right-here", keys = keys),
+        (SplitAxis::Vertical, true) => t!("tab-split-down-here", keys = keys),
+        (SplitAxis::Horizontal, false) => t!("tab-split-right-in-group"),
+        (SplitAxis::Vertical, false) => t!("tab-split-down-in-group"),
+    }
+}
+
+/// Every New Tab item opens in its group; the focused one need not say so.
+fn new_tab_help(is_focused_group: bool) -> String {
+    if is_focused_group {
+        t!("tab-new")
+    } else {
+        t!("tab-new-in-group")
+    }
 }
 
 fn element_id(part: &'static str, tab: TabId) -> ElementId {
@@ -196,10 +231,13 @@ impl TabArea {
                     strip.child(row.flex_none())
                 }
             })
-            .child(strip_buttons(
-                group_id,
-                shown,
-                fit.shows_splits,
+            .child(self.strip_buttons(
+                StripButtons {
+                    group: group_id,
+                    shown,
+                    shows_splits: fit.shows_splits,
+                    is_focused_group: group.is_focused,
+                },
                 theme,
                 metrics,
                 cx,
@@ -323,6 +361,7 @@ impl TabArea {
             .as_ref()
             .filter(|rename| rename.tab == id)
             .map(|rename| rename.field.clone());
+        let tab_title = self.tab_title(tab, cx);
 
         let title: AnyElement = match renaming.clone() {
             Some(field) => div().flex_1().min_w_0().child(field).into_any_element(),
@@ -331,7 +370,7 @@ impl TabArea {
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis_middle()
-                .child(SharedString::from(self.tab_title(tab, cx)))
+                .child(SharedString::from(tab_title.clone()))
                 .into_any_element(),
         };
         let insertion_color =
@@ -339,9 +378,22 @@ impl TabArea {
         let for_rename = tab.clone();
         let for_state = tab.clone();
         let strip = strip.to_vec();
+        let state = self.tab_state(tab, cx);
+        let agent = self.tab_agent(tab, cx);
+        let agent_name = agent.as_deref().map(agent_display_name);
+        let spoken = terminal_tab(SpokenTab {
+            title: &tab_title,
+            is_shown,
+            is_split: tab.session_ids().len() > 1,
+            state,
+            agent_name: agent_name.as_deref(),
+        });
 
         div()
             .id(element_id("tab", id))
+            .role(Role::Tab)
+            .aria_label(spoken)
+            .aria_selected(is_shown)
             .relative()
             .flex_none()
             .w(px(fit.layout.tab_width))
@@ -394,8 +446,8 @@ impl TabArea {
                     .text_color(text_color)
                     .child(state_glyph(
                         for_state,
-                        self.tab_state(tab, cx),
-                        self.tab_agent(tab, cx),
+                        state,
+                        agent,
                         GlyphGround {
                             ring: color(InterfaceColorKey::Background),
                             wash: is_washed(is_shown, is_hovered).then(|| {
@@ -439,6 +491,18 @@ impl TabArea {
                     area.close_tab(id, cx);
                 }
             }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |area, event: &MouseDownEvent, _, cx| {
+                    area.open_menu(
+                        OpenTabMenu::Tab {
+                            tab: id,
+                            at: event.position,
+                        },
+                        cx,
+                    );
+                }),
+            )
             // While renaming, a click or drag in the field places the caret or
             // selects; showing the tab would take the keyboard and commit.
             .when(renaming.is_none(), |tab| {
@@ -494,6 +558,15 @@ impl TabArea {
             .items_center()
             .justify_center()
             .child(glyph(icon, metrics.body_size(), 1.0, resting))
+            .role(Role::Button)
+            .aria_label(match end {
+                StripEnd::Leading => t!("tab-more-left"),
+                StripEnd::Trailing => t!("tab-more-right"),
+            })
+            .with_tooltip(match end {
+                StripEnd::Leading => t!("tab-scroll-left"),
+                StripEnd::Trailing => t!("tab-scroll-right"),
+            })
             .on_click({
                 let scroll = scroll.clone();
                 cx.listener(move |_, _, _, cx| step(end, &scroll, fit, cx))
@@ -585,98 +658,144 @@ fn close_button(
                 .text_color(resting)
                 .group_hover(CLOSE_BUTTON_GROUP, |glyph| glyph.text_color(lit)),
         )
+        .role(Role::Button)
+        .aria_label(t!("tab-close"))
+        .with_tooltip(t!("tab-close"))
         .on_click(cx.listener(move |area, _, _, cx| {
             cx.stop_propagation();
             area.close_tab(id, cx);
         }))
 }
 
-/// New Tab and the two splits, outside the scroller so a full strip cannot
-/// push them out of reach. The splits split the group's shown tab.
-fn strip_buttons(
+/// The group a strip's buttons act on, and what they show.
+#[derive(Clone, Copy)]
+struct StripButtons {
     group: GroupId,
     shown: Option<TabId>,
     shows_splits: bool,
-    theme: &Theme,
-    metrics: Metrics,
-    cx: &mut Context<TabArea>,
-) -> impl IntoElement + use<> {
-    let color = |key| theme.interface_color(key, InterfaceSection::TabBar);
-    let resting = color(InterfaceColorKey::TextSecondary);
-    let lit = color(InterfaceColorKey::Text);
-    let inset = px(metrics.strip_button_hover_inset());
-    let new_tab = div()
-        .id(ElementId::NamedChild(
-            Arc::new(ElementId::Uuid(group.uuid())),
-            "new-tab".into(),
-        ))
-        .group(NEW_TAB_BUTTON_GROUP)
-        .relative()
-        .flex_none()
-        .w(px(metrics.new_tab_button_width()))
-        .h_full()
-        .child(
-            div()
-                .absolute()
-                .top(inset)
-                .bottom(inset)
-                .left(inset)
-                .right(inset)
-                .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
-                .group_hover(NEW_TAB_BUTTON_GROUP, |square| {
-                    square.bg(color(InterfaceColorKey::Fill))
-                }),
-        )
-        .child(
-            div()
-                .relative()
-                .size_full()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(MENU_CHEVRON_GAP))
-                .pl(px(metrics.strip_glyph_inset()))
-                .child(hover_glyph(Icon::Plus, metrics.glyph(), resting, lit))
-                .child(hover_glyph(
-                    Icon::MenuChevron,
-                    metrics.menu_chevron_size(),
-                    resting,
-                    lit,
-                )),
-        )
-        .on_click(cx.listener(move |area, _, _, cx| area.open_tab(Some(group), cx)));
-    let split = |icon, axis: SplitAxis, name: &'static str| {
-        div()
+    is_focused_group: bool,
+}
+
+impl TabArea {
+    /// New Tab and the two splits, outside the scroller so a full strip cannot
+    /// push them out of reach. The splits split the group's shown tab.
+    fn strip_buttons(
+        &self,
+        buttons: StripButtons,
+        theme: &Theme,
+        metrics: Metrics,
+        cx: &mut Context<TabArea>,
+    ) -> impl IntoElement + use<> {
+        let StripButtons {
+            group,
+            shown,
+            shows_splits,
+            is_focused_group,
+        } = buttons;
+        let color = |key| theme.interface_color(key, InterfaceSection::TabBar);
+        let resting = color(InterfaceColorKey::TextSecondary);
+        let lit = color(InterfaceColorKey::Text);
+        let inset = px(metrics.strip_button_hover_inset());
+        let is_menu_open = self.menu == Some(OpenTabMenu::NewTab(group));
+        let is_mac = cfg!(target_os = "macos");
+        let new_tab = div()
             .id(ElementId::NamedChild(
                 Arc::new(ElementId::Uuid(group.uuid())),
-                name.into(),
+                "new-tab".into(),
             ))
+            .group(NEW_TAB_BUTTON_GROUP)
+            .relative()
             .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .w(px(metrics.split_button_width()))
+            .w(px(metrics.new_tab_button_width()))
             .h_full()
-            .child(glyph(icon, metrics.glyph(), SPLIT_ASPECT_RATIO, resting))
-            .when_some(shown, |button, tab| {
-                button.on_click(cx.listener(move |area, _, _, cx| area.split_tab(tab, axis, cx)))
+            .child(
+                div()
+                    .absolute()
+                    .top(inset)
+                    .bottom(inset)
+                    .left(inset)
+                    .right(inset)
+                    .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
+                    .when(is_menu_open, |square| {
+                        square.bg(color(InterfaceColorKey::Fill))
+                    })
+                    .group_hover(NEW_TAB_BUTTON_GROUP, |square| {
+                        square.bg(color(InterfaceColorKey::Fill))
+                    }),
+            )
+            .child(
+                div()
+                    .relative()
+                    .size_full()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(MENU_CHEVRON_GAP))
+                    .pl(px(metrics.strip_glyph_inset()))
+                    .child(hover_glyph(Icon::Plus, metrics.glyph(), resting, lit))
+                    .child(hover_glyph(
+                        Icon::MenuChevron,
+                        metrics.menu_chevron_size(),
+                        resting,
+                        lit,
+                    )),
+            )
+            .children(self.new_tab_menu(group, cx))
+            .role(Role::Button)
+            .aria_label(t!("tab-new"))
+            .aria_expanded(is_menu_open)
+            .when(!is_menu_open, |button| {
+                button.with_tooltip(new_tab_help(is_focused_group))
             })
-    };
-    div()
-        .flex()
-        .flex_row()
-        .flex_none()
-        .h_full()
-        .child(new_tab)
-        .when(shows_splits, |buttons| {
-            buttons
-                .child(split(
-                    Icon::SplitRight,
-                    SplitAxis::Horizontal,
-                    "split-right",
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |area, _, _, cx| {
+                    area.toggle_menu(OpenTabMenu::NewTab(group), cx);
+                }),
+            );
+        let split = |icon, axis: SplitAxis, name: &'static str, label: String| {
+            div()
+                .id(ElementId::NamedChild(
+                    Arc::new(ElementId::Uuid(group.uuid())),
+                    name.into(),
                 ))
-                .child(split(Icon::SplitDown, SplitAxis::Vertical, "split-down"))
-        })
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .w(px(metrics.split_button_width()))
+                .h_full()
+                .child(glyph(icon, metrics.glyph(), SPLIT_ASPECT_RATIO, resting))
+                .role(Role::Button)
+                .aria_label(label)
+                .with_tooltip(split_help(axis, is_focused_group, is_mac))
+                .when_some(shown, |button, tab| {
+                    button
+                        .on_click(cx.listener(move |area, _, _, cx| area.split_tab(tab, axis, cx)))
+                })
+        };
+        div()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .h_full()
+            .child(new_tab)
+            .when(shows_splits, |buttons| {
+                buttons
+                    .child(split(
+                        Icon::SplitRight,
+                        SplitAxis::Horizontal,
+                        "split-right",
+                        t!("tab-split-right"),
+                    ))
+                    .child(split(
+                        Icon::SplitDown,
+                        SplitAxis::Vertical,
+                        "split-down",
+                        t!("tab-split-down"),
+                    ))
+            })
+    }
 }
 
 /// What a tab's glyph sits on, which its badge is ringed in.
@@ -728,6 +847,9 @@ fn state_glyph(
         .mb(px(-reach.bottom))
         .mr(px(-reach.right))
         .child(badged)
+        .role(Role::Button)
+        .aria_label(t!("tab-state-clear-status", state = state_name(state)))
+        .with_tooltip(t!("tab-state-click-to-clear", state = state_name(state)))
         .on_click(cx.listener(move |area, _, _, cx| {
             cx.stop_propagation();
             area.clear_state(&tab, cx);
@@ -772,6 +894,28 @@ mod tests {
         assert!(is_text_lit(true, true));
         assert!(!is_text_lit(true, false));
         assert!(!is_text_lit(false, true));
+    }
+
+    #[test]
+    fn only_the_focused_groups_split_buttons_name_their_keys() {
+        assert_eq!(
+            split_help(SplitAxis::Horizontal, true, true),
+            "Split Right (⌘D)"
+        );
+        assert_eq!(
+            split_help(SplitAxis::Vertical, true, false),
+            "Split Down (Ctrl+Alt+D)"
+        );
+        assert_eq!(
+            split_help(SplitAxis::Vertical, false, true),
+            "Split Down in This Group"
+        );
+    }
+
+    #[test]
+    fn only_another_groups_new_tab_button_says_which_group_it_opens_in() {
+        assert_eq!(new_tab_help(true), "New Tab");
+        assert_eq!(new_tab_help(false), "New Tab in This Group");
     }
 
     #[test]

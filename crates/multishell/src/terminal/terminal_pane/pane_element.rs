@@ -1,21 +1,26 @@
-//! Lays the grid out in the pane's bounds, resizing the session to fit, and
-//! paints the frame: backgrounds, then text, then the cursor.
+//! Lays the grid out, resizing the session to fit, and paints backgrounds,
+//! text, the cursor, then what an input method is composing.
+
+use std::time::Instant;
 
 use gpui::{
-    App, BorderStyle, Bounds, Entity, Font, FontStyle, FontWeight, Hsla, Pixels, Point, Rgba,
-    TextRun, Window, canvas, fill, outline, point, prelude::*, px, size,
+    App, BorderStyle, Bounds, DispatchPhase, ElementInputHandler, Entity, Font, FontStyle,
+    FontWeight, Hsla, MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba, TextAlign, TextRun,
+    Window, canvas, fill, outline, point, prelude::*, px, size,
 };
 use libghostty_vt::color::Rgb;
 use libghostty_vt::style::Underline;
 
 use super::{PaneLayout, TerminalPane};
 use crate::app::log_error;
+use crate::terminal::cursor_blink::shows_cursor;
 use crate::terminal::frame::{Frame, FrameCell};
-use crate::terminal::grid_geometry::{CellMetrics, FaceMetrics, GridInsets, grid_size};
+use crate::terminal::grid_geometry::{
+    CellMetrics, FaceMetrics, GridInsets, grid_size, surface_size,
+};
 use crate::terminal::row_layout::{
     CursorRect, TextSpan, background_spans, cursor_rect, text_spans,
 };
-use crate::terminal::terminal_font::TERMINAL_FONT_SIZE;
 
 /// Ghostty's bar and underline cursors and its text lines are the font's
 /// underline thickness, one point for the fonts this app draws with.
@@ -40,18 +45,54 @@ struct PaintState {
     advance: f32,
     faint_opacity: f32,
     is_focused: bool,
+    font_size: Pixels,
+    preedit: Option<Preedit>,
+}
+
+/// Text an input method is composing, drawn from the cursor's cell.
+struct Preedit {
+    text: String,
+    column: u16,
+    row: u16,
+    foreground: Rgb,
+    background: Rgb,
 }
 
 pub(super) fn grid(pane: Entity<TerminalPane>) -> impl IntoElement {
+    let painted = pane.clone();
     canvas(
         move |bounds, window, cx| prepaint(&pane, bounds, window, cx),
-        |_, state, window, _| {
+        move |bounds, state, window, cx| {
+            listen(&painted, bounds, window, cx);
             if let Some(state) = state {
-                paint(&state, window);
+                paint(&state, window, cx);
             }
         },
     )
     .size_full()
+}
+
+/// Typed text comes through the input handler. A drag or release of a
+/// button pressed on the pane is the pane's wherever the pointer has gone.
+fn listen(pane: &Entity<TerminalPane>, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let focus_handle = pane.read(cx).focus_handle.clone();
+    window.handle_input(
+        &focus_handle,
+        ElementInputHandler::new(bounds, pane.clone()),
+        cx,
+    );
+    let dragged = pane.clone();
+    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+        if phase == DispatchPhase::Bubble {
+            dragged.update(cx, |pane, cx| pane.drag(event, cx));
+        }
+    });
+    let released = pane.clone();
+    window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+        if phase == DispatchPhase::Bubble {
+            released.update(cx, |pane, cx| pane.mouse_up(event, cx));
+        }
+    });
 }
 
 fn prepaint(
@@ -61,7 +102,7 @@ fn prepaint(
     cx: &mut App,
 ) -> Option<PaintState> {
     pane.update(cx, |pane, cx| {
-        let font_size = px(TERMINAL_FONT_SIZE);
+        let font_size = px(pane.font_size);
         let scale = window.scale_factor();
         let text_system = window.text_system();
         let font_id = text_system.resolve_font(&pane.font);
@@ -88,31 +129,47 @@ fn prepaint(
             top: pane.settings.padding_y.start,
             bottom: pane.settings.padding_y.end,
         };
+        let width = f32::from(bounds.size.width);
+        let height = f32::from(bounds.size.height);
         let layout = PaneLayout {
             bounds,
             insets,
             cell,
+            surface: surface_size(width, height, insets, cell),
         };
-        let grid = grid_size(
-            f32::from(bounds.size.width),
-            f32::from(bounds.size.height),
-            insets,
-            cell,
-        );
-        pane.fit(layout, grid, cx);
-        let frame = pane.screen.as_mut()?.frame().clone();
+        pane.fit(layout, grid_size(width, height, insets, cell), cx);
+        let is_focused = pane.is_focused(window);
+        let is_lit = pane.blink.is_lit(Instant::now());
+        let mut frame = pane.screen.as_mut()?.frame().clone();
+        let preedit = pane
+            .keyboard
+            .preedit
+            .clone()
+            .zip(frame.cursor)
+            .map(|(text, cursor)| Preedit {
+                text,
+                column: cursor.column,
+                row: cursor.row,
+                foreground: pane.colors.foreground,
+                background: pane.colors.background,
+            });
+        frame.cursor = frame
+            .cursor
+            .filter(|cursor| shows_cursor(is_focused, cursor.blinks, is_lit));
         Some(PaintState {
             frame,
             layout,
             font: pane.font.clone(),
             advance,
             faint_opacity: pane.settings.faint_opacity,
-            is_focused: pane.focus_handle.is_focused(window) && window.is_window_active(),
+            is_focused,
+            font_size,
+            preedit,
         })
     })
 }
 
-fn paint(state: &PaintState, window: &mut Window) {
+fn paint(state: &PaintState, window: &mut Window, cx: &mut App) {
     let cell = state.layout.cell;
     let grid_origin = state.layout.bounds.origin
         + point(px(state.layout.insets.left), px(state.layout.insets.top));
@@ -169,6 +226,47 @@ fn paint(state: &PaintState, window: &mut Window) {
             BorderStyle::Solid,
         ));
     }
+    if let Some(preedit) = &state.preedit {
+        let origin = cell_origin(f32::from(preedit.column), f32::from(preedit.row));
+        paint_preedit(state, preedit, origin, window, cx);
+    }
+}
+
+/// Ghostty draws composing text over the grid in the default foreground,
+/// underlined.
+fn paint_preedit(
+    state: &PaintState,
+    preedit: &Preedit,
+    origin: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let cell = state.layout.cell;
+    let color = hsla(preedit.foreground);
+    let run = TextRun {
+        len: preedit.text.len(),
+        font: state.font.clone(),
+        color,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line =
+        window
+            .text_system()
+            .shape_line(preedit.text.clone().into(), state.font_size, &[run], None);
+    let width = f32::from(line.width);
+    window.paint_quad(fill(
+        Bounds::new(origin, size(px(width), px(cell.height))),
+        hsla(preedit.background),
+    ));
+    let painted = line.paint(origin, px(cell.height), TextAlign::Left, None, window, cx);
+    if let Err(error) = painted {
+        log_error("painting composed text", &error);
+    }
+    let below_baseline = cell.height - cell.baseline;
+    let y = cell.baseline + (below_baseline / 2.0).round();
+    paint_line(origin, 0.0, y, width, color, window);
 }
 
 /// Each glyph goes to its character's cell, as in Ghostty; GPUI's line
@@ -194,7 +292,7 @@ fn paint_span(
         underline: None,
         strikethrough: None,
     };
-    let font_size = px(TERMINAL_FONT_SIZE);
+    let font_size = state.font_size;
     let layout = window
         .text_system()
         .layout_line(&span.text, font_size, &[run], None);

@@ -102,6 +102,11 @@ impl Metrics {
         (self.body_size * 2.15).round()
     }
 
+    /// A renamed worktree's row: its name over its branch.
+    pub(crate) fn custom_name_row_height(self) -> f32 {
+        (self.body_size * 3.2).round()
+    }
+
     /// How far a worktree's row sits in from its project's.
     pub(crate) fn worktree_indent(self) -> f32 {
         (self.body_size * 2.0).round()

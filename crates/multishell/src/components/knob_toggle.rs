@@ -1,6 +1,6 @@
 //! A label beside a small switch whose knob slides to the on side.
 
-use gpui::{Div, ElementId, Hsla, SharedString, Stateful, div, prelude::*, px};
+use gpui::{Div, ElementId, Hsla, Role, SharedString, Stateful, Toggled, div, prelude::*, px};
 
 const TRACK_WIDTH: f32 = 26.0;
 const TRACK_HEIGHT: f32 = 15.0;
@@ -42,8 +42,12 @@ pub(crate) fn knob_toggle(
             colors.track_off
         })
         .child(knob);
+    let label = label.into();
     div()
         .id(id)
+        .role(Role::Switch)
+        .aria_label(label.clone())
+        .aria_toggled(if is_on { Toggled::True } else { Toggled::False })
         .flex()
         .flex_row()
         .items_center()
@@ -52,6 +56,6 @@ pub(crate) fn knob_toggle(
         .text_size(px(label_size))
         .text_color(colors.label)
         .whitespace_nowrap()
-        .child(label.into())
+        .child(label)
         .child(track)
 }

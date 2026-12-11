@@ -420,3 +420,171 @@ async fn a_branch_scan_waits_for_one_of_the_watchs_four_slots() {
     assert!(while_held.is_none());
     assert!(matches!(once_free, Some(Finished::Scan { .. })));
 }
+
+#[tokio::test]
+async fn a_return_to_the_front_forgets_what_git_said_it_ignores() {
+    let (_scratch, top) = repository();
+    let (frames, _received) = mpsc::channel(16);
+    let mut watch = GitWatch::new(frames);
+    watch
+        .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
+        .await;
+    let verdicts = watch.rows[&top].ignore.clone();
+    let ignored = PathBuf::from("node_modules");
+    verdicts.with(|it| {
+        it.record(
+            std::slice::from_ref(&ignored),
+            &HashSet::from([ignored.clone()]),
+        )
+    });
+
+    watch
+        .apply_order(order_of(&top, vec![worktree(&top, "main", true)], true))
+        .await;
+
+    assert_eq!(verdicts.with(|it| it.is_ignored(&ignored)), None);
+}
+
+fn scan_with_branches(costly: &[&str]) -> BranchScan {
+    BranchScan {
+        default_branch: Some(crate::git::DefaultBranch {
+            short_name: "main".to_owned(),
+            name_without_remote: "main".to_owned(),
+            tip: "base-tip".to_owned(),
+            full_name: "refs/heads/main".to_owned(),
+        }),
+        tips: costly
+            .iter()
+            .map(|branch| ((*branch).to_owned(), format!("{branch}-tip")))
+            .collect(),
+        ..BranchScan::default()
+    }
+}
+
+/// Two projects whose branches were each read before at a known cost, the
+/// round their first order began already over.
+async fn two_projects_read_before(
+    first: &Path,
+    second: &Path,
+    budget: Duration,
+) -> (GitWatch, mpsc::Receiver<Frame>) {
+    let (frames, received) = mpsc::channel(16);
+    let mut watch = GitWatch::new(frames);
+    let mut order = order_of(
+        first,
+        vec![
+            worktree(first, "main", true),
+            worktree(&first.join("a"), "a", false),
+        ],
+        true,
+    );
+    order.projects.push(WatchedProject {
+        folder: second.to_path_buf(),
+        default_branch_override: None,
+        worktrees: vec![
+            worktree(second, "main", true),
+            worktree(&second.join("b"), "b", false),
+            worktree(&second.join("c"), "c", false),
+        ],
+    });
+    watch.apply_order(order).await;
+    for project in watch.projects.values_mut() {
+        project.merges_share_round = false;
+    }
+    watch.merge_log = MergeReadLog::new(budget);
+    let at = std::time::Instant::now();
+    let costs = [(first, "a", 1500), (second, "b", 400), (second, "c", 400)];
+    for (project, branch, millis) in costs {
+        let key = MergeReadKey::new(project, branch);
+        watch
+            .merge_log
+            .remember(key, Duration::from_millis(millis), at);
+    }
+    (watch, received)
+}
+
+#[tokio::test]
+async fn the_projects_of_a_round_draw_their_merge_reads_from_one_budget() {
+    let (_first_scratch, first) = repository();
+    let (_second_scratch, second) = repository();
+    let (mut watch, _received) =
+        two_projects_read_before(&first, &second, Duration::from_secs(2)).await;
+
+    watch.scan_every_project();
+    watch.finish_scan(&first, Some(scan_with_branches(&["a"])));
+    watch.finish_scan(&second, Some(scan_with_branches(&["b", "c"])));
+
+    assert!(watch.merge_log.has_reads_left_over());
+}
+
+#[tokio::test]
+async fn a_scan_outside_the_round_draws_on_a_budget_of_its_own() {
+    let (_first_scratch, first) = repository();
+    let (_second_scratch, second) = repository();
+    let (mut watch, _received) =
+        two_projects_read_before(&first, &second, Duration::from_secs(2)).await;
+
+    watch.finish_scan(&first, Some(scan_with_branches(&["a"])));
+    watch.finish_scan(&second, Some(scan_with_branches(&["b", "c"])));
+
+    assert!(!watch.merge_log.has_reads_left_over());
+}
+
+#[tokio::test]
+async fn a_round_with_merge_reads_left_over_asks_again_at_the_next_tick() {
+    let (_first_scratch, first) = repository();
+    let (_second_scratch, second) = repository();
+    let (mut watch, _received) =
+        two_projects_read_before(&first, &second, Duration::from_secs(2)).await;
+    watch.scan_every_project();
+    watch.finish_scan(&first, Some(scan_with_branches(&["a"])));
+    watch.finish_scan(&second, Some(scan_with_branches(&["b", "c"])));
+    for project in [&first, &second] {
+        let watched = watch.projects.get_mut(project.as_path()).unwrap();
+        watched.is_scanning = false;
+        watched.scan_due = None;
+    }
+
+    watch.tick().await;
+
+    assert!(watch.projects.values().all(|it| it.scan_due.is_some()));
+    assert!(watch.projects.values().all(|it| it.merges_share_round));
+}
+
+/// A FIFO stands in for a git directory on a stalled mount: reading it waits.
+#[test]
+fn a_git_directory_that_cannot_be_read_holds_up_no_other_request() {
+    let (_scratch, top) = repository();
+    let stuck = top.join(".git/worktrees/stuck");
+    std::fs::create_dir_all(&stuck).unwrap();
+    let fifo = stuck.join("locked");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let (answered, answer) = std::sync::mpsc::channel();
+    let project = top.clone();
+    let watching = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async move {
+            let client = connect_in_process(DaemonSetup::default()).await.unwrap();
+            client.watch_git(order_of(
+                &project,
+                vec![worktree(&project, "main", true)],
+                true,
+            ));
+            let kind = client.folder_kind(project.clone()).await;
+            answered.send(kind.is_ok()).unwrap();
+        });
+    });
+
+    let got = answer.recv_timeout(Duration::from_secs(10));
+    drop(std::fs::OpenOptions::new().write(true).open(&fifo).unwrap());
+    watching.join().unwrap();
+
+    assert_eq!(got, Ok(true));
+}

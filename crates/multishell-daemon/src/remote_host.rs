@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use tokio::io::AsyncReadExt;
 use tokio::net::unix::pipe;
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 
 pub use build_shelf::{BuildShelf, HostSystem};
 
@@ -77,10 +77,18 @@ pub fn ssh_on_path() -> Option<PathBuf> {
     std::env::var_os("PATH").and_then(|path| find_executable("ssh", &path))
 }
 
+/// A host kept connected while this lives. Dropped, the connection ends and
+/// its ssh is hung up, whoever still waits on the status, which then ends.
+pub struct HostLink {
+    pub status: watch::Receiver<HostStatus>,
+    _wanted: oneshot::Sender<()>,
+}
+
 /// Keeps a connection to the host, trying again after a failure or a drop,
-/// until every receiver of its status is gone.
-pub fn keep_connected(host: RemoteHost) -> watch::Receiver<HostStatus> {
+/// until the link is dropped.
+pub fn keep_connected(host: RemoteHost) -> HostLink {
     let (status, receiver) = watch::channel(HostStatus::Connecting);
+    let (wanted, mut unwanted) = oneshot::channel::<()>();
     tokio::spawn(async move {
         let mut wait = FIRST_RETRY;
         loop {
@@ -90,7 +98,7 @@ pub fn keep_connected(host: RemoteHost) -> watch::Receiver<HostStatus> {
             });
             let connected = tokio::select! {
                 connected = connecting => connected,
-                () = status.closed() => return,
+                _ = &mut unwanted => return,
             };
             match connected {
                 Ok(connection) => {
@@ -98,13 +106,14 @@ pub fn keep_connected(host: RemoteHost) -> watch::Receiver<HostStatus> {
                     status.send_replace(HostStatus::Connected(connection.client.clone()));
                     let is_wanted = tokio::select! {
                         () = connection.client.closed() => true,
-                        () = status.closed() => false,
+                        _ = &mut unwanted => false,
                     };
-                    status.send_replace(HostStatus::Connecting);
-                    connection.end().await;
                     if !is_wanted {
+                        connection.end().await;
                         return;
                     }
+                    status.send_replace(HostStatus::Connecting);
+                    connection.end().await;
                     // A dropped connection is tried again at once.
                     continue;
                 }
@@ -114,12 +123,15 @@ pub fn keep_connected(host: RemoteHost) -> watch::Receiver<HostStatus> {
             }
             tokio::select! {
                 () = tokio::time::sleep(wait) => {}
-                () = status.closed() => return,
+                _ = &mut unwanted => return,
             }
             wait = (wait * 2).min(LAST_RETRY);
         }
     });
-    receiver
+    HostLink {
+        status: receiver,
+        _wanted: wanted,
+    }
 }
 
 /// A connection to a host's daemon and the ssh carrying it.

@@ -1,10 +1,12 @@
 use std::fs;
 use std::process::{Command, Stdio};
 
-use multishell_test_support::scratch::scratch_dir;
+use multishell_test_support::scratch::{scratch_dir, write_script};
 use multishell_test_support::shells::{fish, is_installed};
 
-use super::harness::{ZSH, scratch_environment};
+use super::harness::{
+    Integration, Terminal, ZSH, bashes, in_pane, in_session, scratch_environment,
+};
 use crate::shell_integration::IntegrationFiles;
 use crate::shell_integration::scripts::{bash_init, fish_init, zsh_files};
 
@@ -37,6 +39,32 @@ fn every_generated_file_parses_in_its_shell() {
             output.status.success(),
             "{shell} -n: {}",
             String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn a_helper_path_holding_shell_characters_is_the_one_each_shell_keeps() {
+    let scratch = scratch_dir("helper-path");
+    let folder = scratch.path().join("a$b `c` \"d\" \\e 'f' g!");
+    fs::create_dir_all(&folder).unwrap();
+    let helper = write_script("exit 0", &folder.join("multishell")).unwrap();
+    let helper_text = helper.display().to_string();
+    let integration = Integration::with_helper(&helper_text);
+    let input = "printf '<%s>\\n' \"$_multishell_bin\"\nexit\n";
+    let shells = std::iter::once(ZSH)
+        .chain(bashes())
+        .chain(fish())
+        .filter(|shell| is_installed(shell));
+    for shell in shells {
+        let environment = in_session(
+            in_pane(integration.environment(Terminal::NotGhostty), "helper-path"),
+            &integration.home().join("no-socket"),
+        );
+        let output = integration.interactive_output(shell, environment, input);
+        assert!(
+            output.contains(&format!("<{helper_text}>")),
+            "{shell}: {output:?}"
         );
     }
 }

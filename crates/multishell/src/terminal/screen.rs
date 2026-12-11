@@ -2,25 +2,30 @@
 //! and what reads it: frame, key encoder and selection. Main thread only.
 
 mod frame_builder;
+mod mouse_reports;
 mod selection;
 
 use std::time::Instant;
 
 use libghostty_vt::Terminal;
 use libghostty_vt::error::Error;
-use libghostty_vt::key::{self, OptionAsAlt};
+use libghostty_vt::key;
 use libghostty_vt::mode::Mode;
+use libghostty_vt::mouse;
 use libghostty_vt::paste;
 use libghostty_vt::render::{CellIterator, RenderState, RowIterator};
+use libghostty_vt::screen::Screen as ActiveScreen;
 use libghostty_vt::selection::gesture::Gesture;
 use libghostty_vt::terminal::ScrollViewport;
 use multishell_daemon::TerminalSize;
 
+pub(crate) use mouse_reports::PointerReport;
 pub(crate) use selection::GridPoint;
 
 use super::config::TerminalSettings;
 use super::frame::Frame;
-use super::input::KeyInput;
+use super::grid_geometry::SurfaceSize;
+use super::input::{KeyInput, is_alt_meta};
 use super::terminal_colors::TerminalColors;
 
 pub(crate) struct Screen {
@@ -29,10 +34,13 @@ pub(crate) struct Screen {
     row_iterator: RowIterator<'static>,
     cell_iterator: CellIterator<'static>,
     keys: key::Encoder<'static>,
+    mouse: mouse::Encoder<'static>,
     gesture: Gesture<'static>,
     colors: TerminalColors,
     settings: TerminalSettings,
     size: TerminalSize,
+    /// The pane around the grid, as the pane last laid it out.
+    surface: SurfaceSize,
     frame: Frame,
     is_frame_stale: bool,
     /// What a click's time is measured from, for double and triple clicks.
@@ -54,16 +62,25 @@ impl Screen {
             .set_scrollback_max_bytes(settings.scrollback_bytes)?
             .set_scrollback_max_lines(settings.scrollback_lines)?;
         terminal.resize(size.columns, size.rows, size.cell_width, size.cell_height)?;
+        let mut mouse = mouse::Encoder::new()?;
+        mouse.set_track_last_cell(true);
         let mut screen = Self {
             terminal,
             render: RenderState::new()?,
             row_iterator: RowIterator::new()?,
             cell_iterator: CellIterator::new()?,
             keys: key::Encoder::new()?,
+            mouse,
             gesture: Gesture::new()?,
             colors: colors.clone(),
             settings: settings.clone(),
             size,
+            surface: SurfaceSize {
+                width: u32::from(size.columns) * size.cell_width,
+                height: u32::from(size.rows) * size.cell_height,
+                padding_left: 0,
+                padding_top: 0,
+            },
             frame: Frame::default(),
             is_frame_stale: true,
             clock_origin: Instant::now(),
@@ -84,12 +101,32 @@ impl Screen {
         Ok(())
     }
 
+    /// The user's file was read again: its defaults and limits take over,
+    /// and the colours it and the theme give.
+    pub(crate) fn set_settings(
+        &mut self,
+        settings: &TerminalSettings,
+        colors: &TerminalColors,
+    ) -> Result<(), Error> {
+        self.terminal
+            .set_default_cursor_style(Some(settings.cursor_shape.vt_style()))?
+            .set_default_cursor_blink(settings.cursor_blinks)?
+            .set_scrollback_max_bytes(settings.scrollback_bytes)?
+            .set_scrollback_max_lines(settings.scrollback_lines)?;
+        self.settings = settings.clone();
+        self.set_colors(colors)
+    }
+
     pub(crate) fn write(&mut self, bytes: &[u8]) {
         self.terminal.vt_write(bytes);
     }
 
     pub(crate) fn size(&self) -> TerminalSize {
         self.size
+    }
+
+    pub(crate) fn set_surface(&mut self, surface: SurfaceSize) {
+        self.surface = surface;
     }
 
     pub(crate) fn resize(&mut self, size: TerminalSize) -> Result<(), Error> {
@@ -112,7 +149,7 @@ impl Screen {
             consumed.set(key::Mods::SHIFT, mods.contains(key::Mods::SHIFT));
             consumed.set(
                 key::Mods::ALT,
-                mods.contains(key::Mods::ALT) && !option_is_alt(self.settings.option_as_alt),
+                mods.contains(key::Mods::ALT) && !is_alt_meta(self.settings.option_as_alt),
             );
         }
         event
@@ -148,19 +185,30 @@ impl Screen {
         self.terminal.mode(mode).unwrap_or(false)
     }
 
-    /// A program on the other screen with alternate scroll on reads the
-    /// wheel as arrow keys, as `less` and `vim` expect.
-    pub(crate) fn takes_wheel_as_arrows(&self) -> bool {
-        let is_alternate_screen = self.mode(Mode::ALT_SCREEN_SAVE)
-            || self.mode(Mode::ALT_SCREEN)
-            || self.mode(Mode::ALT_SCREEN_LEGACY);
-        is_alternate_screen && self.mode(Mode::ALT_SCROLL)
+    pub(crate) fn is_alternate_screen(&self) -> bool {
+        matches!(self.terminal.active_screen(), Ok(ActiveScreen::Alternate))
+    }
+
+    /// Alternate scroll (mode 1007): the wheel as arrow keys on the other
+    /// screen, as `less` and `vim` expect.
+    pub(crate) fn has_alternate_scroll(&self) -> bool {
+        self.mode(Mode::ALT_SCROLL)
+    }
+
+    pub(crate) fn has_application_cursor_keys(&self) -> bool {
+        self.mode(Mode::DECCKM)
     }
 
     pub(crate) fn scroll(&mut self, scroll: ScrollViewport) {
         if self.terminal.scroll_viewport(scroll).is_ok() {
             self.is_frame_stale = true;
         }
+    }
+
+    /// Whether the cursor drawn now is one that blinks, as the program or
+    /// `cursor-style-blink` set it.
+    pub(crate) fn cursor_blinks(&mut self) -> bool {
+        self.frame().cursor.is_some_and(|cursor| cursor.blinks)
     }
 
     pub(crate) fn frame(&mut self) -> &Frame {
@@ -172,16 +220,10 @@ impl Screen {
 /// `\x1b[200~` and `\x1b[201~` around a bracketed paste.
 const PASTE_BRACKETS_LENGTH: usize = 12;
 
-/// Whether the Option key acts as Alt, per `macos-option-as-alt`; either side
-/// counts, as GPUI does not say which is held. Off a Mac, Alt is always Alt.
-fn option_is_alt(option_as_alt: OptionAsAlt) -> bool {
-    !cfg!(target_os = "macos") || option_as_alt != OptionAsAlt::False
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::terminal::input::key_input;
+    use crate::terminal::input::{committed_key, key_input};
     use crate::theme::default_theme;
 
     pub(super) fn screen_of(columns: u16, rows: u16, settings: &TerminalSettings) -> Screen {
@@ -224,6 +266,15 @@ mod tests {
     }
 
     #[test]
+    fn composed_text_reaches_the_program_as_typed_even_under_kittys_protocol() {
+        let mut screen = screen();
+        let accent = committed_key(None, "é");
+        assert_eq!(screen.encode_key(&accent).unwrap(), "é".as_bytes());
+        screen.write(b"\x1b[>31u");
+        assert_eq!(screen.encode_key(&accent).unwrap(), "é".as_bytes());
+    }
+
+    #[test]
     fn a_paste_is_bracketed_only_when_the_program_asked() {
         let mut screen = screen();
         assert_eq!(screen.encode_paste("a\nb"), b"a\rb");
@@ -232,10 +283,25 @@ mod tests {
     }
 
     #[test]
-    fn the_wheel_becomes_arrows_only_on_the_other_screen_with_alternate_scroll() {
+    fn a_pasted_escape_cannot_end_the_paste_or_start_a_sequence_of_its_own() {
         let mut screen = screen();
-        assert!(!screen.takes_wheel_as_arrows());
-        screen.write(b"\x1b[?1049h\x1b[?1007h");
-        assert!(screen.takes_wheel_as_arrows());
+        screen.write(b"\x1b[?2004h");
+        assert_eq!(
+            screen.encode_paste("a\x1b[201~\x03b"),
+            b"\x1b[200~a [201~ b\x1b[201~"
+        );
+    }
+
+    #[test]
+    fn the_other_screen_and_the_wheel_modes_are_read_from_what_the_program_set() {
+        let mut screen = screen();
+        assert!(!screen.is_alternate_screen());
+        assert!(!screen.has_application_cursor_keys());
+        screen.write(b"\x1b[?1049h\x1b[?1h");
+        assert!(screen.is_alternate_screen());
+        assert!(screen.has_application_cursor_keys());
+        assert!(screen.has_alternate_scroll());
+        screen.write(b"\x1b[?1007l");
+        assert!(!screen.has_alternate_scroll());
     }
 }

@@ -11,7 +11,7 @@ use std::path::Path;
 
 use gpui::{App, Global, PromptLevel, Window};
 use multishell_core::model::tabs::{GroupId, TerminalTab};
-use multishell_core::shared::agents::{CUSTOM_ID, agent};
+use multishell_core::shared::agents::{AGENTS, CUSTOM_ID, agent};
 use multishell_core::shared::id::SessionId;
 use multishell_core::shared::layout::SplitAxis;
 use multishell_daemon::HostAgents;
@@ -109,6 +109,31 @@ pub(crate) fn agent_display_name(id: &str) -> String {
         return t!("option-custom-command");
     }
     agent(id).map_or_else(|| id.to_owned(), |agent| agent.name.to_owned())
+}
+
+/// What a New Tab menu offers after the shell: the agents the host found,
+/// in catalogue order, then the custom command once one is written.
+pub(crate) fn new_tab_agent_ids(
+    host_agents: Option<&HostAgents>,
+    custom_command: &str,
+) -> Vec<String> {
+    let mut ids: Vec<String> = AGENTS
+        .iter()
+        .map(|agent| agent.id)
+        .filter(|id| host_agents.is_some_and(|agents| agents.is_installed(id)))
+        .map(str::to_owned)
+        .collect();
+    if !custom_command.trim().is_empty() {
+        ids.push(CUSTOM_ID.to_owned());
+    }
+    ids
+}
+
+pub(crate) fn new_agent_tab_label(id: &str) -> String {
+    if id == CUSTOM_ID {
+        return t!("tab-new-custom-agent");
+    }
+    t!("tab-new-named-agent", agent = agent_display_name(id))
 }
 
 /// An empty task is none.
@@ -231,6 +256,21 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+
+    #[test]
+    fn a_new_tab_menu_offers_found_agents_in_catalogue_order_then_a_written_custom_command() {
+        let host = host_with(&["codex", "claude"]);
+        assert_eq!(
+            new_tab_agent_ids(Some(&host), "  my-agent --fast "),
+            ["claude", "codex", CUSTOM_ID]
+        );
+        assert_eq!(new_tab_agent_ids(Some(&host), "  "), ["claude", "codex"]);
+    }
+
+    #[test]
+    fn a_new_tab_menu_offers_only_the_shell_before_the_host_answers() {
+        assert!(new_tab_agent_ids(None, "").is_empty());
+    }
 
     fn host_with(installed: &[&str]) -> HostAgents {
         HostAgents {

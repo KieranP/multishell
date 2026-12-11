@@ -105,6 +105,8 @@ pub(crate) struct WorktreeStage {
     pub(crate) failure: Option<StageFailure>,
     /// The hook or git add running now, for Cancel to stop.
     operation: Option<Uuid>,
+    /// Cancelled, so the stage starts nothing more.
+    is_stopped: bool,
 }
 
 #[cfg(test)]
@@ -121,6 +123,7 @@ impl WorktreeStage {
             stage,
             failure,
             operation: None,
+            is_stopped: false,
         }
     }
 }
@@ -162,6 +165,7 @@ pub(crate) fn begin(
             stage,
             failure: None,
             operation: None,
+            is_stopped: false,
         },
     );
     cx.refresh_windows();
@@ -183,6 +187,12 @@ pub(crate) fn rekey(from: &Path, to: &Path, cx: &mut App) {
     if let Some(entry) = stages.by_folder.remove(from) {
         stages.by_folder.insert(to.to_path_buf(), entry);
     }
+}
+
+/// Cancelled, so a creation starts no hook or add after it and a removal
+/// does not go past its pre-delete hook.
+pub(crate) fn is_stopped(folder: &Path, cx: &App) -> bool {
+    stage_of(folder, cx).is_some_and(|it| it.is_stopped)
 }
 
 pub(crate) fn fail(folder: &Path, failure: StageFailure, cx: &mut App) {
@@ -213,11 +223,14 @@ pub(crate) fn dismiss(folder: &Path, cx: &mut App) {
     }
 }
 
-/// Stops the stage's hook or add; the stage's own task then ends it.
+/// Stops the stage's hook or add, or the next one where none runs yet; the
+/// stage's own task then ends it.
 pub(crate) fn cancel(folder: &Path, cx: &mut App) {
-    let Some((operation, project)) =
-        stage_of(folder, cx).and_then(|entry| Some((entry.operation?, entry.project.clone())))
-    else {
+    let Some(entry) = stages(cx).by_folder.get_mut(folder) else {
+        return;
+    };
+    entry.is_stopped = true;
+    let Some((operation, project)) = entry.operation.map(|it| (it, entry.project.clone())) else {
         return;
     };
     if let Some(client) = Hosts::of_project(&project, cx) {
@@ -332,6 +345,25 @@ mod tests {
             let workspace = crate::workspace_state::saved_workspace(cx).unwrap();
             assert_eq!(workspace.tabs_in(repository).count(), 1);
             assert!(stage_of(repository, cx).is_none());
+        });
+    }
+
+    #[test]
+    fn a_cancel_while_no_hook_or_add_runs_leaves_the_stage_stopped_for_the_next() {
+        let folder = Path::new("/repos/demo-worktrees/feat");
+        let cx = gpui::TestAppContext::single();
+        cx.update(|cx| {
+            begin(
+                folder,
+                &Path::new("/repos/demo").to_path_buf(),
+                "feat",
+                Stage::PreCreateHook,
+                cx,
+            );
+
+            cancel(folder, cx);
+
+            assert!(is_stopped(folder, cx));
         });
     }
 

@@ -24,6 +24,7 @@ use super::navigation::{
 use super::open_panes::OpenPanes;
 use super::split_drag::{SplitDrag, SplitOwner};
 use super::tab_drag::{Band, TabDragState, TabHome};
+use super::tab_menus::OpenTabMenu;
 use super::tab_title::pane_title;
 use crate::agents;
 use crate::app::{Shortcut, window_keys};
@@ -128,6 +129,7 @@ pub(crate) struct TabArea {
     pub(super) rename: Option<Rename>,
     pub(super) tab_drag: Option<TabDragState>,
     pub(super) split_drag: Option<SplitDrag>,
+    pub(super) menu: Option<OpenTabMenu>,
     /// The pane last handed the keyboard, so a change to the active one
     /// moves it and nothing else does.
     focused_pane: Option<SessionId>,
@@ -147,6 +149,8 @@ pub(crate) struct PaneRow {
     pub(crate) pane: Uuid,
     /// Which pane of a split tab it is.
     pub(crate) number: Option<usize>,
+    /// How many panes its tab has.
+    pub(crate) pane_count: usize,
     pub(crate) title: String,
     pub(crate) state: Option<SessionState>,
     pub(crate) is_focused: bool,
@@ -232,6 +236,7 @@ impl TabArea {
             rename: None,
             tab_drag: None,
             split_drag: None,
+            menu: None,
             focused_pane: None,
         }
     }
@@ -280,6 +285,7 @@ impl TabArea {
                 rows.push(PaneRow {
                     pane: pane.uuid(),
                     number,
+                    pane_count: tab.session_ids().len(),
                     title: self.pane_title(tab, pane, cx),
                     state: summary.and_then(|summary| summary.state),
                     is_focused: active == Some(pane),
@@ -706,6 +712,7 @@ impl Render for TabArea {
             .map(|area| {
                 if has_tabs {
                     area.child(self.groups_row(&groups, cx))
+                        .children(self.tab_menu(cx))
                 } else {
                     area.child(super::no_tabs_placeholder::render(cx))
                 }

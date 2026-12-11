@@ -10,7 +10,8 @@ use multishell_core::model::project::HostName;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::agents::{Agent, agent};
 use multishell_daemon::{
-    ClientError, RenameFailure, RenameOutcome, RenameRun, RequestFailure, SessionState, StateNews,
+    ClientError, MergeEvidence, MergeState, RenameFailure, RenameOutcome, RenameRun,
+    RequestFailure, SessionState, StateNews, WorktreeStatus,
 };
 use uuid::Uuid;
 
@@ -44,6 +45,8 @@ struct AutoRenames {
     states: HashMap<WorktreeId, AutoRenameState>,
     runs: HashMap<WorktreeId, Run>,
     stops_on_quit: bool,
+    /// The row whose name field is open, which a landing name must not jump.
+    naming: Option<WorktreeId>,
 }
 
 impl Global for AutoRenames {}
@@ -87,6 +90,39 @@ pub(crate) fn auto_rename_state<'a>(worktree: &Path, cx: &'a App) -> Option<&'a 
     cx.try_global::<AutoRenames>()?.states.get(worktree)
 }
 
+/// The sidebar's name field opened on `worktree`, or closed with `None`.
+pub(crate) fn set_name_field_open(worktree: Option<&Path>, cx: &mut App) {
+    cx.default_global::<AutoRenames>().naming = worktree.map(Path::to_path_buf);
+}
+
+/// Whether the worktree menu's Auto Rename is enabled.
+pub(crate) fn can_auto_rename(worktree: &Path, cx: &App) -> bool {
+    planned_run(worktree, cx).is_some()
+}
+
+/// A branch git knows holds nothing beyond its base: no change staged, and
+/// landed whole on the base, or the trunk level with the base it tracks.
+/// `trunk_base` is that base, `origin/main`, when the worktree is on the trunk.
+fn holds_nothing_to_name(
+    status: Option<&WorktreeStatus>,
+    merge_state: Option<&MergeState>,
+    trunk_base: Option<&str>,
+) -> bool {
+    let Some(status) = status else {
+        return false;
+    };
+    let is_on_base = matches!(
+        merge_state,
+        Some(MergeState::Merged {
+            evidence: MergeEvidence::Ancestor,
+            ..
+        })
+    ) || (trunk_base.is_some()
+        && status.upstream.as_deref() == trunk_base
+        && status.ahead == 0);
+    status.staged == 0 && is_on_base
+}
+
 /// The failure has been read.
 pub(crate) fn clear_auto_rename_failure(worktree: &Path, cx: &mut App) {
     let renames = cx.default_global::<AutoRenames>();
@@ -109,7 +145,13 @@ fn planned_run(worktree: &Path, cx: &App) -> Option<(RenameRun, &'static str)> {
     if listed.is_bare || is_running || stage_of(worktree, cx).is_some() {
         return None;
     }
-    git_state::trunk_of(project.id(), cx)?;
+    let base = git_state::default_branch_of(project.id(), cx)?;
+    let trunk_base = (listed.branch.as_ref() == Some(&base.name_without_remote))
+        .then_some(base.short_name.as_str());
+    let status = git_state::status_of(worktree, cx);
+    if holds_nothing_to_name(status, git_state::merge_state_of(listed, cx), trunk_base) {
+        return None;
+    }
     let choice = rename_choice(
         workspace.rename_agent_id.as_deref(),
         workspace.rename_model.as_deref(),
@@ -278,7 +320,10 @@ fn finish(
     match outcome.result {
         Ok(name) => {
             let name_now = workspace.custom_worktree_names.get(worktree);
-            if name_now == run.name_at_start.as_ref() {
+            let is_name_field_open = cx
+                .try_global::<AutoRenames>()
+                .is_some_and(|renames| renames.naming.as_deref() == Some(worktree));
+            if takes_agents_name(name_now, run.name_at_start.as_ref(), is_name_field_open) {
                 change(cx, |store| store.set_custom_name(worktree, Some(&name)));
             }
         }
@@ -295,6 +340,15 @@ fn finish(
             }
         }
     }
+}
+
+/// A name the user gave meanwhile, or one they are typing, beats the agent's.
+fn takes_agents_name(
+    name_now: Option<&String>,
+    name_at_start: Option<&String>,
+    is_name_field_open: bool,
+) -> bool {
+    !is_name_field_open && name_now == name_at_start
 }
 
 /// A failure the agent's run brought, possibly a minute after the click, goes
@@ -406,6 +460,62 @@ mod tests {
     fn an_agent_with_no_effort_flag_is_handed_none() {
         let gemini = resolve(Some("gemini"), Some("flash"), Some("high"), None).unwrap();
         assert_eq!(gemini.effort, None);
+    }
+
+    #[test]
+    fn a_branch_landed_whole_on_its_base_with_nothing_staged_has_nothing_to_name() {
+        let merged = MergeState::Merged {
+            evidence: MergeEvidence::Ancestor,
+            into: "origin/main".to_owned(),
+        };
+        let clean = WorktreeStatus::default();
+        assert!(holds_nothing_to_name(Some(&clean), Some(&merged), None));
+        let staged = WorktreeStatus {
+            staged: 1,
+            ..WorktreeStatus::default()
+        };
+        assert!(!holds_nothing_to_name(Some(&staged), Some(&merged), None));
+        assert!(!holds_nothing_to_name(None, Some(&merged), None));
+        assert!(!holds_nothing_to_name(
+            Some(&clean),
+            Some(&MergeState::Unmerged),
+            None
+        ));
+    }
+
+    #[test]
+    fn the_trunk_level_with_its_upstream_has_nothing_to_name() {
+        let level = WorktreeStatus {
+            upstream: Some("origin/main".to_owned()),
+            ..WorktreeStatus::default()
+        };
+        assert!(holds_nothing_to_name(
+            Some(&level),
+            None,
+            Some("origin/main")
+        ));
+        assert!(!holds_nothing_to_name(
+            Some(&level),
+            None,
+            Some("fork/main")
+        ));
+        let ahead = WorktreeStatus {
+            ahead: 2,
+            ..level.clone()
+        };
+        assert!(!holds_nothing_to_name(
+            Some(&ahead),
+            None,
+            Some("origin/main")
+        ));
+    }
+
+    #[test]
+    fn the_agents_name_lands_only_where_the_user_has_not_named_it_or_is_naming_it() {
+        let given = "Search".to_owned();
+        assert!(takes_agents_name(None, None, false));
+        assert!(!takes_agents_name(Some(&given), None, false));
+        assert!(!takes_agents_name(None, None, true));
     }
 
     #[test]

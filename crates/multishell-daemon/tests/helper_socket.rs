@@ -15,10 +15,15 @@ use multishell_daemon::{
 };
 use multishell_test_support::scratch::{ScratchSocket, scratch_dir, write_script};
 use tempfile::TempDir;
+use tokio::io::AsyncWriteExt as _;
+use tokio::net::UnixStream;
 use tokio::time::timeout;
 use uuid::Uuid;
 
 const PATIENCE: Duration = Duration::from_secs(10);
+/// Wide enough that a scratch path printed before the attach sits on one row
+/// of the snapshot.
+const COLUMNS: u16 = 400;
 
 fn launch(home: &Path, pane: Uuid, command: Option<LaunchCommand>) -> SessionLaunch {
     SessionLaunch {
@@ -28,7 +33,7 @@ fn launch(home: &Path, pane: Uuid, command: Option<LaunchCommand>) -> SessionLau
         shell: None,
         directory: home.to_owned(),
         size: TerminalSize {
-            columns: 80,
+            columns: COLUMNS,
             rows: 24,
             cell_width: 8,
             cell_height: 16,
@@ -57,11 +62,12 @@ async fn serving(socket: &ScratchSocket) -> Client {
     connect_in_process(setup).await.unwrap()
 }
 
+/// Output a program wrote before the attach is in the snapshot.
 async fn output_until(attachment: &mut Attachment, wanted: &str) -> String {
     let mut text = String::new();
     timeout(PATIENCE, async {
         while let Some(update) = attachment.updates.recv().await {
-            if let SessionUpdate::Output(bytes) = update {
+            if let SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) = update {
                 text.push_str(&String::from_utf8_lossy(&bytes));
                 if text.contains(wanted) {
                     return;
@@ -211,6 +217,49 @@ async fn a_window_request_reaches_the_app_and_its_answer_reaches_the_helper() {
     let answer = helper_request(socket.path(), line).await;
 
     assert_eq!(answer, "{\"output\":\"sized\"}\n");
+}
+
+#[tokio::test]
+async fn a_helper_that_hangs_up_before_its_answer_withdraws_its_window_request() {
+    let socket = ScratchSocket::new("withdrawn");
+    let client = serving(&socket).await;
+    let mut requests = client.answer_window_requests().await.unwrap();
+    let mut helper = UnixStream::connect(socket.path()).await.unwrap();
+    let line = ControlRequest::Info {}.encoded_line().unwrap();
+    helper.write_all(line.as_bytes()).await.unwrap();
+    let asked = timeout(PATIENCE, requests.recv()).await.unwrap().unwrap();
+
+    drop(helper);
+
+    timeout(PATIENCE, asked.withdrawn()).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_window_answer_past_the_frame_limit_reaches_the_helper_whole_and_keeps_the_connection() {
+    let socket = ScratchSocket::new("bigwindow");
+    let client = serving(&socket).await;
+    let mut requests = client.answer_window_requests().await.unwrap();
+    let answering = client.clone();
+    let screenshot = "A".repeat(17 * 1024 * 1024);
+    let answer_text = screenshot.clone();
+    tokio::spawn(async move {
+        while let Some(asked) = requests.recv().await {
+            answering.answer_window_request(asked.ask, ControlReply::output(answer_text.clone()));
+        }
+    });
+    let line = ControlRequest::Screenshot { pane: None }
+        .encoded_line()
+        .unwrap();
+
+    let first = helper_request(socket.path(), line.clone()).await;
+    let second = helper_request(socket.path(), line).await;
+
+    assert_eq!(
+        ControlReply::parse(&first),
+        Some(ControlReply::output(screenshot))
+    );
+    assert_eq!(first, second);
+    assert!(!client.is_closed());
 }
 
 #[tokio::test]

@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::io;
 use std::os::fd::AsFd;
@@ -9,7 +10,7 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
-use super::screen::{Screen, ScreenEvent};
+use super::screen::{FORM_FEED, RESET, Screen, ScreenEvent};
 use super::session_state::StateKeeper;
 use super::state_wakes::{self, StateWakes};
 use super::working_directory::{ReportedDirectory, reported_directory};
@@ -72,7 +73,7 @@ pub(super) struct Session {
     screen: Screen,
     subscribers: Vec<Subscriber>,
     /// Keys, pastes and the screen's answers not yet taken by the pty.
-    pending_input: Vec<u8>,
+    pending_input: VecDeque<u8>,
     is_closing: bool,
     /// Every holder of the pty's other side has closed it.
     is_pty_closed: bool,
@@ -128,7 +129,7 @@ impl Session {
             controller,
             screen,
             subscribers: Vec::new(),
-            pending_input: Vec::new(),
+            pending_input: VecDeque::new(),
             is_closing: false,
             is_pty_closed: false,
             exit: None,
@@ -163,7 +164,7 @@ impl Session {
                         PtyRead::Interrupted => {}
                     }
                 }
-                written = writer.write(&self.pending_input), if wants_to_write => {
+                written = writer.write(self.pending_input.as_slices().0), if wants_to_write => {
                     match written {
                         Ok(count) => { self.pending_input.drain(..count); }
                         Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -186,10 +187,13 @@ impl Session {
                 ended = &mut exit => break ended,
             }
         };
-        self.take_last_output(&mut buffer).await;
-        // Only another reaper could have taken the status; -1 reads as a failure.
-        let exit = ended.unwrap_or(SessionExit::Code(-1));
+        let (exit, may_still_run) = recorded_exit(ended);
+        if may_still_run {
+            hang_up_then_kill(self.pid);
+        }
+        // Set before the drain, so a drop during it signals no reaped pid's group.
         self.exit = Some(exit);
+        self.take_last_output(&mut buffer).await;
         if let Some(registered) = registry
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -267,7 +271,7 @@ impl Session {
             }
             SessionCommand::Input(bytes) => {
                 if !self.is_closing && self.exit.is_none() {
-                    self.pending_input.extend_from_slice(&bytes);
+                    self.pending_input.extend(bytes);
                 }
             }
             SessionCommand::Resize(size) => {
@@ -276,7 +280,20 @@ impl Session {
                     let _unchanged = pty::resize(self.controller.as_fd(), size);
                 }
             }
+            SessionCommand::ClearScreen => self.clear_screen().await,
+            SessionCommand::ResetScreen => self.take_output(RESET).await,
             SessionCommand::Close => self.close(),
+        }
+    }
+
+    /// Written as output, so every app's copy of the screen clears with it.
+    async fn clear_screen(&mut self) {
+        let Some(clearing) = self.screen.clearing() else {
+            return;
+        };
+        self.take_output(&clearing.output).await;
+        if clearing.asks_for_prompt && !self.is_closing && self.exit.is_none() {
+            self.pending_input.push_back(FORM_FEED);
         }
     }
 
@@ -319,7 +336,7 @@ impl Session {
     async fn take_output(&mut self, bytes: &[u8]) {
         let answers = self.screen.write(bytes);
         if !self.is_closing {
-            self.pending_input.extend_from_slice(&answers);
+            self.pending_input.extend(answers);
         }
         let output = Frame::Output {
             session: self.id,
@@ -516,6 +533,28 @@ fn program(launch: &SessionLaunch, integration: Option<&IntegrationFiles>) -> Sh
     }
 }
 
+/// -1 reads as a failure. A wait that failed for any reason but a child
+/// reaped elsewhere left it unreaped, so its group is still its own to signal.
+fn recorded_exit(ended: io::Result<SessionExit>) -> (SessionExit, bool) {
+    match ended {
+        Ok(exit) => (exit, false),
+        Err(error) => {
+            let is_reaped_elsewhere =
+                error.raw_os_error() == Some(rustix::io::Errno::CHILD.raw_os_error());
+            (SessionExit::Code(-1), !is_reaped_elsewhere)
+        }
+    }
+}
+
+/// Nothing waits on the program any longer, so the kill follows on a timer.
+fn hang_up_then_kill(pid: i32) {
+    process::hang_up(pid);
+    tokio::spawn(async move {
+        tokio::time::sleep(KILL_AFTER_HANG_UP).await;
+        process::kill(pid);
+    });
+}
+
 impl Drop for Session {
     /// The daemon going away ends its programs, as closing a window does.
     fn drop(&mut self) {
@@ -549,5 +588,26 @@ async fn until(deadline: Option<&mut Pin<Box<tokio::time::Sleep>>>) {
     match deadline {
         Some(deadline) => deadline.await,
         None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wait_that_failed_with_the_child_unreaped_leaves_a_program_to_hang_up() {
+        let failed = io::Error::other("no child signal handler");
+        assert_eq!(recorded_exit(Err(failed)), (SessionExit::Code(-1), true));
+    }
+
+    #[test]
+    fn a_child_reaped_elsewhere_or_one_that_exited_has_no_program_left_to_hang_up() {
+        let reaped = io::Error::from_raw_os_error(rustix::io::Errno::CHILD.raw_os_error());
+        assert_eq!(recorded_exit(Err(reaped)), (SessionExit::Code(-1), false));
+        assert_eq!(
+            recorded_exit(Ok(SessionExit::Signal(9))),
+            (SessionExit::Signal(9), false)
+        );
     }
 }

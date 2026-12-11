@@ -17,8 +17,8 @@ use multishell_daemon::{
 };
 
 pub(crate) use badge::{
-    GitBadge, GitBadgeForm, GitBadgePart, RowBadgeFit, is_certainly_merged, removal_note,
-    row_badge_fit, shows_merged_badge, status_summary,
+    GitBadge, GitBadgeForm, GitBadgePart, RowBadgeFit, is_certainly_merged, merged_summary,
+    removal_note, row_badge_fit, shows_merged_badge, status_summary,
 };
 
 use crate::hosts::Hosts;
@@ -217,8 +217,12 @@ pub(crate) fn status_of<'a>(worktree: &Path, cx: &'a App) -> Option<&'a Worktree
 /// The project's default branch as git's scan resolved it, the setting
 /// included; `None` until the first scan, when main and master stand in.
 pub(crate) fn trunk_of<'a>(project: &Path, cx: &'a App) -> Option<&'a str> {
-    let state = cx.try_global::<GitState>()?;
-    Some(&state.default_branches.get(project)?.name_without_remote)
+    Some(&default_branch_of(project, cx)?.name_without_remote)
+}
+
+/// The base the project's merges are measured against; `None` until the first scan.
+pub(crate) fn default_branch_of<'a>(project: &Path, cx: &'a App) -> Option<&'a DefaultBranchName> {
+    cx.try_global::<GitState>()?.default_branches.get(project)
 }
 
 /// Its verdict, for a worktree the badge could ever apply to.

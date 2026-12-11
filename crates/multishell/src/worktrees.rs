@@ -30,11 +30,12 @@ use crate::app::log_error;
 use crate::git_state::status_summary;
 use crate::hosts::Hosts;
 use crate::terminal::ShellHome;
+use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
 
 pub(crate) use auto_rename::{
-    AutoRenameState, auto_rename, auto_rename_state, clear_auto_rename_failure,
-    forget_auto_renames_but,
+    AutoRenameState, auto_rename, auto_rename_state, can_auto_rename, clear_auto_rename_failure,
+    forget_auto_renames_but, set_name_field_open,
 };
 pub(crate) use creation::{CreationFailure, NewWorktree, create_worktree};
 pub(crate) use new_worktree_sheet::{NewWorktreeSheet, NewWorktreeSheetEvent};
@@ -42,7 +43,7 @@ pub(crate) use removal::{RemovalFailure, RemovalOrder, remove_worktree};
 pub(crate) use removal_dialog::ask_to_remove;
 pub(crate) use selection::SettledSelection;
 pub(crate) use sort::is_trunk;
-pub(crate) use stage_view::stage_view;
+pub(crate) use stage_view::{stage_view, stage_wording};
 pub(crate) use stages::{
     WorktreeStage, WorktreeStages, pending_creations, show_creation, shown_creation, stage_of,
 };
@@ -138,6 +139,27 @@ fn stored_worktree(listed: ListedWorktree, project: &ProjectId) -> Worktree {
 }
 
 /// The user's name for its row, else its branch.
+/// What kind of checkout it is, as the dot's tooltip names it; `in_sentence`
+/// for a spoken label, where it follows the name.
+pub(crate) fn kind_text(worktree: &Worktree, in_sentence: bool) -> String {
+    let short_head = worktree.name();
+    match (
+        worktree.is_bare,
+        worktree.is_detached(),
+        worktree.is_primary,
+        in_sentence,
+    ) {
+        (true, _, _, false) => t!("kind-bare"),
+        (true, _, _, true) => t!("kind-bare-in-sentence"),
+        (_, true, _, false) => t!("kind-detached", commit = short_head),
+        (_, true, _, true) => t!("kind-detached-in-sentence", commit = short_head),
+        (_, _, true, false) => t!("kind-main"),
+        (_, _, true, true) => t!("kind-main-in-sentence"),
+        (_, _, false, false) => t!("kind-linked"),
+        (_, _, false, true) => t!("kind-linked-in-sentence"),
+    }
+}
+
 pub(crate) fn display_name(workspace: &SavedWorkspace, worktree: &Worktree) -> String {
     workspace
         .custom_worktree_names
@@ -352,6 +374,20 @@ mod tests {
     use multishell_daemon::control::pretty_json;
 
     use super::*;
+
+    #[test]
+    fn a_worktrees_kind_names_a_detached_head_by_its_short_commit() {
+        let mut worktree = Worktree::new(
+            Path::new("/code/widgets-worktrees/feat"),
+            Path::new("/code/widgets").to_path_buf(),
+            "abc1234def".to_owned(),
+        );
+        assert_eq!(kind_text(&worktree, false), "Detached at abc1234");
+        worktree.branch = Some("feat".to_owned());
+        assert_eq!(kind_text(&worktree, true), "linked worktree");
+        worktree.is_primary = true;
+        assert_eq!(kind_text(&worktree, false), "Main worktree");
+    }
 
     #[test]
     fn a_worktree_is_listed_with_the_swift_apps_fields_and_no_branch_when_detached() {

@@ -1,17 +1,16 @@
 //! One pane: a daemon session, the libghostty screen fed from it, and the
 //! keys, mouse and wheel that reach it. `pane_element` paints it.
 
+mod keyboard;
 mod pane_element;
+mod pointer;
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use gpui::{
-    App, AsyncApp, Bounds, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, Font,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, Render, ScrollDelta, ScrollEvent, Subscription, WeakEntity, Window, div, prelude::*,
+    App, AsyncApp, Bounds, Context, EventEmitter, FocusHandle, Focusable, Font, IntoElement,
+    MouseButton, Pixels, Point, Render, Subscription, Task, WeakEntity, Window, div, prelude::*,
 };
-use libghostty_vt::key::Key;
 use libghostty_vt::terminal::ScrollViewport;
 use multishell_daemon::{
     Client, ClientError, RequestFailure, SessionId, SessionLaunch, SessionSummary, SessionUpdate,
@@ -19,18 +18,19 @@ use multishell_daemon::{
 };
 use uuid::Uuid;
 
-use super::config::{KeybindAction, TerminalSettings};
-use super::grid_geometry::{CellMetrics, GridInsets, cell_at};
-use super::input::{KeyInput, key_input};
+use super::config::TerminalSettings;
+use super::cursor_blink::CursorBlink;
+use super::grid_geometry::{CellMetrics, GridInsets, SurfaceSize, cell_at};
 use super::screen::Screen;
 use super::terminal_colors::TerminalColors;
-use super::terminal_font::terminal_font;
-use super::wheel_scroll::{WheelDelta, WheelScroll};
-use super::{LoadedSettings, ShellHome};
+use super::terminal_font::{TERMINAL_FONT_SIZE, terminal_font};
+use super::{LoadedSettings, ShellHome, queue_settings_reread};
 use crate::app::log_error;
 use crate::appearance::Appearance;
-use crate::hosts::Hosts;
+use crate::hosts::{self, Hosts, PaneEnd};
 use crate::theme::Theme;
+use keyboard::KeyboardState;
+use pointer::PointerState;
 
 const KEY_CONTEXT: &str = "Terminal";
 const SHELL_FEATURES_VARIABLE: &str = "GHOSTTY_SHELL_FEATURES";
@@ -50,7 +50,7 @@ pub(crate) enum TerminalPaneEvent {
 pub(crate) struct TerminalPane {
     /// The daemon of the pane's host, as last connected.
     client: Option<Client>,
-    is_quitting: Arc<AtomicBool>,
+    ending: PaneEnd,
     /// What the helper and the session's hooks name the pane by.
     id: Uuid,
     home: ShellHome,
@@ -63,16 +63,21 @@ pub(crate) struct TerminalPane {
     settings: TerminalSettings,
     colors: TerminalColors,
     font: Font,
+    /// The configured size as Ghostty's font size keybinds have left it.
+    font_size: f32,
     focus_handle: FocusHandle,
     /// Where the grid was last laid out, for the pointer and the next resize.
     layout: Option<PaneLayout>,
-    wheel: WheelScroll,
-    is_selecting: bool,
+    pointer: PointerState,
+    keyboard: KeyboardState,
+    blink: CursorBlink,
+    /// Repaints at each change of a blinking cursor while the pane has the keyboard.
+    blink_timer: Option<Task<()>>,
     is_starting: bool,
     summary: SessionSummary,
     /// It has the keyboard in a window being looked at, as the daemon was last told.
     is_seen: bool,
-    _seen_changes: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,6 +86,7 @@ struct PaneLayout {
     bounds: Bounds<Pixels>,
     insets: GridInsets,
     cell: CellMetrics,
+    surface: SurfaceSize,
 }
 
 impl EventEmitter<TerminalPaneEvent> for TerminalPane {}
@@ -96,26 +102,35 @@ impl TerminalPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let settings = cx.global::<LoadedSettings>().0.clone();
+        let settings = cx.global::<LoadedSettings>().settings.clone();
         let colors = TerminalColors::new(cx.global::<Appearance>().theme, &settings);
         let font = terminal_font(
             &settings.font_families,
             &window.text_system().all_font_names(),
         );
         let focus_handle = cx.focus_handle();
-        let seen_changes = [
+        let subscriptions = [
             cx.on_focus_in(&focus_handle, window, |pane, window, cx| {
                 pane.update_seen(window, cx);
+                pane.follow_focus(window, cx);
                 cx.emit(TerminalPaneEvent::Focused);
             }),
             cx.on_focus_out(&focus_handle, window, |pane, _, window, cx| {
                 pane.update_seen(window, cx);
+                pane.follow_focus(window, cx);
             }),
-            cx.observe_window_activation(window, Self::update_seen),
+            cx.observe_window_activation(window, |pane, window, cx| {
+                pane.update_seen(window, cx);
+                pane.follow_focus(window, cx);
+                if window.is_window_active() {
+                    queue_settings_reread(cx);
+                }
+            }),
+            cx.observe_global_in::<LoadedSettings>(window, Self::take_settings),
         ];
         Self {
             client: None,
-            is_quitting: Hosts::quitting_flag(cx),
+            ending: Hosts::pane_end(cx),
             id,
             home,
             command,
@@ -125,14 +140,17 @@ impl TerminalPane {
             settings,
             colors,
             font,
+            font_size: TERMINAL_FONT_SIZE,
             focus_handle,
             layout: None,
-            wheel: WheelScroll::default(),
-            is_selecting: false,
+            pointer: PointerState::default(),
+            keyboard: KeyboardState::default(),
+            blink: CursorBlink::new(Instant::now()),
+            blink_timer: None,
             is_starting: false,
             summary: SessionSummary::default(),
             is_seen: false,
-            _seen_changes: seen_changes,
+            _subscriptions: subscriptions,
         }
     }
 
@@ -150,6 +168,63 @@ impl TerminalPane {
             log_error("recolouring a terminal", &error);
         }
         cx.notify();
+    }
+
+    /// The user's Ghostty file changed: the theme goes back over it, and
+    /// the font follows it.
+    fn take_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = cx.global::<LoadedSettings>().settings.clone();
+        self.colors = TerminalColors::new(cx.global::<Appearance>().theme, &settings);
+        self.font = terminal_font(
+            &settings.font_families,
+            &window.text_system().all_font_names(),
+        );
+        if let Some(screen) = &mut self.screen
+            && let Err(error) = screen.set_settings(&settings, &self.colors)
+        {
+            log_error("applying the terminal settings", &error);
+        }
+        self.settings = settings;
+        cx.notify();
+    }
+
+    /// Whether this pane's cursor blinks now: it has the keyboard of a
+    /// window in front.
+    fn is_focused(&self, window: &Window) -> bool {
+        self.focus_handle.is_focused(window) && window.is_window_active()
+    }
+
+    /// Ghostty lights the cursor as the keyboard comes back and stops the
+    /// blink while it is away.
+    fn follow_focus(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.is_focused(window) {
+            self.relight_cursor(cx);
+        } else {
+            self.blink_timer = None;
+        }
+        cx.notify();
+    }
+
+    fn relight_cursor(&mut self, cx: &mut Context<Self>) {
+        self.blink.relight(Instant::now());
+        self.schedule_blink(cx);
+    }
+
+    fn schedule_blink(&mut self, cx: &mut Context<Self>) {
+        let delay = self.blink.until_next_change(Instant::now());
+        self.blink_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let _pane_gone = this.update(cx, |pane, cx| {
+                if pane
+                    .screen
+                    .as_mut()
+                    .is_some_and(|screen| screen.cursor_blinks())
+                {
+                    cx.notify();
+                }
+                pane.schedule_blink(cx);
+            });
+        }));
     }
 
     /// What the shell last said of its title, directory and state.
@@ -221,9 +296,19 @@ impl TerminalPane {
             let Some(mut client) = connecting.await else {
                 return;
             };
-            let session = match client.open_session(launch).await {
-                Ok(session) => session,
-                Err(error) => return log_error("opening a terminal session", &error),
+            let session = loop {
+                match client.open_session(launch.clone()).await {
+                    Ok(session) => break session,
+                    Err(error) if hosts::is_opened_again_when_back(&error, host.is_some()) => {
+                        let reconnecting =
+                            cx.update(|cx| Hosts::when_connected(host.as_deref(), false, cx));
+                        let Some(reconnected) = reconnecting.await else {
+                            return;
+                        };
+                        client = reconnected;
+                    }
+                    Err(error) => return log_error("opening a terminal session", &error),
+                }
             };
             let is_open = this.update(cx, |pane, cx| {
                 pane.client = Some(client.clone());
@@ -282,6 +367,7 @@ impl TerminalPane {
                             screen.scroll(ScrollViewport::Bottom);
                         }
                     }
+                    self.blink.relight(Instant::now());
                 }
                 SessionUpdate::Changed(summary) => {
                     self.summary = summary.clone();
@@ -305,6 +391,9 @@ impl TerminalPane {
         if self.session.is_none() && !self.is_starting {
             self.start(size, cx);
             return;
+        }
+        if let Some(screen) = &mut self.screen {
+            screen.set_surface(layout.surface);
         }
         let (Some(screen), Some(session), Some(client)) =
             (&mut self.screen, self.session, &self.client)
@@ -335,173 +424,12 @@ impl TerminalPane {
         }
     }
 
-    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(input) = key_input(&event.keystroke) else {
-            return;
-        };
-        cx.stop_propagation();
-        if let Some(action) = self.settings.keybinds.action_for_key(&input).cloned() {
-            self.run_keybind(action, cx);
-            return;
-        }
-        self.type_key(&input, cx);
-    }
-
-    fn type_key(&mut self, input: &KeyInput, cx: &mut Context<Self>) {
-        let Some(screen) = &mut self.screen else {
-            return;
-        };
-        let bytes = match screen.encode_key(input) {
-            Ok(bytes) => bytes,
-            Err(error) => return log_error("encoding a key", &error),
-        };
-        if bytes.is_empty() {
-            return;
-        }
-        if self.settings.selection_clear_on_typing {
-            screen.clear_selection();
-        }
-        if self.settings.scroll_to_bottom.on_keystroke {
-            screen.scroll(ScrollViewport::Bottom);
-        }
-        self.send(bytes);
-        cx.notify();
-    }
-
-    /// Actions about fonts, prompts and mouse reporting come with those
-    /// features; until then their keys do nothing.
-    fn run_keybind(&mut self, action: KeybindAction, cx: &mut Context<Self>) {
-        let Some(screen) = &mut self.screen else {
-            return;
-        };
-        let rows = screen.size().rows as isize;
-        match action {
-            KeybindAction::CopyToClipboard => {
-                if let Some(text) = screen.selected_text() {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text));
-                }
-            }
-            KeybindAction::PasteFromClipboard | KeybindAction::PasteFromSelection => {
-                let text = cx.read_from_clipboard().and_then(|item| item.text());
-                if let Some(text) = text {
-                    let bytes = screen.encode_paste(&text);
-                    screen.scroll(ScrollViewport::Bottom);
-                    self.send(bytes);
-                }
-            }
-            KeybindAction::SelectAll => screen.select_all(),
-            KeybindAction::ScrollToTop => screen.scroll(ScrollViewport::Top),
-            KeybindAction::ScrollToBottom => screen.scroll(ScrollViewport::Bottom),
-            KeybindAction::ScrollPageUp => screen.scroll(ScrollViewport::Delta(-rows)),
-            KeybindAction::ScrollPageDown => screen.scroll(ScrollViewport::Delta(rows)),
-            KeybindAction::ScrollPageFractional(fraction) => {
-                let delta = (rows as f32 * fraction).round() as isize;
-                screen.scroll(ScrollViewport::Delta(delta));
-            }
-            KeybindAction::ScrollPageLines(lines) => {
-                screen.scroll(ScrollViewport::Delta(lines as isize));
-            }
-            KeybindAction::WriteBytes(bytes) => self.send(bytes),
-            KeybindAction::ClearScreen
-            | KeybindAction::Reset
-            | KeybindAction::JumpToPrompt(_)
-            | KeybindAction::IncreaseFontSize(_)
-            | KeybindAction::DecreaseFontSize(_)
-            | KeybindAction::ResetFontSize
-            | KeybindAction::ToggleMouseReporting
-            | KeybindAction::Ignore => {}
-        }
-        cx.notify();
-    }
-
     fn grid_point(&self, position: Point<Pixels>) -> Option<super::screen::GridPoint> {
         let layout = self.layout?;
         let size = self.screen.as_ref()?.size();
         let x = f32::from(position.x - layout.bounds.origin.x);
         let y = f32::from(position.y - layout.bounds.origin.y);
         Some(cell_at(x, y, layout.insets, layout.cell, size))
-    }
-
-    fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus_handle, cx);
-        let Some(point) = self.grid_point(event.position) else {
-            return;
-        };
-        if let Some(screen) = &mut self.screen {
-            screen.selection_press(point);
-            self.is_selecting = true;
-            cx.notify();
-        }
-    }
-
-    fn mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.is_selecting || event.pressed_button != Some(MouseButton::Left) {
-            return;
-        }
-        let Some(point) = self.grid_point(event.position) else {
-            return;
-        };
-        if let Some(screen) = &mut self.screen {
-            screen.selection_drag(point);
-            cx.notify();
-        }
-    }
-
-    fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if !std::mem::take(&mut self.is_selecting) {
-            return;
-        }
-        let Some(point) = self.grid_point(event.position) else {
-            return;
-        };
-        if let Some(screen) = &mut self.screen {
-            screen.selection_release(point);
-            cx.notify();
-        }
-    }
-
-    /// The other screen with alternate scroll on takes the wheel as arrow
-    /// keys; anywhere else it moves through the scrollback.
-    fn scroll_wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let (Some(layout), Some(screen)) = (self.layout, &mut self.screen) else {
-            return;
-        };
-        let delta = match event.delta {
-            ScrollDelta::Lines(lines) => WheelDelta::Lines(lines.y),
-            ScrollDelta::Pixels(points) => WheelDelta::Points(f32::from(points.y)),
-        };
-        let rows = self.wheel.rows(
-            delta,
-            layout.cell.height,
-            self.settings.mouse_scroll_multiplier,
-        );
-        if rows == 0 {
-            return;
-        }
-        if screen.takes_wheel_as_arrows() {
-            let (key, name) = if rows > 0 {
-                (Key::ArrowUp, "up")
-            } else {
-                (Key::ArrowDown, "down")
-            };
-            let arrow = KeyInput {
-                key,
-                modifiers: gpui::Modifiers::default(),
-                text: None,
-                unshifted: None,
-            };
-            let mut bytes = Vec::new();
-            for _ in 0..rows.unsigned_abs() {
-                match screen.encode_key(&arrow) {
-                    Ok(encoded) => bytes.extend(encoded),
-                    Err(error) => return log_error(&format!("encoding {name}"), &error),
-                }
-            }
-            self.send(bytes);
-        } else {
-            screen.scroll(ScrollViewport::Delta(-(rows as isize)));
-            cx.notify();
-        }
     }
 }
 
@@ -526,14 +454,11 @@ impl Focusable for TerminalPane {
 }
 
 impl Drop for TerminalPane {
-    /// A closed tab's shell is hung up; the request goes as it is made. A
-    /// remote shell outlives the app's quit, as its host's daemon does.
+    /// A closed tab's shell is hung up, as `PaneEnd::close` says when.
     fn drop(&mut self) {
-        let outlives_quit = self.home.host.is_some() && self.is_quitting.load(Ordering::SeqCst);
-        if let (Some(client), Some(session)) = (&self.client, self.session)
-            && !outlives_quit
-        {
-            drop(client.close_session(session));
+        if let (Some(client), Some(session)) = (&self.client, self.session) {
+            self.ending
+                .close(self.home.host.as_deref(), client, session);
         }
     }
 }
@@ -602,10 +527,11 @@ impl Render for TerminalPane {
             .size_full()
             .bg(pane_element::hsla(self.colors.background))
             .on_key_down(cx.listener(Self::key_down))
+            .on_key_up(cx.listener(Self::key_up))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
-            .on_mouse_move(cx.listener(Self::mouse_move))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::mouse_down))
+            .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))
+            .on_mouse_move(cx.listener(Self::hover))
             .on_scroll(cx.listener(Self::scroll_wheel))
             .child(pane_element::grid(cx.entity()))
     }

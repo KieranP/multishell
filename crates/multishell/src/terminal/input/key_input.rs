@@ -1,5 +1,5 @@
 use gpui::{Keystroke, Modifiers};
-use libghostty_vt::key::{Key, Mods};
+use libghostty_vt::key::{Key, Mods, OptionAsAlt};
 
 use super::physical_key;
 
@@ -14,13 +14,23 @@ pub(crate) struct KeyInput {
 
 impl KeyInput {
     pub(crate) fn mods(&self) -> Mods {
-        let mut mods = Mods::empty();
-        mods.set(Mods::SHIFT, self.modifiers.shift);
-        mods.set(Mods::CTRL, self.modifiers.control);
-        mods.set(Mods::ALT, self.modifiers.alt);
-        mods.set(Mods::SUPER, self.modifiers.platform);
-        mods
+        ghostty_mods(self.modifiers)
     }
+}
+
+pub(crate) fn ghostty_mods(modifiers: Modifiers) -> Mods {
+    let mut mods = Mods::empty();
+    mods.set(Mods::SHIFT, modifiers.shift);
+    mods.set(Mods::CTRL, modifiers.control);
+    mods.set(Mods::ALT, modifiers.alt);
+    mods.set(Mods::SUPER, modifiers.platform);
+    mods
+}
+
+/// Whether the Option key acts as Alt, per `macos-option-as-alt`; either side
+/// counts, as GPUI does not say which is held. Off a Mac, Alt is always Alt.
+pub(crate) fn is_alt_meta(option_as_alt: OptionAsAlt) -> bool {
+    !cfg!(target_os = "macos") || option_as_alt != OptionAsAlt::False
 }
 
 /// `None` for a lone modifier. GPUI's control characters are dropped, as the

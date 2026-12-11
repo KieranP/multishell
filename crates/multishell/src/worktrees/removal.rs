@@ -148,6 +148,9 @@ impl Removal {
                 return Err(RemovalFailure::Vetoed(said));
             }
         }
+        if cx.update(|cx| stages::is_stopped(folder, cx)) {
+            return Err(RemovalFailure::NotRemoved);
+        }
         let moves_to_trash = self.moves_to_trash;
         cx.update(|cx| {
             stages::advance(folder, Stage::RemovingWorktree { moves_to_trash }, None, cx);

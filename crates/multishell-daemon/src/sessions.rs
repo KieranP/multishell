@@ -45,6 +45,10 @@ pub(crate) enum SessionCommand {
         is_seen: bool,
     },
     ClearState,
+    /// Ghostty's `clear_screen`: ignored on the other screen.
+    ClearScreen,
+    /// Ghostty's `reset`.
+    ResetScreen,
     /// What a hook or the shell's integration reported over the helper's socket.
     Report(Box<SessionStateReport>),
     Close,
@@ -123,7 +127,7 @@ impl Sessions {
             messages,
             worktrees,
             registry,
-            next_session: Arc::new(AtomicU64::new(1)),
+            next_session: Arc::new(AtomicU64::new(first_session_id())),
         })
     }
 
@@ -154,12 +158,7 @@ impl Sessions {
     /// and its reports reach the new one.
     fn reopened(&self, pane: Uuid) -> Option<SessionId> {
         let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
-        let (session, registered) = registry.iter().find(|(_, it)| it.pane == pane)?;
-        if !registered.has_exited {
-            return Some(*session);
-        }
-        let _closed_already = registered.commands.send(SessionCommand::Close);
-        None
+        reopened_in(&registry, pane)
     }
 
     pub(crate) fn send(
@@ -188,7 +187,7 @@ impl Sessions {
             return;
         };
         let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(registered) = registry.values().find(|it| it.pane == pane) {
+        if let Some(registered) = reported_to(&registry, pane) {
             let _ended_meanwhile = registered
                 .commands
                 .send(SessionCommand::Report(Box::new(report.clone())));
@@ -234,6 +233,12 @@ impl Sessions {
         });
     }
 
+    /// The user's own clear of a worktree's dot, as Swift's worktree clear
+    /// took its own key.
+    pub(crate) fn clear_worktree_state(&self, worktree: PathBuf) {
+        let _thread_gone = self.worktrees.send(WorktreeMessage::Clear(worktree));
+    }
+
     /// A connection that went away is no longer sent anything.
     pub(crate) fn detach_everywhere(&self, connection: ConnectionId) {
         let _thread_gone = self.worktrees.send(WorktreeMessage::Forget(connection));
@@ -253,6 +258,37 @@ impl Sessions {
             let _thread_gone = finished.await;
         }
     }
+}
+
+/// An ended session stays registered until its task has closed, so the pane
+/// may have one closing beside the one that replaced it.
+fn reopened_in(registry: &HashMap<SessionId, Registered>, pane: Uuid) -> Option<SessionId> {
+    let mut ended = Vec::new();
+    for (session, registered) in registry.iter().filter(|(_, it)| it.pane == pane) {
+        if !registered.has_exited {
+            return Some(*session);
+        }
+        ended.push(registered);
+    }
+    for registered in ended {
+        let _closed_already = registered.commands.send(SessionCommand::Close);
+    }
+    None
+}
+
+fn reported_to(registry: &HashMap<SessionId, Registered>, pane: Uuid) -> Option<&Registered> {
+    let mut panes = registry.values().filter(|it| it.pane == pane);
+    let first = panes.next()?;
+    if !first.has_exited {
+        return Some(first);
+    }
+    panes.find(|it| !it.has_exited).or(Some(first))
+}
+
+/// A random start, so a pane holding an id from a daemon since restarted
+/// reaches no session of this one; 52 bits leave room to count up.
+fn first_session_id() -> u64 {
+    (Uuid::new_v4().as_u64_pair().0 >> 12).max(1)
 }
 
 /// Owns the integration files, so they go at a shutdown or when the last
@@ -307,5 +343,45 @@ async fn run_sessions(
             Err(error) => Err(RequestFailure::LaunchFailed(error.to_string())),
         };
         let _asker_gone = request.reply.send(result);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn registered(pane: Uuid, has_exited: bool) -> Registered {
+        let (commands, _) = mpsc::unbounded_channel();
+        Registered {
+            pane,
+            commands,
+            has_exited,
+        }
+    }
+
+    #[test]
+    fn a_pane_opened_again_while_its_ended_session_closes_finds_its_running_one() {
+        let pane = Uuid::new_v4();
+        // Each map hashes with its own seed, so some runs list the ended one first.
+        for _ in 0..64 {
+            let registry = HashMap::from([
+                (SessionId(1), registered(pane, true)),
+                (SessionId(2), registered(pane, false)),
+            ]);
+            assert_eq!(reopened_in(&registry, pane), Some(SessionId(2)));
+        }
+    }
+
+    #[test]
+    fn a_report_for_a_pane_reaches_its_running_session_not_the_ended_one_closing() {
+        let pane = Uuid::new_v4();
+        for _ in 0..64 {
+            let registry = HashMap::from([
+                (SessionId(1), registered(pane, true)),
+                (SessionId(2), registered(pane, false)),
+            ]);
+            let reached = reported_to(&registry, pane).map(|it| it.has_exited);
+            assert_eq!(reached, Some(false));
+        }
     }
 }

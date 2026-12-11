@@ -56,6 +56,8 @@ icons! {
     SplitDown = "split-down.svg",
     SplitRight = "split-right.svg",
     Terminal = "terminal.svg",
+    WaitingRing = "waiting-ring.svg",
+    Warning = "warning.svg",
 }
 
 /// The terminal glyph is wider than tall, as Apple's `apple.terminal` is.

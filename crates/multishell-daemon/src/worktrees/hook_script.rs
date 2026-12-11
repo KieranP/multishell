@@ -2,6 +2,7 @@
 //! ShellCommand ran it; Docs/design/hooks.md says what a hook finds.
 
 use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -128,9 +129,27 @@ fn prologue(directory: &Path, unset: &[String]) -> String {
         .map(|name| format!("unset {}\n", any_shell_quoted(name)))
         .collect();
     format!(
-        "cd {} >/dev/null || exit 1\n{unsets}set -e\nprintf '%s\\n' '{OUTPUT_START_MARKER}'\n\
+        "{}{unsets}set -e\nprintf '%s\\n' '{OUTPUT_START_MARKER}'\n\
          printf '%s\\n' '{OUTPUT_START_MARKER}' >&2\n",
-        any_shell_quoted(&directory.to_string_lossy()),
+        changing_to(directory),
+    )
+}
+
+/// A name that is not UTF-8 goes as its bytes through printf, its `x` keeping
+/// a trailing newline that `$(…)` would strip; /bin/sh reads the prologue.
+fn changing_to(directory: &Path) -> String {
+    if let Some(text) = directory.to_str() {
+        return format!("cd {} >/dev/null || exit 1\n", any_shell_quoted(text));
+    }
+    let octal: String = directory
+        .as_os_str()
+        .as_bytes()
+        .iter()
+        .map(|byte| format!("\\{byte:03o}"))
+        .collect();
+    format!(
+        "_multishell_directory=$(printf '{octal}x')\n\
+         cd \"${{_multishell_directory%x}}\" >/dev/null || exit 1\nunset _multishell_directory\n"
     )
 }
 
@@ -190,6 +209,33 @@ mod tests {
             "built\nnpm: not found"
         );
         assert_eq!(failure_message(b"", b""), "");
+    }
+
+    /// APFS refuses such a name, so `cd` stands in to show where the hook goes.
+    #[test]
+    fn a_directory_whose_name_is_not_utf8_is_where_the_hook_changes_to() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let scratch = scratch_dir("hook");
+        let out = scratch.path().join("out");
+        let directory = Path::new(OsStr::from_bytes(b"/tmp/feat-\xff\n'$x"));
+        let script = format!(
+            "cd() {{ for last; do :; done; printf '%s' \"$last\" > '{}'; }}\n{}",
+            out.display(),
+            prologue(directory, &[])
+        );
+
+        let ran = std::process::Command::new(SH)
+            .arg("-c")
+            .arg(script)
+            .env("HISTFILE", "")
+            .output()
+            .unwrap();
+
+        assert!(ran.status.success(), "{ran:?}");
+        assert_eq!(
+            std::fs::read(out).unwrap(),
+            directory.as_os_str().as_bytes()
+        );
     }
 
     #[tokio::test]

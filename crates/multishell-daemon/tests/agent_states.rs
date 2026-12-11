@@ -408,3 +408,20 @@ async fn a_report_sent_before_the_first_watch_order_marks_the_worktree_once_watc
         (folder, Some(SessionState::Waiting))
     );
 }
+
+#[tokio::test]
+async fn clearing_a_worktrees_own_dot_takes_its_state_and_tells_every_watcher() {
+    let socket = ScratchSocket::new("worktree-cleared");
+    let worktree = scratch_dir("worktree");
+    let folder = worktree.path().to_owned();
+    let client = serving(&socket).await;
+    let mut events = client.worktree_state_events();
+    client.watch_git(order_watching(&[&folder]));
+    client.folder_kind(folder.clone()).await.unwrap();
+    report(socket.path(), waiting_in(&folder)).await;
+    next_change(&mut events, "marked waiting").await;
+
+    client.clear_worktree_state(folder.clone()).await.unwrap();
+
+    assert_eq!(next_change(&mut events, "cleared").await, (folder, None));
+}

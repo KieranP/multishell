@@ -28,17 +28,42 @@ actions!(
         MoveRight,
         SelectLeft,
         SelectRight,
+        MoveWordLeft,
+        MoveWordRight,
+        SelectWordLeft,
+        SelectWordRight,
+        DeleteWordBackward,
+        DeleteWordForward,
         MoveToStart,
         MoveToEnd,
         SelectAll,
         Copy,
         Cut,
         Paste,
+        FocusNextField,
+        FocusPreviousField,
     ]
 );
 
 pub(crate) const KEY_CONTEXT: &str = "TextField";
 const CARET_WIDTH: f32 = 1.0;
+/// Word left and right, selecting each way, and deleting each way.
+const MAC_WORD_KEYS: [&str; 6] = [
+    "alt-left",
+    "alt-right",
+    "alt-shift-left",
+    "alt-shift-right",
+    "alt-backspace",
+    "alt-delete",
+];
+const WORD_KEYS: [&str; 6] = [
+    "ctrl-left",
+    "ctrl-right",
+    "ctrl-shift-left",
+    "ctrl-shift-right",
+    "ctrl-backspace",
+    "ctrl-delete",
+];
 
 pub(crate) fn shortcuts() -> Vec<Shortcut> {
     let mut shortcuts: Vec<Shortcut> = vec![
@@ -56,12 +81,26 @@ pub(crate) fn shortcuts() -> Vec<Shortcut> {
         ("secondary-c", Box::new(Copy)),
         ("secondary-x", Box::new(Cut)),
         ("secondary-v", Box::new(Paste)),
+        ("tab", Box::new(FocusNextField)),
+        ("shift-tab", Box::new(FocusPreviousField)),
     ];
-    // Ctrl+Left moves by word elsewhere, which the field does not do yet.
-    if cfg!(target_os = "macos") {
+    // Option moves by word on macOS, as Command moves to an end; Ctrl does elsewhere.
+    let word_keys = if cfg!(target_os = "macos") {
         shortcuts.push(("cmd-left", Box::new(MoveToStart)));
         shortcuts.push(("cmd-right", Box::new(MoveToEnd)));
-    }
+        MAC_WORD_KEYS
+    } else {
+        WORD_KEYS
+    };
+    let word_actions: [Box<dyn gpui::Action>; 6] = [
+        Box::new(MoveWordLeft),
+        Box::new(MoveWordRight),
+        Box::new(SelectWordLeft),
+        Box::new(SelectWordRight),
+        Box::new(DeleteWordBackward),
+        Box::new(DeleteWordForward),
+    ];
+    shortcuts.extend(word_keys.into_iter().zip(word_actions));
     shortcuts
 }
 
@@ -102,7 +141,7 @@ impl TextField {
         window: &mut Window,
         cx: &mut Context<TextField>,
     ) -> TextField {
-        let focus_handle = cx.focus_handle();
+        let focus_handle = cx.focus_handle().tab_stop(true);
         let blur = cx.on_blur(&focus_handle, window, |field, _, cx| field.leave(cx));
         TextField {
             focus_handle,
@@ -216,6 +255,8 @@ impl Render for TextField {
             .w_full()
             .on_action(cx.listener(Self::commit))
             .on_action(cx.listener(Self::cancel))
+            .on_action(|_: &FocusNextField, window, cx| window.focus_next(cx))
+            .on_action(|_: &FocusPreviousField, window, cx| window.focus_prev(cx))
             .on_action(cx.listener(|field, _: &DeleteBackward, _, cx| {
                 field.edit(EditedText::delete_backward, cx)
             }))
@@ -236,6 +277,24 @@ impl Render for TextField {
                     field.edit(EditedText::select_right, cx)
                 }),
             )
+            .on_action(cx.listener(|field, _: &MoveWordLeft, _, cx| {
+                field.edit(EditedText::move_word_left, cx)
+            }))
+            .on_action(cx.listener(|field, _: &MoveWordRight, _, cx| {
+                field.edit(EditedText::move_word_right, cx)
+            }))
+            .on_action(cx.listener(|field, _: &SelectWordLeft, _, cx| {
+                field.edit(EditedText::select_word_left, cx)
+            }))
+            .on_action(cx.listener(|field, _: &SelectWordRight, _, cx| {
+                field.edit(EditedText::select_word_right, cx)
+            }))
+            .on_action(cx.listener(|field, _: &DeleteWordBackward, _, cx| {
+                field.edit(EditedText::delete_word_backward, cx)
+            }))
+            .on_action(cx.listener(|field, _: &DeleteWordForward, _, cx| {
+                field.edit(EditedText::delete_word_forward, cx)
+            }))
             .on_action(cx.listener(|field, _: &MoveToStart, _, cx| {
                 field.edit(EditedText::move_to_start, cx)
             }))
@@ -539,5 +598,60 @@ impl Element for FieldText {
             field.last_line = Some(line);
             field.last_bounds = Some(bounds);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{TestAppContext, hsla};
+
+    use super::*;
+
+    struct TwoFields {
+        first: Entity<TextField>,
+        second: Entity<TextField>,
+    }
+
+    impl Render for TwoFields {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().child(self.first.clone()).child(self.second.clone())
+        }
+    }
+
+    #[test]
+    fn tab_moves_to_the_next_field_and_shift_tab_back() {
+        let mut cx = TestAppContext::single();
+        let colors = TextFieldColors {
+            text: hsla(0.0, 0.0, 0.0, 1.0),
+            placeholder: hsla(0.0, 0.0, 0.5, 1.0),
+            selection: hsla(0.6, 0.5, 0.5, 0.3),
+        };
+        let window = cx.add_window(|window, cx| TwoFields {
+            first: cx.new(|cx| TextField::new(colors, window, cx)),
+            second: cx.new(|cx| TextField::new(colors, window, cx)),
+        });
+        let focused_field = |cx: &mut TestAppContext| {
+            window
+                .update(cx, |fields, window, cx| {
+                    let is_on =
+                        |field: &Entity<TextField>| field.focus_handle(cx).is_focused(window);
+                    (is_on(&fields.first), is_on(&fields.second))
+                })
+                .unwrap()
+        };
+        window
+            .update(&mut cx, |fields, window, cx| {
+                window.focus(&fields.first.focus_handle(cx), cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        cx.dispatch_action(window.into(), FocusNextField);
+        cx.run_until_parked();
+        assert_eq!(focused_field(&mut cx), (false, true));
+
+        cx.dispatch_action(window.into(), FocusPreviousField);
+        cx.run_until_parked();
+        assert_eq!(focused_field(&mut cx), (true, false));
     }
 }

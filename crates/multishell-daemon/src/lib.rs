@@ -49,6 +49,7 @@ pub use protocol::{
     WorkerSummary,
 };
 pub use remote_host::{
-    BuildShelf, HostStatus, HostSystem, RemoteFailure, RemoteHost, keep_connected, ssh_on_path,
+    BuildShelf, HostLink, HostStatus, HostSystem, RemoteFailure, RemoteHost, keep_connected,
+    ssh_on_path,
 };
 pub use state_paths::StatePaths;

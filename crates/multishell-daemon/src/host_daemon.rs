@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::connection::serve;
+use crate::connection::{StallLimited, serve};
 use crate::daemon::{Daemon, DaemonSetup};
 use crate::helper_socket::{SocketFailure, listen_claimed};
 use crate::process::{Launch, spawn_unattended};
@@ -31,6 +31,9 @@ const START_WAIT: Duration = Duration::from_secs(10);
 const START_POLL: Duration = Duration::from_millis(50);
 const SERVE_COMMAND: &str = "daemon";
 const RELAY_BUFFER_LENGTH: usize = 64 * 1024;
+/// An app that takes no byte for this long is behind a half-open ssh link, and
+/// its attaches would hold their sessions' output for every other app.
+const STALLED_CONNECTION: Duration = Duration::from_secs(30);
 /// The relay's first output, so the app can read past what a startup file on
 /// the host printed before it.
 pub(crate) const STDIO_MARKER: &[u8] = b"\n--multishell-daemon-stdio--\n";
@@ -119,6 +122,7 @@ async fn serve_until_idle(
                 connections.fetch_add(1, Ordering::SeqCst);
                 let (daemon, connections) = (daemon.clone(), connections.clone());
                 tokio::spawn(async move {
+                    let stream = StallLimited::new(stream, STALLED_CONNECTION);
                     if let Err(error) = serve(stream, daemon).await {
                         eprintln!("multishell: an app's connection ended: {error}");
                     }

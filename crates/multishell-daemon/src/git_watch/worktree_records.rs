@@ -42,7 +42,9 @@ pub(crate) async fn common_git_directory(git: &Path, project: &Path) -> Option<P
     let arguments = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
     let output = output_of(git, project, &arguments).await.ok()?;
     let common = path_lines(&output.standard_output).into_iter().next()?;
-    std::fs::canonicalize(common).ok()
+    super::off_the_runtime(move || std::fs::canonicalize(common).ok())
+        .await
+        .flatten()
 }
 
 #[cfg(test)]

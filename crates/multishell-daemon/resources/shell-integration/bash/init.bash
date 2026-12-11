@@ -35,7 +35,7 @@ fi
 # The marks are written only in a Ghostty pane, the reports only in a tab with a
 # helper to carry them; the hooks run for either. terminals/shell-integration.md.
 if [ "${TERM_PROGRAM-}" = ghostty ]; then _multishell_marks=1; else _multishell_marks=0; fi
-if [ -n "${MULTISHELL_PANE_ID-}" ] && [ -x "__MULTISHELL_HELPER__" ]; then
+if [ -n "${MULTISHELL_PANE_ID-}" ] && [ -x __MULTISHELL_HELPER__ ]; then
   _multishell_reports=1
 else
   _multishell_reports=0
@@ -43,7 +43,7 @@ fi
 
 if [ "$_multishell_marks" = 1 ] || [ "$_multishell_reports" = 1 ]; then
   _multishell_init_file="${BASH_SOURCE[0]}"
-  _multishell_bin="__MULTISHELL_HELPER__"
+  _multishell_bin=__MULTISHELL_HELPER__
   _multishell_agents="__MULTISHELL_AGENTS__"
   _multishell_ran=0
   _multishell_armed=0

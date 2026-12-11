@@ -1,6 +1,7 @@
 //! `git worktree add`, and putting back what a failed add left; see
 //! Docs/design/worktrees/creating-and-removing.md.
 
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -57,19 +58,19 @@ pub(crate) async fn add_worktree(
     let was_listed = listed_on(git, project, &addition.folder, None).await == Some(true);
     let branch_is_new =
         addition.creates_branch && !has_local_branch(git, project, &addition.branch).await;
-    let mut arguments: Vec<String> = Vec::new();
+    let mut arguments: Vec<OsString> = Vec::new();
     if !run(git, project, &["config", "--get", "checkout.workers"])
         .await
         .is_ok_and(|output| output.succeeded())
     {
-        arguments.extend(["-c".to_owned(), "checkout.workers=0".to_owned()]);
+        arguments.extend(["-c".into(), "checkout.workers=0".into()]);
     }
-    arguments.extend(["worktree".to_owned(), "add".to_owned()]);
+    arguments.extend(["worktree".into(), "add".into()]);
     let checked_out = if addition.creates_branch {
         arguments.extend([
-            "-b".to_owned(),
-            addition.branch.clone(),
-            "--no-track".to_owned(),
+            "-b".into(),
+            addition.branch.clone().into(),
+            "--no-track".into(),
         ]);
         match &addition.start_point {
             StartPoint::Named(name) => start_point_ref(git, project, name).await,
@@ -83,12 +84,11 @@ pub(crate) async fn add_worktree(
         addition.branch.clone()
     };
     arguments.extend([
-        "--".to_owned(),
-        addition.folder.display().to_string(),
-        checked_out,
+        "--".into(),
+        addition.folder.clone().into_os_string(),
+        checked_out.into(),
     ]);
-    let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    let ran = run_unless_stopped(git, project, &words, &mut stop)
+    let ran = run_unless_stopped(git, project, &arguments, &mut stop)
         .await
         .map_err(|error| AddFailure::Refused(GitRefusal::unstarted(&error)))?;
     let made = MadeByAdd {
@@ -114,7 +114,7 @@ pub(crate) async fn add_worktree(
         }
     }
     put_back(git, addition, made.from.as_deref(), branch_is_new, listed).await;
-    Err(AddFailure::Refused(GitRefusal::of(&output, &words)))
+    Err(AddFailure::Refused(GitRefusal::of(&output, &arguments)))
 }
 
 /// What an add may have made, for undoing it.
@@ -146,9 +146,11 @@ async fn take_back(git: &Path, addition: &WorktreeAddition, made: &MadeByAdd) {
 /// git locks a worktree while it adds it, so a stopped one needs both forces.
 async fn take_back_worktree(git: &Path, project: &Path, folder: &Path) {
     if listed_on(git, project, folder, None).await == Some(true) {
-        let folder = folder.display().to_string();
-        let arguments = ["worktree", "remove", "--force", "--force", "--", &folder];
-        let _ = run(git, project, &arguments).await;
+        let arguments = ["worktree", "remove", "--force", "--force", "--"]
+            .map(OsStr::new)
+            .into_iter()
+            .chain([folder.as_os_str()]);
+        let _ = run(git, project, &arguments.collect::<Vec<_>>()).await;
     }
 }
 
@@ -204,7 +206,7 @@ async fn settle_index(git: &Path, folder: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::test_repository::{git_for_tests, git_in, repository};
+    use crate::git::test_repository::{git_for_tests, git_in, logging_git, repository};
 
     async fn add(git: &Path, addition: &WorktreeAddition) -> Result<(), GitRefusal> {
         let (stop, stopped) = oneshot::channel();
@@ -227,6 +229,22 @@ mod tests {
                 override_name: None,
             },
         }
+    }
+
+    /// APFS refuses such a name, so only what git is handed can be seen here.
+    #[tokio::test]
+    async fn a_folder_whose_name_is_not_utf8_reaches_git_byte_for_byte() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let (scratch, top) = repository();
+        let git = logging_git(scratch.path(), "exit 1");
+        let mut name = scratch.path().as_os_str().as_bytes().to_vec();
+        name.extend_from_slice(b"/feat-\xff");
+        let folder = PathBuf::from(std::ffi::OsStr::from_bytes(&name));
+
+        let _refused = add(&git, &addition(&top, &folder, "feat")).await;
+
+        let calls = std::fs::read(scratch.path().join("calls")).unwrap();
+        assert!(calls.windows(name.len()).any(|it| it == name), "{calls:?}");
     }
 
     #[tokio::test]

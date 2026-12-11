@@ -55,16 +55,15 @@ async fn opened(script: &str) -> (Client, SessionId, TempDir) {
     (client, session, home)
 }
 
-/// Output after the snapshot, gathered until it contains `wanted` or the
-/// session exits.
+/// The snapshot and the output after it, gathered until they contain `wanted`
+/// or the session exits. Output a program wrote before the attach is in the snapshot.
 async fn output_until(attachment: &mut Attachment, wanted: &str) -> (String, Option<SessionExit>) {
     let mut text = String::new();
     let gathered = timeout(PATIENCE, async {
         while let Some(update) = attachment.updates.recv().await {
             match update {
-                SessionUpdate::Snapshot(_) | SessionUpdate::Changed(_) | SessionUpdate::News(_) => {
-                }
-                SessionUpdate::Output(bytes) => {
+                SessionUpdate::Changed(_) | SessionUpdate::News(_) => {}
+                SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) => {
                     text.push_str(&String::from_utf8_lossy(&bytes));
                     if text.contains(wanted) {
                         return None;
@@ -96,7 +95,9 @@ async fn a_session_streams_its_programs_output_then_its_exit() {
 #[tokio::test]
 async fn a_session_that_exits_before_the_attach_is_still_seen_to_exit() {
     let (client, session, _home) = opened("printf early").await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut first = client.attach(session).await.unwrap();
+    let (_, exit) = output_until(&mut first, "never printed").await;
+    assert_eq!(exit, Some(SessionExit::Code(0)));
     let mut attachment = client.attach(session).await.unwrap();
     let Some(SessionUpdate::Snapshot(bytes)) = attachment.updates.recv().await else {
         panic!("the first update was not a snapshot");
@@ -118,8 +119,8 @@ async fn typed_input_reaches_the_program_and_is_echoed() {
     let mut attachment = client.attach(session).await.unwrap();
     client.send_input(session, b"hello\r".to_vec()).unwrap();
     let (text, _) = output_until(&mut attachment, "got hello.").await;
-    assert!(text.starts_with("hello"), "the pty echoes first: {text:?}");
-    assert!(text.contains("got hello."), "{text:?}");
+    let echoed = text.find("hello\r\n").expect("the pty echoes the line");
+    assert!(echoed < text.find("got hello.").unwrap(), "{text:?}");
 }
 
 #[tokio::test]
@@ -165,8 +166,10 @@ async fn an_attach_after_output_starts_with_a_snapshot_holding_it() {
 
 #[tokio::test]
 async fn a_closed_session_hangs_up_its_program_and_goes() {
-    let (client, session, _home) = opened("trap 'exit 0' HUP; while :; do sleep 1; done").await;
-    client.attach(session).await.unwrap();
+    let (client, session, home) =
+        opened("trap 'touch hung-up; exit 0' HUP; printf ready.; while :; do sleep 1; done").await;
+    let mut attachment = client.attach(session).await.unwrap();
+    output_until(&mut attachment, "ready.").await;
     client.close_session(session).await.unwrap();
     let gone = timeout(PATIENCE, async {
         loop {
@@ -178,6 +181,10 @@ async fn a_closed_session_hangs_up_its_program_and_goes() {
     })
     .await;
     assert!(gone.is_ok(), "the session outlived its close");
+    assert!(
+        home.path().join("hung-up").exists(),
+        "the program was killed, not hung up"
+    );
 }
 
 #[tokio::test]
@@ -278,4 +285,48 @@ async fn opening_a_pane_whose_program_has_ended_starts_it_afresh() {
     let again = client.open_session(launch).await.unwrap();
 
     assert_ne!(again, first);
+}
+
+#[tokio::test]
+async fn a_daemon_started_again_never_gives_a_session_an_earlier_daemons_id() {
+    let (_first_client, first, _first_home) = opened("read x").await;
+    let (_second_client, second, _second_home) = opened("read x").await;
+
+    assert_ne!(first, second);
+}
+
+/// The job stays in the ended program's group, ignoring the kernel's hang-up as
+/// its leader exits. Linux only: macOS revokes the terminal then, ending the drain.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_daemon_dropped_while_an_ended_programs_output_drains_hangs_up_no_one() {
+    let (client, session, home) = opened(
+        r#"sh -c 'trap "" HUP
+printf ignoring.
+while kill -0 "$1" 2>/dev/null; do sleep 0.02; done
+trap "touch hung-up; exit 0" HUP
+printf armed.
+while printf .; do sleep 0.05; done
+touch survived' sh $$ &
+read x"#,
+    )
+    .await;
+    let mut attachment = client.attach(session).await.unwrap();
+    output_until(&mut attachment, "ignoring.").await;
+    client.send_input(session, b"\r".to_vec()).unwrap();
+    let (text, exit) = output_until(&mut attachment, "armed.").await;
+    assert_eq!(exit, None, "{text:?}");
+
+    drop(attachment);
+    drop(client);
+
+    let (hung_up, survived) = (home.path().join("hung-up"), home.path().join("survived"));
+    let ended = timeout(PATIENCE, async {
+        while !hung_up.exists() && !survived.exists() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "the background job never ended");
+    assert!(!hung_up.exists(), "a reaped program's group was hung up");
 }

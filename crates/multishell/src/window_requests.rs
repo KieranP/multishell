@@ -27,7 +27,7 @@ use crate::hosts::Hosts;
 use crate::projects;
 use crate::screenshot::{when_capturable, window_png};
 use crate::tabs::PanePlace;
-use crate::theme::builtin_theme;
+use crate::theme::known_theme;
 use crate::workspace::Workspace;
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees::{
@@ -66,6 +66,7 @@ pub(crate) fn answer_from(
 
 fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, cx: &mut App) {
     let ask = asked.ask;
+    let asked_withdrawn = asked.withdrawn();
     let reply = match asked.request {
         ControlRequest::Info {} => info(cx),
         ControlRequest::Quit { force } => quit(force, cx),
@@ -79,7 +80,9 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
             return add_project(path, host.or(asking_host), ask, client, cx);
         }
         ControlRequest::ListWorktrees { project } => list_worktrees(project.as_deref(), cx),
-        ControlRequest::NewWorktree { order } => return new_worktree(order, ask, client, cx),
+        ControlRequest::NewWorktree { order } => {
+            return new_worktree(order, asked_withdrawn, ask, client, cx);
+        }
         ControlRequest::RemoveWorktree { order } => {
             return remove_worktree(order, ask, client, cx);
         }
@@ -361,10 +364,10 @@ fn add_project(path: String, host: Option<HostName>, ask: WindowAsk, client: Cli
     let adding = projects::add_project(PathBuf::from(&path), host, cx);
     cx.spawn(async move |_| {
         let reply = match adding.await {
-            Some(id) => json_reply(&json!({
+            Ok(id) => json_reply(&json!({
                 "id": control_id::project(&id.display().to_string())
             })),
-            None => ControlReply::refused(ControlRefusal::ProjectNotAdded { path }),
+            Err(_) => ControlReply::refused(ControlRefusal::ProjectNotAdded { path }),
         };
         client.answer_window_request(ask, reply);
     })
@@ -482,7 +485,14 @@ fn first_tab(
 }
 
 /// Replied once git has made it; the post-create hook runs on in the pane.
-fn new_worktree(order: NewWorktreeOrder, ask: WindowAsk, client: Client, cx: &mut App) {
+/// The helper's exit, Ctrl-C included, stops the pre-create hook or git's add.
+fn new_worktree(
+    order: NewWorktreeOrder,
+    withdrawn: impl Future<Output = ()> + 'static,
+    ask: WindowAsk,
+    client: Client,
+    cx: &mut App,
+) {
     let planned = new_worktree_project(&order.project, cx)
         .and_then(|project| Ok((first_tab(&order, &project, cx)?, project)));
     let (first_tab, project) = match planned {
@@ -500,6 +510,7 @@ fn new_worktree(order: NewWorktreeOrder, ask: WindowAsk, client: Client, cx: &mu
             selects: order.selects_worktree,
             first_tab,
         },
+        withdrawn,
         cx,
     );
     cx.spawn(async move |cx| {
@@ -734,7 +745,7 @@ fn theme_setting(key: &str, value: &str) -> Result<&'static crate::theme::Theme,
             key: key.to_owned(),
         });
     }
-    builtin_theme(value).ok_or_else(|| ControlRefusal::InvalidValue {
+    known_theme(value).ok_or_else(|| ControlRefusal::InvalidValue {
         key: key.to_owned(),
         value: value.to_owned(),
     })

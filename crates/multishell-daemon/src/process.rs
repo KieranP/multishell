@@ -23,12 +23,13 @@ const DEFAULT_SHELL: &str = "/bin/zsh";
 #[cfg(target_os = "linux")]
 const DEFAULT_SHELL: &str = "/bin/bash";
 
-/// What a session's program is started as.
-pub(crate) struct Launch<'a> {
+/// What a session's program is started as. Arguments are text, or bytes
+/// where a path that is not UTF-8 must reach the program whole.
+pub(crate) struct Launch<'a, Argument = String> {
     pub(crate) program: &'a Path,
     /// What the program sees as its name: `-zsh` makes zsh a login shell.
     pub(crate) argument_zero: OsString,
-    pub(crate) arguments: &'a [String],
+    pub(crate) arguments: &'a [Argument],
     pub(crate) directory: &'a Path,
     /// Laid over the daemon's own environment, adding or replacing.
     pub(crate) environment: &'a [(String, String)],
@@ -105,7 +106,9 @@ pub(crate) fn pty_error(error: pty_process::Error) -> io::Error {
 
 /// Runs a program with no terminal and nothing to read, in a session of its
 /// own, and collects its output until it exits.
-pub(crate) async fn run_to_end(launch: &Launch<'_>) -> io::Result<ProgramOutput> {
+pub(crate) async fn run_to_end(
+    launch: &Launch<'_, impl AsRef<OsStr>>,
+) -> io::Result<ProgramOutput> {
     let (program, child) = CapturedProgram::start(launch)?;
     let exit = wait_for_exit(child).await?;
     Ok(program.output(exit).await)
@@ -119,14 +122,16 @@ pub(crate) struct CapturedProgram {
 }
 
 impl CapturedProgram {
-    pub(crate) fn start(launch: &Launch<'_>) -> io::Result<(CapturedProgram, Child)> {
+    pub(crate) fn start(
+        launch: &Launch<'_, impl AsRef<OsStr>>,
+    ) -> io::Result<(CapturedProgram, Child)> {
         CapturedProgram::start_keeping(launch, usize::MAX)
     }
 
     /// Keeps at most `kept` bytes of each stream, reading on past them so the
     /// program is never held up writing.
     pub(crate) fn start_keeping(
-        launch: &Launch<'_>,
+        launch: &Launch<'_, impl AsRef<OsStr>>,
         kept: usize,
     ) -> io::Result<(CapturedProgram, Child)> {
         let mut child = spawn_detached(launch, Stdio::null(), Stdio::piped(), Stdio::piped())?;
@@ -211,7 +216,7 @@ pub(crate) fn spawn_unattended(launch: &Launch<'_>, log: &OwnedFd) -> io::Result
 /// The command, and with it the child's ends of the pipes, is dropped before
 /// this returns, or the reads never end.
 fn spawn_detached(
-    launch: &Launch<'_>,
+    launch: &Launch<'_, impl AsRef<OsStr>>,
     input: Stdio,
     output: Stdio,
     errors: Stdio,

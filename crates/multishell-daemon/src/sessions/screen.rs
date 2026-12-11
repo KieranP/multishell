@@ -2,6 +2,8 @@
 //! given, what answers the program's queries whatever the app is doing, and
 //! what the shell says of itself through it.
 
+mod clearing;
+
 use std::mem;
 
 use libghostty_vt::Terminal;
@@ -15,6 +17,8 @@ use libghostty_vt::report::SizeReportSize;
 use super::agent_states::{BlockedReason, ProgramState, ProgramStatus};
 use crate::control::bounded_message;
 use crate::protocol::TerminalSize;
+
+pub(super) use clearing::{FORM_FEED, RESET};
 
 /// Something the program's output told the terminal, in the order it came.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,7 +83,10 @@ impl effect::OnSemanticPrompt for Answers {
         let event = match report.kind() {
             Ok(SemanticPromptKind::PromptStart) => ScreenEvent::PromptStarted,
             Ok(SemanticPromptKind::OutputStart) => ScreenEvent::CommandStarted,
-            Ok(SemanticPromptKind::CommandEnd) => ScreenEvent::CommandFinished(report.exit_code()),
+            // Ghostty's embedding API sent -1 for no code; Swift read every negative so.
+            Ok(SemanticPromptKind::CommandEnd) => {
+                ScreenEvent::CommandFinished(report.exit_code().filter(|code| *code >= 0))
+            }
             _ => return,
         };
         self.events.push(event);
@@ -281,6 +288,19 @@ mod tests {
             ]
         );
         assert!(screen.take_events().is_empty());
+    }
+
+    #[test]
+    fn a_negative_command_end_code_reads_as_no_code_as_swift_read_it() {
+        let mut screen = Screen::new(size(20, 4)).unwrap();
+        screen.write(b"\x1b]133;D;-1\x07\x1b]133;D;-130\x07");
+        assert_eq!(
+            screen.take_events(),
+            [
+                ScreenEvent::CommandFinished(None),
+                ScreenEvent::CommandFinished(None),
+            ]
+        );
     }
 
     #[test]

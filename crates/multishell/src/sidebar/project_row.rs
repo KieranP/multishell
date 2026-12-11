@@ -3,17 +3,23 @@
 //! dimmed, as are those of one whose host is not connected, named after it.
 
 use gpui::{
-    AnyElement, App, ClickEvent, Hsla, IntoElement, Transformation, Window, div, percentage,
+    AnyElement, App, ClickEvent, Hsla, IntoElement, Role, Transformation, Window, div, percentage,
     prelude::*, px, svg,
 };
+use multishell_daemon::SessionState;
 
 use crate::components::corner_badge::CornerBadgeLayout;
+use crate::components::state_dot::state_dot;
+use crate::components::tooltip::WithTooltip;
 use crate::hosts::HostState;
 use crate::icons::Icon;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_ROW_BUTTON_WIDTH, SIDEBAR_ROW_SIDE_INSET,
+    STATE_DOT_DIAMETER,
 };
-use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
+use crate::spoken::state_name;
+use crate::tabs::{dot_color_key, dot_kind};
+use crate::theme::{ANSI_SLOT_COUNT, InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 
 const ITEM_GAP: f32 = 6.0;
@@ -56,6 +62,22 @@ pub(crate) fn project_row_look(
     }
 }
 
+/// The palette slot a project's icon is tinted with: none for no setting,
+/// the `-1` that stands over a repository's, or a slot the theme lacks.
+pub(crate) fn icon_tint_slot(setting: Option<i64>) -> Option<usize> {
+    let slot = usize::try_from(setting?).ok()?;
+    (slot < ANSI_SLOT_COUNT).then_some(slot)
+}
+
+/// The worktree rows carry the dots while they show; the project's row
+/// stands in for them only once they are collapsed away.
+pub(crate) fn collapsed_state(
+    is_expanded: bool,
+    state: Option<SessionState>,
+) -> Option<SessionState> {
+    state.filter(|_| !is_expanded)
+}
+
 /// What a remote project's row says after its name: its host, and how the
 /// connection to it stands until it is up.
 pub(crate) fn host_label(host: &str, state: Option<&HostState>) -> String {
@@ -77,20 +99,74 @@ pub(crate) struct HostLabel {
     pub(crate) on_click: Option<ClickHandler>,
 }
 
+/// What the toggle area shows besides the name and host.
+pub(crate) struct ToggleFacts {
+    pub(crate) is_expanded: bool,
+    pub(crate) folder: String,
+    pub(crate) is_missing: bool,
+    pub(crate) tint: Option<usize>,
+    /// The dot that stands in for the icon while the project is collapsed.
+    pub(crate) collapsed_state: Option<SessionState>,
+}
+
 pub(crate) fn toggle_area(
+    id: impl Into<gpui::ElementId>,
     name: String,
     host: Option<HostLabel>,
     look: ProjectRowLook,
+    facts: ToggleFacts,
     theme: &Theme,
     metrics: Metrics,
-) -> gpui::Div {
+) -> gpui::Stateful<gpui::Div> {
     let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
     let chevron = svg()
         .path(Icon::ChevronRight.path())
         .size(px(metrics.glyph()))
         .text_color(color(InterfaceColorKey::TextTertiary))
         .with_transformation(Transformation::rotate(percentage(look.chevron_turn)));
+    let id = id.into();
+    let expansion = if facts.is_expanded {
+        t!("sidebar-collapse")
+    } else {
+        t!("sidebar-expand")
+    };
+    let slot: AnyElement = match facts.collapsed_state {
+        Some(state) => div()
+            .id((id.clone(), "state"))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(metrics.project_icon_slot()))
+            .child(state_dot(
+                dot_kind(state),
+                theme.interface_color(dot_color_key(state), InterfaceSection::States),
+                STATE_DOT_DIAMETER * theme.state_dot_scale(),
+            ))
+            .with_tooltip(t!(
+                "sidebar-collapsed-state",
+                state = state_name(Some(state))
+            ))
+            .into_any_element(),
+        None => div()
+            .id((id.clone(), "icon"))
+            .flex_none()
+            .child(project_icon(
+                look.icon_opacity,
+                look.shows_missing_badge,
+                facts.tint,
+                InterfaceSection::ProjectsPanel,
+                theme,
+                metrics,
+            ))
+            .with_tooltip(facts.folder.clone())
+            .into_any_element(),
+    };
+    let name_tooltip = facts
+        .is_missing
+        .then(|| t!("sidebar-not-reachable", path = facts.folder.clone()));
     div()
+        .id(id.clone())
         .flex()
         .flex_row()
         .items_center()
@@ -99,28 +175,26 @@ pub(crate) fn toggle_area(
         .min_w_0()
         .child(
             div()
+                .id((id.clone(), "chevron"))
                 .flex_none()
                 .flex()
                 .justify_center()
                 .w(px(CHEVRON_COLUMN_WIDTH))
-                .child(chevron),
+                .child(chevron)
+                .with_tooltip(expansion),
         )
-        .child(project_icon(
-            look.icon_opacity,
-            look.shows_missing_badge,
-            InterfaceSection::ProjectsPanel,
-            theme,
-            metrics,
-        ))
+        .child(slot)
         .child(
             div()
+                .id((id, "name"))
                 .min_w_0()
                 .truncate()
                 .text_size(px(metrics.body_size()))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(color(InterfaceColorKey::Text))
                 .opacity(look.name_opacity)
-                .child(name),
+                .child(name)
+                .when_some(name_tooltip, |name, tooltip| name.with_tooltip(tooltip)),
         )
         .when_some(host, |area, host| {
             let label = div()
@@ -141,11 +215,12 @@ pub(crate) fn toggle_area(
         })
 }
 
-/// The folder, tinted as an untinted project's is in `section`; a missing
-/// project's under a question mark on its corner.
+/// The folder, in the theme's project colour for `tint`, else as an untinted
+/// project's is in `section`; a missing project's under a question mark.
 pub(crate) fn project_icon(
     opacity: f32,
     shows_missing_badge: bool,
+    tint: Option<usize>,
     section: InterfaceSection,
     theme: &Theme,
     metrics: Metrics,
@@ -155,7 +230,10 @@ pub(crate) fn project_icon(
     let folder = svg()
         .path(Icon::Folder.path())
         .size(px(metrics.pane_glyph_size()))
-        .text_color(color(InterfaceColorKey::TextSecondary))
+        .text_color(tint.map_or_else(
+            || color(InterfaceColorKey::TextSecondary),
+            |slot| theme.project_icon_rgb(slot).into(),
+        ))
         .opacity(opacity);
     let badge_side = CornerBadgeLayout::on_glyph(metrics.glyph(), 1.0).diameter;
     div()
@@ -221,6 +299,9 @@ pub(crate) fn project_row(
         .h(px(button_side))
         .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
         .hover(|button| button.bg(fill))
+        .role(Role::Button)
+        .aria_label(t!("sidebar-new-worktree"))
+        .with_tooltip(t!("sidebar-new-worktree"))
         .child(
             svg()
                 .path(Icon::Plus.path())
@@ -288,6 +369,23 @@ mod tests {
             ),
             "build-box · unreachable"
         );
+    }
+
+    #[test]
+    fn a_project_icon_takes_a_palette_slot_and_no_tint_for_minus_one_or_a_slot_past_it() {
+        assert_eq!(icon_tint_slot(Some(4)), Some(4));
+        assert_eq!(icon_tint_slot(Some(-1)), None);
+        assert_eq!(icon_tint_slot(Some(16)), None);
+        assert_eq!(icon_tint_slot(None), None);
+    }
+
+    #[test]
+    fn only_a_collapsed_project_shows_its_worktrees_state_in_place_of_its_icon() {
+        assert_eq!(
+            collapsed_state(false, Some(SessionState::Waiting)),
+            Some(SessionState::Waiting)
+        );
+        assert_eq!(collapsed_state(true, Some(SessionState::Waiting)), None);
     }
 
     #[test]

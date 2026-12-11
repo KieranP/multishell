@@ -10,7 +10,7 @@ use crate::control::{ReportedState, SessionStateReport};
 impl AgentState {
     /// The state and what it claimed go; the stamp and the note are left for
     /// `stamp_changes`, which reads the transition.
-    pub(super) fn clear_key(&mut self) {
+    pub(in crate::sessions) fn clear_key(&mut self) {
         self.update(|stored| {
             stored.state = None;
             stored.pid = None;

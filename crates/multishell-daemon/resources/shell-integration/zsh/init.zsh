@@ -45,7 +45,7 @@ fi
 # What the app is told of a session: a command running, which agent it is, its
 # end with a status and a time, and idle on exit. agents/reports-and-hooks.md.
 if [ -n "${MULTISHELL_PANE_ID-}" ] && [ -n "${MULTISHELL_SOCKET-}" ]; then
-  typeset -g _multishell_bin="__MULTISHELL_HELPER__"
+  typeset -g _multishell_bin=__MULTISHELL_HELPER__
   typeset -g _multishell_agents="__MULTISHELL_AGENTS__"
   typeset -g _multishell_ran=0
   typeset -g _multishell_started_at=0

@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Context, ElementId, FontWeight, IntoElement, Render, SharedString, Task,
+    AnyElement, App, Context, ElementId, FontWeight, IntoElement, Render, Role, SharedString, Task,
     Window, div, prelude::*, px, svg,
 };
 use multishell_core::shared::id::SessionId;
@@ -76,6 +76,8 @@ pub(crate) fn worker_chip(
     Some(
         div()
             .id(id)
+            .role(Role::Button)
+            .aria_label(worker_count_text(workers))
             .flex_none()
             .flex()
             .flex_row()

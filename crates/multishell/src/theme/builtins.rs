@@ -45,6 +45,7 @@ fn unloaded(id: &str) -> Theme {
         is_dark: true,
         terminal_colors: BTreeMap::new(),
         ansi_colors: BTreeMap::new(),
+        project_icon_colors: BTreeMap::new(),
         interface_colors: BTreeMap::new(),
         own_state_dot_scale: None,
         own_inactive_pane_opacity: None,
@@ -58,14 +59,19 @@ pub(crate) fn default_theme() -> &'static Theme {
     base(true)
 }
 
-/// What the state file's theme id draws in: that built-in, or the default
-/// where it names none, as a theme since removed does.
+/// What the state file's theme id draws in: the user's theme of that id,
+/// else that built-in, else the default, as a theme since removed does.
 pub(crate) fn theme_or_default(id: &str) -> &'static Theme {
-    builtin_theme(id).unwrap_or_else(default_theme)
+    known_theme(id).unwrap_or_else(default_theme)
+}
+
+/// A theme the user installed, or a built-in, that a request may name.
+pub(crate) fn known_theme(id: &str) -> Option<&'static Theme> {
+    super::user_themes::user_theme(id).or_else(|| builtin_theme(id))
 }
 
 /// The built-in whose id the state file and `config global set themeID` name.
-pub(crate) fn builtin_theme(id: &str) -> Option<&'static Theme> {
+fn builtin_theme(id: &str) -> Option<&'static Theme> {
     let index = FILES.iter().position(|(file_id, _)| *file_id == id)?;
     Some(&BUILTINS[index])
 }

@@ -9,10 +9,10 @@ use crate::terminal::input::KeyInput;
 /// the app binds never reaches these: GPUI runs its actions first.
 #[cfg(target_os = "macos")]
 const DEFAULTS: &[(&str, &str)] = &[
-    ("super+c", "copy_to_clipboard"),
-    ("super+v", "paste_from_clipboard"),
+    ("performable:super+c", "copy_to_clipboard"),
+    ("performable:super+v", "paste_from_clipboard"),
     ("super+a", "select_all"),
-    ("super+k", "clear_screen"),
+    ("performable:super+k", "clear_screen"),
     ("super+home", "scroll_to_top"),
     ("super+end", "scroll_to_bottom"),
     ("super+page_up", "scroll_page_up"),
@@ -32,8 +32,8 @@ const DEFAULTS: &[(&str, &str)] = &[
 
 #[cfg(not(target_os = "macos"))]
 const DEFAULTS: &[(&str, &str)] = &[
-    ("ctrl+shift+c", "copy_to_clipboard"),
-    ("ctrl+shift+v", "paste_from_clipboard"),
+    ("performable:ctrl+shift+c", "copy_to_clipboard"),
+    ("performable:ctrl+shift+v", "paste_from_clipboard"),
     ("ctrl+shift+a", "select_all"),
     ("shift+insert", "paste_from_selection"),
     ("ctrl+insert", "copy_to_clipboard"),
@@ -53,7 +53,24 @@ const DEFAULTS: &[(&str, &str)] = &[
 /// before it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Keybinds {
-    bindings: Vec<(KeyTrigger, KeybindAction)>,
+    bindings: Vec<Keybind>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Keybind {
+    trigger: KeyTrigger,
+    pub(crate) action: KeybindAction,
+    /// Ghostty's `performable:`: where the action cannot act, as a copy
+    /// with nothing selected, the key goes to the program instead.
+    is_performable: bool,
+    /// Ghostty's `unconsumed:`: the program gets the key as well.
+    is_unconsumed: bool,
+}
+
+impl Keybind {
+    pub(crate) fn lets_key_through(&self, performed: bool) -> bool {
+        self.is_unconsumed || (self.is_performable && !performed)
+    }
 }
 
 impl Default for Keybinds {
@@ -69,9 +86,8 @@ impl Default for Keybinds {
 }
 
 impl Keybinds {
-    /// One `keybind` value: `clear`, `trigger=unbind` or `trigger=action`,
-    /// with Ghostty's `all:`, `unconsumed:` and `performable:` prefixes read
-    /// as plain bindings. `None` leaves the bindings as they were.
+    /// One `keybind` value, `clear`, `trigger=unbind` or `trigger=action`;
+    /// `all:` reads as plain, a pane having no others. `None` changes nothing.
     pub(crate) fn apply(&mut self, value: &str) -> Option<()> {
         if value == "clear" {
             self.bindings.clear();
@@ -79,9 +95,13 @@ impl Keybinds {
         }
         let (trigger_text, action_text) = split_binding(value)?;
         let mut trigger_text = trigger_text;
+        let mut is_performable = false;
+        let mut is_unconsumed = false;
         loop {
             match trigger_text.split_once(':') {
-                Some(("all" | "unconsumed" | "performable", rest)) => trigger_text = rest,
+                Some(("all", rest)) => trigger_text = rest,
+                Some(("performable", rest)) => (is_performable, trigger_text) = (true, rest),
+                Some(("unconsumed", rest)) => (is_unconsumed, trigger_text) = (true, rest),
                 Some(("global", _)) => return None,
                 _ => break,
             }
@@ -91,27 +111,37 @@ impl Keybinds {
             "unbind" => None,
             _ => Some(KeybindAction::parse(action_text)?),
         };
-        self.bindings.retain(|(bound, _)| *bound != trigger);
-        self.bindings.extend(action.map(|action| (trigger, action)));
+        self.bindings.retain(|bound| bound.trigger != trigger);
+        self.bindings.extend(action.map(|action| Keybind {
+            trigger,
+            action,
+            is_performable,
+            is_unconsumed,
+        }));
         Some(())
     }
 
     /// Ghostty matches a character trigger on the key's unshifted character,
     /// as Cmd and Ctrl keys type no text.
-    pub(crate) fn action_for_key(&self, input: &KeyInput) -> Option<&KeybindAction> {
-        self.action_for(input.modifiers, input.key, input.unshifted)
+    pub(crate) fn binding_for_key(&self, input: &KeyInput) -> Option<&Keybind> {
+        self.binding_for(input.modifiers, input.key, input.unshifted)
     }
 
+    fn binding_for(&self, modifiers: Modifiers, key: Key, typed: Option<char>) -> Option<&Keybind> {
+        self.bindings
+            .iter()
+            .find(|binding| binding.trigger.matches(modifiers, key, typed))
+    }
+
+    #[cfg(test)]
     fn action_for(
         &self,
         modifiers: Modifiers,
         key: Key,
         typed: Option<char>,
     ) -> Option<&KeybindAction> {
-        self.bindings
-            .iter()
-            .find(|(trigger, _)| trigger.matches(modifiers, key, typed))
-            .map(|(_, action)| action)
+        self.binding_for(modifiers, key, typed)
+            .map(|binding| &binding.action)
     }
 }
 
@@ -167,7 +197,7 @@ mod tests {
     }
 
     #[test]
-    fn prefixes_are_read_as_plain_bindings_and_global_ones_are_not_read() {
+    fn prefixed_bindings_are_read_and_global_ones_are_not() {
         let mut keybinds = Keybinds { bindings: vec![] };
         keybinds.apply("unconsumed:ctrl+a=reset").unwrap();
         assert_eq!(keybinds.bindings.len(), 1);
@@ -183,11 +213,13 @@ mod tests {
         let command_c = key_input(&gpui::Keystroke::parse("cmd-c").unwrap()).unwrap();
         let control_shift_v = key_input(&gpui::Keystroke::parse("ctrl-shift-v").unwrap()).unwrap();
         assert_eq!(
-            keybinds.action_for_key(&command_c),
+            keybinds.binding_for_key(&command_c).map(|b| &b.action),
             Some(&KeybindAction::CopyToClipboard)
         );
         assert_eq!(
-            keybinds.action_for_key(&control_shift_v),
+            keybinds
+                .binding_for_key(&control_shift_v)
+                .map(|b| &b.action),
             Some(&KeybindAction::PasteFromClipboard)
         );
     }
@@ -200,6 +232,38 @@ mod tests {
             keybinds.action_for(modifiers(false, true, false), Key::Equal, Some('=')),
             Some(&KeybindAction::Reset)
         );
+    }
+
+    #[test]
+    fn a_performable_binding_that_could_not_act_lets_its_key_through() {
+        let mut keybinds = Keybinds { bindings: vec![] };
+        keybinds.apply("performable:ctrl+k=clear_screen").unwrap();
+        let binding = keybinds.binding_for(modifiers(false, true, false), Key::K, Some('k'));
+        let binding = binding.unwrap();
+        assert!(binding.lets_key_through(false));
+        assert!(!binding.lets_key_through(true));
+    }
+
+    #[test]
+    fn an_unconsumed_binding_acts_and_lets_its_key_through() {
+        let mut keybinds = Keybinds { bindings: vec![] };
+        keybinds.apply("unconsumed:ctrl+k=clear_screen").unwrap();
+        let binding = keybinds.binding_for(modifiers(false, true, false), Key::K, Some('k'));
+        assert!(binding.unwrap().lets_key_through(true));
+    }
+
+    #[test]
+    fn ghosttys_copy_paste_and_clear_defaults_are_performable() {
+        let keybinds = Keybinds::default();
+        let platform = if cfg!(target_os = "macos") {
+            modifiers(true, false, false)
+        } else {
+            modifiers(false, true, true)
+        };
+        let copy = keybinds.binding_for(platform, Key::C, Some('c')).unwrap();
+        assert!(copy.lets_key_through(false));
+        let select_all = keybinds.binding_for(platform, Key::A, Some('a')).unwrap();
+        assert!(!select_all.lets_key_through(false));
     }
 
     #[test]

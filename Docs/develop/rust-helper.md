@@ -32,24 +32,26 @@ not reach a user until packaging (step 19) installs it as `multishell`.
 
 - **The daemon** reads each line. A session report (`state`, `command-started`,
   `command-finished`, or a line `relay` reads from a bash shell) goes to the
-  session whose pane id it names and changes its state; a report for no
-  session changes nothing. Reports get no answer, as in Swift.
+  session whose pane id it names and changes its state; a report for no session
+  changes nothing. Reports get no answer, as in Swift.
 - **The app** answers a request: the daemon forwards it over the protocol to the
   client that last asked for window requests, and writes the reply back to the
-  helper. With no app connected the helper gets `noWindow`.
+  helper. With no app connected the helper gets `noWindow`. A helper that hangs
+  up first is told to the app as withdrawn, which stops a `worktrees add`: the
+  hook or `git worktree add` running then, or the next one where none is.
 
 The requests in this build are `info`, `quit`, `window size`, `debug screenshot`
 (window or one pane), `tabs` `open`, `select`, `close`, `move` and `resize`,
 `panes` `split`, `select` and `close`, `config global set`, `projects list` and
-`projects add`, `worktrees` `list`, `add`, `remove`, `show`, `rename`, `auto-rename`,
-`select`, `hide`, `unhide` and `resize-groups`, `board list`, `ui show` and
-`ui hide` (`board` and `all-terminals` only), `debug report` and `debug notifications`, and the
-hooks' `agent-hook`, `install-agent-hooks` and `remove-agent-hooks`. Any
-other command or subcommand the Swift helper knew, and `help environment`,
-exits 2 with "X is not in this build of Multishell yet", a usage error, so a
-script sees the same code as for a typo. A refusal's hint keeps Swift's words
-even where it names such a command (`multishell tabs list`), since each lands
-with a later step.
+`projects add`, `worktrees` `list`, `add`, `remove`, `show`, `rename`,
+`auto-rename`, `select`, `hide`, `unhide` and `resize-groups`, `board list`,
+`ui show` and `ui hide` (`board` and `all-terminals` only), `debug report` and
+`debug notifications`, and the hooks' `agent-hook`, `install-agent-hooks` and
+`remove-agent-hooks`. Any other command or subcommand the Swift helper knew, and
+`help environment`, exits 2 with "X is not in this build of Multishell yet", a
+usage error, so a script sees the same code as for a typo. A refusal's hint
+keeps Swift's words even where it names such a command (`multishell tabs list`),
+since each lands with a later step.
 
 ## Differences from Swift, and why
 
@@ -63,20 +65,20 @@ with a later step.
 - **`config global set` takes only `themeID`, naming a built-in theme**, and
   saves it. Any other key is `noSetting`.
 - **`projects add` that fails only refuses** (`projectNotAdded`). Swift also
-  showed the "Not a git repository" alert in the window; the helper's caller
-  is a script, which reads the refusal.
+  showed the "Not a git repository" alert in the window; the helper's caller is
+  a script, which reads the refusal.
 - **`projects add --host HOST`** and the `host` field of `projects list` are
-  new: Swift had no remote hosts. `daemon` is new too; the app runs it on a
-  host over ssh (Docs/design/remote-hosts.md), and a user never needs to.
+  new: Swift had no remote hosts. `daemon` is new too; the app runs it on a host
+  over ssh (Docs/design/remote-hosts.md), and a user never needs to.
 - **`info` lists one window**, `main`, and never says it is minimized: GPUI has
   no query for that, so `window size` cannot refuse `windowMinimized`.
   `presented` is empty and `areDebugToolsEnabled` false until those land.
-- **Each build links its own helper for the hooks.** A release's hook lines
-  run `bin/multishell` in the state folder (below) through `$HOME`, as Swift's
-  did; a debug build's run `bin.debug-NAME/multishell` beside it, where every
-  Swift build re-pointed the one link. The daemon points the link at its
-  helper when it serves the socket, on whichever host it runs, where Swift's
-  app did at launch.
+- **Each build links its own helper for the hooks.** A release's hook lines run
+  `bin/multishell` in the state folder (below) through `$HOME`, as Swift's did;
+  a debug build's run `bin.debug-NAME/multishell` beside it, where every Swift
+  build re-pointed the one link. The daemon points the link at its helper when
+  it serves the socket, on whichever host it runs, where Swift's app did at
+  launch.
 - **The unreachable message** leaves out "`multishell open` starts it", since
   `open` is not in this build.
 - **`relay` checks for its shell once a second** while the pipe is quiet, with
@@ -102,8 +104,8 @@ is gone.
 
 ## Driving the app from a script
 
-`MULTISHELL_SCREENSHOT=FILE` saves one shot of the first frame and quits, at
-the size `MULTISHELL_WINDOW_SIZE` (`1280x800`, in points) asks for.
+`MULTISHELL_SCREENSHOT=FILE` saves one shot of the first frame and quits, at the
+size `MULTISHELL_WINDOW_SIZE` (`1280x800`, in points) asks for.
 
 `MULTISHELL_UNATTENDED=1` opens the window without taking focus, as a screenshot
 run does, for a script that drives it through the helper. Give the app a scratch

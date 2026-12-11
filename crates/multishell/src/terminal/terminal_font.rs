@@ -18,6 +18,23 @@ const EMBEDDED_FACES: [&[u8]; 4] = [
     include_bytes!("../../resources/fonts/JetBrainsMono-BoldItalic.ttf"),
 ];
 
+/// Ghostty's limits for the font size keybinds: a step of 0 to 255 points,
+/// and a size of 1 to 255.
+const FONT_SIZE_STEPS: std::ops::RangeInclusive<f32> = 0.0..=255.0;
+const FONT_SIZES: std::ops::RangeInclusive<f32> = 1.0..=255.0;
+
+/// A pane's size after `increase_font_size`, or `decrease_font_size` where
+/// `is_increase` is false.
+pub(crate) fn stepped_font_size(points: f32, step: f32, is_increase: bool) -> f32 {
+    let step = step.clamp(*FONT_SIZE_STEPS.start(), *FONT_SIZE_STEPS.end());
+    let stepped = if is_increase {
+        points + step
+    } else {
+        points - step
+    };
+    stepped.clamp(*FONT_SIZES.start(), *FONT_SIZES.end())
+}
+
 pub(crate) fn load_embedded_faces(cx: &App) -> gpui::Result<()> {
     cx.text_system().add_fonts(
         EMBEDDED_FACES
@@ -70,6 +87,15 @@ mod tests {
                 .map(|fallbacks| fallbacks.fallback_list().to_vec()),
             Some(names(&["Symbols"]))
         );
+    }
+
+    #[test]
+    fn the_font_size_keys_step_by_their_amount_within_ghosttys_limits() {
+        assert_eq!(stepped_font_size(13.0, 1.0, true), 14.0);
+        assert_eq!(stepped_font_size(13.0, 2.5, false), 10.5);
+        assert_eq!(stepped_font_size(2.0, 5.0, false), 1.0);
+        assert_eq!(stepped_font_size(250.0, 10.0, true), 255.0);
+        assert_eq!(stepped_font_size(13.0, -4.0, true), 13.0);
     }
 
     #[test]

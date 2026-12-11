@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use uuid::Uuid;
 
 use crate::agent_detection::HostAgents;
@@ -28,6 +28,9 @@ use crate::worktrees::{
 const SESSION_UPDATES: usize = 256;
 /// A paste goes in frames of at most this, well inside the frame limit.
 const INPUT_CHUNK: usize = 64 * 1024;
+/// Git state kept for the first listener, as a reconnect's comes before the
+/// app has taken it over; past this many, the rest are dropped.
+const EARLY_GIT_EVENTS: usize = 4096;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
@@ -73,10 +76,28 @@ pub enum WorktreeStateEvent {
 }
 
 /// A helper's request only a window answers, which `Client::answer_window_request` answers.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct WindowRequest {
     pub ask: WindowAsk,
     pub request: ControlRequest,
+    is_withdrawn: watch::Receiver<bool>,
+}
+
+impl WindowRequest {
+    /// Ends once the helper that asked hangs up unanswered, as its Ctrl-C does;
+    /// never for one answered first.
+    pub fn withdrawn(&self) -> impl Future<Output = ()> + use<> {
+        let mut is_withdrawn = self.is_withdrawn.clone();
+        async move {
+            if is_withdrawn
+                .wait_for(|is_withdrawn| *is_withdrawn)
+                .await
+                .is_err()
+            {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
 }
 
 pub struct Attachment {
@@ -93,7 +114,27 @@ struct PendingReplies {
     /// Set when the connection closes; no reply can come after it.
     is_disconnected: bool,
 }
-type SessionStreams = HashMap<SessionId, mpsc::Sender<SessionUpdate>>;
+type SessionStreams = HashMap<SessionId, SessionRoute>;
+
+/// One attachment's updates, and a wake for a delivery waiting on room in
+/// them, so an attachment let go of unread never holds the connection.
+#[derive(Clone)]
+struct SessionRoute {
+    updates: mpsc::Sender<SessionUpdate>,
+    let_go: Arc<Notify>,
+}
+
+impl SessionRoute {
+    fn let_go(&self) {
+        self.let_go.notify_one();
+    }
+}
+
+#[derive(Default)]
+struct GitStateRoute {
+    events: Option<mpsc::UnboundedSender<GitStateEvent>>,
+    early: Vec<GitStateEvent>,
+}
 
 /// Each worktree's state is kept as it changes, so whoever takes the events
 /// over, however late, starts from what stands.
@@ -107,7 +148,9 @@ struct Routes {
     replies: Mutex<PendingReplies>,
     sessions: Mutex<SessionStreams>,
     window_requests: Mutex<Option<mpsc::UnboundedSender<WindowRequest>>>,
-    git_state: Mutex<Option<mpsc::UnboundedSender<GitStateEvent>>>,
+    /// Each unanswered window request's, dropped with its answer.
+    withdrawals: Mutex<HashMap<WindowAsk, watch::Sender<bool>>>,
+    git_state: Mutex<GitStateRoute>,
     worktree_states: Mutex<WorktreeStateRoute>,
     /// Set once the daemon's side of the stream has ended.
     is_closed: watch::Sender<bool>,
@@ -119,6 +162,7 @@ impl Default for Routes {
             replies: Mutex::default(),
             sessions: Mutex::default(),
             window_requests: Mutex::default(),
+            withdrawals: Mutex::default(),
             git_state: Mutex::default(),
             worktree_states: Mutex::default(),
             is_closed: watch::Sender::new(false),
@@ -156,7 +200,11 @@ impl Client {
             while let Some(frame) = queued.recv().await {
                 match write_frame(&mut writer, &frame).await {
                     Err(FrameError::Unencodable(error)) => writing_routes.fail(&frame, &error),
-                    Err(_) => break,
+                    // Nothing more reaches the daemon, so every wait for it ends now.
+                    Err(_) => {
+                        writing_routes.disconnect();
+                        break;
+                    }
                     Ok(()) => {}
                 }
             }
@@ -193,12 +241,18 @@ impl Client {
     /// The session's size and its updates, the snapshot first.
     pub async fn attach(&self, session: SessionId) -> Result<Attachment, ClientError> {
         let (sender, updates) = mpsc::channel(SESSION_UPDATES);
-        self.routes.sessions().insert(session, sender);
+        let route = SessionRoute {
+            updates: sender,
+            let_go: Arc::default(),
+        };
+        if let Some(earlier) = self.routes.sessions().insert(session, route) {
+            earlier.let_go();
+        }
         let reply = self.request(RequestBody::Attach { session }).await;
         match reply {
             Ok(ReplyBody::Attached { size }) => Ok(Attachment { size, updates }),
             other => {
-                self.routes.sessions().remove(&session);
+                self.routes.remove_session(session);
                 Err(other.err().unwrap_or(ClientError::UnexpectedReply))
             }
         }
@@ -348,6 +402,16 @@ impl Client {
         async move { reply.await.map(|_| ()) }
     }
 
+    /// The user's own clear of the dot reports naming only a directory left
+    /// on the worktree.
+    pub fn clear_worktree_state(
+        &self,
+        worktree: PathBuf,
+    ) -> impl Future<Output = Result<(), ClientError>> + use<> {
+        let reply = self.request(RequestBody::ClearWorktreeState { worktree });
+        async move { reply.await.map(|_| ()) }
+    }
+
     /// The user's own clear of the session's dot.
     pub fn clear_state(
         &self,
@@ -357,11 +421,29 @@ impl Client {
         async move { reply.await.map(|_| ()) }
     }
 
+    /// Ghostty's `clear_screen`; the cleared screen arrives as output.
+    pub fn clear_screen(
+        &self,
+        session: SessionId,
+    ) -> impl Future<Output = Result<(), ClientError>> + use<> {
+        let reply = self.request(RequestBody::ClearScreen { session });
+        async move { reply.await.map(|_| ()) }
+    }
+
+    /// Ghostty's `reset`; the reset screen arrives as output.
+    pub fn reset_screen(
+        &self,
+        session: SessionId,
+    ) -> impl Future<Output = Result<(), ClientError>> + use<> {
+        let reply = self.request(RequestBody::ResetScreen { session });
+        async move { reply.await.map(|_| ()) }
+    }
+
     pub fn close_session(
         &self,
         session: SessionId,
     ) -> impl Future<Output = Result<(), ClientError>> + use<> {
-        self.routes.sessions().remove(&session);
+        self.routes.remove_session(session);
         let reply = self.request(RequestBody::CloseSession { session });
         async move { reply.await.map(|_| ()) }
     }
@@ -377,10 +459,15 @@ impl Client {
         Ok(requests)
     }
 
-    /// What the git watch finds, from now on; a later call takes them over.
+    /// What the git watch finds, from now on, starting with what came while
+    /// no one listened; a later call takes them over.
     pub fn git_state_events(&self) -> mpsc::UnboundedReceiver<GitStateEvent> {
         let (sender, events) = mpsc::unbounded_channel();
-        *self.routes.git_state() = Some(sender);
+        let mut route = self.routes.git_state();
+        for event in std::mem::take(&mut route.early) {
+            let _nobody_listens = sender.send(event);
+        }
+        route.events = Some(sender);
         events
     }
 
@@ -454,6 +541,7 @@ impl Client {
 
     /// Sent as it is called; the helper may have gone, which is no failure.
     pub fn answer_window_request(&self, ask: WindowAsk, reply: ControlReply) {
+        self.routes.withdrawals().remove(&ask);
         drop(self.request(RequestBody::WindowReply { ask, reply }));
     }
 
@@ -512,6 +600,12 @@ impl Routes {
         self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn remove_session(&self, session: SessionId) {
+        if let Some(route) = self.sessions().remove(&session) {
+            route.let_go();
+        }
+    }
+
     fn window_requests(
         &self,
     ) -> std::sync::MutexGuard<'_, Option<mpsc::UnboundedSender<WindowRequest>>> {
@@ -520,7 +614,13 @@ impl Routes {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn git_state(&self) -> std::sync::MutexGuard<'_, Option<mpsc::UnboundedSender<GitStateEvent>>> {
+    fn withdrawals(&self) -> std::sync::MutexGuard<'_, HashMap<WindowAsk, watch::Sender<bool>>> {
+        self.withdrawals
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn git_state(&self) -> std::sync::MutexGuard<'_, GitStateRoute> {
         self.git_state
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -589,28 +689,52 @@ impl Routes {
             }
             Frame::Event(Event::WindowRequest { ask, request }) => {
                 if let Some(requests) = &*self.window_requests() {
-                    let _nobody_answers = requests.send(WindowRequest { ask, request });
+                    let (withdrawal, is_withdrawn) = watch::channel(false);
+                    self.withdrawals().insert(ask, withdrawal);
+                    let _nobody_answers = requests.send(WindowRequest {
+                        ask,
+                        request,
+                        is_withdrawn,
+                    });
+                }
+                return;
+            }
+            Frame::Event(Event::WindowRequestWithdrawn { ask }) => {
+                if let Some(withdrawal) = self.withdrawals().remove(&ask) {
+                    withdrawal.send_replace(true);
                 }
                 return;
             }
             Frame::Event(Event::GitState(event)) => {
-                if let Some(events) = &*self.git_state() {
-                    let _nobody_listens = events.send(event);
+                let mut route = self.git_state();
+                match &route.events {
+                    Some(events) => {
+                        let _nobody_listens = events.send(event);
+                    }
+                    None if route.early.len() < EARLY_GIT_EVENTS => route.early.push(event),
+                    None => {}
                 }
                 return;
             }
             Frame::Hello(_) | Frame::Request(_) | Frame::Input { .. } => return,
         };
         let is_last = matches!(update, SessionUpdate::Exited(_));
-        let stream = if is_last {
-            self.sessions().remove(&session)
-        } else {
-            self.sessions().get(&session).cloned()
+        // Kept routed while the exit waits for room, so a close can still let it go.
+        let Some(route) = self.sessions().get(&session).cloned() else {
+            return;
         };
-        if let Some(stream) = stream
-            && stream.send(update).await.is_err()
-        {
-            self.sessions().remove(&session);
+        let ends_route = tokio::select! {
+            sent = route.updates.send(update) => is_last || sent.is_err(),
+            () = route.let_go.notified() => false,
+        };
+        if ends_route {
+            let mut sessions = self.sessions();
+            if sessions
+                .get(&session)
+                .is_some_and(|current| Arc::ptr_eq(&current.let_go, &route.let_go))
+            {
+                sessions.remove(&session);
+            }
         }
     }
 
@@ -624,16 +748,20 @@ impl Routes {
     }
 
     /// Every wait for a reply ends, and every session's updates with it.
+    /// Closed first, so a request failing from here reads as a disconnection.
     fn disconnect(&self) {
+        self.is_closed.send_replace(true);
         let mut replies = self.replies();
         replies.waiting.clear();
         replies.is_disconnected = true;
         drop(replies);
-        self.sessions().clear();
+        for (_, route) in self.sessions().drain() {
+            route.let_go();
+        }
         *self.window_requests() = None;
-        *self.git_state() = None;
+        self.withdrawals().clear();
+        *self.git_state() = GitStateRoute::default();
         *self.worktree_states() = WorktreeStateRoute::default();
-        self.is_closed.send_replace(true);
     }
 }
 
@@ -642,6 +770,165 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    const PATIENCE: Duration = Duration::from_secs(5);
+
+    /// A client, and the daemon's end of its stream for the test to speak.
+    async fn connected_to_fake_daemon(buffer: usize) -> (Client, tokio::io::DuplexStream) {
+        let (client_end, mut daemon_end) = tokio::io::duplex(buffer);
+        let connecting = tokio::spawn(Client::connect(client_end));
+        read_frame(&mut daemon_end).await.unwrap();
+        write_frame(&mut daemon_end, &Frame::Hello(Hello::ours()))
+            .await
+            .unwrap();
+        (connecting.await.unwrap().unwrap(), daemon_end)
+    }
+
+    /// The next request the client sent, skipping its input.
+    async fn next_request(daemon_end: &mut tokio::io::DuplexStream) -> RequestMessage {
+        loop {
+            if let Some(Frame::Request(request)) = read_frame(daemon_end).await.unwrap() {
+                return request;
+            }
+        }
+    }
+
+    async fn reply(daemon_end: &mut tokio::io::DuplexStream, id: RequestId, body: ReplyBody) {
+        let reply = Frame::Reply(crate::protocol::ReplyMessage {
+            id,
+            result: Ok(body),
+        });
+        write_frame(daemon_end, &reply).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn closing_a_session_whose_unread_updates_fill_their_channel_still_gets_its_reply() {
+        let (client, mut daemon_end) = connected_to_fake_daemon(4 * 1024 * 1024).await;
+        let session = SessionId(7);
+        let attaching = tokio::spawn({
+            let client = client.clone();
+            async move { client.attach(session).await }
+        });
+        let attach = next_request(&mut daemon_end).await;
+        let size = TerminalSize {
+            columns: 80,
+            rows: 24,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        reply(&mut daemon_end, attach.id, ReplyBody::Attached { size }).await;
+        let unread = attaching.await.unwrap().unwrap();
+        for _ in 0..SESSION_UPDATES * 2 {
+            let output = Frame::Output {
+                session,
+                bytes: b"x".to_vec(),
+            };
+            write_frame(&mut daemon_end, &output).await.unwrap();
+        }
+        while unread.updates.capacity() > 0 {
+            tokio::task::yield_now().await;
+        }
+        // The reader goes on to the next update and waits for room for it.
+        for _ in 0..16 {
+            tokio::task::yield_now().await;
+        }
+
+        let closing = client.close_session(session);
+        let close = next_request(&mut daemon_end).await;
+        reply(&mut daemon_end, close.id, ReplyBody::Done).await;
+
+        let closed = tokio::time::timeout(PATIENCE, closing).await;
+        assert!(matches!(closed, Ok(Ok(()))), "{closed:?}");
+    }
+
+    #[tokio::test]
+    async fn closing_a_session_whose_exit_waits_on_its_full_unread_channel_still_gets_its_reply() {
+        let (client, mut daemon_end) = connected_to_fake_daemon(4 * 1024 * 1024).await;
+        let session = SessionId(7);
+        let attaching = tokio::spawn({
+            let client = client.clone();
+            async move { client.attach(session).await }
+        });
+        let attach = next_request(&mut daemon_end).await;
+        let size = TerminalSize {
+            columns: 80,
+            rows: 24,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        reply(&mut daemon_end, attach.id, ReplyBody::Attached { size }).await;
+        let unread = attaching.await.unwrap().unwrap();
+        for _ in 0..SESSION_UPDATES {
+            let output = Frame::Output {
+                session,
+                bytes: b"x".to_vec(),
+            };
+            write_frame(&mut daemon_end, &output).await.unwrap();
+        }
+        let exited = Frame::Event(Event::SessionExited {
+            session,
+            exit: crate::protocol::SessionExit::Code(0),
+        });
+        write_frame(&mut daemon_end, &exited).await.unwrap();
+        while unread.updates.capacity() > 0 {
+            tokio::task::yield_now().await;
+        }
+        for _ in 0..16 {
+            tokio::task::yield_now().await;
+        }
+
+        let closing = client.close_session(session);
+        let close = next_request(&mut daemon_end).await;
+        reply(&mut daemon_end, close.id, ReplyBody::Done).await;
+
+        let closed = tokio::time::timeout(PATIENCE, closing).await;
+        assert!(matches!(closed, Ok(Ok(()))), "{closed:?}");
+    }
+
+    #[tokio::test]
+    async fn a_request_that_cannot_be_written_fails_and_the_connection_reads_as_closed() {
+        let (from_daemon, mut daemon_writes) = tokio::io::duplex(4096);
+        let (to_daemon, mut daemon_reads) = tokio::io::duplex(4096);
+        let connecting = tokio::spawn(Client::connect(tokio::io::join(from_daemon, to_daemon)));
+        read_frame(&mut daemon_reads).await.unwrap();
+        write_frame(&mut daemon_writes, &Frame::Hello(Hello::ours()))
+            .await
+            .unwrap();
+        let client = connecting.await.unwrap().unwrap();
+
+        drop(daemon_reads);
+        let attached = tokio::time::timeout(PATIENCE, client.attach(SessionId(1))).await;
+
+        assert!(
+            matches!(attached, Ok(Err(ClientError::Disconnected))),
+            "{:?}",
+            attached.map(|it| it.err())
+        );
+        assert!(client.is_closed());
+    }
+
+    #[tokio::test]
+    async fn git_state_sent_before_anyone_listens_waits_for_the_first_listener() {
+        let (client, mut daemon_end) = connected_to_fake_daemon(4096).await;
+        let event = GitStateEvent::ProjectPresence {
+            project: PathBuf::from("/repo"),
+            is_missing: true,
+        };
+        let asking = client.set_seen_worktree(None);
+        let request = next_request(&mut daemon_end).await;
+        write_frame(
+            &mut daemon_end,
+            &Frame::Event(Event::GitState(event.clone())),
+        )
+        .await
+        .unwrap();
+        reply(&mut daemon_end, request.id, ReplyBody::Done).await;
+        asking.await.unwrap();
+
+        let mut events = client.git_state_events();
+
+        assert_eq!(events.try_recv().ok(), Some(event));
+    }
 
     #[tokio::test]
     async fn a_request_made_after_the_daemon_hung_up_fails_rather_than_waiting_forever() {

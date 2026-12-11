@@ -53,6 +53,9 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
 - **Frames**: a length, a kind, a body. Control bodies are JSON through serde,
   so a capture reads in a terminal; a pty's output and a file's bytes travel as
   raw bodies tagged by their session or request, with no base64.
+- **A body past 16 MiB goes in parts** (version 6): leading `Part` frames of 16
+  MiB, joined to the next frame, so a large window's screenshot reaches the
+  helper. Past 256 MiB a frame fails alone, as one JSON refuses does.
 - **Shape**: requests with ids and their replies; subscriptions that stream
   events (a session's state, a worktree's git status, a watched folder); and
   per-session byte streams in both directions.
@@ -65,9 +68,11 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
   not a choice to offer.
 - **Paths are bytes.** A path that is UTF-8 goes as a JSON string, any other as
   `{"bytes":[…]}` (`protocol/wire_path.rs`). A value JSON refuses fails its own
-  request with `Unencodable`, never the process or the connection. Git's paths
-  are read as bytes too; branch names, hook `cd` lines and git's arguments are
-  still text.
+  request with `Unencodable`, never the process or the connection. Git's paths,
+  its arguments, a hook's `cd` and a Trash entry's name are bytes too. The state
+  file keys a worktree's port, tabs and name by its path as JSON text, as
+  Swift's did, so a worktree git lists at a folder that is not UTF-8 is left
+  out of the sidebar rather than failing every save.
 
 ## Worktrees
 
@@ -138,12 +143,13 @@ Docs/design/agents/ says what a user sees.
 - **A report naming only a directory** marks the deepest watched worktree that
   holds it, sent as `WorktreeChanged` and `WorktreeNews` to each connection
   watching that worktree; a watch order that drops a worktree sends it clear.
-  Reports that come while no connection watches, as before the app's first
-  order or while a host is unreached, wait, up to 64, for the next order. The
-  client keeps each worktree's state, so a late listener starts from it.
+  Reports that come while no connection watches, as before the app's first order
+  or while a host is unreached, wait, up to 64, for the next order. The client
+  keeps each worktree's state, so a late listener starts from it.
   `SetSeenWorktree` names the worktree a window shows while looked at, which
-  clears such a Done as a pane's is, and is told again on each reconnect;
-  there is no clear request for one yet, as no row offers it.
+  clears such a Done as a pane's is, and is told again on each reconnect.
+  `ClearWorktreeState` is the user's own clear of one, the worktree menu's Clear
+  Status.
 - **Pids are polled every 2 s while any is watched**, board or no board, since
   the daemon cannot know whether a board is open: one `kill(pid, 0)` a pid a
   tick.
@@ -151,8 +157,8 @@ Docs/design/agents/ says what a user sees.
   environment, captured once per daemon with `HISTFILE=` empty and an 8 s bound.
   A run keeps 1 MiB of each stream and stops reading 250 ms after the agent
   exits, so a child left holding its output holds no reader. The prompt is one
-  argument, which Linux caps at 128 KiB: the diff is cut at Swift's 20,000
-  bytes and each commit subject at 300.
+  argument, which Linux caps at 128 KiB: the diff is cut at Swift's 20,000 bytes
+  and each commit subject at 300.
 
 ## Remote hosts
 
@@ -181,7 +187,18 @@ Docs/design/remote-hosts.md says what a user sees.
   marker first, so a startup file's output is skipped.
 - **Ending**: the host's daemon ends 10 minutes after the last app leaves and
   the last shell exits, or on a `ShutDown`. The app never sends a remote host
-  `ShutDown`, and a pane closed by a quit leaves its remote shell running.
+  `ShutDown`, and a pane closed by a quit leaves its remote shell running. A
+  host no project names, no add is under way on and no close waits for is let go
+  of (2 s after a project stops naming it), so its ssh hangs up and its daemon
+  can reach that exit.
+- **Away**: a pane closed while its host is away has its session closed when the
+  host is back. An open cut off by a drop is made again then; the daemon hands
+  back the pane's session if it got that far. Session ids start at random in
+  each daemon, so a pane holding one from a daemon since restarted finds none.
+  Git state that comes before the app listens waits for it, up to 4096.
+- **A connection that takes nothing for 30 s ends**, on a host's daemon: a
+  half-open ssh link would otherwise hold each session it attached, and every
+  other app's attach to them, once its queue filled.
 - **Shell startup files** sit in `shell-integration/` in the build's folder, not
   `/tmp`, where a cleaner could empty it under a daemon that runs for days.
 - **The helper on a host** reaches that host's daemon at its usual socket, so

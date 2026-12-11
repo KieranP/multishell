@@ -2,11 +2,14 @@
 //! libghostty screen with the user's Ghostty configuration.
 
 mod config;
+mod cursor_blink;
 mod frame;
 mod grid_geometry;
 mod input;
+mod pointer_routing;
 mod row_layout;
 mod screen;
+mod selection_clipboard;
 mod terminal_colors;
 mod terminal_font;
 mod terminal_pane;
@@ -23,21 +26,59 @@ use config::TerminalSettings;
 pub(crate) use terminal_font::EMBEDDED_FAMILY as MONOSPACED_FAMILY;
 pub(crate) use terminal_pane::{TerminalPane, TerminalPaneEvent};
 
-/// The user's Ghostty configuration as the app read it at launch.
-struct LoadedSettings(TerminalSettings);
+/// The user's Ghostty configuration as last read, and where it was read
+/// from. Panes follow it as it changes.
+struct LoadedSettings {
+    settings: TerminalSettings,
+    home: PathBuf,
+    xdg_config_home: Option<PathBuf>,
+}
 
 impl Global for LoadedSettings {}
+
+/// A reread is queued for the end of this update, so the panes that come
+/// to the front together read the files once.
+#[derive(Default)]
+struct SettingsRereadQueued(bool);
+
+impl Global for SettingsRereadQueued {}
 
 pub(crate) fn init(cx: &mut App) {
     if let Err(error) = terminal_font::load_embedded_faces(cx) {
         log_error("loading the terminal font", &error);
     }
-    let home = home_directory();
     let xdg_config_home = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
-    cx.set_global(LoadedSettings(TerminalSettings::load(
-        &home,
-        xdg_config_home.as_deref(),
-    )));
+    load_settings(home_directory(), xdg_config_home, cx);
+}
+
+fn load_settings(home: PathBuf, xdg_config_home: Option<PathBuf>, cx: &mut App) {
+    cx.set_global(LoadedSettings {
+        settings: TerminalSettings::load(&home, xdg_config_home.as_deref()),
+        home,
+        xdg_config_home,
+    });
+}
+
+/// The file is edited in another app, so coming back to this one is when
+/// it can have changed; Swift read it again on each activation.
+fn queue_settings_reread(cx: &mut App) {
+    if cx.default_global::<SettingsRereadQueued>().0 {
+        return;
+    }
+    cx.global_mut::<SettingsRereadQueued>().0 = true;
+    cx.defer(|cx| {
+        cx.global_mut::<SettingsRereadQueued>().0 = false;
+        reread_settings(cx);
+    });
+}
+
+/// Only a change reaches the panes.
+fn reread_settings(cx: &mut App) {
+    let loaded = cx.global::<LoadedSettings>();
+    let settings = TerminalSettings::load(&loaded.home, loaded.xdg_config_home.as_deref());
+    if settings != loaded.settings {
+        cx.global_mut::<LoadedSettings>().settings = settings;
+    }
 }
 
 /// Where a worktree's shells start, and the variables naming it they find.
@@ -52,4 +93,58 @@ pub(crate) struct ShellHome {
 /// The account's home folder, where the terminal settings are read from.
 pub(crate) fn home_directory() -> PathBuf {
     std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use gpui::TestAppContext;
+
+    use super::*;
+
+    fn write_config(home: &std::path::Path, text: &str) {
+        let folder = home.join(".config/ghostty");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("config"), text).unwrap();
+    }
+
+    #[test]
+    fn coming_back_to_the_app_picks_up_a_changed_config() {
+        let home = tempfile::tempdir().unwrap();
+        write_config(home.path(), "cursor-style-blink = true\n");
+        let cx = TestAppContext::single();
+        let changes = Rc::new(Cell::new(0));
+        let _observer = cx.update(|cx| {
+            load_settings(home.path().to_path_buf(), None, cx);
+            let changes = changes.clone();
+            cx.observe_global::<LoadedSettings>(move |_| changes.set(changes.get() + 1))
+        });
+        write_config(home.path(), "cursor-style-blink = false\n");
+        cx.update(|cx| {
+            queue_settings_reread(cx);
+            queue_settings_reread(cx);
+        });
+        cx.run_until_parked();
+        let blinks = cx.update(|cx| cx.global::<LoadedSettings>().settings.cursor_blinks);
+        assert_eq!(blinks, Some(false));
+        assert_eq!(changes.get(), 1);
+    }
+
+    #[test]
+    fn an_unchanged_config_reaches_no_pane() {
+        let home = tempfile::tempdir().unwrap();
+        write_config(home.path(), "cursor-style-blink = true\n");
+        let cx = TestAppContext::single();
+        let changes = Rc::new(Cell::new(0));
+        let _observer = cx.update(|cx| {
+            load_settings(home.path().to_path_buf(), None, cx);
+            let changes = changes.clone();
+            cx.observe_global::<LoadedSettings>(move |_| changes.set(changes.get() + 1))
+        });
+        cx.update(queue_settings_reread);
+        cx.run_until_parked();
+        assert_eq!(changes.get(), 0);
+    }
 }

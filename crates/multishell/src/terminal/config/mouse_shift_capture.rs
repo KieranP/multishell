@@ -20,7 +20,6 @@ impl MouseShiftCapture {
 
     /// libghostty does not say whether the program sent XTSHIFTESCAPE, so
     /// `true` and `false` act as the program never asked.
-    #[expect(dead_code, reason = "mouse reporting to programs is a later slice")]
     pub(crate) fn shift_goes_to_program(self) -> bool {
         matches!(self, Self::True | Self::Always)
     }

@@ -76,8 +76,34 @@ pub(crate) fn grid_size(
     }
 }
 
+/// The pane in device pixels, the space Ghostty's surface positions count in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct SurfaceSize {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) padding_left: u32,
+    pub(crate) padding_top: u32,
+}
+
+/// The pane of `width` by `height` points that holds a grid laid out by
+/// `insets` and `cell`.
+pub(crate) fn surface_size(
+    width: f32,
+    height: f32,
+    insets: GridInsets,
+    cell: CellMetrics,
+) -> SurfaceSize {
+    let pixels = |points: f32| (points * cell.scale).round().max(0.0) as u32;
+    SurfaceSize {
+        width: pixels(width),
+        height: pixels(height),
+        padding_left: pixels(insets.left),
+        padding_top: pixels(insets.top),
+    }
+}
+
 /// The cell under a pointer at `x`, `y` from the pane's top left, held to
-/// the grid so a drag past its edge selects to the edge.
+/// the grid; its place is not, so a drag above the pane can ask to scroll.
 pub(crate) fn cell_at(
     x: f32,
     y: f32,
@@ -92,8 +118,8 @@ pub(crate) fn cell_at(
     GridPoint {
         column: ((grid_x / cell.width) as u16).min(last_column),
         row: ((grid_y / cell.height) as u16).min(last_row),
-        x: f64::from(grid_x * cell.scale),
-        y: f64::from(grid_y * cell.scale),
+        x: f64::from(x * cell.scale),
+        y: f64::from(y * cell.scale),
     }
 }
 
@@ -143,8 +169,23 @@ mod tests {
         let size = grid_size(816.0, 352.0, INSETS, cell());
         let inside = cell_at(8.0 + 8.0 * 3.5, 6.0 + 17.0 * 2.5, INSETS, cell(), size);
         assert_eq!((inside.column, inside.row), (3, 2));
-        assert_eq!(inside.x, 56.0);
+        assert_eq!(inside.x, 72.0);
         let past = cell_at(5000.0, -20.0, INSETS, cell(), size);
         assert_eq!((past.column, past.row), (99, 0));
+        assert_eq!(past.y, -40.0);
+    }
+
+    #[test]
+    fn the_surface_is_the_whole_pane_in_device_pixels_with_its_padding() {
+        let surface = surface_size(816.0, 352.0, INSETS, cell());
+        assert_eq!(
+            surface,
+            SurfaceSize {
+                width: 1632,
+                height: 704,
+                padding_left: 16,
+                padding_top: 12,
+            }
+        );
     }
 }

@@ -27,7 +27,8 @@ use crate::metrics::{HAIRLINE_THICKNESS, HEADER_HEIGHT};
 use crate::notifications;
 use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
 use crate::sidebar::{
-    INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, dragged_sidebar_width, sidebar_width_range,
+    INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, dragged_sidebar_width, icon_tint_slot,
+    save_sidebar_width, saved_sidebar_width, sidebar_width_range, widths_file,
 };
 use crate::tabs::{OpenPanes, TabArea};
 use crate::text_width::line_width_in;
@@ -99,6 +100,9 @@ impl Workspace {
                 SidebarEvent::ShowPane(pane) => {
                     workspace.show_pane(*pane, cx);
                 }
+                SidebarEvent::ClearWorktreeState(worktree) => {
+                    workspace.clear_worktree_state(worktree, cx);
+                }
             },
         );
         let panes = cx.new(|_| OpenPanes::default());
@@ -139,7 +143,9 @@ impl Workspace {
             _sidebar_events: sidebar_events,
             _board_events: board_events,
             _settling: [saved_changes, stage_changes, cover_changes],
-            sidebar_width: INITIAL_SIDEBAR_WIDTH,
+            sidebar_width: widths_file()
+                .and_then(|file| saved_sidebar_width(&file))
+                .unwrap_or(INITIAL_SIDEBAR_WIDTH),
             sidebar_drag: None,
         }
     }
@@ -320,6 +326,7 @@ impl Workspace {
                 branch_beside_custom_name: custom_name.map(|_| worktree.name()),
                 path: abbreviated_path(worktree.folder(), home.as_deref()),
                 is_project_missing: projects::is_missing(project.id(), cx),
+                icon_tint: icon_tint_slot(project.settings.icon_tint()),
             })
         });
         let Some(text) = text else {
@@ -458,6 +465,33 @@ impl Workspace {
         Some(self.tab_areas.get(selected)?.clone().into_any_element())
     }
 
+    /// As Swift's Clear Status did: each pane's dot, then the worktree's own,
+    /// which reports naming only its folder leave.
+    fn clear_worktree_state(&mut self, worktree: &WorktreeId, cx: &mut Context<Workspace>) {
+        let Some(workspace) = saved_workspace(cx) else {
+            return;
+        };
+        let sessions: Vec<_> = workspace.sessions_in(worktree).map(|it| it.id).collect();
+        let host = workspace
+            .worktree(worktree)
+            .and_then(|it| crate::hosts::host_of_project(&it.project_id, cx));
+        let panes = self.panes.read(cx);
+        for session in sessions {
+            if let Some(pane) = panes.pane(session) {
+                pane.read(cx).clear_state(cx);
+            }
+        }
+        if let Some(client) = Hosts::client(host.as_deref(), cx) {
+            let clearing = client.clear_worktree_state(worktree.clone());
+            cx.spawn(async move |_, _| {
+                if let Err(error) = clearing.await {
+                    log_error("clearing a worktree's state", &error);
+                }
+            })
+            .detach();
+        }
+    }
+
     fn take_hold_of_edge(&mut self, event: &MouseDownEvent, sidebar_width: f32) {
         self.sidebar_drag = Some(SidebarDrag {
             start_width: sidebar_width,
@@ -564,6 +598,14 @@ impl Render for Workspace {
                     cx.notify();
                 },
             ))
+            .on_drop(cx.listener(|workspace, _: &SidebarResize, _, _| {
+                workspace.sidebar_drag = None;
+                let saving =
+                    widths_file().map(|file| save_sidebar_width(&file, workspace.sidebar_width));
+                if let Some(Err(error)) = saving {
+                    log_error("saving the sidebar width", &error);
+                }
+            }))
             .child(self.sidebar.clone())
             .child(edge)
             .child(detail)
