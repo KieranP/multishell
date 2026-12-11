@@ -32,11 +32,8 @@ machines, reached over ssh through a daemon, with the whole app working on them
 
 ## Where the port stands
 
-Steps 1 to 11 are on this branch, ending at 6346efed, after a stabilising pass
-on 2026-12-11 (no unsafe or panics, PROGRESS.md as a commit list, step leftovers
-fixed, a review of every crate). Step 15 (2a974a8b) and step 16 (2906780e) are
-committed on their own worktree branches and merge after step 12, which is being
-built in the tree with the Files panel fixes staged beside it. Blitz rendered
+Steps 1 to 12, 15 and 16 are on this branch, ending at d151c4db. Steps 15 and
+16 were built in their own worktrees and merged after step 12. Blitz rendered
 tabs (12h) are left out for now by the owner. TODO.md has the remaining steps
 split into sub-steps.
 
@@ -136,8 +133,7 @@ shape the work:
 - `crates/multishell-daemon` (from step 3), `crates/multishell-cli` (from
   step 4) and `crates/multishell-core` (from step 5).
 - Parked, in the ignored `.build/` and outside the workspace:
-  `.build/wip/multishell-highlight` (tree-sitter highlighting, moved back to
-  `crates/` by step 12), `.build/wip/multishell-core-pending` (Core files no
+  `.build/wip/multishell-core-pending` (Core files no
   build uses yet, under their crate paths, each moved back by the step that
   needs it), `.build/reference/multishell-process` (reference only) and
   `.build/wip/terminal-engine/` (an unfinished libghostty-vt wrapper).

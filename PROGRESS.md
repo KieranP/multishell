@@ -653,9 +653,27 @@ What each commit on the rust branch added, changed and fixed, oldest first. Fixe
 
 - A helper search answered from whichever worktree came into view before it landed
 
+## 0fcaf01c Open files, diffs, images and all changes in tabs (step 12)
+
+### Added
+
+- The `multishell-highlight` crate back in the workspace, colouring text tabs
+- Daemon protocol 9: `OpenFile` and `ReadFile`, with `FilesChanged` re-reading an open tab
+- Text tabs with line numbers, and diff tabs unified or split with word changes
+- Find in a tab, Cmd+F, G and Shift+G, Ctrl+F, G and Shift+G on Linux, taking a panel search's text
+- Image tabs with Before and After, capped at 3,072 pixels
+- The All changes tab, opened from a Changes row at that file
+- The Files panel's row menu, a fitted width on a double click, submodule rows and a search spinner
+- The Files panel lights the row of the file in view
+
+### Changed
+
+- Text decodes as UTF-8, else Windows-1252
+- Markdown and SVG open as source until rendered tabs land
+
 ## 2a974a8b Jump to any worktree, tab, file or command from a quick switcher (step 15)
 
-Committed on its worktree branch; merges into `rust` after step 12.
+Built on its own worktree branch.
 
 ### Added
 
@@ -673,7 +691,7 @@ Committed on its worktree branch; merges into `rust` after step 12.
 
 ## 2906780e Edit app and project settings in a Settings window (step 16)
 
-Committed on its worktree branch; merges into `rust` after step 12.
+Built on its own worktree branch.
 
 ### Added
 
@@ -689,3 +707,15 @@ Committed on its worktree branch; merges into `rust` after step 12.
 - Opening Shortcuts aborted the app, as Restore Defaults read the view while it drew
 - Text fields drew their text selected while unfocused
 - A blank branch prefix still showed its example caption
+
+## b68a1cf5 Merge the quick switcher (step 15) onto file tabs
+
+### Changed
+
+- A switcher's file row opens the file in a tab
+
+## d151c4db Merge the Settings window (step 16) onto the quick switcher
+
+### Changed
+
+- The catalogue keeps one copy of the switcher's two menu titles, which both branches added
