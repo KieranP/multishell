@@ -609,6 +609,8 @@ fn a_git_directory_that_cannot_be_read_holds_up_no_other_request() {
             let kind = client.folder_kind(project.clone()).await;
             answered.send(kind.is_ok()).unwrap();
         });
+        // A later read of the FIFO blocks again, and dropping the runtime would wait on it.
+        runtime.shutdown_background();
     });
 
     let got = answer.recv_timeout(Duration::from_secs(10));

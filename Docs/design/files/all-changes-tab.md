@@ -47,7 +47,8 @@ where it falls short of the Swift build, Costs says so.
 - **A fold's click shows every line it held.** Opened folds are kept for the run
   by the file on disk's line numbers, so a re-read keeps them.
 - **A header's chevron collapses its file, for the run only**, by tab and path;
-  the owner did not need it kept across launches.
+  the owner did not need it kept across launches. The bar's menu collapses
+  every file, or expands them all once every one is collapsed (owner's ask).
 - **The header of the file at the top is held over its rows** once its own has
   scrolled past (owner's report), keeping the box's rounded top. The next file's
   header pushes it up, and while pushed it takes no clicks: it reaches under the
@@ -66,7 +67,10 @@ where it falls short of the Swift build, Costs says so.
   as a file tab's does, or on a collapse, a fold opened or a layout switch.
 - **The bar carries the title, the file count, the totals, the step buttons and
   the Modified | Branch and Unified | Split switches**, the switches shared with
-  file tabs.
+  file tabs, and ends in a menu as a file tab's bar does (owner's choice in
+  Swift): a chevron pair there read as a close button beside the tab's own.
+  The menu's glyph is an ellipsis in a circle, drawn for the icon set as
+  Swift's `ellipsis.circle`.
 - **In Split a file all added or all removed shows full width** (owner's pick).
 - **A switch between Unified and Split keeps the line at the top**, by the file
   tab's rule (files/file-tabs.md): back in Unified a row Split pairs takes its
@@ -98,6 +102,10 @@ where it falls short of the Swift build, Costs says so.
 - **With nothing to show, the tab says why**: Reading before the first list, no
   uncommitted changes with a hint to try Branch under Modified, no changes since
   the base under Branch, and only nested repositories changed.
+- **A failed Branch read says so in place of Reading**, in the Changes footer's
+  words, while that base is still the one asked for. Files another scope or
+  base listed go, not being the changes since it; a failed read again of the
+  same base keeps the files it listed.
 - **An image, an empty, binary, too large, missing or unreadable file shows its
   notice** in its box, as its file tab would.
 - **Fold rows wear the Projects panel's selection colours**, the theme having no
@@ -107,13 +115,11 @@ where it falls short of the Swift build, Costs says so.
 
 Left out of the Rust build for now, each drawn or kept by the Swift build:
 
-- review cards and comments, the Changes rotor, and the bar's menu with collapse
-  and expand all;
+- review cards and comments, and the Changes rotor;
 - find in files away from the screen: only files near it are read, so a find
   counts a file's matches once the list nears it, where Swift read every file;
 - the fold row's chevron;
 - a saved scroll;
-- a message when a Branch read fails;
 - the header's open glyph is the document one, the icon set having no
   open-externally glyph;
 - Debug Info leaves the tab out, and the helper has no `tabs step` or `find`

@@ -248,7 +248,7 @@ capture.sh does.
       - [x] A saved scroll.
       - [ ] The bar's overflow and actions menu.
       - [ ] The tab menu's Open in Editor, Reveal and Copy Path.
-    - [ ] 12j. All changes:
+    - [x] 12j. All changes:
       - [x] Reads near the screen only, stale rows kept until the new read.
       - [x] The sticky header, pushed up by the next.
       - [x] Sideways scroll per file, the axis kept for a whole gesture.
@@ -258,7 +258,7 @@ capture.sh does.
       - [x] The stepped change's box.
       - [x] The source line kept across Unified and Split, the selection and
             find's match with it.
-      - [ ] The bar menu, a failed Branch read's message.
+      - [x] The bar menu, a failed Branch read's message.
     - [x] 12k. The panel's `isShown` in helper listings and an All changes
           button.
     - [ ] 12l. The helper's `tabs open-file`, `open-all-changes`, `step` and

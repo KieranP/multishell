@@ -23,7 +23,11 @@ use super::{
     CloseFind, CopySelection, FindInFile, FindNext, FindPrevious, KEY_CONTEXT, SelectAll, file_font,
 };
 use crate::appearance::Appearance;
+use crate::components::context_menu::{
+    ContextMenuColors, ContextMenuItem, MenuPlacement, context_menu, dismissing,
+};
 use crate::components::tooltip::WithTooltip;
+use crate::files_panel::changes_listing_order;
 use crate::git_state;
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, Metrics};
@@ -46,6 +50,8 @@ const HEADER_GLYPH_SIDE: f32 = 12.0;
 const OPEN_GLYPH_SIDE: f32 = 14.0;
 const FOLD_HEIGHT_EXTRA: f32 = 6.0;
 const BOX_BORDER_WIDTH: f32 = 1.0;
+const MENU_BUTTON_SIDE: f32 = 20.0;
+const MENU_GLYPH_SIDE: f32 = 14.0;
 
 /// Where a file's rows lie across the list: their left edge and width.
 pub(super) fn rows_across(list: Bounds<Pixels>) -> (f32, f32) {
@@ -276,12 +282,91 @@ impl AllChangesTab {
                 bar.child(scope_switch(switch_colors, metrics, cx))
             })
             .child(layout_switch(switch_colors, metrics, cx))
+            .child(self.menu_button(theme, cx))
+    }
+
+    /// Where a file tab's bar ends in its file's menu, so both bars end alike.
+    fn menu_button(
+        &self,
+        theme: &Theme,
+        cx: &mut Context<AllChangesTab>,
+    ) -> impl IntoElement + use<> {
+        let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
+        let fill = color(InterfaceColorKey::Fill);
+        let label = t!("all-changes-actions");
+        div()
+            .id("all-changes-actions")
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(MENU_BUTTON_SIDE))
+            .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
+            .hover(move |button| button.bg(fill))
+            .child(
+                svg()
+                    .path(Icon::EllipsisCircle.path())
+                    .size(px(MENU_GLYPH_SIDE))
+                    .text_color(color(InterfaceColorKey::TextSecondary)),
+            )
+            .role(gpui::Role::Button)
+            .aria_label(SharedString::from(label.clone()))
+            .with_tooltip(label)
+            .on_click(cx.listener(|view, _, _, cx| view.toggle_bar_menu(cx)))
+    }
+
+    /// The open bar menu, under the bar's end: drawn over the files, as the bar
+    /// clips what overflows it.
+    fn bar_menu(
+        &self,
+        theme: &Theme,
+        metrics: Metrics,
+        cx: &mut Context<AllChangesTab>,
+    ) -> Option<impl IntoElement + use<>> {
+        let open = self.bar_menu?;
+        let label = if self.expands_all() {
+            t!("all-changes-expand-all")
+        } else {
+            t!("all-changes-collapse-all")
+        };
+        let toggle = ContextMenuItem::new(
+            label,
+            cx.listener(|view, _, _, cx| view.toggle_every_file_collapsed(cx)),
+        )
+        .disabled(self.files.is_empty());
+        let dismiss = dismissing(open, |view: &mut AllChangesTab| &mut view.bar_menu, cx);
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .right(px(BAR_TRAILING))
+                .child(context_menu(
+                    MenuPlacement::InPlace,
+                    vec![toggle],
+                    ContextMenuColors::of(theme),
+                    metrics.body_size(),
+                    dismiss,
+                )),
+        )
     }
 
     /// Reading while the first list is out, then why there is nothing to show.
     fn empty_body(&self, theme: &Theme, metrics: Metrics, cx: &App) -> AnyElement {
         let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
-        let (title, detail) = if self.lists_only_nested_repositories {
+        let base = saved_workspace(cx)
+            .and_then(|workspace| workspace.worktree(&self.worktree))
+            .and_then(|entry| git_state::default_branch_of(&entry.project_id, cx));
+        let current = changes_listing_order(&self.worktree, cx);
+        let failed_base = base.filter(|_| self.has_failed_read(current.as_ref()));
+        let (title, detail) = if let Some(base) = failed_base {
+            (
+                t!(
+                    "files-panel-changes-unreadable",
+                    base = base.short_name.as_str()
+                ),
+                None,
+            )
+        } else if self.lists_only_nested_repositories {
             (
                 t!("all-changes-only-nested-repositories"),
                 Some(t!("all-changes-only-nested-repositories-hint")),
@@ -348,6 +433,7 @@ impl Render for AllChangesTab {
         let appearance = cx.global::<Appearance>();
         let (theme, metrics) = (appearance.theme, appearance.metrics);
         let bar = self.bar(theme, metrics, cx);
+        let menu = self.bar_menu(theme, metrics, cx);
         let mut sticky = None;
         let body = if self.files.is_empty() {
             self.empty_body(theme, metrics, cx)
@@ -506,7 +592,8 @@ impl Render for AllChangesTab {
                     .child(body)
                     .child(drags)
                     .children(sticky)
-                    .children(overlay),
+                    .children(overlay)
+                    .children(menu),
             )
     }
 }

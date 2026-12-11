@@ -1,6 +1,7 @@
 //! The All changes tab: every changed file of a worktree in the Changes list's
 //! order, each read as a file tab reads it. See Docs/design/files/all-changes-tab.md.
 
+mod bar_menu;
 mod find;
 mod folds;
 mod items;
@@ -22,7 +23,7 @@ use gpui::{
 use multishell_core::model::settings::FileTabLayout;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
-use multishell_daemon::{FileContent, FileListingOrder, FileRead, FileReadOrder};
+use multishell_daemon::{ChangesSince, FileContent, FileListingOrder, FileRead, FileReadOrder};
 
 use super::change_steps::{change_at, step};
 use super::diff_rows::FileRows;
@@ -37,6 +38,7 @@ use crate::files_panel::{ListedChange, changes_in_list_order, changes_listing_or
 use crate::git_state::GitState;
 use crate::words::t;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
+use bar_menu::OpenBarMenu;
 use find::{FileMatches, FoundPlace};
 use folds::stretches;
 pub(super) use items::Item;
@@ -162,6 +164,9 @@ pub(crate) struct AllChangesTab {
     pub(super) has_listed: bool,
     /// The Changes list shows changes, each a nested repository the tab leaves out.
     pub(super) lists_only_nested_repositories: bool,
+    /// The Branch listing that failed, said while it is still the one asked for.
+    failed_branch_read: Option<FileListingOrder>,
+    pub(super) bar_menu: Option<OpenBarMenu>,
     is_list_owed: bool,
     last_list_cost: Duration,
     last_list_end: Option<Instant>,
@@ -215,6 +220,8 @@ impl AllChangesTab {
             listing: None,
             has_listed: false,
             lists_only_nested_repositories: false,
+            failed_branch_read: None,
+            bar_menu: None,
             is_list_owed: true,
             last_list_cost: Duration::ZERO,
             last_list_end: None,
@@ -355,13 +362,40 @@ impl AllChangesTab {
                             listed.is_empty() && !listing.changes.is_empty();
                         view.land_list(listed, order, read_with, cx);
                     }
-                    Err(error) => log_error("listing a worktree's changes", &error),
+                    Err(error) => {
+                        log_error("listing a worktree's changes", &error);
+                        view.note_list_failed(order, read_with, cx);
+                    }
                 }
                 if view.is_list_owed {
                     view.list_soon(cx);
                 }
             });
         }));
+    }
+
+    /// A failed Branch read is said in place of the list; files another order
+    /// listed go, not being the changes since this base.
+    fn note_list_failed(
+        &mut self,
+        order: FileListingOrder,
+        read_with: FileReadOrder,
+        cx: &mut Context<AllChangesTab>,
+    ) {
+        if !matches!(order.since, ChangesSince::BranchedFrom(_)) {
+            return;
+        }
+        if self.listed_with.as_ref() != Some(&order) {
+            self.lists_only_nested_repositories = false;
+            self.land_list(Vec::new(), order.clone(), read_with, cx);
+        }
+        self.failed_branch_read = Some(order);
+        cx.notify();
+    }
+
+    /// The last Branch read failed, and `current` still asks for it.
+    pub(super) fn has_failed_read(&self, current: Option<&FileListingOrder>) -> bool {
+        self.failed_branch_read.is_some() && self.failed_branch_read.as_ref() == current
     }
 
     /// The new list, each file keeping its rows where its change and the read
@@ -414,6 +448,7 @@ impl AllChangesTab {
         self.listed_with = Some(listed_with);
         self.read_with = Some(read_with);
         self.has_listed = true;
+        self.failed_branch_read = None;
         self.drop_unread_selection();
         self.lay_out(held, cx);
         self.reveal = None;
@@ -1399,6 +1434,34 @@ mod tests {
         view: &gpui::Entity<AllChangesTab>,
         cx: &mut gpui::VisualTestContext,
     ) {
+        land_by(paths, multishell_daemon::ChangesSince::Head, view, cx);
+    }
+
+    fn listing_order(since: multishell_daemon::ChangesSince) -> FileListingOrder {
+        FileListingOrder {
+            since,
+            counting: multishell_daemon::StatusCounting::default(),
+            lists_ignored: false,
+        }
+    }
+
+    fn reading_order() -> FileReadOrder {
+        FileReadOrder {
+            since: multishell_daemon::ChangesSince::Head,
+            algorithm: Default::default(),
+        }
+    }
+
+    fn since_branch(name: &str) -> multishell_daemon::ChangesSince {
+        multishell_daemon::ChangesSince::BranchedFrom(name.to_owned())
+    }
+
+    fn land_by(
+        paths: &[String],
+        since: multishell_daemon::ChangesSince,
+        view: &gpui::Entity<AllChangesTab>,
+        cx: &mut gpui::VisualTestContext,
+    ) {
         let listed = paths
             .iter()
             .map(|path| ListedChange {
@@ -1407,16 +1470,10 @@ mod tests {
                 lines: Some((1, 1)),
             })
             .collect();
-        let order = FileListingOrder {
-            since: multishell_daemon::ChangesSince::Head,
-            counting: multishell_daemon::StatusCounting::default(),
-            lists_ignored: false,
-        };
-        let read_with = FileReadOrder {
-            since: multishell_daemon::ChangesSince::Head,
-            algorithm: Default::default(),
-        };
-        view.update(cx, |view, cx| view.land_list(listed, order, read_with, cx));
+        let order = listing_order(since);
+        view.update(cx, |view, cx| {
+            view.land_list(listed, order, reading_order(), cx);
+        });
         cx.run_until_parked();
     }
 
@@ -1683,5 +1740,79 @@ mod tests {
         switch_layout(true, &view, cx);
 
         assert_eq!(selected_place(&view, cx), Some((path(0), 24)));
+    }
+
+    fn fail_branch_read(
+        base: &str,
+        view: &gpui::Entity<AllChangesTab>,
+        cx: &mut gpui::VisualTestContext,
+    ) {
+        let order = listing_order(since_branch(base));
+        view.update(cx, |view, cx| {
+            view.note_list_failed(order, reading_order(), cx);
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_failed_branch_read_after_a_modified_list_empties_the_tab_and_is_said_for_its_base(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = unread_tab(0, cx);
+        land(&[path(0)], &view, cx);
+
+        fail_branch_read("refs/heads/main", &view, cx);
+
+        view.read_with(cx, |view, _| {
+            assert!(view.files.is_empty());
+            let main = listing_order(since_branch("refs/heads/main"));
+            let other = listing_order(since_branch("refs/heads/dev"));
+            assert!(view.has_failed_read(Some(&main)));
+            assert!(!view.has_failed_read(Some(&other)));
+        });
+    }
+
+    #[gpui::test]
+    fn a_failed_branch_read_again_keeps_the_files_that_base_listed(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = unread_tab(0, cx);
+        land_by(&[path(0)], since_branch("refs/heads/main"), &view, cx);
+
+        fail_branch_read("refs/heads/main", &view, cx);
+
+        assert_eq!(view.read_with(cx, |view, _| view.files.len()), 1);
+    }
+
+    #[gpui::test]
+    fn a_list_that_lands_lets_the_failed_read_go(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = unread_tab(0, cx);
+        fail_branch_read("refs/heads/main", &view, cx);
+
+        land_by(&[path(0)], since_branch("refs/heads/main"), &view, cx);
+
+        let main = listing_order(since_branch("refs/heads/main"));
+        assert!(!view.read_with(cx, |view, _| view.has_failed_read(Some(&main))));
+    }
+
+    #[gpui::test]
+    fn collapse_all_then_expand_all_from_the_bar_menu(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = unread_tab(3, cx);
+        view.update(cx, |view, cx| view.toggle_collapsed(1, cx));
+
+        view.update(cx, |view, cx| view.toggle_every_file_collapsed(cx));
+        let collapsed = view.read_with(cx, |view, _| {
+            (0..3)
+                .filter(|file| view.is_collapsed(&path(*file)))
+                .count()
+        });
+        assert_eq!(collapsed, 3);
+        assert!(view.read_with(cx, |view, _| view.expands_all()));
+
+        view.update(cx, |view, cx| view.toggle_every_file_collapsed(cx));
+        let collapsed = view.read_with(cx, |view, _| {
+            (0..3)
+                .filter(|file| view.is_collapsed(&path(*file)))
+                .count()
+        });
+        assert_eq!(collapsed, 0);
     }
 }

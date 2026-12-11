@@ -393,8 +393,11 @@ all-changes-only-nested-repositories-hint = The Changes list shows each one.
 all-changes-empty-file = An empty file.
 all-changes-image = An image. Open the file to see it beside its last commit.
 all-changes-past-row-cap = Past the lines this tab holds. Open the file to read it.
+all-changes-actions = All Changes Actions
 all-changes-collapse = Collapse File
+all-changes-collapse-all = Collapse All Files
 all-changes-expand = Expand File
+all-changes-expand-all = Expand All Files
 all-changes-open-file = Open File
 
 menu-quick-switcher = Quick Switcher…
