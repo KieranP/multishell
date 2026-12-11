@@ -230,7 +230,7 @@ fn screenshot(pane: Option<Uuid>, ask: WindowAsk, client: Client, cx: &mut App) 
     let shot = handle.update(cx, |workspace, window, cx| {
         let crop = match pane {
             None => Ok(None),
-            Some(id) => pane_crop(place_of_pane(workspace, id, cx), id),
+            Some(id) => pane_crop(workspace.place_of_pane(id, cx), id),
         };
         let crop = match crop {
             Ok(crop) => crop,
@@ -252,16 +252,6 @@ fn screenshot(pane: Option<Uuid>, ask: WindowAsk, client: Client, cx: &mut App) 
     if shot.is_err() {
         client.answer_window_request(ask, no_window());
     }
-}
-
-/// Any worktree's area can say where a pane is.
-fn place_of_pane(workspace: &Workspace, pane: Uuid, cx: &App) -> PanePlace {
-    workspace
-        .tab_areas()
-        .next()
-        .map_or(PanePlace::Nowhere, |(_, area)| {
-            area.read(cx).place_of_pane(pane, cx)
-        })
 }
 
 /// A pane in a hidden tab, or one not yet drawn, has nothing to capture.
@@ -286,18 +276,21 @@ fn quit(force: bool, cx: &mut App) -> ControlReply {
     ControlReply::done()
 }
 
-/// A command wins over an agent; an agent named or a task alone starts one.
-fn tab_agent(
-    order: &NewTabOrder,
+/// The agent a new tab or pane starts: a command wins over an agent; an agent
+/// named or a task alone starts one.
+fn requested_agent(
+    has_command: bool,
+    agent_id: Option<&str>,
+    task: Option<&str>,
     worktree: &Path,
     cx: &App,
 ) -> Result<Option<String>, ControlRefusal> {
-    if order.command.is_some() {
+    if has_command {
         return Ok(None);
     }
     agent_launch::agent_to_start(
-        order.agent_id.as_deref(),
-        order.task.as_deref(),
+        agent_id,
+        task,
         agent_launch::preferred_agent(worktree, cx).as_deref(),
         agent_launch::agents_of_worktree(worktree, cx),
     )
@@ -309,7 +302,13 @@ fn new_tab(order: &NewTabOrder, cx: &mut App) -> ControlReply {
         Ok(worktree) => worktree,
         Err(refusal) => return ControlReply::refused(refusal),
     };
-    let agent = match tab_agent(order, &worktree, cx) {
+    let agent = match requested_agent(
+        order.command.is_some(),
+        order.agent_id.as_deref(),
+        order.task.as_deref(),
+        &worktree,
+        cx,
+    ) {
         Ok(agent) => agent,
         Err(refusal) => return ControlReply::refused(refusal),
     };

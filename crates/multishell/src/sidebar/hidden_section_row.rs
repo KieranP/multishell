@@ -1,20 +1,14 @@
 //! The row under a project's worktrees that holds the ones the user hid,
 //! collapsed until clicked. See Docs/design/worktrees/sidebar.md.
 
-use gpui::{
-    Div, Role, SharedString, Stateful, Transformation, div, percentage, prelude::*, px, svg,
-};
+use gpui::{Div, Role, SharedString, Stateful, div, prelude::*, px};
 use multishell_daemon::SessionState;
 
-use crate::components::state_dot::state_dot;
-use crate::components::tooltip::WithTooltip;
-use crate::icons::Icon;
+use super::project_row::{chevron, chevron_turn, collapsed_state, collapsed_state_dot};
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_GLYPH_GAP, SIDEBAR_ROW_SIDE_INSET,
-    STATE_DOT_DIAMETER,
 };
-use crate::spoken::{self, state_name};
-use crate::tabs::{dot_color_key, dot_kind};
+use crate::spoken;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 
@@ -31,22 +25,8 @@ pub(super) fn hidden_section_row(
     let id = id.into();
     let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
     let text = color(InterfaceColorKey::TextTertiary);
-    let state = state.filter(|_| !is_expanded);
-    let turn = if is_expanded { 0.25 } else { 0.0 };
-    let dot = state.map(|state| {
-        div()
-            .id((id.clone(), "state"))
-            .flex_none()
-            .child(state_dot(
-                dot_kind(state),
-                theme.interface_color(dot_color_key(state), InterfaceSection::States),
-                STATE_DOT_DIAMETER * theme.state_dot_scale(),
-            ))
-            .with_tooltip(t!(
-                "sidebar-collapsed-state",
-                state = state_name(Some(state))
-            ))
-    });
+    let state = collapsed_state(is_expanded, state);
+    let dot = state.map(|state| collapsed_state_dot((id.clone(), "state"), state, theme));
     div()
         .id(id)
         .role(Role::Button)
@@ -68,13 +48,7 @@ pub(super) fn hidden_section_row(
                 .flex()
                 .justify_center()
                 .w(px(metrics.pane_glyph_size()))
-                .child(
-                    svg()
-                        .path(Icon::ChevronRight.path())
-                        .size(px(metrics.small()))
-                        .text_color(text)
-                        .with_transformation(Transformation::rotate(percentage(turn))),
-                ),
+                .child(chevron(chevron_turn(is_expanded), metrics.small(), text)),
         )
         .child(
             div()

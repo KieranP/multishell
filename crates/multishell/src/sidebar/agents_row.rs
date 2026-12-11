@@ -1,7 +1,7 @@
 //! The row above Projects that brings up the Agents Dashboard, carrying its
 //! waiting, working and done counts.
 
-use gpui::{Div, FontWeight, SharedString, Stateful, div, prelude::*, px, svg};
+use gpui::{Div, FontWeight, Role, SharedString, Stateful, div, prelude::*, px, svg};
 
 use crate::agents::BoardLane;
 use crate::components::state_dot::state_dot;
@@ -10,6 +10,7 @@ use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, INLINE_STATE_DOT_DIAMETER, Metrics, SIDEBAR_GLYPH_GAP,
     SIDEBAR_ROW_SIDE_INSET,
 };
+use crate::spoken;
 use crate::tabs::{dot_color_key, dot_kind};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
@@ -39,6 +40,7 @@ pub(super) fn agents_row(
         )
     };
     let dot = INLINE_STATE_DOT_DIAMETER * theme.state_dot_scale();
+    let spoken = spoken::agents_dashboard(is_selected, counts);
     let counts = counts.iter().filter_map(|&(lane, count)| {
         let state = lane.header_state()?;
         Some(
@@ -64,6 +66,8 @@ pub(super) fn agents_row(
     });
     div()
         .id("agents-dashboard-row")
+        .role(Role::Button)
+        .aria_label(spoken)
         .flex()
         .flex_row()
         .items_center()

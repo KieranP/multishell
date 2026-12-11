@@ -13,6 +13,7 @@ use tempfile::TempDir;
 use super::*;
 use crate::appearance::ui_font_family;
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
+use crate::tabs::PanePlace;
 use crate::theme::default_theme;
 
 const REPOSITORY: &str = "/repos/demo";
@@ -301,6 +302,55 @@ fn a_reconnected_host_is_told_the_seen_worktree_again_and_another_host_is_not() 
 }
 
 #[test]
+fn a_project_dropped_over_the_lower_half_of_another_projects_worktree_rows_lands_below_it() {
+    const OTHER: &str = "/repos/other";
+    let (_folder, mut store) = store_with_one_project();
+    store.add_project(Path::new(OTHER), None);
+    let other = Path::new(OTHER);
+    let other_worktrees = vec![
+        Worktree::new(other, other.to_path_buf(), "main".to_owned()),
+        Worktree::new(
+            Path::new("/repos/other-fix"),
+            other.to_path_buf(),
+            "fix".to_owned(),
+        ),
+    ];
+    store.replace_worktrees(other_worktrees, other, &BTreeSet::new());
+    let (mut cx, window) = window_over(store);
+    window
+        .update(&mut cx, |_, window, _| window.activate_window())
+        .unwrap();
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+    visual.run_until_parked();
+    let dragged = visual.debug_bounds("project-row /repos/demo").unwrap();
+    let over = visual
+        .debug_bounds("worktree-row /repos/other-fix")
+        .unwrap();
+    let left = gpui::MouseButton::Left;
+    let none = gpui::Modifiers::none();
+
+    visual.simulate_mouse_down(dragged.center(), left, none);
+    visual.simulate_mouse_move(
+        dragged.center() + gpui::point(px(0.0), px(20.0)),
+        left,
+        none,
+    );
+    visual.simulate_mouse_move(over.center(), left, none);
+    visual.simulate_mouse_up(over.center(), left, none);
+    visual.run_until_parked();
+
+    let order: Vec<PathBuf> = visual.update(|_, cx| {
+        saved_workspace(cx)
+            .unwrap()
+            .projects
+            .iter()
+            .map(|project| project.id().clone())
+            .collect()
+    });
+    assert_eq!(order, [PathBuf::from(OTHER), PathBuf::from(REPOSITORY)]);
+}
+
+#[test]
 fn clicking_into_the_rename_field_of_an_unselected_worktree_keeps_it_open() {
     let (_folder, mut store) = store_with_one_project();
     store.select_worktree(Some(Path::new(REPOSITORY)));
@@ -362,6 +412,32 @@ fn the_mouses_back_and_forward_buttons_reach_a_pane() {
         visual.simulate_mouse_up(bounds.center(), button, gpui::Modifiers::none());
         assert!(is_held, "{direction:?}");
     }
+}
+
+#[test]
+fn a_pane_of_a_worktree_no_longer_in_view_has_nothing_to_capture() {
+    let (_folder, mut store) = store_with_one_project();
+    let pane = store
+        .open_tab(Path::new(REPOSITORY), None, None)
+        .unwrap()
+        .focused_session_id;
+    store.open_tab(Path::new(FEATURE), None, None).unwrap();
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    let (mut cx, window) = window_over(store);
+    cx.run_until_parked();
+    let place = |cx: &mut TestAppContext| {
+        window
+            .update(cx, |workspace, _, cx| {
+                workspace.place_of_pane(pane.uuid(), cx)
+            })
+            .unwrap()
+    };
+    assert!(matches!(place(&mut cx), PanePlace::Shown(Some(_))));
+
+    cx.update(|cx| change(cx, |store| store.select_worktree(Some(Path::new(FEATURE)))));
+    cx.run_until_parked();
+
+    assert!(matches!(place(&mut cx), PanePlace::OffScreen));
 }
 
 #[test]

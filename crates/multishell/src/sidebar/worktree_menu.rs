@@ -4,13 +4,12 @@
 use gpui::{App, ClipboardItem, Context, Entity, Focusable, Subscription, Window, prelude::*};
 use multishell_core::model::worktree::WorktreeId;
 
-use super::{Sidebar, SidebarEvent, show_worktree};
+use super::{Sidebar, SidebarEvent, field_colors, show_worktree};
 use crate::agent_launch::{open_agent_tab, preferred_agent};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{ContextMenuItem, ViewAction};
-use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
+use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::platform;
-use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees;
@@ -230,13 +229,7 @@ impl Sidebar {
         let initial = saved_workspace(cx)
             .and_then(|workspace| workspace.custom_worktree_names.get(id).cloned())
             .unwrap_or_default();
-        let theme = cx.global::<Appearance>().theme;
-        let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
-        let colors = TextFieldColors {
-            text: color(InterfaceColorKey::Text),
-            placeholder: color(InterfaceColorKey::TextTertiary),
-            selection: color(InterfaceColorKey::SelectionBackground),
-        };
+        let colors = field_colors(cx.global::<Appearance>().theme);
         let field = cx.new(|cx| {
             TextField::new(colors, window, cx)
                 .with_text(&initial)

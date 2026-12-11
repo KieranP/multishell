@@ -3,6 +3,7 @@
 
 use libghostty_vt::color::Rgb;
 use libghostty_vt::style::Underline;
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::frame::{CellWidth, FrameCell, FrameCursor, FrameCursorShape, FrameRow};
 
@@ -76,6 +77,17 @@ pub(crate) fn text_spans(row: &FrameRow, alone_at: Option<u16>) -> Vec<TextSpan>
         is_open = is_grid_safe;
     }
     spans
+}
+
+/// The cell into `span` of the glyph shaped from byte `index`: a cell holds
+/// a whole cluster, so a mark or a cluster's later glyph stays in its cell.
+pub(crate) fn glyph_cell(span: &TextSpan, index: usize) -> u16 {
+    let clusters_begun = span
+        .text
+        .grapheme_indices(true)
+        .take_while(|(start, _)| *start <= index)
+        .count();
+    u16::try_from(clusters_begun.saturating_sub(1)).unwrap_or(u16::MAX)
 }
 
 /// A blank cell still draws when a line runs through it.
@@ -248,6 +260,21 @@ mod tests {
             .map(|span| (span.column, span.cell_count))
             .collect();
         assert_eq!(covered, [(0, 2), (2, 1), (3, 2)]);
+    }
+
+    #[test]
+    fn each_glyph_of_an_ascii_span_goes_to_its_own_cell() {
+        let row = row(&[narrow("l"), narrow("s")]);
+        let span = &text_spans(&row, None)[0];
+        assert_eq!((glyph_cell(span, 0), glyph_cell(span, 1)), (0, 1));
+    }
+
+    #[test]
+    fn a_combining_mark_or_a_cluster_of_many_bytes_stays_in_its_one_cell() {
+        let row = row(&[narrow("e\u{301}"), narrow("क्षि")]);
+        let spans = text_spans(&row, None);
+        assert_eq!(glyph_cell(&spans[0], 1), 0);
+        assert_eq!(glyph_cell(&spans[1], 9), 0);
     }
 
     #[test]

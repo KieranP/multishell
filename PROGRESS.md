@@ -583,3 +583,24 @@ What each commit on the rust branch added, changed and fixed, oldest first. Fixe
 - The Linux ssh test host's config broke on a folder holding a space
 - Null worktree flags in the state file dropped the worktree
 - The window, projects and config usage errors were worded unlike Swift's
+
+## efea151e Fix a flaky git test, a lost withdrawal and blocking reads in the daemon
+
+### Added
+
+- `RequestFailure::Unanswerable` answers a later request no handler claims
+
+### Changed
+
+- Path checks, removal checks and the folder watcher's arming run off the async runtime's threads
+- An old build's socket is probed without blocking, through `helper_socket::is_listening`
+- The New Worktree sheet's branches come from one `for-each-ref`
+- `debug screenshot --settings` says it is not in this build yet
+
+### Fixed
+
+- A git-watch test flaked when git's automatic maintenance pruned its half-made worktree folder
+- A window request's withdrawal could reach the app before the request and be lost
+- A daemon start hung on Linux probing an old build's daemon with a full backlog
+- The removal prompt counted a new folder of untracked files as one change
+- A share below the minimum rounded its points where Swift truncated them

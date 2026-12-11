@@ -3,6 +3,7 @@
 
 use multishell_daemon::SessionState;
 
+use crate::agents::BoardLane;
 use crate::words::t;
 
 /// A state's name, in a tooltip and when spoken; no state reads as idle.
@@ -93,6 +94,21 @@ pub(crate) fn hidden_section(
     if state.is_some() {
         parts.push(state_name(state));
     }
+    parts.join(", ")
+}
+
+/// The Agents Dashboard row, with the counts it shows beside its name.
+pub(crate) fn agents_dashboard(is_selected: bool, counts: &[(BoardLane, usize)]) -> String {
+    let mut parts = vec![t!("label-agents-dashboard")];
+    if is_selected {
+        parts.push(t!("spoken-selected"));
+    }
+    parts.extend(
+        counts
+            .iter()
+            .filter(|(lane, _)| lane.header_state().is_some())
+            .map(|&(lane, count)| t!("spoken-lane-count", count = count, lane = lane.title())),
+    );
     parts.join(", ")
 }
 
@@ -213,6 +229,20 @@ mod tests {
         assert_eq!(
             hidden_section(true, 1, None),
             "Hidden worktrees, expanded, 1 worktree"
+        );
+    }
+
+    #[test]
+    fn the_agents_dashboard_row_says_the_counts_it_shows_and_not_the_idle_one() {
+        let counts = [
+            (BoardLane::Waiting, 2),
+            (BoardLane::Working, 1),
+            (BoardLane::Done, 0),
+            (BoardLane::Idle, 4),
+        ];
+        assert_eq!(
+            agents_dashboard(true, &counts),
+            "Agents Dashboard, selected, 2 Waiting on you, 1 Working, 0 Done"
         );
     }
 

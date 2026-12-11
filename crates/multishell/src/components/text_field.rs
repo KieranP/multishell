@@ -1,21 +1,25 @@
-//! A one-line text field, themed by its owner: Return commits, Escape
-//! cancels, and every edit is reported. GPUI has no text field of its own.
+//! A text field, themed by its owner: Return commits, Escape cancels, and
+//! every edit is reported. One line scrolls across; `multi_line` wraps and
+//! grows between its limits, then scrolls down. GPUI has no field of its own.
 
 mod edited_text;
+mod field_layout;
+mod field_text;
 
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
+use std::rc::Rc;
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler,
-    Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hsla,
-    InspectorElementId, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
-    PaintQuad, Pixels, Point, Render, ShapedLine, SharedString, Style, Subscription, TextAlign,
-    TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, prelude::*, px,
-    relative, size,
+    App, Bounds, ClipboardItem, Context, CursorStyle, EntityInputHandler, EventEmitter,
+    FocusHandle, Focusable, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
+    Point, Render, ScrollEvent, SharedString, Subscription, UTF16Selection, Window, actions, div,
+    prelude::*, px, size,
 };
 
 use crate::app::Shortcut;
 use edited_text::EditedText;
+use field_layout::{FieldLayout, scroll_within};
+use field_text::FieldText;
 
 actions!(
     text_field,
@@ -42,10 +46,19 @@ actions!(
         Paste,
         FocusNextField,
         FocusPreviousField,
+        InsertLineBreak,
+        MoveUp,
+        MoveDown,
+        SelectUp,
+        SelectDown,
     ]
 );
 
 pub(crate) const KEY_CONTEXT: &str = "TextField";
+/// Only a multi-line field takes Up and Down, which a list under a one-line
+/// field, such as the quick switcher's, keeps.
+pub(crate) const MULTI_LINE_KEY_CONTEXT: &str = "MultiLineTextField";
+const MULTI_LINE_KEY_CONTEXTS: &str = "TextField MultiLineTextField";
 const CARET_WIDTH: f32 = 1.0;
 /// Word left and right, selecting each way, and deleting each way.
 const MAC_WORD_KEYS: [&str; 6] = [
@@ -104,6 +117,18 @@ pub(crate) fn shortcuts() -> Vec<Shortcut> {
     shortcuts
 }
 
+/// Option+Return breaks the line, as in an AppKit field, while Return still
+/// commits.
+pub(crate) fn multi_line_shortcuts() -> Vec<Shortcut> {
+    vec![
+        ("alt-enter", Box::new(InsertLineBreak)),
+        ("up", Box::new(MoveUp)),
+        ("down", Box::new(MoveDown)),
+        ("shift-up", Box::new(SelectUp)),
+        ("shift-down", Box::new(SelectDown)),
+    ]
+}
+
 /// What happened to the field's text, for its owner to act on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TextFieldEvent {
@@ -127,7 +152,15 @@ pub(crate) struct TextField {
     colors: TextFieldColors,
     commits_when_left: bool,
     is_selecting_with_pointer: bool,
-    last_line: Option<ShapedLine>,
+    /// The lines a multi-line field is tall at least and at most; `None` on one line.
+    line_limits: Option<RangeInclusive<usize>>,
+    /// Across on one line, down on several.
+    scroll: Point<Pixels>,
+    /// An edit moved the caret, so the next paint scrolls it into sight.
+    reveals_caret: bool,
+    /// Where a run of Up and Down began, so a short line between keeps it.
+    goal_x: Option<Pixels>,
+    last_layout: Option<Rc<FieldLayout>>,
     last_bounds: Option<Bounds<Pixels>>,
     _blur: Subscription,
 }
@@ -150,7 +183,11 @@ impl TextField {
             colors,
             commits_when_left: false,
             is_selecting_with_pointer: false,
-            last_line: None,
+            line_limits: None,
+            scroll: Point::default(),
+            reveals_caret: true,
+            goal_x: None,
+            last_layout: None,
             last_bounds: None,
             _blur: blur,
         }
@@ -158,7 +195,7 @@ impl TextField {
 
     /// Starts with `text`, all of it selected.
     pub(crate) fn with_text(mut self, text: &str) -> TextField {
-        self.edited = EditedText::new(text);
+        self.edited.reset(text);
         self
     }
 
@@ -167,11 +204,24 @@ impl TextField {
         self
     }
 
+    /// Wraps and keeps line breaks, as tall as its text within `lines`.
+    pub(crate) fn multi_line(mut self, lines: RangeInclusive<usize>) -> TextField {
+        self.line_limits = Some(lines);
+        self.edited = self.edited.clone().keeping_line_breaks();
+        self
+    }
+
     /// Commits when focus or a click goes elsewhere, as an edit made in place
     /// does; a search field keeps its text and says nothing.
     pub(crate) fn commits_when_left(mut self) -> TextField {
         self.commits_when_left = true;
         self
+    }
+
+    /// The colours of the area it is drawn in, which changed.
+    pub(crate) fn set_colors(&mut self, colors: TextFieldColors, cx: &mut Context<TextField>) {
+        self.colors = colors;
+        cx.notify();
     }
 
     /// Empties the field, reporting the change as an edit would.
@@ -183,7 +233,7 @@ impl TextField {
     pub(crate) fn set_text(&mut self, text: &str, cx: &mut Context<TextField>) {
         self.edit(
             |edited| {
-                *edited = EditedText::new(text);
+                edited.reset(text);
                 edited.move_to_end();
             },
             cx,
@@ -199,6 +249,8 @@ impl TextField {
     fn edit(&mut self, change: impl FnOnce(&mut EditedText), cx: &mut Context<TextField>) {
         let before = self.edited.text().to_owned();
         change(&mut self.edited);
+        self.reveals_caret = true;
+        self.goal_x = None;
         if self.edited.text() != before {
             cx.emit(TextFieldEvent::Changed(self.edited.text().to_owned()));
         }
@@ -231,11 +283,34 @@ impl TextField {
         }
     }
 
+    /// A line up or down from the caret, at the column the run of moves began in.
+    fn move_vertically(&mut self, is_down: bool, is_selecting: bool, cx: &mut Context<Self>) {
+        let Some(layout) = self.last_layout.clone() else {
+            return;
+        };
+        let caret = self.edited.caret();
+        let x = self.goal_x.unwrap_or_else(|| layout.position_of(caret).x);
+        let to = if is_down {
+            layout.offset_below(caret, x, self.edited.text().len())
+        } else {
+            layout.offset_above(caret, x)
+        };
+        self.edit(
+            |edited| match is_selecting {
+                true => edited.select_to(to),
+                false => edited.place_caret(to),
+            },
+            cx,
+        );
+        self.goal_x = Some(x);
+    }
+
+    /// From window coordinates, through the scroll, to the text's offset.
     fn offset_at(&self, position: Point<Pixels>) -> usize {
-        let (Some(bounds), Some(line)) = (self.last_bounds, self.last_line.as_ref()) else {
+        let (Some(bounds), Some(layout)) = (self.last_bounds, self.last_layout.as_ref()) else {
             return 0;
         };
-        line.closest_index_for_x(position.x - bounds.left())
+        layout.offset_at(position - bounds.origin + self.scroll)
     }
 
     /// The click is the field's alone: a row holding it would otherwise take
@@ -263,6 +338,33 @@ impl TextField {
             self.edit(|edited| edited.select_to(offset), cx);
         }
     }
+
+    /// Taken only when the text moves, so a field with nowhere to scroll
+    /// leaves the wheel to what holds it.
+    fn wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let (Some(bounds), Some(layout)) = (self.last_bounds, self.last_layout.as_ref()) else {
+            return;
+        };
+        let delta = event.delta.pixel_delta(layout.line_height());
+        let before = self.scroll;
+        if self.line_limits.is_some() {
+            let scrolled = f32::from(self.scroll.y - delta.y);
+            let view = f32::from(bounds.size.height);
+            self.scroll.y = px(scroll_within(scrolled, view, f32::from(layout.height())));
+        } else {
+            let scrolled = f32::from(self.scroll.x - delta.x);
+            let content = f32::from(layout.width()) + CARET_WIDTH;
+            self.scroll.x = px(scroll_within(
+                scrolled,
+                f32::from(bounds.size.width),
+                content,
+            ));
+        }
+        if self.scroll != before {
+            cx.stop_propagation();
+            cx.notify();
+        }
+    }
 }
 
 impl Focusable for TextField {
@@ -273,8 +375,12 @@ impl Focusable for TextField {
 
 impl Render for TextField {
     fn render(&mut self, _: &mut Window, cx: &mut Context<TextField>) -> impl IntoElement {
+        let key_context = match self.line_limits {
+            Some(_) => MULTI_LINE_KEY_CONTEXTS,
+            None => KEY_CONTEXT,
+        };
         div()
-            .key_context(KEY_CONTEXT)
+            .key_context(key_context)
             .track_focus(&self.focus_handle)
             .cursor(CursorStyle::IBeam)
             .w_full()
@@ -329,6 +435,21 @@ impl Render for TextField {
             .on_action(
                 cx.listener(|field, _: &SelectAll, _, cx| field.edit(EditedText::select_all, cx)),
             )
+            .on_action(cx.listener(|field, _: &InsertLineBreak, _, cx| {
+                field.edit(|edited| edited.replace(None, "\n"), cx)
+            }))
+            .on_action(
+                cx.listener(|field, _: &MoveUp, _, cx| field.move_vertically(false, false, cx)),
+            )
+            .on_action(
+                cx.listener(|field, _: &MoveDown, _, cx| field.move_vertically(true, false, cx)),
+            )
+            .on_action(
+                cx.listener(|field, _: &SelectUp, _, cx| field.move_vertically(false, true, cx)),
+            )
+            .on_action(
+                cx.listener(|field, _: &SelectDown, _, cx| field.move_vertically(true, true, cx)),
+            )
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::paste))
@@ -344,6 +465,7 @@ impl Render for TextField {
                 cx.listener(|field, _, _, _| field.is_selecting_with_pointer = false),
             )
             .on_mouse_move(cx.listener(Self::pointer_moved))
+            .on_scroll(cx.listener(Self::wheel))
             .child(FieldText { field: cx.entity() })
     }
 }
@@ -425,6 +547,7 @@ impl EntityInputHandler for TextField {
         self.edit(|edited| edited.replace_and_mark(range, text, selected), cx);
     }
 
+    /// The first line's part of `range`, where an input method puts its window.
     fn bounds_for_range(
         &mut self,
         range: Range<usize>,
@@ -432,12 +555,18 @@ impl EntityInputHandler for TextField {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        let line = self.last_line.as_ref()?;
+        let layout = self.last_layout.as_ref()?;
         let range = self.edited.range_from_utf16(&range);
-        Some(Bounds::from_corners(
-            point(bounds.left() + line.x_for_index(range.start), bounds.top()),
-            point(bounds.left() + line.x_for_index(range.end), bounds.bottom()),
-        ))
+        let origin = bounds.origin - self.scroll;
+        let first = layout
+            .range_boxes(range.clone())
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| {
+                let at = layout.position_of(range.start);
+                Bounds::new(at, size(px(0.0), layout.line_height()))
+            });
+        Some(Bounds::new(first.origin + origin, first.size))
     }
 
     fn character_index_for_point(
@@ -446,189 +575,14 @@ impl EntityInputHandler for TextField {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<usize> {
-        let local = self.last_bounds?.localize(&position)?;
-        let offset = self.last_line.as_ref()?.closest_index_for_x(local.x);
-        Some(self.edited.offset_to_utf16(offset))
-    }
-}
-
-/// The field's line, caret and selection, painted from the text it holds,
-/// and the place the platform's input system is handed the keyboard.
-struct FieldText {
-    field: Entity<TextField>,
-}
-
-struct FieldPaint {
-    line: ShapedLine,
-    caret: Option<PaintQuad>,
-    selection: Option<PaintQuad>,
-}
-
-impl Element for FieldText {
-    type RequestLayoutState = ();
-    type PrepaintState = FieldPaint;
-
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        let mut style = Style::default();
-        style.size.width = relative(1.).into();
-        style.size.height = window.line_height().into();
-        (window.request_layout(style, [], cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) -> FieldPaint {
-        let field = self.field.read(cx);
-        let edited = &field.edited;
-        let style = window.text_style();
-        let (shown, color) = if edited.text().is_empty() {
-            (field.placeholder.clone(), field.colors.placeholder)
-        } else {
-            (
-                SharedString::from(edited.text().to_owned()),
-                field.colors.text,
-            )
-        };
-        let run = TextRun {
-            len: shown.len(),
-            font: style.font(),
-            color,
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let runs = match edited.marked() {
-            Some(marked) if !edited.text().is_empty() => [
-                TextRun {
-                    len: marked.start,
-                    ..run.clone()
-                },
-                TextRun {
-                    len: marked.len(),
-                    underline: Some(UnderlineStyle {
-                        color: Some(color),
-                        thickness: px(1.0),
-                        wavy: false,
-                    }),
-                    ..run.clone()
-                },
-                TextRun {
-                    len: shown.len() - marked.end,
-                    ..run
-                },
-            ]
-            .into_iter()
-            .filter(|run| run.len > 0)
-            .collect(),
-            _ => vec![run],
-        };
-        let font_size = style.font_size.to_pixels(window.rem_size());
-        let line = window
-            .text_system()
-            .shape_line(shown, font_size, &runs, None);
-        let selection = edited.selection();
-        let (caret, selection) = if selection.is_empty() {
-            let x = if edited.text().is_empty() {
-                px(0.0)
-            } else {
-                line.x_for_index(edited.caret())
-            };
-            let caret = fill(
-                Bounds::new(
-                    point(bounds.left() + x, bounds.top()),
-                    size(px(CARET_WIDTH), bounds.size.height),
-                ),
-                field.colors.text,
-            );
-            (Some(caret), None)
-        } else {
-            let highlight = fill(
-                Bounds::from_corners(
-                    point(
-                        bounds.left() + line.x_for_index(selection.start),
-                        bounds.top(),
-                    ),
-                    point(
-                        bounds.left() + line.x_for_index(selection.end),
-                        bounds.bottom(),
-                    ),
-                ),
-                field.colors.selection,
-            );
-            (None, Some(highlight))
-        };
-        FieldPaint {
-            line,
-            caret,
-            selection,
-        }
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _: &mut (),
-        paint: &mut FieldPaint,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let focus_handle = self.field.read(cx).focus_handle.clone();
-        window.handle_input(
-            &focus_handle,
-            ElementInputHandler::new(bounds, self.field.clone()),
-            cx,
-        );
-        if let Some(selection) = paint.selection.take() {
-            window.paint_quad(selection);
-        }
-        if let Err(error) = paint.line.paint(
-            bounds.origin,
-            window.line_height(),
-            TextAlign::Left,
-            None,
-            window,
-            cx,
-        ) {
-            crate::app::log_error("drawing a text field", &error);
-        }
-        if focus_handle.is_focused(window)
-            && let Some(caret) = paint.caret.take()
-        {
-            window.paint_quad(caret);
-        }
-        let line = paint.line.clone();
-        self.field.update(cx, |field, _| {
-            field.last_line = Some(line);
-            field.last_bounds = Some(bounds);
-        });
+        self.last_bounds?.localize(&position)?;
+        Some(self.edited.offset_to_utf16(self.offset_at(position)))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui::{TestAppContext, hsla};
+    use gpui::{Entity, TestAppContext, hsla, point};
 
     use super::*;
 
@@ -649,6 +603,244 @@ mod tests {
             placeholder: hsla(0.0, 0.0, 0.5, 1.0),
             selection: hsla(0.6, 0.5, 0.5, 0.3),
         }
+    }
+
+    struct NarrowField {
+        field: Entity<TextField>,
+    }
+
+    impl Render for NarrowField {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().w(px(100.0)).child(self.field.clone())
+        }
+    }
+
+    fn narrow_field(
+        cx: &mut TestAppContext,
+        build: impl FnOnce(TextField) -> TextField + 'static,
+    ) -> (Entity<TextField>, &mut gpui::VisualTestContext) {
+        cx.update(|cx| {
+            crate::app::bind_keys_in(KEY_CONTEXT, shortcuts(), cx);
+            crate::app::bind_keys_in(MULTI_LINE_KEY_CONTEXT, multi_line_shortcuts(), cx);
+        });
+        let (view, cx) = cx.add_window_view(|window, cx| NarrowField {
+            field: cx.new(|cx| build(TextField::new(colors(), window, cx))),
+        });
+        let field = view.read_with(cx, |view, _| view.field.clone());
+        cx.update(|window, cx| window.focus(&field.focus_handle(cx), cx));
+        cx.run_until_parked();
+        (field, cx)
+    }
+
+    fn caret_bounds(
+        field: &Entity<TextField>,
+        cx: &mut gpui::VisualTestContext,
+    ) -> (Bounds<Pixels>, Bounds<Pixels>) {
+        cx.update(|window, cx| {
+            field.update(cx, |field, cx| {
+                let bounds = field.last_bounds.expect("the field drawn");
+                let caret = field.edited.offset_to_utf16(field.edited.caret());
+                let caret = field
+                    .bounds_for_range(caret..caret, bounds, window, cx)
+                    .expect("the caret placed");
+                (bounds, caret)
+            })
+        })
+    }
+
+    #[test]
+    fn the_caret_at_the_end_of_a_line_longer_than_the_field_stays_inside_it() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = narrow_field(&mut cx, |field| field);
+        field.update(cx, |field, cx| {
+            field.set_text("a branch name far longer than the field is wide", cx)
+        });
+        cx.run_until_parked();
+
+        let (bounds, caret) = caret_bounds(&field, cx);
+
+        assert!(caret.left() >= bounds.left(), "{caret:?} in {bounds:?}");
+        assert!(caret.right() <= bounds.right(), "{caret:?} in {bounds:?}");
+    }
+
+    fn text_of(field: &Entity<TextField>, cx: &mut gpui::VisualTestContext) -> String {
+        field.read_with(cx, |field, _| field.edited.text().to_owned())
+    }
+
+    fn caret_of(field: &Entity<TextField>, cx: &mut gpui::VisualTestContext) -> usize {
+        field.read_with(cx, |field, _| field.edited.caret())
+    }
+
+    fn line_height_of(field: &Entity<TextField>, cx: &mut gpui::VisualTestContext) -> Pixels {
+        field.read_with(cx, |field, _| {
+            field.last_layout.as_ref().expect("laid out").line_height()
+        })
+    }
+
+    fn height_of(field: &Entity<TextField>, cx: &mut gpui::VisualTestContext) -> Pixels {
+        field.read_with(cx, |field, _| field.last_bounds.expect("drawn").size.height)
+    }
+
+    #[test]
+    fn option_return_breaks_the_line_and_return_still_commits() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = narrow_field(&mut cx, |field| field.multi_line(3..=8));
+        let commits = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let heard = commits.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&field, move |_, event: &TextFieldEvent, _| {
+                heard.borrow_mut().push(event.clone());
+            })
+            .detach()
+        });
+
+        cx.simulate_input("fix");
+        cx.simulate_keystrokes("alt-enter");
+        cx.simulate_input("it");
+        cx.simulate_keystrokes("enter");
+
+        assert_eq!(text_of(&field, cx), "fix\nit");
+        assert_eq!(
+            commits.borrow().last(),
+            Some(&TextFieldEvent::Commit("fix\nit".to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_one_line_field_takes_no_line_break_from_option_return() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = narrow_field(&mut cx, |field| field);
+
+        cx.simulate_input("fix");
+        cx.simulate_keystrokes("alt-enter");
+
+        assert_eq!(text_of(&field, cx), "fix");
+    }
+
+    #[test]
+    fn a_multi_line_field_grows_from_its_least_lines_to_its_most_then_scrolls() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = narrow_field(&mut cx, |field| field.multi_line(3..=8));
+        let line = line_height_of(&field, cx);
+        assert_eq!(height_of(&field, cx), line * 3.0);
+
+        field.update(cx, |field, cx| field.set_text("1\n2\n3\n4\n5", cx));
+        cx.run_until_parked();
+        assert_eq!(height_of(&field, cx), line * 5.0);
+
+        field.update(cx, |field, cx| {
+            field.set_text("1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12", cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(height_of(&field, cx), line * 8.0);
+        let scroll = field.read_with(cx, |field, _| field.scroll.y);
+        assert_eq!(scroll, line * 4.0);
+        let (bounds, caret) = caret_bounds(&field, cx);
+        assert!(caret.bottom() <= bounds.bottom(), "{caret:?} in {bounds:?}");
+    }
+
+    #[test]
+    fn a_long_line_wraps_onto_the_next_rather_than_running_past_the_field() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = narrow_field(&mut cx, |field| field.multi_line(3..=8));
+
+        field.update(cx, |field, cx| {
+            field.set_text("start the agent on a task that wraps", cx)
+        });
+        cx.run_until_parked();
+
+        let (bounds, caret) = caret_bounds(&field, cx);
+        assert!(caret.right() <= bounds.right(), "{caret:?} in {bounds:?}");
+        assert!(caret.top() > bounds.top(), "{caret:?} in {bounds:?}");
+    }
+
+    #[test]
+    fn up_and_down_move_the_caret_a_line_keeping_its_column() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = narrow_field(&mut cx, |field| field.multi_line(3..=8));
+        field.update(cx, |field, cx| field.set_text("abcd\nx\nabcd", cx));
+        cx.run_until_parked();
+        field.update(cx, |field, cx| {
+            field.edit(|edited| edited.place_caret(3), cx)
+        });
+        cx.run_until_parked();
+
+        cx.simulate_keystrokes("down");
+        assert_eq!(caret_of(&field, cx), "abcd\nx".len());
+        cx.simulate_keystrokes("down");
+        assert_eq!(caret_of(&field, cx), "abcd\nx\nabc".len());
+        cx.simulate_keystrokes("up up");
+        assert_eq!(caret_of(&field, cx), 3);
+        cx.simulate_keystrokes("up");
+        assert_eq!(caret_of(&field, cx), 0);
+    }
+
+    #[test]
+    fn shift_down_selects_to_the_same_column_a_line_down() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = narrow_field(&mut cx, |field| field.multi_line(3..=8));
+        field.update(cx, |field, cx| field.set_text("ab\ncd", cx));
+        cx.run_until_parked();
+        field.update(cx, |field, cx| {
+            field.edit(|edited| edited.place_caret(1), cx)
+        });
+        cx.run_until_parked();
+
+        cx.simulate_keystrokes("shift-down");
+
+        let selected = field.read_with(cx, |field, _| field.edited.selected_text().to_owned());
+        assert_eq!(selected, "b\nc");
+    }
+
+    #[test]
+    fn a_click_on_a_later_line_puts_the_caret_on_that_line() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = narrow_field(&mut cx, |field| field.multi_line(3..=8));
+        field.update(cx, |field, cx| field.set_text("ab\ncd\nef", cx));
+        cx.run_until_parked();
+        let line = line_height_of(&field, cx);
+        let bounds = field.read_with(cx, |field, _| field.last_bounds.expect("drawn"));
+
+        cx.simulate_click(
+            bounds.origin + point(px(0.0), line * 1.5),
+            gpui::Modifiers::none(),
+        );
+
+        assert_eq!(caret_of(&field, cx), "ab\n".len());
+    }
+
+    #[test]
+    fn an_input_methods_window_goes_under_the_line_it_composes_on() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = narrow_field(&mut cx, |field| field.multi_line(3..=8));
+        field.update(cx, |field, cx| field.set_text("ab\ncd", cx));
+        cx.run_until_parked();
+        let line = line_height_of(&field, cx);
+
+        let (bounds, caret) = caret_bounds(&field, cx);
+
+        assert_eq!(caret.top(), bounds.top() + line);
+    }
+
+    #[test]
+    fn the_wheel_scrolls_a_tall_field_and_holds_at_its_last_line() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = narrow_field(&mut cx, |field| field.multi_line(3..=3));
+        field.update(cx, |field, cx| field.set_text("1\n2\n3\n4\n5", cx));
+        cx.run_until_parked();
+        field.update(cx, |field, cx| field.edit(EditedText::move_to_start, cx));
+        cx.run_until_parked();
+        let line = line_height_of(&field, cx);
+        let bounds = field.read_with(cx, |field, _| field.last_bounds.expect("drawn"));
+
+        cx.simulate_event(ScrollEvent {
+            position: bounds.center(),
+            delta: gpui::ScrollDelta::Pixels(point(px(0.0), -line * 10.0)),
+            ..Default::default()
+        });
+
+        let scroll = field.read_with(cx, |field, _| field.scroll.y);
+        assert_eq!(scroll, line * 2.0);
     }
 
     #[test]

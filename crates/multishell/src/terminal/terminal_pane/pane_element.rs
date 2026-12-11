@@ -19,7 +19,7 @@ use crate::terminal::grid_geometry::{
     CellMetrics, FaceMetrics, GridInsets, grid_size, surface_size,
 };
 use crate::terminal::row_layout::{
-    CursorRect, TextSpan, background_spans, cursor_rect, text_spans,
+    CursorRect, TextSpan, background_spans, cursor_rect, glyph_cell, text_spans,
 };
 
 /// Ghostty's bar and underline cursors and its text lines are the font's
@@ -300,7 +300,7 @@ fn paint_span(
     let baseline_y = cell.baseline;
     for shaped_run in &layout.runs {
         for glyph in shaped_run.glyphs.iter() {
-            let cells_in = glyph.index as f32;
+            let cells_in = f32::from(glyph_cell(span, glyph.index));
             let offset = f32::from(glyph.position.x) - cells_in * state.advance;
             let origin = row_origin
                 + point(

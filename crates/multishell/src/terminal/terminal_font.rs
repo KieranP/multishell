@@ -2,6 +2,7 @@
 //! else JetBrains Mono, which Ghostty ships and this app embeds the same way.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use gpui::{App, Font, FontFallbacks, FontFeatures, FontStyle, FontWeight, SharedString};
 
@@ -45,8 +46,12 @@ pub(crate) fn load_embedded_faces(cx: &App) -> gpui::Result<()> {
 }
 
 /// The first configured family that is installed draws; the others it has
-/// fill in characters it lacks.
-pub(crate) fn terminal_font(configured: &[String], installed: &[String]) -> Font {
+/// fill in characters it lacks. `features` are the user's `font-feature`s.
+pub(crate) fn terminal_font(
+    configured: &[String],
+    features: &[(String, u32)],
+    installed: &[String],
+) -> Font {
     let available: Vec<&String> = configured
         .iter()
         .filter(|family| installed.contains(family))
@@ -60,7 +65,7 @@ pub(crate) fn terminal_font(configured: &[String], installed: &[String]) -> Font
     };
     Font {
         family: SharedString::from(family.to_owned()),
-        features: FontFeatures::default(),
+        features: FontFeatures(Arc::new(features.to_vec())),
         fallbacks: (!fallbacks.is_empty()).then(|| FontFallbacks::from_fonts(fallbacks)),
         weight: FontWeight::NORMAL,
         style: FontStyle::Normal,
@@ -79,6 +84,7 @@ mod tests {
     fn the_first_installed_family_draws_and_the_rest_fall_back() {
         let font = terminal_font(
             &names(&["Missing Mono", "Menlo", "Symbols"]),
+            &[],
             &names(&["Menlo", "Symbols", "Arial"]),
         );
         assert_eq!(font.family.as_ref(), "Menlo");
@@ -99,8 +105,15 @@ mod tests {
     }
 
     #[test]
+    fn the_users_font_features_shape_the_panes_text() {
+        let features = [("calt".to_owned(), 0), ("ss01".to_owned(), 1)];
+        let font = terminal_font(&names(&["Menlo"]), &features, &names(&["Menlo"]));
+        assert_eq!(font.features.tag_value_list(), features);
+    }
+
+    #[test]
     fn with_no_family_installed_the_embedded_one_draws() {
-        let font = terminal_font(&names(&["Missing Mono"]), &names(&["Menlo"]));
+        let font = terminal_font(&names(&["Missing Mono"]), &[], &names(&["Menlo"]));
         assert_eq!(font.family.as_ref(), EMBEDDED_FAMILY);
         assert!(font.fallbacks.is_none());
     }

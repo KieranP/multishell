@@ -15,10 +15,11 @@ use multishell_daemon::control::{
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{json_reply, main_window, no_window};
+use super::{json_reply, main_window, no_window, requested_agent};
 use crate::agent_launch;
 use crate::tabs::{
-    MINIMUM_PANE_LENGTH, SPLIT_DIVIDER_THICKNESS, ShareRefusal, share_refusal, split_room,
+    MINIMUM_PANE_LENGTH, PanePlace, SPLIT_DIVIDER_THICKNESS, ShareRefusal, share_refusal,
+    split_room,
 };
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees;
@@ -70,23 +71,6 @@ fn splittable_tab(
     Ok(tab)
 }
 
-/// A command wins over an agent; an agent named or a task alone starts one.
-fn pane_agent(
-    order: &SplitPaneOrder,
-    worktree: &Path,
-    cx: &App,
-) -> Result<Option<String>, ControlRefusal> {
-    if order.command.is_some() {
-        return Ok(None);
-    }
-    agent_launch::agent_to_start(
-        order.agent_id.as_deref(),
-        order.task.as_deref(),
-        agent_launch::preferred_agent(worktree, cx).as_deref(),
-        agent_launch::agents_of_worktree(worktree, cx),
-    )
-}
-
 /// The new pane takes the focus only in the tab in view, so a user coming
 /// back to another keeps theirs.
 pub(super) fn split_pane(order: &SplitPaneOrder, cx: &mut App) -> ControlReply {
@@ -97,7 +81,13 @@ pub(super) fn split_pane(order: &SplitPaneOrder, cx: &mut App) -> ControlReply {
         Ok(tab) => tab,
         Err(refusal) => return refused(refusal),
     };
-    let agent = match pane_agent(order, &tab.worktree_id, cx) {
+    let agent = match requested_agent(
+        order.command.is_some(),
+        order.agent_id.as_deref(),
+        order.task.as_deref(),
+        &tab.worktree_id,
+        cx,
+    ) {
         Ok(agent) => agent,
         Err(refusal) => return refused(refusal),
     };
@@ -307,18 +297,20 @@ pub(super) fn resize_groups(worktree: &str, shares: &[f64], cx: &mut App) -> Con
     ControlReply::done()
 }
 
-/// The sides' lengths along `axis` as last drawn, summed so the dividers
-/// between them are left out; `None` where a pane has not drawn.
+/// The sides' lengths along `axis` as drawn, summed so the dividers between
+/// them are left out; `None` where a pane is not drawn now.
 fn drawn_length(sides: &[PaneNode], axis: SplitAxis, cx: &App) -> Option<f64> {
     let handle = main_window(cx)?;
     let workspace = handle.read(cx).ok()?;
-    let panes = workspace.panes().read(cx);
     let mut total = 0.0;
     for side in sides {
         let frames: Vec<Bounds<Pixels>> = side
             .session_ids()
             .into_iter()
-            .map(|id| panes.pane(id)?.read(cx).drawn_bounds())
+            .map(|id| match workspace.place_of_pane(id.uuid(), cx) {
+                PanePlace::Shown(bounds) => bounds,
+                PanePlace::Nowhere | PanePlace::OffScreen => None,
+            })
             .collect::<Option<_>>()?;
         let span = frames
             .iter()

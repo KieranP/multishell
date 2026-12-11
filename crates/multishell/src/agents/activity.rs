@@ -102,7 +102,19 @@ fn take_worktree_event(event: WorktreeStateEvent, cx: &mut App) {
 
 /// When a span the pane's summary reports as `age` began.
 pub(crate) fn began_for(pane: SessionId, age: Option<Duration>, cx: &App) -> Option<Instant> {
-    began(age, *cx.try_global::<AgentActivity>()?.received.get(&pane)?)
+    began(age, received(pane, cx)?)
+}
+
+/// How long ago the pane's last summary came, which its ages are counted from.
+pub(crate) fn since_summary(pane: SessionId, cx: &App) -> Option<Duration> {
+    Some(received(pane, cx)?.elapsed())
+}
+
+fn received(pane: SessionId, cx: &App) -> Option<Instant> {
+    cx.try_global::<AgentActivity>()?
+        .received
+        .get(&pane)
+        .copied()
 }
 
 /// How long the command whose finish put the pane in `state` ran.

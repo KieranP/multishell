@@ -30,7 +30,7 @@ use crate::sidebar::{
     INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, dragged_sidebar_width, icon_tint_slot,
     project_glyph, save_sidebar_width, saved_sidebar_width, sidebar_width_range, widths_file,
 };
-use crate::tabs::{OpenPanes, TabArea};
+use crate::tabs::{OpenPanes, PanePlace, TabArea};
 use crate::text_width::line_width_in;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
@@ -38,7 +38,7 @@ use crate::workspace_state::{WorkspaceState, change, saved_workspace};
 use crate::worktrees::{
     NewWorktreeSheet, NewWorktreeSheetEvent, SettledSelection, WorktreeStages, WorktreeTabs,
     display_name, forget_auto_renames_but, show_creation, shown_creation, stage_of, stage_view,
-    tabs_of,
+    tabs_by_worktree,
 };
 pub(crate) use worktree_header::abbreviated_path;
 use worktree_header::{HeaderText, worktree_header};
@@ -274,21 +274,12 @@ impl Workspace {
             return HashMap::new();
         };
         let panes = self.panes.read(cx);
-        workspace
-            .worktrees
-            .iter()
-            .map(|worktree| {
-                let id = worktree.id();
-                let pane_states = workspace.sessions_in(id).filter_map(|session| {
-                    panes
-                        .summary(session.id, cx)
-                        .and_then(|summary| summary.state)
-                });
-                let state =
-                    SessionState::most_urgent(pane_states.chain(agents::worktree_state(id, cx)));
-                (id.clone(), tabs_of(workspace, id, state))
-            })
-            .collect()
+        tabs_by_worktree(workspace, |worktree, sessions| {
+            let pane_states = sessions
+                .iter()
+                .filter_map(|session| panes.summary(*session, cx)?.state);
+            SessionState::most_urgent(pane_states.chain(agents::worktree_state(worktree, cx)))
+        })
     }
 
     fn open_new_worktree_sheet(
@@ -462,6 +453,26 @@ impl Workspace {
         }
     }
 
+    /// Where a pane is drawn: only in a group's shown tab, in the worktree
+    /// whose tabs the detail shows, else its last bounds are stale.
+    pub(crate) fn place_of_pane(&self, pane: Uuid, cx: &App) -> PanePlace {
+        let id = SessionId::from_uuid(pane);
+        let Some(workspace) = saved_workspace(cx) else {
+            return PanePlace::Nowhere;
+        };
+        let Some(tab) = workspace.tab_owning(id) else {
+            return PanePlace::Nowhere;
+        };
+        let is_drawn = worktree_in_view(cx) == Some(&tab.worktree_id)
+            && workspace
+                .group(tab.group_id)
+                .is_some_and(|group| group.shown_tab_id == Some(tab.id));
+        match self.panes.read(cx).pane(id) {
+            Some(open) if is_drawn => PanePlace::Shown(open.read(cx).drawn_bounds()),
+            _ => PanePlace::OffScreen,
+        }
+    }
+
     /// A stage under way or failed stands in for the tabs until it ends.
     fn detail_body(&self, cx: &Context<Workspace>) -> Option<AnyElement> {
         let theme = cx.global::<Appearance>().theme;
@@ -629,6 +640,17 @@ impl Render for Workspace {
             .child(grab)
             .children(sheet)
     }
+}
+
+/// The worktree whose tabs the detail draws: none under the board or a stage,
+/// as `detail_body` decides.
+fn worktree_in_view(cx: &App) -> Option<&WorktreeId> {
+    let creation_staged = shown_creation(cx).is_some_and(|folder| stage_of(folder, cx).is_some());
+    if agents::is_board_shown(cx) || creation_staged {
+        return None;
+    }
+    let selected = saved_workspace(cx)?.selected_worktree_id.as_ref()?;
+    stage_of(selected, cx).is_none().then_some(selected)
 }
 
 /// The worktree a person sees: the selected one, in a window they are looking

@@ -34,6 +34,8 @@ pub(crate) enum ContextMenuItem {
     Action {
         label: SharedString,
         mark: Option<AnyElement>,
+        /// Drawn between the mark and the label, as an AppKit item's image.
+        icon: Option<AnyElement>,
         /// `None` draws the item dimmed and leaves it inert.
         on_click: Option<ClickHandler>,
     },
@@ -48,34 +50,35 @@ impl ContextMenuItem {
         ContextMenuItem::Action {
             label: label.into(),
             mark: None,
+            icon: None,
             on_click: Some(Box::new(on_click)),
         }
     }
 
     /// Shown, as AppKit shows an item whose action does not apply, but inert.
-    pub(crate) fn disabled(self, is_disabled: bool) -> ContextMenuItem {
-        match self {
-            ContextMenuItem::Action { label, mark, .. } if is_disabled => ContextMenuItem::Action {
-                label,
-                mark,
-                on_click: None,
-            },
-            item => item,
+    pub(crate) fn disabled(mut self, is_disabled: bool) -> ContextMenuItem {
+        if let ContextMenuItem::Action { on_click, .. } = &mut self
+            && is_disabled
+        {
+            *on_click = None;
         }
+        self
     }
 
     /// A glyph before the label, in a square of its own.
-    pub(crate) fn with_mark(self, element: AnyElement) -> ContextMenuItem {
-        match self {
-            ContextMenuItem::Action {
-                label, on_click, ..
-            } => ContextMenuItem::Action {
-                label,
-                mark: Some(element),
-                on_click,
-            },
-            separator => separator,
+    pub(crate) fn with_mark(mut self, element: AnyElement) -> ContextMenuItem {
+        if let ContextMenuItem::Action { mark, .. } = &mut self {
+            *mark = Some(element);
         }
+        self
+    }
+
+    /// An image after the mark, before the label.
+    pub(crate) fn with_icon(mut self, element: AnyElement) -> ContextMenuItem {
+        if let ContextMenuItem::Action { icon, .. } = &mut self {
+            *icon = Some(element);
+        }
+        self
     }
 }
 
@@ -154,6 +157,7 @@ pub(crate) fn context_menu(
             ContextMenuItem::Action {
                 label,
                 mark,
+                icon,
                 on_click,
             } => {
                 let row = div()
@@ -177,6 +181,7 @@ pub(crate) fn context_menu(
                                 .children(mark),
                         )
                     })
+                    .children(icon)
                     .child(label);
                 match on_click {
                     Some(on_click) => row

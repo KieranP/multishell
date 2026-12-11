@@ -311,24 +311,6 @@ impl TabArea {
         }
     }
 
-    /// Where the pane is drawn, if its tab is one its group shows.
-    pub(crate) fn place_of_pane(&self, pane: Uuid, cx: &App) -> PanePlace {
-        let id = SessionId::from_uuid(pane);
-        let Some(workspace) = saved_workspace(cx) else {
-            return PanePlace::Nowhere;
-        };
-        let Some(tab) = workspace.tab_owning(id) else {
-            return PanePlace::Nowhere;
-        };
-        let is_shown = workspace
-            .group(tab.group_id)
-            .is_some_and(|group| group.shown_tab_id == Some(tab.id));
-        match self.panes.read(cx).pane(id) {
-            Some(open) if is_shown => PanePlace::Shown(open.read(cx).drawn_bounds()),
-            _ => PanePlace::OffScreen,
-        }
-    }
-
     pub(super) fn open_tab(&mut self, group: Option<GroupId>, cx: &mut Context<TabArea>) {
         let worktree = self.worktree.clone();
         change(cx, |store| store.open_tab(&worktree, group, None));

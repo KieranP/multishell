@@ -58,9 +58,6 @@ These land in the app only as a step uses them, and are deleted when empty.
 
 ## Left over from finished steps
 
-Being fixed in the review pass: the New Worktree sheet's task field is one line
-where Swift's grows from 3 to 8, and the sheet has no project picker.
-
 Waiting for a later step:
 
 - Menus and dialogs (17): the Split and Fetch items, quit and close dialogs for
@@ -88,6 +85,10 @@ Left, with a reason:
 - Auto Rename's nothing-to-name check lacks branch tips in the app, so "at the
   base's tip" is refused by the daemon, not before the run.
 - Right-click word select is not built.
+- On macOS a refused connect reads as no daemon, so a wedged old build's daemon
+  does not keep its folder from removal after 30 unused days.
+- Linux sheets follow the desktop's light or dark only where GPUI can read it;
+  otherwise they draw light.
 - A copied directory is walked and copied file by file, not cloned whole.
 - A remote build copied before the `last-used` marker counts its copy time as
   its last use.
@@ -99,9 +100,9 @@ Left, with a reason:
 
 Only the owner can check, on screen: live typing, key repeat, IME candidates,
 cursor blink, trackpad speed, VoiceOver and Orca labels, the waiting pulse,
-drags, sheets, menus and dialogs, the sort menu, the filter field, the Hidden
-section, the hand-drawn project glyphs, and the project name's weight against SF
-Pro Medium.
+drags, sheets, menus and dialogs, the New Worktree sheet's agent toggle, the
+sort menu, the filter field, the Hidden section, the hand-drawn project glyphs,
+and the project name's weight against SF Pro Medium.
 
 ## Steps
 

@@ -15,7 +15,7 @@ mod sort;
 mod stage_view;
 mod stages;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -23,6 +23,7 @@ use gpui::{App, Task};
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
+use multishell_core::shared::id::SessionId;
 use multishell_core::shared::utc_time::UtcTime;
 use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
 use multishell_daemon::control::control_id;
@@ -264,21 +265,39 @@ pub(crate) struct WorktreeTabs {
     pub(crate) is_in_view: bool,
 }
 
-/// What a worktree's tabs come to, `state` being its panes' most urgent.
-pub(crate) fn tabs_of(
+/// What each listed worktree's tabs come to, `state_of` giving the most
+/// urgent state of its panes. One pass over the tabs, as the sidebar asks each frame.
+pub(crate) fn tabs_by_worktree(
     workspace: &SavedWorkspace,
-    worktree: &Path,
-    state: Option<SessionState>,
-) -> WorktreeTabs {
-    WorktreeTabs {
-        tab_count: workspace
-            .groups_in(worktree)
-            .map(|group| workspace.tabs_in_group(group.id).len())
-            .sum(),
-        terminal_count: workspace.sessions_in(worktree).count(),
-        state,
-        is_in_view: workspace.selected_worktree_id.as_deref() == Some(worktree),
+    state_of: impl Fn(&Path, &[SessionId]) -> Option<SessionState>,
+) -> HashMap<WorktreeId, WorktreeTabs> {
+    let mut sessions: HashMap<&Path, Vec<SessionId>> = HashMap::new();
+    for session in &workspace.sessions {
+        sessions
+            .entry(&session.worktree_id)
+            .or_default()
+            .push(session.id);
     }
+    let mut tab_counts: HashMap<&Path, usize> = HashMap::new();
+    for group in &workspace.tab_groups {
+        *tab_counts.entry(&group.worktree_id).or_default() +=
+            workspace.tabs_in_group(group.id).len();
+    }
+    workspace
+        .worktrees
+        .iter()
+        .map(|worktree| {
+            let id = worktree.id();
+            let panes = sessions.get(id.as_path()).map_or(&[][..], Vec::as_slice);
+            let tabs = WorktreeTabs {
+                tab_count: tab_counts.get(id.as_path()).copied().unwrap_or_default(),
+                terminal_count: panes.len(),
+                state: state_of(id, panes),
+                is_in_view: workspace.selected_worktree_id.as_ref() == Some(id),
+            };
+            (id.clone(), tabs)
+        })
+        .collect()
 }
 
 /// One line of `worktrees list`, as the Swift app printed it.
@@ -502,7 +521,7 @@ mod tests {
             ..SavedWorkspace::default()
         };
 
-        let tabs = tabs_of(&workspace, &id, None);
+        let tabs = tabs_by_worktree(&workspace, |_, _| None)[&id];
 
         assert_eq!(
             worktree_entry(&workspace, &worktree, tabs, false)["tabCount"],

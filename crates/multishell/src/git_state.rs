@@ -57,7 +57,8 @@ pub(crate) fn start(is_always_frontmost: bool, cx: &mut App) {
         ..GitState::default()
     });
     hear(&client, cx);
-    cx.observe_global::<WorkspaceState>(send_order).detach();
+    cx.observe_global::<WorkspaceState>(follow_workspace)
+        .detach();
     cx.observe_global::<BoardCover>(send_order).detach();
     send_order(cx);
 }
@@ -145,6 +146,40 @@ fn take_event(event: GitStateEvent, cx: &mut App) {
         }
     }
     cx.refresh_windows();
+}
+
+fn follow_workspace(cx: &mut App) {
+    forget_gone(cx);
+    send_order(cx);
+}
+
+/// Drops what git said of worktrees and projects no longer listed, so one
+/// made again in the same folder shows nothing until it is read.
+fn forget_gone(cx: &mut App) {
+    let (Some(workspace), true) = (saved_workspace(cx), cx.has_global::<GitState>()) else {
+        return;
+    };
+    let worktrees: HashSet<WorktreeId> = workspace
+        .worktrees
+        .iter()
+        .map(|it| it.id().clone())
+        .collect();
+    let projects: HashSet<ProjectId> = workspace
+        .projects
+        .iter()
+        .map(|it| it.id().clone())
+        .collect();
+    let state = cx.global_mut::<GitState>();
+    state
+        .statuses
+        .retain(|worktree, _| worktrees.contains(worktree));
+    state
+        .default_branches
+        .retain(|project, _| projects.contains(project));
+    state
+        .last_commits
+        .retain(|project, _| projects.contains(project));
+    state.merges.retain(|project, _| projects.contains(project));
 }
 
 fn send_order(cx: &mut App) {
@@ -333,6 +368,47 @@ mod tests {
         worktree.is_primary = is_primary;
         worktree.branch = Some(folder.rsplit('/').next().unwrap().to_owned());
         worktree
+    }
+
+    #[test]
+    fn a_worktree_made_again_in_a_removed_ones_folder_has_no_status_until_read() {
+        use multishell_core::store::{StateFile, WorkspaceStore};
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let project = Path::new("/code/widgets");
+        let main = Worktree::new(project, project.to_path_buf(), "main".to_owned());
+        let feature = Worktree::new(
+            Path::new("/code/widgets-feat"),
+            project.to_path_buf(),
+            "feat".to_owned(),
+        );
+        store.add_project(project, None);
+        let none = std::collections::BTreeSet::new();
+        store.replace_worktrees(vec![main.clone(), feature.clone()], project, &none);
+        let cx = gpui::TestAppContext::single();
+        let status = WorktreeStatus {
+            insertions: 3,
+            ..Default::default()
+        };
+        cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            hear_status_for_test(feature.id().clone(), status, cx);
+        });
+
+        cx.update(|cx| {
+            crate::workspace_state::change(cx, |store| {
+                store.replace_worktrees(vec![main.clone()], project, &none)
+            });
+            follow_workspace(cx);
+            crate::workspace_state::change(cx, |store| {
+                store.replace_worktrees(vec![main.clone(), feature.clone()], project, &none)
+            });
+            follow_workspace(cx);
+        });
+
+        let status = cx.update(|cx| status_of(feature.id(), cx).cloned());
+        assert_eq!(status, None);
     }
 
     #[test]

@@ -1,7 +1,10 @@
-//! A box naming the chosen value, with a chevron saying a list opens from it.
-//! The caller opens its menu on click and draws it under the box.
+//! A box naming the chosen value, after its image where it has one, with a
+//! chevron saying a list opens from it. The caller opens its menu on click
+//! and draws it under the box.
 
-use gpui::{Div, ElementId, Hsla, Role, SharedString, Stateful, div, prelude::*, px, svg};
+use gpui::{
+    AnyElement, Div, ElementId, Hsla, Role, SharedString, Stateful, div, prelude::*, px, svg,
+};
 
 use crate::icons::Icon;
 use crate::metrics::HAIRLINE_THICKNESS;
@@ -23,6 +26,7 @@ pub(crate) fn pop_up_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     chosen: impl Into<SharedString>,
+    icon: Option<AnyElement>,
     colors: PopUpButtonColors,
 ) -> Stateful<Div> {
     let label = label.into();
@@ -44,6 +48,7 @@ pub(crate) fn pop_up_button(
         .border(px(HAIRLINE_THICKNESS))
         .border_color(colors.border)
         .text_color(colors.text)
+        .children(icon)
         .child(div().flex_1().min_w_0().truncate().child(chosen.into()))
         .child(
             svg()

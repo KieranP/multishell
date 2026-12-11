@@ -110,6 +110,7 @@ impl TerminalPane {
         let colors = TerminalColors::new(cx.global::<Appearance>().theme, &settings);
         let font = terminal_font(
             &settings.font_families,
+            &settings.font_features,
             &window.text_system().all_font_names(),
         );
         let focus_handle = cx.focus_handle();
@@ -182,6 +183,7 @@ impl TerminalPane {
         self.colors = TerminalColors::new(cx.global::<Appearance>().theme, &settings);
         self.font = terminal_font(
             &settings.font_families,
+            &settings.font_features,
             &window.text_system().all_font_names(),
         );
         if let Some(screen) = &mut self.screen

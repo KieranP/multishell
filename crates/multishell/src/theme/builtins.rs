@@ -77,7 +77,7 @@ fn builtin_theme(id: &str) -> Option<&'static Theme> {
 
 /// Multishell Dark or Light: every key set, so each is what a user theme of
 /// its `is_dark` falls back on.
-pub(super) fn base(is_dark: bool) -> &'static Theme {
+pub(crate) fn base(is_dark: bool) -> &'static Theme {
     &BUILTINS[if is_dark { 0 } else { 1 }]
 }
 

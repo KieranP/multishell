@@ -173,13 +173,20 @@ const ROW_BADGE_FITS: [RowBadgeFit; 5] = [
     },
 ];
 
-/// The widest fit whose badges take no more than `room`; the narrowest
-/// where none does.
-pub(crate) fn row_badge_fit(room: f32, width_of: impl Fn(RowBadgeFit) -> f32) -> RowBadgeFit {
-    ROW_BADGE_FITS
-        .into_iter()
-        .find(|fit| width_of(*fit) <= room)
-        .unwrap_or(ROW_BADGE_FITS[ROW_BADGE_FITS.len() - 1])
+/// The widest fit whose badges take no more than `room`, the narrowest where
+/// none does, and the width its badges take.
+pub(crate) fn row_badge_fit(
+    room: f32,
+    width_of: impl Fn(RowBadgeFit) -> f32,
+) -> (RowBadgeFit, f32) {
+    let mut fitted = (ROW_BADGE_FITS[0], 0.0);
+    for fit in ROW_BADGE_FITS {
+        fitted = (fit, width_of(fit));
+        if fitted.1 <= room {
+            break;
+        }
+    }
+    fitted
 }
 
 /// Never on the trunk, a bare repository, a detached head or the main worktree.
@@ -375,7 +382,9 @@ mod tests {
             };
             git + if fit.shows_count { 20.0 } else { 0.0 }
         };
-        let fit = |room| row_badge_fit(room, width);
+        let fit = |room| row_badge_fit(room, width).0;
+        assert_eq!(row_badge_fit(80.0, width), (ROW_BADGE_FITS[0], 80.0));
+        assert_eq!(row_badge_fit(10.0, width), (ROW_BADGE_FITS[4], 0.0));
         assert_eq!(fit(80.0), ROW_BADGE_FITS[0]);
         assert_eq!(fit(79.0), ROW_BADGE_FITS[1]);
         assert_eq!(fit(45.0).git, Some(GitBadgeForm::WithoutFiles));

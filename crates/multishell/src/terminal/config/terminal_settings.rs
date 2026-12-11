@@ -205,7 +205,7 @@ impl TerminalSettings {
                 if empty {
                     self.font_features.clear();
                 } else {
-                    self.font_features.push(font_feature(value)?);
+                    self.font_features.extend(font_features(value));
                 }
             }
             "scrollback-limit" | "scrollback-limit-bytes" => set!(scrollback_bytes, limit(value)?),
@@ -310,15 +310,46 @@ fn option_as_alt(value: &str) -> Option<OptionAsAlt> {
 }
 
 /// `calt`, `-calt`, `+calt`, `calt=0` or `ss01=2`.
-fn font_feature(value: &str) -> Option<(String, u32)> {
-    let (tag, setting) = if let Some(tag) = value.strip_prefix('-') {
-        (tag, 0)
-    } else if let Some((tag, number)) = value.split_once('=') {
-        (tag, number.trim().parse().ok()?)
-    } else {
-        (value.strip_prefix('+').unwrap_or(value), 1)
+/// A comma list, as Ghostty reads it; a setting it cannot read costs only itself.
+fn font_features(value: &str) -> Vec<(String, u32)> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .filter_map(font_feature)
+        .collect()
+}
+
+/// `feat`, `+feat`, `feat on` and `feat=1` turn a feature on; `-feat`,
+/// `feat off` and `feat=0` off; `feat=2` or `feat 2` set it. Quotes are allowed.
+fn font_feature(item: &str) -> Option<(String, u32)> {
+    let (is_off, rest) = match item.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, item.strip_prefix('+').unwrap_or(item)),
     };
-    let tag = tag.trim();
+    let rest = rest.trim_start();
+    let (tag, after) = match rest.chars().next() {
+        Some(quote @ ('"' | '\'')) => {
+            let inner = &rest[1..];
+            let end = inner.find(quote)?;
+            (&inner[..end], &inner[end + 1..])
+        }
+        _ => {
+            let end = rest
+                .find(|it: char| it == '=' || it.is_whitespace())
+                .unwrap_or(rest.len());
+            (&rest[..end], &rest[end..])
+        }
+    };
+    let after = after.trim();
+    let after = after.strip_prefix('=').map_or(after, str::trim_start);
+    let setting = match (is_off, after) {
+        (true, "") => 0,
+        (true, _) => return None,
+        (false, "" | "on") => 1,
+        (false, "off") => 0,
+        (false, number) => number.parse().ok()?,
+    };
     (tag.len() == 4 && tag.is_ascii()).then(|| (tag.to_owned(), setting))
 }
 
@@ -484,6 +515,30 @@ mod tests {
                 ("calt".to_owned(), 0),
                 ("ss01".to_owned(), 1),
                 ("cv01".to_owned(), 2)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_comma_list_of_font_features_sets_each_as_ghostty_reads_it() {
+        let read = settings(&[
+            ("font-feature", "-calt, -liga, -dlig"),
+            (
+                "font-feature",
+                "\"ss02\" on, 'zero' off, cv03 = 3, cv04 4, +ss05",
+            ),
+        ]);
+        assert_eq!(
+            read.font_features,
+            [
+                ("calt".to_owned(), 0),
+                ("liga".to_owned(), 0),
+                ("dlig".to_owned(), 0),
+                ("ss02".to_owned(), 1),
+                ("zero".to_owned(), 0),
+                ("cv03".to_owned(), 3),
+                ("cv04".to_owned(), 4),
+                ("ss05".to_owned(), 1),
             ]
         );
     }

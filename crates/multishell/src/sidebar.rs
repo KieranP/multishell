@@ -261,13 +261,7 @@ impl Sidebar {
             window.focus(&filter.field.focus_handle(cx), cx);
             return;
         }
-        let theme = cx.global::<Appearance>().theme;
-        let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
-        let colors = TextFieldColors {
-            text: color(InterfaceColorKey::Text),
-            placeholder: color(InterfaceColorKey::TextTertiary),
-            selection: color(InterfaceColorKey::SelectionBackground),
-        };
+        let colors = field_colors(cx.global::<Appearance>().theme);
         let field = cx.new(|cx| {
             TextField::new(colors, window, cx).with_placeholder(t!("sidebar-filter").into())
         });
@@ -531,6 +525,9 @@ impl Sidebar {
             )
             .child(
                 button("new-remote-project", Icon::Globe, false)
+                    .role(Role::Button)
+                    .aria_label(t!("sidebar-new-remote-project"))
+                    .with_tooltip(t!("sidebar-new-remote-project"))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::NewRemoteProject))),
             )
             .child(
@@ -544,15 +541,18 @@ impl Sidebar {
             )
     }
 
+    /// The project's row and the rows under it move as one, so a drop over
+    /// any of them lands by the block's halves, as Swift's did.
     fn project_block(
         &self,
         index: usize,
         entry: &ListingEntry<'_>,
-        is_dragging: bool,
+        rows: Vec<AnyElement>,
         theme: &Theme,
         metrics: Metrics,
         cx: &Context<Sidebar>,
     ) -> impl IntoElement + use<> {
+        let is_dragging = cx.has_active_drag();
         let (project, is_expanded) = (entry.project, entry.is_expanded);
         let id = project.id().clone();
         let host_state = project
@@ -629,13 +629,15 @@ impl Sidebar {
         let new_worktree = cx.listener(move |_, _, _, cx| {
             cx.emit(SidebarEvent::NewWorktree(new_worktree_for.clone()));
         });
+        let selector = format!("project-row {}", id.display());
         let row = project_row(
             toggle,
             ("new-worktree", index),
             new_worktree,
             theme,
             metrics,
-        );
+        )
+        .debug_selector(move || selector);
         let insertion = self
             .insertion
             .as_ref()
@@ -649,7 +651,11 @@ impl Sidebar {
         div()
             .id(("project-block", index))
             .relative()
+            .flex()
+            .flex_col()
+            .gap(px(SIDEBAR_ROW_SPACING))
             .child(row)
+            .children(rows)
             .when_some(insertion, |block, placement| {
                 block.child(insertion_line(placement, line_color))
             })
@@ -931,10 +937,10 @@ impl Sidebar {
                     width_of,
                 )
             };
-            let fit = row_badge_fit(room, badges);
+            let (fit, badges_width) = row_badge_fit(room, badges);
             let custom_name = workspace.custom_worktree_names.get(&id).cloned();
             let branch = worktree.name();
-            let name = name_form(&branch, badges(fit));
+            let name = name_form(&branch, badges_width);
             let merged_tooltip = merged_summary(merge_state).filter(|_| git.shows_merged);
             let spoken = spoken::worktree(SpokenWorktree {
                 branch: &branch,
@@ -982,6 +988,7 @@ impl Sidebar {
                 fit,
             };
             let (select, menu_id, cleared) = (id.clone(), id.clone(), id.clone());
+            let selector = format!("worktree-row {}", id.display());
             rows.push(
                 worktree_row(
                     SharedString::from(format!("worktree-{}", id.display())),
@@ -993,6 +1000,7 @@ impl Sidebar {
                     theme,
                     metrics,
                 )
+                .debug_selector(move || selector)
                 .on_click(cx.listener(move |sidebar, _, _, cx| {
                     worktrees::clear_auto_rename_failure(&select, cx);
                     sidebar.show_worktree_row(&select, cx);
@@ -1054,7 +1062,7 @@ impl Sidebar {
                 &RowGitState::default(),
                 0,
                 activities.len(),
-                row_badge_fit(room, |_| 0.0),
+                row_badge_fit(room, |_| 0.0).0,
                 metrics,
                 width_of,
             );
@@ -1087,7 +1095,7 @@ impl Sidebar {
                 is_selected: !agents::is_board_shown(cx)
                     && showing_creation.as_ref() == Some(&folder),
                 git: RowGitState::default(),
-                fit: row_badge_fit(room, |_| 0.0),
+                fit: row_badge_fit(room, |_| 0.0).0,
             };
             rows.push(
                 worktree_row(
@@ -1136,7 +1144,6 @@ impl Render for Sidebar {
         let (theme, metrics) = (appearance.theme, appearance.metrics);
         let width_of = line_width_in(window, appearance.ui_font_family.clone());
         let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
-        let is_dragging = cx.has_active_drag();
         let cx: &Context<Self> = cx;
         let empty = SavedWorkspace::default();
         let workspace = saved_workspace(cx).unwrap_or(&empty);
@@ -1149,27 +1156,34 @@ impl Render for Sidebar {
             .sum();
         let mut blocks: Vec<AnyElement> = Vec::new();
         for (index, entry) in entries.iter().enumerate() {
-            blocks.push(
-                self.project_block(index, entry, is_dragging, theme, metrics, cx)
-                    .into_any_element(),
-            );
-            if !entry.is_expanded {
-                continue;
-            }
-            blocks.extend(self.worktree_rows(entry, RowPart::Shown, theme, metrics, &width_of, cx));
-            if entry.shows_hidden_section_row() {
-                blocks.push(self.hidden_section(index, entry, theme, metrics, cx));
-            }
-            if entry.shows_hidden_worktrees() {
-                blocks.extend(self.worktree_rows(
+            let mut rows = Vec::new();
+            if entry.is_expanded {
+                rows.extend(self.worktree_rows(
                     entry,
-                    RowPart::Hidden,
+                    RowPart::Shown,
                     theme,
                     metrics,
                     &width_of,
                     cx,
                 ));
+                if entry.shows_hidden_section_row() {
+                    rows.push(self.hidden_section(index, entry, theme, metrics, cx));
+                }
+                if entry.shows_hidden_worktrees() {
+                    rows.extend(self.worktree_rows(
+                        entry,
+                        RowPart::Hidden,
+                        theme,
+                        metrics,
+                        &width_of,
+                        cx,
+                    ));
+                }
             }
+            blocks.push(
+                self.project_block(index, entry, rows, theme, metrics, cx)
+                    .into_any_element(),
+            );
         }
         let message = empty_message(!workspace.projects.is_empty(), entries.len());
         let empty_message = message.map(|message| {
@@ -1274,4 +1288,14 @@ fn show_worktree(worktree: &WorktreeId, cx: &mut App) {
     show_creation(None, cx);
     agents::set_board_shown(false, cx);
     change(cx, |store| store.select_worktree(Some(worktree)));
+}
+
+/// A field typed into in the sidebar, as the filter and a worktree's name are.
+fn field_colors(theme: &Theme) -> TextFieldColors {
+    let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
+    TextFieldColors {
+        text: color(InterfaceColorKey::Text),
+        placeholder: color(InterfaceColorKey::TextTertiary),
+        selection: color(InterfaceColorKey::SelectionBackground),
+    }
 }

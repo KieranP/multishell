@@ -6,6 +6,7 @@ use std::time::Instant;
 use gpui::{App, Div, ElementId, FontWeight, Role, SharedString, Stateful, div, prelude::*, px};
 use multishell_core::shared::id::SessionId;
 
+use super::worktree_row::width_beside_glyph;
 use crate::agent_launch::agent_display_name;
 use crate::agents::worker_count_text;
 use crate::agents::{
@@ -97,14 +98,7 @@ pub(super) fn pane_row(
             FontWeight::NORMAL
         };
         let title = width_of(&row.title, TextFace::Interface(weight), metrics.secondary());
-        let room = row_width
-            - metrics.worktree_indent()
-            - metrics.pane_glyph_size()
-            - SIDEBAR_ROW_SIDE_INSET
-            - mark
-            - SIDEBAR_GLYPH_GAP
-            - number
-            - title;
+        let room = width_beside_glyph(row_width, metrics) - mark - number - title;
         let chip = (!row.workers.is_empty()).then(|| chip_width(&row.workers, metrics, width_of));
         let elapsed = elapsed
             .as_deref()

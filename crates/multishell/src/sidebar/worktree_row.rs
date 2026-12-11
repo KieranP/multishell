@@ -198,9 +198,9 @@ pub(crate) fn badges_width(
     widths.iter().sum::<f32>() + gaps
 }
 
-/// What a row of `row_width` gives its name and badges together: all but
-/// the indent, the dot and the gap after it.
-fn name_and_badges_width(row_width: f32, metrics: Metrics) -> f32 {
+/// What a worktree or pane row of `row_width` has beside its leading glyph:
+/// all but the indent, the glyph and the gap after it.
+pub(super) fn width_beside_glyph(row_width: f32, metrics: Metrics) -> f32 {
     row_width
         - metrics.worktree_indent()
         - SIDEBAR_ROW_SIDE_INSET
@@ -216,7 +216,7 @@ pub(crate) fn badge_room(row_width: f32, metrics: Metrics, width_of: TextWidth) 
         TextFace::Monospaced,
         metrics.branch_name(),
     );
-    name_and_badges_width(row_width, metrics) - SIDEBAR_GLYPH_GAP - name_kept
+    width_beside_glyph(row_width, metrics) - SIDEBAR_GLYPH_GAP - name_kept
 }
 
 /// What the name has once badges `badges_width` wide are drawn.
@@ -225,7 +225,7 @@ pub(crate) fn name_room(row_width: f32, metrics: Metrics, badges_width: f32) -> 
         true => SIDEBAR_GLYPH_GAP + badges_width,
         false => 0.0,
     };
-    name_and_badges_width(row_width, metrics) - badges
+    width_beside_glyph(row_width, metrics) - badges
 }
 
 /// `clear_auto_rename_failure` runs on a click on that warning.

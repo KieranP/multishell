@@ -1,5 +1,5 @@
-//! A one-line field's text and selection, and what each key does to them.
-//! Offsets are UTF-8 bytes; the input system's UTF-16 converts at its edge.
+//! A field's text and selection, and what each key does to them. Offsets
+//! are UTF-8 bytes; the input system's UTF-16 converts at its edge.
 
 use std::ops::Range;
 
@@ -13,6 +13,8 @@ pub(crate) struct EditedText {
     is_reversed: bool,
     /// Text an input method is still composing, drawn underlined.
     marked: Option<Range<usize>>,
+    /// A multi-line field's; one line turns a break into a space.
+    keeps_line_breaks: bool,
 }
 
 impl EditedText {
@@ -24,7 +26,23 @@ impl EditedText {
             selection: 0..initial.len(),
             is_reversed: false,
             marked: None,
+            keeps_line_breaks: false,
         }
+    }
+
+    pub(crate) fn keeping_line_breaks(mut self) -> EditedText {
+        self.keeps_line_breaks = true;
+        self.reset(&self.text.clone());
+        self
+    }
+
+    /// Holds `text` instead, all of it selected, as `new` opens.
+    pub(crate) fn reset(&mut self, text: &str) {
+        let text = self.fitted(text);
+        self.selection = 0..text.len();
+        self.text = text;
+        self.is_reversed = false;
+        self.marked = None;
     }
 
     pub(crate) fn text(&self) -> &str {
@@ -174,10 +192,10 @@ impl EditedText {
     }
 
     /// Typed or pasted text over `range`, else over the composition, else the
-    /// selection. One line: a line break becomes a space.
+    /// selection.
     pub(crate) fn replace(&mut self, range: Option<Range<usize>>, new_text: &str) {
         let range = self.clamped(range.or(self.marked.clone()).unwrap_or(self.selection()));
-        let new_text = one_line(new_text);
+        let new_text = self.fitted(new_text);
         self.text.replace_range(range.clone(), &new_text);
         let caret = range.start + new_text.len();
         self.selection = caret..caret;
@@ -193,7 +211,7 @@ impl EditedText {
         selected: Option<Range<usize>>,
     ) {
         let range = self.clamped(range.or(self.marked.clone()).unwrap_or(self.selection()));
-        let new_text = one_line(new_text);
+        let new_text = self.fitted(new_text);
         self.text.replace_range(range.clone(), &new_text);
         let inserted = range.start..range.start + new_text.len();
         self.marked = (!inserted.is_empty()).then(|| inserted.clone());
@@ -245,6 +263,17 @@ impl EditedText {
         self.offset_to_utf16(range.start)..self.offset_to_utf16(range.end)
     }
 
+    /// Every break as `\n`, which the layout splits paragraphs at; on one
+    /// line a break becomes a space.
+    fn fitted(&self, text: &str) -> String {
+        let unified = text.replace("\r\n", "\n").replace('\r', "\n");
+        if self.keeps_line_breaks {
+            unified
+        } else {
+            unified.replace('\n', " ")
+        }
+    }
+
     fn clamped(&self, range: Range<usize>) -> Range<usize> {
         let end = self.boundary_at_or_before(range.end);
         self.boundary_at_or_before(range.start).min(end)..end
@@ -292,10 +321,6 @@ impl EditedText {
 /// A segment a word move stops at, rather than a run of spaces or marks.
 fn is_word(segment: &str) -> bool {
     segment.chars().any(char::is_alphanumeric)
-}
-
-fn one_line(text: &str) -> String {
-    text.replace(['\r', '\n'], " ")
 }
 
 #[cfg(test)]
@@ -368,7 +393,23 @@ mod tests {
     fn pasted_lines_become_one() {
         let mut edited = at_end("a");
         edited.replace(None, "b\nc\r\nd");
-        assert_eq!(edited.text(), "ab c  d");
+        assert_eq!(edited.text(), "ab c d");
+    }
+
+    #[test]
+    fn a_multi_line_field_keeps_each_pasted_break_as_one_newline() {
+        let mut edited = EditedText::new("a").keeping_line_breaks();
+        edited.move_to_end();
+        edited.replace(None, "b\nc\r\nd\re");
+        assert_eq!(edited.text(), "ab\nc\nd\ne");
+    }
+
+    #[test]
+    fn text_reset_in_a_multi_line_field_keeps_its_breaks_and_is_all_selected() {
+        let mut edited = EditedText::new("").keeping_line_breaks();
+        edited.reset("one\r\ntwo");
+        assert_eq!(edited.text(), "one\ntwo");
+        assert_eq!(edited.selected_text(), "one\ntwo");
     }
 
     #[test]

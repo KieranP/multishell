@@ -15,7 +15,8 @@ mod workers;
 
 pub(crate) use activity::{
     BoardCover, began_for, forget_panes_but, forget_worktrees_but, hear_news, hear_summary,
-    hear_worktree_states, is_board_shown, set_board_shown, toggle_board, worktree_state,
+    hear_worktree_states, is_board_shown, set_board_shown, since_summary, toggle_board,
+    worktree_state,
 };
 pub(crate) use board::{AgentBoard, BoardLane};
 pub(crate) use board_view::{AgentBoardEvent, AgentBoardView};

@@ -8,10 +8,12 @@ use gpui::{
 };
 
 use super::ProjectNotAdded;
-use crate::appearance::Appearance;
 use crate::components::block_button::{BlockButtonColors, block_button};
-use crate::components::sheet::{button_row, field_box, labelled_row, progress_note, sheet_frame};
-use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
+use crate::components::sheet::{
+    button_row, field_box, labelled_row, progress_note, recolor_fields_with_system,
+    sheet_field_colors, sheet_frame, sheet_theme,
+};
+use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 
@@ -25,7 +27,7 @@ pub(crate) struct RemoteProjectSheet {
     host: String,
     path: String,
     is_adding: bool,
-    _events: [Subscription; 2],
+    _events: [Subscription; 3],
 }
 
 impl EventEmitter<RemoteProjectSheetEvent> for RemoteProjectSheet {}
@@ -39,13 +41,7 @@ fn can_add(host: &str, path: &str) -> bool {
 
 impl RemoteProjectSheet {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<RemoteProjectSheet>) -> Self {
-        let theme = cx.global::<Appearance>().theme;
-        let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
-        let colors = TextFieldColors {
-            text: color(InterfaceColorKey::FieldText),
-            placeholder: color(InterfaceColorKey::FieldTextSecondary),
-            selection: color(InterfaceColorKey::SelectionBackground),
-        };
+        let colors = sheet_field_colors(sheet_theme(window));
         let host_field = cx.new(|cx| {
             TextField::new(colors, window, cx).with_placeholder(t!("sheet-host-prompt").into())
         });
@@ -69,13 +65,15 @@ impl RemoteProjectSheet {
             }
             cx.notify();
         });
+        let recolors =
+            recolor_fields_with_system(vec![host_field.clone(), path_field.clone()], window, cx);
         RemoteProjectSheet {
             host_field,
             path_field,
             host: String::new(),
             path: String::new(),
             is_adding: false,
-            _events: [host_events, path_events],
+            _events: [host_events, path_events, recolors],
         }
     }
 
@@ -126,8 +124,8 @@ fn say_not_added(
 }
 
 impl Render for RemoteProjectSheet {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.global::<Appearance>().theme;
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = sheet_theme(window);
         let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
         let colors = BlockButtonColors {
             background: color(InterfaceColorKey::FieldBackground),

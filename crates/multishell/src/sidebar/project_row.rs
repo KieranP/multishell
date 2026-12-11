@@ -3,8 +3,8 @@
 //! dimmed, as are those of one whose host is not connected, named after it.
 
 use gpui::{
-    AnyElement, App, ClickEvent, Hsla, IntoElement, Role, Transformation, Window, div, percentage,
-    prelude::*, px, svg,
+    AnyElement, App, ClickEvent, Hsla, IntoElement, Role, Svg, Transformation, Window, div,
+    percentage, prelude::*, px, svg,
 };
 use multishell_daemon::SessionState;
 
@@ -58,8 +58,45 @@ pub(crate) fn project_row_look(
         },
         name_opacity: if is_dimmed { 0.5 } else { 1.0 },
         shows_missing_badge: is_missing,
-        chevron_turn: if is_expanded { 0.25 } else { 0.0 },
+        chevron_turn: chevron_turn(is_expanded),
     }
+}
+
+/// A quarter turn down while what it collapses shows.
+pub(super) fn chevron_turn(is_expanded: bool) -> f32 {
+    if is_expanded { 0.25 } else { 0.0 }
+}
+
+/// The chevron a collapsible row starts with, turned by `chevron_turn`.
+pub(super) fn chevron(turn: f32, size: f32, color: Hsla) -> Svg {
+    svg()
+        .path(Icon::ChevronRight.path())
+        .size(px(size))
+        .text_color(color)
+        .with_transformation(Transformation::rotate(percentage(turn)))
+}
+
+/// The most urgent state of the rows collapsed away, named in its tooltip.
+pub(super) fn collapsed_state_dot(
+    id: impl Into<gpui::ElementId>,
+    state: SessionState,
+    theme: &Theme,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(state_dot(
+            dot_kind(state),
+            theme.interface_color(dot_color_key(state), InterfaceSection::States),
+            STATE_DOT_DIAMETER * theme.state_dot_scale(),
+        ))
+        .with_tooltip(t!(
+            "sidebar-collapsed-state",
+            state = state_name(Some(state))
+        ))
 }
 
 /// The palette slot a project's icon is tinted with: none for no setting,
@@ -160,11 +197,11 @@ pub(crate) fn toggle_area(
     metrics: Metrics,
 ) -> gpui::Stateful<gpui::Div> {
     let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
-    let chevron = svg()
-        .path(Icon::ChevronRight.path())
-        .size(px(metrics.glyph()))
-        .text_color(color(InterfaceColorKey::TextTertiary))
-        .with_transformation(Transformation::rotate(percentage(look.chevron_turn)));
+    let chevron = chevron(
+        look.chevron_turn,
+        metrics.glyph(),
+        color(InterfaceColorKey::TextTertiary),
+    );
     let id = id.into();
     let expansion = if facts.is_expanded {
         t!("sidebar-collapse")
@@ -172,22 +209,8 @@ pub(crate) fn toggle_area(
         t!("sidebar-expand")
     };
     let slot: AnyElement = match facts.collapsed_state {
-        Some(state) => div()
-            .id((id.clone(), "state"))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
+        Some(state) => collapsed_state_dot((id.clone(), "state"), state, theme)
             .size(px(metrics.project_icon_slot()))
-            .child(state_dot(
-                dot_kind(state),
-                theme.interface_color(dot_color_key(state), InterfaceSection::States),
-                STATE_DOT_DIAMETER * theme.state_dot_scale(),
-            ))
-            .with_tooltip(t!(
-                "sidebar-collapsed-state",
-                state = state_name(Some(state))
-            ))
             .into_any_element(),
         None => div()
             .id((id.clone(), "icon"))

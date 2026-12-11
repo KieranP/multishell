@@ -179,7 +179,10 @@ fn pane_description(pane: SessionId, cx: &App) -> ControlReply {
         "title": pane_title(tab, session.map(|it| it.title.as_str()), summary),
         "isLive": panes.pane(pane).is_some(),
         "isFocused": tab.focused_session_id == pane,
-        "workers": summary.map_or_else(Vec::new, |summary| worker_records(&summary.detail.workers, SystemTime::now())),
+        "workers": summary.map_or_else(Vec::new, |summary| {
+            let since_summary = agents::since_summary(pane, cx).unwrap_or_default();
+            worker_records(&summary.detail.workers, since_summary, SystemTime::now())
+        }),
     });
     if let Some(agent) = agent_at_prompt(summary, session) {
         description["agent"] = json!(agent);
@@ -190,8 +193,13 @@ fn pane_description(pane: SessionId, cx: &App) -> ControlReply {
     json_reply(&description)
 }
 
-/// In the order the summary holds them; a worker's start is its age back from `now`.
-fn worker_records(workers: &[WorkerSummary], now: SystemTime) -> Vec<Value> {
+/// In the order the summary holds them; a worker's start is its age back from
+/// when the summary came, `since_summary` before `now`.
+fn worker_records(
+    workers: &[WorkerSummary],
+    since_summary: Duration,
+    now: SystemTime,
+) -> Vec<Value> {
     workers
         .iter()
         .map(|worker| {
@@ -207,7 +215,10 @@ fn worker_records(workers: &[WorkerSummary], now: SystemTime) -> Vec<Value> {
                     record[key] = json!(text);
                 }
             }
-            if let Some(started) = worker.age.and_then(|age| now.checked_sub(age)) {
+            let started = worker
+                .age
+                .and_then(|age| now.checked_sub(age.saturating_add(since_summary)));
+            if let Some(started) = started {
                 record["startedAt"] = json!(UtcTime::from_system_time(started).iso_8601());
             }
             record
@@ -237,7 +248,7 @@ mod tests {
         };
         let now = UNIX_EPOCH + Duration::from_secs(1_765_445_465);
         assert_eq!(
-            worker_records(&[worker], now),
+            worker_records(std::slice::from_ref(&worker), Duration::ZERO, now),
             [json!({
                 "id": "toolu_1",
                 "type": "Explore",
@@ -245,6 +256,24 @@ mod tests {
                 "startedAt": "2025-12-11T09:30:00Z",
             })]
         );
+    }
+
+    #[test]
+    fn a_workers_start_counts_back_from_when_its_summary_came_not_from_now() {
+        let worker = WorkerSummary {
+            id: "toolu_1".to_owned(),
+            kind: None,
+            name: None,
+            description: None,
+            parent: None,
+            age: Some(Duration::from_secs(65)),
+            occurrences: 1,
+            is_shell: false,
+            has_failed: false,
+        };
+        let now = UNIX_EPOCH + Duration::from_secs(1_765_445_495);
+        let records = worker_records(&[worker], Duration::from_secs(30), now);
+        assert_eq!(records[0]["startedAt"], json!("2025-12-11T09:30:00Z"));
     }
 
     #[test]

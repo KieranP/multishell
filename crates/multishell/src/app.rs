@@ -176,6 +176,11 @@ fn bind_keys(cx: &mut App) {
     }
     bind_keys_in(tabs::KEY_CONTEXT, tabs::shortcuts(os), cx);
     bind_keys_in(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
+    bind_keys_in(
+        text_field::MULTI_LINE_KEY_CONTEXT,
+        text_field::multi_line_shortcuts(),
+        cx,
+    );
 }
 
 /// Keys as GPUI spells them and the action they run.
@@ -277,6 +282,7 @@ mod tests {
             let shortcuts = tabs::shortcuts(os)
                 .into_iter()
                 .chain(text_field::shortcuts())
+                .chain(text_field::multi_line_shortcuts())
                 .chain(app_shortcuts(os));
             for (keys, _) in shortcuts {
                 assert!(
