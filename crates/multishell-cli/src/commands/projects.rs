@@ -79,12 +79,29 @@ fn destination(host: &str) -> Result<String, UsageError> {
 }
 
 fn needs_a_subcommand() -> UsageError {
-    UsageError::new("projects needs: list or add [PATH] [--host HOST]", PROJECTS)
+    UsageError::new(
+        "projects needs: list, add [PATH], remove, expand, collapse, expand-hidden, \
+         collapse-hidden, move, refresh or fetch",
+        PROJECTS,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::usage_error::Failure;
+
+    #[test]
+    fn a_misread_projects_line_lists_every_subcommand_the_swift_helper_did() {
+        let Err(Failure::Usage(error)) = run_projects(&[], &Environment::new()) else {
+            panic!("no usage error");
+        };
+        assert_eq!(
+            error.message,
+            "projects needs: list, add [PATH], remove, expand, collapse, expand-hidden, \
+             collapse-hidden, move, refresh or fetch"
+        );
+    }
 
     #[test]
     fn a_project_path_is_made_absolute_from_where_the_helper_runs() {

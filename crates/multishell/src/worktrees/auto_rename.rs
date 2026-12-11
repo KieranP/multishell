@@ -100,9 +100,8 @@ pub(crate) fn can_auto_rename(worktree: &Path, cx: &App) -> bool {
     planned_run(worktree, cx).is_some()
 }
 
-/// A branch git knows holds nothing beyond its base: no change staged, and
-/// landed whole on the base, or the trunk level with the base it tracks.
-/// `trunk_base` is that base, `origin/main`, when the worktree is on the trunk.
+/// A branch with nothing beyond its base: nothing staged, and landed whole, or
+/// the trunk level with `trunk_base`, its tracked base such as `origin/main`.
 fn holds_nothing_to_name(
     status: Option<&WorktreeStatus>,
     merge_state: Option<&MergeState>,
@@ -213,9 +212,8 @@ pub(crate) fn auto_rename(worktree: &Path, cx: &mut App) -> bool {
     true
 }
 
-/// A worktree gone from the store takes its row's state and stops its run:
-/// the agent would otherwise spend the user's quota for up to 90 seconds in a
-/// folder gone. A removal refused or cancelled leaves the run be.
+/// A worktree gone from the store stops its run, which would spend the user's
+/// quota for up to 90 seconds; a removal refused or cancelled leaves it be.
 pub(crate) fn forget_auto_renames_but(kept: impl Fn(&Path) -> bool, cx: &mut App) {
     let Some(renames) = cx.try_global::<AutoRenames>() else {
         return;
@@ -277,9 +275,8 @@ fn stop_runs_on_quit(cx: &mut App) {
     .detach();
 }
 
-/// Drops what no longer stands: a run stopped or replaced, the worktree
-/// gone, or a branch neither the start nor the read saw. A name given
-/// meanwhile beats the agent's.
+/// Drops a run stopped or replaced, a worktree gone, or a branch neither the
+/// start nor the read saw; a name given meanwhile beats the agent's.
 fn finish(
     worktree: &Path,
     operation: Uuid,

@@ -1,5 +1,5 @@
-//! What the system says that GPUI does not ask it: the user's number grouping,
-//! whether they turned motion down, and what its file browser is called.
+//! The desktop where GPUI does not reach it: number grouping, Reduce Motion, the
+//! file browser's name, the Dock badge and Linux's selection clipboard.
 
 use std::sync::LazyLock;
 
@@ -7,8 +7,12 @@ use gpui::App;
 
 use crate::words::t;
 
+mod dock_badge;
+pub(crate) mod selection_clipboard;
 #[cfg(target_os = "linux")]
 mod settings_portal;
+
+pub(crate) use dock_badge::show_badge;
 
 /// Read once a run: a badge asks on every draw.
 static GROUPING_SEPARATOR: LazyLock<String> = LazyLock::new(read_grouping_separator);

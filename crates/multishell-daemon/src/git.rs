@@ -206,11 +206,8 @@ fn git_arguments_and_removals(arguments: &[impl AsRef<OsStr>]) -> (Vec<OsString>
     (arguments, removed)
 }
 
-/// The login shell's variables, so `git-lfs`, credential helpers and an SSH
-/// command set there are found, less any naming a repository or a locale.
-/// Then the forced configuration as `GIT_CONFIG_*`, which git reads above
-/// every config file, rather than `-c`, which a failure would quote; see
-/// merged-branch.md and architecture.md.
+/// The login shell's variables less any naming a repository or a locale, then
+/// the forced configuration as `GIT_CONFIG_*`; architecture.md and merged-branch.md say why.
 fn git_environment(login: &[(String, String)]) -> Vec<(String, String)> {
     let mut environment: Vec<(String, String)> = login
         .iter()

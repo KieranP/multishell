@@ -9,9 +9,8 @@ pub(crate) fn lines(text: &str) -> impl Iterator<Item = &str> {
     text.split('\n')
 }
 
-/// The key as written and the value as Ghostty's line iterator hands them on.
-/// Only spaces, tabs and carriage returns are trimmed: a trailing no-break
-/// space stays part of the value, as it does in Ghostty.
+/// The key and value as Ghostty's line iterator hands them on: only spaces, tabs
+/// and carriage returns are trimmed, so a trailing no-break space stays.
 pub(crate) fn setting(line: &str) -> Option<Setting> {
     let trimmed = line.trim_matches(LINE_END_BLANKS);
     if trimmed.starts_with('#') {

@@ -24,9 +24,8 @@ impl Workspace {
             .collect()
     }
 
-    /// Drops a bare repository's block, having no shells to give a port to,
-    /// and moves every other worktree without a port to the lowest free block
-    /// not `avoiding`.
+    /// Drops a bare repository's block, which has no shells to give a port to, and moves
+    /// every other worktree without a port to the lowest free block not `avoiding`.
     pub(crate) fn settle_port_blocks(&mut self, avoiding: &BTreeSet<i64>) {
         for worktree in self.worktrees.iter().filter(|it| it.is_bare) {
             self.port_blocks.remove(worktree.id());

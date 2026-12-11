@@ -197,9 +197,8 @@ impl KeyCombination {
         words.join("+")
     }
 
-    /// `None` for a word this does not know or a modifier given twice. Any
-    /// case, any order of modifiers, and a key may be its own character:
-    /// `cmd+\`.
+    /// `None` for an unknown word or a modifier given twice. Any case, any modifier order,
+    /// and a key may be its own character: `cmd+\`.
     pub fn from_spelling(text: &str) -> Option<KeyCombination> {
         let lowered = text.to_lowercase();
         let mut parts: Vec<&str> = lowered.split('+').collect();
@@ -262,9 +261,8 @@ fn key_named(word: &str) -> Option<ShortcutKey> {
     }
 }
 
-/// A space, a modifier's or a key's glyph, a control code, a format mark or
-/// one of AppKit's private-use keys is no character key; the named keys
-/// stand for those with a word.
+/// A space, a modifier's or key's glyph, a control code, a format mark or an AppKit
+/// private-use key is no character key; the named keys stand for those with a word.
 pub(crate) fn is_typable(character: char) -> bool {
     !character.is_whitespace()
         && !character.is_control()

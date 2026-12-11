@@ -23,9 +23,8 @@ pub(super) fn printable(text: &str) -> String {
     kept
 }
 
-/// ECMA-48's forms, tried in this order: CSI with any parameter byte; OSC
-/// to its bell or terminator; DCS, SOS, PM and APC to theirs; nF, as
-/// `sgr0`'s `ESC ( B`; any other two-byte. `None` leaves a lone escape.
+/// ECMA-48's forms in order: CSI; OSC to its bell or terminator; DCS, SOS, PM and
+/// APC to theirs; nF, as `ESC ( B`; any other two-byte. `None` leaves a lone escape.
 fn escape_length(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
     if bytes.first() != Some(&0x1b) {

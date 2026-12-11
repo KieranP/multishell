@@ -84,8 +84,10 @@ fn showing_a_pane_in_a_collapsed_project_expands_it() {
 fn a_cards_git_counts_follow_a_status_that_arrives_after_the_board_was_built() {
     let (_folder, mut store) = store_with_one_project();
     store.open_tab(Path::new(REPOSITORY), None, None).unwrap();
+    store.select_worktree(Some(Path::new(REPOSITORY)));
     store.set_shows_all_terminals(true);
     let (mut cx, window) = window_over(store);
+    cx.run_until_parked();
     window
         .update(&mut cx, |workspace, _, cx| workspace.refresh_board(cx))
         .unwrap();
@@ -486,4 +488,37 @@ fn typing_in_the_filter_narrows_the_rows_and_showing_a_pane_it_left_out_clears_i
         sidebar.filter_text_for_test().to_owned()
     });
     assert_eq!(text, "");
+}
+
+#[test]
+fn clicking_the_selected_row_with_the_filter_open_gives_the_keyboard_back_to_its_tabs() {
+    let (_folder, mut store) = store_with_one_project();
+    store.open_tab(Path::new(REPOSITORY), None, None).unwrap();
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    let (mut cx, window) = window_over(store);
+    let sidebar = window
+        .update(&mut cx, |workspace, _, _| workspace.sidebar.clone())
+        .unwrap();
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+    visual.run_until_parked();
+    window
+        .update(&mut visual, |_, window, cx| {
+            window.activate_window();
+            sidebar.update(cx, |sidebar, cx| sidebar.open_filter_for_test(window, cx));
+        })
+        .unwrap();
+    visual.run_until_parked();
+
+    sidebar.update(&mut visual, |sidebar, cx| {
+        sidebar.show_worktree_row(&PathBuf::from(REPOSITORY), cx);
+    });
+    visual.run_until_parked();
+
+    let has_keyboard = window
+        .update(&mut visual, |workspace, window, cx| {
+            let area = workspace.tab_areas.get(Path::new(REPOSITORY)).unwrap();
+            area.focus_handle(cx).contains_focused(window, cx)
+        })
+        .unwrap();
+    assert!(has_keyboard);
 }

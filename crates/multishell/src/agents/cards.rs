@@ -1,4 +1,4 @@
-//! Every saved pane as a card, read from the saved workspace, its shell's
+//! Every open pane as a card, read from the saved workspace, its shell's
 //! summary and its worktree's git state.
 
 use gpui::App;
@@ -31,6 +31,8 @@ pub(crate) fn shown_message(summary: &SessionSummary) -> Option<String> {
     summary.detail.message.clone()
 }
 
+/// A saved pane whose worktree has not started its shells has none, as
+/// Swift's board listed live sessions only.
 pub(crate) fn board_cards(panes: &OpenPanes, cx: &App) -> Vec<BoardCard> {
     let Some(workspace) = saved_workspace(cx) else {
         return Vec::new();
@@ -46,6 +48,9 @@ pub(crate) fn board_cards(panes: &OpenPanes, cx: &App) -> Vec<BoardCard> {
         let status = git_state::status_of(worktree.id(), cx).cloned();
         for tab in workspace.tabs_in(worktree.id()) {
             for (pane, number) in numbered_panes(tab) {
+                if panes.pane(pane).is_none() {
+                    continue;
+                }
                 let session = workspace.session(pane);
                 let summary = panes.summary(pane, cx);
                 let state = summary.and_then(|summary| summary.state);
@@ -91,6 +96,31 @@ mod tests {
             agent_id: Some(agent.to_owned()),
             ..TerminalSession::new("/tmp/repo".into(), "/tmp/repo".into(), "shell".to_owned())
         }
+    }
+
+    #[test]
+    fn a_saved_pane_whose_shell_has_not_started_has_no_card() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) = multishell_core::store::WorkspaceStore::restored_from(
+            multishell_core::store::StateFile::new(folder.path().join("state.json")),
+        );
+        let repository = std::path::Path::new("/repos/demo");
+        store.add_project(repository, None);
+        let worktree = multishell_core::model::worktree::Worktree::new(
+            repository,
+            repository.to_path_buf(),
+            "main".to_owned(),
+        );
+        store.replace_worktrees(vec![worktree], repository, &Default::default());
+        store.open_tab(repository, None, None).unwrap();
+        let cx = gpui::TestAppContext::single();
+
+        let cards = cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            board_cards(&OpenPanes::default(), cx)
+        });
+
+        assert!(cards.is_empty());
     }
 
     #[test]

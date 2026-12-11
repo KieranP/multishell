@@ -1,6 +1,5 @@
-//! A moment written as Foundation's `JSONEncoder` wrote a `Date`: seconds
-//! since 2001-01-01 UTC as a double.
-//! `#[serde(with = "swift_date")]`, or `swift_date::optional` for an `Option`.
+//! A moment as Foundation's `JSONEncoder` wrote a `Date`, seconds since 2001-01-01 UTC as a
+//! double: `#[serde(with = "swift_date")]`, or `swift_date::optional` for an `Option`.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

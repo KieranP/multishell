@@ -1,6 +1,5 @@
-//! Where a file that will not read is set aside: stamped beside it, and
-//! numbered where one was already set aside that second, so none replaces
-//! another.
+//! Where a file that will not read is set aside: stamped beside it, and numbered where one
+//! was set aside that second, so none replaces another.
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};

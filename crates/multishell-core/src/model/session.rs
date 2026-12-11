@@ -1,6 +1,5 @@
-//! What a terminal should be, as saved: not a running process. What a shell
-//! resolves to as it starts (the shell, its port, its tab) is runtime state and
-//! stays out of the file, so a relaunched tab reads the settings again.
+//! What a terminal should be, as saved, not a running process. The shell, port and tab it
+//! resolves to as it starts stay out of the file, so a relaunched tab reads the settings again.
 
 use std::path::PathBuf;
 

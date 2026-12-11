@@ -1,6 +1,5 @@
-//! The whole sidebar, every open tab and every app-wide setting, as one value
-//! and as the state file holds it. Collections are flat and joined by id;
-//! array order is display order.
+//! The whole sidebar, every open tab and every app-wide setting, as the state file holds
+//! them. Collections are flat and joined by id; array order is display order.
 
 mod agent_settings;
 mod lookup;
@@ -30,10 +29,8 @@ use crate::shared::files_panel::FilesPanelMode;
 
 const DEFAULT_PROJECT_HOOK_TIMEOUT_SECONDS: i64 = 60;
 
-/// Every key is the one the Swift build wrote; a renamed field keeps its key,
-/// as `preferred_shell_id` keeps `defaultShell`. A field absent from the file
-/// takes its default, and every collection but projects is lossy; see
-/// Docs/design/state-and-store.md.
+/// Every key is Swift's: a renamed field keeps it, as `preferred_shell_id` keeps
+/// `defaultShell`. Docs/design/state-and-store.md says what an absent or bad field costs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", from = "StoredWorkspace")]
 pub struct Workspace {

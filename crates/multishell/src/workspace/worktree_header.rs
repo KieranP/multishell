@@ -41,9 +41,8 @@ pub(super) enum PathFit {
     Hidden,
 }
 
-/// The path whole where it fits `room`, cut at its start down to `floor`
-/// points, else hidden, as Swift's TruncatedOrHiddenText did. Each width
-/// takes in the path's leading inset.
+/// The path whole where it fits `room`, cut at its start down to `floor`, else
+/// hidden, as Swift's TruncatedOrHiddenText did; widths include its inset.
 pub(super) fn path_fit(room: f32, path_width: f32, floor: f32) -> PathFit {
     if path_width <= room {
         PathFit::Whole
@@ -54,9 +53,8 @@ pub(super) fn path_fit(room: f32, path_width: f32, floor: f32) -> PathFit {
     }
 }
 
-/// What the header's parts measure, each gap and inset taken in: the names
-/// and everything else that never gives way, a renamed worktree's branch,
-/// and the path.
+/// What the header's parts measure, gaps and insets in: what never gives way,
+/// a renamed worktree's branch, and the path.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct HeaderWidths {
     pub(super) kept: f32,
@@ -90,7 +88,7 @@ pub(super) fn truncated_path_floor(size: f32) -> f32 {
 }
 
 /// `path` with `home` shown as `~`, as the Swift app drew a local folder.
-pub(super) fn abbreviated_path(path: &Path, home: Option<&Path>) -> String {
+pub(crate) fn abbreviated_path(path: &Path, home: Option<&Path>) -> String {
     let text = path.display().to_string();
     let Some(home) = home.filter(|home| home.parent().is_some()) else {
         return text;

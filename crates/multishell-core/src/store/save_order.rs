@@ -9,9 +9,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[derive(Debug)]
 pub struct Ticket(u64);
 
-/// The counters sit apart from `writing`, which a write holds for its whole
-/// length: tickets are issued on the UI thread, and a stalled volume would
-/// hold the window.
+/// The counters sit apart from `writing`, which a write holds throughout: tickets are issued
+/// on the UI thread, and a stalled volume would hold the window.
 #[derive(Debug, Default)]
 pub struct SaveOrder {
     issued: AtomicU64,

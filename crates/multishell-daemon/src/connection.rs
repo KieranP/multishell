@@ -400,6 +400,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_session_one_app_closes_is_seen_to_exit_by_another_app_attached_to_it() {
+        let daemon = Daemon::start(&DaemonSetup::default()).unwrap();
+        let closing = served(&daemon, Duration::from_secs(60)).await;
+        let watching = served(&daemon, Duration::from_secs(60)).await;
+        let home = tempfile::tempdir().unwrap();
+        let launch = crate::protocol::SessionLaunch {
+            pane: uuid::Uuid::new_v4(),
+            command: Some(crate::protocol::LaunchCommand {
+                program: "/bin/sh".into(),
+                arguments: vec!["-c".to_owned(), "read line".to_owned()],
+            }),
+            tab_command: None,
+            shell: None,
+            directory: home.path().to_owned(),
+            size: crate::protocol::TerminalSize {
+                columns: 80,
+                rows: 24,
+                cell_width: 8,
+                cell_height: 16,
+            },
+            environment: vec![("HISTFILE".to_owned(), String::new())],
+            agent: None,
+        };
+        let session = closing.open_session(launch).await.unwrap();
+        let _closers = closing.attach(session).await.unwrap();
+        let mut watched = watching.attach(session).await.unwrap();
+
+        closing.close_session(session).await.unwrap();
+
+        let exited = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                match watched.updates.recv().await {
+                    Some(crate::client::SessionUpdate::Exited(_)) => return true,
+                    Some(_) => {}
+                    None => return false,
+                }
+            }
+        })
+        .await;
+        assert_eq!(exited, Ok(true));
+    }
+
+    #[tokio::test]
     async fn a_client_refuses_a_daemon_of_another_protocol() {
         let (client_end, mut daemon_end) = tokio::io::duplex(4096);
         let connecting = tokio::spawn(Client::connect(client_end));

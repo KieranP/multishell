@@ -11,9 +11,8 @@ pub const DEFAULT_UI_FONT_SIZE: f64 = 13.0;
 /// What file tabs drew at the default UI size before they had their own.
 const DEFAULT_FILE_FONT_SIZE: f64 = 12.0;
 
-/// The app-wide look, apart from a project's settings since it is not per
-/// repository. The terminal font keeps `fontName` and `fontSize`, the keys it
-/// was saved under before the UI font had its own.
+/// The app-wide look. The terminal font keeps `fontName` and `fontSize`, the keys it was
+/// saved under before the UI font had its own.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(from = "SavedAppearance")]
 pub struct Appearance {

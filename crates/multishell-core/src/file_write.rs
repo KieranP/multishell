@@ -7,9 +7,8 @@ use std::path::Path;
 /// atomic write both made it; a temporary file's own 0600 hid it from others.
 const CREATED_FILE_MODE: u32 = 0o666;
 
-/// Writes the whole file or nothing, making its folder first. A link at the
-/// end of `path` is replaced, not written through: a caller writing the
-/// user's own file passes `on_disk::link_target`, so a dotfiles repo keeps it.
+/// Writes the whole file or nothing, making its folder first. A link at `path` is replaced:
+/// a caller writing the user's own file passes `on_disk::link_target` to write through it.
 pub(crate) fn write_atomically_creating_directory(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let directory = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(directory)?;

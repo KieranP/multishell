@@ -281,7 +281,7 @@ impl TabArea {
         };
         let active = active_pane(workspace, &self.worktree);
         let mut rows = Vec::new();
-        for tab in workspace.tabs_in(&self.worktree) {
+        for tab in terminal_tabs_in_strip_order(workspace, &self.worktree) {
             for (pane, number) in numbered_panes(tab) {
                 let summary = self.panes.read(cx).summary(pane, cx);
                 rows.push(PaneRow {
@@ -719,5 +719,65 @@ impl Render for TabArea {
                     area.child(super::no_tabs_placeholder::render(cx))
                 }
             })
+    }
+}
+
+/// A worktree's terminal tabs group by group, each in its strip's order.
+fn terminal_tabs_in_strip_order<'a>(
+    workspace: &'a SavedWorkspace,
+    worktree: &'a Path,
+) -> Vec<&'a TerminalTab> {
+    workspace
+        .groups_in(worktree)
+        .flat_map(|group| workspace.tabs_in_group(group.id))
+        .filter_map(|tab| match tab {
+            TabRef::Terminal(tab) => Some(tab),
+            TabRef::AllChanges(_) | TabRef::File(_) => None,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use multishell_core::model::project::Project;
+    use multishell_core::model::worktree::Worktree;
+
+    use multishell_core::store::{StateFile, WorkspaceStore};
+
+    use super::*;
+
+    #[test]
+    fn pane_rows_follow_the_strips_group_by_group_not_the_order_tabs_were_opened() {
+        let folder = tempfile::tempdir().unwrap();
+        let project = Project::new(Path::new("/code/widgets"));
+        let worktree = Worktree::new(project.folder(), project.id().clone(), "a".to_owned());
+        let state = StateFile::new(folder.path().join("state.json"));
+        state
+            .save(&SavedWorkspace {
+                projects: vec![project],
+                worktrees: vec![worktree.clone()],
+                ..SavedWorkspace::default()
+            })
+            .unwrap();
+        let (mut store, _) = WorkspaceStore::restored_from(state);
+        let first = store.open_tab(worktree.id(), None, None).unwrap();
+        let second = store.open_tab(worktree.id(), None, None).unwrap().id;
+        assert!(store.move_tab(second, TabPlacement::Before, first.id));
+        let right = store.move_tab_to_new_group(first.id, TabPlacement::After, first.group_id);
+        let third = store
+            .open_tab(
+                worktree.id(),
+                Some(store.workspace().tab(second).unwrap().group_id),
+                None,
+            )
+            .unwrap()
+            .id;
+
+        let order: Vec<_> = terminal_tabs_in_strip_order(store.workspace(), worktree.id())
+            .iter()
+            .map(|tab| tab.id)
+            .collect();
+        assert!(right.is_some());
+        assert_eq!(order, [second, third, first.id]);
     }
 }

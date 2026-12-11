@@ -1,6 +1,5 @@
-//! A badge on a glyph's lower right corner, ringed in what it sits on so it
-//! reads as a gap rather than a second ring of colour. See
-//! Docs/design/agents/board-and-pane-rows.md.
+//! A badge on a glyph's lower right corner, ringed in what it sits on so it reads
+//! as a gap, not a second ring. See Docs/design/agents/board-and-pane-rows.md.
 
 use gpui::{AnyElement, Hsla, IntoElement, div, prelude::*, px};
 

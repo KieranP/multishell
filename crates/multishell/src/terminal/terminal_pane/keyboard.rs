@@ -11,11 +11,11 @@ use libghostty_vt::terminal::ScrollViewport;
 
 use super::{TerminalPane, log_failure};
 use crate::app::log_error;
+use crate::platform::selection_clipboard;
 use crate::terminal::config::KeybindAction;
 use crate::terminal::input::{
     KeyInput, committed_key, is_alt_meta, is_left_to_input_handler, key_input,
 };
-use crate::terminal::selection_clipboard;
 use crate::terminal::terminal_font::{TERMINAL_FONT_SIZE, stepped_font_size};
 
 #[derive(Debug, Default)]

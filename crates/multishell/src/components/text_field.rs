@@ -181,7 +181,13 @@ impl TextField {
 
     /// Replaces the text, caret at its end, reporting the change as an edit would.
     pub(crate) fn set_text(&mut self, text: &str, cx: &mut Context<TextField>) {
-        self.edit(|edited| *edited = EditedText::new(text), cx);
+        self.edit(
+            |edited| {
+                *edited = EditedText::new(text);
+                edited.move_to_end();
+            },
+            cx,
+        );
     }
 
     fn leave(&mut self, cx: &mut Context<TextField>) {
@@ -233,9 +239,15 @@ impl TextField {
     }
 
     /// The click is the field's alone: a row holding it would otherwise take
-    /// it as its own and move the keyboard away.
-    fn pointer_down(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    /// it as its own and move the keyboard away. Stopping it skips GPUI's focus.
+    fn pointer_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         cx.stop_propagation();
+        window.focus(&self.focus_handle, cx);
         self.is_selecting_with_pointer = true;
         let offset = self.offset_at(event.position);
         if event.modifiers.shift {
@@ -631,15 +643,54 @@ mod tests {
         }
     }
 
+    fn colors() -> TextFieldColors {
+        TextFieldColors {
+            text: hsla(0.0, 0.0, 0.0, 1.0),
+            placeholder: hsla(0.0, 0.0, 0.5, 1.0),
+            selection: hsla(0.6, 0.5, 0.5, 0.3),
+        }
+    }
+
+    #[test]
+    fn text_set_while_typing_leaves_the_caret_at_its_end_so_typing_carries_on() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = cx.add_window_view(|window, cx| TextField::new(colors(), window, cx));
+        cx.update(|window, cx| window.focus(&field.focus_handle(cx), cx));
+        cx.run_until_parked();
+        field.update(cx, |field, cx| field.set_text("my-", cx));
+        cx.run_until_parked();
+
+        cx.simulate_input("b");
+
+        let text = field.read_with(cx, |field, _| field.edited.text().to_owned());
+        assert_eq!(text, "my-b");
+    }
+
+    #[test]
+    fn a_click_on_a_field_without_the_keyboard_gives_it_the_keyboard() {
+        let mut cx = TestAppContext::single();
+        let (fields, cx) = cx.add_window_view(|window, cx| TwoFields {
+            first: cx.new(|cx| TextField::new(colors(), window, cx)),
+            second: cx.new(|cx| TextField::new(colors(), window, cx)),
+        });
+        cx.update(|window, cx| window.focus(&fields.read(cx).first.focus_handle(cx), cx));
+        cx.run_until_parked();
+        let second = fields.read_with(cx, |fields, _| fields.second.clone());
+        let bounds = second
+            .read_with(cx, |field, _| field.last_bounds)
+            .expect("the second field drawn");
+
+        cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+
+        let is_focused = cx.update(|window, cx| second.focus_handle(cx).is_focused(window));
+        assert!(is_focused);
+    }
+
     #[test]
     fn tab_moves_to_the_next_field_and_shift_tab_back() {
         let mut cx = TestAppContext::single();
         cx.update(|cx| crate::app::bind_keys_in(KEY_CONTEXT, shortcuts(), cx));
-        let colors = TextFieldColors {
-            text: hsla(0.0, 0.0, 0.0, 1.0),
-            placeholder: hsla(0.0, 0.0, 0.5, 1.0),
-            selection: hsla(0.6, 0.5, 0.5, 0.3),
-        };
+        let colors = colors();
         let (fields, cx) = cx.add_window_view(|window, cx| TwoFields {
             first: cx.new(|cx| TextField::new(colors, window, cx)),
             second: cx.new(|cx| TextField::new(colors, window, cx)),

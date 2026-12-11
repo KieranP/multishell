@@ -6,9 +6,8 @@ fn is_retired(id: Option<&str>) -> bool {
 }
 
 impl Workspace {
-    /// A stored id of a dropped agent raised an install alert every run, so
-    /// it is forgotten on load: a tab restores as a plain shell, a preference
-    /// falls back.
+    /// A dropped agent's stored id raised an install alert every run, so the load forgets
+    /// it: a tab restores as a plain shell, a preference falls back.
     pub(crate) fn forget_retired_agents(&mut self) {
         for project in &mut self.projects {
             let settings = &mut project.settings;

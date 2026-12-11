@@ -20,7 +20,7 @@ const SHELL_TASK_TYPE: &str = "shell";
 const PERMISSION_PROMPT_TYPE: &str = "permission_prompt";
 
 /// The pids of the agent's children whose arguments hold a marker, `None` for none.
-pub type FindBackgroundShells<'a> = dyn Fn(&str) -> Option<Vec<i32>> + 'a;
+pub(crate) type FindBackgroundShells<'a> = dyn Fn(&str) -> Option<Vec<i32>> + 'a;
 
 /// What the helper knows besides the payload.
 #[derive(Default)]

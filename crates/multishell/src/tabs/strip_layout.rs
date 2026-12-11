@@ -82,8 +82,8 @@ impl TabStripLayout {
                 scrolls: false,
             };
         }
-        // No room at all: read as not scrolling, a full-width tab would spill
-        // over whatever is beside the strip.
+        // No room at all: floor-width tabs that scroll, as a full-width tab
+        // would spill over whatever is beside the strip.
         if available <= 0.0 {
             return TabStripLayout {
                 tab_width: floor,

@@ -18,10 +18,8 @@ const NO_TINT: i64 = -1;
 /// How many files a project remembers a trust answer for.
 const REMEMBERED_DECISION_LIMIT: usize = 16;
 
-/// Per-project preferences, edited in the project's settings page. An
-/// override that is `None` follows the global; see Docs/design/settings.md.
-/// The keys are the state file's, some kept from before a rename: a new key
-/// would drop every trust answer, shell and auto-start choice already saved.
+/// Per-project preferences, a `None` override following the global; Docs/design/settings.md.
+/// Keys from before a rename stay, as a new key drops every saved trust answer and choice.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", from = "SavedProjectSettings")]
 pub struct ProjectSettings {
@@ -193,9 +191,8 @@ fn own_tint(slot: Option<i64>) -> Option<i64> {
     slot.filter(|it| *it == NO_TINT || usize::try_from(*it).is_ok_and(|it| it < ANSI_SLOT_COUNT))
 }
 
-/// The state file's shape and verbs. A wrong type fails the file where the
-/// app wrote the value; what a newer build or a hand edit may write is
-/// tolerated, and a list costs only its bad entries.
+/// The state file's shape and verbs: a wrong type fails the file where the app wrote it;
+/// what a newer build or a hand edit may write is tolerated, a list losing bad entries.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SavedProjectSettings {
@@ -237,9 +234,8 @@ struct SavedProjectSettings {
     icon_tint: Option<i64>,
     #[serde(default, deserialize_with = "lossy")]
     disabled_integrations: Vec<ServiceIntegration>,
-    /// An answer that will not read costs that answer, and its file is asked
-    /// about again; one an older build stored against the hook text has no
-    /// digest, so is never trusted.
+    /// An answer that will not read costs that answer, and its file is asked about again;
+    /// one an older build stored against the hook text has no digest, so is never trusted.
     #[serde(rename = "sharedHooks", default, deserialize_with = "lossy")]
     trust_decisions: Vec<TrustDecision>,
     #[serde(default, deserialize_with = "lossy")]

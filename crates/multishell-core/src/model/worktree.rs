@@ -9,6 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use super::project::ProjectId;
+use super::settings::present_or_default;
 use crate::shared::{file_url, swift_date};
 
 /// A worktree's folder, normalised: what every collection keys it by. Saved
@@ -26,19 +27,19 @@ pub struct Worktree {
     folder: PathBuf,
     #[serde(rename = "projectID", deserialize_with = "path_id")]
     pub project_id: ProjectId,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present_or_default")]
     pub head: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present_or_default")]
     pub is_primary: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present_or_default")]
     pub is_locked: bool,
     /// git's own mark on a worktree `git worktree add` is still checking out.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present_or_default")]
     pub is_initializing: bool,
     /// The repository itself in a bare layout: no checkout to show a status for.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present_or_default")]
     pub is_bare: bool,
     /// When the directory was made, git recording no creation time; `None`
     /// sorts last. Tolerated: a newer build's shape costs the date, not the row.
@@ -149,6 +150,16 @@ mod tests {
         assert_eq!(worktree.branch, None);
         assert!(worktree.is_detached());
         assert_eq!(worktree.name(), "abc");
+    }
+
+    #[test]
+    fn a_worktree_with_null_head_and_flags_reads_as_absent_ones_as_swift_read_it() {
+        let worktree = read(
+            r#"{ "path": "file:///repos/demo/", "projectID": "/repos/demo", "head": null, "isPrimary": null, "isLocked": null, "isInitializing": null, "isBare": null }"#,
+        );
+        assert_eq!(worktree.head, "");
+        assert!(!worktree.is_primary && !worktree.is_locked);
+        assert!(!worktree.is_initializing && !worktree.is_bare);
     }
 
     #[test]

@@ -84,9 +84,8 @@ pub(crate) enum HostsError {
 }
 
 impl Hosts {
-    /// The local daemon serves the helper's socket and hands the window its
-    /// requests; quitting stops both and removes the shell integration's files.
-    /// A host's daemon is left running, its shells with it.
+    /// The local daemon serves the helper's socket and the window's requests;
+    /// quitting stops it and its shell files, leaving a host's daemon running.
     pub(crate) fn start(cx: &mut App) -> Result<(), HostsError> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)

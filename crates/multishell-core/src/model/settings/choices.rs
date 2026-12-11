@@ -7,9 +7,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum GitStatusIndicator {
-    /// Everything the working tree holds, a new file's whole contents with
-    /// it. The default: what people work in most of the time is unstaged, so
-    /// a badge counting the index alone would read zero through most of a change.
+    /// Everything the working tree holds, new files whole. The default: most work is
+    /// unstaged, so a badge counting the index alone would read zero through a change.
     #[default]
     StagedAndUnstaged,
     /// Only what `git diff --cached` shows.
@@ -83,9 +82,8 @@ pub enum FileTabRendering {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WorktreeSortOrder {
-    /// By the name the row shows. The default, being the only order that
-    /// reads the same on every machine: a copied directory has lost its
-    /// creation date.
+    /// By the name the row shows. The default, as the only order that reads the same on
+    /// every machine: a copied directory has lost its creation date.
     #[default]
     Alphabetical,
     CreatedNewestFirst,

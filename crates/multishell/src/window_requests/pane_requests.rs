@@ -27,16 +27,20 @@ fn refused(refusal: ControlRefusal) -> ControlReply {
     ControlReply::refused(refusal)
 }
 
-/// The tab to split: the pane's, the one named, else the one in view.
+/// The pane the helper was called from, `None` where this app holds no such
+/// pane, as a debug helper run in a release app's tab; Swift's helper asked first.
+fn calling_pane(order: &SplitPaneOrder, workspace: &SavedWorkspace) -> Option<SessionId> {
+    let pane = SessionId::from_uuid(order.pane_id?);
+    workspace.tab_owning(pane).is_some().then_some(pane)
+}
+
+/// The tab to split: the calling pane's, the one named, else the one in view.
 fn tab_to_split(
     order: &SplitPaneOrder,
     workspace: &SavedWorkspace,
 ) -> Result<TerminalTab, ControlRefusal> {
-    if let Some(pane) = order.pane_id {
-        return workspace
-            .tab_owning(SessionId::from_uuid(pane))
-            .cloned()
-            .ok_or(ControlRefusal::NoPane { id: pane });
+    if let Some(tab) = calling_pane(order, workspace).and_then(|it| workspace.tab_owning(it)) {
+        return Ok(tab.clone());
     }
     if let Some(tab) = order.tab_id {
         return workspace
@@ -99,9 +103,7 @@ pub(super) fn split_pane(order: &SplitPaneOrder, cx: &mut App) -> ControlReply {
     };
     let is_in_view = workspace.selected_worktree_id.as_ref() == Some(&tab.worktree_id)
         && workspace.active_tab(&tab.worktree_id).map(|it| it.id) == Some(tab.id);
-    let target = order
-        .pane_id
-        .map_or(tab.focused_session_id, SessionId::from_uuid);
+    let target = calling_pane(order, workspace).unwrap_or(tab.focused_session_id);
     let Some(handle) = main_window(cx) else {
         return no_window();
     };
@@ -398,6 +400,23 @@ mod tests {
             |_| false,
         );
         assert_eq!(refusal.err(), Some(ControlRefusal::NoTab { id: missing }));
+    }
+
+    #[test]
+    fn a_calling_pane_the_app_does_not_hold_splits_the_tab_in_view() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, worktree) = store_of_one_worktree(folder.path());
+        let tab = store.open_tab(worktree.id(), None, None).unwrap();
+        store.select_worktree(Some(worktree.id()));
+        let unknown = SplitPaneOrder {
+            pane_id: Some(Uuid::new_v4()),
+            ..order(None, None)
+        };
+
+        let split = splittable_tab(&unknown, store.workspace(), |_| false);
+
+        assert_eq!(split.map(|it| it.id), Ok(tab.id));
+        assert_eq!(calling_pane(&unknown, store.workspace()), None);
     }
 
     #[test]

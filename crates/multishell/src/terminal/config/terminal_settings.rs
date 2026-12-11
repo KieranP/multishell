@@ -23,11 +23,10 @@ use super::setting::Setting;
 use super::shell_integration_features::ShellIntegrationFeatures;
 use super::value::parse_bool;
 
-/// The user's Ghostty configuration as a pane honours it: this app's
-/// defaults, then each allowed line of the user's files in order. Colours a
-/// theme sets win over these; see Docs/design/terminals/engine-and-config.md.
+/// The user's Ghostty configuration as a pane honours it: this app's defaults, then
+/// each allowed line in order. See Docs/design/terminals/engine-and-config.md.
 #[derive(Clone, Debug, PartialEq)]
-pub struct TerminalSettings {
+pub(crate) struct TerminalSettings {
     pub(crate) cursor_shape: CursorShape,
     pub(crate) cursor_blinks: Option<bool>,
     pub(crate) cursor_color: Option<Rgb>,
@@ -145,10 +144,9 @@ impl Default for TerminalSettings {
 }
 
 impl TerminalSettings {
-    /// The user's files where Ghostty looks for them, read as Ghostty reads
-    /// them; a key outside the allow list or a line Ghostty would refuse
-    /// costs only that line.
-    pub fn load(home: &Path, xdg_config_home: Option<&Path>) -> Self {
+    /// The user's files, found and read as Ghostty does; a key outside the allow
+    /// list or a line Ghostty would refuse costs only that line.
+    pub(crate) fn load(home: &Path, xdg_config_home: Option<&Path>) -> Self {
         let files = config_files::default_files(home, xdg_config_home);
         Self::from_settings(&config_files::settings(&files, home))
     }

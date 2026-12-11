@@ -78,9 +78,8 @@ pub(crate) fn upstream_at(folder: &Path) {
     git_in(folder, &["commit", "-q", "-m", "first"]);
 }
 
-/// The project at `top` given a submodule at `path` from `upstream`, then a
-/// linked worktree `feature` beside it with its submodules initialised:
-/// that worktree's folder.
+/// Commits a submodule at `path` from `upstream` to `top`, and returns a linked
+/// worktree `feature` beside it with that submodule initialised.
 pub(crate) fn worktree_with_submodule(top: &Path, path: &str, upstream: &Path) -> PathBuf {
     let upstream = upstream.to_str().unwrap();
     git_allowing_files(top, &["submodule", "add", "-q", upstream, path]);

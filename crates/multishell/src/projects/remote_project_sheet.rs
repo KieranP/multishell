@@ -32,7 +32,7 @@ impl EventEmitter<RemoteProjectSheetEvent> for RemoteProjectSheet {}
 
 /// A host ssh would not read as an option, and a path that needs no folder
 /// on this machine to make sense of.
-pub(crate) fn can_add(host: &str, path: &str) -> bool {
+fn can_add(host: &str, path: &str) -> bool {
     let host = host.trim();
     !host.is_empty() && !host.starts_with('-') && path.trim().starts_with('/')
 }

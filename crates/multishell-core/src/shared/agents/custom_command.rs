@@ -3,9 +3,8 @@ use crate::integrations::shells::{ShellLine, Substitution};
 use crate::shared::text::one_line;
 use crate::shared::worktree_placeholder::PlaceholderValues;
 
-/// The custom agent command, run as written: each placeholder reads a
-/// variable, so no value is ever shell text. See agents/launch-arguments.md.
-/// `{{task}}` reads an empty task where none was typed, never the token.
+/// The custom agent command run as written, each placeholder reading a variable so no value
+/// is shell text; `{{task}}` with none typed reads empty. See agents/launch-arguments.md.
 pub fn custom_command_line(
     line: &str,
     values: &PlaceholderValues,

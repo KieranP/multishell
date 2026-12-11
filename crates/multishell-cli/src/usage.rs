@@ -6,7 +6,9 @@ mod text_style;
 mod texts;
 
 use crate::agent_hooks::{AGENT_HOOK, INSTALL_AGENT_HOOKS, REMOVE_AGENT_HOOKS};
-use crate::commands::{BOARD, CONFIG, DEBUG, INFO, PROJECTS, QUIT, TABS, UI, WINDOW, WORKTREES};
+use crate::commands::{
+    BOARD, CONFIG, DEBUG, INFO, PANES, PROJECTS, QUIT, TABS, UI, WINDOW, WORKTREES,
+};
 use crate::daemon::DAEMON;
 use crate::relay::RELAY;
 use crate::reports::{COMMAND_FINISHED, COMMAND_STARTED, STATE};
@@ -20,7 +22,7 @@ pub(crate) const VERSION_TOPIC: &str = "--version";
 pub(crate) const VERSION_WORD: &str = "version";
 
 /// The commands each usage text covers, its help titled by them all.
-const TOPIC_TEXTS: [(&[&str], &str); 14] = [
+const TOPIC_TEXTS: [(&[&str], &str); 15] = [
     (&[VERSION_TOPIC], texts::VERSION),
     (&[STATE], texts::STATE),
     (
@@ -38,6 +40,7 @@ const TOPIC_TEXTS: [(&[&str], &str); 14] = [
     (&[DEBUG], texts::DEBUG),
     (&[PROJECTS], texts::PROJECTS),
     (&[TABS], texts::TABS),
+    (&[PANES], texts::PANES),
     (&[WINDOW], texts::WINDOW),
     (&[WORKTREES], texts::WORKTREES),
     (&[DAEMON], texts::DAEMON),
@@ -80,10 +83,16 @@ const OVERVIEW_GROUPS: [HelpGroup; 6] = [
     },
     HelpGroup {
         title: "Tabs and panes",
-        entries: &[HelpEntry {
-            name: TABS,
-            summary: "Open and show",
-        }],
+        entries: &[
+            HelpEntry {
+                name: TABS,
+                summary: "Open, select, move, resize, close",
+            },
+            HelpEntry {
+                name: PANES,
+                summary: "Split, select, close",
+            },
+        ],
     },
     HelpGroup {
         title: "Interface",
@@ -256,6 +265,34 @@ mod tests {
             .collect();
         let sentence = format!("Known agents:\n    {}.", known.join(", "));
         assert!(texts::AGENT_HOOKS.contains(&sentence), "{sentence}");
+    }
+
+    #[test]
+    fn every_form_this_build_answers_is_in_its_commands_help() {
+        let forms = [
+            "panes split [--down]",
+            "panes select PANE_ID",
+            "panes close PANE_ID [--force]",
+            "tabs close TAB_ID [--force]",
+            "tabs move TAB_ID --before TAB_ID",
+            "tabs move TAB_ID --worktree WORKTREE_ID",
+            "tabs move TAB_ID --new-group",
+            "tabs resize TAB_ID SHARE...",
+            "worktrees resize-groups WORKTREE_ID SHARE...",
+        ];
+        for form in forms {
+            let topic = form.split(' ').next().unwrap();
+            let text = usage_of(topic).unwrap_or_else(|| panic!("{topic} has no help"));
+            assert!(
+                text.contains(&format!("usage: multishell {form}")),
+                "{form}"
+            );
+        }
+        assert!(
+            usage_of(WORKTREES)
+                .unwrap()
+                .contains("[--agent ID] [--prompt TEXT]")
+        );
     }
 
     #[test]

@@ -9,9 +9,8 @@ use crate::trimming::{trimmed_or_none, trimmed_spaces};
 const DEFAULT_WORKTREE_DIRECTORY: &str = "../{project}-worktrees";
 const PROJECT_TOKEN: &str = "{project}";
 
-/// Where worktrees go and how their branches are named, global or a
-/// project's in effect. Path and branch decisions read this, never a
-/// project's overrides directly.
+/// Where worktrees go and how their branches are named, global or a project's in effect.
+/// Path and branch decisions read this, never a project's overrides directly.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeSettings {
@@ -61,9 +60,8 @@ impl WorktreeSettings {
         qualified_branch(name, &self.branch_prefix)
     }
 
-    /// The folder new worktrees are made in. Blank is the default: an empty
-    /// path would resolve to the repository itself, putting worktrees inside
-    /// the main checkout as untracked files.
+    /// The folder new worktrees are made in. Blank is the default: an empty path resolves to
+    /// the repository itself, putting worktrees in the main checkout as untracked files.
     pub fn worktree_container(
         &self,
         project_name: &str,

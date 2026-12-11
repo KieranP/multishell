@@ -1,9 +1,5 @@
-//! A colour scheme as a theme file writes it, every colour optional: one left
-//! out, of the wrong type or that will not parse is its base theme's, so a
-//! typo costs that colour and not the theme. See Docs/design/appearance/themes.md.
-//!
-//! Only the `terminal` and `ui` colours and the dot scale are read so far. A file's other keys
-//! load untouched and take their lookups when a view first draws them.
+//! A theme file's colours, each optional: one left out, of the wrong type or that
+//! will not parse is its base theme's. See Docs/design/appearance/themes.md.
 
 mod builtins;
 mod keys;

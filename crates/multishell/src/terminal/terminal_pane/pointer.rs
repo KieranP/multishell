@@ -10,6 +10,7 @@ use gpui::{
 use libghostty_vt::mouse::{Action, Button};
 
 use super::TerminalPane;
+use crate::platform::selection_clipboard;
 use crate::terminal::config::MiddleClickAction;
 use crate::terminal::input::ghostty_mods;
 use crate::terminal::pointer_routing::{
@@ -17,7 +18,6 @@ use crate::terminal::pointer_routing::{
     wheel_route,
 };
 use crate::terminal::screen::PointerReport;
-use crate::terminal::selection_clipboard;
 use crate::terminal::wheel_scroll::{
     WheelDelta, WheelRule, WheelScroll, sideways_wheel_button, viewport_scroll, wheel_button,
 };

@@ -1,8 +1,7 @@
 use super::key_combination::{KeyCombination, ShortcutKey, ShortcutModifiers};
 
-/// A menu command whose keys the user may change unless it `is_fixed`. Its
-/// `word` is the state file's key. Declared in the order the state file is
-/// read in, which settles two overrides claiming the same keys.
+/// A menu command whose keys the user may change unless it `is_fixed`; `word` is its key in
+/// the state file. Declared in read order, which settles two overrides claiming one key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ShortcutCommand {
     ChangesPane,

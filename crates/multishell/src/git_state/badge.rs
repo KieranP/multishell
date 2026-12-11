@@ -125,7 +125,7 @@ pub(crate) fn status_summary(status: &WorktreeStatus) -> String {
 }
 
 /// `16,621` from five digits, plain below, grouped by the user's `separator`.
-pub(crate) fn line_count_text(count: usize, separator: &str) -> String {
+fn line_count_text(count: usize, separator: &str) -> String {
     let digits = count.to_string();
     if count < GROUPED_FROM {
         return digits;

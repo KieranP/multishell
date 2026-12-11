@@ -97,7 +97,7 @@ fn read_inline(inline: &ast::InlineExpression<&str>, variables: &mut BTreeSet<St
     }
 }
 
-/// Every `t!` call under `root`. The needle is built so this file holds none.
+/// Every `t!` call under `root`. The call start is built so this file holds none.
 pub(super) fn call_sites(root: &Path) -> Vec<CallSite> {
     let mut sites = Vec::new();
     for file in rust_files(root) {
@@ -108,9 +108,9 @@ pub(super) fn call_sites(root: &Path) -> Vec<CallSite> {
 }
 
 fn sites_in(file: &Path, text: &str) -> Vec<CallSite> {
-    let needle = concat!("t", "!(");
+    let call_start = concat!("t", "!(");
     let mut sites = Vec::new();
-    for (start, _) in text.match_indices(needle) {
+    for (start, _) in text.match_indices(call_start) {
         let before = &text[..start];
         let preceded_by_identifier = before
             .chars()
@@ -119,7 +119,10 @@ fn sites_in(file: &Path, text: &str) -> Vec<CallSite> {
         let line_start = before.rfind('\n').map_or(0, |it| it + 1);
         let in_comment = before[line_start..].trim_start().starts_with("//");
         // rustfmt puts the key on a line of its own once the call is long.
-        let Some(after) = text[start + needle.len()..].trim_start().strip_prefix('"') else {
+        let Some(after) = text[start + call_start.len()..]
+            .trim_start()
+            .strip_prefix('"')
+        else {
             continue;
         };
         if preceded_by_identifier || in_comment {

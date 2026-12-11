@@ -5,7 +5,7 @@ use gpui::App;
 
 /// No count clears the badge.
 #[cfg(target_os = "macos")]
-pub(super) fn show_badge(count: usize, _cx: &mut App) {
+pub(crate) fn show_badge(count: usize, _cx: &mut App) {
     use objc2::MainThreadMarker;
     use objc2_app_kit::NSApplication;
     use objc2_foundation::NSString;
@@ -23,7 +23,7 @@ pub(super) fn show_badge(count: usize, _cx: &mut App) {
 /// A dock forgets an entry once the connection that set it closes, so one
 /// connection lives for the run and is sent only the latest count.
 #[cfg(target_os = "linux")]
-pub(super) fn show_badge(count: usize, cx: &mut App) {
+pub(crate) fn show_badge(count: usize, cx: &mut App) {
     use gpui::AppContext as _;
     use tokio::sync::watch;
 

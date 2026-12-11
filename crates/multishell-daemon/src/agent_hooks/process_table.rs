@@ -27,9 +27,8 @@ struct ProcessRecord {
     name: String,
 }
 
-/// The nearest ancestor of `start` that is not a shell, so a hook's helper
-/// names the agent rather than the `sh -c` layers between. At `boundary`, the
-/// app's pid, the topmost shell or its `login` is named instead.
+/// The nearest ancestor of `start` that is not a shell, the agent past its `sh -c`
+/// layers; at `boundary`, the app's pid, the topmost shell or its `login` instead.
 pub fn reporting_pid(start: i32, boundary: Option<i32>) -> i32 {
     let mut current = start;
     for _ in 0..MOST_SHELL_LAYERS {

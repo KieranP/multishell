@@ -1,7 +1,6 @@
 //! The system's banners for a pane or worktree that wants the user, and the
 //! count on the Dock icon. See Docs/design/agents/board-and-pane-rows.md.
 
-mod dock_badge;
 mod log;
 mod policy;
 mod subject;
@@ -184,7 +183,7 @@ pub(crate) fn show_badge_count(count: usize, cx: &mut App) {
     let notifications = cx.default_global::<Notifications>();
     if notifications.badge != count {
         notifications.badge = count;
-        dock_badge::show_badge(count, cx);
+        crate::platform::show_badge(count, cx);
     }
 }
 

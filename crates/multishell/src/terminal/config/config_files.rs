@@ -24,9 +24,8 @@ pub(crate) fn default_files(home: &Path, xdg_config_home: Option<&Path>) -> Vec<
         .collect()
 }
 
-/// Every setting in the files and the files they include. An include is read
-/// after every file queued before it, and a file already read is skipped,
-/// which is what ends a cycle. A missing file, optional or not, costs nothing.
+/// Every setting in the files and their includes, each read after the files queued
+/// before it and only once, which ends a cycle; a missing one costs nothing.
 pub(crate) fn settings(roots: &[PathBuf], home: &Path) -> Vec<Setting> {
     let mut queue: VecDeque<PathBuf> = roots.iter().cloned().collect();
     let mut seen = HashSet::new();

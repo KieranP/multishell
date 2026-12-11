@@ -12,8 +12,8 @@ use multishell_core::model::worktree::WorktreeId;
 use multishell_daemon::worktrees::RemovalFacts;
 use multishell_daemon::{BranchDeletion, MergeState};
 
+use super::display_name;
 use super::removal::{RemovalFailure, RemovalNotice, RemovalOrder, branch_notice, remove_worktree};
-use super::{display_name, sort};
 use crate::git_state::{self, is_certainly_merged, removal_note};
 use crate::hosts::Hosts;
 use crate::words::t;
@@ -148,11 +148,10 @@ pub(crate) fn ask_to_remove(
 ) {
     let found = saved_workspace(cx).and_then(|workspace| {
         let listed = workspace.worktree(&worktree)?;
-        let trunk = git_state::trunk_of(&listed.project_id, cx);
         let context = RemovalContext {
             name: display_name(workspace, listed),
             branch: listed.branch.clone(),
-            is_trunk: sort::is_trunk(listed.branch.as_deref(), trunk),
+            is_trunk: super::is_on_trunk(listed, cx),
             confirms: workspace.confirms_worktree_removal,
             always_deletes_branch: workspace.deletes_branch_with_worktree,
             moves_to_trash: workspace.trashes_removed_worktrees,

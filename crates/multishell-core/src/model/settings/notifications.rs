@@ -4,9 +4,8 @@ use serde_json::Value;
 
 use crate::shared::session_state::SessionState;
 
-/// Which reported states post a notification for a tab nobody is looking at.
-/// Off until asked for, which is also where the permission prompt belongs.
-/// Never running or idle: a banner per tool call would be noise.
+/// Which reported states notify for a tab nobody is looking at; off until asked, where the
+/// permission prompt belongs. Never running or idle: a banner per tool call is noise.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize)]
 pub struct NotificationPreference {
     #[serde(rename = "attention")]
@@ -48,9 +47,8 @@ impl NotificationPreference {
     }
 }
 
-/// Also reads the three-way picker these toggles replaced, by its word; one
-/// this build does not know reads as off. Each toggle is read on its own,
-/// so one bad value in a hand-edited file costs that toggle alone.
+/// Also reads the three-way picker these toggles replaced, an unknown word as off. Each
+/// toggle reads on its own, so a bad value in a hand-edited file costs that toggle alone.
 impl<'de> Deserialize<'de> for NotificationPreference {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let all = NotificationPreference {

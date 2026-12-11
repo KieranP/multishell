@@ -1,6 +1,5 @@
-//! The workspace as JSON on disk, and every rule about a state file that will
-//! not read, will not move, is linked, or dangles; see
-//! Docs/design/state-and-store.md.
+//! The workspace as JSON on disk, and every rule for a state file that will not read, will
+//! not move, is linked or dangles; see Docs/design/state-and-store.md.
 
 use std::fs;
 use std::io;
@@ -143,9 +142,8 @@ impl StateFile {
         self.save_as(workspace, &self.issue_ticket())
     }
 
-    /// The encode is outside the lock, so two saves encode side by side and
-    /// only the writes queue. The bytes written, `None` where a later save
-    /// landed first.
+    /// The encode is outside the lock, so two saves encode side by side and only the writes
+    /// queue. The bytes written, `None` where a later save landed first.
     pub(crate) fn save_as(
         &self,
         workspace: &Workspace,

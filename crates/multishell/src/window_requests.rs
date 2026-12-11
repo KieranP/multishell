@@ -547,11 +547,7 @@ fn remove_worktree(order: WorktreeRemovalOrder, ask: WindowAsk, client: Client, 
     let id = order.worktree_id.clone();
     let found = saved_workspace(cx).and_then(|workspace| {
         let worktree = worktrees::worktree_with_control_id(workspace, &id)?;
-        let trunk = workspace
-            .project(&worktree.project_id)
-            .and_then(|project| project.settings.default_branch.as_deref());
-        let keeps_branch = worktrees::is_trunk(worktree.branch.as_deref(), trunk);
-        Some((worktree.id().clone(), keeps_branch))
+        Some((worktree.id().clone(), worktrees::is_on_trunk(worktree, cx)))
     });
     let Some((worktree, keeps_branch)) = found else {
         return client.answer_window_request(

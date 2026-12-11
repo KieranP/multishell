@@ -7,9 +7,8 @@ use crate::model::session::TerminalSession;
 use crate::model::tabs::{PaneNode, TabGroup, TabId, TerminalTab, is_contained};
 use crate::model::worktree::{Worktree, WorktreeId};
 
-/// `/repos/demo` with its main worktree selected and one shell tab in one
-/// group, every invariant held, so repair leaves it alone and a round trip
-/// returns it exactly.
+/// `/repos/demo` with its main worktree selected and one shell tab in one group, every
+/// invariant held, so repair leaves it alone and a round trip returns it exactly.
 pub(crate) fn consistent_workspace() -> (Workspace, TerminalTab) {
     let project = Project::new(Path::new("/repos/demo"));
     let mut worktree = Worktree::new(project.folder(), project.id().clone(), "a".to_owned());

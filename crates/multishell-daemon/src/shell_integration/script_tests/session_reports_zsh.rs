@@ -102,6 +102,16 @@ fn zsh_marks_each_line_it_sends_as_its_own_and_names_no_plain_command() {
 }
 
 #[test]
+fn zsh_names_an_agent_it_starts_by_its_executable_past_a_prefix() {
+    let Some(lines) = zsh_sent_lines(&["_multishell_preexec 'FOO=1 claude --resume'"]) else {
+        return;
+    };
+    let started: Vec<&String> = lines.iter().filter(|it| it.contains(RUNNING)).collect();
+    assert_eq!(started.len(), 1, "{lines:?}");
+    assert!(started[0].contains("\"command\":\"claude\""), "{started:?}");
+}
+
+#[test]
 fn a_linux_zsh_sends_its_reports_through_the_helper_and_never_connects_itself() {
     if !is_installed(ZSH) {
         return;

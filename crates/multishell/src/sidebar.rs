@@ -22,7 +22,7 @@ use gpui::{
 };
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
-use multishell_core::model::worktree::WorktreeId;
+use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_core::shared::layout::ProjectPlacement;
 use multishell_daemon::SessionState;
 use uuid::Uuid;
@@ -57,7 +57,8 @@ use crate::worktrees::{
 };
 use agents_row::{AGENTS_ROW_BOTTOM_GAP, agents_row};
 use hidden_section_row::hidden_section_row;
-use listing::{ListingEntry, ListingState, empty_message};
+pub(crate) use listing::ListingState;
+use listing::{ListingEntry, empty_message};
 use pane_row::pane_row;
 use project_drag::{DraggedProject, ProjectInsertion, drop_placement};
 use project_row::{
@@ -239,14 +240,9 @@ impl Sidebar {
             return Vec::new();
         };
         self.listing
-            .entries(workspace)
-            .iter()
-            .filter(|entry| entry.is_expanded)
-            .flat_map(|entry| {
-                let hidden = entry.shows_hidden_worktrees().then_some(&entry.hidden);
-                entry.worktrees.iter().chain(hidden.into_iter().flatten())
-            })
-            .map(|worktree| worktree.id().clone())
+            .shown_rows(workspace)
+            .into_iter()
+            .cloned()
             .collect()
     }
 
@@ -279,7 +275,7 @@ impl Sidebar {
         let events = cx.subscribe(&field, |sidebar, _, event, cx| match event {
             TextFieldEvent::Changed(text) => {
                 sidebar.listing.set_filter_text(text.clone());
-                cx.notify();
+                sidebar.listing_changed(cx);
             }
             TextFieldEvent::Cancel => sidebar.close_filter(cx),
             TextFieldEvent::Commit(_) => {}
@@ -296,6 +292,19 @@ impl Sidebar {
         self.filter_field = None;
         self.listing.set_filter_text(String::new());
         cx.emit(SidebarEvent::ReturnKeyboard);
+        self.listing_changed(cx);
+    }
+
+    /// A click on a worktree's row, which hands its tabs the keyboard even
+    /// where it was already selected and the filter or a rename held it.
+    pub(crate) fn show_worktree_row(&mut self, worktree: &WorktreeId, cx: &mut Context<Sidebar>) {
+        show_worktree(worktree, cx);
+        cx.emit(SidebarEvent::ReturnKeyboard);
+    }
+
+    /// The rows in view follow the listing, and git reads only those.
+    fn listing_changed(&self, cx: &mut Context<Sidebar>) {
+        git_state::set_sidebar_listing(&self.listing, cx);
         cx.notify();
     }
 
@@ -324,7 +333,7 @@ impl Sidebar {
             filter.field.update(cx, |field, cx| field.clear(cx));
         }
         self.listing.collapsed_while_filtering.remove(&project);
-        cx.notify();
+        self.listing_changed(cx);
     }
 
     /// The chevron: the stored flag, or while filtering a collapse for that text alone.
@@ -336,7 +345,7 @@ impl Sidebar {
     ) {
         if self.listing.is_filtering() {
             self.listing.toggle_while_filtering(project);
-            cx.notify();
+            self.listing_changed(cx);
         } else {
             projects::set_expanded(project, !is_expanded, cx);
         }
@@ -807,7 +816,7 @@ impl Sidebar {
         )
         .on_click(cx.listener(move |sidebar, _, _, cx| {
             sidebar.listing.toggle_hidden_section(&project);
-            cx.notify();
+            sidebar.listing_changed(cx);
         }))
         .into_any_element()
     }
@@ -853,9 +862,8 @@ impl Sidebar {
         )
     }
 
-    /// The entry's shown or hidden worktrees in sort order, with the selected
-    /// worktree's tabs under its row; the shown ones end with the project's
-    /// creations under way.
+    /// The entry's shown or hidden worktrees in sort order, the selected one's
+    /// tabs under its row; the shown ones end with the creations under way.
     fn worktree_rows(
         &self,
         entry: &ListingEntry<'_>,
@@ -888,8 +896,16 @@ impl Sidebar {
         let showing_creation = shown_creation(cx).map(|it| it.to_path_buf());
         let mut rows = Vec::new();
         let trunk = git_state::trunk_of(project.id(), cx);
-        for worktree in worktrees::sorted_worktrees(workspace, project.id(), listed, &active, trunk)
-        {
+        let last_commit = |worktree: &Worktree| git_state::last_commit_time_of(worktree, cx);
+        let sorted = worktrees::sorted_worktrees(
+            workspace,
+            project.id(),
+            listed,
+            &active,
+            trunk,
+            last_commit,
+        );
+        for worktree in sorted {
             let id = worktree.id().clone();
             let tabs = self.worktree_tabs.get(&id).copied().unwrap_or_default();
             // The board stands in for the selected worktree as a stage does.
@@ -977,12 +993,10 @@ impl Sidebar {
                     theme,
                     metrics,
                 )
-                .on_click(move |_, _, cx| {
-                    show_creation(None, cx);
-                    agents::set_board_shown(false, cx);
+                .on_click(cx.listener(move |sidebar, _, _, cx| {
                     worktrees::clear_auto_rename_failure(&select, cx);
-                    change(cx, |store| store.select_worktree(Some(&select)));
-                })
+                    sidebar.show_worktree_row(&select, cx);
+                }))
                 .can_drop({
                     let id = id.clone();
                     move |dragged, _, cx| {
@@ -1253,4 +1267,11 @@ fn takes_dragged_tab(dragged: &DraggedTab, worktree: &WorktreeId, cx: &App) -> b
             worktrees::stage_of(id, cx).is_some()
         })
     })
+}
+
+/// Selects the worktree with its tabs in view, the board or a creation taken down.
+fn show_worktree(worktree: &WorktreeId, cx: &mut App) {
+    show_creation(None, cx);
+    agents::set_board_shown(false, cx);
+    change(cx, |store| store.select_worktree(Some(worktree)));
 }

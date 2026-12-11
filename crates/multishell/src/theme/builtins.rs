@@ -1,6 +1,5 @@
-//! The base themes, then ports of popular editors' themes, each setting every
-//! key so none borrows Multishell's chrome; their licences are in Licenses/Themes/.
-//! Files rather than code, so an example is a byte copy of what the app draws.
+//! The base themes, then editors' themes ported, each setting every key; licences in
+//! Licenses/Themes/. Files, so an example is a byte copy of what the app draws.
 
 use std::collections::BTreeMap;
 use std::sync::LazyLock;

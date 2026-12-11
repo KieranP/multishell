@@ -4,7 +4,7 @@
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
-pub(crate) const MINIMUM_SIDEBAR_WIDTH: f32 = 180.0;
+const MINIMUM_SIDEBAR_WIDTH: f32 = 180.0;
 /// Where a machine that has never moved the divider starts.
 pub(crate) const INITIAL_SIDEBAR_WIDTH: f32 = 248.0;
 

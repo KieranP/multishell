@@ -200,9 +200,8 @@ impl AllChangesTab {
     }
 }
 
-/// One group of tabs, left to right in `Workspace::tab_groups`. Id and
-/// worktree are required, a group belonging to nothing being no group; the
-/// rest default, costing that value alone.
+/// One group of tabs, left to right in `Workspace::tab_groups`. Id and worktree are
+/// required, a group of nothing being no group; the rest default, costing that value alone.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TabGroup {
     pub id: GroupId,

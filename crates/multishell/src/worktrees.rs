@@ -5,6 +5,7 @@
 mod auto_rename;
 mod creation;
 mod hooks;
+mod list_reads;
 mod new_worktree_draft;
 mod new_worktree_sheet;
 mod removal;
@@ -16,6 +17,7 @@ mod stages;
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::time::SystemTime;
 
 use gpui::{App, Task};
 use multishell_core::model::project::ProjectId;
@@ -33,6 +35,7 @@ use crate::hosts::Hosts;
 use crate::terminal::ShellHome;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
+use list_reads::WorktreeListReads;
 
 pub(crate) use auto_rename::{
     AutoRenameState, auto_rename, auto_rename_state, can_auto_rename, clear_auto_rename_failure,
@@ -43,7 +46,7 @@ pub(crate) use new_worktree_sheet::{NewWorktreeSheet, NewWorktreeSheetEvent};
 pub(crate) use removal::{RemovalFailure, RemovalOrder, remove_worktree};
 pub(crate) use removal_dialog::ask_to_remove;
 pub(crate) use selection::SettledSelection;
-pub(crate) use sort::is_trunk;
+use sort::is_trunk;
 pub(crate) use stage_view::{stage_view, stage_wording};
 pub(crate) use stages::{
     WorktreeStage, WorktreeStages, pending_creations, show_creation, shown_creation, stage_of,
@@ -84,18 +87,25 @@ pub(crate) fn refresh_host(host: &str, cx: &mut App) {
     }
 }
 
-/// Replaces the project's worktrees with git's list, keeping those being
-/// removed, and selects the main worktree where nothing is selected.
+/// Replaces the project's worktrees with git's list, bar one a later list beat,
+/// keeping those being removed; selects the main one where nothing is.
 pub(crate) fn refresh_project(project: ProjectId, cx: &mut App) -> Task<()> {
     let Some(client) = Hosts::of_project(&project, cx) else {
         return Task::ready(());
     };
+    let serial = cx.default_global::<WorktreeListReads>().begin();
     cx.spawn(async move |cx| {
         let listed = match client.list_worktrees(project.clone()).await {
             Ok(listed) => listed,
             Err(error) => return log_error("listing a project's worktrees", &error),
         };
         cx.update(|cx| {
+            if !cx
+                .default_global::<WorktreeListReads>()
+                .lands(&project, serial)
+            {
+                return;
+            }
             let removing = stages::being_removed(cx);
             let discovered = listed
                 .into_iter()
@@ -139,7 +149,6 @@ fn stored_worktree(listed: ListedWorktree, project: &ProjectId) -> Worktree {
     worktree
 }
 
-/// The user's name for its row, else its branch.
 /// What kind of checkout it is, as the dot's tooltip names it; `in_sentence`
 /// for a spoken label, where it follows the name.
 pub(crate) fn kind_text(worktree: &Worktree, in_sentence: bool) -> String {
@@ -161,12 +170,19 @@ pub(crate) fn kind_text(worktree: &Worktree, in_sentence: bool) -> String {
     }
 }
 
+/// The user's name for its row, else its branch.
 pub(crate) fn display_name(workspace: &SavedWorkspace, worktree: &Worktree) -> String {
     workspace
         .custom_worktree_names
         .get(worktree.id())
         .cloned()
         .unwrap_or_else(|| worktree.name())
+}
+
+/// On its project's default branch, which a removal never deletes.
+pub(crate) fn is_on_trunk(worktree: &Worktree, cx: &App) -> bool {
+    let trunk = crate::git_state::trunk_of(&worktree.project_id, cx);
+    is_trunk(worktree.branch.as_deref(), trunk)
 }
 
 /// `worktrees`, all of `project`'s, in the order its sort settings say.
@@ -176,6 +192,7 @@ pub(crate) fn sorted_worktrees<'a>(
     worktrees: &[&'a Worktree],
     active: &BTreeSet<WorktreeId>,
     trunk: Option<&str>,
+    last_commit: impl Fn(&Worktree) -> Option<SystemTime>,
 ) -> Vec<&'a Worktree> {
     let Some(settings) = workspace.project(project).map(|it| &it.settings) else {
         return Vec::new();
@@ -195,6 +212,7 @@ pub(crate) fn sorted_worktrees<'a>(
             worktree,
             name: display_name(workspace, worktree),
             is_active: active.contains(worktree.id()),
+            last_commit: last_commit(worktree),
         })
         .collect();
     rule.sorted(keys)
@@ -366,7 +384,7 @@ pub(crate) use auto_rename::set_state_for_test as set_auto_rename_state_for_test
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use multishell_core::model::project::Project;
     use multishell_core::model::session::TerminalSession;
@@ -375,6 +393,37 @@ mod tests {
     use multishell_daemon::control::pretty_json;
 
     use super::*;
+
+    #[test]
+    fn the_trunk_kept_from_removal_is_the_branch_git_resolved_not_main_or_master() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) = multishell_core::store::WorkspaceStore::restored_from(
+            multishell_core::store::StateFile::new(folder.path().join("state.json")),
+        );
+        store.add_project(Path::new("/code/widgets"), None);
+        let cx = gpui::TestAppContext::single();
+        cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            crate::git_state::hear_default_branch_for_test(
+                PathBuf::from("/code/widgets"),
+                multishell_daemon::DefaultBranchName {
+                    short_name: "origin/develop".to_owned(),
+                    name_without_remote: "develop".to_owned(),
+                },
+                cx,
+            );
+        });
+        let mut worktree = Worktree::new(
+            Path::new("/code/widgets-develop"),
+            PathBuf::from("/code/widgets"),
+            "abc".to_owned(),
+        );
+        worktree.branch = Some("develop".to_owned());
+
+        assert!(cx.update(|cx| is_on_trunk(&worktree, cx)));
+        worktree.branch = Some("main".to_owned());
+        assert!(!cx.update(|cx| is_on_trunk(&worktree, cx)));
+    }
 
     #[test]
     fn a_worktrees_kind_names_a_detached_head_by_its_short_commit() {
@@ -529,6 +578,7 @@ mod tests {
             &listed,
             &BTreeSet::new(),
             Some("develop"),
+            |_| None,
         );
 
         let branches: Vec<_> = shown.iter().map(|it| it.branch.as_deref()).collect();

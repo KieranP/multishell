@@ -23,10 +23,10 @@ Host linux-box
   HostName 127.0.0.1
   Port $port
   User dev
-  IdentityFile $dir/id_ed25519
+  IdentityFile "$dir/id_ed25519"
   IdentitiesOnly yes
   IdentityAgent none
-  UserKnownHostsFile $dir/known_hosts
+  UserKnownHostsFile "$dir/known_hosts"
   StrictHostKeyChecking accept-new
 CONFIG
   mkdir -p "$dir/bin"

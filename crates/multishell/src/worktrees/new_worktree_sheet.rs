@@ -1,20 +1,22 @@
-//! The New Worktree sheet: a new branch and what it is based on, or an
-//! existing one; where its folder will go; and whether its first tab starts
-//! an agent on a task. Create stays up through the pre-create hook and git's
-//! add so its Cancel can stop them. See Docs/design/worktrees/creating-and-removing.md.
+//! The New Worktree sheet: the project, a new branch and its base or an
+//! existing one, the folder, and whether the first tab starts an agent on a
+//! task. Create stays up through the pre-create hook and git's add so its
+//! Cancel can stop them. See Docs/design/worktrees/creating-and-removing.md.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, Focusable, Hsla, PromptLevel, SharedString,
-    Subscription, Window, div, prelude::*, px, svg,
+    Subscription, Task, Window, div, prelude::*, px, svg,
 };
 use multishell_core::model::project::ProjectId;
 use multishell_daemon::Client;
 
 use super::creation::{CreationFailure, NewWorktree, create_worktree, planned_worktree};
-use super::new_worktree_draft::{NewWorktreeDraft, dashing_unusual_characters};
+use super::new_worktree_draft::{
+    NewWorktreeDraft, dashing_unusual_characters, planned_location, project_picker_labels,
+};
 use super::stage_view::stage_wording;
 use super::stages;
 use crate::agent_launch::{agent_display_name, known_agents, new_tab_agent_ids};
@@ -36,7 +38,7 @@ use crate::icons::Icon;
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
-use crate::workspace_state::saved_workspace;
+use crate::workspace_state::{WorkspaceState, saved_workspace};
 
 const CONTROL_TEXT_SIZE: f32 = 13.0;
 const MARK_SIZE: f32 = 11.0;
@@ -48,20 +50,22 @@ pub(crate) enum NewWorktreeSheetEvent {
 /// The pop-up whose list is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SheetMenu {
+    Project,
     BaseBranch,
     ExistingBranch,
     Agent,
 }
 
 pub(crate) struct NewWorktreeSheet {
-    project: ProjectId,
     draft: NewWorktreeDraft,
     branch_field: Entity<TextField>,
     task_field: Entity<TextField>,
     menu: Option<SheetMenu>,
     /// The folder of the create under way, which keeps the sheet up.
     creating: Option<PathBuf>,
-    _events: [Subscription; 2],
+    /// The picked project's branch read; picking another drops it.
+    loading: Option<Task<()>>,
+    _events: [Subscription; 3],
 }
 
 impl EventEmitter<NewWorktreeSheetEvent> for NewWorktreeSheet {}
@@ -73,11 +77,14 @@ struct Plan {
     folder: PathBuf,
     prefix: String,
     project_name: String,
+    /// This machine's, for a local folder; a remote one is shown whole.
+    home: Option<PathBuf>,
 }
 
 impl NewWorktreeSheet {
+    /// `None` leaves the project picker blank.
     pub(crate) fn new(
-        project: ProjectId,
+        project: Option<ProjectId>,
         window: &mut Window,
         cx: &mut Context<NewWorktreeSheet>,
     ) -> NewWorktreeSheet {
@@ -118,63 +125,86 @@ impl NewWorktreeSheet {
             }
             cx.notify();
         });
-        let draft = saved_workspace(cx)
-            .and_then(|workspace| {
-                let found = workspace.project(&project)?;
-                Some(NewWorktreeDraft::new(
-                    workspace.auto_starts_agent_on_create(found),
-                    workspace.effective_agent_id(found).map(str::to_owned),
-                    Vec::new(),
-                ))
-            })
-            .unwrap_or_else(|| NewWorktreeDraft::new(false, None, Vec::new()));
+        let project_changes = cx.observe_global::<WorkspaceState>(|sheet, cx| {
+            let Some(workspace) = saved_workspace(cx) else {
+                return;
+            };
+            let had_project = sheet.draft.project().is_some();
+            sheet
+                .draft
+                .forget_project_unless_in(workspace.projects.iter().map(|it| it.id()));
+            if had_project && sheet.draft.project().is_none() {
+                sheet.fit_to_project(cx);
+            }
+        });
         let mut sheet = NewWorktreeSheet {
-            project,
-            draft,
+            draft: NewWorktreeDraft::new(project),
             branch_field,
             task_field,
             menu: None,
             creating: None,
-            _events: [branch_events, task_events],
+            loading: None,
+            _events: [branch_events, task_events, project_changes],
         };
-        sheet.load_branches(cx);
+        sheet.fit_to_project(cx);
         sheet
     }
 
-    /// Asked once, as the sheet opens on its one project.
-    fn load_branches(&mut self, cx: &mut Context<NewWorktreeSheet>) {
-        let asked = saved_workspace(cx).and_then(|workspace| {
-            let project = workspace.project(&self.project)?;
+    fn pick_project(&mut self, project: ProjectId, cx: &mut Context<NewWorktreeSheet>) {
+        if self.draft.pick_project(project) {
+            self.fit_to_project(cx);
+        }
+    }
+
+    /// The agent rows as the picked project has them, and its branches asked
+    /// of its host; a read for a project left is dropped with its task.
+    fn fit_to_project(&mut self, cx: &mut Context<NewWorktreeSheet>) {
+        let workspace = saved_workspace(cx);
+        let project = workspace
+            .zip(self.draft.project())
+            .and_then(|(workspace, id)| {
+                let project = workspace.project(id)?;
+                Some((workspace, project))
+            });
+        self.draft.fit_agent(
+            project.is_some_and(|(workspace, it)| workspace.auto_starts_agent_on_create(it)),
+            project
+                .and_then(|(workspace, it)| workspace.effective_agent_id(it))
+                .map(str::to_owned),
+            self.offered_agents(cx),
+        );
+        let asked = project.and_then(|(_, project)| {
             let client = Hosts::client(project.host.as_deref(), cx)?;
             Some((
+                project.id().clone(),
                 client,
                 project.folder().to_path_buf(),
                 project.settings.default_branch.clone(),
             ))
         });
-        let Some((client, folder, default_branch)) = asked else {
-            return;
-        };
-        cx.spawn(async move |sheet, cx| {
-            let Ok(read) = client.new_worktree_branches(folder, default_branch).await else {
-                return;
-            };
-            let _closed = sheet.update(cx, |sheet, cx| {
-                let checked_out = sheet.checked_out(cx);
-                sheet.draft.finish_loading(read, &checked_out);
-                cx.notify();
-            });
-        })
-        .detach();
+        self.loading = asked.map(|(id, client, folder, default_branch)| {
+            cx.spawn(async move |sheet, cx| {
+                let Ok(read) = client.new_worktree_branches(folder, default_branch).await else {
+                    return;
+                };
+                let _closed = sheet.update(cx, |sheet, cx| {
+                    let checked_out = sheet.checked_out(cx);
+                    sheet.draft.finish_loading(&id, read, &checked_out);
+                    cx.notify();
+                });
+            })
+        });
+        cx.notify();
     }
 
     /// The project's branches a worktree already has, which git will not
-    /// check out twice.
+    /// check out twice; none while no project is picked.
     fn checked_out(&self, cx: &App) -> BTreeSet<String> {
         saved_workspace(cx)
-            .map(|workspace| {
+            .zip(self.draft.project())
+            .map(|(workspace, project)| {
                 workspace
-                    .worktrees_of(&self.project)
+                    .worktrees_of(project)
                     .filter_map(|it| it.branch.clone())
                     .collect()
             })
@@ -183,7 +213,7 @@ impl NewWorktreeSheet {
 
     fn plan(&self, cx: &App) -> Option<Plan> {
         let workspace = saved_workspace(cx)?;
-        let project = workspace.project(&self.project)?;
+        let project = workspace.project(self.draft.project()?)?;
         let client = Hosts::client(project.host.as_deref(), cx);
         let (qualified, folder) = planned_worktree(
             project,
@@ -201,29 +231,33 @@ impl NewWorktreeSheet {
             folder,
             prefix,
             project_name: project.name(),
+            home: project.host.is_none().then(std::env::home_dir).flatten(),
         })
     }
 
-    /// The agents a first tab could start, as the New Tab menu offers them;
-    /// the host's scan can land while the sheet is up.
-    fn offer_agents(&mut self, cx: &App) {
+    /// The agents a first tab could start, as the New Tab menu offers them.
+    fn offered_agents(&self, cx: &App) -> Vec<String> {
         let Some(workspace) = saved_workspace(cx) else {
-            return;
+            return Vec::new();
         };
-        let host = workspace
-            .project(&self.project)
-            .and_then(|it| it.host.clone());
-        let offered = new_tab_agent_ids(
-            known_agents(host.as_deref(), cx),
-            &workspace.custom_agent_command,
-        );
+        let host = self
+            .draft
+            .project()
+            .and_then(|id| workspace.project(id))
+            .and_then(|it| it.host.as_deref());
+        new_tab_agent_ids(known_agents(host, cx), &workspace.custom_agent_command)
+    }
+
+    /// The host's scan can land while the sheet is up.
+    fn offer_agents(&mut self, cx: &App) {
+        let offered = self.offered_agents(cx);
         if offered != self.draft.offered_agent_ids {
             self.draft.offer_agents(offered);
         }
     }
 
     fn create(&mut self, window: &mut Window, cx: &mut Context<NewWorktreeSheet>) {
-        let Some(plan) = self.plan(cx) else {
+        let (Some(plan), Some(project)) = (self.plan(cx), self.draft.project()) else {
             return;
         };
         let checked_out = self.checked_out(cx);
@@ -231,7 +265,7 @@ impl NewWorktreeSheet {
             return;
         }
         let order = NewWorktree {
-            project: self.project.clone(),
+            project: project.clone(),
             branch: self.draft.branch.clone(),
             creates_branch: self.draft.creates_branch,
             start_point: self.draft.start_point(),
@@ -342,19 +376,61 @@ impl NewWorktreeSheet {
             .into_any_element()
     }
 
-    fn branch_rows(&self, plan: &Plan, theme: &Theme, cx: &Context<Self>) -> Vec<AnyElement> {
+    /// Lists every project, or none picked; picking one re-reads its branches.
+    fn project_row(&self, theme: &Theme, cx: &Context<Self>) -> Option<AnyElement> {
+        let workspace = saved_workspace(cx)?;
+        let mark = theme.interface_color(InterfaceColorKey::Text, InterfaceSection::QuickSwitcher);
+        let home = std::env::home_dir();
+        let labels = project_picker_labels(&workspace.projects, home.as_deref());
+        let label_of = |id: &ProjectId| labels.get(id).cloned().unwrap_or_default();
+        let picked = self.draft.project();
+        let items = workspace
+            .projects
+            .iter()
+            .map(|project| {
+                let id = project.id().clone();
+                let is_picked = picked == Some(&id);
+                ContextMenuItem::new(
+                    label_of(&id),
+                    cx.listener(move |sheet, _, _, cx| {
+                        sheet.menu = None;
+                        sheet.pick_project(id.clone(), cx);
+                    }),
+                )
+                .with_mark(check_mark(is_picked, mark))
+            })
+            .collect();
+        let chosen = picked.map_or_else(|| t!("sheet-choose-project"), label_of);
+        let picker = self.pop_up(
+            SheetMenu::Project,
+            chosen,
+            t!("sheet-project"),
+            items,
+            theme,
+            cx,
+        );
+        Some(labelled_row(t!("sheet-project"), picker, theme).into_any_element())
+    }
+
+    fn branch_rows(
+        &self,
+        prefix: &str,
+        qualified: &str,
+        theme: &Theme,
+        cx: &Context<Self>,
+    ) -> Vec<AnyElement> {
         let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
         let warning = theme.interface_color(InterfaceColorKey::Failed, InterfaceSection::States);
         let checked_out = self.checked_out(cx);
         let draft = &self.draft;
         let mut rows = Vec::new();
         if draft.creates_branch {
-            let prefix = (!plan.prefix.is_empty()).then(|| {
+            let prefix = (!prefix.is_empty()).then(|| {
                 div()
                     .flex_none()
                     .font_family(MONOSPACED_FAMILY)
                     .text_color(color(InterfaceColorKey::TextSecondary))
-                    .child(SharedString::from(plan.prefix.clone()))
+                    .child(SharedString::from(prefix.to_owned()))
             });
             let field = div()
                 .flex_1()
@@ -366,7 +442,7 @@ impl NewWorktreeSheet {
                 .children(prefix)
                 .child(field_box(self.branch_field.clone(), theme));
             rows.push(labelled_row(t!("sheet-branch"), field, theme).into_any_element());
-            if draft.is_branch_name_refused(&plan.qualified) {
+            if draft.is_branch_name_refused(qualified) {
                 rows.push(Self::note(t!("sheet-branch-refused"), warning));
             }
             let mark = color(InterfaceColorKey::Text);
@@ -524,8 +600,10 @@ impl Render for NewWorktreeSheet {
         self.offer_agents(cx);
         let theme = cx.global::<Appearance>().theme;
         let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
-        let Some(plan) = self.plan(cx) else {
-            return div();
+        let plan = self.plan(cx);
+        let (prefix, qualified) = match &plan {
+            Some(plan) => (plan.prefix.as_str(), plan.qualified.as_str()),
+            None => ("", self.draft.trimmed_branch()),
         };
         let checked_out = self.checked_out(cx);
         let stage = self
@@ -545,8 +623,7 @@ impl Render for NewWorktreeSheet {
                 button.opacity(0.5)
             })
             .on_click(cx.listener(|sheet, _, _, cx| sheet.cancel(cx)));
-        let can_create =
-            self.draft.can_create(&checked_out, &plan.qualified) && self.creating.is_none();
+        let can_create = self.draft.can_create(&checked_out, qualified) && self.creating.is_none();
         let create = block_button("sheet-create", self.draft.create_title(), None, colors)
             .when(!can_create, |button| button.opacity(0.5))
             .on_click(cx.listener(|sheet, _, window, cx| sheet.create(window, cx)));
@@ -593,27 +670,100 @@ impl Render for NewWorktreeSheet {
                 theme.interface_color(InterfaceColorKey::Waiting, InterfaceSection::States),
             )
         });
-        sheet_frame(
-            t!("sheet-new-worktree"),
-            t!("sheet-creates-from", project = plan.project_name.clone()),
-            theme,
-        )
-        .children(no_commits)
-        .child(modes)
-        .children(self.branch_rows(&plan, theme, cx))
-        .child(labelled_row(
-            t!("sheet-location"),
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .font_family(MONOSPACED_FAMILY)
-                .text_size(px(NOTE_SIZE))
-                .text_color(color(InterfaceColorKey::TextSecondary))
-                .child(SharedString::from(plan.folder.display().to_string())),
-            theme,
-        ))
-        .children(self.agent_rows(theme, cx))
-        .child(button_row(progress).child(cancel).child(create))
+        let subtitle = match &plan {
+            Some(plan) => t!("sheet-creates-from", project = plan.project_name.clone()),
+            None => t!("sheet-creates-from-chosen"),
+        };
+        let location = planned_location(
+            &self.draft.branch,
+            plan.as_ref().map(|it| it.folder.as_path()),
+            plan.as_ref().and_then(|it| it.home.as_deref()),
+        );
+        let frame = sheet_frame(t!("sheet-new-worktree"), subtitle, theme);
+        let has_projects = saved_workspace(cx).is_some_and(|it| !it.projects.is_empty());
+        if !has_projects {
+            let note = Self::note(
+                t!("sheet-no-projects"),
+                color(InterfaceColorKey::TextSecondary),
+            );
+            return frame
+                .child(note)
+                .child(button_row(progress).child(cancel).child(create));
+        }
+        frame
+            .children(self.project_row(theme, cx))
+            .children(no_commits)
+            .child(modes)
+            .children(self.branch_rows(prefix, qualified, theme, cx))
+            .child(labelled_row(
+                t!("sheet-location"),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(MONOSPACED_FAMILY)
+                    .text_size(px(NOTE_SIZE))
+                    .text_color(color(InterfaceColorKey::TextSecondary))
+                    .child(SharedString::from(location)),
+                theme,
+            ))
+            .children(self.agent_rows(theme, cx))
+            .child(button_row(progress).child(cancel).child(create))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use gpui::TestAppContext;
+    use multishell_core::store::{StateFile, WorkspaceStore};
+
+    use super::*;
+    use crate::appearance::ui_font_family;
+    use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
+    use crate::theme::default_theme;
+    use crate::workspace_state::change;
+
+    const WIDGETS: &str = "/repos/widgets";
+    const GADGETS: &str = "/repos/gadgets";
+
+    #[test]
+    fn removing_the_picked_project_while_the_sheet_is_up_blanks_its_picker() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        store.add_project(Path::new(WIDGETS), None);
+        store.add_project(Path::new(GADGETS), None);
+        let mut cx = TestAppContext::single();
+        cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            cx.set_global(Appearance {
+                theme: default_theme(),
+                metrics: Metrics::new(DEFAULT_UI_FONT_SIZE),
+                ui_font_family: ui_font_family(cx),
+            });
+        });
+        let window = cx.add_window(|window, cx| {
+            NewWorktreeSheet::new(Some(ProjectId::from(WIDGETS)), window, cx)
+        });
+        let picked = |cx: &mut TestAppContext| {
+            window
+                .update(cx, |sheet, _, _| sheet.draft.project().cloned())
+                .unwrap()
+        };
+
+        window
+            .update(&mut cx, |sheet, _, cx| {
+                sheet.pick_project(ProjectId::from(GADGETS), cx);
+            })
+            .unwrap();
+        cx.update(|cx| change(cx, |store| store.remove_project(Path::new(WIDGETS))));
+        cx.run_until_parked();
+        assert_eq!(picked(&mut cx), Some(ProjectId::from(GADGETS)));
+
+        cx.update(|cx| change(cx, |store| store.remove_project(Path::new(GADGETS))));
+        cx.run_until_parked();
+        assert_eq!(picked(&mut cx), None);
     }
 }

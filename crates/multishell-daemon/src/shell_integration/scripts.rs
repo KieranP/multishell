@@ -1,13 +1,15 @@
 //! The integration scripts, embedded, and the startup files made from them:
 //! each `# include` joined in and each placeholder filled.
 
+use multishell_core::shared::agents::AGENTS;
+
 use super::quoting::any_shell_quoted;
 
 /// Filled with the helper's path as one quoted word, so no character in a
 /// checkout's path is read as shell.
 const HELPER_PLACEHOLDER: &str = "__MULTISHELL_HELPER__";
-/// The agents a shell may report starting; named once the helper carries
-/// reports (Docs/design/agents/board-and-pane-rows.md).
+/// The executables of the agents a shell names as it starts one; see
+/// Docs/design/agents/board-and-pane-rows.md.
 const AGENTS_PLACEHOLDER: &str = "__MULTISHELL_AGENTS__";
 const INCLUDE_DIRECTIVE: &str = "# include ";
 
@@ -144,7 +146,13 @@ fn zsh_chain(
 fn script(folder: &str, name: &str, helper: &str) -> String {
     including_files(resource(folder, name).unwrap_or_default(), folder)
         .replace(HELPER_PLACEHOLDER, &any_shell_quoted(helper))
-        .replace(AGENTS_PLACEHOLDER, "")
+        .replace(AGENTS_PLACEHOLDER, &agent_executables())
+}
+
+fn agent_executables() -> String {
+    let mut executables: Vec<&str> = AGENTS.iter().map(|agent| agent.executable).collect();
+    executables.sort_unstable();
+    executables.join(" ")
 }
 
 /// Each `# include <file>` line replaced by that file from the same folder,

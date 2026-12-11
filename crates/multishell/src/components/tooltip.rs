@@ -1,6 +1,5 @@
 //! A few words under the pointer once it rests on a control, drawn as the
-//! system's tooltip is: its size, its wait, and light or dark with the theme,
-//! as the window's appearance follows the theme.
+//! system's tooltip is, light or dark with the theme as the window follows it.
 
 use std::time::Duration;
 

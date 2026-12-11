@@ -519,3 +519,31 @@ What each commit on the rust branch added, changed and fixed, oldest first. Fixe
 - A name landing while the rename field was open replaced what was being typed
 - `ClearWorktreeState` could not carry a path that is not UTF-8
 - A listed worktree at a folder that is not UTF-8 made every state save fail
+
+## 7e3864b6 Finish the leftovers of steps 5 to 10 in sheets, the sidebar and hosts
+
+### Added
+
+- The New Worktree sheet's Based-on picker, new or existing branch choice, agent toggle and task field
+- Linked and copied files for a new worktree, from the project's settings
+- The sidebar's Hidden section, the worktree sort menu and the projects filter, which sets case and accents aside
+- Swift's project removal prompt, naming live terminals, hooks and worktrees
+- Git found on the host's login-shell `PATH`, past Apple's shim through `xcrun`, and run with its variables
+- A host removes builds no app has used for 30 days, never its own or one whose daemon answers
+- Reduce Motion from the settings portal and the taskbar badge over D-Bus on Linux
+- Bundled glyphs for 25 of Swift's project icon names
+- Segmented control and pop-up button components
+
+### Changed
+
+- zsh reports go through the helper on Linux, as bash and fish do
+- Debug builds keep their own panel widths, and tests read only scratch folders
+- `split_keys` is gone in favour of `tab_area::shortcuts`
+
+### Fixed
+
+- Clicking into the rename field of an unselected worktree committed the rename
+- The mouse's back and forward buttons were never registered
+- Rereading the settings undid the mouse reporting toggle
+- A pane hidden mid-drag never saw the button's release
+- Two keybind and text-field tests did not reach the paths their names claimed

@@ -4,13 +4,14 @@
 
 mod badge;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use gpui::{App, Global};
 use multishell_core::model::project::{HostName, ProjectId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
-use multishell_core::model::worktree::Worktree;
+use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_daemon::{
     Client, DefaultBranchName, GitStateEvent, GitWatchOrder, MergeState, StatusCounting,
     WatchedProject, WatchedWorktree, WorktreeStatus,
@@ -21,8 +22,10 @@ pub(crate) use badge::{
     removal_note, row_badge_fit, shows_merged_badge, status_summary,
 };
 
+use crate::agents::{self, BoardCover};
 use crate::hosts::Hosts;
 use crate::projects;
+use crate::sidebar::ListingState;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
 use crate::worktrees;
 
@@ -37,6 +40,8 @@ pub(crate) struct GitState {
     is_always_frontmost: bool,
     /// The last order each host's daemon was sent, `None` naming this machine.
     sent: HashMap<Option<HostName>, GitWatchOrder>,
+    /// What the sidebar lists besides the store, which decides the rows in view.
+    sidebar_listing: ListingState,
 }
 
 impl Global for GitState {}
@@ -53,7 +58,19 @@ pub(crate) fn start(is_always_frontmost: bool, cx: &mut App) {
     });
     hear(&client, cx);
     cx.observe_global::<WorkspaceState>(send_order).detach();
+    cx.observe_global::<BoardCover>(send_order).detach();
     send_order(cx);
+}
+
+/// The filter, a chevron under it or a Hidden section changed what the
+/// sidebar lists.
+pub(crate) fn set_sidebar_listing(listing: &ListingState, cx: &mut App) {
+    if let Some(state) = cx.try_global::<GitState>()
+        && state.sidebar_listing != *listing
+    {
+        cx.global_mut::<GitState>().sidebar_listing = listing.clone();
+        send_order(cx);
+    }
 }
 
 /// A fresh connection to `host` has no order yet, and its events are heard
@@ -140,7 +157,13 @@ fn send_order(cx: &mut App) {
             .into_iter()
             .filter_map(|host| {
                 let client = Hosts::client(host.as_deref(), cx)?;
-                let order = watch_order(workspace, host.as_deref(), is_frontmost);
+                let order = watch_order(
+                    workspace,
+                    host.as_deref(),
+                    is_frontmost,
+                    &state.sidebar_listing,
+                    agents::is_board_shown(cx),
+                );
                 (state.sent.get(&host) != Some(&order)).then_some((host, client, order))
             })
             .collect();
@@ -170,13 +193,18 @@ fn ordered_hosts<'a>(
 }
 
 /// Every project on `host` and its worktrees; a row is wanted where the
-/// sidebar shows it, it is selected, or a checkout there would move it.
+/// sidebar or the board shows it, it is selected, or a checkout there would move it.
 fn watch_order(
     workspace: &SavedWorkspace,
     host: Option<&str>,
     is_frontmost: bool,
+    listing: &ListingState,
+    is_board_shown: bool,
 ) -> GitWatchOrder {
     let selected = workspace.selected_worktree_id.as_ref();
+    let shown: HashSet<&WorktreeId> = listing.shown_rows(workspace).into_iter().collect();
+    let is_on_board =
+        |worktree: &WorktreeId| is_board_shown && workspace.sessions_in(worktree).next().is_some();
     let projects = workspace
         .projects
         .iter()
@@ -193,8 +221,8 @@ fn watch_order(
                     is_bare: worktree.is_bare,
                     is_wanted: worktree.is_primary
                         || selected == Some(worktree.id())
-                        || (project.is_expanded
-                            && !workspace.hidden_worktree_ids.contains(worktree.id())),
+                        || shown.contains(worktree.id())
+                        || is_on_board(worktree.id()),
                 })
                 .collect(),
         })
@@ -243,6 +271,12 @@ pub(crate) fn last_commit_of(worktree: &Worktree, cx: &App) -> Option<i64> {
     commits.get(worktree.branch.as_ref()?).copied()
 }
 
+/// When its branch was last committed to, for the last-commit sort orders.
+pub(crate) fn last_commit_time_of(worktree: &Worktree, cx: &App) -> Option<SystemTime> {
+    let seconds = u64::try_from(last_commit_of(worktree, cx)?).ok()?;
+    Some(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds))
+}
+
 /// Reads its status now, past the pace, as `worktrees show` does; `false`
 /// where git did not answer.
 pub(crate) async fn read_status_now(
@@ -271,10 +305,26 @@ pub(crate) fn hear_status_for_test(worktree: PathBuf, status: WorktreeStatus, cx
 }
 
 #[cfg(test)]
+pub(crate) fn hear_default_branch_for_test(
+    project: PathBuf,
+    default_branch: DefaultBranchName,
+    cx: &mut App,
+) {
+    cx.default_global::<GitState>();
+    let event = GitStateEvent::Branches {
+        project,
+        default_branch: Some(default_branch),
+        last_commits: HashMap::new(),
+    };
+    take_event(event, cx);
+}
+
+#[cfg(test)]
 mod tests {
     use std::path::Path;
 
     use multishell_core::model::project::Project;
+    use multishell_core::model::session::TerminalSession;
 
     use super::*;
 
@@ -302,7 +352,7 @@ mod tests {
             ..SavedWorkspace::default()
         };
 
-        let order = watch_order(&workspace, None, true);
+        let order = watch_order(&workspace, None, true, &ListingState::default(), false);
 
         let wanted: Vec<(&Path, bool)> = order
             .projects
@@ -323,6 +373,48 @@ mod tests {
     }
 
     #[test]
+    fn rows_the_filter_the_hidden_section_or_the_board_shows_are_wanted_in_a_collapsed_project() {
+        let mut collapsed = Project::new(Path::new("/code/widgets"));
+        collapsed.is_expanded = false;
+        let mut workspace = SavedWorkspace {
+            worktrees: vec![
+                worktree("/code/widgets", &collapsed, true),
+                worktree("/code/widgets-feat", &collapsed, false),
+                worktree("/code/widgets-old", &collapsed, false),
+                worktree("/code/widgets-live", &collapsed, false),
+            ],
+            hidden_worktree_ids: [PathBuf::from("/code/widgets-old")].into(),
+            projects: vec![collapsed],
+            ..SavedWorkspace::default()
+        };
+        let live = PathBuf::from("/code/widgets-live");
+        workspace.sessions.push(TerminalSession::new(
+            live.clone(),
+            live.clone(),
+            String::new(),
+        ));
+        let wanted = |listing: &ListingState, is_board_shown| -> Vec<bool> {
+            watch_order(&workspace, None, true, listing, is_board_shown).projects[0]
+                .worktrees
+                .iter()
+                .map(|it| it.is_wanted)
+                .collect()
+        };
+        let mut filtered = ListingState::default();
+        filtered.set_filter_text("feat".to_owned());
+        let mut showing_hidden = ListingState::default();
+        showing_hidden.set_filter_text("widgets".to_owned());
+        showing_hidden.toggle_hidden_section(&PathBuf::from("/code/widgets"));
+
+        assert_eq!(wanted(&filtered, false), [true, true, false, false]);
+        assert_eq!(wanted(&showing_hidden, false), [true, true, true, true]);
+        assert_eq!(
+            wanted(&ListingState::default(), true),
+            [true, false, false, true]
+        );
+    }
+
+    #[test]
     fn a_hidden_row_is_not_wanted_though_its_project_is_open() {
         let open = Project::new(Path::new("/code/site"));
         let workspace = SavedWorkspace {
@@ -332,7 +424,7 @@ mod tests {
             ..SavedWorkspace::default()
         };
 
-        let order = watch_order(&workspace, None, true);
+        let order = watch_order(&workspace, None, true, &ListingState::default(), false);
 
         assert!(!order.projects[0].worktrees[0].is_wanted);
     }
@@ -347,7 +439,7 @@ mod tests {
         };
 
         let folders = |host| -> Vec<PathBuf> {
-            watch_order(&workspace, host, false)
+            watch_order(&workspace, host, false, &ListingState::default(), false)
                 .projects
                 .into_iter()
                 .map(|it| it.folder)

@@ -73,6 +73,37 @@ usage: multishell tabs open WORKTREE_ID [--agent ID] [--prompt TEXT]
     pane's ids as JSON.
 usage: multishell tabs select TAB_ID
     Show it, selecting its worktree first where that is out of view.
+usage: multishell tabs close TAB_ID [--force]
+    Refused while an agent in it is working, unless --force.
+usage: multishell tabs move TAB_ID --before TAB_ID | --after TAB_ID
+    Move it beside another tab of its worktree, as a drag does.
+usage: multishell tabs move TAB_ID --worktree WORKTREE_ID
+    Move a terminal tab to another worktree, its shells still running, as
+    a drop on that worktree's row does, and show that worktree.
+usage: multishell tabs move TAB_ID --new-group
+    Give it a group of its own, right of the one it was in, as Move to
+    New Group does. Refused for a group's only tab.
+usage: multishell tabs resize TAB_ID SHARE... [--at INDEX,INDEX...]
+    Set the shares of a terminal tab's split, as dragging its dividers
+    does: one SHARE a side, relative, so 1 2 gives the second side two
+    thirds. --at names a split inside another by each child's index from
+    the root; without it, the outermost.
+";
+
+pub(crate) const PANES: &str = "\
+usage: multishell panes split [--down] [--tab TAB_ID] [--agent ID] [--prompt TEXT]
+                              [-- COMMAND [ARGUMENT...]]
+    Split the focused pane of TAB_ID, else the pane this runs in, else
+    the focused pane of the tab in view, to the right or with --down
+    below, and print the new pane's id as JSON. The new pane runs a
+    shell, an agent, or COMMAND through the login shell, as `tabs open`
+    does. A tab out of view is split where it is; the keyboard moves to
+    the new pane only in the tab in view.
+usage: multishell panes select PANE_ID
+    Show its tab and give it the keyboard.
+usage: multishell panes close PANE_ID [--force]
+    The tab goes with its last pane. Refused while its agent is working,
+    unless --force.
 ";
 
 pub(crate) const WORKTREES: &str = "\
@@ -80,13 +111,17 @@ usage: multishell worktrees list [PROJECT_ID]
     Print every worktree, or one project's, as JSON: its id, its
     project's, its name and path.
 usage: multishell worktrees add [PROJECT_ID] BRANCH [--from REF] [--existing]
-                                [--background]
+                                [--agent ID] [--prompt TEXT] [--background]
     Create a worktree on a new branch, as the New Worktree sheet does,
     and print its id once it exists, however long the pre-create hook
     takes; the post-create hook runs on in its pane. With no PROJECT_ID,
     in the project holding the folder this runs in.
     --from REF   start the branch at REF rather than the default branch
     --existing   check out BRANCH, which already exists, instead
+    --agent ID   start that agent in the first tab, by catalogue id
+    --prompt     give the agent TEXT as its task; without --agent, the
+                 project's own agent
+    With neither, the first tab follows the project's create settings.
     --background leaves the view where it is: the worktree is not
                  selected, so several adds can run at once.
 usage: multishell worktrees remove WORKTREE_ID [--delete-branch]
@@ -112,6 +147,9 @@ usage: multishell worktrees auto-rename WORKTREE_ID
 usage: multishell worktrees hide|unhide WORKTREE_ID
     Move its row out of its project's list or back. Refused for the
     project's own checkout.
+usage: multishell worktrees resize-groups WORKTREE_ID SHARE...
+    Set its tab groups' shares of the width, left to right, as dragging
+    the dividers between them does: one SHARE a group, relative.
 ";
 
 pub(crate) const WINDOW: &str = "\

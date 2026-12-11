@@ -1,6 +1,5 @@
-//! `debug screenshot`, where the app draws and the helper writes the file, so
-//! the app never writes to a path a request names; `debug notifications`; and
-//! `debug report`, a state as a hook would send it.
+//! `debug screenshot`, drawn by the app and written here, so the app never writes a path a
+//! request names; `debug notifications`; and `debug report`, a state as a hook sends it.
 
 use std::fs::OpenOptions;
 use std::io::{self, Write};

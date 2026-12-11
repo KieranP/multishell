@@ -58,9 +58,8 @@ pub(crate) enum ProjectNotAdded {
     OnAnotherHost(Option<HostName>),
 }
 
-/// Adds the repository holding `folder` on `host`, `None` for this machine,
-/// under its main worktree, so a subfolder or linked worktree names the same
-/// project, then lists its worktrees and selects its own checkout.
+/// Adds the repository holding `folder` on `host` under its main worktree, so
+/// a subfolder or linked worktree names one project, and selects its checkout.
 pub(crate) fn add_project(
     folder: PathBuf,
     host: Option<HostName>,

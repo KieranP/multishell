@@ -1,6 +1,5 @@
-//! The workspace loaded from the state file and saved back to it, in order
-//! and never over state that could not be read. The caller owns the store;
-//! every change goes through a method here, which says whether a save is due.
+//! The workspace loaded from the state file and saved back in order, never over state that
+//! could not be read. Every change goes through a method here, which says if a save is due.
 
 mod agent_sessions;
 mod broken_file_backup;
@@ -80,9 +79,8 @@ impl WorkspaceStore {
         self.refuses_to_save
     }
 
-    /// A save to run off the UI thread, `None` where saving is refused,
-    /// silently: the failed load already told the user their state could not
-    /// be read, and every change would otherwise say so again.
+    /// A save to run off the UI thread; `None`, silently, where saving is refused: the failed
+    /// load already said the state could not be read, and each change would say it again.
     pub fn prepare_save(&mut self) -> Option<WorkspaceSave> {
         if self.refuses_to_save() {
             return None;

@@ -9,9 +9,8 @@ use uuid::Uuid;
 use super::super::shortcuts::KeyCombination;
 use crate::trimming::trimmed_of_all_whitespace_or_none;
 
-/// A command a project's worktrees keep needing, such as Start Server, run on
-/// request in a tab of its own; see Docs/design/actions.md. Saved as its
-/// name and command only.
+/// A command a project's worktrees keep needing, such as Start Server, run on request in a
+/// tab of its own; see Docs/design/actions.md. Saved as its name and command only.
 #[derive(Clone, Debug, Serialize)]
 pub struct ProjectAction {
     /// The Actions page's row, kept through an edit so its fields keep
@@ -79,9 +78,8 @@ impl<'de> Deserialize<'de> for ProjectAction {
     }
 }
 
-/// The keys the user gave a project's actions, by action name. The user's
-/// alone: the repository's file carries none, as keys are the app's. Saved
-/// as an object of name to keys, `"Start Server": "ctrl+alt+s"`.
+/// The keys the user gave a project's actions, by name; the repository's file carries none.
+/// Saved as an object of name to keys, `"Start Server": "ctrl+alt+s"`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ActionShortcuts {
     entries: BTreeMap<String, KeyCombination>,
@@ -117,9 +115,8 @@ impl ActionShortcuts {
         }
     }
 
-    /// A renamed action keeps its keys, unless the new name holds keys
-    /// already: those are a `.multishell.json` action's, which the renamed
-    /// one now stands in for.
+    /// A renamed action keeps its keys, unless the new name holds keys already: those are a
+    /// `.multishell.json` action's, which the renamed one now stands in for.
     pub fn rename(&mut self, old: &str, new: &str) {
         if old == new || self.entries.contains_key(new) {
             return;

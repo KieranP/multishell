@@ -24,7 +24,12 @@ pub(super) fn run_window(arguments: &[String], environment: &Environment) -> Out
     {
         return Err(not_in_this_build(&format!("{WINDOW} {later}")).into());
     }
-    Err(UsageError::new("window needs: size WIDTH HEIGHT, in points", WINDOW).into())
+    Err(UsageError::new(
+        "window needs: size WIDTH HEIGHT, sidebar-width WIDTH or panel-width WIDTH, in points, \
+         or full-screen on|off",
+        WINDOW,
+    )
+    .into())
 }
 
 fn points(text: &str) -> Option<f64> {
@@ -36,6 +41,20 @@ fn points(text: &str) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::usage_error::Failure;
+
+    #[test]
+    fn a_misread_window_line_lists_every_form_the_swift_helper_did() {
+        let arguments = ["size", "0", "800"].map(str::to_owned);
+        let Err(Failure::Usage(error)) = run_window(&arguments, &Environment::new()) else {
+            panic!("no usage error");
+        };
+        assert_eq!(
+            error.message,
+            "window needs: size WIDTH HEIGHT, sidebar-width WIDTH or panel-width WIDTH, \
+             in points, or full-screen on|off"
+        );
+    }
 
     #[test]
     fn a_side_is_a_number_of_points_from_one_to_a_hundred_thousand() {

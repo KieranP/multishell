@@ -46,7 +46,9 @@ fn take_utf8_input(replica: BorrowedFd<'_>) -> io::Result<()> {
 
 /// The kernel tells the program's foreground process group with SIGWINCH.
 pub(crate) fn resize(controller: BorrowedFd<'_>, size: TerminalSize) -> io::Result<()> {
-    let pixels = |cells: u16, cell: u32| u16::try_from(u32::from(cells) * cell).unwrap_or(u16::MAX);
+    let pixels = |cells: u16, cell: u32| {
+        u16::try_from(u32::from(cells).saturating_mul(cell)).unwrap_or(u16::MAX)
+    };
     rustix::termios::tcsetwinsize(
         controller,
         Winsize {
@@ -75,5 +77,18 @@ mod tests {
         let read = rustix::termios::tcgetwinsize(&controller).unwrap();
         assert_eq!((read.ws_col, read.ws_row), (100, 30));
         assert_eq!((read.ws_xpixel, read.ws_ypixel), (800, 480));
+    }
+
+    #[tokio::test]
+    async fn a_cell_too_wide_to_count_in_pixels_tells_the_widest_window_rather_than_failing() {
+        let size = TerminalSize {
+            columns: 100,
+            rows: 30,
+            cell_width: u32::MAX,
+            cell_height: 16,
+        };
+        let (controller, _replica) = open(size).unwrap();
+        let read = rustix::termios::tcgetwinsize(&controller).unwrap();
+        assert_eq!((read.ws_xpixel, read.ws_ypixel), (u16::MAX, 480));
     }
 }

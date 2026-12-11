@@ -16,10 +16,8 @@ pub enum ShortcutOverride {
     NoKeys,
 }
 
-/// The commands whose keys the user changed, and what to. Only changes are
-/// kept, so a default a later build changes reaches every command left alone.
-/// Saved as an object of command to keys, `"split-right": "cmd+backslash"`,
-/// blank for none.
+/// Only the commands whose keys the user changed, so a later build's new default reaches
+/// the rest. Saved as command to keys, `"split-right": "cmd+backslash"`, blank for none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ShortcutOverrides {
     entries: BTreeMap<ShortcutCommand, ShortcutOverride>,
@@ -90,10 +88,8 @@ impl Serialize for ShortcutOverrides {
     }
 }
 
-/// Read entry by entry in command order: an unknown command, unreadable or
-/// refused keys, or a claim on keys an earlier entry or a fixed command
-/// holds costs that entry alone. Not an object at all fails, for the
-/// workspace's tolerant read to take as none.
+/// Read in command order: an unknown command, bad or refused keys, or keys an earlier entry
+/// or a fixed command holds cost that entry alone. A non-object fails, for a tolerant read.
 impl<'de> Deserialize<'de> for ShortcutOverrides {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let object = Map::<String, Value>::deserialize(deserializer)?;

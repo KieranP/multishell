@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
-use multishell_core::model::worktree::Worktree;
+use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_core::shared::text::folded_contains;
 
 use crate::words::t;
@@ -36,7 +36,7 @@ impl ListingEntry<'_> {
 }
 
 /// What the sidebar keeps for the listing besides the saved workspace.
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ListingState {
     pub(crate) filter_text: String,
     /// Projects whose chevron was clicked while the filter had text.
@@ -75,6 +75,20 @@ impl ListingState {
             self.collapsed_while_filtering.clear();
         }
         self.filter_text = text;
+    }
+
+    /// The worktree rows drawn under open projects, the Hidden section's
+    /// where it is open, in listing order.
+    pub(crate) fn shown_rows<'a>(&self, workspace: &'a SavedWorkspace) -> Vec<&'a WorktreeId> {
+        self.entries(workspace)
+            .iter()
+            .filter(|entry| entry.is_expanded)
+            .flat_map(|entry| {
+                let hidden = entry.shows_hidden_worktrees().then_some(&entry.hidden);
+                entry.worktrees.iter().chain(hidden.into_iter().flatten())
+            })
+            .map(|worktree| worktree.id())
+            .collect()
     }
 
     pub(crate) fn entries<'a>(&self, workspace: &'a SavedWorkspace) -> Vec<ListingEntry<'a>> {

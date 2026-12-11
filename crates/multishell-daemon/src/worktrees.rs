@@ -37,7 +37,15 @@ pub struct RemovalFacts {
 }
 
 pub(crate) async fn removal_facts(git: &Path, folder: &Path, is_detached: bool) -> RemovalFacts {
-    let status = run(git, folder, &["status", "--porcelain", "-z"]).await;
+    // Renames off, or `-z` gives a rename's old path a record of its own.
+    let arguments = [
+        "--no-optional-locks",
+        "status",
+        "--porcelain",
+        "-z",
+        "--no-renames",
+    ];
+    let status = run(git, folder, &arguments).await;
     let changed_files = status.ok().filter(|it| it.succeeded()).map(|output| {
         output
             .standard_output
@@ -94,5 +102,20 @@ mod tests {
                 default_branch: Some("main".to_owned()),
             }
         );
+    }
+
+    #[tokio::test]
+    async fn a_staged_rename_counts_both_its_paths_whatever_its_old_name_spells() {
+        let (_scratch, top) = repository();
+        std::fs::write(top.join("abc.txt"), "a\n").unwrap();
+        std::fs::write(top.join("ab c.txt"), "b\n").unwrap();
+        git_in(&top, &["add", "."]);
+        git_in(&top, &["commit", "-q", "-m", "two files"]);
+        git_in(&top, &["mv", "abc.txt", "one.txt"]);
+        git_in(&top, &["mv", "ab c.txt", "two.txt"]);
+
+        let facts = removal_facts(&git_for_tests(), &top, false).await;
+
+        assert_eq!(facts.changed_files, Some(4));
     }
 }

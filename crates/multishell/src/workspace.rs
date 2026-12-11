@@ -40,7 +40,8 @@ use crate::worktrees::{
     display_name, forget_auto_renames_but, show_creation, shown_creation, stage_of, stage_view,
     tabs_of,
 };
-use worktree_header::{HeaderText, abbreviated_path, worktree_header};
+pub(crate) use worktree_header::abbreviated_path;
+use worktree_header::{HeaderText, worktree_header};
 
 /// How wide the sidebar's edge answers the pointer, wider than its hairline.
 const RESIZE_GRAB_WIDTH: f32 = 8.0;
@@ -296,7 +297,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let sheet = cx.new(|cx| NewWorktreeSheet::new(project, window, cx));
+        let sheet = cx.new(|cx| NewWorktreeSheet::new(Some(project), window, cx));
         let events = cx.subscribe_in(&sheet, window, |workspace, _, event, window, cx| {
             let NewWorktreeSheetEvent::Closed = event;
             workspace.close_sheet(window, cx);
@@ -404,9 +405,8 @@ impl Workspace {
         AgentBoard::new(board_cards(self.panes.read(cx), cx), shows_all_terminals)
     }
 
-    /// Makes the selected worktree's area, opening a first tab where the
-    /// selection moved to a worktree with none and the settings say so, and
-    /// drops the areas of worktrees gone.
+    /// Makes the selected worktree's area, with a first tab where the settings
+    /// say so and it has none, and drops the areas of worktrees gone.
     fn settle_tab_areas(&mut self, cx: &mut Context<Workspace>) {
         let Some(workspace) = saved_workspace(cx) else {
             return;

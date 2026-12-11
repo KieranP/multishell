@@ -796,9 +796,8 @@ struct GlyphGround {
     wash: Option<Hsla>,
 }
 
-/// The mark of the agent at the focused pane's prompt, else the terminal
-/// glyph, its state badged on the corner. While there is a state the glyph is
-/// a button that clears it.
+/// The focused pane's agent mark, else the terminal glyph, its state badged on
+/// the corner; while there is a state it is a button that clears it.
 #[allow(clippy::too_many_arguments)]
 fn state_glyph(
     tab: TerminalTab,

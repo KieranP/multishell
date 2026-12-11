@@ -224,10 +224,8 @@ impl Workspace {
         }
     }
 
-    /// Gives every tab that names no group of its worktree one to sit in: a
-    /// file from before tab groups, or one whose group was dropped. The
-    /// worktree's first group takes them, `shown_by_worktree` saying which
-    /// tab a group made here shows.
+    /// Puts every tab naming no group of its worktree, from before groups or whose group
+    /// went, in the worktree's first group; `shown_by_worktree` says what a new group shows.
     pub(crate) fn adopt_ungrouped_tabs(&mut self, shown_by_worktree: &BTreeMap<WorktreeId, TabId>) {
         let known: HashMap<GroupId, WorktreeId> = self
             .tab_groups
@@ -287,9 +285,8 @@ impl Workspace {
         }
     }
 
-    /// Orders each group's terminal tabs in `tabs` as the group does, keeping
-    /// their places, for an older build reading strip order there; a group
-    /// whose order misses one of its tabs is left alone.
+    /// Orders each group's terminal tabs in their places in `tabs` as the group does, for an
+    /// older build reading strip order there; a group whose order misses a tab is left alone.
     pub(crate) fn align_tabs_to_group_order(&mut self) {
         let by_id: HashMap<TabId, &TerminalTab> = self.tabs.iter().map(|it| (it.id, it)).collect();
         let mut counts: HashMap<GroupId, usize> = HashMap::new();

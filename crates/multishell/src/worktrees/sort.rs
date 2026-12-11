@@ -31,6 +31,8 @@ pub(crate) struct SortKey<'a> {
     pub(crate) worktree: &'a Worktree,
     pub(crate) name: String,
     pub(crate) is_active: bool,
+    /// Its branch's last commit, `None` until the branch scan reads it.
+    pub(crate) last_commit: Option<SystemTime>,
 }
 
 impl SortRule<'_> {
@@ -56,14 +58,17 @@ impl SortRule<'_> {
     }
 
     fn ordering(&self, a: &SortKey<'_>, b: &SortKey<'_>) -> Ordering {
-        let by_date =
+        let by_creation =
             |newest_first| date_order(a.worktree.created_at, b.worktree.created_at, newest_first);
+        let by_commit = |newest_first| date_order(a.last_commit, b.last_commit, newest_first);
         self.tier(a)
             .cmp(&self.tier(b))
             .then_with(|| match self.order {
-                WorktreeSortOrder::CreatedNewestFirst => by_date(true),
-                WorktreeSortOrder::CreatedOldestFirst => by_date(false),
-                _ => Ordering::Equal,
+                WorktreeSortOrder::Alphabetical => Ordering::Equal,
+                WorktreeSortOrder::CreatedNewestFirst => by_creation(true),
+                WorktreeSortOrder::CreatedOldestFirst => by_creation(false),
+                WorktreeSortOrder::CommittedNewestFirst => by_commit(true),
+                WorktreeSortOrder::CommittedOldestFirst => by_commit(false),
             })
             .then_with(|| finder_order(&a.name, &b.name))
             .then_with(|| a.worktree.id().cmp(b.worktree.id()))
@@ -115,6 +120,7 @@ mod tests {
                 worktree,
                 name: worktree.name(),
                 is_active: active.contains(&worktree.name().as_str()),
+                last_commit: worktree.created_at,
             })
             .collect();
         rule.sorted(keys).into_iter().map(Worktree::name).collect()
@@ -154,6 +160,37 @@ mod tests {
             trunk: None,
         };
         assert_eq!(names(&rule, &worktrees, &[]), ["new", "old", "undated"]);
+    }
+
+    #[test]
+    fn the_last_commit_orders_go_by_the_branch_date_and_put_undated_worktrees_last() {
+        let mut worktrees = [
+            worktree("alpha", Some(20)),
+            worktree("beta", Some(10)),
+            worktree("undated", None),
+        ];
+        let rule = |order| SortRule {
+            order,
+            shows_active_first: false,
+            trunk: None,
+        };
+        assert_eq!(
+            names(
+                &rule(WorktreeSortOrder::CommittedOldestFirst),
+                &worktrees,
+                &[]
+            ),
+            ["beta", "alpha", "undated"]
+        );
+        worktrees[1].created_at = Some(SystemTime::UNIX_EPOCH + Duration::from_secs(30));
+        assert_eq!(
+            names(
+                &rule(WorktreeSortOrder::CommittedNewestFirst),
+                &worktrees,
+                &[]
+            ),
+            ["beta", "alpha", "undated"]
+        );
     }
 
     #[test]

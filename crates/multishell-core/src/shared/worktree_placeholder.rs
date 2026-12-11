@@ -1,6 +1,5 @@
-//! What an agent's flags or custom command may stand in for, written
-//! `{{branch}}`; see Docs/design/agents/launch-arguments.md. An editor line
-//! has only `{path}`.
+//! What an agent's flags or custom command may stand in for, written `{{branch}}`; see
+//! Docs/design/agents/launch-arguments.md. An editor line has only `{path}`.
 
 use crate::model::project::Project;
 use crate::model::worktree::Worktree;

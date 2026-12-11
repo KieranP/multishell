@@ -1,6 +1,5 @@
-//! What is at a path on disk, asked without trusting a single answer: a link
-//! may dangle, a folder may hide what is in it, and a write may need to land
-//! where a link points rather than over it.
+//! What is at a path, asked without trusting one answer: a link may dangle, a folder may
+//! hide what is in it, and a write may need to land where a link points, not over it.
 
 use std::ffi::OsString;
 use std::fs;

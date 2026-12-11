@@ -9,7 +9,6 @@ mod input;
 mod pointer_routing;
 mod row_layout;
 mod screen;
-mod selection_clipboard;
 mod terminal_colors;
 mod terminal_font;
 mod terminal_pane;

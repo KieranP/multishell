@@ -190,7 +190,7 @@ fn pane_description(pane: SessionId, cx: &App) -> ControlReply {
     json_reply(&description)
 }
 
-/// Oldest first, as the chip lists them; a worker's start is its age back from `now`.
+/// In the order the summary holds them; a worker's start is its age back from `now`.
 fn worker_records(workers: &[WorkerSummary], now: SystemTime) -> Vec<Value> {
     workers
         .iter()

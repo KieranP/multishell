@@ -78,7 +78,7 @@ pub fn run() {
         worktrees::refresh_every_project(cx);
         bind_keys(cx);
         cx.set_menus([
-            Menu::new(APP_NAME).items([MenuItem::action("Quit Multishell", Quit)]),
+            Menu::new(APP_NAME).items([MenuItem::action(t!("menu-quit"), Quit)]),
             Menu::new(t!("menu-view")).items([
                 MenuItem::action(t!("label-agents-dashboard"), ToggleAgentBoard),
                 MenuItem::action(t!("menu-filter-projects"), FilterProjects),

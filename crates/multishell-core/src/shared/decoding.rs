@@ -1,14 +1,5 @@
-//! The decode verbs of Docs/design/state-and-store.md, as serde attributes.
-//! A field's verb says what a wrong type costs:
-//!
-//! - strict, `#[serde(default)]`: absent reads as the default, a wrong type
-//!   fails the file, which is what moves it aside rather than saving an
-//!   empty workspace over it;
-//! - tolerant, `#[serde(default, deserialize_with = "tolerant")]`: absent or
-//!   unreadable reads as the default, for what this build may not understand;
-//! - lossy, `#[serde(default, deserialize_with = "lossy")]`: a collection whose
-//!   bad elements are dropped one by one, and which is empty where it is not
-//!   an array at all.
+//! The decode verbs of Docs/design/state-and-store.md: strict `#[serde(default)]` fails the
+//! file on a wrong type; `tolerant` defaults that value; `lossy` drops bad elements alone.
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};

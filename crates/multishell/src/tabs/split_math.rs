@@ -32,9 +32,8 @@ pub(crate) fn sizes(weights: &[f64], available: f64) -> Vec<f64> {
         .collect()
 }
 
-/// The weights after the divider after `index` moves `translation` points,
-/// both its panes kept at `minimum` where there is room; unchanged where any
-/// input cannot be laid out.
+/// The weights once the divider after `index` moves `translation` points, its
+/// panes kept at `minimum` where there is room; unchanged for unusable input.
 pub(crate) fn transferring(
     translation: f64,
     index: usize,

@@ -1,10 +1,10 @@
 //! A worktree row's context menu, and the name field its Rename opens in
 //! place of the row's names. See Docs/design/worktrees/sidebar.md.
 
-use gpui::{ClipboardItem, Context, Entity, Focusable, Subscription, Window, prelude::*};
+use gpui::{App, ClipboardItem, Context, Entity, Focusable, Subscription, Window, prelude::*};
 use multishell_core::model::worktree::WorktreeId;
 
-use super::{Sidebar, SidebarEvent};
+use super::{Sidebar, SidebarEvent, show_worktree};
 use crate::agent_launch::{open_agent_tab, preferred_agent};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{ContextMenuItem, ViewAction};
@@ -193,12 +193,7 @@ impl Sidebar {
             }
             WorktreeMenuEntry::NewShellTab { is_enabled } => item(
                 t!("menu-new-shell-tab"),
-                Box::new(move |_, _, cx| {
-                    change(cx, |store| {
-                        store.select_worktree(Some(&id));
-                        store.open_tab(&id, None, None);
-                    });
-                }),
+                Box::new(move |_, _, cx| open_shell_tab(&id, cx)),
             )
             .disabled(!is_enabled),
             WorktreeMenuEntry::NewAgentTab { is_enabled } => item(
@@ -207,7 +202,7 @@ impl Sidebar {
                     let Some(agent) = preferred_agent(&id, cx) else {
                         return;
                     };
-                    change(cx, |store| store.select_worktree(Some(&id)));
+                    show_worktree(&id, cx);
                     open_agent_tab(&id, None, &agent, None, cx);
                 }),
             )
@@ -279,10 +274,47 @@ impl Sidebar {
     }
 }
 
+/// Brings the worktree into view, past the board or a creation, with a new shell there.
+fn open_shell_tab(worktree: &WorktreeId, cx: &mut App) {
+    show_worktree(worktree, cx);
+    change(cx, |store| store.open_tab(worktree, None, None));
+}
+
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
+    use gpui::TestAppContext;
+    use multishell_core::model::worktree::Worktree;
+    use multishell_core::store::{StateFile, WorkspaceStore};
+
     use super::*;
+    use crate::agents;
     use WorktreeMenuEntry::*;
+
+    #[test]
+    fn the_menus_new_shell_tab_takes_the_board_down_to_show_its_tab() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let repository = Path::new("/repos/demo");
+        store.add_project(repository, None);
+        let worktree = Worktree::new(repository, repository.to_path_buf(), "main".to_owned());
+        store.replace_worktrees(vec![worktree], repository, &BTreeSet::new());
+        let cx = TestAppContext::single();
+        cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            agents::set_board_shown(true, cx);
+            open_shell_tab(&repository.to_path_buf(), cx);
+        });
+
+        cx.update(|cx| {
+            assert!(!agents::is_board_shown(cx));
+            let workspace = saved_workspace(cx).unwrap();
+            assert_eq!(workspace.tabs_in(repository).count(), 1);
+        });
+    }
 
     #[test]
     fn a_plain_local_worktree_offers_rename_copying_tabs_and_removal() {

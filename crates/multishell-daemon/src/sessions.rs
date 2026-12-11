@@ -69,7 +69,7 @@ struct OpenRequest {
     launch: SessionLaunch,
     /// The helper's socket the session's hooks report to, where one is served.
     socket: Option<PathBuf>,
-    reply: oneshot::Sender<Result<(), RequestFailure>>,
+    reply: oneshot::Sender<Result<SessionId, RequestFailure>>,
 }
 
 /// What the sessions' thread is asked.
@@ -131,14 +131,14 @@ impl Sessions {
         })
     }
 
+    /// The pane's session where its program still runs, as after the app
+    /// relaunched; one that has ended is closed, so the pane starts afresh
+    /// and its reports reach the new one.
     pub(crate) async fn open(
         &self,
         launch: SessionLaunch,
         socket: Option<PathBuf>,
     ) -> Result<SessionId, RequestFailure> {
-        if let Some(running) = self.reopened(launch.pane) {
-            return Ok(running);
-        }
         let session = SessionId(self.next_session.fetch_add(1, Ordering::Relaxed));
         let (reply, opened) = oneshot::channel();
         self.messages
@@ -149,16 +149,7 @@ impl Sessions {
                 reply,
             })))
             .map_err(|_| RequestFailure::ShuttingDown)?;
-        opened.await.map_err(|_| RequestFailure::ShuttingDown)??;
-        Ok(session)
-    }
-
-    /// The pane's session where its program still runs, as after the app
-    /// relaunched; one that has ended is closed, so the pane starts afresh
-    /// and its reports reach the new one.
-    fn reopened(&self, pane: Uuid) -> Option<SessionId> {
-        let registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
-        reopened_in(&registry, pane)
+        opened.await.map_err(|_| RequestFailure::ShuttingDown)?
     }
 
     pub(crate) fn send(
@@ -317,6 +308,15 @@ async fn run_sessions(
             let _asker_gone = request.reply.send(Err(RequestFailure::ShuttingDown));
             continue;
         }
+        // Checked here, where opens take turns, so two connections opening one pane share it.
+        let running = reopened_in(
+            &registry.lock().unwrap_or_else(PoisonError::into_inner),
+            request.launch.pane,
+        );
+        if let Some(running) = running {
+            let _asker_gone = request.reply.send(Ok(running));
+            continue;
+        }
         let started = Session::start(
             request.session,
             &request.launch,
@@ -338,7 +338,7 @@ async fn run_sessions(
                         },
                     );
                 tokio::task::spawn_local(session.run(received, registry.clone()));
-                Ok(())
+                Ok(request.session)
             }
             Err(error) => Err(RequestFailure::LaunchFailed(error.to_string())),
         };
@@ -370,6 +370,38 @@ mod tests {
             ]);
             assert_eq!(reopened_in(&registry, pane), Some(SessionId(2)));
         }
+    }
+
+    #[tokio::test]
+    async fn a_pane_opened_from_two_connections_at_once_gets_one_session() {
+        let home = tempfile::tempdir().unwrap();
+        let sessions = Sessions::start(None, Some(&home.path().join("integration"))).unwrap();
+        let launch = SessionLaunch {
+            pane: Uuid::new_v4(),
+            command: Some(crate::protocol::LaunchCommand {
+                program: "/bin/sh".into(),
+                arguments: vec!["-c".to_owned(), "read line".to_owned()],
+            }),
+            tab_command: None,
+            shell: None,
+            directory: home.path().to_owned(),
+            size: TerminalSize {
+                columns: 80,
+                rows: 24,
+                cell_width: 8,
+                cell_height: 16,
+            },
+            environment: vec![("HISTFILE".to_owned(), String::new())],
+            agent: None,
+        };
+
+        let (first, second) = tokio::join!(
+            sessions.open(launch.clone(), None),
+            sessions.open(launch, None)
+        );
+
+        sessions.shut_down().await;
+        assert_eq!(first.unwrap(), second.unwrap());
     }
 
     #[test]

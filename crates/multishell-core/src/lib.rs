@@ -1,6 +1,5 @@
-//! The workspace as the state file holds it, the store that loads and saves
-//! it, and the Swift-exact JSON both it and the helper's socket are written in.
-//! No GPUI and no runtime, so the app and the daemon both link it.
+//! The state file's model, the store that loads and saves it, and the Swift-exact JSON it
+//! and the helper's socket use. No GPUI and no runtime, so the app and the daemon link it.
 
 mod file_write;
 pub mod integrations;

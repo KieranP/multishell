@@ -71,9 +71,8 @@ pub(crate) fn planned_worktree(
     (branch, folder)
 }
 
-/// Its id once git has made it and the list has it. The post-create hook
-/// runs on after, in the pane, so a slow one holds no sheet or helper.
-/// `stopped_by` ending stops it as the sheet's Cancel does.
+/// Its id once git has made it and the list has it; the post-create hook runs
+/// on in the pane. `stopped_by` ending stops it as the sheet's Cancel does.
 pub(crate) fn create_worktree(
     order: NewWorktree,
     stopped_by: impl Future<Output = ()> + 'static,
@@ -291,9 +290,8 @@ pub(crate) fn file_lists(project: &Project) -> Vec<(FilePlacement, &str)> {
     .collect()
 }
 
-/// Places each list in its own stage; `false` where one failed or the user
-/// stopped it, which ends the setup there. Entries that named somewhere else
-/// are said once, in the failure where there is one.
+/// Places each list in its own stage; `false` where one failed or was stopped,
+/// ending the setup. Entries naming somewhere else are said once, in a failure.
 async fn place_listed_files(
     project: &Project,
     worktree: &WorktreeId,

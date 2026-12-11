@@ -93,10 +93,10 @@ pub(crate) async fn default_branch_name(git: &Path, project: &Path) -> Option<St
     scan.default_branch.map(|base| base.name_without_remote)
 }
 
-/// A local branch git would refuse a new `branch` beside: the same name, or
-/// one a folder of the other. macOS's disk compares case folded.
+/// A local branch git would refuse a new `branch` beside: the same name, or one
+/// a folder of the other, case folded on macOS. `:short` gives `heads/x` past a tag.
 pub(crate) async fn branch_blocking(git: &Path, project: &Path, branch: &str) -> Option<String> {
-    let arguments = ["for-each-ref", "--format=%(refname:short)", "refs/heads"];
+    let arguments = ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"];
     let output = output_of(git, project, &arguments).await.ok()?;
     let spelling = |name: &str| match cfg!(target_os = "macos") {
         true => name.to_lowercase(),
@@ -289,5 +289,17 @@ mod tests {
         );
         assert_eq!(branch_blocking(&git, &top, "fea").await, None);
         assert_eq!(branch_blocking(&git, &top, "feature").await, None);
+    }
+
+    #[tokio::test]
+    async fn a_branch_sharing_its_name_with_a_tag_still_blocks_a_new_one() {
+        let (_scratch, top) = repository();
+        git_in(&top, &["branch", "release"]);
+        git_in(&top, &["tag", "release"]);
+
+        assert_eq!(
+            branch_blocking(&git_for_tests(), &top, "release").await,
+            Some("release".to_owned())
+        );
     }
 }

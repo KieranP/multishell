@@ -146,9 +146,8 @@ impl TabDragState {
     }
 }
 
-/// Whether a release on a worktree's row would move the dragged tab there:
-/// only a terminal tab, never to its own worktree, one mid-stage, or a host
-/// whose daemon does not run its shells.
+/// Whether a terminal tab dropped on a worktree's row moves there: never to its
+/// own worktree, from or to one mid-stage, or across hosts.
 pub(crate) fn worktree_takes_dragged_tab(
     workspace: &SavedWorkspace,
     tab: TabId,

@@ -1,6 +1,5 @@
-//! A small mark for a state, in its colour: a filled dot, a square, a ring,
-//! a ring around a dot, or an arc orbiting a faint ring. See
-//! Docs/design/agents/board-and-pane-rows.md.
+//! A small mark for a state in its colour: a dot, square, ring, ring around a dot
+//! or arc orbiting a faint ring. See Docs/design/agents/board-and-pane-rows.md.
 
 use std::time::Duration;
 

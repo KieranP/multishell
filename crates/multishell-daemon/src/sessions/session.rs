@@ -17,7 +17,7 @@ use super::working_directory::{ReportedDirectory, reported_directory};
 use super::{Registry, SessionCommand};
 use crate::connection::ConnectionId;
 use crate::control::wire_uuid;
-use crate::process::{self, Launch};
+use crate::process::{self, KILL_AFTER_HANG_UP, Launch};
 use crate::protocol::{
     Event, Frame, ReplyBody, ReplyMessage, RequestFailure, RequestId, SessionExit, SessionId,
     SessionLaunch, SessionSummary, StateNews,
@@ -30,8 +30,6 @@ const READ_CHUNK: usize = 64 * 1024;
 /// After the program exits, output its last writes left in the pty arrives
 /// within this; past it, a background job holding the pty keeps it open.
 const OUTPUT_GRACE_AFTER_EXIT: Duration = Duration::from_millis(250);
-/// A program that ignores its hang-up is killed after this.
-const KILL_AFTER_HANG_UP: Duration = Duration::from_secs(3);
 const TERM: &str = "xterm-256color";
 /// The engine is Ghostty's, and the integration's terminal half writes its
 /// marks only where the terminal names itself so.
@@ -343,10 +341,14 @@ impl Session {
             bytes: bytes.to_vec(),
         };
         self.broadcast(output).await;
+        let events = self.screen.take_events();
+        if events.is_empty() {
+            return;
+        }
         let now = Instant::now();
         let before = self.summary_at(now);
         let mut news = Vec::new();
-        for event in self.screen.take_events() {
+        for event in events {
             news.extend(self.note(event, now));
         }
         self.publish(before, news, now).await;
@@ -461,11 +463,16 @@ impl Session {
         })
     }
 
-    /// To each subscriber; one whose channel has gone is dropped.
+    /// To each subscriber, the last given the frame itself; one whose channel
+    /// has gone is dropped. None once closing, so a full one never holds up the kill.
     async fn broadcast(&mut self, frame: Frame) {
+        if self.is_closing {
+            return;
+        }
         let mut gone = Vec::new();
-        for (index, subscriber) in self.subscribers.iter().enumerate() {
-            if subscriber.frames.send(frame.clone()).await.is_err() {
+        let frames = std::iter::repeat_n(frame, self.subscribers.len());
+        for ((index, subscriber), frame) in self.subscribers.iter().enumerate().zip(frames) {
+            if subscriber.frames.send(frame).await.is_err() {
                 gone.push(index);
             }
         }
@@ -483,10 +490,7 @@ impl Session {
                 return;
             };
             match PtyRead::from(read) {
-                PtyRead::Output(count) => {
-                    let bytes = buffer[..count].to_vec();
-                    self.take_output(&bytes).await;
-                }
+                PtyRead::Output(count) => self.take_output(&buffer[..count]).await,
                 PtyRead::Closed => self.is_pty_closed = true,
                 PtyRead::Interrupted => {}
             }
@@ -497,7 +501,6 @@ impl Session {
         if !self.is_closing {
             self.is_closing = true;
             self.pending_input.clear();
-            self.subscribers.clear();
             if self.exit.is_none() {
                 process::hang_up(self.pid);
             }

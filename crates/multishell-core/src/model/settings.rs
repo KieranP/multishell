@@ -1,7 +1,5 @@
-//! The user's choices as the state file keeps them: app-wide ones, a
-//! project's overrides, and the keys of its commands and actions. See
-//! Docs/design/settings.md; every key and written word here is in users'
-//! state files, so a rename keeps the persisted one.
+//! The user's choices as the state file keeps them, app-wide and per project; see
+//! Docs/design/settings.md. Every key and word here is persisted, so a rename keeps it.
 
 mod appearance;
 mod choices;

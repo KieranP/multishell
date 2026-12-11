@@ -1,6 +1,5 @@
-//! Each agent's entry. The one-shot runs were read from each CLI's own
-//! `--help` and model list on 2026-10-24; Docs/design/agents/auto-rename.md
-//! says why each is spelled as it is.
+//! Each agent's entry. One-shot runs were read from each CLI's `--help` and model list on
+//! 2026-10-24; Docs/design/agents/auto-rename.md says why each is spelled as it is.
 
 use std::sync::LazyLock;
 

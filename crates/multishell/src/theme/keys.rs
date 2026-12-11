@@ -102,9 +102,8 @@ theme_keys! {
 }
 
 theme_keys! {
-    /// An area of the `ui` section: a part of the window, or a set of colours
-    /// several parts share. `CiRuns` is a worktree's latest CI run; `Detail`
-    /// is the detail area with no tab in it; `Header` is every pane's header.
+    /// An area of the `ui` section: a part of the window, or colours several share.
+    /// `CiRuns` is a worktree's latest CI run, `Detail` the detail with no tab in it.
     listed InterfaceSection {
         AgentsCard = "agents_card",
         AgentsColumn = "agents_column",

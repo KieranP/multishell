@@ -1,6 +1,5 @@
-//! The changes to a worktree's tabs, panes and groups: opening, closing,
-//! splitting, focusing and moving them; see
-//! Docs/design/tabs-and-groups/groups-and-dragging.md.
+//! Opening, closing, splitting, focusing and moving a worktree's tabs, panes and groups;
+//! see Docs/design/tabs-and-groups/groups-and-dragging.md.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -13,9 +12,8 @@ use crate::shared::id::SessionId;
 use crate::shared::layout::{SplitAxis, TabPlacement, all_weights_usable, usable_weight};
 
 impl WorkspaceStore {
-    /// Opens a shell tab, or one running `command` through the shell, in the
-    /// group named, else the worktree's focused one, else a first group made
-    /// for it. It lands last in that strip, shown, its group focused.
+    /// Opens a shell tab, or one running `command`, in the group named, else the focused one,
+    /// else a first group made for it; it lands last in that strip, shown, its group focused.
     pub fn open_tab(
         &mut self,
         worktree: &Path,
@@ -73,9 +71,8 @@ impl WorkspaceStore {
         tab.root = remaining;
     }
 
-    /// Moves a tab of any kind beside `anchor`, possibly in another group of
-    /// the same worktree; `false` where either has gone, they are one, or they
-    /// sit in different worktrees.
+    /// Moves a tab of any kind beside `anchor`, maybe into another group of its worktree;
+    /// `false` where either has gone, they are one, or their worktrees differ.
     pub fn move_tab(&mut self, id: TabId, placement: TabPlacement, anchor: TabId) -> bool {
         let (Some(moving), Some(anchor_tab)) =
             (self.workspace.tab_ref(id), self.workspace.tab_ref(anchor))
@@ -154,9 +151,8 @@ impl WorkspaceStore {
         true
     }
 
-    /// Moves a tab of any kind into a group of its own beside `neighbour`,
-    /// which gives up half its width; `None` where nothing moved, as for a
-    /// group's only tab landing beside its own group.
+    /// Moves a tab into a new group beside `neighbour`, which gives up half its width; `None`
+    /// where nothing moved, as for a group's only tab landing beside its own group.
     pub fn move_tab_to_new_group(
         &mut self,
         id: TabId,
@@ -249,9 +245,8 @@ impl WorkspaceStore {
         self.focus_group(group) || shown
     }
 
-    /// A click in a pane: it takes its tab's focus, and its tab and group
-    /// take it with it. `false` where all three had it already, so a focus
-    /// reported on every showing saves nothing.
+    /// A click in a pane: it, its tab and its group take the focus. `false` where all three
+    /// had it, so a focus reported on every showing saves nothing.
     pub fn focus_session(&mut self, id: SessionId) -> bool {
         let Some(index) = self.tab_index_owning(id) else {
             return false;
@@ -263,9 +258,8 @@ impl WorkspaceStore {
         self.activate_tab(tab) || moved
     }
 
-    /// Splits the tab's focused pane, the new pane taking the focus.
-    /// The keyboard follows the new pane, into the tab's group where another
-    /// group had it.
+    /// Splits the tab's focused pane, the new pane taking the focus and the keyboard, which
+    /// moves into the tab's group where another group had it.
     pub fn split_focused_pane(&mut self, tab: TabId, axis: SplitAxis) -> Option<SessionId> {
         let tab = self.workspace.tab(tab)?;
         let (focused, group) = (tab.focused_session_id, tab.group_id);

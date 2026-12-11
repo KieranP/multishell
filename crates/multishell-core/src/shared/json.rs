@@ -17,9 +17,8 @@ const LARGEST_EXACT_INTEGER: f64 = 9_007_199_254_740_992.0;
 /// Swift switches to an exponent below this magnitude, as C's `%g` does.
 const SMALLEST_PLAIN_EXPONENT: i32 = -4;
 
-/// For a file someone may read or diff, and an answer a person reads:
-/// indented by two, keys sorted, `" : "` between key and value, an empty
-/// container opened over a blank line.
+/// For a file someone may read or diff, and an answer a person reads: indented by two, keys
+/// sorted, `" : "` between key and value, an empty container opened over a blank line.
 pub fn pretty_text<T: Serialize>(value: &T) -> serde_json::Result<String> {
     let mut out = String::new();
     write_value(

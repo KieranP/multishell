@@ -1,6 +1,5 @@
-//! A line the user wrote for their shell, each value it names handed over
-//! in the environment rather than written into it; see
-//! Docs/design/agents/launch-arguments.md.
+//! A line the user wrote for their shell, each value it names handed over in the
+//! environment rather than written into it; see Docs/design/agents/launch-arguments.md.
 
 use std::collections::BTreeMap;
 
