@@ -2,6 +2,7 @@
 //! window with a sidebar of pages. See Docs/design/settings.md.
 
 mod action_keys;
+mod agent_hooks;
 mod app_pages;
 mod colors;
 mod controls;

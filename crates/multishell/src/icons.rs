@@ -32,6 +32,7 @@ macro_rules! icons {
 icons! {
     ArrowLeft = "arrow-left.svg",
     ArrowRight = "arrow-right.svg",
+    ArrowUpCircle = "arrow-up-circle.svg",
     Branch = "branch.svg",
     ChangedDocument = "changed-document.svg",
     Checkmark = "checkmark.svg",
@@ -61,6 +62,7 @@ icons! {
     OrbitArc = "orbit-arc.svg",
     OrbitTrack = "orbit-track.svg",
     Plus = "plus.svg",
+    PlusCircle = "plus-circle.svg",
     PlusMinus = "plus-minus.svg",
     ProjectBell = "projects/bell.svg",
     ProjectBolt = "projects/bolt.svg",

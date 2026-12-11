@@ -84,25 +84,28 @@ pub(crate) static CLAUDE: AgentHookIntegration = AgentHookIntegration {
 
 /// Codex: `~/.codex/hooks.json`, the JSON half of a file whose `config.toml`
 /// half is not ours to rewrite. It spells its subagent events as Claude does.
-pub(crate) static CODEX: AgentHookIntegration = AgentHookIntegration::new(
-    CODEX_ID,
-    ".codex/hooks.json",
-    &[
-        AgentHookEvent::new("SessionStart", Idle).session_start(),
-        AgentHookEvent::new("UserPromptSubmit", Running).prompt(),
-        AgentHookEvent::new("PreToolUse", Running),
-        AgentHookEvent::new("PostToolUse", Running),
-        AgentHookEvent::new("PermissionRequest", Attention).waiting_only_when_prompting(),
-        AgentHookEvent::new("SubagentStart", Running).subagent(Started),
-        AgentHookEvent::new("SubagentStop", Running).subagent(Ended),
-        AgentHookEvent::new("Stop", Done),
-        AgentHookEvent::new("Interrupt", Idle).timeout(CODEX_EXIT_TIMEOUT_SECONDS),
-        AgentHookEvent::new("SessionEnd", Idle).timeout(CODEX_EXIT_TIMEOUT_SECONDS),
-    ],
-    Format::UserSettingsFile {
-        timeout_is_in_milliseconds: false,
-    },
-);
+pub(crate) static CODEX: AgentHookIntegration = AgentHookIntegration {
+    trust_command: Some("/hooks"),
+    ..AgentHookIntegration::new(
+        CODEX_ID,
+        ".codex/hooks.json",
+        &[
+            AgentHookEvent::new("SessionStart", Idle).session_start(),
+            AgentHookEvent::new("UserPromptSubmit", Running).prompt(),
+            AgentHookEvent::new("PreToolUse", Running),
+            AgentHookEvent::new("PostToolUse", Running),
+            AgentHookEvent::new("PermissionRequest", Attention).waiting_only_when_prompting(),
+            AgentHookEvent::new("SubagentStart", Running).subagent(Started),
+            AgentHookEvent::new("SubagentStop", Running).subagent(Ended),
+            AgentHookEvent::new("Stop", Done),
+            AgentHookEvent::new("Interrupt", Idle).timeout(CODEX_EXIT_TIMEOUT_SECONDS),
+            AgentHookEvent::new("SessionEnd", Idle).timeout(CODEX_EXIT_TIMEOUT_SECONDS),
+        ],
+        Format::UserSettingsFile {
+            timeout_is_in_milliseconds: false,
+        },
+    )
+};
 
 /// Gemini CLI: `.gemini/settings.json` under `$GEMINI_CLI_HOME` or `~`, its
 /// events named for what they come before and after, its timeout in milliseconds.

@@ -11,6 +11,7 @@ use tokio::sync::{Notify, mpsc, oneshot, watch};
 use uuid::Uuid;
 
 use crate::agent_detection::HostAgents;
+use crate::agent_hooks::{AgentHookChange, AgentHookFile};
 use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport};
 use crate::file_reading::{FileOpening, FileRead, FileReadOrder};
@@ -560,6 +561,23 @@ impl Client {
         }
     }
 
+    /// Each agent's hook file on the host, read in its login shell's environment.
+    pub fn read_agent_hooks(
+        &self,
+    ) -> impl Future<Output = Result<Vec<AgentHookFile>, ClientError>> + use<> {
+        agent_hook_files(self.request(RequestBody::ReadAgentHooks))
+    }
+
+    /// Every agent's file as the change left it; a refusal comes as
+    /// `RequestFailure::AgentHooks`.
+    pub fn change_agent_hooks(
+        &self,
+        agent: String,
+        change: AgentHookChange,
+    ) -> impl Future<Output = Result<Vec<AgentHookFile>, ClientError>> + use<> {
+        agent_hook_files(self.request(RequestBody::ChangeAgentHooks { agent, change }))
+    }
+
     /// Fails `Stopped` where `stop_operation(operation)` came first.
     pub fn auto_rename(
         &self,
@@ -703,6 +721,15 @@ impl Client {
             sent?;
             Ok(answered.await.map_err(|_| ClientError::Disconnected)??)
         }
+    }
+}
+
+async fn agent_hook_files(
+    reply: impl Future<Output = Result<ReplyBody, ClientError>>,
+) -> Result<Vec<AgentHookFile>, ClientError> {
+    match reply.await? {
+        ReplyBody::AgentHooks(files) => Ok(files),
+        _ => Err(ClientError::UnexpectedReply),
     }
 }
 

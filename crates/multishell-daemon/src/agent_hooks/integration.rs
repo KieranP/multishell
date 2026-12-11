@@ -100,6 +100,9 @@ pub struct AgentHookIntegration {
     /// Whether a tool call's result names the background task it launched or
     /// stopped; see agents/background-work.md.
     pub(crate) tool_results_name_background_tasks: bool,
+    /// What the user types in the agent before it runs a hook of ours, for
+    /// one that runs none it has not been told to trust.
+    pub trust_command: Option<&'static str>,
 }
 
 impl AgentHookIntegration {
@@ -124,6 +127,7 @@ impl AgentHookIntegration {
             transcript_shows_pending_question: false,
             keeps_worker_metadata_beside_transcript: false,
             tool_results_name_background_tasks: false,
+            trust_command: None,
         }
     }
 
@@ -150,6 +154,20 @@ impl AgentHookIntegration {
     /// Whether the file holds nothing but what Multishell wrote.
     pub fn is_ours_alone(&self) -> bool {
         self.format.is_ours_alone()
+    }
+
+    pub fn is_plugin(&self) -> bool {
+        self.format == Format::Plugin
+    }
+
+    /// Whether its hooks or plugin can say it waits for the user, which
+    /// Antigravity's cannot.
+    pub fn reports_waiting(&self) -> bool {
+        self.is_plugin()
+            || self
+                .events
+                .iter()
+                .any(|event| event.state == ReportedState::Attention)
     }
 
     pub(crate) fn is_named_hook_set(&self) -> bool {

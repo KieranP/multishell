@@ -52,7 +52,7 @@ pub(super) fn groups(
         SettingsSection::WorktreesExisting => existing_worktrees(view, &workspace, colors, cx),
         SettingsSection::Terminal => terminal(view, &workspace, colors, window, cx),
         SettingsSection::AgentSettings => agent_settings(view, &workspace, colors, window, cx),
-        SettingsSection::AgentHooks => agent_hooks(colors),
+        SettingsSection::AgentHooks => super::agent_hooks::groups(view, colors, cx),
         SettingsSection::Notifications => notifications(view, &workspace, colors),
         SettingsSection::Appearance => appearance(view, &workspace, colors, cx),
         SettingsSection::ShortcutsFile
@@ -1047,31 +1047,6 @@ fn auto_rename_rows(
             colors,
         ),
     ]
-}
-
-/// The helper's install state; installing it and each agent's hooks wait
-/// for the agent hooks step, Docs/design/settings.md says.
-fn agent_hooks(colors: SettingsColors) -> Vec<AnyElement> {
-    let is_installed = Path::new("/usr/local/bin/multishell").exists();
-    let status = if is_installed {
-        t!("agents-helper-installed")
-    } else {
-        t!("agents-not-installed")
-    };
-    let row = labeled(
-        "agents-helper",
-        t!("agents-helper-label"),
-        Some(t!("agents-helper-info").into()),
-        vec![
-            div()
-                .text_size(px(super::form::CONTROL_TEXT_SIZE))
-                .text_color(colors.secondary_text)
-                .child(status)
-                .into_any_element(),
-        ],
-        colors,
-    );
-    vec![titled(t!("agents-command-line-tool"), vec![row], colors)]
 }
 
 fn notifications(
