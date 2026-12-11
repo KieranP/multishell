@@ -149,6 +149,35 @@ async fn a_file_written_in_a_worktree_reads_its_status_again() {
 }
 
 #[tokio::test]
+async fn an_edit_leaving_the_counts_alone_still_names_the_file_it_touched() {
+    let (_scratch, top) = repository();
+    std::fs::write(top.join("a.txt"), "x\n").unwrap();
+    git_in(&top, &["add", "a.txt"]);
+    git_in(&top, &["commit", "-q", "-m", "a"]);
+    std::fs::write(top.join("a.txt"), "y\n").unwrap();
+    let mut watch = watching(order_of(&top, vec![worktree(&top, "main", true)], true)).await;
+    watch
+        .status_where(&top, |status| status.unstaged == 1)
+        .await;
+
+    std::fs::write(top.join("a.txt"), "z\n").unwrap();
+
+    watch
+        .until(|event| match event {
+            GitStateEvent::FilesChanged { worktree, paths }
+                if worktree == top
+                    && paths.as_ref().is_none_or(|paths| {
+                        paths.iter().any(|path| path.is_empty() || path == "a.txt")
+                    }) =>
+            {
+                Some(())
+            }
+            _ => None,
+        })
+        .await;
+}
+
+#[tokio::test]
 async fn a_change_only_under_an_ignored_folder_reads_no_status() {
     let (_scratch, top) = repository();
     std::fs::write(top.join(".gitignore"), "node_modules/\n").unwrap();

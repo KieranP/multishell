@@ -1,0 +1,648 @@
+//! One file tab: its file read through the host's daemon, re-read as the file
+//! and its git change, and what it shows of the read. See
+//! Docs/design/files/file-tabs.md.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use gpui::{
+    App, AppContext, Context, Entity, FocusHandle, Focusable, Subscription, SvgRenderer, Task,
+    UniformListScrollHandle, Window,
+};
+use multishell_core::model::settings::{ChangeScope, DiffAlgorithm, FileTabLayout};
+use multishell_core::model::worktree::WorktreeId;
+use multishell_core::shared::cycle_direction::CycleDirection;
+use multishell_daemon::{ChangeKind, ChangesSince, DiffLine, FileContent, FileRead, FileReadOrder};
+use multishell_highlight::{Highlighter, Language};
+
+use super::change_steps::{CONTEXT_ROWS_ABOVE_A_CHANGE, changes, step};
+use super::diff_rows::{DiffRow, FileRows, RowKind};
+use super::file_changes::{FilesChanged, file_changes};
+use super::find_matches::FindState;
+use super::image_copies::{ImageCopy, decoded_copies, last_copy_on_disk};
+use crate::app::log_error;
+use crate::components::text_field::{TextField, TextFieldEvent};
+use crate::git_state::{self, GitState};
+use crate::hosts::Hosts;
+use crate::words::t;
+use crate::workspace_state::{WorkspaceState, saved_workspace};
+
+/// A save shows in about a quarter second, its read waiting this long for the
+/// rest of a burst.
+const SETTLE: Duration = Duration::from_millis(75);
+/// An agent rewriting a file in bursts costs at most a tenth of a core.
+const PACE_FACTOR: u32 = 10;
+
+/// What a read is asked for; a read under another key is thrown away.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ReadKey {
+    since: ChangesSince,
+    algorithm: DiffAlgorithm,
+}
+
+/// What the tab draws under its bar.
+#[derive(Clone)]
+pub(crate) enum Shown {
+    Nothing,
+    Text(Arc<FileRows>),
+    Image(Vec<ImageCopy>),
+    Notice(String),
+}
+
+/// A read's content made ready off the main thread.
+enum Built {
+    Text(FileRows),
+    Image(Vec<ImageCopy>),
+    Binary(u64),
+    Missing,
+    TooLarge(u64),
+    Unreadable,
+}
+
+/// A line to bring into view once the rows come, and the find text the
+/// Search page found on it.
+#[derive(Clone, Debug)]
+pub(crate) struct GoTo {
+    pub(crate) line: usize,
+    pub(crate) find_text: Option<String>,
+}
+
+pub(crate) struct FileTab {
+    pub(super) worktree: WorktreeId,
+    pub(super) path: String,
+    pub(super) shown: Shown,
+    pub(super) is_file_gone: bool,
+    /// Kept while the tab is hidden, as its strike is, for the strip's dot.
+    change: Option<ChangeKind>,
+    is_in_front: bool,
+    read_key: Option<ReadKey>,
+    reading: Option<Task<()>>,
+    is_read_owed: bool,
+    last_read_cost: Duration,
+    last_read_end: Option<Instant>,
+    pub(super) find: FindState,
+    pub(super) find_field: Option<Entity<TextField>>,
+    pub(super) list: UniformListScrollHandle,
+    /// How far a split's two columns are scrolled sideways, together.
+    pub(super) offset_x: f32,
+    /// The change the arrows last stepped to, which the view boxes.
+    pub(super) stepped: Option<usize>,
+    go_to: Option<GoTo>,
+    pub(super) focus_handle: FocusHandle,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl FileTab {
+    pub(crate) fn new(worktree: WorktreeId, path: String, cx: &mut Context<FileTab>) -> FileTab {
+        let hub = file_changes(cx);
+        let subscriptions = vec![
+            cx.subscribe(&hub, |view, _, change: &FilesChanged, cx| {
+                if change.touches(&view.worktree, &view.path) {
+                    view.read_soon(cx);
+                }
+            }),
+            cx.observe_global::<WorkspaceState>(FileTab::follow_key),
+            cx.observe_global::<GitState>(FileTab::follow_key),
+        ];
+        FileTab {
+            worktree,
+            path,
+            shown: Shown::Nothing,
+            is_file_gone: false,
+            change: None,
+            is_in_front: false,
+            read_key: None,
+            reading: None,
+            is_read_owed: true,
+            last_read_cost: Duration::ZERO,
+            last_read_end: None,
+            find: FindState::default(),
+            find_field: None,
+            list: UniformListScrollHandle::new(),
+            offset_x: 0.0,
+            stepped: None,
+            go_to: None,
+            focus_handle: cx.focus_handle(),
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub(crate) fn is_file_gone(&self) -> bool {
+        self.is_file_gone
+    }
+
+    pub(crate) fn change(&self) -> Option<ChangeKind> {
+        self.change
+    }
+
+    /// A tab out of front lets go of its rows and is owed its read, so text
+    /// nobody sees holds no memory; back in front it reads at once.
+    pub(crate) fn set_in_front(&mut self, is_in_front: bool, cx: &mut Context<FileTab>) {
+        if self.is_in_front == is_in_front {
+            return;
+        }
+        self.is_in_front = is_in_front;
+        if is_in_front {
+            if self.is_read_owed {
+                self.read_now(cx);
+            }
+        } else if !self.is_file_gone {
+            self.shown = Shown::Nothing;
+            self.reading = None;
+            self.is_read_owed = true;
+        }
+    }
+
+    /// A Search page's hit: its line brought into view and its match selected.
+    pub(crate) fn go_to(&mut self, go_to: GoTo, window: &mut Window, cx: &mut Context<FileTab>) {
+        if let Some(text) = go_to.find_text.clone() {
+            self.open_find(Some(&text), window, cx);
+        }
+        self.go_to = Some(go_to);
+        self.apply_go_to(cx);
+    }
+
+    fn read_key(&self, cx: &App) -> Option<ReadKey> {
+        let order = read_order(&self.worktree, cx)?;
+        Some(ReadKey {
+            since: order.since,
+            algorithm: order.algorithm,
+        })
+    }
+
+    /// A read under way as the scope, algorithm or base moves is thrown away
+    /// and the next runs at once, not at its pace.
+    fn follow_key(&mut self, cx: &mut Context<FileTab>) {
+        let key = self.read_key(cx);
+        if key.is_some() && key != self.read_key && self.read_key.is_some() {
+            self.reading = None;
+            self.read_now(cx);
+        }
+    }
+
+    /// At the settle, or at the pace of ten times the last read's cost; a
+    /// change heard during a read reads once after it.
+    fn read_soon(&mut self, cx: &mut Context<FileTab>) {
+        self.is_read_owed = true;
+        if !self.is_in_front || self.reading.is_some() {
+            return;
+        }
+        let since_last = self
+            .last_read_end
+            .map_or(Duration::MAX, |end| end.elapsed());
+        let paced = (self.last_read_cost * PACE_FACTOR).saturating_sub(since_last);
+        let wait = paced.max(SETTLE);
+        self.reading = Some(cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(wait).await;
+            let _gone = view.update(cx, |view, cx| {
+                view.reading = None;
+                view.read_now(cx);
+            });
+        }));
+    }
+
+    pub(crate) fn read_now(&mut self, cx: &mut Context<FileTab>) {
+        self.is_read_owed = true;
+        if !self.is_in_front {
+            return;
+        }
+        let (Some(key), Some(client)) = (self.read_key(cx), client_of(&self.worktree, cx)) else {
+            return;
+        };
+        self.is_read_owed = false;
+        self.read_key = Some(key.clone());
+        let order = FileReadOrder {
+            since: key.since.clone(),
+            algorithm: key.algorithm,
+        };
+        let reading = client.read_file(self.worktree.clone(), self.path.clone(), order);
+        let path = self.path.clone();
+        let svg = cx.svg_renderer();
+        let started = Instant::now();
+        self.reading = Some(cx.spawn(async move |view, cx| {
+            let read = reading.await;
+            let built = match read {
+                Ok(read) => {
+                    let is_file_gone = read.is_file_gone;
+                    let built = cx
+                        .background_spawn(async move { built(read, &path, &svg) })
+                        .await;
+                    Ok((built, is_file_gone))
+                }
+                Err(error) => Err(error),
+            };
+            let _gone = view.update(cx, |view, cx| {
+                view.reading = None;
+                view.last_read_cost = started.elapsed();
+                view.last_read_end = Some(Instant::now());
+                match built {
+                    Ok((built, is_file_gone)) if view.read_key.as_ref() == Some(&key) => {
+                        view.land(built, is_file_gone, cx);
+                    }
+                    Ok(_) => {}
+                    Err(error) => log_error("reading a file tab's file", &error),
+                }
+                if view.is_read_owed {
+                    view.read_soon(cx);
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    fn land(&mut self, built: Built, is_file_gone: bool, cx: &mut Context<FileTab>) {
+        self.change = change_of(&built, is_file_gone);
+        let was_gone = self.is_file_gone;
+        self.is_file_gone = is_file_gone;
+        self.shown = match built {
+            Built::Text(rows) => match (&self.shown, is_file_gone && !was_gone) {
+                // A deleted file's tab keeps the last text it read, struck through.
+                (Shown::Text(last), true) => Shown::Text(Arc::new(last.last_text_on_disk())),
+                _ => Shown::Text(Arc::new(rows)),
+            },
+            Built::Image(copies) => match (&self.shown, is_file_gone && !was_gone) {
+                (Shown::Image(last), true) => Shown::Image(last_copy_on_disk(last)),
+                _ => Shown::Image(copies),
+            },
+            Built::Binary(bytes) => {
+                Shown::Notice(t!("file-binary-notice", size = byte_size(bytes)))
+            }
+            Built::Missing => Shown::Notice(t!("file-missing-notice")),
+            Built::TooLarge(bytes) => {
+                Shown::Notice(t!("file-too-large-notice", size = byte_size(bytes)))
+            }
+            Built::Unreadable => Shown::Notice(t!("file-unreadable-notice")),
+        };
+        self.stepped = None;
+        if !self.find.text.is_empty() {
+            let text = self.find.text.clone();
+            self.search(&text, false, cx);
+        }
+        self.apply_go_to(cx);
+    }
+
+    /// The rows Unified or Split shows, the find and the arrows working on
+    /// the file on disk's side of a split.
+    pub(super) fn searched_rows(&self, cx: &App) -> Option<Vec<DiffRow>> {
+        let Shown::Text(rows) = &self.shown else {
+            return None;
+        };
+        Some(match (shows_split(rows, cx), &rows.split) {
+            (true, Some(split)) => split.on_disk.clone(),
+            _ => rows.unified.clone(),
+        })
+    }
+
+    fn apply_go_to(&mut self, cx: &mut Context<FileTab>) {
+        let Some(go_to) = self.go_to.clone() else {
+            return;
+        };
+        let Some(rows) = self.searched_rows(cx) else {
+            return;
+        };
+        let line = u32::try_from(go_to.line).unwrap_or(u32::MAX);
+        let Some(row) = rows.iter().position(|row| row.new_number == Some(line)) else {
+            return;
+        };
+        self.go_to = None;
+        if go_to.find_text.is_some() {
+            self.find.select_at(row, 0);
+        }
+        self.reveal_row(row);
+        cx.notify();
+    }
+
+    pub(super) fn reveal_row(&self, row: usize) {
+        self.list.scroll_to_item_strict_with_offset(
+            row,
+            gpui::ScrollStrategy::Top,
+            CONTEXT_ROWS_ABOVE_A_CHANGE,
+        );
+    }
+
+    pub(super) fn step_change(&mut self, direction: CycleDirection, cx: &mut Context<FileTab>) {
+        let Some(rows) = self.searched_rows(cx) else {
+            return;
+        };
+        let found = changes(rows.iter().map(|row| row.kind));
+        let top = self.list.logical_scroll_top_index();
+        let origin = self.stepped.or((top > 0).then_some(top));
+        if let Some(start) = step(&found, origin, direction) {
+            self.stepped = Some(start);
+            self.reveal_row(start);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn step_ends(&self, cx: &App) -> (bool, bool) {
+        let Some(rows) = self.searched_rows(cx) else {
+            return (false, false);
+        };
+        let found = changes(rows.iter().map(|row| row.kind));
+        let top = self.list.logical_scroll_top_index();
+        let origin = self.stepped.or((top > 0).then_some(top));
+        (
+            step(&found, origin, CycleDirection::Previous).is_some(),
+            step(&found, origin, CycleDirection::Next).is_some(),
+        )
+    }
+
+    pub(super) fn open_find(
+        &mut self,
+        text: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<FileTab>,
+    ) {
+        let field = match self.find_field.clone() {
+            Some(field) => field,
+            None => {
+                let colors = super::find_field_colors(cx);
+                let field = cx.new(|cx| {
+                    TextField::new(colors, window, cx).with_placeholder(t!("find-prompt").into())
+                });
+                self._subscriptions.push(cx.subscribe_in(
+                    &field,
+                    window,
+                    |view, _, event, window, cx| match event {
+                        // Text set from code arrives here after its search already ran.
+                        TextFieldEvent::Changed(text) if *text != view.find.text => {
+                            let text = text.clone();
+                            view.search(&text, true, cx);
+                        }
+                        TextFieldEvent::Changed(_) => {}
+                        TextFieldEvent::Commit(_) => view.step_find(CycleDirection::Next, cx),
+                        TextFieldEvent::Cancel => view.close_find(window, cx),
+                    },
+                ));
+                self.find_field = Some(field.clone());
+                field
+            }
+        };
+        if let Some(text) = text {
+            field.update(cx, |field, cx| field.set_text(text, cx));
+            self.search(text, true, cx);
+        }
+        window.focus(&field.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    pub(super) fn close_find(&mut self, window: &mut Window, cx: &mut Context<FileTab>) {
+        self.find_field = None;
+        self.find = FindState::default();
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    fn search(&mut self, text: &str, is_new_text: bool, cx: &mut Context<FileTab>) {
+        let rows = self.searched_rows(cx).unwrap_or_default();
+        self.find
+            .search(text, rows.iter().map(|row| row.text.as_ref()), is_new_text);
+        if is_new_text && let Some(found) = self.find.selected_match() {
+            self.reveal_row(found.row);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn step_find(&mut self, direction: CycleDirection, cx: &mut Context<FileTab>) {
+        self.find.step(direction);
+        if let Some(found) = self.find.selected_match() {
+            self.reveal_row(found.row);
+        }
+        cx.notify();
+    }
+}
+
+impl Focusable for FileTab {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+/// What the strip's dot says of the file, from its read: gone is deleted,
+/// nothing committed to diff against is added, anything else differing modified.
+fn change_of(built: &Built, is_file_gone: bool) -> Option<ChangeKind> {
+    if is_file_gone {
+        return Some(ChangeKind::Deleted);
+    }
+    match built {
+        Built::Text(rows) if rows.counts.is_empty() && !rows.has_mode_change => None,
+        Built::Text(rows) => Some(
+            match rows.unified.iter().all(|row| row.kind == RowKind::Added) {
+                true => ChangeKind::Added,
+                false => ChangeKind::Modified,
+            },
+        ),
+        Built::Image(copies) => match copies.as_slice() {
+            [_, _] => Some(ChangeKind::Modified),
+            _ => None,
+        },
+        Built::Binary(_) | Built::Missing | Built::TooLarge(_) | Built::Unreadable => None,
+    }
+}
+
+/// The chosen layout, but Unified where the rows offer no split.
+pub(super) fn shows_split(rows: &FileRows, cx: &App) -> bool {
+    rows.offers_split()
+        && saved_workspace(cx).is_some_and(|it| it.file_tab_layout == FileTabLayout::Split)
+}
+
+/// What a file of the worktree is read against: the scope and base the
+/// workspace shows, and its diff algorithm.
+pub(super) fn read_order(worktree: &WorktreeId, cx: &App) -> Option<FileReadOrder> {
+    let workspace = saved_workspace(cx)?;
+    let project = &workspace.worktree(worktree)?.project_id;
+    let base = git_state::default_branch_of(project, cx);
+    let since = match (workspace.change_scope, base) {
+        (ChangeScope::Branch, Some(base)) => ChangesSince::BranchedFrom(base.short_name.clone()),
+        _ => ChangesSince::Head,
+    };
+    Some(FileReadOrder {
+        since,
+        algorithm: workspace.diff_algorithm,
+    })
+}
+
+pub(super) fn client_of(worktree: &WorktreeId, cx: &App) -> Option<multishell_daemon::Client> {
+    let project = &saved_workspace(cx)?.worktree(worktree)?.project_id;
+    Hosts::of_project(project, cx)
+}
+
+/// A text file's rows, coloured by the language its path names. Blocking.
+pub(super) fn highlighted_rows(
+    lines: &[DiffLine],
+    marks_staging: bool,
+    has_mode_change: bool,
+    path: &str,
+) -> FileRows {
+    let first_line = lines.first().map(|line| line.text.as_str());
+    let language = Language::for_path(path, first_line);
+    let mut highlighter = Highlighter::new();
+    let mut highlight = |text: &str, kept: Option<&[std::ops::Range<usize>]>| match (language, kept)
+    {
+        (Some(language), Some(kept)) => highlighter.highlight_within(text, language, kept),
+        (Some(language), None) => highlighter.highlight(text, language),
+        (None, _) => Vec::new(),
+    };
+    FileRows::build(lines, marks_staging, has_mode_change, &mut highlight)
+}
+
+fn built(read: FileRead, path: &str, svg: &SvgRenderer) -> Built {
+    match read.content {
+        FileContent::Text {
+            lines,
+            marks_staging,
+            has_mode_change,
+        } => Built::Text(highlighted_rows(
+            &lines,
+            marks_staging,
+            has_mode_change,
+            path,
+        )),
+        FileContent::Image { on_disk, committed } => Built::Image(decoded_copies(
+            path,
+            on_disk.map(|bytes| bytes.0),
+            committed.map(|bytes| bytes.0),
+            svg,
+        )),
+        FileContent::Binary { bytes } => Built::Binary(bytes),
+        FileContent::Missing => Built::Missing,
+        FileContent::TooLarge { bytes } => Built::TooLarge(bytes),
+        FileContent::Unreadable => Built::Unreadable,
+    }
+}
+
+/// A size as a file browser gives it, in thousands: `12 KB`, `1.4 MB`.
+pub(crate) fn byte_size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes < 1000 {
+        return format!("{bytes} bytes");
+    }
+    let mut size = bytes as f64 / 1000.0;
+    let mut unit = 0;
+    while size >= 1000.0 && unit + 1 < UNITS.len() {
+        size /= 1000.0;
+        unit += 1;
+    }
+    let name = UNITS.get(unit).copied().unwrap_or("TB");
+    if size < 10.0 && unit > 0 {
+        format!("{size:.1} {name}")
+    } else {
+        format!("{size:.0} {name}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_size_reads_in_thousands_with_one_place_past_a_kilobyte_under_ten() {
+        assert_eq!(byte_size(512), "512 bytes");
+        assert_eq!(byte_size(12_300), "12 KB");
+        assert_eq!(byte_size(1_400_000), "1.4 MB");
+        assert_eq!(byte_size(2_000), "2 KB");
+    }
+
+    fn appearance(cx: &mut App) {
+        cx.set_global(crate::appearance::Appearance {
+            theme: crate::theme::default_theme(),
+            metrics: crate::metrics::Metrics::new(crate::metrics::DEFAULT_UI_FONT_SIZE),
+            ui_font_family: crate::appearance::ui_font_family(cx),
+        });
+    }
+
+    fn three_rows() -> FileRows {
+        let lines: Vec<multishell_daemon::DiffLine> = ["points = 1", "other", "points += 2"]
+            .into_iter()
+            .enumerate()
+            .map(|(index, text)| {
+                let number = Some(u32::try_from(index + 1).unwrap());
+                multishell_daemon::DiffLine::new(
+                    multishell_daemon::LineKind::Context,
+                    number,
+                    number,
+                    text,
+                )
+            })
+            .collect();
+        FileRows::build(&lines, false, false, &mut |_, _| Vec::new())
+    }
+
+    fn line_three_with_points() -> GoTo {
+        GoTo {
+            line: 3,
+            find_text: Some("points".to_owned()),
+        }
+    }
+
+    #[test]
+    fn a_gone_file_is_deleted_a_file_all_added_is_added_and_an_unchanged_one_has_no_dot() {
+        let all_added = FileRows::build(
+            &[multishell_daemon::DiffLine::new(
+                multishell_daemon::LineKind::Added,
+                None,
+                Some(1),
+                "new",
+            )],
+            false,
+            false,
+            &mut |_, _| Vec::new(),
+        );
+
+        assert_eq!(
+            change_of(&Built::Text(three_rows()), true),
+            Some(ChangeKind::Deleted)
+        );
+        assert_eq!(
+            change_of(&Built::Text(all_added), false),
+            Some(ChangeKind::Added)
+        );
+        assert_eq!(change_of(&Built::Text(three_rows()), false), None);
+    }
+
+    #[gpui::test]
+    fn the_search_pages_line_keeps_find_on_its_match_once_the_field_settles(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(appearance);
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            let mut view = FileTab::new(WorktreeId::from("/repo"), "a.rs".to_owned(), cx);
+            view.shown = Shown::Text(Arc::new(three_rows()));
+            view
+        });
+
+        view.update_in(cx, |view, window, cx| {
+            view.go_to(line_three_with_points(), window, cx);
+        });
+        cx.run_until_parked();
+
+        let selected = view.read_with(cx, |view, _| {
+            view.find.selected_match().map(|found| found.row)
+        });
+        assert_eq!(selected, Some(2));
+    }
+
+    #[gpui::test]
+    fn the_search_pages_line_holds_when_the_file_is_read_after_it_opens(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(appearance);
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            FileTab::new(WorktreeId::from("/repo"), "a.rs".to_owned(), cx)
+        });
+
+        view.update_in(cx, |view, window, cx| {
+            view.go_to(line_three_with_points(), window, cx);
+        });
+        cx.run_until_parked();
+        view.update(cx, |view, cx| {
+            view.land(Built::Text(three_rows()), false, cx)
+        });
+        cx.run_until_parked();
+
+        let selected = view.read_with(cx, |view, _| {
+            view.find.selected_match().map(|found| found.row)
+        });
+        assert_eq!(selected, Some(2));
+    }
+}

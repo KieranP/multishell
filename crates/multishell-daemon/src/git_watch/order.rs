@@ -69,6 +69,13 @@ pub enum GitStateEvent {
         project: PathBuf,
         states: HashMap<String, MergeState>,
     },
+    /// Paths changed in a worktree, relative to it, a folder standing for
+    /// what is under it; `None` where its git changed, which may move any file's diff.
+    FilesChanged {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        paths: Option<Vec<String>>,
+    },
     /// Sent once for each project first watched, then on each change.
     ProjectPresence {
         #[serde(with = "crate::protocol::wire_path")]

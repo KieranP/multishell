@@ -6,7 +6,9 @@ use std::path::Path;
 
 use super::WorkspaceStore;
 use crate::model::session::TerminalSession;
-use crate::model::tabs::{GroupId, TabGroup, TabId, TabRef, TerminalTab};
+use crate::model::tabs::{
+    AllChangesTab, FileTab, GroupId, TabGroup, TabId, TabRef, TerminalTab, is_contained,
+};
 use crate::model::workspace::Workspace;
 use crate::shared::id::SessionId;
 use crate::shared::layout::{SplitAxis, TabPlacement, all_weights_usable, usable_weight};
@@ -25,6 +27,49 @@ impl WorkspaceStore {
         let tab = TerminalTab::with_session(worktree.to_path_buf(), group, session.id);
         self.workspace.sessions.push(session);
         self.workspace.tabs.push(tab.clone());
+        self.show_new_tab(tab.id, group, worktree);
+        Some(tab)
+    }
+
+    /// Opens a file of the worktree last in its focused group, or turns to
+    /// the tab already showing it. A path leaving the worktree opens nothing.
+    pub fn open_file_tab(&mut self, path: &str, worktree: &Path) -> Option<FileTab> {
+        if !is_contained(path) {
+            return None;
+        }
+        let open = self
+            .workspace
+            .file_tabs
+            .iter()
+            .find(|tab| tab.worktree_id == worktree && tab.path == path)
+            .cloned();
+        if let Some(open) = open {
+            self.activate_tab(open.id);
+            return Some(open);
+        }
+        let group = self.find_or_make_group(None, worktree)?;
+        let tab = FileTab::new(worktree.to_path_buf(), group, path.to_owned());
+        self.workspace.file_tabs.push(tab.clone());
+        self.show_new_tab(tab.id, group, worktree);
+        Some(tab)
+    }
+
+    /// Opens the worktree's All changes tab last in its focused group, or
+    /// turns to the one it has: there is at most one a worktree.
+    pub fn open_all_changes_tab(&mut self, worktree: &Path) -> Option<AllChangesTab> {
+        let open = self
+            .workspace
+            .all_changes_tabs
+            .iter()
+            .find(|tab| tab.worktree_id == worktree)
+            .cloned();
+        if let Some(open) = open {
+            self.activate_tab(open.id);
+            return Some(open);
+        }
+        let group = self.find_or_make_group(None, worktree)?;
+        let tab = AllChangesTab::new(worktree.to_path_buf(), group);
+        self.workspace.all_changes_tabs.push(tab.clone());
         self.show_new_tab(tab.id, group, worktree);
         Some(tab)
     }

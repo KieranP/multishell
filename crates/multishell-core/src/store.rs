@@ -16,7 +16,7 @@ pub use save_order::{SaveOrder, Ticket};
 pub use state_file::{LoadError, ReadFailure, SaveError, StateFile};
 
 use crate::model::project::{Project, ProjectId};
-use crate::model::settings::{ChangeScope, WorktreeSortOrder};
+use crate::model::settings::{ChangeScope, FileTabLayout, WorktreeSortOrder};
 use crate::model::workspace::Workspace;
 use crate::model::worktree::WorktreeId;
 use crate::shared::files_panel::FilesPanelMode;
@@ -196,6 +196,12 @@ impl WorkspaceStore {
 
     pub fn set_change_scope(&mut self, scope: ChangeScope) {
         self.workspace.change_scope = scope;
+    }
+
+    /// Unified or Split, one choice for every file tab, so the next file
+    /// opens as the last was read.
+    pub fn set_file_tab_layout(&mut self, layout: FileTabLayout) {
+        self.workspace.file_tab_layout = layout;
     }
 
     /// Show Hidden Files: what git ignores listed greyed in the Files panel.

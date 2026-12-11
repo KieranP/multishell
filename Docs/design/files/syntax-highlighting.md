@@ -29,10 +29,15 @@ bottom.
   defined and used, and a mixin's or function's name is a function. It also
   colours Svelte's `{:else if}`, which the grammar lexes as one token that the
   shipped query's `"else"` and `"if"` miss.
-- **Each grammar is its own Swift package, fetched as its pinned commit's
-  archive; its query ships in that package's resource bundle.** Where a package
-  builds without its scanner or the repository ships none, a patch of ours in
-  `ThirdParty/tree-sitter-patches/` is applied to the archive.
+- **Each grammar is a Cargo dependency, a crates.io release or a git rev, and
+  its query is copied into the crate's `queries/` folder**, a line of ours
+  marked as such. The dependency holds the unsafe that loads the grammar's C, so
+  its binding must take `tree-sitter-language` or a `tree-sitter` range that
+  resolves to ours. Where the pinned commit's binding was older, the nearest
+  later commit that qualifies is taken, Kotlin's, Git attributes' and JSON5's;
+  Dockerfile is `tree-sitter-dockerfile-updated`, a fork's release of the same
+  grammar. Git config and ignore files have no qualifying binding, so they, and
+  a fence naming them, read as plain text.
 - **The maintained repository over the most-starred one**, for YAML, TOML, Zig,
   Make, Svelte and SCSS, whose originals are archived or years stale.
 - **A `<script>` or `<style>` body and a Svelte `{…}` expression are parsed in

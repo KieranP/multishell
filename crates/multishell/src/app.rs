@@ -12,6 +12,7 @@ use multishell_daemon::StatePaths;
 use crate::agents;
 use crate::appearance::{Appearance, ui_font_family};
 use crate::components::text_field;
+use crate::files;
 use crate::files_panel::{self, PanelPage};
 use crate::git_state;
 use crate::hosts::Hosts;
@@ -232,6 +233,7 @@ fn bind_keys(cx: &mut App) {
         }
     }
     bind_keys_in(tabs::KEY_CONTEXT, tabs::shortcuts(os), cx);
+    bind_keys_in(files::KEY_CONTEXT, files::shortcuts(os), cx);
     bind_keys_in(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
     bind_keys_in(
         files_panel::SEARCH_KEY_CONTEXT,
@@ -343,6 +345,7 @@ mod tests {
         for os in [OperatingSystem::Mac, OperatingSystem::Linux] {
             let shortcuts = tabs::shortcuts(os)
                 .into_iter()
+                .chain(files::shortcuts(os))
                 .chain(text_field::shortcuts())
                 .chain(text_field::multi_line_shortcuts())
                 .chain(files_panel::search_shortcuts())

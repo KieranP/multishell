@@ -631,3 +631,61 @@ What each commit on the rust branch added, changed and fixed, oldest first. Fixe
 - A glyph after a combining mark drew a cell off
 - Ghostty's `font-feature` lines were ignored, and a comma list was refused whole
 - The New Worktree sheet's agent toggle drew a grey pill with no knob
+
+## 6346efed Show each worktree's files, changes and search in a side panel (step 11)
+
+### Added
+
+- The Files panel beside the tab area, its width saved as `filesPanelWidth`, 250 pt up to half the room
+- The Files page: a tree from git's files and untracked ones, with marks, folder dots and change letters
+- The Changes page, grouped as Swift groups them, with the Modified or Branch scope
+- The Search page: git grep with case, word and regex toggles, a paths field, a 150 ms debounce and Up and Down stepping
+- Daemon protocol 8: `ListFiles`, `ReadFolder` and `SearchText`, stopped by `StopOperation`
+- View menu items with Cmd+Shift+F, C and S, Ctrl+Alt on Linux
+- The helper's `files list`, `filter`, `expand`, `collapse` and `search`, and `ui menu PATH`
+- The `glyph_button`, `glyph_tabs`, `field_well`, `panel_footer` and `disclosure_chevron` components
+
+### Changed
+
+- Only the worktree in view keeps its file listing, as a Linux-sized one holds about 80 MB
+
+### Fixed
+
+- A helper search answered from whichever worktree came into view before it landed
+
+## 2a974a8b Jump to any worktree, tab, file or command from a quick switcher (step 15)
+
+Committed on its worktree branch; merges into `rust` after step 12.
+
+### Added
+
+- Cmd+P and Shift+Cmd+P, Ctrl+Shift+P and Ctrl+Alt+Shift+P on Linux, in the View menu
+- Scopes All, Agents, Worktrees, Tabs, Files and Commands, stepped by Tab
+- Matching letter by letter with case and accents set aside, ranked as Swift ranked it, waiting agents lifted
+- Recent worktrees when the field is empty, and changed files on Files
+- Commands from the menu bar's enabled items with their keys
+- `ui switcher` and `ui dismiss` from the helper
+
+### Fixed
+
+- Titles that fitted were still cut short
+- The switcher listed its own two menu items under Commands
+
+## 2906780e Edit app and project settings in a Settings window (step 16)
+
+Committed on its worktree branch; merges into `rust` after step 12.
+
+### Added
+
+- The Settings window, Cmd+, or Ctrl+, and Project Settings… from a project's menu
+- App pages: General, Worktrees, Terminal, Agents with Auto Rename's agent, model and effort, Notifications, Appearance, Shortcuts
+- Project pages: General with the sort override and icon palette, Worktrees, Hooks, Terminal, Agents, Integrations
+- Shortcut recording with taken and reserved keys, the reset arrow and Restore Defaults
+- A slider component and a scrolling context menu
+- `ui show settings|project-settings --page` and `debug screenshot --settings`
+
+### Fixed
+
+- Opening Shortcuts aborted the app, as Restore Defaults read the view while it drew
+- Text fields drew their text selected while unfocused
+- A blank branch prefix still showed its example caption

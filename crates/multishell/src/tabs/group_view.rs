@@ -17,7 +17,7 @@ use super::split_drag::{DraggedDivider, SplitDrag, SplitIdentity};
 use super::split_math::{
     MINIMUM_PANE_LENGTH, SPLIT_DIVIDER_THICKNESS, SPLIT_LINE_THICKNESS, available, can_halve, sizes,
 };
-use super::tab_area::{GroupView, TabArea, TabDrop, active_pane};
+use super::tab_area::{GroupView, StripTab, TabArea, TabDrop, active_pane};
 use super::tab_drag::{
     BAND_EDGE_OPACITY, BAND_GLYPH_OPACITY, BAND_GLYPH_SIZE, BAND_OPACITY, Band, DROP_BAND_WIDTH,
     DraggedTab, LIT_BAND_EDGE_OPACITY, LIT_BAND_OPACITY, band_at,
@@ -99,7 +99,7 @@ impl TabArea {
         let is_split = groups
             .iter()
             .find(|group| group.is_focused)
-            .and_then(GroupView::shown_tab)
+            .and_then(GroupView::shown_terminal_tab)
             .is_some_and(|tab| !tab.root.is_leaf());
         PaneLook {
             active,
@@ -162,9 +162,17 @@ impl TabArea {
         cx: &mut Context<TabArea>,
     ) -> impl IntoElement + use<> {
         let id = group.id;
-        let content = group
-            .shown_tab()
-            .map(|tab| self.pane_node(&tab.root, tab.id, Vec::new(), look, cx));
+        let content = group.shown_tab().and_then(|tab| match tab {
+            StripTab::Terminal(tab) => {
+                Some(self.pane_node(&tab.root, tab.id, Vec::new(), look, cx))
+            }
+            StripTab::File { id, .. } => self
+                .file_tab(*id)
+                .map(|view| view.clone().into_any_element()),
+            StripTab::AllChanges { id } => self
+                .all_changes_tab(*id)
+                .map(|view| view.clone().into_any_element()),
+        });
         let shows_bands = self
             .tab_drag
             .as_ref()

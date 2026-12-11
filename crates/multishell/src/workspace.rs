@@ -1,15 +1,18 @@
+mod file_opening;
+pub(crate) use file_opening::open_file_in_tab;
 #[cfg(test)]
 mod tests;
 mod worktree_header;
 
 use std::collections::{HashMap, HashSet};
+use std::ops::RangeInclusive;
 
 use gpui::{
-    AnyElement, AnyView, App, Context, CursorStyle, DragMoveEvent, Entity, Focusable, MouseButton,
-    MouseDownEvent, PromptLevel, Subscription, Window, div, hsla, prelude::*, px,
+    AnyElement, AnyView, App, ClickEvent, Context, CursorStyle, DragMoveEvent, Entity, Focusable,
+    MouseButton, MouseDownEvent, PromptLevel, Subscription, Window, div, hsla, prelude::*, px,
 };
 use multishell_core::model::project::ProjectId;
-use multishell_core::model::tabs::TabId;
+use multishell_core::model::tabs::{TabId, TabRef};
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::id::SessionId;
 use multishell_daemon::SessionState;
@@ -22,7 +25,8 @@ use crate::app::{FilterProjects, log_error};
 use crate::appearance::Appearance;
 use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::files_panel::{
-    FilesPanel, FilesPanelEvent, INITIAL_PANEL_WIDTH, files_panel_toggle, panel_width_range,
+    FilesPanel, FilesPanelEvent, INITIAL_PANEL_WIDTH, PanelPage, files_panel_toggle,
+    panel_width_range,
 };
 use crate::git_state::GitState;
 use crate::hosts::Hosts;
@@ -132,10 +136,21 @@ impl Workspace {
         })
         .detach();
         let files_panel = cx.new(|cx| FilesPanel::new(window, cx));
-        // File tabs answer an opening from step 12; until then a click opens nothing.
-        let files_panel_events = cx.subscribe(&files_panel, |_, _, event, _| match event {
-            FilesPanelEvent::OpenFile(_) => {}
-        });
+        let files_panel_events = cx.subscribe_in(
+            &files_panel,
+            window,
+            |workspace, panel, event, window, cx| match event {
+                FilesPanelEvent::OpenFile(opening) if opening.page == PanelPage::Changes => {
+                    workspace.show_all_changes_at(&opening.worktree, &opening.path, cx);
+                }
+                FilesPanelEvent::OpenFile(opening) => {
+                    let find_text = (opening.page == PanelPage::Search)
+                        .then(|| panel.read(cx).search_text().map(str::to_owned))
+                        .flatten();
+                    workspace.open_file(opening.clone(), find_text, window, cx);
+                }
+            },
+        );
         let board = cx.new(AgentBoardView::new);
         let board_events = cx.subscribe(&board, |workspace, _, event, cx| {
             let AgentBoardEvent::ShowPane(pane) = event;
@@ -234,7 +249,11 @@ impl Workspace {
         }
         saved_workspace(cx)?.worktree(worktree)?;
         let panes = self.panes.clone();
-        let area = cx.new(|cx| TabArea::new(worktree.clone(), panes, cx));
+        let area = cx.new(|cx| {
+            let mut area = TabArea::new(worktree.clone(), panes, cx);
+            area.settle_file_tabs(cx);
+            area
+        });
         cx.observe(&area, |_, _, cx| cx.notify()).detach();
         self.tab_areas.insert(worktree.clone(), area.clone());
         Some(area)
@@ -399,6 +418,7 @@ impl Workspace {
     /// Brings the areas, panes and keyboard in line with the saved workspace.
     fn settle(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         self.settle_tab_areas(cx);
+        self.settle_shown_file(cx);
         self.settle_panes(window, cx);
         self.focus_selected(window, cx);
         self.refresh_board(cx);
@@ -416,6 +436,50 @@ impl Workspace {
         notifications::withdraw_gone(cx);
         notifications::withdraw_in_view(cx);
         cx.notify();
+    }
+
+    /// A double-click on the panel's edge fits it to its rows.
+    fn fit_files_panel(
+        &mut self,
+        range: RangeInclusive<f32>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let width = self
+            .files_panel
+            .update(cx, |panel, cx| panel.fitted_width(window, cx));
+        self.files_panel_width = width.clamp(*range.start(), *range.end());
+        self.save_files_panel_width();
+        cx.notify();
+    }
+
+    fn save_files_panel_width(&self) {
+        let saving = widths_file()
+            .map(|file| save_width(&file, PanelEdge::FilesPanel, self.files_panel_width));
+        if let Some(Err(error)) = saving {
+            log_error("saving the Files panel width", &error);
+        }
+    }
+
+    /// The Files panel marks the file whose tab is in front of the selected
+    /// worktree's focused group.
+    fn settle_shown_file(&mut self, cx: &mut Context<Workspace>) {
+        let Some(workspace) = saved_workspace(cx) else {
+            return;
+        };
+        let Some(worktree) = workspace.selected_worktree_id.clone() else {
+            return;
+        };
+        let path = workspace
+            .focused_group(&worktree)
+            .and_then(|group| group.shown_tab_id)
+            .and_then(|id| workspace.tab_ref(id))
+            .and_then(|tab| match tab {
+                TabRef::File(tab) => Some(tab.path.clone()),
+                TabRef::AllChanges(_) | TabRef::Terminal(_) => None,
+            });
+        self.files_panel
+            .update(cx, |panel, cx| panel.set_shown_file(worktree, path, cx));
     }
 
     /// The board covers the panes, so the keyboard leaves them, which tells
@@ -703,6 +767,14 @@ impl Render for Workspace {
                         workspace.take_hold_of_panel_edge(event, panel_width);
                     }),
                 )
+                .on_click(cx.listener({
+                    let range = panel_range.clone();
+                    move |workspace, event: &ClickEvent, window, cx| {
+                        if event.click_count() == 2 {
+                            workspace.fit_files_panel(range.clone(), window, cx);
+                        }
+                    }
+                }))
                 .on_drag(FilesPanelResize, |_, _, _, cx| cx.new(|_| EmptyDragPreview));
             (edge, self.files_panel.clone(), grab)
         });
@@ -746,12 +818,7 @@ impl Render for Workspace {
             ))
             .on_drop(cx.listener(|workspace, _: &FilesPanelResize, _, _| {
                 workspace.files_panel_drag = None;
-                let saving = widths_file().map(|file| {
-                    save_width(&file, PanelEdge::FilesPanel, workspace.files_panel_width)
-                });
-                if let Some(Err(error)) = saving {
-                    log_error("saving the Files panel width", &error);
-                }
+                workspace.save_files_panel_width();
             }))
             .on_drop(cx.listener(|workspace, _: &SidebarResize, _, _| {
                 workspace.sidebar_drag = None;

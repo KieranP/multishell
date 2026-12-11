@@ -32,10 +32,13 @@ machines, reached over ssh through a daemon, with the whole app working on them
 
 ## Where the port stands
 
-Steps 1 to 10 are committed. On 2026-12-11 the owner paused new features until
-the base is stable: unsafe and panicking calls are gone (0c488d20), PROGRESS.md
-lists each commit (bca69037), and the finished steps' leftovers in TODO.md are
-being fixed, then a code review and cleanup pass. Step 11 starts after that.
+Steps 1 to 11 are on this branch, ending at 6346efed, after a stabilising pass
+on 2026-12-11 (no unsafe or panics, PROGRESS.md as a commit list, step leftovers
+fixed, a review of every crate). Step 15 (2a974a8b) and step 16 (2906780e) are
+committed on their own worktree branches and merge after step 12, which is being
+built in the tree with the Files panel fixes staged beside it. Blitz rendered
+tabs (12h) are left out for now by the owner. TODO.md has the remaining steps
+split into sub-steps.
 
 ## What binds and what does not
 
@@ -60,9 +63,15 @@ Swift state files loading, and the socket protocol.
   `make lint` and `make test` there. Cargo prunes the lockfile to what the
   commit uses; stage that one. `cp -cR` clones an agent's warm `target/` folders
   into the export, so its checks take minutes, not a cold build.
-- **One agent per step**, building the code its step needs in order, taking what
-  it can from the building-block crates. The lead reviews, checks both platforms
-  and commits. Agents never `git add`, commit or stash.
+- **One agent per sub-step.** Plan a step up front as TODO.md's sub-steps (12a,
+  12b, ...), then brief one agent with one sub-step, check and commit it, and
+  brief the next. A whole step for one agent ran close to an hour and lost its
+  checkpoint if stopped. The lead reviews, checks both platforms and commits.
+  Agents never `git add`, commit or stash.
+- **Parallel features run in their own git worktrees**, so one agent's half-made
+  code never breaks another's build. The lead commits each on its worktree
+  branch, runs Linux on it, and merges it into this branch, resolving the shared
+  files (`app.rs`, the `.ftl` catalogue, the helper's request types) by hand.
 - **Each agent uses an absolute `CARGO_TARGET_DIR`**
   (`/…/rust/target/agent-<name>`) and its own `MULTISHELL_TARGET_SUFFIX` for
   Linux. A relative one once built into `crates/multishell/src/target`.
@@ -85,9 +94,9 @@ shape the work:
 - **Crates**: the GPUI app, a daemon library with no GPUI, the `multishell`
   binary (helper and `multishell daemon`), `multishell-core` (the state file's
   model and store, which the daemon and the app both read) and
-  `multishell-test-support`. Highlighting joins at step 12.
-  `.build/reference/multishell-process` is a building block to copy from, never
-  built.
+  `multishell-test-support`, and `multishell-highlight`, back from `.build/wip`
+  at step 12. `.build/reference/multishell-process` is a building block to copy
+  from, never built.
 - **No unsafe and no panics outside tests.** Lint denies `unsafe_code`,
   `unwrap_used`, `expect_used`, `panic` and `unreachable`; root `clippy.toml`
   allows them in tests. Reach for std, tokio, rustix or a maintained crate
@@ -101,7 +110,8 @@ shape the work:
   and behaviour so any feature can reuse them (`text_field`, not `name_field`).
   Not gpui-kit's `gpui-base`: it needs `gpui-pre`, whose types do not mix with
   crates.io `gpui`. Revisit if it moves to the `gpui` crate.
-- **Blitz for rendered tabs** on both platforms.
+- **Blitz for rendered tabs** on both platforms, left out for now by the owner
+  on 2026-12-11 to save tokens; added later as 12h.
 - **Swift's sizes and look**: metrics from UIMetrics in `metrics.rs`, the Swift
   theme files embedded unchanged, Fluent for words.
 - **Screenshots in every build**: `multishell-cli debug screenshot <path>`

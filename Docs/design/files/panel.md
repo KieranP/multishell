@@ -48,22 +48,30 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   worktree read as a bug; a launch now selects nothing, and a panel closed at
   every launch read as forgotten. Close Find moved to Cmd+Option+F to free
   Cmd+Shift+F for Files Pane.
-- **Double-clicking either edge fits its column to its rows** (not yet in the
-  Rust app), laid out off
+- **Double-clicking either edge fits its column to its rows**, measured off
   screen at their ideal widths, since a lazy list holds only those on screen:
   every sidebar row, and the panel's 64 longest by characters, every row of a
-  10,000-row list having taken 3 s; 15,000 rows fit in 50 ms. A services' page
-  wraps rather than truncates, so there it goes back to the first width.
+  10,000-row list having taken Swift 3 s; 15,000 rows fit in 50 ms. The Rust
+  app adds a row's parts from its measured texts and the row's own sizes, so
+  no layout runs. A services' page wraps rather than truncates, so there it
+  goes back to the first width.
 - **Each side takes at most half the room it shares with the tabs**, never less
   than its minimum. A fixed 560 pt cap cut a deep path's fit; with none, a fit
   to a 1000 pt path and then a narrower window left the tabs 50 pt. Both widths
   are solved together so the layout and `multishell window` agree.
-- **A click on a row's git badge opens the panel on Changes under Modified**
-  (not yet in the Rust app),
-  what the badge counts, with a named accessibility action on the row, whose
+- **A click on a row's git badge opens the panel on Changes under Modified**,
+  its filter cleared, what the badge counts, with a named accessibility action on the row, whose
   children VoiceOver cannot reach.
-- **Copy Path copies the absolute path**, as the worktree's own does. The row's
-  menu, and the click that opens a file or its diff, wait for file tabs.
+- **Copy Path copies the absolute path**, as the worktree's own does. A row's
+  menu offers Reveal in Finder, on this machine only, and Copy Path; Open in
+  Editor waits for the editor setting. The click that opens a file or its diff
+  waits for file tabs.
+- **The file whose tab is in front is lit**, or the one at the top of the All
+  changes tab in front, its change letter's square taking the panel's ground,
+  where the shade met the selection. Up and Down do not walk the Files rows,
+  in the Swift app or this one; they walk the Search page's lines.
+- **A name too long for its row is cut in the middle**, keeping its extension;
+  a filtered file's folder is cut at its start, keeping the folder nearest it.
 - **No drag out of the panel**, the app's drags carrying its own pasteboard
   types; a file URL would let Finder move the file.
 - **The panel's worktree is read on its host's daemon whenever its status
@@ -78,12 +86,17 @@ What the panel lists and why each went the way it did. Newest at the bottom.
 - **Only the panel's own worktree keeps its listing**, a Linux-sized one and its
   tree holding about 80 MB; coming back reads it again. What was opened,
   filtered and searched stays for the run.
-- **A submodule's folder opens as a repository of its own** (in the Rust app a
-  submodule or nested clone lists as a box that does not open yet), since the
-  worktree's git lists the folder and nothing in it. Its rows stay out of the
-  worktree's Changes list, which is what the worktree would commit. One nobody
-  has initialised lists empty: `git -C` there runs against the parent, so
-  `rev-parse --show-toplevel` must name the folder.
+- **A submodule's folder opens as a repository of its own**, and so does a
+  nested clone, since the worktree's git lists the folder and nothing in it.
+  Its rows are marked with its own changes against its own `HEAD`, on Files
+  alone: they stay out of the worktree's Changes list, its footer and its
+  folders' dots, which are what the worktree would commit. One nobody has
+  initialised lists empty: `git -C` there runs against the parent, so the
+  folder must be git's top for it. The Rust app reads an opened one again when
+  the worktree's status moves, so an edit inside a nested clone, which moves
+  no status of the worktree's, shows at the next move.
+- **A file a sparse checkout leaves off disk lists greyed and does not open**
+  (not yet in the Rust app, whose daemon does not read git's `S` tag).
 - **The pages are glyphs on the panel's header, which reaches the window's
   top**, as Orca draws them, so the worktree's header ends at the panel's edge
   and at the narrowest loses its names before its actions menu.

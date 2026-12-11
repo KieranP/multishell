@@ -352,3 +352,47 @@ search-page-whole-word = Whole Word
 search-page-regular-expression = Regular Expression
 search-page-paths = Paths, e.g. src/ !*.test.js
 search-page-paths-help = Git pathspecs split at spaces; one starting ! leaves its paths out
+
+# A file tab: its bar, notices and find.
+file-mode-changed = Mode changed
+file-previous-change = Previous Change
+file-next-change = Next Change
+file-layout = How changes are shown
+file-unified = Unified
+file-split = Split
+file-image-size = { $width } × { $height } pixels, { $size }
+file-image-before = Before: { $size }
+file-image-after = After: { $size }
+file-binary-notice = Binary file, { $size }. Open it in an editor to view it.
+file-missing-notice = This file is neither on disk nor in the last commit.
+file-too-large-notice = This file is { $size }, too large to show here.
+file-unreadable-notice = git could not say what this file is compared with. It is read again on its next change.
+find-prompt = Find
+find-previous = Previous Match
+find-next = Next Match
+find-close = Close Find
+all-changes-tab-title = All Changes
+
+# The All changes tab
+all-changes-title = All changes
+all-changes-file-count = { $count ->
+    [one] { $count } file
+   *[other] { $count } files
+}
+all-changes-show-unchanged = { $count ->
+    [one] Show { $count } unchanged line
+   *[other] Show { $count } unchanged lines
+}
+all-changes-fold-lines = lines { $first }–{ $last }
+all-changes-reading = Reading…
+all-changes-no-uncommitted = No uncommitted changes in { $name }
+all-changes-branch-hint = Branch shows the changes since { $base }.
+all-changes-only-nested-repositories = Only nested repositories changed
+all-changes-only-nested-repositories-hint = The Changes list shows each one.
+all-changes-empty-file = An empty file.
+all-changes-image = An image. Open the file to see it beside its last commit.
+all-changes-past-row-cap = Past the lines this tab holds. Open the file to read it.
+all-changes-collapse = Collapse File
+all-changes-expand = Expand File
+all-changes-open-file = Open File
+

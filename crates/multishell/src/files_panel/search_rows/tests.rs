@@ -235,3 +235,20 @@ fn up_with_nothing_selected_takes_the_last_line() {
 
     assert_eq!(stepped_hit(&all, None, false), Some(id("a", 2)));
 }
+
+#[test]
+fn a_collapsed_file_replaces_only_its_lines_and_a_new_selection_replaces_nothing() {
+    let shown = [false, true, true, false, true];
+    let collapsed = [false, false, true];
+
+    assert_eq!(changed_span(&shown, &collapsed), Some((1..3, 0)));
+    assert_eq!(changed_span(&collapsed, &shown), Some((1..1, 2)));
+    assert_eq!(changed_span(&shown, &shown), None);
+}
+
+#[test]
+fn rows_differing_throughout_are_replaced_whole() {
+    assert_eq!(changed_span(&[true, true], &[false]), Some((0..2, 1)));
+    assert_eq!(changed_span::<bool>(&[], &[false, true]), Some((0..0, 2)));
+    assert_eq!(changed_span(&[false, true], &[]), Some((0..2, 0)));
+}

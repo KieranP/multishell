@@ -1,9 +1,11 @@
 //! The Search page: the query's field, toggles and paths, then a row per file
 //! and its matching lines, or what stands in for them.
 
+use std::rc::Rc;
+
 use gpui::{
-    AnyElement, Context, Div, FontWeight, HighlightStyle, Hsla, Role, SharedString, Stateful,
-    StyledText, Window, div, prelude::*, px, svg, uniform_list,
+    AnyElement, Context, Div, FontWeight, HighlightStyle, Hsla, MouseButton, Role, SharedString,
+    Stateful, StyledText, Window, div, list, prelude::*, px, svg,
 };
 
 use super::file_rows::{CHEVRON_COLUMN_WIDTH, ROW_ITEM_GAP, row_glyph};
@@ -18,6 +20,7 @@ use super::{
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::field_well::{FieldWell, FieldWellColors, field_well};
 use crate::components::panel_footer::panel_footer;
+use crate::components::state_dot::{StateDotKind, state_dot};
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_ROW_SIDE_INSET};
@@ -35,6 +38,10 @@ const HIT_ROW_LEADING_INSET: f32 = 10.0;
 const HIT_ROW_GAP: f32 = 8.0;
 const PLACEHOLDER_GAP: f32 = 10.0;
 const PLACEHOLDER_PADDING: f32 = 24.0;
+/// Swift drew a matching line 2 pt shorter than its file's row.
+const HIT_ROW_SHORTFALL: f32 = 2.0;
+/// As AppKit's mini spinner, which Swift's footer showed while git ran.
+const SPINNER_SIDE: f32 = 10.0;
 
 pub(super) fn search_page(
     panel: &mut FilesPanel,
@@ -48,6 +55,7 @@ pub(super) fn search_page(
         return div().flex_1().into_any_element();
     };
     let search = &state.search;
+    let is_searching = search.is_searching();
     let query = search.query.clone();
     let results = search.results().cloned().unwrap_or_default();
     let failure = search.failure().map(|failure| failure.text());
@@ -155,29 +163,30 @@ pub(super) fn search_page(
             let digits = widest_line_number(&results.files).to_string();
             let width_of = line_width_in(window, MONOSPACED_FAMILY.into());
             let number_width = width_of(&digits, TextFace::Monospaced, metrics.badge()).ceil();
+            let kinds: Vec<bool> = rows.iter().map(SearchRow::is_hit).collect();
+            panel.follow_search_rows(kinds);
+            let rows = Rc::new(rows);
             let list_entity = entity.clone();
-            uniform_list("search-rows", rows.len(), move |range, _, _| {
-                range
-                    .filter_map(|index| {
-                        let row = rows.get(index)?.clone();
-                        let entity = list_entity.clone();
-                        // A block parent stretches the row to the list's width.
-                        Some(div().child(search_row(
-                            index,
-                            row,
-                            number_width,
-                            theme,
-                            metrics,
-                            entity,
-                        )))
-                    })
-                    .collect()
+            list(panel.search_list.clone(), move |index, _, _| {
+                let Some(row) = rows.get(index).cloned() else {
+                    return div().into_any_element();
+                };
+                // A block parent stretches the row to the list's width.
+                div()
+                    .child(search_row(
+                        index,
+                        row,
+                        number_width,
+                        theme,
+                        metrics,
+                        list_entity.clone(),
+                    ))
+                    .into_any_element()
             })
             .flex_1()
             .min_h_0()
             .px(px(LIST_SIDE_INSET))
             .pb(px(LIST_BOTTOM_INSET))
-            .track_scroll(&panel.list_scroll)
             .into_any_element()
         }
     };
@@ -186,7 +195,20 @@ pub(super) fn search_page(
         color(InterfaceColorKey::TextTertiary),
         metrics,
     )
-    .children(search_summary(&results).map(SharedString::from));
+    .children(search_summary(&results).map(SharedString::from))
+    .when(is_searching, |footer| {
+        footer.child(
+            div()
+                .id("search-spinner")
+                .role(Role::ProgressIndicator)
+                .aria_label(t!("search-page-searching"))
+                .child(state_dot(
+                    StateDotKind::OrbitingArc,
+                    color(InterfaceColorKey::TextSecondary),
+                    SPINNER_SIDE,
+                )),
+        )
+    });
     div()
         .flex()
         .flex_col()
@@ -299,12 +321,13 @@ fn search_row(
 ) -> Stateful<Div> {
     let color = |key| theme.interface_color(key, InterfaceSection::FilesPanel);
     let tertiary = color(InterfaceColorKey::TextTertiary);
+    let row_height = search_row_height(row.is_hit(), metrics);
     let row_base = div()
         .id(("search-row", index))
         .flex()
         .flex_row()
         .items_center()
-        .h(px(metrics.pane_row_height()))
+        .h(px(row_height))
         .pr(px(SIDEBAR_ROW_SIDE_INSET))
         .whitespace_nowrap()
         .overflow_hidden();
@@ -359,6 +382,14 @@ fn search_row(
                     .text_color(color(InterfaceColorKey::TextSecondary))
                     .child(SharedString::from(match_count.to_string())),
             )
+            .on_mouse_down(MouseButton::Right, {
+                let (entity, path) = (entity.clone(), path.clone());
+                move |event, _, cx| {
+                    entity.update(cx, |panel, cx| {
+                        panel.open_row_menu(path.clone(), event.position, cx);
+                    });
+                }
+            })
             .on_click(move |_, _, cx| {
                 entity.update(cx, |panel, cx| panel.toggle_search_file(&path, cx));
             }),
@@ -415,6 +446,14 @@ fn search_row(
     }
 }
 
+fn search_row_height(is_hit: bool, metrics: Metrics) -> f32 {
+    if is_hit {
+        metrics.pane_row_height() - HIT_ROW_SHORTFALL
+    } else {
+        metrics.pane_row_height()
+    }
+}
+
 /// The line with its matches lit as find lights them in a file tab.
 fn marked_line(runs: &[HitRun], tint: Hsla, match_text: Hsla) -> StyledText {
     let mut text = String::new();
@@ -434,4 +473,18 @@ fn marked_line(runs: &[HitRun], tint: Hsla, match_text: Hsla) -> StyledText {
         }
     }
     StyledText::new(text).with_highlights(highlights)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_matching_line_is_two_points_shorter_than_its_files_row() {
+        let metrics = Metrics::new(13.0);
+        assert_eq!(
+            search_row_height(false, metrics) - search_row_height(true, metrics),
+            2.0
+        );
+    }
 }

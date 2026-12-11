@@ -48,15 +48,21 @@ fn tab_menu_entries(
     if has_state {
         entries.extend([TabMenuEntry::Separator, TabMenuEntry::ClearStatus]);
     }
-    entries.extend([
-        TabMenuEntry::Separator,
+    entries.push(TabMenuEntry::Separator);
+    entries.extend(move_and_close_entries(tabs_in_group));
+    entries
+}
+
+/// A file or All changes tab keeps its name and runs nothing, so it offers
+/// no rename and no status to clear.
+fn move_and_close_entries(tabs_in_group: usize) -> Vec<TabMenuEntry> {
+    vec![
         TabMenuEntry::MoveToNewGroup {
             is_enabled: tabs_in_group > 1,
         },
         TabMenuEntry::Separator,
         TabMenuEntry::Close,
-    ]);
-    entries
+    ]
 }
 
 impl TabArea {
@@ -146,18 +152,25 @@ impl TabArea {
             return None;
         };
         let workspace = saved_workspace(cx)?;
-        let TabRef::Terminal(tab) = workspace.tab_ref(id)? else {
-            return None;
+        let tab = workspace.tab_ref(id)?;
+        let group = tab.group_id();
+        let tabs_in_group = workspace.tabs_in_group(group).len();
+        let terminal = match tab {
+            TabRef::Terminal(tab) => Some(tab.clone()),
+            TabRef::File(_) | TabRef::AllChanges(_) => None,
         };
-        let tab = tab.clone();
-        let tabs_in_group = workspace.tabs_in_group(tab.group_id).len();
-        let has_state = self.tab_state(&tab, cx).is_some();
+        let entries = match &terminal {
+            Some(tab) => {
+                let has_state = self.tab_state(tab, cx).is_some();
+                tab_menu_entries(tab.custom_title.is_some(), has_state, tabs_in_group)
+            }
+            None => move_and_close_entries(tabs_in_group),
+        };
         let appearance = cx.global::<Appearance>();
         let (theme, metrics) = (appearance.theme, appearance.metrics);
-        let entries = tab_menu_entries(tab.custom_title.is_some(), has_state, tabs_in_group);
         let items = entries
             .into_iter()
-            .map(|entry| self.tab_menu_item(entry, &tab, cx))
+            .map(|entry| self.tab_menu_item(entry, id, group, terminal.as_ref(), cx))
             .collect();
         let dismiss = dismissing(
             OpenTabMenu::Tab { tab: id, at },
@@ -176,11 +189,11 @@ impl TabArea {
     fn tab_menu_item(
         &self,
         entry: TabMenuEntry,
-        tab: &TerminalTab,
+        id: TabId,
+        group: GroupId,
+        terminal: Option<&TerminalTab>,
         cx: &mut Context<TabArea>,
     ) -> ContextMenuItem {
-        let id = tab.id;
-        let group = tab.group_id;
         let is_shown = saved_workspace(cx)
             .and_then(|workspace| workspace.group(group))
             .is_some_and(|it| it.shown_tab_id == Some(id));
@@ -196,11 +209,13 @@ impl TabArea {
         match entry {
             TabMenuEntry::Separator => ContextMenuItem::Separator,
             TabMenuEntry::Rename => {
-                let tab = tab.clone();
+                let tab = terminal.cloned();
                 item(
                     t!("action-rename"),
                     Box::new(move |area, window, cx| {
-                        area.begin_renaming(&tab, is_shown, window, cx);
+                        if let Some(tab) = &tab {
+                            area.begin_renaming(tab, is_shown, window, cx);
+                        }
                     }),
                 )
             }
@@ -211,10 +226,14 @@ impl TabArea {
                 }),
             ),
             TabMenuEntry::ClearStatus => {
-                let tab = tab.clone();
+                let tab = terminal.cloned();
                 item(
                     t!("action-clear-status"),
-                    Box::new(move |area, _, cx| area.clear_state(&tab, cx)),
+                    Box::new(move |area, _, cx| {
+                        if let Some(tab) = &tab {
+                            area.clear_state(tab, cx);
+                        }
+                    }),
                 )
             }
             TabMenuEntry::MoveToNewGroup { is_enabled } => item(
@@ -239,6 +258,18 @@ impl TabArea {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_tab_offers_only_move_and_close() {
+        assert_eq!(
+            move_and_close_entries(2),
+            [
+                TabMenuEntry::MoveToNewGroup { is_enabled: true },
+                TabMenuEntry::Separator,
+                TabMenuEntry::Close,
+            ]
+        );
+    }
 
     #[test]
     fn a_plain_tab_alone_in_its_group_offers_rename_and_close_with_move_dimmed() {

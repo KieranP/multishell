@@ -21,6 +21,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 libghostty-vt.workspace = true
 multishell-core = { path = "../multishell-core" }
 multishell-daemon = { path = "../multishell-daemon" }
+multishell-highlight = { path = "../multishell-highlight" }
 serde_json.workspace = true
 sys-locale = "0.3"
 thiserror.workspace = true

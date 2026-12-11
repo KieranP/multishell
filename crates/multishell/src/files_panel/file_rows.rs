@@ -2,8 +2,8 @@
 //! and the footer that counts the changes.
 
 use gpui::{
-    AnyElement, Context, Div, FontWeight, Hsla, Role, SharedString, Stateful, Window, div,
-    prelude::*, px, svg, uniform_list,
+    AnyElement, Context, Div, FontWeight, Hsla, MouseButton, Role, SharedString, Stateful, Window,
+    div, prelude::*, px, svg, uniform_list,
 };
 use multishell_core::model::settings::ChangeScope;
 use multishell_daemon::ChangeKind;
@@ -19,8 +19,11 @@ use crate::components::segmented_control::{Segment, SegmentedControlColors, segm
 use crate::components::tooltip::WithTooltip;
 use crate::git_state::{self, line_count_words};
 use crate::icons::Icon;
-use crate::metrics::{Metrics, SIDEBAR_ROW_SIDE_INSET, SIDEBAR_ROW_SPACING};
+use crate::metrics::{
+    GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_ROW_SIDE_INSET, SIDEBAR_ROW_SPACING,
+};
 use crate::terminal::MONOSPACED_FAMILY;
+use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
@@ -61,18 +64,30 @@ pub(super) fn file_list_page(
     };
     let entity = cx.entity();
     let list_rows = rows.clone();
+    let shown_file = panel.shown_file().map(str::to_owned);
     let list = uniform_list("file-rows", rows.len(), move |range, _, _| {
         range
             .filter_map(|index| {
                 let row = list_rows.get(index)?.clone();
-                let entity = entity.clone();
+                let is_shown = row.is_shown(shown_file.as_deref());
+                let (clicking, menu_opening) = (entity.clone(), entity.clone());
                 let clicked = row.clone();
+                let menu_path = row.path.clone();
                 // A block parent stretches the row to the list's width.
-                Some(div().pb(px(SIDEBAR_ROW_SPACING)).child(
-                    file_row(index, &row, theme, metrics).on_click(move |_, _, cx| {
-                        entity.update(cx, |panel, cx| panel.click_row(&clicked, page, cx));
-                    }),
-                ))
+                Some(
+                    div().pb(px(SIDEBAR_ROW_SPACING)).child(
+                        file_row(index, &row, is_shown, theme, metrics)
+                            .on_click(move |_, _, cx| {
+                                clicking
+                                    .update(cx, |panel, cx| panel.click_row(&clicked, page, cx));
+                            })
+                            .on_mouse_down(MouseButton::Right, move |event, _, cx| {
+                                menu_opening.update(cx, |panel, cx| {
+                                    panel.open_row_menu(menu_path.clone(), event.position, cx);
+                                });
+                            }),
+                    ),
+                )
             })
             .collect()
     })
@@ -216,7 +231,13 @@ pub(super) fn line_counts(
         })
 }
 
-fn file_row(index: usize, row: &FileTreeRow, theme: &Theme, metrics: Metrics) -> Stateful<Div> {
+fn file_row(
+    index: usize,
+    row: &FileTreeRow,
+    is_shown: bool,
+    theme: &Theme,
+    metrics: Metrics,
+) -> Stateful<Div> {
     let color = |key| theme.interface_color(key, InterfaceSection::FilesPanel);
     let tertiary = color(InterfaceColorKey::TextTertiary);
     let name_color = match row.emphasis() {
@@ -248,13 +269,18 @@ fn file_row(index: usize, row: &FileTreeRow, theme: &Theme, metrics: Metrics) ->
             Role::Button
         })
         .aria_label(SharedString::from(row.path.clone()))
+        .aria_selected(is_shown)
         .with_tooltip(row.path.clone())
         .flex()
         .flex_row()
         .items_center()
         .gap(px(ROW_ITEM_GAP))
         .h(px(metrics.pane_row_height()))
-        .pl(px(ROW_LEADING_INSET + row.depth as f32 * LEVEL_INDENT))
+        .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
+        .when(is_shown, |line| {
+            line.bg(color(InterfaceColorKey::SelectionBackground))
+        })
+        .pl(px(row_leading_inset(row)))
         .pr(px(SIDEBAR_ROW_SIDE_INSET))
         .text_size(px(metrics.secondary()))
         .whitespace_nowrap()
@@ -272,7 +298,7 @@ fn file_row(index: usize, row: &FileTreeRow, theme: &Theme, metrics: Metrics) ->
                 .flex_shrink_1()
                 .min_w_0()
                 .overflow_hidden()
-                .text_ellipsis()
+                .text_ellipsis_middle()
                 .text_color(name_color)
                 .child(SharedString::from(row.name.clone())),
         )
@@ -300,9 +326,52 @@ fn file_row(index: usize, row: &FileTreeRow, theme: &Theme, metrics: Metrics) ->
         .child(div().flex_1())
         .children(counts)
         .children(
-            row.change
-                .map(|kind| change_letter(kind, color(InterfaceColorKey::Fill), theme, metrics)),
+            row.change.map(|kind| {
+                change_letter(kind, color(change_letter_fill(is_shown)), theme, metrics)
+            }),
         )
+}
+
+/// What `file_row` draws `row` across laid out whole, each part measured as
+/// it is drawn, so the panel's edge can fit its rows.
+pub(super) fn file_row_width(row: &FileTreeRow, metrics: Metrics, width_of: TextWidth) -> f32 {
+    let interface = TextFace::Interface(FontWeight::NORMAL);
+    let mut parts = vec![
+        CHEVRON_COLUMN_WIDTH,
+        metrics.glyph(),
+        width_of(&row.name, interface, metrics.secondary()),
+    ];
+    if let Some(folder) = &row.parent_folder {
+        parts.push(width_of(folder, interface, metrics.caption()));
+    }
+    if row.shows_change_dot {
+        parts.push(CHANGE_DOT_SIDE);
+    }
+    // The spacer pushing the counts to the end is a part too, so it takes a gap.
+    parts.push(0.0);
+    if let Some((insertions, deletions)) = row.lines.filter(|(i, d)| i + d > 0) {
+        let (inserted, deleted) = line_count_words(insertions, deletions);
+        let sides: Vec<f32> = [(insertions, inserted), (deletions, deleted)]
+            .into_iter()
+            .filter(|(count, _)| *count > 0)
+            .map(|(_, text)| width_of(&text, TextFace::Monospaced, metrics.badge()))
+            .collect();
+        let gaps = sides.len().saturating_sub(1) as f32 * LINE_COUNT_GAP;
+        parts.push(sides.iter().sum::<f32>() + gaps);
+    }
+    if row.change.is_some() {
+        parts.push(change_letter_side(metrics));
+    }
+    let gaps = (parts.len() - 1) as f32 * ROW_ITEM_GAP;
+    row_leading_inset(row) + parts.iter().sum::<f32>() + gaps + SIDEBAR_ROW_SIDE_INSET
+}
+
+fn row_leading_inset(row: &FileTreeRow) -> f32 {
+    ROW_LEADING_INSET + row.depth as f32 * LEVEL_INDENT
+}
+
+fn change_letter_side(metrics: Metrics) -> f32 {
+    metrics.body_size() + 3.0
 }
 
 /// A file's or folder's glyph, in a column as wide as the sidebar's.
@@ -320,6 +389,15 @@ pub(super) fn row_glyph(icon: Icon, color: Hsla, metrics: Metrics) -> Div {
         )
 }
 
+/// The square behind a change letter: a shade off the panel, or the panel's
+/// own ground on the shown file's row, where the shade met the selection.
+fn change_letter_fill(is_on_shown_row: bool) -> InterfaceColorKey {
+    match is_on_shown_row {
+        true => InterfaceColorKey::Background,
+        false => InterfaceColorKey::Fill,
+    }
+}
+
 /// A, D or M on a square, last in the row so the letters line up down the list.
 fn change_letter(kind: ChangeKind, fill: Hsla, theme: &Theme, metrics: Metrics) -> Div {
     let (letter, key) = match kind {
@@ -327,7 +405,7 @@ fn change_letter(kind: ChangeKind, fill: Hsla, theme: &Theme, metrics: Metrics) 
         ChangeKind::Deleted => ("D", InterfaceColorKey::Removed),
         ChangeKind::Modified => ("M", InterfaceColorKey::Changed),
     };
-    let side = metrics.body_size() + 3.0;
+    let side = change_letter_side(metrics);
     div()
         .flex_none()
         .flex()
@@ -340,4 +418,62 @@ fn change_letter(kind: ChangeKind, fill: Hsla, theme: &Theme, metrics: Metrics) 
         .font_weight(FontWeight::BOLD)
         .text_color(theme.interface_color(key, InterfaceSection::Git))
         .child(letter)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(name: &str) -> FileTreeRow {
+        FileTreeRow {
+            path: name.to_owned(),
+            name: name.to_owned(),
+            parent_folder: None,
+            depth: 0,
+            is_folder: false,
+            is_expanded: false,
+            is_repository: false,
+            change: None,
+            lines: None,
+            shows_change_dot: false,
+            is_ignored: false,
+            is_openable: true,
+        }
+    }
+
+    fn ten_units_a_character(text: &str, _: TextFace, _: f32) -> f32 {
+        text.chars().count() as f32 * 10.0
+    }
+
+    #[test]
+    fn a_rows_width_adds_its_indent_its_parts_and_a_gap_between_each() {
+        let metrics = Metrics::new(13.0);
+        let plain = row("abc");
+        let bare = file_row_width(&plain, metrics, &ten_units_a_character);
+        let columns = ROW_LEADING_INSET + CHEVRON_COLUMN_WIDTH + metrics.glyph();
+        assert_eq!(
+            bare,
+            columns + 30.0 + 3.0 * ROW_ITEM_GAP + SIDEBAR_ROW_SIDE_INSET
+        );
+
+        let changed = FileTreeRow {
+            depth: 2,
+            change: Some(ChangeKind::Modified),
+            lines: Some((12, 0)),
+            ..plain
+        };
+        let wider = file_row_width(&changed, metrics, &ten_units_a_character);
+        let counts = 30.0;
+        let letter = metrics.body_size() + 3.0;
+        assert_eq!(
+            wider - bare,
+            2.0 * LEVEL_INDENT + counts + letter + 2.0 * ROW_ITEM_GAP
+        );
+    }
+
+    #[test]
+    fn the_shown_files_change_letter_sits_on_the_panels_ground() {
+        assert_eq!(change_letter_fill(true), InterfaceColorKey::Background);
+        assert_eq!(change_letter_fill(false), InterfaceColorKey::Fill);
+    }
 }

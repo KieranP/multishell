@@ -13,6 +13,7 @@ use uuid::Uuid;
 use crate::agent_detection::HostAgents;
 use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport};
+use crate::file_reading::{FileOpening, FileRead, FileReadOrder};
 use crate::git::{
     FileListing, FileListingOrder, FolderEntry, FolderKind, ListedWorktree, NewWorktreeBranches,
     TextSearchFailure, TextSearchQuery, TextSearchResults, WorktreeStatus,
@@ -621,6 +622,41 @@ impl Client {
         async move {
             match reply.await? {
                 ReplyBody::TextFound(found) => Ok(found),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// What a click on a worktree's file opens it as.
+    pub fn open_file(
+        &self,
+        worktree: PathBuf,
+        path: String,
+    ) -> impl Future<Output = Result<FileOpening, ClientError>> + use<> {
+        let reply = self.request(RequestBody::OpenFile { worktree, path });
+        async move {
+            match reply.await? {
+                ReplyBody::FileOpening(opening) => Ok(opening),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// A file tab's file against its committed side.
+    pub fn read_file(
+        &self,
+        worktree: PathBuf,
+        path: String,
+        order: FileReadOrder,
+    ) -> impl Future<Output = Result<FileRead, ClientError>> + use<> {
+        let reply = self.request(RequestBody::ReadFile {
+            worktree,
+            path,
+            order,
+        });
+        async move {
+            match reply.await? {
+                ReplyBody::FileRead(read) => Ok(*read),
                 _ => Err(ClientError::UnexpectedReply),
             }
         }

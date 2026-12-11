@@ -109,6 +109,10 @@ Newest at the bottom.
   new text's search lands waits for its first file, so it never opens a line of
   the text before; the Rust app opens from the rows shown. A key context around
   the field binds Up and Down, which a one-line field leaves free.
+- **A line's row is 2 pt shorter than its file's**, and the footer spins while
+  git runs, a rerun of the rows shown included. The Rust list lays out only the
+  rows near the screen, so a step from the field to a row far off scrolls by
+  the heights it has measured.
 - **No replace.** File tabs are read only, and edits across a project are an
   agent's job here.
 - **`multishell files search TEXT`** sets the page's query on the worktree in

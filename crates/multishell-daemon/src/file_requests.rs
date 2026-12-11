@@ -1,6 +1,8 @@
-//! The answers to the Files panel's requests: its lists, an ignored folder's
-//! entries and a search, each run off the connection's read loop.
+//! The answers to the Files panel's and file tabs' requests: its lists, an
+//! ignored folder's entries, a search, an opening and a file's read, each run
+//! off the connection's read loop.
 
+use crate::file_reading::{file_opening, read_file};
 use crate::git::{SearchOutcome, folder_entries, list_files, search_text};
 use crate::protocol::{ReplyBody, RequestBody, RequestFailure};
 use crate::worktree_requests::{Answering, RunningOperations, git, refused};
@@ -53,6 +55,24 @@ pub(crate) fn answer_later(
                     Ok(SearchOutcome::Stopped) => Err(RequestFailure::Stopped),
                     Err(error) => Err(RequestFailure::Git(error.to_string())),
                 }
+            })
+        }
+        RequestBody::OpenFile { worktree, path } => {
+            let (worktree, path) = (worktree.clone(), path.clone());
+            Box::pin(async move {
+                let opening = file_opening(&git().await?, &worktree, &path).await;
+                Ok(ReplyBody::FileOpening(opening))
+            })
+        }
+        RequestBody::ReadFile {
+            worktree,
+            path,
+            order,
+        } => {
+            let (worktree, path, order) = (worktree.clone(), path.clone(), order.clone());
+            Box::pin(async move {
+                let read = read_file(&git().await?, &worktree, &path, &order).await;
+                Ok(ReplyBody::FileRead(Box::new(read)))
             })
         }
         _ => return None,

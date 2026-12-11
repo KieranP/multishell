@@ -23,6 +23,7 @@ pub(crate) use badge::{
 };
 
 use crate::agents::{self, BoardCover};
+use crate::files;
 use crate::hosts::Hosts;
 use crate::projects;
 use crate::sidebar::ListingState;
@@ -143,6 +144,11 @@ fn take_event(event: GitStateEvent, cx: &mut App) {
         }
         GitStateEvent::WorktreesChanged { project } => {
             worktrees::refresh_project(project, cx).detach();
+        }
+        // File tabs redraw themselves; the rest of the window has nothing new.
+        GitStateEvent::FilesChanged { worktree, paths } => {
+            files::hear_files_changed(files::FilesChanged { worktree, paths }, cx);
+            return;
         }
     }
     cx.refresh_windows();

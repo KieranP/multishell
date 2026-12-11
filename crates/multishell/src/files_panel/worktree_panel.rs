@@ -2,6 +2,7 @@
 //! what has been opened and filtered, and its search.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::rc::Rc;
 
 use gpui::Task;
@@ -38,6 +39,8 @@ pub(crate) struct WorktreePanel {
     pub(crate) collapsed: HashSet<String>,
     pub(crate) filter: String,
     pub(crate) read_folders: HashMap<String, Vec<FolderEntry>>,
+    /// Each opened submodule or nested clone, listed as a repository of its own.
+    pub(crate) read_repositories: HashMap<String, FileListing>,
     /// Built from the rest for a page, and dropped when any of it changes.
     pub(crate) built_rows: Option<(PanelPage, Rc<Vec<FileTreeRow>>)>,
     pub(crate) search: SearchState,
@@ -52,6 +55,7 @@ impl WorktreePanel {
         self.listed_key = None;
         self.reading = None;
         self.read_folders.clear();
+        self.read_repositories.clear();
         self.built_rows = None;
     }
 }
@@ -74,6 +78,41 @@ pub(crate) fn opened_ignored_folders(
         .collect();
     opened.sort();
     opened
+}
+
+/// The open folders `listing` names as repositories of their own, a submodule
+/// or a nested clone, under `folder` where the listing is an opened one's.
+pub(crate) fn opened_repositories(
+    expanded: &HashSet<String>,
+    listing: &FileListing,
+    folder: Option<&str>,
+) -> Vec<String> {
+    let untracked = listing
+        .untracked
+        .iter()
+        .filter_map(|it| it.strip_suffix('/'));
+    let mut opened: Vec<String> = listing
+        .submodules
+        .iter()
+        .map(String::as_str)
+        .chain(untracked)
+        .map(|path| match folder {
+            Some(folder) => format!("{folder}/{path}"),
+            None => path.to_owned(),
+        })
+        .filter(|path| expanded.contains(path))
+        .collect();
+    opened.sort();
+    opened.dedup();
+    opened
+}
+
+/// Whether git's top for `folder` of `worktree` is the folder itself: one
+/// nobody initialised answers with the worktree's, `git -C` there reading it.
+pub(crate) fn is_own_repository(main_worktree: &Path, worktree: &Path, folder: &str) -> bool {
+    worktree
+        .file_name()
+        .is_some_and(|name| main_worktree.ends_with(Path::new(name).join(folder)))
 }
 
 /// Why a search found nothing to list.
@@ -146,6 +185,68 @@ impl SearchState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rerun_of_the_shown_query_spins_the_footer_but_keeps_its_rows() {
+        let query = TextSearchQuery {
+            text: "x".to_owned(),
+            ..TextSearchQuery::default()
+        };
+        let mut search = SearchState {
+            query: query.clone(),
+            answered: Some((query, Ok(TextSearchResults::default()))),
+            ..SearchState::default()
+        };
+        assert!(!search.is_searching());
+
+        search.running = Some(Uuid::new_v4());
+
+        assert!(search.is_searching());
+        assert!(!search.is_searching_new_query());
+    }
+
+    #[test]
+    fn the_open_repositories_are_submodules_and_nested_clones_under_their_folder() {
+        let listing = FileListing {
+            submodules: vec!["vendor".to_owned(), "shut".to_owned()],
+            untracked: vec!["clone/".to_owned(), "new.txt".to_owned()],
+            ..FileListing::default()
+        };
+        let expanded: HashSet<String> = ["vendor", "clone", "lib/vendor", "new.txt"]
+            .map(str::to_owned)
+            .into();
+
+        assert_eq!(
+            opened_repositories(&expanded, &listing, None),
+            ["clone", "vendor"]
+        );
+        assert_eq!(
+            opened_repositories(&expanded, &listing, Some("lib")),
+            ["lib/vendor"]
+        );
+    }
+
+    #[test]
+    fn a_folder_is_its_own_repository_only_where_git_names_it_the_top() {
+        let worktree = Path::new("/tmp/pf/repo");
+        let physical = Path::new("/private/tmp/pf/repo/vendor");
+        assert!(is_own_repository(physical, worktree, "vendor"));
+        assert!(is_own_repository(
+            Path::new("/private/tmp/pf/repo/lib/inner"),
+            worktree,
+            "lib/inner"
+        ));
+        assert!(!is_own_repository(
+            Path::new("/private/tmp/pf/repo"),
+            worktree,
+            "uninit"
+        ));
+        assert!(!is_own_repository(
+            Path::new("/private/tmp/pf/repo"),
+            Path::new("/tmp/pf/repo-wt"),
+            "uninit"
+        ));
+    }
 
     #[test]
     fn the_open_folders_read_again_are_those_in_a_folder_git_ignores_whole() {

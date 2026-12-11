@@ -61,7 +61,28 @@ theme_keys! {
     /// A colour of the `file` section, which file tabs and what finds in
     /// files draw in.
     listed FileColorKey {
+        Added = "added",
+        AddedBackground = "added_background",
+        AddedWordBackground = "added_word_background",
+        Attribute = "attribute",
+        Background = "background",
+        Comment = "comment",
+        Divider = "divider",
         FindMatch = "find_match",
+        Function = "function",
+        Keyword = "keyword",
+        LineNumber = "line_number",
+        Number = "number",
+        PaddingBackground = "padding_background",
+        Punctuation = "punctuation",
+        Removed = "removed",
+        RemovedBackground = "removed_background",
+        RemovedText = "removed_text",
+        RemovedWordBackground = "removed_word_background",
+        SelectionBackground = "selection_background",
+        String = "string",
+        Text = "text",
+        Type = "type",
     }
 }
 

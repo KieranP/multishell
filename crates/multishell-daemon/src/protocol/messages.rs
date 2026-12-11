@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::agent_detection::HostAgents;
 use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport, bounded_report, wire_uuid};
+use crate::file_reading::{FileOpening, FileRead, FileReadOrder};
 use crate::git::{
     FileListing, FileListingOrder, FolderEntry, FolderKind, ListedWorktree, NewWorktreeBranches,
     TextSearchFailure, TextSearchQuery, TextSearchResults, WorktreeStatus,
@@ -332,6 +333,19 @@ pub(crate) enum RequestBody {
         worktree: PathBuf,
         query: TextSearchQuery,
     },
+    /// What a click on a file opens it as, `path` relative to `worktree`.
+    OpenFile {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        path: String,
+    },
+    /// A file tab's file against its committed side.
+    ReadFile {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        path: String,
+        order: FileReadOrder,
+    },
 }
 
 /// Pairs the app's answer with the helper's request it forwarded.
@@ -369,6 +383,8 @@ pub(crate) enum ReplyBody {
     Files(Box<FileListing>),
     FolderEntries(Vec<FolderEntry>),
     TextFound(Result<TextSearchResults, TextSearchFailure>),
+    FileOpening(FileOpening),
+    FileRead(Box<FileRead>),
     Done,
 }
 

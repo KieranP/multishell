@@ -151,6 +151,9 @@ the bottom.
   Ghostty's `goto_split`; Focus Next and Previous Group Ctrl+Alt+→ and ←; Move
   Tab to New Group Ctrl+Alt+G. Cost: GNOME's default workspace keys take
   Ctrl+Alt+← and →, so under GNOME the group pair never reaches the app.
+- **Off macOS a file tab's find is Ctrl+F, Ctrl+G and Ctrl+Shift+G**, no Shift
+  added: a file tab runs no shell to want Ctrl alone. Close Find has no key of
+  its own there; Escape in the field closes it.
 - **Reviewed and left as is**:
   - Filter Projects stays ⌥⌘P, the owner's call on 2026-11-20, though ⌥⌘F is the
     Mac's "go to the search field" and ⌥⌘J Xcode's Filter in Navigator. ⌥⌘F

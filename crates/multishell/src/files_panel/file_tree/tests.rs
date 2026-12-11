@@ -46,6 +46,7 @@ struct Panel {
     collapsed: HashSet<String>,
     filter: String,
     read_folders: HashMap<String, Vec<FolderEntry>>,
+    read_repositories: HashMap<String, FileListing>,
 }
 
 impl Panel {
@@ -57,6 +58,7 @@ impl Panel {
             collapsed: HashSet::new(),
             filter: String::new(),
             read_folders: HashMap::new(),
+            read_repositories: HashMap::new(),
         }
     }
 
@@ -70,6 +72,7 @@ impl Panel {
             collapsed: &self.collapsed,
             filter: &self.filter,
             read_folders: &self.read_folders,
+            read_repositories: &self.read_repositories,
         })
     }
 
@@ -427,4 +430,115 @@ fn every_folder_above_a_change_holds_it_and_one_listed_with_its_slash_holds_none
     let folders: Vec<String> = changes.folders_holding_changes().into_iter().collect();
 
     assert_eq!(folders, ["a", "a/b", "f"]);
+}
+
+fn vendor_read() -> FileListing {
+    FileListing {
+        tracked: strings(&["inner", "lib.rs", "src/gone.rs"]),
+        submodules: strings(&["inner"]),
+        untracked: strings(&["new.rs", "clone/"]),
+        changes: vec![
+            change("lib.rs", ChangeKind::Modified, 1, 0),
+            change("src/gone.rs", ChangeKind::Deleted, 0, 2),
+            change("old.rs", ChangeKind::Deleted, 0, 4),
+        ],
+        ..FileListing::default()
+    }
+}
+
+#[test]
+fn an_opened_submodule_lists_its_own_files_marked_with_its_own_changes() {
+    let mut panel = Panel::new(fixture(), FilesPage::Files);
+    panel.expanded = HashSet::from(["vendor".to_owned()]);
+    panel.read_repositories = HashMap::from([("vendor".to_owned(), vendor_read())]);
+
+    let rows = panel.rows();
+
+    let start = rows.iter().position(|it| it.path == "vendor").unwrap();
+    assert!(rows[start].is_expanded);
+    let inside: Vec<(&str, usize, bool, Option<ChangeKind>)> = rows[start + 1..start + 7]
+        .iter()
+        .map(|it| (it.path.as_str(), it.depth, it.is_repository, it.change))
+        .collect();
+    assert_eq!(
+        inside,
+        [
+            ("vendor/clone", 1, true, None),
+            ("vendor/inner", 1, true, None),
+            ("vendor/src", 1, false, None),
+            ("vendor/lib.rs", 1, false, Some(ChangeKind::Modified)),
+            ("vendor/new.rs", 1, false, None),
+            ("vendor/old.rs", 1, false, Some(ChangeKind::Deleted)),
+        ]
+    );
+    assert_eq!(rows[start + 4].lines, Some((1, 0)));
+}
+
+#[test]
+fn a_submodules_changes_hold_no_dot_and_stay_out_of_the_changes_page() {
+    let mut files = Panel::new(fixture(), FilesPage::Files);
+    files.expanded = HashSet::from(["vendor".to_owned()]);
+    files.read_repositories = HashMap::from([("vendor".to_owned(), vendor_read())]);
+    let src = files
+        .rows()
+        .into_iter()
+        .find(|it| it.path == "vendor/src")
+        .unwrap();
+    assert!(!src.shows_change_dot);
+
+    let mut changes = Panel::new(fixture(), FilesPage::Changes);
+    changes.read_repositories = files.read_repositories.clone();
+    assert!(
+        !changes
+            .rows()
+            .iter()
+            .any(|it| it.path.starts_with("vendor/"))
+    );
+}
+
+#[test]
+fn a_shut_submodule_lists_nothing_read_from_it_even_under_a_filter() {
+    let mut panel = Panel::new(fixture(), FilesPage::Files);
+    panel.read_repositories = HashMap::from([("vendor".to_owned(), vendor_read())]);
+
+    assert!(!panel.rows().iter().any(|it| it.path.starts_with("vendor/")));
+    panel.filter = "lib".to_owned();
+    assert!(panel.rows().is_empty());
+    panel.expanded = HashSet::from(["vendor".to_owned()]);
+    let paths: Vec<String> = panel.rows().into_iter().map(|it| it.path).collect();
+    assert_eq!(paths, ["vendor/lib.rs"]);
+}
+
+#[test]
+fn only_the_file_whose_tab_is_in_front_is_shown_not_a_folder_of_its_path() {
+    let listing = FileListing {
+        changes: vec![
+            change("docs", ChangeKind::Deleted, 0, 1),
+            change("docs/x.md", ChangeKind::Added, 1, 0),
+        ],
+        ..FileListing::default()
+    };
+    let rows = Panel::new(listing, FilesPage::Files).rows();
+
+    let shown: Vec<(&str, bool)> = rows
+        .iter()
+        .map(|it| (it.path.as_str(), it.is_shown(Some("docs"))))
+        .collect();
+    assert_eq!(shown, [("docs", false), ("docs", true)]);
+    assert!(!rows[1].is_shown(None));
+}
+
+#[test]
+fn an_opened_submodule_a_filter_matches_says_it_is_open() {
+    let mut panel = Panel::new(fixture(), FilesPage::Files);
+    panel.expanded = HashSet::from(["vendor".to_owned()]);
+    panel.filter = "vend".to_owned();
+
+    let vendor = panel
+        .rows()
+        .into_iter()
+        .find(|it| it.path == "vendor")
+        .unwrap();
+
+    assert!(vendor.is_expanded);
 }

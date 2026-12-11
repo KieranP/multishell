@@ -9,7 +9,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use multishell_core::shared::finder_order::finder_order;
 use multishell_core::shared::text::folded_contains;
-use multishell_daemon::{ChangeKind, FileLines, FileListing, FolderEntry};
+use multishell_daemon::{ChangeKind, FileChange, FileLines, FileListing, FolderEntry};
 
 pub(crate) use changes::FileTreeChanges;
 
@@ -55,6 +55,11 @@ pub(crate) struct FileTreeRow {
 }
 
 impl FileTreeRow {
+    /// Lit where it is the file whose tab is in front, `shown`.
+    pub(crate) fn is_shown(&self, shown: Option<&str>) -> bool {
+        !self.is_folder && shown == Some(self.path.as_str())
+    }
+
     pub(crate) fn emphasis(&self) -> RowEmphasis {
         if self.is_ignored || !self.is_openable {
             RowEmphasis::Faint
@@ -78,6 +83,9 @@ pub(crate) struct TreeInputs<'a> {
     pub(crate) filter: &'a str,
     /// Each ignored folder read from disk as it opened.
     pub(crate) read_folders: &'a HashMap<String, Vec<FolderEntry>>,
+    /// Each submodule or nested clone read as a repository of its own as it
+    /// opened, by its folder; one nobody initialised lists empty.
+    pub(crate) read_repositories: &'a HashMap<String, FileListing>,
 }
 
 impl TreeInputs<'_> {
@@ -172,9 +180,10 @@ impl Node {
 
 /// The rows as the panel draws them.
 pub(crate) fn file_tree_rows(inputs: &TreeInputs<'_>) -> Vec<FileTreeRow> {
-    let entries = entries(inputs);
+    let marks = marked_changes(inputs);
+    let entries = entries(inputs, &marks);
     if !inputs.filter.is_empty() {
-        return filtered_rows(inputs, &entries);
+        return filtered_rows(inputs, &entries, &marks);
     }
     let mut root = Node::default();
     for entry in &entries {
@@ -193,8 +202,10 @@ pub(crate) fn file_tree_rows(inputs: &TreeInputs<'_>) -> Vec<FileTreeRow> {
             FilesPage::Changes => merged_chain(node),
             FilesPage::Files => (node, node.name.clone()),
         };
-        let is_expanded = node.is_folder && !node.is_repository && inputs.is_expanded(&node.path);
-        rows.push(row(node, name, depth, is_expanded, &holding, inputs));
+        let is_expanded = node.is_folder
+            && (!node.is_repository || inputs.page == FilesPage::Files)
+            && inputs.is_expanded(&node.path);
+        rows.push(row(node, name, depth, is_expanded, &holding, &marks));
         if is_expanded {
             stack.extend(
                 sorted(&node.children)
@@ -242,10 +253,10 @@ fn row(
     depth: usize,
     is_expanded: bool,
     holding: &BTreeSet<String>,
-    inputs: &TreeInputs<'_>,
+    marks: &FileTreeChanges,
 ) -> FileTreeRow {
     let change = (!node.is_folder || node.is_repository)
-        .then(|| inputs.changes.get(&node.path))
+        .then(|| marks.get(&node.path))
         .flatten();
     FileTreeRow {
         path: node.path.clone(),
@@ -276,15 +287,49 @@ fn counted(lines: FileLines) -> Option<(usize, usize)> {
     }
 }
 
+/// The changes the rows mark: the worktree's, and on Files each opened
+/// repository's under its folder, which count in no Changes list.
+fn marked_changes(inputs: &TreeInputs<'_>) -> FileTreeChanges {
+    let opened = opened_repositories(inputs);
+    if inputs.page == FilesPage::Changes || opened.is_empty() {
+        return inputs.changes.clone();
+    }
+    let mut changes = inputs.listing.changes.clone();
+    for (folder, read) in opened {
+        changes.extend(read.changes.iter().map(|change| FileChange {
+            path: format!("{folder}/{}", change.path),
+            ..change.clone()
+        }));
+    }
+    FileTreeChanges::new(&changes)
+}
+
+/// The repositories read as they opened whose folders are all open now.
+fn opened_repositories<'a>(inputs: &TreeInputs<'a>) -> Vec<(&'a String, &'a FileListing)> {
+    inputs
+        .read_repositories
+        .iter()
+        .filter(|(folder, _)| is_open_all_the_way(folder, inputs))
+        .collect()
+}
+
 /// Every path the page lists, with what it is.
-fn entries(inputs: &TreeInputs<'_>) -> Vec<Entry> {
+fn entries(inputs: &TreeInputs<'_>, marks: &FileTreeChanges) -> Vec<Entry> {
     let listing = inputs.listing;
-    let changes = inputs.changes;
-    let is_submodule = |path: &str| listing.submodules.iter().any(|it| it == path);
+    let mut submodules: HashSet<String> = listing.submodules.iter().cloned().collect();
+    if inputs.page == FilesPage::Files {
+        for (folder, read) in opened_repositories(inputs) {
+            submodules.extend(read.submodules.iter().map(|it| format!("{folder}/{it}")));
+        }
+    }
+    let changes = match inputs.page {
+        FilesPage::Files => marks,
+        FilesPage::Changes => inputs.changes,
+    };
     let mut entries: Vec<Entry> = changes
         .paths()
         .map(|path| {
-            if changes.is_repository(path) || is_submodule(path) {
+            if changes.is_repository(path) || submodules.contains(path) {
                 Entry::repository(path)
             } else {
                 Entry::file(path)
@@ -294,17 +339,25 @@ fn entries(inputs: &TreeInputs<'_>) -> Vec<Entry> {
     if inputs.page == FilesPage::Changes {
         return entries;
     }
-    for path in &listing.tracked {
-        entries.push(match is_submodule(path) {
-            true => Entry::repository(path),
-            false => Entry::file(path),
-        });
-    }
-    for path in &listing.untracked {
-        entries.push(match path.strip_suffix('/') {
-            Some(folder) => Entry::repository(folder),
-            None => Entry::file(path),
-        });
+    let mut add_listed = |prefix: &str, tracked: &[String], untracked: &[String]| {
+        for path in tracked {
+            let path = format!("{prefix}{path}");
+            entries.push(match submodules.contains(&path) {
+                true => Entry::repository(&path),
+                false => Entry::file(&path),
+            });
+        }
+        for path in untracked {
+            let path = format!("{prefix}{path}");
+            entries.push(match path.strip_suffix('/') {
+                Some(folder) => Entry::repository(folder),
+                None => Entry::file(&path),
+            });
+        }
+    };
+    add_listed("", &listing.tracked, &listing.untracked);
+    for (folder, read) in opened_repositories(inputs) {
+        add_listed(&format!("{folder}/"), &read.tracked, &read.untracked);
     }
     for path in &listing.ignored {
         entries.push(match path.strip_suffix('/') {
@@ -339,7 +392,11 @@ fn is_open_all_the_way(folder: &str, inputs: &TreeInputs<'_>) -> bool {
 
 /// Every matching file flat, in path order, beside its folder; a repository
 /// matches as a folder.
-fn filtered_rows(inputs: &TreeInputs<'_>, entries: &[Entry]) -> Vec<FileTreeRow> {
+fn filtered_rows(
+    inputs: &TreeInputs<'_>,
+    entries: &[Entry],
+    marks: &FileTreeChanges,
+) -> Vec<FileTreeRow> {
     let mut matching: Vec<&Entry> = entries
         .iter()
         .filter(|it| !it.is_folder || it.is_repository)
@@ -356,14 +413,16 @@ fn filtered_rows(inputs: &TreeInputs<'_>, entries: &[Entry]) -> Vec<FileTreeRow>
             ),
             None => (None, entry.path.clone()),
         };
-        let change = inputs.changes.get(&entry.path);
+        let change = marks.get(&entry.path);
         rows.push(FileTreeRow {
             path: entry.path.clone(),
             name,
             parent_folder,
             depth: 0,
             is_folder: entry.is_folder,
-            is_expanded: false,
+            is_expanded: entry.is_repository
+                && inputs.page == FilesPage::Files
+                && inputs.is_expanded(&entry.path),
             is_repository: entry.is_repository,
             change: change.map(|it| it.kind),
             lines: change.and_then(|it| counted(it.lines)),

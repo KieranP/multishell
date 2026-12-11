@@ -2,6 +2,7 @@
 //! under it, and what Up and Down step to. See Docs/design/files/project-search.md.
 
 use std::collections::HashSet;
+use std::ops::Range;
 
 use multishell_daemon::{TextSearchFileHits, TextSearchHit, TextSearchResults};
 
@@ -42,6 +43,32 @@ pub(crate) enum SearchRow {
         runs: Vec<HitRun>,
         is_selected: bool,
     },
+}
+
+impl SearchRow {
+    /// A line is drawn shorter than its file's row.
+    pub(crate) fn is_hit(&self) -> bool {
+        matches!(self, SearchRow::Hit { .. })
+    }
+}
+
+/// Where a list's rows moved between two builds, as the old rows replaced and
+/// how many new ones stand in for them; `None` where nothing moved.
+pub(crate) fn changed_span<T: PartialEq>(old: &[T], new: &[T]) -> Option<(Range<usize>, usize)> {
+    let kept_before = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    if kept_before == old.len() && kept_before == new.len() {
+        return None;
+    }
+    let kept_after = old[kept_before..]
+        .iter()
+        .rev()
+        .zip(new[kept_before..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    Some((
+        kept_before..old.len() - kept_after,
+        new.len() - kept_before - kept_after,
+    ))
 }
 
 /// The file rows, each followed by its lines unless collapsed.

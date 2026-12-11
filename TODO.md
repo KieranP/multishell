@@ -60,12 +60,15 @@ These land in the app only as a step uses them, and are deleted when empty.
 
 Waiting for a later step:
 
-- Menus and dialogs (17): the Split and Fetch items, quit and close dialogs for
-  a working agent, the unsafe-paste confirmation.
+- Menus and dialogs (17): shortcut overrides applied to menus and keys; the
+  Split and Fetch items, quit and close dialogs for a working agent, the
+  unsafe-paste confirmation.
 - Settings (16): Auto Rename's agent, model and effort, notifications, keys.
 - File tabs (12): the Files panel's file open, All changes button and row menu
   items that open a file; the find text a search passes to its tab.
 - Review, PR and CI pages (13, 14): a saved panel mode naming one shows Files.
+- The terminal font and size from Settings reach panes; the file font reaches
+  file tabs (12).
 - File tabs (12): file and All changes tabs are kept and saved but not drawn;
   embedded repositories become change targets with their readers.
 - The repository's `.multishell.json` file lists and their checks wait with
@@ -88,6 +91,8 @@ Left, with a reason:
 - Auto Rename's nothing-to-name check lacks branch tips in the app, so "at the
   base's tip" is refused by the daemon, not before the run.
 - Right-click word select is not built.
+- File tabs read UTF-8, else Windows-1252, where Swift also guessed Shift-JIS
+  and MacRoman; GPUI decodes no HEIC or ICNS and draws a GIF's first frame.
 - Search answers once git ends, with the old rows kept until then, as the
   protocol has no reply that answers more than once; files sort in git's byte
   order; Linux greps in `C.UTF-8`; the page searches again when git counts move,
@@ -117,50 +122,161 @@ Each step adds the helper requests its views need, so its comparison can set up
 the fixture's state and shoot through `multishell` as Scripts/screenshots/
 capture.sh does.
 
-1. [x] **Boot.** A GPUI window titled Multishell, Quit on Cmd+Q or Ctrl+Q.
-2. [x] **Tabs.** Chrome at Swift sizes, a strip with new, close, select, rename
-       and drag reorder, overflow arrows, the no-tab placeholder, and the app
-       saving a PNG of its own window.
-3. [x] **Terminals through the daemon.** See PROGRESS.md. 3b. [x] **Shell
-       integration and state.** The zsh, bash and fish integration, OSC 7
-       directory, OSC 133 marks, titles from the shell, and the tab's state dot.
-4. [x] **Helper and socket.** The `multishell-cli` crate, the daemon serving the
-       helper's socket with the same protocol, and the requests only a window
-       answers forwarded to the app: `info`, `quit`, `window size`,
-       `debug screenshot`, `tabs open` and `tabs select`, `config global set`.
-5. [x] **Projects.** The state directory, the Swift state file loaded and saved
-       unchanged, settings typed; add, remove and reorder projects in the
-       sidebar; missing projects dimmed; `projects add` and `list`.
-6. [x] **Worktrees.** Listed per project from git, selected, created and
-       removed, hooks, ports; each worktree with its own tabs.
-7. [x] **Git state.** Status, line-count badges, ahead arrows, merged branches,
-       the watcher and paced reads.
-8. [x] **Remote hosts.** `multishell daemon` over `ssh -T`, a long-lived daemon
-       per host that sessions outlive, reattach on reconnect, install of the
-       matching build, a host per project. New to the port, so it gets its
-       design file under Docs/design. Checked against the Linux container
-       running sshd. Every later step is checked on a local and a remote
-       project.
-9. [x] **Groups and splits.** Pane trees, drag and drop, drop bands.
-10. [x] **Agents.** Detection, launch, hooks, reports, workers, program status,
-        notifications, Agents Dashboard, auto rename.
-11. [x] **Files panel.** Files, Changes and Search pages.
-12. [ ] **File tabs.** Highlighted text, diffs, unified and split, find, image
-        tabs, All changes tab, rendered tabs (Blitz).
-13. [ ] **Review.** Comments, Review page, Send handoff.
-14. [ ] **Services.** Pull request and CI pages, merge path, base updates.
-15. [ ] **Quick switcher.**
-16. [ ] **Settings window.** Every page, shortcuts, actions, export, trust.
+1. [x] **Boot.**
+   - [x] 1a. A GPUI window titled Multishell on macOS and Linux.
+   - [x] 1b. Quit on Cmd+Q or Ctrl+Q.
+2. [x] **Tabs.**
+   - [x] 2a. Window chrome at Swift's sizes, from `metrics.rs`.
+   - [x] 2b. The tab strip: new, close, select, rename and drag reorder.
+   - [x] 2c. Overflow arrows and the no-tab placeholder.
+   - [x] 2d. The app saving a PNG of its own window.
+   - [x] 2e. The generic text field component.
+3. [x] **Terminals through the daemon.**
+   - [x] 3a. The in-process daemon, its sessions and the pty per tab.
+   - [x] 3b. libghostty-vt on both sides, the daemon's copy as the truth.
+   - [x] 3c. Drawing, keys, selection, clipboard and scrolling in the pane.
+   - [x] 3d. zsh, bash and fish integration: OSC 7 directory, OSC 133 marks,
+         titles from the shell.
+   - [x] 3e. The tab's state dot.
+   - [x] 3f. Cursor blink, IME and dead keys, mouse reporting, autoscroll,
+         keybinds, config reload, wheel speeds, bracketed paste and the primary
+         selection.
+4. [x] **Helper and socket.**
+   - [x] 4a. The `multishell-cli` crate.
+   - [x] 4b. The daemon serving the helper's socket in Swift's protocol.
+   - [x] 4c. Window requests forwarded to the app: `info`, `quit`,
+         `window size`, `debug screenshot`, `tabs open`, `tabs select` and
+         `config global set`.
+5. [x] **Projects.**
+   - [x] 5a. The state directory, and the Swift state file loaded and saved
+         unchanged.
+   - [x] 5b. Typed settings.
+   - [x] 5c. Add, remove and reorder projects in the sidebar; missing ones
+         dimmed.
+   - [x] 5d. The projects filter, sort menu and removal prompt.
+   - [x] 5e. Project icons and tints for 25 of Swift's symbol names.
+   - [x] 5f. `projects add` and `projects list`.
+6. [x] **Worktrees.**
+   - [x] 6a. Worktrees listed per project from git, and selected.
+   - [x] 6b. The New Worktree sheet: project, Based-on, branch, agent and a task
+         field of 3 to 8 lines.
+   - [x] 6c. Creation and removal, with hooks, ports, linked and copied files,
+         and the submodule guard.
+   - [x] 6d. Each worktree with its own tabs.
+   - [x] 6e. The Hidden section, the worktree sort menu and inline rename.
+7. [x] **Git state.**
+   - [x] 7a. Status and line-count badges.
+   - [x] 7b. Ahead arrows and merged branches.
+   - [x] 7c. The watcher and paced reads, on the host's daemon.
+   - [x] 7d. Git found through the login environment and `xcrun`.
+8. [x] **Remote hosts.**
+   - [x] 8a. `multishell daemon` over `ssh -T`, one long-lived daemon per host.
+   - [x] 8b. Sessions that outlive the connection, reattached on reconnect.
+   - [x] 8c. Install of the matching build, and removal of builds unused for 30
+         days.
+   - [x] 8d. A host per project, with its design file. Every later step is
+         checked on a local and a remote project, against the Linux container's
+         sshd.
+9. [x] **Groups and splits.**
+   - [x] 9a. Pane trees, saved.
+   - [x] 9b. Drag and drop of tabs and panes.
+   - [x] 9c. Drop bands.
+10. [x] **Agents.**
+    - [x] 10a. Detection and launch.
+    - [x] 10b. Hooks, reports and workers.
+    - [x] 10c. Program status on rows and the banners.
+    - [x] 10d. Notifications and the dock or taskbar badge.
+    - [x] 10e. The Agents Dashboard.
+    - [x] 10f. Auto rename.
+11. [x] **Files panel.**
+    - [x] 11a. The panel beside the tab area, its width saved, and its
+          shortcuts.
+    - [x] 11b. The Files page: a tree with marks, dots, submodules and a row
+          menu.
+    - [x] 11c. The Changes page, by Modified or Branch scope.
+    - [x] 11d. The Search page, through git grep on the host's daemon.
+    - [x] 11e. The helper's `files` commands and `ui menu PATH`.
+12. [x] **File tabs.** All but rendered tabs.
+    - [x] 12a. Text tabs with highlighting; the highlight crate back in
+          `crates/`.
+    - [x] 12b. File reads through the host's daemon (protocol 9), for remote
+          projects.
+    - [x] 12c. Opening from the Files panel by the daemon's rule; the shown file
+          lit in the panel; the edge's double-click fit.
+    - [x] 12d. Diffs, unified and split, with word changes.
+    - [x] 12e. Find in a tab, taking the find text a search passes.
+    - [x] 12f. Image tabs, Before and After, capped at 3,072 pixels.
+    - [x] 12g. The All changes tab.
+    - [ ] 12h. Rendered tabs through Blitz. Left out by the owner on 2026-12-11;
+          Markdown and SVG open as Source meanwhile. The probe's findings are in
+          Docs/develop/rust-port.md.
+    - [ ] 12i. File tabs: selection and copy, a saved scroll, the bar's overflow
+          and actions menu, and the tab menu's Open in Editor, Reveal and Copy
+          Path.
+    - [ ] 12j. All changes: reads near the screen only, find, sticky header,
+          sideways scroll, the bar menu, the lit Changes row, the stepped
+          change's box, the source line kept across Unified and Split, a failed
+          Branch read's message.
+    - [ ] 12k. The panel's `isShown` in helper listings and an All changes
+          button.
+    - [ ] 12l. The helper's `tabs open-file`, `open-all-changes`, `step` and
+          `find`.
+13. [ ] **Review.**
+    - [ ] 13a. Core: the comment model, saved in the state file's shapes.
+    - [ ] 13b. Comments on lines in file and diff tabs.
+    - [ ] 13c. The panel's Review page.
+    - [ ] 13d. Send handoff to an agent.
+14. [ ] **Services.**
+    - [ ] 14a. Core: the service model and the daemon running `gh`, paced.
+    - [ ] 14b. GitHub: the pull request page, merge path and base updates.
+    - [ ] 14c. CI: the checks page and its states on rows.
+15. [x] **Quick switcher.** 2a974a8b on its worktree branch; merges after
+        step 12.
+    - [x] 15a. Cmd+P and Shift+Cmd+P, with scopes stepped by Tab.
+    - [x] 15b. Matching and ranking, with waiting agents lifted.
+    - [x] 15c. Recent worktrees, places, files and commands.
+    - [x] 15d. Choosing a row; a file row waits for file tabs.
+    - [x] 15e. `ui switcher` and `ui dismiss`.
+16. [x] **Settings window.** 2906780e on its worktree branch; merges after
+        step 12.
+    - [x] 16a. The window, its sidebar, form controls, a slider and saving.
+    - [x] 16b. General, Appearance and Terminal pages.
+    - [x] 16c. Worktrees, Agents and Notifications pages, with Auto Rename's
+          agent, model and effort.
+    - [x] 16d. Shortcuts: recording, taken and reserved keys, resets.
+    - [x] 16e. Project pages, with the sort override and icon palette.
+    - [x] 16f. `ui show settings --page` and `debug screenshot --settings`.
+    - [x] 16g. Hooks, Actions and Integrations pages, in part.
+    - [ ] 16h. Agent hooks rows per agent and Install CLI…, from the daemon's
+          `agent_hooks`.
+    - [ ] 16i. Actions' Keys column and drag reordering; the editor catalogue.
+    - [ ] 16j. The repository's `.multishell.json`: shared settings, trust,
+          confinement and Export.
+    - [ ] 16k. Asking for notification permission; integration tool status
+          lines; changed-shortcut counts in the sidebar; (i) popovers on click.
 17. [ ] **Dialogs, alerts and menus.**
+    - [ ] 17a. A generic alert, and the quit and close prompts for a working
+          agent.
+    - [ ] 17b. The unsafe-paste confirmation.
+    - [ ] 17c. The Edit, Split and Fetch menu items and the rest of Swift's
+          menus.
+    - [ ] 17d. The remaining dialogs and name fields, and `ui dismiss` for each.
 18. [ ] **Debug Info.**
-19. [ ] **Packaging.** macOS .app and Linux binary from the Makefile, and
-        `multishell` builds for each OS and architecture a remote host may run,
-        which the app installs over ssh.
-20. [ ] **Final comparison.** Every view in every theme, light and dark, macOS
-        and Linux, against the Swift baseline; each difference fixed or
-        recorded.
-21. [ ] **Docs.** README.md, REVIEW.md, COMPAT.md and THIRD-PARTY-NOTICES.md
-        rewritten for the Rust app (they still name ThirdParty/, the Ghostty
-        patches and Swift packages; the notices must list the crates and
-        grammars the Rust build ships). Docs/design and Docs/develop describe
-        the Rust app; no Swift left anywhere.
+    - [ ] 18a. Gathering the facts, on each host's daemon.
+    - [ ] 18b. The window and its copy.
+19. [ ] **Packaging.**
+    - [ ] 19a. The macOS .app from the Makefile, with icon and plist.
+    - [ ] 19b. The Linux binary and `multishell.desktop`.
+    - [ ] 19c. `multishell` builds for each OS and architecture a remote host
+          may run.
+    - [ ] 19d. The app installing those builds over ssh.
+20. [ ] **Final comparison.**
+    - [ ] 20a. One fixture script that sets up every view through `multishell`.
+    - [ ] 20b. macOS shots, light and dark, against the Swift baseline.
+    - [ ] 20c. Linux shots against the macOS ones.
+    - [ ] 20d. Each difference fixed or recorded.
+21. [ ] **Docs.**
+    - [ ] 21a. README.md and COMPAT.md for the Rust app.
+    - [ ] 21b. REVIEW.md's Swift names replaced by the Rust ones.
+    - [ ] 21c. THIRD-PARTY-NOTICES.md listing the crates and grammars shipped.
+    - [ ] 21d. Docs/design and Docs/develop with no Swift left.

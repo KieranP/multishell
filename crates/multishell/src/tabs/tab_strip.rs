@@ -14,7 +14,7 @@ use multishell_core::shared::layout::{SplitAxis, TabPlacement};
 use multishell_daemon::SessionState;
 
 use super::strip_layout::{Overflow, StripEnd, TabStripLayout};
-use super::tab_area::{GroupView, TabArea, TabDrop, split_keys};
+use super::tab_area::{GroupView, StripTab, TabArea, TabDrop, split_keys};
 use super::tab_drag::{DraggedTab, Insertion, TabLook};
 use super::tab_menus::OpenTabMenu;
 use super::tab_state::{clear_target_reach, dot_color_key, dot_kind};
@@ -26,6 +26,7 @@ use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
 use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::components::state_dot::state_dot;
 use crate::components::tooltip::WithTooltip;
+use crate::files::{change_color_key, file_name};
 use crate::icons::{Icon, SPLIT_ASPECT_RATIO};
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, MENU_CHEVRON_GAP, Metrics, TAB_ITEM_GAP,
@@ -134,16 +135,16 @@ impl TabArea {
             .iter()
             .map(|tab| {
                 let face = TabFace {
-                    is_shown: group.shown == Some(tab.id),
+                    is_shown: group.shown == Some(tab.id()),
                     is_in_focused_group: group.is_focused,
                     look: self
                         .tab_drag
                         .as_ref()
-                        .map_or(TabLook::Resting, |drag| drag.look(tab.id, is_shuffling)),
+                        .map_or(TabLook::Resting, |drag| drag.look(tab.id(), is_shuffling)),
                     insertion: self
                         .tab_drag
                         .as_ref()
-                        .and_then(|drag| drag.insertion_placement(tab.id, is_shuffling)),
+                        .and_then(|drag| drag.insertion_placement(tab.id(), is_shuffling)),
                 };
                 self.tab(tab, &strip_ids, face, fit, theme, metrics, cx)
                     .into_any_element()
@@ -175,7 +176,7 @@ impl TabArea {
                 .h(px(HAIRLINE_THICKNESS))
                 .bg(border)
         };
-        let shown = group.shown_tab().map(|tab| tab.id);
+        let shown = group.shown_terminal_tab().map(|tab| tab.id);
 
         div()
             .id(ElementId::NamedChild(
@@ -256,7 +257,7 @@ impl TabArea {
             scroll.revealed = group.shown;
             let index = group
                 .shown
-                .and_then(|id| group.tabs.iter().position(|tab| tab.id == id));
+                .and_then(|id| group.tabs.iter().position(|tab| tab.id() == id));
             if let (true, Some(index)) = (fit.layout.scrolls, index) {
                 let offset = fit.layout.offset_centring(index, fit.viewport, fit.count);
                 scroll.handle.set_offset(point(px(-offset), px(0.0)));
@@ -317,7 +318,7 @@ impl TabArea {
     #[allow(clippy::too_many_arguments)]
     fn tab(
         &self,
-        tab: &TerminalTab,
+        tab: &StripTab,
         strip: &[TabId],
         face: TabFace,
         fit: StripFit,
@@ -325,7 +326,11 @@ impl TabArea {
         metrics: Metrics,
         cx: &mut Context<TabArea>,
     ) -> impl IntoElement + use<> {
-        let id = tab.id;
+        let id = tab.id();
+        let terminal = match tab {
+            StripTab::Terminal(tab) => Some(tab.clone()),
+            StripTab::File { .. } | StripTab::AllChanges { .. } => None,
+        };
         let is_shown = face.is_shown;
         let is_hovered = self.hovered == Some(id);
         let section = if is_shown {
@@ -353,7 +358,15 @@ impl TabArea {
             .as_ref()
             .filter(|rename| rename.tab == id)
             .map(|rename| rename.field.clone());
-        let tab_title = self.tab_title(tab, cx);
+        let tab_title = match tab {
+            StripTab::Terminal(tab) => self.tab_title(tab, cx),
+            StripTab::File { path, .. } => file_name(path).to_owned(),
+            StripTab::AllChanges { .. } => t!("all-changes-tab-title"),
+        };
+        let is_struck = matches!(tab, StripTab::File { .. })
+            && self
+                .file_tab(id)
+                .is_some_and(|view| view.read(cx).is_file_gone());
 
         let title: AnyElement = match renaming.clone() {
             Some(field) => div().flex_1().min_w_0().child(field).into_any_element(),
@@ -362,24 +375,61 @@ impl TabArea {
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis_middle()
+                .when(is_struck, |title| title.line_through())
                 .child(SharedString::from(tab_title.clone()))
                 .into_any_element(),
         };
         let insertion_color =
             theme.interface_color(InterfaceColorKey::Selection, InterfaceSection::TabBar);
-        let for_rename = tab.clone();
-        let for_state = tab.clone();
         let strip = strip.to_vec();
-        let state = self.tab_state(tab, cx);
-        let agent = self.tab_agent(tab, cx);
-        let agent_name = agent.as_deref().map(agent_display_name);
-        let spoken = terminal_tab(SpokenTab {
-            title: &tab_title,
-            is_shown,
-            is_split: tab.session_ids().len() > 1,
-            state,
-            agent_name: agent_name.as_deref(),
-        });
+        let ring = color(InterfaceColorKey::Background);
+        let wash = is_washed(is_shown, is_hovered)
+            .then(|| theme.interface_color(InterfaceColorKey::Fill, InterfaceSection::TabBar));
+        let (glyph, spoken) = match terminal.clone() {
+            Some(terminal) => {
+                let state = self.tab_state(&terminal, cx);
+                let agent = self.tab_agent(&terminal, cx);
+                let agent_name = agent.as_deref().map(agent_display_name);
+                let spoken = terminal_tab(SpokenTab {
+                    title: &tab_title,
+                    is_shown,
+                    is_split: terminal.session_ids().len() > 1,
+                    state,
+                    agent_name: agent_name.as_deref(),
+                });
+                let ground = GlyphGround { ring, wash };
+                let glyph = state_glyph(
+                    terminal, state, agent, ground, theme, metrics, text_color, cx,
+                );
+                (glyph, spoken)
+            }
+            None => {
+                let icon = match tab {
+                    StripTab::AllChanges { .. } => Icon::ChangedDocument,
+                    StripTab::File { .. } | StripTab::Terminal(_) => Icon::Document,
+                };
+                let side = metrics.pane_glyph_size();
+                let layout = CornerBadgeLayout::on_glyph(side, theme.state_dot_scale());
+                let change = self.file_tab(id).and_then(|view| view.read(cx).change());
+                let badge = change.map(|change| {
+                    let key = change_color_key(change);
+                    div()
+                        .size(px(layout.diameter))
+                        .rounded_full()
+                        .bg(theme.interface_color(key, InterfaceSection::Git))
+                        .into_any_element()
+                });
+                let glyph = with_corner_badge(
+                    glyph(icon, side, 1.0, text_color),
+                    badge,
+                    layout,
+                    ring,
+                    wash,
+                )
+                .into_any_element();
+                (glyph, tab_title.clone())
+            }
+        };
 
         div()
             .id(element_id("tab", id))
@@ -436,24 +486,7 @@ impl TabArea {
                     .text_size(px(metrics.secondary()))
                     .when(is_shown, |face| face.font_weight(FontWeight::MEDIUM))
                     .text_color(text_color)
-                    .child(state_glyph(
-                        for_state,
-                        state,
-                        agent,
-                        GlyphGround {
-                            ring: color(InterfaceColorKey::Background),
-                            wash: is_washed(is_shown, is_hovered).then(|| {
-                                theme.interface_color(
-                                    InterfaceColorKey::Fill,
-                                    InterfaceSection::TabBar,
-                                )
-                            }),
-                        },
-                        theme,
-                        metrics,
-                        text_color,
-                        cx,
-                    ))
+                    .child(glyph)
                     .child(title)
                     .child(div().flex_1().min_w_0())
                     .when(renaming.is_none(), |face| {
@@ -499,8 +532,8 @@ impl TabArea {
             // selects; showing the tab would take the keyboard and commit.
             .when(renaming.is_none(), |tab| {
                 tab.on_click(cx.listener(move |area, event: &ClickEvent, window, cx| {
-                    if event.click_count() == 2 {
-                        area.begin_renaming(&for_rename, is_shown, window, cx);
+                    if let (2, Some(terminal)) = (event.click_count(), terminal.as_ref()) {
+                        area.begin_renaming(terminal, is_shown, window, cx);
                     } else {
                         area.show_tab(id, cx);
                     }
@@ -745,6 +778,11 @@ impl TabArea {
                     area.toggle_menu(OpenTabMenu::NewTab(group), cx);
                 }),
             );
+        // A file or All changes tab in front has no pane to split.
+        let split_tint = match shown {
+            Some(_) => resting,
+            None => color(InterfaceColorKey::TextTertiary),
+        };
         let split = |icon, axis: SplitAxis, name: &'static str, label: String| {
             div()
                 .id(ElementId::NamedChild(
@@ -757,7 +795,7 @@ impl TabArea {
                 .justify_center()
                 .w(px(metrics.split_button_width()))
                 .h_full()
-                .child(glyph(icon, metrics.glyph(), SPLIT_ASPECT_RATIO, resting))
+                .child(glyph(icon, metrics.glyph(), SPLIT_ASPECT_RATIO, split_tint))
                 .role(Role::Button)
                 .aria_label(label)
                 .with_tooltip(split_help(axis, is_focused_group, os))

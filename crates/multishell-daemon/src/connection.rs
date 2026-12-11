@@ -264,7 +264,9 @@ async fn answer(
         | RequestBody::AutoRename { .. }
         | RequestBody::ListFiles { .. }
         | RequestBody::ReadFolder { .. }
-        | RequestBody::SearchText { .. }) => {
+        | RequestBody::SearchText { .. }
+        | RequestBody::OpenFile { .. }
+        | RequestBody::ReadFile { .. }) => {
             reply_later(request.id, &later, &daemon.operations, outgoing);
             return;
         }

@@ -1,0 +1,648 @@
+//! What the All changes tab draws: its bar, then each changed file in a box
+//! of its own, folded to its changes. See Docs/design/files/all-changes-tab.md.
+
+use std::sync::Arc;
+
+use gpui::{
+    AnyElement, App, Context, Entity, FontWeight, Hsla, IntoElement, Render, SharedString, Window,
+    div, list, prelude::*, px, svg,
+};
+use multishell_core::shared::cycle_direction::CycleDirection;
+use multishell_daemon::ChangeKind;
+
+use super::all_changes::{AllChangesTab, CachedColumns, ChangedFile, ColumnsKey, Content, Item};
+use super::diff_view::{Column, RowColors, RowsLook, columns, row, row_height};
+use super::file_font;
+use super::file_tab_view::{
+    BAR_HEIGHT, BAR_LEADING, BAR_SPACING, BAR_TRAILING, bar_switch_colors, count_parts, file_name,
+    layout_switch, measured_width, scope_switch, step_button,
+};
+use crate::appearance::Appearance;
+use crate::components::tooltip::WithTooltip;
+use crate::git_state;
+use crate::icons::Icon;
+use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, Metrics};
+use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
+use crate::words::t;
+use crate::workspace::open_file_in_tab;
+use crate::workspace_state::saved_workspace;
+use crate::worktrees::display_name;
+use multishell_core::model::worktree::WorktreeId;
+
+/// Each file's box stands this far in from the tab's sides.
+const BOX_MARGIN: f32 = 12.0;
+/// Between one file's box and the next.
+const BOX_GAP: f32 = 10.0;
+const BOX_CORNER_RADIUS: f32 = 6.0;
+const HEADER_HEIGHT: f32 = 28.0;
+const HEADER_SPACING: f32 = 8.0;
+const CHIP_CORNER_RADIUS: f32 = 4.0;
+const HEADER_GLYPH_SIDE: f32 = 12.0;
+const OPEN_GLYPH_SIDE: f32 = 14.0;
+const FOLD_HEIGHT_EXTRA: f32 = 6.0;
+
+/// The colours one render draws its items in.
+#[derive(Clone, Copy)]
+struct ItemColors {
+    border: Hsla,
+    header: Hsla,
+    text: Hsla,
+    text_secondary: Hsla,
+    text_tertiary: Hsla,
+    chip: Hsla,
+    fold: Hsla,
+    fold_text: Hsla,
+    added: Hsla,
+    removed: Hsla,
+    changed: Hsla,
+    background: Hsla,
+}
+
+impl ItemColors {
+    fn of(theme: &Theme) -> ItemColors {
+        let file_tab = |key| theme.interface_color(key, InterfaceSection::FileTab);
+        let git = |key| theme.interface_color(key, InterfaceSection::Git);
+        let accent = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
+        ItemColors {
+            border: file_tab(InterfaceColorKey::Border),
+            header: file_tab(InterfaceColorKey::Fill),
+            text: file_tab(InterfaceColorKey::Text),
+            text_secondary: file_tab(InterfaceColorKey::TextSecondary),
+            text_tertiary: file_tab(InterfaceColorKey::TextTertiary),
+            chip: file_tab(InterfaceColorKey::Fill),
+            fold: accent(InterfaceColorKey::SelectionBackground),
+            fold_text: accent(InterfaceColorKey::Selection),
+            added: git(InterfaceColorKey::Added),
+            removed: git(InterfaceColorKey::Removed),
+            changed: git(InterfaceColorKey::Changed),
+            background: file_tab(InterfaceColorKey::Background),
+        }
+    }
+}
+
+/// What every item of one render reads.
+struct ItemsLook {
+    colors: ItemColors,
+    rows: RowsLook,
+    metrics: Metrics,
+    columns: Arc<Vec<Vec<Column>>>,
+}
+
+/// `docs/` and `format.md`: the folder dimmed before the bold name.
+fn path_parts(path: &str) -> (Option<String>, String) {
+    match path.rsplit_once('/') {
+        Some((folder, _)) => (Some(format!("{folder}/")), file_name(path).to_owned()),
+        None => (None, path.to_owned()),
+    }
+}
+
+fn change_letter(kind: ChangeKind) -> &'static str {
+    match kind {
+        ChangeKind::Added => "A",
+        ChangeKind::Deleted => "D",
+        ChangeKind::Modified => "M",
+    }
+}
+
+impl AllChangesTab {
+    /// Each file's columns, built again only where its rows, the layout or
+    /// the font moved.
+    fn columns(&mut self, digit_width: f32, height: f32) -> Arc<Vec<Vec<Column>>> {
+        let key: ColumnsKey = (digit_width.to_bits(), height.to_bits(), self.shows_split);
+        let mut built = Vec::with_capacity(self.files.len());
+        for file in &self.files {
+            let Content::Rows(rows) = &file.content else {
+                built.push(Vec::new());
+                continue;
+            };
+            let cached = self
+                .column_cache
+                .get(&file.change.path)
+                .filter(|cached| cached.key == key && Arc::ptr_eq(&cached.rows, rows));
+            let columns = match cached {
+                Some(cached) => cached.columns.clone(),
+                None => {
+                    let columns = columns(
+                        rows,
+                        self.shows_split && rows.offers_split(),
+                        digit_width,
+                        height,
+                        None,
+                        None,
+                    );
+                    self.column_cache.insert(
+                        file.change.path.clone(),
+                        CachedColumns {
+                            rows: rows.clone(),
+                            key,
+                            columns: columns.clone(),
+                        },
+                    );
+                    columns
+                }
+            };
+            built.push(columns);
+        }
+        Arc::new(built)
+    }
+
+    fn bar(
+        &self,
+        theme: &Theme,
+        metrics: Metrics,
+        cx: &mut Context<AllChangesTab>,
+    ) -> impl IntoElement + use<> {
+        let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
+        let git = |key| theme.interface_color(key, InterfaceSection::Git);
+        let (added, removed) = self.counts();
+        let (added, removed) = count_parts(super::diff_rows::LineCounts { added, removed });
+        let offers_scope = saved_workspace(cx)
+            .and_then(|workspace| workspace.worktree(&self.worktree))
+            .is_some_and(|worktree| {
+                git_state::default_branch_of(&worktree.project_id, cx).is_some()
+            });
+        let switch_colors = bar_switch_colors(theme);
+        let (can_go_up, can_go_down) = self.step_ends();
+        let entity = cx.entity();
+        let stepper = |direction: CycleDirection| {
+            let entity = entity.clone();
+            move |_: &mut Window, cx: &mut App| {
+                entity.update(cx, |view, cx| view.step_change(direction, cx));
+            }
+        };
+        div()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .items_center()
+            .gap(px(BAR_SPACING))
+            .w_full()
+            .h(px(BAR_HEIGHT))
+            .pl(px(BAR_LEADING))
+            .pr(px(BAR_TRAILING))
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_size(px(metrics.secondary()))
+            .bg(color(InterfaceColorKey::Background))
+            .border_b(px(HAIRLINE_THICKNESS))
+            .border_color(color(InterfaceColorKey::Border))
+            .child(
+                div()
+                    .flex_none()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(color(InterfaceColorKey::Text))
+                    .child(t!("all-changes-title")),
+            )
+            .when(self.has_listed, |bar| {
+                bar.child(
+                    div()
+                        .flex_none()
+                        .text_color(color(InterfaceColorKey::TextTertiary))
+                        .child(t!("all-changes-file-count", count = self.files.len())),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .gap(px(4.0))
+                    .text_size(px(metrics.caption()))
+                    .children(
+                        added.map(|text| {
+                            div().text_color(git(InterfaceColorKey::Added)).child(text)
+                        }),
+                    )
+                    .children(removed.map(|text| {
+                        div()
+                            .text_color(git(InterfaceColorKey::Removed))
+                            .child(text)
+                    })),
+            )
+            .child(div().flex_1().min_w(px(8.0)))
+            .when(!self.files.is_empty(), |bar| {
+                bar.child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .flex_row()
+                        .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
+                        .bg(switch_colors.background)
+                        .child(step_button(
+                            CycleDirection::Previous,
+                            can_go_up,
+                            theme,
+                            stepper(CycleDirection::Previous),
+                        ))
+                        .child(step_button(
+                            CycleDirection::Next,
+                            can_go_down,
+                            theme,
+                            stepper(CycleDirection::Next),
+                        )),
+                )
+            })
+            .when(offers_scope, |bar| {
+                bar.child(scope_switch(switch_colors, metrics, cx))
+            })
+            .child(layout_switch(switch_colors, metrics, cx))
+    }
+
+    /// Reading while the first list is out, then why there is nothing to show.
+    fn empty_body(&self, theme: &Theme, metrics: Metrics, cx: &App) -> AnyElement {
+        let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
+        let (title, detail) = if self.lists_only_nested_repositories {
+            (
+                t!("all-changes-only-nested-repositories"),
+                Some(t!("all-changes-only-nested-repositories-hint")),
+            )
+        } else if self.has_listed {
+            empty_text(&self.worktree, cx)
+        } else {
+            (t!("all-changes-reading"), None)
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(6.0))
+            .child(
+                div()
+                    .text_size(px(metrics.body_size()))
+                    .text_color(color(InterfaceColorKey::TextSecondary))
+                    .child(title),
+            )
+            .children(detail.map(|detail| {
+                div()
+                    .text_size(px(metrics.secondary()))
+                    .text_color(color(InterfaceColorKey::TextTertiary))
+                    .child(detail)
+            }))
+            .into_any_element()
+    }
+}
+
+/// Under Branch, the base counted from; under Modified, the worktree, and what
+/// Branch would show where the project has a base.
+fn empty_text(worktree: &WorktreeId, cx: &App) -> (String, Option<String>) {
+    let workspace = saved_workspace(cx);
+    let entry = workspace.and_then(|workspace| workspace.worktree(worktree));
+    let base = entry.and_then(|entry| git_state::default_branch_of(&entry.project_id, cx));
+    let is_branch = workspace.is_some_and(|workspace| {
+        workspace.change_scope == multishell_core::model::settings::ChangeScope::Branch
+    });
+    if let (true, Some(base)) = (is_branch, base) {
+        return (
+            t!(
+                "files-panel-no-changes-since",
+                base = base.short_name.as_str()
+            ),
+            None,
+        );
+    }
+    let name = workspace
+        .zip(entry)
+        .map_or_else(String::new, |(workspace, entry)| {
+            display_name(workspace, entry)
+        });
+    (
+        t!("all-changes-no-uncommitted", name = name),
+        base.map(|base| t!("all-changes-branch-hint", base = base.short_name.as_str())),
+    )
+}
+
+impl Render for AllChangesTab {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let appearance = cx.global::<Appearance>();
+        let (theme, metrics) = (appearance.theme, appearance.metrics);
+        let bar = self.bar(theme, metrics, cx);
+        let body = if self.files.is_empty() {
+            self.empty_body(theme, metrics, cx)
+        } else {
+            let (family, size) = file_font(cx);
+            let height = row_height(size);
+            let digit_width = measured_width(window, &family, size, "0");
+            let look = Arc::new(ItemsLook {
+                colors: ItemColors::of(theme),
+                rows: RowsLook {
+                    colors: RowColors::of(theme),
+                    font_family: family,
+                    font_size: size,
+                    row_height: height,
+                    offset_x: 0.0,
+                    stepped: None,
+                },
+                metrics,
+                columns: self.columns(digit_width, height),
+            });
+            let entity = cx.entity();
+            let items = self.items.clone();
+            list(self.list.clone(), move |index, _, cx| {
+                let Some(item) = items.get(index) else {
+                    return div().into_any_element();
+                };
+                let view = entity.read(cx);
+                let Some(file) = view.files.get(item.file()) else {
+                    return div().into_any_element();
+                };
+                let is_collapsed = view.is_collapsed(&file.change.path);
+                let shows_split = view.shows_split;
+                item_element(item, file, is_collapsed, shows_split, &look, &entity)
+            })
+            .size_full()
+            .into_any_element()
+        };
+        div()
+            .id("all-changes")
+            .track_focus(&self.focus_handle)
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(theme.interface_color(InterfaceColorKey::Background, InterfaceSection::FileTab))
+            .child(bar)
+            .child(div().flex_1().min_h_0().child(body))
+    }
+}
+
+/// An item between a file's header and its bottom, drawn with the box's sides.
+fn boxed(colors: ItemColors, content: AnyElement) -> gpui::Div {
+    div().px(px(BOX_MARGIN)).child(
+        div()
+            .border_l_1()
+            .border_r_1()
+            .border_color(colors.border)
+            .overflow_hidden()
+            .child(content),
+    )
+}
+
+fn item_element(
+    item: &Item,
+    file: &ChangedFile,
+    is_collapsed: bool,
+    shows_split: bool,
+    look: &ItemsLook,
+    entity: &Entity<AllChangesTab>,
+) -> AnyElement {
+    let colors = look.colors;
+    match item {
+        Item::Header { file: index } => header(*index, file, is_collapsed, look, entity),
+        Item::Row {
+            file: index,
+            row: drawn,
+        } => {
+            let columns = look.columns.get(*index).cloned().unwrap_or_default();
+            boxed(colors, row(*drawn, &columns, &look.rows).into_any_element()).into_any_element()
+        }
+        Item::Fold { file: index, rows } => {
+            fold(*index, rows.clone(), file, shows_split, look, entity)
+        }
+        Item::Notice { .. } => {
+            let text = match &file.content {
+                Content::Notice(text) => text.clone(),
+                Content::Unread | Content::Rows(_) => t!("all-changes-reading"),
+            };
+            boxed(
+                colors,
+                div()
+                    .px(px(12.0))
+                    .py(px(10.0))
+                    .bg(colors.background)
+                    .text_size(px(look.metrics.secondary()))
+                    .text_color(colors.text_tertiary)
+                    .child(text)
+                    .into_any_element(),
+            )
+            .into_any_element()
+        }
+        Item::Bottom { .. } => div()
+            .px(px(BOX_MARGIN))
+            .pb(px(BOX_GAP))
+            .child(
+                div()
+                    .h(px(BOX_CORNER_RADIUS))
+                    .border_l_1()
+                    .border_r_1()
+                    .border_b_1()
+                    .border_color(colors.border)
+                    .rounded_b(px(BOX_CORNER_RADIUS))
+                    .bg(colors.background),
+            )
+            .into_any_element(),
+    }
+}
+
+fn header(
+    index: usize,
+    file: &ChangedFile,
+    is_collapsed: bool,
+    look: &ItemsLook,
+    entity: &Entity<AllChangesTab>,
+) -> AnyElement {
+    let colors = look.colors;
+    let metrics = look.metrics;
+    let change = &file.change;
+    let (folder, name) = path_parts(&change.path);
+    let letter_color = match change.kind {
+        ChangeKind::Added => colors.added,
+        ChangeKind::Deleted => colors.removed,
+        ChangeKind::Modified => colors.changed,
+    };
+    let (added, removed) = change
+        .lines
+        .map(|(added, removed)| count_parts(super::diff_rows::LineCounts { added, removed }))
+        .unwrap_or_default();
+    let collapsing = entity.clone();
+    let opening = entity.clone();
+    let path = change.path.clone();
+    let toggle_label = if is_collapsed {
+        t!("all-changes-expand")
+    } else {
+        t!("all-changes-collapse")
+    };
+    div()
+        .px(px(BOX_MARGIN))
+        .child(
+            div()
+                .id(("all-changes-header", index))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(HEADER_SPACING))
+                .h(px(HEADER_HEIGHT))
+                .px(px(HEADER_SPACING))
+                .border_1()
+                .border_color(colors.border)
+                .rounded_t(px(BOX_CORNER_RADIUS))
+                .bg(colors.background)
+                .child(
+                    div()
+                        .size_full()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .rounded_t(px(BOX_CORNER_RADIUS))
+                        .bg(colors.header),
+                )
+                .relative()
+                .text_size(px(metrics.secondary()))
+                .whitespace_nowrap()
+                .child(
+                    div()
+                        .id(("all-changes-collapse", index))
+                        .flex_none()
+                        .child(
+                            svg()
+                                .path(if is_collapsed {
+                                    Icon::ChevronRight.path()
+                                } else {
+                                    Icon::ChevronDown.path()
+                                })
+                                .size(px(HEADER_GLYPH_SIDE))
+                                .text_color(colors.text_secondary),
+                        )
+                        .with_tooltip(toggle_label)
+                        .on_click(move |_, _, cx| {
+                            collapsing.update(cx, |view, cx| view.toggle_collapsed(index, cx));
+                        }),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(metrics.body_size() + 3.0))
+                        .rounded(px(CHIP_CORNER_RADIUS))
+                        .bg(colors.chip)
+                        .text_size(px(metrics.badge()))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(letter_color)
+                        .child(change_letter(change.kind)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .children(
+                            folder
+                                .map(|folder| div().text_color(colors.text_tertiary).child(folder)),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(colors.text)
+                                .when(change.kind == ChangeKind::Deleted, |name| {
+                                    name.line_through()
+                                })
+                                .child(name),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .gap(px(4.0))
+                        .text_size(px(metrics.caption()))
+                        .children(added.map(|text| div().text_color(colors.added).child(text)))
+                        .children(removed.map(|text| div().text_color(colors.removed).child(text))),
+                )
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .id(("all-changes-open", index))
+                        .flex_none()
+                        .child(
+                            svg()
+                                .path(Icon::Document.path())
+                                .size(px(OPEN_GLYPH_SIDE))
+                                .text_color(colors.text_secondary),
+                        )
+                        .with_tooltip(t!("all-changes-open-file"))
+                        .on_click(move |_, _, cx| {
+                            let worktree = opening.read(cx).worktree.clone();
+                            open_file_in_tab(&worktree, &path, cx);
+                        }),
+                ),
+        )
+        .into_any_element()
+}
+
+fn fold(
+    index: usize,
+    rows: std::ops::Range<usize>,
+    file: &ChangedFile,
+    shows_split: bool,
+    look: &ItemsLook,
+    entity: &Entity<AllChangesTab>,
+) -> AnyElement {
+    let colors = look.colors;
+    let lines = file
+        .line_number(rows.start, shows_split)
+        .zip(file.line_number(rows.end.saturating_sub(1), shows_split));
+    let opening = entity.clone();
+    let count = rows.len();
+    boxed(
+        colors,
+        div()
+            .id(SharedString::from(format!(
+                "all-changes-fold-{index}-{}",
+                rows.start
+            )))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(HEADER_SPACING))
+            .h(px(look.rows.row_height + FOLD_HEIGHT_EXTRA))
+            .pl(px(look
+                .columns
+                .get(index)
+                .and_then(|columns| columns.first())
+                .map_or(0.0, |column| column.gutter_width)))
+            .bg(colors.fold)
+            .text_size(px(look.metrics.secondary()))
+            .cursor_pointer()
+            .child(
+                div()
+                    .text_color(colors.fold_text)
+                    .child(t!("all-changes-show-unchanged", count = count)),
+            )
+            .children(lines.map(|(first, last)| {
+                div().text_color(colors.text_tertiary).child(t!(
+                    "all-changes-fold-lines",
+                    first = first,
+                    last = last
+                ))
+            }))
+            .on_click(move |_, _, cx| {
+                opening.update(cx, |view, cx| view.open_fold(index, &rows, cx));
+            })
+            .into_any_element(),
+    )
+    .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_shows_its_folder_dimmed_before_its_name() {
+        assert_eq!(
+            path_parts("docs/format.md"),
+            (Some("docs/".to_owned()), "format.md".to_owned())
+        );
+        assert_eq!(path_parts("README.md"), (None, "README.md".to_owned()));
+    }
+
+    #[test]
+    fn a_change_is_lettered_as_the_changes_list_letters_it() {
+        assert_eq!(change_letter(ChangeKind::Added), "A");
+        assert_eq!(change_letter(ChangeKind::Deleted), "D");
+        assert_eq!(change_letter(ChangeKind::Modified), "M");
+    }
+}

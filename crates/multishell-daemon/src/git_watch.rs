@@ -904,6 +904,7 @@ impl GitWatch {
         for project in &targets.projects_with_git_changes {
             self.ask_for_scan(project, true);
         }
+        self.report_files_changed(&targets);
         let wanted: Vec<PathBuf> = self.wanted_rows().collect();
         for folder in wanted {
             let row = &self.rows[&folder];
@@ -912,6 +913,29 @@ impl GitWatch {
             } else if let Some(paths) = targets.file_changes_by_worktree.get(&row.real_folder) {
                 self.ask_for_read(&folder, Pending::Paths(paths.clone()), true);
             }
+        }
+    }
+
+    /// Ahead of the front and ignore guards: a file tab is often read beside
+    /// the editor changing it, and a tracked file can sit under an ignored folder.
+    fn report_files_changed(&mut self, targets: &ChangeTargets) {
+        for (folder, row) in &self.rows {
+            let paths = if targets.projects_with_git_changes.contains(&row.project) {
+                None
+            } else if let Some(paths) = targets.file_changes_by_worktree.get(&row.real_folder) {
+                Some(
+                    paths
+                        .iter()
+                        .map(|path| path.to_string_lossy().into_owned())
+                        .collect(),
+                )
+            } else {
+                continue;
+            };
+            self.outbox.push(GitStateEvent::FilesChanged {
+                worktree: folder.clone(),
+                paths,
+            });
         }
     }
 

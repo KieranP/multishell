@@ -51,8 +51,9 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
 ## The protocol
 
 - **Frames**: a length, a kind, a body. Control bodies are JSON through serde,
-  so a capture reads in a terminal; a pty's output and a file's bytes travel as
-  raw bodies tagged by their session or request, with no base64.
+  so a capture reads in a terminal; a pty's output travels as raw bodies tagged
+  by its session, with no base64. A reply has no raw body, so a screenshot's
+  PNG and an image tab's copies go base64 in their JSON, a third larger.
 - **A body past 16 MiB goes in parts** (version 6): leading `Part` frames of 16
   MiB, joined to the next frame, so a large window's screenshot reaches the
   helper. Past 256 MiB a frame fails alone, as one JSON refuses does.
@@ -110,6 +111,9 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
   `Branches` (the resolved default branch and each branch's last commit),
   `Merges`, `ProjectPresence` and `WorktreesChanged`, the last for the app to
   list the project again after a checkout or a worktree made outside it.
+  `FilesChanged` (version 9) names the paths a batch touched in a worktree,
+  relative to it, or none for a git change, so a file tab re-reads on an edit
+  that left the counts alone. It goes ahead of the front and ignore guards.
 - **`ReadStatus`** reads one worktree now, past the pace and in the background,
   for `worktrees show`. `None` where git failed or the connection has no watch.
 - **The watcher is the `notify` crate**: FSEvents on macOS, inotify on Linux. It
@@ -131,6 +135,20 @@ Version 8 added these, each run off the read loop.
 - **`SearchText`** runs `git grep` and answers the whole list once, or git's
   refusal; a `StopOperation` with its id ends git and answers `Stopped`.
   Docs/design/files/project-search.md says why each part went its way.
+
+## File tabs
+
+Version 9 added these, each run off the read loop.
+
+- **`OpenFile`** answers what a click opens a worktree's file as: `Text` or
+  `Image` at the path its links lead to, `DefaultApplication` for a PDF, or
+  `Refused` for a file that is no text, gone with no copy in git, or behind a
+  link leading out.
+- **`ReadFile`** answers the file on disk against its committed side, the order
+  carrying the base (`HEAD` or a branch) and the diff algorithm: rows with their
+  numbers and staged marks, both image copies' bytes, or a notice (`Binary`,
+  `Missing`, `TooLarge`, `Unreadable`), and whether the file is gone.
+  Docs/design/files/file-tabs.md and image-tabs.md say why each part.
 
 ## Terminals across the wire
 

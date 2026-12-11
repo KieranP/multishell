@@ -1,0 +1,52 @@
+[package]
+name = "multishell-highlight"
+version = "0.1.0"
+description = "Tree-sitter highlighting for file tabs, diffs and rendered Markdown's code blocks."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+log = "0.4.35"
+regex = "1.13"
+streaming-iterator = "0.1.9"
+thiserror.workspace = true
+tree-sitter = "=0.25.10"
+tree-sitter-language = "0.1.9"
+tree-sitter-bash = "=0.25.1"
+tree-sitter-c = "=0.24.2"
+tree-sitter-c-sharp = "=0.24.0"
+tree-sitter-cpp = "=0.23.4"
+tree-sitter-css = "=0.25.0"
+tree-sitter-diff = { git = "https://github.com/tree-sitter-grammars/tree-sitter-diff", rev = "ada384ac7bfc1307f32de474620120add29998fb" }
+tree-sitter-dockerfile-updated = "=0.2.0"
+tree-sitter-fish = { git = "https://github.com/ram02z/tree-sitter-fish", rev = "fa2143f5d66a9eb6c007ba9173525ea7aaafe788" }
+tree-sitter-gitattributes = { git = "https://github.com/tree-sitter-grammars/tree-sitter-gitattributes", rev = "5425944fd61bf2b3bad2c17c2dc9f53172b0f01d" }
+tree-sitter-go = "=0.25.0"
+tree-sitter-hcl = { git = "https://github.com/tree-sitter-grammars/tree-sitter-hcl", rev = "fad991865fee927dd1de5e172fb3f08ac674d914" }
+tree-sitter-html = "=0.23.2"
+tree-sitter-ini = "=1.4.0"
+tree-sitter-java = "=0.23.5"
+tree-sitter-javascript = "=0.25.0"
+tree-sitter-json = "=0.24.8"
+tree-sitter-json5 = { git = "https://github.com/Joakker/tree-sitter-json5", rev = "c5b727f234a3eecb6f9af2415072f8f6ba688e5c" }
+tree-sitter-kotlin = { git = "https://github.com/fwcd/tree-sitter-kotlin", rev = "c4ddea359a7ff4d92360b2efcd6cfce5dc25afe6" }
+tree-sitter-make = "=1.1.1"
+tree-sitter-md = "=0.5.4"
+tree-sitter-php = "=0.25.2"
+tree-sitter-python = "=0.25.0"
+tree-sitter-ruby = "=0.23.1"
+tree-sitter-rust = "=0.24.2"
+tree-sitter-scss = "=1.0.0"
+tree-sitter-sequel = "=0.3.13"
+tree-sitter-svelte-ng = "=1.0.2"
+tree-sitter-swift = "=0.7.4"
+tree-sitter-toml-ng = "=0.7.0"
+tree-sitter-typescript = "=0.23.2"
+tree-sitter-xml = "=0.7.0"
+tree-sitter-yaml = "=0.7.2"
+tree-sitter-zig = "=1.1.2"
+
+[lints]
+workspace = true

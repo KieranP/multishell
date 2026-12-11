@@ -89,5 +89,5 @@ App-wide entities, created at launch and reached through one GPUI global
 All changes and rendered tabs), `panel`, `review`, `quick_switcher`, `board`,
 `settings`, `dialogs`, `theme`, `debug`, `platform`, `words`, `async_bridge`.
 `crates/multishell-daemon/src/`: `protocol`, `connection`, `pty`, `sessions`,
-`git`, `files`, `agents`, `hooks`, `services`, `socket`, `environment`. A
+`git`, `file_reading`, `agents`, `hooks`, `services`, `socket`, `environment`. A
 module grows submodules by concern.

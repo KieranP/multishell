@@ -8,7 +8,9 @@ publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+base64.workspace = true
 dirs = "6"
+encoding_rs = "0.8"
 libc.workspace = true
 libghostty-vt.workspace = true
 multishell-core = { path = "../multishell-core" }

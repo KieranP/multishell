@@ -1,0 +1,609 @@
+//! The All changes tab: every changed file of a worktree in the Changes list's
+//! order, each read as a file tab reads it. See Docs/design/files/all-changes-tab.md.
+
+mod folds;
+mod items;
+mod read_queue;
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::ops::Range;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use gpui::{
+    App, AppContext, Context, FocusHandle, Focusable, ListAlignment, ListOffset, ListState,
+    Subscription, Task, px,
+};
+use multishell_core::model::settings::FileTabLayout;
+use multishell_core::model::worktree::WorktreeId;
+use multishell_core::shared::cycle_direction::CycleDirection;
+use multishell_daemon::{FileContent, FileListingOrder, FileRead, FileReadOrder};
+
+use super::change_steps::step;
+use super::diff_rows::FileRows;
+use super::diff_view::Column;
+use super::file_changes::{FilesChanged, file_changes};
+use super::file_tab::{byte_size, client_of, highlighted_rows, read_order};
+use crate::app::log_error;
+use crate::files_panel::{ListedChange, changes_in_list_order, changes_listing_order};
+use crate::git_state::GitState;
+use crate::words::t;
+use crate::workspace_state::{WorkspaceState, saved_workspace};
+use folds::stretches;
+pub(super) use items::Item;
+use items::{Body, FileLayout, items};
+use read_queue::next_reads;
+
+/// The rows the tab holds across its files before a file shows a notice.
+const ROW_CAP: usize = 200_000;
+/// Files read at once, so the first fill neither waits on one nor floods git.
+const READS_AT_ONCE: usize = 4;
+/// A status change shows in about a quarter second, the list waiting this long
+/// for the rest of a burst.
+const SETTLE: Duration = Duration::from_millis(75);
+/// A worktree changing in bursts costs at most a tenth of a core.
+const PACE_FACTOR: u32 = 10;
+/// The pixels the list draws past the clip, so a scroll finds rows laid out.
+const OVERDRAW: f32 = 400.0;
+
+/// What one changed file shows in its box.
+#[derive(Clone)]
+pub(super) enum Content {
+    Unread,
+    Rows(Arc<FileRows>),
+    Notice(String),
+}
+
+#[derive(Clone)]
+pub(super) struct ChangedFile {
+    pub(super) change: ListedChange,
+    pub(super) content: Content,
+}
+
+impl ChangedFile {
+    /// The rows a layout draws: the split's pairs where it offers them.
+    fn drawn_is_change(&self, shows_split: bool) -> Vec<bool> {
+        let Content::Rows(rows) = &self.content else {
+            return Vec::new();
+        };
+        match (&rows.split, shows_split && rows.offers_split()) {
+            (Some(split), true) => split
+                .committed
+                .iter()
+                .zip(&split.on_disk)
+                .map(|(left, right)| left.kind.is_change() || right.kind.is_change())
+                .collect(),
+            _ => rows
+                .unified
+                .iter()
+                .map(|row| row.kind.is_change())
+                .collect(),
+        }
+    }
+
+    /// A drawn row's line in the file on disk, else in the committed file.
+    pub(super) fn line_number(&self, row: usize, shows_split: bool) -> Option<u32> {
+        let Content::Rows(rows) = &self.content else {
+            return None;
+        };
+        match (&rows.split, shows_split && rows.offers_split()) {
+            (Some(split), true) => split
+                .on_disk
+                .get(row)
+                .and_then(|right| right.new_number)
+                .or_else(|| split.committed.get(row).and_then(|left| left.old_number)),
+            _ => rows
+                .unified
+                .get(row)
+                .and_then(|drawn| drawn.new_number.or(drawn.old_number)),
+        }
+    }
+}
+
+/// A file's drawn columns, kept while its rows, layout and font stay.
+pub(super) struct CachedColumns {
+    pub(super) rows: Arc<FileRows>,
+    pub(super) key: ColumnsKey,
+    pub(super) columns: Vec<Column>,
+}
+
+/// The digit width's and row height's bits, and whether Split is shown.
+pub(super) type ColumnsKey = (u32, u32, bool);
+
+/// An item's place within its file, which outlives a re-list's renumbering.
+#[derive(Clone, Debug, PartialEq)]
+enum ItemKey {
+    Header,
+    Row(usize),
+    Fold(usize),
+    Notice,
+    Bottom,
+}
+
+fn key_of(item: &Item) -> ItemKey {
+    match item {
+        Item::Header { .. } => ItemKey::Header,
+        Item::Row { row, .. } => ItemKey::Row(*row),
+        Item::Fold { rows, .. } => ItemKey::Fold(rows.start),
+        Item::Notice { .. } => ItemKey::Notice,
+        Item::Bottom { .. } => ItemKey::Bottom,
+    }
+}
+
+pub(crate) struct AllChangesTab {
+    pub(super) worktree: WorktreeId,
+    is_in_front: bool,
+    listed_with: Option<FileListingOrder>,
+    read_with: Option<FileReadOrder>,
+    listing: Option<Task<()>>,
+    pub(super) has_listed: bool,
+    /// The Changes list shows changes, each a nested repository the tab leaves out.
+    pub(super) lists_only_nested_repositories: bool,
+    is_list_owed: bool,
+    last_list_cost: Duration,
+    last_list_end: Option<Instant>,
+    pub(super) files: Vec<ChangedFile>,
+    collapsed: HashSet<String>,
+    opened_folds: HashSet<(String, u32)>,
+    read_queue: VecDeque<String>,
+    reads: HashMap<String, Task<()>>,
+    pub(super) shows_split: bool,
+    pub(super) items: Arc<Vec<Item>>,
+    stops: Vec<Range<usize>>,
+    pub(super) list: ListState,
+    /// The stop the arrows last stepped to, by item.
+    pub(super) stepped: Option<usize>,
+    reveal: Option<String>,
+    pub(super) column_cache: HashMap<String, CachedColumns>,
+    pub(super) focus_handle: FocusHandle,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl AllChangesTab {
+    pub(crate) fn new(worktree: WorktreeId, cx: &mut Context<AllChangesTab>) -> AllChangesTab {
+        let hub = file_changes(cx);
+        let subscriptions = vec![
+            cx.subscribe(&hub, |view, _, change: &FilesChanged, cx| {
+                if change.worktree == view.worktree {
+                    view.hear_change(change, cx);
+                }
+            }),
+            cx.observe_global::<WorkspaceState>(AllChangesTab::follow_settings),
+            cx.observe_global::<GitState>(AllChangesTab::follow_settings),
+        ];
+        AllChangesTab {
+            worktree,
+            is_in_front: false,
+            listed_with: None,
+            read_with: None,
+            listing: None,
+            has_listed: false,
+            lists_only_nested_repositories: false,
+            is_list_owed: true,
+            last_list_cost: Duration::ZERO,
+            last_list_end: None,
+            files: Vec::new(),
+            collapsed: HashSet::new(),
+            opened_folds: HashSet::new(),
+            read_queue: VecDeque::new(),
+            reads: HashMap::new(),
+            shows_split: false,
+            items: Arc::default(),
+            stops: Vec::new(),
+            list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
+            stepped: None,
+            reveal: None,
+            column_cache: HashMap::new(),
+            focus_handle: cx.focus_handle(),
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// A hidden tab lets go of its rows and is owed its list; in front again
+    /// it lists at once.
+    pub(crate) fn set_in_front(&mut self, is_in_front: bool, cx: &mut Context<AllChangesTab>) {
+        if self.is_in_front == is_in_front {
+            return;
+        }
+        self.is_in_front = is_in_front;
+        if is_in_front {
+            self.list_now(cx);
+            return;
+        }
+        self.listing = None;
+        self.reads.clear();
+        self.read_queue.clear();
+        self.is_list_owed = true;
+        self.listed_with = None;
+        for file in &mut self.files {
+            file.content = Content::Unread;
+        }
+        self.column_cache.clear();
+        self.rebuild(cx);
+    }
+
+    /// The tab at `path`'s header, expanded, once the list has it.
+    pub(crate) fn reveal(&mut self, path: &str, cx: &mut Context<AllChangesTab>) {
+        self.collapsed.remove(path);
+        self.reveal = Some(path.to_owned());
+        self.rebuild(cx);
+    }
+
+    fn hear_change(&mut self, change: &FilesChanged, cx: &mut Context<AllChangesTab>) {
+        for file in &self.files {
+            let path = &file.change.path;
+            if change.touches(&self.worktree, path) && !self.read_queue.contains(path) {
+                self.read_queue.push_back(path.clone());
+            }
+        }
+        self.list_soon(cx);
+        self.pump_reads(cx);
+    }
+
+    /// A move of the scope, base, algorithm or layout lists or draws again.
+    fn follow_settings(&mut self, cx: &mut Context<AllChangesTab>) {
+        let shows_split = saved_workspace(cx)
+            .is_some_and(|workspace| workspace.file_tab_layout == FileTabLayout::Split);
+        if shows_split != self.shows_split {
+            self.shows_split = shows_split;
+            self.stepped = None;
+            self.rebuild(cx);
+        }
+        let listed_with = changes_listing_order(&self.worktree, cx);
+        let read_with = read_order(&self.worktree, cx);
+        if self.listed_with.is_some()
+            && (listed_with != self.listed_with || read_with != self.read_with)
+        {
+            self.listing = None;
+            self.list_now(cx);
+        }
+    }
+
+    fn list_soon(&mut self, cx: &mut Context<AllChangesTab>) {
+        self.is_list_owed = true;
+        if !self.is_in_front || self.listing.is_some() {
+            return;
+        }
+        let since_last = self
+            .last_list_end
+            .map_or(Duration::MAX, |end| end.elapsed());
+        let paced = (self.last_list_cost * PACE_FACTOR).saturating_sub(since_last);
+        let wait = paced.max(SETTLE);
+        self.listing = Some(cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(wait).await;
+            let _gone = view.update(cx, |view, cx| {
+                view.listing = None;
+                view.list_now(cx);
+            });
+        }));
+    }
+
+    fn list_now(&mut self, cx: &mut Context<AllChangesTab>) {
+        self.is_list_owed = true;
+        if !self.is_in_front {
+            return;
+        }
+        let (Some(order), Some(read_with), Some(client)) = (
+            changes_listing_order(&self.worktree, cx),
+            read_order(&self.worktree, cx),
+            client_of(&self.worktree, cx),
+        ) else {
+            return;
+        };
+        self.is_list_owed = false;
+        self.shows_split = saved_workspace(cx)
+            .is_some_and(|workspace| workspace.file_tab_layout == FileTabLayout::Split);
+        let listing = client.list_files(self.worktree.clone(), order.clone());
+        let started = Instant::now();
+        self.listing = Some(cx.spawn(async move |view, cx| {
+            let listed = listing.await;
+            let _gone = view.update(cx, |view, cx| {
+                view.listing = None;
+                view.last_list_cost = started.elapsed();
+                view.last_list_end = Some(Instant::now());
+                match listed {
+                    Ok(listing) => {
+                        let listed = changes_in_list_order(&listing);
+                        view.lists_only_nested_repositories =
+                            listed.is_empty() && !listing.changes.is_empty();
+                        view.land_list(listed, order, read_with, cx);
+                    }
+                    Err(error) => log_error("listing a worktree's changes", &error),
+                }
+                if view.is_list_owed {
+                    view.list_soon(cx);
+                }
+            });
+        }));
+    }
+
+    /// The new list, each file keeping its rows where its change and the read
+    /// order are as they were.
+    fn land_list(
+        &mut self,
+        listed: Vec<ListedChange>,
+        listed_with: FileListingOrder,
+        read_with: FileReadOrder,
+        cx: &mut Context<AllChangesTab>,
+    ) {
+        let is_same_read = self.read_with.as_ref() == Some(&read_with);
+        let mut kept: HashMap<String, ChangedFile> = self
+            .files
+            .drain(..)
+            .map(|file| (file.change.path.clone(), file))
+            .collect();
+        self.files = listed
+            .into_iter()
+            .map(|change| {
+                let content = match kept.remove(&change.path) {
+                    Some(old) if is_same_read && old.change == change => old.content,
+                    _ => Content::Unread,
+                };
+                ChangedFile { change, content }
+            })
+            .collect();
+        let listed_paths: HashSet<&String> =
+            self.files.iter().map(|file| &file.change.path).collect();
+        self.read_queue.retain(|path| listed_paths.contains(path));
+        self.reads.retain(|path, _| listed_paths.contains(path));
+        for file in &self.files {
+            if matches!(file.content, Content::Unread)
+                && !self.read_queue.contains(&file.change.path)
+            {
+                self.read_queue.push_back(file.change.path.clone());
+            }
+        }
+        self.listed_with = Some(listed_with);
+        self.read_with = Some(read_with);
+        self.has_listed = true;
+        self.rebuild(cx);
+        self.reveal = None;
+        self.column_cache
+            .retain(|path, _| listed_paths_owned(&self.files).contains(path));
+        self.pump_reads(cx);
+    }
+
+    fn pump_reads(&mut self, cx: &mut Context<AllChangesTab>) {
+        if !self.is_in_front {
+            return;
+        }
+        let (Some(order), Some(client)) = (self.read_with.clone(), client_of(&self.worktree, cx))
+        else {
+            return;
+        };
+        let room = READS_AT_ONCE.saturating_sub(self.reads.len());
+        let reads = &self.reads;
+        let starting = next_reads(&mut self.read_queue, |path| reads.contains_key(path), room);
+        for path in starting {
+            let reading = client.read_file(self.worktree.clone(), path.clone(), order.clone());
+            let for_build = path.clone();
+            let for_landing = path.clone();
+            let task = cx.spawn(async move |view, cx| {
+                let read = reading.await;
+                let content = match read {
+                    Ok(read) => Some(
+                        cx.background_spawn(async move { content_of(read, &for_build) })
+                            .await,
+                    ),
+                    Err(error) => {
+                        log_error("reading a file for All changes", &error);
+                        None
+                    }
+                };
+                let _gone = view.update(cx, |view, cx| {
+                    view.reads.remove(&for_landing);
+                    if let Some(content) = content {
+                        view.land_file(&for_landing, content, cx);
+                    }
+                    view.pump_reads(cx);
+                });
+            });
+            self.reads.insert(path, task);
+        }
+    }
+
+    fn land_file(&mut self, path: &str, content: Content, cx: &mut Context<AllChangesTab>) {
+        let held: usize = self
+            .files
+            .iter()
+            .filter(|file| file.change.path != path)
+            .map(|file| match &file.content {
+                Content::Rows(rows) => rows.unified.len(),
+                Content::Unread | Content::Notice(_) => 0,
+            })
+            .sum();
+        let Some(file) = self.files.iter_mut().find(|file| file.change.path == path) else {
+            return;
+        };
+        file.content = match content {
+            Content::Rows(rows) if held + rows.unified.len() > ROW_CAP => {
+                Content::Notice(t!("all-changes-past-row-cap"))
+            }
+            content => content,
+        };
+        self.rebuild(cx);
+    }
+
+    /// The items again, the list kept on the item that was at its top.
+    pub(super) fn rebuild(&mut self, cx: &mut Context<AllChangesTab>) {
+        let top = self.list.logical_scroll_top();
+        let anchor = self.items.get(top.item_ix).map(|item| {
+            let path = self
+                .files
+                .get(item.file())
+                .map(|file| file.change.path.clone());
+            (path, key_of(item), top.offset_in_item)
+        });
+        let layouts: Vec<FileLayout> = self
+            .files
+            .iter()
+            .map(|file| {
+                let is_change = file.drawn_is_change(self.shows_split);
+                let body = match &file.content {
+                    Content::Rows(_) => Body::Stretches(stretches(&is_change, |rows| {
+                        file.line_number(rows.start, self.shows_split)
+                            .is_some_and(|line| {
+                                self.opened_folds
+                                    .contains(&(file.change.path.clone(), line))
+                            })
+                    })),
+                    Content::Unread | Content::Notice(_) => Body::Notice,
+                };
+                FileLayout {
+                    is_collapsed: self.collapsed.contains(&file.change.path),
+                    body,
+                    is_change,
+                    is_unread: matches!(file.content, Content::Unread),
+                }
+            })
+            .collect();
+        let (built, stops) = items(&layouts);
+        self.items = Arc::new(built);
+        self.stops = stops;
+        self.list.reset(self.items.len());
+        if let Some(path) = self.reveal.clone()
+            && let Some(header) = self.header_of(&path)
+        {
+            self.list.scroll_to(ListOffset {
+                item_ix: header,
+                offset_in_item: px(0.0),
+            });
+            self.reveal = None;
+        } else if let Some((Some(path), key, offset)) = anchor {
+            let found = self.items.iter().position(|item| {
+                self.files
+                    .get(item.file())
+                    .is_some_and(|file| file.change.path == path)
+                    && key_of(item) == key
+            });
+            let item_ix = found.or_else(|| self.header_of(&path)).unwrap_or(0);
+            self.list.scroll_to(ListOffset {
+                item_ix,
+                offset_in_item: if found.is_some() { offset } else { px(0.0) },
+            });
+        }
+        cx.notify();
+    }
+
+    fn header_of(&self, path: &str) -> Option<usize> {
+        self.items.iter().position(|item| {
+            matches!(item, Item::Header { .. })
+                && self
+                    .files
+                    .get(item.file())
+                    .is_some_and(|file| file.change.path == path)
+        })
+    }
+
+    pub(super) fn is_collapsed(&self, path: &str) -> bool {
+        self.collapsed.contains(path)
+    }
+
+    pub(super) fn toggle_collapsed(&mut self, file: usize, cx: &mut Context<AllChangesTab>) {
+        let Some(path) = self.files.get(file).map(|file| file.change.path.clone()) else {
+            return;
+        };
+        if !self.collapsed.remove(&path) {
+            self.collapsed.insert(path);
+        }
+        self.stepped = None;
+        self.rebuild(cx);
+    }
+
+    pub(super) fn open_fold(
+        &mut self,
+        file: usize,
+        rows: &Range<usize>,
+        cx: &mut Context<AllChangesTab>,
+    ) {
+        let Some(changed) = self.files.get(file) else {
+            return;
+        };
+        if let Some(line) = changed.line_number(rows.start, self.shows_split) {
+            self.opened_folds
+                .insert((changed.change.path.clone(), line));
+        }
+        self.stepped = None;
+        self.rebuild(cx);
+    }
+
+    /// The arrows count from the stop last stepped to while it is laid out,
+    /// else from the item at the top; a stop scrolled away sent steps back to it.
+    fn step_origin(&self) -> Option<usize> {
+        let top = self.list.logical_scroll_top().item_ix;
+        self.stepped
+            .filter(|stepped| self.list.bounds_for_item(*stepped).is_some())
+            .or((top > 0).then_some(top))
+    }
+
+    pub(super) fn step_ends(&self) -> (bool, bool) {
+        let origin = self.step_origin();
+        (
+            step(&self.stops, origin, CycleDirection::Previous).is_some(),
+            step(&self.stops, origin, CycleDirection::Next).is_some(),
+        )
+    }
+
+    pub(super) fn step_change(
+        &mut self,
+        direction: CycleDirection,
+        cx: &mut Context<AllChangesTab>,
+    ) {
+        let Some(target) = step(&self.stops, self.step_origin(), direction) else {
+            return;
+        };
+        self.stepped = Some(target);
+        self.list.scroll_to(ListOffset {
+            item_ix: target.saturating_sub(super::change_steps::CONTEXT_ROWS_ABOVE_A_CHANGE),
+            offset_in_item: px(0.0),
+        });
+        cx.notify();
+    }
+
+    pub(super) fn counts(&self) -> (usize, usize) {
+        self.files
+            .iter()
+            .fold((0, 0), |(added, removed), file| match file.change.lines {
+                Some((insertions, deletions)) => (added + insertions, removed + deletions),
+                None => (added, removed),
+            })
+    }
+}
+
+impl Focusable for AllChangesTab {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+fn listed_paths_owned(files: &[ChangedFile]) -> HashSet<String> {
+    files.iter().map(|file| file.change.path.clone()).collect()
+}
+
+/// A read made into what the file's box shows. Blocking.
+fn content_of(read: FileRead, path: &str) -> Content {
+    match read.content {
+        FileContent::Text { lines, .. } if lines.is_empty() => {
+            Content::Notice(t!("all-changes-empty-file"))
+        }
+        FileContent::Text {
+            lines,
+            marks_staging,
+            has_mode_change,
+        } => Content::Rows(Arc::new(highlighted_rows(
+            &lines,
+            marks_staging,
+            has_mode_change,
+            path,
+        ))),
+        FileContent::Image { .. } => Content::Notice(t!("all-changes-image")),
+        FileContent::Binary { bytes } => {
+            Content::Notice(t!("file-binary-notice", size = byte_size(bytes)))
+        }
+        FileContent::Missing => Content::Notice(t!("file-missing-notice")),
+        FileContent::TooLarge { bytes } => {
+            Content::Notice(t!("file-too-large-notice", size = byte_size(bytes)))
+        }
+        FileContent::Unreadable => Content::Notice(t!("file-unreadable-notice")),
+    }
+}

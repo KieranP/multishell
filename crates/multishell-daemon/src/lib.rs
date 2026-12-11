@@ -12,6 +12,7 @@ mod connection;
 pub mod control;
 mod daemon;
 mod executable;
+mod file_reading;
 mod file_requests;
 mod git;
 mod git_watch;
@@ -36,6 +37,10 @@ pub use client::{
 };
 pub use connection::connect_in_process;
 pub use daemon::DaemonSetup;
+pub use file_reading::{
+    DiffLine, FileContent, FileOpening, FileRead, FileReadOrder, IMAGE_SIZE_LIMIT, ImageBytes,
+    LineKind, TEXT_SIZE_LIMIT, opens_as_image, opens_in_default_application,
+};
 pub use git::{
     BranchDeletion, ChangeKind, ChangesSince, FileChange, FileLines, FileListing, FileListingOrder,
     FolderEntry, FolderKind, ListedComparison, ListedWorktree, MATCH_LIMIT, MergeEvidence,

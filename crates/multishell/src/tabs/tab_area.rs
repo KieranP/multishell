@@ -30,9 +30,10 @@ use crate::agents;
 use crate::app::{Shortcut, window_keys};
 use crate::appearance::Appearance;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
+use crate::files::{AllChangesTab, FileTab};
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
-use crate::workspace_state::{change, change_if_changed, saved_workspace};
+use crate::workspace_state::{WorkspaceState, change, change_if_changed, saved_workspace};
 
 actions!(
     tabs,
@@ -132,9 +133,19 @@ pub(crate) struct TabArea {
     pub(super) tab_drag: Option<TabDragState>,
     pub(super) split_drag: Option<SplitDrag>,
     pub(super) menu: Option<OpenTabMenu>,
-    /// The pane last handed the keyboard, so a change to the active one
-    /// moves it and nothing else does.
-    focused_pane: Option<SessionId>,
+    /// What was last handed the keyboard, so a change to the active pane or
+    /// file tab moves it and nothing else does.
+    keyboard_holder: Option<KeyboardHolder>,
+    file_tabs: HashMap<TabId, Entity<FileTab>>,
+    all_changes_tabs: HashMap<TabId, Entity<AllChangesTab>>,
+    _follows_store: Subscription,
+}
+
+/// The focused group's shown tab's focused pane, or that tab where it has none.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum KeyboardHolder {
+    Pane(SessionId),
+    Tab(TabId),
 }
 
 /// One strip's scroller, and the shown tab it last scrolled into view.
@@ -179,28 +190,51 @@ pub(super) struct Rename {
     _events: Subscription,
 }
 
+/// A tab as its strip draws it.
+#[derive(Clone)]
+pub(super) enum StripTab {
+    Terminal(TerminalTab),
+    File { id: TabId, path: String },
+    AllChanges { id: TabId },
+}
+
+impl StripTab {
+    pub(super) fn id(&self) -> TabId {
+        match self {
+            StripTab::Terminal(tab) => tab.id,
+            StripTab::File { id, .. } | StripTab::AllChanges { id } => *id,
+        }
+    }
+}
+
 /// A group as one render draws it.
 #[derive(Clone)]
 pub(super) struct GroupView {
     pub(super) id: GroupId,
     pub(super) weight: f64,
-    pub(super) tabs: Vec<TerminalTab>,
+    pub(super) tabs: Vec<StripTab>,
     pub(super) shown: Option<TabId>,
     pub(super) is_focused: bool,
 }
 
 impl GroupView {
     pub(super) fn tab_ids(&self) -> Vec<TabId> {
-        self.tabs.iter().map(|tab| tab.id).collect()
+        self.tabs.iter().map(StripTab::id).collect()
     }
 
-    pub(super) fn shown_tab(&self) -> Option<&TerminalTab> {
-        self.tabs.iter().find(|tab| Some(tab.id) == self.shown)
+    pub(super) fn shown_tab(&self) -> Option<&StripTab> {
+        self.tabs.iter().find(|tab| Some(tab.id()) == self.shown)
+    }
+
+    pub(super) fn shown_terminal_tab(&self) -> Option<&TerminalTab> {
+        match self.shown_tab()? {
+            StripTab::Terminal(tab) => Some(tab),
+            StripTab::File { .. } | StripTab::AllChanges { .. } => None,
+        }
     }
 }
 
-/// The worktree's groups in order, each with its terminal tabs; a file or
-/// All changes tab has no view yet and is left out.
+/// The worktree's groups in order, each with its tabs of every kind.
 pub(super) fn group_views(workspace: &SavedWorkspace, worktree: &Path) -> Vec<GroupView> {
     let focused = workspace.focused_group(worktree).map(|group| group.id);
     workspace
@@ -211,9 +245,13 @@ pub(super) fn group_views(workspace: &SavedWorkspace, worktree: &Path) -> Vec<Gr
             tabs: workspace
                 .tabs_in_group(group.id)
                 .into_iter()
-                .filter_map(|tab| match tab {
-                    TabRef::Terminal(tab) => Some(tab.clone()),
-                    TabRef::File(_) | TabRef::AllChanges(_) => None,
+                .map(|tab| match tab {
+                    TabRef::Terminal(tab) => StripTab::Terminal(tab.clone()),
+                    TabRef::File(tab) => StripTab::File {
+                        id: tab.id,
+                        path: tab.path.clone(),
+                    },
+                    TabRef::AllChanges(tab) => StripTab::AllChanges { id: tab.id },
                 })
                 .collect(),
             shown: group.shown_tab_id,
@@ -239,7 +277,10 @@ impl TabArea {
             tab_drag: None,
             split_drag: None,
             menu: None,
-            focused_pane: None,
+            keyboard_holder: None,
+            file_tabs: HashMap::new(),
+            all_changes_tabs: HashMap::new(),
+            _follows_store: cx.observe_global::<WorkspaceState>(TabArea::settle_file_tabs),
         }
     }
 
@@ -467,7 +508,7 @@ impl TabArea {
         if let TextFieldEvent::Commit(name) = event {
             change(cx, |store| store.set_custom_title(id, Some(name)));
         }
-        self.focused_pane = None;
+        self.keyboard_holder = None;
         self.focus_active_pane(window, cx);
         cx.notify();
     }
@@ -573,8 +614,8 @@ impl TabArea {
     /// The active pane takes the keyboard once it changes, so a split, a
     /// close or a helper's request moves it, while it stays in this area.
     fn follow_active_pane(&mut self, window: &mut Window, cx: &mut Context<TabArea>) {
-        let active = saved_workspace(cx).and_then(|it| active_pane(it, &self.worktree));
-        if active == self.focused_pane || self.rename.is_some() {
+        let holder = self.keyboard_holder_now(cx);
+        if holder == self.keyboard_holder || self.rename.is_some() {
             return;
         }
         let holds_keyboard =
@@ -584,15 +625,111 @@ impl TabArea {
         }
     }
 
+    fn keyboard_holder_now(&self, cx: &App) -> Option<KeyboardHolder> {
+        let workspace = saved_workspace(cx)?;
+        if let Some(pane) = active_pane(workspace, &self.worktree) {
+            return Some(KeyboardHolder::Pane(pane));
+        }
+        let shown = workspace.focused_group(&self.worktree)?.shown_tab_id?;
+        Some(KeyboardHolder::Tab(shown))
+    }
+
     fn focus_active_pane(&mut self, window: &mut Window, cx: &mut Context<TabArea>) {
-        let active = saved_workspace(cx).and_then(|it| active_pane(it, &self.worktree));
-        let handle = match active.and_then(|id| self.panes.read(cx).pane(id).cloned()) {
-            Some(pane) => pane.focus_handle(cx),
-            None if active.is_some() => return,
+        let holder = self.keyboard_holder_now(cx);
+        let handle = match holder {
+            Some(KeyboardHolder::Pane(id)) => match self.panes.read(cx).pane(id).cloned() {
+                Some(pane) => pane.focus_handle(cx),
+                None => return,
+            },
+            Some(KeyboardHolder::Tab(id)) => self
+                .tab_focus_handle(id, cx)
+                .unwrap_or_else(|| self.focus_handle.clone()),
             None => self.focus_handle.clone(),
         };
-        window.focus(&handle, cx);
-        self.focused_pane = active;
+        // A file tab's find field opened with it keeps the keyboard.
+        if !handle.contains_focused(window, cx) {
+            window.focus(&handle, cx);
+        }
+        self.keyboard_holder = holder;
+    }
+
+    /// A view for each of the worktree's file tabs, read while it is in
+    /// front of its group in the worktree shown.
+    pub(crate) fn settle_file_tabs(&mut self, cx: &mut Context<TabArea>) {
+        let Some(workspace) = saved_workspace(cx) else {
+            return;
+        };
+        let is_selected = workspace.selected_worktree_id.as_ref() == Some(&self.worktree);
+        let shown: Vec<(TabId, String, bool)> = workspace
+            .file_tabs
+            .iter()
+            .filter(|tab| tab.worktree_id == self.worktree)
+            .map(|tab| {
+                let is_in_front = is_selected
+                    && workspace
+                        .group(tab.group_id)
+                        .is_some_and(|group| group.shown_tab_id == Some(tab.id));
+                (tab.id, tab.path.clone(), is_in_front)
+            })
+            .collect();
+        self.file_tabs
+            .retain(|id, _| shown.iter().any(|(tab, _, _)| tab == id));
+        for (id, path, is_in_front) in shown {
+            let worktree = self.worktree.clone();
+            let view = self
+                .file_tabs
+                .entry(id)
+                .or_insert_with(|| cx.new(|cx| FileTab::new(worktree, path, cx)))
+                .clone();
+            view.update(cx, |view, cx| view.set_in_front(is_in_front, cx));
+        }
+        self.settle_all_changes_tabs(cx);
+    }
+
+    fn settle_all_changes_tabs(&mut self, cx: &mut Context<TabArea>) {
+        let Some(workspace) = saved_workspace(cx) else {
+            return;
+        };
+        let is_selected = workspace.selected_worktree_id.as_ref() == Some(&self.worktree);
+        let shown: Vec<(TabId, bool)> = workspace
+            .all_changes_tabs
+            .iter()
+            .filter(|tab| tab.worktree_id == self.worktree)
+            .map(|tab| {
+                let is_in_front = is_selected
+                    && workspace
+                        .group(tab.group_id)
+                        .is_some_and(|group| group.shown_tab_id == Some(tab.id));
+                (tab.id, is_in_front)
+            })
+            .collect();
+        self.all_changes_tabs
+            .retain(|id, _| shown.iter().any(|(tab, _)| tab == id));
+        for (id, is_in_front) in shown {
+            let worktree = self.worktree.clone();
+            let view = self
+                .all_changes_tabs
+                .entry(id)
+                .or_insert_with(|| cx.new(|cx| AllChangesTab::new(worktree, cx)))
+                .clone();
+            view.update(cx, |view, cx| view.set_in_front(is_in_front, cx));
+        }
+    }
+
+    pub(crate) fn file_tab(&self, id: TabId) -> Option<&Entity<FileTab>> {
+        self.file_tabs.get(&id)
+    }
+
+    pub(crate) fn all_changes_tab(&self, id: TabId) -> Option<&Entity<AllChangesTab>> {
+        self.all_changes_tabs.get(&id)
+    }
+
+    fn tab_focus_handle(&self, id: TabId, cx: &App) -> Option<FocusHandle> {
+        match (self.file_tabs.get(&id), self.all_changes_tabs.get(&id)) {
+            (Some(view), _) => Some(view.focus_handle(cx)),
+            (None, Some(view)) => Some(view.focus_handle(cx)),
+            (None, None) => None,
+        }
     }
 }
 
@@ -635,10 +772,16 @@ pub(crate) fn active_pane(workspace: &SavedWorkspace, worktree: &Path) -> Option
 
 impl Focusable for TabArea {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        saved_workspace(cx)
-            .and_then(|workspace| active_pane(workspace, &self.worktree))
-            .and_then(|id| self.panes.read(cx).pane(id))
-            .map_or_else(|| self.focus_handle.clone(), |pane| pane.focus_handle(cx))
+        let handle = match self.keyboard_holder_now(cx) {
+            Some(KeyboardHolder::Pane(id)) => self
+                .panes
+                .read(cx)
+                .pane(id)
+                .map(|pane| pane.focus_handle(cx)),
+            Some(KeyboardHolder::Tab(id)) => self.tab_focus_handle(id, cx),
+            None => None,
+        };
+        handle.unwrap_or_else(|| self.focus_handle.clone())
     }
 }
 

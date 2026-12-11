@@ -31,7 +31,7 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
 
 - **The daemon and the helper never link GPUI**: hooks run the helper on every
   agent event, and a remote host may have no display.
-- **Highlighting is its own crate** because it compiles 35 C grammars. Kept
+- **Highlighting is its own crate** because it compiles 33 C grammars. Kept
   apart, an edit to the app never rebuilds them.
 - **Everything else is a module.** A module splits into a crate only when
   build time proves it should.
@@ -146,10 +146,19 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
   (GitHub's `display: block` tables break it), `align` floats, a pre-pass for
   `<picture>` and `srcset`, alt text for failed images. Percentage cell widths
   and several find ranges behind text need a Blitz patch. Cost: a beta with API
-  churn and about 300 crates.
-- **Highlighting offsets are UTF-8 bytes**, as GPUI's are. Ten of the 35
-  grammars are built from pinned archives in `build.rs`, so a cold build needs
-  the network; vendoring them is the way out if offline builds come to matter.
+  churn and about 300 crates. A second probe (2026-12-11) built it beside gpui
+  0.3.0 with `anyrender_vello_cpu`, which pulls no wgpu (vello's GPU path wants
+  wgpu 30 against gpui's 31), and handed its pixels to GPUI as a `RenderImage`
+  with no unsafe of ours. A page taller than the GPU's largest texture draws
+  nothing, so a long page paints in bands. Linux builds need python3, which
+  stylo's build script runs.
+- **Highlighting offsets are UTF-8 bytes**, as GPUI's are.
+- **Every grammar is a Cargo dependency**, a crates.io release or a git rev, so
+  the unsafe that loads its C is that crate's. Its binding must take
+  `tree-sitter-language` or a `tree-sitter` range that takes our 0.25.10:
+  `tree-sitter` `links` its C runtime, so a build holds one, and a binding on
+  0.20 to 0.24 does not resolve. Git config and ignore files have no such
+  binding and read as plain text.
 - **The helper keeps Swift's wire format and words**: each line, reply,
   refusal and exit code is the Swift app's, so hooks and scripts written for
   it work unchanged. Docs/develop/rust-helper.md lists where it differs.

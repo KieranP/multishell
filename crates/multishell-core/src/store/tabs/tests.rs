@@ -9,6 +9,8 @@ use crate::model::worktree::Worktree;
 use crate::shared::cycle_direction::CycleDirection;
 use crate::store::StateFile;
 
+mod file_tabs;
+
 fn store_of(workspace: Workspace) -> WorkspaceStore {
     WorkspaceStore::new(
         workspace,
