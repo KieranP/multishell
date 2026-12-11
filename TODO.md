@@ -210,13 +210,15 @@ capture.sh does.
     - [ ] 12h. Rendered tabs through Blitz. Left out by the owner on 2026-12-11;
           Markdown and SVG open as Source meanwhile. The probe's findings are in
           Docs/develop/rust-port.md.
-    - [ ] 12i. File tabs: selection and copy, a saved scroll, the bar's overflow
-          and actions menu, and the tab menu's Open in Editor, Reveal and Copy
-          Path.
-    - [ ] 12j. All changes: reads near the screen only, find, sticky header,
-          sideways scroll, the bar menu, the lit Changes row, the stepped
-          change's box, the source line kept across Unified and Split, a failed
-          Branch read's message.
+    - [ ] 12i. File tabs:
+      - [x] Selection and copy.
+      - [ ] A saved scroll.
+      - [ ] The bar's overflow and actions menu.
+      - [ ] The tab menu's Open in Editor, Reveal and Copy Path.
+    - [ ] 12j. All changes: selection and copy, reads near the screen only,
+          find, sticky header, sideways scroll, the bar menu, the lit Changes
+          row, the stepped change's box, the source line kept across Unified and
+          Split, a failed Branch read's message.
     - [ ] 12k. The panel's `isShown` in helper listings and an All changes
           button.
     - [ ] 12l. The helper's `tabs open-file`, `open-all-changes`, `step` and

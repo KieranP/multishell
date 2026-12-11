@@ -8,10 +8,12 @@ mod diff_rows;
 mod diff_view;
 mod file_changes;
 mod file_tab;
+mod file_tab_selection;
 mod file_tab_view;
 mod find_matches;
 mod image_copies;
 mod side_spans;
+mod text_selection;
 mod word_diff;
 
 use gpui::{App, OperatingSystem, SharedString, actions};
@@ -29,7 +31,17 @@ use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::workspace_state::saved_workspace;
 
-actions!(files, [FindInFile, FindNext, FindPrevious, CloseFind]);
+actions!(
+    files,
+    [
+        FindInFile,
+        FindNext,
+        FindPrevious,
+        CloseFind,
+        CopySelection,
+        SelectAll
+    ]
+);
 
 pub(crate) const KEY_CONTEXT: &str = "FileTab";
 
@@ -42,6 +54,8 @@ pub(crate) fn shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
             window_keys(os, "cmd-shift-g", "ctrl-shift-g"),
             Box::new(FindPrevious),
         ),
+        (window_keys(os, "cmd-c", "ctrl-c"), Box::new(CopySelection)),
+        (window_keys(os, "cmd-a", "ctrl-a"), Box::new(SelectAll)),
     ];
     // Escape in the field closes it everywhere; only macOS has a key of its own.
     if os == OperatingSystem::Mac {

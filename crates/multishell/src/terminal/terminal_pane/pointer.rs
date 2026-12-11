@@ -23,8 +23,8 @@ use crate::terminal::wheel_scroll::{
 };
 
 /// Ghostty's `selection_scroll_ms`: a drag held past an edge scrolls a row
-/// this often.
-const AUTOSCROLL_INTERVAL: Duration = Duration::from_millis(15);
+/// this often, in a pane and in a file tab.
+pub(crate) const AUTOSCROLL_INTERVAL: Duration = Duration::from_millis(15);
 
 #[derive(Default)]
 pub(super) struct PointerState {

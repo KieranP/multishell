@@ -6,14 +6,16 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Context, FontStyle, FontWeight, HighlightStyle, Hsla, IntoElement, ScrollEvent,
-    SharedString, StyledText, Window, div, prelude::*, px, uniform_list,
+    AnyElement, Context, FontStyle, FontWeight, HighlightStyle, Hsla, IntoElement, MouseButton,
+    ScrollEvent, SharedString, StyledText, Window, canvas, div, prelude::*, px, uniform_list,
 };
 use multishell_highlight::Role;
 
 use super::diff_rows::{DiffRow, FileRows, RowKind};
 use super::file_tab::FileTab;
+use super::file_tab_selection::follow_drags;
 use super::find_matches::FindMatch;
+use super::text_selection::{TextPoint, selected_on_row};
 use crate::theme::{FileColorKey, Theme};
 
 /// Natural rows are 15 to 18 pt by script; a fixed one a little taller than
@@ -122,7 +124,7 @@ pub(crate) struct RowColors {
     padding_tint: Hsla,
     divider: Hsla,
     find_match: Hsla,
-    selected_match: Hsla,
+    selection: Hsla,
     stepped_border: Hsla,
     roles: RoleColors,
 }
@@ -179,7 +181,7 @@ impl RowColors {
             padding_tint: color(FileColorKey::PaddingBackground),
             divider: color(FileColorKey::Divider),
             find_match: color(FileColorKey::FindMatch),
-            selected_match: color(FileColorKey::SelectionBackground),
+            selection: color(FileColorKey::SelectionBackground),
             // No theme key: every theme's text reads against both tints.
             stepped_border: text.opacity(0.55),
             roles: RoleColors {
@@ -222,6 +224,7 @@ pub(crate) struct Column {
     /// Find's matches by row, `None` for a column find does not search.
     pub(crate) matches: Option<Arc<Vec<FindMatch>>>,
     pub(crate) selected_match: Option<FindMatch>,
+    pub(crate) selected: Option<Range<TextPoint>>,
 }
 
 /// How one render draws the rows.
@@ -263,11 +266,23 @@ impl FileTab {
         // A sideways swipe moves the text, not the rows.
         list.style().restrict_scroll_to_axis = Some(true);
         let column_count = columns.len().max(1) as f32;
+        let view = cx.entity();
         div()
             .id("file-rows-area")
+            .relative()
             .size_full()
             .bg(look.colors.background)
+            .cursor_text()
+            .on_mouse_down(MouseButton::Left, cx.listener(FileTab::press_rows))
             .child(list)
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| follow_drags(&view, window),
+                )
+                .absolute()
+                .size_full(),
+            )
             .on_scroll(
                 cx.listener(move |view, event: &ScrollEvent, window: &mut Window, cx| {
                     let delta = event.delta.pixel_delta(px(look.row_height));
@@ -373,7 +388,7 @@ fn cell(index: usize, line: &DiffRow, column: &Column, look: &RowsLook) -> impl 
         .iter()
         .map(|part| (part.clone(), part_tint))
         .collect();
-    let over: Vec<(Range<usize>, Hsla)> = column
+    let mut over: Vec<(Range<usize>, Hsla)> = column
         .matches
         .iter()
         .flat_map(|matches| matches.iter())
@@ -381,13 +396,22 @@ fn cell(index: usize, line: &DiffRow, column: &Column, look: &RowsLook) -> impl 
         .map(|found| {
             let is_selected = column.selected_match.as_ref() == Some(found);
             let tint = if is_selected {
-                colors.selected_match
+                colors.selection
             } else {
                 colors.find_match
             };
             (found.range.clone(), tint)
         })
         .collect();
+    let selected = column
+        .selected
+        .as_ref()
+        .and_then(|selected| selected_on_row(selected, index, line.text.len()));
+    if let Some(selected) = selected.as_ref().filter(|it| !it.range.is_empty()) {
+        // The first tint covering a piece wins, so the selection goes over find's.
+        over.insert(0, (selected.range.clone(), colors.selection));
+    }
+    let runs_past_end = selected.is_some_and(|selected| selected.runs_past_end);
     let highlights: Vec<(Range<usize>, HighlightStyle)> = layered(&line.spans, &under, &over)
         .into_iter()
         .map(|piece| {
@@ -417,10 +441,18 @@ fn cell(index: usize, line: &DiffRow, column: &Column, look: &RowsLook) -> impl 
                 .child(
                     div()
                         .absolute()
+                        .top_0()
+                        .bottom_0()
                         .left(px(-look.offset_x))
+                        .right_0()
+                        .flex()
+                        .flex_row()
                         .whitespace_nowrap()
                         .text_color(text_color)
-                        .child(text),
+                        .child(div().flex_none().child(text))
+                        .when(runs_past_end, |line| {
+                            line.child(div().flex_1().h_full().bg(colors.selection))
+                        }),
                 )
                 .relative(),
         )
@@ -494,6 +526,7 @@ pub(crate) fn columns(
             marks_staging: rows.marks_staging,
             matches,
             selected_match: selected_match.clone(),
+            selected: None,
         }
     };
     match (&rows.split, shows_split) {
@@ -570,7 +603,7 @@ mod tests {
             is_staged: false,
             changed_parts: Vec::new(),
             spans: Vec::new(),
-            uncut: None,
+            source: None,
         };
         let rows = [row(Some(9), Some(12_345))];
 

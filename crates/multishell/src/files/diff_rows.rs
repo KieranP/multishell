@@ -42,8 +42,9 @@ pub(crate) struct DiffRow {
     pub(crate) is_staged: bool,
     pub(crate) changed_parts: Vec<Range<usize>>,
     pub(crate) spans: Vec<(Range<usize>, Role)>,
-    /// The whole line, kept only where `text` was cut.
-    pub(crate) uncut: Option<String>,
+    /// The line as the file holds it, kept only where `text` differs from it:
+    /// its tabs drawn as spaces, or the line cut.
+    pub(crate) source: Option<String>,
 }
 
 impl DiffRow {
@@ -56,8 +57,20 @@ impl DiffRow {
             is_staged: false,
             changed_parts: Vec::new(),
             spans: Vec::new(),
-            uncut: None,
+            source: None,
         }
+    }
+
+    /// A stretch of the drawn text as the file holds it, so a copy takes its
+    /// tabs and the whole of a cut line where it reaches the mark.
+    pub(crate) fn source_text(&self, drawn: Range<usize>) -> &str {
+        let Some(source) = &self.source else {
+            return self.text.get(drawn).unwrap_or_default();
+        };
+        let cut = CutLine::new(source);
+        let start = cut.source_offset(drawn.start);
+        let end = cut.source_offset(drawn.end).max(start);
+        source.get(start..end).unwrap_or_default()
     }
 }
 
@@ -96,6 +109,7 @@ pub(crate) struct CutLine {
     pub(crate) text: String,
     tabs: Vec<usize>,
     is_cut: bool,
+    whole_length: usize,
 }
 
 impl CutLine {
@@ -110,6 +124,7 @@ impl CutLine {
             is_cut: end < whole.len(),
             text,
             tabs,
+            whole_length: whole.len(),
         }
     }
 
@@ -121,6 +136,32 @@ impl CutLine {
 
     pub(crate) fn drawn_range(&self, range: &Range<usize>) -> Range<usize> {
         self.drawn_offset(range.start)..self.drawn_offset(range.end)
+    }
+
+    /// `drawn_offset` undone: a place among a tab's spaces goes to the nearer
+    /// side of the tab, and one past the cut to the end of the whole line.
+    fn source_offset(&self, drawn: usize) -> usize {
+        let mut widened = 0;
+        for tab in &self.tabs {
+            let tab_start = tab + widened;
+            if drawn <= tab_start {
+                break;
+            }
+            if drawn < tab_start + TAB_WIDTH {
+                return if (drawn - tab_start) * 2 < TAB_WIDTH {
+                    *tab
+                } else {
+                    tab + 1
+                };
+            }
+            widened += TAB_WIDTH - 1;
+        }
+        let offset = drawn - widened;
+        if offset > self.text.len() {
+            self.whole_length
+        } else {
+            offset
+        }
     }
 
     fn drawn_text(&self) -> String {
@@ -176,7 +217,7 @@ impl FileRows {
                     .map(|parts| parts.iter().map(|part| cut.drawn_range(part)).collect())
                     .unwrap_or_default(),
                 spans: Vec::new(),
-                uncut: cut.is_cut.then(|| line.text.clone()),
+                source: (cut.is_cut || !cut.tabs.is_empty()).then(|| line.text.clone()),
             })
             .collect();
         highlight_rows(lines, &mut unified, highlight);

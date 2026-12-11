@@ -31,6 +31,7 @@ use crate::appearance::Appearance;
 use crate::hosts::{self, Hosts, PaneEnd};
 use crate::theme::Theme;
 use keyboard::KeyboardState;
+pub(crate) use pointer::AUTOSCROLL_INTERVAL;
 use pointer::PointerState;
 
 const KEY_CONTEXT: &str = "Terminal";

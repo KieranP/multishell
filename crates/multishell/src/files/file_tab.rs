@@ -18,8 +18,10 @@ use multishell_highlight::{Highlighter, Language};
 use super::change_steps::{CONTEXT_ROWS_ABOVE_A_CHANGE, changes, step};
 use super::diff_rows::{DiffRow, FileRows, RowKind};
 use super::file_changes::{FilesChanged, file_changes};
+use super::file_tab_selection::SelectionPointer;
 use super::find_matches::FindState;
 use super::image_copies::{ImageCopy, decoded_copies, last_copy_on_disk};
+use super::text_selection::TextSelection;
 use crate::app::log_error;
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::git_state::{self, GitState};
@@ -87,6 +89,8 @@ pub(crate) struct FileTab {
     pub(super) offset_x: f32,
     /// The change the arrows last stepped to, which the view boxes.
     pub(super) stepped: Option<usize>,
+    pub(super) selection: Option<TextSelection>,
+    pub(super) pointer: SelectionPointer,
     go_to: Option<GoTo>,
     pub(super) focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -121,6 +125,8 @@ impl FileTab {
             list: UniformListScrollHandle::new(),
             offset_x: 0.0,
             stepped: None,
+            selection: None,
+            pointer: SelectionPointer::default(),
             go_to: None,
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -148,6 +154,7 @@ impl FileTab {
             }
         } else if !self.is_file_gone {
             self.shown = Shown::Nothing;
+            self.drop_selection();
             self.reading = None;
             self.is_read_owed = true;
         }
@@ -254,6 +261,10 @@ impl FileTab {
         self.change = change_of(&built, is_file_gone);
         let was_gone = self.is_file_gone;
         self.is_file_gone = is_file_gone;
+        let previous = match &self.shown {
+            Shown::Text(rows) => Some(rows.clone()),
+            _ => None,
+        };
         self.shown = match built {
             Built::Text(rows) => match (&self.shown, is_file_gone && !was_gone) {
                 // A deleted file's tab keeps the last text it read, struck through.
@@ -274,6 +285,7 @@ impl FileTab {
             Built::Unreadable => Shown::Notice(t!("file-unreadable-notice")),
         };
         self.stepped = None;
+        self.carry_selection(previous.as_deref());
         if !self.find.text.is_empty() {
             let text = self.find.text.clone();
             self.search(&text, false, cx);
@@ -307,6 +319,7 @@ impl FileTab {
         self.go_to = None;
         if go_to.find_text.is_some() {
             self.find.select_at(row, 0);
+            self.select_found_match(cx);
         }
         self.reveal_row(row);
         cx.notify();
@@ -399,6 +412,7 @@ impl FileTab {
             .search(text, rows.iter().map(|row| row.text.as_ref()), is_new_text);
         if is_new_text && let Some(found) = self.find.selected_match() {
             self.reveal_row(found.row);
+            self.select_found_match(cx);
         }
         cx.notify();
     }
@@ -407,6 +421,7 @@ impl FileTab {
         self.find.step(direction);
         if let Some(found) = self.find.selected_match() {
             self.reveal_row(found.row);
+            self.select_found_match(cx);
         }
         cx.notify();
     }
@@ -644,5 +659,118 @@ mod tests {
             view.find.selected_match().map(|found| found.row)
         });
         assert_eq!(selected, Some(2));
+    }
+
+    fn shown_tab(cx: &mut gpui::TestAppContext) -> (Entity<FileTab>, &mut gpui::VisualTestContext) {
+        cx.update(appearance);
+        cx.update(|cx| {
+            crate::app::bind_keys_in(
+                super::super::KEY_CONTEXT,
+                super::super::shortcuts(gpui::OperatingSystem::Mac),
+                cx,
+            );
+        });
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            let mut view = FileTab::new(WorktreeId::from("/repo"), "a.rs".to_owned(), cx);
+            view.shown = Shown::Text(Arc::new(three_rows()));
+            view
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.focus(&view.read(cx).focus_handle.clone(), cx));
+        (view, cx)
+    }
+
+    /// The middle of `row`'s gutter, in the window.
+    fn in_gutter(view: &Entity<FileTab>, row: usize, cx: &mut gpui::VisualTestContext) -> Point {
+        let bounds = view.read_with(cx, |view, _| view.list.0.borrow().base_handle.bounds());
+        let height = super::super::diff_view::row_height(12.0);
+        let top = super::super::diff_view::VERTICAL_INSET + height * row as f32 + height / 2.0;
+        gpui::point(
+            bounds.origin.x + gpui::px(2.0),
+            bounds.origin.y + gpui::px(top),
+        )
+    }
+
+    type Point = gpui::Point<gpui::Pixels>;
+
+    fn clipboard_text(cx: &mut gpui::VisualTestContext) -> Option<String> {
+        cx.read_from_clipboard().and_then(|item| item.text())
+    }
+
+    #[gpui::test]
+    fn a_drag_down_the_rows_then_copy_takes_the_lines_it_crossed(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = shown_tab(cx);
+        let (from, to) = (in_gutter(&view, 0, cx), in_gutter(&view, 2, cx));
+
+        cx.simulate_mouse_down(from, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.simulate_mouse_move(to, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.simulate_mouse_up(to, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.simulate_keystrokes("cmd-c");
+
+        assert_eq!(clipboard_text(cx).as_deref(), Some("points = 1\nother\n"));
+    }
+
+    #[gpui::test]
+    fn a_triple_click_then_copy_takes_the_line_and_its_break(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = shown_tab(cx);
+        let on_other = in_gutter(&view, 1, cx);
+
+        cx.simulate_event(gpui::MouseDownEvent {
+            button: gpui::MouseButton::Left,
+            position: on_other,
+            modifiers: gpui::Modifiers::none(),
+            click_count: 3,
+            first_mouse: false,
+        });
+        cx.simulate_mouse_up(on_other, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.simulate_keystrokes("cmd-c");
+
+        assert_eq!(clipboard_text(cx).as_deref(), Some("other\n"));
+    }
+
+    #[gpui::test]
+    fn select_all_then_copy_takes_every_row(cx: &mut gpui::TestAppContext) {
+        let (_view, cx) = shown_tab(cx);
+
+        cx.simulate_keystrokes("cmd-a cmd-c");
+
+        assert_eq!(
+            clipboard_text(cx).as_deref(),
+            Some("points = 1\nother\npoints += 2")
+        );
+    }
+
+    #[gpui::test]
+    fn copy_with_nothing_selected_leaves_the_clipboard_alone(cx: &mut gpui::TestAppContext) {
+        let (_view, cx) = shown_tab(cx);
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("kept".to_owned()));
+
+        cx.simulate_keystrokes("cmd-c");
+
+        assert_eq!(clipboard_text(cx).as_deref(), Some("kept"));
+    }
+
+    #[gpui::test]
+    fn the_match_find_lands_on_is_what_copy_takes(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = shown_tab(cx);
+
+        view.update_in(cx, |view, window, cx| {
+            view.go_to(line_three_with_points(), window, cx);
+        });
+        cx.run_until_parked();
+        view.update(cx, |view, cx| view.copy_selection(cx));
+
+        assert_eq!(clipboard_text(cx).as_deref(), Some("points"));
+    }
+
+    #[gpui::test]
+    fn a_hidden_tab_lets_its_selection_go_with_its_rows(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = shown_tab(cx);
+        view.update(cx, |view, cx| view.set_in_front(true, cx));
+        cx.simulate_keystrokes("cmd-a");
+
+        view.update(cx, |view, cx| view.set_in_front(false, cx));
+
+        assert!(view.read_with(cx, |view, _| view.selection.is_none()));
     }
 }

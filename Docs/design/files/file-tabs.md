@@ -72,10 +72,10 @@ The Rust build's choices are marked where they part from the Swift build's.
   diffs into memory. A line is drawn cut at 10,000 characters, a 1 MiB file
   being able to be one line, and the highlighter stops at the cut: a comment or
   string open past it coloured every row below.
-- **Text is UTF-8, else Windows-1252**, Latin-1 as files hold it, the open
-  rule admitting any text-typed file; git copies the file's bytes into the
-  diff, so it is decoded the same way. A zero byte in the first 8,000 makes it
-  binary, as git judges. Swift's NSString also guessed Shift-JIS and MacRoman.
+- **Text is UTF-8, else Windows-1252**, Latin-1 as files hold it, the open rule
+  admitting any text-typed file; git copies the file's bytes into the diff, so
+  it is decoded the same way. A zero byte in the first 8,000 makes it binary, as
+  git judges. Swift's NSString also guessed Shift-JIS and MacRoman.
 - **Rows are built and highlighted off the main thread** once a read lands, and
   drawn as one list of fixed-height rows, so a 1 MiB file draws only the rows in
   view. The file on disk's side is parsed whole and the committed side only
@@ -148,8 +148,27 @@ The Rust build's choices are marked where they part from the Swift build's.
   it. Each part of the path is checked as a link, a dangling one included.
 - **A Markdown or SVG tab also offers Source | Rendered**, its own concern
   (files/rendered-tabs.md). The Rust build draws the source only so far.
-- **No selection or copy in the Rust build yet.** Swift copied a selection
-  holding removed and added lines as `git diff` prints it.
+- **Text selects as a Mac text view's does.** A drag selects, Shift-click grows
+  the selection, a double-click takes a word and a triple-click the line with
+  its break, and a drag from either grows by words or lines. ⌘A selects all and
+  ⌘C copies; off macOS Ctrl+A and Ctrl+C, a file tab running no shell. A drag
+  held above or below the rows scrolls a row each 15 ms, as a pane's does. On
+  Linux a drag or Select All also fills the selection clipboard.
+- **Copy takes the file's text, never the gutter**: no numbers or signs, a tab
+  drawn as spaces copied as the tab, and a cut line whole where the selection
+  reaches its mark. A Unified selection holding both removed and added rows
+  copies each row it reaches whole, as `git diff` prints it, `-`, `+` or a space
+  first, as Swift did; any other selection copies its text, a removed line's
+  included.
+- **In Split a selection keeps to the side it began on**, a drag into the other
+  side reaching the end of its row, and copies without the padding rows. A
+  switch between Unified and Split lets it go.
+- **A re-read keeps the selection on the same rows**, the copy nearest where
+  they were, and lets it go once one of them changed, as Swift did. A hidden tab
+  lets it go with its rows.
+- **Find's chosen match becomes the selection**, so Copy after a find takes the
+  found text. Cost: a click elsewhere leaves that match tinted as chosen, where
+  Swift's tint moved with the click.
 
 ## Reviewed and left as is
 

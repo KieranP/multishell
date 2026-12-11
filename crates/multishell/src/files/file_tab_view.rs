@@ -15,7 +15,9 @@ use super::diff_rows::LineCounts;
 use super::diff_view::{RowColors, RowsLook, columns, row_height};
 use super::file_tab::{FileTab, Shown, shows_split};
 use super::image_copies::ImageCopy;
-use super::{CloseFind, FindInFile, FindNext, FindPrevious, KEY_CONTEXT, file_font};
+use super::{
+    CloseFind, CopySelection, FindInFile, FindNext, FindPrevious, KEY_CONTEXT, SelectAll, file_font,
+};
 use crate::appearance::Appearance;
 use crate::components::find_bar::{FindBarButton, FindBarColors, FindBarParts, find_bar};
 use crate::components::segmented_control::{Segment, SegmentedControlColors, segmented_control};
@@ -191,7 +193,7 @@ impl FileTab {
         let digit_width = measured_width(window, &family, size, "0");
         let split = shows_split(rows, cx);
         let matches = (!self.find.matches.is_empty()).then(|| Arc::new(self.find.matches.clone()));
-        let columns = columns(
+        let mut columns = columns(
             rows,
             split,
             digit_width,
@@ -199,6 +201,11 @@ impl FileTab {
             matches,
             self.find.selected_match().cloned(),
         );
+        if let Some(selection) = self.shown_selection(cx)
+            && let Some(column) = columns.get_mut(selection.column.index())
+        {
+            column.selected = Some(selection.range.clone());
+        }
         let searched = columns.last().map(|column| column.rows.clone());
         let stepped = self.stepped.and_then(|start| {
             let rows = searched.as_ref()?;
@@ -259,11 +266,13 @@ impl FileTab {
                 }),
             },
         };
+        // Occluding, or a click on the bar would also press in the rows under it.
         Some(
             div()
                 .absolute()
                 .top(px(FIND_BAR_INSET))
                 .right(px(FIND_BAR_INSET + 12.0))
+                .occlude()
                 .child(find_bar(parts, colors, metrics.secondary())),
         )
     }
@@ -330,6 +339,16 @@ pub(super) fn step_button<F: Fn(&mut Window, &mut App) + 'static>(
 }
 
 pub(super) fn measured_width(window: &Window, family: &SharedString, size: f32, text: &str) -> f32 {
+    f32::from(shaped_line(window, family, size, text).width)
+}
+
+/// `text` laid out in one run of the file font, as a row draws it.
+pub(super) fn shaped_line(
+    window: &Window,
+    family: &SharedString,
+    size: f32,
+    text: &str,
+) -> gpui::ShapedLine {
     let run = gpui::TextRun {
         len: text.len(),
         font: gpui::font(family.clone()),
@@ -338,13 +357,9 @@ pub(super) fn measured_width(window: &Window, family: &SharedString, size: f32, 
         underline: None,
         strikethrough: None,
     };
-    let line = window.text_system().shape_line(
-        SharedString::from(text.to_owned()),
-        px(size),
-        &[run],
-        None,
-    );
-    f32::from(line.width)
+    window
+        .text_system()
+        .shape_line(SharedString::from(text.to_owned()), px(size), &[run], None)
 }
 
 pub(super) fn scope_switch(
@@ -507,6 +522,8 @@ impl Render for FileTab {
                     view.close_find(window, cx);
                 }))
             })
+            .on_action(cx.listener(|view, _: &CopySelection, _, cx| view.copy_selection(cx)))
+            .on_action(cx.listener(|view, _: &SelectAll, _, cx| view.select_all(cx)))
             .flex()
             .flex_col()
             .size_full()

@@ -106,7 +106,7 @@ fn a_line_past_the_limit_is_cut_with_a_mark_and_kept_whole_for_the_last_text_on_
     assert_eq!(row.text.chars().count(), LINE_CHARACTER_LIMIT + 1);
     assert!(row.text.ends_with(CUT_MARK));
     let kept = rows.last_text_on_disk();
-    assert_eq!(kept.unified[0].uncut.as_deref(), Some(long.as_str()));
+    assert_eq!(kept.unified[0].source.as_deref(), Some(long.as_str()));
 }
 
 #[test]
@@ -140,4 +140,35 @@ fn a_changed_word_is_marked_on_both_of_its_lines() {
 
     assert_eq!(rows.unified[0].changed_parts, vec![(20..25)]);
     assert_eq!(rows.unified[1].changed_parts, vec![(20..26)]);
+}
+
+#[test]
+fn a_drawn_stretch_reads_back_with_its_tabs_and_a_place_among_a_tabs_spaces_takes_the_nearer_side()
+{
+    let rows = built(&[line(LineKind::Context, Some(1), Some(1), "\tlet\tx")]);
+    let row = &rows.unified[0];
+
+    assert_eq!(row.source_text(0..row.text.len()), "\tlet\tx");
+    assert_eq!(row.source_text(4..7), "let");
+    assert_eq!(row.source_text(1..8), "\tlet");
+    assert_eq!(row.source_text(3..10), "let\t");
+}
+
+#[test]
+fn a_stretch_reaching_a_cut_lines_mark_reads_the_whole_rest_of_the_line() {
+    let long = format!("{}tail", "x".repeat(LINE_CHARACTER_LIMIT));
+    let rows = built(&[line(LineKind::Context, Some(1), Some(1), &long)]);
+    let row = &rows.unified[0];
+    let mark_start = row.text.len() - CUT_MARK.len();
+
+    assert_eq!(row.source_text(mark_start - 2..row.text.len()), "xxtail");
+    assert_eq!(row.source_text(mark_start - 2..mark_start), "xx");
+}
+
+#[test]
+fn a_row_drawn_as_the_file_holds_it_keeps_no_second_copy() {
+    let rows = built(&[line(LineKind::Context, Some(1), Some(1), "plain")]);
+
+    assert_eq!(rows.unified[0].source, None);
+    assert_eq!(rows.unified[0].source_text(1..4), "lai");
 }

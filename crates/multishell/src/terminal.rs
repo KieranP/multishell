@@ -25,7 +25,7 @@ use config::TerminalSettings;
 pub(crate) use terminal_font::EMBEDDED_FAMILY as MONOSPACED_FAMILY;
 #[cfg(test)]
 pub(crate) use terminal_pane::PANE_SELECTOR;
-pub(crate) use terminal_pane::{TerminalPane, TerminalPaneEvent};
+pub(crate) use terminal_pane::{AUTOSCROLL_INTERVAL, TerminalPane, TerminalPaneEvent};
 
 /// The user's Ghostty configuration as last read, and where it was read
 /// from. Panes follow it as it changes.
