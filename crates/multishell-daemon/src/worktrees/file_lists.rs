@@ -4,11 +4,11 @@
 mod copy;
 mod pattern;
 
-use std::collections::HashSet;
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
+use multishell_core::shared::listed_paths::{listed_path_stays_inside, listed_paths};
 use serde::{Deserialize, Serialize};
 
 use copy::CopyFailure;
@@ -54,26 +54,16 @@ pub struct FilesNotPlaced {
     pub was_stopped: bool,
 }
 
-/// A list's entries, without blanks, `#` lines or repeats, each trimmed.
-pub fn listed_paths(list: &str) -> Vec<String> {
-    let mut seen = HashSet::new();
-    list.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .filter(|line| seen.insert(*line))
-        .map(str::to_owned)
-        .collect()
-}
-
 /// Links or copies each listed path, placing all it can before failing, and
 /// returns the entries skipped for naming somewhere else.
 pub(crate) fn place_files(
     placing: &FilePlacing,
     is_stop_requested: &dyn Fn() -> bool,
 ) -> Result<Vec<String>, FilesNotPlaced> {
-    let (contained, mut skipped): (Vec<String>, Vec<String>) = listed_paths(&placing.list)
-        .into_iter()
-        .partition(|path| is_inside_lexically(path, &placing.repository));
+    let (contained, mut skipped): (Vec<String>, Vec<String>) =
+        listed_paths(&placing.list).into_iter().partition(|path| {
+            !placing.repository.as_os_str().is_empty() && listed_path_stays_inside(path)
+        });
     let worktree = fs::canonicalize(&placing.worktree).unwrap_or_default();
     let mut failures = Vec::new();
     let not_placed = |failures, skipped, was_stopped| FilesNotPlaced {
@@ -127,27 +117,6 @@ pub(crate) fn place_files(
     }
 }
 
-/// Spelled to stay strictly under `root`, `..` resolved rather than counted,
-/// without asking the disk; `~` and variables are never expanded.
-fn is_inside_lexically(path: &str, root: &Path) -> bool {
-    if path.starts_with(['/', '~', '$']) {
-        return false;
-    }
-    let mut depth: usize = 0;
-    for component in Path::new(path).components() {
-        match component {
-            Component::Normal(_) => depth += 1,
-            Component::CurDir => {}
-            Component::ParentDir => match depth.checked_sub(1) {
-                Some(shallower) => depth = shallower,
-                None => return false,
-            },
-            Component::RootDir | Component::Prefix(_) => return false,
-        }
-    }
-    depth > 0 && !root.as_os_str().is_empty()
-}
-
 /// Whether `destination`'s folder, links resolved as far as it exists, is in
 /// the worktree: an entry mirrored through a linked folder places nothing.
 fn lands_inside(destination: &Path, worktree: &Path) -> bool {
@@ -188,14 +157,6 @@ mod tests {
         fs::write(repository.join(".env"), "SECRET=1").unwrap();
         fs::create_dir_all(&worktree).unwrap();
         (scratch, repository, worktree)
-    }
-
-    #[test]
-    fn a_list_drops_blanks_comments_and_repeats() {
-        assert_eq!(
-            listed_paths("  .env \n\n# local only\nnode_modules\n.env\n"),
-            [".env", "node_modules"]
-        );
     }
 
     #[test]

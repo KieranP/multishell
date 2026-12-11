@@ -5,6 +5,7 @@ mod agent_sessions;
 mod broken_file_backup;
 mod save_order;
 mod settings;
+mod shared_settings_file;
 mod state_file;
 mod tabs;
 mod worktrees;
@@ -14,6 +15,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use save_order::{SaveOrder, Ticket};
+pub use shared_settings_file::read_shared_settings;
 pub use state_file::{LoadError, ReadFailure, SaveError, StateFile};
 
 use crate::model::project::{Project, ProjectId};

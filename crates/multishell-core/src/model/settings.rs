@@ -5,6 +5,7 @@ mod appearance;
 mod choices;
 mod notifications;
 mod project;
+mod shared_project_settings;
 mod shortcuts;
 mod worktree;
 
@@ -17,6 +18,7 @@ pub use notifications::NotificationPreference;
 pub use project::{
     ANSI_SLOT_COUNT, ActionShortcuts, ProjectAction, ProjectSettings, TrustDecision,
 };
+pub use shared_project_settings::SharedProjectSettings;
 pub use shortcuts::{
     KeyCombination, ReservedShortcut, ShortcutCommand, ShortcutKey, ShortcutModifiers,
     ShortcutOverride, ShortcutOverrides, ShortcutRefusal,

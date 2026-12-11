@@ -7,6 +7,8 @@ use super::present_or_default;
 use super::worktree::WorktreeSettings;
 use crate::shared::decoding::{lossy, tolerant};
 
+#[cfg(test)]
+pub(crate) use action::samples as action_samples;
 pub use action::{ActionShortcuts, ProjectAction};
 
 /// The numbered colours of a theme's palette, normal 0-7 then bright 8-15,
