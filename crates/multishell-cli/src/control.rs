@@ -4,11 +4,12 @@
 mod refusal_wording;
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use multishell_daemon::StatePaths;
-use multishell_daemon::control::{ControlReply, ControlRequest};
+use multishell_daemon::control::{ControlRefusal, ControlReply, ControlRequest};
 use multishell_daemon::helper_socket::{MAX_LINE_LEN, SocketError, request};
+use uuid::Uuid;
 
 use crate::Environment;
 use crate::usage_error::Failure;
@@ -20,6 +21,9 @@ pub(crate) const CONTROL_SOCKET_VARIABLE: &str = "MULTISHELL_CONTROL_SOCKET";
 /// Long for a request the app answers on the spot.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
 const SILENT: &str = "Multishell gave no answer; it may be older than this helper";
+/// How long a request on a tab's rows is asked again while they are read.
+const FILE_TAB_READ_TIMEOUT: Duration = Duration::from_secs(5);
+const FILE_TAB_READ_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
 /// This build's own app, never the pane's `MULTISHELL_SOCKET`: a debug helper
 /// run in a release app's tab drives the debug app.
@@ -77,6 +81,19 @@ fn output_within(
     environment: &Environment,
     timeout: Option<Duration>,
 ) -> Result<Option<String>, Failure> {
+    let answer = answer_within(request_to_send, environment, timeout)?;
+    if let Some(refusal) = &answer.refusal {
+        return Err(refused(refusal));
+    }
+    Ok(answer.output)
+}
+
+/// The app's reply, a refusal included; no answer at all fails in words.
+fn answer_within(
+    request_to_send: &ControlRequest,
+    environment: &Environment,
+    timeout: Option<Duration>,
+) -> Result<ControlReply, Failure> {
     let answer = match reply_within(request_to_send, environment, timeout)? {
         Ok(answer) => answer,
         Err(SocketError::Failure(failure)) => {
@@ -88,11 +105,7 @@ fn output_within(
             return Err(Failure::Said(no_answer.to_string()));
         }
     };
-    let answer = answer.ok_or_else(|| Failure::Said(SILENT.to_owned()))?;
-    if let Some(refusal) = &answer.refusal {
-        return Err(refused(refusal));
-    }
-    Ok(answer.output)
+    answer.ok_or_else(|| Failure::Said(SILENT.to_owned()))
 }
 
 /// Prints what the app answered.
@@ -110,6 +123,27 @@ pub(crate) fn ask_without_timeout(
     environment: &Environment,
 ) -> Result<i32, Failure> {
     print_answer(output_within(request_to_send, environment, None)?)
+}
+
+/// As `ask`, asked again while `tab`'s rows are read, each ask its own
+/// timeout; a wait that runs out ends on that refusal.
+pub(crate) fn ask_once_read(
+    request_to_send: &ControlRequest,
+    tab: Uuid,
+    environment: &Environment,
+) -> Result<i32, Failure> {
+    let deadline = Instant::now() + FILE_TAB_READ_TIMEOUT;
+    loop {
+        let answer = answer_within(request_to_send, environment, Some(ANSWER_TIMEOUT))?;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match &answer.refusal {
+            None => return print_answer(answer.output),
+            Some(ControlRefusal::FileTabNotRead { id }) if *id == tab && !remaining.is_zero() => {
+                std::thread::sleep(FILE_TAB_READ_POLL_INTERVAL.min(remaining));
+            }
+            Some(refusal) => return Err(refused(refusal)),
+        }
+    }
 }
 
 fn print_answer(text: Option<String>) -> Result<i32, Failure> {

@@ -4,6 +4,7 @@
 
 mod support;
 
+use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::control::{ControlRefusal, ControlReply, ControlRequest, NewTabOrder};
 use support::{Listener, run};
 use uuid::Uuid;
@@ -26,7 +27,7 @@ fn asked(line: &[&str], reply: ControlReply) -> (support::Run, Vec<ControlReques
 fn each_command_asks_for_what_its_words_say() {
     let id = Uuid::new_v4();
     let id_text = id.to_string();
-    let lines: [(&[&str], ControlRequest); 10] = [
+    let lines: [(&[&str], ControlRequest); 12] = [
         (&["info"], ControlRequest::Info {}),
         (&["projects", "list"], ControlRequest::ListProjects {}),
         (
@@ -93,6 +94,20 @@ fn each_command_asks_for_what_its_words_say() {
                 path: "src/main.rs".to_owned(),
             },
         ),
+        (
+            &["tabs", "step", &id_text, "--next"],
+            ControlRequest::StepToChange {
+                tab: id,
+                direction: CycleDirection::Next,
+            },
+        ),
+        (
+            &["tabs", "step", &id_text, "--previous"],
+            ControlRequest::StepToChange {
+                tab: id,
+                direction: CycleDirection::Previous,
+            },
+        ),
     ];
     for (line, request) in lines {
         let (output, requests) = asked(line, ControlReply::done());
@@ -137,6 +152,53 @@ fn a_refusal_is_said_in_words_and_exits_one() {
         "{}",
         output.standard_error
     );
+}
+
+#[test]
+fn a_step_is_asked_again_while_its_tab_is_read_and_ends_once_answered() {
+    let tab = Uuid::new_v4();
+    let app = Listener::answering(vec![
+        ControlReply::refused(ControlRefusal::FileTabNotRead { id: tab }),
+        ControlReply::refused(ControlRefusal::FileTabNotRead { id: tab }),
+        ControlReply::done(),
+    ]);
+    let socket = app.path_text();
+
+    let output = run(
+        &["tabs", "step", &tab.to_string(), "--next"],
+        &[(CONTROL_SOCKET, &socket)],
+    );
+
+    assert!(output.succeeded(), "{}", output.standard_error);
+    assert_eq!(output.standard_output, "");
+    let step = ControlRequest::StepToChange {
+        tab,
+        direction: CycleDirection::Next,
+    };
+    let asked: Vec<ControlRequest> = app
+        .lines_up_to_a_barrier()
+        .iter()
+        .map(|line| ControlRequest::parse(line).expect("a request"))
+        .collect();
+    assert_eq!(asked, [step.clone(), step.clone(), step]);
+}
+
+#[test]
+fn a_step_refused_for_another_reason_is_said_at_once() {
+    let tab = Uuid::new_v4();
+    let other = Uuid::new_v4();
+    for refusal in [
+        ControlRefusal::NoChangeThatWay { id: tab },
+        ControlRefusal::FileTabNotRead { id: other },
+    ] {
+        let (output, requests) = asked(
+            &["tabs", "step", &tab.to_string(), "--previous"],
+            ControlReply::refused(refusal.clone()),
+        );
+
+        assert_eq!(output.status, 1, "{refusal:?}");
+        assert_eq!(requests.len(), 1, "{refusal:?}");
+    }
 }
 
 #[test]
@@ -206,7 +268,7 @@ fn a_control_command_goes_to_its_own_builds_socket_not_the_panes() {
 #[test]
 fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
     let tab = Uuid::new_v4().to_string();
-    let lines: [&[&str]; 26] = [
+    let lines: [&[&str]; 30] = [
         &["projects", "remove"],
         &["projects", "add", "a", "b"],
         &["projects", "add", "relative/path", "--host", "build-box"],
@@ -223,6 +285,10 @@ fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
         &["tabs", "open-file", "main", "src/main.rs"],
         &["tabs", "open-all-changes", "w-89abcdef", "--force"],
         &["tabs", "open-all-changes"],
+        &["tabs", "step", &tab],
+        &["tabs", "step", &tab, "--next", "--previous"],
+        &["tabs", "step", "--next"],
+        &["tabs", "step", "main", "--next"],
         &["config", "global", "set", "themeID"],
         &["config", "elsewhere", "list"],
         &["window", "size", "1280"],
@@ -336,6 +402,7 @@ fn each_command_a_refusal_points_to_is_one_the_helper_parses_or_says_is_not_in_t
             key: "x".to_owned(),
         },
         ControlRefusal::NoTab { id: pane },
+        ControlRefusal::TabNotShown { id: pane },
         ControlRefusal::NoWorktree {
             id: "w-00000000".to_owned(),
         },

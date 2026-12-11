@@ -25,7 +25,7 @@ use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::{ChangesSince, FileContent, FileListingOrder, FileRead, FileReadOrder};
 
-use super::change_steps::{change_at, step};
+use super::change_steps::{StepRefusal, change_at, is_step_untaken, refusal_past_the_ends, step};
 use super::diff_rows::FileRows;
 use super::diff_view::{Column, furthest_offset_x};
 use super::file_changes::{FilesChanged, file_changes};
@@ -820,7 +820,23 @@ impl AllChangesTab {
         )
     }
 
-    pub(super) fn step_change(
+    /// The arrows count from a stop only once it is laid out, so a step
+    /// asked again before the list draws is refused rather than undone.
+    pub(crate) fn refusal_to_step(&self, direction: CycleDirection) -> Option<StepRefusal> {
+        if !self.has_listed {
+            return Some(StepRefusal::NotRead);
+        }
+        let is_laid_out = self
+            .stepped
+            .is_some_and(|stepped| self.list.bounds_for_item(stepped).is_some());
+        let top = self.list.logical_scroll_top().item_ix;
+        if is_step_untaken(self.stepped, is_laid_out, top) {
+            return Some(StepRefusal::NotYetTaken);
+        }
+        refusal_past_the_ends(self.step_ends(), direction)
+    }
+
+    pub(crate) fn step_change(
         &mut self,
         direction: CycleDirection,
         cx: &mut Context<AllChangesTab>,
@@ -1587,6 +1603,58 @@ mod tests {
         });
 
         assert_eq!(stepped_box(&view, cx), None);
+    }
+
+    fn refusal_to_step(
+        direction: CycleDirection,
+        view: &gpui::Entity<AllChangesTab>,
+        cx: &mut gpui::VisualTestContext,
+    ) -> Option<StepRefusal> {
+        view.read_with(cx, |view, _| view.refusal_to_step(direction))
+    }
+
+    #[gpui::test]
+    fn a_step_is_refused_until_the_list_lands_and_where_the_arrow_greys_out(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = tab_of(vec![added_rows(&["a"]), added_rows(&["b"])], cx);
+        assert_eq!(
+            refusal_to_step(CycleDirection::Next, &view, cx),
+            Some(StepRefusal::NotRead)
+        );
+        view.update(cx, |view, _| view.has_listed = true);
+
+        assert_eq!(refusal_to_step(CycleDirection::Next, &view, cx), None);
+        step_down(&view, cx);
+        step_down(&view, cx);
+        assert_eq!(
+            refusal_to_step(CycleDirection::Next, &view, cx),
+            Some(StepRefusal::NoChangeThatWay)
+        );
+        assert_eq!(refusal_to_step(CycleDirection::Previous, &view, cx), None);
+    }
+
+    #[gpui::test]
+    fn a_step_asked_before_the_last_one_is_drawn_is_refused_until_it_is(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let contents = (0..202).map(|_| added_rows(&["a"])).collect();
+        let (view, cx) = tab_of(contents, cx);
+        view.update(cx, |view, cx| {
+            view.has_listed = true;
+            view.collapsed = (1..201).map(path).collect();
+            view.rebuild(cx);
+        });
+        step_down(&view, cx);
+
+        let refused_before_drawing = view.update(cx, |view, cx| {
+            view.step_change(CycleDirection::Next, cx);
+            view.refusal_to_step(CycleDirection::Previous)
+        });
+
+        assert_eq!(refused_before_drawing, Some(StepRefusal::NotYetTaken));
+        cx.run_until_parked();
+        assert_eq!(refusal_to_step(CycleDirection::Previous, &view, cx), None);
     }
 
     fn unread_tab(

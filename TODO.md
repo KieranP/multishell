@@ -264,7 +264,8 @@ capture.sh does.
     - [ ] 12l. The helper's `tabs open-file`, `open-all-changes`, `step` and
           `find`.
       - [x] `tabs open-file` and `tabs open-all-changes`.
-      - [ ] `tabs step`.
+      - [x] `tabs step`, and `ui switcher --choose` on a file row answered once
+            it opens or is refused.
       - [ ] `tabs find`.
 13. [ ] **Review.**
     - [ ] 13a. Core: the comment model, kept in one review file per worktree,

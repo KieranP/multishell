@@ -17,7 +17,7 @@ use crate::worktrees::stage_of;
 #[derive(Debug, PartialEq)]
 pub(crate) enum SwitcherChoice {
     Done,
-    /// A file to open as a tab, which file tabs answer from step 12.
+    /// A file to open, by the rule of a click or of the helper.
     OpeningFile(FileOpening),
     NoMenuItem(Vec<String>),
     ProjectWithNoWorktree(ProjectId),

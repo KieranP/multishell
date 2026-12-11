@@ -583,3 +583,42 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 
 - Daemon protocol 10: `ReadAgentHooks` and `ChangeAgentHooks`
 - A row per agent on the Agents page with Add, Update and Remove, and Swift's refusal alert
+
+## d34634b4 Flatten PROGRESS.md and record the merged slices in PORT and TODO
+
+- Docs only
+
+## 8dcc615a Scroll each All changes file sideways on its own (12j)
+
+- Each file scrolls sideways on its own, the axis kept for a whole gesture
+- Fixed: Landing a 50,000-file list took 2 s on the main thread, as the read queue scanned its order
+
+## 2c9c52f5 Find in the All changes tab, and keep its top file on a re-list (12j)
+
+- Find over the rows shown, in Split the file on disk's side, with the file tab's bar and keys
+- Fixed: A re-list putting a file above the top one jumped the list to the wrong file
+
+## 25cc75d5 Select and copy text in the All changes tab (12j)
+
+- Selection and copy within one file and column, find's match selected
+- Select All takes the file selected in, else the file at the top
+
+## a5fa5366 Light the top file's Changes row and box the stepped change in All changes (12j)
+
+- The Files panel lights the Changes row of the file at the tab's top
+- A step boxes every row of its change
+- Switching Unified and Split keeps the top, the selection and find's match on their source line
+- Fixed: A file above the step being read moved its box onto another change
+
+## cd4c26c5 Say where the unfinished slices and a hung daemon test are in PORT.md
+
+- Docs only
+
+## 2ae9153a Add the All changes bar menu and a failed Branch read's message (12j)
+
+- The bar's menu with Swift's items, and a failed Branch read's message
+- Fixed: A daemon git-watch test could hang, its runtime waiting on a blocked read of a FIFO
+
+## ff1cd7e7 Drop the hung-test note from PORT.md now 12j is committed
+
+- Docs only

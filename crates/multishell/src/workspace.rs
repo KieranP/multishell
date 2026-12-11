@@ -439,7 +439,10 @@ impl Workspace {
                         workspace.dismiss_quick_switcher(cx);
                     }
                     QuickSwitcherEvent::Chose(target) => {
-                        workspace.choose_switcher_row(target.clone(), window, cx);
+                        let choice = workspace.choose_switcher_row(target.clone(), window, cx);
+                        if let SwitcherChoice::OpeningFile(opening) = choice {
+                            workspace.open_file(opening, None, window, cx);
+                        }
                     }
                 },
             );
@@ -462,8 +465,8 @@ impl Workspace {
         was_up
     }
 
-    /// A row chosen by Return, a click or a request. File tabs answer a
-    /// file's opening from step 12; until then a chosen file opens nothing.
+    /// A row chosen by Return, a click or a request. A file is left to the
+    /// caller: a click opens a PDF in its app, a request refuses it.
     pub(crate) fn choose_switcher_row(
         &mut self,
         target: quick_switcher::SwitcherTarget,
@@ -471,11 +474,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) -> SwitcherChoice {
         self.dismiss_quick_switcher(cx);
-        let choice = quick_switcher::choose(self, target, window, cx);
-        if let SwitcherChoice::OpeningFile(opening) = &choice {
-            self.open_file(opening.clone(), None, window, cx);
-        }
-        choice
+        quick_switcher::choose(self, target, window, cx)
     }
 
     /// `ui dismiss`: the switcher, else the sheet, by the kind it is; `None`

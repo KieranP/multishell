@@ -42,8 +42,8 @@ not reach a user until packaging (step 19) installs it as `multishell`.
 
 The requests in this build are `info`, `quit`, `window size`, `debug screenshot`
 (window, one pane or `--settings`), `tabs` `open`, `open-file`,
-`open-all-changes`, `select`, `close`, `move` and `resize`, `panes` `split`,
-`select` and `close`, `config global set`, `projects list` and `projects add`,
+`open-all-changes`, `select`, `close`, `move`, `resize` and `step`, `panes`
+`split`, `select` and `close`, `config global set`, `projects list` and `projects add`,
 `worktrees` `list`, `add`, `remove`, `show`, `rename`, `auto-rename`, `select`,
 `hide`, `unhide` and `resize-groups`, `board list`, `ui show` and `ui hide`
 (`board`, `all-terminals`, `settings` and `project-settings`, with `--page`),
@@ -70,11 +70,13 @@ command (`multishell tabs list`), since each lands with a later step.
 - **`ui dismiss` takes down the quick switcher, else the New Worktree or
   Remote Project sheet**, naming it `quick-switcher`, `new-worktree` or
   `remote-project`; the alerts and name fields Swift's could dismiss are not in
-  this build. `ui switcher --choose` on a file row answers `done` and opens
-  nothing until file tabs land.
+  this build.
 - **`ui menu` with no path is not in this build**, where Swift listed the menu
   items; with one it performs the item. No item is ever greyed out, so
   `menuItemDisabled` is never sent.
+- **`tabs step` never refuses `fileTabShowsRenderedPage`** until rendered tabs
+  land (12h). Into an All changes file not yet read it steps to the file's
+  header, as the arrow does, where Swift had read every file.
 - **`files search` answers once the whole search ends**, as Swift's did; the
   app's search is not streamed either. A search cleared or replaced first is
   `searchCancelled`, and a host with no git `gitNotFound`.
@@ -85,7 +87,8 @@ command (`multishell tabs list`), since each lands with a later step.
   new: Swift had no remote hosts. `daemon` is new too; the app runs it on a host
   over ssh (Docs/design/remote-hosts.md), and a user never needs to.
 - **`info` lists one window**, `main`, and never says it is minimized: GPUI has
-  no query for that, so `window size` cannot refuse `windowMinimized`.
+  no query for that, so `window size` cannot refuse `windowMinimized`, nor
+  `tabs step` `windowMinimized` or `windowCovered`.
   `presented` is empty and `areDebugToolsEnabled` false until those land.
 - **Each build links its own helper for the hooks.** A release's hook lines run
   `bin/multishell` in the state folder (below) through `$HOME`, as Swift's did;

@@ -3,6 +3,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::control::{all_weights_usable, control_id, wire_uuid};
 use uuid::Uuid;
 
@@ -60,6 +61,24 @@ pub(crate) fn no_options(option_words: &[String], topic: &'static str) -> Result
 /// Whether `--force` is the one option given.
 pub(crate) fn is_forced(option_words: &[String], topic: &'static str) -> Result<bool, UsageError> {
     Ok(CommandOptions::parse(option_words, &[], &["force"], topic)?.has("force"))
+}
+
+/// `--next` or `--previous`, as an arrow is one or the other; `None` for
+/// neither. Both is a usage error naming `command`.
+pub(crate) fn direction(
+    options: &CommandOptions,
+    command: &str,
+    topic: &'static str,
+) -> Result<Option<CycleDirection>, UsageError> {
+    match (options.has("next"), options.has("previous")) {
+        (true, true) => Err(UsageError::new(
+            format!("{command} takes --next or --previous, not both"),
+            topic,
+        )),
+        (true, false) => Ok(Some(CycleDirection::Next)),
+        (false, true) => Ok(Some(CycleDirection::Previous)),
+        (false, false) => Ok(None),
+    }
 }
 
 /// A tab's or pane's id, as `tabs list` prints them.

@@ -108,13 +108,22 @@ pub struct Listener {
 
 impl Listener {
     pub fn new(reply: Option<ControlReply>) -> Listener {
+        Listener::answering(reply.into_iter().collect())
+    }
+
+    /// Answers each line with the next of `replies`, the last again and
+    /// again; none closes without a word.
+    pub fn answering(replies: Vec<ControlReply>) -> Listener {
         let socket = ScratchSocket::new("helper");
         let listener = UnixListener::bind(socket.path()).unwrap();
         let received = Arc::new(Mutex::new(Vec::new()));
         let recorder = received.clone();
-        let answer = reply.map(|reply| reply.encoded_line().unwrap());
+        let answers: Vec<String> = replies
+            .iter()
+            .map(|reply| reply.encoded_line().unwrap())
+            .collect();
         std::thread::spawn(move || {
-            for mut connection in listener.incoming().flatten() {
+            for (index, mut connection) in listener.incoming().flatten().enumerate() {
                 let mut text = String::new();
                 let _ = connection.read_to_string(&mut text);
                 if !text.trim().is_empty() {
@@ -123,7 +132,7 @@ impl Listener {
                         .unwrap_or_else(PoisonError::into_inner)
                         .push(text.trim().to_owned());
                 }
-                if let Some(answer) = &answer {
+                if let Some(answer) = answers.get(index).or(answers.last()) {
                     let _ = connection.write_all(answer.as_bytes());
                 }
             }

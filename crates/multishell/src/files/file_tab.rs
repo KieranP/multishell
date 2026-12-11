@@ -16,7 +16,9 @@ use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::{ChangeKind, ChangesSince, DiffLine, FileContent, FileRead, FileReadOrder};
 use multishell_highlight::{Highlighter, Language};
 
-use super::change_steps::{CONTEXT_ROWS_ABOVE_A_CHANGE, changes, step};
+use super::change_steps::{
+    CONTEXT_ROWS_ABOVE_A_CHANGE, StepRefusal, changes, refusal_past_the_ends, step,
+};
 use super::diff_rows::{DiffRow, FileRows, RowKind};
 use super::file_changes::{FilesChanged, file_changes};
 use super::file_tab_scroll::{DrawnLayout, note_file_tab_view};
@@ -352,7 +354,7 @@ impl FileTab {
         );
     }
 
-    pub(super) fn step_change(&mut self, direction: CycleDirection, cx: &mut Context<FileTab>) {
+    pub(crate) fn step_change(&mut self, direction: CycleDirection, cx: &mut Context<FileTab>) {
         let Some(rows) = self.searched_rows(cx) else {
             return;
         };
@@ -377,6 +379,28 @@ impl FileTab {
             step(&found, origin, CycleDirection::Previous).is_some(),
             step(&found, origin, CycleDirection::Next).is_some(),
         )
+    }
+
+    /// The bar draws arrows only over rows with line changes; an image or a
+    /// notice being read again may yet turn to rows.
+    pub(crate) fn refusal_to_step(
+        &self,
+        direction: CycleDirection,
+        cx: &App,
+    ) -> Option<StepRefusal> {
+        match &self.shown {
+            Shown::Nothing => return Some(StepRefusal::NotRead),
+            Shown::Image(_) | Shown::Notice(_) if self.reading.is_some() => {
+                return Some(StepRefusal::NotRead);
+            }
+            Shown::Image(_) => return Some(StepRefusal::ShowsImage),
+            Shown::Notice(_) => return Some(StepRefusal::ShowsNotice),
+            Shown::Text(rows) if rows.counts.is_empty() => {
+                return Some(StepRefusal::NoChangeThatWay);
+            }
+            Shown::Text(_) => {}
+        }
+        refusal_past_the_ends(self.step_ends(cx), direction)
     }
 
     pub(super) fn open_find(
@@ -606,9 +630,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_gone_file_is_deleted_a_file_all_added_is_added_and_an_unchanged_one_has_no_dot() {
-        let all_added = FileRows::build(
+    fn one_added_line() -> FileRows {
+        FileRows::build(
             &[multishell_daemon::DiffLine::new(
                 multishell_daemon::LineKind::Added,
                 None,
@@ -618,14 +641,68 @@ mod tests {
             false,
             false,
             &mut |_, _| Vec::new(),
-        );
+        )
+    }
 
+    #[gpui::test]
+    fn a_step_is_refused_until_rows_with_a_change_that_way_are_shown(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(appearance);
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            FileTab::new(
+                TabId::new(),
+                WorktreeId::from("/repo"),
+                "a.rs".to_owned(),
+                None,
+                cx,
+            )
+        });
+        let refusal = |direction, cx: &mut gpui::VisualTestContext| {
+            view.read_with(cx, |view, cx| view.refusal_to_step(direction, cx))
+        };
+
+        assert_eq!(
+            refusal(CycleDirection::Next, cx),
+            Some(StepRefusal::NotRead)
+        );
+        view.update(cx, |view, _| {
+            view.shown = Shown::Notice("binary".to_owned())
+        });
+        assert_eq!(
+            refusal(CycleDirection::Next, cx),
+            Some(StepRefusal::ShowsNotice)
+        );
+        view.update(cx, |view, _| view.shown = Shown::Image(Vec::new()));
+        assert_eq!(
+            refusal(CycleDirection::Next, cx),
+            Some(StepRefusal::ShowsImage)
+        );
+        view.update(cx, |view, _| {
+            view.shown = Shown::Text(Arc::new(three_rows()));
+        });
+        assert_eq!(
+            refusal(CycleDirection::Next, cx),
+            Some(StepRefusal::NoChangeThatWay)
+        );
+        view.update(cx, |view, _| {
+            view.shown = Shown::Text(Arc::new(one_added_line()));
+        });
+        assert_eq!(refusal(CycleDirection::Next, cx), None);
+        assert_eq!(
+            refusal(CycleDirection::Previous, cx),
+            Some(StepRefusal::NoChangeThatWay)
+        );
+    }
+
+    #[test]
+    fn a_gone_file_is_deleted_a_file_all_added_is_added_and_an_unchanged_one_has_no_dot() {
         assert_eq!(
             change_of(&Built::Text(three_rows()), true),
             Some(ChangeKind::Deleted)
         );
         assert_eq!(
-            change_of(&Built::Text(all_added), false),
+            change_of(&Built::Text(one_added_line()), false),
             Some(ChangeKind::Added)
         );
         assert_eq!(change_of(&Built::Text(three_rows()), false), None);

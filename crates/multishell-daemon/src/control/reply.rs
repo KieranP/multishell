@@ -47,6 +47,24 @@ pub enum ControlRefusal {
     FileNotOpenable {
         path: String,
     },
+    /// Its rows are still being read; the helper asks again for a while.
+    FileTabNotRead {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    FileTabShowsImage {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    /// Too large, binary, missing or unreadable, so it has no rows.
+    FileTabShowsNotice {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    FileTabShowsRenderedPage {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
     /// The Files panel is shut, or open on a page with no files.
     FilesPanelListsNoFiles {},
     /// No git on the PATH of the login shell of the worktree's host.
@@ -65,6 +83,11 @@ pub enum ControlRefusal {
     },
     /// A prompt with no agent named, where no project prefers one.
     NoAgentChosen {},
+    /// The bar's arrow that way is greyed out, or the bar has none.
+    NoChangeThatWay {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
     /// The Files panel lists no folder at this path.
     NoFilesFolder {
         path: String,
@@ -153,6 +176,11 @@ pub enum ControlRefusal {
     ScreenshotFailed {},
     /// The search was cleared or replaced before git answered.
     SearchCancelled {},
+    /// The view has not drawn since its last step, so it would count from before it.
+    StepNotYetTaken {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
     /// The worktree, tab or pane a row led to went after it was listed.
     SwitcherRowGone {},
     /// A share leaving a pane or group narrower than a drag would, in points.
@@ -171,6 +199,16 @@ pub enum ControlRefusal {
     },
     /// The store refused the move with the tab and its group still there.
     TabNotMoved {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    /// Not in front of its group in the worktree on screen.
+    TabNotShown {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    /// A terminal tab, with no file's bar.
+    TabShowsNoFile {
         #[serde(with = "wire_uuid")]
         id: Uuid,
     },
@@ -322,6 +360,14 @@ mod tests {
             (
                 ControlReply::refused(ControlRefusal::NoProjectChosen {}),
                 r#"{"refusal":{"noProjectChosen":{}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::StepNotYetTaken { id }),
+                r#"{"refusal":{"stepNotYetTaken":{"id":"00000000-0000-0000-0000-000000000001"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::FileTabShowsNotice { id }),
+                r#"{"refusal":{"fileTabShowsNotice":{"id":"00000000-0000-0000-0000-000000000001"}}}"#,
             ),
             (
                 ControlReply::refused(ControlRefusal::FileNotOpenable {

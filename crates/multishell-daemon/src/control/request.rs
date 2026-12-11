@@ -148,6 +148,12 @@ pub enum ControlRequest {
         worktree: String,
         path: String,
     },
+    /// A file or All changes tab's arrow on its bar, as a click would take it.
+    StepToChange {
+        #[serde(with = "wire_uuid")]
+        tab: Uuid,
+        direction: CycleDirection,
+    },
     /// The Agents Dashboard as built for drawing, whether or not it is up.
     ListBoard {},
     /// The banners posted this run and the Dock badge.
@@ -734,6 +740,15 @@ mod tests {
                 },
                 r#"{"request":{"openFileTab":{"path":"src/main.rs","worktree":"w-0123abcd"}},"v":1}"#
                     .to_owned(),
+            ),
+            (
+                ControlRequest::StepToChange {
+                    tab: id(),
+                    direction: CycleDirection::Previous,
+                },
+                format!(
+                    r#"{{"request":{{"stepToChange":{{"direction":{{"previous":{{}}}},"tab":"{id_text}"}}}},"v":1}}"#
+                ),
             ),
             (
                 ControlRequest::ReportPaneState {

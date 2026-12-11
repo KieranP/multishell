@@ -1,19 +1,20 @@
-//! `tabs open`, `open-all-changes`, `open-file`, `select`, `close`, `move` and `resize`.
+//! `tabs open`, `open-all-changes`, `open-file`, `select`, `close`, `move`, `resize`
+//! and `step`.
 
 use multishell_daemon::control::{ControlRequest, NewTabOrder, TabPlacement};
 
 use super::{TABS, not_in_this_build};
 use crate::Environment;
 use crate::arguments::{
-    command_to_run, is_forced, no_options, positionals, shares, split_at_double_dash, split_path,
-    tab_or_pane_id, worktree_id,
+    command_to_run, direction, is_forced, no_options, positionals, shares, split_at_double_dash,
+    split_path, tab_or_pane_id, worktree_id,
 };
 use crate::command_options::CommandOptions;
-use crate::control::ask;
+use crate::control::{ask, ask_once_read};
 use crate::usage_error::{Outcome, UsageError};
 
 /// The Swift helper's other `tabs` subcommands.
-const LATER_SUBCOMMANDS: [&str; 6] = ["clear-status", "find", "list", "rename", "show", "step"];
+const LATER_SUBCOMMANDS: [&str; 5] = ["clear-status", "find", "list", "rename", "show"];
 
 pub(super) fn run_tabs(arguments: &[String], environment: &Environment) -> Outcome {
     let Some((subcommand, rest)) = arguments.split_first() else {
@@ -40,6 +41,20 @@ pub(super) fn run_tabs(arguments: &[String], environment: &Environment) -> Outco
                 path: path.clone(),
             };
             ask(&request, environment)
+        }
+        ("step", [id]) => {
+            let options = CommandOptions::parse(&option_words, &[], &["next", "previous"], TABS)?;
+            let Some(direction) = direction(&options, "tabs step", TABS)? else {
+                return Err(
+                    UsageError::new("tabs step needs one of --next or --previous", TABS).into(),
+                );
+            };
+            let tab = tab_or_pane_id(id, TABS)?;
+            ask_once_read(
+                &ControlRequest::StepToChange { tab, direction },
+                tab,
+                environment,
+            )
         }
         ("select", [id]) => {
             no_options(&option_words, TABS)?;

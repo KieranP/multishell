@@ -29,6 +29,23 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::FileNotOpenable { path } => {
             format!("{path} is not a file of the worktree that opens as text or an image")
         }
+        ControlRefusal::FileTabNotRead { id } => {
+            format!(
+                "tab {} is still being read; ask again once it is",
+                text(*id)
+            )
+        }
+        ControlRefusal::FileTabShowsImage { id } => {
+            format!("tab {} shows an image, which has no lines", text(*id))
+        }
+        ControlRefusal::FileTabShowsNotice { id } => format!(
+            "tab {} shows a notice, its file too large, binary, missing or unreadable",
+            text(*id)
+        ),
+        ControlRefusal::FileTabShowsRenderedPage { id } => format!(
+            "tab {} is shown Rendered, which draws none of its changes",
+            text(*id)
+        ),
         ControlRefusal::FilesPanelListsNoFiles {} => "the Files panel is shut, or open on a page \
              with no files: `multishell ui menu \"View > Files Pane\"` opens it on its list"
             .to_owned(),
@@ -54,6 +71,9 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ),
         ControlRefusal::NoAgentChosen {} => {
             "the project prefers no agent; name one with --agent".to_owned()
+        }
+        ControlRefusal::NoChangeThatWay { id } => {
+            format!("tab {} has no change that way", text(*id))
         }
         ControlRefusal::NoGroups { id } => format!(
             "worktree {id} has no tabs, so no groups; `multishell tabs open {id}` opens one"
@@ -82,6 +102,18 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
             format!("tab {} is in another worktree", text(*id))
         }
         ControlRefusal::TabNotMoved { id } => format!("tab {} was not moved", text(*id)),
+        ControlRefusal::TabNotShown { id } => format!(
+            "tab {} is not on screen; `multishell tabs select {}` shows it",
+            text(*id),
+            text(*id)
+        ),
+        ControlRefusal::TabShowsNoFile { id } => {
+            format!("tab {} is a terminal's, with no file's bar", text(*id))
+        }
+        ControlRefusal::StepNotYetTaken { id } => format!(
+            "tab {} has not yet taken its last step; ask again once it has drawn",
+            text(*id)
+        ),
         ControlRefusal::WrongShareCount { expected } => {
             format!("that takes {expected} shares, one a side")
         }
@@ -238,6 +270,24 @@ mod tests {
             path: "/tmp/notes".to_owned(),
         };
         assert_eq!(wording(&refusal), "/tmp/notes was not added as a project");
+    }
+
+    #[test]
+    fn a_step_refusal_is_worded_as_the_swift_helper_worded_it() {
+        let id = Uuid::from_u128(0xABCD);
+        let tab = "00000000-0000-0000-0000-00000000ABCD";
+        assert_eq!(
+            wording(&ControlRefusal::TabNotShown { id }),
+            format!("tab {tab} is not on screen; `multishell tabs select {tab}` shows it")
+        );
+        assert_eq!(
+            wording(&ControlRefusal::NoChangeThatWay { id }),
+            format!("tab {tab} has no change that way")
+        );
+        assert_eq!(
+            wording(&ControlRefusal::StepNotYetTaken { id }),
+            format!("tab {tab} has not yet taken its last step; ask again once it has drawn")
+        );
     }
 
     #[test]

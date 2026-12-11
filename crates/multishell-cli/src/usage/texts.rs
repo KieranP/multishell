@@ -138,6 +138,12 @@ usage: multishell tabs open-file WORKTREE_ID PATH
     as a click on its Files panel row does, and print the tab's id as
     JSON. A file open already is brought to the front. In a worktree out
     of view it opens without switching to it.
+usage: multishell tabs step TAB_ID --next | --previous
+    Move a file or All changes tab's view to the next or previous change,
+    as the arrows on its bar do. The tab must be on screen, its main
+    window neither covered nor minimized; refused where its arrow is
+    greyed out, or a file tab shows an image or a notice in place of the
+    file's lines, which has no arrows.
 ";
 
 pub(crate) const PANES: &str = "\

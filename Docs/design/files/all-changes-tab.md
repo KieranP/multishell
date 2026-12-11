@@ -122,8 +122,8 @@ Left out of the Rust build for now, each drawn or kept by the Swift build:
 - a saved scroll;
 - the header's open glyph is the document one, the icon set having no
   open-externally glyph;
-- Debug Info leaves the tab out, and the helper has no `tabs step` or `find`
-  yet, for this tab or a file tab.
+- Debug Info leaves the tab out, and the helper has no `tabs find` yet, for
+  this tab or a file tab.
 
 ## Reviewed and left as is
 

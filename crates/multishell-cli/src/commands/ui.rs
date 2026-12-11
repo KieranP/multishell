@@ -1,14 +1,13 @@
 //! `ui show` and `ui hide`: what the menu item or a click opens and closes;
 //! `ui switcher` and `ui dismiss`.
 
-use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::control::{
     ControlRequest, ControlSettingsPage, ControlView, QuickSwitcherOrder,
 };
 
 use super::{UI, not_in_this_build};
 use crate::Environment;
-use crate::arguments::{no_options, positionals, project_id};
+use crate::arguments::{direction, no_options, positionals, project_id};
 use crate::command_options::CommandOptions;
 use crate::control::ask;
 use crate::usage_error::{Outcome, UsageError};
@@ -81,17 +80,7 @@ fn switcher_request(
         &["next", "previous", "choose"],
         UI,
     )?;
-    let step = match (options.has("next"), options.has("previous")) {
-        (true, true) => {
-            return Err(UsageError::new(
-                "ui switcher takes --next or --previous, not both",
-                UI,
-            ));
-        }
-        (true, false) => Some(CycleDirection::Next),
-        (false, true) => Some(CycleDirection::Previous),
-        (false, false) => None,
-    };
+    let step = direction(&options, "ui switcher", UI)?;
     Ok(ControlRequest::QuickSwitcher {
         order: QuickSwitcherOrder {
             scope: options.get("scope").map(str::to_owned),
@@ -183,6 +172,8 @@ fn needs_a_subcommand() -> UsageError {
 
 #[cfg(test)]
 mod tests {
+    use multishell_core::shared::cycle_direction::CycleDirection;
+
     use super::*;
     use crate::usage_error::Failure;
 

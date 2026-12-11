@@ -50,6 +50,38 @@ pub(crate) fn step(
     }
 }
 
+/// Why a step asked from the command line is refused: the bar draws no
+/// arrows, or the one that way is greyed out or would undo the last step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StepRefusal {
+    NotRead,
+    ShowsImage,
+    ShowsNotice,
+    NoChangeThatWay,
+    NotYetTaken,
+}
+
+/// `ends` is whether the bar's up and down arrows are lit.
+pub(crate) fn refusal_past_the_ends(
+    ends: (bool, bool),
+    direction: CycleDirection,
+) -> Option<StepRefusal> {
+    let (can_go_up, can_go_down) = ends;
+    let is_lit = match direction {
+        CycleDirection::Previous => can_go_up,
+        CycleDirection::Next => can_go_down,
+    };
+    (!is_lit).then_some(StepRefusal::NoChangeThatWay)
+}
+
+/// A step the list has not drawn since: it still sits where the step
+/// scrolled it, its change not laid out, so a step from the top would undo it.
+pub(crate) fn is_step_untaken(stepped: Option<usize>, is_laid_out: bool, top: usize) -> bool {
+    stepped.is_some_and(|stepped| {
+        !is_laid_out && top == stepped.saturating_sub(CONTEXT_ROWS_ABOVE_A_CHANGE)
+    })
+}
+
 /// The rows of the change starting at `start`, which the view boxes.
 pub(crate) fn change_at(changes: &[Range<usize>], start: usize) -> Option<Range<usize>> {
     changes.iter().find(|change| change.start == start).cloned()
@@ -83,6 +115,31 @@ mod tests {
         assert_eq!(step(&found, Some(8), CycleDirection::Next), None);
         assert_eq!(step(&found, Some(8), CycleDirection::Previous), Some(2));
         assert_eq!(step(&found, Some(2), CycleDirection::Previous), None);
+    }
+
+    #[test]
+    fn a_step_is_refused_only_where_the_arrow_that_way_is_greyed_out() {
+        assert_eq!(
+            refusal_past_the_ends((false, true), CycleDirection::Previous),
+            Some(StepRefusal::NoChangeThatWay)
+        );
+        assert_eq!(
+            refusal_past_the_ends((false, true), CycleDirection::Next),
+            None
+        );
+        assert_eq!(
+            refusal_past_the_ends((true, false), CycleDirection::Next),
+            Some(StepRefusal::NoChangeThatWay)
+        );
+    }
+
+    #[test]
+    fn a_step_is_untaken_while_its_change_is_not_laid_out_where_the_step_scrolled() {
+        assert!(is_step_untaken(Some(10), false, 7));
+        assert!(!is_step_untaken(Some(10), true, 7));
+        assert!(!is_step_untaken(Some(10), false, 30));
+        assert!(!is_step_untaken(None, false, 0));
+        assert!(is_step_untaken(Some(1), false, 0));
     }
 
     #[test]

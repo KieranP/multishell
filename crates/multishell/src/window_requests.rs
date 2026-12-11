@@ -120,6 +120,9 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         ControlRequest::OpenFileTab { worktree, path } => {
             return file_tab_requests::open_file_tab(worktree, path, ask, client, cx);
         }
+        ControlRequest::StepToChange { tab, direction } => {
+            file_tab_requests::step_to_change(tab, direction, cx)
+        }
         ControlRequest::ListBoard {} => board_requests::list_board(cx),
         ControlRequest::DebugNotifications {} => board_requests::debug_notifications(cx),
         ControlRequest::ReportPaneState { report } => {
