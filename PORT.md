@@ -30,6 +30,13 @@ Beyond the Swift app, the port adds remote hosts: agents and worktrees on other
 machines, reached over ssh through a daemon, with the whole app working on them
 (Docs/develop/rust-daemon.md).
 
+## Where the port stands
+
+Steps 1 to 10 are committed. On 2026-12-11 the owner paused new features until
+the base is stable: unsafe and panicking calls are gone (0c488d20), PROGRESS.md
+lists each commit (bca69037), and the finished steps' leftovers in TODO.md are
+being fixed, then a code review and cleanup pass. Step 11 starts after that.
+
 ## What binds and what does not
 
 The app is written fresh, as an idiomatic Rust GUI application. The Swift app is
@@ -51,14 +58,22 @@ Swift state files loading, and the socket protocol.
   the tree. Check the staged tree on its own before committing: export it with
   `git checkout-index -a --prefix=<scratch>/`, copy `Cargo.lock` in, and run
   `make lint` and `make test` there. Cargo prunes the lockfile to what the
-  commit uses; stage that one.
+  commit uses; stage that one. `cp -cR` clones an agent's warm `target/` folders
+  into the export, so its checks take minutes, not a cold build.
 - **One agent per step**, building the code its step needs in order, taking what
   it can from the building-block crates. The lead reviews, checks both platforms
   and commits. Agents never `git add`, commit or stash.
 - **Each agent uses an absolute `CARGO_TARGET_DIR`**
   (`/…/rust/target/agent-<name>`) and its own `MULTISHELL_TARGET_SUFFIX` for
   Linux. A relative one once built into `crates/multishell/src/target`.
-- **Keep TODO.md and PROGRESS.md current** as each step lands.
+- **Linux runs one container at a time.** The podman VM has 3.8 GB, so run
+  `MULTISHELL_LINUX_JOBS=1 Scripts/linux-run.sh make test lint`. Agents working
+  in parallel check macOS only, and the lead runs Linux on their combined work.
+- **Keep TODO.md and PROGRESS.md current** as each step lands. PROGRESS.md has
+  one section per commit, with Added, Changed and Fixed, one line per item.
+- **Leftovers are fixed, not filed.** A step's report lists what it left; the
+  lead sends back anything that is a defect or a Swift difference with no
+  reason, and records only what waits for a later step or the owner.
 
 ## Decisions so far
 
@@ -67,11 +82,16 @@ shape the work:
 
 - **GPUI 0.3.0 from crates.io**, with `font-kit` on macOS (else no text draws)
   and `x11` and `wayland` on Linux (else no window opens).
-- **Five crates**: the GPUI app, a daemon library with no GPUI, the `multishell`
-  binary (helper and `multishell daemon`), highlighting, and `multishell-core`,
-  the state file's model and store, which the daemon and the app both read.
+- **Crates**: the GPUI app, a daemon library with no GPUI, the `multishell`
+  binary (helper and `multishell daemon`), `multishell-core` (the state file's
+  model and store, which the daemon and the app both read) and
+  `multishell-test-support`. Highlighting joins at step 12.
   `.build/reference/multishell-process` is a building block to copy from, never
   built.
+- **No unsafe and no panics outside tests.** Lint denies `unsafe_code`,
+  `unwrap_used`, `expect_used`, `panic` and `unreachable`; root `clippy.toml`
+  allows them in tests. Reach for std, tokio, rustix or a maintained crate
+  (pty-process, process-wrap, sysinfo) before anything unsafe.
 - **A daemon per host.** Ptys, sessions, git, files, agents, hooks and services
   run in it; the app runs one in-process for this machine over the same wire
   format, and reaches others with `ssh -T <host> multishell daemon --stdio`.
@@ -84,9 +104,10 @@ shape the work:
 - **Blitz for rendered tabs** on both platforms.
 - **Swift's sizes and look**: metrics from UIMetrics in `metrics.rs`, the Swift
   theme files embedded unchanged, Fluent for words.
-- **Screenshots in every build**: `MULTISHELL_SCREENSHOT=/x.png` with
-  `MULTISHELL_WINDOW_SIZE=1280x800` shoots the window without taking focus,
-  until step 4's `multishell debug screenshot` replaces the trigger.
+- **Screenshots in every build**: `multishell-cli debug screenshot <path>`
+  shoots a running app's window. `MULTISHELL_SCREENSHOT=/x.png` with
+  `MULTISHELL_WINDOW_SIZE=1280x800` shoots the first frame, and
+  `MULTISHELL_UNATTENDED=1` keeps a window from taking focus.
 
 ## Running it
 
@@ -110,6 +131,8 @@ shape the work:
   build uses yet, under their crate paths, each moved back by the step that
   needs it), `.build/reference/multishell-process` (reference only) and
   `.build/wip/terminal-engine/` (an unfinished libghostty-vt wrapper).
+- Docs/develop/rust-data-flow.md draws how data moves between the app, the
+  daemons, the helper and agents, as D2 sources with rendered SVGs.
 - The Swift app is on `main`, readable in the detached checkout at
   `.worktrees/swift-reference` or with `git show main:<path>`. Never edit it.
 - The Swift baseline is in `.build/screenshots/swift/` with INDEX.md and
@@ -127,4 +150,12 @@ shape the work:
   screen capture. Look at the app only through its own screenshot.
 - Never `git stash`; park work in a throwaway commit instead.
 - One shell command per tool call; no `&&` chains.
+- Never remove a worktree with the Trash setting on under macOS: the daemon uses
+  the account's real Trash whatever `HOME` says, and test runs left folders
+  there.
+- Commit signing goes through 1Password and fails while the screen is locked.
+  Leave the slice staged, note its tree with `git write-tree`, and commit when
+  it works. Never turn signing off.
+- Never wait with a `pgrep -f` loop: it matches its own command line and never
+  ends. Wait on the background task's own notice.
 - AGENTS.md has the code rules.
