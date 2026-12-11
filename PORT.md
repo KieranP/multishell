@@ -32,10 +32,17 @@ machines, reached over ssh through a daemon, with the whole app working on them
 
 ## Where the port stands
 
-Steps 1 to 12, 15 and 16 are on this branch, ending at d151c4db. Steps 15 and
-16 were built in their own worktrees and merged after step 12. Blitz rendered
-tabs (12h) are left out for now by the owner. TODO.md has the remaining steps
-split into sub-steps.
+Steps 1 to 12, 15 and 16 are built on this branch, ending at c79eee85, where
+the first slice of each of 12i to 12l and 16h to 16k was merged on 2026-12-12. Blitz rendered tabs (12h) are left out for now by the owner. An
+audit against the Swift app on 2026-12-11 reopened earlier steps with the
+features they lacked; TODO.md lists every open sub-step.
+
+Six worktrees under `.claude/worktrees/` hold a next slice, written but
+unchecked and uncommitted, each started by an agent the usage limit stopped:
+12j sideways scroll (`agent-ac268c4ad0d4caeeb`), 12l `tabs step`
+(`agent-a642560808bdb2a51`), 16h Install CLI, 16i drag reordering, 16j trust
+and 16k notification permission (`settings-16h` to `settings-16k`). Brief an
+agent to finish each from its diff, or delete the worktree and its `target/`.
 
 ## What binds and what does not
 
@@ -69,14 +76,21 @@ Swift state files loading, and the socket protocol.
   code never breaks another's build. The lead commits each on its worktree
   branch, runs Linux on it, and merges it into this branch, resolving the shared
   files (`app.rs`, the `.ftl` catalogue, the helper's request types) by hand.
-- **Each agent uses an absolute `CARGO_TARGET_DIR`**
-  (`/…/rust/target/agent-<name>`) and its own `MULTISHELL_TARGET_SUFFIX` for
-  Linux. A relative one once built into `crates/multishell/src/target`.
-- **Linux runs one container at a time.** The podman VM has 3.8 GB, so run
+- **Each worktree builds in its own `<tree>/target`**, never a shared
+  `CARGO_TARGET_DIR`. Cargo names a workspace crate's artefacts alike in every
+  worktree and judges freshness by file times, so a shared cache passed one
+  tree's build off as another's, and the test sandbox only writes under
+  `<tree>/target`. Seed it with `cp -cR` of the main tree's cache, then delete
+  its `debug/incremental` and `debug/.fingerprint/multishell*`.
+- **Make an agent's worktree from this branch yourself** with
+  `git worktree add -b <branch> <path> rust`: the Agent tool's own worktrees
+  start from `main`, which is the Swift app.
+- **Linux runs one container at a time.** The podman VM has 3.8 GB and stops
+  overnight (`podman machine start` brings it back), so run
   `MULTISHELL_LINUX_JOBS=1 Scripts/linux-run.sh make test lint`. Agents working
   in parallel check macOS only, and the lead runs Linux on their combined work.
 - **Keep TODO.md and PROGRESS.md current** as each step lands. PROGRESS.md has
-  one section per commit, with Added, Changed and Fixed, one line per item.
+  one section per commit and one line per item, a bug fixed starting "Fixed:".
 - **Leftovers are fixed, not filed.** A step's report lists what it left; the
   lead sends back anything that is a defect or a Swift difference with no
   reason, and records only what waits for a later step or the owner.
