@@ -36,6 +36,7 @@ use crate::worktrees::{
 };
 
 mod board_requests;
+mod file_tab_requests;
 mod files_requests;
 mod pane_requests;
 mod switcher_requests;
@@ -112,6 +113,12 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         }
         ControlRequest::ResizeSplit { tab, path, shares } => {
             pane_requests::resize_split(tab, &path, &shares, cx)
+        }
+        ControlRequest::OpenAllChangesTab { worktree } => {
+            file_tab_requests::open_all_changes_tab(&worktree, cx)
+        }
+        ControlRequest::OpenFileTab { worktree, path } => {
+            return file_tab_requests::open_file_tab(worktree, path, ask, client, cx);
         }
         ControlRequest::ListBoard {} => board_requests::list_board(cx),
         ControlRequest::DebugNotifications {} => board_requests::debug_notifications(cx),

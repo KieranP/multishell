@@ -41,19 +41,18 @@ not reach a user until packaging (step 19) installs it as `multishell`.
   hook or `git worktree add` running then, or the next one where none is.
 
 The requests in this build are `info`, `quit`, `window size`, `debug screenshot`
-(window, one pane or `--settings`), `tabs` `open`, `select`, `close`, `move` and `resize`,
-`panes` `split`, `select` and `close`, `config global set`, `projects list` and
-`projects add`, `worktrees` `list`, `add`, `remove`, `show`, `rename`,
-`auto-rename`, `select`, `hide`, `unhide` and `resize-groups`, `board list`,
-`ui show` and `ui hide` (`board`, `all-terminals`, `settings` and
-`project-settings`, with `--page`), `ui menu`, `ui switcher`, `ui dismiss`,
-`files`
-`list`, `filter`, `expand`, `collapse` and `search`, `debug report` and
-`debug notifications`, and the hooks' `agent-hook`, `install-agent-hooks` and
-`remove-agent-hooks`. Any other command or subcommand the Swift helper knew,
-and `help environment`, exit 2 with "X is not in
-this build of Multishell yet", a usage error, so a script sees the same code as
-for a typo. A refusal's hint keeps Swift's words even where it names such a
+(window, one pane or `--settings`), `tabs` `open`, `open-file`,
+`open-all-changes`, `select`, `close`, `move` and `resize`, `panes` `split`,
+`select` and `close`, `config global set`, `projects list` and `projects add`,
+`worktrees` `list`, `add`, `remove`, `show`, `rename`, `auto-rename`, `select`,
+`hide`, `unhide` and `resize-groups`, `board list`, `ui show` and `ui hide`
+(`board`, `all-terminals`, `settings` and `project-settings`, with `--page`),
+`ui menu`, `ui switcher`, `ui dismiss`, `files` `list`, `filter`, `expand`,
+`collapse` and `search`, `debug report` and `debug notifications`, and the
+hooks' `agent-hook`, `install-agent-hooks` and `remove-agent-hooks`. Any other
+command or subcommand the Swift helper knew, and `help environment`, exit 2 with
+"X is not in this build of Multishell yet", a usage error, so a script sees the
+same code as for a typo. A refusal's hint keeps Swift's words even where it names such a
 command (`multishell tabs list`), since each lands with a later step.
 
 ## Differences from Swift, and why

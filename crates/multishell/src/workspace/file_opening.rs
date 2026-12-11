@@ -1,7 +1,8 @@
 //! A file clicked in the Files panel, opened by the clicked-link rule its
 //! host's daemon applies. See Docs/design/files/file-tabs.md.
 
-use gpui::{App, Context, Window};
+use gpui::{App, Context, Task, Window};
+use multishell_core::model::tabs::TabId;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_daemon::{ClientError, FileOpening as Opening};
 
@@ -118,26 +119,49 @@ fn ask_opening(
 /// A file opened from a view with no line to go to, by the Files panel's rule:
 /// text or an image in its tab, a PDF in its default app on this machine.
 pub(crate) fn open_file_in_tab(worktree: &WorktreeId, path: &str, cx: &mut App) {
-    let Some(Asking {
-        answer,
-        is_on_this_machine,
-    }) = ask_opening(worktree, path, cx)
-    else {
-        return;
-    };
+    open_by_rule(worktree, path, true, cx).detach();
+}
+
+/// A file the helper names, by the Files panel's rule; a PDF is refused, as
+/// no one at the window asked for its app. `None` where no tab opened.
+pub(crate) fn open_file_tab_for_helper(
+    worktree: &WorktreeId,
+    path: &str,
+    cx: &mut App,
+) -> Task<Option<TabId>> {
+    open_by_rule(worktree, path, false, cx)
+}
+
+fn open_by_rule(
+    worktree: &WorktreeId,
+    path: &str,
+    may_open_other_apps: bool,
+    cx: &mut App,
+) -> Task<Option<TabId>> {
+    let asking = ask_opening(worktree, path, cx);
     let worktree = worktree.clone();
     cx.spawn(async move |cx| {
-        let answer = answer.await;
-        cx.update(|cx| match answer {
-            Ok(Opening::Text { path } | Opening::Image { path }) => {
-                let _opened = change(cx, |store| store.open_file_tab(&path, &worktree));
+        let Asking {
+            answer,
+            is_on_this_machine,
+        } = asking?;
+        match answer.await {
+            Ok(Opening::Text { path } | Opening::Image { path }) => cx.update(|cx| {
+                change(cx, |store| store.open_file_tab(&path, &worktree))
+                    .flatten()
+                    .map(|tab| tab.id)
+            }),
+            Ok(Opening::DefaultApplication { file }) => {
+                if may_open_other_apps && is_on_this_machine {
+                    cx.update(|cx| cx.open_with_system(&file));
+                }
+                None
             }
-            Ok(Opening::DefaultApplication { file }) if is_on_this_machine => {
-                cx.open_with_system(&file);
+            Ok(Opening::Refused) => None,
+            Err(error) => {
+                log_error("opening a file", &error);
+                None
             }
-            Ok(Opening::DefaultApplication { .. } | Opening::Refused) => {}
-            Err(error) => log_error("opening a file", &error),
-        })
+        }
     })
-    .detach();
 }

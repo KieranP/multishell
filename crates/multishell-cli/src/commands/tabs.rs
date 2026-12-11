@@ -1,4 +1,4 @@
-//! `tabs open`, `select`, `close`, `move` and `resize`.
+//! `tabs open`, `open-all-changes`, `open-file`, `select`, `close`, `move` and `resize`.
 
 use multishell_daemon::control::{ControlRequest, NewTabOrder, TabPlacement};
 
@@ -13,16 +13,7 @@ use crate::control::ask;
 use crate::usage_error::{Outcome, UsageError};
 
 /// The Swift helper's other `tabs` subcommands.
-const LATER_SUBCOMMANDS: [&str; 8] = [
-    "clear-status",
-    "find",
-    "list",
-    "open-all-changes",
-    "open-file",
-    "rename",
-    "show",
-    "step",
-];
+const LATER_SUBCOMMANDS: [&str; 6] = ["clear-status", "find", "list", "rename", "show", "step"];
 
 pub(super) fn run_tabs(arguments: &[String], environment: &Environment) -> Outcome {
     let Some((subcommand, rest)) = arguments.split_first() else {
@@ -37,6 +28,19 @@ pub(super) fn run_tabs(arguments: &[String], environment: &Environment) -> Outco
     }
     let (words, option_words) = positionals(rest);
     match (subcommand.as_str(), words.as_slice()) {
+        ("open-all-changes", [worktree]) => {
+            no_options(&option_words, TABS)?;
+            let worktree = worktree_id(worktree, TABS)?;
+            ask(&ControlRequest::OpenAllChangesTab { worktree }, environment)
+        }
+        ("open-file", [worktree, path]) => {
+            no_options(&option_words, TABS)?;
+            let request = ControlRequest::OpenFileTab {
+                worktree: worktree_id(worktree, TABS)?,
+                path: path.clone(),
+            };
+            ask(&request, environment)
+        }
         ("select", [id]) => {
             no_options(&option_words, TABS)?;
             let id = tab_or_pane_id(id, TABS)?;

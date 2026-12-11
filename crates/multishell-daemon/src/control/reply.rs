@@ -42,6 +42,11 @@ pub enum ControlRefusal {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         count: Option<i64>,
     },
+    /// Not the worktree's, gone with no copy in git, neither text nor an
+    /// image, or one opening in another app, as a PDF does.
+    FileNotOpenable {
+        path: String,
+    },
     /// The Files panel is shut, or open on a page with no files.
     FilesPanelListsNoFiles {},
     /// No git on the PATH of the login shell of the worktree's host.
@@ -317,6 +322,12 @@ mod tests {
             (
                 ControlReply::refused(ControlRefusal::NoProjectChosen {}),
                 r#"{"refusal":{"noProjectChosen":{}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::FileNotOpenable {
+                    path: "docs/a.pdf".to_owned(),
+                }),
+                r#"{"refusal":{"fileNotOpenable":{"path":"docs/a.pdf"}}}"#,
             ),
         ];
         for (reply, line) in replies {

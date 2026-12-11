@@ -26,6 +26,9 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::CommitsOnNoBranch { id, count: None } => format!(
             "worktree {id}'s commits on no branch could not be counted; --force goes ahead anyway"
         ),
+        ControlRefusal::FileNotOpenable { path } => {
+            format!("{path} is not a file of the worktree that opens as text or an image")
+        }
         ControlRefusal::FilesPanelListsNoFiles {} => "the Files panel is shut, or open on a page \
              with no files: `multishell ui menu \"View > Files Pane\"` opens it on its list"
             .to_owned(),
@@ -235,6 +238,17 @@ mod tests {
             path: "/tmp/notes".to_owned(),
         };
         assert_eq!(wording(&refusal), "/tmp/notes was not added as a project");
+    }
+
+    #[test]
+    fn a_file_refused_a_tab_is_named_by_the_path_sent() {
+        let refusal = ControlRefusal::FileNotOpenable {
+            path: "docs/a.pdf".to_owned(),
+        };
+        assert_eq!(
+            wording(&refusal),
+            "docs/a.pdf is not a file of the worktree that opens as text or an image"
+        );
     }
 
     #[test]

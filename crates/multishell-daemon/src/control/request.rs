@@ -139,6 +139,15 @@ pub enum ControlRequest {
         path: Vec<usize>,
         shares: Vec<f64>,
     },
+    /// Made or turned to, without switching to its worktree.
+    OpenAllChangesTab {
+        worktree: String,
+    },
+    /// `path` is relative to the worktree, opened as a click on its Files row would.
+    OpenFileTab {
+        worktree: String,
+        path: String,
+    },
     /// The Agents Dashboard as built for drawing, whether or not it is up.
     ListBoard {},
     /// The banners posted this run and the Dock badge.
@@ -711,6 +720,20 @@ mod tests {
                 format!(
                     r#"{{"request":{{"resizeSplit":{{"path":[0,1],"shares":[1,3],"tab":"{id_text}"}}}},"v":1}}"#
                 ),
+            ),
+            (
+                ControlRequest::OpenAllChangesTab {
+                    worktree: "w-0123abcd".to_owned(),
+                },
+                r#"{"request":{"openAllChangesTab":{"worktree":"w-0123abcd"}},"v":1}"#.to_owned(),
+            ),
+            (
+                ControlRequest::OpenFileTab {
+                    worktree: "w-0123abcd".to_owned(),
+                    path: "src/main.rs".to_owned(),
+                },
+                r#"{"request":{"openFileTab":{"path":"src/main.rs","worktree":"w-0123abcd"}},"v":1}"#
+                    .to_owned(),
             ),
             (
                 ControlRequest::ReportPaneState {
