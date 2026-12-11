@@ -4,6 +4,7 @@
 mod folds;
 mod items;
 mod read_queue;
+mod top_file;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::Range;
@@ -33,6 +34,7 @@ use folds::stretches;
 pub(super) use items::Item;
 use items::{Body, FileLayout, items};
 use read_queue::next_reads;
+use top_file::{StickyHeader, next_file_start, sticky_header};
 
 /// The rows the tab holds across its files before a file shows a notice.
 const ROW_CAP: usize = 200_000;
@@ -147,6 +149,7 @@ pub(crate) struct AllChangesTab {
     opened_folds: HashSet<(String, u32)>,
     read_queue: VecDeque<String>,
     reads: HashMap<String, Task<()>>,
+    near: HashSet<String>,
     pub(super) shows_split: bool,
     pub(super) items: Arc<Vec<Item>>,
     stops: Vec<Range<usize>>,
@@ -187,6 +190,7 @@ impl AllChangesTab {
             opened_folds: HashSet::new(),
             read_queue: VecDeque::new(),
             reads: HashMap::new(),
+            near: HashSet::new(),
             shows_split: false,
             items: Arc::default(),
             stops: Vec::new(),
@@ -213,6 +217,7 @@ impl AllChangesTab {
         self.listing = None;
         self.reads.clear();
         self.read_queue.clear();
+        self.near.clear();
         self.is_list_owed = true;
         self.listed_with = None;
         for file in &mut self.files {
@@ -332,13 +337,17 @@ impl AllChangesTab {
             .drain(..)
             .map(|file| (file.change.path.clone(), file))
             .collect();
+        let mut owed = Vec::new();
         self.files = listed
             .into_iter()
             .map(|change| {
-                let content = match kept.remove(&change.path) {
-                    Some(old) if is_same_read && old.change == change => old.content,
-                    _ => Content::Unread,
+                let (content, owes_read) = match kept.remove(&change.path) {
+                    Some(old) => relisted(old.content, old.change == change, is_same_read),
+                    None => (Content::Unread, true),
                 };
+                if owes_read {
+                    owed.push(change.path.clone());
+                }
                 ChangedFile { change, content }
             })
             .collect();
@@ -346,11 +355,9 @@ impl AllChangesTab {
             self.files.iter().map(|file| &file.change.path).collect();
         self.read_queue.retain(|path| listed_paths.contains(path));
         self.reads.retain(|path, _| listed_paths.contains(path));
-        for file in &self.files {
-            if matches!(file.content, Content::Unread)
-                && !self.read_queue.contains(&file.change.path)
-            {
-                self.read_queue.push_back(file.change.path.clone());
+        for path in owed {
+            if !self.read_queue.contains(&path) {
+                self.read_queue.push_back(path);
             }
         }
         self.listed_with = Some(listed_with);
@@ -363,6 +370,22 @@ impl AllChangesTab {
         self.pump_reads(cx);
     }
 
+    /// The files the list laid out in its last frame, bar collapsed ones: the
+    /// only files read, as `near`.
+    pub(super) fn note_laid_out(&mut self, files: &[usize], cx: &mut Context<AllChangesTab>) {
+        let near: HashSet<String> = files
+            .iter()
+            .filter_map(|file| self.files.get(*file))
+            .map(|file| &file.change.path)
+            .filter(|path| !self.collapsed.contains(*path))
+            .cloned()
+            .collect();
+        if near != self.near {
+            self.near = near;
+            self.pump_reads(cx);
+        }
+    }
+
     fn pump_reads(&mut self, cx: &mut Context<AllChangesTab>) {
         if !self.is_in_front {
             return;
@@ -372,8 +395,13 @@ impl AllChangesTab {
             return;
         };
         let room = READS_AT_ONCE.saturating_sub(self.reads.len());
-        let reads = &self.reads;
-        let starting = next_reads(&mut self.read_queue, |path| reads.contains_key(path), room);
+        let (reads, near) = (&self.reads, &self.near);
+        let starting = next_reads(
+            &mut self.read_queue,
+            |path| near.contains(path),
+            |path| reads.contains_key(path),
+            room,
+        );
         for path in starting {
             let reading = client.read_file(self.worktree.clone(), path.clone(), order.clone());
             let for_build = path.clone();
@@ -485,6 +513,22 @@ impl AllChangesTab {
         cx.notify();
     }
 
+    /// The top file's header held over its rows, placed by the list's last layout.
+    pub(super) fn sticky_header(&self, header_height: f32) -> Option<StickyHeader> {
+        let top = self.list.logical_scroll_top();
+        let list_top = self.list.viewport_bounds().top();
+        let next_header_top = next_file_start(&self.items, top.item_ix)
+            .and_then(|next| self.list.bounds_for_item(next))
+            .map(|bounds| f32::from(bounds.top() - list_top));
+        sticky_header(
+            &self.items,
+            top.item_ix,
+            f32::from(top.offset_in_item),
+            next_header_top,
+            header_height,
+        )
+    }
+
     fn header_of(&self, path: &str) -> Option<usize> {
         self.items.iter().position(|item| {
             matches!(item, Item::Header { .. })
@@ -580,6 +624,16 @@ fn listed_paths_owned(files: &[ChangedFile]) -> HashSet<String> {
     files.iter().map(|file| file.change.path.clone()).collect()
 }
 
+/// What a file listed again shows, and whether it is owed a read. Rows a change
+/// outdated stay until the new ones land, as the file may be away from the screen.
+fn relisted(old: Content, is_same_change: bool, is_same_read: bool) -> (Content, bool) {
+    match old {
+        Content::Rows(rows) if is_same_read => (Content::Rows(rows), !is_same_change),
+        Content::Notice(text) if is_same_read && is_same_change => (Content::Notice(text), false),
+        Content::Unread | Content::Rows(_) | Content::Notice(_) => (Content::Unread, true),
+    }
+}
+
 /// A read made into what the file's box shows. Blocking.
 fn content_of(read: FileRead, path: &str) -> Content {
     match read.content {
@@ -605,5 +659,182 @@ fn content_of(read: FileRead, path: &str) -> Content {
             Content::Notice(t!("file-too-large-notice", size = byte_size(bytes)))
         }
         FileContent::Unreadable => Content::Notice(t!("file-unreadable-notice")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use multishell_daemon::ChangeKind;
+
+    fn appearance(cx: &mut App) {
+        cx.set_global(crate::appearance::Appearance {
+            theme: crate::theme::default_theme(),
+            metrics: crate::metrics::Metrics::new(crate::metrics::DEFAULT_UI_FONT_SIZE),
+            ui_font_family: crate::appearance::ui_font_family(cx),
+        });
+    }
+
+    fn path(index: usize) -> String {
+        format!("f{index:03}.rs")
+    }
+
+    fn unread_files(count: usize) -> Vec<ChangedFile> {
+        (0..count)
+            .map(|index| ChangedFile {
+                change: ListedChange {
+                    path: path(index),
+                    kind: ChangeKind::Modified,
+                    lines: Some((1, 1)),
+                },
+                content: Content::Unread,
+            })
+            .collect()
+    }
+
+    fn rows() -> Content {
+        Content::Rows(Arc::new(FileRows::build(&[], false, false, &mut |_, _| {
+            Vec::new()
+        })))
+    }
+
+    #[test]
+    fn a_file_whose_change_moved_keeps_its_rows_until_its_owed_read_lands() {
+        let (content, owes_read) = relisted(rows(), false, true);
+
+        assert!(matches!(content, Content::Rows(_)));
+        assert!(owes_read);
+    }
+
+    #[test]
+    fn a_file_listed_unchanged_keeps_what_it_shows_and_owes_no_read() {
+        let (content, owes_read) = relisted(Content::Notice("Empty".to_owned()), true, true);
+
+        assert!(matches!(content, Content::Notice(_)));
+        assert!(!owes_read);
+    }
+
+    #[test]
+    fn a_file_listed_under_another_scope_or_base_is_read_again_from_nothing() {
+        let (content, owes_read) = relisted(rows(), true, false);
+
+        assert!(matches!(content, Content::Unread));
+        assert!(owes_read);
+    }
+
+    #[gpui::test]
+    fn only_the_files_the_list_lays_out_are_near_enough_to_read(cx: &mut gpui::TestAppContext) {
+        cx.update(appearance);
+        let (view, cx) =
+            cx.add_window_view(|_, cx| AllChangesTab::new(WorktreeId::from("/repo"), cx));
+        view.update(cx, |view, cx| {
+            view.files = unread_files(200);
+            view.rebuild(cx);
+        });
+        cx.run_until_parked();
+
+        let near = view.read_with(cx, |view, _| view.near.clone());
+        assert!(near.contains(&path(0)));
+        assert!(!near.contains(&path(199)));
+
+        view.update(cx, |view, cx| {
+            view.list.scroll_to(ListOffset {
+                item_ix: view.items.len() - 1,
+                offset_in_item: px(0.0),
+            });
+            cx.notify();
+        });
+        cx.run_until_parked();
+
+        let near = view.read_with(cx, |view, _| view.near.clone());
+        assert!(near.contains(&path(199)));
+        assert!(!near.contains(&path(0)));
+    }
+
+    fn held_after_scrolling_to(
+        item_ix: usize,
+        view: &gpui::Entity<AllChangesTab>,
+        cx: &mut gpui::VisualTestContext,
+    ) -> Option<StickyHeader> {
+        view.update(cx, |view, cx| {
+            view.list.scroll_to(ListOffset {
+                item_ix,
+                offset_in_item: px(0.0),
+            });
+            cx.notify();
+        });
+        cx.run_until_parked();
+        view.read_with(cx, |view, _| view.sticky_header(28.0))
+    }
+
+    #[gpui::test]
+    fn a_files_header_is_held_over_its_rows_until_the_next_header_pushes_it_up(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(appearance);
+        let (view, cx) =
+            cx.add_window_view(|_, cx| AllChangesTab::new(WorktreeId::from("/repo"), cx));
+        view.update(cx, |view, cx| {
+            view.files = unread_files(30);
+            view.rebuild(cx);
+        });
+        cx.run_until_parked();
+
+        assert_eq!(held_after_scrolling_to(0, &view, cx), None);
+
+        let over_notice = held_after_scrolling_to(1, &view, cx);
+        assert_eq!(over_notice.map(|held| held.file), Some(0));
+        assert!(over_notice.is_some_and(|held| held.takes_clicks()));
+
+        let over_bottom = held_after_scrolling_to(2, &view, cx);
+        assert_eq!(over_bottom.map(|held| held.file), Some(0));
+        assert!(over_bottom.is_some_and(|held| !held.takes_clicks()));
+    }
+
+    #[gpui::test]
+    fn a_pushed_up_header_stays_pushed_up_when_the_list_is_built_again(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use super::super::all_changes_view::STICKY_HEADER_SELECTOR;
+
+        cx.update(appearance);
+        let (view, cx) =
+            cx.add_window_view(|_, cx| AllChangesTab::new(WorktreeId::from("/repo"), cx));
+        view.update(cx, |view, cx| {
+            view.files = unread_files(30);
+            view.rebuild(cx);
+        });
+        cx.run_until_parked();
+        held_after_scrolling_to(2, &view, cx);
+        let pushed_top = cx
+            .debug_bounds(STICKY_HEADER_SELECTOR)
+            .map(|bounds| bounds.top());
+
+        view.update(cx, |view, cx| view.rebuild(cx));
+        cx.run_until_parked();
+
+        assert!(pushed_top.is_some());
+        assert_eq!(
+            cx.debug_bounds(STICKY_HEADER_SELECTOR)
+                .map(|bounds| bounds.top()),
+            pushed_top
+        );
+    }
+
+    #[gpui::test]
+    fn a_collapsed_file_on_screen_is_not_near_enough_to_read(cx: &mut gpui::TestAppContext) {
+        cx.update(appearance);
+        let (view, cx) =
+            cx.add_window_view(|_, cx| AllChangesTab::new(WorktreeId::from("/repo"), cx));
+        view.update(cx, |view, cx| {
+            view.files = unread_files(3);
+            view.toggle_collapsed(1, cx);
+        });
+        cx.run_until_parked();
+
+        let near = view.read_with(cx, |view, _| view.near.clone());
+        assert!(near.contains(&path(0)));
+        assert!(!near.contains(&path(1)));
+        assert!(near.contains(&path(2)));
     }
 }

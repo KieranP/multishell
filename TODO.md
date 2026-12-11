@@ -217,6 +217,8 @@ capture.sh does.
           sideways scroll, the bar menu, the lit Changes row, the stepped
           change's box, the source line kept across Unified and Split, a failed
           Branch read's message.
+          - [x] Reads near the screen only, stale rows kept away from it.
+          - [x] The sticky header, pushed up by the next.
     - [ ] 12k. The panel's `isShown` in helper listings and an All changes
           button.
     - [ ] 12l. The helper's `tabs open-file`, `open-all-changes`, `step` and
