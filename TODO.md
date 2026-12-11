@@ -313,6 +313,10 @@ capture.sh does.
           `agent_hooks`; the alerts for an agent settings file that will not
           parse or holds hooks it does not know.
     - [ ] 16i. Actions' Keys column and drag reordering; the editor catalogue.
+      - [x] The Keys column: keys recorded, cleared and judged in place, a
+            name written on Return or on leaving its field.
+      - [ ] Drag reordering.
+      - [ ] The editor catalogue and its detection of installed editors.
     - [ ] 16j. The repository's `.multishell.json`: shared settings, trust,
           confinement and Export; `config project` `list`, `get` and `set`.
     - [ ] 16k. Settings odds and ends:

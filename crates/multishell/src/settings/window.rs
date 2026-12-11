@@ -8,9 +8,12 @@ use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, Focusable, FontWeight, Hsla, KeystrokeEvent,
     ScrollHandle, SharedString, Subscription, Window, actions, div, prelude::*, px, svg,
 };
+use multishell_core::model::project::ProjectId;
 use multishell_core::model::settings::{KeyCombination, ShortcutCommand};
 use multishell_core::store::WorkspaceStore;
+use uuid::Uuid;
 
+use super::action_keys::ActionKeysRecording;
 use super::colors::{SettingsColors, is_dark};
 use super::controls::{field_box, pop_up_face, switch};
 use super::form::{FormRow, SMALL_TEXT_SIZE, labeled};
@@ -18,7 +21,7 @@ use super::labels::{page_title, part_title, section_title};
 use super::location::{SettingsLocation, SettingsPage, SettingsScope};
 use super::shortcuts::RecordedKeys;
 use super::sidebar::SIDEBAR_WIDTH;
-use super::{app_pages, project_pages, shortcuts};
+use super::{action_keys, app_pages, project_pages, shortcuts};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
     ContextMenuItem, MenuPlacement, context_menu, dismissing, scrolling_context_menu,
@@ -52,6 +55,10 @@ const SCROLLING_MENU_HEIGHT: f32 = 360.0;
 /// What a field writes as it is typed in.
 pub(crate) type FieldWrite = Rc<dyn Fn(&str, &mut App)>;
 
+/// What a field committed on Return or on leaving writes, answering the text
+/// it then shows: what was stored, or the stored text where it was refused.
+pub(crate) type FieldCommit = Rc<dyn Fn(&str, &mut App) -> String>;
+
 /// What a pop-up item writes when it is chosen.
 pub(crate) type ChoiceWrite<T> = Rc<dyn Fn(T, &mut App)>;
 
@@ -67,6 +74,7 @@ pub(crate) struct SettingsView {
     /// The Shortcuts row taking keys, and what the last keys typed there met.
     pub(super) recording: Option<ShortcutCommand>,
     pub(super) recorded: Option<RecordedKeys>,
+    pub(super) recording_action: Option<ActionKeysRecording>,
     pub(super) is_asking_to_restore: bool,
     pub(super) shells: Vec<String>,
     focus_handle: FocusHandle,
@@ -112,6 +120,7 @@ impl SettingsView {
             let took = view
                 .update(cx, |view, cx| {
                     shortcuts::intercept(view, &event.keystroke, cx)
+                        || action_keys::intercept(view, &event.keystroke, cx)
                 })
                 .unwrap_or(false);
             if took {
@@ -141,6 +150,7 @@ impl SettingsView {
             field_subscriptions: HashMap::new(),
             recording: None,
             recorded: None,
+            recording_action: None,
             is_asking_to_restore: false,
             shells: Vec::new(),
             focus_handle,
@@ -190,6 +200,7 @@ impl SettingsView {
             self.field_subscriptions.clear();
             self.recording = None;
             self.recorded = None;
+            self.recording_action = None;
             self.is_asking_to_restore = false;
             self.open_menu = None;
             self.scroll.set_offset(gpui::Point::default());
@@ -236,7 +247,24 @@ impl SettingsView {
     ) {
         self.recording = Some(command);
         self.recorded = None;
+        self.recording_action = None;
         self.is_asking_to_restore = false;
+        cx.notify();
+    }
+
+    pub(super) fn start_recording_action(
+        &mut self,
+        project: ProjectId,
+        row: Uuid,
+        cx: &mut Context<SettingsView>,
+    ) {
+        self.recording = None;
+        self.recorded = None;
+        self.recording_action = Some(ActionKeysRecording {
+            project,
+            row,
+            refusal: None,
+        });
         cx.notify();
     }
 
@@ -294,6 +322,41 @@ impl SettingsView {
         let subscription = cx.subscribe(&field, move |_, _, event: &TextFieldEvent, cx| {
             if let TextFieldEvent::Changed(text) = event {
                 write(text, cx);
+            }
+        });
+        self.field_subscriptions.insert(id.clone(), subscription);
+        self.fields.insert(id, field.clone());
+        field
+    }
+
+    /// A one-line field written on Return or on leaving it, never per
+    /// keystroke, then showing what `commit` answers.
+    pub(super) fn committed_field(
+        &mut self,
+        id: &str,
+        text: String,
+        placeholder: String,
+        commit: FieldCommit,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) -> Entity<TextField> {
+        let id = SharedString::from(id.to_owned());
+        if let Some(field) = self.fields.get(&id) {
+            return field.clone();
+        }
+        let colors = SettingsColors::of(is_dark(window));
+        let field = cx.new(|cx| {
+            TextField::new(colors.field_text(), window, cx)
+                .with_text(&text)
+                .with_placeholder(placeholder.into())
+                .commits_when_left()
+        });
+        let subscription = cx.subscribe(&field, move |_, field, event: &TextFieldEvent, cx| {
+            if let TextFieldEvent::Commit(text) = event {
+                let shown = commit(text, cx);
+                if shown != *text {
+                    field.update(cx, |field, cx| field.set_text(&shown, cx));
+                }
             }
         });
         self.field_subscriptions.insert(id.clone(), subscription);

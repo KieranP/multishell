@@ -14,10 +14,12 @@ use multishell_core::model::workspace::Workspace;
 use multishell_core::shared::agents::NONE_ID;
 use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
 
+use super::action_keys;
 use super::app_pages::{agent_options, shell_options};
 use super::colors::SettingsColors;
 use super::controls::{
     field_box, info_button, override_start_button, path_text, symbol_button, text_button,
+    tight_symbol_button,
 };
 use super::form::{
     FormRow, SMALL_TEXT_SIZE, caption, column_headings, global_value, group, label_with_info,
@@ -72,7 +74,9 @@ fn default_branch_caption(short_name: Option<&str>) -> String {
 }
 
 const ACTION_NAME_WIDTH: f32 = 130.0;
+const ACTION_KEYS_WIDTH: f32 = 120.0;
 const ACTION_COLUMN_SPACING: f32 = 10.0;
+const ACTION_KEYS_SPACING: f32 = 6.0;
 
 /// The variables a hook runs with, in the order the Environment part lists them.
 pub(crate) const HOOK_VARIABLES: [WorktreePlaceholder; 5] = [
@@ -1171,28 +1175,25 @@ impl ProjectPage<'_> {
         cx: &mut Context<SettingsView>,
     ) -> Vec<AnyElement> {
         let colors = self.colors;
-        let mut rows: Vec<FormRow> = vec![FormRow::Row(
+        let heading = |text: String| {
             div()
-                .flex()
-                .flex_row()
-                .gap(px(ACTION_COLUMN_SPACING))
                 .text_size(px(SMALL_TEXT_SIZE))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(colors.secondary_text)
-                .child(
-                    div()
-                        .w(px(ACTION_NAME_WIDTH))
-                        .child(t!("actions-added-here")),
-                )
-                .child(div().flex_1().child(t!("actions-column-command")))
-                .into_any_element(),
-        )];
+                .child(text)
+                .into_any_element()
+        };
+        let mut rows: Vec<FormRow> = vec![FormRow::Row(action_columns(
+            heading(t!("actions-added-here")),
+            heading(t!("actions-column-command")),
+            vec![heading(t!("actions-column-keys"))],
+        ))];
         let actions = self.settings().actions.clone();
         if actions.is_empty() {
             rows.push(FormRow::Caption(t!("actions-empty").into()));
         }
-        for (index, action) in actions.iter().enumerate() {
-            rows.push(self.action_row(view, index, action, window, cx));
+        for action in &actions {
+            rows.push(self.action_row(view, action, window, cx));
         }
         let project = self.id();
         let add = text_button("actions-add", t!("actions-add"), false, true, colors)
@@ -1223,35 +1224,33 @@ impl ProjectPage<'_> {
     fn action_row(
         &self,
         view: &mut SettingsView,
-        index: usize,
         action: &ProjectAction,
         window: &mut Window,
         cx: &mut Context<SettingsView>,
     ) -> FormRow {
         let colors = self.colors;
         let row = action.row;
-        let name_id = format!("action-name-{row}");
-        let command_id = format!("action-command-{row}");
         let project = self.id();
-        let name_text = action.name.clone();
-        let name = view.field(
-            &name_id,
-            move |_| name_text,
-            Some(t!("actions-name")),
-            false,
+        let name = view.committed_field(
+            &format!("action-name-{row}"),
+            action.name.clone(),
+            t!("actions-name"),
             Rc::new({
                 let project = project.clone();
                 move |text, cx| {
-                    write_project(
-                        &project,
-                        |settings| {
-                            if let Some(it) = settings.actions.iter_mut().find(|it| it.row == row) {
-                                let old = std::mem::replace(&mut it.name, text.to_owned());
-                                settings.action_shortcuts.rename(&old, text);
-                            }
-                        },
-                        cx,
-                    )
+                    let mut settings = project_settings(&project, cx);
+                    match settings.rename_action(row, text) {
+                        Some(stored) => {
+                            write_store(|store| store.set_project_settings(&project, settings), cx);
+                            stored
+                        }
+                        None => settings
+                            .actions
+                            .iter()
+                            .find(|it| it.row == row)
+                            .map(|it| it.name.clone())
+                            .unwrap_or_default(),
+                    }
                 }
             }),
             window,
@@ -1259,7 +1258,7 @@ impl ProjectPage<'_> {
         );
         let command_text = action.command.clone();
         let command = view.field(
-            &command_id,
+            &format!("action-command-{row}"),
             move |_| command_text,
             Some(t!("actions-command")),
             false,
@@ -1280,36 +1279,32 @@ impl ProjectPage<'_> {
             window,
             cx,
         );
+        let mut keys: Vec<AnyElement> = Vec::new();
+        if action.has_name() {
+            let held = self.settings().action_shortcuts.keys(&action.name);
+            keys.push(action_keys::keys_cell(
+                view, &project, action, held, colors, cx,
+            ));
+        }
         let removed = project.clone();
-        let remove = symbol_button(
-            SharedString::from(format!("action-remove-{index}")),
-            Icon::Close,
-            t!("actions-remove-help", name = action.name.clone()),
-            colors,
-        )
-        .on_click(move |_, _, cx| {
-            write_project(
-                &removed,
-                |settings| settings.actions.retain(|it| it.row != row),
-                cx,
-            );
-        })
-        .into_any_element();
-        FormRow::Row(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(ACTION_COLUMN_SPACING))
-                .child(
-                    field_box(&name, false, true, colors)
-                        .flex_none()
-                        .w(px(ACTION_NAME_WIDTH)),
-                )
-                .child(field_box(&command, true, true, colors))
-                .child(remove)
-                .into_any_element(),
-        )
+        keys.push(
+            tight_symbol_button(
+                SharedString::from(format!("action-remove-{row}")),
+                Icon::MinusCircle,
+                t!("actions-remove-help", name = action.name.clone()),
+                colors,
+            )
+            .ml_auto()
+            .on_click(move |_, _, cx| {
+                write_project(&removed, |settings| settings.remove_action(row), cx);
+            })
+            .into_any_element(),
+        );
+        FormRow::Row(action_columns(
+            field_box(&name, false, true, colors).into_any_element(),
+            field_box(&command, true, true, colors).into_any_element(),
+            keys,
+        ))
     }
 
     fn integrations(&self, view: &mut SettingsView) -> Vec<AnyElement> {
@@ -1357,6 +1352,29 @@ fn on_off(is_on: bool) -> String {
     } else {
         t!("inherited-off")
     }
+}
+
+/// The Actions page's three columns at one width for its heading and every
+/// row: the name, the command taking what is left, and the keys.
+fn action_columns(name: AnyElement, command: AnyElement, keys: Vec<AnyElement>) -> AnyElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(ACTION_COLUMN_SPACING))
+        .child(div().flex_none().w(px(ACTION_NAME_WIDTH)).child(name))
+        .child(div().flex_1().min_w_0().child(command))
+        .child(
+            div()
+                .flex_none()
+                .w(px(ACTION_KEYS_WIDTH))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(ACTION_KEYS_SPACING))
+                .children(keys),
+        )
+        .into_any_element()
 }
 
 /// Whether the project starts an agent: its own choice, else the global's.
