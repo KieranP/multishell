@@ -18,7 +18,7 @@ mod side_spans;
 mod text_selection;
 mod word_diff;
 
-use gpui::{App, OperatingSystem, SharedString, actions};
+use gpui::{App, AppContext, Context, Entity, OperatingSystem, SharedString, Window, actions};
 use multishell_daemon::ChangeKind;
 
 pub(crate) use all_changes::AllChangesTab;
@@ -29,9 +29,10 @@ pub(crate) use file_tab_view::file_name;
 
 use crate::app::{Shortcut, window_keys};
 use crate::appearance::Appearance;
-use crate::components::text_field::TextFieldColors;
+use crate::components::text_field::{TextField, TextFieldColors};
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
+use crate::words::t;
 use crate::workspace_state::saved_workspace;
 
 actions!(
@@ -84,6 +85,11 @@ pub(crate) fn file_font(cx: &App) -> (SharedString, f32) {
         .map_or_else(|| SharedString::from(MONOSPACED_FAMILY), SharedString::from);
     let size = appearance.map_or(12.0, |appearance| appearance.file_font_size as f32);
     (family, size)
+}
+
+fn new_find_field<V: 'static>(window: &mut Window, cx: &mut Context<V>) -> Entity<TextField> {
+    let colors = find_field_colors(cx);
+    cx.new(|cx| TextField::new(colors, window, cx).with_placeholder(t!("find-prompt").into()))
 }
 
 fn find_field_colors(cx: &App) -> TextFieldColors {

@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Context, FontWeight, Hsla, IntoElement, Render, SharedString, StyledText,
-    Window, div, img, prelude::*, px, svg,
+    AnyElement, App, Context, Entity, FontWeight, Hsla, IntoElement, Render, SharedString,
+    StyledText, Window, div, img, prelude::*, px, svg,
 };
 use multishell_core::model::settings::{ChangeScope, FileTabLayout};
 use multishell_core::shared::cycle_direction::CycleDirection;
@@ -21,6 +21,7 @@ use super::{
 use crate::appearance::Appearance;
 use crate::components::find_bar::{FindBarButton, FindBarColors, FindBarParts, find_bar};
 use crate::components::segmented_control::{Segment, SegmentedControlColors, segmented_control};
+use crate::components::text_field::TextField;
 use crate::components::tooltip::WithTooltip;
 use crate::git_state;
 use crate::icons::Icon;
@@ -229,53 +230,69 @@ impl FileTab {
 
     fn find_overlay(&self, cx: &mut Context<FileTab>) -> Option<impl IntoElement + use<>> {
         let field = self.find_field.clone()?;
-        let appearance = cx.global::<Appearance>();
-        let (theme, metrics) = (appearance.theme, appearance.metrics);
-        let color = |key| theme.interface_color(key, InterfaceSection::FindBar);
-        let colors = FindBarColors {
-            background: color(InterfaceColorKey::Background),
-            border: color(InterfaceColorKey::Border),
-            field_background: color(InterfaceColorKey::FieldBackground),
-            text_secondary: color(InterfaceColorKey::TextSecondary),
-            glyph: color(InterfaceColorKey::TextSecondary),
-            hover_fill: color(InterfaceColorKey::Fill),
-        };
-        let entity = cx.entity();
-        let step = |direction: CycleDirection| {
-            let entity = entity.clone();
-            Box::new(move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-                entity.update(cx, |view, cx| view.step_find(direction, cx));
-            })
-        };
-        let closing = entity.clone();
-        let parts = FindBarParts {
+        Some(find_overlay(
+            &cx.entity(),
             field,
-            count: self.find.count_label(),
-            previous: FindBarButton {
-                label: t!("find-previous"),
-                on_click: step(CycleDirection::Previous),
-            },
-            next: FindBarButton {
-                label: t!("find-next"),
-                on_click: step(CycleDirection::Next),
-            },
-            close: FindBarButton {
-                label: t!("find-close"),
-                on_click: Box::new(move |_, window, cx| {
-                    closing.update(cx, |view, cx| view.close_find(window, cx));
-                }),
-            },
-        };
-        // Occluding, or a click on the bar would also press in the rows under it.
-        Some(
-            div()
-                .absolute()
-                .top(px(FIND_BAR_INSET))
-                .right(px(FIND_BAR_INSET + 12.0))
-                .occlude()
-                .child(find_bar(parts, colors, metrics.secondary())),
-        )
+            self.find.count_label(),
+            FileTab::step_find,
+            FileTab::close_find,
+            cx,
+        ))
     }
+}
+
+/// The find bar floating over a searched view, its buttons sent to `view`.
+pub(super) fn find_overlay<V: 'static>(
+    view: &Entity<V>,
+    field: Entity<TextField>,
+    count: Option<String>,
+    step: fn(&mut V, CycleDirection, &mut Context<V>),
+    close: fn(&mut V, &mut Window, &mut Context<V>),
+    cx: &App,
+) -> impl IntoElement + use<V> {
+    let appearance = cx.global::<Appearance>();
+    let (theme, metrics) = (appearance.theme, appearance.metrics);
+    let color = |key| theme.interface_color(key, InterfaceSection::FindBar);
+    let colors = FindBarColors {
+        background: color(InterfaceColorKey::Background),
+        border: color(InterfaceColorKey::Border),
+        field_background: color(InterfaceColorKey::FieldBackground),
+        text_secondary: color(InterfaceColorKey::TextSecondary),
+        glyph: color(InterfaceColorKey::TextSecondary),
+        hover_fill: color(InterfaceColorKey::Fill),
+    };
+    let stepper = |direction: CycleDirection| {
+        let view = view.clone();
+        Box::new(move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
+            view.update(cx, |view, cx| step(view, direction, cx));
+        })
+    };
+    let closing = view.clone();
+    let parts = FindBarParts {
+        field,
+        count,
+        previous: FindBarButton {
+            label: t!("find-previous"),
+            on_click: stepper(CycleDirection::Previous),
+        },
+        next: FindBarButton {
+            label: t!("find-next"),
+            on_click: stepper(CycleDirection::Next),
+        },
+        close: FindBarButton {
+            label: t!("find-close"),
+            on_click: Box::new(move |_, window, cx| {
+                closing.update(cx, |view, cx| close(view, window, cx));
+            }),
+        },
+    };
+    // Occluding, or a click on the bar would also press in the rows under it.
+    div()
+        .absolute()
+        .top(px(FIND_BAR_INSET))
+        .right(px(FIND_BAR_INSET + 12.0))
+        .occlude()
+        .child(find_bar(parts, colors, metrics.secondary()))
 }
 
 /// The bar's switches drawn on its fill, the chosen segment on its ground.

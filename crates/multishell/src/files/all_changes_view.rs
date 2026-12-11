@@ -14,11 +14,11 @@ use multishell_daemon::ChangeKind;
 
 use super::all_changes::{AllChangesTab, CachedColumns, ChangedFile, ColumnsKey, Content, Item};
 use super::diff_view::{Column, RowColors, RowsLook, columns, row, row_height, widest_chars};
-use super::file_font;
 use super::file_tab_view::{
     BAR_HEIGHT, BAR_LEADING, BAR_SPACING, BAR_TRAILING, bar_switch_colors, count_parts, file_name,
-    layout_switch, measured_width, scope_switch, step_button,
+    find_overlay, layout_switch, measured_width, scope_switch, step_button,
 };
+use super::{CloseFind, FindInFile, FindNext, FindPrevious, KEY_CONTEXT, file_font};
 use crate::appearance::Appearance;
 use crate::components::tooltip::WithTooltip;
 use crate::git_state;
@@ -147,6 +147,14 @@ impl AllChangesTab {
                 }
             };
             built.push(columns);
+        }
+        for (file, columns) in built.iter_mut().enumerate() {
+            if let Some((matches, selected)) = self.drawn_matches(file)
+                && let Some(searched) = columns.last_mut()
+            {
+                searched.matches = Some(matches);
+                searched.selected_match = selected;
+            }
         }
         Arc::new(built)
     }
@@ -421,9 +429,32 @@ impl Render for AllChangesTab {
             .size_full()
             .into_any_element()
         };
+        let overlay = self.find_field.clone().map(|field| {
+            find_overlay(
+                &cx.entity(),
+                field,
+                self.find.count_label(),
+                AllChangesTab::step_find,
+                AllChangesTab::close_find,
+                cx,
+            )
+        });
         div()
             .id("all-changes")
+            .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|view, _: &FindInFile, window, cx| {
+                view.open_find(window, cx);
+            }))
+            .on_action(cx.listener(|view, _: &FindNext, _, cx| {
+                view.step_find(CycleDirection::Next, cx);
+            }))
+            .on_action(cx.listener(|view, _: &FindPrevious, _, cx| {
+                view.step_find(CycleDirection::Previous, cx);
+            }))
+            .on_action(cx.listener(|view, _: &CloseFind, window, cx| {
+                view.close_find(window, cx);
+            }))
             .flex()
             .flex_col()
             .size_full()
@@ -436,7 +467,8 @@ impl Render for AllChangesTab {
                     .min_h_0()
                     .overflow_hidden()
                     .child(body)
-                    .children(sticky),
+                    .children(sticky)
+                    .children(overlay),
             )
     }
 }

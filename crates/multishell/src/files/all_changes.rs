@@ -1,6 +1,7 @@
 //! The All changes tab: every changed file of a worktree in the Changes list's
 //! order, each read as a file tab reads it. See Docs/design/files/all-changes-tab.md.
 
+mod find;
 mod folds;
 mod items;
 mod read_queue;
@@ -13,8 +14,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, AppContext, Context, FocusHandle, Focusable, ListAlignment, ListOffset, ListState,
-    ScrollDelta, ScrollEvent, Subscription, Task, px,
+    App, AppContext, Context, Entity, FocusHandle, Focusable, ListAlignment, ListOffset, ListState,
+    Pixels, ScrollDelta, ScrollEvent, Subscription, Task, px,
 };
 use multishell_core::model::settings::FileTabLayout;
 use multishell_core::model::worktree::WorktreeId;
@@ -26,11 +27,14 @@ use super::diff_rows::FileRows;
 use super::diff_view::{Column, furthest_offset_x};
 use super::file_changes::{FilesChanged, file_changes};
 use super::file_tab::{byte_size, client_of, highlighted_rows, read_order};
+use super::find_matches::FindState;
 use crate::app::log_error;
+use crate::components::text_field::TextField;
 use crate::files_panel::{ListedChange, changes_in_list_order, changes_listing_order};
 use crate::git_state::GitState;
 use crate::words::t;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
+use find::{FileMatches, FoundPlace};
 use folds::stretches;
 pub(super) use items::Item;
 use items::{Body, FileLayout, items};
@@ -125,6 +129,12 @@ enum ItemKey {
     Bottom,
 }
 
+/// What a rebuild keeps in place, taken before the files or items move.
+struct HeldPlaces {
+    top: Option<(String, ItemKey, Pixels)>,
+    found: Option<FoundPlace>,
+}
+
 fn key_of(item: &Item) -> ItemKey {
     match item {
         Item::Header { .. } => ItemKey::Header,
@@ -163,6 +173,10 @@ pub(crate) struct AllChangesTab {
     pub(super) stepped: Option<usize>,
     reveal: Option<String>,
     pub(super) column_cache: HashMap<String, CachedColumns>,
+    /// Matches by item, `row` being the item's index.
+    pub(super) find: FindState,
+    pub(super) find_field: Option<Entity<TextField>>,
+    file_matches: HashMap<String, FileMatches>,
     pub(super) focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -205,6 +219,9 @@ impl AllChangesTab {
             stepped: None,
             reveal: None,
             column_cache: HashMap::new(),
+            find: FindState::default(),
+            find_field: None,
+            file_matches: HashMap::new(),
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
         }
@@ -231,6 +248,7 @@ impl AllChangesTab {
             file.content = Content::Unread;
         }
         self.column_cache.clear();
+        self.file_matches.clear();
         self.rebuild(cx);
     }
 
@@ -338,6 +356,7 @@ impl AllChangesTab {
         read_with: FileReadOrder,
         cx: &mut Context<AllChangesTab>,
     ) {
+        let held = self.held_places();
         let is_same_read = self.read_with.as_ref() == Some(&read_with);
         let mut kept: HashMap<String, ChangedFile> = self
             .files
@@ -376,7 +395,7 @@ impl AllChangesTab {
         self.listed_with = Some(listed_with);
         self.read_with = Some(read_with);
         self.has_listed = true;
-        self.rebuild(cx);
+        self.lay_out(held, cx);
         self.reveal = None;
         self.pump_reads(cx);
     }
@@ -464,14 +483,23 @@ impl AllChangesTab {
 
     /// The items again, the list kept on the item that was at its top.
     pub(super) fn rebuild(&mut self, cx: &mut Context<AllChangesTab>) {
+        let held = self.held_places();
+        self.lay_out(held, cx);
+    }
+
+    fn held_places(&self) -> HeldPlaces {
         let top = self.list.logical_scroll_top();
-        let anchor = self.items.get(top.item_ix).map(|item| {
-            let path = self
-                .files
-                .get(item.file())
-                .map(|file| file.change.path.clone());
-            (path, key_of(item), top.offset_in_item)
+        let top_place = self.items.get(top.item_ix).and_then(|item| {
+            let path = self.files.get(item.file())?.change.path.clone();
+            Some((path, key_of(item), top.offset_in_item))
         });
+        HeldPlaces {
+            top: top_place,
+            found: self.found_place(),
+        }
+    }
+
+    fn lay_out(&mut self, held: HeldPlaces, cx: &mut Context<AllChangesTab>) {
         let layouts: Vec<FileLayout> = self
             .files
             .iter()
@@ -507,7 +535,7 @@ impl AllChangesTab {
                 offset_in_item: px(0.0),
             });
             self.reveal = None;
-        } else if let Some((Some(path), key, offset)) = anchor {
+        } else if let Some((path, key, offset)) = held.top {
             let found = self.items.iter().position(|item| {
                 self.files
                     .get(item.file())
@@ -520,6 +548,7 @@ impl AllChangesTab {
                 offset_in_item: if found.is_some() { offset } else { px(0.0) },
             });
         }
+        self.find_again(held.found);
         cx.notify();
     }
 
@@ -969,6 +998,218 @@ mod tests {
                 .map(|bounds| bounds.top()),
             pushed_top
         );
+    }
+
+    fn added_rows(texts: &[&str]) -> Content {
+        let lines: Vec<multishell_daemon::DiffLine> = (1..)
+            .zip(texts)
+            .map(|(line, text)| {
+                multishell_daemon::DiffLine::new(
+                    multishell_daemon::LineKind::Added,
+                    None,
+                    Some(line),
+                    text,
+                )
+            })
+            .collect();
+        Content::Rows(Arc::new(FileRows::build(
+            &lines,
+            false,
+            false,
+            &mut |_, _| Vec::new(),
+        )))
+    }
+
+    fn finding_tab<'a>(
+        files: &[&[&str]],
+        cx: &'a mut gpui::TestAppContext,
+    ) -> (gpui::Entity<AllChangesTab>, &'a mut gpui::VisualTestContext) {
+        cx.update(appearance);
+        cx.update(|cx| {
+            crate::app::bind_keys_in(
+                super::super::KEY_CONTEXT,
+                super::super::shortcuts(gpui::OperatingSystem::Mac),
+                cx,
+            );
+            crate::app::bind_keys_in(
+                crate::components::text_field::KEY_CONTEXT,
+                crate::components::text_field::shortcuts(),
+                cx,
+            );
+        });
+        let (view, cx) =
+            cx.add_window_view(|_, cx| AllChangesTab::new(WorktreeId::from("/repo"), cx));
+        view.update(cx, |view, cx| {
+            view.files = unread_files(files.len())
+                .into_iter()
+                .zip(files)
+                .map(|(file, texts)| ChangedFile {
+                    content: added_rows(texts),
+                    ..file
+                })
+                .collect();
+            view.rebuild(cx);
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.focus(&view.read(cx).focus_handle.clone(), cx));
+        (view, cx)
+    }
+
+    fn selected_place(
+        view: &gpui::Entity<AllChangesTab>,
+        cx: &mut gpui::VisualTestContext,
+    ) -> Option<(String, usize)> {
+        view.read_with(cx, |view, _| {
+            view.found_place().map(|place| (place.path, place.row))
+        })
+    }
+
+    #[gpui::test]
+    fn find_counts_the_matches_across_files_and_steps_from_one_file_to_the_next(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = finding_tab(&[&["a needle", "none"], &["no", "needle", "Needle"]], cx);
+
+        cx.simulate_keystrokes("cmd-f");
+        cx.simulate_input("needle");
+        cx.run_until_parked();
+
+        let count = view.read_with(cx, |view, _| view.find.count_label());
+        assert_eq!(count.as_deref(), Some("1/3"));
+        assert_eq!(selected_place(&view, cx), Some((path(0), 0)));
+
+        cx.simulate_keystrokes("cmd-g");
+        assert_eq!(selected_place(&view, cx), Some((path(1), 1)));
+        cx.simulate_keystrokes("cmd-shift-g cmd-shift-g");
+        assert_eq!(selected_place(&view, cx), Some((path(1), 2)));
+    }
+
+    #[gpui::test]
+    fn a_step_to_a_match_off_screen_scrolls_the_list_to_it(cx: &mut gpui::TestAppContext) {
+        let filler: Vec<&str> = vec!["filler"; 80];
+        let mut far = filler.clone();
+        far.push("needle");
+        let (view, cx) = finding_tab(&[&["needle"], &far, &filler], cx);
+        cx.simulate_keystrokes("cmd-f");
+        cx.simulate_input("needle");
+        cx.run_until_parked();
+
+        cx.simulate_keystrokes("cmd-g");
+        cx.run_until_parked();
+
+        let (top, selected) = view.read_with(cx, |view, _| {
+            (
+                view.list.logical_scroll_top().item_ix,
+                view.find.selected_match().map(|found| found.row),
+            )
+        });
+        assert!(selected.is_some_and(|item| item > top && item - top <= 3));
+    }
+
+    #[gpui::test]
+    fn a_collapsed_files_lines_are_not_searched(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = finding_tab(&[&["needle"], &["needle", "needle"]], cx);
+        cx.simulate_keystrokes("cmd-f");
+        cx.simulate_input("needle");
+        cx.run_until_parked();
+
+        view.update(cx, |view, cx| view.toggle_collapsed(1, cx));
+
+        let count = view.read_with(cx, |view, _| view.find.count_label());
+        assert_eq!(count.as_deref(), Some("1/1"));
+    }
+
+    #[gpui::test]
+    fn the_selected_match_stays_on_its_line_when_a_file_above_it_gains_rows(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = finding_tab(&[&["needle"], &["a needle"]], cx);
+        cx.simulate_keystrokes("cmd-f");
+        cx.simulate_input("needle");
+        cx.simulate_keystrokes("cmd-g");
+        cx.run_until_parked();
+
+        view.update(cx, |view, cx| {
+            view.land_file(&path(0), added_rows(&["needle", "needle", "needle"]), cx);
+        });
+
+        assert_eq!(selected_place(&view, cx), Some((path(1), 0)));
+        let count = view.read_with(cx, |view, _| view.find.count_label());
+        assert_eq!(count.as_deref(), Some("4/4"));
+    }
+
+    #[gpui::test]
+    fn closing_find_clears_its_matches(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = finding_tab(&[&["needle"]], cx);
+        cx.simulate_keystrokes("cmd-f");
+        cx.simulate_input("needle");
+        cx.run_until_parked();
+
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+
+        view.read_with(cx, |view, _| {
+            assert!(view.find_field.is_none());
+            assert!(view.find.matches.is_empty());
+            assert!(view.drawn_matches(0).is_none());
+        });
+    }
+
+    fn land(
+        paths: &[String],
+        view: &gpui::Entity<AllChangesTab>,
+        cx: &mut gpui::VisualTestContext,
+    ) {
+        let listed = paths
+            .iter()
+            .map(|path| ListedChange {
+                path: path.clone(),
+                kind: ChangeKind::Modified,
+                lines: Some((1, 1)),
+            })
+            .collect();
+        let order = FileListingOrder {
+            since: multishell_daemon::ChangesSince::Head,
+            counting: multishell_daemon::StatusCounting::default(),
+            lists_ignored: false,
+        };
+        let read_with = FileReadOrder {
+            since: multishell_daemon::ChangesSince::Head,
+            algorithm: Default::default(),
+        };
+        view.update(cx, |view, cx| view.land_list(listed, order, read_with, cx));
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn the_file_at_the_top_stays_there_when_a_file_is_listed_above_it(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(appearance);
+        let (view, cx) =
+            cx.add_window_view(|_, cx| AllChangesTab::new(WorktreeId::from("/repo"), cx));
+        let paths: Vec<String> = (1..30).map(path).collect();
+        land(&paths, &view, cx);
+        let second_header = view.read_with(cx, |view, _| view.header_of(&path(2)));
+        view.update(cx, |view, cx| {
+            view.list.scroll_to(ListOffset {
+                item_ix: second_header.unwrap_or_default(),
+                offset_in_item: px(0.0),
+            });
+            cx.notify();
+        });
+        cx.run_until_parked();
+
+        land(&[vec![path(0)], paths].concat(), &view, cx);
+
+        let top = view.read_with(cx, |view, _| view.list.logical_scroll_top().item_ix);
+        let at_top = view.read_with(cx, |view, _| {
+            view.items
+                .get(top)
+                .and_then(|item| view.files.get(item.file()))
+                .map(|file| file.change.path.clone())
+        });
+        assert_eq!(at_top, Some(path(2)));
     }
 
     #[gpui::test]

@@ -115,9 +115,8 @@ impl FindState {
         rows: impl Iterator<Item = &'a str>,
         is_new_text: bool,
     ) {
-        let previous = self.selected_match().cloned();
-        self.text = text.to_owned();
-        self.matches = rows
+        let previous = self.selected_match().cloned().filter(|_| !is_new_text);
+        let matches = rows
             .enumerate()
             .flat_map(|(row, drawn)| {
                 ranges_of(text, drawn)
@@ -125,13 +124,26 @@ impl FindState {
                     .map(move |range| FindMatch { row, range })
             })
             .collect();
-        self.selected = match (previous, is_new_text) {
-            (Some(previous), false) => self.nearest(&previous),
-            _ => (!self.matches.is_empty()).then_some(0),
-        };
+        self.take_matches(text, matches, previous.as_ref());
         if is_new_text {
             self.selection_moves += 1;
         }
+    }
+
+    /// Matches found for `text` elsewhere, the one nearest `previous` selected,
+    /// else the first.
+    pub(crate) fn take_matches(
+        &mut self,
+        text: &str,
+        matches: Vec<FindMatch>,
+        previous: Option<&FindMatch>,
+    ) {
+        self.text = text.to_owned();
+        self.matches = matches;
+        self.selected = match previous {
+            Some(previous) => self.nearest(previous),
+            None => (!self.matches.is_empty()).then_some(0),
+        };
     }
 
     fn nearest(&self, previous: &FindMatch) -> Option<usize> {

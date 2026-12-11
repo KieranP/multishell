@@ -45,9 +45,9 @@ where it falls short of the Swift build, Costs says so.
 - **A header's chevron collapses its file, for the run only**, by tab and path;
   the owner did not need it kept across launches.
 - **The header of the file at the top is held over its rows** once its own has
-  scrolled past (owner's report), keeping the box's rounded top. The next
-  file's header pushes it up, and while pushed it takes no clicks: it reaches
-  under the bar, and in Swift one click on Split also opened the file.
+  scrolled past (owner's report), keeping the box's rounded top. The next file's
+  header pushes it up, and while pushed it takes no clicks: it reaches under the
+  bar, and in Swift one click on Split also opened the file.
 - **The header names the file, its folder dimmed, its change letter and
   counts**, a deleted file's name struck through, and ends in a button that
   opens the file by the Files panel's rule: text or an image in its own tab, a
@@ -62,11 +62,18 @@ where it falls short of the Swift build, Costs says so.
   file tabs.
 - **In Split a file all added or all removed shows full width** (owner's pick).
 - **A file's diff scrolls sideways on its own** (owner's ask), its gutter and
-  header staying put, as far as a file tab's text would. A trackpad gesture keeps
-  the axis its first moving event chose, momentum included: chosen an event at
-  a time, a sideways swipe leaning vertical for a moment went to the list. A new
-  gesture starts at the system's start, or after a 200 ms pause, as Linux
-  reports none; a mouse wheel's notches each go the way they lean.
+  header staying put, as far as a file tab's text would. A trackpad gesture
+  keeps the axis its first moving event chose, momentum included: chosen an
+  event at a time, a sideways swipe leaning vertical for a moment went to the
+  list. A new gesture starts at the system's start, or after a 200 ms pause, as
+  Linux reports none; a mouse wheel's notches each go the way they lean.
+- **Find is the file tab's bar, keys and matching** (files/file-tabs.md), over
+  the rows shown: folded and collapsed lines are not searched, nor a file not
+  yet read. In Split it searches the file on disk's side; a file shown full
+  width in Split is searched as shown, so a deleted file's lines are found, as
+  in its file tab, where Swift searched its blank side.
+- **The chosen match stays on its file's line as the list is built again**: a
+  file read above it moved it by item number onto another file's match.
 - **With nothing to show, the tab says why**: Reading before the first list, no
   uncommitted changes with a hint to try Branch under Modified, no changes since
   the base under Branch, and only nested repositories changed.
@@ -79,8 +86,10 @@ where it falls short of the Swift build, Costs says so.
 
 Left out of the Rust build for now, each drawn or kept by the Swift build:
 
-- find, review cards and comments, the Changes rotor, and the bar's menu with
-  collapse and expand all;
+- review cards and comments, the Changes rotor, and the bar's menu with collapse
+  and expand all;
+- find in files away from the screen: only files near it are read, so a find
+  counts a file's matches once the list nears it, where Swift read every file;
 - the lit row in Changes for the file at the top, the box around the stepped
   change, and the fold row's chevron;
 - a saved scroll, and a Unified | Split switch keeping the source line at the

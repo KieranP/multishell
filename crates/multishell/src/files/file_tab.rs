@@ -388,10 +388,7 @@ impl FileTab {
         let field = match self.find_field.clone() {
             Some(field) => field,
             None => {
-                let colors = super::find_field_colors(cx);
-                let field = cx.new(|cx| {
-                    TextField::new(colors, window, cx).with_placeholder(t!("find-prompt").into())
-                });
+                let field = super::new_find_field(window, cx);
                 self._subscriptions.push(cx.subscribe_in(
                     &field,
                     window,
