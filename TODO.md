@@ -236,8 +236,7 @@ capture.sh does.
     - [x] 15c. Recent worktrees, places, files and commands.
     - [x] 15d. Choosing a row; a file row opens its tab.
     - [x] 15e. `ui switcher` and `ui dismiss`.
-16. [x] **Settings window.** 2906780e on its worktree branch; merges after
-        step 12.
+16. [x] **Settings window.** Merged from 2906780e.
     - [x] 16a. The window, its sidebar, form controls, a slider and saving.
     - [x] 16b. General, Appearance and Terminal pages.
     - [x] 16c. Worktrees, Agents and Notifications pages, with Auto Rename's

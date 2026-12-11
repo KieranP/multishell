@@ -38,6 +38,14 @@ pub(crate) fn ui_font_family(cx: &App) -> SharedString {
         .into()
 }
 
+/// The family Settings > Appearance names, else the platform's.
+pub(crate) fn chosen_ui_font_family(name: Option<&str>, cx: &App) -> SharedString {
+    name.map_or_else(
+        || ui_font_family(cx),
+        |name| SharedString::from(name.to_owned()),
+    )
+}
+
 fn first_installed<'a>(preferred: &[&'a str], installed: &[String]) -> Option<&'a str> {
     preferred
         .iter()

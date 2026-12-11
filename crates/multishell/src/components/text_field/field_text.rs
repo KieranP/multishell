@@ -225,8 +225,10 @@ impl Element for FieldText {
         );
         let is_focused = focus_handle.is_focused(window);
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            for quad in paint.selection.drain(..) {
-                window.paint_quad(quad);
+            if is_focused {
+                for quad in paint.selection.drain(..) {
+                    window.paint_quad(quad);
+                }
             }
             paint.layout.paint(paint.origin, window, cx);
             if is_focused && let Some(caret) = paint.caret.take() {

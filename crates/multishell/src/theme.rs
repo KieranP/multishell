@@ -11,7 +11,9 @@ use std::collections::BTreeMap;
 use gpui::Hsla;
 use serde_json::{Map, Value};
 
-pub(crate) use builtins::{base as base_theme, default_theme, known_theme, theme_or_default};
+pub(crate) use builtins::{
+    base as base_theme, default_theme, every_theme, known_theme, theme_or_default,
+};
 pub(crate) use keys::{FileColorKey, InterfaceColorKey, InterfaceSection, TerminalColorKey};
 pub(crate) use rgb::Rgb;
 
@@ -185,6 +187,14 @@ impl Theme {
 
     pub(crate) fn is_dark(&self) -> bool {
         self.is_dark
+    }
+
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        &self.name
     }
 
     /// `None` for a key set to `""`, which only the keys that take none allow.

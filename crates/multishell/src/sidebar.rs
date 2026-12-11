@@ -73,9 +73,10 @@ use worktree_row::{
 };
 
 pub(crate) use project_row::{
-    DIMMED_PROJECT_ICON_OPACITY, icon_tint_slot, project_glyph, project_icon,
+    DIMMED_PROJECT_ICON_OPACITY, DRAWN_PROJECT_GLYPHS, icon_tint_slot, project_glyph, project_icon,
 };
 pub(crate) use sidebar_width::{INITIAL_SIDEBAR_WIDTH, sidebar_width_range};
+pub(crate) use sort_menu::order_name;
 #[cfg(test)]
 pub(crate) use worktree_row::NAME_FIELD_SELECTOR;
 pub(crate) use worktree_row::{
@@ -686,6 +687,15 @@ impl Sidebar {
                 cx.notify();
             }),
         );
+        let settings_of = id.clone();
+        let project_settings = ContextMenuItem::new(
+            t!("action-project-settings"),
+            cx.listener(move |sidebar, _, _, cx| {
+                sidebar.menu = None;
+                crate::settings::show_project(&settings_of, cx);
+                cx.notify();
+            }),
+        );
         let remove = ContextMenuItem::new(
             t!("action-remove-project"),
             cx.listener(move |sidebar, _, window, cx| {
@@ -694,7 +704,13 @@ impl Sidebar {
                 cx.notify();
             }),
         );
-        Some(vec![new_worktree, remove])
+        Some(vec![
+            new_worktree,
+            ContextMenuItem::Separator,
+            project_settings,
+            ContextMenuItem::Separator,
+            remove,
+        ])
     }
 
     /// The Projects label, with the sort menu in the + column, beside the

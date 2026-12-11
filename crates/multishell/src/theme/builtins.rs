@@ -70,6 +70,22 @@ pub(crate) fn known_theme(id: &str) -> Option<&'static Theme> {
     super::user_themes::user_theme(id).or_else(|| builtin_theme(id))
 }
 
+/// What Settings > Appearance lists: the built-ins, a user theme standing in
+/// for the built-in of its id, then the user's others.
+pub(crate) fn every_theme() -> Vec<&'static Theme> {
+    let users = super::user_themes::user_themes();
+    let builtins = BUILTINS.iter().map(|builtin| {
+        users
+            .iter()
+            .find(|it| it.id == builtin.id)
+            .unwrap_or(builtin)
+    });
+    let others = users
+        .iter()
+        .filter(|user| BUILTINS.iter().all(|builtin| builtin.id != user.id));
+    builtins.chain(others).collect()
+}
+
 /// The built-in whose id the state file and `config global set themeID` name.
 fn builtin_theme(id: &str) -> Option<&'static Theme> {
     let index = FILES.iter().position(|(file_id, _)| *file_id == id)?;
@@ -88,6 +104,13 @@ mod tests {
 
     use super::super::{InterfaceSection, Rgb, TerminalColorKey};
     use super::*;
+
+    #[test]
+    fn every_theme_lists_each_built_in_once_with_the_bases_first() {
+        let ids: Vec<&str> = every_theme().iter().map(|it| it.id()).collect();
+        assert_eq!(ids[..2], [DEFAULT_THEME_ID, "multishell.light"]);
+        assert_eq!(ids.len(), FILES.len());
+    }
 
     #[test]
     fn every_built_in_file_loads() {

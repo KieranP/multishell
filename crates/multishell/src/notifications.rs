@@ -21,6 +21,7 @@ use crate::window_requests::MainWindow;
 use crate::workspace_state::saved_workspace;
 use crate::worktrees::{display_name, shown_creation, stage_of};
 use log::{NotificationLog, PostedBanner};
+pub(crate) use policy::SHORTEST_NOTIFIED_SECONDS;
 use policy::{notification_body, notification_title, should_notify};
 use subject::NotificationSubject;
 

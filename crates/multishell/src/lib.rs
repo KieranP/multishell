@@ -19,6 +19,7 @@ mod platform;
 mod projects;
 mod quick_switcher;
 mod screenshot;
+mod settings;
 mod sidebar;
 mod spoken;
 mod tabs;

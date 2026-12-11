@@ -42,7 +42,8 @@ pub(crate) use auto_rename::{
     AutoRenameState, auto_rename, auto_rename_state, can_auto_rename, clear_auto_rename_failure,
     forget_auto_renames_but, set_name_field_open,
 };
-pub(crate) use creation::{CreationFailure, NewWorktree, create_worktree};
+pub(crate) use creation::{CreationFailure, NewWorktree, create_worktree, planned_worktree};
+pub(crate) use new_worktree_draft::project_picker_labels;
 pub(crate) use new_worktree_sheet::{NewWorktreeSheet, NewWorktreeSheetEvent};
 pub(crate) use removal::{RemovalFailure, RemovalOrder, remove_worktree};
 pub(crate) use removal_dialog::ask_to_remove;

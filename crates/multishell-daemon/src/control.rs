@@ -15,8 +15,8 @@ pub use multishell_core::shared::json::pretty_text as pretty_json;
 pub use multishell_core::shared::layout::{SplitAxis, TabPlacement, all_weights_usable};
 pub use reply::{ControlRefusal, ControlReply};
 pub use request::{
-    CONTROL_PROTOCOL_VERSION, ControlRequest, ControlView, NewTabOrder, NewWorktreeOrder,
-    ProjectReference, QuickSwitcherOrder, SplitPaneOrder, WorktreeRemovalOrder,
+    CONTROL_PROTOCOL_VERSION, ControlRequest, ControlSettingsPage, ControlView, NewTabOrder,
+    NewWorktreeOrder, ProjectReference, QuickSwitcherOrder, SplitPaneOrder, WorktreeRemovalOrder,
 };
 pub(crate) use session_report::{LONGEST_IDENTIFIER, bounded_message, bounded_report};
 pub use session_report::{

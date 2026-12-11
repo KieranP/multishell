@@ -60,6 +60,10 @@ fn read_user_themes(folder: &Path) -> ReadThemes {
     read
 }
 
+pub(super) fn user_themes() -> &'static [Theme] {
+    &USER_THEMES
+}
+
 pub(super) fn user_theme(id: &str) -> Option<&'static Theme> {
     USER_THEMES.iter().find(|theme| theme.id == id)
 }

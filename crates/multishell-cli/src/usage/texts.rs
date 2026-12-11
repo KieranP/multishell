@@ -33,9 +33,10 @@ usage: multishell debug notifications
 usage: multishell debug report PANE_ID STATE [--agent ID] [--message TEXT]
     Report STATE for the pane as an agent's hook would, and print the
     pane as it then is: the dot, banner and board follow.
-usage: multishell debug screenshot [FILE] [--pane PANE_ID]
-    Write the main window, or one pane on screen, to FILE as a PNG, or
-    with no FILE to a new one under /tmp, and print its path.
+usage: multishell debug screenshot [FILE] [--pane PANE_ID | --settings]
+    Write the main window, one pane on screen, or the settings window to
+    FILE as a PNG, or with no FILE to a new one under /tmp, and print its
+    path.
 ";
 
 pub(crate) const BOARD: &str = "\
@@ -48,9 +49,18 @@ usage: multishell board list
 
 pub(crate) const UI: &str = "\
 usage: multishell ui show board|all-terminals
-    Open what the menu item or click opens: the Agents Dashboard, or its
-    Show all terminals.
-usage: multishell ui hide board|all-terminals
+usage: multishell ui show settings [--page PAGE]
+usage: multishell ui show project-settings [PROJECT_ID] [--page PAGE]
+    Open what the menu item or click opens: the Agents Dashboard, its Show
+    all terminals, or the Settings window on All Projects or on a
+    project, turned to PAGE as its sidebar's row would. All Projects
+    has general, worktrees-new, worktrees-existing, terminal,
+    agent-settings, agent-hooks, notifications, appearance,
+    shortcuts-file, shortcuts-edit, shortcuts-view and
+    shortcuts-terminal, and worktrees and agents open their first part.
+    A project has general, worktrees, hooks-create, hooks-delete,
+    hooks-environment, terminal, agents, actions and integrations.
+usage: multishell ui hide board|all-terminals|settings|project-settings
     Close what `ui show` opened.
 usage: multishell ui menu \"TITLE > TITLE...\"
 usage: multishell ui menu TITLE TITLE...

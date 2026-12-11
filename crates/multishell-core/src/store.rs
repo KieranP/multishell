@@ -4,6 +4,7 @@
 mod agent_sessions;
 mod broken_file_backup;
 mod save_order;
+mod settings;
 mod state_file;
 mod tabs;
 mod worktrees;

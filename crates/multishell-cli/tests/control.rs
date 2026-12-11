@@ -214,7 +214,7 @@ fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
         &["quit", "--now"],
         &["debug", "screenshot", "a.png", "b.png"],
         &["debug", "screenshot", "--pane", "not-an-id"],
-        &["debug", "screenshot", "--settings"],
+        &["debug", "screenshot", "--settings", "--pane", &tab],
         &["debug", "tools", "maybe"],
     ];
     for line in lines {

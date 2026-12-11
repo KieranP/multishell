@@ -94,7 +94,7 @@ pub(crate) fn icon_tint_slot(setting: Option<i64>) -> Option<usize> {
 
 /// The SF Symbol names Swift's picker offered that have a drawing here, each
 /// hand-drawn after it, as Apple's licence keeps the symbols to its platforms.
-const DRAWN_PROJECT_GLYPHS: [(&str, Icon); 25] = [
+pub(crate) const DRAWN_PROJECT_GLYPHS: [(&str, Icon); 25] = [
     ("arrow.triangle.branch", Icon::Branch),
     ("arrow.triangle.merge", Icon::Merge),
     ("bell", Icon::ProjectBell),

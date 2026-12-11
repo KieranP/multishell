@@ -113,6 +113,14 @@ impl ReservedShortcut {
             .find(|(_, it)| *it == combination)
             .map(|(reserved, _)| *reserved)
     }
+
+    /// The keys it keeps, which a refusal names.
+    pub fn combination(self) -> Option<KeyCombination> {
+        RESERVED
+            .iter()
+            .find(|(it, _)| *it == self)
+            .map(|(_, combination)| *combination)
+    }
 }
 
 #[cfg(test)]

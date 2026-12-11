@@ -10,7 +10,7 @@ use gpui::{
 use multishell_daemon::StatePaths;
 
 use crate::agents;
-use crate::appearance::{Appearance, ui_font_family};
+use crate::appearance::{Appearance, chosen_ui_font_family};
 use crate::components::text_field;
 use crate::files;
 use crate::files_panel::{self, PanelPage};
@@ -22,6 +22,7 @@ use crate::notifications;
 use crate::platform;
 use crate::quick_switcher;
 use crate::screenshot;
+use crate::settings;
 use crate::tabs;
 use crate::terminal;
 use crate::theme::{Theme, default_theme, theme_or_default};
@@ -41,7 +42,8 @@ actions!(
         ShowChangesPane,
         ShowSearchPane,
         ToggleQuickSwitcher,
-        ToggleQuickSwitcherCommands
+        ToggleQuickSwitcherCommands,
+        ShowSettings
     ]
 );
 
@@ -76,6 +78,7 @@ pub fn run() {
             files_panel::toggle_pane(PanelPage::Changes, cx);
         });
         cx.on_action(|_: &ShowSearchPane, cx| files_panel::toggle_pane(PanelPage::Search, cx));
+        cx.on_action(|_: &ShowSettings, cx| settings::show_from_menu(cx));
         notifications::init(cx);
         workspace_state::load(cx);
         notifications::withdraw_last_runs(cx);
@@ -83,7 +86,7 @@ pub fn run() {
         cx.set_global(Appearance {
             theme,
             metrics: Metrics::new(ui_font_size),
-            ui_font_family: ui_font_family(cx),
+            ui_font_family: chosen_ui_font_family(saved_ui_font_name(cx).as_deref(), cx),
         });
         terminal::init(cx);
         if let Err(error) = Hosts::start(cx) {
@@ -108,7 +111,11 @@ pub fn run() {
 /// The menu bar, which `ui menu` reaches by its items' names too.
 fn app_menus() -> Vec<Menu> {
     vec![
-        Menu::new(APP_NAME).items([MenuItem::action(t!("menu-quit"), Quit)]),
+        Menu::new(APP_NAME).items([
+            MenuItem::action(t!("menu-settings"), ShowSettings),
+            MenuItem::separator(),
+            MenuItem::action(t!("menu-quit"), Quit),
+        ]),
         Menu::new(t!("menu-view")).items([
             MenuItem::action(t!("menu-quick-switcher"), ToggleQuickSwitcher),
             MenuItem::action(
@@ -216,6 +223,10 @@ fn menu_items(
     }
 }
 
+fn saved_ui_font_name(cx: &App) -> Option<String> {
+    saved_workspace(cx).and_then(|it| it.appearance.ui_font_name.clone())
+}
+
 /// The theme and UI font size the state file names, the defaults where it
 /// was not read.
 fn saved_appearance(cx: &App) -> (&'static Theme, f32) {
@@ -233,6 +244,7 @@ fn saved_appearance(cx: &App) -> (&'static Theme, f32) {
 fn app_shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
     vec![
         (window_keys(os, "cmd-q", "ctrl-shift-q"), Box::new(Quit)),
+        (window_keys(os, "cmd-,", "ctrl-,"), Box::new(ShowSettings)),
         (
             window_keys(os, "cmd-shift-a", "ctrl-alt-a"),
             Box::new(ToggleAgentBoard),
@@ -343,6 +355,7 @@ fn bind_keys(cx: &mut App) {
         quick_switcher::field_shortcuts(),
         cx,
     );
+    settings::bind_keys(os, cx);
 }
 
 /// Keys as GPUI spells them and the action they run.
