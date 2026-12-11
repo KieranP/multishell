@@ -54,8 +54,8 @@ impl Item {
     }
 }
 
-/// The items, and each step's stop: a change's first row shown, or the
-/// header of a file still to be read.
+/// The items, and each step's stop: the items of a change's rows, which the
+/// view boxes, or the header of a file still to be read.
 pub(crate) fn items(files: &[FileLayout]) -> (Vec<Item>, Vec<Range<usize>>) {
     let mut items = Vec::new();
     let mut stops = Vec::new();
@@ -72,11 +72,14 @@ pub(crate) fn items(files: &[FileLayout]) -> (Vec<Item>, Vec<Range<usize>>) {
                         match stretch {
                             Stretch::Shown(rows) => {
                                 for row in rows.clone() {
-                                    let starts_change = layout.is_change.get(row) == Some(&true)
+                                    let is_change = layout.is_change.get(row) == Some(&true);
+                                    let starts_change = is_change
                                         && (row == rows.start
                                             || layout.is_change.get(row - 1) != Some(&true));
                                     if starts_change {
                                         stops.push(items.len()..items.len() + 1);
+                                    } else if is_change && let Some(stop) = stops.last_mut() {
+                                        stop.end = items.len() + 1;
                                     }
                                     items.push(Item::Row { file, row });
                                 }
@@ -161,5 +164,20 @@ mod tests {
         let (_, stops) = items(&[first, unread]);
 
         assert_eq!(starts(&stops), [1, 4, 6]);
+    }
+
+    #[test]
+    fn a_stop_spans_the_items_of_its_changes_rows_for_the_box() {
+        let first = rows_layout(&[true, true, false, true], vec![Stretch::Shown(0..4)]);
+        let unread = FileLayout {
+            is_collapsed: false,
+            body: Body::Notice,
+            is_change: Vec::new(),
+            is_unread: true,
+        };
+
+        let (_, stops) = items(&[first, unread]);
+
+        assert_eq!(stops, [1..3, 4..5, 6..7]);
     }
 }

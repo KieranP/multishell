@@ -21,7 +21,7 @@ mod word_diff;
 use gpui::{App, AppContext, Context, Entity, OperatingSystem, SharedString, Window, actions};
 use multishell_daemon::ChangeKind;
 
-pub(crate) use all_changes::AllChangesTab;
+pub(crate) use all_changes::{AllChangesTab, LitFileMoved};
 pub(crate) use file_changes::{FilesChanged, hear_files_changed};
 pub(crate) use file_tab::{FileTab, GoTo};
 pub(crate) use file_tab_scroll::file_tab_scrolls;

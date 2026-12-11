@@ -4,6 +4,7 @@
 mod find;
 mod folds;
 mod items;
+mod layout_switch;
 mod read_queue;
 mod selection;
 mod top_file;
@@ -15,15 +16,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, AppContext, Context, Entity, FocusHandle, Focusable, ListAlignment, ListOffset, ListState,
-    Pixels, ScrollDelta, ScrollEvent, Subscription, Task, px,
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, ListAlignment,
+    ListOffset, ListState, Pixels, ScrollDelta, ScrollEvent, Subscription, Task, px,
 };
 use multishell_core::model::settings::FileTabLayout;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::{FileContent, FileListingOrder, FileRead, FileReadOrder};
 
-use super::change_steps::step;
+use super::change_steps::{change_at, step};
 use super::diff_rows::FileRows;
 use super::diff_view::{Column, furthest_offset_x};
 use super::file_changes::{FilesChanged, file_changes};
@@ -41,7 +42,7 @@ use folds::stretches;
 pub(super) use items::Item;
 use items::{Body, FileLayout, items};
 use read_queue::ReadQueue;
-use selection::FileSelection;
+use selection::{FileSelection, file_items};
 use top_file::{StickyHeader, next_file_start, sticky_header};
 use wheel_axis::{WheelAxis, WheelAxisLock};
 
@@ -136,7 +137,11 @@ enum ItemKey {
 struct HeldPlaces {
     top: Option<(String, ItemKey, Pixels)>,
     found: Option<FoundPlace>,
+    stepped: Option<(String, ItemKey)>,
 }
+
+/// The file the Changes panel lights moved, or went.
+pub(crate) struct LitFileMoved;
 
 fn key_of(item: &Item) -> ItemKey {
     match item {
@@ -175,6 +180,10 @@ pub(crate) struct AllChangesTab {
     /// The stop the arrows last stepped to, by item.
     pub(super) stepped: Option<usize>,
     reveal: Option<String>,
+    /// A Changes click's file, lit until a scroll: one near the end cannot
+    /// reach the top.
+    lit_by_click: Option<String>,
+    lit_file: Option<String>,
     pub(super) column_cache: HashMap<String, CachedColumns>,
     /// Matches by item, `row` being the item's index.
     pub(super) find: FindState,
@@ -223,6 +232,8 @@ impl AllChangesTab {
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             stepped: None,
             reveal: None,
+            lit_by_click: None,
+            lit_file: None,
             column_cache: HashMap::new(),
             find: FindState::default(),
             find_field: None,
@@ -283,9 +294,7 @@ impl AllChangesTab {
         let shows_split = saved_workspace(cx)
             .is_some_and(|workspace| workspace.file_tab_layout == FileTabLayout::Split);
         if shows_split != self.shows_split {
-            self.shows_split = shows_split;
-            self.stepped = None;
-            self.rebuild(cx);
+            self.switch_layout(shows_split, cx);
         }
         let listed_with = changes_listing_order(&self.worktree, cx);
         let read_with = read_order(&self.worktree, cx);
@@ -400,6 +409,8 @@ impl AllChangesTab {
         for path in owed {
             self.read_queue.push(&path);
         }
+        self.lit_by_click
+            .take_if(|path| !listed_paths.contains(path.as_str()));
         self.listed_with = Some(listed_with);
         self.read_with = Some(read_with);
         self.has_listed = true;
@@ -412,6 +423,7 @@ impl AllChangesTab {
     /// The files the list laid out in its last frame, bar collapsed ones: the
     /// only files read, as `near`.
     pub(super) fn note_laid_out(&mut self, files: &[usize], cx: &mut Context<AllChangesTab>) {
+        self.note_lit_file(cx);
         let near: HashSet<String> = files
             .iter()
             .filter_map(|file| self.files.get(*file))
@@ -493,6 +505,12 @@ impl AllChangesTab {
             Content::Unread | Content::Notice(_) => None,
         };
         self.carry_selection(path, previous_rows);
+        let is_stepped_file = self
+            .stepped_file()
+            .is_some_and(|file| file.change.path == path);
+        if is_stepped_file {
+            self.stepped = None;
+        }
         self.rebuild(cx);
     }
 
@@ -503,15 +521,34 @@ impl AllChangesTab {
     }
 
     fn held_places(&self) -> HeldPlaces {
-        let top = self.list.logical_scroll_top();
-        let top_place = self.items.get(top.item_ix).and_then(|item| {
+        let place_of = |index: usize| {
+            let item = self.items.get(index)?;
             let path = self.files.get(item.file())?.change.path.clone();
-            Some((path, key_of(item), top.offset_in_item))
-        });
+            Some((path, key_of(item)))
+        };
+        let top = self.list.logical_scroll_top();
         HeldPlaces {
-            top: top_place,
+            top: place_of(top.item_ix).map(|(path, key)| (path, key, top.offset_in_item)),
             found: self.found_place(),
+            stepped: self.stepped.and_then(place_of),
         }
+    }
+
+    /// The item at `key` in `path`'s file, and whether it is that key's own:
+    /// a row's key finds the fold hiding the row.
+    fn item_of(&self, path: &str, key: &ItemKey) -> Option<(usize, bool)> {
+        let own = file_items(&self.items, self.file_of(path)?);
+        let items = self.items.get(own.clone())?;
+        if let Some(at) = items.iter().position(|item| key_of(item) == *key) {
+            return Some((own.start + at, true));
+        }
+        let ItemKey::Row(row) = key else {
+            return None;
+        };
+        items
+            .iter()
+            .position(|item| matches!(item, Item::Fold { rows, .. } if rows.contains(row)))
+            .map(|at| (own.start + at, false))
     }
 
     fn lay_out(&mut self, held: HeldPlaces, cx: &mut Context<AllChangesTab>) {
@@ -550,21 +587,67 @@ impl AllChangesTab {
                 offset_in_item: px(0.0),
             });
             self.reveal = None;
+            self.lit_by_click = Some(path);
         } else if let Some((path, key, offset)) = held.top {
-            let found = self.items.iter().position(|item| {
-                self.files
-                    .get(item.file())
-                    .is_some_and(|file| file.change.path == path)
-                    && key_of(item) == key
-            });
-            let item_ix = found.or_else(|| self.header_of(&path)).unwrap_or(0);
+            let found = self.item_of(&path, &key);
+            let item_ix = found
+                .map(|(index, _)| index)
+                .or_else(|| self.header_of(&path))
+                .unwrap_or(0);
+            let is_own = found.is_some_and(|(_, is_own)| is_own);
             self.list.scroll_to(ListOffset {
                 item_ix,
-                offset_in_item: if found.is_some() { offset } else { px(0.0) },
+                offset_in_item: if is_own { offset } else { px(0.0) },
             });
         }
+        self.stepped = held
+            .stepped
+            .and_then(|(path, key)| self.item_of(&path, &key))
+            .and_then(|(index, is_own)| is_own.then_some(index));
         self.find_again(held.found);
+        self.note_lit_file(cx);
         cx.notify();
+    }
+
+    /// The file the Changes panel lights: a Changes click's, else the one at the top.
+    pub(crate) fn lit_file(&self) -> Option<&str> {
+        self.lit_file.as_deref()
+    }
+
+    fn note_lit_file(&mut self, cx: &mut Context<AllChangesTab>) {
+        let at_top = self
+            .items
+            .get(self.list.logical_scroll_top().item_ix)
+            .and_then(|item| self.files.get(item.file()))
+            .map(|file| &file.change.path);
+        let lit = self.lit_by_click.as_ref().or(at_top);
+        if lit != self.lit_file.as_ref() {
+            self.lit_file = lit.cloned();
+            cx.emit(LitFileMoved);
+        }
+    }
+
+    /// A scroll the user made: a Changes click's file is lit no longer.
+    fn note_scrolled(&mut self) {
+        self.lit_by_click = None;
+    }
+
+    fn stepped_file(&self) -> Option<&ChangedFile> {
+        let item = self.items.get(self.stepped?)?;
+        self.files.get(item.file())
+    }
+
+    /// The file and rows of the change the arrows last stepped to, which the view boxes.
+    pub(super) fn stepped_box(&self) -> Option<(usize, Range<usize>)> {
+        let stop = change_at(&self.stops, self.stepped?)?;
+        let first = self.items.get(stop.start)?;
+        let last = self.items.get(stop.end.checked_sub(1)?)?;
+        match (first, last) {
+            (Item::Row { file, row: start }, Item::Row { row: end, .. }) => {
+                Some((*file, *start..*end + 1))
+            }
+            _ => None,
+        }
     }
 
     /// The top file's header held over its rows, placed by the list's last layout.
@@ -628,6 +711,7 @@ impl AllChangesTab {
             cx.background_executor().now(),
         );
         if axis == WheelAxis::Vertical {
+            self.note_scrolled();
             return false;
         }
         let Some(path) = self.files.get(file).map(|file| file.change.path.clone()) else {
@@ -710,6 +794,7 @@ impl AllChangesTab {
             return;
         };
         self.stepped = Some(target);
+        self.note_scrolled();
         self.list.scroll_to(ListOffset {
             item_ix: target.saturating_sub(super::change_steps::CONTEXT_ROWS_ABOVE_A_CHANGE),
             offset_in_item: px(0.0),
@@ -726,6 +811,8 @@ impl AllChangesTab {
             })
     }
 }
+
+impl EventEmitter<LitFileMoved> for AllChangesTab {}
 
 impl Focusable for AllChangesTab {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -1039,6 +1126,13 @@ mod tests {
         files: &[&[&str]],
         cx: &'a mut gpui::TestAppContext,
     ) -> (gpui::Entity<AllChangesTab>, &'a mut gpui::VisualTestContext) {
+        tab_of(files.iter().map(|texts| added_rows(texts)).collect(), cx)
+    }
+
+    fn tab_of(
+        contents: Vec<Content>,
+        cx: &mut gpui::TestAppContext,
+    ) -> (gpui::Entity<AllChangesTab>, &mut gpui::VisualTestContext) {
         cx.update(appearance);
         cx.update(|cx| {
             crate::app::bind_keys_in(
@@ -1055,13 +1149,10 @@ mod tests {
         let (view, cx) =
             cx.add_window_view(|_, cx| AllChangesTab::new(WorktreeId::from("/repo"), cx));
         view.update(cx, |view, cx| {
-            view.files = unread_files(files.len())
+            view.files = unread_files(contents.len())
                 .into_iter()
-                .zip(files)
-                .map(|(file, texts)| ChangedFile {
-                    content: added_rows(texts),
-                    ..file
-                })
+                .zip(contents)
+                .map(|(file, content)| ChangedFile { content, ..file })
                 .collect();
             view.rebuild(cx);
         });
@@ -1375,5 +1466,222 @@ mod tests {
         assert!(near.contains(&path(0)));
         assert!(!near.contains(&path(1)));
         assert!(near.contains(&path(2)));
+    }
+
+    /// Lines 1 to `count` replaced: Unified draws each twice over, Split once.
+    fn replaced_lines(count: u32) -> Content {
+        use multishell_daemon::{DiffLine, LineKind};
+        let removed = (1..=count)
+            .map(|line| DiffLine::new(LineKind::Removed, Some(line), None, &format!("old {line}")));
+        let added = (1..=count)
+            .map(|line| DiffLine::new(LineKind::Added, None, Some(line), &format!("new {line}")));
+        let lines: Vec<DiffLine> = removed.chain(added).collect();
+        Content::Rows(Arc::new(FileRows::build(
+            &lines,
+            false,
+            false,
+            &mut |_, _| Vec::new(),
+        )))
+    }
+
+    fn stepped_box(
+        view: &gpui::Entity<AllChangesTab>,
+        cx: &mut gpui::VisualTestContext,
+    ) -> Option<(usize, Range<usize>)> {
+        view.read_with(cx, |view, _| view.stepped_box())
+    }
+
+    fn step_down(view: &gpui::Entity<AllChangesTab>, cx: &mut gpui::VisualTestContext) {
+        view.update(cx, |view, cx| view.step_change(CycleDirection::Next, cx));
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_step_boxes_the_whole_change_it_lands_on(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = tab_of(vec![added_rows(&["a", "b"]), added_rows(&["c"])], cx);
+
+        step_down(&view, cx);
+
+        assert_eq!(stepped_box(&view, cx), Some((0, 0..2)));
+    }
+
+    #[gpui::test]
+    fn the_box_stays_on_its_change_when_a_file_above_is_read_with_more_rows(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = tab_of(vec![added_rows(&["a"]), added_rows(&["c", "d"])], cx);
+        step_down(&view, cx);
+        step_down(&view, cx);
+
+        view.update(cx, |view, cx| {
+            view.land_file(&path(0), added_rows(&["a", "b", "c"]), cx);
+        });
+
+        assert_eq!(stepped_box(&view, cx), Some((1, 0..2)));
+    }
+
+    #[gpui::test]
+    fn the_box_goes_once_its_file_is_read_again(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = tab_of(vec![added_rows(&["a"]), added_rows(&["c"])], cx);
+        step_down(&view, cx);
+
+        view.update(cx, |view, cx| {
+            view.land_file(&path(0), added_rows(&["a", "b"]), cx);
+        });
+
+        assert_eq!(stepped_box(&view, cx), None);
+    }
+
+    fn unread_tab(
+        count: usize,
+        cx: &mut gpui::TestAppContext,
+    ) -> (gpui::Entity<AllChangesTab>, &mut gpui::VisualTestContext) {
+        cx.update(appearance);
+        let (view, cx) =
+            cx.add_window_view(|_, cx| AllChangesTab::new(WorktreeId::from("/repo"), cx));
+        view.update(cx, |view, cx| {
+            view.files = unread_files(count);
+            view.rebuild(cx);
+        });
+        cx.run_until_parked();
+        (view, cx)
+    }
+
+    fn lit_file(
+        view: &gpui::Entity<AllChangesTab>,
+        cx: &mut gpui::VisualTestContext,
+    ) -> Option<String> {
+        view.read_with(cx, |view, _| view.lit_file().map(str::to_owned))
+    }
+
+    #[gpui::test]
+    fn the_lit_file_is_the_one_at_the_top_and_its_move_is_told(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = unread_tab(30, cx);
+        let moves = std::rc::Rc::new(std::cell::Cell::new(0));
+        let counting = moves.clone();
+        cx.update(|_, cx| {
+            cx.subscribe(&view, move |_, _: &LitFileMoved, _| {
+                counting.set(counting.get() + 1)
+            })
+            .detach();
+        });
+        assert_eq!(lit_file(&view, cx), Some(path(0)));
+
+        let fifth = view.read_with(cx, |view, _| view.header_of(&path(5)).unwrap_or_default());
+        held_after_scrolling_to(fifth, &view, cx);
+        assert_eq!(lit_file(&view, cx), Some(path(5)));
+
+        held_after_scrolling_to(fifth - 1, &view, cx);
+        assert_eq!(lit_file(&view, cx), Some(path(4)));
+        assert_eq!(moves.get(), 2);
+    }
+
+    #[gpui::test]
+    fn a_revealed_file_too_near_the_end_to_reach_the_top_stays_lit_until_a_scroll(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = unread_tab(30, cx);
+
+        view.update(cx, |view, cx| view.reveal(&path(29), cx));
+        cx.run_until_parked();
+        let top_file = |view: &AllChangesTab| {
+            view.items
+                .get(view.list.logical_scroll_top().item_ix)
+                .and_then(|item| view.files.get(item.file()))
+                .map(|file| file.change.path.clone())
+        };
+        assert_ne!(view.read_with(cx, |view, _| top_file(view)), Some(path(29)));
+        assert_eq!(lit_file(&view, cx), Some(path(29)));
+
+        swipe(&[(0.0, 60.0)], cx);
+
+        let at_top = view.read_with(cx, |view, _| top_file(view));
+        assert_ne!(at_top, Some(path(29)));
+        assert_eq!(lit_file(&view, cx), at_top);
+    }
+
+    fn item_at_top(
+        view: &gpui::Entity<AllChangesTab>,
+        cx: &mut gpui::VisualTestContext,
+    ) -> Option<Item> {
+        view.read_with(cx, |view, _| {
+            view.items
+                .get(view.list.logical_scroll_top().item_ix)
+                .cloned()
+        })
+    }
+
+    fn switch_layout(
+        shows_split: bool,
+        view: &gpui::Entity<AllChangesTab>,
+        cx: &mut gpui::VisualTestContext,
+    ) {
+        view.update(cx, |view, cx| view.switch_layout(shows_split, cx));
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_switch_keeps_the_line_at_the_top_and_back_from_split_takes_the_left_sides(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = tab_of(
+            vec![replaced_lines(40), replaced_lines(40), replaced_lines(40)],
+            cx,
+        );
+        let new_eleven = Item::Row { file: 0, row: 50 };
+        let item = view.read_with(cx, |view, _| {
+            view.items.iter().position(|item| *item == new_eleven)
+        });
+        held_after_scrolling_to(item.unwrap_or_default(), &view, cx);
+
+        switch_layout(true, &view, cx);
+        assert_eq!(item_at_top(&view, cx), Some(Item::Row { file: 0, row: 10 }));
+
+        switch_layout(false, &view, cx);
+        let old_eleven = Item::Row { file: 0, row: 10 };
+        assert_eq!(item_at_top(&view, cx), Some(old_eleven));
+    }
+
+    #[gpui::test]
+    fn a_selection_keeps_its_line_across_a_switch_to_split(cx: &mut gpui::TestAppContext) {
+        use super::super::text_selection::{SelectedColumn, TextPoint, TextSelection};
+        let (view, cx) = tab_of(vec![replaced_lines(4)], cx);
+        let at = |row, offset| TextPoint { row, offset };
+        view.update(cx, |view, _| {
+            view.selection = Some(FileSelection {
+                path: path(0),
+                selection: TextSelection::of(SelectedColumn::Unified, at(5, 0)..at(5, 3)),
+            });
+        });
+
+        switch_layout(true, &view, cx);
+
+        let drawn = view.read_with(cx, |view, _| {
+            view.drawn_selection()
+                .map(|(file, selection)| (file, selection.clone()))
+        });
+        assert_eq!(
+            drawn,
+            Some((
+                0,
+                TextSelection::of(SelectedColumn::OnDisk, at(1, 0)..at(1, 3))
+            ))
+        );
+    }
+
+    #[gpui::test]
+    fn finds_chosen_match_stays_on_its_line_across_a_switch_to_split(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = tab_of(vec![replaced_lines(30)], cx);
+        cx.simulate_keystrokes("cmd-f");
+        cx.simulate_input("new 2");
+        cx.simulate_keystrokes("cmd-g cmd-g cmd-g cmd-g cmd-g cmd-g");
+        cx.run_until_parked();
+        assert_eq!(selected_place(&view, cx), Some((path(0), 54)));
+
+        switch_layout(true, &view, cx);
+
+        assert_eq!(selected_place(&view, cx), Some((path(0), 24)));
     }
 }

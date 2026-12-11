@@ -9,6 +9,8 @@ use multishell_core::shared::cycle_direction::CycleDirection;
 use super::super::change_steps::CONTEXT_ROWS_ABOVE_A_CHANGE;
 use super::super::diff_rows::{DiffRow, FileRows};
 use super::super::find_matches::{FindMatch, FindState, ranges_of};
+use super::super::text_selection::{SelectedColumn, TextPoint};
+use super::layout_switch::point_across;
 use super::{AllChangesTab, Content, Item};
 use crate::components::text_field::TextFieldEvent;
 
@@ -26,6 +28,29 @@ pub(super) struct FoundPlace {
     pub(super) path: String,
     pub(super) row: usize,
     start: usize,
+}
+
+impl FoundPlace {
+    /// The place on the same line once the layout switches from `was_split`.
+    pub(super) fn across(self, rows: &FileRows, was_split: bool) -> FoundPlace {
+        let column = if was_split {
+            SelectedColumn::OnDisk
+        } else {
+            SelectedColumn::Unified
+        };
+        let point = TextPoint {
+            row: self.row,
+            offset: self.start,
+        };
+        match point_across(rows, column, point) {
+            Some((_, moved)) => FoundPlace {
+                row: moved.row,
+                start: moved.offset,
+                ..self
+            },
+            None => self,
+        }
+    }
 }
 
 /// The rows find searches: Split's file on disk side where the file is split.
@@ -126,9 +151,10 @@ impl AllChangesTab {
     }
 
     fn reveal_found(&mut self) {
-        if let Some(found) = self.find.selected_match() {
+        if let Some(row) = self.find.selected_match().map(|found| found.row) {
+            self.note_scrolled();
             self.list.scroll_to(ListOffset {
-                item_ix: found.row.saturating_sub(CONTEXT_ROWS_ABOVE_A_CHANGE),
+                item_ix: row.saturating_sub(CONTEXT_ROWS_ABOVE_A_CHANGE),
                 offset_in_item: px(0.0),
             });
         }

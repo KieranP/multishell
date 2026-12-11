@@ -16,6 +16,10 @@ where it falls short of the Swift build, Costs says so.
 - **A click on a Changes row shows this tab at that file** (owner's ask),
   opening it if closed and expanding the file if collapsed, rather than the
   file's tab; the Files page and Search still open the file's tab.
+- **The row of the file at the top is lit in Changes**, noted after every
+  layout. A clicked row stays lit until the reader scrolls: a file near the end
+  cannot reach the top, and the click otherwise seemed to do nothing (owner's
+  report in Swift).
 - **The files are the Changes list's, in its order**, asked of the daemon with
   the panel's own listing order. A folder listed as a change, a submodule or a
   nested repository, is left out as the list leaves it.
@@ -57,10 +61,20 @@ where it falls short of the Swift build, Costs says so.
   stop at its header (owner's pick): it is then read, and the next step goes
   into its changes. A step counts from the last stepped change while it is still
   laid out, else from the list's top.
+- **The stepped change is boxed, as in a file tab**, and the box stays on its
+  change as files above it are read; it goes once its own file is read again,
+  as a file tab's does, or on a collapse, a fold opened or a layout switch.
 - **The bar carries the title, the file count, the totals, the step buttons and
   the Modified | Branch and Unified | Split switches**, the switches shared with
   file tabs.
 - **In Split a file all added or all removed shows full width** (owner's pick).
+- **A switch between Unified and Split keeps the line at the top**, by the file
+  tab's rule (files/file-tabs.md): back in Unified a row Split pairs takes its
+  removed line, which Unified lists first. The row number kept before showed
+  another line, a Split file being shorter. The selection and find's chosen
+  match move to their lines too: an added or kept line to Split's right side, a
+  removed one to its left, a selection ending on the other side ending at the
+  row's end.
 - **A file's diff scrolls sideways on its own** (owner's ask), its gutter and
   header staying put, as far as a file tab's text would. A trackpad gesture
   keeps the axis its first moving event chose, momentum included: chosen an
@@ -97,10 +111,8 @@ Left out of the Rust build for now, each drawn or kept by the Swift build:
   and expand all;
 - find in files away from the screen: only files near it are read, so a find
   counts a file's matches once the list nears it, where Swift read every file;
-- the lit row in Changes for the file at the top, the box around the stepped
-  change, and the fold row's chevron;
-- a saved scroll, and a Unified | Split switch keeping the source line at the
-  top: it keeps the row number or the file's header, so the view can jump;
+- the fold row's chevron;
+- a saved scroll;
 - a message when a Branch read fails;
 - the header's open glyph is the document one, the icon set having no
   open-externally glyph;

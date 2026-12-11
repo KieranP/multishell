@@ -30,7 +30,7 @@ use crate::agents;
 use crate::app::{Shortcut, window_keys};
 use crate::appearance::Appearance;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
-use crate::files::{AllChangesTab, FileTab};
+use crate::files::{AllChangesTab, FileTab, LitFileMoved};
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 use crate::workspace_state::{WorkspaceState, change, change_if_changed, saved_workspace};
@@ -706,12 +706,18 @@ impl TabArea {
         self.all_changes_tabs
             .retain(|id, _| shown.iter().any(|(tab, _)| tab == id));
         for (id, is_in_front) in shown {
-            let worktree = self.worktree.clone();
-            let view = self
-                .all_changes_tabs
-                .entry(id)
-                .or_insert_with(|| cx.new(|cx| AllChangesTab::new(worktree, cx)))
-                .clone();
+            let view = match self.all_changes_tabs.get(&id) {
+                Some(view) => view.clone(),
+                None => {
+                    let worktree = self.worktree.clone();
+                    let view = cx.new(|cx| AllChangesTab::new(worktree, cx));
+                    // The workspace, observing the area, lights the tab's file in Changes.
+                    cx.subscribe(&view, |_, _, _: &LitFileMoved, cx| cx.notify())
+                        .detach();
+                    self.all_changes_tabs.insert(id, view.clone());
+                    view
+                }
+            };
             view.update(cx, |view, cx| view.set_in_front(is_in_front, cx));
         }
     }

@@ -260,7 +260,11 @@ impl Workspace {
             area.settle_file_tabs(cx);
             area
         });
-        cx.observe(&area, |_, _, cx| cx.notify()).detach();
+        cx.observe(&area, |workspace, _, cx| {
+            workspace.settle_shown_file(cx);
+            cx.notify();
+        })
+        .detach();
         self.tab_areas.insert(worktree.clone(), area.clone());
         Some(area)
     }
@@ -592,7 +596,7 @@ impl Workspace {
     }
 
     /// The Files panel marks the file whose tab is in front of the selected
-    /// worktree's focused group.
+    /// worktree's focused group, or the file an All changes tab there lights.
     fn settle_shown_file(&mut self, cx: &mut Context<Workspace>) {
         let Some(workspace) = saved_workspace(cx) else {
             return;
@@ -600,13 +604,18 @@ impl Workspace {
         let Some(worktree) = workspace.selected_worktree_id.clone() else {
             return;
         };
+        let area = self.tab_areas.get(&worktree);
         let path = workspace
             .focused_group(&worktree)
             .and_then(|group| group.shown_tab_id)
             .and_then(|id| workspace.tab_ref(id))
             .and_then(|tab| match tab {
                 TabRef::File(tab) => Some(tab.path.clone()),
-                TabRef::AllChanges(_) | TabRef::Terminal(_) => None,
+                TabRef::AllChanges(tab) => {
+                    let view = area?.read(cx).all_changes_tab(tab.id)?;
+                    view.read(cx).lit_file().map(str::to_owned)
+                }
+                TabRef::Terminal(_) => None,
             });
         self.files_panel
             .update(cx, |panel, cx| panel.set_shown_file(worktree, path, cx));

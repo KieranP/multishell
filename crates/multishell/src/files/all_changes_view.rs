@@ -100,6 +100,7 @@ struct ItemsLook {
     rows: RowsLook,
     metrics: Metrics,
     columns: Arc<Vec<Vec<Column>>>,
+    stepped_box: Option<(usize, std::ops::Range<usize>)>,
 }
 
 /// `docs/` and `format.md`: the folder dimmed before the bold name.
@@ -366,6 +367,7 @@ impl Render for AllChangesTab {
                 },
                 metrics,
                 columns: self.columns(digit_width, height),
+                stepped_box: self.stepped_box(),
             });
             let entity = cx.entity();
             let (_, box_width) = rows_across(self.list.viewport_bounds());
@@ -557,8 +559,14 @@ fn item_element(
             row: drawn,
         } => {
             let columns = look.columns.get(*index).map_or(&[][..], Vec::as_slice);
+            let stepped = look
+                .stepped_box
+                .clone()
+                .filter(|(file, _)| file == index)
+                .map(|(_, rows)| rows);
             let rows_look = RowsLook {
                 offset_x,
+                stepped,
                 ..look.rows.clone()
             };
             boxed(colors, row(*drawn, columns, &rows_look).into_any_element()).into_any_element()

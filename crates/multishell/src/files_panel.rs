@@ -198,6 +198,9 @@ impl FilesPanel {
         path: Option<String>,
         cx: &mut Context<FilesPanel>,
     ) {
+        if self.shown_files.get(&worktree) == path.as_ref() {
+            return;
+        }
         match path {
             Some(path) => self.shown_files.insert(worktree, path),
             None => self.shown_files.remove(&worktree),

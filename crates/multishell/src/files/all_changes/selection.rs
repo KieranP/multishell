@@ -39,7 +39,7 @@ enum Landing {
 }
 
 /// The items of `file`, its header to its bottom; items lie in file order.
-fn file_items(items: &[Item], file: usize) -> Range<usize> {
+pub(super) fn file_items(items: &[Item], file: usize) -> Range<usize> {
     items.partition_point(|item| item.file() < file)
         ..items.partition_point(|item| item.file() <= file)
 }
@@ -106,14 +106,14 @@ fn shown_text(rows: &[DiffRow], shown: &[usize], selection: &TextSelection) -> S
 }
 
 impl AllChangesTab {
-    fn file_rows(&self, file: usize) -> Option<&Arc<FileRows>> {
+    pub(super) fn file_rows(&self, file: usize) -> Option<&Arc<FileRows>> {
         match &self.files.get(file)?.content {
             Content::Rows(rows) => Some(rows),
             Content::Unread | Content::Notice(_) => None,
         }
     }
 
-    fn file_of(&self, path: &str) -> Option<usize> {
+    pub(super) fn file_of(&self, path: &str) -> Option<usize> {
         self.files.iter().position(|file| file.change.path == path)
     }
 
@@ -305,6 +305,7 @@ impl AllChangesTab {
             return;
         }
         let row = row_height(file_font(cx).1);
+        self.note_scrolled();
         self.list.scroll_by(px(row * direction as f32));
         self.extend_to_pointer(window, cx);
         cx.notify();
