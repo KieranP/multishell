@@ -315,9 +315,10 @@ capture.sh does.
     - [ ] 16i. Actions' Keys column and drag reordering; the editor catalogue.
     - [ ] 16j. The repository's `.multishell.json`: shared settings, trust,
           confinement and Export; `config project` `list`, `get` and `set`.
-    - [ ] 16k. Asking for notification permission; integration tool status and
-          repository-fit lines; changed-shortcut counts in the sidebar; (i)
-          popovers on click.
+    - [ ] 16k. Settings odds and ends:
+      - [x] Changed-shortcut counts in the sidebar; (i) popovers on click.
+      - [ ] Asking for notification permission.
+      - [ ] Integration tool status and repository-fit lines.
     - [ ] 16l. The user themes folder watched and redrawn live, an alert for a
           theme file that will not read, and the example themes written.
 17. [ ] **Dialogs, alerts and menus.**

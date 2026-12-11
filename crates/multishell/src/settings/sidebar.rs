@@ -2,11 +2,13 @@
 //! split page lists its parts beneath it while one is open.
 
 use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, div, prelude::*, px, svg};
+use multishell_core::model::settings::ShortcutOverrides;
 
 use super::colors::SettingsColors;
 use super::form::card_face;
 use super::labels::{glyph, page_title, pages_matching, part_title, search_terms, tile_color};
 use super::location::{SettingsLocation, SettingsPage, SettingsScope, SettingsSection};
+use super::shortcuts::{changed_count, overrides};
 use super::window::{SIDEBAR_KEY_CONTEXT, SettingsView, check_mark, menu_of};
 use crate::components::context_menu::{ContextMenuItem, MenuPlacement, context_menu, dismissing};
 use crate::icons::Icon;
@@ -53,9 +55,10 @@ pub(super) fn sidebar(
 ) -> AnyElement {
     let location = view.location().clone();
     let pages = shown_pages(view);
+    let overrides = overrides(cx);
     let rows: Vec<AnyElement> = pages
         .iter()
-        .flat_map(|page| page_rows(*page, &location, colors, cx))
+        .flat_map(|page| page_rows(*page, &location, &overrides, colors, cx))
         .collect();
     let is_empty = rows.is_empty();
     div()
@@ -260,10 +263,12 @@ fn scope_item(
     .with_mark(check_mark(is_shown, colors.text))
 }
 
-/// A page's row, and its parts' while one is open.
+/// A page's row, and its parts' while one is open, a Shortcuts part's with
+/// its count of changes.
 fn page_rows(
     page: SettingsPage,
     location: &SettingsLocation,
+    overrides: &ShortcutOverrides,
     colors: SettingsColors,
     cx: &Context<SettingsView>,
 ) -> Vec<AnyElement> {
@@ -275,6 +280,7 @@ fn page_rows(
         page_title(page),
         Some(page),
         location.selects(page),
+        0,
         first,
         location,
         colors,
@@ -286,6 +292,7 @@ fn page_rows(
                 part_title(*section).unwrap_or_else(|| page_title(page)),
                 None,
                 location.section == *section,
+                changed_count(overrides, *section),
                 *section,
                 location,
                 colors,
@@ -296,11 +303,14 @@ fn page_rows(
     rows
 }
 
-/// A page on its coloured tile, or a part in line with the titles above it.
+/// A page on its coloured tile, or a part in line with the titles above it;
+/// `changes` shows at the trailing edge where above zero.
+#[allow(clippy::too_many_arguments)]
 fn row(
     title: String,
     page: Option<SettingsPage>,
     is_selected: bool,
+    changes: usize,
     opens: SettingsSection,
     location: &SettingsLocation,
     colors: SettingsColors,
@@ -360,5 +370,14 @@ fn row(
                 .text_color(text)
                 .child(title),
         )
+        .when(changes > 0, |row| {
+            row.child(
+                div()
+                    .flex_none()
+                    .text_size(px(CONTROL_FONT_SIZE))
+                    .text_color(text)
+                    .child(changes.to_string()),
+            )
+        })
         .into_any_element()
 }
