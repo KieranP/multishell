@@ -26,7 +26,7 @@ fn asked(line: &[&str], reply: ControlReply) -> (support::Run, Vec<ControlReques
 fn each_command_asks_for_what_its_words_say() {
     let id = Uuid::new_v4();
     let id_text = id.to_string();
-    let lines: [(&[&str], ControlRequest); 8] = [
+    let lines: [(&[&str], ControlRequest); 10] = [
         (&["info"], ControlRequest::Info {}),
         (&["projects", "list"], ControlRequest::ListProjects {}),
         (
@@ -79,6 +79,19 @@ fn each_command_asks_for_what_its_words_say() {
         (
             &["tabs", "select", &id_text],
             ControlRequest::SelectTab { id },
+        ),
+        (
+            &["tabs", "open-all-changes", "w-89abcdef"],
+            ControlRequest::OpenAllChangesTab {
+                worktree: "w-89abcdef".to_owned(),
+            },
+        ),
+        (
+            &["tabs", "open-file", "w-89abcdef", "src/main.rs"],
+            ControlRequest::OpenFileTab {
+                worktree: "w-89abcdef".to_owned(),
+                path: "src/main.rs".to_owned(),
+            },
         ),
     ];
     for (line, request) in lines {
@@ -193,7 +206,7 @@ fn a_control_command_goes_to_its_own_builds_socket_not_the_panes() {
 #[test]
 fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
     let tab = Uuid::new_v4().to_string();
-    let lines: [&[&str]; 22] = [
+    let lines: [&[&str]; 26] = [
         &["projects", "remove"],
         &["projects", "add", "a", "b"],
         &["projects", "add", "relative/path", "--host", "build-box"],
@@ -206,6 +219,10 @@ fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
         &["tabs", "frobnicate"],
         &["tabs", "select"],
         &["tabs", "select", &tab, "--force"],
+        &["tabs", "open-file", "w-89abcdef"],
+        &["tabs", "open-file", "main", "src/main.rs"],
+        &["tabs", "open-all-changes", "w-89abcdef", "--force"],
+        &["tabs", "open-all-changes"],
         &["config", "global", "set", "themeID"],
         &["config", "elsewhere", "list"],
         &["window", "size", "1280"],

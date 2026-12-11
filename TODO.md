@@ -256,6 +256,9 @@ capture.sh does.
           button.
     - [ ] 12l. The helper's `tabs open-file`, `open-all-changes`, `step` and
           `find`.
+        - [x] `tabs open-file` and `tabs open-all-changes`.
+        - [ ] `tabs step`.
+        - [ ] `tabs find`.
 13. [ ] **Review.**
     - [ ] 13a. Core: the comment model, kept in one review file per worktree,
           set aside when unreadable; sent comments dropped after a week.

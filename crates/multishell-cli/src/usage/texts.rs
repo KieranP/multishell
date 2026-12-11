@@ -128,6 +128,16 @@ usage: multishell tabs resize TAB_ID SHARE... [--at INDEX,INDEX...]
     does: one SHARE a side, relative, so 1 2 gives the second side two
     thirds. --at names a split inside another by each child's index from
     the root; without it, the outermost.
+usage: multishell tabs open-all-changes WORKTREE_ID
+    Open the worktree's All changes tab, every change in one diff, as the
+    Changes page's button does, and print the tab's id as JSON. One open
+    already is brought to the front. In a worktree out of view it opens
+    without switching to it.
+usage: multishell tabs open-file WORKTREE_ID PATH
+    Open the worktree's file at PATH, relative to the worktree, as a tab,
+    as a click on its Files panel row does, and print the tab's id as
+    JSON. A file open already is brought to the front. In a worktree out
+    of view it opens without switching to it.
 ";
 
 pub(crate) const PANES: &str = "\

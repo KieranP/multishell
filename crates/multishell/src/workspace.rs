@@ -1,5 +1,5 @@
 mod file_opening;
-pub(crate) use file_opening::open_file_in_tab;
+pub(crate) use file_opening::{open_file_in_tab, open_file_tab_for_helper};
 #[cfg(test)]
 mod tests;
 mod worktree_header;
