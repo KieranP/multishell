@@ -8,8 +8,6 @@ use std::path::PathBuf;
 const RAW_SCHEME: &[u8] = b"kitty-shell-cwd://";
 const FILE_SCHEME: &[u8] = b"file://";
 const LOCALHOST: &[u8] = b"localhost";
-/// macOS's `MAXHOSTNAMELEN`, which Linux's 64-byte limit fits in.
-const HOST_NAME_CAPACITY: usize = 256;
 
 /// What a report says of the session's directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,18 +54,13 @@ fn split_at_path(rest: &[u8]) -> (&[u8], &[u8]) {
 
 /// No host, `localhost` or this machine's name, as Ghostty takes one.
 fn is_this_machine(host: &[u8]) -> bool {
-    host.is_empty() || host == LOCALHOST || this_host_name().is_some_and(|name| name == host)
+    host.is_empty() || host == LOCALHOST || this_host_name() == host
 }
 
-/// Asked each time, as a Mac renames itself on another network.
-fn this_host_name() -> Option<Vec<u8>> {
-    let mut buffer = [0_u8; HOST_NAME_CAPACITY];
-    // SAFETY: gethostname writes at most the length given into a live buffer.
-    if unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) } != 0 {
-        return None;
-    }
-    let end = buffer.iter().position(|&byte| byte == 0)?;
-    Some(buffer[..end].to_vec())
+/// Asked each time, as a Mac renames itself on another network. uname's node
+/// name is the one gethostname reads.
+fn this_host_name() -> Vec<u8> {
+    rustix::system::uname().nodename().to_bytes().to_vec()
 }
 
 /// A `%` not followed by two hex digits is kept as written.
@@ -126,7 +119,7 @@ mod tests {
 
     #[test]
     fn a_report_naming_this_machine_is_read() {
-        let name = String::from_utf8(this_host_name().unwrap()).unwrap();
+        let name = String::from_utf8(this_host_name()).unwrap();
         assert_eq!(read(&format!("file://{name}/srv")), path("/srv"));
         assert_eq!(read(&format!("kitty-shell-cwd://{name}/srv")), path("/srv"));
     }

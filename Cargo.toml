@@ -10,22 +10,34 @@ rust-version = "1.96"
 
 [workspace.dependencies]
 base64 = "0.23"
+jiff = "0.2"
 libc = "0.2.191"
 # Main at this rev builds Ghostty's vt-1.0.2 (573c4a21) from source with Zig 0.17.
 libghostty-vt = { git = "https://github.com/uzaaft/libghostty-rs", rev = "89a9fb1ff115026ec3c0c52953f9fe8ba520b96c" }
-rustix = { version = "1.1", features = ["fs", "process", "pty", "termios"] }
+# std's setsid is unstable: process-wrap gives a program a session of its own,
+# pty-process gives a session's program its pty as controlling terminal.
+process-wrap = { version = "11.1", default-features = false, features = ["process-session", "std", "tokio1"] }
+pty-process = { version = "0.5.4", features = ["async"] }
+rustix = { version = "1.1", features = ["event", "fs", "net", "process", "pty", "system", "termios"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
 thiserror = "2"
-tokio = { version = "1.54", features = ["fs", "io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1.54", features = ["fs", "io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
 unicode-segmentation = "1"
 uuid = { version = "1", features = ["v4"] }
 
 [workspace.lints.rust]
+unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
 unused_must_use = "deny"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
 undocumented_unsafe_blocks = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+unwrap_used = "deny"

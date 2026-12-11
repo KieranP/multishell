@@ -285,12 +285,12 @@ impl ControlRequest {
         (envelope.v <= CONTROL_PROTOCOL_VERSION).then_some(envelope.request)
     }
 
-    pub fn encoded_line(&self) -> String {
+    pub fn encoded_line(&self) -> serde_json::Result<String> {
         let envelope = Envelope {
             request: self.clone(),
             v: CONTROL_PROTOCOL_VERSION,
         };
-        socket_line(&envelope).expect("a request is plain data")
+        socket_line(&envelope)
     }
 }
 
@@ -457,7 +457,7 @@ mod tests {
             ),
         ];
         for (request, line) in lines {
-            assert_eq!(request.encoded_line(), format!("{line}\n"));
+            assert_eq!(request.encoded_line().unwrap(), format!("{line}\n"));
             assert_eq!(ControlRequest::parse(line), Some(request));
         }
     }
@@ -557,7 +557,7 @@ mod tests {
             ),
         ];
         for (request, line) in lines {
-            assert_eq!(request.encoded_line(), format!("{line}\n"));
+            assert_eq!(request.encoded_line().unwrap(), format!("{line}\n"));
             assert_eq!(ControlRequest::parse(&line), Some(request));
         }
     }
@@ -573,7 +573,7 @@ mod tests {
             },
         };
         assert_eq!(
-            shell.encoded_line(),
+            shell.encoded_line().unwrap(),
             "{\"request\":{\"newTab\":{\"_0\":{\"worktreeID\":\"w-0123abcd\"}}},\"v\":1}\n"
         );
         let command = ControlRequest::NewTab {
@@ -584,7 +584,7 @@ mod tests {
                 command: Some(vec!["git".to_owned(), "log".to_owned()]),
             },
         };
-        let line = command.encoded_line();
+        let line = command.encoded_line().unwrap();
         assert_eq!(
             line,
             "{\"request\":{\"newTab\":{\"_0\":{\"agentID\":\"claude\",\"command\":[\"git\",\"log\"],\

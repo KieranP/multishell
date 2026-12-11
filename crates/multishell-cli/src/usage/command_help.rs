@@ -29,24 +29,31 @@ impl CommandHelp {
         for line in text.split('\n') {
             let indent = line.len() - line.trim_start_matches(' ').len();
             if let Some(form) = line.strip_prefix(FORM_PREFIX) {
-                if help
-                    .blocks
-                    .last()
-                    .is_none_or(|block| !block.prose.is_empty())
-                {
-                    help.blocks.push(Block::default());
+                let form = vec![form.to_owned()];
+                match help.blocks.last_mut() {
+                    Some(block) if block.prose.is_empty() => block.forms.push(form),
+                    _ => help.blocks.push(Block {
+                        forms: vec![form],
+                        prose: Vec::new(),
+                    }),
                 }
-                help.last_block().forms.push(vec![form.to_owned()]);
                 continues_form = true;
             } else if line.trim().is_empty() {
                 continues_form = false;
             } else if continues_form && indent >= CONTINUATION_INDENT {
                 let shifted = line[FORM_PREFIX.len()..].to_owned();
-                if let Some(form) = help.last_block().forms.last_mut() {
+                if let Some(form) = help
+                    .blocks
+                    .last_mut()
+                    .and_then(|block| block.forms.last_mut())
+                {
                     form.push(shifted);
                 }
-            } else if line.starts_with(' ') && !help.blocks.is_empty() && help.notes.is_empty() {
-                help.last_block().prose.push(line.to_owned());
+            } else if line.starts_with(' ')
+                && help.notes.is_empty()
+                && let Some(block) = help.blocks.last_mut()
+            {
+                block.prose.push(line.to_owned());
                 continues_form = false;
             } else {
                 help.notes.push(line.to_owned());
@@ -54,10 +61,6 @@ impl CommandHelp {
             }
         }
         help
-    }
-
-    fn last_block(&mut self) -> &mut Block {
-        self.blocks.last_mut().expect("a form opened a block")
     }
 
     /// Every form, each line indented as a list's.

@@ -180,8 +180,8 @@ impl ControlReply {
         serde_json::from_str(line).ok()
     }
 
-    pub fn encoded_line(&self) -> String {
-        socket_line(self).expect("a reply is plain data")
+    pub fn encoded_line(&self) -> serde_json::Result<String> {
+        socket_line(self)
     }
 }
 
@@ -271,7 +271,7 @@ mod tests {
             ),
         ];
         for (reply, line) in replies {
-            assert_eq!(reply.encoded_line(), format!("{line}\n"));
+            assert_eq!(reply.encoded_line().unwrap(), format!("{line}\n"));
             assert_eq!(ControlReply::parse(line), Some(reply));
         }
     }

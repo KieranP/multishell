@@ -64,7 +64,7 @@ impl AgentHookIntegration {
 
     /// A matcher goes on the group, where the file has groups, and on the
     /// hook itself where it does not. Antigravity groups only its tool events.
-    pub(crate) fn our_group(&self, event: &AgentHookEvent, helper: &str) -> Value {
+    pub(crate) fn our_group(&self, event: &AgentHookEvent, helper: &str) -> Map<String, Value> {
         if self.is_named_hook_set() && event.matcher.is_none() {
             return self.handler(event, helper);
         }
@@ -73,10 +73,10 @@ impl AgentHookIntegration {
         if let Some(matcher) = event.matcher {
             group.insert("matcher".to_owned(), json!(matcher));
         }
-        Value::Object(group)
+        group
     }
 
-    fn handler(&self, event: &AgentHookEvent, helper: &str) -> Value {
+    fn handler(&self, event: &AgentHookEvent, helper: &str) -> Map<String, Value> {
         let named_event = self
             .payload_spelling
             .hook_line_names_event()
@@ -110,7 +110,7 @@ impl AgentHookIntegration {
             }
             Format::Plugin => {}
         }
-        Value::Object(handler)
+        handler
     }
 }
 

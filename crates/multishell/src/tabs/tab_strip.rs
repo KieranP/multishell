@@ -259,8 +259,9 @@ impl TabArea {
             })
             .flatten();
         let Some((index, placement)) = target else {
-            let drag = self.tab_drag.as_mut().expect("checked above");
-            if drag.insertion.is_some_and(|it| strip.contains(&it.tab)) {
+            if let Some(drag) = self.tab_drag.as_mut()
+                && drag.insertion.is_some_and(|it| strip.contains(&it.tab))
+            {
                 drag.insertion = None;
                 cx.notify();
             }
@@ -271,12 +272,13 @@ impl TabArea {
             self.shuffle(dragged, placement, anchor, cx);
             return;
         }
-        let drag = self.tab_drag.as_mut().expect("checked above");
         let insertion = Some(Insertion {
             tab: anchor,
             placement,
         });
-        if drag.insertion != insertion {
+        if let Some(drag) = self.tab_drag.as_mut()
+            && drag.insertion != insertion
+        {
             drag.insertion = insertion;
             cx.notify();
         }

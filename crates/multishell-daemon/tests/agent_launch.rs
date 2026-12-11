@@ -1,6 +1,7 @@
 //! An agent tab's first program as the app builds it, run by a session's
 //! login shell. A fake agent stands in, named by its full path so no real
 //! one on the account's PATH could ever answer.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

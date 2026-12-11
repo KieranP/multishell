@@ -1,5 +1,5 @@
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, OwnedFd};
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -163,10 +163,10 @@ fn bind_and_listen(path: &Path) -> Result<OwnedFd, SocketFailure> {
         let _ = std::fs::remove_file(&staging);
         return Err(SocketFailure::from_io("rename", &error, path));
     }
-    // SAFETY: listen takes no pointers. Every pane's shell reports each
-    // command, and a backlog of sixteen refused a burst while the app was busy.
-    if unsafe { libc::listen(socket.as_raw_fd(), libc::SOMAXCONN) } != 0 {
-        let failure = SocketFailure::last_os_error("listen", path);
+    // Every pane's shell reports each command, and a backlog of sixteen
+    // refused a burst while the app was busy.
+    if let Err(errno) = rustix::net::listen(&socket, libc::SOMAXCONN) {
+        let failure = SocketFailure::from_io("listen", &errno.into(), path);
         let _ = std::fs::remove_file(path);
         return Err(failure);
     }

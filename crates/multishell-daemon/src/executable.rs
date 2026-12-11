@@ -1,6 +1,7 @@
-use std::ffi::{CString, OsStr};
-use std::os::unix::ffi::OsStrExt;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+
+use rustix::fs::Access;
 
 /// Finds a program on `search_path`. From the Finder the daemon's own PATH
 /// is the system directories only; Swift read the login shell's. Absolute,
@@ -19,11 +20,7 @@ fn is_runnable_file(path: &Path) -> bool {
     let Ok(metadata) = std::fs::metadata(path) else {
         return false;
     };
-    let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
-        return false;
-    };
-    // SAFETY: `path` is a NUL-terminated string that outlives the call.
-    !metadata.is_dir() && unsafe { libc::access(path.as_ptr(), libc::X_OK) == 0 }
+    !metadata.is_dir() && rustix::fs::access(path, Access::EXEC_OK).is_ok()
 }
 
 #[cfg(test)]

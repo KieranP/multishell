@@ -165,13 +165,14 @@ pub(crate) async fn run_unless_stopped(
     let removed: Vec<&str> = removed.iter().map(String::as_str).collect();
     let environment = forced_configuration_environment();
     let launch = git_launch(git, directory, &arguments, &environment, &removed);
-    let program = CapturedProgram::start(&launch)?;
-    let exit = wait_for_exit(program.pid);
+    let (program, child) = CapturedProgram::start(&launch)?;
+    let pid = child.pid;
+    let exit = wait_for_exit(child);
     tokio::pin!(exit);
     tokio::select! {
         exit = &mut exit => Ok(Some(program.output(exit?).await)),
         _ = stop => {
-            stop_group(program.pid, &mut exit).await?;
+            stop_group(pid, &mut exit).await?;
             Ok(None)
         }
     }

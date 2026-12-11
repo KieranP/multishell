@@ -242,8 +242,8 @@ impl SessionStateReport {
             .map(SessionStateReport::bounded)
     }
 
-    pub fn encoded_line(&self) -> String {
-        socket_line(&self.clone().bounded()).expect("a report is plain data")
+    pub fn encoded_line(&self) -> serde_json::Result<String> {
+        socket_line(&self.clone().bounded())
     }
 
     /// Each field kept within what a report may say.
@@ -349,13 +349,13 @@ mod tests {
         report.command = Some("claude".to_owned());
         report.is_from_shell_integration = Some(true);
         assert_eq!(
-            report.encoded_line(),
+            report.encoded_line().unwrap(),
             "{\"command\":\"claude\",\"cwd\":\"/w/x\",\"pid\":42,\
              \"session\":\"00000000-0000-0000-0000-0000000000AB\",\"shell\":true,\
              \"state\":\"running\",\"v\":1}\n"
         );
         assert_eq!(
-            SessionStateReport::parse(&report.encoded_line()),
+            SessionStateReport::parse(&report.encoded_line().unwrap()),
             Some(report)
         );
     }
@@ -426,7 +426,7 @@ mod tests {
         report.working_directory = Some("d".repeat(900));
         report.message = Some("x".repeat(200_000));
 
-        let line = report.encoded_line();
+        let line = report.encoded_line().unwrap();
         let sent = SessionStateReport::parse(&line).unwrap();
 
         assert!(line.len() < 64 * 1024, "{}", line.len());
@@ -478,7 +478,7 @@ mod tests {
         report.agent_id = Some("claude".to_owned());
         report.is_silent = Some(true);
         report.asks_question = Some(true);
-        let line = report.encoded_line();
+        let line = report.encoded_line().unwrap();
         assert!(line.ends_with('\n') && !line.trim_end().contains('\n'));
         assert_eq!(SessionStateReport::parse(&line), Some(report));
     }
@@ -501,10 +501,11 @@ mod tests {
     fn a_silent_report_carries_its_flag_and_an_ordinary_one_leaves_it_out() {
         let mut silent = SessionStateReport::new(ReportedState::Attention);
         silent.is_silent = Some(true);
-        assert!(silent.encoded_line().contains("\"silent\":true"));
+        assert!(silent.encoded_line().unwrap().contains("\"silent\":true"));
         assert!(
             !SessionStateReport::new(ReportedState::Attention)
                 .encoded_line()
+                .unwrap()
                 .contains("silent")
         );
     }
@@ -513,10 +514,10 @@ mod tests {
     fn a_worker_writes_the_count_an_older_app_reads_and_a_tool_call_writes_none() {
         let mut started = SessionStateReport::new(ReportedState::Running);
         started.worker = Some(WorkerReport::new("a", WorkerPhase::Started));
-        assert!(started.encoded_line().contains("\"subagents\":1"));
+        assert!(started.encoded_line().unwrap().contains("\"subagents\":1"));
         let mut working = SessionStateReport::new(ReportedState::Running);
         working.worker = Some(WorkerReport::new("a", WorkerPhase::Working));
-        assert!(!working.encoded_line().contains("subagents"));
+        assert!(!working.encoded_line().unwrap().contains("subagents"));
         let legacy = SessionStateReport::parse(r#"{"state":"running","subagents":-1}"#).unwrap();
         assert_eq!(
             legacy.worker_change(),

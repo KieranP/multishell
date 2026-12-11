@@ -131,24 +131,10 @@ fn write_screenshot(image: &[u8], path: Option<&Path>, now: SystemTime) -> io::R
 
 /// `yyyyMMdd-HHmmss-SSS` in local time, so screenshots in a row keep apart.
 fn local_timestamp(now: SystemTime) -> String {
-    let since_epoch = now
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap_or_default();
-    let seconds = since_epoch.as_secs() as libc::time_t;
-    // SAFETY: all zeroes is a valid `tm`: integers and a null zone name.
-    let mut local: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: both pointers are to live locals of the types localtime_r takes.
-    unsafe { libc::localtime_r(&seconds, &mut local) };
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}-{:03}",
-        local.tm_year + 1900,
-        local.tm_mon + 1,
-        local.tm_mday,
-        local.tm_hour,
-        local.tm_min,
-        local.tm_sec,
-        since_epoch.subsec_millis()
-    )
+    let local = jiff::Timestamp::try_from(now)
+        .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
+        .to_zoned(jiff::tz::TimeZone::system());
+    local.strftime("%Y%m%d-%H%M%S-%3f").to_string()
 }
 
 #[cfg(test)]

@@ -500,11 +500,10 @@ fn a_bare_wait_in_a_bash_tab_returns() {
 fn kill_written_pid(pid_file: &Path) {
     let pid = fs::read_to_string(pid_file)
         .ok()
-        .and_then(|text| text.trim().parse::<libc::pid_t>().ok());
+        .and_then(|text| text.trim().parse::<i32>().ok())
+        .filter(|pid| *pid > 0)
+        .and_then(rustix::process::Pid::from_raw);
     if let Some(pid) = pid {
-        // SAFETY: kill takes plain integers and touches no memory of ours.
-        unsafe {
-            libc::kill(pid, libc::SIGKILL);
-        }
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
     }
 }

@@ -65,7 +65,7 @@ impl WindowRequests {
         let mut state = self.state();
         let Some(answerer) = state.answerers.last() else {
             drop(state);
-            reply.send(ControlReply::refused(ControlRefusal::NoWindow {}).encoded_line());
+            send_encoded(reply, &ControlReply::refused(ControlRefusal::NoWindow {}));
             return;
         };
         let (connection, frames) = (answerer.connection, answerer.frames.clone());
@@ -87,7 +87,14 @@ impl WindowRequests {
     pub(crate) fn answer(&self, ask: WindowAsk, reply: ControlReply) {
         let waiting = self.state().waiting.remove(&ask);
         if let Some(waiting) = waiting {
-            waiting.reply.send(reply.encoded_line());
+            send_encoded(waiting.reply, &reply);
         }
+    }
+}
+
+/// A reply that will not encode is dropped, which the helper reads as no answer.
+fn send_encoded(socket: SocketReply, reply: &ControlReply) {
+    if let Ok(line) = reply.encoded_line() {
+        socket.send(line);
     }
 }

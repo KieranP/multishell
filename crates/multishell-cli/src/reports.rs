@@ -224,20 +224,17 @@ pub(crate) fn send_report(
         .map(PathBuf::from)
         .or_else(|| StatePaths::for_this_build().map(|paths| paths.socket_file()))
         .ok_or_else(|| "no home folder to find its socket in".to_owned())?;
-    send(
-        &line_fitting_the_socket(report),
-        &socket,
-        Some(REPORT_TIMEOUT),
-    )
-    .map_err(|error: SocketError| error.to_string())
+    let line = line_fitting_the_socket(report)
+        .map_err(|error| format!("the report would not encode: {error}"))?;
+    send(&line, &socket, Some(REPORT_TIMEOUT)).map_err(|error: SocketError| error.to_string())
 }
 
 /// Less the workers out where they would pass what the server reads: no list
 /// prunes nothing, where a dropped line lost the whole report.
-fn line_fitting_the_socket(report: &SessionStateReport) -> String {
-    let line = report.encoded_line();
+fn line_fitting_the_socket(report: &SessionStateReport) -> serde_json::Result<String> {
+    let line = report.encoded_line()?;
     if line.len() <= MAX_LINE_LEN {
-        return line;
+        return Ok(line);
     }
     let mut listless = report.clone();
     listless.workers_out = None;

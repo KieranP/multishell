@@ -162,18 +162,24 @@ impl Screen {
     /// Parses the program's output; returns what it asked to be answered.
     pub(super) fn write(&mut self, bytes: &[u8]) -> Vec<u8> {
         self.terminal.vt_write(bytes);
-        mem::take(&mut self.answers().replies)
+        self.answers()
+            .map(|answers| mem::take(&mut answers.replies))
+            .unwrap_or_default()
     }
 
     /// What the output written since the last call told the terminal.
     pub(super) fn take_events(&mut self) -> Vec<ScreenEvent> {
-        mem::take(&mut self.answers().events)
+        self.answers()
+            .map(|answers| mem::take(&mut answers.events))
+            .unwrap_or_default()
     }
 
     pub(super) fn resize(&mut self, size: TerminalSize) -> Result<(), Error> {
         self.terminal
             .resize(size.columns, size.rows, size.cell_width, size.cell_height)?;
-        self.answers().size = report_size(size);
+        if let Some(answers) = self.answers() {
+            answers.size = report_size(size);
+        }
         self.size = size;
         Ok(())
     }
@@ -190,10 +196,9 @@ impl Screen {
         Ok(formatter.format_alloc(None)?.to_vec())
     }
 
-    fn answers(&mut self) -> &mut Answers {
-        self.terminal
-            .effect_handler_mut::<Answers>()
-            .expect("the answers are registered when the screen is made")
+    /// Registered when the screen is made, so never `None` in practice.
+    fn answers(&mut self) -> Option<&mut Answers> {
+        self.terminal.effect_handler_mut::<Answers>().ok()
     }
 }
 

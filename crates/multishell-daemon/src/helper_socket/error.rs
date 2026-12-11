@@ -34,11 +34,6 @@ impl SocketFailure {
         }
     }
 
-    /// The failure of `operation`, read from errno.
-    pub(crate) fn last_os_error(operation: &'static str, path: impl Into<PathBuf>) -> Self {
-        Self::from_io(operation, &io::Error::last_os_error(), path)
-    }
-
     pub(crate) fn from_io(
         operation: &'static str,
         error: &io::Error,

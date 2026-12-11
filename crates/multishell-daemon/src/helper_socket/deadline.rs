@@ -1,5 +1,7 @@
-use std::os::fd::{AsRawFd, BorrowedFd};
+use std::os::fd::BorrowedFd;
 use std::time::{Duration, Instant};
+
+use rustix::event::{PollFd, PollFlags, Timespec};
 
 /// The time a whole exchange on a socket has, waited out in `poll` on a
 /// non-blocking descriptor: a blocking call's own limit restarts on every byte.
@@ -22,18 +24,15 @@ impl Deadline {
     }
 
     /// `false` once the time is up before `socket` is ready for `events`.
-    pub(crate) fn wait_until_ready(&self, socket: BorrowedFd<'_>, events: libc::c_short) -> bool {
+    pub(crate) fn wait_until_ready(&self, socket: BorrowedFd<'_>, events: PollFlags) -> bool {
         let remaining = self.end.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return false;
         }
-        let mut poller = libc::pollfd {
-            fd: socket.as_raw_fd(),
-            events,
-            revents: 0,
-        };
-        let milliseconds = i32::try_from(remaining.as_millis()).unwrap_or(i32::MAX - 1) + 1;
-        // SAFETY: poll reads and writes one live pollfd.
-        unsafe { libc::poll(&raw mut poller, 1, milliseconds) != 0 }
+        // Past the end, never short of it; a time too long to say waits for good.
+        let timeout = Timespec::try_from(remaining + Duration::from_millis(1)).ok();
+        let mut pollers = [PollFd::from_borrowed_fd(socket, events)];
+        // An interrupted wait reads as ready: the caller's next call finds out.
+        !matches!(rustix::event::poll(&mut pollers, timeout.as_ref()), Ok(0))
     }
 }

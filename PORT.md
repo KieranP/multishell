@@ -70,7 +70,8 @@ shape the work:
 - **Five crates**: the GPUI app, a daemon library with no GPUI, the `multishell`
   binary (helper and `multishell daemon`), highlighting, and `multishell-core`,
   the state file's model and store, which the daemon and the app both read.
-  `multishell-process` is a building block to empty and delete.
+  `.build/reference/multishell-process` is a building block to copy from, never
+  built.
 - **A daemon per host.** Ptys, sessions, git, files, agents, hooks and services
   run in it; the app runs one in-process for this machine over the same wire
   format, and reaches others with `ssh -T <host> multishell daemon --stdio`.
@@ -102,12 +103,13 @@ shape the work:
 
 - `crates/multishell`: the GPUI app, one module per feature.
 - `crates/multishell-daemon` (from step 3), `crates/multishell-cli` (from
-  step 4) and `crates/multishell-core` (from step 5; files outside its build
-  wait for their step).
-- `crates/multishell-highlight`: tree-sitter highlighting, untracked until step
-  12 takes it in.
-- `crates/multishell-process`: an untracked building block. `.build/wip/terminal-engine/` holds an unfinished libghostty-vt
-  wrapper.
+  step 4) and `crates/multishell-core` (from step 5).
+- Parked, in the ignored `.build/` and outside the workspace:
+  `.build/wip/multishell-highlight` (tree-sitter highlighting, moved back to
+  `crates/` by step 12), `.build/wip/multishell-core-pending` (Core files no
+  build uses yet, under their crate paths, each moved back by the step that
+  needs it), `.build/reference/multishell-process` (reference only) and
+  `.build/wip/terminal-engine/` (an unfinished libghostty-vt wrapper).
 - The Swift app is on `main`, readable in the detached checkout at
   `.worktrees/swift-reference` or with `git show main:<path>`. Never edit it.
 - The Swift baseline is in `.build/screenshots/swift/` with INDEX.md and

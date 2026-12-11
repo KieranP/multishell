@@ -107,14 +107,6 @@ const RESERVED: [(ReservedShortcut, KeyCombination); 37] = {
 };
 
 impl ReservedShortcut {
-    pub fn combination(self) -> KeyCombination {
-        RESERVED
-            .iter()
-            .find(|(it, _)| *it == self)
-            .map(|(_, combination)| *combination)
-            .expect("every reserved shortcut is in the table")
-    }
-
     pub fn holding(combination: KeyCombination) -> Option<ReservedShortcut> {
         RESERVED
             .iter()
@@ -136,7 +128,6 @@ mod tests {
             ReservedShortcut::holding(keys),
             Some(ReservedShortcut::DockHiding)
         );
-        assert_eq!(ReservedShortcut::DockHiding.combination(), keys);
     }
 
     #[test]

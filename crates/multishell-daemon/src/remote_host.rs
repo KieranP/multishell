@@ -20,7 +20,9 @@ pub use build_shelf::{BuildShelf, HostSystem};
 use crate::client::Client;
 use crate::executable::find_executable;
 use crate::host_daemon::STDIO_MARKER;
-use crate::process::{Launch, PipedProgram, ProgramOutput, hang_up, run_to_end, wait_for_exit};
+use crate::process::{
+    Child, Launch, PipedProgram, ProgramOutput, hang_up, run_to_end, wait_for_exit,
+};
 use build_shelf::Build;
 use ssh_commands::{install_command, parse_probe, probe_command, relay_command, ssh_arguments};
 
@@ -123,14 +125,14 @@ pub fn keep_connected(host: RemoteHost) -> watch::Receiver<HostStatus> {
 /// A connection to a host's daemon and the ssh carrying it.
 struct RemoteConnection {
     client: Client,
-    ssh: i32,
+    ssh: Child,
 }
 
 impl RemoteConnection {
     /// Hangs up on ssh, which has usually gone already, and reaps it.
     async fn end(self) {
         drop(self.client);
-        hang_up(self.ssh);
+        hang_up(self.ssh.pid);
         let _reaped = wait_for_exit(self.ssh).await;
     }
 }
@@ -194,11 +196,11 @@ fn said_by(output: &ProgramOutput) -> String {
 
 async fn install(host: &RemoteHost, build: &Build) -> Result<(), RemoteFailure> {
     let arguments = ssh_arguments(&host.destination, &install_command(&build.id, build.length));
-    let (program, pipes) = PipedProgram::start(&ssh_launch(host, &arguments))
+    let (program, pipes, ssh) = PipedProgram::start(&ssh_launch(host, &arguments))
         .map_err(RemoteFailure::SshDidNotStart)?;
     let file = build.file.clone();
     let copying = tokio::task::spawn_blocking(move || copy_into(&file, pipes.input, pipes.output));
-    let exit = wait_for_exit(program.pid).await;
+    let exit = wait_for_exit(ssh).await;
     let copied = copying.await.map_err(io::Error::other).and_then(|it| it);
     let said = String::from_utf8_lossy(&program.standard_error().await)
         .trim()
@@ -229,9 +231,8 @@ fn copy_into(file: &Path, input: OwnedFd, output: OwnedFd) -> io::Result<()> {
 
 async fn open_relay(host: &RemoteHost, id: &str) -> Result<RemoteConnection, RemoteFailure> {
     let arguments = ssh_arguments(&host.destination, &relay_command(id));
-    let (program, pipes) = PipedProgram::start(&ssh_launch(host, &arguments))
+    let (program, pipes, ssh) = PipedProgram::start(&ssh_launch(host, &arguments))
         .map_err(RemoteFailure::SshDidNotStart)?;
-    let ssh = program.pid;
     let connected = async {
         let mut output = pipe::Receiver::from_owned_fd(pipes.output)?;
         let input = pipe::Sender::from_owned_fd(pipes.input)?;
@@ -245,7 +246,7 @@ async fn open_relay(host: &RemoteHost, id: &str) -> Result<RemoteConnection, Rem
     match connected.await {
         Ok(client) => Ok(RemoteConnection { client, ssh }),
         Err(error) => {
-            hang_up(ssh);
+            hang_up(ssh.pid);
             let _reaped = wait_for_exit(ssh).await;
             let said = String::from_utf8_lossy(&program.standard_error().await)
                 .trim()

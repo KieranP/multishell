@@ -7,7 +7,7 @@ pub mod lone_surrogates;
 pub mod object_keys;
 
 use serde::Serialize;
-use serde_json::{Number, Value};
+use serde_json::{Map, Number, Value};
 
 use key_order::KeyOrder;
 
@@ -33,15 +33,10 @@ pub fn pretty_text<T: Serialize>(value: &T) -> serde_json::Result<String> {
 
 /// `pretty_text` with keys in the order `JSONSerialization`'s `.sortedKeys`
 /// gave, for a file Swift wrote that way: an agent's hook settings.
-pub fn pretty_text_in_serialization_order<T: Serialize>(value: &T) -> serde_json::Result<String> {
+pub fn pretty_text_in_serialization_order(object: &Map<String, Value>) -> String {
     let mut out = String::new();
-    write_value(
-        &serde_json::to_value(value)?,
-        Some(0),
-        KeyOrder::Serialization,
-        &mut out,
-    );
-    Ok(out)
+    write_object(object, Some(0), KeyOrder::Serialization, &mut out);
+    out
 }
 
 /// `pretty_text` as the bytes a file holds.
@@ -75,15 +70,22 @@ fn write_value(value: &Value, indent: Option<usize>, order: KeyOrder, out: &mut 
             let items: Vec<(Option<&str>, &Value)> = items.iter().map(|it| (None, it)).collect();
             write_container(('[', ']'), &items, indent, order, out);
         }
-        Value::Object(map) => {
-            let mut entries: Vec<(Option<&str>, &Value)> = map
-                .iter()
-                .map(|(key, it)| (Some(key.as_str()), it))
-                .collect();
-            entries.sort_by(|a, b| order.compare(a.0.unwrap_or(""), b.0.unwrap_or("")));
-            write_container(('{', '}'), &entries, indent, order, out);
-        }
+        Value::Object(map) => write_object(map, indent, order, out),
     }
+}
+
+fn write_object(
+    map: &Map<String, Value>,
+    indent: Option<usize>,
+    order: KeyOrder,
+    out: &mut String,
+) {
+    let mut entries: Vec<(Option<&str>, &Value)> = map
+        .iter()
+        .map(|(key, it)| (Some(key.as_str()), it))
+        .collect();
+    entries.sort_by(|a, b| order.compare(a.0.unwrap_or(""), b.0.unwrap_or("")));
+    write_container(('{', '}'), &entries, indent, order, out);
 }
 
 fn write_container(
@@ -158,10 +160,12 @@ fn double_text(double: f64) -> String {
         };
     }
     let scientific = format!("{double:e}");
-    let (mantissa, exponent) = scientific
-        .split_once('e')
-        .expect("`{:e}` always writes an exponent");
-    let exponent: i32 = exponent.parse().expect("the exponent is an integer");
+    let Some((mantissa, exponent)) = scientific.split_once('e') else {
+        return double.to_string();
+    };
+    let Ok(exponent) = exponent.parse::<i32>() else {
+        return double.to_string();
+    };
     if exponent < SMALLEST_PLAIN_EXPONENT || double.abs() > LARGEST_EXACT_INTEGER {
         let sign = if exponent < 0 { '-' } else { '+' };
         format!("{mantissa}e{sign}{:02}", exponent.abs())

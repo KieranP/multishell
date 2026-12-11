@@ -25,9 +25,9 @@ pub(crate) async fn run_bounded(
     bound: Duration,
     stop: Option<oneshot::Receiver<()>>,
 ) -> io::Result<BoundedEnd> {
-    let program = CapturedProgram::start_keeping(launch, OUTPUT_KEPT)?;
-    let pid = program.pid;
-    let exit = wait_for_exit(pid);
+    let (program, child) = CapturedProgram::start_keeping(launch, OUTPUT_KEPT)?;
+    let pid = child.pid;
+    let exit = wait_for_exit(child);
     tokio::pin!(exit);
     let stopped = async {
         let was_sent = match stop {

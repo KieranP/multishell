@@ -1,11 +1,12 @@
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
+use rustix::event::{PollFd, PollFlags, Timespec};
 use tokio::io::Interest;
-use tokio::io::unix::AsyncFd;
+use tokio::net::UnixStream;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
@@ -31,13 +32,7 @@ impl SocketReplyChannel<'_> {
     /// A reply that outlives the connection, or `None` where no descriptor is
     /// free. A duplicate, so the server closing its own leaves this one open.
     pub(crate) fn open(&self) -> Option<SocketReply> {
-        // SAFETY: F_DUPFD_CLOEXEC on a descriptor the borrow keeps open.
-        let copy = unsafe { libc::fcntl(self.connection.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0) };
-        if copy < 0 {
-            return None;
-        }
-        // SAFETY: fcntl returned a fresh descriptor nothing else owns.
-        let copy = unsafe { OwnedFd::from_raw_fd(copy) };
+        let copy = self.connection.try_clone_to_owned().ok()?;
         Some(SocketReply::new(copy, Arc::clone(self.lane)))
     }
 }
@@ -131,14 +126,9 @@ async fn watch_for_hang_up(
 
 /// POLLHUP comes only once both halves are shut, on macOS and Linux alike.
 fn client_has_hung_up(connection: BorrowedFd<'_>) -> bool {
-    let mut poller = libc::pollfd {
-        fd: connection.as_raw_fd(),
-        events: libc::POLLOUT,
-        revents: 0,
-    };
-    // SAFETY: poll reads and writes one live pollfd.
-    let ready = unsafe { libc::poll(&raw mut poller, 1, 0) };
-    ready > 0 && poller.revents & libc::POLLHUP != 0
+    let mut pollers = [PollFd::from_borrowed_fd(connection, PollFlags::OUT)];
+    let ready = rustix::event::poll(&mut pollers, Some(&Timespec::default()));
+    ready.is_ok_and(|count| count > 0) && pollers[0].revents().contains(PollFlags::HUP)
 }
 
 struct Outgoing {
@@ -182,19 +172,21 @@ async fn write_in_turn(mut replies: mpsc::UnboundedReceiver<Outgoing>) {
 /// Every byte, a full buffer waited out for at most the stall timeout, which
 /// starts again on any progress: it bounds a stall, not the whole answer.
 async fn write_all(reply: Outgoing) -> io::Result<()> {
-    set_nonblocking(reply.connection.as_fd());
-    // SAFETY: the AsyncFd holds a strong reference, so the descriptor stays open while registered.
-    let connection =
-        unsafe { AsyncFd::register_with_interest(reply.connection, Interest::WRITABLE) }?;
+    // A copy of its own, as the hang-up watch holds the reply's while it writes.
+    let copy = reply.connection.try_clone()?;
+    set_nonblocking(copy.as_fd());
+    let connection = UnixStream::from_std(std::os::unix::net::UnixStream::from(copy))?;
     let mut written = 0;
     while written < reply.bytes.len() {
         let rest = &reply.bytes[written..];
         let sent = tokio::time::timeout(reply.stall_timeout, async {
             loop {
-                let mut ready = connection.writable().await?;
-                match ready.try_io(|inner| send_without_signal(inner.get_ref().as_fd(), rest)) {
-                    Ok(result) => return result,
-                    Err(_would_block) => continue,
+                connection.writable().await?;
+                match connection.try_io(Interest::WRITABLE, || {
+                    send_without_signal(connection.as_fd(), rest)
+                }) {
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
+                    result => return result,
                 }
             }
         })
@@ -224,18 +216,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn an_answer_read_slower_than_the_timeout_but_never_stalled_arrives_whole() {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
-        let send_buffer: libc::c_int = 4096;
-        // SAFETY: setsockopt reads one c_int from a live local.
-        let set = unsafe {
-            libc::setsockopt(
-                ours.as_raw_fd(),
-                libc::SOL_SOCKET,
-                libc::SO_SNDBUF,
-                (&raw const send_buffer).cast(),
-                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
-            )
-        };
-        assert_eq!(set, 0);
+        rustix::net::sockopt::set_socket_send_buffer_size(&ours, 4096).unwrap();
         let long = "x".repeat(48 * 1024);
         let stall_timeout = Duration::from_millis(400);
         let started = Instant::now();

@@ -1,4 +1,5 @@
 //! A folder's kind asked across the wire the app uses.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use multishell_daemon::{DaemonSetup, FolderKind, connect_in_process};
 

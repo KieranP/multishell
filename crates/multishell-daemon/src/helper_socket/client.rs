@@ -2,9 +2,12 @@
 //! meant for the command-line helper whose whole job this is; the app never calls it.
 
 use std::io;
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::Path;
 use std::time::Duration;
+
+use rustix::event::PollFlags;
+use rustix::net::Shutdown;
 
 use super::address::{connect, new_socket, send_without_signal};
 use super::deadline::Deadline;
@@ -29,32 +32,23 @@ pub fn request(
 ) -> Result<String, SocketError> {
     let (connection, deadline) = connected(socket, timeout)?;
     write(text.as_bytes(), connection.as_fd(), socket, deadline)?;
-    // SAFETY: shutdown takes no pointers.
-    unsafe { libc::shutdown(connection.as_raw_fd(), libc::SHUT_WR) };
+    let _not_connected = rustix::net::shutdown(&connection, Shutdown::Write);
 
     let mut answer = Vec::new();
     let mut chunk = [0u8; READ_CHUNK];
     loop {
-        // SAFETY: read writes at most `chunk.len()` bytes into a live buffer.
-        let count = unsafe {
-            libc::read(
-                connection.as_raw_fd(),
-                chunk.as_mut_ptr().cast(),
-                chunk.len(),
-            )
+        let error = match rustix::io::read(&connection, &mut chunk) {
+            Ok(0) => return Ok(String::from_utf8_lossy(&answer).into_owned()),
+            Ok(count) => {
+                answer.extend_from_slice(&chunk[..count]);
+                continue;
+            }
+            Err(errno) => io::Error::from(errno),
         };
-        if count > 0 {
-            answer.extend_from_slice(&chunk[..count as usize]);
-            continue;
-        }
-        if count == 0 {
-            return Ok(String::from_utf8_lossy(&answer).into_owned());
-        }
-        let error = io::Error::last_os_error();
         match (error.kind(), deadline) {
             (io::ErrorKind::Interrupted, _) => {}
             (io::ErrorKind::WouldBlock, Some(deadline)) => {
-                wait(libc::POLLIN, connection.as_fd(), deadline, socket)?
+                wait(PollFlags::IN, connection.as_fd(), deadline, socket)?
             }
             _ => return Err(SocketFailure::from_io("read", &error, socket).into()),
         }
@@ -69,7 +63,7 @@ fn deadline(timeout: Option<Duration>, connection: BorrowedFd<'_>) -> Option<Dea
 }
 
 fn wait(
-    events: libc::c_short,
+    events: PollFlags,
     connection: BorrowedFd<'_>,
     deadline: Deadline,
     socket: &Path,
@@ -134,7 +128,7 @@ fn write(
             Err(error) => match (error.kind(), deadline) {
                 (io::ErrorKind::Interrupted, _) => {}
                 (io::ErrorKind::WouldBlock, Some(deadline)) => {
-                    wait(libc::POLLOUT, connection, deadline, socket)?
+                    wait(PollFlags::OUT, connection, deadline, socket)?
                 }
                 _ => return Err(SocketFailure::from_io("write", &error, socket).into()),
             },
@@ -160,8 +154,7 @@ mod tests {
     fn listening(socket: &ScratchSocket) -> UnixListener {
         let listener = new_socket(socket.path()).unwrap();
         crate::helper_socket::address::bind(listener.as_fd(), socket.path()).unwrap();
-        // SAFETY: listen takes no pointers.
-        assert_eq!(unsafe { libc::listen(listener.as_raw_fd(), 1) }, 0);
+        rustix::net::listen(&listener, 1).unwrap();
         UnixListener::from(listener)
     }
 

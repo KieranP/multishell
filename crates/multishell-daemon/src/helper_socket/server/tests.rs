@@ -70,14 +70,10 @@ fn wedged(socket: &ScratchSocket) -> (UnixSocketServer, Runtime) {
 
 /// Room for a full backlog of sockets, which the soft limit alone may not hold.
 fn raise_descriptor_limit() {
-    // SAFETY: rlimit is plain data; all zeroes is a valid value.
-    let mut limit: libc::rlimit = unsafe { std::mem::zeroed() };
-    // SAFETY: getrlimit and setrlimit read and write one live rlimit.
-    unsafe {
-        libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit);
-        limit.rlim_cur = limit.rlim_max.min(10_240);
-        libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit);
-    }
+    use rustix::process::{Resource, getrlimit, setrlimit};
+    let mut limit = getrlimit(Resource::Nofile);
+    limit.current = Some(limit.maximum.unwrap_or(10_240).min(10_240));
+    let _ = setrlimit(Resource::Nofile, limit);
 }
 
 fn mode(path: &Path) -> u32 {
@@ -265,11 +261,9 @@ fn a_socket_whose_claim_another_process_holds_is_not_taken_over() {
 
 #[test]
 fn the_socket_is_private_whatever_the_umask() {
-    // SAFETY: umask takes no pointers.
-    let previous = unsafe { libc::umask(0) };
+    let previous = rustix::process::umask(rustix::fs::Mode::empty());
     let served = serve(|_, _| {});
-    // SAFETY: umask takes no pointers.
-    unsafe { libc::umask(previous) };
+    rustix::process::umask(previous);
 
     assert_eq!(mode(served.socket.path()), 0o600);
 }

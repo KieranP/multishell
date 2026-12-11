@@ -40,17 +40,16 @@ impl Catalogue {
         Catalogue::new(chosen, source)
     }
 
-    /// An embedded catalogue that does not parse is a build defect, so it panics.
+    /// An embedded catalogue that does not parse is a build defect, which a test
+    /// shows; the entries that do parse still answer.
     fn new(language: LanguageIdentifier, source: &str) -> Catalogue {
-        let resource = FluentResource::try_new(source.to_owned())
-            .unwrap_or_else(|(_, errors)| panic!("the catalogue does not parse: {errors:?}"));
+        let resource =
+            FluentResource::try_new(source.to_owned()).unwrap_or_else(|(parsed, _errors)| parsed);
         let mut bundle = FluentBundle::new_concurrent(vec![language]);
         // Fluent wraps each argument in bidi isolation marks, which Swift's
         // catalogue never did and a terminal or a log prints as noise.
         bundle.set_use_isolating(false);
-        bundle
-            .add_resource(resource)
-            .unwrap_or_else(|errors| panic!("the catalogue repeats an entry: {errors:?}"));
+        let _repeats_skipped = bundle.add_resource(resource);
         Catalogue { bundle }
     }
 
@@ -67,9 +66,9 @@ impl Catalogue {
     }
 }
 
+/// An unreadable tag, a build defect a test shows, names no language.
 fn language(tag: &str) -> LanguageIdentifier {
-    tag.parse()
-        .unwrap_or_else(|_| panic!("{tag} is not a language tag"))
+    tag.parse().unwrap_or_default()
 }
 
 #[cfg(test)]

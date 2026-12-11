@@ -24,32 +24,33 @@ fn move_into_trash(path: &Path, trash: &Path, deleted_at: &str) -> io::Result<()
         .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?
         .to_string_lossy()
         .into_owned();
-    for attempt in 1.. {
+    let mut attempt = 1;
+    let (name, info_path, mut record) = loop {
         let name = match attempt {
             1 => base.clone(),
             _ => format!("{base}.{attempt}"),
         };
+        attempt += 1;
         if files.join(&name).symlink_metadata().is_ok() {
             continue;
         }
         let info_path = info.join(format!("{name}.trashinfo"));
-        let mut record = match std::fs::File::create_new(&info_path) {
-            Ok(file) => file,
+        match std::fs::File::create_new(&info_path) {
+            Ok(record) => break (name, info_path, record),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error),
-        };
-        let written = write!(
-            record,
-            "[Trash Info]\nPath={}\nDeletionDate={deleted_at}\n",
-            percent_encoded(&path.to_string_lossy())
-        );
-        let moved = written.and_then(|()| std::fs::rename(path, files.join(&name)));
-        if moved.is_err() {
-            let _ = std::fs::remove_file(&info_path);
         }
-        return moved;
+    };
+    let written = write!(
+        record,
+        "[Trash Info]\nPath={}\nDeletionDate={deleted_at}\n",
+        percent_encoded(&path.to_string_lossy())
+    );
+    let moved = written.and_then(|()| std::fs::rename(path, files.join(&name)));
+    if moved.is_err() {
+        let _ = std::fs::remove_file(&info_path);
     }
-    unreachable!("the attempts never run out")
+    moved
 }
 
 /// As a URL path: every byte but the unreserved ones and `/` escaped.
@@ -66,21 +67,7 @@ fn percent_encoded(path: &str) -> String {
 
 /// `YYYY-MM-DDThh:mm:ss` in local time, as the specification asks.
 fn local_time_now() -> String {
-    // SAFETY: time and localtime_r write only the values they are given.
-    unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        let mut parts: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&raw const now, &raw mut parts);
-        format!(
-            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
-            parts.tm_year + 1900,
-            parts.tm_mon + 1,
-            parts.tm_mday,
-            parts.tm_hour,
-            parts.tm_min,
-            parts.tm_sec
-        )
-    }
+    jiff::Zoned::now().strftime("%Y-%m-%dT%H:%M:%S").to_string()
 }
 
 #[cfg(test)]

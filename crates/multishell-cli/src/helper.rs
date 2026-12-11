@@ -57,7 +57,7 @@ fn run_command(arguments: &[String], environment: &Environment) -> Outcome {
         return outcome;
     }
     let Some((command, rest)) = arguments.split_first() else {
-        let style = TextStyle::writing_to(libc::STDERR_FILENO, environment);
+        let style = TextStyle::writing_to(std::io::stderr(), environment);
         eprint!("{}", overview(style));
         return Ok(USAGE_EXIT);
     };
@@ -96,7 +96,7 @@ fn print_usage_error(error: &UsageError, arguments: &[String], environment: &Env
         ));
         return USAGE_EXIT;
     };
-    let style = TextStyle::writing_to(libc::STDERR_FILENO, environment);
+    let style = TextStyle::writing_to(std::io::stderr(), environment);
     let mut synopsis = vec![style.bold("Usage")];
     synopsis.extend(CommandHelp::new(text).synopsis());
     print_error(&format!(
@@ -127,7 +127,7 @@ fn print_help(topic: Option<&str>, environment: &Environment) -> i32 {
     if topic == Some(ENVIRONMENT_TOPIC) {
         return print_usage_error(&not_in_this_build("help environment"), &[], environment);
     }
-    let style = TextStyle::writing_to(libc::STDOUT_FILENO, environment);
+    let style = TextStyle::writing_to(std::io::stdout(), environment);
     let Some(text) = help_on(topic, style) else {
         print_error(&format!(
             "no command {}; `multishell help` lists them",

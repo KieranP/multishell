@@ -1,5 +1,6 @@
 //! The built `multishell` asking a stand-in app: what each command line asks,
 //! and what it says of a refusal or of no answer.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 mod support;
 

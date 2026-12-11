@@ -112,7 +112,7 @@ impl Listener {
         let listener = UnixListener::bind(socket.path()).unwrap();
         let received = Arc::new(Mutex::new(Vec::new()));
         let recorder = received.clone();
-        let answer = reply.map(|reply| reply.encoded_line());
+        let answer = reply.map(|reply| reply.encoded_line().unwrap());
         std::thread::spawn(move || {
             for mut connection in listener.incoming().flatten() {
                 let mut text = String::new();

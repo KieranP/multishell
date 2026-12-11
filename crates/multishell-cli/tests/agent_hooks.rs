@@ -1,5 +1,6 @@
 //! The built `multishell` as each agent's hook line runs it, and the hook
 //! commands a person types, under homes the tests write.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 mod support;
 

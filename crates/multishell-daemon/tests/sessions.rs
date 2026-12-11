@@ -1,5 +1,6 @@
 //! Sessions run through the in-process daemon, so every test crosses the wire
 //! format the app uses.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use std::time::Duration;
 
@@ -82,7 +83,11 @@ async fn output_until(attachment: &mut Attachment, wanted: &str) -> (String, Opt
 async fn a_session_streams_its_programs_output_then_its_exit() {
     let (client, session, _home) = opened("printf hi; exit 3").await;
     let mut attachment = client.attach(session).await.unwrap();
-    let (text, exit) = output_until(&mut attachment, "never printed").await;
+    let Some(SessionUpdate::Snapshot(snapshot)) = attachment.updates.recv().await else {
+        panic!("the first update was not a snapshot");
+    };
+    let (streamed, exit) = output_until(&mut attachment, "never printed").await;
+    let text = String::from_utf8_lossy(&snapshot).into_owned() + &streamed;
     assert!(text.contains("hi"), "{text:?}");
     assert_eq!(exit, Some(SessionExit::Code(3)));
     assert!(attachment.updates.recv().await.is_none());

@@ -1,8 +1,10 @@
 use std::fs::File;
-use std::io;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+
+use rustix::fs::FlockOperation;
+use rustix::io::Errno;
 
 use super::error::{SocketFailure, SocketFailureKind};
 
@@ -29,19 +31,12 @@ impl SocketClaim {
             return Ok(Self { _held: None });
         };
         let held = OwnedFd::from(file);
-        // SAFETY: flock is plain data; all zeroes is a valid value.
-        let mut record: libc::flock = unsafe { std::mem::zeroed() };
-        record.l_type = libc::F_WRLCK as _;
-        record.l_whence = libc::SEEK_SET as _;
-        // SAFETY: fcntl reads one live flock for a descriptor `held` owns.
-        if unsafe { libc::fcntl(held.as_raw_fd(), libc::F_SETLK, &raw const record) } == 0 {
-            return Ok(Self { _held: Some(held) });
-        }
-        match io::Error::last_os_error().raw_os_error() {
-            Some(libc::EAGAIN | libc::EACCES) => {
+        match rustix::fs::fcntl_lock(&held, FlockOperation::NonBlockingLockExclusive) {
+            Ok(()) => Ok(Self { _held: Some(held) }),
+            Err(Errno::AGAIN | Errno::ACCESS) => {
                 Err(SocketFailure::new(SocketFailureKind::InUse, socket))
             }
-            _ => Ok(Self { _held: None }),
+            Err(_) => Ok(Self { _held: None }),
         }
     }
 }

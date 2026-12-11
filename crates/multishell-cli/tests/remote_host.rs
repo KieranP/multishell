@@ -1,5 +1,6 @@
 //! A host reached through a stand-in ssh that runs each command in a scratch
 //! home on this machine, with this built helper as the build to copy there.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -218,8 +219,8 @@ async fn a_session_outlives_its_ssh_and_the_reconnected_app_attaches_to_it_as_it
         .into_iter()
         .rfind(|(_, command)| command.contains("daemon --stdio"))
         .unwrap();
-    // SAFETY: kill takes no pointers; the pid is the stand-in ssh this test's host ran.
-    unsafe { libc::kill(relay, libc::SIGKILL) };
+    let relay = rustix::process::Pid::from_raw(relay).unwrap();
+    let _ = rustix::process::kill_process(relay, rustix::process::Signal::KILL);
     timeout(PATIENCE, first.closed())
         .await
         .expect("the client never heard ssh die");

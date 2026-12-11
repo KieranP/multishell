@@ -10,52 +10,44 @@ static MARK: LazyLock<String> = LazyLock::new(|| {
     format!("\\u0001{}", &token[..8])
 });
 
-const NUMBER_BYTES: &[u8] = b"0123456789+-.eE";
+const NUMBER_CHARACTERS: &str = "0123456789+-.eE";
 
 pub(super) fn marking(json: &str) -> String {
-    let bytes = json.as_bytes();
-    let mut marked: Vec<u8> = Vec::with_capacity(bytes.len() + 32);
-    let mut index = 0;
+    let mut marked = String::with_capacity(json.len() + 32);
+    let mut rest = json;
     let mut is_in_string = false;
     let mut is_escaped = false;
-    while index < bytes.len() {
-        let byte = bytes[index];
-        if is_in_string {
-            marked.push(byte);
-            if is_escaped {
-                is_escaped = false;
-            } else if byte == b'\\' {
-                is_escaped = true;
-            } else if byte == b'"' {
-                is_in_string = false;
-            }
-            index += 1;
-        } else if byte == b'"' {
-            is_in_string = true;
-            marked.push(byte);
-            index += 1;
-        } else if byte == b'-' || byte.is_ascii_digit() {
-            let end = bytes[index..]
-                .iter()
-                .position(|it| !NUMBER_BYTES.contains(it))
-                .map_or(bytes.len(), |length| index + length);
-            let run = &bytes[index..end];
+    while let Some(character) = rest.chars().next() {
+        if !is_in_string && (character == '-' || character.is_ascii_digit()) {
+            let (run, after) = rest.split_at(
+                rest.find(|it| !NUMBER_CHARACTERS.contains(it))
+                    .unwrap_or(rest.len()),
+            );
             // Only a literal JSON allows; anything else stays for the parser to refuse.
-            if is_json_number(run) {
-                marked.push(b'"');
-                marked.extend_from_slice(MARK.as_bytes());
-                marked.extend_from_slice(run);
-                marked.push(b'"');
+            if is_json_number(run.as_bytes()) {
+                marked.push('"');
+                marked.push_str(&MARK);
+                marked.push_str(run);
+                marked.push('"');
             } else {
-                marked.extend_from_slice(run);
+                marked.push_str(run);
             }
-            index = end;
-        } else {
-            marked.push(byte);
-            index += 1;
+            rest = after;
+            continue;
+        }
+        marked.push(character);
+        rest = &rest[character.len_utf8()..];
+        if !is_in_string {
+            is_in_string = character == '"';
+        } else if is_escaped {
+            is_escaped = false;
+        } else if character == '\\' {
+            is_escaped = true;
+        } else if character == '"' {
+            is_in_string = false;
         }
     }
-    String::from_utf8(marked).expect("only ASCII went in around the text's own bytes")
+    marked
 }
 
 /// `-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?`, RFC 8259's grammar.
@@ -104,8 +96,7 @@ pub(super) fn unmarking(rendered: &str) -> String {
         out.push_str(&rest[..start]);
         let after = &rest[start + opening.len()..];
         let length = after
-            .bytes()
-            .position(|it| !NUMBER_BYTES.contains(&it))
+            .find(|it| !NUMBER_CHARACTERS.contains(it))
             .unwrap_or(after.len());
         if length > 0 && after[length..].starts_with('"') {
             out.push_str(&after[..length]);

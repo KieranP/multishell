@@ -1,4 +1,5 @@
 //! The built `multishell`'s command line: help, usage errors and the version.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 mod support;
 

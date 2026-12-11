@@ -22,6 +22,8 @@ rewrite and what is open. Read it before anything else.
 
 ## Code design rules
 
+- No `unsafe`, and no `unwrap`, `expect`, `panic!` or `unreachable!` outside
+  tests; `make lint` denies both. Docs/develop/rust-port.md says what to use.
 - A module holds one concern and is named for it. Split it when it holds two.
 - Names say what a thing is or does, in full words. A name never promises more
   or less than the code does.

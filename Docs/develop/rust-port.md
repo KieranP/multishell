@@ -44,17 +44,27 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
 - **tokio for async below the views.** GPUI's executor drives the views; the app
   bridges to a tokio runtime the way Zed's `gpui_tokio` does. Nothing blocks a
   runtime thread: blocking file work goes to `spawn_blocking`.
-- **Our own `posix_spawn`**, not `std::process` or `tokio::process`: those fork
-  when asked for `setsid`, and the Swift code chose posix_spawn with
-  `POSIX_SPAWN_SETSID` to avoid forking the app. Children reset every signal to
-  its default, since Rust's runtime ignores SIGPIPE and a child inherits that.
-  **Except a session's program on macOS**: XNU leaves that session without a
-  terminal, so zsh and fish ran with none, and fish would not start. The
-  daemon forks once, takes the replica with `TIOCSCTTY`, then execs through
-  posix_spawn's `POSIX_SPAWN_SETEXEC`, keeping its other attributes. libghostty
-  forked for every Swift pane the same way.
-- **A child's exit is awaited, not waited on a thread**: kqueue `EVFILT_PROC` on
-  macOS, a pidfd on Linux, each behind tokio's `AsyncFd`.
+- **No `unsafe` and no panics in our code.** Each start, pty and socket call
+  goes through std, tokio, rustix or a crate with a safe API, so the unsafe
+  lives in widely used dependencies. Nothing outside tests may `unwrap`,
+  `expect`, `panic!` or `unreachable!`; workspace lints deny both. No module
+  holds an allowed exception today; one would carry a two-line `// SAFETY:`
+  and be listed here.
+- **Programs start through `tokio::process`**: `pty-process` gives a session's
+  program its own session with the replica as controlling terminal (setsid and
+  `TIOCSCTTY` between fork and exec, no allocation), and `process-wrap`'s
+  `ProcessSession` gives every other program a session of its own. std resets
+  only the signal mask and SIGPIPE in the child, where our spawn reset every
+  signal. Our code ignores no other signal, so a child inherits none.
+- **A pty's open is tried up to five times on macOS's -6**: XNU's
+  kernel-internal `EREDRIVEOPEN` reaches us from `openpt` or the replica's
+  open in about one run in four of `tests/sessions.rs`, and opening again
+  succeeds. It was the session launch flake, not `posix_spawn` after fork.
+- **A child's exit is awaited, not waited on a thread**: tokio reaps it on
+  SIGCHLD on macOS and through a pidfd on Linux. A child let go of unawaited
+  is reaped by tokio when it ends.
+- **The macOS process table comes from `sysinfo`**: Darwin's sysctl and
+  libproc reads have no safe binding in libc or rustix.
 - **Fluent for user-visible words**, in the app's `words` module, looked up by
   key at the call site. The helper speaks English, as design/translation.md
   says. Counted forms are Fluent plurals. design/translation.md's rules hold
@@ -152,6 +162,9 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
 
 - **Edition 2024, workspace lints.** `cargo fmt`, and
   `cargo clippy --all-targets -- -D warnings` clean, for every crate touched.
+- **No `unsafe`, no panic outside tests.** A value that cannot be missing is
+  typed so, or let-else returns; a lock takes its poisoned guard. Tests and
+  `multishell-test-support` may `unwrap`, `expect` and `panic!`.
 - **Visibility starts private.** `pub(crate)` for another module, `pub` only
   where another crate reads it; `unreachable_pub` finds the rest.
 - **One concern a module**, named for its main type or job in snake_case.

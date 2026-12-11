@@ -1,5 +1,6 @@
 //! An agent's reports and its program status as a client sees them: the dot,
 //! the agent at the prompt, news as it lands, and a worktree's own dot.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use std::path::Path;
 use std::time::Duration;
@@ -52,10 +53,12 @@ async fn serving(socket: &ScratchSocket) -> Client {
 
 async fn report(socket: &Path, report: SessionStateReport) {
     let socket = socket.to_owned();
-    tokio::task::spawn_blocking(move || send(&report.encoded_line(), &socket, Some(PATIENCE)))
-        .await
-        .unwrap()
-        .unwrap();
+    tokio::task::spawn_blocking(move || {
+        send(&report.encoded_line().unwrap(), &socket, Some(PATIENCE))
+    })
+    .await
+    .unwrap()
+    .unwrap();
 }
 
 async fn summary_where(

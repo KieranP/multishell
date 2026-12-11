@@ -1,13 +1,12 @@
 use std::ffi::OsString;
 use std::io;
-use std::os::fd::{AsFd, OwnedFd};
+use std::os::fd::AsFd;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
-use tokio::io::Interest;
-use tokio::io::unix::AsyncFd;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
 use super::screen::{Screen, ScreenEvent};
@@ -22,7 +21,7 @@ use crate::protocol::{
     Event, Frame, ReplyBody, ReplyMessage, RequestFailure, RequestId, SessionExit, SessionId,
     SessionLaunch, SessionSummary, StateNews,
 };
-use crate::pty::{self, Pty};
+use crate::pty;
 use crate::shell_integration::{IntegrationFiles, ShellStart, command_then_shell, shell_start};
 
 /// One read of the pty; larger than a burst's chunk, small enough to stream.
@@ -67,7 +66,9 @@ struct Subscriber {
 pub(super) struct Session {
     id: SessionId,
     pid: i32,
-    controller: AsyncFd<OwnedFd>,
+    /// Taken by `run`, which awaits its exit.
+    child: Option<process::Child>,
+    controller: pty_process::Pty,
     screen: Screen,
     subscribers: Vec<Subscriber>,
     /// Keys, pastes and the screen's answers not yet taken by the pty.
@@ -92,7 +93,7 @@ impl Session {
         socket: Option<&Path>,
         integration: Option<&IntegrationFiles>,
     ) -> io::Result<Session> {
-        let pty = Pty::open(launch.size)?;
+        let (controller, replica) = pty::open(launch.size)?;
         let screen = Screen::new(launch.size).map_err(io::Error::other)?;
         let start = program(launch, integration);
         let mut environment = vec![
@@ -109,7 +110,7 @@ impl Session {
         environment.extend(start.environment);
         let (program, argument_zero, arguments) =
             (start.program, start.argument_zero, start.arguments);
-        let pid = process::spawn_in_pty(
+        let child = process::spawn_in_pty(
             &Launch {
                 program: &program,
                 argument_zero,
@@ -118,13 +119,12 @@ impl Session {
                 environment: &environment,
                 removed: &INHERITED_PANE_VARIABLES,
             },
-            pty.replica_path(),
+            replica,
         )?;
-        // SAFETY: the AsyncFd owns the controller, so it stays open while registered.
-        let controller = unsafe { AsyncFd::register(pty.into_controller()) }?;
         Ok(Session {
             id,
-            pid,
+            pid: child.pid,
+            child: Some(child),
             controller,
             screen,
             subscribers: Vec::new(),
@@ -146,31 +146,28 @@ impl Session {
         mut commands: mpsc::UnboundedReceiver<SessionCommand>,
         registry: Registry,
     ) {
-        let mut exit: ExitFuture = Box::pin(process::wait_for_exit(self.pid));
+        let mut exit: ExitFuture = match self.child.take() {
+            Some(child) => Box::pin(process::wait_for_exit(child)),
+            None => Box::pin(async { Err(io::Error::other("the session's program was taken")) }),
+        };
         let mut kill_deadline: Option<Pin<Box<tokio::time::Sleep>>> = None;
         let mut buffer = vec![0; READ_CHUNK];
         let ended = loop {
             let wants_to_write = !self.pending_input.is_empty();
+            let (mut reader, mut writer) = self.controller.split();
             tokio::select! {
-                ready = self.controller.ready(Interest::READABLE), if !self.is_pty_closed => {
-                    if let Ok(mut guard) = ready {
-                        match guard.try_io(|fd| read_into(fd.get_ref(), &mut buffer)) {
-                            Ok(Ok(Some(count))) => self.take_output(&buffer[..count]).await,
-                            Ok(_) => self.is_pty_closed = true,
-                            Err(_would_block) => {}
-                        }
+                read = reader.read(&mut buffer), if !self.is_pty_closed => {
+                    match PtyRead::from(read) {
+                        PtyRead::Output(count) => self.take_output(&buffer[..count]).await,
+                        PtyRead::Closed => self.is_pty_closed = true,
+                        PtyRead::Interrupted => {}
                     }
                 }
-                ready = self.controller.ready(Interest::WRITABLE), if wants_to_write => {
-                    if let Ok(mut guard) = ready {
-                        let written = guard.try_io(|fd| {
-                            rustix::io::write(fd.get_ref(), &self.pending_input).map_err(io::Error::from)
-                        });
-                        match written {
-                            Ok(Ok(count)) => { self.pending_input.drain(..count); }
-                            Ok(Err(_)) => self.pending_input.clear(),
-                            Err(_would_block) => {}
-                        }
+                written = writer.write(&self.pending_input), if wants_to_write => {
+                    match written {
+                        Ok(count) => { self.pending_input.drain(..count); }
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                        Err(_) => self.pending_input.clear(),
                     }
                 }
                 // Once closing, nothing a client sends matters to the session.
@@ -181,7 +178,7 @@ impl Session {
                     }
                     Some(command) => self.obey(command).await,
                 },
-                () = async { kill_deadline.as_mut().expect("guarded").await }, if kill_deadline.is_some() => {
+                () = until(kill_deadline.as_mut()), if kill_deadline.is_some() => {
                     process::kill(self.pid);
                     kill_deadline = None;
                 }
@@ -276,7 +273,7 @@ impl Session {
             SessionCommand::Resize(size) => {
                 let _unchanged = self.screen.resize(size);
                 if self.exit.is_none() {
-                    let _unchanged = pty::resize(self.controller.get_ref().as_fd(), size);
+                    let _unchanged = pty::resize(self.controller.as_fd(), size);
                 }
             }
             SessionCommand::Close => self.close(),
@@ -365,7 +362,7 @@ impl Session {
 
     /// The pty's foreground process group, whose leader is the program in front.
     fn foreground_pid(&self) -> Option<i32> {
-        rustix::termios::tcgetpgrp(self.controller.get_ref())
+        rustix::termios::tcgetpgrp(&self.controller)
             .ok()
             .map(|pid| pid.as_raw_nonzero().get())
     }
@@ -463,21 +460,18 @@ impl Session {
     /// Reads until the pty reports its other side closed, or goes quiet.
     async fn take_last_output(&mut self, buffer: &mut [u8]) {
         while !self.is_pty_closed {
-            let ready = tokio::time::timeout(
-                OUTPUT_GRACE_AFTER_EXIT,
-                self.controller.ready(Interest::READABLE),
-            )
-            .await;
-            let Ok(Ok(mut guard)) = ready else {
+            let read =
+                tokio::time::timeout(OUTPUT_GRACE_AFTER_EXIT, self.controller.read(buffer)).await;
+            let Ok(read) = read else {
                 return;
             };
-            match guard.try_io(|fd| read_into(fd.get_ref(), buffer)) {
-                Ok(Ok(Some(count))) => {
+            match PtyRead::from(read) {
+                PtyRead::Output(count) => {
                     let bytes = buffer[..count].to_vec();
                     self.take_output(&bytes).await;
                 }
-                Ok(_) => self.is_pty_closed = true,
-                Err(_would_block) => {}
+                PtyRead::Closed => self.is_pty_closed = true,
+                PtyRead::Interrupted => {}
             }
         }
     }
@@ -531,12 +525,29 @@ impl Drop for Session {
     }
 }
 
-/// `None` once the other side has closed: Linux reads EIO, macOS reads nothing.
-fn read_into(fd: &OwnedFd, buffer: &mut [u8]) -> io::Result<Option<usize>> {
-    match rustix::io::read(fd, buffer) {
-        Ok(0) => Ok(None),
-        Ok(count) => Ok(Some(count)),
-        Err(rustix::io::Errno::IO) => Ok(None),
-        Err(error) => Err(error.into()),
+/// What a read of the pty came to.
+enum PtyRead {
+    Output(usize),
+    /// Every holder of the other side has closed it: Linux reads EIO, macOS nothing.
+    Closed,
+    Interrupted,
+}
+
+impl From<io::Result<usize>> for PtyRead {
+    fn from(read: io::Result<usize>) -> PtyRead {
+        match read {
+            Ok(0) => PtyRead::Closed,
+            Ok(count) => PtyRead::Output(count),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => PtyRead::Interrupted,
+            Err(_) => PtyRead::Closed,
+        }
+    }
+}
+
+/// Resolves when the deadline does; never, where there is none.
+async fn until(deadline: Option<&mut Pin<Box<tokio::time::Sleep>>>) {
+    match deadline {
+        Some(deadline) => deadline.await,
+        None => std::future::pending().await,
     }
 }

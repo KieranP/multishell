@@ -138,7 +138,7 @@ fn zsh_chain(
 /// A script with its includes joined and placeholders filled, less its
 /// trailing newlines, so callers place it in a chain.
 fn script(folder: &str, name: &str, helper: &str) -> String {
-    including_files(resource(folder, name), folder)
+    including_files(resource(folder, name).unwrap_or_default(), folder)
         .replace(HELPER_PLACEHOLDER, helper)
         .replace(AGENTS_PLACEHOLDER, "")
 }
@@ -149,10 +149,13 @@ fn including_files(text: &str, folder: &str) -> String {
     text.split('\n')
         .map(|line| {
             let indent = &line[..line.len() - line.trim_start_matches(' ').len()];
-            let Some(name) = line[indent.len()..].strip_prefix(INCLUDE_DIRECTIVE) else {
+            let Some(included) = line[indent.len()..]
+                .strip_prefix(INCLUDE_DIRECTIVE)
+                .and_then(|name| resource(folder, name))
+            else {
                 return line.to_owned();
             };
-            resource(folder, name)
+            included
                 .split('\n')
                 .map(|included| {
                     if included.is_empty() {
@@ -168,12 +171,12 @@ fn including_files(text: &str, folder: &str) -> String {
         .join("\n")
 }
 
-fn resource(folder: &str, name: &str) -> &'static str {
+/// `None` for a name the list above leaves out; a test checks every include.
+fn resource(folder: &str, name: &str) -> Option<&'static str> {
     RESOURCES
         .iter()
         .find(|(it_folder, it_name, _)| *it_folder == folder && *it_name == name)
         .map(|(_, _, text)| text.trim_end_matches('\n'))
-        .unwrap_or_else(|| panic!("{folder}/{name} is not among the embedded scripts"))
 }
 
 #[cfg(test)]
@@ -296,8 +299,21 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_script_nothing_lists_is_refused_loudly() {
-        let missing = std::panic::catch_unwind(|| resource("zsh", "missing.zsh"));
-        assert!(missing.is_err());
+    fn a_script_nothing_lists_is_not_found() {
+        assert_eq!(resource("zsh", "missing.zsh"), None);
+    }
+
+    #[test]
+    fn every_included_script_is_among_the_embedded_ones() {
+        for (folder, name, text) in RESOURCES {
+            for line in text.lines() {
+                if let Some(included) = line.trim_start().strip_prefix(INCLUDE_DIRECTIVE) {
+                    assert!(
+                        resource(folder, included).is_some(),
+                        "{folder}/{name} includes {included}"
+                    );
+                }
+            }
+        }
     }
 }

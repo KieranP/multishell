@@ -130,19 +130,6 @@ async fn answer(
     outgoing: &mpsc::Sender<Frame>,
     git_watch: &mut Option<GitWatchHandle>,
 ) {
-    let answer_later = worktree_requests::answer_later(&request.body, &daemon.operations)
-        .or_else(|| agent_requests::answer_later(&request.body, &daemon.operations));
-    if let Some(answering) = answer_later {
-        let outgoing = outgoing.clone();
-        tokio::spawn(async move {
-            let reply = Frame::Reply(ReplyMessage {
-                id: request.id,
-                result: answering.await,
-            });
-            let _client_gone = outgoing.send(reply).await;
-        });
-        return;
-    }
     let body = request.body;
     let sessions = &daemon.sessions;
     let result = match body {
@@ -236,7 +223,7 @@ async fn answer(
             }
             None => Ok(ReplyBody::Status(None)),
         },
-        RequestBody::FolderKind { .. }
+        later @ (RequestBody::FolderKind { .. }
         | RequestBody::ListWorktrees { .. }
         | RequestBody::AddWorktree { .. }
         | RequestBody::BlockingBranch { .. }
@@ -245,7 +232,21 @@ async fn answer(
         | RequestBody::RemoveBranch(_)
         | RequestBody::RunHook { .. }
         | RequestBody::FindAgents
-        | RequestBody::AutoRename { .. } => unreachable!("answered later above"),
+        | RequestBody::AutoRename { .. }) => {
+            let answering = worktree_requests::answer_later(&later, &daemon.operations)
+                .or_else(|| agent_requests::answer_later(&later, &daemon.operations));
+            if let Some(answering) = answering {
+                let outgoing = outgoing.clone();
+                tokio::spawn(async move {
+                    let reply = Frame::Reply(ReplyMessage {
+                        id: request.id,
+                        result: answering.await,
+                    });
+                    let _client_gone = outgoing.send(reply).await;
+                });
+            }
+            return;
+        }
     };
     let reply = Frame::Reply(ReplyMessage {
         id: request.id,

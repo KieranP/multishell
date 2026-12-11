@@ -79,10 +79,10 @@ pub(crate) async fn run_hook(
         environment: &environment,
         removed: &[],
     };
-    let program = CapturedProgram::start(&launch)
+    let (program, child) = CapturedProgram::start(&launch)
         .map_err(|error| HookFailure::Unstarted(error.to_string()))?;
-    let pid = program.pid;
-    let exit = wait_for_exit(pid);
+    let pid = child.pid;
+    let exit = wait_for_exit(child);
     tokio::pin!(exit);
     let deadline = async {
         match run.timeout {

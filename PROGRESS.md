@@ -574,3 +574,27 @@ Newest at the bottom. Each entry says what landed and how it was checked.
 - Checked: `make lint` and `make test` on macOS (2463 tests) and in the Linux
   container (2467). Two macOS runs failed a session launch with
   `Unknown error: -6`, a flake the step 8 commit shows too (TODO.md).
+- No `unsafe` and no panics outside tests, enforced: workspace lints deny
+  `unsafe_code`, `unwrap_used`, `expect_used`, `panic`, `unreachable`, `todo`
+  and `unimplemented`; `clippy.toml` lets tests use the first three, and
+  `tests/` crates and `multishell-test-support` allow them at the crate root.
+  Before, the non-test code on macOS held 59 `unsafe` blocks, 19 `expect`, 5
+  `panic!` and 2 `unreachable!` (Linux added 6 `unsafe` and 1 `unreachable!`);
+  now none, with no allowed exception. Spawning moved to `tokio::process`
+  with `pty-process` (a session's program and its controlling terminal) and
+  `process-wrap` (`ProcessSession`); exits are tokio's; sockets, polls,
+  locks, signals and termios go through rustix; the macOS process table
+  through `sysinfo`; local time through `jiff`; the relay catches its
+  signals through `signal-hook`. Panics went to let-else, types that hold
+  only good values (`our_group` returns the object, the hook file renders a
+  `Map`), and propagated errors (`encoded_line` returns a `Result`).
+- The session launch flake (`LaunchFailed("Unknown error: -6")`) was not
+  `posix_spawn` after fork: labelled, it came from the pty's open, XNU's
+  `EREDRIVEOPEN` leaking. The open is retried up to five times on it. Loop of
+  `tests/sessions.rs` on macOS: 9 of 40 runs met it before, 3 of 12 with the
+  new spawn and no retry, 0 of 80 with the retry. That loop also turned up a
+  test race, output landing in the attach's snapshot, shown by delaying the
+  attach and fixed in the test; and a rarer "went quiet" failure, seen
+  before and after, left in TODO.md.
+- Checked: `make lint` and `make test` on macOS (2065 tests) and in the Linux
+  container (2073), both with the deny lints on.

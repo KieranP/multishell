@@ -1,5 +1,6 @@
 //! A real zsh, bash and fish started with their integration through the
 //! in-process daemon: what each reports of its title, directory and state.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

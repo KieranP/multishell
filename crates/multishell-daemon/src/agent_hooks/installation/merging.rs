@@ -42,10 +42,7 @@ impl AgentHookIntegration {
                 continue;
             };
             if !existing.iter().any(holds_our_hook) {
-                let Value::Object(ours) = self.our_group(event, helper) else {
-                    unreachable!("a group or a handler is always an object")
-                };
-                existing.push(ours);
+                existing.push(self.our_group(event, helper));
             }
             hooks.insert(event.name.to_owned(), groups_value(existing));
         }

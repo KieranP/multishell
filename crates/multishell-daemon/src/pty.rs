@@ -1,71 +1,46 @@
-//! A pseudoterminal pair: the side a session reads and writes, and the path of
-//! the side its program opens as its terminal.
+//! A pseudoterminal pair: the side a session reads and writes, and the side
+//! its program takes as its terminal.
 
-use std::ffi::{CStr, CString, OsStr};
-use std::fs::OpenOptions;
 use std::io;
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::fd::{AsFd, BorrowedFd};
 
-use rustix::io::FdFlags;
-use rustix::pty::OpenptFlags;
 use rustix::termios::{InputModes, OptionalActions, Winsize};
 
+use crate::process::pty_error;
 use crate::protocol::TerminalSize;
 
-pub(crate) struct Pty {
-    controller: OwnedFd,
-    replica_path: CString,
+/// XNU's kernel-internal EREDRIVEOPEN, "open again", which a pty's open now
+/// and then returns to us; one run in four of the sessions suite met it.
+const OPEN_AGAIN: i32 = -6;
+const OPEN_ATTEMPTS: usize = 5;
+
+/// The controller to keep, non-blocking, and the replica to start the program
+/// on, sized and taking UTF-8 input. From inside a runtime, which reads the controller.
+pub(crate) fn open(size: TerminalSize) -> io::Result<(pty_process::Pty, pty_process::Pts)> {
+    let (controller, replica) = open_pair()?;
+    take_utf8_input(replica.as_fd())?;
+    resize(controller.as_fd(), size)?;
+    Ok((controller, replica))
 }
 
-impl Pty {
-    /// Non-blocking on the controller's side, sized, and taking UTF-8 input.
-    pub(crate) fn open(size: TerminalSize) -> io::Result<Pty> {
-        let controller = rustix::pty::openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY)?;
-        // macOS's posix_openpt takes no O_CLOEXEC, so it is set straight after.
-        rustix::io::fcntl_setfd(&controller, FdFlags::CLOEXEC)?;
-        rustix::pty::grantpt(&controller)?;
-        rustix::pty::unlockpt(&controller)?;
-        let replica_path = rustix::pty::ptsname(&controller, Vec::new())?;
-        rustix::io::ioctl_fionbio(&controller, true)?;
-        take_utf8_input(&replica_path)?;
-        let pty = Pty {
-            controller,
-            replica_path,
-        };
-        pty.resize(size)?;
-        Ok(pty)
-    }
-
-    pub(crate) fn replica_path(&self) -> &CString {
-        &self.replica_path
-    }
-
-    pub(crate) fn controller(&self) -> BorrowedFd<'_> {
-        self.controller.as_fd()
-    }
-
-    pub(crate) fn into_controller(self) -> OwnedFd {
-        self.controller
-    }
-
-    pub(crate) fn resize(&self, size: TerminalSize) -> io::Result<()> {
-        resize(self.controller(), size)
+fn open_pair() -> io::Result<(pty_process::Pty, pty_process::Pts)> {
+    let mut attempt = 1;
+    loop {
+        match pty_process::open().map_err(pty_error) {
+            Err(error) if error.raw_os_error() == Some(OPEN_AGAIN) && attempt < OPEN_ATTEMPTS => {
+                attempt += 1;
+            }
+            opened => return opened,
+        }
     }
 }
 
 /// Backspace erases a whole character, as Ghostty sets it on both systems.
 /// Set through the replica, as macOS refuses termios on a controller alone.
-fn take_utf8_input(replica_path: &CStr) -> io::Result<()> {
-    let replica = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .custom_flags(libc::O_NOCTTY)
-        .open(OsStr::from_bytes(replica_path.to_bytes()))?;
-    let mut attributes = rustix::termios::tcgetattr(&replica)?;
+fn take_utf8_input(replica: BorrowedFd<'_>) -> io::Result<()> {
+    let mut attributes = rustix::termios::tcgetattr(replica)?;
     attributes.input_modes |= InputModes::IUTF8;
-    rustix::termios::tcsetattr(&replica, OptionalActions::Now, &attributes)?;
+    rustix::termios::tcsetattr(replica, OptionalActions::Now, &attributes)?;
     Ok(())
 }
 
@@ -88,16 +63,16 @@ pub(crate) fn resize(controller: BorrowedFd<'_>, size: TerminalSize) -> io::Resu
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_new_pty_has_the_size_it_was_opened_with() {
+    #[tokio::test]
+    async fn a_new_pty_has_the_size_it_was_opened_with() {
         let size = TerminalSize {
             columns: 100,
             rows: 30,
             cell_width: 8,
             cell_height: 16,
         };
-        let pty = Pty::open(size).unwrap();
-        let read = rustix::termios::tcgetwinsize(pty.controller()).unwrap();
+        let (controller, _replica) = open(size).unwrap();
+        let read = rustix::termios::tcgetwinsize(&controller).unwrap();
         assert_eq!((read.ws_col, read.ws_row), (100, 30));
         assert_eq!((read.ws_xpixel, read.ws_ypixel), (800, 480));
     }

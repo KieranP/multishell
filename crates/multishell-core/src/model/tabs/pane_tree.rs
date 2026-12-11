@@ -373,9 +373,7 @@ mod tests {
 
     #[test]
     fn a_tree_lists_its_terminals_in_display_order() {
-        let [a, b, c] = ids(3)[..] else {
-            unreachable!()
-        };
+        let [a, b, c] = ids(3)[..] else { panic!() };
         let tree = PaneNode::split(
             SplitAxis::Horizontal,
             vec![
@@ -395,7 +393,7 @@ mod tests {
 
     #[test]
     fn a_tree_is_written_in_the_shape_swift_wrote_and_read_back() {
-        let [a, b] = ids(2)[..] else { unreachable!() };
+        let [a, b] = ids(2)[..] else { panic!() };
         let tree = PaneNode::Split {
             axis: SplitAxis::Vertical,
             children: vec![PaneNode::Terminal(a), PaneNode::Terminal(b)],
@@ -414,7 +412,7 @@ mod tests {
 
     #[test]
     fn missing_or_misaligned_weights_read_as_equal_shares() {
-        let [a, b] = ids(2)[..] else { unreachable!() };
+        let [a, b] = ids(2)[..] else { panic!() };
         let children = format!(r#"[{{"terminal":{{"_0":"{a}"}}}},{{"terminal":{{"_0":"{b}"}}}}]"#);
         for weights in [
             "",
@@ -467,16 +465,14 @@ mod tests {
 
     #[test]
     fn removing_the_only_terminal_empties_the_tree_and_an_absent_one_changes_nothing() {
-        let [a, b] = ids(2)[..] else { unreachable!() };
+        let [a, b] = ids(2)[..] else { panic!() };
         assert_eq!(leaf(a).removing(a), None);
         assert_eq!(leaf(a).removing(b), Some(leaf(a)));
     }
 
     #[test]
     fn nested_splits_collapse_from_the_inside_out() {
-        let [a, b, c] = ids(3)[..] else {
-            unreachable!()
-        };
+        let [a, b, c] = ids(3)[..] else { panic!() };
         let inner = PaneNode::split(SplitAxis::Horizontal, vec![leaf(b), leaf(c)]);
         let tree = PaneNode::split(SplitAxis::Vertical, vec![leaf(a), inner]);
 
@@ -490,7 +486,7 @@ mod tests {
 
     #[test]
     fn splitting_a_leaf_replaces_it_with_both() {
-        let [a, b] = ids(2)[..] else { unreachable!() };
+        let [a, b] = ids(2)[..] else { panic!() };
         assert_eq!(
             leaf(a).splitting(a, b, SplitAxis::Vertical),
             PaneNode::split(SplitAxis::Vertical, vec![leaf(a), leaf(b)])
@@ -499,9 +495,7 @@ mod tests {
 
     #[test]
     fn splitting_along_the_same_axis_adds_a_sibling_and_halves_its_share() {
-        let [a, b, c] = ids(3)[..] else {
-            unreachable!()
-        };
+        let [a, b, c] = ids(3)[..] else { panic!() };
         let tree = PaneNode::split(SplitAxis::Vertical, vec![leaf(a), leaf(b)]);
         assert_eq!(
             tree.splitting(b, c, SplitAxis::Vertical),
@@ -515,9 +509,7 @@ mod tests {
 
     #[test]
     fn splitting_across_the_axis_nests() {
-        let [a, b, c] = ids(3)[..] else {
-            unreachable!()
-        };
+        let [a, b, c] = ids(3)[..] else { panic!() };
         let tree = PaneNode::split(SplitAxis::Vertical, vec![leaf(a), leaf(b)]);
         let nested = PaneNode::split(SplitAxis::Horizontal, vec![leaf(b), leaf(c)]);
         assert_eq!(
@@ -528,9 +520,7 @@ mod tests {
 
     #[test]
     fn splitting_an_unknown_terminal_changes_nothing() {
-        let [a, b, c] = ids(3)[..] else {
-            unreachable!()
-        };
+        let [a, b, c] = ids(3)[..] else { panic!() };
         let tree = PaneNode::split(SplitAxis::Vertical, vec![leaf(a), leaf(b)]);
         assert_eq!(
             tree.splitting(c, SessionId::new(), SplitAxis::Horizontal),
@@ -540,9 +530,7 @@ mod tests {
 
     #[test]
     fn splitting_a_misaligned_split_realigns_its_weights() {
-        let [a, b, c] = ids(3)[..] else {
-            unreachable!()
-        };
+        let [a, b, c] = ids(3)[..] else { panic!() };
         let tree = PaneNode::Split {
             axis: SplitAxis::Vertical,
             children: vec![leaf(a), leaf(b)],
@@ -556,9 +544,7 @@ mod tests {
 
     #[test]
     fn weights_stay_aligned_through_split_and_remove() {
-        let [a, b, c] = ids(3)[..] else {
-            unreachable!()
-        };
+        let [a, b, c] = ids(3)[..] else { panic!() };
         let tree =
             leaf(a)
                 .splitting(a, b, SplitAxis::Horizontal)
@@ -580,9 +566,7 @@ mod tests {
 
     #[test]
     fn weights_are_set_at_a_path_and_a_bad_path_or_count_changes_nothing() {
-        let [a, b, c] = ids(3)[..] else {
-            unreachable!()
-        };
+        let [a, b, c] = ids(3)[..] else { panic!() };
         let nested = PaneNode::split(SplitAxis::Horizontal, vec![leaf(b), leaf(c)]);
         let tree = PaneNode::split(SplitAxis::Vertical, vec![leaf(a), nested]);
 
@@ -601,9 +585,7 @@ mod tests {
 
     #[test]
     fn a_split_is_found_by_its_path_and_a_leaf_or_a_bad_path_is_none() {
-        let [a, b, c] = ids(3)[..] else {
-            unreachable!()
-        };
+        let [a, b, c] = ids(3)[..] else { panic!() };
         let nested = PaneNode::split(SplitAxis::Horizontal, vec![leaf(b), leaf(c)]);
         let tree = PaneNode::split(SplitAxis::Vertical, vec![leaf(a), nested]);
 
@@ -617,9 +599,7 @@ mod tests {
 
     #[test]
     fn a_closing_pane_hands_its_room_to_the_one_before_it_else_the_one_after() {
-        let [a, b, c] = ids(3)[..] else {
-            unreachable!()
-        };
+        let [a, b, c] = ids(3)[..] else { panic!() };
         let nested = PaneNode::split(SplitAxis::Vertical, vec![leaf(b), leaf(c)]);
         let tree = PaneNode::split(SplitAxis::Horizontal, vec![leaf(a), nested]);
 
@@ -632,7 +612,7 @@ mod tests {
     #[test]
     fn reading_order_runs_along_each_row_before_the_next() {
         let [top_left, bottom_left, right] = ids(3)[..] else {
-            unreachable!()
+            panic!()
         };
         let column = PaneNode::split(SplitAxis::Vertical, vec![leaf(top_left), leaf(bottom_left)]);
         let tree = PaneNode::split(SplitAxis::Horizontal, vec![column, leaf(right)]);
@@ -646,9 +626,7 @@ mod tests {
 
     #[test]
     fn pruning_collapses_a_split_left_with_one_child_and_keeps_the_others_weights() {
-        let [a, b, c] = ids(3)[..] else {
-            unreachable!()
-        };
+        let [a, b, c] = ids(3)[..] else { panic!() };
         let tree = PaneNode::Split {
             axis: SplitAxis::Horizontal,
             children: vec![

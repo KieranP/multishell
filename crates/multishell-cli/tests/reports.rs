@@ -1,4 +1,5 @@
 //! The built `multishell` reporting as hooks and shells run it.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 mod support;
 

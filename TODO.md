@@ -20,16 +20,16 @@ These land in the app only as a step uses them, and are deleted when empty.
 
 - **Core** joined the workspace at step 5 with what that step uses: the model,
   the store and the Swift-exact JSON encoder. Files outside its build wait for
-  their step: `model/review*`, `choices`' display names, `.multishell.json` and
-  trust. Its themes and words were dropped; the app has its own. Step 10 took
+  their step in `.build/wip/multishell-core-pending`, under their crate paths:
+  `model/review*`, `choices`' display names, `.multishell.json` and trust. Its themes and words were dropped; the app has its own. Step 10 took
   `agents*`, `shared/agents*`, `shared/hooks*` and `integrations*`, and deleted
   `sessions*`, which nothing needed.
-- **Process** (`crates/multishell-process`, untracked). Stopped part way; one
+- **Process** (`.build/reference/multishell-process`, outside the workspace). Stopped part way; one
   test is flaky on Linux. The step that takes a piece checks and fixes it. Its
   `socket` module (copied to the daemon at step 4) and its executable lookup
   (copied to the daemon's `executable.rs` at step 5) are dead here and can go.
-- **Highlighting** (`crates/multishell-highlight`, untracked, 245 tests on both
-  platforms). Joins at step 12.
+- **Highlighting** (`.build/wip/multishell-highlight`, 245 tests on both
+  platforms). Step 12 moves it back to `crates/` and the workspace.
 - **Terminal** material is with step 3: `crates/multishell/src/terminal/`
   (config, keybinds, colours, key map) and `.build/wip/terminal-engine/`.
 - **Swift baseline** (`.build/screenshots/swift/`): 309 light shots, 12 themes
@@ -72,17 +72,15 @@ These land in the app only as a step uses them, and are deleted when empty.
   and would end the app's daemon connection; the helper path sits in double
   quotes in the init scripts, so `$`, a backtick, `"` or `\` in a checkout path
   breaks reporting.
-- Shell state, from step 3b's review: posix_spawn after fork is not promised
-  async-signal-safe on macOS, and now seen to fail: a session's launch fails
-  `Unknown error: -6` in about one run in seven of `tests/sessions.rs` (6 of 40
-  at the step 8 commit, so not step 10's). Unproven: a negative OSC 133;D code
-  reads as Failed where Swift read it as no code.
+- Shell state, unproven from step 3b's review: a negative OSC 133;D code reads
+  as Failed where Swift read it as no code.
+- `tests/sessions.rs` fails about one run in 40 on macOS with "the session
+  went quiet", a 10 s wait for output, each time in a different test; seen
+  before and after the 2026-12-11 spawn rewrite. Cause unknown.
 - Daemon, unproven suspicions from step 3's review: a session dropped mid drain
-  SIGHUPs an already reaped pid; a failing kqueue or pidfd wait records exit -1
-  and leaves the child running; EINTR on a pty read reads as closed; a failed
-  `AsyncFd::register` after spawn leaks the child; the pane's start task holds
-  its attachment while closing, which could deadlock the client on a full
-  channel. Two session tests do not prove their names: the hang-up one passes on
+  SIGHUPs an already reaped pid; a failing wait on the child records exit -1
+  and leaves the child running; the pane's start task holds its attachment
+  while closing, which could deadlock the client on a full channel. Two session tests do not prove their names: the hang-up one passes on
   the 3 s SIGKILL too, and the early-exit one leans on a 500 ms sleep.
 - Shell integration (3b): the dot has no tooltip or accessibility label yet,
   and its orbit ignores Reduce Motion.

@@ -98,9 +98,7 @@ pub(crate) fn write_whole(contents: &str, file: &Path) -> Result<(), HookFileErr
 }
 
 pub(crate) fn render(settings: &Settings) -> String {
-    let rendered =
-        pretty_text_in_serialization_order(settings).expect("a JSON value always renders");
-    number_literal::unmarking(&rendered) + "\n"
+    number_literal::unmarking(&pretty_text_in_serialization_order(settings)) + "\n"
 }
 
 /// The file as it was before Multishell first touched it, held by contents

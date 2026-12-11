@@ -48,7 +48,9 @@ fn reply_within(
     environment: &Environment,
     timeout: Option<Duration>,
 ) -> Result<Result<Option<ControlReply>, SocketError>, Failure> {
-    let line = request_to_send.encoded_line();
+    let line = request_to_send
+        .encoded_line()
+        .map_err(|error| Failure::Said(format!("the request would not encode: {error}")))?;
     if line.len() > MAX_LINE_LEN {
         return Err(Failure::Said(format!(
             "the request is too long: {} bytes, and Multishell reads {} KB at most; \

@@ -22,8 +22,8 @@ const SHELLS: [&str; 10] = [
 /// One process as the table holds it, cut to what the walks read.
 struct ProcessRecord {
     parent: i32,
-    /// The executable's name as the kernel keeps it, cut to 15 or 16 bytes:
-    /// enough to tell a shell from an agent.
+    /// The executable's name, cut to 15 bytes on Linux: enough to tell a
+    /// shell from an agent.
     name: String,
 }
 

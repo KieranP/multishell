@@ -1,5 +1,6 @@
 //! The helper's socket as the in-process daemon serves it: reports reach their
 //! session, window requests reach the app, and a shutdown leaves nothing behind.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -97,10 +98,12 @@ async fn helper_request(socket: &Path, request_line: String) -> String {
 
 async fn report(socket: &Path, report: SessionStateReport) {
     let socket = socket.to_owned();
-    tokio::task::spawn_blocking(move || send(&report.encoded_line(), &socket, Some(PATIENCE)))
-        .await
-        .unwrap()
-        .unwrap();
+    tokio::task::spawn_blocking(move || {
+        send(&report.encoded_line().unwrap(), &socket, Some(PATIENCE))
+    })
+    .await
+    .unwrap()
+    .unwrap();
 }
 
 #[tokio::test]
@@ -203,7 +206,8 @@ async fn a_window_request_reaches_the_app_and_its_answer_reaches_the_helper() {
         width: 1280.0,
         height: 800.0,
     }
-    .encoded_line();
+    .encoded_line()
+    .unwrap();
     let answer = helper_request(socket.path(), line).await;
 
     assert_eq!(answer, "{\"output\":\"sized\"}\n");
@@ -214,7 +218,11 @@ async fn a_window_request_with_no_app_to_answer_it_is_told_there_is_no_window() 
     let socket = ScratchSocket::new("nowindow");
     let _client = serving(&socket).await;
 
-    let answer = helper_request(socket.path(), ControlRequest::Info {}.encoded_line()).await;
+    let answer = helper_request(
+        socket.path(),
+        ControlRequest::Info {}.encoded_line().unwrap(),
+    )
+    .await;
 
     assert_eq!(
         ControlReply::parse(&answer),

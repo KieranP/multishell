@@ -1,5 +1,6 @@
 //! Real zsh, bash and fish in the in-process daemon with their integration,
 //! reporting each typed command through this built helper to a stand-in app.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 mod support;
 

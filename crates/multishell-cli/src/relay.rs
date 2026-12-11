@@ -3,7 +3,12 @@
 
 use std::fs::File;
 use std::io::{self, Read};
-use std::os::fd::{AsFd, AsRawFd};
+use std::os::fd::{AsFd, BorrowedFd};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
+use rustix::event::{PollFd, PollFlags, Timespec};
+use rustix::process::Pid;
 
 use crate::Environment;
 use crate::command_options::CommandOptions;
@@ -13,27 +18,30 @@ use crate::reports::{
 use crate::usage_error::Outcome;
 
 pub(crate) const RELAY: &str = "relay";
-/// Started at the prompt, it shares the shell's process group: a Ctrl-C or
-/// Ctrl-Z there reaches it too, and a hang-up comes before the last lines.
-const IGNORED_SIGNALS: [libc::c_int; 7] = [
-    libc::SIGHUP,
-    libc::SIGINT,
-    libc::SIGQUIT,
-    libc::SIGTSTP,
-    libc::SIGTTIN,
-    libc::SIGTTOU,
-    libc::SIGPIPE,
+/// It shares the shell's process group, so Ctrl-C, Ctrl-Z and the hang-up before
+/// the last lines reach it too. Each is caught and dropped: no safe call ignores one.
+const UNHEEDED_SIGNALS: [i32; 7] = [
+    signal_hook::consts::SIGHUP,
+    signal_hook::consts::SIGINT,
+    signal_hook::consts::SIGQUIT,
+    signal_hook::consts::SIGTSTP,
+    signal_hook::consts::SIGTTIN,
+    signal_hook::consts::SIGTTOU,
+    signal_hook::consts::SIGPIPE,
 ];
 /// How long a quiet pipe waits before the relay looks for its shell again.
-const SHELL_CHECK_MILLISECONDS: libc::c_int = 1000;
+const SHELL_CHECK_INTERVAL: Timespec = Timespec {
+    tv_sec: 1,
+    tv_nsec: 0,
+};
 const READ_SIZE: usize = 4096;
 
 pub(crate) fn run_relay(arguments: &[String], environment: &Environment) -> Outcome {
     let options = CommandOptions::parse(arguments, &["pid"], &[], RELAY)?;
     let shell = options.int32("pid")?.filter(|pid| *pid > 0);
-    for signal in IGNORED_SIGNALS {
-        // SAFETY: SIG_IGN installs no handler, so nothing runs in signal context.
-        unsafe { libc::signal(signal, libc::SIG_IGN) };
+    let heard = Arc::new(AtomicBool::new(false));
+    for signal in UNHEEDED_SIGNALS {
+        let _unregistrable = signal_hook::flag::register(signal, Arc::clone(&heard));
     }
     relay(shell, environment);
     Ok(0)
@@ -47,14 +55,13 @@ fn relay(shell: Option<i32>, environment: &Environment) {
         return;
     };
     let mut input = File::from(input);
-    let descriptor = input.as_raw_fd();
     let mut pending = Vec::new();
     let mut chunk = [0; READ_SIZE];
     loop {
         if let Some(pid) = shell
-            && !has_input_while_alive(descriptor, pid)
+            && !has_input_while_alive(input.as_fd(), pid)
         {
-            set_non_blocking(descriptor);
+            let _unchanged = rustix::io::ioctl_fionbio(&input, true);
             while let Ok(count @ 1..) = input.read(&mut chunk) {
                 pending.extend_from_slice(&chunk[..count]);
                 relay_lines(&mut pending, environment);
@@ -72,16 +79,12 @@ fn relay(shell: Option<i32>, environment: &Environment) {
 }
 
 /// True once the pipe is readable, EOF included; false once `pid` has gone.
-fn has_input_while_alive(descriptor: libc::c_int, pid: i32) -> bool {
+fn has_input_while_alive(input: BorrowedFd<'_>, pid: i32) -> bool {
     loop {
-        let mut watched = libc::pollfd {
-            fd: descriptor,
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: one live pollfd, and its count says one.
-        let ready = unsafe { libc::poll(&mut watched, 1, SHELL_CHECK_MILLISECONDS) };
-        if ready > 0 {
+        let mut watched = [PollFd::from_borrowed_fd(input, PollFlags::IN)];
+        if rustix::event::poll(&mut watched, Some(&SHELL_CHECK_INTERVAL))
+            .is_ok_and(|ready| ready > 0)
+        {
             return true;
         }
         if !is_running(pid) {
@@ -91,17 +94,13 @@ fn has_input_while_alive(descriptor: libc::c_int, pid: i32) -> bool {
 }
 
 fn is_running(pid: i32) -> bool {
-    // SAFETY: signal 0 only asks whether the process exists.
-    let result = unsafe { libc::kill(pid, 0) };
-    result == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
-
-fn set_non_blocking(descriptor: libc::c_int) {
-    // SAFETY: fcntl on our own standard input, with flags it just returned.
-    unsafe {
-        let flags = libc::fcntl(descriptor, libc::F_GETFL);
-        libc::fcntl(descriptor, libc::F_SETFL, flags | libc::O_NONBLOCK);
-    }
+    let Some(pid) = Pid::from_raw(pid) else {
+        return false;
+    };
+    matches!(
+        rustix::process::test_kill_process(pid),
+        Ok(()) | Err(rustix::io::Errno::PERM)
+    )
 }
 
 fn relay_lines(pending: &mut Vec<u8>, environment: &Environment) {

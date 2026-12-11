@@ -2,6 +2,7 @@
 //! key so none borrows Multishell's chrome; their licences are in Licenses/Themes/.
 //! Files rather than code, so an example is a byte copy of what the app draws.
 
+use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use super::Theme;
@@ -29,16 +30,27 @@ const FILES: &[(&str, &str)] = builtin_files![
 ];
 
 /// A built-in that will not load is a broken build, which the tests below
-/// and every test that reads a theme would show.
+/// show; it draws with no colours of its own rather than stop the app.
 static BUILTINS: LazyLock<Vec<Theme>> = LazyLock::new(|| {
     FILES
         .iter()
-        .map(|(id, text)| {
-            Theme::from_json(text)
-                .unwrap_or_else(|error| panic!("the built-in theme {id} did not load: {error}"))
-        })
+        .map(|(id, text)| Theme::from_json(text).unwrap_or_else(|_| unloaded(id)))
         .collect()
 });
+
+fn unloaded(id: &str) -> Theme {
+    Theme {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        is_dark: true,
+        terminal_colors: BTreeMap::new(),
+        ansi_colors: BTreeMap::new(),
+        interface_colors: BTreeMap::new(),
+        own_state_dot_scale: None,
+        own_inactive_pane_opacity: None,
+        agent_mark_colors: BTreeMap::new(),
+    }
+}
 
 /// Multishell Dark: what a new state file starts with, and what a saved id
 /// that no longer resolves falls back on.
@@ -70,6 +82,13 @@ mod tests {
 
     use super::super::{InterfaceSection, Rgb, TerminalColorKey};
     use super::*;
+
+    #[test]
+    fn every_built_in_file_loads() {
+        for (id, text) in FILES {
+            assert!(Theme::from_json(text).is_ok(), "{id}");
+        }
+    }
 
     #[test]
     fn a_built_in_is_found_by_its_id_and_another_id_finds_none() {

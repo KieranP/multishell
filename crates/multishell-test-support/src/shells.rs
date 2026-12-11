@@ -1,4 +1,3 @@
-use std::ffi::CString;
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
@@ -18,11 +17,7 @@ pub const NO_STARTUP_FILE_VARIABLES: [(&str, &str); 2] = [("BASH_ENV", ""), ("EN
 /// Whether `path` is a program this machine can run, so a missing shell
 /// drops its case rather than passing it.
 pub fn is_installed(path: &str) -> bool {
-    let Ok(path) = CString::new(path) else {
-        return false;
-    };
-    // SAFETY: `path` is a NUL-terminated string that outlives the call.
-    unsafe { libc::access(path.as_ptr(), libc::X_OK) == 0 }
+    rustix::fs::access(path, rustix::fs::Access::EXEC_OK).is_ok()
 }
 
 /// The shells named, cut to those installed.

@@ -56,6 +56,14 @@ mod tests {
     }
 
     #[test]
+    fn the_catalogue_parses_whole_with_no_entry_repeated() {
+        let resource = fluent_bundle::FluentResource::try_new(SOURCE.to_owned()).unwrap();
+        let language: unic_langid::LanguageIdentifier = "en".parse().unwrap();
+        let mut bundle = fluent_bundle::FluentBundle::new(vec![language]);
+        bundle.add_resource(resource).unwrap();
+    }
+
+    #[test]
     fn every_key_the_code_asks_for_is_in_the_catalogue() {
         let entries = entries();
         for site in sites() {

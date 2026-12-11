@@ -1,6 +1,8 @@
 //! Bold where a person reads the help on a terminal; plain where it is piped,
 //! as an agent reads it, or where `NO_COLOR` or a dumb terminal asks.
 
+use std::io::IsTerminal;
+
 use crate::Environment;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,11 +21,9 @@ impl TextStyle {
         }
     }
 
-    /// For what is written to `descriptor`: standard output or standard error.
-    pub(crate) fn writing_to(descriptor: i32, environment: &Environment) -> TextStyle {
-        // SAFETY: isatty reads only the descriptor number.
-        let is_terminal = unsafe { libc::isatty(descriptor) } == 1;
-        TextStyle::new(is_terminal, environment)
+    /// For what is written to `stream`: standard output or standard error.
+    pub(crate) fn writing_to(stream: impl IsTerminal, environment: &Environment) -> TextStyle {
+        TextStyle::new(stream.is_terminal(), environment)
     }
 
     #[cfg(test)]
