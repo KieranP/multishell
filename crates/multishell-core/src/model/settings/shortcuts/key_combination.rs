@@ -197,6 +197,27 @@ impl KeyCombination {
         words.join("+")
     }
 
+    /// As a Mac menu draws it, `⌃⇧⇥`, `⌘K`, `F5`.
+    pub fn glyphs(&self) -> String {
+        let mut glyphs: String = MENU_ORDER
+            .iter()
+            .filter(|(modifier, _, _)| self.modifiers.holds(*modifier))
+            .map(|(_, glyph, _)| *glyph)
+            .collect();
+        match self.key {
+            ShortcutKey::Character(character) => glyphs.push_str(&capital_of(character)),
+            ShortcutKey::Function(number) => glyphs.push_str(&format!("F{number}")),
+            named => glyphs.push_str(
+                NAMED_KEYS
+                    .iter()
+                    .find(|(it, _, _)| *it == named)
+                    .map(|(_, _, glyph)| *glyph)
+                    .unwrap_or_default(),
+            ),
+        }
+        glyphs
+    }
+
     /// `None` for an unknown word or a modifier given twice. Any case, any modifier order,
     /// and a key may be its own character: `cmd+\`.
     pub fn from_spelling(text: &str) -> Option<KeyCombination> {
@@ -218,6 +239,19 @@ impl KeyCombination {
             *held = true;
         }
         Some(KeyCombination::new(key, modifiers))
+    }
+}
+
+/// The character itself where its capital would read back as another key:
+/// ß capitalises to SS, and Turkish ı to I, which is i's.
+fn capital_of(character: char) -> String {
+    let capital: String = character.to_uppercase().collect();
+    let reads_back =
+        capital.chars().count() == 1 && capital.to_lowercase() == character.to_string();
+    if reads_back {
+        capital
+    } else {
+        character.to_string()
     }
 }
 
@@ -310,6 +344,18 @@ fn is_format(character: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn glyphs_draw_modifiers_in_menu_order_then_the_capital_or_named_key() {
+        let none = ShortcutModifiers::NONE;
+        let tab = KeyCombination::new(ShortcutKey::Tab, none.with_shift().with_control());
+        assert_eq!(tab.glyphs(), "⌃⇧⇥");
+        assert_eq!(KeyCombination::command('k', none).glyphs(), "⌘K");
+        let f5 = KeyCombination::new(ShortcutKey::Function(5), ShortcutModifiers::COMMAND);
+        assert_eq!(f5.glyphs(), "⌘F5");
+        assert_eq!(KeyCombination::command('ß', none).glyphs(), "⌘ß");
+        assert_eq!(KeyCombination::command('[', none).glyphs(), "⌘[");
+    }
 
     fn all_modifiers() -> ShortcutModifiers {
         ShortcutModifiers::NONE

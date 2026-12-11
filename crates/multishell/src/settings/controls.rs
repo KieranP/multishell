@@ -1,0 +1,327 @@
+//! The Settings window's controls as the mockup drew them: a white face with
+//! a hairline for pop-ups and buttons, a small switch, the (i) beside a label.
+
+use gpui::{
+    AnyElement, Div, ElementId, Entity, Role, SharedString, Stateful, div, prelude::*, px, svg,
+};
+
+use super::colors::SettingsColors;
+use super::form::{CONTROL_SPACING, CONTROL_TEXT_SIZE, ROW_TEXT_SIZE};
+use crate::components::knob_toggle::{KnobToggleColors, knob_switch};
+use crate::components::text_field::TextField;
+use crate::components::tooltip::WithTooltip;
+use crate::icons::Icon;
+use crate::metrics::HAIRLINE_THICKNESS;
+use crate::terminal::MONOSPACED_FAMILY;
+use crate::words::t;
+
+pub(crate) const CONTROL_RADIUS: f32 = 6.0;
+const CONTROL_VERTICAL_INSET: f32 = 3.0;
+/// AppKit's line for 12 pt text; gpui's default would make a row 3 pt taller than 36.
+const CONTROL_LINE_HEIGHT: f32 = 15.0;
+pub(crate) const GLYPH_BUTTON_SIDE: f32 = 20.0;
+const DISABLED_OPACITY: f32 = 0.45;
+const POP_UP_MIN_TITLE_WIDTH: f32 = 80.0;
+const POP_UP_CHEVRON_SIZE: f32 = 9.0;
+const POP_UP_LEADING_INSET: f32 = 9.0;
+const POP_UP_TRAILING_INSET: f32 = 8.0;
+const BUTTON_SIDE_INSET: f32 = 10.0;
+const INFO_GLYPH_SIZE: f32 = 13.0;
+const SYMBOL_GLYPH_SIZE: f32 = 13.0;
+/// AppKit's small switch.
+const SWITCH_SIZE: (f32, f32) = (32.0, 18.0);
+const FIELD_HEIGHT: f32 = 22.0;
+const FIELD_SIDE_INSET: f32 = 6.0;
+const FIELD_RADIUS: f32 = 5.0;
+const NUMBER_FIELD_WIDTH: f32 = 60.0;
+pub(crate) const UNIT_WIDTH: f32 = 56.0;
+
+/// The face a pop-up and a button share.
+fn control_face(id: impl Into<ElementId>, colors: SettingsColors) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_row()
+        .items_center()
+        .py(px(CONTROL_VERTICAL_INSET))
+        .line_height(px(CONTROL_LINE_HEIGHT))
+        .rounded(px(CONTROL_RADIUS))
+        .bg(colors.control)
+        .border(px(HAIRLINE_THICKNESS))
+        .border_color(colors.control_edge)
+        .shadow_xs()
+        .text_size(px(CONTROL_TEXT_SIZE))
+}
+
+/// A row's menu, filling its control column so a card's pop-ups line up.
+/// The caller opens its list on click.
+pub(crate) fn pop_up_face(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    is_enabled: bool,
+    colors: SettingsColors,
+) -> Stateful<Div> {
+    control_face(id, colors)
+        .role(Role::ComboBox)
+        .aria_label(label.into())
+        .relative()
+        .flex_1()
+        .min_w_0()
+        .gap(px(6.0))
+        .pl(px(POP_UP_LEADING_INSET))
+        .pr(px(POP_UP_TRAILING_INSET))
+        .text_color(if is_enabled {
+            colors.text
+        } else {
+            colors.faint_text
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(POP_UP_MIN_TITLE_WIDTH))
+                .truncate()
+                .child(title.into()),
+        )
+        .child(
+            svg()
+                .flex_none()
+                .path(Icon::UpDownChevron.path())
+                .size(px(POP_UP_CHEVRON_SIZE))
+                .text_color(colors.secondary_text),
+        )
+}
+
+pub(crate) fn text_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    is_destructive: bool,
+    is_enabled: bool,
+    colors: SettingsColors,
+) -> Stateful<Div> {
+    control_face(id, colors)
+        .role(Role::Button)
+        .flex_none()
+        .px(px(BUTTON_SIDE_INSET))
+        .whitespace_nowrap()
+        .text_color(if is_destructive {
+            colors.destructive
+        } else {
+            colors.text
+        })
+        .when(!is_enabled, |button| button.opacity(DISABLED_OPACITY))
+        .child(label.into())
+}
+
+/// The small switch alone; a row's own label names it.
+pub(crate) fn switch(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    is_on: bool,
+    is_enabled: bool,
+    colors: SettingsColors,
+) -> Stateful<Div> {
+    let track_colors = KnobToggleColors {
+        label: colors.text,
+        track_on: colors.accent,
+        track_off: colors.switch_off,
+        knob: gpui::white(),
+    };
+    knob_switch(id, label, is_on, SWITCH_SIZE, track_colors)
+        .flex_none()
+        .when(!is_enabled, |switch| switch.opacity(DISABLED_OPACITY))
+}
+
+/// The (i) beside a label, its help shown when the pointer rests on it.
+pub(crate) fn info_button(
+    id: impl Into<SharedString>,
+    text: SharedString,
+    colors: SettingsColors,
+) -> AnyElement {
+    let id: SharedString = id.into();
+    div()
+        .id(SharedString::from(format!("{id}-info")))
+        .role(Role::Button)
+        .aria_label(text.clone())
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(GLYPH_BUTTON_SIDE))
+        .with_tooltip(text)
+        .child(
+            svg()
+                .path(Icon::InfoCircle.path())
+                .size(px(INFO_GLYPH_SIZE))
+                .text_color(colors.secondary_text),
+        )
+        .into_any_element()
+}
+
+/// A one-glyph button: Refresh, Reveal, Use Global. `help` names it.
+pub(crate) fn symbol_button(
+    id: impl Into<ElementId>,
+    icon: Icon,
+    help: impl Into<SharedString>,
+    colors: SettingsColors,
+) -> Stateful<Div> {
+    let help = help.into();
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(help.clone())
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(GLYPH_BUTTON_SIDE))
+        .with_tooltip(help)
+        .child(
+            svg()
+                .path(icon.path())
+                .size(px(SYMBOL_GLYPH_SIZE))
+                .text_color(colors.text),
+        )
+}
+
+/// The room a symbol button takes, held empty so rows without one line up.
+pub(crate) fn glyph_slot() -> AnyElement {
+    div()
+        .flex_none()
+        .size(px(GLYPH_BUTTON_SIDE))
+        .into_any_element()
+}
+
+/// A text field in a rounded box with a hairline, as AppKit's rounded field.
+pub(crate) fn field_box(
+    field: &Entity<TextField>,
+    is_monospaced: bool,
+    is_enabled: bool,
+    colors: SettingsColors,
+) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .h(px(FIELD_HEIGHT))
+        .flex()
+        .items_center()
+        .px(px(FIELD_SIDE_INSET))
+        .rounded(px(FIELD_RADIUS))
+        .bg(colors.field)
+        .border(px(HAIRLINE_THICKNESS))
+        .border_color(colors.outline)
+        .text_size(px(CONTROL_TEXT_SIZE))
+        .text_color(colors.text)
+        .when(is_monospaced, |field| field.font_family(MONOSPACED_FAMILY))
+        .when(!is_enabled, |field| field.opacity(DISABLED_OPACITY))
+        .child(field.clone())
+}
+
+/// A whole number typed in a field, its unit's slot kept so fields line up.
+pub(crate) fn number_field(
+    field: &Entity<TextField>,
+    unit: Option<SharedString>,
+    colors: SettingsColors,
+) -> AnyElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(CONTROL_SPACING))
+        .child(
+            field_box(field, false, true, colors)
+                .flex_none()
+                .w(px(NUMBER_FIELD_WIDTH)),
+        )
+        .child(
+            div()
+                .w(px(UNIT_WIDTH))
+                .text_size(px(ROW_TEXT_SIZE))
+                .text_color(colors.text)
+                .children(unit),
+        )
+        .into_any_element()
+}
+
+/// A path shown in full where it fits, its start cut off where it does not.
+pub(crate) fn path_text(path: SharedString, colors: SettingsColors) -> AnyElement {
+    div()
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis_start()
+        .text_right()
+        .text_size(px(CONTROL_TEXT_SIZE))
+        .font_family(MONOSPACED_FAMILY)
+        .text_color(colors.secondary_text)
+        .child(path)
+        .into_any_element()
+}
+
+const OVERRIDE_START_SIDE_INSET: f32 = 8.0;
+const SHORTCUT_KEYS_WIDTH: f32 = 76.0;
+const SHORTCUT_KEYS_SIDE_INSET: f32 = 8.0;
+
+/// "Same", reading "Override" under the pointer, for a row following its
+/// global or default; `help` names what a click overrides.
+pub(crate) fn override_start_button(
+    id: impl Into<SharedString>,
+    help: impl Into<SharedString>,
+    colors: SettingsColors,
+) -> Stateful<Div> {
+    let id: SharedString = id.into();
+    let help = help.into();
+    let group = SharedString::from(format!("{id}-start"));
+    div()
+        .id(ElementId::Name(id))
+        .group(group.clone())
+        .role(Role::Button)
+        .aria_label(help.clone())
+        .flex_none()
+        .px(px(OVERRIDE_START_SIDE_INSET))
+        .py(px(CONTROL_VERTICAL_INSET))
+        .line_height(px(CONTROL_LINE_HEIGHT))
+        .rounded(px(CONTROL_RADIUS))
+        .border(px(1.0))
+        .border_dashed()
+        .border_color(colors.outline)
+        .hover(|button| button.border_color(colors.accent))
+        .text_size(px(CONTROL_TEXT_SIZE))
+        .cursor_pointer()
+        .with_tooltip(help)
+        .child(
+            div()
+                .text_color(colors.faint_text)
+                .group_hover(group.clone(), |same| same.hidden())
+                .child(t!("project-override-same")),
+        )
+        .child(
+            div()
+                .hidden()
+                .text_color(colors.accent)
+                .group_hover(group, |start| start.block())
+                .child(t!("project-override-start")),
+        )
+}
+
+/// Keys on the control face: a changed command's or an action's, or the
+/// recorder's prompt, each at one width so they line up.
+pub(crate) fn keys_face(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    is_recording: bool,
+    colors: SettingsColors,
+) -> Stateful<Div> {
+    control_face(id, colors)
+        .flex_none()
+        .justify_center()
+        .min_w(px(SHORTCUT_KEYS_WIDTH))
+        .px(px(SHORTCUT_KEYS_SIDE_INSET))
+        .whitespace_nowrap()
+        .text_color(colors.text)
+        .when(is_recording, |face| {
+            face.border(px(2.0)).border_color(colors.accent)
+        })
+        .child(text.into())
+}

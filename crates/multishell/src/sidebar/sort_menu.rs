@@ -38,7 +38,7 @@ fn sort_menu_entries(chosen: WorktreeSortOrder, shows_active_first: bool) -> Vec
     entries
 }
 
-fn order_name(order: WorktreeSortOrder) -> String {
+pub(crate) fn order_name(order: WorktreeSortOrder) -> String {
     match order {
         WorktreeSortOrder::Alphabetical => t!("sort-alphabetical"),
         WorktreeSortOrder::CreatedNewestFirst => t!("sort-created-newest-first"),

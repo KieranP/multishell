@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::request::ControlSettingsPage;
 use super::wire_uuid;
 use multishell_core::shared::json::socket_line;
 
@@ -78,6 +79,8 @@ pub enum ControlRefusal {
     NoProject {
         id: String,
     },
+    /// Project settings asked for with no project named, shown or selected.
+    NoProjectChosen {},
     NoProjectHolding {
         path: String,
     },
@@ -89,6 +92,12 @@ pub enum ControlRefusal {
     },
     NoSetting {
         key: String,
+    },
+    /// The scope asked for has no such page; `pages` lists those it has.
+    NoSettingsPage {
+        #[serde(rename = "_0")]
+        page: ControlSettingsPage,
+        pages: Vec<ControlSettingsPage>,
     },
     NoTab {
         #[serde(with = "wire_uuid")]
@@ -282,6 +291,17 @@ mod tests {
             (
                 ControlReply::refused(ControlRefusal::WrongShareCount { expected: 3 }),
                 r#"{"refusal":{"wrongShareCount":{"expected":3}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::NoSettingsPage {
+                    page: ControlSettingsPage::Appearance,
+                    pages: vec![ControlSettingsPage::General, ControlSettingsPage::Terminal],
+                }),
+                r#"{"refusal":{"noSettingsPage":{"_0":"appearance","pages":["general","terminal"]}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::NoProjectChosen {}),
+                r#"{"refusal":{"noProjectChosen":{}}}"#,
             ),
         ];
         for (reply, line) in replies {

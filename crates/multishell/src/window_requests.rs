@@ -11,8 +11,8 @@ use gpui::{App, Bounds, Global, Pixels, WindowHandle, px, size};
 use multishell_core::model::project::HostName;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_daemon::control::{
-    ControlRefusal, ControlReply, ControlRequest, NewTabOrder, NewWorktreeOrder, ProjectReference,
-    WorktreeRemovalOrder, control_id, pretty_json, wire_uuid,
+    ControlRefusal, ControlReply, ControlRequest, ControlView, NewTabOrder, NewWorktreeOrder,
+    ProjectReference, WorktreeRemovalOrder, control_id, pretty_json, wire_uuid,
 };
 use multishell_daemon::{BranchDeletion, Client, StatePaths, WindowAsk, WindowRequest};
 use serde_json::{Value, json};
@@ -26,6 +26,7 @@ use crate::git_state;
 use crate::hosts::Hosts;
 use crate::projects;
 use crate::screenshot::{when_capturable, window_png};
+use crate::settings;
 use crate::tabs::PanePlace;
 use crate::theme::known_theme;
 use crate::workspace::Workspace;
@@ -116,8 +117,14 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         ControlRequest::ReportPaneState { report } => {
             return board_requests::report_pane_state(*report, ask, client, cx);
         }
-        ControlRequest::ShowView { view } => board_requests::show_view(view, true, cx),
-        ControlRequest::HideView { view } => board_requests::show_view(view, false, cx),
+        ControlRequest::ShowView { view, project } => show_view(view, project.as_deref(), true, cx),
+        ControlRequest::HideView { view } => show_view(view, None, false, cx),
+        ControlRequest::ShowSettingsPage {
+            page,
+            is_in_project,
+            project,
+        } => settings::show_page(page, is_in_project, project.as_deref(), cx),
+        ControlRequest::SettingsScreenshot {} => return settings::screenshot(ask, client, cx),
         ControlRequest::ListFiles {} => files_requests::list_files(cx),
         ControlRequest::FilterFiles { text } => files_requests::filter_files(&text, cx),
         ControlRequest::SetFilesFolderExpanded { path, expanded } => {
@@ -428,7 +435,10 @@ fn list_worktrees(project: Option<&str>, cx: &App) -> ControlReply {
     json_reply(&Value::Array(entries))
 }
 
-fn project_with_control_id<'a>(workspace: &'a SavedWorkspace, id: &str) -> Option<&'a PathBuf> {
+pub(crate) fn project_with_control_id<'a>(
+    workspace: &'a SavedWorkspace,
+    id: &str,
+) -> Option<&'a PathBuf> {
     workspace
         .projects
         .iter()
@@ -737,7 +747,28 @@ fn write_global_setting(key: &str, value: &str, cx: &mut App) -> ControlReply {
         Ok(theme) => theme,
         Err(refusal) => return ControlReply::refused(refusal),
     };
-    change(cx, |store| store.set_theme_id(value));
+    apply_theme(theme, cx);
+    ControlReply::done()
+}
+
+/// The board and its terminals live in the workspace window; Settings is a window of its own.
+fn show_view(
+    view: ControlView,
+    project: Option<&str>,
+    is_shown: bool,
+    cx: &mut App,
+) -> ControlReply {
+    match view {
+        ControlView::AgentBoard => board_requests::show_board(is_shown, cx),
+        ControlView::AllTerminals => board_requests::show_all_terminals(is_shown, cx),
+        ControlView::Settings => settings::show_settings(is_shown, cx),
+        ControlView::ProjectSettings => settings::show_project_settings(is_shown, project, cx),
+    }
+}
+
+/// Saves the theme and draws the chrome and every pane in it.
+pub(crate) fn apply_theme(theme: &'static crate::theme::Theme, cx: &mut App) {
+    change(cx, |store| store.set_theme_id(theme.id()));
     cx.global_mut::<Appearance>().theme = theme;
     if let Some(handle) = main_window(cx) {
         let _closed = handle.update(cx, |workspace, _, cx| {
@@ -746,7 +777,6 @@ fn write_global_setting(key: &str, value: &str, cx: &mut App) -> ControlReply {
         });
     }
     cx.refresh_windows();
-    ControlReply::done()
 }
 
 fn theme_setting(key: &str, value: &str) -> Result<&'static crate::theme::Theme, ControlRefusal> {

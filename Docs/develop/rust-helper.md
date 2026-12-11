@@ -41,15 +41,16 @@ not reach a user until packaging (step 19) installs it as `multishell`.
   hook or `git worktree add` running then, or the next one where none is.
 
 The requests in this build are `info`, `quit`, `window size`, `debug screenshot`
-(window or one pane), `tabs` `open`, `select`, `close`, `move` and `resize`,
+(window, one pane or `--settings`), `tabs` `open`, `select`, `close`, `move` and `resize`,
 `panes` `split`, `select` and `close`, `config global set`, `projects list` and
 `projects add`, `worktrees` `list`, `add`, `remove`, `show`, `rename`,
 `auto-rename`, `select`, `hide`, `unhide` and `resize-groups`, `board list`,
-`ui show` and `ui hide` (`board` and `all-terminals` only), `ui menu`, `files`
+`ui show` and `ui hide` (`board`, `all-terminals`, `settings` and
+`project-settings`, with `--page`), `ui menu`, `files`
 `list`, `filter`, `expand`, `collapse` and `search`, `debug report` and
 `debug notifications`, and the hooks' `agent-hook`, `install-agent-hooks` and
 `remove-agent-hooks`. Any other command or subcommand the Swift helper knew,
-`debug screenshot --settings` and `help environment` exit 2 with "X is not in
+and `help environment`, exit 2 with "X is not in
 this build of Multishell yet", a usage error, so a script sees the same code as
 for a typo. A refusal's hint keeps Swift's words even where it names such a
 command (`multishell tabs list`), since each lands with a later step.
@@ -119,3 +120,6 @@ size `MULTISHELL_WINDOW_SIZE` (`1280x800`, in points) asks for.
 run does, for a script that drives it through the helper. Give the app a scratch
 `HOME` and `TMPDIR`, and `HISTFILE=` for its shells. Keep that `HOME` short: a
 socket path over 104 bytes on macOS (108 on Linux) cannot be served.
+
+`MULTISHELL_SETTINGS_APPEARANCE=dark` or `light` draws the Settings window so
+whatever the system's appearance, for a dark shot on a light desktop.

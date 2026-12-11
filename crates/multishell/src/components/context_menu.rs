@@ -138,6 +138,37 @@ pub(crate) fn context_menu(
     font_size: f32,
     dismiss: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    menu_of_height(placement, items, colors, font_size, dismiss, None)
+}
+
+/// A menu of more items than a window holds, such as every font, scrolling
+/// past `max_height`.
+pub(crate) fn scrolling_context_menu(
+    items: Vec<ContextMenuItem>,
+    colors: ContextMenuColors,
+    font_size: f32,
+    max_height: f32,
+    dismiss: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let placement = MenuPlacement::InPlace;
+    menu_of_height(
+        placement,
+        items,
+        colors,
+        font_size,
+        dismiss,
+        Some(max_height),
+    )
+}
+
+fn menu_of_height(
+    placement: MenuPlacement,
+    items: Vec<ContextMenuItem>,
+    colors: ContextMenuColors,
+    font_size: f32,
+    dismiss: impl Fn(&mut Window, &mut App) + 'static,
+    max_height: Option<f32>,
+) -> AnyElement {
     let dismiss = Rc::new(dismiss);
     let has_marks = items
         .iter()
@@ -193,6 +224,10 @@ pub(crate) fn context_menu(
             }
         });
     let menu = div()
+        .id("context-menu")
+        .when_some(max_height, |menu, height| {
+            menu.max_h(px(height)).overflow_y_scroll()
+        })
         .occlude()
         .min_w(px(MENU_MIN_WIDTH))
         .p(px(MENU_PADDING))

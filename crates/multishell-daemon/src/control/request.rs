@@ -147,9 +147,12 @@ pub enum ControlRequest {
         #[serde(rename = "_0", deserialize_with = "bounded_report")]
         report: Box<SessionStateReport>,
     },
+    /// `project` names the one `project-settings` shows.
     ShowView {
         #[serde(rename = "_0")]
         view: ControlView,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<String>,
     },
     HideView {
         #[serde(rename = "_0")]
@@ -173,6 +176,18 @@ pub enum ControlRequest {
     PerformMenuItem {
         path: Vec<String>,
     },
+    /// Opens the Settings window on a page of All Projects or of a project:
+    /// the one named, else the one shown, else the selection's.
+    ShowSettingsPage {
+        #[serde(rename = "_0")]
+        page: ControlSettingsPage,
+        #[serde(rename = "inProject")]
+        is_in_project: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<String>,
+    },
+    /// The Settings window as drawn, as a PNG.
+    SettingsScreenshot {},
 }
 
 /// What `ui show` opens and `ui hide` closes, by the word the command line
@@ -184,15 +199,26 @@ pub enum ControlView {
     /// The board's Show all terminals, not only agents' and actions' panes.
     #[serde(rename = "all-terminals")]
     AllTerminals,
+    #[serde(rename = "project-settings")]
+    ProjectSettings,
+    #[serde(rename = "settings")]
+    Settings,
 }
 
 impl ControlView {
-    pub const ALL: [ControlView; 2] = [ControlView::AgentBoard, ControlView::AllTerminals];
+    pub const ALL: [ControlView; 4] = [
+        ControlView::AgentBoard,
+        ControlView::AllTerminals,
+        ControlView::ProjectSettings,
+        ControlView::Settings,
+    ];
 
     pub fn word(self) -> &'static str {
         match self {
             ControlView::AgentBoard => "board",
             ControlView::AllTerminals => "all-terminals",
+            ControlView::ProjectSettings => "project-settings",
+            ControlView::Settings => "settings",
         }
     }
 
@@ -200,6 +226,87 @@ impl ControlView {
         ControlView::ALL
             .into_iter()
             .find(|view| view.word() == word)
+    }
+}
+
+/// A settings page or part `--page` turns to, by its command-line word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ControlSettingsPage {
+    Actions,
+    AgentHooks,
+    /// A project's Agents page, and All Projects' first Agents part.
+    Agents,
+    AgentSettings,
+    Appearance,
+    General,
+    HooksCreate,
+    HooksDelete,
+    HooksEnvironment,
+    Integrations,
+    Notifications,
+    ShortcutsEdit,
+    ShortcutsFile,
+    ShortcutsTerminal,
+    ShortcutsView,
+    Terminal,
+    /// A project's Worktrees page, and All Projects' first Worktrees part.
+    Worktrees,
+    WorktreesExisting,
+    WorktreesNew,
+}
+
+impl ControlSettingsPage {
+    pub const ALL: [ControlSettingsPage; 19] = [
+        ControlSettingsPage::Actions,
+        ControlSettingsPage::AgentHooks,
+        ControlSettingsPage::Agents,
+        ControlSettingsPage::AgentSettings,
+        ControlSettingsPage::Appearance,
+        ControlSettingsPage::General,
+        ControlSettingsPage::HooksCreate,
+        ControlSettingsPage::HooksDelete,
+        ControlSettingsPage::HooksEnvironment,
+        ControlSettingsPage::Integrations,
+        ControlSettingsPage::Notifications,
+        ControlSettingsPage::ShortcutsEdit,
+        ControlSettingsPage::ShortcutsFile,
+        ControlSettingsPage::ShortcutsTerminal,
+        ControlSettingsPage::ShortcutsView,
+        ControlSettingsPage::Terminal,
+        ControlSettingsPage::Worktrees,
+        ControlSettingsPage::WorktreesExisting,
+        ControlSettingsPage::WorktreesNew,
+    ];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            ControlSettingsPage::Actions => "actions",
+            ControlSettingsPage::AgentHooks => "agent-hooks",
+            ControlSettingsPage::Agents => "agents",
+            ControlSettingsPage::AgentSettings => "agent-settings",
+            ControlSettingsPage::Appearance => "appearance",
+            ControlSettingsPage::General => "general",
+            ControlSettingsPage::HooksCreate => "hooks-create",
+            ControlSettingsPage::HooksDelete => "hooks-delete",
+            ControlSettingsPage::HooksEnvironment => "hooks-environment",
+            ControlSettingsPage::Integrations => "integrations",
+            ControlSettingsPage::Notifications => "notifications",
+            ControlSettingsPage::ShortcutsEdit => "shortcuts-edit",
+            ControlSettingsPage::ShortcutsFile => "shortcuts-file",
+            ControlSettingsPage::ShortcutsTerminal => "shortcuts-terminal",
+            ControlSettingsPage::ShortcutsView => "shortcuts-view",
+            ControlSettingsPage::Terminal => "terminal",
+            ControlSettingsPage::Worktrees => "worktrees",
+            ControlSettingsPage::WorktreesExisting => "worktrees-existing",
+            ControlSettingsPage::WorktreesNew => "worktrees-new",
+        }
+    }
+
+    pub fn from_word(word: &str) -> Option<ControlSettingsPage> {
+        ControlSettingsPage::ALL
+            .into_iter()
+            .find(|page| page.word() == word)
     }
 }
 
@@ -445,8 +552,28 @@ mod tests {
             (
                 ControlRequest::ShowView {
                     view: ControlView::AgentBoard,
+                    project: None,
                 },
                 r#"{"request":{"showView":{"_0":"board"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::ShowView {
+                    view: ControlView::ProjectSettings,
+                    project: Some("p1".to_owned()),
+                },
+                r#"{"request":{"showView":{"_0":"project-settings","project":"p1"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::ShowSettingsPage {
+                    page: ControlSettingsPage::HooksEnvironment,
+                    is_in_project: true,
+                    project: None,
+                },
+                r#"{"request":{"showSettingsPage":{"_0":"hooks-environment","inProject":true}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SettingsScreenshot {},
+                r#"{"request":{"settingsScreenshot":{}},"v":1}"#,
             ),
             (
                 ControlRequest::HideView {

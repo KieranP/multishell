@@ -88,6 +88,19 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::NoProject { id } => {
             format!("no project {id}; `multishell projects list` names them")
         }
+        ControlRefusal::NoProjectChosen {} => {
+            "no project is selected to show the settings of; name one with its PROJECT_ID"
+                .to_owned()
+        }
+        ControlRefusal::NoSettingsPage { page, pages } => format!(
+            "no {} page in the settings asked for, whose pages are {}",
+            page.word(),
+            pages
+                .iter()
+                .map(|page| page.word())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
         ControlRefusal::NoProjectHolding { path } => format!(
             "no project holds {path}; name a PROJECT_ID, or add it with `multishell projects add`"
         ),

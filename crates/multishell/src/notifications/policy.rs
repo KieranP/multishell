@@ -9,7 +9,7 @@ use crate::words::t;
 
 /// A command shorter than this earns no banner: a shell hook reports `ls`
 /// and a build alike, and only the build should be heard from.
-const SHORTEST_NOTIFIED_SECONDS: f64 = 10.0;
+pub(crate) const SHORTEST_NOTIFIED_SECONDS: f64 = 10.0;
 
 /// A pane on screen needs no banner: in view, and the window looked at.
 pub(crate) fn should_notify(

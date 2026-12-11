@@ -7,7 +7,7 @@ use gpui::{App, FutureExt};
 use multishell_core::shared::id::SessionId;
 use multishell_core::shared::utc_time::UtcTime;
 use multishell_daemon::control::{
-    ControlRefusal, ControlReply, ControlView, SessionStateReport, control_id, wire_uuid,
+    ControlRefusal, ControlReply, SessionStateReport, control_id, wire_uuid,
 };
 use multishell_daemon::{Client, WindowAsk, WorkerSummary};
 use serde_json::{Value, json};
@@ -74,16 +74,19 @@ pub(super) fn list_board(cx: &App) -> ControlReply {
     json_reply(&json!({ "showsAllTerminals": shows_all_terminals, "columns": columns }))
 }
 
-pub(super) fn show_view(view: ControlView, is_shown: bool, cx: &mut App) -> ControlReply {
+pub(super) fn show_board(is_shown: bool, cx: &mut App) -> ControlReply {
     if main_window(cx).is_none() {
         return no_window();
     }
-    match view {
-        ControlView::AgentBoard => agents::set_board_shown(is_shown, cx),
-        ControlView::AllTerminals => {
-            change(cx, |store| store.set_shows_all_terminals(is_shown));
-        }
+    agents::set_board_shown(is_shown, cx);
+    ControlReply::done()
+}
+
+pub(super) fn show_all_terminals(is_shown: bool, cx: &mut App) -> ControlReply {
+    if main_window(cx).is_none() {
+        return no_window();
     }
+    change(cx, |store| store.set_shows_all_terminals(is_shown));
     ControlReply::done()
 }
 

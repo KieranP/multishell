@@ -17,6 +17,7 @@ mod panel_widths;
 mod platform;
 mod projects;
 mod screenshot;
+mod settings;
 mod sidebar;
 mod spoken;
 mod tabs;

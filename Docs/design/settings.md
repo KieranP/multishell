@@ -1,5 +1,9 @@
 # Settings
 
+The Rust app does not yet read a repository's `.multishell.json`, so its trust,
+confinement and Export (the bullets on them below) wait for it; what they say a
+user sees still binds.
+
 - **Project over global; `nil` follows the global.** Blank means absent, since
   "none" and "no opinion" come to the same thing and a second sentinel would
   lose the distinction next load.
@@ -60,15 +64,14 @@
 - **Trust is per file, held against the sha256 of its bytes**, re-read when
   mtime moves. An answer is kept per version of the file: the file is tracked,
   so one answer per project would be asked again on every branch switch.
-- **Layering is asked of the model**, `effectiveSettings(for:)` and
-  `effectiveWorktreeSettings(for:)`, never `project.settings`. The override
-  forms are the exception, where blank must keep meaning "follow the global".
-- **The forms read that same view through `inherited`**, or a caption saying
-  "from .multishell.json" names a value the layering left out, as it did for an
-  untrusted `worktreeDirectory`.
-- **An `InheritableSettingKeys` pairs the project field with the file's once.**
-  Reading the layering with the override cleared answered only for a field
-  merged as `own ?? shared`; any other quietly showed the global.
+- **Layering is asked of Core**, `ProjectSettings::effective_worktree_settings`
+  and `agents::effective_id`, never a field read alone. The override table is
+  the exception, where blank must keep meaning "follow the global".
+- **A project page's captions come from the layered values**: where the folder
+  resolves, what a typed branch is named and where it goes (through the New
+  Worktree sheet's `planned_worktree`), and the branch merges are measured
+  against. A project with no default branch says Finding… for good, git_state
+  recording no scan that found none.
 - **Export writes the settings in force back over the file**, but keeps the
   file's own words where the user wrote none, or exporting would silently drop a
   teammate's committed hook.
@@ -95,7 +98,9 @@
   turns display-only reads off, and a repository without the service already
   shows nothing (services/reads.md).
 - **Help goes behind an (i).** Captions doubled every form's height and were
-  read once. A caption is left only for a value computed live.
+  read once. A caption is left only for a value computed live. In the Rust app
+  the (i) shows its help as a tooltip under the pointer; Swift's click popover
+  is not yet there.
 - **An (i) holds at most 200 characters once filled in**, leaving what another
   row's (i) says to it. The translation tests and AgentHooksRowTests hold the
   count.
@@ -114,12 +119,10 @@
   four designs. A close returns it to All Projects, so Multishell > Settings
   never opens on a project. Cost: two projects can no longer be open side by
   side, and the window is 860 by 640, the mockup's size.
-- **The sidebar and page sit in a plain row, not a navigation split.** Inside
-  the Settings scene the split brought a sidebar button and a toolbar band of
-  empty space over the page, and its search field needs the split. So the search
-  is a plain field in a grey well, as the mockup drew it.
-- **The title bar is hidden from AppKit**, `NSWindow.hideTitleBar`: SwiftUI's
-  `hiddenTitleBar` style does nothing to a Settings scene.
+- **The sidebar and page sit in one row the app draws**, a second GPUI window
+  with a transparent title bar and the traffic lights at 9, 9, neither resized
+  nor minimised. The search is a plain field in a grey well, as the mockup drew
+  it. Cmd+W (Ctrl+Shift+W off macOS) closes it; Up and Down step the sidebar.
 - **A project's page is a table: the setting, the Global column, the Override
   column.** The global value is read beside the override rather than in a
   caption under a greyed control, three rows becoming one.
@@ -129,86 +132,45 @@
 - **Default branch's "Detected" is what the scan finds with the override set
   aside**, else the Global column would echo the override back.
 - **Search matches a page's title and row labels from a list kept beside the
-  page** (`SettingsPage+SearchTerms`). Cost: a row added to a page and not to
-  that list cannot be found.
-- **The pages are drawn to the mockup, not a grouped `Form`.** The Form gave a
-  white page under grey cards, 13 pt bold group titles and grey fields, the
-  mockup's inverse. Cost: a native control the pages use must be given the
-  mockup's face by hand.
-- **The sidebar is drawn too.** The sidebar `List`'s material rendered its text
-  in vibrancy and drew a rule under the title bar in an inactive window.
-- **The window hides its toolbar's background** (`toolbarBackgroundVisibility`):
-  with the background, macOS faded the page header's text under the band; hiding
-  the whole toolbar took the traffic lights with it.
+  page** (`settings::labels::search_terms`). Cost: a row added to a page and not
+  to that list cannot be found.
+- **The pages are drawn to the mockup in the window's own colours**
+  (`SettingsColors`), light or dark as the system is, not as the theme is: the
+  mockup drew one look for every theme. `MULTISHELL_SETTINGS_APPEARANCE` forces
+  one for a screenshot (Docs/develop/rust-helper.md).
+- **Controls are the window's own, on 12 pt text with a 15 pt line**, AppKit's;
+  gpui's taller default line made every row 3 pt over its 36 pt minimum.
+- **A field writes the store as it is typed in**, a number only once it is a
+  value the store accepts (a port block start or size from Core's lists). Its
+  text entity lives while its page shows, so a page reopened reads the store.
 - **Reviewed and left as is**:
-  - Section and command-line page words convert by two switches, not raw values:
+  - Section and command-line page words convert by two matches, not raw values:
     each is exhaustive, so a new case fails the build until both name it, where
-    a raw value would fail only at run time.
+    a raw value would fail only at run time (`settings::location`).
   - The Global column builds the shell or agent menu's options to word the value
     as the menu does: a catalogue's dozen entries, as the menu beside it builds
     anyway.
-  - Unproven: whether Up and Down reach the sidebar while the search field has
-    the keyboard. The sidebar takes focus once tabbed to.
-  - Unproven: that moving from one project's Integrations to another's runs the
-    old page's stop after the new page's start, leaving tool status unasked
-    until the page reopens. It turns on SwiftUI's appear order.
-  - Unproven: that a switch row's hidden inner label, the visible label
-    repeated, adds a second (i) VoiceOver reads.
-  - The Window menu no longer lists Project Settings, the scene that put it
-    there being gone; the sidebar's menu and the scope menu reach a project.
+  - Up and Down step the sidebar only while it has the keyboard, which it takes
+    as the window opens; the search field keeps them for its caret.
+  - The Window menu does not list Project Settings; the sidebar's project menu
+    and the scope menu reach a project.
   - `ui show settings` turns an open window to All Projects while Cmd+, brings
     it forward as it is: the command line's word names the scope.
   - Search does not find an agent's name: its hook rows exist only for agents
     installed, and the terms are fixed per page.
-  - The scope menu repeats `SettingsPopUp`'s Menu and Picker around its own card
-    face; a label parameter on the pop-up would serve this one caller.
-  - A press on the scope card dims all of it, tile included, as `SettingsPopUp`
-    dims its face.
-  - SettingsScopePickerTests reads the Menu's frame from SwiftUI's private focus
-    ring view: offscreen there is no accessibility tree, and no public seam.
   - Hooks has no whole-page `--page` word, its three parts each having one.
-  - `SettingsColors` converts its hex constants itself: `RGB`'s initialiser is
-    Core's own, and widening it for eight constants costs more than eight lines.
-  - The detected default branch is a dictionary beside `defaultBranchScans`, not
-    a field on it: that enum is built in tests across four suites.
   - A raw socket request naming a project with `inProject` false opens All
     Projects; the bundled command line never builds that shape.
-  - Unproven: that a ref read failing on every tick, while the worktree list
-    reads, leaves Default branch saying Detecting… for good.
   - An unknown `--page` word is answered with every word: the helper does not
     know which pages each scope has, and the app's refusal names them exactly.
-  - `SettingsForm` still sets the button style for its page: every plain button
-    on a page wants it, and the three that draw their own opt out.
-  - Unproven: that a page's column is 590 pt, the content running up under the
-    title band, rather than the 558 pt `settingsPageSize` holds pages to. The
-    tighter bound costs only an earlier split.
   - With no agent chosen the auto-start switches grey alone, their (i) still
     opening, and count as off in every project, a project with its own agent
     included: it turns one on by its own override (owner's choice, 2026-11-27).
-  - Unproven: that a double-click on the header minimises the Settings window,
-    which has no minimise button, when the system setting says Minimize.
-  - `ProjectHooksPage` takes a `SettingsSection` and draws nothing for one not
-    Hooks': `SettingsDetail` is its one caller, and a type of its own for the
-    three parts would be one more switch to keep.
-  - The Global column's own `globalValue(_:setIn:)` stays beside
-    `InheritedSetting`'s: building an `InheritedSetting` to word a menu label
-    reads as a value inherited, which it is not.
-  - The Flags row reads the global line twice, once for the column and once to
-    seed an override: two dictionary reads a render.
-  - `AuxiliaryWindow` keeps its one case, so the port names the window it opens.
-  - The search terms per scope are fixed lists in AppUI, where the words are.
-  - A branch scan with an override resolves the refs twice, once more for the
-    Detected cell: an in-memory pass over the refs already read.
-  - `PathText` writes home as `~` everywhere, the New Worktree sheet included,
-    whose planned location already did.
-  - The window's button, switch and pop-up styles stay in `Settings/Layout/`
-    beside `SettingsToggleStyle`: splitting styles by which control wears them
-    would part four of five.
-  - (i) buttons and the Global cell keep the system's `.secondary`; titles,
-    headings and captions take `SettingsColors.secondaryText`, so the override
-    table's heading matches a group's title.
-  - `Theme.builtins` and `theme(from:)`'s default stay public: 20 AppUI test
-    files name them without `@testable` importing Core.
+  - A path is written with home as `~` everywhere, the New Worktree sheet
+    included, and cut at its head with an ellipsis where it is too wide.
+  - The project icon is chosen from an inline palette of the 24 glyphs the
+    sidebar draws, not Swift's pop-up grid of SF Symbols, which this build
+    cannot draw.
 - **Which states raise a banner is three toggles, not one picker.** The picker
   offered three of the eight answers and could not say "only when something
   failed", which is all some people want. Cost: a state file written by this
@@ -216,8 +178,9 @@
   says which tabs post and what holds for every toggle, where three (i) buttons
   said it three times. It sat under the card, the page's one caption there, its
   first sentence the card's title (2026-11-29).
-- **Permission is asked as the toggle goes on**, not at the first report, so the
-  dialog arrives while the user is looking at the thing it is about and a
+- **Permission is asked as the toggle goes on** (not yet in the Rust app, whose
+  caption says what a granted permission leaves), not at the first report, so
+  the dialog arrives while the user is looking at the thing it is about and a
   refusal can be answered where it is read. A toggle a hand edit turned on,
   never asked about, asks at its first banner instead.
 - **The permission answer is runtime state**, re-read as the page opens and as
@@ -253,8 +216,9 @@
   field, so a long label is shortened on both pages alike.
 - **A card's pop-ups share one width and one right edge**: a pop-up fills its
   row's control column, and a row without Refresh keeps an empty slot of its
-  size. Number fields keep a slot for their unit the same way. Every ↻ in the
-  window rescans or rereads; none resets, which is ↩.
+  size (not yet in the Rust app, whose ↻ rows have a narrower pop-up). Number
+  fields keep a slot for their unit the same way. Every ↻ in the window rescans
+  or rereads; none resets, which is ↩.
 - **A greyed switch's caption says where to pick an agent in one sentence**, its
   place chosen by the page (`AgentPickerPlace`): above, on the picker's own
   page.
@@ -265,3 +229,6 @@
   it: wrapped at any hyphen, a path broke mid-folder.
 - **Agent hooks' row buttons are symbols in fixed slots**, so the status and
   buttons line up whatever a row offers, the words having differed in width.
+  The Rust page lists only the command line tool's state so far; its agent rows
+  and Install CLI… wait, though the daemon's `agent_hooks` already reads,
+  installs and removes each agent's hooks.

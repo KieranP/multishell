@@ -1,17 +1,16 @@
 //! `ui show` and `ui hide`: what the menu item or a click opens and closes.
 
-use multishell_daemon::control::{ControlRequest, ControlView};
+use multishell_daemon::control::{ControlRequest, ControlSettingsPage, ControlView};
 
 use super::{UI, not_in_this_build};
 use crate::Environment;
-use crate::arguments::{no_options, positionals};
+use crate::arguments::{no_options, positionals, project_id};
+use crate::command_options::CommandOptions;
 use crate::control::ask;
 use crate::usage_error::{Outcome, UsageError};
 
 /// The Swift helper's other `ui` subcommands.
 const LATER_SUBCOMMANDS: [&str; 3] = ["dismiss", "filter", "switcher"];
-/// The Swift helper's other views, which land with the windows they open.
-const LATER_VIEWS: [&str; 2] = ["project-settings", "settings"];
 /// What only `ui show` opens beside the views, a worktree's services' pages.
 const LATER_PAGES: [&str; 2] = ["ci", "pull-request"];
 
@@ -21,35 +20,90 @@ pub(super) fn run_ui(arguments: &[String], environment: &Environment) -> Outcome
     };
     let (words, option_words) = positionals(rest);
     let request = match (subcommand.as_str(), words.as_slice()) {
-        ("show" | "hide", [view]) if LATER_VIEWS.contains(&view.as_str()) => {
-            return Err(not_in_this_build(&format!("{UI} {subcommand} {view}")).into());
-        }
-        ("show", [page]) if LATER_PAGES.contains(&page.as_str()) => {
+        ("show", [page, ..]) if LATER_PAGES.contains(&page.as_str()) => {
             return Err(not_in_this_build(&format!("{UI} {subcommand} {page}")).into());
         }
-        ("show", [view]) => ControlRequest::ShowView {
-            view: control_view(view, &LATER_PAGES)?,
-        },
-        ("hide", [view]) => ControlRequest::HideView {
-            view: control_view(view, &[])?,
-        },
+        ("show", [view]) => show_request(view, None, &option_words)?,
+        ("show", [view, project]) => show_request(view, Some(project), &option_words)?,
+        ("show", [_, _, _, ..]) => {
+            return Err(UsageError::new("ui show takes a VIEW and at most one ID", UI).into());
+        }
+        ("hide", [view]) => {
+            no_options(&option_words, UI)?;
+            ControlRequest::HideView {
+                view: control_view(view, &[])?,
+            }
+        }
         ("show" | "hide", []) => {
             return Err(UsageError::new(format!("ui {subcommand} needs a VIEW"), UI).into());
         }
-        ("show" | "hide", _) => {
-            return Err(UsageError::new(format!("ui {subcommand} takes one VIEW"), UI).into());
+        ("hide", _) => {
+            return Err(UsageError::new("ui hide takes one VIEW", UI).into());
         }
         ("menu", []) => return Err(not_in_this_build(&format!("{UI} menu")).into()),
-        ("menu", titles) => ControlRequest::PerformMenuItem {
-            path: menu_path(titles),
-        },
+        ("menu", titles) => {
+            no_options(&option_words, UI)?;
+            ControlRequest::PerformMenuItem {
+                path: menu_path(titles),
+            }
+        }
         (later, _) if LATER_SUBCOMMANDS.contains(&later) => {
             return Err(not_in_this_build(&format!("{UI} {later}")).into());
         }
         _ => return Err(needs_a_subcommand().into()),
     };
-    no_options(&option_words, UI)?;
     ask(&request, environment)
+}
+
+/// A view, or the Settings window on one of its pages, asked for with its
+/// scope in one request, so a refused page moves nothing.
+fn show_request(
+    word: &str,
+    project: Option<&String>,
+    option_words: &[String],
+) -> Result<ControlRequest, UsageError> {
+    let view = control_view(word, &LATER_PAGES)?;
+    if project.is_some() && view != ControlView::ProjectSettings {
+        return Err(UsageError::new(
+            "only project-settings takes a PROJECT_ID, and pull-request and ci a WORKTREE_ID",
+            UI,
+        ));
+    }
+    let options = CommandOptions::parse(option_words, &["page"], &[], UI)?;
+    let page = options
+        .get("page")
+        .map(|word| settings_page(word, view))
+        .transpose()?;
+    let project = project.map(|id| project_id(id, UI)).transpose()?;
+    Ok(match page {
+        None => ControlRequest::ShowView { view, project },
+        Some(page) => ControlRequest::ShowSettingsPage {
+            page,
+            is_in_project: view == ControlView::ProjectSettings,
+            project,
+        },
+    })
+}
+
+fn settings_page(word: &str, view: ControlView) -> Result<ControlSettingsPage, UsageError> {
+    if !matches!(view, ControlView::Settings | ControlView::ProjectSettings) {
+        return Err(UsageError::new(
+            "only settings and project-settings take --page",
+            UI,
+        ));
+    }
+    ControlSettingsPage::from_word(word).ok_or_else(|| {
+        let pages: Vec<&str> = ControlSettingsPage::ALL
+            .map(ControlSettingsPage::word)
+            .into();
+        UsageError::new(
+            format!(
+                "no settings page {word}; the pages are {}",
+                pages.join(", ")
+            ),
+            UI,
+        )
+    })
 }
 
 /// One word as `View > Files Pane`, or each title a word of its own.
@@ -66,7 +120,6 @@ fn control_view(word: &str, also: &[&str]) -> Result<ControlView, UsageError> {
         let views: Vec<&str> = ControlView::ALL
             .map(ControlView::word)
             .into_iter()
-            .chain(LATER_VIEWS)
             .chain(also.iter().copied())
             .collect();
         let views = views.join(", ");
@@ -124,6 +177,51 @@ mod tests {
 
         assert_eq!(path(&["View > Files Pane"]), ["View", "Files Pane"]);
         assert_eq!(path(&["View", "Files Pane"]), ["View", "Files Pane"]);
+    }
+
+    fn show(words: &str) -> Result<ControlRequest, String> {
+        let arguments: Vec<String> = words.split(' ').map(str::to_owned).collect();
+        let (words, option_words) = positionals(&arguments);
+        show_request(&words[0], words.get(1), &option_words).map_err(|error| error.message)
+    }
+
+    #[test]
+    fn a_settings_page_is_asked_for_with_its_scope_and_project_in_one_request() {
+        assert_eq!(
+            show("project-settings p-0000abcd --page hooks-create"),
+            Ok(ControlRequest::ShowSettingsPage {
+                page: ControlSettingsPage::HooksCreate,
+                is_in_project: true,
+                project: Some("p-0000abcd".to_owned()),
+            })
+        );
+        assert_eq!(
+            show("settings"),
+            Ok(ControlRequest::ShowView {
+                view: ControlView::Settings,
+                project: None,
+            })
+        );
+    }
+
+    #[test]
+    fn a_page_or_project_given_where_none_is_taken_is_refused_as_the_swift_helper_did() {
+        assert_eq!(
+            show("board --page general"),
+            Err("only settings and project-settings take --page".to_owned())
+        );
+        assert_eq!(
+            show("settings p-0000abcd"),
+            Err(
+                "only project-settings takes a PROJECT_ID, and pull-request and ci a WORKTREE_ID"
+                    .to_owned()
+            )
+        );
+        assert!(
+            show("settings --page fonts")
+                .unwrap_err()
+                .starts_with("no settings page fonts; the pages are actions, agent-hooks, ")
+        );
     }
 
     #[test]
