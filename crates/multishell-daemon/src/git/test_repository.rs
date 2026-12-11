@@ -11,7 +11,8 @@ pub(crate) fn git_for_tests() -> PathBuf {
     find_executable("git", &std::env::var_os("PATH").unwrap()).expect("git on the PATH")
 }
 
-/// git as a user would run it, with no config of the account's own.
+/// git as a user would run it, with no config of the account's own. A commit's
+/// detached auto maintenance would prune a test's half-made `.git/worktrees`.
 pub(crate) fn git_in(directory: &Path, arguments: &[&str]) -> String {
     let output = Command::new(git_for_tests())
         .args([
@@ -21,6 +22,8 @@ pub(crate) fn git_in(directory: &Path, arguments: &[&str]) -> String {
             "user.name=T",
             "-c",
             "user.email=t@t",
+            "-c",
+            "maintenance.auto=false",
         ])
         .args(arguments)
         .current_dir(directory)
@@ -101,4 +104,26 @@ pub(crate) fn worktree_with_submodule(top: &Path, path: &str, upstream: &Path) -
         &["submodule", "update", "--init", "--recursive", "-q"],
     );
     folder
+}
+
+#[test]
+fn a_scratch_commit_leaves_a_worktree_folder_git_would_prune_in_place() {
+    let (_scratch, top) = repository();
+    let unregistered = top.join(".git/worktrees/stuck");
+    std::fs::create_dir_all(&unregistered).unwrap();
+
+    git_in(
+        &top,
+        &[
+            "-c",
+            "maintenance.autoDetach=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "second",
+        ],
+    );
+
+    assert!(unregistered.is_dir());
 }

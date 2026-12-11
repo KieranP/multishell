@@ -14,10 +14,10 @@ use crate::daemon::{Daemon, DaemonSetup};
 use crate::git_watch::GitWatchHandle;
 use crate::protocol::{
     Frame, FrameError, HandshakeError, Hello, ReplyBody, ReplyMessage, RequestBody, RequestFailure,
-    RequestMessage, read_frame, write_frame,
+    RequestId, RequestMessage, read_frame, write_frame,
 };
 use crate::sessions::SessionCommand;
-use crate::worktree_requests;
+use crate::worktree_requests::{self, RunningOperations};
 pub(crate) use stall_limit::StallLimited;
 
 /// Frames queued for one connection before a session waits for it to drain.
@@ -28,6 +28,13 @@ const IN_PROCESS_BUFFER: usize = 256 * 1024;
 /// Tells one connection's subscriptions from another's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ConnectionId(u64);
+
+impl ConnectionId {
+    pub(crate) fn next() -> Self {
+        static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed))
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ConnectionError {
@@ -57,8 +64,7 @@ pub(crate) async fn serve<S>(stream: S, daemon: Daemon) -> Result<(), Connection
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
-    static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
-    let connection = ConnectionId(NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed));
+    let connection = ConnectionId::next();
     let (mut reader, mut writer) = tokio::io::split(stream);
     let Some(Frame::Hello(hello)) = read_frame(&mut reader).await? else {
         return Err(HandshakeError::NoHello.into());
@@ -255,18 +261,7 @@ async fn answer(
         | RequestBody::PlaceFiles { .. }
         | RequestBody::FindAgents
         | RequestBody::AutoRename { .. }) => {
-            let answering = worktree_requests::answer_later(&later, &daemon.operations)
-                .or_else(|| agent_requests::answer_later(&later, &daemon.operations));
-            if let Some(answering) = answering {
-                let outgoing = outgoing.clone();
-                tokio::spawn(async move {
-                    let reply = Frame::Reply(ReplyMessage {
-                        id: request.id,
-                        result: answering.await,
-                    });
-                    let _client_gone = outgoing.send(reply).await;
-                });
-            }
+            reply_later(request.id, &later, &daemon.operations, outgoing);
             return;
         }
     };
@@ -275,6 +270,26 @@ async fn answer(
         result,
     });
     let _client_gone = outgoing.send(reply).await;
+}
+
+fn reply_later(
+    id: RequestId,
+    body: &RequestBody,
+    operations: &RunningOperations,
+    outgoing: &mpsc::Sender<Frame>,
+) {
+    let answering = worktree_requests::answer_later(body, operations)
+        .or_else(|| agent_requests::answer_later(body, operations));
+    let outgoing = outgoing.clone();
+    tokio::spawn(async move {
+        let result = match answering {
+            Some(answering) => answering.await,
+            None => Err(RequestFailure::Unanswerable),
+        };
+        let _client_gone = outgoing
+            .send(Frame::Reply(ReplyMessage { id, result }))
+            .await;
+    });
 }
 
 #[cfg(test)]
@@ -306,6 +321,33 @@ mod tests {
                 HandshakeError::VersionMismatch { .. }
             ))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_later_request_no_handler_takes_is_answered_with_a_failure() {
+        let (outgoing, mut sent) = mpsc::channel(4);
+
+        reply_later(
+            RequestId(9),
+            &RequestBody::ShutDown,
+            &RunningOperations::default(),
+            &outgoing,
+        );
+        drop(outgoing);
+
+        let reply = tokio::time::timeout(Duration::from_secs(5), sent.recv())
+            .await
+            .unwrap();
+        assert!(
+            matches!(
+                reply,
+                Some(Frame::Reply(ReplyMessage {
+                    id: RequestId(9),
+                    result: Err(RequestFailure::Unanswerable),
+                }))
+            ),
+            "{reply:?}"
+        );
     }
 
     #[test]

@@ -236,13 +236,23 @@ pub(crate) async fn scan_branches(
     override_name: Option<&str>,
 ) -> Option<BranchScan> {
     let refs = branch_refs(git, project).await?;
+    scan_refs(git, project, &refs, override_name).await
+}
+
+/// As `scan_branches`, over refs already read.
+pub(crate) async fn scan_refs(
+    git: &Path,
+    project: &Path,
+    refs: &[BranchRef],
+    override_name: Option<&str>,
+) -> Option<BranchScan> {
     let mut remote_names = Vec::new();
-    if may_name_a_slashed_remote(override_name, &refs) {
+    if may_name_a_slashed_remote(override_name, refs) {
         // Read as none, the base's name would flip for one scan and count as a move.
         let output = output_of(git, project, &["remote"]).await.ok()?;
         remote_names = lines(&output.standard_output);
     }
-    Some(BranchScan::new(&refs, override_name, &remote_names))
+    Some(BranchScan::new(refs, override_name, &remote_names))
 }
 
 /// Only an override taken as `<remote>/<branch>` names a remote other than

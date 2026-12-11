@@ -83,7 +83,14 @@ fn run_screenshot(arguments: &[String], environment: &Environment) -> Outcome {
     if words.len() > 1 {
         return Err(UsageError::new("debug screenshot takes one FILE at most", DEBUG).into());
     }
-    let options = CommandOptions::parse(&option_words, &["pane"], &[], DEBUG)?;
+    let options = CommandOptions::parse(&option_words, &["pane"], &["settings"], DEBUG)?;
+    if options.has("settings") {
+        if options.get("pane").is_some() {
+            let both = "debug screenshot takes --pane or --settings, not both";
+            return Err(UsageError::new(both, DEBUG).into());
+        }
+        return Err(not_in_this_build(&format!("{DEBUG} screenshot --settings")).into());
+    }
     let pane = options
         .get("pane")
         .map(|id| tab_or_pane_id(id, DEBUG))

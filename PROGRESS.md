@@ -547,3 +547,39 @@ What each commit on the rust branch added, changed and fixed, oldest first. Fixe
 - Rereading the settings undid the mouse reporting toggle
 - A pane hidden mid-drag never saw the button's release
 - Two keybind and text-field tests did not reach the paths their names claimed
+
+## bfc56a2b Fix the bugs a review of every crate found, and trim its comments
+
+### Added
+
+- The New Worktree sheet's project picker, telling same-named projects apart by folder
+- Help for `panes`, and the missing tabs and worktrees forms in the helper's help
+
+### Changed
+
+- The badge and selection clipboard moved into `platform/`
+- Comments over two lines are cut to two across every crate
+- Terminal output skips summaries when no screen event changed, and the last subscriber takes the chunk without a copy
+
+### Fixed
+
+- Shells never reported the agent typed at their prompt, as the scripts' agent list was empty
+- Typing a space in the New Worktree name replaced everything typed before it
+- Clicking a text field without the keyboard left keys going to the other field
+- A worktree list answered late could drop a worktree just made, with its tabs
+- Two connections opening one pane at once each started a shell
+- A second app attached to a session never saw it exit when another app closed it
+- A huge cell width from the wire panicked the sessions thread in debug builds
+- `worktrees remove --delete-branch` judged the trunk from the setting, not the branch git resolved
+- The Last commit sorts fell back to name order
+- Rows shown by the filter, the Hidden section or the board kept stale git badges
+- Pane rows followed the order tabs were opened, not the strips
+- The worktree menu's new tabs stayed under the board or a creation view
+- Clicking the selected row left the keyboard in the filter or rename field
+- The board showed cards for saved panes whose shells had never started
+- `panes split` from a pane the app did not hold was refused; it splits the tab in view
+- A branch sharing its name with a tag did not block a new one
+- A staged rename's count depended on how its old name was spelled
+- The Linux ssh test host's config broke on a folder holding a space
+- Null worktree flags in the state file dropped the worktree
+- The window, projects and config usage errors were worded unlike Swift's

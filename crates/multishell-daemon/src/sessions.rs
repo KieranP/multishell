@@ -172,7 +172,7 @@ impl Sessions {
             if let Some(directory) = &report.working_directory {
                 let _thread_gone = self.worktrees.send(WorktreeMessage::Report {
                     report: Box::new(report.clone()),
-                    spellings: worktree_states::spellings(Path::new(directory)),
+                    directory: PathBuf::from(directory),
                 });
             }
             return;
@@ -241,8 +241,8 @@ impl Sessions {
         }
     }
 
-    /// Returns once every session is hung up and the integration's folder is
-    /// gone; a session opened after is refused.
+    /// Returns once each session is told to close, without waiting on one held
+    /// up by a full client queue, and the integration's folder is gone.
     pub(crate) async fn shut_down(&self) {
         let (done, finished) = oneshot::channel();
         if self.messages.send(ThreadMessage::ShutDown(done)).is_ok() {

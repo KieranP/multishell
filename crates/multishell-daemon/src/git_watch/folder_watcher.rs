@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use notify::{Config, Event, PathOp, RecommendedWatcher, Watcher};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 /// How long FSEvents gathers a burst before reporting it.
 const EVENT_LATENCY: Duration = Duration::from_millis(150);
@@ -19,9 +19,16 @@ pub(crate) enum WatcherBatch {
     Everything,
 }
 
+/// Arms on a thread of its own: inotify walks every folder of a recursive
+/// watch, and a stalled mount would hold up a runtime thread.
 pub(crate) struct FolderWatcher {
-    watcher: RecommendedWatcher,
-    watched: HashSet<(PathBuf, bool)>,
+    arming: std::sync::mpsc::Sender<WatchSet>,
+}
+
+struct WatchSet {
+    recursive: Vec<PathBuf>,
+    shallow: Vec<PathBuf>,
+    armed: oneshot::Sender<()>,
 }
 
 impl FolderWatcher {
@@ -39,15 +46,46 @@ impl FolderWatcher {
             let _watch_ended = batches.send(batch);
         };
         let config = Config::default().with_fsevent_latency(EVENT_LATENCY);
-        Ok(FolderWatcher {
+        let mut armed = ArmedWatcher {
             watcher: RecommendedWatcher::new(handler, config)?,
             watched: HashSet::new(),
-        })
+        };
+        let (arming, sets) = std::sync::mpsc::channel::<WatchSet>();
+        std::thread::Builder::new()
+            .name("multishell-git-watch".to_owned())
+            .spawn(move || {
+                for set in sets {
+                    armed.watch_only(&set.recursive, &set.shallow);
+                    let _asker_gone = set.armed.send(());
+                }
+            })
+            .map_err(notify::Error::io)?;
+        Ok(FolderWatcher { arming })
     }
 
-    /// Watches these and nothing else. A folder that cannot be watched, gone
-    /// or unreadable, is left to the round and tried again at the next call.
-    pub(crate) fn watch_only(&mut self, recursive: &[PathBuf], shallow: &[PathBuf]) {
+    /// Watches these and nothing else, after the sets asked for before.
+    pub(crate) async fn watch_only(&self, recursive: &[PathBuf], shallow: &[PathBuf]) {
+        let (armed, is_armed) = oneshot::channel();
+        let set = WatchSet {
+            recursive: recursive.to_vec(),
+            shallow: shallow.to_vec(),
+            armed,
+        };
+        if self.arming.send(set).is_ok() {
+            let _thread_gone = is_armed.await;
+        }
+    }
+}
+
+struct ArmedWatcher {
+    watcher: RecommendedWatcher,
+    watched: HashSet<(PathBuf, bool)>,
+}
+
+impl ArmedWatcher {
+    /// A folder that cannot be watched, gone or unreadable, is left to the
+    /// round and tried again at the next call.
+    fn watch_only(&mut self, recursive: &[PathBuf], shallow: &[PathBuf]) {
         let wanted: HashSet<(PathBuf, bool)> = recursive
             .iter()
             .map(|path| (path.clone(), true))
@@ -172,8 +210,8 @@ mod tests {
         let scratch = multishell_test_support::scratch::scratch_dir("watch");
         let root = std::fs::canonicalize(scratch.path()).unwrap();
         let (sender, mut batches) = mpsc::unbounded_channel();
-        let mut watcher = FolderWatcher::start(sender).unwrap();
-        watcher.watch_only(std::slice::from_ref(&root), &[]);
+        let watcher = FolderWatcher::start(sender).unwrap();
+        watcher.watch_only(std::slice::from_ref(&root), &[]).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
 
         std::fs::create_dir(root.join("src")).unwrap();
@@ -200,10 +238,10 @@ mod tests {
         let scratch = multishell_test_support::scratch::scratch_dir("watch");
         let root = std::fs::canonicalize(scratch.path()).unwrap().join("later");
         let (sender, mut batches) = mpsc::unbounded_channel();
-        let mut watcher = FolderWatcher::start(sender).unwrap();
-        watcher.watch_only(std::slice::from_ref(&root), &[]);
+        let watcher = FolderWatcher::start(sender).unwrap();
+        watcher.watch_only(std::slice::from_ref(&root), &[]).await;
         std::fs::create_dir(&root).unwrap();
-        watcher.watch_only(std::slice::from_ref(&root), &[]);
+        watcher.watch_only(std::slice::from_ref(&root), &[]).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
         std::fs::write(root.join("a.txt"), "a").unwrap();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);

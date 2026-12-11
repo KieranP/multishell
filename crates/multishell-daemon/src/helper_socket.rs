@@ -14,6 +14,8 @@ mod server;
 
 pub use client::{request, send};
 pub use error::{SocketError, SocketFailure, SocketFailureKind, SocketNoAnswer};
+#[cfg(test)]
+pub(crate) use reply::ReplyLane;
 pub(crate) use reply::{SocketReply, SocketReplyChannel};
 pub use server::MAX_LINE_LEN;
-pub(crate) use server::{UnixSocketServer, listen_claimed};
+pub(crate) use server::{UnixSocketServer, is_listening, listen_claimed};

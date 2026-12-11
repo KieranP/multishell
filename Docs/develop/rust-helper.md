@@ -47,11 +47,11 @@ The requests in this build are `info`, `quit`, `window size`, `debug screenshot`
 `auto-rename`, `select`, `hide`, `unhide` and `resize-groups`, `board list`,
 `ui show` and `ui hide` (`board` and `all-terminals` only), `debug report` and
 `debug notifications`, and the hooks' `agent-hook`, `install-agent-hooks` and
-`remove-agent-hooks`. Any other command or subcommand the Swift helper knew, and
-`help environment`, exits 2 with "X is not in this build of Multishell yet", a
-usage error, so a script sees the same code as for a typo. A refusal's hint
-keeps Swift's words even where it names such a command (`multishell tabs list`),
-since each lands with a later step.
+`remove-agent-hooks`. Any other command or subcommand the Swift helper knew,
+`debug screenshot --settings` and `help environment` exit 2 with "X is not in
+this build of Multishell yet", a usage error, so a script sees the same code as
+for a typo. A refusal's hint keeps Swift's words even where it names such a
+command (`multishell tabs list`), since each lands with a later step.
 
 ## Differences from Swift, and why
 

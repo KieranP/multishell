@@ -236,12 +236,13 @@ fn a_command_of_the_swift_helper_not_yet_in_this_build_says_so_and_asks_nothing(
 
 #[test]
 fn a_command_the_swift_helper_had_says_it_is_not_in_this_build_yet() {
-    let lines: [&[&str]; 6] = [
+    let lines: [&[&str]; 7] = [
         &["tabs", "list"],
         &["config", "global", "list"],
         &["config", "project", "p-0000", "list"],
         &["window", "full-screen", "on"],
         &["debug", "log"],
+        &["debug", "screenshot", "--settings"],
         &["help", "environment"],
     ];
     for line in lines {

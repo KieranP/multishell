@@ -19,8 +19,7 @@ use crate::protocol::{Event, Frame, SessionState, StateDetail};
 pub(super) enum WorktreeMessage {
     Report {
         report: Box<SessionStateReport>,
-        /// The report's directory as written and with its links resolved.
-        spellings: Vec<PathBuf>,
+        directory: PathBuf,
     },
     /// Replaces what the connection watches.
     Watch {
@@ -61,7 +60,7 @@ impl WatchedFolder {
 
 /// A report's directory as written, `..` taken by spelling, and resolved: an
 /// agent may give either.
-pub(super) fn spellings(directory: &Path) -> Vec<PathBuf> {
+fn spellings(directory: &Path) -> Vec<PathBuf> {
     std::iter::once(normalized(directory))
         .chain(std::fs::canonicalize(directory).ok())
         .collect()
@@ -126,7 +125,11 @@ impl WorktreeStates {
 
     async fn take(&mut self, message: WorktreeMessage) {
         match message {
-            WorktreeMessage::Report { report, spellings } => {
+            WorktreeMessage::Report { report, directory } => {
+                // Resolved off this thread, which every session runs on.
+                let spellings = tokio::task::spawn_blocking(move || spellings(&directory))
+                    .await
+                    .unwrap_or_default();
                 if self.watchers.is_empty() {
                     if self.unplaced.len() == UNPLACED_REPORTS_KEPT {
                         self.unplaced.remove(0);

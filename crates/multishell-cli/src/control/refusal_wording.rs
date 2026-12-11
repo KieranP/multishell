@@ -55,7 +55,7 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         }
         ControlRefusal::ShareBelowMinimum { points } => format!(
             "a side would be smaller than the {} points a drag leaves it",
-            points.round()
+            *points as i64
         ),
         ControlRefusal::TabAlreadyThere { id } => {
             format!("tab {} is in that worktree already", text(*id))
@@ -195,6 +195,16 @@ mod tests {
         assert_eq!(
             wording(&ControlRefusal::WindowMinimized {}),
             "the main window is minimized; bring it back from the Dock"
+        );
+    }
+
+    #[test]
+    fn a_share_below_the_minimum_names_the_whole_points_as_swift_truncated_them() {
+        let refusal = ControlRefusal::ShareBelowMinimum { points: 60.7 };
+
+        assert_eq!(
+            wording(&refusal),
+            "a side would be smaller than the 60 points a drag leaves it"
         );
     }
 

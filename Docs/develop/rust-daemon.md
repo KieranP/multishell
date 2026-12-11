@@ -71,8 +71,8 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
   request with `Unencodable`, never the process or the connection. Git's paths,
   its arguments, a hook's `cd` and a Trash entry's name are bytes too. The state
   file keys a worktree's port, tabs and name by its path as JSON text, as
-  Swift's did, so a worktree git lists at a folder that is not UTF-8 is left
-  out of the sidebar rather than failing every save.
+  Swift's did, so a worktree git lists at a folder that is not UTF-8 is left out
+  of the sidebar rather than failing every save.
 
 ## Worktrees
 
@@ -112,9 +112,11 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
   list the project again after a checkout or a worktree made outside it.
 - **`ReadStatus`** reads one worktree now, past the pace and in the background,
   for `worktrees show`. `None` where git failed or the connection has no watch.
-- **The watcher is the `notify` crate**: FSEvents on macOS, inotify on Linux.
-  git runs with `column.ui`, `log.showSignature` and `status.showUntrackedFiles`
-  forced through `GIT_CONFIG_COUNT`, as merged-branch.md says.
+- **The watcher is the `notify` crate**: FSEvents on macOS, inotify on Linux. It
+  is armed on a thread of its own, as inotify walks every folder of a recursive
+  watch and a stalled mount would hold up a runtime thread. git runs with
+  `column.ui`, `log.showSignature` and `status.showUntrackedFiles` forced
+  through `GIT_CONFIG_COUNT`, as merged-branch.md says.
 
 ## Terminals across the wire
 

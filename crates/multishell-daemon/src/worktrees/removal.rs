@@ -30,7 +30,7 @@ pub(crate) async fn remove_worktree(
     removal: &WorktreeRemoval,
 ) -> Result<(), GitRefusal> {
     let (project, folder) = (&removal.project, &removal.folder);
-    if folder.symlink_metadata().is_ok() {
+    if is_present(folder).await {
         if !is_checkout(git, project, folder).await {
             return remove_stale_record(git, project, folder).await;
         }
@@ -72,9 +72,15 @@ async fn remove_record(git: &Path, project: &Path, folder: &Path) -> Result<(), 
 /// Whether the directory at the path is still the worktree's checkout, its
 /// `.git` file naming the record whose `gitdir` names it.
 async fn is_checkout(git: &Path, project: &Path, folder: &Path) -> bool {
-    let own = record_naming(git, project, folder).await;
-    let named = record_directory_from_git_file(folder);
-    matches!((own, named), (Some(own), Some(named)) if same_place(&own, &named))
+    let Some(own) = record_naming(git, project, folder).await else {
+        return false;
+    };
+    let folder = folder.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        record_directory_from_git_file(&folder).is_some_and(|named| same_place(&own, &named))
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// A record whose path is now another directory: that record alone goes.
@@ -85,13 +91,16 @@ async fn remove_stale_record(git: &Path, project: &Path, folder: &Path) -> Resul
             folder.display()
         ))
     };
-    if folder.join(".git").symlink_metadata().is_ok() {
+    if is_present(&folder.join(".git")).await {
         return Err(taken());
     }
     let record = record_naming(git, project, folder)
         .await
         .ok_or_else(taken)?;
-    std::fs::remove_dir_all(&record).map_err(|_| taken())?;
+    let removed = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(record)).await;
+    if !matches!(removed, Ok(Ok(()))) {
+        return Err(taken());
+    }
     match listed_on(git, project, folder, None).await {
         Some(true) => Err(taken()),
         _ => Ok(()),
@@ -103,19 +112,34 @@ async fn record_naming(git: &Path, project: &Path, folder: &Path) -> Option<Path
     let arguments = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
     let output = output_of(git, project, &arguments).await.ok()?;
     let common = path_lines(&output.standard_output).into_iter().next()?;
-    let entries = std::fs::read_dir(common.join("worktrees")).ok()?;
-    entries
-        .filter_map(Result::ok)
-        .map(|it| it.path())
-        .find(|record| {
-            let Ok(bytes) = std::fs::read(record.join("gitdir")) else {
-                return false;
-            };
-            let target = record.join(OsStr::from_bytes(bytes.trim_ascii()));
-            target
-                .parent()
-                .is_some_and(|checkout| same_place(checkout, folder))
-        })
+    let folder = folder.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let entries = std::fs::read_dir(common.join("worktrees")).ok()?;
+        entries
+            .filter_map(Result::ok)
+            .map(|it| it.path())
+            .find(|record| {
+                let Ok(bytes) = std::fs::read(record.join("gitdir")) else {
+                    return false;
+                };
+                let target = record.join(OsStr::from_bytes(bytes.trim_ascii()));
+                target
+                    .parent()
+                    .is_some_and(|checkout| same_place(checkout, &folder))
+            })
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Anything at `path`, a link not followed; taken as there where the check
+/// itself fails, so nothing is passed over as gone.
+async fn is_present(path: &Path) -> bool {
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || path.symlink_metadata().is_ok())
+        .await
+        .unwrap_or(true)
 }
 
 /// Another worktree inside this one would go with its directory, and a
@@ -125,22 +149,22 @@ async fn refuse_over_held_work(
     project: &Path,
     folder: &Path,
 ) -> Result<(), GitRefusal> {
-    let outer = folder
-        .canonicalize()
-        .unwrap_or_else(|_| folder.to_path_buf());
     let worktrees = list_worktrees(git, project).await?;
-    let inner = worktrees.iter().find(|other| {
-        let path = other
-            .folder
-            .canonicalize()
-            .unwrap_or_else(|_| other.folder.clone());
-        path != outer && path.starts_with(&outer)
-    });
+    let outer = folder.to_path_buf();
+    let inner = tokio::task::spawn_blocking(move || {
+        let outer = resolved(&outer);
+        worktrees.into_iter().map(|it| it.folder).find(|other| {
+            let path = resolved(other);
+            path != outer && path.starts_with(&outer)
+        })
+    })
+    .await
+    .map_err(|error| GitRefusal(error.to_string()))?;
     if let Some(inner) = inner {
         return Err(GitRefusal(format!(
             "{} holds the worktree {}, which would go with it",
             folder.display(),
-            inner.folder.display()
+            inner.display()
         )));
     }
     if submodule_work::submodules_hold_work(git, folder).await? {
@@ -150,6 +174,10 @@ async fn refuse_over_held_work(
         )));
     }
     Ok(())
+}
+
+fn resolved(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
 #[cfg(test)]

@@ -79,15 +79,24 @@ pub(crate) async fn listed_on(
     if parsed.is_empty() {
         return None;
     }
-    let listed = checkout_in_place_of_git_directory(parsed, project);
-    if !names_its_own_path(&listed, project) {
-        return None;
-    }
-    let wanted = comparable(path);
-    Some(listed.iter().any(|worktree| {
-        comparable(&worktree.folder) == wanted
-            && branch.is_none_or(|branch| worktree.branch.as_deref() == Some(branch))
-    }))
+    let (project, path) = (project.to_path_buf(), path.to_path_buf());
+    let branch = branch.map(str::to_owned);
+    tokio::task::spawn_blocking(move || {
+        let listed = checkout_in_place_of_git_directory(parsed, &project);
+        if !names_its_own_path(&listed, &project) {
+            return None;
+        }
+        let wanted = comparable(&path);
+        Some(listed.iter().any(|worktree| {
+            comparable(&worktree.folder) == wanted
+                && branch
+                    .as_deref()
+                    .is_none_or(|branch| worktree.branch.as_deref() == Some(branch))
+        }))
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// Records of NUL-ended fields, an empty field closing each; the first is the

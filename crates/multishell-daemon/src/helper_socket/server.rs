@@ -123,24 +123,34 @@ fn probe_and_unlink_stale(path: &Path) -> Result<(), SocketFailure> {
     if std::fs::symlink_metadata(path).is_err() {
         return Ok(());
     }
+    if has_listener(path)? {
+        return Err(SocketFailure::new(SocketFailureKind::InUse, path));
+    }
+    // Refused, or not a socket at all, and the claim is ours: nobody is behind it.
+    let _ = std::fs::remove_file(path);
+    Ok(())
+}
+
+/// Whether something listens at `path`; with no socket to ask with, it may.
+pub(crate) fn is_listening(path: &Path) -> bool {
+    has_listener(path).unwrap_or(true)
+}
+
+fn has_listener(path: &Path) -> Result<bool, SocketFailure> {
     let probe = new_socket(path)?;
     // Non-blocking, as Linux waits out a full backlog where macOS refuses it.
     set_nonblocking(probe.as_fd());
     match connect(probe.as_fd(), path) {
-        Ok(()) => Err(SocketFailure::new(SocketFailureKind::InUse, path)),
-        Err(SocketFailure {
+        Ok(())
+        | Err(SocketFailure {
             kind:
                 SocketFailureKind::System {
                     errno: libc::EAGAIN | libc::EINPROGRESS,
                     ..
                 },
             ..
-        }) => Err(SocketFailure::new(SocketFailureKind::InUse, path)),
-        Err(_) => {
-            // Refused, or not a socket at all, and the claim is ours: nobody is behind it.
-            let _ = std::fs::remove_file(path);
-            Ok(())
-        }
+        }) => Ok(true),
+        Err(_) => Ok(false),
     }
 }
 

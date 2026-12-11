@@ -3,10 +3,10 @@
 
 use std::fs::{self, File};
 use std::io;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use crate::helper_socket::is_listening;
 use crate::remote_host::{INSTALL_FOLDER, is_build_id};
 
 /// A month: an app updated since has long copied its own build.
@@ -69,12 +69,14 @@ fn last_used(build_folder: &Path) -> Option<SystemTime> {
 }
 
 fn has_daemon_listening(build_folder: &Path) -> bool {
-    UnixStream::connect(build_folder.join(super::SOCKET_NAME)).is_ok()
+    is_listening(&build_folder.join(super::SOCKET_NAME))
 }
 
 #[cfg(test)]
 mod tests {
     use std::os::unix::net::UnixListener;
+    #[cfg(target_os = "linux")]
+    use std::os::unix::net::UnixStream;
 
     use multishell_test_support::scratch::scratch_dir;
 
@@ -97,13 +99,17 @@ mod tests {
         folder
     }
 
-    #[test]
-    fn a_build_unused_for_a_month_is_removed_and_the_running_recent_and_foreign_ones_stay() {
-        // Short, as a socket path holds at most 104 bytes on macOS.
-        let scratch = tempfile::Builder::new()
+    /// Short, as a socket path holds at most 104 bytes on macOS.
+    fn short_scratch() -> tempfile::TempDir {
+        tempfile::Builder::new()
             .prefix("ms-")
             .tempdir_in("/tmp")
-            .unwrap();
+            .unwrap()
+    }
+
+    #[test]
+    fn a_build_unused_for_a_month_is_removed_and_the_running_recent_and_foreign_ones_stay() {
+        let scratch = short_scratch();
         let install = scratch.path().join(INSTALL_FOLDER);
         let now = SystemTime::now();
         let own = build(&install, "000000000000000a", 90, now);
@@ -120,6 +126,30 @@ mod tests {
         for kept in [own, recent, serving, foreign] {
             assert!(kept.exists(), "{} was removed", kept.display());
         }
+    }
+
+    /// Linux makes a blocking connect wait out a full backlog; macOS refuses it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_build_whose_daemon_has_a_full_backlog_stays_and_holds_up_no_start() {
+        let scratch = short_scratch();
+        let install = scratch.path().join(INSTALL_FOLDER);
+        let now = SystemTime::now();
+        let own = build(&install, "000000000000000a", 0, now);
+        let wedged = build(&install, "000000000000000b", 60, now);
+        let socket = wedged.join(super::super::SOCKET_NAME);
+        let listener = UnixListener::bind(&socket).unwrap();
+        rustix::net::listen(&listener, 0).unwrap();
+        let _queued = UnixStream::connect(&socket).unwrap();
+        let (finished, removal) = std::sync::mpsc::channel();
+
+        std::thread::spawn(move || {
+            let _ = finished.send(remove_unused_builds(&own, now, UNUSED_FOR));
+        });
+
+        let removed = removal.recv_timeout(Duration::from_secs(10));
+        assert_eq!(removed, Ok(Vec::new()));
+        assert!(wedged.exists());
     }
 
     #[test]

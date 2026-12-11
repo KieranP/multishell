@@ -41,7 +41,7 @@ pub use merges::{MergeEvidence, MergeState};
 pub(crate) use merges::{merge_read_slots, read_merges};
 pub(crate) use rename_material::{DIFF_BYTE_LIMIT, RenameMaterial, rename_material};
 pub use status::{StatusCounting, WorktreeStatus};
-pub(crate) use status::{UntrackedLineMemo, read_status};
+pub(crate) use status::{UntrackedLineMemo, read_status, untracked_files};
 pub use worktree_list::ListedWorktree;
 pub(crate) use worktree_list::{list_worktrees, listed_on, record_directory_from_git_file};
 

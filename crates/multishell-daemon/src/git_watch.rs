@@ -231,7 +231,7 @@ impl GitWatch {
                     Some(Command::ReadStatus { worktree, reply }) => self.force_read(&worktree, reply),
                 },
                 Some(batch) = batches.recv() => self.take_batch(batch).await,
-                Some(done) = finished.recv() => self.finish(done),
+                Some(done) = finished.recv() => self.finish(done).await,
                 _ = ticks.tick() => self.tick().await,
                 () = sleep_until(wake), if wake.is_some() => self.start_due_work(),
             }
@@ -356,7 +356,7 @@ impl GitWatch {
             self.forget_ignore_answers();
         }
         self.order = order;
-        self.arm_watcher();
+        self.arm_watcher().await;
         if counting_changed || came_to_front {
             self.read_everything();
             return;
@@ -398,8 +398,8 @@ impl GitWatch {
 
     /// Every worktree folder and git directory, and each project's parent,
     /// whose events say the project went or came back.
-    fn arm_watcher(&mut self) {
-        let Some(watcher) = &mut self.watcher else {
+    async fn arm_watcher(&self) {
+        let Some(watcher) = &self.watcher else {
             return;
         };
         let mut recursive: Vec<PathBuf> = self
@@ -422,7 +422,7 @@ impl GitWatch {
                 Some(folder.parent()?.to_path_buf())
             })
             .collect();
-        watcher.watch_only(&recursive, &parents);
+        watcher.watch_only(&recursive, &parents).await;
     }
 
     fn read_everything(&mut self) {
@@ -611,7 +611,7 @@ impl GitWatch {
         });
     }
 
-    fn finish(&mut self, finished: Finished) {
+    async fn finish(&mut self, finished: Finished) {
         match finished {
             Finished::Status {
                 worktree,
@@ -630,13 +630,16 @@ impl GitWatch {
                 real_folder,
                 common,
                 records,
-            } => self.finish_git_directory(&project, real_folder, common, records),
+            } => {
+                self.finish_git_directory(&project, real_folder, common, records)
+                    .await;
+            }
         }
     }
 
     /// A project back from missing is watched and read as a new one, and
     /// listed again: a worktree added before its records were read is in them.
-    fn finish_git_directory(
+    async fn finish_git_directory(
         &mut self,
         project: &Path,
         real_folder: Option<PathBuf>,
@@ -652,7 +655,7 @@ impl GitWatch {
         watch.real_folder = real_folder;
         watch.records = records;
         watch.common = common;
-        self.arm_watcher();
+        self.arm_watcher().await;
         let rows: Vec<PathBuf> = self
             .wanted_rows()
             .filter(|folder| self.rows[folder].project == project)
@@ -985,10 +988,10 @@ impl GitWatch {
                 });
             });
         }
-        if let Some(watcher) = &mut self.watcher {
-            watcher.watch_only(&[], &[]);
+        if let Some(watcher) = &self.watcher {
+            watcher.watch_only(&[], &[]).await;
         }
-        self.arm_watcher();
+        self.arm_watcher().await;
     }
 
     async fn tick(&mut self) {

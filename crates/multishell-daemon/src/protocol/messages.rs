@@ -367,6 +367,9 @@ pub enum RequestFailure {
     Stopped,
     #[error("the answer would not encode: {0}")]
     Unencodable(String),
+    /// A request kind this daemon routes to no answer.
+    #[error("the daemon has no answer for this request")]
+    Unanswerable,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

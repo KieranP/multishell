@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::branch_scan::{LOCAL_PREFIX, REMOTE_PREFIX, branch_refs, scan_branches};
+use super::branch_scan::{LOCAL_PREFIX, REMOTE_PREFIX, branch_refs, scan_branches, scan_refs};
 use super::{GitRefusal, lines, output_of, run};
 use crate::protocol::SessionExit;
 
@@ -39,18 +39,21 @@ pub(crate) async fn new_worktree_branches(
     let has_commits = run(git, project, &["rev-parse", "--verify", "--quiet", "HEAD"])
         .await
         .is_ok_and(|output| output.succeeded());
-    let refs = branch_refs(git, project).await.unwrap_or_default();
+    let refs = branch_refs(git, project).await;
     let names = |prefix: &str| -> Vec<String> {
         refs.iter()
+            .flatten()
             .filter(|it| it.symref.is_none())
             .filter_map(|it| it.full_name.strip_prefix(prefix))
             .map(str::to_owned)
             .collect()
     };
     let (local, remote) = (names(LOCAL_PREFIX), names(REMOTE_PREFIX));
-    let trunk = scan_branches(git, project, override_name)
-        .await
-        .and_then(|scan| scan.default_branch);
+    let trunk = match &refs {
+        Some(refs) => scan_refs(git, project, refs, override_name).await,
+        None => None,
+    }
+    .and_then(|scan| scan.default_branch);
     let suggested = trunk.and_then(|trunk| {
         if local.contains(&trunk.name_without_remote) {
             Some(trunk.name_without_remote)
@@ -191,7 +194,9 @@ pub(crate) async fn delete_branch(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::test_repository::{git_for_tests, git_in, repository};
+    use crate::git::test_repository::{
+        git_for_tests, git_in, logged_calls, logging_git, repository,
+    };
 
     #[tokio::test]
     async fn a_repository_on_main_has_main_as_its_default_branch() {
@@ -228,6 +233,22 @@ mod tests {
         assert_eq!(read.local, ["main", "side"]);
         assert_eq!(read.remote, ["origin/main"]);
         assert_eq!(read.suggested_base, "main");
+    }
+
+    #[tokio::test]
+    async fn the_sheet_reads_the_branches_in_one_for_each_ref() {
+        let (scratch, top) = repository();
+        let git = logging_git(scratch.path(), "exec \"$GIT\" \"$@\"");
+
+        let read = new_worktree_branches(&git, &top, None).await;
+
+        assert_eq!(read.suggested_base, "main");
+        let calls = logged_calls(scratch.path());
+        let reads = calls
+            .iter()
+            .filter(|it| it.contains("for-each-ref"))
+            .count();
+        assert_eq!(reads, 1, "{calls:?}");
     }
 
     #[tokio::test]

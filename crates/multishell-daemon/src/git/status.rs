@@ -238,7 +238,7 @@ async fn numstat_since_last_commit(
 
 /// Every new file, as `-uall` lists them without costing the untracked
 /// cache; only as many as the line count reads are kept.
-async fn untracked_files(git: &Path, folder: &Path) -> Option<(usize, Vec<PathBuf>)> {
+pub(crate) async fn untracked_files(git: &Path, folder: &Path) -> Option<(usize, Vec<PathBuf>)> {
     let arguments = [
         "--no-optional-locks",
         "ls-files",
