@@ -310,6 +310,15 @@ impl FileTab {
     }
 }
 
+/// The most characters any row of `columns` holds.
+pub(crate) fn widest_chars(columns: &[Column]) -> usize {
+    columns
+        .iter()
+        .filter_map(|column| column.rows.iter().map(|row| row.text.chars().count()).max())
+        .max()
+        .unwrap_or(0)
+}
+
 pub(super) fn row(index: usize, columns: &[Column], look: &RowsLook) -> impl IntoElement {
     let is_stepped = look
         .stepped

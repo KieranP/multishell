@@ -6,14 +6,14 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, Hsla, IntoElement, Render, SharedString, Window,
-    div, list, prelude::*, px, svg,
+    AnyElement, App, Context, Entity, FontWeight, Hsla, IntoElement, Render, ScrollEvent,
+    SharedString, Window, div, list, prelude::*, px, svg,
 };
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::ChangeKind;
 
 use super::all_changes::{AllChangesTab, CachedColumns, ChangedFile, ColumnsKey, Content, Item};
-use super::diff_view::{Column, RowColors, RowsLook, columns, row, row_height};
+use super::diff_view::{Column, RowColors, RowsLook, columns, row, row_height, widest_chars};
 use super::file_font;
 use super::file_tab_view::{
     BAR_HEIGHT, BAR_LEADING, BAR_SPACING, BAR_TRAILING, bar_switch_colors, count_parts, file_name,
@@ -42,6 +42,7 @@ const CHIP_CORNER_RADIUS: f32 = 4.0;
 const HEADER_GLYPH_SIDE: f32 = 12.0;
 const OPEN_GLYPH_SIDE: f32 = 14.0;
 const FOLD_HEIGHT_EXTRA: f32 = 6.0;
+const BOX_BORDER_WIDTH: f32 = 1.0;
 pub(super) const STICKY_HEADER_SELECTOR: &str = "all-changes-sticky-header";
 
 /// The colours one render draws its items in.
@@ -138,6 +139,7 @@ impl AllChangesTab {
                         CachedColumns {
                             rows: rows.clone(),
                             key,
+                            widest_text: widest_chars(&columns) as f32 * digit_width,
                             columns: columns.clone(),
                         },
                     );
@@ -341,6 +343,9 @@ impl Render for AllChangesTab {
                 columns: self.columns(digit_width, height),
             });
             let entity = cx.entity();
+            let box_width = (f32::from(self.list.viewport_bounds().size.width)
+                - 2.0 * (BOX_MARGIN + BOX_BORDER_WIDTH))
+                .max(0.0);
             let drawn_sticky = self.sticky_header(HEADER_HEIGHT);
             sticky = drawn_sticky.and_then(|held| {
                 let file = self.files.get(held.file)?;
@@ -363,6 +368,7 @@ impl Render for AllChangesTab {
                         .when(held.takes_clicks(), |sticky| {
                             sticky.block_mouse_except_scroll()
                         })
+                        .on_scroll(wheel_listener(&entity, held.file, box_width, height))
                         .child(header),
                 )
             });
@@ -397,7 +403,20 @@ impl Render for AllChangesTab {
                 };
                 let is_collapsed = view.is_collapsed(&file.change.path);
                 let shows_split = view.shows_split;
-                item_element(item, file, is_collapsed, shows_split, &look, &entity)
+                let offset_x = view.offset_x(item.file(), box_width);
+                let element = item_element(
+                    item,
+                    file,
+                    is_collapsed,
+                    shows_split,
+                    offset_x,
+                    &look,
+                    &entity,
+                );
+                div()
+                    .on_scroll(wheel_listener(&entity, item.file(), box_width, height))
+                    .child(element)
+                    .into_any_element()
             })
             .size_full()
             .into_any_element()
@@ -422,6 +441,25 @@ impl Render for AllChangesTab {
     }
 }
 
+/// A file's wheel handler: a sideways gesture moves the file's text and is kept
+/// from the list, which would take its stray vertical movement.
+fn wheel_listener(
+    entity: &Entity<AllChangesTab>,
+    file: usize,
+    box_width: f32,
+    row_height: f32,
+) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
+    let entity = entity.clone();
+    move |event, _, cx| {
+        let is_sideways = entity.update(cx, |view, cx| {
+            view.wheel(file, event, box_width, row_height, cx)
+        });
+        if is_sideways {
+            cx.stop_propagation();
+        }
+    }
+}
+
 /// An item between a file's header and its bottom, drawn with the box's sides.
 fn boxed(colors: ItemColors, content: AnyElement) -> gpui::Div {
     div().px(px(BOX_MARGIN)).child(
@@ -439,6 +477,7 @@ fn item_element(
     file: &ChangedFile,
     is_collapsed: bool,
     shows_split: bool,
+    offset_x: f32,
     look: &ItemsLook,
     entity: &Entity<AllChangesTab>,
 ) -> AnyElement {
@@ -449,8 +488,12 @@ fn item_element(
             file: index,
             row: drawn,
         } => {
-            let columns = look.columns.get(*index).cloned().unwrap_or_default();
-            boxed(colors, row(*drawn, &columns, &look.rows).into_any_element()).into_any_element()
+            let columns = look.columns.get(*index).map_or(&[][..], Vec::as_slice);
+            let rows_look = RowsLook {
+                offset_x,
+                ..look.rows.clone()
+            };
+            boxed(colors, row(*drawn, columns, &rows_look).into_any_element()).into_any_element()
         }
         Item::Fold { file: index, rows } => {
             fold(*index, rows.clone(), file, shows_split, look, entity)

@@ -61,6 +61,12 @@ where it falls short of the Swift build, Costs says so.
   the Modified | Branch and Unified | Split switches**, the switches shared with
   file tabs.
 - **In Split a file all added or all removed shows full width** (owner's pick).
+- **A file's diff scrolls sideways on its own** (owner's ask), its gutter and
+  header staying put, as far as a file tab's text would. A trackpad gesture keeps
+  the axis its first moving event chose, momentum included: chosen an event at
+  a time, a sideways swipe leaning vertical for a moment went to the list. A new
+  gesture starts at the system's start, or after a 200 ms pause, as Linux
+  reports none; a mouse wheel's notches each go the way they lean.
 - **With nothing to show, the tab says why**: Reading before the first list, no
   uncommitted changes with a hint to try Branch under Modified, no changes since
   the base under Branch, and only nested repositories changed.
@@ -73,9 +79,8 @@ where it falls short of the Swift build, Costs says so.
 
 Left out of the Rust build for now, each drawn or kept by the Swift build:
 
-- find, review cards and comments,
-  each file scrolling sideways on its own, the Changes rotor, and the bar's menu
-  with collapse and expand all;
+- find, review cards and comments, the Changes rotor, and the bar's menu with
+  collapse and expand all;
 - the lit row in Changes for the file at the top, the box around the stepped
   change, and the fold row's chevron;
 - a saved scroll, and a Unified | Split switch keeping the source line at the

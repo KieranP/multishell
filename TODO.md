@@ -251,9 +251,10 @@ capture.sh does.
     - [ ] 12j. All changes:
       - [x] Reads near the screen only, stale rows kept until the new read.
       - [x] The sticky header, pushed up by the next.
-      - [ ] Selection and copy, find, sideways scroll, the bar menu, the lit
-            Changes row, the stepped change's box, the source line kept across
-            Unified and Split, a failed Branch read's message.
+      - [x] Sideways scroll per file, the axis kept for a whole gesture.
+      - [ ] Selection and copy, find, the bar menu, the lit Changes row, the
+            stepped change's box, the source line kept across Unified and Split,
+            a failed Branch read's message.
     - [x] 12k. The panel's `isShown` in helper listings and an All changes
           button.
     - [ ] 12l. The helper's `tabs open-file`, `open-all-changes`, `step` and
@@ -317,8 +318,8 @@ capture.sh does.
       - [ ] Show: the file as written, in a popover with Copy.
       - [ ] Install CLI…, and the tool's state read from its link.
     - [ ] 16i. Actions' Keys column and drag reordering; the editor catalogue.
-      - [x] The Keys column: keys recorded, cleared and judged in place, a
-            name written on Return or on leaving its field.
+      - [x] The Keys column: keys recorded, cleared and judged in place, a name
+            written on Return or on leaving its field.
       - [ ] Drag reordering.
       - [ ] The editor catalogue and its detection of installed editors.
     - [ ] 16j. The repository's `.multishell.json`: shared settings, trust,
@@ -326,8 +327,8 @@ capture.sh does.
       - [x] Core reads the file in Swift's keys, a wrong type costing its key,
             with the digest of its bytes, and confines its directory and lists
             to the checkout.
-      - [ ] The trust question and its saved answer, the file read per
-            project on the host's daemon and re-read as its mtime moves.
+      - [ ] The trust question and its saved answer, the file read per project
+            on the host's daemon and re-read as its mtime moves.
       - [ ] Settings layering the trusted values under the user's, each page
             saying where a value comes from; a create re-confining on disk.
       - [ ] Export, keeping the file's unknown keys and carrying the answer.

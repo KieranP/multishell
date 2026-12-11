@@ -5,15 +5,16 @@ mod folds;
 mod items;
 mod read_queue;
 mod top_file;
+mod wheel_axis;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
     App, AppContext, Context, FocusHandle, Focusable, ListAlignment, ListOffset, ListState,
-    Subscription, Task, px,
+    ScrollDelta, ScrollEvent, Subscription, Task, px,
 };
 use multishell_core::model::settings::FileTabLayout;
 use multishell_core::model::worktree::WorktreeId;
@@ -22,7 +23,7 @@ use multishell_daemon::{FileContent, FileListingOrder, FileRead, FileReadOrder};
 
 use super::change_steps::step;
 use super::diff_rows::FileRows;
-use super::diff_view::Column;
+use super::diff_view::{Column, furthest_offset_x};
 use super::file_changes::{FilesChanged, file_changes};
 use super::file_tab::{byte_size, client_of, highlighted_rows, read_order};
 use crate::app::log_error;
@@ -33,8 +34,9 @@ use crate::workspace_state::{WorkspaceState, saved_workspace};
 use folds::stretches;
 pub(super) use items::Item;
 use items::{Body, FileLayout, items};
-use read_queue::next_reads;
+use read_queue::ReadQueue;
 use top_file::{StickyHeader, next_file_start, sticky_header};
+use wheel_axis::{WheelAxis, WheelAxisLock};
 
 /// The rows the tab holds across its files before a file shows a notice.
 const ROW_CAP: usize = 200_000;
@@ -107,6 +109,7 @@ pub(super) struct CachedColumns {
     pub(super) rows: Arc<FileRows>,
     pub(super) key: ColumnsKey,
     pub(super) columns: Vec<Column>,
+    pub(super) widest_text: f32,
 }
 
 /// The digit width's and row height's bits, and whether Split is shown.
@@ -147,9 +150,11 @@ pub(crate) struct AllChangesTab {
     pub(super) files: Vec<ChangedFile>,
     collapsed: HashSet<String>,
     opened_folds: HashSet<(String, u32)>,
-    read_queue: VecDeque<String>,
+    read_queue: ReadQueue,
     reads: HashMap<String, Task<()>>,
     near: HashSet<String>,
+    offsets_x: HashMap<String, f32>,
+    wheel_axis: WheelAxisLock,
     pub(super) shows_split: bool,
     pub(super) items: Arc<Vec<Item>>,
     stops: Vec<Range<usize>>,
@@ -188,9 +193,11 @@ impl AllChangesTab {
             files: Vec::new(),
             collapsed: HashSet::new(),
             opened_folds: HashSet::new(),
-            read_queue: VecDeque::new(),
+            read_queue: ReadQueue::default(),
             reads: HashMap::new(),
             near: HashSet::new(),
+            offsets_x: HashMap::new(),
+            wheel_axis: WheelAxisLock::default(),
             shows_split: false,
             items: Arc::default(),
             stops: Vec::new(),
@@ -237,8 +244,8 @@ impl AllChangesTab {
     fn hear_change(&mut self, change: &FilesChanged, cx: &mut Context<AllChangesTab>) {
         for file in &self.files {
             let path = &file.change.path;
-            if change.touches(&self.worktree, path) && !self.read_queue.contains(path) {
-                self.read_queue.push_back(path.clone());
+            if change.touches(&self.worktree, path) {
+                self.read_queue.push(path);
             }
         }
         self.list_soon(cx);
@@ -351,22 +358,26 @@ impl AllChangesTab {
                 ChangedFile { change, content }
             })
             .collect();
-        let listed_paths: HashSet<&String> =
-            self.files.iter().map(|file| &file.change.path).collect();
+        let listed_paths: HashSet<&str> = self
+            .files
+            .iter()
+            .map(|file| file.change.path.as_str())
+            .collect();
         self.read_queue.retain(|path| listed_paths.contains(path));
-        self.reads.retain(|path, _| listed_paths.contains(path));
+        self.reads
+            .retain(|path, _| listed_paths.contains(path.as_str()));
+        self.column_cache
+            .retain(|path, _| listed_paths.contains(path.as_str()));
+        self.offsets_x
+            .retain(|path, _| listed_paths.contains(path.as_str()));
         for path in owed {
-            if !self.read_queue.contains(&path) {
-                self.read_queue.push_back(path);
-            }
+            self.read_queue.push(&path);
         }
         self.listed_with = Some(listed_with);
         self.read_with = Some(read_with);
         self.has_listed = true;
         self.rebuild(cx);
         self.reveal = None;
-        self.column_cache
-            .retain(|path, _| listed_paths_owned(&self.files).contains(path));
         self.pump_reads(cx);
     }
 
@@ -396,8 +407,7 @@ impl AllChangesTab {
         };
         let room = READS_AT_ONCE.saturating_sub(self.reads.len());
         let (reads, near) = (&self.reads, &self.near);
-        let starting = next_reads(
-            &mut self.read_queue,
+        let starting = self.read_queue.next_reads(
             |path| near.contains(path),
             |path| reads.contains_key(path),
             room,
@@ -529,6 +539,65 @@ impl AllChangesTab {
         )
     }
 
+    /// How far `file`'s text scrolls sideways in a box `box_width` wide.
+    fn sideways_limit(&self, file: usize, box_width: f32) -> f32 {
+        let Some(cached) = self
+            .files
+            .get(file)
+            .and_then(|file| self.column_cache.get(&file.change.path))
+        else {
+            return 0.0;
+        };
+        furthest_offset_x(cached.widest_text, box_width, cached.columns.len() as f32)
+    }
+
+    /// `file`'s text scrolled sideways, held within its text where Unified
+    /// narrowed it since.
+    pub(super) fn offset_x(&self, file: usize, box_width: f32) -> f32 {
+        let offset = self
+            .files
+            .get(file)
+            .and_then(|file| self.offsets_x.get(&file.change.path))
+            .copied()
+            .unwrap_or(0.0);
+        offset.min(self.sideways_limit(file, box_width))
+    }
+
+    /// A wheel event over `file`, true where its gesture moves sideways: the
+    /// file's text moves, and the list must not.
+    pub(super) fn wheel(
+        &mut self,
+        file: usize,
+        event: &ScrollEvent,
+        box_width: f32,
+        row_height: f32,
+        cx: &mut Context<AllChangesTab>,
+    ) -> bool {
+        let delta = event.delta.pixel_delta(px(row_height));
+        let sideways = f32::from(delta.x);
+        let is_precise = matches!(event.delta, ScrollDelta::Pixels(_));
+        let axis = self.wheel_axis.axis(
+            sideways,
+            f32::from(delta.y),
+            event.touch_phase,
+            is_precise,
+            cx.background_executor().now(),
+        );
+        if axis == WheelAxis::Vertical {
+            return false;
+        }
+        let Some(path) = self.files.get(file).map(|file| file.change.path.clone()) else {
+            return true;
+        };
+        let was = self.offset_x(file, box_width);
+        let offset = (was - sideways).clamp(0.0, self.sideways_limit(file, box_width));
+        if offset != was {
+            self.offsets_x.insert(path, offset);
+            cx.notify();
+        }
+        true
+    }
+
     fn header_of(&self, path: &str) -> Option<usize> {
         self.items.iter().position(|item| {
             matches!(item, Item::Header { .. })
@@ -620,10 +689,6 @@ impl Focusable for AllChangesTab {
     }
 }
 
-fn listed_paths_owned(files: &[ChangedFile]) -> HashSet<String> {
-    files.iter().map(|file| file.change.path.clone()).collect()
-}
-
 /// What a file listed again shows, and whether it is owed a read. Rows a change
 /// outdated stay until the new ones land, as the file may be away from the screen.
 fn relisted(old: Content, is_same_change: bool, is_same_read: bool) -> (Content, bool) {
@@ -696,6 +761,91 @@ mod tests {
         Content::Rows(Arc::new(FileRows::build(&[], false, false, &mut |_, _| {
             Vec::new()
         })))
+    }
+
+    fn wide_files(count: usize) -> Vec<ChangedFile> {
+        let text = "x".repeat(400);
+        let lines: Vec<multishell_daemon::DiffLine> = (1..=60)
+            .map(|line| {
+                multishell_daemon::DiffLine::new(
+                    multishell_daemon::LineKind::Added,
+                    None,
+                    Some(line),
+                    &text,
+                )
+            })
+            .collect();
+        let rows = Arc::new(FileRows::build(&lines, false, false, &mut |_, _| {
+            Vec::new()
+        }));
+        unread_files(count)
+            .into_iter()
+            .map(|file| ChangedFile {
+                content: Content::Rows(rows.clone()),
+                ..file
+            })
+            .collect()
+    }
+
+    fn swipe(moves: &[(f32, f32)], cx: &mut gpui::VisualTestContext) {
+        let start = (gpui::TouchPhase::Started, (0.0, 0.0));
+        let moving = moves.iter().map(|delta| (gpui::TouchPhase::Moved, *delta));
+        for (phase, (sideways, down)) in std::iter::once(start).chain(moving) {
+            cx.simulate_event(ScrollEvent {
+                position: gpui::point(px(300.0), px(150.0)),
+                delta: ScrollDelta::Pixels(gpui::point(px(sideways), px(down))),
+                touch_phase: phase,
+                ..ScrollEvent::default()
+            });
+        }
+        cx.run_until_parked();
+    }
+
+    fn wide_tab(
+        cx: &mut gpui::TestAppContext,
+    ) -> (gpui::Entity<AllChangesTab>, &mut gpui::VisualTestContext) {
+        cx.update(appearance);
+        let (view, cx) =
+            cx.add_window_view(|_, cx| AllChangesTab::new(WorktreeId::from("/repo"), cx));
+        view.update(cx, |view, cx| {
+            view.files = wide_files(2);
+            view.rebuild(cx);
+        });
+        cx.run_until_parked();
+        (view, cx)
+    }
+
+    #[gpui::test]
+    fn a_sideways_swipe_moves_only_that_files_text_and_not_the_list(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = wide_tab(cx);
+
+        swipe(&[(-40.0, -3.0), (-2.0, -9.0)], cx);
+
+        view.read_with(cx, |view, _| {
+            assert!(
+                view.offsets_x
+                    .get(&path(0))
+                    .is_some_and(|offset| *offset > 0.0)
+            );
+            assert_eq!(view.offsets_x.get(&path(1)), None);
+            assert_eq!(view.list.logical_scroll_top().item_ix, 0);
+            assert_eq!(view.list.logical_scroll_top().offset_in_item, px(0.0));
+        });
+    }
+
+    #[gpui::test]
+    fn a_vertical_swipe_leaning_sideways_for_a_moment_moves_the_list_and_not_the_text(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = wide_tab(cx);
+
+        swipe(&[(-3.0, -40.0), (-9.0, -2.0)], cx);
+
+        view.read_with(cx, |view, _| {
+            assert_eq!(view.offsets_x.get(&path(0)), None);
+            let top = view.list.logical_scroll_top();
+            assert!(top.item_ix > 0 || top.offset_in_item > px(0.0));
+        });
     }
 
     #[test]

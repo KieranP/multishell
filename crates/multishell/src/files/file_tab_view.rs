@@ -12,7 +12,7 @@ use multishell_core::shared::cycle_direction::CycleDirection;
 
 use super::change_steps::{change_at, changes};
 use super::diff_rows::LineCounts;
-use super::diff_view::{RowColors, RowsLook, columns, furthest_offset_x, row_height};
+use super::diff_view::{RowColors, RowsLook, columns, furthest_offset_x, row_height, widest_chars};
 use super::file_tab::{FileTab, Shown, shows_split};
 use super::image_copies::ImageCopy;
 use super::{
@@ -211,12 +211,7 @@ impl FileTab {
             let rows = searched.as_ref()?;
             change_at(&changes(rows.iter().map(|row| row.kind)), start)
         });
-        let widest = columns
-            .iter()
-            .filter_map(|column| column.rows.iter().map(|row| row.text.chars().count()).max())
-            .max()
-            .unwrap_or(0);
-        let widest_text = widest as f32 * digit_width;
+        let widest_text = widest_chars(&columns) as f32 * digit_width;
         // A re-read or a saved scroll can leave the offset past a narrower file's text.
         let viewport_width = f32::from(window.viewport_size().width);
         let furthest = furthest_offset_x(widest_text, viewport_width, columns.len() as f32);
