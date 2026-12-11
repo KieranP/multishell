@@ -12,7 +12,8 @@ use crate::model::workspace::Workspace;
 use crate::on_disk::{is_known_absent, link_target};
 use crate::shared::json::file_bytes;
 
-/// Why the bytes at the path gave no workspace.
+/// Why the bytes at a path gave no value: the state file's, or a repository's
+/// `.multishell.json`.
 #[derive(Debug, thiserror::Error)]
 pub enum ReadFailure {
     #[error("could not be read: {0}")]

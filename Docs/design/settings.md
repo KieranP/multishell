@@ -1,8 +1,9 @@
 # Settings
 
-The Rust app does not yet read a repository's `.multishell.json`, so its trust,
-confinement and Export (the bullets on them below) wait for it; what they say a
-user sees still binds.
+Core reads and confines a repository's `.multishell.json`
+(`SharedProjectSettings`), but the app does not yet read it, so its trust,
+layering and Export (the bullets on them below) wait; what they say a user sees
+still binds.
 
 - **Project over global; `nil` follows the global.** Blank means absent, since
   "none" and "no opinion" come to the same thing and a second sentinel would
@@ -32,9 +33,14 @@ user sees still binds.
   path that does not exist unchanged, links and all, and before the first create
   the container never exists. A link to nothing is refused, there being no
   telling where it will lead.
-- **The lists are resolved lexically and must land strictly under the root**,
-  the file not being there yet. `..` is resolved, never counted, so no spelling
-  of it has to be anticipated.
+- **The lists are read lexically and must stay strictly under the root**, the
+  file not being there yet. A `..` past the depth reached is refused, so
+  `../{repo}/x`, back in by the root's own name, is refused where Swift took
+  it: mirrored into a worktree, it would land outside it. The daemon's placing
+  uses the same rule (`listed_path_stays_inside`).
+- **A directory under `~` is refused while the host's home is unknown**:
+  unexpanded it reads as a folder named `~` in the checkout, and the create,
+  knowing the home, would put it elsewhere.
 - **Three guards come first**, or the resolve would land inside:
   `appendingPathComponent` takes `/etc/passwd` as relative, `~` is not expanded,
   and a leading `$` is refused because nothing runs a shell.

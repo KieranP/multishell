@@ -9,9 +9,9 @@ use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::settings::WorktreeSettings;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_core::on_disk::comparable_path;
+use multishell_core::shared::listed_paths::listed_paths;
 use multishell_daemon::worktrees::{
     FilePlacement, FilePlacing, FilesNotPlaced, HookFailure, StartPoint, WorktreeAddition,
-    listed_paths,
 };
 use multishell_daemon::{Client, ClientError, RequestFailure, is_valid_branch_name};
 use uuid::Uuid;

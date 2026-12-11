@@ -19,7 +19,7 @@ pub use addition::{StartPoint, WorktreeAddition};
 pub(crate) use branch_removal::remove_branch;
 pub use branch_removal::{BranchOutcome, BranchRemoval};
 pub(crate) use file_lists::place_files;
-pub use file_lists::{FilePlacement, FilePlacing, FilesNotPlaced, PathNotPlaced, listed_paths};
+pub use file_lists::{FilePlacement, FilePlacing, FilesNotPlaced, PathNotPlaced};
 pub use hook_script::{HookFailure, HookRun};
 pub(crate) use hook_script::{hook_shell, run_hook};
 pub use removal::WorktreeRemoval;

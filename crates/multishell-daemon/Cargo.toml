@@ -20,7 +20,6 @@ pty-process.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["unbounded_depth"] }
-sha2 = "0.10"
 tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

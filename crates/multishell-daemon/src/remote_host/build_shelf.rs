@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
-use sha2::{Digest, Sha256};
+use multishell_core::shared::hex_digest::sha256_hex;
 
 /// Hex digits of the digest a build's folder on a host is named by.
 const BUILD_ID_LENGTH: usize = 16;
@@ -132,11 +132,7 @@ impl BuildShelf {
 /// The start of the SHA-256 of the build's bytes: any rebuild is a new name,
 /// so a host never runs a build other than the app's own.
 pub(crate) fn build_id(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>()[..BUILD_ID_LENGTH]
-        .to_owned()
+    sha256_hex(bytes)[..BUILD_ID_LENGTH].to_owned()
 }
 
 /// Whether `text` could name a build's folder on a host.

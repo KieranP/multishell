@@ -21,10 +21,10 @@ These land in the app only as a step uses them, and are deleted when empty.
 - **Core** joined the workspace at step 5 with what that step uses: the model,
   the store and the Swift-exact JSON encoder. Files outside its build wait for
   their step in `.build/wip/multishell-core-pending`, under their crate paths:
-  `model/review*`, `choices`' display names, `.multishell.json` and trust. Its
-  themes and words were dropped; the app has its own. Step 10 took `agents*`,
-  `shared/agents*`, `shared/hooks*` and `integrations*`, and deleted
-  `sessions*`, which nothing needed.
+  `model/review*` and `choices`' display names. Its themes and words were
+  dropped; the app has its own. Step 10 took `agents*`, `shared/agents*`,
+  `shared/hooks*` and `integrations*`, and deleted `sessions*`, which nothing
+  needed. Step 16j took `hex_digest.rs`; its parked copy can go.
 - **Process** (`.build/reference/multishell-process`, outside the workspace).
   Stopped part way; one test is flaky on Linux. The step that takes a piece
   checks and fixes it. Its `socket` module (copied to the daemon at step 4) and
@@ -71,8 +71,8 @@ Waiting for a later step:
   file tabs (12).
 - File tabs (12): file and All changes tabs are kept and saved but not drawn;
   embedded repositories become change targets with their readers.
-- The repository's `.multishell.json` file lists and their checks wait with
-  `.multishell.json` in `.build/wip/multishell-core-pending`.
+- The repository's `.multishell.json` file lists reaching a create wait for
+  16j's layering slice.
 - The project sort override and the icon picker (16): 25 of Swift's icon names
   draw a bundled glyph, the rest the folder, as SF Symbols cannot be bundled.
 - A Linux dock shows the badge only once packaging (19) installs
@@ -319,6 +319,14 @@ capture.sh does.
       - [ ] The editor catalogue and its detection of installed editors.
     - [ ] 16j. The repository's `.multishell.json`: shared settings, trust,
           confinement and Export; `config project` `list`, `get` and `set`.
+      - [x] Core reads the file in Swift's keys, a wrong type costing its key,
+            with the digest of its bytes, and confines its directory and lists
+            to the checkout.
+      - [ ] The trust question and its saved answer, the file read per
+            project on the host's daemon and re-read as its mtime moves.
+      - [ ] Settings layering the trusted values under the user's, each page
+            saying where a value comes from; a create re-confining on disk.
+      - [ ] Export, keeping the file's unknown keys and carrying the answer.
     - [ ] 16k. Settings odds and ends:
       - [x] Changed-shortcut counts in the sidebar; (i) popovers on click.
       - [ ] Asking for notification permission.
