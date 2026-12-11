@@ -64,8 +64,8 @@ Waiting for a later step:
   Split and Fetch items, quit and close dialogs for a working agent, the
   unsafe-paste confirmation.
 - Settings (16): Auto Rename's agent, model and effort, notifications, keys.
-- File tabs (12): the Files panel's file open, All changes button and row menu
-  items that open a file; the find text a search passes to its tab.
+- File tabs (12): the Files panel's file open and row menu items that open a
+  file; the find text a search passes to its tab.
 - Review, PR and CI pages (13, 14): a saved panel mode naming one shows Files.
 - The terminal font and size from Settings reach panes; the file font reaches
   file tabs (12).
@@ -217,7 +217,7 @@ capture.sh does.
           sideways scroll, the bar menu, the lit Changes row, the stepped
           change's box, the source line kept across Unified and Split, a failed
           Branch read's message.
-    - [ ] 12k. The panel's `isShown` in helper listings and an All changes
+    - [x] 12k. The panel's `isShown` in helper listings and an All changes
           button.
     - [ ] 12l. The helper's `tabs open-file`, `open-all-changes`, `step` and
           `find`.

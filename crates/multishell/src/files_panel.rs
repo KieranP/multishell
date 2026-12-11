@@ -219,7 +219,7 @@ impl FilesPanel {
         fitted_list_width(&rows, |row| file_row_width(row, metrics, &width_of))
     }
 
-    fn shown_file(&self) -> Option<&str> {
+    pub(crate) fn shown_file(&self) -> Option<&str> {
         self.shown_files
             .get(self.worktree.as_ref()?)
             .map(String::as_str)
