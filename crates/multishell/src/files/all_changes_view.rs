@@ -6,19 +6,22 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, Hsla, IntoElement, Render, ScrollEvent,
-    SharedString, Window, div, list, prelude::*, px, svg,
+    AnyElement, App, Bounds, Context, Entity, FontWeight, Hsla, IntoElement, MouseButton, Pixels,
+    Render, ScrollEvent, SharedString, Window, canvas, div, list, prelude::*, px, svg,
 };
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::ChangeKind;
 
 use super::all_changes::{AllChangesTab, CachedColumns, ChangedFile, ColumnsKey, Content, Item};
 use super::diff_view::{Column, RowColors, RowsLook, columns, row, row_height, widest_chars};
+use super::file_tab_selection::follow_drags;
 use super::file_tab_view::{
     BAR_HEIGHT, BAR_LEADING, BAR_SPACING, BAR_TRAILING, bar_switch_colors, count_parts, file_name,
     find_overlay, layout_switch, measured_width, scope_switch, step_button,
 };
-use super::{CloseFind, FindInFile, FindNext, FindPrevious, KEY_CONTEXT, file_font};
+use super::{
+    CloseFind, CopySelection, FindInFile, FindNext, FindPrevious, KEY_CONTEXT, SelectAll, file_font,
+};
 use crate::appearance::Appearance;
 use crate::components::tooltip::WithTooltip;
 use crate::git_state;
@@ -43,6 +46,13 @@ const HEADER_GLYPH_SIDE: f32 = 12.0;
 const OPEN_GLYPH_SIDE: f32 = 14.0;
 const FOLD_HEIGHT_EXTRA: f32 = 6.0;
 const BOX_BORDER_WIDTH: f32 = 1.0;
+
+/// Where a file's rows lie across the list: their left edge and width.
+pub(super) fn rows_across(list: Bounds<Pixels>) -> (f32, f32) {
+    let inset = BOX_MARGIN + BOX_BORDER_WIDTH;
+    let left = f32::from(list.left()) + inset;
+    (left, (f32::from(list.size.width) - 2.0 * inset).max(0.0))
+}
 pub(super) const STICKY_HEADER_SELECTOR: &str = "all-changes-sticky-header";
 
 /// The colours one render draws its items in.
@@ -155,6 +165,13 @@ impl AllChangesTab {
                 searched.matches = Some(matches);
                 searched.selected_match = selected;
             }
+        }
+        if let Some((file, selection)) = self.drawn_selection()
+            && let Some(column) = built
+                .get_mut(file)
+                .and_then(|columns| columns.get_mut(selection.column.index()))
+        {
+            column.selected = Some(selection.range.clone());
         }
         Arc::new(built)
     }
@@ -351,9 +368,7 @@ impl Render for AllChangesTab {
                 columns: self.columns(digit_width, height),
             });
             let entity = cx.entity();
-            let box_width = (f32::from(self.list.viewport_bounds().size.width)
-                - 2.0 * (BOX_MARGIN + BOX_BORDER_WIDTH))
-                .max(0.0);
+            let (_, box_width) = rows_across(self.list.viewport_bounds());
             let drawn_sticky = self.sticky_header(HEADER_HEIGHT);
             sticky = drawn_sticky.and_then(|held| {
                 let file = self.files.get(held.file)?;
@@ -421,14 +436,32 @@ impl Render for AllChangesTab {
                     &look,
                     &entity,
                 );
+                let pressing = entity.clone();
                 div()
                     .on_scroll(wheel_listener(&entity, item.file(), box_width, height))
+                    .when(matches!(item, Item::Row { .. }), |row| {
+                        row.cursor_text().on_mouse_down(
+                            MouseButton::Left,
+                            move |event, window, cx| {
+                                pressing.update(cx, |view, cx| {
+                                    view.press_row(index, event, window, cx);
+                                });
+                            },
+                        )
+                    })
                     .child(element)
                     .into_any_element()
             })
             .size_full()
             .into_any_element()
         };
+        let following = cx.entity();
+        let drags = canvas(
+            |_, _, _| {},
+            move |_, _, window, _| follow_drags(&following, window),
+        )
+        .absolute()
+        .size_full();
         let overlay = self.find_field.clone().map(|field| {
             find_overlay(
                 &cx.entity(),
@@ -455,6 +488,8 @@ impl Render for AllChangesTab {
             .on_action(cx.listener(|view, _: &CloseFind, window, cx| {
                 view.close_find(window, cx);
             }))
+            .on_action(cx.listener(|view, _: &CopySelection, _, cx| view.copy_selection(cx)))
+            .on_action(cx.listener(|view, _: &SelectAll, _, cx| view.select_all(cx)))
             .flex()
             .flex_col()
             .size_full()
@@ -467,6 +502,7 @@ impl Render for AllChangesTab {
                     .min_h_0()
                     .overflow_hidden()
                     .child(body)
+                    .child(drags)
                     .children(sticky)
                     .children(overlay),
             )

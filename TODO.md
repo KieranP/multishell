@@ -253,9 +253,10 @@ capture.sh does.
       - [x] The sticky header, pushed up by the next.
       - [x] Sideways scroll per file, the axis kept for a whole gesture.
       - [x] Find over the rows shown, in Split the file on disk's side.
-      - [ ] Selection and copy, the bar menu, the lit Changes row, the stepped
-            change's box, the source line kept across Unified and Split, a
-            failed Branch read's message.
+      - [x] Selection and copy within one file, find's match selected.
+      - [ ] The bar menu, the lit Changes row, the stepped change's box, the
+            source line kept across Unified and Split, a failed Branch read's
+            message.
     - [x] 12k. The panel's `isShown` in helper listings and an All changes
           button.
     - [ ] 12l. The helper's `tabs open-file`, `open-all-changes`, `step` and

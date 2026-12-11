@@ -22,14 +22,14 @@ use crate::terminal::AUTOSCROLL_INTERVAL;
 /// The pointer's part in a selection under way.
 #[derive(Default)]
 pub(crate) struct SelectionPointer {
-    is_selecting: bool,
+    pub(super) is_selecting: bool,
     /// Where it last was in the window, for the next autoscroll step.
-    position: Option<Point<Pixels>>,
-    autoscroll: Option<Task<()>>,
+    pub(super) position: Option<Point<Pixels>>,
+    pub(super) autoscroll: Option<Task<()>>,
 }
 
 /// A column's rows, `None` where the read has no split.
-fn column_rows(rows: &FileRows, column: SelectedColumn) -> Option<&[DiffRow]> {
+pub(super) fn column_rows(rows: &FileRows, column: SelectedColumn) -> Option<&[DiffRow]> {
     match column {
         SelectedColumn::Unified => Some(&rows.unified),
         SelectedColumn::Committed => rows.split.as_ref().map(|split| split.committed.as_slice()),
@@ -54,7 +54,13 @@ fn numbering(column: SelectedColumn) -> Numbering {
 }
 
 /// The place between glyphs of `text`, drawn in the file font, nearest `x`.
-fn offset_at_x(window: &Window, family: &SharedString, size: f32, text: &str, x: f32) -> usize {
+pub(super) fn offset_at_x(
+    window: &Window,
+    family: &SharedString,
+    size: f32,
+    text: &str,
+    x: f32,
+) -> usize {
     let line = shaped_line(window, family, size, text);
     let glyph_starts: Vec<(usize, f32)> = line
         .runs
@@ -65,21 +71,52 @@ fn offset_at_x(window: &Window, family: &SharedString, size: f32, text: &str, x:
     nearest_offset(&glyph_starts, (text.len(), f32::from(line.width)), x)
 }
 
+/// A view whose rows a drag selects in.
+pub(super) trait DragSelecting: Sized + 'static {
+    fn pointer(&self) -> &SelectionPointer;
+    fn drag_rows(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>);
+    fn release_rows(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>);
+}
+
 /// Hears a drag and release anywhere in the window, so a drag begun in the
 /// rows goes on past their edges.
-pub(super) fn follow_drags(view: &Entity<FileTab>, window: &mut Window) {
+pub(super) fn follow_drags<V: DragSelecting>(view: &Entity<V>, window: &mut Window) {
     let dragged = view.clone();
     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-        if phase == DispatchPhase::Bubble && dragged.read(cx).pointer.is_selecting {
+        if phase == DispatchPhase::Bubble && dragged.read(cx).pointer().is_selecting {
             dragged.update(cx, |view, cx| view.drag_rows(event, window, cx));
         }
     });
     let released = view.clone();
     window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-        if phase == DispatchPhase::Bubble && released.read(cx).pointer.is_selecting {
+        if phase == DispatchPhase::Bubble && released.read(cx).pointer().is_selecting {
             released.update(cx, |view, cx| view.release_rows(event, cx));
         }
     });
+}
+
+impl DragSelecting for FileTab {
+    fn pointer(&self) -> &SelectionPointer {
+        &self.pointer
+    }
+
+    fn drag_rows(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A release the tab never heard, as when it was not drawn, ends the drag here.
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.end_selecting(cx);
+            return;
+        }
+        self.pointer.position = Some(event.position);
+        self.extend_to_pointer(window, cx);
+        self.follow_autoscroll(window, cx);
+        cx.notify();
+    }
+
+    fn release_rows(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        if event.button == MouseButton::Left {
+            self.end_selecting(cx);
+        }
+    }
 }
 
 impl FileTab {
@@ -156,29 +193,6 @@ impl FileTab {
         self.pointer.is_selecting = true;
         self.pointer.position = Some(event.position);
         cx.notify();
-    }
-
-    fn drag_rows(
-        &mut self,
-        event: &MouseMoveEvent,
-        window: &mut Window,
-        cx: &mut Context<FileTab>,
-    ) {
-        // A release the tab never heard, as when it was not drawn, ends the drag here.
-        if event.pressed_button != Some(MouseButton::Left) {
-            self.end_selecting(cx);
-            return;
-        }
-        self.pointer.position = Some(event.position);
-        self.extend_to_pointer(window, cx);
-        self.follow_autoscroll(window, cx);
-        cx.notify();
-    }
-
-    fn release_rows(&mut self, event: &MouseUpEvent, cx: &mut Context<FileTab>) {
-        if event.button == MouseButton::Left {
-            self.end_selecting(cx);
-        }
     }
 
     /// Linux's selection clipboard takes what a drag selected, as its text

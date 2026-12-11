@@ -5,6 +5,7 @@ mod find;
 mod folds;
 mod items;
 mod read_queue;
+mod selection;
 mod top_file;
 mod wheel_axis;
 
@@ -27,6 +28,7 @@ use super::diff_rows::FileRows;
 use super::diff_view::{Column, furthest_offset_x};
 use super::file_changes::{FilesChanged, file_changes};
 use super::file_tab::{byte_size, client_of, highlighted_rows, read_order};
+use super::file_tab_selection::SelectionPointer;
 use super::find_matches::FindState;
 use crate::app::log_error;
 use crate::components::text_field::TextField;
@@ -39,6 +41,7 @@ use folds::stretches;
 pub(super) use items::Item;
 use items::{Body, FileLayout, items};
 use read_queue::ReadQueue;
+use selection::FileSelection;
 use top_file::{StickyHeader, next_file_start, sticky_header};
 use wheel_axis::{WheelAxis, WheelAxisLock};
 
@@ -177,6 +180,8 @@ pub(crate) struct AllChangesTab {
     pub(super) find: FindState,
     pub(super) find_field: Option<Entity<TextField>>,
     file_matches: HashMap<String, FileMatches>,
+    selection: Option<FileSelection>,
+    pointer: SelectionPointer,
     pub(super) focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -222,6 +227,8 @@ impl AllChangesTab {
             find: FindState::default(),
             find_field: None,
             file_matches: HashMap::new(),
+            selection: None,
+            pointer: SelectionPointer::default(),
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
         }
@@ -249,6 +256,7 @@ impl AllChangesTab {
         }
         self.column_cache.clear();
         self.file_matches.clear();
+        self.drop_unread_selection();
         self.rebuild(cx);
     }
 
@@ -395,6 +403,7 @@ impl AllChangesTab {
         self.listed_with = Some(listed_with);
         self.read_with = Some(read_with);
         self.has_listed = true;
+        self.drop_unread_selection();
         self.lay_out(held, cx);
         self.reveal = None;
         self.pump_reads(cx);
@@ -472,12 +481,18 @@ impl AllChangesTab {
         let Some(file) = self.files.iter_mut().find(|file| file.change.path == path) else {
             return;
         };
-        file.content = match content {
+        let landed = match content {
             Content::Rows(rows) if held + rows.unified.len() > ROW_CAP => {
                 Content::Notice(t!("all-changes-past-row-cap"))
             }
             content => content,
         };
+        let previous = std::mem::replace(&mut file.content, landed);
+        let previous_rows = match &previous {
+            Content::Rows(rows) => Some(rows.as_ref()),
+            Content::Unread | Content::Notice(_) => None,
+        };
+        self.carry_selection(path, previous_rows);
         self.rebuild(cx);
     }
 
@@ -1153,6 +1168,139 @@ mod tests {
             assert!(view.find.matches.is_empty());
             assert!(view.drawn_matches(0).is_none());
         });
+    }
+
+    type WindowPoint = gpui::Point<gpui::Pixels>;
+
+    /// The middle of `file`'s `row` gutter, in the window.
+    fn in_gutter(
+        view: &gpui::Entity<AllChangesTab>,
+        file: usize,
+        row: usize,
+        cx: &mut gpui::VisualTestContext,
+    ) -> WindowPoint {
+        view.read_with(cx, |view, _| {
+            let item = view
+                .items
+                .iter()
+                .position(|item| *item == Item::Row { file, row })
+                .unwrap_or_default();
+            let bounds = view.list.bounds_for_item(item).unwrap_or_default();
+            gpui::point(bounds.left() + px(16.0), bounds.center().y)
+        })
+    }
+
+    fn drag(from: WindowPoint, to: WindowPoint, cx: &mut gpui::VisualTestContext) {
+        cx.simulate_mouse_down(from, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.simulate_mouse_move(to, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.simulate_mouse_up(to, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    fn clipboard_text(cx: &mut gpui::VisualTestContext) -> Option<String> {
+        cx.read_from_clipboard().and_then(|item| item.text())
+    }
+
+    #[gpui::test]
+    fn a_drag_down_a_files_rows_then_copy_takes_the_lines_it_crossed(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = finding_tab(&[&["alpha", "beta", "gamma"]], cx);
+        let (from, to) = (in_gutter(&view, 0, 0, cx), in_gutter(&view, 0, 2, cx));
+
+        drag(from, to, cx);
+        cx.simulate_keystrokes("cmd-c");
+
+        assert_eq!(clipboard_text(cx).as_deref(), Some("alpha\nbeta\n"));
+    }
+
+    #[gpui::test]
+    fn a_drag_into_the_next_file_stops_at_the_end_of_the_file_it_began_in(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = finding_tab(&[&["alpha", "beta"], &["other"]], cx);
+        let (from, to) = (in_gutter(&view, 0, 0, cx), in_gutter(&view, 1, 0, cx));
+
+        drag(from, to, cx);
+        cx.simulate_keystrokes("cmd-c");
+
+        assert_eq!(clipboard_text(cx).as_deref(), Some("alpha\nbeta"));
+    }
+
+    #[gpui::test]
+    fn select_all_then_copy_takes_the_whole_of_the_file_at_the_top(cx: &mut gpui::TestAppContext) {
+        let (_view, cx) = finding_tab(&[&["alpha", "beta"], &["other"]], cx);
+
+        cx.simulate_keystrokes("cmd-a cmd-c");
+
+        assert_eq!(clipboard_text(cx).as_deref(), Some("alpha\nbeta"));
+    }
+
+    #[gpui::test]
+    fn select_all_takes_the_file_a_click_chose(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = finding_tab(&[&["alpha", "beta"], &["other", "more"]], cx);
+        let on_other = in_gutter(&view, 1, 0, cx);
+
+        drag(on_other, on_other, cx);
+        cx.simulate_keystrokes("cmd-a cmd-c");
+
+        assert_eq!(clipboard_text(cx).as_deref(), Some("other\nmore"));
+    }
+
+    #[gpui::test]
+    fn the_match_find_chose_is_what_copy_takes(cx: &mut gpui::TestAppContext) {
+        let (_view, cx) = finding_tab(&[&["alpha"], &["a beta"]], cx);
+        cx.simulate_keystrokes("cmd-f");
+        cx.simulate_input("eta");
+        cx.run_until_parked();
+
+        cx.simulate_keystrokes("escape cmd-c");
+
+        assert_eq!(clipboard_text(cx).as_deref(), Some("eta"));
+    }
+
+    #[gpui::test]
+    fn copy_with_nothing_selected_leaves_the_clipboard_alone(cx: &mut gpui::TestAppContext) {
+        let (_view, cx) = finding_tab(&[&["alpha"]], cx);
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("kept".to_owned()));
+
+        cx.simulate_keystrokes("cmd-c");
+
+        assert_eq!(clipboard_text(cx).as_deref(), Some("kept"));
+    }
+
+    #[gpui::test]
+    fn a_selection_stays_on_its_lines_when_its_file_is_read_again_with_a_line_above(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = finding_tab(&[&["alpha", "beta"]], cx);
+        let on_beta = in_gutter(&view, 0, 1, cx);
+        cx.simulate_event(gpui::MouseDownEvent {
+            button: gpui::MouseButton::Left,
+            position: on_beta,
+            modifiers: gpui::Modifiers::none(),
+            click_count: 3,
+            first_mouse: false,
+        });
+        cx.simulate_mouse_up(on_beta, gpui::MouseButton::Left, gpui::Modifiers::none());
+
+        view.update(cx, |view, cx| {
+            view.land_file(&path(0), added_rows(&["new", "alpha", "beta"]), cx);
+        });
+        cx.simulate_keystrokes("cmd-c");
+
+        assert_eq!(clipboard_text(cx).as_deref(), Some("beta"));
+    }
+
+    #[gpui::test]
+    fn a_hidden_tab_lets_its_selection_go_with_its_rows(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = finding_tab(&[&["alpha"]], cx);
+        view.update(cx, |view, cx| view.set_in_front(true, cx));
+        cx.simulate_keystrokes("cmd-a");
+
+        view.update(cx, |view, cx| view.set_in_front(false, cx));
+
+        assert!(view.read_with(cx, |view, _| view.selection.is_none()));
     }
 
     fn land(

@@ -114,12 +114,14 @@ impl AllChangesTab {
         self.find.take_matches(text, Vec::new(), None);
         self.find_again(None);
         self.reveal_found();
+        self.select_found_match();
         cx.notify();
     }
 
     pub(crate) fn step_find(&mut self, direction: CycleDirection, cx: &mut Context<AllChangesTab>) {
         self.find.step(direction);
         self.reveal_found();
+        self.select_found_match();
         cx.notify();
     }
 

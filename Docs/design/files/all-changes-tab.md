@@ -74,6 +74,13 @@ where it falls short of the Swift build, Costs says so.
   in its file tab, where Swift searched its blank side.
 - **The chosen match stays on its file's line as the list is built again**: a
   file read above it moved it by item number onto another file's match.
+- **A selection stays within one file**, each file being its own text; copy
+  across files was not wanted (owner). It is made and copied as in a file tab,
+  and find's chosen match becomes it. A drag past its file holds at the file's
+  first or last line shown, and Copy leaves out the lines a fold hides, as the
+  list does not show them.
+- **Select All takes the file selected in, else the file at the list's top**: in
+  Swift it took the file whose text view had the keyboard.
 - **With nothing to show, the tab says why**: Reading before the first list, no
   uncommitted changes with a hint to try Branch under Modified, no changes since
   the base under Branch, and only nested repositories changed.
