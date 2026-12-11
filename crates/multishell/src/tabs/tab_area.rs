@@ -9,7 +9,7 @@ use gpui::{
     Action, App, Bounds, Context, Entity, FocusHandle, Focusable, IntoElement, OperatingSystem,
     Pixels, Render, ScrollHandle, Subscription, Window, actions, div, prelude::*,
 };
-use multishell_core::model::tabs::{GroupId, TabId, TabRef, TerminalTab};
+use multishell_core::model::tabs::{FileTabScroll, GroupId, TabId, TabRef, TerminalTab};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
@@ -660,7 +660,7 @@ impl TabArea {
             return;
         };
         let is_selected = workspace.selected_worktree_id.as_ref() == Some(&self.worktree);
-        let shown: Vec<(TabId, String, bool)> = workspace
+        let shown: Vec<(TabId, String, Option<FileTabScroll>, bool)> = workspace
             .file_tabs
             .iter()
             .filter(|tab| tab.worktree_id == self.worktree)
@@ -669,17 +669,17 @@ impl TabArea {
                     && workspace
                         .group(tab.group_id)
                         .is_some_and(|group| group.shown_tab_id == Some(tab.id));
-                (tab.id, tab.path.clone(), is_in_front)
+                (tab.id, tab.path.clone(), tab.scroll, is_in_front)
             })
             .collect();
         self.file_tabs
-            .retain(|id, _| shown.iter().any(|(tab, _, _)| tab == id));
-        for (id, path, is_in_front) in shown {
+            .retain(|id, _| shown.iter().any(|(tab, _, _, _)| tab == id));
+        for (id, path, scroll, is_in_front) in shown {
             let worktree = self.worktree.clone();
             let view = self
                 .file_tabs
                 .entry(id)
-                .or_insert_with(|| cx.new(|cx| FileTab::new(worktree, path, cx)))
+                .or_insert_with(|| cx.new(|cx| FileTab::new(id, worktree, path, scroll, cx)))
                 .clone();
             view.update(cx, |view, cx| view.set_in_front(is_in_front, cx));
         }

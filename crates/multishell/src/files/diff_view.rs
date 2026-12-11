@@ -29,6 +29,13 @@ const GUTTER_TRAILING: f32 = 6.0;
 const TEXT_TRAILING: f32 = 24.0;
 const SPLIT_DIVIDER_WIDTH: f32 = 1.0;
 
+/// How far the text scrolls sideways: until the widest line's end reaches
+/// half a column across.
+pub(crate) fn furthest_offset_x(widest_text: f32, viewport_width: f32, column_count: f32) -> f32 {
+    let width = viewport_width / column_count.max(1.0);
+    (widest_text + TEXT_TRAILING - width / 2.0).max(0.0)
+}
+
 pub(crate) fn row_height(font_size: f32) -> f32 {
     (font_size * LINE_SPACING_FACTOR).round()
 }
@@ -290,8 +297,8 @@ impl FileTab {
                     if shift == 0.0 {
                         return;
                     }
-                    let width = f32::from(window.viewport_size().width) / column_count;
-                    let furthest = (widest_text + TEXT_TRAILING - width / 2.0).max(0.0);
+                    let viewport_width = f32::from(window.viewport_size().width);
+                    let furthest = furthest_offset_x(widest_text, viewport_width, column_count);
                     let offset = (view.offset_x - shift).clamp(0.0, furthest);
                     if offset != view.offset_x {
                         view.offset_x = offset;

@@ -22,8 +22,13 @@ The Rust build's choices are marked where they part from the Swift build's.
   build reads its terminal tabs in the order this one drew them. It drops file
   tabs, saved under a key it ignores. The Swift build's saved file tabs load
   unchanged.
-- **A file tab persists; its contents do not.** The Rust build does not save its
-  scroll yet.
+- **A file tab persists, its scroll saved at quit; its contents do not.** The
+  scroll is held by the file's line at the top, as Swift's `scroll` key saves
+  it, so hiding the tab, which drops its rows, a relaunch, a switch between
+  Unified and Split and a new font size all return to that line. Written on each
+  scroll, the workspace would save dozens of times a second; a crash loses what
+  moved since the last quit. A Search page hit wins over the saved place. A
+  sideways scroll, saved or left by a re-read, is held to the text's width.
 - **A file tab never leaves its worktree**, a file belonging to the worktree it
   was opened in, so a drop on another row is refused.
 - **The split buttons dim on a file or All changes tab rather than hide**:

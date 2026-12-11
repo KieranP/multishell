@@ -264,3 +264,29 @@ fn a_discarded_worktree_takes_its_all_changes_tab() {
 
     assert!(store.workspace().all_changes_tabs.is_empty());
 }
+
+#[test]
+fn the_quit_writes_each_open_file_tabs_scroll_and_leaves_tabs_with_none_as_they_were() {
+    let (mut store, worktree) = demo_store();
+    let scrolled = open_file(&mut store, "a.rs", &worktree);
+    let untouched = open_file(&mut store, "b.rs", &worktree);
+    let scroll = crate::model::tabs::FileTabScroll {
+        line: 40,
+        is_committed_line: false,
+        rows_from_line: 0.5,
+        x: 12.0,
+    };
+
+    store.set_file_tab_scrolls(&std::collections::HashMap::from([(scrolled.id, scroll)]));
+
+    let tab = |id| {
+        store
+            .workspace()
+            .file_tabs
+            .iter()
+            .find(|tab| tab.id == id)
+            .cloned()
+    };
+    assert_eq!(tab(scrolled.id).and_then(|tab| tab.scroll), Some(scroll));
+    assert_eq!(tab(untouched.id).and_then(|tab| tab.scroll), None);
+}

@@ -12,7 +12,7 @@ use multishell_core::shared::cycle_direction::CycleDirection;
 
 use super::change_steps::{change_at, changes};
 use super::diff_rows::LineCounts;
-use super::diff_view::{RowColors, RowsLook, columns, row_height};
+use super::diff_view::{RowColors, RowsLook, columns, furthest_offset_x, row_height};
 use super::file_tab::{FileTab, Shown, shows_split};
 use super::image_copies::ImageCopy;
 use super::{
@@ -183,7 +183,7 @@ impl FileTab {
         })
     }
 
-    fn text_body(&self, window: &mut Window, cx: &mut Context<FileTab>) -> AnyElement {
+    fn text_body(&mut self, window: &mut Window, cx: &mut Context<FileTab>) -> AnyElement {
         let Shown::Text(rows) = &self.shown else {
             return div().into_any_element();
         };
@@ -216,6 +216,11 @@ impl FileTab {
             .filter_map(|column| column.rows.iter().map(|row| row.text.chars().count()).max())
             .max()
             .unwrap_or(0);
+        let widest_text = widest as f32 * digit_width;
+        // A re-read or a saved scroll can leave the offset past a narrower file's text.
+        let viewport_width = f32::from(window.viewport_size().width);
+        let furthest = furthest_offset_x(widest_text, viewport_width, columns.len() as f32);
+        self.offset_x = self.offset_x.clamp(0.0, furthest);
         let look = RowsLook {
             colors: RowColors::of(theme),
             font_family: family,
@@ -224,7 +229,7 @@ impl FileTab {
             offset_x: self.offset_x,
             stepped,
         };
-        self.rows_view(columns, look, widest as f32 * digit_width, cx)
+        self.rows_view(columns, look, widest_text, cx)
     }
 
     fn find_overlay(&self, cx: &mut Context<FileTab>) -> Option<impl IntoElement + use<>> {
@@ -494,15 +499,17 @@ fn notice(text: &str, theme: &Theme, metrics: Metrics) -> AnyElement {
 
 impl Render for FileTab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<FileTab>) -> impl IntoElement {
+        self.follow_layout(cx);
         let appearance = cx.global::<Appearance>();
         let (theme, metrics) = (appearance.theme, appearance.metrics);
         let background = RowColors::of(theme).background();
         let body = match &self.shown {
-            Shown::Text(_) => self.text_body(window, cx),
-            Shown::Image(copies) => image_body(copies, theme, metrics),
-            Shown::Notice(text) => notice(text, theme, metrics),
-            Shown::Nothing => div().into_any_element(),
+            Shown::Text(_) => None,
+            Shown::Image(copies) => Some(image_body(copies, theme, metrics)),
+            Shown::Notice(text) => Some(notice(text, theme, metrics)),
+            Shown::Nothing => Some(div().into_any_element()),
         };
+        let body = body.unwrap_or_else(|| self.text_body(window, cx));
         let takes_find = matches!(self.shown, Shown::Text(_) | Shown::Notice(_));
         let overlay = self.find_overlay(cx);
         div()

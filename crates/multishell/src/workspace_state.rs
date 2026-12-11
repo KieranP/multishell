@@ -26,7 +26,10 @@ pub(crate) fn load(cx: &mut App) {
     }
     cx.set_global(WorkspaceState { store });
     cx.on_app_quit(|cx| {
-        if let Err(error) = cx.global_mut::<WorkspaceState>().store.save() {
+        let scrolls = crate::files::file_tab_scrolls(cx);
+        let store = &mut cx.global_mut::<WorkspaceState>().store;
+        store.set_file_tab_scrolls(&scrolls);
+        if let Err(error) = store.save() {
             log_error("saving the state file at quit", &error);
         }
         async {}

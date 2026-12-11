@@ -10,6 +10,7 @@ use gpui::{
     UniformListScrollHandle, Window,
 };
 use multishell_core::model::settings::{ChangeScope, DiffAlgorithm, FileTabLayout};
+use multishell_core::model::tabs::{FileTabScroll, TabId};
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::{ChangeKind, ChangesSince, DiffLine, FileContent, FileRead, FileReadOrder};
@@ -18,6 +19,7 @@ use multishell_highlight::{Highlighter, Language};
 use super::change_steps::{CONTEXT_ROWS_ABOVE_A_CHANGE, changes, step};
 use super::diff_rows::{DiffRow, FileRows, RowKind};
 use super::file_changes::{FilesChanged, file_changes};
+use super::file_tab_scroll::{DrawnLayout, note_file_tab_view};
 use super::file_tab_selection::SelectionPointer;
 use super::find_matches::FindState;
 use super::image_copies::{ImageCopy, decoded_copies, last_copy_on_disk};
@@ -70,6 +72,7 @@ pub(crate) struct GoTo {
 }
 
 pub(crate) struct FileTab {
+    pub(super) id: TabId,
     pub(super) worktree: WorktreeId,
     pub(super) path: String,
     pub(super) shown: Shown,
@@ -87,6 +90,9 @@ pub(crate) struct FileTab {
     pub(super) list: UniformListScrollHandle,
     /// How far a split's two columns are scrolled sideways, together.
     pub(super) offset_x: f32,
+    /// Where the rows were left, saved or hidden, until they land again.
+    pub(super) place: Option<FileTabScroll>,
+    pub(super) drawn_layout: Option<DrawnLayout>,
     /// The change the arrows last stepped to, which the view boxes.
     pub(super) stepped: Option<usize>,
     pub(super) selection: Option<TextSelection>,
@@ -97,7 +103,14 @@ pub(crate) struct FileTab {
 }
 
 impl FileTab {
-    pub(crate) fn new(worktree: WorktreeId, path: String, cx: &mut Context<FileTab>) -> FileTab {
+    pub(crate) fn new(
+        id: TabId,
+        worktree: WorktreeId,
+        path: String,
+        saved_scroll: Option<FileTabScroll>,
+        cx: &mut Context<FileTab>,
+    ) -> FileTab {
+        note_file_tab_view(cx.weak_entity(), cx);
         let hub = file_changes(cx);
         let subscriptions = vec![
             cx.subscribe(&hub, |view, _, change: &FilesChanged, cx| {
@@ -109,6 +122,7 @@ impl FileTab {
             cx.observe_global::<GitState>(FileTab::follow_key),
         ];
         FileTab {
+            id,
             worktree,
             path,
             shown: Shown::Nothing,
@@ -124,6 +138,8 @@ impl FileTab {
             find_field: None,
             list: UniformListScrollHandle::new(),
             offset_x: 0.0,
+            place: saved_scroll,
+            drawn_layout: None,
             stepped: None,
             selection: None,
             pointer: SelectionPointer::default(),
@@ -153,6 +169,7 @@ impl FileTab {
                 self.read_now(cx);
             }
         } else if !self.is_file_gone {
+            self.keep_place();
             self.shown = Shown::Nothing;
             self.drop_selection();
             self.reading = None;
@@ -162,6 +179,7 @@ impl FileTab {
 
     /// A Search page's hit: its line brought into view and its match selected.
     pub(crate) fn go_to(&mut self, go_to: GoTo, window: &mut Window, cx: &mut Context<FileTab>) {
+        self.forget_place();
         if let Some(text) = go_to.find_text.clone() {
             self.open_find(Some(&text), window, cx);
         }
@@ -286,6 +304,7 @@ impl FileTab {
         };
         self.stepped = None;
         self.carry_selection(previous.as_deref());
+        self.restore_place(cx);
         if !self.find.text.is_empty() {
             let text = self.find.text.clone();
             self.search(&text, false, cx);
@@ -621,7 +640,13 @@ mod tests {
     ) {
         cx.update(appearance);
         let (view, cx) = cx.add_window_view(|_, cx| {
-            let mut view = FileTab::new(WorktreeId::from("/repo"), "a.rs".to_owned(), cx);
+            let mut view = FileTab::new(
+                TabId::new(),
+                WorktreeId::from("/repo"),
+                "a.rs".to_owned(),
+                None,
+                cx,
+            );
             view.shown = Shown::Text(Arc::new(three_rows()));
             view
         });
@@ -643,7 +668,13 @@ mod tests {
     ) {
         cx.update(appearance);
         let (view, cx) = cx.add_window_view(|_, cx| {
-            FileTab::new(WorktreeId::from("/repo"), "a.rs".to_owned(), cx)
+            FileTab::new(
+                TabId::new(),
+                WorktreeId::from("/repo"),
+                "a.rs".to_owned(),
+                None,
+                cx,
+            )
         });
 
         view.update_in(cx, |view, window, cx| {
@@ -671,7 +702,13 @@ mod tests {
             );
         });
         let (view, cx) = cx.add_window_view(|_, cx| {
-            let mut view = FileTab::new(WorktreeId::from("/repo"), "a.rs".to_owned(), cx);
+            let mut view = FileTab::new(
+                TabId::new(),
+                WorktreeId::from("/repo"),
+                "a.rs".to_owned(),
+                None,
+                cx,
+            );
             view.shown = Shown::Text(Arc::new(three_rows()));
             view
         });
@@ -772,5 +809,138 @@ mod tests {
         view.update(cx, |view, cx| view.set_in_front(false, cx));
 
         assert!(view.read_with(cx, |view, _| view.selection.is_none()));
+    }
+
+    fn list_top(view: &Entity<FileTab>, cx: &mut gpui::VisualTestContext) -> f32 {
+        view.read_with(cx, |view, _| {
+            f32::from(view.list.0.borrow().base_handle.offset().y)
+        })
+    }
+
+    fn scroll_list(view: &Entity<FileTab>, y: f32, cx: &mut gpui::VisualTestContext) {
+        view.read_with(cx, |view, _| {
+            let handle = view.list.0.borrow().base_handle.clone();
+            handle.set_offset(gpui::point(gpui::px(0.0), gpui::px(y)));
+        });
+    }
+
+    #[gpui::test]
+    fn a_tab_hidden_and_shown_again_lands_on_the_line_it_was_left_at(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        let row = super::super::diff_view::row_height(12.0);
+        view.update(cx, |view, cx| view.set_in_front(true, cx));
+        scroll_list(&view, -row, cx);
+
+        view.update(cx, |view, cx| view.set_in_front(false, cx));
+        scroll_list(&view, 0.0, cx);
+        view.update(cx, |view, cx| view.set_in_front(true, cx));
+        view.update(cx, |view, cx| {
+            view.land(Built::Text(three_rows()), false, cx)
+        });
+
+        assert_eq!(list_top(&view, cx), -row);
+    }
+
+    #[gpui::test]
+    fn a_saved_scroll_lands_when_the_rows_first_come(cx: &mut gpui::TestAppContext) {
+        cx.update(appearance);
+        let saved = FileTabScroll {
+            line: 3,
+            is_committed_line: false,
+            rows_from_line: 0.0,
+            x: 20.0,
+        };
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            FileTab::new(
+                TabId::new(),
+                WorktreeId::from("/repo"),
+                "a.rs".to_owned(),
+                Some(saved),
+                cx,
+            )
+        });
+
+        view.update(cx, |view, cx| {
+            view.land(Built::Text(three_rows()), false, cx)
+        });
+
+        let row = super::super::diff_view::row_height(12.0);
+        assert_eq!(list_top(&view, cx), -2.0 * row);
+        assert_eq!(view.read_with(cx, |view, _| view.offset_x), 20.0);
+    }
+
+    #[gpui::test]
+    fn the_quit_reads_each_open_tabs_scroll_by_its_line(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = shown_tab(cx);
+        let row = super::super::diff_view::row_height(12.0);
+        scroll_list(&view, -row, cx);
+
+        let scrolls = cx.update(|_, cx| super::super::file_tab_scrolls(cx));
+
+        let id = view.read_with(cx, |view, _| view.id);
+        assert_eq!(scrolls.get(&id).map(|scroll| scroll.line), Some(2));
+    }
+
+    /// A hundred lines, one replaced, then a hundred more: line n sits on
+    /// Unified's row n and on Split's row n - 1 past the change.
+    fn edited_rows() -> FileRows {
+        use multishell_daemon::{DiffLine, LineKind};
+        let context =
+            |number: u32| DiffLine::new(LineKind::Context, Some(number), Some(number), "same");
+        let mut lines: Vec<DiffLine> = (1..=100).map(context).collect();
+        lines.push(DiffLine::new(LineKind::Removed, Some(101), None, "old"));
+        lines.push(DiffLine::new(LineKind::Added, None, Some(101), "new"));
+        lines.extend((102..=200).map(context));
+        FileRows::build(&lines, false, false, &mut |_, _| Vec::new())
+    }
+
+    #[gpui::test]
+    fn a_switch_to_split_keeps_the_line_at_the_top(cx: &mut gpui::TestAppContext) {
+        let folder = tempfile::tempdir().unwrap();
+        let (store, _) = multishell_core::store::WorkspaceStore::restored_from(
+            multishell_core::store::StateFile::new(folder.path().join("state.json")),
+        );
+        cx.update(|cx| crate::workspace_state::set_store_for_test(store, cx));
+        cx.update(appearance);
+        let (view, cx) = cx.add_window_view(|_, cx| {
+            let mut view = FileTab::new(
+                TabId::new(),
+                WorktreeId::from("/repo"),
+                "a.rs".to_owned(),
+                None,
+                cx,
+            );
+            view.shown = Shown::Text(Arc::new(edited_rows()));
+            view
+        });
+        cx.run_until_parked();
+        let row = super::super::diff_view::row_height(12.0);
+        scroll_list(&view, -120.0 * row, cx);
+
+        cx.update(|_, cx| {
+            crate::workspace_state::change(cx, |store| {
+                store.set_file_tab_layout(FileTabLayout::Split);
+            });
+        });
+        cx.run_until_parked();
+
+        assert_eq!(list_top(&view, cx), -119.0 * row);
+    }
+
+    #[gpui::test]
+    fn a_sideways_scroll_past_the_widest_line_is_drawn_back_within_the_text(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+
+        view.update(cx, |view, cx| {
+            view.offset_x = 5_000.0;
+            cx.notify();
+        });
+        cx.run_until_parked();
+
+        assert_eq!(view.read_with(cx, |view, _| view.offset_x), 0.0);
     }
 }

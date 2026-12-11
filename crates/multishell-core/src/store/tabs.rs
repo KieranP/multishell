@@ -1,13 +1,14 @@
 //! Opening, closing, splitting, focusing and moving a worktree's tabs, panes and groups;
 //! see Docs/design/tabs-and-groups/groups-and-dragging.md.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::WorkspaceStore;
 use crate::model::session::TerminalSession;
 use crate::model::tabs::{
-    AllChangesTab, FileTab, GroupId, TabGroup, TabId, TabRef, TerminalTab, is_contained,
+    AllChangesTab, FileTab, FileTabScroll, GroupId, TabGroup, TabId, TabRef, TerminalTab,
+    is_contained,
 };
 use crate::model::workspace::Workspace;
 use crate::shared::id::SessionId;
@@ -72,6 +73,16 @@ impl WorkspaceStore {
         self.workspace.all_changes_tabs.push(tab.clone());
         self.show_new_tab(tab.id, group, worktree);
         Some(tab)
+    }
+
+    /// Each open file tab's scroll as its view last left it. Written at quit,
+    /// not on each scroll, which would save dozens of times a second.
+    pub fn set_file_tab_scrolls(&mut self, scrolls: &HashMap<TabId, FileTabScroll>) {
+        for tab in &mut self.workspace.file_tabs {
+            if let Some(scroll) = scrolls.get(&tab.id) {
+                tab.scroll = Some(*scroll);
+            }
+        }
     }
 
     /// A tab of any kind, its group settling on a neighbour.
