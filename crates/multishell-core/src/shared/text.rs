@@ -62,7 +62,8 @@ pub fn folded_contains(text: &str, part: &str) -> bool {
     folded(text).contains(&folded(part))
 }
 
-fn folded(text: &str) -> String {
+/// Case and accents set aside, as `folded_contains` compares.
+pub fn folded(text: &str) -> String {
     text.nfd()
         .filter(|character| !is_combining_mark(*character))
         .flat_map(char::to_lowercase)

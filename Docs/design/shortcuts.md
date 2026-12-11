@@ -151,6 +151,9 @@ the bottom.
   Ghostty's `goto_split`; Focus Next and Previous Group Ctrl+Alt+→ and ←; Move
   Tab to New Group Ctrl+Alt+G. Cost: GNOME's default workspace keys take
   Ctrl+Alt+← and →, so under GNOME the group pair never reaches the app.
+- **Off macOS the quick switcher is Ctrl+Shift+P and its Commands
+  Ctrl+Alt+Shift+P**, the Mac's with Shift added: Ctrl+P belongs to the shell,
+  and Ctrl+Alt+P is already Filter Projects there.
 - **Reviewed and left as is**:
   - Filter Projects stays ⌥⌘P, the owner's call on 2026-11-20, though ⌥⌘F is the
     Mac's "go to the search field" and ⌥⌘J Xcode's Filter in Navigator. ⌥⌘F

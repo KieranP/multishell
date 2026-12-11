@@ -218,6 +218,18 @@ impl TextField {
         self
     }
 
+    /// A prompt that follows what the field is for, as the quick switcher's scope.
+    pub(crate) fn set_placeholder(
+        &mut self,
+        placeholder: SharedString,
+        cx: &mut Context<TextField>,
+    ) {
+        if self.placeholder != placeholder {
+            self.placeholder = placeholder;
+            cx.notify();
+        }
+    }
+
     /// The colours of the area it is drawn in, which changed.
     pub(crate) fn set_colors(&mut self, colors: TextFieldColors, cx: &mut Context<TextField>) {
         self.colors = colors;

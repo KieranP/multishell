@@ -1,0 +1,119 @@
+//! What `ui switcher` prints: the sections and rows as the view draws them,
+//! as the Swift helper's QuickSwitcherListing wrote them.
+
+use serde_json::{Map, Value, json};
+
+use super::results::SwitcherResults;
+use super::scope::SwitcherScope;
+use super::sections::SectionKind;
+use crate::worktrees::state_word;
+
+/// Idle is said by nothing at all, so a row or section in it has no state.
+pub(crate) fn switcher_listing(
+    scope: SwitcherScope,
+    text: &str,
+    results: &SwitcherResults,
+) -> Value {
+    let sections: Vec<Value> = results
+        .sections
+        .iter()
+        .map(|section| {
+            let mut listed = Map::new();
+            listed.insert("kind".to_owned(), json!(section.kind.command_name()));
+            match &section.kind {
+                SectionKind::Files(name) | SectionKind::ChangedFiles(name) => {
+                    listed.insert("worktreeName".to_owned(), json!(name));
+                }
+                SectionKind::Agents(Some(state)) => {
+                    listed.insert("state".to_owned(), json!(state_word(*state)));
+                }
+                _ => {}
+            }
+            let rows: Vec<Value> = section
+                .rows
+                .iter()
+                .map(|row| {
+                    let mut listed = Map::new();
+                    listed.insert("kind".to_owned(), json!(row.kind.command_name()));
+                    listed.insert("title".to_owned(), json!(row.title));
+                    listed.insert("location".to_owned(), json!(row.location));
+                    if let Some(state) = row.state {
+                        listed.insert("state".to_owned(), json!(state_word(state)));
+                    }
+                    if let Some(shortcut) = &row.shortcut {
+                        listed.insert("shortcut".to_owned(), json!(shortcut));
+                    }
+                    let is_selected = results.selection.as_ref() == Some(&row.target);
+                    listed.insert("isSelected".to_owned(), json!(is_selected));
+                    Value::Object(listed)
+                })
+                .collect();
+            listed.insert("rows".to_owned(), Value::Array(rows));
+            Value::Object(listed)
+        })
+        .collect();
+    let mut listing = Map::new();
+    listing.insert("scope".to_owned(), json!(scope.command_name()));
+    listing.insert("text".to_owned(), json!(text));
+    listing.insert("sections".to_owned(), Value::Array(sections));
+    if let Some(reason) = results.empty_reason {
+        listing.insert("emptyReason".to_owned(), json!(reason.command_name()));
+    }
+    Value::Object(listing)
+}
+
+#[cfg(test)]
+mod tests {
+    use multishell_core::shared::id::SessionId;
+    use multishell_daemon::SessionState;
+
+    use super::*;
+    use crate::quick_switcher::results::{EmptyReason, SwitcherState};
+    use crate::quick_switcher::rows::{SwitcherRow, SwitcherRowKind, SwitcherTarget};
+    use crate::quick_switcher::sections::SwitcherSection;
+
+    #[test]
+    fn a_listing_names_each_section_and_row_by_kind_and_marks_the_selected_row() {
+        let mut row = SwitcherRow::new(
+            SwitcherTarget::Pane(SessionId::new()),
+            SwitcherRowKind::Agent("codex".to_owned()),
+            "widgets › main › Codex".to_owned(),
+            "Fix the parser".to_owned(),
+        );
+        row.state = Some(SessionState::Waiting);
+        let state = SwitcherState::new(SwitcherScope::All);
+        let results = state.results(
+            vec![SwitcherSection {
+                kind: SectionKind::Waiting,
+                rows: vec![row],
+            }],
+            EmptyReason::NothingToList,
+        );
+        assert_eq!(
+            switcher_listing(SwitcherScope::All, "", &results),
+            json!({
+                "scope": "all",
+                "text": "",
+                "sections": [{
+                    "kind": "waiting",
+                    "rows": [{
+                        "kind": "agent",
+                        "title": "widgets › main › Codex",
+                        "location": "Fix the parser",
+                        "state": "attention",
+                        "isSelected": true,
+                    }],
+                }],
+            })
+        );
+    }
+
+    #[test]
+    fn an_empty_listing_says_why() {
+        let state = SwitcherState::new(SwitcherScope::Files);
+        let results = state.results(Vec::new(), EmptyReason::ReadingFiles);
+        let listing = switcher_listing(SwitcherScope::Files, "lib", &results);
+        assert_eq!(listing["emptyReason"], "reading-files");
+        assert_eq!(listing["sections"], json!([]));
+    }
+}

@@ -265,6 +265,19 @@ pub(crate) struct WorktreeTabs {
     pub(crate) is_in_view: bool,
 }
 
+/// Worktrees with a shell at work or waiting, which the sort can put first.
+pub(crate) fn active_worktrees(tabs: &HashMap<WorktreeId, WorktreeTabs>) -> BTreeSet<WorktreeId> {
+    tabs.iter()
+        .filter(|(_, tabs)| {
+            matches!(
+                tabs.state,
+                Some(SessionState::Running | SessionState::Waiting)
+            )
+        })
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
 /// What each listed worktree's tabs come to, `state_of` giving the most
 /// urgent state of its panes. One pass over the tabs, as the sidebar asks each frame.
 pub(crate) fn tabs_by_worktree(

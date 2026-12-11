@@ -765,7 +765,7 @@ pub(crate) fn toggle_panel(cx: &mut App) {
     change(cx, |store| store.set_shows_files_panel(!shows));
 }
 
-fn listing_key(worktree: &WorktreeId, page: PanelPage, cx: &App) -> Option<ListingKey> {
+pub(crate) fn listing_key(worktree: &WorktreeId, page: PanelPage, cx: &App) -> Option<ListingKey> {
     let workspace = saved_workspace(cx)?;
     let project = &workspace.worktree(worktree)?.project_id;
     let base = git_state::default_branch_of(project, cx);
@@ -788,7 +788,7 @@ fn listing_key(worktree: &WorktreeId, page: PanelPage, cx: &App) -> Option<Listi
     })
 }
 
-fn client_of(worktree: &WorktreeId, cx: &App) -> Option<Client> {
+pub(crate) fn client_of(worktree: &WorktreeId, cx: &App) -> Option<Client> {
     let project = &saved_workspace(cx)?.worktree(worktree)?.project_id;
     Hosts::of_project(project, cx)
 }

@@ -90,6 +90,12 @@ pub enum ControlRefusal {
     NoSetting {
         key: String,
     },
+    /// The quick switcher lists nothing for Return to choose.
+    NoSwitcherRow {},
+    NoSwitcherScope {
+        name: String,
+        scopes: Vec<String>,
+    },
     NoTab {
         #[serde(with = "wire_uuid")]
         id: Uuid,
@@ -98,6 +104,8 @@ pub enum ControlRefusal {
     NoWindow {},
     /// No worktree is selected, or its group in focus shows no terminal tab.
     NothingInView {},
+    /// No sheet or quick switcher is up to take down.
+    NothingPresented {},
     /// Move Tab to New Group on a group's only tab, which has no group to leave.
     OnlyTabInGroup {
         #[serde(with = "wire_uuid")]
@@ -111,10 +119,15 @@ pub enum ControlRefusal {
         #[serde(with = "wire_uuid")]
         id: Uuid,
     },
+    ProjectWithNoWorktree {
+        id: String,
+    },
     /// Not in a repository git can read, or not there at all.
     ProjectNotAdded {
         path: String,
     },
+    /// Shut while the request was waiting on the files it lists.
+    QuickSwitcherClosed {},
     /// The pre-delete hook refused, in its words.
     RemovalVetoed {
         id: String,
@@ -126,6 +139,8 @@ pub enum ControlRefusal {
     ScreenshotFailed {},
     /// The search was cleared or replaced before git answered.
     SearchCancelled {},
+    /// The worktree, tab or pane a row led to went after it was listed.
+    SwitcherRowGone {},
     /// A share leaving a pane or group narrower than a drag would, in points.
     ShareBelowMinimum {
         points: f64,

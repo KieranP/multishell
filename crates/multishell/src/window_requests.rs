@@ -37,6 +37,7 @@ use crate::worktrees::{
 mod board_requests;
 mod files_requests;
 mod pane_requests;
+mod switcher_requests;
 
 /// What `info` names the one window by, as the Swift app named its main window.
 const MAIN_WINDOW_IDENTIFIER: &str = "main";
@@ -127,6 +128,10 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
             return files_requests::search_files(query, ask, client, cx);
         }
         ControlRequest::PerformMenuItem { path } => files_requests::perform_menu_item(&path, cx),
+        ControlRequest::QuickSwitcher { order } => {
+            return switcher_requests::quick_switcher(order, ask, client, cx);
+        }
+        ControlRequest::DismissPresentation {} => switcher_requests::dismiss_presentation(cx),
     };
     client.answer_window_request(ask, reply);
 }

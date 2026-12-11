@@ -98,6 +98,23 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::NoTab { id } => {
             format!("no tab {}; `multishell tabs list` names them", text(*id))
         }
+        ControlRefusal::NoSwitcherRow {} => "the quick switcher lists no row to choose".to_owned(),
+        ControlRefusal::NoSwitcherScope { name, scopes } => format!(
+            "the quick switcher has no scope {name}; its scopes are {}",
+            scopes.join(", ")
+        ),
+        ControlRefusal::NothingPresented {} => {
+            "no alert, dialog, sheet, quick switcher or name field is up".to_owned()
+        }
+        ControlRefusal::ProjectWithNoWorktree { id } => {
+            format!("project {id} has no worktree to show")
+        }
+        ControlRefusal::QuickSwitcherClosed {} => {
+            "the quick switcher closed before a row was chosen".to_owned()
+        }
+        ControlRefusal::SwitcherRowGone {} => {
+            "the row chosen leads nowhere now; its worktree, tab or pane has gone".to_owned()
+        }
         ControlRefusal::NoWindow {} => "the main window is closed".to_owned(),
         ControlRefusal::NoWorktree { id } => {
             format!("no worktree {id}; `multishell worktrees list` names them")
@@ -165,6 +182,23 @@ mod tests {
                 message: "tests failed".to_owned()
             }),
             "worktree w-1 was not removed: tests failed"
+        );
+    }
+
+    #[test]
+    fn a_quick_switcher_refusal_is_worded_as_the_swift_helper_worded_it() {
+        assert_eq!(
+            wording(&ControlRefusal::NoSwitcherScope {
+                name: "panes".to_owned(),
+                scopes: vec!["all".to_owned(), "files".to_owned()],
+            }),
+            "the quick switcher has no scope panes; its scopes are all, files"
+        );
+        assert_eq!(
+            wording(&ControlRefusal::ProjectWithNoWorktree {
+                id: "p-1".to_owned()
+            }),
+            "project p-1 has no worktree to show"
         );
     }
 
