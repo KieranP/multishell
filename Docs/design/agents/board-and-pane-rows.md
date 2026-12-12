@@ -24,24 +24,28 @@ is drawn as. Newest at the bottom.
   once the board is left.
 - **Showing the board also means no pane is shown**, or the selected worktree's
   Done states would clear as it opens and their cards reach Idle without passing
-  through Done.
-- **An agent's pid is polled only while the board is up**: nowhere else shows a
-  quit agent, and always watching would leave a timer running for as long as any
-  agent had ever reported.
+  through Done. The board takes the keyboard, so each pane tells its daemon it
+  is no longer seen; hiding it hands the keyboard back to the selected worktree.
+- **The board stands in for the selected worktree in the sidebar**: its row
+  takes the selection wash and the worktree's row and pane rows give it up, as
+  they do for a create's stage. Selecting a worktree, a pane or a tab hides the
+  board.
+- **An agent's pid is polled by its host's daemon, board or no board**, since
+  the daemon cannot tell whether a board is open (agents/background-work.md).
+  The Swift app polled only while the board was up.
 - **The shell's word that its foreground command returned drops the agent at
-  that prompt too**, since the Dock badge is read with the board closed where no
-  pid is polled.
+  that prompt too**, at once rather than at the next poll, so the Dock badge and
+  the rows lose a quit agent as its prompt comes back.
 - **Four columns are always drawn, empty or not.** Labelled columns say what the
   board is for, where a page in their place says only that it is not working.
 - **An empty board adds one line saying what would put something on it**, since
   without a report nothing can know an agent is at a prompt. Not gated on hooks
   being installed: one agent's being in place says nothing about the agent at
   the prompt.
-- **The board is built once and held until anything the build read changes**: a
-  title change in one pane rebuilt every card on every render. The build runs
-  under observation tracking rather than a hand-kept list of inputs, which would
-  drift the first time someone added one. Cost: any store write drops it, a
-  focus change included.
+- **The board is built on each change of a pane's summary or of the store**, not
+  on render: the Dock badge and the sidebar's counts read it with the board
+  closed, and a hidden window renders nothing. Cost: any store write rebuilds
+  every card, a focus change included.
 - **Newest first everywhere**, so an arriving card pushes the rest down a place
   and nothing else about a card moves on its own.
 - **Columns share the room down to a floor and the board scrolls past it**, a
@@ -78,12 +82,9 @@ is drawn as. Newest at the bottom.
   are pairs a glance has to tell apart on shape alone. A stock symbol per agent
   is a mapping nobody can learn.
 - **One `.svg` per mark, not hundreds of lines of path calls**: the art is data,
-  a mark can be replaced without touching Swift, and a diff of a new mark is one
-  line.
-- **Only absolute move, line, curve and close commands are read**, which is all
-  those files hold; anything else is refused rather than drawn half. A file that
-  will not parse draws nothing, so the test walks every file, turning that into
-  a failing test rather than an empty tab.
+  a mark can be replaced without touching code, and a diff of a new mark is one
+  line. Each is one path with no fill of its own, so GPUI's renderer tints it as
+  it tints the chrome's glyphs; a test loads every file.
 - **All five are traced from the projects' own icon sets and icons**, the shape
   being what is recognised.
 - **One outline is sampled from the icon itself**, radii from its centroid
@@ -164,6 +165,17 @@ is drawn as. Newest at the bottom.
   said "Waiting for you" and a row "Waiting for input" beside the switcher's
   "Waiting on you". An agent's question with no words of its own still reads "An
   agent needs your input", being a question rather than the state.
+
+- **The board's key is ⌘⇧A on macOS and Ctrl+Alt+A elsewhere**: Ctrl+Shift+A is
+  the terminal's Select All off macOS, as Ghostty binds it.
+- **The Dock badge counts the Waiting column as filtered**, set through AppKit's
+  dock tile, which GPUI does not reach. On Linux it goes out as Unity's
+  LauncherEntry signal for `multishell.desktop`, over one session-bus
+  connection held for the run, as a dock drops the count when its sender goes.
+- **A banner's tag is its pane's or worktree's id**, which outlives a run, so
+  launch takes back a banner for every saved pane and worktree rather than a
+  list of what the last run posted. An unbundled build posts none, GPUI's
+  notifications needing a bundle.
 
 ## Reviewed and left as is
 

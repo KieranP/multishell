@@ -1,0 +1,66 @@
+//! What runs on the machine a worktree lives on: so far, terminal sessions,
+//! what their shells report and the helper's socket, served to the app over
+//! the protocol. Docs/develop/rust-daemon.md.
+
+mod agent_detection;
+pub mod agent_hooks;
+mod agent_requests;
+mod auto_rename;
+mod bounded_run;
+mod client;
+mod connection;
+pub mod control;
+mod daemon;
+mod editor_detection;
+mod editor_requests;
+mod executable;
+mod file_reading;
+mod file_requests;
+mod git;
+mod git_watch;
+pub mod helper_socket;
+mod host_daemon;
+mod login_environment;
+mod process;
+mod protocol;
+mod pty;
+mod remote_host;
+mod sessions;
+mod shell_integration;
+mod state_paths;
+mod window_requests;
+mod worktree_requests;
+pub mod worktrees;
+
+pub use agent_detection::HostAgents;
+pub use auto_rename::{RenameFailure, RenameOutcome, RenameRun};
+pub use client::{
+    Attachment, Client, ClientError, SessionUpdate, WindowRequest, WorktreeStateEvent,
+};
+pub use connection::connect_in_process;
+pub use daemon::DaemonSetup;
+pub use file_reading::{
+    DiffLine, FileContent, FileOpening, FileRead, FileReadOrder, IMAGE_SIZE_LIMIT, ImageBytes,
+    LineKind, TEXT_SIZE_LIMIT, opens_as_image, opens_in_default_application,
+};
+pub use git::{
+    BranchDeletion, ChangeKind, ChangesSince, FileChange, FileLines, FileListing, FileListingOrder,
+    FolderEntry, FolderKind, ListedComparison, ListedWorktree, MATCH_LIMIT, MergeEvidence,
+    MergeState, NewWorktreeBranches, StatusCounting, TRACKED_PATH_LIMIT, TextSearchFailure,
+    TextSearchFileHits, TextSearchHit, TextSearchQuery, TextSearchResults, WorktreeStatus,
+    is_valid_branch_name,
+};
+pub use git_watch::{
+    DefaultBranchName, GitStateEvent, GitWatchOrder, WatchedProject, WatchedWorktree,
+};
+pub use host_daemon::{HostDaemonError, IDLE_EXIT, relay_standard_streams, serve_host};
+pub use protocol::{
+    FrameError, HandshakeError, LaunchCommand, RequestFailure, SessionExit, SessionId,
+    SessionLaunch, SessionState, SessionSummary, StateDetail, StateNews, TerminalSize, WindowAsk,
+    WorkerSummary,
+};
+pub use remote_host::{
+    BuildShelf, HostLink, HostStatus, HostSystem, RemoteFailure, RemoteHost, keep_connected,
+    ssh_on_path,
+};
+pub use state_paths::StatePaths;

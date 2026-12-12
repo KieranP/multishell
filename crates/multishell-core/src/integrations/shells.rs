@@ -1,0 +1,13 @@
+//! The shell a tab runs, and the lines the app hands it.
+
+mod choice;
+mod line;
+mod words;
+
+pub use choice::{
+    CUSTOM_SHELL_ID, EXTRA_SHELL_NAMES_TO_SEARCH, LOGIN_SHELL_ID, effective_shell_path,
+    login_shell_path, trimmed_custom_path,
+};
+pub use line::{ShellLine, Substitution};
+pub use words::program_of;
+pub(crate) use words::split_words;

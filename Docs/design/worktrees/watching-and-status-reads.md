@@ -3,6 +3,21 @@
 The watcher, the poll, which rows are read when, the pace, and the git reads
 that write nothing. Newest at the bottom.
 
+- **The host's daemon watches and reads; the app only says what to watch.** It
+  sends the projects of that host, their worktrees, which rows are wanted, the
+  counting setting and whether a window is in front, again whenever one
+  changes. The daemon answers with events: a row's status, a project's default
+  branch and last commits, its merge verdicts, its folder going or coming back,
+  and its worktree list changing. So a remote host (step 8) reads its own
+  worktrees, and only counts cross the wire.
+- **A status event is sent only when the status changed**, so a burst of
+  writes that leaves the counts alone redraws nothing.
+- **A run with no window in front, a screenshot or a scripted run, reads as
+  frontmost**, or its rows would wait for the sixty-second round.
+- **Each project's parent folder is watched one level deep**, so a project's
+  folder going or coming back shows at once. It was checked at launch and on
+  add only.
+
 - **Status is polled frontmost only, and for rows in view**: a collapsed
   project's worktrees wait until it opens, bar the main one, whose branch
   catches a checkout, the selected one, any the sidebar filter shows and any on
@@ -51,8 +66,8 @@ that write nothing. Newest at the bottom.
 - **Watches are re-armed wherever a list changes what is watched**, whichever
   read listed it: re-armed only after a records check, a worktree the branch
   check listed first was never watched.
-- **The watcher resolves its directories off the main actor**: a repository on a
-  stalled mount would hold the window until the mount timed out.
+- **The watcher resolves its directories on a blocking thread**: a repository on
+  a stalled mount would hold the daemon's watch until the mount timed out.
 - **A slow `git status` is asked for less often.** On a monorepo one read every
   few seconds kept the disk busy for as long as the app was in front.
 - **The pace is a multiple of how long the last read took**, so the disk spends
@@ -74,9 +89,11 @@ that write nothing. Newest at the bottom.
   five-second status poll. Edits, a checkout, a commit, a stash and a fetch show
   in about half a second: 150 ms for FSEvents to gather a burst, 250 ms for the
   burst to settle, then git.
-- **One stream for everything, so no folder needs a descriptor.** kqueue fires
-  only for a directory's direct children, and a descriptor per folder of a
-  source tree would run out of the 256 a GUI app is given.
+- **One stream for everything on macOS, so no folder needs a descriptor.**
+  kqueue fires only for a directory's direct children, and a descriptor per
+  folder of a source tree would run out of the 256 a GUI app is given. Linux
+  has only inotify, one watch per directory. Cost: a tree past the kernel's
+  `max_user_watches` goes partly unwatched, its edits waiting for the round.
 - **A change is reported within the deepest watched directory**, so a change in
   `.git` belongs to the git directory and not the worktree around it, and as the
   directory holding it, deep enough to ask git whether it is ignored.
@@ -94,6 +111,10 @@ that write nothing. Newest at the bottom.
   to its directory: a fetch that finds nothing locks each remote ref and lets
   go, which folded into `refs/remotes` read as the ref moving. A `.gitignore`
   keeps its whole path too, so a nested one changing is seen.
+- **A change under a git directory reaches routing whole**, and a linked
+  worktree's own `worktrees/<name>/` is judged by the entry inside it: a fetch
+  run there writes its `FETCH_HEAD` in that folder, and folded to the folder it
+  read as the worktree's `HEAD` moving.
 - **Routing standardizes each path once.** Comparing URLs restandardized both
   sides of every pair: 5,000 directories against 10 projects of 3 worktrees took
   0.71 s of the main actor in a debug build, 0.18 s once each was kept. The

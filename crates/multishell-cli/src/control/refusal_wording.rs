@@ -1,0 +1,379 @@
+//! Each refusal in the words the helper exits with, as the Swift helper said them.
+
+use multishell_core::shared::agents::startable_ids;
+use multishell_daemon::control::ControlRefusal;
+use multishell_daemon::control::wire_uuid::text;
+
+pub(crate) fn wording(refusal: &ControlRefusal) -> String {
+    match refusal {
+        ControlRefusal::AgentNotInstalled { id } => {
+            format!("{id} is not on the login shell's PATH")
+        }
+        ControlRefusal::AgentWorking {} => {
+            "an agent is working there; --force goes ahead anyway".to_owned()
+        }
+        ControlRefusal::Alert { title, message } => format!("{title} {message}"),
+        ControlRefusal::AutoRenameUnavailable { id } => {
+            format!("Auto Rename is greyed out for worktree {id}")
+        }
+        ControlRefusal::CommitsOnNoBranch {
+            id,
+            count: Some(count),
+        } => format!(
+            "worktree {id} holds {count} commit(s) on no branch, which removing it would lose; \
+             --force goes ahead anyway"
+        ),
+        ControlRefusal::CommitsOnNoBranch { id, count: None } => format!(
+            "worktree {id}'s commits on no branch could not be counted; --force goes ahead anyway"
+        ),
+        ControlRefusal::FileNotOpenable { path } => {
+            format!("{path} is not a file of the worktree that opens as text or an image")
+        }
+        ControlRefusal::FileTabNotRead { id } => {
+            format!(
+                "tab {} is still being read; ask again once it is",
+                text(*id)
+            )
+        }
+        ControlRefusal::FileTabShowsImage { id } => {
+            format!("tab {} shows an image, which has no lines", text(*id))
+        }
+        ControlRefusal::FileTabShowsNotice { id } => format!(
+            "tab {} shows a notice, its file too large, binary, missing or unreadable",
+            text(*id)
+        ),
+        ControlRefusal::FileTabShowsRenderedPage { id } => format!(
+            "tab {} is shown Rendered, which draws none of its changes",
+            text(*id)
+        ),
+        ControlRefusal::FilesPanelListsNoFiles {} => "the Files panel is shut, or open on a page \
+             with no files: `multishell ui menu \"View > Files Pane\"` opens it on its list"
+            .to_owned(),
+        ControlRefusal::GitNotFound {} => {
+            "git is not on the login shell's PATH, so nothing is read from it".to_owned()
+        }
+        ControlRefusal::NoFilesFolder { path } => format!(
+            "the Files panel lists no folder {path}; `multishell files list` names its rows"
+        ),
+        ControlRefusal::NoMenuItem { path } => {
+            format!("no menu item {path}; `multishell ui menu` lists them")
+        }
+        ControlRefusal::SearchCancelled {} => {
+            "the search was cleared, or its worktree gone, before git answered".to_owned()
+        }
+        ControlRefusal::InvalidBranchName { name } => {
+            format!("git would refuse the branch name {name}")
+        }
+        ControlRefusal::InvalidValue { key, value } => format!("{key} takes no value \"{value}\""),
+        ControlRefusal::NoAgent { id } => format!(
+            "no agent {id}; the agents are {}",
+            startable_ids().collect::<Vec<_>>().join(", ")
+        ),
+        ControlRefusal::NoAgentChosen {} => {
+            "the project prefers no agent; name one with --agent".to_owned()
+        }
+        ControlRefusal::NoChangeThatWay { id } => {
+            format!("tab {} has no change that way", text(*id))
+        }
+        ControlRefusal::NoFindBar { id } => {
+            let id = text(*id);
+            format!(
+                "{id} has no find bar up; `multishell panes find {id} TEXT` opens a pane's, \
+                 `multishell tabs find {id} TEXT` a file or All changes tab's"
+            )
+        }
+        ControlRefusal::NoFindText { id } => {
+            let id = text(*id);
+            format!(
+                "{id} has no find text; `multishell panes find {id} TEXT` sets a pane's, \
+                 `multishell tabs find {id} TEXT` a file or All changes tab's"
+            )
+        }
+        ControlRefusal::NoGroups { id } => format!(
+            "worktree {id} has no tabs, so no groups; `multishell tabs open {id}` opens one"
+        ),
+        ControlRefusal::NoSplit { id, path } => format!(
+            "tab {} has no split at [{}]; `multishell tabs show {}` prints its layout",
+            text(*id),
+            path.iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(","),
+            text(*id)
+        ),
+        ControlRefusal::NothingInView {} => "no worktree's tabs are on screen".to_owned(),
+        ControlRefusal::OnlyTabInGroup { id } => {
+            format!("tab {} is its group's only tab", text(*id))
+        }
+        ControlRefusal::ShareBelowMinimum { points } => format!(
+            "a side would be smaller than the {} points a drag leaves it",
+            *points as i64
+        ),
+        ControlRefusal::TabAlreadyThere { id } => {
+            format!("tab {} is in that worktree already", text(*id))
+        }
+        ControlRefusal::TabInAnotherWorktree { id } => {
+            format!("tab {} is in another worktree", text(*id))
+        }
+        ControlRefusal::TabNotMoved { id } => format!("tab {} was not moved", text(*id)),
+        ControlRefusal::TabNotShown { id } => format!(
+            "tab {} is not on screen; `multishell tabs select {}` shows it",
+            text(*id),
+            text(*id)
+        ),
+        ControlRefusal::TabShowsNoFile { id } => {
+            format!("tab {} is a terminal's, with no file's bar", text(*id))
+        }
+        ControlRefusal::StepNotYetTaken { id } => format!(
+            "tab {} has not yet taken its last step; ask again once it has drawn",
+            text(*id)
+        ),
+        ControlRefusal::WrongShareCount { expected } => {
+            format!("that takes {expected} shares, one a side")
+        }
+        ControlRefusal::NoPane { id } => {
+            format!("no pane {}; `multishell tabs list` names them", text(*id))
+        }
+        ControlRefusal::NoProject { id } => {
+            format!("no project {id}; `multishell projects list` names them")
+        }
+        ControlRefusal::NoProjectChosen {} => {
+            "no project is selected to show the settings of; name one with its PROJECT_ID"
+                .to_owned()
+        }
+        ControlRefusal::NoSettingsPage { page, pages } => format!(
+            "no {} page in the settings asked for, whose pages are {}",
+            page.word(),
+            pages
+                .iter()
+                .map(|page| page.word())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        ControlRefusal::NoProjectHolding { path } => format!(
+            "no project holds {path}; name a PROJECT_ID, or add it with `multishell projects add`"
+        ),
+        ControlRefusal::NoSetting { key } => format!(
+            "no setting {key}; `multishell config global list` and \
+             `multishell config project PROJECT_ID list` name the keys"
+        ),
+        ControlRefusal::NoTab { id } => {
+            format!("no tab {}; `multishell tabs list` names them", text(*id))
+        }
+        ControlRefusal::NoSwitcherRow {} => "the quick switcher lists no row to choose".to_owned(),
+        ControlRefusal::NoSwitcherScope { name, scopes } => format!(
+            "the quick switcher has no scope {name}; its scopes are {}",
+            scopes.join(", ")
+        ),
+        ControlRefusal::NothingPresented {} => {
+            "no alert, dialog, sheet, quick switcher or name field is up".to_owned()
+        }
+        ControlRefusal::ProjectWithNoWorktree { id } => {
+            format!("project {id} has no worktree to show")
+        }
+        ControlRefusal::QuickSwitcherClosed {} => {
+            "the quick switcher closed before a row was chosen".to_owned()
+        }
+        ControlRefusal::SwitcherRowGone {} => {
+            "the row chosen leads nowhere now; its worktree, tab or pane has gone".to_owned()
+        }
+        ControlRefusal::NoWindow {} => "the main window is closed".to_owned(),
+        ControlRefusal::NoWorktree { id } => {
+            format!("no worktree {id}; `multishell worktrees list` names them")
+        }
+        ControlRefusal::PaneNotLive { id } => format!(
+            "pane {} has no shell yet; `multishell worktrees select WORKTREE_ID` starts its worktree's",
+            text(*id)
+        ),
+        ControlRefusal::ProjectNotAdded { path } => format!("{path} was not added as a project"),
+        ControlRefusal::RemovalVetoed { id, message } => {
+            format!("worktree {id} was not removed: {message}")
+        }
+        ControlRefusal::ReplyNotEncoded {} => "Multishell could not write its answer".to_owned(),
+        ControlRefusal::ScreenshotFailed {} => {
+            "nothing was drawn to capture; the window or pane is off screen".to_owned()
+        }
+        ControlRefusal::WindowInFullScreen {} => {
+            "the main window is in full screen; `multishell window full-screen off` takes it out"
+                .to_owned()
+        }
+        ControlRefusal::WindowMinimized {} => {
+            "the main window is minimized; bring it back from the Dock".to_owned()
+        }
+        ControlRefusal::WorktreeNotCreated {} => "the worktree was not created".to_owned(),
+        ControlRefusal::WorktreeNotHideable { id } => {
+            format!("worktree {id} is the project's own checkout, never hidden")
+        }
+        ControlRefusal::WorktreeNotReady { id } => format!(
+            "worktree {id} is being created or removed, shows a failed stage until its pane's \
+             Dismiss, or its directory is missing"
+        ),
+        ControlRefusal::WorktreeNotRemovable { id } => format!(
+            "worktree {id} is the project's own checkout; \
+             `multishell projects remove PROJECT_ID` takes it away"
+        ),
+        ControlRefusal::WorktreeNotRemoved { id } => format!("worktree {id} was not removed"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::*;
+
+    #[test]
+    fn a_worktree_refusal_is_worded_as_the_swift_helper_worded_it() {
+        assert_eq!(
+            wording(&ControlRefusal::CommitsOnNoBranch {
+                id: "w-1".to_owned(),
+                count: Some(2)
+            }),
+            "worktree w-1 holds 2 commit(s) on no branch, which removing it would lose; \
+             --force goes ahead anyway"
+        );
+        assert_eq!(
+            wording(&ControlRefusal::InvalidBranchName {
+                name: "a..b".to_owned()
+            }),
+            "git would refuse the branch name a..b"
+        );
+        assert_eq!(
+            wording(&ControlRefusal::RemovalVetoed {
+                id: "w-1".to_owned(),
+                message: "tests failed".to_owned()
+            }),
+            "worktree w-1 was not removed: tests failed"
+        );
+    }
+
+    #[test]
+    fn a_quick_switcher_refusal_is_worded_as_the_swift_helper_worded_it() {
+        assert_eq!(
+            wording(&ControlRefusal::NoSwitcherScope {
+                name: "panes".to_owned(),
+                scopes: vec!["all".to_owned(), "files".to_owned()],
+            }),
+            "the quick switcher has no scope panes; its scopes are all, files"
+        );
+        assert_eq!(
+            wording(&ControlRefusal::ProjectWithNoWorktree {
+                id: "p-1".to_owned()
+            }),
+            "project p-1 has no worktree to show"
+        );
+    }
+
+    #[test]
+    fn a_refusal_naming_a_tab_or_pane_spells_its_id_as_tabs_list_does() {
+        let id = Uuid::from_u128(0xABCD);
+        assert_eq!(
+            wording(&ControlRefusal::NoTab { id }),
+            "no tab 00000000-0000-0000-0000-00000000ABCD; `multishell tabs list` names them"
+        );
+        assert!(wording(&ControlRefusal::NoPane { id }).starts_with("no pane 00000000-"));
+        assert!(
+            wording(&ControlRefusal::PaneNotLive { id })
+                .starts_with("pane 00000000-0000-0000-0000-00000000ABCD has no shell yet")
+        );
+    }
+
+    #[test]
+    fn a_folder_refused_as_a_project_is_named_by_the_path_sent() {
+        let refusal = ControlRefusal::ProjectNotAdded {
+            path: "/tmp/notes".to_owned(),
+        };
+        assert_eq!(wording(&refusal), "/tmp/notes was not added as a project");
+    }
+
+    #[test]
+    fn a_step_refusal_is_worded_as_the_swift_helper_worded_it() {
+        let id = Uuid::from_u128(0xABCD);
+        let tab = "00000000-0000-0000-0000-00000000ABCD";
+        assert_eq!(
+            wording(&ControlRefusal::TabNotShown { id }),
+            format!("tab {tab} is not on screen; `multishell tabs select {tab}` shows it")
+        );
+        assert_eq!(
+            wording(&ControlRefusal::NoChangeThatWay { id }),
+            format!("tab {tab} has no change that way")
+        );
+        assert_eq!(
+            wording(&ControlRefusal::StepNotYetTaken { id }),
+            format!("tab {tab} has not yet taken its last step; ask again once it has drawn")
+        );
+    }
+
+    #[test]
+    fn a_find_refusal_is_worded_as_the_swift_helper_worded_it() {
+        let id = Uuid::from_u128(0xABCD);
+        let tab = "00000000-0000-0000-0000-00000000ABCD";
+        assert_eq!(
+            wording(&ControlRefusal::NoFindBar { id }),
+            format!(
+                "{tab} has no find bar up; `multishell panes find {tab} TEXT` opens a pane's, \
+                 `multishell tabs find {tab} TEXT` a file or All changes tab's"
+            )
+        );
+        assert_eq!(
+            wording(&ControlRefusal::NoFindText { id }),
+            format!(
+                "{tab} has no find text; `multishell panes find {tab} TEXT` sets a pane's, \
+                 `multishell tabs find {tab} TEXT` a file or All changes tab's"
+            )
+        );
+    }
+
+    #[test]
+    fn a_file_refused_a_tab_is_named_by_the_path_sent() {
+        let refusal = ControlRefusal::FileNotOpenable {
+            path: "docs/a.pdf".to_owned(),
+        };
+        assert_eq!(
+            wording(&refusal),
+            "docs/a.pdf is not a file of the worktree that opens as text or an image"
+        );
+    }
+
+    #[test]
+    fn a_value_refused_is_quoted_and_a_setting_refused_says_where_keys_are_listed() {
+        let invalid = ControlRefusal::InvalidValue {
+            key: "themeID".to_owned(),
+            value: "nope".to_owned(),
+        };
+        assert_eq!(wording(&invalid), "themeID takes no value \"nope\"");
+        let no_setting = ControlRefusal::NoSetting {
+            key: "bogus".to_owned(),
+        };
+        assert!(
+            wording(&no_setting).starts_with("no setting bogus; `multishell config global list`")
+        );
+    }
+
+    #[test]
+    fn a_minimized_window_says_to_bring_it_back_from_the_dock() {
+        assert_eq!(
+            wording(&ControlRefusal::WindowMinimized {}),
+            "the main window is minimized; bring it back from the Dock"
+        );
+    }
+
+    #[test]
+    fn a_share_below_the_minimum_names_the_whole_points_as_swift_truncated_them() {
+        let refusal = ControlRefusal::ShareBelowMinimum { points: 60.7 };
+
+        assert_eq!(
+            wording(&refusal),
+            "a side would be smaller than the 60 points a drag leaves it"
+        );
+    }
+
+    #[test]
+    fn an_empty_value_refused_still_shows_between_its_quotes() {
+        let invalid = ControlRefusal::InvalidValue {
+            key: "themeID".to_owned(),
+            value: String::new(),
+        };
+        assert_eq!(wording(&invalid), "themeID takes no value \"\"");
+    }
+}

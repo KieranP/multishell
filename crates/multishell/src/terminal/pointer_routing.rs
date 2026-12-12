@@ -1,0 +1,199 @@
+//! Where a click, drag or wheel turn goes: to a program that asked for the
+//! mouse, or to selection and the scrollback, by Ghostty's `Surface.zig` rules.
+
+use gpui::{MouseButton, NavigationDirection};
+use libghostty_vt::mouse::Button;
+
+use super::config::MouseShiftCapture;
+
+/// Whether the program has the mouse, and whether Shift takes it back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MouseCapture {
+    is_reporting: bool,
+    is_shift_captured: bool,
+}
+
+impl MouseCapture {
+    /// Reported only while the user's `mouse-reporting` allows it and the
+    /// program asked, as Ghostty's `isMouseReporting`.
+    pub(crate) fn new(
+        mouse_reporting: bool,
+        program_tracks_mouse: bool,
+        shift_capture: MouseShiftCapture,
+    ) -> Self {
+        Self {
+            is_reporting: mouse_reporting && program_tracks_mouse,
+            is_shift_captured: shift_capture.shift_goes_to_program(),
+        }
+    }
+
+    pub(crate) fn is_reporting(self) -> bool {
+        self.is_reporting
+    }
+
+    /// A press or release; with Shift held it selects instead, as in Kitty.
+    pub(crate) fn takes_button(self, is_shift_held: bool) -> bool {
+        self.is_reporting && !(is_shift_held && !self.is_shift_captured)
+    }
+
+    /// Shift keeps only a drag back: a hover with it held still reports.
+    pub(crate) fn takes_motion(self, is_shift_held: bool, is_button_down: bool) -> bool {
+        self.is_reporting && !(is_shift_held && !self.is_shift_captured && is_button_down)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WheelRoute {
+    /// Arrow keys, for a program on the other screen with alternate scroll.
+    Arrows,
+    /// Wheel buttons, for a program that has the mouse.
+    Program,
+    Scrollback,
+}
+
+/// Arrows only where the program did not ask for the mouse itself, whether
+/// or not the user lets it be reported.
+pub(crate) fn wheel_route(
+    is_alternate_screen: bool,
+    has_alternate_scroll: bool,
+    program_tracks_mouse: bool,
+    capture: MouseCapture,
+) -> WheelRoute {
+    if is_alternate_screen && has_alternate_scroll && !program_tracks_mouse {
+        WheelRoute::Arrows
+    } else if capture.is_reporting() {
+        WheelRoute::Program
+    } else {
+        WheelRoute::Scrollback
+    }
+}
+
+/// The arrow Ghostty writes for each row the wheel turns, in the program's
+/// cursor key mode.
+pub(crate) fn wheel_arrow(rows: i32, has_application_cursor_keys: bool) -> &'static [u8] {
+    match (rows > 0, has_application_cursor_keys) {
+        (true, true) => b"\x1bOA",
+        (false, true) => b"\x1bOB",
+        (true, false) => b"\x1b[A",
+        (false, false) => b"\x1b[B",
+    }
+}
+
+/// Back and forward are xterm's buttons 8 and 9, as Ghostty's macOS app
+/// names AppKit's fourth and fifth.
+pub(crate) fn program_button(button: MouseButton) -> Button {
+    match button {
+        MouseButton::Left => Button::Left,
+        MouseButton::Right => Button::Right,
+        MouseButton::Middle => Button::Middle,
+        MouseButton::Navigate(NavigationDirection::Back) => Button::Eight,
+        MouseButton::Navigate(NavigationDirection::Forward) => Button::Nine,
+    }
+}
+
+/// Ghostty reports motion with the first button held, in its own order.
+pub(crate) fn first_held(held: &[MouseButton]) -> Option<MouseButton> {
+    held.iter()
+        .copied()
+        .min_by_key(|button| program_button(*button) as i32)
+}
+
+/// Held buttons a move with none pressed shows were let go unheard, as over
+/// a pane not painted then. X11 never names back or forward in a move.
+pub(crate) fn released_unheard(
+    held: &[MouseButton],
+    pressed: Option<MouseButton>,
+) -> Vec<MouseButton> {
+    if pressed.is_some() {
+        return Vec::new();
+    }
+    held.iter()
+        .copied()
+        .filter(|button| !matches!(button, MouseButton::Navigate(_)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn capture(shift_capture: MouseShiftCapture) -> MouseCapture {
+        MouseCapture::new(true, true, shift_capture)
+    }
+
+    #[test]
+    fn the_mouse_is_reported_only_when_the_program_asks_and_the_user_allows() {
+        assert!(MouseCapture::new(true, true, MouseShiftCapture::False).is_reporting());
+        assert!(!MouseCapture::new(false, true, MouseShiftCapture::False).is_reporting());
+        assert!(!MouseCapture::new(true, false, MouseShiftCapture::False).is_reporting());
+    }
+
+    #[test]
+    fn shift_takes_a_click_back_for_selection_unless_the_user_lets_programs_keep_it() {
+        assert!(capture(MouseShiftCapture::False).takes_button(false));
+        assert!(!capture(MouseShiftCapture::False).takes_button(true));
+        assert!(!capture(MouseShiftCapture::Never).takes_button(true));
+        assert!(capture(MouseShiftCapture::Always).takes_button(true));
+    }
+
+    #[test]
+    fn shift_takes_back_a_drag_but_not_a_hover() {
+        let capture = capture(MouseShiftCapture::False);
+        assert!(capture.takes_motion(true, false));
+        assert!(!capture.takes_motion(true, true));
+        assert!(capture.takes_motion(false, true));
+    }
+
+    #[test]
+    fn the_wheel_is_arrows_on_the_other_screen_only_while_no_program_tracks_the_mouse() {
+        let reporting = capture(MouseShiftCapture::False);
+        let off = MouseCapture::new(false, true, MouseShiftCapture::False);
+        assert_eq!(wheel_route(true, true, false, off), WheelRoute::Arrows);
+        assert_eq!(
+            wheel_route(true, true, true, reporting),
+            WheelRoute::Program
+        );
+        assert_eq!(wheel_route(true, true, true, off), WheelRoute::Scrollback);
+        assert_eq!(wheel_route(false, true, false, off), WheelRoute::Scrollback);
+        assert_eq!(wheel_route(true, false, false, off), WheelRoute::Scrollback);
+    }
+
+    #[test]
+    fn back_and_forward_are_reported_as_buttons_eight_and_nine() {
+        assert_eq!(program_button(MouseButton::Left), Button::Left);
+        assert_eq!(
+            program_button(MouseButton::Navigate(NavigationDirection::Back)),
+            Button::Eight
+        );
+        assert_eq!(
+            program_button(MouseButton::Navigate(NavigationDirection::Forward)),
+            Button::Nine
+        );
+    }
+
+    #[test]
+    fn motion_reports_the_first_button_held_in_ghosttys_order() {
+        let held = [MouseButton::Middle, MouseButton::Left];
+        assert_eq!(first_held(&held), Some(MouseButton::Left));
+        assert_eq!(first_held(&[]), None);
+    }
+
+    #[test]
+    fn a_move_with_no_button_pressed_lets_go_of_all_but_back_and_forward() {
+        let back = MouseButton::Navigate(NavigationDirection::Back);
+        let held = [MouseButton::Left, back, MouseButton::Right];
+        assert_eq!(
+            released_unheard(&held, None),
+            [MouseButton::Left, MouseButton::Right]
+        );
+        assert!(released_unheard(&held, Some(MouseButton::Left)).is_empty());
+    }
+
+    #[test]
+    fn a_wheel_arrow_follows_the_programs_cursor_key_mode() {
+        assert_eq!(wheel_arrow(1, false), b"\x1b[A");
+        assert_eq!(wheel_arrow(-1, false), b"\x1b[B");
+        assert_eq!(wheel_arrow(1, true), b"\x1bOA");
+        assert_eq!(wheel_arrow(-1, true), b"\x1bOB");
+    }
+}

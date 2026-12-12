@@ -1,0 +1,510 @@
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::agent_detection::HostAgents;
+use crate::agent_hooks::{AgentHookChange, AgentHookFile, AgentHookRefusal};
+use crate::auto_rename::{RenameOutcome, RenameRun};
+use crate::control::{ControlReply, ControlRequest, SessionStateReport, bounded_report, wire_uuid};
+use crate::file_reading::{FileOpening, FileRead, FileReadOrder};
+use crate::git::{
+    FileListing, FileListingOrder, FolderEntry, FolderKind, ListedWorktree, NewWorktreeBranches,
+    TextSearchFailure, TextSearchQuery, TextSearchResults, WorktreeStatus,
+};
+use crate::git_watch::{GitStateEvent, GitWatchOrder};
+use crate::worktrees::{
+    BranchOutcome, BranchRemoval, FilePlacing, FilesNotPlaced, HookFailure, HookRun, RemovalFacts,
+    WorktreeAddition, WorktreeRemoval,
+};
+
+/// A session on one daemon, never reused while it runs; each daemon counts
+/// from a random start, so one started again gives no earlier id out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SessionId(pub(crate) u64);
+
+/// Pairs a reply with its request, unique per connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub(crate) struct RequestId(pub(crate) u64);
+
+/// A grid's cells and their size in pixels, which programs read in size
+/// reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalSize {
+    pub columns: u16,
+    pub rows: u16,
+    pub cell_width: u32,
+    pub cell_height: u32,
+}
+
+/// A program and its arguments, run in place of the login shell.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchCommand {
+    #[serde(with = "crate::protocol::wire_path")]
+    pub program: PathBuf,
+    pub arguments: Vec<String>,
+}
+
+/// What a new session starts with. The environment is laid over the daemon's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionLaunch {
+    /// The app's pane, which the session's hooks name in their reports as
+    /// `MULTISHELL_PANE_ID`.
+    #[serde(with = "wire_uuid")]
+    pub pane: Uuid,
+    /// `None` runs `shell` with its integration.
+    pub command: Option<LaunchCommand>,
+    /// Run through `shell` for its PATH, `shell` taking over with its
+    /// integration when it quits; `command` is run instead where both are set.
+    #[serde(default)]
+    pub tab_command: Option<Vec<String>>,
+    /// `None` is the daemon user's login shell.
+    #[serde(default, with = "crate::protocol::wire_path::option")]
+    pub shell: Option<PathBuf>,
+    #[serde(with = "crate::protocol::wire_path")]
+    pub directory: PathBuf,
+    pub size: TerminalSize,
+    pub environment: Vec<(String, String)>,
+    /// The catalogue agent the pane was opened as: the agent at its prompt
+    /// until another says otherwise, and whose conversation it resumes by.
+    #[serde(default)]
+    pub agent: Option<String>,
+}
+
+/// What a session's dot says. No state is the absence of one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionState {
+    /// A command is working. About the process, so it stays while the pane
+    /// is looked at.
+    Running,
+    /// Waiting for the user. About the process too, so only its source clears it.
+    Waiting,
+    /// Finished since the pane was last looked at; looking clears it.
+    Done,
+    /// Finished badly; it survives being looked at, a glance not being acting.
+    Failed,
+}
+
+impl SessionState {
+    /// A worktree with several sessions shows this one: a failure above a
+    /// question, since a question answered still leaves the failure.
+    pub fn most_urgent(states: impl IntoIterator<Item = SessionState>) -> Option<SessionState> {
+        states.into_iter().max_by_key(|state| match state {
+            SessionState::Done => 0,
+            SessionState::Running => 1,
+            SessionState::Waiting => 2,
+            SessionState::Failed => 3,
+        })
+    }
+}
+
+/// What a session's shell, terminal, program and agent last said of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionSummary {
+    /// The title the program last set; `None` where it set none or cleared it.
+    pub title: Option<String>,
+    /// The directory the shell last reported.
+    #[serde(default, with = "crate::protocol::wire_path::option")]
+    pub directory: Option<PathBuf>,
+    pub state: Option<SessionState>,
+    #[serde(default)]
+    pub detail: StateDetail,
+    /// The catalogue agent at the prompt: a program holding the pane, else
+    /// one whose hooks reported while its process is up, else one typed
+    /// there, else the agent the pane was opened as.
+    #[serde(default)]
+    pub agent: Option<String>,
+    /// An agent, not a plain command, reported Working: what a close or a
+    /// quit asks the user about.
+    #[serde(default)]
+    pub is_agent_working: bool,
+    /// The conversation the pane's own agent last reported, which a
+    /// relaunch resumes by.
+    #[serde(default)]
+    pub conversation: Option<String>,
+}
+
+/// What a pane's or a worktree's dot says beyond its state.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StateDetail {
+    /// How long before sending the state last changed; a duration rather
+    /// than a time, so a remote host's clock does not matter.
+    pub age: Option<Duration>,
+    /// The words the report gave with the state, while that state stands.
+    pub message: Option<String>,
+    /// The agent waits on its own question, which the app words in place
+    /// of `message`.
+    #[serde(default)]
+    pub asks_question: bool,
+    /// The workers out, oldest first.
+    pub workers: Vec<WorkerSummary>,
+}
+
+/// One worker an agent has out; see Docs/design/agents/subagents.md.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkerSummary {
+    pub id: String,
+    /// What the agent calls the kind, where a report said.
+    pub kind: Option<String>,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    /// The worker that launched it, drawn above it.
+    pub parent: Option<String>,
+    /// How long before sending it started.
+    pub age: Option<Duration>,
+    /// How many workers share its place, above one only for unnamed ones.
+    pub occurrences: u32,
+    /// A shell the agent backgrounded, counted apart from subagents.
+    pub is_shell: bool,
+    /// Killed or failed, drawn so until swept.
+    pub has_failed: bool,
+}
+
+/// A change of a dot worth telling the user of, once, as it happens. The
+/// app decides whether it raises a banner.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StateNews {
+    pub state: SessionState,
+    pub message: Option<String>,
+    /// Seconds the finished command ran, where its source counted them.
+    pub duration: Option<f64>,
+    /// Another report about the same thing raises the banner.
+    pub is_silent: bool,
+    /// The agent waits on its own question, which the app words.
+    pub asks_question: bool,
+}
+
+/// How a session's program ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SessionExit {
+    Code(i32),
+    Signal(i32),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RequestBody {
+    OpenSession(SessionLaunch),
+    /// Answered with the session's size, then a snapshot frame, then its
+    /// output as it comes.
+    Attach {
+        session: SessionId,
+    },
+    Detach {
+        session: SessionId,
+    },
+    Resize {
+        session: SessionId,
+        size: TerminalSize,
+    },
+    CloseSession {
+        session: SessionId,
+    },
+    /// Whether this client shows the session in the pane with the keyboard of
+    /// a window being looked at.
+    SetSeen {
+        session: SessionId,
+        is_seen: bool,
+    },
+    /// The user's own clear of the session's state.
+    ClearState {
+        session: SessionId,
+    },
+    /// Ghostty's `clear_screen` keybind, done to the session's terminal.
+    ClearScreen {
+        session: SessionId,
+    },
+    /// Ghostty's `reset` keybind, done to the session's terminal.
+    ResetScreen {
+        session: SessionId,
+    },
+    /// The worktree this client shows in a window being looked at, if any,
+    /// which clears its own Done and keeps a new one from landing.
+    SetSeenWorktree {
+        worktree: Option<PathBuf>,
+    },
+    /// The user's own clear of the dot a worktree's directory reports left.
+    ClearWorktreeState {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+    },
+    /// A report as a hook would send it, handled as the helper's socket
+    /// handles one; `debug report` sends it to the pane's host.
+    Report(#[serde(deserialize_with = "bounded_report")] Box<SessionStateReport>),
+    /// This client answers the helper's requests only a window can, as
+    /// `WindowRequest` events.
+    AnswerWindowRequests,
+    WindowReply {
+        ask: WindowAsk,
+        reply: ControlReply,
+    },
+    /// Stops serving the helper's socket, hangs up every session and removes
+    /// the integration's files; answered once they are gone.
+    ShutDown,
+    /// Answered off the connection's reading, as git may take its time.
+    FolderKind {
+        #[serde(with = "crate::protocol::wire_path")]
+        directory: PathBuf,
+    },
+    ListWorktrees {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+    },
+    /// `operation` names the add for a `StopOperation`.
+    AddWorktree {
+        #[serde(with = "wire_uuid")]
+        operation: Uuid,
+        addition: WorktreeAddition,
+    },
+    /// What the New Worktree sheet offers to branch from or check out.
+    NewWorktreeBranches {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+        default_branch_override: Option<String>,
+    },
+    /// The local branch a new `branch` would clash with, before a hook runs.
+    BlockingBranch {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+        branch: String,
+    },
+    RemovalFacts {
+        #[serde(with = "crate::protocol::wire_path")]
+        folder: PathBuf,
+        is_detached: bool,
+    },
+    RemoveWorktree(WorktreeRemoval),
+    RemoveBranch(BranchRemoval),
+    /// `operation` names the run for a `StopOperation`.
+    RunHook {
+        #[serde(with = "wire_uuid")]
+        operation: Uuid,
+        run: HookRun,
+    },
+    /// One of a project's file lists put into a new worktree; `operation`
+    /// names it for a `StopOperation`.
+    PlaceFiles {
+        #[serde(with = "wire_uuid")]
+        operation: Uuid,
+        placing: FilePlacing,
+    },
+    /// A hook or an add hung up on; nothing for one already ended.
+    StopOperation {
+        #[serde(with = "wire_uuid")]
+        operation: Uuid,
+    },
+    /// Replaces what this connection's git watch covers; its findings come
+    /// as `GitState` events.
+    WatchGit(GitWatchOrder),
+    /// A watched worktree's status now, past the pace; also sent as an event
+    /// where it changed.
+    ReadStatus {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+    },
+    /// Which catalogue agents are on the host's login shell PATH.
+    FindAgents,
+    /// Which catalogue editors have their command on the host's login shell
+    /// PATH, as catalogue ids.
+    FindEditors,
+    /// `operation` names the run for a `StopOperation`, which removing the
+    /// worktree or quitting sends.
+    AutoRename {
+        #[serde(with = "wire_uuid")]
+        operation: Uuid,
+        run: RenameRun,
+    },
+    /// What the Files panel lists of a worktree.
+    ListFiles {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        order: FileListingOrder,
+    },
+    /// One level of a folder git ignores whole, `folder` relative to `worktree`.
+    ReadFolder {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        folder: String,
+    },
+    /// `operation` names the search for a `StopOperation`, which a newer
+    /// query sends.
+    SearchText {
+        #[serde(with = "wire_uuid")]
+        operation: Uuid,
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        query: TextSearchQuery,
+    },
+    /// What a click on a file opens it as, `path` relative to `worktree`.
+    OpenFile {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        path: String,
+    },
+    /// A file tab's file against its committed side.
+    ReadFile {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        path: String,
+        order: FileReadOrder,
+    },
+    /// Each agent's hook file on the host and whether ours are in it.
+    ReadAgentHooks,
+    /// Answered with every agent's file as the change left it.
+    ChangeAgentHooks {
+        agent: String,
+        change: AgentHookChange,
+    },
+}
+
+/// Pairs the app's answer with the helper's request it forwarded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct WindowAsk(pub(crate) u64);
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct RequestMessage {
+    pub(crate) id: RequestId,
+    pub(crate) body: RequestBody,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ReplyBody {
+    SessionOpened {
+        session: SessionId,
+    },
+    Attached {
+        size: TerminalSize,
+    },
+    FolderKind(FolderKind),
+    Worktrees(Vec<ListedWorktree>),
+    RemovalFacts(RemovalFacts),
+    BlockingBranch(Option<String>),
+    NewWorktreeBranches(NewWorktreeBranches),
+    BranchRemoved(BranchOutcome),
+    Status(Option<WorktreeStatus>),
+    Agents(HostAgents),
+    Editors(Vec<String>),
+    Renamed(RenameOutcome),
+    /// The entries a file list skipped for naming somewhere else.
+    FilesPlaced {
+        skipped: Vec<String>,
+    },
+    Files(Box<FileListing>),
+    FolderEntries(Vec<FolderEntry>),
+    TextFound(Result<TextSearchResults, TextSearchFailure>),
+    FileOpening(FileOpening),
+    FileRead(Box<FileRead>),
+    AgentHooks(Vec<AgentHookFile>),
+    Done,
+}
+
+/// Why a daemon could not do what it was asked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[serde(rename_all = "snake_case")]
+pub enum RequestFailure {
+    #[error("no session {0:?} runs on this host")]
+    NoSuchSession(SessionId),
+    #[error("the session could not start: {0}")]
+    LaunchFailed(String),
+    #[error("the daemon is shutting down")]
+    ShuttingDown,
+    /// git refused, in its own words.
+    #[error("{0}")]
+    Git(String),
+    #[error("git is not on the PATH")]
+    NoGit,
+    #[error(transparent)]
+    Hook(HookFailure),
+    #[error(transparent)]
+    Files(FilesNotPlaced),
+    #[error(transparent)]
+    AgentHooks(AgentHookRefusal),
+    /// Ended by a `StopOperation`.
+    #[error("stopped")]
+    Stopped,
+    #[error("the answer would not encode: {0}")]
+    Unencodable(String),
+    /// A request kind this daemon routes to no answer.
+    #[error("the daemon has no answer for this request")]
+    Unanswerable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ReplyMessage {
+    pub(crate) id: RequestId,
+    pub(crate) result: Result<ReplyBody, RequestFailure>,
+}
+
+/// Something a daemon tells the clients attached to what it concerns.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Event {
+    /// The last of its output has been sent before this.
+    SessionExited {
+        session: SessionId,
+        exit: SessionExit,
+    },
+    /// Sent after the snapshot on attach, then on each change.
+    SessionChanged {
+        session: SessionId,
+        summary: SessionSummary,
+    },
+    /// A helper's request only a window answers, for the client that offered
+    /// to answer them; its `WindowReply` goes back down the helper's socket.
+    WindowRequest {
+        ask: WindowAsk,
+        request: ControlRequest,
+    },
+    /// The helper behind `ask` hung up before its answer.
+    WindowRequestWithdrawn { ask: WindowAsk },
+    /// What this connection's git watch found.
+    GitState(GitStateEvent),
+    /// A change of a session's dot worth a banner, sent once as it lands.
+    SessionNews { session: SessionId, news: StateNews },
+    /// The state a report naming only a directory left on the deepest
+    /// watched worktree holding it; `None` once nothing stands there.
+    WorktreeChanged {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        state: Option<SessionState>,
+        detail: StateDetail,
+    },
+    WorktreeNews {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        news: StateNews,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RequestBody;
+    use super::SessionState::{self, *};
+
+    #[test]
+    fn a_report_read_off_the_wire_is_bounded_as_a_report_line_is() {
+        let message = "m".repeat(5000);
+        let body = format!(
+            r#"{{"report":{{"state":"running","message":"{message}","resumable":"-x","v":1}}}}"#
+        );
+        let Ok(RequestBody::Report(report)) = serde_json::from_str::<RequestBody>(&body) else {
+            panic!("not read");
+        };
+        assert_eq!(report.resumable_conversation_id, None);
+        assert!(report.message.unwrap().chars().count() < 5000);
+    }
+
+    #[test]
+    fn the_most_urgent_state_wins_with_a_failure_above_a_question() {
+        assert_eq!(
+            SessionState::most_urgent([Done, Waiting, Running]),
+            Some(Waiting)
+        );
+        assert_eq!(SessionState::most_urgent([Waiting, Failed]), Some(Failed));
+        assert_eq!(SessionState::most_urgent([Done, Running]), Some(Running));
+        assert_eq!(SessionState::most_urgent([]), None);
+    }
+}

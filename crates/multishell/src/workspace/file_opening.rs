@@ -1,0 +1,167 @@
+//! A file clicked in the Files panel, opened by the clicked-link rule its
+//! host's daemon applies. See Docs/design/files/file-tabs.md.
+
+use gpui::{App, Context, Task, Window};
+use multishell_core::model::tabs::TabId;
+use multishell_core::model::worktree::WorktreeId;
+use multishell_daemon::{ClientError, FileOpening as Opening};
+
+use super::Workspace;
+use crate::app::log_error;
+use crate::files::GoTo;
+use crate::files_panel::FileOpening;
+use crate::hosts::{Hosts, host_of_project};
+use crate::workspace_state::{change, saved_workspace};
+
+impl Workspace {
+    /// A text or image file opens in a tab, at the Search page's line with
+    /// its find text selected; a PDF opens in its default app on this machine.
+    pub(super) fn open_file(
+        &mut self,
+        opening: FileOpening,
+        find_text: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(Asking {
+            answer: asking,
+            is_on_this_machine,
+        }) = ask_opening(&opening.worktree, &opening.path, cx)
+        else {
+            return;
+        };
+        cx.spawn_in(window, async move |workspace, cx| {
+            let answer = asking.await;
+            let _gone = workspace.update_in(cx, |workspace, window, cx| match answer {
+                Ok(Opening::Text { path } | Opening::Image { path }) => {
+                    let go_to = opening.line.map(|line| GoTo {
+                        line,
+                        find_text: find_text.clone(),
+                    });
+                    workspace.show_file_tab(&opening.worktree, &path, go_to, window, cx);
+                }
+                Ok(Opening::DefaultApplication { file }) if is_on_this_machine => {
+                    cx.open_with_system(&file);
+                }
+                Ok(Opening::DefaultApplication { .. } | Opening::Refused) => {}
+                Err(error) => log_error("opening a file", &error),
+            });
+        })
+        .detach();
+    }
+
+    /// A Changes row shows the All changes tab at its file, opening the tab
+    /// if closed and the file if collapsed.
+    pub(super) fn show_all_changes_at(
+        &mut self,
+        worktree: &multishell_core::model::worktree::WorktreeId,
+        path: &str,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(tab) = change(cx, |store| store.open_all_changes_tab(worktree)).flatten() else {
+            return;
+        };
+        let Some(area) = self.tab_area_of(worktree, cx) else {
+            return;
+        };
+        let view = area.update(cx, |area, cx| {
+            area.settle_file_tabs(cx);
+            area.all_changes_tab(tab.id).cloned()
+        });
+        if let Some(view) = view {
+            view.update(cx, |view, cx| view.reveal(path, cx));
+        }
+    }
+
+    fn show_file_tab(
+        &mut self,
+        worktree: &multishell_core::model::worktree::WorktreeId,
+        path: &str,
+        go_to: Option<GoTo>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let Some(tab) = change(cx, |store| store.open_file_tab(path, worktree)).flatten() else {
+            return;
+        };
+        let Some(area) = self.tab_area_of(worktree, cx) else {
+            return;
+        };
+        let view = area.update(cx, |area, cx| {
+            area.settle_file_tabs(cx);
+            area.file_tab(tab.id).cloned()
+        });
+        if let (Some(view), Some(go_to)) = (view, go_to) {
+            view.update(cx, |view, cx| view.go_to(go_to, window, cx));
+        }
+    }
+}
+
+/// The daemon's answer to opening a worktree's file, and where it is asked.
+struct Asking<F> {
+    answer: F,
+    is_on_this_machine: bool,
+}
+
+fn ask_opening(
+    worktree: &WorktreeId,
+    path: &str,
+    cx: &App,
+) -> Option<Asking<impl Future<Output = Result<Opening, ClientError>> + use<>>> {
+    let project = saved_workspace(cx)?.worktree(worktree)?.project_id.clone();
+    let client = Hosts::of_project(&project, cx)?;
+    Some(Asking {
+        answer: client.open_file(worktree.clone(), path.to_owned()),
+        is_on_this_machine: host_of_project(&project, cx).is_none(),
+    })
+}
+
+/// A file opened from a view with no line to go to, by the Files panel's rule:
+/// text or an image in its tab, a PDF in its default app on this machine.
+pub(crate) fn open_file_in_tab(worktree: &WorktreeId, path: &str, cx: &mut App) {
+    open_by_rule(worktree, path, true, cx).detach();
+}
+
+/// A file the helper names, by the Files panel's rule; a PDF is refused, as
+/// no one at the window asked for its app. `None` where no tab opened.
+pub(crate) fn open_file_tab_for_helper(
+    worktree: &WorktreeId,
+    path: &str,
+    cx: &mut App,
+) -> Task<Option<TabId>> {
+    open_by_rule(worktree, path, false, cx)
+}
+
+fn open_by_rule(
+    worktree: &WorktreeId,
+    path: &str,
+    may_open_other_apps: bool,
+    cx: &mut App,
+) -> Task<Option<TabId>> {
+    let asking = ask_opening(worktree, path, cx);
+    let worktree = worktree.clone();
+    cx.spawn(async move |cx| {
+        let Asking {
+            answer,
+            is_on_this_machine,
+        } = asking?;
+        match answer.await {
+            Ok(Opening::Text { path } | Opening::Image { path }) => cx.update(|cx| {
+                change(cx, |store| store.open_file_tab(&path, &worktree))
+                    .flatten()
+                    .map(|tab| tab.id)
+            }),
+            Ok(Opening::DefaultApplication { file }) => {
+                if may_open_other_apps && is_on_this_machine {
+                    cx.update(|cx| cx.open_with_system(&file));
+                }
+                None
+            }
+            Ok(Opening::Refused) => None,
+            Err(error) => {
+                log_error("opening a file", &error);
+                None
+            }
+        }
+    })
+}

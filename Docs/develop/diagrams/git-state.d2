@@ -1,0 +1,34 @@
+direction: down
+
+app: "App" {
+  workspace: "WorkspaceState\nprojects, worktrees, settings"
+  git_state: "git_state\norder builder and\nwhat each row shows"
+  rows: "Worktree rows,\nbadges, board cards"
+
+  workspace -> git_state: "on change"
+  git_state -> rows
+}
+
+daemon: "Daemon of the project's host" {
+  watch: "git_watch\none per connection"
+  watcher: "folder_watcher\nFSEvents or inotify"
+  routing: "change_routing\nand ignore_verdicts"
+  pace: "status_read_log\n8 status reads at once"
+  scan: "branch_scan\n4 at once"
+  merges: "merges\nmerge_read_log, 2 s budget"
+  git: "git\nlocale and repo variables cleared" {shape: hexagon}
+
+  watch -> watcher: "folders to watch"
+  watcher -> routing: "batches of paths"
+  routing -> pace: "rows to read"
+  routing -> scan: "branch refs moved"
+  pace -> git: "status"
+  scan -> git: "for-each-ref, rev-list, log -g"
+  merges -> git: "merge verdicts"
+}
+
+app.git_state -> daemon.watch: "WatchGit: the whole order each time"
+daemon.pace -> app.git_state: "GitState::Status"
+daemon.scan -> app.git_state: "GitState::Branches"
+daemon.merges -> app.git_state: "GitState::Merges"
+daemon.routing -> app.git_state: "ProjectPresence,\nWorktreesChanged"

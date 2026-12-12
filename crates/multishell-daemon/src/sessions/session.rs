@@ -1,0 +1,616 @@
+use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::io;
+use std::os::fd::AsFd;
+use std::path::Path;
+use std::pin::Pin;
+use std::sync::PoisonError;
+use std::time::{Duration, Instant};
+
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::mpsc;
+
+use super::screen::{FORM_FEED, RESET, Screen, ScreenEvent};
+use super::session_state::StateKeeper;
+use super::state_wakes::{self, StateWakes};
+use super::working_directory::{ReportedDirectory, reported_directory};
+use super::{Registry, SessionCommand};
+use crate::connection::ConnectionId;
+use crate::control::wire_uuid;
+use crate::process::{self, KILL_AFTER_HANG_UP, Launch};
+use crate::protocol::{
+    Event, Frame, ReplyBody, ReplyMessage, RequestFailure, RequestId, SessionExit, SessionId,
+    SessionLaunch, SessionSummary, StateNews,
+};
+use crate::pty;
+use crate::shell_integration::{IntegrationFiles, ShellStart, command_then_shell, shell_start};
+
+/// One read of the pty; larger than a burst's chunk, small enough to stream.
+const READ_CHUNK: usize = 64 * 1024;
+/// After the program exits, output its last writes left in the pty arrives
+/// within this; past it, a background job holding the pty keeps it open.
+const OUTPUT_GRACE_AFTER_EXIT: Duration = Duration::from_millis(250);
+const TERM: &str = "xterm-256color";
+/// The engine is Ghostty's, and the integration's terminal half writes its
+/// marks only where the terminal names itself so.
+const TERM_PROGRAM: &str = "ghostty";
+/// The pane a hook inside the session names when it reports.
+const PANE_ID_VARIABLE: &str = "MULTISHELL_PANE_ID";
+/// Where a hook inside the session reports.
+const SOCKET_VARIABLE: &str = "MULTISHELL_SOCKET";
+/// What a pane of another Multishell gave the process that started this one.
+/// Left in, a session's hooks would report to that app's pane.
+const INHERITED_PANE_VARIABLES: [&str; 12] = [
+    "MULTISHELL_APP_PID",
+    "MULTISHELL_BRANCH",
+    "MULTISHELL_PANE_ID",
+    "MULTISHELL_PORT",
+    "MULTISHELL_PROJECT_NAME",
+    "MULTISHELL_PROJECT_PATH",
+    "MULTISHELL_SOCKET",
+    "MULTISHELL_TAB_ID",
+    "MULTISHELL_TASK",
+    "MULTISHELL_WORKTREE_ID",
+    "MULTISHELL_WORKTREE_NAME",
+    "MULTISHELL_WORKTREE_PATH",
+];
+
+type ExitFuture = Pin<Box<dyn Future<Output = io::Result<SessionExit>>>>;
+
+struct Subscriber {
+    connection: ConnectionId,
+    frames: mpsc::Sender<Frame>,
+}
+
+pub(super) struct Session {
+    id: SessionId,
+    pid: i32,
+    /// Taken by `run`, which awaits its exit.
+    child: Option<process::Child>,
+    controller: pty_process::Pty,
+    screen: Screen,
+    subscribers: Vec<Subscriber>,
+    /// Keys, pastes and the screen's answers not yet taken by the pty.
+    pending_input: VecDeque<u8>,
+    is_closing: bool,
+    /// Every holder of the pty's other side has closed it.
+    is_pty_closed: bool,
+    exit: Option<SessionExit>,
+    keeper: StateKeeper,
+    wakes: StateWakes,
+    /// The title and directory; the keeper fills in the rest as it is sent.
+    summary: SessionSummary,
+    /// The clients showing it in the pane they are looked at in.
+    seen_by: Vec<ConnectionId>,
+}
+
+impl Session {
+    /// Spawns the program in a new pty; the session runs once `run` is awaited.
+    pub(super) fn start(
+        id: SessionId,
+        launch: &SessionLaunch,
+        socket: Option<&Path>,
+        integration: Option<&IntegrationFiles>,
+    ) -> io::Result<Session> {
+        let (controller, replica) = pty::open(launch.size)?;
+        let screen = Screen::new(launch.size).map_err(io::Error::other)?;
+        let start = program(launch, integration);
+        let mut environment = vec![
+            ("TERM".to_owned(), TERM.to_owned()),
+            ("COLORTERM".to_owned(), "truecolor".to_owned()),
+            ("TERM_PROGRAM".to_owned(), TERM_PROGRAM.to_owned()),
+            (PANE_ID_VARIABLE.to_owned(), wire_uuid::text(launch.pane)),
+        ];
+        if let Some(socket) = socket {
+            environment.push((SOCKET_VARIABLE.to_owned(), socket.display().to_string()));
+        }
+        // The integration's last, so a ZDOTDIR the client set is handed on, not used.
+        environment.extend(launch.environment.iter().cloned());
+        environment.extend(start.environment);
+        let (program, argument_zero, arguments) =
+            (start.program, start.argument_zero, start.arguments);
+        let child = process::spawn_in_pty(
+            &Launch {
+                program: &program,
+                argument_zero,
+                arguments: &arguments,
+                directory: &launch.directory,
+                environment: &environment,
+                removed: &INHERITED_PANE_VARIABLES,
+            },
+            replica,
+        )?;
+        Ok(Session {
+            id,
+            pid: child.pid,
+            child: Some(child),
+            controller,
+            screen,
+            subscribers: Vec::new(),
+            pending_input: VecDeque::new(),
+            is_closing: false,
+            is_pty_closed: false,
+            exit: None,
+            keeper: StateKeeper::new(launch.agent.clone()),
+            wakes: StateWakes::default(),
+            summary: SessionSummary::default(),
+            seen_by: Vec::new(),
+        })
+    }
+
+    /// Runs until the program exits and the session is closed. An exited
+    /// session stays to be attached to, so an exit before the attach is seen.
+    pub(super) async fn run(
+        mut self,
+        mut commands: mpsc::UnboundedReceiver<SessionCommand>,
+        registry: Registry,
+    ) {
+        let mut exit: ExitFuture = match self.child.take() {
+            Some(child) => Box::pin(process::wait_for_exit(child)),
+            None => Box::pin(async { Err(io::Error::other("the session's program was taken")) }),
+        };
+        let mut kill_deadline: Option<Pin<Box<tokio::time::Sleep>>> = None;
+        let mut buffer = vec![0; READ_CHUNK];
+        let ended = loop {
+            let wants_to_write = !self.pending_input.is_empty();
+            let (mut reader, mut writer) = self.controller.split();
+            tokio::select! {
+                read = reader.read(&mut buffer), if !self.is_pty_closed => {
+                    match PtyRead::from(read) {
+                        PtyRead::Output(count) => self.take_output(&buffer[..count]).await,
+                        PtyRead::Closed => self.is_pty_closed = true,
+                        PtyRead::Interrupted => {}
+                    }
+                }
+                written = writer.write(self.pending_input.as_slices().0), if wants_to_write => {
+                    match written {
+                        Ok(count) => { self.pending_input.drain(..count); }
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                        Err(_) => self.pending_input.clear(),
+                    }
+                }
+                // Once closing, nothing a client sends matters to the session.
+                command = commands.recv(), if !self.is_closing => match command {
+                    Some(SessionCommand::Close) | None => {
+                        self.close();
+                        kill_deadline = Some(Box::pin(tokio::time::sleep(KILL_AFTER_HANG_UP)));
+                    }
+                    Some(command) => self.obey(command).await,
+                },
+                () = until(kill_deadline.as_mut()), if kill_deadline.is_some() => {
+                    process::kill(self.pid);
+                    kill_deadline = None;
+                }
+                () = state_wakes::sleep_until(self.wakes.next()) => self.wake().await,
+                ended = &mut exit => break ended,
+            }
+        };
+        let (exit, may_still_run) = recorded_exit(ended);
+        if may_still_run {
+            hang_up_then_kill(self.pid);
+        }
+        // Set before the drain, so a drop during it signals no reaped pid's group.
+        self.exit = Some(exit);
+        self.take_last_output(&mut buffer).await;
+        if let Some(registered) = registry
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_mut(&self.id)
+        {
+            registered.has_exited = true;
+        }
+        for subscriber in &self.subscribers {
+            let _gone = subscriber.frames.send(self.exit_event(exit)).await;
+        }
+        while !self.is_closing {
+            match commands.recv().await {
+                Some(SessionCommand::Close) | None => self.is_closing = true,
+                Some(command) => self.obey(command).await,
+            }
+        }
+        registry
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.id);
+        // An attach sent while the session closed still gets its answer.
+        while let Ok(command) = commands.try_recv() {
+            if let SessionCommand::Attach {
+                request, frames, ..
+            } = command
+            {
+                let refusal = Frame::Reply(ReplyMessage {
+                    id: request,
+                    result: Err(RequestFailure::NoSuchSession(self.id)),
+                });
+                let _gone = frames.send(refusal).await;
+            }
+        }
+    }
+
+    fn exit_event(&self, exit: SessionExit) -> Frame {
+        Frame::Event(Event::SessionExited {
+            session: self.id,
+            exit,
+        })
+    }
+
+    async fn obey(&mut self, command: SessionCommand) {
+        match command {
+            SessionCommand::Attach {
+                connection,
+                request,
+                frames,
+            } => self.attach(connection, request, frames).await,
+            SessionCommand::Detach { connection } => {
+                self.subscribers
+                    .retain(|subscriber| subscriber.connection != connection);
+                self.set_seen(connection, false).await;
+            }
+            SessionCommand::SetSeen {
+                connection,
+                is_seen,
+            } => self.set_seen(connection, is_seen).await,
+            SessionCommand::ClearState => {
+                self.change_state(|keeper, now| {
+                    keeper.clear(now);
+                    Vec::new()
+                })
+                .await;
+            }
+            // A session no longer live takes no reports, as Swift's dropped
+            // a report for a pane whose shell had gone.
+            SessionCommand::Report(report) => {
+                if self.exit.is_none() {
+                    self.change_state(|keeper, now| {
+                        keeper.take_report(&report, now, |pid| !process::is_taken(pid))
+                    })
+                    .await;
+                }
+            }
+            SessionCommand::Input(bytes) => {
+                if !self.is_closing && self.exit.is_none() {
+                    self.pending_input.extend(bytes);
+                }
+            }
+            SessionCommand::Resize(size) => {
+                let _unchanged = self.screen.resize(size);
+                if self.exit.is_none() {
+                    let _unchanged = pty::resize(self.controller.as_fd(), size);
+                }
+            }
+            SessionCommand::ClearScreen => self.clear_screen().await,
+            SessionCommand::ResetScreen => self.take_output(RESET).await,
+            SessionCommand::Close => self.close(),
+        }
+    }
+
+    /// Written as output, so every app's copy of the screen clears with it.
+    async fn clear_screen(&mut self) {
+        let Some(clearing) = self.screen.clearing() else {
+            return;
+        };
+        self.take_output(&clearing.output).await;
+        if clearing.asks_for_prompt && !self.is_closing && self.exit.is_none() {
+            self.pending_input.push_back(FORM_FEED);
+        }
+    }
+
+    /// The reply, then the snapshot, then the stream, all down one channel, so
+    /// the app sees no byte twice and misses none.
+    async fn attach(
+        &mut self,
+        connection: ConnectionId,
+        request: RequestId,
+        frames: mpsc::Sender<Frame>,
+    ) {
+        let reply = Frame::Reply(ReplyMessage {
+            id: request,
+            result: Ok(ReplyBody::Attached {
+                size: self.screen.size(),
+            }),
+        });
+        let snapshot = Frame::Snapshot {
+            session: self.id,
+            bytes: self.screen.snapshot().unwrap_or_default(),
+        };
+        let summary = self.changed_event(Instant::now());
+        if frames.send(reply).await.is_err()
+            || frames.send(snapshot).await.is_err()
+            || frames.send(summary).await.is_err()
+        {
+            return;
+        }
+        if let Some(exit) = self.exit {
+            let _gone = frames.send(self.exit_event(exit)).await;
+            return;
+        }
+        self.subscribers
+            .retain(|subscriber| subscriber.connection != connection);
+        self.subscribers.push(Subscriber { connection, frames });
+    }
+
+    /// The output goes out before the change it made, so an app's screen
+    /// already shows what its tab's title or dot says.
+    async fn take_output(&mut self, bytes: &[u8]) {
+        let answers = self.screen.write(bytes);
+        if !self.is_closing {
+            self.pending_input.extend(answers);
+        }
+        let output = Frame::Output {
+            session: self.id,
+            bytes: bytes.to_vec(),
+        };
+        self.broadcast(output).await;
+        let events = self.screen.take_events();
+        if events.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        let before = self.summary_at(now);
+        let mut news = Vec::new();
+        for event in events {
+            news.extend(self.note(event, now));
+        }
+        self.publish(before, news, now).await;
+    }
+
+    fn note(&mut self, event: ScreenEvent, now: Instant) -> Option<StateNews> {
+        match event {
+            ScreenEvent::Bell => self.keeper.note_activity(now),
+            ScreenEvent::Title(title) => {
+                self.summary.title = (!title.is_empty()).then_some(title);
+                self.keeper.note_activity(now);
+            }
+            ScreenEvent::Directory(report) => match reported_directory(&report) {
+                ReportedDirectory::Path(path) => self.summary.directory = Some(path),
+                ReportedDirectory::Unknown => self.summary.directory = None,
+                ReportedDirectory::Elsewhere => {}
+            },
+            ScreenEvent::PromptStarted => self.keeper.note_prompt_started(now),
+            ScreenEvent::CommandStarted => self.keeper.note_command_started(now),
+            ScreenEvent::CommandFinished(exit_code) => {
+                self.keeper.note_command_finished(exit_code, now);
+            }
+            ScreenEvent::ProgramStatus(status) => {
+                let pid = self.foreground_pid();
+                return self.keeper.take_program_status(&status, pid, now);
+            }
+        }
+        None
+    }
+
+    /// The pty's foreground process group, whose leader is the program in front.
+    fn foreground_pid(&self) -> Option<i32> {
+        rustix::termios::tcgetpgrp(&self.controller)
+            .ok()
+            .map(|pid| pid.as_raw_nonzero().get())
+    }
+
+    async fn set_seen(&mut self, connection: ConnectionId, is_seen: bool) {
+        self.seen_by.retain(|seer| *seer != connection);
+        if is_seen {
+            self.seen_by.push(connection);
+        }
+        let is_seen = !self.seen_by.is_empty();
+        self.change_state(|keeper, now| {
+            keeper.set_seen(is_seen, now);
+            Vec::new()
+        })
+        .await;
+    }
+
+    /// The poll for gone processes, or the sweep of failed workers, is due.
+    async fn wake(&mut self) {
+        let due = self.wakes.take_due(Instant::now());
+        self.change_state(|keeper, now| {
+            let mut news = Vec::new();
+            if due.polls {
+                news = keeper.sweep_gone_pids(now, |pid| !process::is_taken(pid));
+            }
+            if due.sweeps {
+                keeper.remove_failed_workers(now);
+            }
+            news
+        })
+        .await;
+    }
+
+    async fn change_state(
+        &mut self,
+        change: impl FnOnce(&mut StateKeeper, Instant) -> Vec<StateNews>,
+    ) {
+        let now = Instant::now();
+        let before = self.summary_at(now);
+        let news = change(&mut self.keeper, now);
+        self.publish(before, news, now).await;
+    }
+
+    /// Tells the subscribers where the summary moved, then what was news,
+    /// and sets when the state next wants looking at.
+    async fn publish(&mut self, before: SessionSummary, news: Vec<StateNews>, now: Instant) {
+        let after = self.summary_at(now);
+        if after != before {
+            self.broadcast(Frame::Event(Event::SessionChanged {
+                session: self.id,
+                summary: after,
+            }))
+            .await;
+        }
+        for news in news {
+            self.broadcast(Frame::Event(Event::SessionNews {
+                session: self.id,
+                news,
+            }))
+            .await;
+        }
+        let is_tracking = !self.keeper.watched_pids().is_empty() && self.exit.is_none();
+        self.wakes
+            .plan(is_tracking, self.keeper.next_failed_worker_sweep(), now);
+    }
+
+    /// Built at one instant, so two built at the same one differ only where
+    /// something moved.
+    fn summary_at(&self, now: Instant) -> SessionSummary {
+        let mut summary = self.summary.clone();
+        self.keeper.fill(&mut summary, now);
+        summary
+    }
+
+    fn changed_event(&self, now: Instant) -> Frame {
+        Frame::Event(Event::SessionChanged {
+            session: self.id,
+            summary: self.summary_at(now),
+        })
+    }
+
+    /// To each subscriber, the last given the frame itself; one whose channel
+    /// has gone is dropped. None once closing, so a full one never holds up the kill.
+    async fn broadcast(&mut self, frame: Frame) {
+        if self.is_closing {
+            return;
+        }
+        let mut gone = Vec::new();
+        let frames = std::iter::repeat_n(frame, self.subscribers.len());
+        for ((index, subscriber), frame) in self.subscribers.iter().enumerate().zip(frames) {
+            if subscriber.frames.send(frame).await.is_err() {
+                gone.push(index);
+            }
+        }
+        for index in gone.into_iter().rev() {
+            self.subscribers.remove(index);
+        }
+    }
+
+    /// Reads until the pty reports its other side closed, or goes quiet.
+    async fn take_last_output(&mut self, buffer: &mut [u8]) {
+        while !self.is_pty_closed {
+            let read =
+                tokio::time::timeout(OUTPUT_GRACE_AFTER_EXIT, self.controller.read(buffer)).await;
+            let Ok(read) = read else {
+                return;
+            };
+            match PtyRead::from(read) {
+                PtyRead::Output(count) => self.take_output(&buffer[..count]).await,
+                PtyRead::Closed => self.is_pty_closed = true,
+                PtyRead::Interrupted => {}
+            }
+        }
+    }
+
+    fn close(&mut self) {
+        if !self.is_closing {
+            self.is_closing = true;
+            self.pending_input.clear();
+            if self.exit.is_none() {
+                process::hang_up(self.pid);
+            }
+        }
+    }
+}
+
+/// The command asked for, else the shell with its integration.
+fn program(launch: &SessionLaunch, integration: Option<&IntegrationFiles>) -> ShellStart {
+    if let Some(command) = &launch.command {
+        return ShellStart {
+            program: command.program.clone(),
+            argument_zero: command.program.clone().into_os_string(),
+            arguments: command.arguments.clone(),
+            environment: Vec::new(),
+        };
+    }
+    let shell = launch
+        .shell
+        .clone()
+        .unwrap_or_else(|| process::login_shell(std::env::var_os("SHELL").as_deref()));
+    let asked_zdotdir = launch
+        .environment
+        .iter()
+        .rev()
+        .find(|(key, _)| key == "ZDOTDIR")
+        .map(|(_, value)| OsString::from(value));
+    let zdotdir = asked_zdotdir.or_else(|| std::env::var_os("ZDOTDIR"));
+    let start = shell_start(&shell, integration, zdotdir.as_deref());
+    match &launch.tab_command {
+        Some(words) if !words.is_empty() => command_then_shell(words, &shell, &start),
+        _ => start,
+    }
+}
+
+/// -1 reads as a failure. A wait that failed for any reason but a child
+/// reaped elsewhere left it unreaped, so its group is still its own to signal.
+fn recorded_exit(ended: io::Result<SessionExit>) -> (SessionExit, bool) {
+    match ended {
+        Ok(exit) => (exit, false),
+        Err(error) => {
+            let is_reaped_elsewhere =
+                error.raw_os_error() == Some(rustix::io::Errno::CHILD.raw_os_error());
+            (SessionExit::Code(-1), !is_reaped_elsewhere)
+        }
+    }
+}
+
+/// Nothing waits on the program any longer, so the kill follows on a timer.
+fn hang_up_then_kill(pid: i32) {
+    process::hang_up(pid);
+    tokio::spawn(async move {
+        tokio::time::sleep(KILL_AFTER_HANG_UP).await;
+        process::kill(pid);
+    });
+}
+
+impl Drop for Session {
+    /// The daemon going away ends its programs, as closing a window does.
+    fn drop(&mut self) {
+        if self.exit.is_none() {
+            process::hang_up(self.pid);
+        }
+    }
+}
+
+/// What a read of the pty came to.
+enum PtyRead {
+    Output(usize),
+    /// Every holder of the other side has closed it: Linux reads EIO, macOS nothing.
+    Closed,
+    Interrupted,
+}
+
+impl From<io::Result<usize>> for PtyRead {
+    fn from(read: io::Result<usize>) -> PtyRead {
+        match read {
+            Ok(0) => PtyRead::Closed,
+            Ok(count) => PtyRead::Output(count),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => PtyRead::Interrupted,
+            Err(_) => PtyRead::Closed,
+        }
+    }
+}
+
+/// Resolves when the deadline does; never, where there is none.
+async fn until(deadline: Option<&mut Pin<Box<tokio::time::Sleep>>>) {
+    match deadline {
+        Some(deadline) => deadline.await,
+        None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wait_that_failed_with_the_child_unreaped_leaves_a_program_to_hang_up() {
+        let failed = io::Error::other("no child signal handler");
+        assert_eq!(recorded_exit(Err(failed)), (SessionExit::Code(-1), true));
+    }
+
+    #[test]
+    fn a_child_reaped_elsewhere_or_one_that_exited_has_no_program_left_to_hang_up() {
+        let reaped = io::Error::from_raw_os_error(rustix::io::Errno::CHILD.raw_os_error());
+        assert_eq!(recorded_exit(Err(reaped)), (SessionExit::Code(-1), false));
+        assert_eq!(
+            recorded_exit(Ok(SessionExit::Signal(9))),
+            (SessionExit::Signal(9), false)
+        );
+    }
+}

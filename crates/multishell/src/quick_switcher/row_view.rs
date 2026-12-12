@@ -1,0 +1,370 @@
+//! One row drawn: glyph, a split's pane number, the title with the typed
+//! letters bold, where it is, then its state and wait, git counts or keys.
+
+use std::collections::BTreeSet;
+use std::ops::Range;
+use std::time::Instant;
+
+use gpui::{
+    AnyElement, Div, FontWeight, HighlightStyle, Hsla, SharedString, Stateful, StyledText, div,
+    prelude::*, px, svg,
+};
+use unicode_segmentation::UnicodeSegmentation;
+
+use super::layout::{ROW_GAP, ROW_INSET, TRAILING_GAP, fitting_form, glyph_column, location_floor};
+use super::rows::{SwitcherRow, SwitcherRowKind};
+use crate::agents::{pane_mark, position_badge, position_badge_width, short_elapsed_since};
+use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
+use crate::components::state_dot::{StateDotKind, state_dot};
+use crate::git_state::{GitBadge, GitBadgeForm};
+use crate::icons::Icon;
+use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics, STATE_DOT_DIAMETER};
+use crate::sidebar::{git_counts, git_counts_width, project_icon};
+use crate::spoken::state_name;
+use crate::tabs::{dot_color_key, dot_kind};
+use crate::text_width::{TextFace, TextWidth};
+use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
+
+/// What a row is drawn with besides itself.
+pub(super) struct RowLook<'a> {
+    pub(super) is_selected: bool,
+    /// The list's width inside its padding.
+    pub(super) width: f32,
+    pub(super) now: Instant,
+    pub(super) theme: &'a Theme,
+    pub(super) metrics: Metrics,
+    pub(super) width_of: TextWidth<'a>,
+}
+
+/// What a row's middle has room for once its glyph, badge and trailing part
+/// are drawn: the title's form and width, and the location's width, `None`
+/// where it is too narrow to say anything.
+#[derive(Debug, PartialEq)]
+pub(super) struct MiddleFit {
+    pub(super) form: usize,
+    pub(super) title_width: f32,
+    pub(super) location_width: Option<f32>,
+}
+
+/// The title takes its room first, as Swift's layout priority gave it.
+pub(super) fn middle_fit(
+    room: f32,
+    title_widths: &[f32],
+    has_location: bool,
+    location_floor: f32,
+) -> MiddleFit {
+    let form = fitting_form(title_widths, room);
+    let title_width = title_widths
+        .get(form)
+        .copied()
+        .unwrap_or_default()
+        .min(room);
+    let left = room - title_width - ROW_GAP;
+    MiddleFit {
+        form,
+        title_width,
+        location_width: (has_location && left >= location_floor).then_some(left),
+    }
+}
+
+pub(super) fn switcher_row(id: usize, row: &SwitcherRow, look: &RowLook<'_>) -> Stateful<Div> {
+    let theme = look.theme;
+    let metrics = look.metrics;
+    let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
+    let wash = look
+        .is_selected
+        .then(|| color(InterfaceColorKey::SelectionBackground));
+    let (trailing, trailing_width) = trailing(row, look);
+    let badge = row.position.map(|number| {
+        (
+            position_badge(number, color(InterfaceColorKey::TextTertiary), metrics),
+            position_badge_width(number, metrics, look.width_of) + ROW_GAP,
+        )
+    });
+    let spacer = if trailing_width > 0.0 { ROW_GAP } else { 0.0 };
+    let room = look.width
+        - 2.0 * ROW_INSET
+        - glyph_column(metrics)
+        - ROW_GAP
+        - badge.as_ref().map_or(0.0, |(_, width)| *width)
+        - spacer
+        - trailing_width;
+    let forms = row.title_forms();
+    let widths: Vec<f32> = forms
+        .iter()
+        .map(|form| {
+            (look.width_of)(
+                &form.text,
+                TextFace::Interface(FontWeight::NORMAL),
+                metrics.secondary(),
+            )
+        })
+        .collect();
+    let fit = middle_fit(
+        room,
+        &widths,
+        !row.location.is_empty(),
+        location_floor(metrics),
+    );
+    let title = forms.get(fit.form).cloned();
+    // At its own width, capped: the measured one leaves out bold letters and
+    // pixel rounding, and a box a fraction short ellipsizes the title.
+    let title = title.map(|form| {
+        div()
+            .flex_none()
+            .max_w(px(room.max(0.0)))
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis_middle()
+            .text_size(px(metrics.secondary()))
+            .text_color(color(InterfaceColorKey::Text))
+            .child(bolded(&form.text, &form.matched_offsets))
+    });
+    let location = fit.location_width.map(|width| {
+        div()
+            .min_w_0()
+            .max_w(px(width))
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis_start()
+            .text_size(px(metrics.caption()))
+            .text_color(color(InterfaceColorKey::TextTertiary))
+            .child(SharedString::from(row.location.clone()))
+    });
+    div()
+        .id(("switcher-row", id))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(ROW_GAP))
+        .h(px(metrics.row_height()))
+        .px(px(ROW_INSET))
+        .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
+        .when_some(wash, |row, wash| row.bg(wash))
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .justify_center()
+                .w(px(glyph_column(metrics)))
+                .child(glyph(row, wash, theme, metrics)),
+        )
+        .children(badge.map(|(badge, _)| badge))
+        .children(title)
+        .children(location)
+        .child(div().flex_1())
+        .children(trailing)
+}
+
+/// The typed letters bold, as runs of matched and unmatched characters.
+fn bolded(text: &str, matched: &BTreeSet<usize>) -> StyledText {
+    let bold = HighlightStyle {
+        font_weight: Some(FontWeight::BOLD),
+        ..HighlightStyle::default()
+    };
+    let runs: Vec<(Range<usize>, HighlightStyle)> = text
+        .grapheme_indices(true)
+        .enumerate()
+        .filter(|(offset, _)| matched.contains(offset))
+        .map(|(_, (start, letter))| (start..start + letter.len(), bold))
+        .collect();
+    StyledText::new(text.to_owned()).with_highlights(runs)
+}
+
+/// What the row is, drawn as the sidebar and the tab strip draw the same thing.
+fn glyph(row: &SwitcherRow, wash: Option<Hsla>, theme: &Theme, metrics: Metrics) -> AnyElement {
+    let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
+    let symbol = |icon: Icon| {
+        svg()
+            .path(icon.path())
+            .size(px(metrics.glyph()))
+            .text_color(color(InterfaceColorKey::TextSecondary))
+            .into_any_element()
+    };
+    match &row.kind {
+        SwitcherRowKind::Agent(agent) => pane_glyph(Some(agent), row, wash, theme, metrics),
+        SwitcherRowKind::Shell => pane_glyph(None, row, wash, theme, metrics),
+        SwitcherRowKind::Command => symbol(Icon::Command),
+        SwitcherRowKind::File | SwitcherRowKind::FileTab => symbol(Icon::Document),
+        SwitcherRowKind::AllChangesTab => symbol(Icon::PlusMinus),
+        SwitcherRowKind::Project {
+            glyph,
+            tint,
+            is_missing,
+        } => project_icon(
+            *glyph,
+            1.0,
+            *is_missing,
+            *tint,
+            InterfaceSection::QuickSwitcher,
+            theme,
+            metrics,
+        ),
+        SwitcherRowKind::Worktree => match row.state {
+            None => state_dot(
+                StateDotKind::Ring,
+                color(InterfaceColorKey::TextTertiary),
+                STATE_DOT_DIAMETER,
+            ),
+            Some(state) => state_dot(
+                dot_kind(state),
+                theme.interface_color(dot_color_key(state), InterfaceSection::States),
+                STATE_DOT_DIAMETER,
+            ),
+        },
+    }
+}
+
+/// The pane's mark with its state on the corner, ringed in the panel's
+/// colour under the row's wash.
+fn pane_glyph(
+    agent: Option<&str>,
+    row: &SwitcherRow,
+    wash: Option<Hsla>,
+    theme: &Theme,
+    metrics: Metrics,
+) -> AnyElement {
+    let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
+    let size = metrics.pane_glyph_size();
+    let layout = CornerBadgeLayout::on_glyph(size, theme.state_dot_scale());
+    let badge = row.state.map(|state| {
+        let dot = theme.interface_color(dot_color_key(state), InterfaceSection::States);
+        state_dot(dot_kind(state), dot, layout.diameter)
+    });
+    with_corner_badge(
+        pane_mark(agent, size, color(InterfaceColorKey::TextSecondary), theme),
+        badge,
+        layout,
+        color(InterfaceColorKey::Background),
+        wash,
+    )
+    .into_any_element()
+}
+
+/// The row's end and its width: a pane's state and wait, a worktree's git
+/// counts, or a command's tick and keys.
+fn trailing(row: &SwitcherRow, look: &RowLook<'_>) -> (Option<AnyElement>, f32) {
+    let theme = look.theme;
+    let metrics = look.metrics;
+    let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
+    let width_of = look.width_of;
+    match &row.kind {
+        SwitcherRowKind::Agent(_) | SwitcherRowKind::Shell => {
+            let Some(state) = row.state else {
+                return (None, 0.0);
+            };
+            let name = state_name(Some(state));
+            let elapsed = short_elapsed_since(row.since, look.now);
+            let mut width = width_of(
+                &name,
+                TextFace::Interface(FontWeight::SEMIBOLD),
+                metrics.caption(),
+            );
+            if let Some(elapsed) = &elapsed {
+                width += TRAILING_GAP
+                    + width_of(
+                        elapsed,
+                        TextFace::Interface(FontWeight::NORMAL),
+                        metrics.caption(),
+                    );
+            }
+            let element = div()
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(TRAILING_GAP))
+                .whitespace_nowrap()
+                .text_size(px(metrics.caption()))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(
+                            theme.interface_color(dot_color_key(state), InterfaceSection::States),
+                        )
+                        .child(SharedString::from(name)),
+                )
+                .children(elapsed.map(|elapsed| {
+                    div()
+                        .text_color(color(InterfaceColorKey::TextTertiary))
+                        .child(SharedString::from(elapsed))
+                }));
+            (Some(element.into_any_element()), width)
+        }
+        SwitcherRowKind::Worktree => {
+            let Some(badge) = row
+                .status
+                .as_ref()
+                .and_then(|status| GitBadge::of(status, GitBadgeForm::Full))
+            else {
+                return (None, 0.0);
+            };
+            let width = git_counts_width(&badge, metrics, width_of);
+            let counts = git_counts(
+                badge,
+                color(InterfaceColorKey::TextTertiary),
+                theme,
+                metrics,
+            );
+            (Some(counts), width)
+        }
+        SwitcherRowKind::Command => {
+            let tick = row.is_checked.then(|| {
+                svg()
+                    .path(Icon::Checkmark.path())
+                    .size(px(metrics.small()))
+                    .text_color(color(InterfaceColorKey::TextSecondary))
+            });
+            let mut width = if row.is_checked { metrics.small() } else { 0.0 };
+            if let Some(shortcut) = &row.shortcut {
+                let gap = if row.is_checked { TRAILING_GAP } else { 0.0 };
+                width += gap
+                    + width_of(
+                        shortcut,
+                        TextFace::Interface(FontWeight::NORMAL),
+                        metrics.caption(),
+                    );
+            }
+            if width == 0.0 {
+                return (None, 0.0);
+            }
+            let element = div()
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(TRAILING_GAP))
+                .whitespace_nowrap()
+                .text_size(px(metrics.caption()))
+                .text_color(color(InterfaceColorKey::TextSecondary))
+                .children(tick)
+                .children(row.shortcut.clone().map(SharedString::from));
+            (Some(element.into_any_element()), width)
+        }
+        SwitcherRowKind::Project { .. }
+        | SwitcherRowKind::File
+        | SwitcherRowKind::FileTab
+        | SwitcherRowKind::AllChangesTab => (None, 0.0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_location_too_narrow_to_say_anything_is_not_drawn() {
+        let fit = middle_fit(300.0, &[200.0], true, 39.0);
+        assert_eq!(fit.location_width, Some(92.0));
+        let fit = middle_fit(230.0, &[200.0], true, 39.0);
+        assert_eq!(fit.location_width, None);
+    }
+
+    #[test]
+    fn a_title_wider_than_its_room_takes_its_last_form_cut_to_the_room() {
+        let fit = middle_fit(100.0, &[300.0, 200.0, 150.0], true, 39.0);
+        assert_eq!(fit.form, 2);
+        assert_eq!(fit.title_width, 100.0);
+        assert_eq!(fit.location_width, None);
+    }
+}

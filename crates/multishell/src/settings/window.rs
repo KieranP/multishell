@@ -1,0 +1,858 @@
+//! The Settings window's root: the sidebar beside the page for where it
+//! points, and what the pages share, their fields, pop-ups and switches.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, Context, Entity, FocusHandle, Focusable, FontWeight, Hsla, KeystrokeEvent,
+    ScrollHandle, SharedString, Subscription, Window, actions, div, prelude::*, px, svg,
+};
+use multishell_core::model::project::ProjectId;
+use multishell_core::model::settings::{KeyCombination, ShortcutCommand};
+use multishell_core::store::WorkspaceStore;
+use multishell_daemon::agent_hooks::AgentHookFile;
+use uuid::Uuid;
+
+use super::action_drag::ActionDrag;
+use super::action_keys::ActionKeysRecording;
+use super::colors::{SettingsColors, is_dark};
+use super::controls::{field_box, pop_up_face, switch};
+use super::form::{FormRow, SMALL_TEXT_SIZE, labeled};
+use super::labels::{page_title, part_title, section_title};
+use super::location::{SettingsLocation, SettingsPage, SettingsScope};
+use super::shortcuts::RecordedKeys;
+use super::sidebar::SIDEBAR_WIDTH;
+use super::{action_keys, agent_hooks, app_pages, project_pages, shortcuts};
+use crate::appearance::Appearance;
+use crate::components::context_menu::{
+    ContextMenuItem, MenuPlacement, context_menu, dismissing, scrolling_context_menu,
+};
+use crate::components::text_field::{TextField, TextFieldEvent};
+use crate::icons::Icon;
+use crate::metrics::HAIRLINE_THICKNESS;
+use crate::words::t;
+use crate::workspace::abbreviated_path;
+use crate::workspace_state::{change, saved_workspace};
+
+actions!(
+    settings_window,
+    [CloseSettingsWindow, ShowPreviousSection, ShowNextSection]
+);
+
+pub(crate) const KEY_CONTEXT: &str = "SettingsWindow";
+
+pub(crate) const SIDEBAR_KEY_CONTEXT: &str = "SettingsSidebar";
+const HEADER_HEIGHT: f32 = 50.0;
+const HEADER_SIDE_INSET: f32 = 18.0;
+const HEADER_TITLE_SIZE: f32 = 15.0;
+const HEADER_GAP: f32 = 6.0;
+const MENU_TEXT_SIZE: f32 = 13.0;
+const MARK_SIZE: f32 = 10.0;
+const MULTI_LINE_FIELD_LINES: std::ops::RangeInclusive<usize> = 3..=8;
+/// Past this many items a pop-up's list scrolls, as every font would run off the window.
+const SCROLLING_MENU_ITEMS: usize = 16;
+const SCROLLING_MENU_HEIGHT: f32 = 360.0;
+
+/// What a field writes as it is typed in.
+pub(crate) type FieldWrite = Rc<dyn Fn(&str, &mut App)>;
+
+/// What a field committed on Return or on leaving writes, answering the text
+/// it then shows: what was stored, or the stored text where it was refused.
+pub(crate) type FieldCommit = Rc<dyn Fn(&str, &mut App) -> String>;
+
+/// What a pop-up item writes when it is chosen.
+pub(crate) type ChoiceWrite<T> = Rc<dyn Fn(T, &mut App)>;
+
+pub(crate) struct SettingsView {
+    location: SettingsLocation,
+    search: Entity<TextField>,
+    search_text: String,
+    /// The pop-up whose list is open, by its id.
+    open_menu: Option<SharedString>,
+    /// The page's fields by id, made as it first draws, gone when it changes.
+    fields: HashMap<SharedString, Entity<TextField>>,
+    field_subscriptions: HashMap<SharedString, Subscription>,
+    /// The Shortcuts row taking keys, and what the last keys typed there met.
+    pub(super) recording: Option<ShortcutCommand>,
+    pub(super) recorded: Option<RecordedKeys>,
+    pub(super) recording_action: Option<ActionKeysRecording>,
+    /// Left behind by a drag let go off the rows; read only while one is under way.
+    pub(super) action_drag: Option<ActionDrag>,
+    pub(super) is_asking_to_restore: bool,
+    pub(super) shells: Vec<String>,
+    /// Each agent's hook file as the host last read it, empty until it answers.
+    pub(super) agent_hook_files: Vec<AgentHookFile>,
+    /// `None` until read off the main thread as the page opens.
+    pub(super) is_command_line_tool_installed: Option<bool>,
+    pub(super) is_installing_command_line_tool: bool,
+    focus_handle: FocusHandle,
+    sidebar_focus: FocusHandle,
+    scroll: ScrollHandle,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl SettingsView {
+    pub(super) fn new(
+        location: SettingsLocation,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) -> SettingsView {
+        let colors = SettingsColors::of(is_dark(window));
+        let search = cx.new(|cx| {
+            TextField::new(colors.field_text(), window, cx)
+                .with_placeholder(t!("settings-search").into())
+        });
+        let typed = cx.subscribe(&search, |view, _, event: &TextFieldEvent, cx| {
+            match event {
+                TextFieldEvent::Changed(text) => view.search_text.clone_from(text),
+                TextFieldEvent::Cancel => {
+                    view.search.update(cx, |field, cx| field.clear(cx));
+                }
+                TextFieldEvent::Commit(_) => {}
+            }
+            cx.notify();
+        });
+        let recolored = cx.observe_window_appearance(window, |view, window, cx| {
+            let colors = SettingsColors::of(is_dark(window));
+            for field in std::iter::once(&view.search).chain(view.fields.values()) {
+                field.update(cx, |field, cx| field.set_colors(colors.field_text(), cx));
+            }
+            cx.notify();
+        });
+        let this_window = window.window_handle().window_id();
+        let view = cx.entity().downgrade();
+        let recorder = cx.intercept_keystrokes(move |event: &KeystrokeEvent, window, cx| {
+            if window.window_handle().window_id() != this_window {
+                return;
+            }
+            let took = view
+                .update(cx, |view, cx| {
+                    shortcuts::intercept(view, &event.keystroke, cx)
+                        || action_keys::intercept(view, &event.keystroke, cx)
+                })
+                .unwrap_or(false);
+            if took {
+                cx.stop_propagation();
+            }
+        });
+        cx.spawn(async move |view, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async { app_pages::installed_shells() })
+                .await;
+            let _gone = view.update(cx, |view, cx| {
+                view.shells = found;
+                cx.notify();
+            });
+        })
+        .detach();
+        agent_hooks::page_opened(location.section, cx);
+        let focus_handle = cx.focus_handle();
+        let sidebar_focus = cx.focus_handle();
+        window.focus(&sidebar_focus, cx);
+        SettingsView {
+            location,
+            search,
+            search_text: String::new(),
+            open_menu: None,
+            fields: HashMap::new(),
+            field_subscriptions: HashMap::new(),
+            recording: None,
+            recorded: None,
+            recording_action: None,
+            action_drag: None,
+            is_asking_to_restore: false,
+            shells: Vec::new(),
+            agent_hook_files: Vec::new(),
+            is_command_line_tool_installed: None,
+            is_installing_command_line_tool: false,
+            focus_handle,
+            sidebar_focus,
+            scroll: ScrollHandle::new(),
+            _subscriptions: vec![typed, recolored, recorder],
+        }
+    }
+
+    pub(crate) fn location(&self) -> &SettingsLocation {
+        &self.location
+    }
+
+    pub(super) fn search_text(&self) -> &str {
+        &self.search_text
+    }
+
+    pub(super) fn search_field(&self) -> &Entity<TextField> {
+        &self.search
+    }
+
+    pub(super) fn sidebar_focus(&self) -> &FocusHandle {
+        &self.sidebar_focus
+    }
+
+    /// Shown from outside: a menu item or the command line, the search cleared.
+    pub(super) fn show_unfiltered(
+        &mut self,
+        location: SettingsLocation,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) {
+        if !self.search_text.is_empty() {
+            self.search.update(cx, |field, cx| field.clear(cx));
+            self.search_text.clear();
+        }
+        self.show(location, cx);
+        window.focus(&self.sidebar_focus, cx);
+    }
+
+    /// A row clicked or stepped to: the page starts at its top with fresh
+    /// fields, and an edit under way on the last one ends.
+    pub(super) fn show(&mut self, location: SettingsLocation, cx: &mut Context<SettingsView>) {
+        if location != self.location {
+            self.location = location;
+            self.fields.clear();
+            self.field_subscriptions.clear();
+            self.recording = None;
+            self.recorded = None;
+            self.recording_action = None;
+            self.is_asking_to_restore = false;
+            self.open_menu = None;
+            self.scroll.set_offset(gpui::Point::default());
+            agent_hooks::page_opened(self.location.section, cx);
+        }
+        cx.notify();
+    }
+
+    /// Another scope clears the search, as it lists other pages.
+    pub(super) fn set_scope(&mut self, scope: SettingsScope, cx: &mut Context<SettingsView>) {
+        if !self.search_text.is_empty() {
+            self.search.update(cx, |field, cx| field.clear(cx));
+            self.search_text.clear();
+        }
+        let moved = self.location.moved_to(scope);
+        self.show(moved, cx);
+    }
+
+    fn step(&mut self, offset: isize, cx: &mut Context<SettingsView>) {
+        let pages = super::sidebar::shown_pages(self);
+        let stepped = self.location.stepped(offset, &pages);
+        self.show(stepped, cx);
+    }
+
+    pub(super) fn toggle_menu(&mut self, id: SharedString, cx: &mut Context<SettingsView>) {
+        self.open_menu = match &self.open_menu {
+            Some(open) if *open == id => None,
+            _ => Some(id),
+        };
+        cx.notify();
+    }
+
+    pub(super) fn is_menu_open(&self, id: &str) -> bool {
+        self.open_menu.as_deref() == Some(id)
+    }
+
+    pub(super) fn close_menu(&mut self) {
+        self.open_menu = None;
+    }
+
+    pub(super) fn start_recording(
+        &mut self,
+        command: ShortcutCommand,
+        cx: &mut Context<SettingsView>,
+    ) {
+        self.recording = Some(command);
+        self.recorded = None;
+        self.recording_action = None;
+        self.is_asking_to_restore = false;
+        cx.notify();
+    }
+
+    pub(super) fn start_recording_action(
+        &mut self,
+        project: ProjectId,
+        row: Uuid,
+        cx: &mut Context<SettingsView>,
+    ) {
+        self.recording = None;
+        self.recorded = None;
+        self.recording_action = Some(ActionKeysRecording {
+            project,
+            row,
+            refusal: None,
+        });
+        cx.notify();
+    }
+
+    pub(super) fn end_recording(&mut self, cx: &mut Context<SettingsView>) {
+        self.recording = None;
+        self.recorded = None;
+        cx.notify();
+    }
+
+    pub(super) fn replace_keys(
+        &mut self,
+        command: ShortcutCommand,
+        keys: KeyCombination,
+        cx: &mut Context<SettingsView>,
+    ) {
+        shortcuts::replace_keys(command, keys, cx);
+        self.end_recording(cx);
+    }
+
+    /// A field whose override was dropped starts afresh from the value in force next time.
+    pub(super) fn forget_field(&mut self, id: &str) {
+        self.fields.remove(id);
+        self.field_subscriptions.remove(id);
+    }
+
+    /// The field `id` names, made with `text` the first time; each edit is
+    /// written as typed.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn field(
+        &mut self,
+        id: &str,
+        text: impl FnOnce(&App) -> String,
+        placeholder: Option<String>,
+        is_multi_line: bool,
+        write: FieldWrite,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) -> Entity<TextField> {
+        let id = SharedString::from(id.to_owned());
+        if let Some(field) = self.fields.get(&id) {
+            return field.clone();
+        }
+        let colors = SettingsColors::of(is_dark(window));
+        let initial = text(cx);
+        let field = cx.new(|cx| {
+            let field = TextField::new(colors.field_text(), window, cx)
+                .with_text(&initial)
+                .with_placeholder(placeholder.unwrap_or_default().into());
+            if is_multi_line {
+                field.multi_line(MULTI_LINE_FIELD_LINES)
+            } else {
+                field
+            }
+        });
+        let subscription = cx.subscribe(&field, move |_, _, event: &TextFieldEvent, cx| {
+            if let TextFieldEvent::Changed(text) = event {
+                write(text, cx);
+            }
+        });
+        self.field_subscriptions.insert(id.clone(), subscription);
+        self.fields.insert(id, field.clone());
+        field
+    }
+
+    /// A one-line field written on Return or on leaving it, never per
+    /// keystroke, then showing what `commit` answers.
+    pub(super) fn committed_field(
+        &mut self,
+        id: &str,
+        text: String,
+        placeholder: String,
+        commit: FieldCommit,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) -> Entity<TextField> {
+        let id = SharedString::from(id.to_owned());
+        if let Some(field) = self.fields.get(&id) {
+            return field.clone();
+        }
+        let colors = SettingsColors::of(is_dark(window));
+        let field = cx.new(|cx| {
+            TextField::new(colors.field_text(), window, cx)
+                .with_text(&text)
+                .with_placeholder(placeholder.into())
+                .commits_when_left()
+        });
+        let subscription = cx.subscribe(&field, move |_, field, event: &TextFieldEvent, cx| {
+            if let TextFieldEvent::Commit(text) = event {
+                let shown = commit(text, cx);
+                if shown != *text {
+                    field.update(cx, |field, cx| field.set_text(&shown, cx));
+                }
+            }
+        });
+        self.field_subscriptions.insert(id.clone(), subscription);
+        self.fields.insert(id, field.clone());
+        field
+    }
+
+    /// A row with a text field filling its control column.
+    pub(super) fn field_row(
+        &mut self,
+        id: &'static str,
+        label: String,
+        info: Option<String>,
+        field: FieldSpec,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) -> FormRow {
+        let colors = SettingsColors::of(is_dark(window));
+        let entity = self.field(
+            id,
+            field.text,
+            field.placeholder,
+            false,
+            field.write,
+            window,
+            cx,
+        );
+        labeled(
+            id,
+            label,
+            info.map(SharedString::from),
+            vec![
+                field_box(&entity, field.is_monospaced, field.is_enabled, colors)
+                    .into_any_element(),
+            ],
+            colors,
+        )
+    }
+
+    /// A pop-up that lists `items` under it while open.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn pop_up(
+        &self,
+        id: &'static str,
+        label: String,
+        title: String,
+        is_enabled: bool,
+        items: Vec<ContextMenuItem>,
+        colors: SettingsColors,
+        cx: &Context<SettingsView>,
+    ) -> AnyElement {
+        let id = SharedString::from(id);
+        let list = (self.is_menu_open(&id) && is_enabled).then(|| {
+            let dismiss = dismissing(id.clone(), menu_of, cx);
+            let menu = if items.len() > SCROLLING_MENU_ITEMS {
+                scrolling_context_menu(
+                    items,
+                    colors.menu(),
+                    MENU_TEXT_SIZE,
+                    SCROLLING_MENU_HEIGHT,
+                    dismiss,
+                )
+            } else {
+                context_menu(
+                    MenuPlacement::InPlace,
+                    items,
+                    colors.menu(),
+                    MENU_TEXT_SIZE,
+                    dismiss,
+                )
+            };
+            div().absolute().top_full().left_0().child(menu)
+        });
+        let toggled = id.clone();
+        pop_up_face(id, label, title, is_enabled, colors)
+            .when(is_enabled, |face| {
+                face.cursor_pointer()
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.toggle_menu(toggled.clone(), cx);
+                    }))
+            })
+            .children(list)
+            .into_any_element()
+    }
+
+    /// One item per choice, the chosen one checked, each writing itself.
+    pub(super) fn choices<T: Clone + PartialEq + 'static>(
+        &self,
+        options: Vec<(String, T)>,
+        chosen: &T,
+        write: ChoiceWrite<T>,
+        colors: SettingsColors,
+        cx: &Context<SettingsView>,
+    ) -> Vec<ContextMenuItem> {
+        options
+            .into_iter()
+            .map(|(label, value)| {
+                let is_chosen = value == *chosen;
+                let write = write.clone();
+                ContextMenuItem::new(
+                    label,
+                    cx.listener(move |view, _, _, cx| {
+                        view.close_menu();
+                        write(value.clone(), cx);
+                        cx.notify();
+                    }),
+                )
+                .with_mark(check_mark(is_chosen, colors.text))
+            })
+            .collect()
+    }
+
+    /// A row's switch at its right; `is_enabled` greys the switch alone.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn switch_row(
+        &self,
+        id: &'static str,
+        label: String,
+        info: Option<String>,
+        is_on: bool,
+        is_enabled: bool,
+        write: impl Fn(bool, &mut App) + 'static,
+        colors: SettingsColors,
+    ) -> FormRow {
+        let control = switch(id, label.clone(), is_on, is_enabled, colors)
+            .when(is_enabled, |switch| {
+                switch.on_click(move |_, _, cx| write(!is_on, cx))
+            })
+            .into_any_element();
+        labeled(
+            id,
+            label,
+            info.map(SharedString::from),
+            vec![control],
+            colors,
+        )
+    }
+
+    fn header(&self, colors: SettingsColors, cx: &Context<SettingsView>) -> AnyElement {
+        let section = self.location.section;
+        let accessory = (section.page() == SettingsPage::Shortcuts)
+            .then(|| shortcuts::restore_button(self.is_asking_to_restore, colors, cx));
+        div()
+            .flex_none()
+            .h(px(HEADER_HEIGHT))
+            .px(px(HEADER_SIDE_INSET))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(HEADER_GAP))
+            .bg(colors.bar)
+            .border_b(px(HAIRLINE_THICKNESS))
+            .border_color(colors.rule)
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(HEADER_TITLE_SIZE))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colors.text)
+                    .child(page_title(section.page())),
+            )
+            .children(part_title(section).map(|part| {
+                div()
+                    .flex_none()
+                    .text_size(px(HEADER_TITLE_SIZE))
+                    .text_color(colors.secondary_text)
+                    .child(t!("settings-part-crumb", part = part))
+            }))
+            .child(div().flex_1().min_w(px(12.0)))
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .flex()
+                    .justify_end()
+                    .text_size(px(SMALL_TEXT_SIZE))
+                    .text_color(colors.secondary_text)
+                    .child(header_caption(&self.location.scope, cx)),
+            )
+            .children(accessory)
+            .into_any_element()
+    }
+
+    fn page(
+        &mut self,
+        colors: SettingsColors,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) -> Vec<AnyElement> {
+        let section = self.location.section;
+        match self.location.scope.clone() {
+            SettingsScope::AllProjects => app_pages::groups(self, section, colors, window, cx),
+            SettingsScope::Project(project) => {
+                project_pages::groups(self, &project, section, colors, window, cx)
+            }
+        }
+    }
+}
+
+/// A row's text field: what it starts with, says while empty and writes.
+pub(super) struct FieldSpec {
+    pub(super) text: Box<dyn FnOnce(&App) -> String>,
+    pub(super) placeholder: Option<String>,
+    pub(super) write: FieldWrite,
+    pub(super) is_monospaced: bool,
+    pub(super) is_enabled: bool,
+}
+
+impl FieldSpec {
+    pub(super) fn new(
+        text: impl FnOnce(&App) -> String + 'static,
+        write: impl Fn(&str, &mut App) + 'static,
+    ) -> FieldSpec {
+        FieldSpec {
+            text: Box::new(text),
+            placeholder: None,
+            write: Rc::new(write),
+            is_monospaced: false,
+            is_enabled: true,
+        }
+    }
+
+    pub(super) fn placeholder(mut self, placeholder: String) -> FieldSpec {
+        self.placeholder = Some(placeholder);
+        self
+    }
+
+    pub(super) fn monospaced(mut self) -> FieldSpec {
+        self.is_monospaced = true;
+        self
+    }
+
+    pub(super) fn enabled(mut self, is_enabled: bool) -> FieldSpec {
+        self.is_enabled = is_enabled;
+        self
+    }
+}
+
+pub(super) fn menu_of(view: &mut SettingsView) -> &mut Option<SharedString> {
+    &mut view.open_menu
+}
+
+pub(super) fn check_mark(is_checked: bool, color: Hsla) -> AnyElement {
+    if is_checked {
+        svg()
+            .path(Icon::Checkmark.path())
+            .size(px(MARK_SIZE))
+            .text_color(color)
+            .into_any_element()
+    } else {
+        div().into_any_element()
+    }
+}
+
+/// Writes through the store and saves, as every page's controls do.
+pub(super) fn write_store(change_store: impl FnOnce(&mut WorkspaceStore), cx: &mut App) {
+    change(cx, change_store);
+}
+
+/// "Applies to every project", or the project's folder, home as `~`.
+fn header_caption(scope: &SettingsScope, cx: &App) -> String {
+    match scope {
+        SettingsScope::AllProjects => t!("settings-applies-to-all"),
+        SettingsScope::Project(id) => {
+            let project = saved_workspace(cx).and_then(|it| it.project(id));
+            let home = std::env::home_dir().filter(|_| project.is_none_or(|it| it.host.is_none()));
+            abbreviated_path(id, home.as_deref())
+        }
+    }
+}
+
+impl Focusable for SettingsView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = SettingsColors::of(is_dark(window));
+        window.set_window_title(&section_title(self.location.section));
+        let font = cx.global::<Appearance>().ui_font_family.clone();
+        let groups = self.page(colors, window, cx);
+        let sidebar = super::sidebar::sidebar(self, colors, cx);
+        div()
+            .id("settings-window")
+            .key_context(KEY_CONTEXT)
+            .on_action(cx.listener(|_, _: &CloseSettingsWindow, window, _| {
+                window.remove_window();
+            }))
+            .track_focus(&self.focus_handle)
+            .size_full()
+            .flex()
+            .flex_row()
+            .font_family(font)
+            .text_color(colors.text)
+            .bg(colors.page)
+            .on_action(cx.listener(|view, _: &ShowPreviousSection, _, cx| view.step(-1, cx)))
+            .on_action(cx.listener(|view, _: &ShowNextSection, _, cx| view.step(1, cx)))
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(SIDEBAR_WIDTH))
+                    .h_full()
+                    .border_r(px(HAIRLINE_THICKNESS))
+                    .border_color(colors.rule)
+                    .child(sidebar),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .child(self.header(colors, cx))
+                    .child(
+                        div()
+                            .id("settings-page")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .child(super::form::form(groups)),
+                    ),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use gpui::{Modifiers, TestAppContext};
+    use multishell_core::model::settings::ProjectAction;
+    use multishell_core::store::StateFile;
+    use multishell_daemon::agent_hooks::InstallState;
+    use tempfile::TempDir;
+
+    use super::super::location::SettingsSection;
+
+    use super::*;
+    use crate::appearance::ui_font_family;
+    use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
+    use crate::theme::default_theme;
+
+    fn set_up(store: WorkspaceStore, cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            cx.set_global(Appearance {
+                theme: default_theme(),
+                metrics: Metrics::new(DEFAULT_UI_FONT_SIZE),
+                ui_font_family: ui_font_family(cx),
+            });
+        });
+    }
+
+    #[test]
+    fn every_page_of_both_scopes_draws() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        store.add_project(Path::new("/repos/demo"), None);
+        let project = store.workspace().projects[0].id().clone();
+        let mut cx = TestAppContext::single();
+        set_up(store, &mut cx);
+        let window =
+            cx.add_window(|window, cx| SettingsView::new(SettingsLocation::START, window, cx));
+        for scope in [SettingsScope::AllProjects, SettingsScope::Project(project)] {
+            for page in SettingsPage::pages(&scope) {
+                for section in page.sections(&scope) {
+                    let location = SettingsLocation {
+                        scope: scope.clone(),
+                        section: *section,
+                    };
+                    window
+                        .update(&mut cx, |view, _, cx| view.show(location, cx))
+                        .unwrap();
+                    cx.run_until_parked();
+                    let drawn = window.update(&mut cx, |view, _, _| view.location.section);
+                    assert_eq!(drawn.unwrap(), *section);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn show_opens_an_agents_file_as_written_and_copy_puts_it_on_the_clipboard() {
+        let folder = tempfile::tempdir().unwrap();
+        let (store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let mut cx = TestAppContext::single();
+        set_up(store, &mut cx);
+        let location = SettingsLocation {
+            scope: SettingsScope::AllProjects,
+            section: SettingsSection::AgentHooks,
+        };
+        let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
+        cx.run_until_parked();
+        let snippet = "{\n  \"hooks\" : {}\n}";
+        view.update(cx, |view, cx| {
+            view.agent_hook_files = vec![AgentHookFile {
+                agent: "claude".to_owned(),
+                file: "/home/me/.claude/settings.json".into(),
+                state: InstallState::Current,
+                snippet: snippet.to_owned(),
+            }];
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("popover-bubble").is_none());
+
+        let Some(show) = cx.debug_bounds("agent-hooks-show-claude") else {
+            panic!("no Show button on the claude row");
+        };
+        cx.simulate_click(show.center(), Modifiers::none());
+        cx.run_until_parked();
+        let Some(copy) = cx.debug_bounds("agent-hooks-copy-claude") else {
+            panic!("Show opened no popover with Copy");
+        };
+        cx.simulate_click(copy.center(), Modifiers::none());
+        cx.run_until_parked();
+
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some(snippet));
+        assert!(cx.debug_bounds("popover-bubble").is_some());
+    }
+
+    fn actions_page_over(names: &[&str]) -> (TempDir, TestAppContext, SettingsLocation) {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        store.add_project(Path::new("/repos/demo"), None);
+        let project = store.workspace().projects[0].id().clone();
+        let mut settings = store.workspace().projects[0].settings.clone();
+        settings.actions = names
+            .iter()
+            .map(|name| ProjectAction::new(*name, "true"))
+            .collect();
+        store.set_project_settings(&project, settings);
+        let mut cx = TestAppContext::single();
+        set_up(store, &mut cx);
+        let location = SettingsLocation {
+            scope: SettingsScope::Project(project),
+            section: SettingsSection::Actions,
+        };
+        (folder, cx, location)
+    }
+
+    fn action_names(cx: &mut gpui::VisualTestContext) -> Vec<String> {
+        cx.update(|_, cx| {
+            saved_workspace(cx).unwrap().projects[0]
+                .settings
+                .actions
+                .iter()
+                .map(|it| it.name.clone())
+                .collect()
+        })
+    }
+
+    #[test]
+    fn a_row_dragged_by_its_handle_onto_the_lower_half_of_the_last_lands_last() {
+        let (_folder, mut cx, location) = actions_page_over(&["Serve", "Migrate", "Seed"]);
+        let (_view, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
+        cx.run_until_parked();
+        let handle = cx.debug_bounds("action-drag-0").unwrap();
+        let last = cx.debug_bounds("action-row-2").unwrap();
+        let lower_half = last.bottom_left() + gpui::point(last.size.width / 2.0, px(-4.0));
+        let left = gpui::MouseButton::Left;
+
+        cx.simulate_mouse_down(handle.center(), left, Modifiers::none());
+        cx.simulate_mouse_move(
+            handle.center() + gpui::point(px(0.0), px(10.0)),
+            left,
+            Modifiers::none(),
+        );
+        cx.simulate_mouse_move(lower_half, left, Modifiers::none());
+        cx.simulate_mouse_up(lower_half, left, Modifiers::none());
+        cx.run_until_parked();
+
+        assert_eq!(action_names(cx), ["Migrate", "Seed", "Serve"]);
+    }
+}

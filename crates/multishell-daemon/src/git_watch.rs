@@ -1,0 +1,1110 @@
+//! Each connection's watch over the git state of the worktrees its app
+//! shows: status, branches and merges, read when files change and paced by
+//! what reads cost. See Docs/design/worktrees/watching-and-status-reads.md.
+
+mod change_routing;
+mod folder_watcher;
+mod ignore_verdicts;
+mod merge_read_log;
+mod order;
+mod status_read_log;
+mod volume;
+mod worktree_records;
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::{Semaphore, mpsc, oneshot};
+use tokio::time::Instant;
+
+use crate::git::{
+    BranchScan, MergeState, UntrackedLineMemo, WorktreeStatus, git_executable, merge_read_slots,
+    read_merges, read_status, scan_branches,
+};
+use crate::protocol::{Event, Frame};
+use change_routing::ChangeTargets;
+use folder_watcher::{FolderWatcher, WatcherBatch, reported_paths};
+use ignore_verdicts::SharedIgnoreVerdicts;
+use merge_read_log::{MERGE_READ_BUDGET, MergeReadKey, MergeReadLog};
+pub use order::{DefaultBranchName, GitStateEvent, GitWatchOrder, WatchedProject, WatchedWorktree};
+use status_read_log::{ReadTicket, StatusReadLog, StatusReadPace};
+use worktree_records::{WorktreeRecords, common_git_directory};
+
+/// A burst of changes settles this long before git is asked.
+const SETTLE: Duration = Duration::from_millis(250);
+/// Presence is checked each tick, and a shared volume's worktrees read.
+const TICK: Duration = Duration::from_secs(5);
+/// Every twelfth tick, a minute, reads every wanted row: the backstop for
+/// what no event reports.
+const TICKS_PER_ROUND: u64 = 12;
+/// Status reads at once across the watch, as Swift's `maximumConcurrentReads`.
+const STATUS_READ_WIDTH: usize = 8;
+/// Branch scans at once: one project after another was the round's longest
+/// wait at ten projects, and every one at once a burst of git.
+const SCAN_WIDTH: usize = 4;
+
+/// The connection's side of its watch; dropped, the watch ends.
+pub(crate) struct GitWatchHandle(mpsc::UnboundedSender<Command>);
+
+enum Command {
+    Order(GitWatchOrder),
+    ReadStatus {
+        worktree: PathBuf,
+        reply: oneshot::Sender<Option<WorktreeStatus>>,
+    },
+}
+
+impl GitWatchHandle {
+    pub(crate) fn start(frames: mpsc::Sender<Frame>) -> GitWatchHandle {
+        let (commands, received) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            let git = git_executable().await;
+            GitWatch::new(frames, git).run(received).await;
+        });
+        GitWatchHandle(commands)
+    }
+
+    pub(crate) fn order(&self, order: GitWatchOrder) {
+        let _watch_ended = self.0.send(Command::Order(order));
+    }
+
+    /// Read now, past the pace and beside any read under way; `None` for a
+    /// worktree not watched or a read that failed.
+    pub(crate) fn read_status(
+        &self,
+        worktree: PathBuf,
+    ) -> oneshot::Receiver<Option<WorktreeStatus>> {
+        let (reply, answer) = oneshot::channel();
+        let _watch_ended = self.0.send(Command::ReadStatus { worktree, reply });
+        answer
+    }
+}
+
+/// What a row's next read is for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+enum Pending {
+    #[default]
+    Nothing,
+    /// Changes within the worktree, read only where git does not ignore one.
+    Paths(Vec<PathBuf>),
+    Everything,
+}
+
+impl Pending {
+    fn add(&mut self, more: Pending) {
+        *self = match (std::mem::take(self), more) {
+            (Pending::Everything, _) | (_, Pending::Everything) => Pending::Everything,
+            (Pending::Paths(mut paths), Pending::Paths(more)) => {
+                paths.extend(more);
+                Pending::Paths(paths)
+            }
+            (Pending::Nothing, more) => more,
+            (pending, Pending::Nothing) => pending,
+        }
+    }
+}
+
+struct Row {
+    project: PathBuf,
+    order: WatchedWorktree,
+    real_folder: PathBuf,
+    is_on_shared_volume: bool,
+    due: Option<Instant>,
+    pending: Pending,
+    reported: Option<WorktreeStatus>,
+    /// The branch a status last asked the app to list again for.
+    reported_branch_mismatch: Option<Option<String>>,
+    ignore: SharedIgnoreVerdicts,
+}
+
+/// What a merge verdict was reached on; it stands until one of these moves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct MergeBasis {
+    base: String,
+    base_tip: String,
+    branch_tip: Option<String>,
+    is_upstream_gone: bool,
+}
+
+#[derive(Default)]
+struct ProjectWatch {
+    order: WatchedProject,
+    real_folder: Option<PathBuf>,
+    common: Option<PathBuf>,
+    is_missing: bool,
+    records: WorktreeRecords,
+    scan_due: Option<Instant>,
+    is_scanning: bool,
+    scans_again: bool,
+    scan: Option<BranchScan>,
+    reported_branches: Option<(Option<DefaultBranchName>, HashMap<String, i64>)>,
+    merge_bases: HashMap<String, MergeBasis>,
+    merges: HashMap<String, MergeState>,
+    is_reading_merges: bool,
+    reads_merges_again: bool,
+    /// Its next merge reads draw on the round's budget, not one of their own.
+    merges_share_round: bool,
+}
+
+enum Finished {
+    Status {
+        worktree: PathBuf,
+        ticket: ReadTicket,
+        read: Option<(WorktreeStatus, Duration)>,
+        reply: Option<oneshot::Sender<Option<WorktreeStatus>>>,
+    },
+    Scan {
+        project: PathBuf,
+        scan: Option<BranchScan>,
+    },
+    Merges {
+        project: PathBuf,
+        states: HashMap<String, (MergeState, MergeBasis)>,
+        costs: HashMap<String, Duration>,
+    },
+    GitDirectory {
+        project: PathBuf,
+        real_folder: Option<PathBuf>,
+        common: Option<PathBuf>,
+        records: WorktreeRecords,
+    },
+}
+
+struct GitWatch {
+    git: Option<PathBuf>,
+    frames: mpsc::Sender<Frame>,
+    outbox: Vec<GitStateEvent>,
+    order: GitWatchOrder,
+    log: StatusReadLog,
+    memo: UntrackedLineMemo,
+    rows: HashMap<PathBuf, Row>,
+    projects: HashMap<PathBuf, ProjectWatch>,
+    watcher: Option<FolderWatcher>,
+    finished: mpsc::UnboundedSender<Finished>,
+    finished_reads: Option<mpsc::UnboundedReceiver<Finished>>,
+    merge_read_slots: Arc<Semaphore>,
+    status_read_slots: Arc<Semaphore>,
+    scan_slots: Arc<Semaphore>,
+    merge_log: MergeReadLog,
+    ticks: u64,
+}
+
+impl GitWatch {
+    fn new(frames: mpsc::Sender<Frame>, git: Option<PathBuf>) -> GitWatch {
+        let (finished, finished_reads) = mpsc::unbounded_channel();
+        GitWatch {
+            git,
+            frames,
+            outbox: Vec::new(),
+            order: GitWatchOrder::default(),
+            log: StatusReadLog::new(StatusReadPace::STANDARD),
+            memo: UntrackedLineMemo::default(),
+            rows: HashMap::new(),
+            projects: HashMap::new(),
+            watcher: None,
+            finished,
+            finished_reads: Some(finished_reads),
+            merge_read_slots: merge_read_slots(),
+            status_read_slots: Arc::new(Semaphore::new(STATUS_READ_WIDTH)),
+            scan_slots: Arc::new(Semaphore::new(SCAN_WIDTH)),
+            merge_log: MergeReadLog::new(MERGE_READ_BUDGET),
+            ticks: 0,
+        }
+    }
+
+    async fn run(mut self, mut commands: mpsc::UnboundedReceiver<Command>) {
+        let (batch_sender, mut batches) = mpsc::unbounded_channel();
+        self.watcher = FolderWatcher::start(batch_sender).ok();
+        let Some(mut finished) = self.finished_reads.take() else {
+            return;
+        };
+        let mut ticks = tokio::time::interval_at(Instant::now() + TICK, TICK);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            let wake = self.next_wake();
+            tokio::select! {
+                command = commands.recv() => match command {
+                    None => break,
+                    Some(Command::Order(order)) => self.apply_order(order).await,
+                    Some(Command::ReadStatus { worktree, reply }) => self.force_read(&worktree, reply),
+                },
+                Some(batch) = batches.recv() => self.take_batch(batch).await,
+                Some(done) = finished.recv() => self.finish(done).await,
+                _ = ticks.tick() => self.tick().await,
+                () = sleep_until(wake), if wake.is_some() => self.start_due_work(),
+            }
+            for event in std::mem::take(&mut self.outbox) {
+                if self
+                    .frames
+                    .send(Frame::Event(Event::GitState(event)))
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        }
+    }
+
+    fn next_wake(&self) -> Option<Instant> {
+        let rows = self.rows.values().filter_map(|row| row.due);
+        let scans = self
+            .projects
+            .values()
+            .filter_map(|project| project.scan_due);
+        rows.chain(scans).min()
+    }
+
+    async fn apply_order(&mut self, order: GitWatchOrder) {
+        let counting_changed = order.counting != self.order.counting;
+        let came_to_front = order.is_frontmost && !self.order.is_frontmost;
+        let mut new_projects = Vec::new();
+        let mut rescanned = HashSet::new();
+        let mut newly_wanted = Vec::new();
+        let kept: HashSet<&Path> = order
+            .projects
+            .iter()
+            .map(|it| it.folder.as_path())
+            .collect();
+        self.projects
+            .retain(|folder, _| kept.contains(folder.as_path()));
+        let worktrees: HashSet<&Path> = order
+            .projects
+            .iter()
+            .flat_map(|project| project.worktrees.iter().map(|it| it.folder.as_path()))
+            .collect();
+        let gone: Vec<PathBuf> = self
+            .rows
+            .keys()
+            .filter(|folder| !worktrees.contains(folder.as_path()))
+            .cloned()
+            .collect();
+        for folder in gone {
+            self.rows.remove(&folder);
+            self.log.forget(&folder);
+            self.memo.forget(&folder);
+        }
+        let unresolved: Vec<PathBuf> = order
+            .projects
+            .iter()
+            .flat_map(|project| &project.worktrees)
+            .map(|worktree| worktree.folder.clone())
+            .filter(|folder| !self.rows.contains_key(folder))
+            .collect();
+        let resolved = resolve_folders(unresolved).await;
+        for project in &order.projects {
+            if !self.projects.contains_key(&project.folder) {
+                let watch = self.watch_project(project).await;
+                self.outbox.push(GitStateEvent::ProjectPresence {
+                    project: project.folder.clone(),
+                    is_missing: watch.is_missing,
+                });
+                self.projects.insert(project.folder.clone(), watch);
+                new_projects.push(project.folder.clone());
+            }
+            let Some(watch) = self.projects.get_mut(&project.folder) else {
+                continue;
+            };
+            if watch.order != *project {
+                rescanned.insert(project.folder.clone());
+            }
+            watch.order = project.clone();
+            for worktree in &project.worktrees {
+                let is_newly_wanted = match self.rows.get_mut(&worktree.folder) {
+                    Some(row) => {
+                        let was_wanted = row.order.is_wanted;
+                        if row.order.branch != worktree.branch {
+                            row.reported_branch_mismatch = None;
+                        }
+                        row.order = worktree.clone();
+                        worktree.is_wanted && !was_wanted
+                    }
+                    None => {
+                        let (real_folder, is_on_shared_volume) = resolved
+                            .get(&worktree.folder)
+                            .cloned()
+                            .unwrap_or_else(|| (worktree.folder.clone(), false));
+                        self.rows.insert(
+                            worktree.folder.clone(),
+                            Row {
+                                project: project.folder.clone(),
+                                order: worktree.clone(),
+                                real_folder,
+                                is_on_shared_volume,
+                                due: None,
+                                pending: Pending::Nothing,
+                                reported: None,
+                                reported_branch_mismatch: None,
+                                ignore: SharedIgnoreVerdicts::default(),
+                            },
+                        );
+                        worktree.is_wanted
+                    }
+                };
+                if is_newly_wanted {
+                    newly_wanted.push(worktree.folder.clone());
+                }
+            }
+        }
+        if counting_changed {
+            self.log.invalidate();
+        }
+        if came_to_front {
+            // The global excludes file may have changed while behind, raising no event.
+            self.forget_ignore_answers();
+        }
+        self.order = order;
+        self.arm_watcher().await;
+        if counting_changed || came_to_front {
+            self.read_everything();
+            return;
+        }
+        // A new or newly shown row's files were written before the watcher
+        // saw them, so no event brings them.
+        for folder in newly_wanted {
+            self.ask_for_read(&folder, Pending::Everything, false);
+        }
+        for project in rescanned.into_iter().chain(new_projects) {
+            self.ask_for_scan(&project, false);
+        }
+    }
+
+    async fn watch_project(&self, project: &WatchedProject) -> ProjectWatch {
+        let folder = project.folder.clone();
+        let (real_folder, is_missing) =
+            off_the_runtime(move || (std::fs::canonicalize(&folder).ok(), !folder.is_dir()))
+                .await
+                .unwrap_or((None, true));
+        let common = match (&self.git, &real_folder) {
+            (Some(git), Some(folder)) => common_git_directory(git, folder).await,
+            _ => None,
+        };
+        ProjectWatch {
+            is_missing,
+            records: read_records(common.clone()).await,
+            real_folder,
+            common,
+            ..ProjectWatch::default()
+        }
+    }
+
+    fn forget_ignore_answers(&self) {
+        for row in self.rows.values() {
+            row.ignore.with(|verdicts| verdicts.forget_all());
+        }
+    }
+
+    /// Every worktree folder and git directory, and each project's parent,
+    /// whose events say the project went or came back.
+    async fn arm_watcher(&self) {
+        let Some(watcher) = &self.watcher else {
+            return;
+        };
+        let mut recursive: Vec<PathBuf> = self
+            .rows
+            .values()
+            .map(|row| row.real_folder.clone())
+            .collect();
+        recursive.extend(
+            self.projects
+                .values()
+                .filter_map(|project| project.common.clone()),
+        );
+        // A missing project has no real folder; its parent as named still
+        // reports it coming back.
+        let parents: Vec<PathBuf> = self
+            .projects
+            .iter()
+            .filter_map(|(folder, project)| {
+                let folder = project.real_folder.as_ref().unwrap_or(folder);
+                Some(folder.parent()?.to_path_buf())
+            })
+            .collect();
+        watcher.watch_only(&recursive, &parents).await;
+    }
+
+    fn read_everything(&mut self) {
+        let wanted: Vec<PathBuf> = self.wanted_rows().collect();
+        for folder in wanted {
+            self.ask_for_read(&folder, Pending::Everything, false);
+        }
+        self.scan_every_project();
+    }
+
+    /// One round: the projects' merge re-asks share one budget.
+    fn scan_every_project(&mut self) {
+        self.merge_log.begin_round();
+        // A scan only the front asks for; a flag left set would bill a later
+        // lone scan to this round.
+        if !self.order.is_frontmost {
+            return;
+        }
+        let projects: Vec<PathBuf> = self.projects.keys().cloned().collect();
+        for project in projects {
+            if let Some(watch) = self.projects.get_mut(&project) {
+                watch.merges_share_round = true;
+            }
+            self.ask_for_scan(&project, false);
+        }
+    }
+
+    fn wanted_rows(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        self.rows
+            .iter()
+            .filter(|(_, row)| row.order.is_wanted && !row.order.is_bare)
+            .map(|(folder, _)| folder.clone())
+    }
+
+    /// Frontmost only. A burst is never pushed back by the next change, and
+    /// no read comes sooner than the pace allows.
+    fn ask_for_read(&mut self, folder: &Path, pending: Pending, settles: bool) {
+        if !self.order.is_frontmost {
+            return;
+        }
+        let Some(row) = self.rows.get_mut(folder) else {
+            return;
+        };
+        row.pending.add(pending);
+        // Read again once the read under way lands: the change may postdate it.
+        if self.log.is_reading(folder) {
+            return;
+        }
+        let now = Instant::now();
+        let earliest = if settles { now + SETTLE } else { now };
+        let paced = self
+            .log
+            .next_due(folder)
+            .map_or(earliest, |due| earliest.max(Instant::from_std(due)));
+        row.due = Some(row.due.map_or(paced, |due| due.min(paced)));
+    }
+
+    fn ask_for_scan(&mut self, project: &Path, settles: bool) {
+        if !self.order.is_frontmost {
+            return;
+        }
+        let Some(watch) = self.projects.get_mut(project) else {
+            return;
+        };
+        if watch.is_scanning {
+            watch.scans_again = true;
+            return;
+        }
+        let due = Instant::now() + if settles { SETTLE } else { Duration::ZERO };
+        watch.scan_due = Some(watch.scan_due.map_or(due, |current| current.min(due)));
+    }
+
+    fn start_due_work(&mut self) {
+        let now = Instant::now();
+        let due_rows: Vec<PathBuf> = self
+            .rows
+            .iter()
+            .filter(|(_, row)| row.due.is_some_and(|due| due <= now))
+            .map(|(folder, _)| folder.clone())
+            .collect();
+        for folder in due_rows {
+            let Some(row) = self.rows.get_mut(&folder) else {
+                continue;
+            };
+            row.due = None;
+            if self.log.is_reading(&folder) {
+                continue;
+            }
+            // A read forced meanwhile moved the pace on, so this one waits again.
+            if !self.log.is_due(&folder, now.into_std()) {
+                row.due = self.log.next_due(&folder).map(Instant::from_std);
+                continue;
+            }
+            let pending = std::mem::take(&mut row.pending);
+            if pending != Pending::Nothing {
+                self.start_read(&folder, pending, None);
+            }
+        }
+        let due_scans: Vec<PathBuf> = self
+            .projects
+            .iter()
+            .filter(|(_, project)| project.scan_due.is_some_and(|due| due <= now))
+            .map(|(folder, _)| folder.clone())
+            .collect();
+        for project in due_scans {
+            self.start_scan(&project);
+        }
+    }
+
+    fn start_read(
+        &mut self,
+        folder: &Path,
+        pending: Pending,
+        reply: Option<oneshot::Sender<Option<WorktreeStatus>>>,
+    ) {
+        let (Some(git), Some(row)) = (self.git.clone(), self.rows.get(folder)) else {
+            if let Some(reply) = reply {
+                let _asker_gone = reply.send(None);
+            }
+            return;
+        };
+        let base = self
+            .projects
+            .get(&row.project)
+            .and_then(|project| project.scan.as_ref()?.default_branch.clone());
+        let (ignore, real_folder) = (row.ignore.clone(), row.real_folder.clone());
+        let (counting, memo, finished) = (
+            self.order.counting,
+            self.memo.clone(),
+            self.finished.clone(),
+        );
+        let ticket = self.log.begin(folder);
+        let worktree = folder.to_path_buf();
+        let slots = self.status_read_slots.clone();
+        tokio::spawn(async move {
+            // Timed from the slot, or a wait for one would pace the row out.
+            let _slot = slots.acquire_owned().await;
+            let is_ignored = match &pending {
+                Pending::Paths(paths) => {
+                    !ignore
+                        .has_changes_git_does_not_ignore(&git, &real_folder, paths)
+                        .await
+                }
+                Pending::Nothing | Pending::Everything => false,
+            };
+            let read = if is_ignored {
+                None
+            } else {
+                let started = Instant::now();
+                let status = read_status(&git, &worktree, counting, base.as_ref(), &memo).await;
+                status.ok().map(|status| (status, started.elapsed()))
+            };
+            let _watch_ended = finished.send(Finished::Status {
+                worktree,
+                ticket,
+                read,
+                reply,
+            });
+        });
+    }
+
+    fn force_read(&mut self, worktree: &Path, reply: oneshot::Sender<Option<WorktreeStatus>>) {
+        self.start_read(worktree, Pending::Everything, Some(reply));
+    }
+
+    fn start_scan(&mut self, project: &Path) {
+        let Some(watch) = self.projects.get_mut(project) else {
+            return;
+        };
+        // Left due with no git to run, it would wake the watch at once forever.
+        watch.scan_due = None;
+        let Some(git) = self.git.clone() else {
+            return;
+        };
+        watch.is_scanning = true;
+        let override_name = watch.order.default_branch_override.clone();
+        let (folder, finished) = (project.to_path_buf(), self.finished.clone());
+        let slots = self.scan_slots.clone();
+        tokio::spawn(async move {
+            let _slot = slots.acquire_owned().await;
+            let scan = scan_branches(&git, &folder, override_name.as_deref()).await;
+            let _watch_ended = finished.send(Finished::Scan {
+                project: folder,
+                scan,
+            });
+        });
+    }
+
+    async fn finish(&mut self, finished: Finished) {
+        match finished {
+            Finished::Status {
+                worktree,
+                ticket,
+                read,
+                reply,
+            } => self.finish_read(&worktree, &ticket, read, reply),
+            Finished::Scan { project, scan } => self.finish_scan(&project, scan),
+            Finished::Merges {
+                project,
+                states,
+                costs,
+            } => self.finish_merges(&project, states, costs),
+            Finished::GitDirectory {
+                project,
+                real_folder,
+                common,
+                records,
+            } => {
+                self.finish_git_directory(&project, real_folder, common, records)
+                    .await;
+            }
+        }
+    }
+
+    /// A project back from missing is watched and read as a new one, and
+    /// listed again: a worktree added before its records were read is in them.
+    async fn finish_git_directory(
+        &mut self,
+        project: &Path,
+        real_folder: Option<PathBuf>,
+        common: Option<PathBuf>,
+        records: WorktreeRecords,
+    ) {
+        let Some(watch) = self.projects.get_mut(project) else {
+            return;
+        };
+        self.outbox.push(GitStateEvent::WorktreesChanged {
+            project: project.to_path_buf(),
+        });
+        watch.real_folder = real_folder;
+        watch.records = records;
+        watch.common = common;
+        self.arm_watcher().await;
+        let rows: Vec<PathBuf> = self
+            .wanted_rows()
+            .filter(|folder| self.rows[folder].project == project)
+            .collect();
+        for folder in rows {
+            self.ask_for_read(&folder, Pending::Everything, false);
+        }
+        self.ask_for_scan(project, false);
+    }
+
+    fn finish_read(
+        &mut self,
+        worktree: &Path,
+        ticket: &ReadTicket,
+        read: Option<(WorktreeStatus, Duration)>,
+        reply: Option<oneshot::Sender<Option<WorktreeStatus>>>,
+    ) {
+        let counts = self.log.finish(ticket, read.is_some());
+        if let Some(reply) = reply {
+            let _asker_gone = reply.send(read.as_ref().map(|(status, _)| status.clone()));
+        }
+        let Some(row) = self.rows.get_mut(worktree) else {
+            return;
+        };
+        if let (true, Some((status, cost))) = (counts, read) {
+            self.log.remember(worktree, cost, std::time::Instant::now());
+            let is_new_branch = status.branch != row.order.branch
+                && row.reported_branch_mismatch.as_ref() != Some(&status.branch);
+            if is_new_branch {
+                row.reported_branch_mismatch = Some(status.branch.clone());
+                self.outbox.push(GitStateEvent::WorktreesChanged {
+                    project: row.project.clone(),
+                });
+            }
+            if row.reported.as_ref() != Some(&status) {
+                row.reported = Some(status.clone());
+                self.outbox.push(GitStateEvent::Status {
+                    worktree: worktree.to_path_buf(),
+                    status,
+                });
+            }
+        }
+        if row.pending != Pending::Nothing && row.due.is_none() {
+            let pending = std::mem::take(&mut row.pending);
+            self.ask_for_read(worktree, pending, true);
+        }
+    }
+
+    fn finish_scan(&mut self, project: &Path, scan: Option<BranchScan>) {
+        let Some(watch) = self.projects.get_mut(project) else {
+            return;
+        };
+        watch.is_scanning = false;
+        let scans_again = std::mem::take(&mut watch.scans_again);
+        if let Some(scan) = scan {
+            let base_moved =
+                watch.scan.as_ref().map(|it| &it.default_branch) != Some(&scan.default_branch);
+            let branches = (
+                scan.default_branch.as_ref().map(|base| DefaultBranchName {
+                    short_name: base.short_name.clone(),
+                    name_without_remote: base.name_without_remote.clone(),
+                }),
+                scan.last_commits.clone(),
+            );
+            if watch.reported_branches.as_ref() != Some(&branches) {
+                self.outbox.push(GitStateEvent::Branches {
+                    project: project.to_path_buf(),
+                    default_branch: branches.0.clone(),
+                    last_commits: branches.1.clone(),
+                });
+                watch.reported_branches = Some(branches);
+            }
+            watch.scan = Some(scan);
+            if base_moved {
+                // What a branch never pushed counts as ahead is measured from the base.
+                let rows: Vec<PathBuf> = self
+                    .wanted_rows()
+                    .filter(|folder| self.rows[folder].project == project)
+                    .collect();
+                for folder in rows {
+                    self.ask_for_read(&folder, Pending::Everything, false);
+                }
+            }
+            self.read_merges(project);
+        }
+        if scans_again {
+            self.ask_for_scan(project, true);
+        }
+    }
+
+    /// Reads the verdicts whose basis moved, and drops those of branches no
+    /// longer badgeable: the trunk, primary, bare and detached worktrees.
+    fn read_merges(&mut self, project: &Path) {
+        let Some(watch) = self.projects.get_mut(project) else {
+            return;
+        };
+        if watch.is_reading_merges {
+            watch.reads_merges_again = true;
+            return;
+        }
+        let Some(scan) = watch.scan.clone() else {
+            return;
+        };
+        let bases = merge_bases(&watch.order, &scan);
+        let gone: Vec<String> = watch
+            .merge_bases
+            .keys()
+            .chain(watch.merges.keys())
+            .filter(|branch| !bases.contains_key(*branch))
+            .cloned()
+            .collect();
+        for branch in &gone {
+            self.merge_log.forget(&MergeReadKey::new(project, branch));
+        }
+        let before = watch.merges.len();
+        watch.merges.retain(|branch, _| bases.contains_key(branch));
+        watch
+            .merge_bases
+            .retain(|branch, _| bases.contains_key(branch));
+        if watch.merges.len() != before {
+            self.outbox.push(GitStateEvent::Merges {
+                project: project.to_path_buf(),
+                states: watch.merges.clone(),
+            });
+        }
+        let is_sharing_round = std::mem::take(&mut watch.merges_share_round);
+        let moved: Vec<MergeReadKey> = bases
+            .iter()
+            .filter(|(branch, basis)| watch.merge_bases.get(*branch) != Some(*basis))
+            .map(|(branch, _)| MergeReadKey::new(project, branch))
+            .collect();
+        let Some(git) = self.git.clone() else {
+            return;
+        };
+        if moved.is_empty() {
+            return;
+        }
+        // The rest keep their stale basis, so a later round asks them.
+        let admitted = self.merge_log.admit(&moved, is_sharing_round);
+        let unread: HashMap<String, MergeBasis> = admitted
+            .iter()
+            .filter_map(|key| {
+                let branch = key.branch().to_owned();
+                Some((branch.clone(), bases.get(&branch)?.clone()))
+            })
+            .collect();
+        watch.is_reading_merges = true;
+        let (folder, finished) = (project.to_path_buf(), self.finished.clone());
+        let slots = self.merge_read_slots.clone();
+        tokio::spawn(async move {
+            let branches: Vec<String> = unread.keys().cloned().collect();
+            let readings = read_merges(&git, &folder, &branches, &scan, &slots).await;
+            let costs = readings
+                .iter()
+                .map(|(branch, reading)| (branch.clone(), reading.cost))
+                .collect();
+            let states = readings
+                .into_iter()
+                .filter_map(|(branch, reading)| {
+                    let basis = unread.get(&branch)?.clone();
+                    Some((branch, (reading.state?, basis)))
+                })
+                .collect();
+            let _watch_ended = finished.send(Finished::Merges {
+                project: folder,
+                states,
+                costs,
+            });
+        });
+    }
+
+    fn finish_merges(
+        &mut self,
+        project: &Path,
+        states: HashMap<String, (MergeState, MergeBasis)>,
+        costs: HashMap<String, Duration>,
+    ) {
+        let Some(watch) = self.projects.get_mut(project) else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        for (branch, cost) in costs {
+            self.merge_log
+                .remember(MergeReadKey::new(project, &branch), cost, now);
+        }
+        watch.is_reading_merges = false;
+        let mut is_changed = false;
+        for (branch, (state, basis)) in states {
+            is_changed |= watch.merges.get(&branch) != Some(&state);
+            watch.merges.insert(branch.clone(), state);
+            watch.merge_bases.insert(branch, basis);
+        }
+        if is_changed {
+            self.outbox.push(GitStateEvent::Merges {
+                project: project.to_path_buf(),
+                states: watch.merges.clone(),
+            });
+        }
+        if std::mem::take(&mut watch.reads_merges_again) {
+            self.read_merges(project);
+        }
+    }
+
+    async fn take_batch(&mut self, batch: WatcherBatch) {
+        let worktrees: Vec<PathBuf> = self
+            .rows
+            .values()
+            .map(|row| row.real_folder.clone())
+            .collect();
+        let git_directories: Vec<PathBuf> = self
+            .projects
+            .values()
+            .filter_map(|project| project.common.clone())
+            .collect();
+        let changed: Vec<PathBuf> = match batch {
+            WatcherBatch::Changed(paths) => reported_paths(&paths, &worktrees, &git_directories),
+            WatcherBatch::Everything => worktrees.into_iter().chain(git_directories).collect(),
+        };
+        self.check_presence().await;
+        if changed.is_empty() {
+            return;
+        }
+        let git_directories: HashMap<PathBuf, PathBuf> = self
+            .projects
+            .iter()
+            .filter_map(|(folder, project)| Some((folder.clone(), project.common.clone()?)))
+            .collect();
+        let real_folders: Vec<&Path> = self
+            .rows
+            .values()
+            .map(|row| row.real_folder.as_path())
+            .collect();
+        let targets = ChangeTargets::new(&changed, &git_directories, &real_folders);
+        for project in &targets.projects_with_git_directory_changes {
+            self.check_records(project).await;
+        }
+        for row in self.rows.values() {
+            if targets.projects_with_git_changes.contains(&row.project)
+                || targets
+                    .worktrees_with_ignore_rule_changes
+                    .contains(&row.real_folder)
+            {
+                row.ignore.with(|verdicts| verdicts.forget_all());
+            }
+        }
+        for project in &targets.projects_with_git_changes {
+            self.ask_for_scan(project, true);
+        }
+        self.report_files_changed(&targets);
+        let wanted: Vec<PathBuf> = self.wanted_rows().collect();
+        for folder in wanted {
+            let row = &self.rows[&folder];
+            if targets.projects_with_git_changes.contains(&row.project) {
+                self.ask_for_read(&folder, Pending::Everything, true);
+            } else if let Some(paths) = targets.file_changes_by_worktree.get(&row.real_folder) {
+                self.ask_for_read(&folder, Pending::Paths(paths.clone()), true);
+            }
+        }
+    }
+
+    /// Ahead of the front and ignore guards: a file tab is often read beside
+    /// the editor changing it, and a tracked file can sit under an ignored folder.
+    fn report_files_changed(&mut self, targets: &ChangeTargets) {
+        for (folder, row) in &self.rows {
+            let paths = if targets.projects_with_git_changes.contains(&row.project) {
+                None
+            } else if let Some(paths) = targets.file_changes_by_worktree.get(&row.real_folder) {
+                Some(
+                    paths
+                        .iter()
+                        .map(|path| path.to_string_lossy().into_owned())
+                        .collect(),
+                )
+            } else {
+                continue;
+            };
+            self.outbox.push(GitStateEvent::FilesChanged {
+                worktree: folder.clone(),
+                paths,
+            });
+        }
+    }
+
+    async fn check_records(&mut self, project: &Path) {
+        let Some(common) = self.projects.get(project).and_then(|it| it.common.clone()) else {
+            return;
+        };
+        let records = read_records(Some(common)).await;
+        let Some(watch) = self.projects.get_mut(project) else {
+            return;
+        };
+        if records != watch.records {
+            watch.records = records;
+            self.outbox.push(GitStateEvent::WorktreesChanged {
+                project: project.to_path_buf(),
+            });
+        }
+    }
+
+    /// A project that comes back is a new folder, so its watches are armed
+    /// again and its git directory found again.
+    async fn check_presence(&mut self) {
+        let folders: Vec<PathBuf> = self.projects.keys().cloned().collect();
+        let presence = off_the_runtime(move || {
+            folders
+                .into_iter()
+                .map(|folder| {
+                    let is_missing = !folder.is_dir();
+                    (folder, is_missing)
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        let mut came_back = Vec::new();
+        for (folder, is_missing) in presence {
+            let Some(watch) = self.projects.get_mut(&folder) else {
+                continue;
+            };
+            if is_missing != watch.is_missing {
+                watch.is_missing = is_missing;
+                self.outbox.push(GitStateEvent::ProjectPresence {
+                    project: folder.clone(),
+                    is_missing,
+                });
+                if !is_missing {
+                    came_back.push(folder);
+                }
+            }
+        }
+        if came_back.is_empty() {
+            return;
+        }
+        for project in came_back {
+            let Some(git) = self.git.clone() else {
+                continue;
+            };
+            let finished = self.finished.clone();
+            tokio::spawn(async move {
+                let named = project.clone();
+                let real_folder = off_the_runtime(move || std::fs::canonicalize(named).ok())
+                    .await
+                    .flatten();
+                let common = match &real_folder {
+                    Some(folder) => common_git_directory(&git, folder).await,
+                    None => None,
+                };
+                let records = read_records(common.clone()).await;
+                let _watch_ended = finished.send(Finished::GitDirectory {
+                    project,
+                    real_folder,
+                    common,
+                    records,
+                });
+            });
+        }
+        if let Some(watcher) = &self.watcher {
+            watcher.watch_only(&[], &[]).await;
+        }
+        self.arm_watcher().await;
+    }
+
+    async fn tick(&mut self) {
+        self.ticks += 1;
+        self.check_presence().await;
+        if self.ticks.is_multiple_of(TICKS_PER_ROUND) {
+            // The global excludes file raises no event.
+            self.forget_ignore_answers();
+            self.read_everything();
+            return;
+        }
+        let shared: Vec<PathBuf> = self
+            .wanted_rows()
+            .filter(|folder| self.rows[folder].is_on_shared_volume)
+            .collect();
+        for folder in shared {
+            self.ask_for_read(&folder, Pending::Everything, false);
+        }
+        // Waiting for the round would spread a fetch's re-asks over a quarter
+        // of an hour.
+        if self.merge_log.has_reads_left_over() {
+            self.scan_every_project();
+        }
+    }
+}
+
+/// Each badgeable worktree's branch and what its verdict rests on.
+fn merge_bases(project: &WatchedProject, scan: &BranchScan) -> HashMap<String, MergeBasis> {
+    let Some(base) = &scan.default_branch else {
+        return HashMap::new();
+    };
+    project
+        .worktrees
+        .iter()
+        .filter(|worktree| !worktree.is_primary && !worktree.is_bare)
+        .filter_map(|worktree| worktree.branch.clone())
+        .filter(|branch| *branch != base.name_without_remote)
+        .map(|branch| {
+            let basis = MergeBasis {
+                base: base.full_name.clone(),
+                base_tip: base.tip.clone(),
+                branch_tip: scan.tips.get(&branch).cloned(),
+                is_upstream_gone: scan.gone_upstreams.contains(&branch),
+            };
+            (branch, basis)
+        })
+        .collect()
+}
+
+/// Each folder's real path and whether it sits on a shared volume, off the
+/// watch's task: a stalled mount would hold it until the mount timed out.
+async fn resolve_folders(folders: Vec<PathBuf>) -> HashMap<PathBuf, (PathBuf, bool)> {
+    off_the_runtime(move || {
+        folders
+            .into_iter()
+            .map(|folder| {
+                let real = std::fs::canonicalize(&folder).unwrap_or_else(|_| folder.clone());
+                let is_shared = volume::is_on_shared_volume(&real);
+                (folder, (real, is_shared))
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// File system work for the watch, on a blocking thread: a stalled mount would
+/// otherwise hold its runtime thread, and every request served there.
+async fn off_the_runtime<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    tokio::task::spawn_blocking(work).await.ok()
+}
+
+/// What git's records say now; none for a project with no git directory.
+async fn read_records(common: Option<PathBuf>) -> WorktreeRecords {
+    let Some(common) = common else {
+        return WorktreeRecords::default();
+    };
+    off_the_runtime(move || WorktreeRecords::read(&common))
+        .await
+        .unwrap_or_default()
+}
+
+async fn sleep_until(wake: Option<Instant>) {
+    if let Some(wake) = wake {
+        tokio::time::sleep_until(wake).await;
+    }
+}
+
+#[cfg(test)]
+mod tests;

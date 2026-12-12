@@ -1,7 +1,9 @@
 # Rendered tabs
 
 Why a Markdown or SVG tab's Rendered page went the way it did. Newest at the
-bottom.
+bottom. The Rust build has no Rendered page yet (owner's call, 2026-12-11): a
+Markdown or SVG tab is its Source page, highlighted rows with no switch, and
+the entries below describe the Swift build until it lands.
 
 - **A Markdown or SVG tab gets a Source | Rendered switch beside Unified |
   Split**, as GitHub has Code | Preview. Source is the tab as it was. One choice

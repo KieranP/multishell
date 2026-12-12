@@ -1,0 +1,328 @@
+//! Starting agents in tabs and panes: which agent a request names, the tab
+//! the store keeps for it, and what its shell runs first, on the host the
+//! worktree is on. See Docs/design/agents/launch-arguments.md.
+
+mod command;
+mod default_tab;
+mod host_agents;
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use gpui::{App, Global, PromptLevel, Window};
+use multishell_core::model::tabs::{GroupId, TerminalTab};
+use multishell_core::shared::agents::{AGENTS, CUSTOM_ID, agent};
+use multishell_core::shared::id::SessionId;
+use multishell_core::shared::layout::SplitAxis;
+use multishell_daemon::HostAgents;
+use multishell_daemon::control::ControlRefusal;
+
+use crate::window_requests::MainWindow;
+use crate::words::t;
+use crate::workspace_state::{change, saved_workspace};
+use command::{StartFacts, agent_start};
+pub(crate) use default_tab::{FirstTab, expect_first_tab, open_default_tab, open_held_back_tab};
+pub(crate) use host_agents::{find_agents, known_agents};
+
+/// What this run knows of agent tabs beyond the saved workspace.
+#[derive(Default)]
+struct AgentLaunches {
+    /// Opened this run; any other agent session is a saved one coming back.
+    opened_this_run: HashSet<SessionId>,
+    /// Each new tab's task, for its first launch only.
+    pending_tasks: HashMap<SessionId, String>,
+    /// Said once a run, or every relaunch of a saved tab would say it again.
+    alerted_missing: HashSet<String>,
+}
+
+impl Global for AgentLaunches {}
+
+/// What a pane's shell runs first; all empty for a plain shell.
+#[derive(Debug, Default)]
+pub(crate) struct PaneStart {
+    pub(crate) command: Option<Vec<String>>,
+    pub(crate) environment: Vec<(String, String)>,
+    pub(crate) agent: Option<String>,
+    /// The agent's name, to alert that it could not start, once a run.
+    pub(crate) missing_agent: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StartProblem {
+    NotInCatalogue,
+    NotInstalled,
+}
+
+/// `None` for the custom command, which runs as written. One not on the
+/// PATH passes until the host has answered: the shell then says it is missing.
+fn start_problem(id: &str, host_agents: Option<&HostAgents>) -> Option<StartProblem> {
+    if id == CUSTOM_ID {
+        return None;
+    }
+    if agent(id).is_none() {
+        return Some(StartProblem::NotInCatalogue);
+    }
+    match host_agents {
+        Some(agents) if !agents.is_installed(id) => Some(StartProblem::NotInstalled),
+        _ => None,
+    }
+}
+
+/// `None` where neither an agent nor a task is asked for; else the agent
+/// named or the place's own, refused where there is neither or it cannot start.
+pub(crate) fn agent_to_start(
+    named: Option<&str>,
+    task: Option<&str>,
+    fallback: Option<&str>,
+    host_agents: Option<&HostAgents>,
+) -> Result<Option<String>, ControlRefusal> {
+    if named.is_none() && task.is_none() {
+        return Ok(None);
+    }
+    let id = named.or(fallback).ok_or(ControlRefusal::NoAgentChosen {})?;
+    match start_problem(id, host_agents) {
+        Some(StartProblem::NotInCatalogue) => Err(ControlRefusal::NoAgent { id: id.to_owned() }),
+        Some(StartProblem::NotInstalled) => {
+            Err(ControlRefusal::AgentNotInstalled { id: id.to_owned() })
+        }
+        None => Ok(Some(id.to_owned())),
+    }
+}
+
+/// The agents the worktree's host has, `None` until it has answered.
+pub(crate) fn agents_of_worktree<'a>(worktree: &Path, cx: &'a App) -> Option<&'a HostAgents> {
+    let host = saved_workspace(cx)
+        .and_then(|workspace| workspace.worktree(worktree))
+        .and_then(|it| crate::hosts::host_of_project(&it.project_id, cx));
+    known_agents(host.as_deref(), cx)
+}
+
+/// The agent the worktree's project prefers, which a task alone starts.
+pub(crate) fn preferred_agent(worktree: &Path, cx: &App) -> Option<String> {
+    let workspace = saved_workspace(cx)?;
+    let project = workspace.project(&workspace.worktree(worktree)?.project_id)?;
+    workspace.effective_agent_id(project).map(str::to_owned)
+}
+
+pub(crate) fn agent_display_name(id: &str) -> String {
+    if id == CUSTOM_ID {
+        return t!("option-custom-command");
+    }
+    agent(id).map_or_else(|| id.to_owned(), |agent| agent.name.to_owned())
+}
+
+/// What a New Tab menu offers after the shell: the agents the host found,
+/// in catalogue order, then the custom command once one is written.
+pub(crate) fn new_tab_agent_ids(
+    host_agents: Option<&HostAgents>,
+    custom_command: &str,
+) -> Vec<String> {
+    let mut ids: Vec<String> = AGENTS
+        .iter()
+        .map(|agent| agent.id)
+        .filter(|id| host_agents.is_some_and(|agents| agents.is_installed(id)))
+        .map(str::to_owned)
+        .collect();
+    if !custom_command.trim().is_empty() {
+        ids.push(CUSTOM_ID.to_owned());
+    }
+    ids
+}
+
+pub(crate) fn new_agent_tab_label(id: &str) -> String {
+    if id == CUSTOM_ID {
+        return t!("tab-new-custom-agent");
+    }
+    t!("tab-new-named-agent", agent = agent_display_name(id))
+}
+
+/// An empty task is none.
+fn note_opened(session: SessionId, task: Option<&str>, cx: &mut App) {
+    let launches = cx.default_global::<AgentLaunches>();
+    launches.opened_this_run.insert(session);
+    if let Some(task) = task.filter(|it| !it.is_empty()) {
+        launches.pending_tasks.insert(session, task.to_owned());
+    }
+}
+
+/// The store's agent tab; its command is built as its shell starts.
+pub(crate) fn open_agent_tab(
+    worktree: &Path,
+    group: Option<GroupId>,
+    agent: &str,
+    task: Option<&str>,
+    cx: &mut App,
+) -> Option<TerminalTab> {
+    let title = agent_display_name(agent);
+    let tab = change(cx, |store| {
+        let tab = store.open_tab(worktree, group, None)?;
+        store.set_session_agent(tab.focused_session_id, agent, &title);
+        Some(tab)
+    })
+    .flatten()?;
+    note_opened(tab.focused_session_id, task, cx);
+    Some(tab)
+}
+
+pub(crate) fn split_agent_pane(
+    target: SessionId,
+    axis: SplitAxis,
+    agent: &str,
+    task: Option<&str>,
+    takes_focus: bool,
+    cx: &mut App,
+) -> Option<SessionId> {
+    let title = agent_display_name(agent);
+    let pane = change(cx, |store| {
+        let pane = store.split_pane(target, axis, None, takes_focus)?;
+        store.set_session_agent(pane, agent, &title);
+        Some(pane)
+    })
+    .flatten()?;
+    note_opened(pane, task, cx);
+    Some(pane)
+}
+
+/// The session's agent, resumed where it was saved and its task given where
+/// it is new; a plain shell where its agent is missing, said once a run.
+pub(crate) fn pane_start(session: SessionId, host: Option<&str>, cx: &mut App) -> PaneStart {
+    let agent_id = saved_workspace(cx)
+        .and_then(|workspace| workspace.sessions.iter().find(|it| it.id == session))
+        .and_then(|it| it.agent_id.clone());
+    let Some(agent_id) = agent_id else {
+        return PaneStart::default();
+    };
+    let launches = cx.default_global::<AgentLaunches>();
+    let is_restored = !launches.opened_this_run.contains(&session);
+    let task = launches.pending_tasks.remove(&session);
+    if start_problem(&agent_id, known_agents(host, cx)).is_some() {
+        let launches = cx.default_global::<AgentLaunches>();
+        let is_first = launches.alerted_missing.insert(agent_id.clone());
+        return PaneStart {
+            missing_agent: is_first.then(|| agent_display_name(&agent_id)),
+            ..PaneStart::default()
+        };
+    }
+    let shell_name = host_agents::shell_name(host, cx);
+    let facts = StartFacts {
+        is_restored,
+        task: task.as_deref(),
+        shell_name: &shell_name,
+    };
+    let started = saved_workspace(cx).and_then(|workspace| {
+        let saved = workspace.sessions.iter().find(|it| it.id == session)?;
+        agent_start(workspace, saved, &agent_id, &facts)
+    });
+    match started {
+        Some(started) => PaneStart {
+            command: Some(started.command),
+            environment: started.environment,
+            agent: Some(agent_id),
+            missing_agent: None,
+        },
+        None => PaneStart::default(),
+    }
+}
+
+pub(crate) fn alert_missing_agent(name: &str, window: &mut Window, cx: &mut App) {
+    let ok = t!("action-ok");
+    drop(window.prompt(
+        PromptLevel::Warning,
+        &t!("error-not-installed-title", agent = name),
+        Some(&t!("error-agent-not-installed-message", agent = name)),
+        &[ok.as_str()],
+        cx,
+    ));
+}
+
+/// Whether an agent in any of the sessions reported it is still working.
+pub(crate) fn is_agent_working_in(sessions: &[SessionId], cx: &App) -> bool {
+    let Some(workspace) = cx
+        .try_global::<MainWindow>()
+        .and_then(|main| main.0.read(cx).ok())
+    else {
+        return false;
+    };
+    let panes = workspace.panes().read(cx);
+    sessions.iter().any(|session| {
+        panes
+            .summary(*session, cx)
+            .is_some_and(|summary| summary.is_agent_working)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    #[test]
+    fn a_new_tab_menu_offers_found_agents_in_catalogue_order_then_a_written_custom_command() {
+        let host = host_with(&["codex", "claude"]);
+        assert_eq!(
+            new_tab_agent_ids(Some(&host), "  my-agent --fast "),
+            ["claude", "codex", CUSTOM_ID]
+        );
+        assert_eq!(new_tab_agent_ids(Some(&host), "  "), ["claude", "codex"]);
+    }
+
+    #[test]
+    fn a_new_tab_menu_offers_only_the_shell_before_the_host_answers() {
+        assert!(new_tab_agent_ids(None, "").is_empty());
+    }
+
+    fn host_with(installed: &[&str]) -> HostAgents {
+        HostAgents {
+            shell: PathBuf::from("/bin/zsh"),
+            installed: installed.iter().map(|it| (*it).to_owned()).collect(),
+            fallback_reason: None,
+        }
+    }
+
+    #[test]
+    fn nothing_asked_starts_nothing_and_a_task_alone_starts_the_places_agent() {
+        assert_eq!(agent_to_start(None, None, Some("claude"), None), Ok(None));
+        assert_eq!(
+            agent_to_start(None, Some("Fix it"), Some("claude"), None),
+            Ok(Some("claude".to_owned()))
+        );
+        assert_eq!(
+            agent_to_start(None, Some("Fix it"), None, None),
+            Err(ControlRefusal::NoAgentChosen {})
+        );
+    }
+
+    #[test]
+    fn an_agent_named_wins_over_the_places_and_must_be_in_the_catalogue() {
+        assert_eq!(
+            agent_to_start(Some("codex"), None, Some("claude"), None),
+            Ok(Some("codex".to_owned()))
+        );
+        assert_eq!(
+            agent_to_start(Some("nonesuch"), None, None, None),
+            Err(ControlRefusal::NoAgent {
+                id: "nonesuch".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn an_agent_off_the_hosts_path_is_refused_once_the_host_has_answered() {
+        let host = host_with(&["claude"]);
+        assert_eq!(
+            agent_to_start(Some("codex"), None, None, Some(&host)),
+            Err(ControlRefusal::AgentNotInstalled {
+                id: "codex".to_owned()
+            })
+        );
+        assert_eq!(
+            agent_to_start(Some("claude"), None, None, Some(&host)),
+            Ok(Some("claude".to_owned()))
+        );
+        assert_eq!(
+            agent_to_start(Some(CUSTOM_ID), None, None, Some(&host)),
+            Ok(Some(CUSTOM_ID.to_owned()))
+        );
+    }
+}

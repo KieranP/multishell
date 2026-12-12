@@ -1,0 +1,293 @@
+//! Each command's usage text: its forms, each under `usage: `, and what they
+//! do. The Swift helper's words, cut to the forms this build answers.
+
+pub(crate) const VERSION: &str = "\
+usage: multishell --version
+    Print the protocol versions this helper speaks to the app: reports
+    as protocolVersion, and commands as controlProtocolVersion.
+";
+
+pub(crate) const APP: &str = "\
+usage: multishell quit [--force]
+    Quit the app without the confirmation, and return once it has gone.
+    Refused while an agent is working, unless --force.
+usage: multishell info
+    Print the answering app's pid, state file and socket as JSON,
+    whether its debug tools are on, its open windows, and every alert,
+    dialog, sheet, quick switcher or name field up, topmost first.
+";
+
+pub(crate) const CONFIG: &str = "\
+usage: multishell config global set KEY VALUE
+    Change a setting, through what the Settings window does. This build
+    takes themeID, a built-in theme's id such as multishell.light;
+    filesPanelMode, files, git or search; changeScope, modified or
+    branch; and showsIgnoredFiles, true or false. It refuses the other
+    keys until their settings land.
+";
+
+pub(crate) const DEBUG: &str = "\
+usage: multishell debug notifications
+    Print the Dock badge and the banners posted this run, oldest first,
+    each with the pane it is about and whether it is still up.
+usage: multishell debug report PANE_ID STATE [--agent ID] [--message TEXT]
+    Report STATE for the pane as an agent's hook would, and print the
+    pane as it then is: the dot, banner and board follow.
+usage: multishell debug screenshot [FILE] [--pane PANE_ID | --settings]
+    Write the main window, one pane on screen, or the settings window to
+    FILE as a PNG, or with no FILE to a new one under /tmp, and print its
+    path.
+";
+
+pub(crate) const BOARD: &str = "\
+usage: multishell board list
+    Print the Agents Dashboard as JSON, as it would draw now: its columns,
+    most urgent first, and in each its cards, by pane, tab, worktree,
+    agent, isAction and state. Agents' and project actions' panes are
+    always there; Show all terminals adds the other shells.
+";
+
+pub(crate) const UI: &str = "\
+usage: multishell ui show board|all-terminals
+usage: multishell ui show settings [--page PAGE]
+usage: multishell ui show project-settings [PROJECT_ID] [--page PAGE]
+    Open what the menu item or click opens: the Agents Dashboard, its Show
+    all terminals, or the Settings window on All Projects or on a
+    project, turned to PAGE as its sidebar's row would. All Projects
+    has general, worktrees-new, worktrees-existing, terminal,
+    agent-settings, agent-hooks, notifications, appearance,
+    shortcuts-file, shortcuts-edit, shortcuts-view and
+    shortcuts-terminal, and worktrees and agents open their first part.
+    A project has general, worktrees, hooks-create, hooks-delete,
+    hooks-environment, terminal, agents, actions and integrations.
+usage: multishell ui hide board|all-terminals|settings|project-settings
+    Close what `ui show` opened.
+usage: multishell ui menu \"TITLE > TITLE...\"
+usage: multishell ui menu TITLE TITLE...
+    Choose the item, as a click on it: `ui menu \"View > Files Pane\"`, or
+    each title a word. Refused where it is greyed out.
+";
+
+pub(crate) const FILES: &str = "\
+usage: multishell files list
+    Print the Files panel's list as JSON, as it draws it now: the
+    worktree, files or git, the filter, whether git's list is still
+    being read, and each row with its depth, change and line counts.
+    Refused while the panel is shut or shows Search (`ui menu \"View >
+    Files Pane\"` opens it), and while the main window is closed.
+usage: multishell files filter [TEXT]
+    Filter the list as typing in its field does; no TEXT clears it.
+    Prints the list.
+usage: multishell files expand|collapse PATH
+    Open or close the folder at PATH in the list, as its chevron does,
+    and print the list. PATH is the row's, as `files list` prints it.
+usage: multishell files search TEXT [--case] [--word] [--regex] [--paths SPECS]
+    Search the files git tracks or would add in the worktree in view, as
+    the panel's Search page does, and print what it found as JSON once git
+    has answered: each file and its matching lines. It stops past 5,000
+    matches, though a first line holding more is kept whole. --case matches
+    case, --word whole words, --regex reads TEXT as a POSIX extended
+    expression. --paths takes git pathspecs split at spaces; one starting !
+    leaves its paths out. A TEXT starting with - goes last, after --:
+    `files search --case -- -x`.
+";
+
+pub(crate) const PROJECTS: &str = "\
+usage: multishell projects list
+    Print every project as JSON: its id, name and path, and the host of
+    one on another machine.
+usage: multishell projects add [PATH] [--host HOST]
+    Add the repository holding PATH, the directory this runs in by
+    default, as New Project does, and print its id. Run in a shell on
+    another host, it adds the project on that host. --host HOST, as ssh
+    names it, adds the one at the absolute PATH there instead.
+";
+
+pub(crate) const TABS: &str = "\
+usage: multishell tabs open WORKTREE_ID [--agent ID] [--prompt TEXT]
+                            [-- COMMAND [ARGUMENT...]]
+    Open a tab: a shell, an agent, or COMMAND through the login shell, a
+    shell taking over when it quits. --prompt without --agent starts the
+    project's agent, refused where none is chosen. In a worktree out of
+    view it opens without switching to it. Prints the tab's and its
+    pane's ids as JSON.
+usage: multishell tabs select TAB_ID
+    Show it, selecting its worktree first where that is out of view.
+usage: multishell tabs close TAB_ID [--force]
+    Refused while an agent in it is working, unless --force.
+usage: multishell tabs move TAB_ID --before TAB_ID | --after TAB_ID
+    Move it beside another tab of its worktree, as a drag does.
+usage: multishell tabs move TAB_ID --worktree WORKTREE_ID
+    Move a terminal tab to another worktree, its shells still running, as
+    a drop on that worktree's row does, and show that worktree.
+usage: multishell tabs move TAB_ID --new-group
+    Give it a group of its own, right of the one it was in, as Move to
+    New Group does. Refused for a group's only tab.
+usage: multishell tabs resize TAB_ID SHARE... [--at INDEX,INDEX...]
+    Set the shares of a terminal tab's split, as dragging its dividers
+    does: one SHARE a side, relative, so 1 2 gives the second side two
+    thirds. --at names a split inside another by each child's index from
+    the root; without it, the outermost.
+usage: multishell tabs open-all-changes WORKTREE_ID
+    Open the worktree's All changes tab, every change in one diff, as the
+    Changes page's button does, and print the tab's id as JSON. One open
+    already is brought to the front. In a worktree out of view it opens
+    without switching to it.
+usage: multishell tabs open-file WORKTREE_ID PATH
+    Open the worktree's file at PATH, relative to the worktree, as a tab,
+    as a click on its Files panel row does, and print the tab's id as
+    JSON. A file open already is brought to the front. In a worktree out
+    of view it opens without switching to it.
+usage: multishell tabs step TAB_ID --next | --previous
+    Move a file or All changes tab's view to the next or previous change,
+    as the arrows on its bar do. The tab must be on screen, its main
+    window neither covered nor minimized; refused where its arrow is
+    greyed out, or a file tab shows an image or a notice in place of the
+    file's lines, which has no arrows.
+usage: multishell tabs find TAB_ID TEXT
+usage: multishell tabs find TAB_ID --next | --previous | --close
+    As `panes find`, over a file or All changes tab on screen, and print
+    the tab as `tabs show` does, its find bar with the matches in all and
+    which is selected, from 0. Refused as `tabs step` is; --close works
+    anywhere, dropping a find kept over a hidden tab or a notice.
+";
+
+pub(crate) const PANES: &str = "\
+usage: multishell panes split [--down] [--tab TAB_ID] [--agent ID] [--prompt TEXT]
+                              [-- COMMAND [ARGUMENT...]]
+    Split the focused pane of TAB_ID, else the pane this runs in, else
+    the focused pane of the tab in view, to the right or with --down
+    below, and print the new pane's id as JSON. The new pane runs a
+    shell, an agent, or COMMAND through the login shell, as `tabs open`
+    does. A tab out of view is split where it is; the keyboard moves to
+    the new pane only in the tab in view.
+usage: multishell panes select PANE_ID
+    Show its tab and give it the keyboard.
+usage: multishell panes close PANE_ID [--force]
+    The tab goes with its last pane. Refused while its agent is working,
+    unless --force.
+";
+
+pub(crate) const WORKTREES: &str = "\
+usage: multishell worktrees list [PROJECT_ID]
+    Print every worktree, or one project's, as JSON: its id, its
+    project's, its name and path.
+usage: multishell worktrees add [PROJECT_ID] BRANCH [--from REF] [--existing]
+                                [--agent ID] [--prompt TEXT] [--background]
+    Create a worktree on a new branch, as the New Worktree sheet does,
+    and print its id once it exists, however long the pre-create hook
+    takes; the post-create hook runs on in its pane. With no PROJECT_ID,
+    in the project holding the folder this runs in.
+    --from REF   start the branch at REF rather than the default branch
+    --existing   check out BRANCH, which already exists, instead
+    --agent ID   start that agent in the first tab, by catalogue id
+    --prompt     give the agent TEXT as its task; without --agent, the
+                 project's own agent
+    With neither, the first tab follows the project's create settings.
+    --background leaves the view where it is: the worktree is not
+                 selected, so several adds can run at once.
+usage: multishell worktrees remove WORKTREE_ID [--delete-branch]
+                                   [--force-delete-branch] [--force]
+    Remove it as its row's Remove does, without the dialog, to the Trash
+    where the settings say. Refused while it is detached with commits no
+    branch holds, unless --force. --delete-branch deletes its branch too,
+    as git branch -d; --force-delete-branch deletes one holding commits
+    no other branch has, as git branch -D. Neither deletes the branch the
+    project's own checkout is on.
+usage: multishell worktrees show WORKTREE_ID
+    Print the worktree as `worktrees list` does, with the port a shell
+    opened there now gets in MULTISHELL_PORT, and any create or remove
+    stage under way or failed, with what the hook or git said.
+usage: multishell worktrees rename WORKTREE_ID [--] [NAME]
+    Name its row; no NAME hands the name back to the branch.
+usage: multishell worktrees select WORKTREE_ID
+    Select it, as a click on its row does.
+usage: multishell worktrees auto-rename WORKTREE_ID
+    Start Auto Rename, as its menu item does, and return once it starts.
+    `sidebar list` says while it runs and why it left the name where it
+    did. Refused where the item is greyed out.
+usage: multishell worktrees hide|unhide WORKTREE_ID
+    Move its row out of its project's list or back. Refused for the
+    project's own checkout.
+usage: multishell worktrees resize-groups WORKTREE_ID SHARE...
+    Set its tab groups' shares of the width, left to right, as dragging
+    the dividers between them does: one SHARE a group, relative.
+";
+
+pub(crate) const WINDOW: &str = "\
+usage: multishell window size WIDTH HEIGHT
+    Size the main window in points, its top edge kept. Refused while it
+    is minimized or in full screen.
+";
+
+pub(crate) const STATE: &str = "\
+usage: multishell state <running|attention|done|error|idle> [--session ID]
+                        [--cwd PATH] [--pid PID] [--message TEXT]
+                        [--agent ID]
+                        [--subagent ID --subagent-phase <started|working|ended>
+                         [--subagent-type NAME] [--subagent-parent ID]
+                         [--subagent-wakes false]]
+                        [--new-turn true] [--shell true] [--resumes true]
+                        [--out ID,ID...]
+    Report a state for the terminal this runs in, to the app whose tab it
+    is. Defaults come from the environment the app sets:
+    MULTISHELL_PANE_ID, MULTISHELL_WORKTREE_PATH,
+    MULTISHELL_SOCKET, MULTISHELL_APP_PID. The pid defaults to the
+    nearest ancestor that is not a shell: the program that ran this, or
+    the shell or its login when the next ancestor is the app. --agent names
+    the agent at the prompt, by catalogue id, so the app can tell an
+    agent's pane from a plain shell; the agents' own hooks set it.
+    --subagent names a worker the agent has out, so the app can list
+    it: started and ended are its ends, working a tool call inside it.
+    --subagent-parent names the worker that launched it, which the app
+    lists it under.
+    --subagent-wakes false marks an end the agent takes no turn over,
+    such as a cancelled worker's. --resumes true on a done says the
+    agent takes a turn when the work it left out ends, and --out
+    lists every worker still out at it, empty for none.
+    --new-turn marks the prompt starting a turn, after which no worker
+    of the last one is still out. --shell says the injected shell
+    integration sent this, which is what may take back the mark a
+    command put on a pane; nothing else sets it.
+";
+
+/// Names every agent `agent_hooks::integrations` lists, which a test checks.
+pub(crate) const AGENT_HOOKS: &str = "\
+usage: multishell agent-hook --agent ID [--event NAME]
+    Read that agent's hook payload from stdin and report the state its
+    event stands for. --event names the event for an agent whose payload
+    does not, as Antigravity's does not. Always exits 0. Known agents:
+    claude, codex, gemini, antigravity, copilot, opencode.
+usage: multishell install-agent-hooks --agent ID [--print]
+    Write the hooks into that agent's own file and print the agent and
+    the file, or with --print leave it and print what a write would put
+    in an empty one, as it is, to redirect into the file.
+usage: multishell remove-agent-hooks --agent ID
+    Take this app's hooks back out of that agent's file, leaving the rest.
+";
+
+pub(crate) const SHELL_REPORTS: &str = "\
+usage: multishell command-started [--pid N] [--command WORD]
+    Report that a foreground command has started (running). For a shell
+    preexec hook; pass the shell's pid so the state clears if the shell
+    exits without a prompt. --command names the program it runs, its
+    first word without a path.
+usage: multishell command-finished --exit N [--duration S]
+    Report that it finished: done when N is 0 or a signal, failed
+    otherwise. For a shell precmd hook; a short duration posts no
+    notification.
+usage: multishell relay [--pid N]
+    Read `command-started PID WORD` and `command-finished EXIT SECONDS`
+    lines from stdin until it closes or process N exits, reporting each
+    as the two commands above do. One per bash shell, whose pid is N, so
+    a command costs no process launch.
+";
+
+pub(crate) const DAEMON: &str = "\
+usage: multishell daemon [--stdio]
+    Serve this host's shells and git state to the app, which runs it over
+    ssh from where it copied this build. Shells outlive the connection, and
+    the daemon ends ten minutes after the last app leaves and the last shell
+    exits. --stdio relays standard input and output to the daemon, starting
+    it if none runs; that is what the app's ssh runs.
+";

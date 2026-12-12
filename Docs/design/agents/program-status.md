@@ -68,9 +68,9 @@ how it decides a pane's dot. Newest at the bottom.
 - **A program the catalogue does not know is the agent its hooks name**, as
   Antigravity, whose `app` is not read from its binary: taken for a command, its
   hooks would have been muted, its turns timed and its questions worded as a
-  command's. The name is not polled for, a quiet agent being watched only while
-  the board is up. Its own clear takes the agent off the prompt, a pane with no
-  shell integration having no other sign.
+  command's. Its pid is polled while it is up (agents/background-work.md), and
+  its own clear takes the agent off the prompt, a pane with no shell integration
+  having no other sign.
 - **An agent the program ran from its own tool shell is nested**: another agent
   than the hold's. Its hooks move nothing, the roster included: its Stop's list
   rewrote the holder's workers, and its name and directory took the holder's.

@@ -1,0 +1,42 @@
+[package]
+name = "multishell-daemon"
+version = "0.1.0"
+description = "What runs on the machine a worktree lives on: its ptys and sessions, and the protocol the app speaks to them."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64.workspace = true
+dirs = "6"
+encoding_rs = "0.8"
+libc.workspace = true
+libghostty-vt.workspace = true
+multishell-core = { path = "../multishell-core" }
+notify = "9"
+process-wrap.workspace = true
+pty-process.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["unbounded_depth"] }
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+unicode-normalization = "0.1"
+unicode-segmentation.workspace = true
+uuid.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }
+# The process table: Darwin's sysctl and libproc reads have no safe binding in libc or rustix.
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+jiff.workspace = true
+
+[dev-dependencies]
+multishell-test-support = { path = "../multishell-test-support" }
+
+[lints]
+workspace = true

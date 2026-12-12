@@ -1,0 +1,50 @@
+//! The desktop's settings, read through the XDG settings portal, which GNOME,
+//! KDE and wlroots desktops each answer.
+
+use zbus::{Connection, OwnedVariant};
+
+use crate::app::log_error;
+
+const PORTAL: &str = "org.freedesktop.portal.Desktop";
+const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
+const SETTINGS_INTERFACE: &str = "org.freedesktop.portal.Settings";
+
+/// `None` where the session bus or the portal cannot be reached.
+pub(super) async fn reduces_motion() -> Option<bool> {
+    let connection = Connection::session()
+        .await
+        .inspect_err(|error| log_error("reaching the session bus for Reduce Motion", error))
+        .ok()?;
+    let reduced_motion = read(&connection, "org.freedesktop.appearance", "reduced-motion")
+        .await
+        .and_then(|value| u32::try_from(value).ok());
+    let enables_animations = match reduced_motion {
+        Some(_) => None,
+        None => read(
+            &connection,
+            "org.gnome.desktop.interface",
+            "enable-animations",
+        )
+        .await
+        .and_then(|value| bool::try_from(value).ok()),
+    };
+    Some(super::reduces_motion_from(
+        reduced_motion,
+        enables_animations,
+    ))
+}
+
+/// `None` for a key the portal does not hold, which it answers with an error.
+async fn read(connection: &Connection, namespace: &str, key: &str) -> Option<OwnedVariant> {
+    let reply = connection
+        .call_method(
+            Some(PORTAL),
+            PORTAL_PATH,
+            Some(SETTINGS_INTERFACE),
+            "ReadOne",
+            &(namespace, key),
+        )
+        .await
+        .ok()?;
+    reply.body().deserialize::<OwnedVariant>().ok()
+}

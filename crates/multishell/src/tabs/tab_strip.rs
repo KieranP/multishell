@@ -1,0 +1,956 @@
+//! The strip over each group: its tabs, arrows when they overflow, and New
+//! Tab and the splits. See Docs/design/tabs-and-groups/tab-strip.md.
+
+use std::sync::Arc;
+
+use gpui::{
+    AnyElement, App, ClickEvent, Context, DragMoveEvent, ElementId, FontWeight, Hsla, IntoElement,
+    MouseButton, MouseDownEvent, OperatingSystem, Role, ScrollHandle, SharedString, div, point,
+    prelude::*, px, svg,
+};
+
+use multishell_core::model::tabs::{GroupId, TabId, TerminalTab};
+use multishell_core::shared::layout::{SplitAxis, TabPlacement};
+use multishell_daemon::SessionState;
+
+use super::strip_layout::{Overflow, StripEnd, TabStripLayout};
+use super::tab_area::{GroupView, StripTab, TabArea, TabDrop, split_keys};
+use super::tab_drag::{DraggedTab, Insertion, TabLook};
+use super::tab_menus::OpenTabMenu;
+use super::tab_state::{clear_target_reach, dot_color_key, dot_kind};
+use crate::agent_launch::agent_display_name;
+use crate::agents::{agent_at_prompt, pane_mark};
+use crate::app::shortcut_label;
+use crate::appearance::Appearance;
+use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
+use crate::components::empty_drag_preview::EmptyDragPreview;
+use crate::components::state_dot::state_dot;
+use crate::components::tooltip::WithTooltip;
+use crate::files::change_color_key;
+use crate::icons::{Icon, SPLIT_ASPECT_RATIO};
+use crate::metrics::{
+    GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, MENU_CHEVRON_GAP, Metrics, TAB_ITEM_GAP,
+    TAB_SIDE_INSET,
+};
+use crate::spoken::{SpokenTab, state_name, terminal_tab};
+use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
+use crate::words::t;
+use crate::workspace_state::saved_workspace;
+
+const NEW_TAB_BUTTON_GROUP: &str = "new-tab-button";
+const CLOSE_BUTTON_GROUP: &str = "close-tab-button";
+/// The line a strip draws where a tab from another group would land.
+const INSERTION_LINE_WIDTH: f32 = 2.0;
+
+/// Every group's shown tab draws its X, and any tab under the pointer.
+fn shows_close_button(is_shown: bool, is_hovered: bool) -> bool {
+    is_shown || is_hovered
+}
+
+/// A tab behind the shown one lights under the pointer; the shown tab is
+/// already filled.
+fn is_washed(is_shown: bool, is_hovered: bool) -> bool {
+    is_hovered && !is_shown
+}
+
+/// Its text is the text colour only where the keyboard is: the focused
+/// group's shown tab.
+fn is_text_lit(is_shown: bool, is_in_focused_group: bool) -> bool {
+    is_shown && is_in_focused_group
+}
+
+/// The keys act on the focused group, so only its buttons name them.
+fn split_help(axis: SplitAxis, is_focused_group: bool, os: OperatingSystem) -> String {
+    let keys = format!(" ({})", shortcut_label(split_keys(axis, os), os));
+    match (axis, is_focused_group) {
+        (SplitAxis::Horizontal, true) => t!("tab-split-right-here", keys = keys),
+        (SplitAxis::Vertical, true) => t!("tab-split-down-here", keys = keys),
+        (SplitAxis::Horizontal, false) => t!("tab-split-right-in-group"),
+        (SplitAxis::Vertical, false) => t!("tab-split-down-in-group"),
+    }
+}
+
+/// Every New Tab item opens in its group; the focused one need not say so.
+fn new_tab_help(is_focused_group: bool) -> String {
+    if is_focused_group {
+        t!("tab-new")
+    } else {
+        t!("tab-new-in-group")
+    }
+}
+
+fn element_id(part: &'static str, tab: TabId) -> ElementId {
+    ElementId::NamedChild(Arc::new(ElementId::Uuid(tab.uuid())), part.into())
+}
+
+/// One strip's measurements, worked out once a render.
+#[derive(Clone, Copy)]
+struct StripFit {
+    layout: TabStripLayout,
+    shows_splits: bool,
+    /// Each end's arrow gutter; zero for a strip that fits.
+    gutter: f32,
+    /// What the tabs are seen through.
+    viewport: f32,
+    count: usize,
+}
+
+/// What one tab is drawn from, besides the tab.
+#[derive(Clone, Copy)]
+struct TabFace {
+    is_shown: bool,
+    is_in_focused_group: bool,
+    look: TabLook,
+    insertion: Option<TabPlacement>,
+}
+
+impl TabArea {
+    /// Which agent the tab draws the mark of: its focused pane's.
+    fn tab_agent(&self, tab: &TerminalTab, cx: &App) -> Option<String> {
+        let pane = tab.focused_session_id;
+        let session = saved_workspace(cx).and_then(|workspace| workspace.session(pane));
+        agent_at_prompt(self.panes.read(cx).summary(pane, cx), session).map(str::to_owned)
+    }
+
+    pub(super) fn strip(
+        &mut self,
+        group: &GroupView,
+        width: f32,
+        cx: &mut Context<TabArea>,
+    ) -> impl IntoElement + use<> {
+        let appearance = cx.global::<Appearance>();
+        let (theme, metrics) = (appearance.theme, appearance.metrics);
+        let fit = fit(width, group.tabs.len(), metrics);
+        let scroll = self.reveal_shown_tab(group, fit);
+        let travelled = travelled(&scroll, fit);
+        let overflow = Overflow::new(travelled, fit.viewport, fit.layout.content_width(fit.count));
+        let strip_ids = group.tab_ids();
+        let is_shuffling = self
+            .tab_drag
+            .as_ref()
+            .is_some_and(|drag| drag.is_shuffling(&strip_ids));
+
+        let tabs: Vec<AnyElement> = group
+            .tabs
+            .iter()
+            .map(|tab| {
+                let face = TabFace {
+                    is_shown: group.shown == Some(tab.id()),
+                    is_in_focused_group: group.is_focused,
+                    look: self
+                        .tab_drag
+                        .as_ref()
+                        .map_or(TabLook::Resting, |drag| drag.look(tab.id(), is_shuffling)),
+                    insertion: self
+                        .tab_drag
+                        .as_ref()
+                        .and_then(|drag| drag.insertion_placement(tab.id(), is_shuffling)),
+                };
+                self.tab(tab, &strip_ids, face, fit, theme, metrics, cx)
+                    .into_any_element()
+            })
+            .collect();
+        let group_id = group.id;
+        let moving_ids = strip_ids.clone();
+        let moving_scroll = scroll.clone();
+        let row = div()
+            .id(ElementId::NamedChild(
+                Arc::new(ElementId::Uuid(group_id.uuid())),
+                "tabs".into(),
+            ))
+            .flex()
+            .flex_row()
+            .h_full()
+            .children(tabs)
+            .on_drag_move(
+                cx.listener(move |area, event: &DragMoveEvent<DraggedTab>, _, cx| {
+                    area.drag_moved(event, &moving_ids, &moving_scroll, fit, cx);
+                }),
+            );
+        let border = theme.interface_color(InterfaceColorKey::Border, InterfaceSection::TabBar);
+        let hairline = || {
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .h(px(HAIRLINE_THICKNESS))
+                .bg(border)
+        };
+        let shown = group.shown_terminal_tab().map(|tab| tab.id);
+
+        div()
+            .id(ElementId::NamedChild(
+                Arc::new(ElementId::Uuid(group_id.uuid())),
+                "strip".into(),
+            ))
+            .relative()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .w_full()
+            .h(px(metrics.tab_height()))
+            .bg(theme.interface_color(InterfaceColorKey::Background, InterfaceSection::TabBar))
+            // Under the tabs, so the shown one's fill covers it and joins its content.
+            .child(hairline().bottom_0())
+            .map(|strip| {
+                if fit.layout.scrolls {
+                    strip
+                        .child(self.arrow(
+                            StripEnd::Leading,
+                            &scroll,
+                            overflow,
+                            fit,
+                            theme,
+                            metrics,
+                            cx,
+                        ))
+                        .child(
+                            row.w(px(fit.viewport))
+                                .flex_none()
+                                .overflow_x_scroll()
+                                .track_scroll(&scroll)
+                                .on_scroll(cx.listener(|_, _, _, cx| cx.notify())),
+                        )
+                        .child(self.arrow(
+                            StripEnd::Trailing,
+                            &scroll,
+                            overflow,
+                            fit,
+                            theme,
+                            metrics,
+                            cx,
+                        ))
+                } else {
+                    strip.child(row.flex_none())
+                }
+            })
+            .child(self.strip_buttons(
+                StripButtons {
+                    group: group_id,
+                    shown,
+                    shows_splits: fit.shows_splits,
+                    is_focused_group: group.is_focused,
+                },
+                theme,
+                metrics,
+                cx,
+            ))
+            .child(hairline().top_0())
+            .on_drop(cx.listener(move |area, _: &DraggedTab, _, cx| {
+                let insertion = area
+                    .tab_drag
+                    .as_ref()
+                    .and_then(|drag| drag.insertion)
+                    .filter(|insertion| strip_ids.contains(&insertion.tab));
+                let drop = insertion.map_or(TabDrop::Strip(group_id), |insertion| {
+                    TabDrop::Tab(insertion.tab, insertion.placement)
+                });
+                area.drop_tab(drop, cx);
+            }))
+    }
+
+    /// A tab newly shown, from the keyboard or just opened, is scrolled to the
+    /// middle of a strip too full to show it.
+    fn reveal_shown_tab(&mut self, group: &GroupView, fit: StripFit) -> ScrollHandle {
+        let scroll = self.strips.entry(group.id).or_default();
+        if scroll.revealed != group.shown {
+            scroll.revealed = group.shown;
+            let index = group
+                .shown
+                .and_then(|id| group.tabs.iter().position(|tab| tab.id() == id));
+            if let (true, Some(index)) = (fit.layout.scrolls, index) {
+                let offset = fit.layout.offset_centring(index, fit.viewport, fit.count);
+                scroll.handle.set_offset(point(px(-offset), px(0.0)));
+            }
+        }
+        scroll.handle.clone()
+    }
+
+    /// Over its own strip the dragged tab moves as the pointer passes each
+    /// neighbour; over another, the strip marks where it would land.
+    fn drag_moved(
+        &mut self,
+        event: &DragMoveEvent<DraggedTab>,
+        strip: &[TabId],
+        scroll: &ScrollHandle,
+        fit: StripFit,
+        cx: &mut Context<TabArea>,
+    ) {
+        let DraggedTab(dragged) = *event.drag(cx);
+        if self.tab_drag.is_none() {
+            return;
+        }
+        let position = event.event.position;
+        let target = event
+            .bounds
+            .contains(&position)
+            .then(|| {
+                let x = f32::from(position.x - event.bounds.left()) + travelled(scroll, fit);
+                fit.layout.drop_target(x, fit.count)
+            })
+            .flatten();
+        let Some((index, placement)) = target else {
+            if let Some(drag) = self.tab_drag.as_mut()
+                && drag.insertion.is_some_and(|it| strip.contains(&it.tab))
+            {
+                drag.insertion = None;
+                cx.notify();
+            }
+            return;
+        };
+        let anchor = strip[index];
+        if strip.contains(&dragged) {
+            self.shuffle(dragged, placement, anchor, cx);
+            return;
+        }
+        let insertion = Some(Insertion {
+            tab: anchor,
+            placement,
+        });
+        if let Some(drag) = self.tab_drag.as_mut()
+            && drag.insertion != insertion
+        {
+            drag.insertion = insertion;
+            cx.notify();
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tab(
+        &self,
+        tab: &StripTab,
+        strip: &[TabId],
+        face: TabFace,
+        fit: StripFit,
+        theme: &Theme,
+        metrics: Metrics,
+        cx: &mut Context<TabArea>,
+    ) -> impl IntoElement + use<> {
+        let id = tab.id();
+        let terminal = match tab {
+            StripTab::Terminal(tab) => Some(tab.clone()),
+            StripTab::File { .. } | StripTab::AllChanges { .. } => None,
+        };
+        let is_shown = face.is_shown;
+        let is_hovered = self.hovered == Some(id);
+        let section = if is_shown {
+            InterfaceSection::TerminalTab
+        } else {
+            InterfaceSection::TabBar
+        };
+        let color = |key| theme.interface_color(key, section);
+        let text_color = if is_text_lit(is_shown, face.is_in_focused_group) {
+            color(InterfaceColorKey::Text)
+        } else {
+            color(InterfaceColorKey::TextSecondary)
+        };
+        let border = theme.interface_color(InterfaceColorKey::Border, InterfaceSection::TabBar);
+        let side = || {
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .w(px(HAIRLINE_THICKNESS))
+                .bg(border)
+        };
+        let renaming = self
+            .rename
+            .as_ref()
+            .filter(|rename| rename.tab == id)
+            .map(|rename| rename.field.clone());
+        let tab_title = match tab {
+            StripTab::Terminal(tab) => self.tab_title(tab, cx),
+            StripTab::File { title, .. } => title.clone(),
+            StripTab::AllChanges { .. } => t!("all-changes-tab-title"),
+        };
+        let is_struck = matches!(tab, StripTab::File { .. })
+            && self
+                .file_tab(id)
+                .is_some_and(|view| view.read(cx).is_file_gone());
+
+        let title: AnyElement = match renaming.clone() {
+            Some(field) => div().flex_1().min_w_0().child(field).into_any_element(),
+            None => div()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis_middle()
+                .when(is_struck, |title| title.line_through())
+                .child(SharedString::from(tab_title.clone()))
+                .into_any_element(),
+        };
+        let insertion_color =
+            theme.interface_color(InterfaceColorKey::Selection, InterfaceSection::TabBar);
+        let strip = strip.to_vec();
+        let ring = color(InterfaceColorKey::Background);
+        let wash = is_washed(is_shown, is_hovered)
+            .then(|| theme.interface_color(InterfaceColorKey::Fill, InterfaceSection::TabBar));
+        let (glyph, spoken) = match terminal.clone() {
+            Some(terminal) => {
+                let state = self.tab_state(&terminal, cx);
+                let agent = self.tab_agent(&terminal, cx);
+                let agent_name = agent.as_deref().map(agent_display_name);
+                let spoken = terminal_tab(SpokenTab {
+                    title: &tab_title,
+                    is_shown,
+                    is_split: terminal.session_ids().len() > 1,
+                    state,
+                    agent_name: agent_name.as_deref(),
+                });
+                let ground = GlyphGround { ring, wash };
+                let glyph = state_glyph(
+                    terminal, state, agent, ground, theme, metrics, text_color, cx,
+                );
+                (glyph, spoken)
+            }
+            None => {
+                let icon = match tab {
+                    StripTab::AllChanges { .. } => Icon::ChangedDocument,
+                    StripTab::File { .. } | StripTab::Terminal(_) => Icon::Document,
+                };
+                let side = metrics.pane_glyph_size();
+                let layout = CornerBadgeLayout::on_glyph(side, theme.state_dot_scale());
+                let change = self.file_tab(id).and_then(|view| view.read(cx).change());
+                let badge = change.map(|change| {
+                    let key = change_color_key(change);
+                    div()
+                        .size(px(layout.diameter))
+                        .rounded_full()
+                        .bg(theme.interface_color(key, InterfaceSection::Git))
+                        .into_any_element()
+                });
+                let glyph = with_corner_badge(
+                    glyph(icon, side, 1.0, text_color),
+                    badge,
+                    layout,
+                    ring,
+                    wash,
+                )
+                .into_any_element();
+                (glyph, tab_title.clone())
+            }
+        };
+
+        div()
+            .id(element_id("tab", id))
+            .role(Role::Tab)
+            .aria_label(spoken)
+            .aria_selected(is_shown)
+            .relative()
+            .flex_none()
+            .w(px(fit.layout.tab_width))
+            .h_full()
+            .overflow_hidden()
+            .opacity(face.look.opacity())
+            .when(is_shown, |tab| {
+                tab.bg(theme
+                    .interface_color(InterfaceColorKey::Background, InterfaceSection::TerminalTab))
+                    .child(side().left_0())
+                    .child(side().right_0())
+            })
+            .when(is_washed(is_shown, is_hovered), |tab| {
+                // Short of the strip's bottom hairline, which runs under every tab
+                // but the shown one.
+                tab.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .bottom(px(HAIRLINE_THICKNESS))
+                        .bg(theme
+                            .interface_color(InterfaceColorKey::Fill, InterfaceSection::TabBar)),
+                )
+            })
+            .when_some(face.insertion, |tab, placement| {
+                let line = div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(INSERTION_LINE_WIDTH))
+                    .bg(insertion_color);
+                tab.child(match placement {
+                    TabPlacement::Before => line.left_0(),
+                    TabPlacement::After => line.right_0(),
+                })
+            })
+            .child(
+                div()
+                    .relative()
+                    .size_full()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(TAB_ITEM_GAP))
+                    .px(px(TAB_SIDE_INSET))
+                    .text_size(px(metrics.secondary()))
+                    .when(is_shown, |face| face.font_weight(FontWeight::MEDIUM))
+                    .text_color(text_color)
+                    .child(glyph)
+                    .child(title)
+                    .child(div().flex_1().min_w_0())
+                    .when(renaming.is_none(), |face| {
+                        face.child(close_button(
+                            id,
+                            shows_close_button(is_shown, is_hovered),
+                            theme,
+                            section,
+                            metrics,
+                            cx,
+                        ))
+                    }),
+            )
+            .on_hover(cx.listener(move |area, hovered: &bool, _, cx| {
+                let was = area.hovered;
+                if *hovered {
+                    area.hovered = Some(id);
+                } else if area.hovered == Some(id) {
+                    area.hovered = None;
+                }
+                if area.hovered != was {
+                    cx.notify();
+                }
+            }))
+            .on_aux_click(cx.listener(move |area, event: &ClickEvent, _, cx| {
+                if event.is_middle_click() {
+                    area.close_tab(id, cx);
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |area, event: &MouseDownEvent, _, cx| {
+                    area.open_menu(
+                        OpenTabMenu::Tab {
+                            tab: id,
+                            at: event.position,
+                        },
+                        cx,
+                    );
+                }),
+            )
+            // While renaming, a click or drag in the field places the caret or
+            // selects; showing the tab would take the keyboard and commit.
+            .when(renaming.is_none(), |tab| {
+                tab.on_click(cx.listener(move |area, event: &ClickEvent, window, cx| {
+                    if let (2, Some(terminal)) = (event.click_count(), terminal.as_ref()) {
+                        area.begin_renaming(terminal, is_shown, window, cx);
+                    } else {
+                        area.show_tab(id, cx);
+                    }
+                }))
+                .on_drag(DraggedTab(id), {
+                    let area = cx.entity();
+                    move |_, _, _, cx| {
+                        area.update(cx, |area, _| area.begin_tab_drag(id, &strip));
+                        cx.new(|_| EmptyDragPreview)
+                    }
+                })
+            })
+    }
+
+    /// One end's arrow, drawn only where there are tabs past it. Its room is
+    /// kept either way, so the tabs stay put as an end runs out.
+    #[allow(clippy::too_many_arguments)]
+    fn arrow(
+        &self,
+        end: StripEnd,
+        scroll: &ScrollHandle,
+        overflow: Overflow,
+        fit: StripFit,
+        theme: &Theme,
+        metrics: Metrics,
+        cx: &mut Context<TabArea>,
+    ) -> impl IntoElement + use<> {
+        let gutter = div().flex_none().w(px(fit.gutter)).h_full();
+        if !overflow.has_tabs_past(end) || fit.gutter <= 0.0 {
+            return gutter.id(match end {
+                StripEnd::Leading => "tab-strip-leading-gutter",
+                StripEnd::Trailing => "tab-strip-trailing-gutter",
+            });
+        }
+        let icon = match end {
+            StripEnd::Leading => Icon::ArrowLeft,
+            StripEnd::Trailing => Icon::ArrowRight,
+        };
+        let resting =
+            theme.interface_color(InterfaceColorKey::TextSecondary, InterfaceSection::TabBar);
+        gutter
+            .id(match end {
+                StripEnd::Leading => "tab-strip-leading-arrow",
+                StripEnd::Trailing => "tab-strip-trailing-arrow",
+            })
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(glyph(icon, metrics.body_size(), 1.0, resting))
+            .role(Role::Button)
+            .aria_label(match end {
+                StripEnd::Leading => t!("tab-more-left"),
+                StripEnd::Trailing => t!("tab-more-right"),
+            })
+            .with_tooltip(match end {
+                StripEnd::Leading => t!("tab-scroll-left"),
+                StripEnd::Trailing => t!("tab-scroll-right"),
+            })
+            .on_click({
+                let scroll = scroll.clone();
+                cx.listener(move |_, _, _, cx| step(end, &scroll, fit, cx))
+            })
+    }
+}
+
+/// Scrolls by the tab that end clips, else the next one past it.
+fn step(end: StripEnd, scroll: &ScrollHandle, fit: StripFit, cx: &mut Context<TabArea>) {
+    let travelled = travelled(scroll, fit);
+    let Some(index) = fit
+        .layout
+        .step_target(end, travelled, fit.viewport, fit.count)
+    else {
+        return;
+    };
+    let offset = fit
+        .layout
+        .offset_revealing(index, end, fit.viewport, fit.count);
+    scroll.set_offset(point(px(-offset), px(0.0)));
+    cx.notify();
+}
+
+/// How far the tabs have scrolled. A strip that fits does not track its
+/// scroller, which keeps whatever offset it had when the strip last scrolled.
+fn travelled(scroll: &ScrollHandle, fit: StripFit) -> f32 {
+    if fit.layout.scrolls {
+        -f32::from(scroll.offset().x)
+    } else {
+        0.0
+    }
+}
+
+fn fit(width: f32, count: usize, metrics: Metrics) -> StripFit {
+    let widths = metrics.tab_strip_widths();
+    let available = widths.tabs_available(width);
+    let layout = TabStripLayout::new(
+        available,
+        count,
+        metrics.tab_min_width(),
+        metrics.tab_max_width(),
+    );
+    let (gutter, viewport) = if layout.scrolls {
+        (
+            widths.arrow_gutter(available),
+            widths.scrolling_viewport(available),
+        )
+    } else {
+        (0.0, available)
+    };
+    StripFit {
+        layout,
+        shows_splits: widths.shows_splits(width),
+        gutter,
+        viewport,
+        count,
+    }
+}
+
+/// The X on a tab, its room kept while it is hidden so the title never shifts.
+fn close_button(
+    id: TabId,
+    is_visible: bool,
+    theme: &Theme,
+    section: InterfaceSection,
+    metrics: Metrics,
+    cx: &mut Context<TabArea>,
+) -> impl IntoElement + use<> {
+    let side = px(metrics.tab_close_button_side());
+    let button = div().id(element_id("close-tab", id)).flex_none().size(side);
+    if !is_visible {
+        return button;
+    }
+    let resting = theme.interface_color(InterfaceColorKey::TextSecondary, section);
+    let lit = theme.interface_color(InterfaceColorKey::Text, section);
+    // The strip's fill, as a terminal tab's section has none.
+    let lit_fill = theme.interface_color(InterfaceColorKey::Fill, InterfaceSection::TabBar);
+    button
+        .group(CLOSE_BUTTON_GROUP)
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
+        .hover(|button| button.bg(lit_fill))
+        .child(
+            svg()
+                .path(Icon::Close.path())
+                .size(px(metrics.small()))
+                .text_color(resting)
+                .group_hover(CLOSE_BUTTON_GROUP, |glyph| glyph.text_color(lit)),
+        )
+        .role(Role::Button)
+        .aria_label(t!("tab-close"))
+        .with_tooltip(t!("tab-close"))
+        .on_click(cx.listener(move |area, _, _, cx| {
+            cx.stop_propagation();
+            area.close_tab(id, cx);
+        }))
+}
+
+/// The group a strip's buttons act on, and what they show.
+#[derive(Clone, Copy)]
+struct StripButtons {
+    group: GroupId,
+    shown: Option<TabId>,
+    shows_splits: bool,
+    is_focused_group: bool,
+}
+
+impl TabArea {
+    /// New Tab and the two splits, outside the scroller so a full strip cannot
+    /// push them out of reach. The splits split the group's shown tab.
+    fn strip_buttons(
+        &self,
+        buttons: StripButtons,
+        theme: &Theme,
+        metrics: Metrics,
+        cx: &mut Context<TabArea>,
+    ) -> impl IntoElement + use<> {
+        let StripButtons {
+            group,
+            shown,
+            shows_splits,
+            is_focused_group,
+        } = buttons;
+        let color = |key| theme.interface_color(key, InterfaceSection::TabBar);
+        let resting = color(InterfaceColorKey::TextSecondary);
+        let lit = color(InterfaceColorKey::Text);
+        let inset = px(metrics.strip_button_hover_inset());
+        let is_menu_open = self.menu == Some(OpenTabMenu::NewTab(group));
+        let os = cx.platform_info().os;
+        let new_tab = div()
+            .id(ElementId::NamedChild(
+                Arc::new(ElementId::Uuid(group.uuid())),
+                "new-tab".into(),
+            ))
+            .group(NEW_TAB_BUTTON_GROUP)
+            .relative()
+            .flex_none()
+            .w(px(metrics.new_tab_button_width()))
+            .h_full()
+            .child(
+                div()
+                    .absolute()
+                    .top(inset)
+                    .bottom(inset)
+                    .left(inset)
+                    .right(inset)
+                    .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
+                    .when(is_menu_open, |square| {
+                        square.bg(color(InterfaceColorKey::Fill))
+                    })
+                    .group_hover(NEW_TAB_BUTTON_GROUP, |square| {
+                        square.bg(color(InterfaceColorKey::Fill))
+                    }),
+            )
+            .child(
+                div()
+                    .relative()
+                    .size_full()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(MENU_CHEVRON_GAP))
+                    .pl(px(metrics.strip_glyph_inset()))
+                    .child(hover_glyph(Icon::Plus, metrics.glyph(), resting, lit))
+                    .child(hover_glyph(
+                        Icon::MenuChevron,
+                        metrics.menu_chevron_size(),
+                        resting,
+                        lit,
+                    )),
+            )
+            .children(self.new_tab_menu(group, cx))
+            .role(Role::Button)
+            .aria_label(t!("tab-new"))
+            .aria_expanded(is_menu_open)
+            .when(!is_menu_open, |button| {
+                button.with_tooltip(new_tab_help(is_focused_group))
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |area, _, _, cx| {
+                    area.toggle_menu(OpenTabMenu::NewTab(group), cx);
+                }),
+            );
+        // A file or All changes tab in front has no pane to split.
+        let split_tint = match shown {
+            Some(_) => resting,
+            None => color(InterfaceColorKey::TextTertiary),
+        };
+        let split = |icon, axis: SplitAxis, name: &'static str, label: String| {
+            div()
+                .id(ElementId::NamedChild(
+                    Arc::new(ElementId::Uuid(group.uuid())),
+                    name.into(),
+                ))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .w(px(metrics.split_button_width()))
+                .h_full()
+                .child(glyph(icon, metrics.glyph(), SPLIT_ASPECT_RATIO, split_tint))
+                .role(Role::Button)
+                .aria_label(label)
+                .with_tooltip(split_help(axis, is_focused_group, os))
+                .when_some(shown, |button, tab| {
+                    button
+                        .on_click(cx.listener(move |area, _, _, cx| area.split_tab(tab, axis, cx)))
+                })
+        };
+        div()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .h_full()
+            .child(new_tab)
+            .when(shows_splits, |buttons| {
+                buttons
+                    .child(split(
+                        Icon::SplitRight,
+                        SplitAxis::Horizontal,
+                        "split-right",
+                        t!("tab-split-right"),
+                    ))
+                    .child(split(
+                        Icon::SplitDown,
+                        SplitAxis::Vertical,
+                        "split-down",
+                        t!("tab-split-down"),
+                    ))
+            })
+    }
+}
+
+/// What a tab's glyph sits on, which its badge is ringed in.
+struct GlyphGround {
+    ring: Hsla,
+    wash: Option<Hsla>,
+}
+
+/// The focused pane's agent mark, else the terminal glyph, its state badged on
+/// the corner; while there is a state it is a button that clears it.
+#[allow(clippy::too_many_arguments)]
+fn state_glyph(
+    tab: TerminalTab,
+    state: Option<SessionState>,
+    agent: Option<String>,
+    ground: GlyphGround,
+    theme: &Theme,
+    metrics: Metrics,
+    text_color: Hsla,
+    cx: &mut Context<TabArea>,
+) -> AnyElement {
+    let size = metrics.pane_glyph_size();
+    let layout = CornerBadgeLayout::on_glyph(size, theme.state_dot_scale());
+    let badge = state.map(|state| {
+        let color = theme.interface_color(dot_color_key(state), InterfaceSection::States);
+        state_dot(dot_kind(state), color, layout.diameter)
+    });
+    let badged = with_corner_badge(
+        pane_mark(agent.as_deref(), size, text_color, theme),
+        badge,
+        layout,
+        ground.ring,
+        ground.wash,
+    );
+    if state.is_none() {
+        return badged.into_any_element();
+    }
+    let reach = clear_target_reach(layout);
+    div()
+        .id(element_id("tab-state", tab.id))
+        .flex_none()
+        .pt(px(reach.top))
+        .pl(px(reach.left))
+        .pb(px(reach.bottom))
+        .pr(px(reach.right))
+        .mt(px(-reach.top))
+        .ml(px(-reach.left))
+        .mb(px(-reach.bottom))
+        .mr(px(-reach.right))
+        .child(badged)
+        .role(Role::Button)
+        .aria_label(t!("tab-state-clear-status", state = state_name(state)))
+        .with_tooltip(t!("tab-state-click-to-clear", state = state_name(state)))
+        .on_click(cx.listener(move |area, _, _, cx| {
+            cx.stop_propagation();
+            area.clear_state(&tab, cx);
+        }))
+        .into_any_element()
+}
+
+/// A glyph `size` tall, `aspect_ratio` times as wide.
+fn glyph(icon: Icon, size: f32, aspect_ratio: f32, color: Hsla) -> impl IntoElement {
+    svg()
+        .path(icon.path())
+        .flex_none()
+        .w(px(size * aspect_ratio))
+        .h(px(size))
+        .text_color(color)
+}
+
+/// A New Tab glyph, lit with the button under the pointer.
+fn hover_glyph(icon: Icon, size: f32, resting: Hsla, lit: Hsla) -> impl IntoElement {
+    svg()
+        .path(icon.path())
+        .flex_none()
+        .size(px(size))
+        .text_color(resting)
+        .group_hover(NEW_TAB_BUTTON_GROUP, |glyph| glyph.text_color(lit))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shown_tab_always_draws_its_close_button_and_others_only_under_the_pointer() {
+        assert!(shows_close_button(true, false));
+        assert!(shows_close_button(true, true));
+        assert!(shows_close_button(false, true));
+        assert!(!shows_close_button(false, false));
+    }
+
+    #[test]
+    fn only_the_focused_groups_shown_tab_takes_the_text_colour() {
+        assert!(is_text_lit(true, true));
+        assert!(!is_text_lit(true, false));
+        assert!(!is_text_lit(false, true));
+    }
+
+    #[test]
+    fn only_the_focused_groups_split_buttons_name_their_keys() {
+        assert_eq!(
+            split_help(SplitAxis::Horizontal, true, OperatingSystem::Mac),
+            "Split Right (⌘D)"
+        );
+        assert_eq!(
+            split_help(SplitAxis::Vertical, true, OperatingSystem::Linux),
+            "Split Down (Ctrl+Alt+D)"
+        );
+        assert_eq!(
+            split_help(SplitAxis::Vertical, false, OperatingSystem::Mac),
+            "Split Down in This Group"
+        );
+    }
+
+    #[test]
+    fn only_another_groups_new_tab_button_says_which_group_it_opens_in() {
+        assert_eq!(new_tab_help(true), "New Tab");
+        assert_eq!(new_tab_help(false), "New Tab in This Group");
+    }
+
+    #[test]
+    fn only_a_tab_behind_the_shown_one_washes_under_the_pointer() {
+        assert!(is_washed(false, true));
+        assert!(!is_washed(true, true));
+        assert!(!is_washed(false, false));
+    }
+}

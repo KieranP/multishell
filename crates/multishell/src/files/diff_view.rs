@@ -1,0 +1,631 @@
+//! A file tab's rows, Unified or Split: the gutter's numbers and change bars,
+//! the tints edge to edge, and the text in its colours. See
+//! Docs/design/files/file-tabs.md.
+
+use std::ops::Range;
+use std::sync::Arc;
+
+use gpui::{
+    AnyElement, Context, FontStyle, FontWeight, HighlightStyle, Hsla, IntoElement, MouseButton,
+    ScrollEvent, SharedString, StyledText, Window, canvas, div, prelude::*, px, uniform_list,
+};
+use multishell_highlight::Role;
+
+use super::diff_rows::{DiffRow, FileRows, RowKind};
+use super::file_tab::FileTab;
+use super::file_tab_selection::follow_drags;
+use super::find_matches::FindMatch;
+use super::text_selection::{TextPoint, selected_on_row};
+use crate::theme::{FileColorKey, Theme};
+
+/// Natural rows are 15 to 18 pt by script; a fixed one a little taller than
+/// the font's own keeps Devanagari's marks inside it.
+const LINE_SPACING_FACTOR: f32 = 1.45;
+/// Above the first row and below the last, as the prototype pads them.
+pub(crate) const VERTICAL_INSET: f32 = 6.0;
+const SIGN_WIDTH: f32 = 12.0;
+const BAR_WIDTH: f32 = 3.0;
+const GUTTER_TRAILING: f32 = 6.0;
+const TEXT_TRAILING: f32 = 24.0;
+const SPLIT_DIVIDER_WIDTH: f32 = 1.0;
+
+/// How far the text scrolls sideways: until the widest line's end reaches
+/// half a column across.
+pub(crate) fn furthest_offset_x(widest_text: f32, viewport_width: f32, column_count: f32) -> f32 {
+    let width = viewport_width / column_count.max(1.0);
+    (widest_text + TEXT_TRAILING - width / 2.0).max(0.0)
+}
+
+pub(crate) fn row_height(font_size: f32) -> f32 {
+    (font_size * LINE_SPACING_FACTOR).round()
+}
+
+/// Which side's numbers a column shows: a split's left is the committed side's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Numbering {
+    Committed,
+    OnDisk,
+}
+
+fn number(row: &DiffRow, numbering: Numbering) -> Option<u32> {
+    match numbering {
+        Numbering::Committed => row.old_number,
+        Numbering::OnDisk => row.new_number,
+    }
+}
+
+/// The gutter follows the widest number, five digits having collided with
+/// the sign at a fixed width. Its first column is left for review's +.
+pub(crate) fn gutter_width(
+    rows: &[DiffRow],
+    numbering: Numbering,
+    digit_width: f32,
+    row_height: f32,
+) -> f32 {
+    let largest = rows
+        .iter()
+        .filter_map(|row| number(row, numbering))
+        .max()
+        .unwrap_or(1);
+    let digits = largest.to_string().len() as f32;
+    row_height + digits * digit_width + SIGN_WIDTH + BAR_WIDTH + GUTTER_TRAILING
+}
+
+/// A stretch of a row's text with one colour and one tint behind it.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Piece<F, B> {
+    pub(crate) range: Range<usize>,
+    pub(crate) fore: Option<F>,
+    pub(crate) back: Option<B>,
+}
+
+/// A row's text cut into pieces, the tint `over` it (find's matches) hiding
+/// the one `under` it (the changed words).
+pub(crate) fn layered<F: Copy, B: Copy>(
+    fore: &[(Range<usize>, F)],
+    under: &[(Range<usize>, B)],
+    over: &[(Range<usize>, B)],
+) -> Vec<Piece<F, B>> {
+    let mut cuts: Vec<usize> = fore
+        .iter()
+        .map(|(range, _)| range)
+        .chain(under.iter().map(|(range, _)| range))
+        .chain(over.iter().map(|(range, _)| range))
+        .flat_map(|range| [range.start, range.end])
+        .collect();
+    cuts.sort_unstable();
+    cuts.dedup();
+    cuts.windows(2)
+        .filter_map(|pair| {
+            let (start, end) = (*pair.first()?, *pair.get(1)?);
+            let piece = Piece {
+                range: start..end,
+                fore: covering(fore, start),
+                back: covering(over, start).or_else(|| covering(under, start)),
+            };
+            (piece.fore.is_some() || piece.back.is_some()).then_some(piece)
+        })
+        .collect()
+}
+
+fn covering<T: Copy>(layer: &[(Range<usize>, T)], offset: usize) -> Option<T> {
+    layer
+        .iter()
+        .find(|(range, _)| range.contains(&offset))
+        .map(|(_, value)| *value)
+}
+
+/// The theme's colours a row reads, copied once a render.
+#[derive(Clone, Copy)]
+pub(crate) struct RowColors {
+    background: Hsla,
+    text: Hsla,
+    removed_text: Hsla,
+    line_number: Hsla,
+    added: Hsla,
+    removed: Hsla,
+    added_tint: Hsla,
+    removed_tint: Hsla,
+    added_part: Hsla,
+    removed_part: Hsla,
+    padding_tint: Hsla,
+    divider: Hsla,
+    find_match: Hsla,
+    selection: Hsla,
+    stepped_border: Hsla,
+    roles: RoleColors,
+}
+
+#[derive(Clone, Copy)]
+struct RoleColors {
+    attribute: Hsla,
+    comment: Hsla,
+    function: Hsla,
+    keyword: Hsla,
+    number: Hsla,
+    punctuation: Hsla,
+    string: Hsla,
+    kind: Hsla,
+    added: Hsla,
+    removed: Hsla,
+    changed: Hsla,
+}
+
+impl RoleColors {
+    fn of(self, role: Role) -> Option<Hsla> {
+        Some(match role {
+            Role::Attribute => self.attribute,
+            Role::Comment => self.comment,
+            Role::Function => self.function,
+            Role::Keyword => self.keyword,
+            Role::Number => self.number,
+            Role::Punctuation => self.punctuation,
+            Role::String => self.string,
+            Role::Type => self.kind,
+            Role::Added => self.added,
+            Role::Removed => self.removed,
+            Role::Changed => self.changed,
+            Role::Plain => return None,
+        })
+    }
+}
+
+impl RowColors {
+    pub(crate) fn of(theme: &Theme) -> RowColors {
+        let color = |key| theme.file_color(key);
+        let text = color(FileColorKey::Text);
+        RowColors {
+            background: color(FileColorKey::Background),
+            text,
+            removed_text: color(FileColorKey::RemovedText),
+            line_number: color(FileColorKey::LineNumber),
+            added: color(FileColorKey::Added),
+            removed: color(FileColorKey::Removed),
+            added_tint: color(FileColorKey::AddedBackground),
+            removed_tint: color(FileColorKey::RemovedBackground),
+            added_part: color(FileColorKey::AddedWordBackground),
+            removed_part: color(FileColorKey::RemovedWordBackground),
+            padding_tint: color(FileColorKey::PaddingBackground),
+            divider: color(FileColorKey::Divider),
+            find_match: color(FileColorKey::FindMatch),
+            selection: color(FileColorKey::SelectionBackground),
+            // No theme key: every theme's text reads against both tints.
+            stepped_border: text.opacity(0.55),
+            roles: RoleColors {
+                attribute: color(FileColorKey::Attribute),
+                comment: color(FileColorKey::Comment),
+                function: color(FileColorKey::Function),
+                keyword: color(FileColorKey::Keyword),
+                number: color(FileColorKey::Number),
+                punctuation: color(FileColorKey::Punctuation),
+                string: color(FileColorKey::String),
+                kind: color(FileColorKey::Type),
+                added: color(FileColorKey::Added),
+                removed: color(FileColorKey::Removed),
+                changed: color(FileColorKey::Keyword),
+            },
+        }
+    }
+
+    pub(crate) fn background(&self) -> Hsla {
+        self.background
+    }
+
+    fn tint(&self, kind: RowKind) -> Option<Hsla> {
+        match kind {
+            RowKind::Added => Some(self.added_tint),
+            RowKind::Removed => Some(self.removed_tint),
+            RowKind::Padding => Some(self.padding_tint),
+            RowKind::Context => None,
+        }
+    }
+}
+
+/// What every row of one column is drawn with.
+#[derive(Clone)]
+pub(crate) struct Column {
+    pub(crate) rows: Arc<Vec<DiffRow>>,
+    pub(crate) numbering: Numbering,
+    pub(crate) gutter_width: f32,
+    pub(crate) marks_staging: bool,
+    /// Find's matches by row, `None` for a column find does not search.
+    pub(crate) matches: Option<Arc<Vec<FindMatch>>>,
+    pub(crate) selected_match: Option<FindMatch>,
+    pub(crate) selected: Option<Range<TextPoint>>,
+}
+
+/// How one render draws the rows.
+#[derive(Clone)]
+pub(crate) struct RowsLook {
+    pub(crate) colors: RowColors,
+    pub(crate) font_family: SharedString,
+    pub(crate) font_size: f32,
+    pub(crate) row_height: f32,
+    pub(crate) offset_x: f32,
+    pub(crate) stepped: Option<Range<usize>>,
+}
+
+impl FileTab {
+    /// One list of rows, each holding a column or two, scrolled sideways
+    /// by hand so the gutter stays put.
+    pub(crate) fn rows_view(
+        &self,
+        columns: Vec<Column>,
+        look: RowsLook,
+        widest_text: f32,
+        cx: &mut Context<FileTab>,
+    ) -> AnyElement {
+        let count = columns
+            .iter()
+            .map(|column| column.rows.len())
+            .max()
+            .unwrap_or(0);
+        let for_rows = (columns.clone(), look.clone());
+        let mut list = uniform_list("file-rows", count, move |range, _, _| {
+            let (columns, look) = &for_rows;
+            range
+                .map(|index| row(index, columns, look).into_any_element())
+                .collect::<Vec<_>>()
+        })
+        .track_scroll(&self.list)
+        .size_full()
+        .py(px(VERTICAL_INSET));
+        // A sideways swipe moves the text, not the rows.
+        list.style().restrict_scroll_to_axis = Some(true);
+        let column_count = columns.len().max(1) as f32;
+        let view = cx.entity();
+        div()
+            .id("file-rows-area")
+            .relative()
+            .size_full()
+            .bg(look.colors.background)
+            .cursor_text()
+            .on_mouse_down(MouseButton::Left, cx.listener(FileTab::press_rows))
+            .child(list)
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| follow_drags(&view, window),
+                )
+                .absolute()
+                .size_full(),
+            )
+            .on_scroll(
+                cx.listener(move |view, event: &ScrollEvent, window: &mut Window, cx| {
+                    let delta = event.delta.pixel_delta(px(look.row_height));
+                    let shift = f32::from(delta.x);
+                    if shift == 0.0 {
+                        return;
+                    }
+                    let viewport_width = f32::from(window.viewport_size().width);
+                    let furthest = furthest_offset_x(widest_text, viewport_width, column_count);
+                    let offset = (view.offset_x - shift).clamp(0.0, furthest);
+                    if offset != view.offset_x {
+                        view.offset_x = offset;
+                        cx.notify();
+                    }
+                }),
+            )
+            .into_any_element()
+    }
+}
+
+/// The most characters any row of `columns` holds.
+pub(crate) fn widest_chars(columns: &[Column]) -> usize {
+    columns
+        .iter()
+        .filter_map(|column| column.rows.iter().map(|row| row.text.chars().count()).max())
+        .max()
+        .unwrap_or(0)
+}
+
+pub(super) fn row(index: usize, columns: &[Column], look: &RowsLook) -> impl IntoElement {
+    let is_stepped = look
+        .stepped
+        .as_ref()
+        .is_some_and(|stepped| stepped.contains(&index));
+    let stepped_edges = look.stepped.as_ref().map(|stepped| {
+        (
+            stepped.start == index,
+            stepped.end.saturating_sub(1) == index,
+        )
+    });
+    let mut row = div()
+        .flex()
+        .flex_row()
+        .w_full()
+        .h(px(look.row_height))
+        .font_family(look.font_family.clone())
+        .text_size(px(look.font_size))
+        .line_height(px(look.row_height));
+    let count = columns.len();
+    for (position, column) in columns.iter().enumerate() {
+        let cell = column
+            .rows
+            .get(index)
+            .map(|line| cell(index, line, column, look))
+            .map(IntoElement::into_any_element);
+        row = row.child(
+            div()
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_hidden()
+                .children(cell)
+                .when(position + 1 < count, |cell| {
+                    cell.border_r(px(SPLIT_DIVIDER_WIDTH))
+                        .border_color(look.colors.divider)
+                }),
+        );
+    }
+    row.when(is_stepped, |row| {
+        let (is_top, is_bottom) = stepped_edges.unwrap_or_default();
+        row.child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top_0()
+                .bottom_0()
+                .border_l_1()
+                .border_r_1()
+                .when(is_top, |edge| edge.border_t_1())
+                .when(is_bottom, |edge| edge.border_b_1())
+                .border_color(look.colors.stepped_border),
+        )
+        .relative()
+    })
+}
+
+/// A role's colour as a highlight of the row's text, a comment italic. GPUI lays a
+/// highlight's colour over the text's and keeps the text's alpha, so the alpha comes back as a fade.
+fn role_style(role: Role, color: Hsla) -> HighlightStyle {
+    HighlightStyle {
+        color: Some(color.alpha(1.0)),
+        fade_out: (color.a < 1.0).then_some(1.0 - color.a),
+        font_style: (role == Role::Comment).then_some(FontStyle::Italic),
+        ..HighlightStyle::default()
+    }
+}
+
+fn cell(index: usize, line: &DiffRow, column: &Column, look: &RowsLook) -> impl IntoElement {
+    let colors = look.colors;
+    let text_color = match line.kind {
+        RowKind::Removed => colors.removed_text,
+        _ => colors.text,
+    };
+    let part_tint = match line.kind {
+        RowKind::Removed => colors.removed_part,
+        _ => colors.added_part,
+    };
+    let under: Vec<(Range<usize>, Hsla)> = line
+        .changed_parts
+        .iter()
+        .map(|part| (part.clone(), part_tint))
+        .collect();
+    let mut over: Vec<(Range<usize>, Hsla)> = column
+        .matches
+        .iter()
+        .flat_map(|matches| matches.iter())
+        .filter(|found| found.row == index)
+        .map(|found| {
+            let is_selected = column.selected_match.as_ref() == Some(found);
+            let tint = if is_selected {
+                colors.selection
+            } else {
+                colors.find_match
+            };
+            (found.range.clone(), tint)
+        })
+        .collect();
+    let selected = column
+        .selected
+        .as_ref()
+        .and_then(|selected| selected_on_row(selected, index, line.text.len()));
+    if let Some(selected) = selected.as_ref().filter(|it| !it.range.is_empty()) {
+        // The first tint covering a piece wins, so the selection goes over find's.
+        over.insert(0, (selected.range.clone(), colors.selection));
+    }
+    let runs_past_end = selected.is_some_and(|selected| selected.runs_past_end);
+    let highlights: Vec<(Range<usize>, HighlightStyle)> = layered(&line.spans, &under, &over)
+        .into_iter()
+        .map(|piece| {
+            let style = HighlightStyle {
+                background_color: piece.back,
+                ..piece
+                    .fore
+                    .and_then(|role| Some(role_style(role, colors.roles.of(role)?)))
+                    .unwrap_or_default()
+            };
+            (piece.range, style)
+        })
+        .collect();
+    let text = StyledText::new(line.text.clone()).with_highlights(highlights);
+    div()
+        .flex()
+        .flex_row()
+        .size_full()
+        .child(gutter(line, column, look))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_hidden()
+                .when_some(colors.tint(line.kind), |area, tint| area.bg(tint))
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(px(-look.offset_x))
+                        .right_0()
+                        .flex()
+                        .flex_row()
+                        .whitespace_nowrap()
+                        .text_color(text_color)
+                        .child(div().flex_none().child(text))
+                        .when(runs_past_end, |line| {
+                            line.child(div().flex_1().h_full().bg(colors.selection))
+                        }),
+                )
+                .relative(),
+        )
+}
+
+/// The number, then the sign and bar of a change: a staged one hollow and
+/// an unstaged one filled, as Zed draws them, the sign saying it beside the colour.
+fn gutter(line: &DiffRow, column: &Column, look: &RowsLook) -> impl IntoElement {
+    let colors = look.colors;
+    let mark = match line.kind {
+        RowKind::Added => Some((colors.added, "+")),
+        RowKind::Removed => Some((colors.removed, "−")),
+        RowKind::Context | RowKind::Padding => None,
+    };
+    let is_hollow = column.marks_staging && line.is_staged;
+    div()
+        .flex_none()
+        .flex()
+        .flex_row()
+        .items_center()
+        .w(px(column.gutter_width))
+        .h_full()
+        .bg(colors.background)
+        .child(
+            div()
+                .flex_1()
+                .text_right()
+                .text_color(colors.line_number)
+                .children(number(line, column.numbering).map(|number| number.to_string())),
+        )
+        .child(div().flex_none().w(px(GUTTER_TRAILING / 2.0)))
+        .child(
+            div()
+                .flex_none()
+                .w(px(SIGN_WIDTH))
+                .pl(px(2.0))
+                .font_weight(FontWeight::NORMAL)
+                .children(mark.map(|(color, sign)| div().text_color(color).child(sign))),
+        )
+        .child(
+            div()
+                .flex_none()
+                .w(px(BAR_WIDTH))
+                .h(px(look.row_height - 2.0))
+                .when_some(mark, |bar, (color, _)| {
+                    if is_hollow {
+                        bar.border_1().border_color(color)
+                    } else {
+                        bar.bg(color)
+                    }
+                }),
+        )
+        .child(div().flex_none().w(px(GUTTER_TRAILING / 2.0)))
+}
+
+/// The columns a file's rows draw in: one for Unified, two for Split.
+pub(crate) fn columns(
+    rows: &FileRows,
+    shows_split: bool,
+    digit_width: f32,
+    row_height: f32,
+    matches: Option<Arc<Vec<FindMatch>>>,
+    selected_match: Option<FindMatch>,
+) -> Vec<Column> {
+    let column = |lines: &Vec<DiffRow>, numbering, matches| {
+        let lines = Arc::new(lines.clone());
+        Column {
+            gutter_width: gutter_width(&lines, numbering, digit_width, row_height),
+            rows: lines,
+            numbering,
+            marks_staging: rows.marks_staging,
+            matches,
+            selected_match: selected_match.clone(),
+            selected: None,
+        }
+    };
+    match (&rows.split, shows_split) {
+        (Some(split), true) => vec![
+            column(&split.committed, Numbering::Committed, None),
+            column(&split.on_disk, Numbering::OnDisk, matches),
+        ],
+        _ => vec![column(&rows.unified, Numbering::OnDisk, matches)],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_translucent_role_colour_keeps_its_alpha_over_opaque_text() {
+        let comment = gpui::hsla(0.6, 0.1, 0.15, 0.38);
+        let text = gpui::TextStyle {
+            color: gpui::hsla(0.6, 0.1, 0.15, 0.92),
+            ..gpui::TextStyle::default()
+        };
+
+        let drawn = text.highlight(role_style(Role::String, comment)).color;
+
+        assert!((drawn.a - 0.38).abs() < 0.001, "{drawn:?}");
+        assert!((drawn.l - 0.15).abs() < 0.001, "{drawn:?}");
+    }
+
+    #[test]
+    fn a_comment_is_italic_and_other_roles_upright() {
+        let color = gpui::hsla(0.0, 0.0, 0.0, 1.0);
+
+        assert_eq!(
+            role_style(Role::Comment, color).font_style,
+            Some(FontStyle::Italic)
+        );
+        assert_eq!(role_style(Role::Keyword, color).font_style, None);
+    }
+
+    fn piece(range: Range<usize>, fore: Option<char>, back: Option<char>) -> Piece<char, char> {
+        Piece { range, fore, back }
+    }
+
+    #[test]
+    fn pieces_carry_each_layer_that_covers_them_the_upper_tint_winning_and_skip_bare_text() {
+        let fore = [(0..4, 'k'), (6..8, 's')];
+        let under = [(2..7, 'u')];
+        let over = [(3..5, 'o')];
+
+        let pieces = layered(&fore, &under, &over);
+
+        assert_eq!(
+            pieces,
+            [
+                piece(0..2, Some('k'), None),
+                piece(2..3, Some('k'), Some('u')),
+                piece(3..4, Some('k'), Some('o')),
+                piece(4..5, None, Some('o')),
+                piece(5..6, None, Some('u')),
+                piece(6..7, Some('s'), Some('u')),
+                piece(7..8, Some('s'), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_gutter_grows_with_the_widest_number_on_its_side() {
+        let row = |old, new| DiffRow {
+            kind: RowKind::Context,
+            old_number: old,
+            new_number: new,
+            text: SharedString::default(),
+            is_staged: false,
+            changed_parts: Vec::new(),
+            spans: Vec::new(),
+            source: None,
+        };
+        let rows = [row(Some(9), Some(12_345))];
+
+        let committed = gutter_width(&rows, Numbering::Committed, 7.0, 17.0);
+        let on_disk = gutter_width(&rows, Numbering::OnDisk, 7.0, 17.0);
+
+        assert_eq!(on_disk - committed, 4.0 * 7.0);
+    }
+}

@@ -1,0 +1,522 @@
+//! The daemon's side of one connection, over any byte stream: the in-process
+//! duplex locally, ssh's pipes remotely.
+
+mod stall_limit;
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::mpsc;
+
+use crate::agent_requests;
+use crate::client::{Client, ClientError};
+use crate::daemon::{Daemon, DaemonSetup};
+use crate::editor_requests;
+use crate::file_requests;
+use crate::git_watch::GitWatchHandle;
+use crate::protocol::{
+    Frame, FrameError, HandshakeError, Hello, ReplyBody, ReplyMessage, RequestBody, RequestFailure,
+    RequestId, RequestMessage, read_frame, write_frame,
+};
+use crate::sessions::SessionCommand;
+use crate::worktree_requests::{self, RunningOperations};
+pub(crate) use stall_limit::StallLimited;
+
+/// Frames queued for one connection before a session waits for it to drain.
+const OUTGOING_FRAMES: usize = 256;
+/// The in-process duplex's buffer each way.
+const IN_PROCESS_BUFFER: usize = 256 * 1024;
+
+/// Tells one connection's subscriptions from another's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ConnectionId(u64);
+
+impl ConnectionId {
+    pub(crate) fn next() -> Self {
+        static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ConnectionError {
+    #[error(transparent)]
+    Frame(#[from] FrameError),
+    #[error(transparent)]
+    Handshake(#[from] HandshakeError),
+    #[error("a client sent a frame only a daemon sends")]
+    UnexpectedFrame,
+}
+
+/// Starts this host's daemon inside the calling process and connects to it
+/// over an in-memory duplex, so the local path speaks the wire format too.
+pub async fn connect_in_process(setup: DaemonSetup) -> Result<Client, ClientError> {
+    let daemon = Daemon::start(&setup).map_err(ClientError::DaemonDidNotStart)?;
+    let (app_end, daemon_end) = tokio::io::duplex(IN_PROCESS_BUFFER);
+    tokio::spawn(async move {
+        if let Err(error) = serve(daemon_end, daemon).await {
+            eprintln!("multishell: the in-process daemon's connection ended: {error}");
+        }
+    });
+    Client::connect(app_end).await
+}
+
+/// Answers one client until it disconnects, then detaches it from every session.
+pub(crate) async fn serve<S>(stream: S, daemon: Daemon) -> Result<(), ConnectionError>
+where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+{
+    let connection = ConnectionId::next();
+    let (mut reader, mut writer) = tokio::io::split(stream);
+    let Some(Frame::Hello(hello)) = read_frame(&mut reader).await? else {
+        return Err(HandshakeError::NoHello.into());
+    };
+    write_frame(&mut writer, &Frame::Hello(Hello::ours())).await?;
+    hello.check()?;
+
+    let (outgoing, mut queued) = mpsc::channel::<Frame>(OUTGOING_FRAMES);
+    let mut writing = tokio::spawn(async move {
+        while let Some(frame) = queued.recv().await {
+            match write_frame(&mut writer, &frame).await {
+                Err(FrameError::Unencodable(error)) => {
+                    eprintln!("multishell: a frame for the app would not encode: {error}");
+                    if let Some(failure) = failure_in_place_of(&frame, &error) {
+                        write_frame(&mut writer, &failure).await?;
+                    }
+                }
+                written => written?,
+            }
+        }
+        Ok::<(), FrameError>(())
+    });
+    // A writer that gave up ends the connection, as a peer taking nothing is gone.
+    let read = tokio::select! {
+        read = answer_frames(&mut reader, &daemon, connection, &outgoing) => read,
+        written = &mut writing => match written {
+            Ok(Err(error)) => Err(error.into()),
+            _ => Ok(()),
+        },
+    };
+    daemon.sessions.detach_everywhere(connection);
+    daemon.window_requests.forget(connection);
+    drop(outgoing);
+    writing.abort();
+    read
+}
+
+/// A reply that would not encode still answers its request, as a failure.
+fn failure_in_place_of(frame: &Frame, error: &serde_json::Error) -> Option<Frame> {
+    let Frame::Reply(reply) = frame else {
+        return None;
+    };
+    Some(Frame::Reply(ReplyMessage {
+        id: reply.id,
+        result: Err(RequestFailure::Unencodable(error.to_string())),
+    }))
+}
+
+async fn answer_frames(
+    reader: &mut (impl AsyncRead + Unpin),
+    daemon: &Daemon,
+    connection: ConnectionId,
+    outgoing: &mpsc::Sender<Frame>,
+) -> Result<(), ConnectionError> {
+    // Dropped as the connection ends, which ends the watch.
+    let mut git_watch = None;
+    while let Some(frame) = read_frame(reader).await? {
+        match frame {
+            Frame::Request(request) => {
+                answer(request, daemon, connection, outgoing, &mut git_watch).await;
+            }
+            Frame::Input { session, bytes } => {
+                let _closed_meanwhile = daemon.sessions.send(session, SessionCommand::Input(bytes));
+            }
+            Frame::Hello(_)
+            | Frame::Reply(_)
+            | Frame::Event(_)
+            | Frame::Output { .. }
+            | Frame::Snapshot { .. } => return Err(ConnectionError::UnexpectedFrame),
+        }
+    }
+    Ok(())
+}
+
+async fn answer(
+    request: RequestMessage,
+    daemon: &Daemon,
+    connection: ConnectionId,
+    outgoing: &mpsc::Sender<Frame>,
+    git_watch: &mut Option<GitWatchHandle>,
+) {
+    let body = request.body;
+    let sessions = &daemon.sessions;
+    let result = match body {
+        RequestBody::OpenSession(launch) => sessions
+            .open(launch, daemon.socket_path())
+            .await
+            .map(|session| ReplyBody::SessionOpened { session }),
+        RequestBody::Attach { session } => {
+            let attach = SessionCommand::Attach {
+                connection,
+                request: request.id,
+                frames: outgoing.clone(),
+            };
+            match sessions.send(session, attach) {
+                // The session replies itself, ahead of its snapshot.
+                Ok(()) => return,
+                Err(failure) => Err(failure),
+            }
+        }
+        RequestBody::Detach { session } => sessions
+            .send(session, SessionCommand::Detach { connection })
+            .map(|()| ReplyBody::Done),
+        RequestBody::Resize { session, size } => sessions
+            .send(session, SessionCommand::Resize(size))
+            .map(|()| ReplyBody::Done),
+        RequestBody::SetSeen { session, is_seen } => sessions
+            .send(
+                session,
+                SessionCommand::SetSeen {
+                    connection,
+                    is_seen,
+                },
+            )
+            .map(|()| ReplyBody::Done),
+        RequestBody::ClearState { session } => sessions
+            .send(session, SessionCommand::ClearState)
+            .map(|()| ReplyBody::Done),
+        RequestBody::ClearScreen { session } => sessions
+            .send(session, SessionCommand::ClearScreen)
+            .map(|()| ReplyBody::Done),
+        RequestBody::ResetScreen { session } => sessions
+            .send(session, SessionCommand::ResetScreen)
+            .map(|()| ReplyBody::Done),
+        RequestBody::SetSeenWorktree { worktree } => {
+            sessions.set_seen_worktree(connection, worktree);
+            Ok(ReplyBody::Done)
+        }
+        RequestBody::ClearWorktreeState { worktree } => {
+            sessions.clear_worktree_state(worktree);
+            Ok(ReplyBody::Done)
+        }
+        RequestBody::Report(report) => {
+            sessions.report(&report);
+            Ok(ReplyBody::Done)
+        }
+        // A session that ended on its own is as closed as the client asked.
+        RequestBody::CloseSession { session } => {
+            let _ended_already = sessions.send(session, SessionCommand::Close);
+            Ok(ReplyBody::Done)
+        }
+        RequestBody::AnswerWindowRequests => {
+            daemon
+                .window_requests
+                .add_answerer(connection, outgoing.clone());
+            Ok(ReplyBody::Done)
+        }
+        RequestBody::WindowReply { ask, reply } => {
+            daemon.window_requests.answer(ask, reply);
+            Ok(ReplyBody::Done)
+        }
+        RequestBody::ShutDown => {
+            daemon.shut_down().await;
+            Ok(ReplyBody::Done)
+        }
+        RequestBody::StopOperation { operation } => {
+            daemon.operations.stop(operation);
+            Ok(ReplyBody::Done)
+        }
+        RequestBody::WatchGit(order) => {
+            sessions
+                .watch_worktrees(connection, outgoing.clone(), &order)
+                .await;
+            git_watch
+                .get_or_insert_with(|| GitWatchHandle::start(outgoing.clone()))
+                .order(order);
+            Ok(ReplyBody::Done)
+        }
+        RequestBody::ReadStatus { worktree } => match git_watch {
+            Some(watch) => {
+                let reading = watch.read_status(worktree);
+                let outgoing = outgoing.clone();
+                tokio::spawn(async move {
+                    let status = reading.await.ok().flatten();
+                    let reply = Frame::Reply(ReplyMessage {
+                        id: request.id,
+                        result: Ok(ReplyBody::Status(status)),
+                    });
+                    let _client_gone = outgoing.send(reply).await;
+                });
+                return;
+            }
+            None => Ok(ReplyBody::Status(None)),
+        },
+        later @ (RequestBody::FolderKind { .. }
+        | RequestBody::ListWorktrees { .. }
+        | RequestBody::AddWorktree { .. }
+        | RequestBody::BlockingBranch { .. }
+        | RequestBody::NewWorktreeBranches { .. }
+        | RequestBody::RemovalFacts { .. }
+        | RequestBody::RemoveWorktree(_)
+        | RequestBody::RemoveBranch(_)
+        | RequestBody::RunHook { .. }
+        | RequestBody::PlaceFiles { .. }
+        | RequestBody::FindAgents
+        | RequestBody::FindEditors
+        | RequestBody::AutoRename { .. }
+        | RequestBody::ListFiles { .. }
+        | RequestBody::ReadFolder { .. }
+        | RequestBody::SearchText { .. }
+        | RequestBody::OpenFile { .. }
+        | RequestBody::ReadFile { .. }
+        | RequestBody::ReadAgentHooks
+        | RequestBody::ChangeAgentHooks { .. }) => {
+            reply_later(request.id, &later, &daemon.operations, outgoing);
+            return;
+        }
+    };
+    let reply = Frame::Reply(ReplyMessage {
+        id: request.id,
+        result,
+    });
+    let _client_gone = outgoing.send(reply).await;
+}
+
+fn reply_later(
+    id: RequestId,
+    body: &RequestBody,
+    operations: &RunningOperations,
+    outgoing: &mpsc::Sender<Frame>,
+) {
+    let answering = worktree_requests::answer_later(body, operations)
+        .or_else(|| agent_requests::answer_later(body, operations))
+        .or_else(|| editor_requests::answer_later(body))
+        .or_else(|| file_requests::answer_later(body, operations));
+    let outgoing = outgoing.clone();
+    tokio::spawn(async move {
+        let result = match answering {
+            Some(answering) => answering.await,
+            None => Err(RequestFailure::Unanswerable),
+        };
+        let _client_gone = outgoing
+            .send(Frame::Reply(ReplyMessage { id, result }))
+            .await;
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn the_daemon_answers_a_hello_of_another_protocol_with_its_own_and_hangs_up() {
+        let (mut client_end, daemon_end) = tokio::io::duplex(4096);
+        let daemon = Daemon::start(&DaemonSetup::default()).unwrap();
+        let serving = tokio::spawn(serve(daemon_end, daemon));
+        let stranger = Hello {
+            protocol: Hello::ours().protocol + 1,
+            version: "0.0.0".to_owned(),
+            home: None,
+        };
+        write_frame(&mut client_end, &Frame::Hello(stranger))
+            .await
+            .unwrap();
+        assert_eq!(
+            read_frame(&mut client_end).await.unwrap(),
+            Some(Frame::Hello(Hello::ours()))
+        );
+        assert!(matches!(
+            serving.await.unwrap(),
+            Err(ConnectionError::Handshake(
+                HandshakeError::VersionMismatch { .. }
+            ))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_later_request_no_handler_takes_is_answered_with_a_failure() {
+        let (outgoing, mut sent) = mpsc::channel(4);
+
+        reply_later(
+            RequestId(9),
+            &RequestBody::ShutDown,
+            &RunningOperations::default(),
+            &outgoing,
+        );
+        drop(outgoing);
+
+        let reply = tokio::time::timeout(Duration::from_secs(5), sent.recv())
+            .await
+            .unwrap();
+        assert!(
+            matches!(
+                reply,
+                Some(Frame::Reply(ReplyMessage {
+                    id: RequestId(9),
+                    result: Err(RequestFailure::Unanswerable),
+                }))
+            ),
+            "{reply:?}"
+        );
+    }
+
+    #[test]
+    fn a_reply_that_will_not_encode_is_answered_as_a_failure_and_nothing_else_is() {
+        let error = serde_json::from_str::<u8>("x").unwrap_err();
+        let reply = Frame::Reply(ReplyMessage {
+            id: crate::protocol::RequestId(4),
+            result: Ok(ReplyBody::Done),
+        });
+        assert!(matches!(
+            failure_in_place_of(&reply, &error),
+            Some(Frame::Reply(ReplyMessage {
+                id: crate::protocol::RequestId(4),
+                result: Err(RequestFailure::Unencodable(_)),
+            }))
+        ));
+        let output = Frame::Output {
+            session: crate::protocol::SessionId(1),
+            bytes: Vec::new(),
+        };
+        assert_eq!(failure_in_place_of(&output, &error), None);
+    }
+
+    #[tokio::test]
+    async fn a_client_whose_first_frame_is_not_a_hello_is_refused() {
+        let (mut client_end, daemon_end) = tokio::io::duplex(4096);
+        let daemon = Daemon::start(&DaemonSetup::default()).unwrap();
+        let serving = tokio::spawn(serve(daemon_end, daemon));
+        let input = Frame::Input {
+            session: crate::protocol::SessionId(1),
+            bytes: b"x".to_vec(),
+        };
+        write_frame(&mut client_end, &input).await.unwrap();
+        assert!(matches!(
+            serving.await.unwrap(),
+            Err(ConnectionError::Handshake(HandshakeError::NoHello))
+        ));
+    }
+
+    async fn served(daemon: &Daemon, stall_limit: Duration) -> Client {
+        let (app_end, daemon_end) = tokio::io::duplex(IN_PROCESS_BUFFER);
+        tokio::spawn(serve(
+            StallLimited::new(daemon_end, stall_limit),
+            daemon.clone(),
+        ));
+        Client::connect(app_end).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_stops_reading_lets_go_of_its_session_for_another() {
+        let daemon = Daemon::start(&DaemonSetup::default()).unwrap();
+        let stalled = served(&daemon, Duration::from_millis(300)).await;
+        let home = tempfile::tempdir().unwrap();
+        let launch = crate::protocol::SessionLaunch {
+            pane: uuid::Uuid::new_v4(),
+            command: Some(crate::protocol::LaunchCommand {
+                program: "/bin/sh".into(),
+                arguments: vec!["-c".to_owned(), r#"yes "$(printf '\033[H')""#.to_owned()],
+            }),
+            tab_command: None,
+            shell: None,
+            directory: home.path().to_owned(),
+            size: crate::protocol::TerminalSize {
+                columns: 80,
+                rows: 24,
+                cell_width: 8,
+                cell_height: 16,
+            },
+            environment: vec![("HISTFILE".to_owned(), String::new())],
+            agent: None,
+        };
+        let session = stalled.open_session(launch).await.unwrap();
+        let never_read = stalled.attach(session).await.unwrap();
+        while never_read.updates.capacity() > 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        // Cursor moves parse fast, so the flood fills the duplex and the queue behind.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+
+        let other = served(&daemon, Duration::from_secs(60)).await;
+        let attached = tokio::time::timeout(Duration::from_secs(10), async {
+            let mut attachment = other.attach(session).await.unwrap();
+            while !matches!(
+                attachment.updates.recv().await,
+                Some(crate::client::SessionUpdate::Output(_))
+            ) {}
+        })
+        .await;
+
+        assert!(attached.is_ok(), "the stalled connection held the session");
+        other.close_session(session).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_session_one_app_closes_is_seen_to_exit_by_another_app_attached_to_it() {
+        let daemon = Daemon::start(&DaemonSetup::default()).unwrap();
+        let closing = served(&daemon, Duration::from_secs(60)).await;
+        let watching = served(&daemon, Duration::from_secs(60)).await;
+        let home = tempfile::tempdir().unwrap();
+        let launch = crate::protocol::SessionLaunch {
+            pane: uuid::Uuid::new_v4(),
+            command: Some(crate::protocol::LaunchCommand {
+                program: "/bin/sh".into(),
+                arguments: vec!["-c".to_owned(), "read line".to_owned()],
+            }),
+            tab_command: None,
+            shell: None,
+            directory: home.path().to_owned(),
+            size: crate::protocol::TerminalSize {
+                columns: 80,
+                rows: 24,
+                cell_width: 8,
+                cell_height: 16,
+            },
+            environment: vec![("HISTFILE".to_owned(), String::new())],
+            agent: None,
+        };
+        let session = closing.open_session(launch).await.unwrap();
+        let _closers = closing.attach(session).await.unwrap();
+        let mut watched = watching.attach(session).await.unwrap();
+
+        closing.close_session(session).await.unwrap();
+
+        let exited = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                match watched.updates.recv().await {
+                    Some(crate::client::SessionUpdate::Exited(_)) => return true,
+                    Some(_) => {}
+                    None => return false,
+                }
+            }
+        })
+        .await;
+        assert_eq!(exited, Ok(true));
+    }
+
+    #[tokio::test]
+    async fn a_client_refuses_a_daemon_of_another_protocol() {
+        let (client_end, mut daemon_end) = tokio::io::duplex(4096);
+        let connecting = tokio::spawn(Client::connect(client_end));
+        assert!(matches!(
+            read_frame(&mut daemon_end).await.unwrap(),
+            Some(Frame::Hello(_))
+        ));
+        let stranger = Hello {
+            protocol: Hello::ours().protocol + 1,
+            version: "0.0.0".to_owned(),
+            home: None,
+        };
+        write_frame(&mut daemon_end, &Frame::Hello(stranger))
+            .await
+            .unwrap();
+        assert!(matches!(
+            connecting.await.unwrap(),
+            Err(ClientError::Handshake(
+                HandshakeError::VersionMismatch { .. }
+            ))
+        ));
+    }
+}

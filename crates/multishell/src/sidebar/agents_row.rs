@@ -1,0 +1,108 @@
+//! The row above Projects that brings up the Agents Dashboard, carrying its
+//! waiting, working and done counts.
+
+use gpui::{Div, FontWeight, Role, SharedString, Stateful, div, prelude::*, px, svg};
+
+use crate::agents::BoardLane;
+use crate::components::state_dot::state_dot;
+use crate::icons::Icon;
+use crate::metrics::{
+    GLYPH_BUTTON_CORNER_RADIUS, INLINE_STATE_DOT_DIAMETER, Metrics, SIDEBAR_GLYPH_GAP,
+    SIDEBAR_ROW_SIDE_INSET,
+};
+use crate::spoken;
+use crate::tabs::{dot_color_key, dot_kind};
+use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
+use crate::words::t;
+
+const COUNT_DOT_GAP: f32 = 3.0;
+const NAME_COUNTS_GAP: f32 = 4.0;
+/// Under the row, apart from the Projects header.
+pub(super) const AGENTS_ROW_BOTTOM_GAP: f32 = 4.0;
+
+/// Selected while the board is up, in the worktree rows' own wash.
+pub(super) fn agents_row(
+    counts: &[(BoardLane, usize)],
+    is_selected: bool,
+    theme: &Theme,
+    metrics: Metrics,
+) -> Stateful<Div> {
+    let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
+    let (glyph, name) = if is_selected {
+        (
+            color(InterfaceColorKey::Text),
+            color(InterfaceColorKey::Text),
+        )
+    } else {
+        (
+            color(InterfaceColorKey::TextSecondary),
+            color(InterfaceColorKey::TextSecondary),
+        )
+    };
+    let dot = INLINE_STATE_DOT_DIAMETER * theme.state_dot_scale();
+    let spoken = spoken::agents_dashboard(is_selected, counts);
+    let counts = counts.iter().filter_map(|&(lane, count)| {
+        let state = lane.header_state()?;
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(COUNT_DOT_GAP))
+                .child(state_dot(
+                    dot_kind(state),
+                    theme.interface_color(dot_color_key(state), InterfaceSection::States),
+                    dot,
+                ))
+                .child(
+                    div()
+                        .text_size(px(metrics.badge()))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(color(InterfaceColorKey::TextSecondary))
+                        .child(SharedString::from(count.to_string())),
+                ),
+        )
+    });
+    div()
+        .id("agents-dashboard-row")
+        .role(Role::Button)
+        .aria_label(spoken)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(SIDEBAR_GLYPH_GAP))
+        .h(px(metrics.row_height()))
+        .px(px(SIDEBAR_ROW_SIDE_INSET))
+        .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
+        .when(is_selected, |row| {
+            row.bg(color(InterfaceColorKey::SelectionBackground))
+        })
+        .when(!is_selected, |row| {
+            row.hover(|row| row.bg(color(InterfaceColorKey::Fill)))
+        })
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .justify_center()
+                .w(px(metrics.pane_glyph_size()))
+                .child(
+                    svg()
+                        .path(Icon::Grid.path())
+                        .size(px(metrics.glyph()))
+                        .text_color(glyph),
+                ),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_size(px(metrics.secondary()))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(name)
+                .child(SharedString::from(t!("label-agents-dashboard"))),
+        )
+        .child(div().flex_1().min_w(px(NAME_COUNTS_GAP)))
+        .children(counts)
+}

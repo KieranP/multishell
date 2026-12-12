@@ -150,6 +150,11 @@ What a shell is launched as, and what its state means. Newest at the bottom.
   the conversation the other tab resumes by id, two processes writing one
   transcript. Alone, it keeps the latest flag. Cost: two OpenCode or Antigravity
   tabs, which report no id, both start afresh.
+- **A directory report naming another machine leaves the last one standing**, as
+  Ghostty ignores it: fish over ssh reports the remote host's path, which names
+  nothing here. No host and `localhost` count as this machine. Cost: a shell
+  keeps the name it started with, so after the Mac renames itself its directory
+  holds until a new shell starts.
 
 ## Reviewed and left as is
 
@@ -161,3 +166,9 @@ What a shell is launched as, and what its state means. Newest at the bottom.
   start or end** (2026-11-28): bash runs no DEBUG trap for it, where zsh and
   fish run preexec. Telling it from an empty Enter by the history count misfires
   under the shared-history recipe, which rereads the history at every prompt.
+- **Until the helper carries reports, a shell's state comes from its marks**,
+  read by the daemon: an output start is Working, an end Done or Failed by its
+  status, and a prompt over a command that never ended takes Working away.
+  Reports add the agent, pid and duration in step 4. The daemon keeps the state
+  for every client, each telling it when it shows the session in a pane being
+  looked at.

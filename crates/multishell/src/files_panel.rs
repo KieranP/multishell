@@ -1,0 +1,1177 @@
+//! The panel beside the tab area: the worktree in view's files, its changes,
+//! and a search of its text. See Docs/design/files/panel.md.
+
+mod file_rows;
+mod file_tree;
+mod fitted_width;
+mod footer_text;
+mod listings;
+mod pane_toggle;
+mod panel_header;
+mod panel_width;
+mod row_menu;
+mod search_page;
+mod search_rows;
+mod worktree_panel;
+
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::time::Duration;
+
+use gpui::{
+    AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    ListAlignment, ListState, Role, Subscription, UniformListScrollHandle, Window, actions, div,
+    prelude::*, px,
+};
+use multishell_core::model::settings::ChangeScope;
+use multishell_core::model::worktree::WorktreeId;
+use multishell_daemon::{
+    ChangeKind, ChangesSince, Client, ClientError, FileListing, FileListingOrder, FolderEntry,
+    FolderKind, RequestFailure, SessionExit, StatusCounting, TextSearchFailure, TextSearchQuery,
+    TextSearchResults,
+};
+use tokio::sync::oneshot;
+use uuid::Uuid;
+
+use crate::agents::BoardCover;
+use crate::app::log_error;
+use crate::appearance::Appearance;
+use crate::components::context_menu::{ContextMenuColors, MenuPlacement, context_menu, dismissing};
+use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
+use crate::git_state::{self, GitState};
+use crate::hosts::{Hosts, host_of_project};
+use crate::metrics::Metrics;
+use crate::text_width::line_width_in;
+use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
+use crate::window_requests::MainWindow;
+use crate::words::t;
+use crate::workspace::worktree_in_view;
+use crate::workspace_state::{WorkspaceState, change, saved_workspace};
+use crate::worktrees::WorktreeStages;
+use file_rows::file_row_width;
+use file_tree::{FileTreeChanges, FileTreeRow, FilesPage, TreeInputs, file_tree_rows};
+use fitted_width::fitted_list_width;
+pub(crate) use listings::{ListedPage, files_listing, search_listing};
+pub(crate) use pane_toggle::PanelPage;
+use pane_toggle::pane_toggled;
+pub(crate) use panel_header::files_panel_toggle;
+pub(crate) use panel_width::{INITIAL_PANEL_WIDTH, panel_width_range};
+use row_menu::RowMenu;
+use search_rows::{HitId, changed_span, stepped_hit};
+pub(crate) use worktree_panel::SearchAnswer;
+pub(crate) use worktree_panel::SearchFailure;
+use worktree_panel::{
+    ListingKey, WorktreePanel, is_own_repository, opened_ignored_folders, opened_repositories,
+};
+
+actions!(files_panel, [SelectNextHit, SelectPreviousHit]);
+
+/// Where Up and Down step the Search page's selection from its field.
+pub(crate) const SEARCH_KEY_CONTEXT: &str = "FilesPanelSearch";
+/// How long typing pauses before git searches, as the Swift app waited.
+const SEARCH_PAUSE: Duration = Duration::from_millis(150);
+const LIST_SIDE_INSET: f32 = 6.0;
+const LIST_BOTTOM_INSET: f32 = 8.0;
+const FIELD_TOP_INSET: f32 = 8.0;
+const FIELD_BOTTOM_INSET: f32 = 6.0;
+/// How far past the Search page's edges its rows are laid out, so a step
+/// from the field scrolls to a row whose height is known.
+const SEARCH_LIST_OVERDRAW: f32 = 200.0;
+
+/// What a click on a file asks of the window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FileOpening {
+    pub(crate) worktree: WorktreeId,
+    pub(crate) path: String,
+    pub(crate) line: Option<usize>,
+    /// The Changes page opens the file's diff.
+    pub(crate) page: PanelPage,
+}
+
+pub(crate) enum FilesPanelEvent {
+    OpenFile(FileOpening),
+}
+
+pub(crate) struct FilesPanel {
+    /// The worktree in view, whether the panel shows or not, as the helper's
+    /// search reaches it shut.
+    worktree: Option<WorktreeId>,
+    worktrees: HashMap<WorktreeId, WorktreePanel>,
+    filter_field: Entity<TextField>,
+    search_field: Entity<TextField>,
+    paths_field: Entity<TextField>,
+    focus_handle: FocusHandle,
+    list_scroll: UniformListScrollHandle,
+    /// The Search page's rows differ in height, which a uniform list cannot draw.
+    search_list: ListState,
+    /// Whether each row the list was last told of is a line, not a file.
+    search_row_kinds: Vec<bool>,
+    /// The helper's searches, each answered when its query lands.
+    search_waiters: Vec<SearchWaiter>,
+    /// Each worktree's file whose tab is in front, its row lit.
+    shown_files: HashMap<WorktreeId, String>,
+    row_menu: Option<RowMenu>,
+    width: f32,
+    _subscriptions: Vec<Subscription>,
+}
+
+struct SearchWaiter {
+    worktree: WorktreeId,
+    query: TextSearchQuery,
+    landed: oneshot::Sender<SearchAnswer>,
+}
+
+impl EventEmitter<FilesPanelEvent> for FilesPanel {}
+
+impl Focusable for FilesPanel {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl FilesPanel {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<FilesPanel>) -> FilesPanel {
+        let colors = field_colors(cx.global::<Appearance>().theme);
+        let mut field = |placeholder: String, cx: &mut Context<FilesPanel>| {
+            cx.new(|cx| TextField::new(colors, window, cx).with_placeholder(placeholder.into()))
+        };
+        let filter_field = field(t!("files-panel-filter"), cx);
+        let search_field = field(t!("search-page-field"), cx);
+        let paths_field = field(t!("search-page-paths"), cx);
+        let subscriptions = vec![
+            cx.subscribe(&filter_field, |panel, _, event, cx| {
+                if let TextFieldEvent::Changed(text) = event {
+                    panel.set_filter(text, cx);
+                }
+            }),
+            cx.subscribe(&search_field, |panel, _, event, cx| match event {
+                TextFieldEvent::Changed(text) => {
+                    let text = text.clone();
+                    panel.edit_query(|query| query.text = text, cx);
+                }
+                TextFieldEvent::Commit(_) => panel.open_chosen_hit(cx),
+                TextFieldEvent::Cancel => {}
+            }),
+            cx.subscribe(&paths_field, |panel, _, event, cx| {
+                if let TextFieldEvent::Changed(text) = event {
+                    let text = text.clone();
+                    panel.edit_query(|query| query.paths = text, cx);
+                }
+            }),
+            cx.observe_global::<WorkspaceState>(FilesPanel::settle),
+            cx.observe_global::<GitState>(FilesPanel::settle),
+            cx.observe_global::<WorktreeStages>(FilesPanel::settle),
+            cx.observe_global::<BoardCover>(FilesPanel::settle),
+        ];
+        cx.defer_in(window, |panel, _, cx| panel.settle(cx));
+        FilesPanel {
+            worktree: None,
+            worktrees: HashMap::new(),
+            filter_field,
+            search_field,
+            paths_field,
+            focus_handle: cx.focus_handle(),
+            list_scroll: UniformListScrollHandle::new(),
+            search_list: ListState::new(0, ListAlignment::Top, px(SEARCH_LIST_OVERDRAW)),
+            search_row_kinds: Vec::new(),
+            search_waiters: Vec::new(),
+            shown_files: HashMap::new(),
+            row_menu: None,
+            width: INITIAL_PANEL_WIDTH,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub(crate) fn set_width(&mut self, width: f32) {
+        self.width = width;
+    }
+
+    pub(crate) fn worktree(&self) -> Option<&WorktreeId> {
+        self.worktree.as_ref()
+    }
+
+    /// The file whose tab is in front of the worktree's focused group, or at
+    /// the top of its All changes tab in front; `None` for any other tab.
+    pub(crate) fn set_shown_file(
+        &mut self,
+        worktree: WorktreeId,
+        path: Option<String>,
+        cx: &mut Context<FilesPanel>,
+    ) {
+        if self.shown_files.get(&worktree) == path.as_ref() {
+            return;
+        }
+        match path {
+            Some(path) => self.shown_files.insert(worktree, path),
+            None => self.shown_files.remove(&worktree),
+        };
+        cx.notify();
+    }
+
+    /// What a double-click on the panel's edge sets its width to: the rows'
+    /// fit on Files and Changes, and Search's first width, its lines being cut.
+    pub(crate) fn fitted_width(&mut self, window: &Window, cx: &App) -> f32 {
+        let page = Self::shown_page(cx).unwrap_or(PanelPage::Files);
+        if page == PanelPage::Search {
+            return INITIAL_PANEL_WIDTH;
+        }
+        let rows = self.rows(page, cx);
+        let appearance = cx.global::<Appearance>();
+        let metrics = appearance.metrics;
+        let width_of = line_width_in(window, appearance.ui_font_family.clone());
+        fitted_list_width(&rows, |row| file_row_width(row, metrics, &width_of))
+    }
+
+    pub(crate) fn shown_file(&self) -> Option<&str> {
+        self.shown_files
+            .get(self.worktree.as_ref()?)
+            .map(String::as_str)
+    }
+
+    fn open_row_menu(
+        &mut self,
+        path: String,
+        position: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<FilesPanel>,
+    ) {
+        self.row_menu = Some(RowMenu { path, position });
+        cx.notify();
+    }
+
+    fn row_menu_view(
+        &self,
+        theme: &Theme,
+        metrics: Metrics,
+        cx: &Context<FilesPanel>,
+    ) -> Option<AnyElement> {
+        let menu = self.row_menu.clone()?;
+        let worktree = self.worktree.as_ref()?;
+        let project = &saved_workspace(cx)?.worktree(worktree)?.project_id;
+        let is_on_this_machine = host_of_project(project, cx).is_none();
+        let items = self.row_menu_items(worktree, &menu.path, is_on_this_machine, cx);
+        let position = menu.position;
+        let dismiss = dismissing(menu, |panel: &mut FilesPanel| &mut panel.row_menu, cx);
+        Some(context_menu(
+            MenuPlacement::At(position),
+            items,
+            ContextMenuColors::of(theme),
+            metrics.body_size(),
+            dismiss,
+        ))
+    }
+
+    /// Follows the worktree in view and the settings, and reads what they
+    /// left out of date.
+    fn settle(&mut self, cx: &mut Context<FilesPanel>) {
+        if let Some(workspace) = saved_workspace(cx) {
+            self.worktrees
+                .retain(|id, _| workspace.worktree(id).is_some());
+            self.search_waiters
+                .retain(|waiter| workspace.worktree(&waiter.worktree).is_some());
+        }
+        let in_view = worktree_in_view(cx).cloned();
+        if in_view != self.worktree {
+            if let Some(left) = self
+                .worktree
+                .as_ref()
+                .and_then(|it| self.worktrees.get_mut(it))
+            {
+                left.forget_listing();
+            }
+            self.worktree = in_view;
+            self.row_menu = None;
+            self.search_list.reset(0);
+            self.search_row_kinds.clear();
+            self.fill_fields(cx);
+        }
+        self.read_if_stale(cx);
+        self.search_again_if_stale(cx);
+        let colors = field_colors(cx.global::<Appearance>().theme);
+        for field in [&self.filter_field, &self.search_field, &self.paths_field] {
+            field.update(cx, |field, cx| field.set_colors(colors, cx));
+        }
+        cx.notify();
+    }
+
+    /// The fields show the worktree in view's filter and query.
+    fn fill_fields(&mut self, cx: &mut Context<FilesPanel>) {
+        let (filter, query) = match self.shown_state() {
+            Some(state) => (state.filter.clone(), state.search.query.clone()),
+            None => (String::new(), TextSearchQuery::default()),
+        };
+        self.filter_field
+            .update(cx, |field, cx| field.set_text(&filter, cx));
+        self.search_field
+            .update(cx, |field, cx| field.set_text(&query.text, cx));
+        self.paths_field
+            .update(cx, |field, cx| field.set_text(&query.paths, cx));
+    }
+
+    fn shown_state(&self) -> Option<&WorktreePanel> {
+        self.worktrees.get(self.worktree.as_ref()?)
+    }
+
+    fn shown_state_mut(&mut self) -> Option<(WorktreeId, &mut WorktreePanel)> {
+        let worktree = self.worktree.clone()?;
+        let state = self.worktrees.entry(worktree.clone()).or_default();
+        Some((worktree, state))
+    }
+
+    /// The page the panel shows, `None` while it is shut.
+    fn shown_page(cx: &App) -> Option<PanelPage> {
+        let workspace = saved_workspace(cx)?;
+        workspace
+            .shows_files_panel
+            .then(|| PanelPage::of(workspace.files_panel_mode))
+    }
+
+    /// Reads the shown list where what it was read for has moved.
+    fn read_if_stale(&mut self, cx: &mut Context<FilesPanel>) {
+        let Some(page) = Self::shown_page(cx) else {
+            return;
+        };
+        if page == PanelPage::Search {
+            return;
+        }
+        let Some((worktree, _)) = self.shown_state_mut() else {
+            return;
+        };
+        let Some(key) = listing_key(&worktree, page, cx) else {
+            return;
+        };
+        let client = client_of(&worktree, cx);
+        let Some((_, state)) = self.shown_state_mut() else {
+            return;
+        };
+        if state.listed_key.as_ref() == Some(&key) {
+            return;
+        }
+        let Some(client) = client else {
+            return;
+        };
+        let reading = client.list_files(worktree.clone(), key.order.clone());
+        state.listed_key = Some(key);
+        state.reading = Some(cx.spawn(async move |panel, cx| {
+            let read = reading.await;
+            let _gone = panel.update(cx, |panel, cx| panel.land_listing(&worktree, read, cx));
+        }));
+        cx.notify();
+    }
+
+    fn land_listing(
+        &mut self,
+        worktree: &WorktreeId,
+        read: Result<FileListing, ClientError>,
+        cx: &mut Context<FilesPanel>,
+    ) {
+        let Some(state) = self.worktrees.get_mut(worktree) else {
+            return;
+        };
+        state.reading = None;
+        state.built_rows = None;
+        match read {
+            Ok(listing) => {
+                let changes = FileTreeChanges::new(&listing.changes);
+                state.listing_failed = false;
+                let opened = opened_ignored_folders(&state.expanded, &listing.ignored);
+                let repositories = opened_repositories(&state.expanded, &listing, None);
+                state
+                    .read_folders
+                    .retain(|folder, _| opened.contains(folder));
+                state.listing = Some((listing, changes));
+                for folder in opened {
+                    self.read_folder(worktree.clone(), folder, cx);
+                }
+                for folder in repositories {
+                    self.read_repository(worktree.clone(), folder, cx);
+                }
+            }
+            Err(error) => {
+                log_error("listing a worktree's files", &error);
+                state.listing_failed = true;
+                state.listed_key = None;
+            }
+        }
+        cx.notify();
+    }
+
+    /// One level of an ignored folder, which git lists as a single entry.
+    fn read_folder(&mut self, worktree: WorktreeId, folder: String, cx: &mut Context<FilesPanel>) {
+        let Some(client) = client_of(&worktree, cx) else {
+            return;
+        };
+        let reading = client.read_folder(worktree.clone(), folder.clone());
+        cx.spawn(async move |panel, cx| {
+            let read = reading.await;
+            let _gone = panel.update(cx, |panel, cx| {
+                panel.land_folder(&worktree, folder, read, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn land_folder(
+        &mut self,
+        worktree: &WorktreeId,
+        folder: String,
+        read: Result<Vec<FolderEntry>, ClientError>,
+        cx: &mut Context<FilesPanel>,
+    ) {
+        let Some(state) = self.worktrees.get_mut(worktree) else {
+            return;
+        };
+        match read {
+            Ok(entries) => {
+                state.read_folders.insert(folder, entries);
+                state.built_rows = None;
+                cx.notify();
+            }
+            Err(error) => log_error("reading an ignored folder", &error),
+        }
+    }
+
+    /// A submodule or nested clone as it opens: its own files and changes, or
+    /// none where nobody initialised it.
+    fn read_repository(
+        &mut self,
+        worktree: WorktreeId,
+        folder: String,
+        cx: &mut Context<FilesPanel>,
+    ) {
+        let (Some(client), Some(key)) = (
+            client_of(&worktree, cx),
+            listing_key(&worktree, PanelPage::Files, cx),
+        ) else {
+            return;
+        };
+        let order = FileListingOrder {
+            lists_ignored: false,
+            ..key.order
+        };
+        let top = worktree.join(&folder);
+        cx.spawn(async move |panel, cx| {
+            let read = match client.folder_kind(top.clone()).await {
+                Ok(FolderKind::Repository { main_worktree })
+                    if is_own_repository(&main_worktree, &worktree, &folder) =>
+                {
+                    client.list_files(top, order).await
+                }
+                Ok(_) => Ok(FileListing::default()),
+                Err(error) => Err(error),
+            };
+            let _gone = panel.update(cx, |panel, cx| {
+                panel.land_repository(&worktree, folder, read, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn land_repository(
+        &mut self,
+        worktree: &WorktreeId,
+        folder: String,
+        read: Result<FileListing, ClientError>,
+        cx: &mut Context<FilesPanel>,
+    ) {
+        let Some(state) = self.worktrees.get_mut(worktree) else {
+            return;
+        };
+        match read {
+            Ok(listing) => {
+                let nested = opened_repositories(&state.expanded, &listing, Some(&folder));
+                state.read_repositories.insert(folder, listing);
+                state.built_rows = None;
+                for folder in nested {
+                    self.read_repository(worktree.clone(), folder, cx);
+                }
+                cx.notify();
+            }
+            Err(error) => log_error("listing a submodule's files", &error),
+        }
+    }
+
+    /// The shown page's rows, built again only after what they come from moved.
+    pub(crate) fn rows(&mut self, page: PanelPage, cx: &App) -> Rc<Vec<FileTreeRow>> {
+        let Some(worktree) = self.worktree.clone() else {
+            return Rc::default();
+        };
+        let lists_ignored = saved_workspace(cx).is_some_and(|it| it.shows_ignored_files);
+        let state = self.worktrees.entry(worktree).or_default();
+        if let Some((built_page, rows)) = &state.built_rows
+            && *built_page == page
+        {
+            return rows.clone();
+        }
+        let rows = Rc::new(match &state.listing {
+            Some((listing, changes)) => {
+                let no_folders = HashMap::new();
+                file_tree_rows(&TreeInputs {
+                    listing,
+                    changes,
+                    page: match page {
+                        PanelPage::Changes => FilesPage::Changes,
+                        PanelPage::Files | PanelPage::Search => FilesPage::Files,
+                    },
+                    expanded: &state.expanded,
+                    collapsed: &state.collapsed,
+                    filter: &state.filter,
+                    read_folders: if lists_ignored {
+                        &state.read_folders
+                    } else {
+                        &no_folders
+                    },
+                    read_repositories: &state.read_repositories,
+                })
+            }
+            None => Vec::new(),
+        });
+        state.built_rows = Some((page, rows.clone()));
+        rows
+    }
+
+    fn clear_filter_of(&mut self, worktree: &WorktreeId, cx: &mut Context<FilesPanel>) {
+        if self.worktree.as_ref() == Some(worktree) {
+            self.set_filter("", cx);
+        } else if let Some(state) = self.worktrees.get_mut(worktree) {
+            state.filter.clear();
+            state.built_rows = None;
+        }
+    }
+
+    pub(crate) fn set_filter(&mut self, text: &str, cx: &mut Context<FilesPanel>) {
+        let Some((_, state)) = self.shown_state_mut() else {
+            return;
+        };
+        if state.filter == text {
+            return;
+        }
+        state.filter = text.to_owned();
+        state.built_rows = None;
+        self.filter_field
+            .update(cx, |field, cx| field.set_text(text, cx));
+        cx.notify();
+    }
+
+    /// Opens or shuts a folder row as its chevron does; an ignored folder is
+    /// read from disk as it first opens.
+    fn toggle_folder(&mut self, row: &FileTreeRow, page: PanelPage, cx: &mut Context<FilesPanel>) {
+        let Some((worktree, state)) = self.shown_state_mut() else {
+            return;
+        };
+        let path = row.path.clone();
+        state.built_rows = None;
+        match page {
+            PanelPage::Changes => {
+                if !state.collapsed.remove(&path) {
+                    state.collapsed.insert(path);
+                }
+            }
+            PanelPage::Files | PanelPage::Search => {
+                if !state.expanded.remove(&path) {
+                    state.expanded.insert(path.clone());
+                    if row.is_repository {
+                        self.read_repository(worktree, path, cx);
+                    } else if row.is_ignored && !state.read_folders.contains_key(&path) {
+                        self.read_folder(worktree, path, cx);
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// The helper's `files expand` and `collapse`; `false` where no folder row
+    /// has the path.
+    pub(crate) fn set_folder_expanded(
+        &mut self,
+        path: &str,
+        expanded: bool,
+        cx: &mut Context<FilesPanel>,
+    ) -> bool {
+        let Some(page) = Self::shown_page(cx) else {
+            return false;
+        };
+        let rows = self.rows(page, cx);
+        let Some(row) = rows.iter().find(|row| row.is_folder && row.path == path) else {
+            return false;
+        };
+        if row.is_expanded != expanded {
+            self.toggle_folder(row, page, cx);
+        }
+        true
+    }
+
+    fn click_row(&mut self, row: &FileTreeRow, page: PanelPage, cx: &mut Context<FilesPanel>) {
+        if row.is_folder {
+            self.toggle_folder(row, page, cx);
+            return;
+        }
+        let Some(worktree) = self.worktree.clone() else {
+            return;
+        };
+        if row.is_openable {
+            cx.emit(FilesPanelEvent::OpenFile(FileOpening {
+                worktree,
+                path: row.path.clone(),
+                line: None,
+                page,
+            }));
+        }
+    }
+
+    pub(crate) fn is_reading(&self) -> bool {
+        self.shown_state()
+            .is_none_or(|state| state.reading.is_some() || state.listing.is_none())
+    }
+
+    pub(crate) fn filter(&self) -> &str {
+        self.shown_state().map_or("", |state| state.filter.as_str())
+    }
+
+    /// What the Search page looks for, which a file it opens selects; `None`
+    /// for a pattern, whose text is no literal to find.
+    pub(crate) fn search_text(&self) -> Option<&str> {
+        let query = &self.shown_state()?.search.query;
+        (!query.text.is_empty() && !query.is_regular_expression).then_some(query.text.as_str())
+    }
+
+    fn edit_query(
+        &mut self,
+        edit: impl FnOnce(&mut TextSearchQuery),
+        cx: &mut Context<FilesPanel>,
+    ) {
+        let Some((worktree, state)) = self.shown_state_mut() else {
+            return;
+        };
+        let mut query = state.search.query.clone();
+        edit(&mut query);
+        if query == state.search.query {
+            return;
+        }
+        self.set_query(worktree, query, SEARCH_PAUSE, cx);
+    }
+
+    fn set_query(
+        &mut self,
+        worktree: WorktreeId,
+        query: TextSearchQuery,
+        pause: Duration,
+        cx: &mut Context<FilesPanel>,
+    ) {
+        self.search_waiters
+            .retain(|waiter| waiter.worktree != worktree || waiter.query == query);
+        self.worktrees
+            .entry(worktree.clone())
+            .or_default()
+            .search
+            .query = query;
+        self.search(worktree, pause, cx);
+    }
+
+    /// The helper's `files search` on the worktree in view: the receiver gets
+    /// git's answer, or is dropped where the search was.
+    pub(crate) fn search_now(
+        &mut self,
+        query: TextSearchQuery,
+        cx: &mut Context<FilesPanel>,
+    ) -> Option<(WorktreeId, oneshot::Receiver<SearchAnswer>)> {
+        let worktree = self.worktree.clone()?;
+        self.search_field
+            .update(cx, |field, cx| field.set_text(&query.text, cx));
+        self.paths_field
+            .update(cx, |field, cx| field.set_text(&query.paths, cx));
+        let (landed, waiting) = oneshot::channel();
+        self.search_waiters.push(SearchWaiter {
+            worktree: worktree.clone(),
+            query: query.clone(),
+            landed,
+        });
+        self.set_query(worktree.clone(), query, Duration::ZERO, cx);
+        Some((worktree, waiting))
+    }
+
+    /// Stops any search of the worktree under way and starts its query's,
+    /// after `pause`; the rows shown stay until it lands.
+    fn search(&mut self, worktree: WorktreeId, pause: Duration, cx: &mut Context<FilesPanel>) {
+        let client = client_of(&worktree, cx);
+        let status = git_state::status_of(&worktree, cx).cloned();
+        let search = &mut self.worktrees.entry(worktree.clone()).or_default().search;
+        search.pending = None;
+        if let (Some(operation), Some(client)) = (search.running.take(), &client) {
+            let stopping = client.stop_operation(operation);
+            cx.background_spawn(async move {
+                if let Err(error) = stopping.await {
+                    log_error("stopping a text search", &error);
+                }
+            })
+            .detach();
+        }
+        let query = search.query.clone();
+        if query.is_empty() {
+            search.answered = None;
+            search.collapsed.clear();
+            search.selected = None;
+            self.search_waiters
+                .retain(|waiter| waiter.worktree != worktree);
+            cx.notify();
+            return;
+        }
+        let Some(client) = client else {
+            let failure = SearchFailure::Said(ClientError::Disconnected.to_string());
+            self.land_search(&worktree, query, Err(failure), cx);
+            return;
+        };
+        let operation = Uuid::new_v4();
+        search.running = Some(operation);
+        search.searched_status = Some(status);
+        search.pending = Some(cx.spawn(async move |panel, cx| {
+            if !pause.is_zero() {
+                cx.background_executor().timer(pause).await;
+            }
+            let found = client
+                .search_text(operation, worktree.clone(), query.clone())
+                .await;
+            let _gone = panel.update(cx, |panel, cx| {
+                let Some(state) = panel.worktrees.get_mut(&worktree) else {
+                    return;
+                };
+                if state.search.running != Some(operation) {
+                    return;
+                }
+                state.search.running = None;
+                if let Some(answer) = search_answer(found) {
+                    panel.land_search(&worktree, query, answer, cx);
+                }
+            });
+        }));
+        cx.notify();
+    }
+
+    fn land_search(
+        &mut self,
+        worktree: &WorktreeId,
+        query: TextSearchQuery,
+        answer: SearchAnswer,
+        cx: &mut Context<FilesPanel>,
+    ) {
+        let search = &mut self.worktrees.entry(worktree.clone()).or_default().search;
+        if search.answered_query() != Some(&query) {
+            search.collapsed.clear();
+            search.selected = None;
+        }
+        let (landed, waiting) = std::mem::take(&mut self.search_waiters)
+            .into_iter()
+            .partition(|waiter| waiter.worktree == *worktree && waiter.query == query);
+        self.search_waiters = waiting;
+        for waiter in landed {
+            let _left = waiter.landed.send(answer.clone());
+        }
+        search.answered = Some((query, answer));
+        cx.notify();
+    }
+
+    /// Searches the worktree in view again where its files moved since, once
+    /// its page shows.
+    fn search_again_if_stale(&mut self, cx: &mut Context<FilesPanel>) {
+        if Self::shown_page(cx) != Some(PanelPage::Search) {
+            return;
+        }
+        let Some(worktree) = self.worktree.clone() else {
+            return;
+        };
+        let status = git_state::status_of(&worktree, cx).cloned();
+        let Some(state) = self.worktrees.get(&worktree) else {
+            return;
+        };
+        let search = &state.search;
+        if search.query.is_empty()
+            || search.is_searching()
+            || search.searched_status.as_ref() == Some(&status)
+        {
+            return;
+        }
+        self.search(worktree, Duration::ZERO, cx);
+    }
+
+    fn toggle_search_file(&mut self, path: &str, cx: &mut Context<FilesPanel>) {
+        let Some((_, state)) = self.shown_state_mut() else {
+            return;
+        };
+        let collapsed = &mut state.search.collapsed;
+        if !collapsed.remove(path) {
+            collapsed.insert(path.to_owned());
+        }
+        cx.notify();
+    }
+
+    fn step_hit(&mut self, is_down: bool, cx: &mut Context<FilesPanel>) {
+        let Some((_, state)) = self.shown_state_mut() else {
+            return;
+        };
+        let search = &mut state.search;
+        let Some(results) = search.results() else {
+            return;
+        };
+        let lines: Vec<(HitId, bool)> = results
+            .files
+            .iter()
+            .flat_map(|file| {
+                let is_shown = !search.collapsed.contains(&file.path);
+                file.hits.iter().map(move |hit| {
+                    let id = HitId {
+                        path: file.path.clone(),
+                        line: hit.line,
+                    };
+                    (id, is_shown)
+                })
+            })
+            .collect();
+        let Some(stepped) = stepped_hit(&lines, search.selected.as_ref(), is_down) else {
+            return;
+        };
+        let rows = search_rows::search_rows(results, &search.collapsed, Some(&stepped));
+        let index = rows.iter().position(|row| {
+            matches!(
+                row,
+                search_rows::SearchRow::Hit {
+                    is_selected: true,
+                    ..
+                }
+            )
+        });
+        search.selected = Some(stepped);
+        if let Some(index) = index {
+            self.search_list.scroll_to_reveal_item(index);
+        }
+        cx.notify();
+    }
+
+    /// Tells the Search page's list where its rows moved, so the rows kept
+    /// keep their heights and the scroll stays put.
+    fn follow_search_rows(&mut self, kinds: Vec<bool>) {
+        if let Some((replaced, count)) = changed_span(&self.search_row_kinds, &kinds) {
+            self.search_list.splice(replaced, count);
+            self.search_row_kinds = kinds;
+        }
+    }
+
+    /// Return in the field: the selected line, else the first shown.
+    fn open_chosen_hit(&mut self, cx: &mut Context<FilesPanel>) {
+        let Some(state) = self.shown_state() else {
+            return;
+        };
+        let search = &state.search;
+        let chosen = search.selected.clone().or_else(|| {
+            search.results()?.files.iter().find_map(|file| {
+                let hit = file.hits.first()?;
+                (!search.collapsed.contains(&file.path)).then(|| HitId {
+                    path: file.path.clone(),
+                    line: hit.line,
+                })
+            })
+        });
+        if let Some(hit) = chosen {
+            self.open_hit(hit, cx);
+        }
+    }
+
+    fn open_hit(&mut self, hit: HitId, cx: &mut Context<FilesPanel>) {
+        let Some((worktree, state)) = self.shown_state_mut() else {
+            return;
+        };
+        state.search.selected = Some(hit.clone());
+        cx.emit(FilesPanelEvent::OpenFile(FileOpening {
+            worktree,
+            path: hit.path,
+            line: Some(hit.line),
+            page: PanelPage::Search,
+        }));
+        cx.notify();
+    }
+}
+
+/// Up and Down from the Search page's field step its selected line.
+pub(crate) fn search_shortcuts() -> Vec<crate::app::Shortcut> {
+    vec![
+        ("down", Box::new(SelectNextHit)),
+        ("up", Box::new(SelectPreviousHit)),
+    ]
+}
+
+/// The View menu's pane items, as `pane_toggled` decides; Search's hands its
+/// field the keyboard.
+pub(crate) fn toggle_pane(asked: PanelPage, cx: &mut App) {
+    let Some(workspace) = saved_workspace(cx) else {
+        return;
+    };
+    let shown = PanelPage::of(workspace.files_panel_mode);
+    let (shows, page) = pane_toggled(
+        workspace.shows_files_panel,
+        shown,
+        asked,
+        worktree_in_view(cx).is_some(),
+    );
+    change(cx, |store| {
+        store.set_shows_files_panel(shows);
+        if page != shown {
+            store.set_files_panel_mode(page.mode());
+        }
+    });
+    if !(shows && page == PanelPage::Search) {
+        return;
+    }
+    let Some(handle) = cx.try_global::<MainWindow>().map(|main| main.0) else {
+        return;
+    };
+    // A shortcut runs while its window is lent out to dispatch it.
+    cx.defer(move |cx| {
+        let _closed = handle.update(cx, |workspace, window, cx| {
+            let field = workspace.files_panel().read(cx).search_field.clone();
+            window.focus(&field.focus_handle(cx), cx);
+        });
+    });
+}
+
+/// A click on a worktree row's git badge, once the row has selected its
+/// worktree: the panel open on what the badge counts, Changes under Modified.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the sidebar's git badge calls it")
+)]
+pub(crate) fn show_modified_files(worktree: &WorktreeId, cx: &mut App) {
+    change(cx, |store| {
+        store.set_change_scope(ChangeScope::Modified);
+        store.set_files_panel_mode(PanelPage::Changes.mode());
+        store.set_shows_files_panel(true);
+    });
+    let Some(handle) = cx.try_global::<MainWindow>().map(|main| main.0) else {
+        return;
+    };
+    let worktree = worktree.clone();
+    // A click runs while its window is lent out to dispatch it.
+    cx.defer(move |cx| {
+        let _closed = handle.update(cx, |workspace, _, cx| {
+            workspace.files_panel().update(cx, |panel, cx| {
+                panel.clear_filter_of(&worktree, cx);
+            });
+        });
+    });
+}
+
+/// A page's glyph in the panel's header.
+fn set_page(page: PanelPage, cx: &mut App) {
+    let shown = saved_workspace(cx).map(|it| PanelPage::of(it.files_panel_mode));
+    if shown != Some(page) {
+        change(cx, |store| store.set_files_panel_mode(page.mode()));
+    }
+}
+
+/// Where a page's fields sit, under the header and over the rows.
+fn field_area() -> gpui::Div {
+    div()
+        .flex_none()
+        .px(px(LIST_SIDE_INSET))
+        .pt(px(FIELD_TOP_INSET))
+        .pb(px(FIELD_BOTTOM_INSET))
+}
+
+/// The header's toggle: shows or shuts the panel on the page it last showed.
+pub(crate) fn toggle_panel(cx: &mut App) {
+    let shows = saved_workspace(cx).is_some_and(|it| it.shows_files_panel);
+    change(cx, |store| store.set_shows_files_panel(!shows));
+}
+
+/// A changed file as the Changes list shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ListedChange {
+    pub(crate) path: String,
+    pub(crate) kind: ChangeKind,
+    pub(crate) lines: Option<(usize, usize)>,
+}
+
+/// The changed files in the Changes list's order with every folder open; a
+/// submodule or nested repository listed as a change is left out, as the list leaves it.
+pub(crate) fn changes_in_list_order(listing: &FileListing) -> Vec<ListedChange> {
+    let changes = FileTreeChanges::new(&listing.changes);
+    let none = HashSet::new();
+    let rows = file_tree_rows(&TreeInputs {
+        listing,
+        changes: &changes,
+        page: FilesPage::Changes,
+        expanded: &none,
+        collapsed: &none,
+        filter: "",
+        read_folders: &HashMap::new(),
+        read_repositories: &HashMap::new(),
+    });
+    rows.into_iter()
+        .filter(|row| !row.is_folder && !row.is_repository)
+        .filter_map(|row| {
+            Some(ListedChange {
+                kind: row.change?,
+                lines: row.lines,
+                path: row.path,
+            })
+        })
+        .collect()
+}
+
+/// What the Changes page lists a worktree's files with, which the All
+/// changes tab lists them with too.
+pub(crate) fn changes_listing_order(worktree: &WorktreeId, cx: &App) -> Option<FileListingOrder> {
+    listing_key(worktree, PanelPage::Changes, cx).map(|key| key.order)
+}
+
+pub(crate) fn listing_key(worktree: &WorktreeId, page: PanelPage, cx: &App) -> Option<ListingKey> {
+    let workspace = saved_workspace(cx)?;
+    let project = &workspace.worktree(worktree)?.project_id;
+    let base = git_state::default_branch_of(project, cx);
+    let since = match (page, workspace.change_scope, base) {
+        (PanelPage::Changes, ChangeScope::Branch, Some(base)) => {
+            ChangesSince::BranchedFrom(base.short_name.clone())
+        }
+        _ => ChangesSince::Head,
+    };
+    Some(ListingKey {
+        order: FileListingOrder {
+            since,
+            counting: StatusCounting {
+                indicator: workspace.git_status_indicator,
+                algorithm: workspace.diff_algorithm,
+            },
+            lists_ignored: workspace.shows_ignored_files,
+        },
+        status: git_state::status_of(worktree, cx).cloned(),
+    })
+}
+
+pub(crate) fn client_of(worktree: &WorktreeId, cx: &App) -> Option<Client> {
+    let project = &saved_workspace(cx)?.worktree(worktree)?.project_id;
+    Hosts::of_project(project, cx)
+}
+
+/// What the page lists for a search's reply; `None` for one stopped, which
+/// a later search answers.
+fn search_answer(
+    found: Result<Result<TextSearchResults, TextSearchFailure>, ClientError>,
+) -> Option<SearchAnswer> {
+    Some(match found {
+        Ok(Ok(results)) => Ok(results),
+        Ok(Err(failure)) if failure.message.is_empty() => Err(SearchFailure::Said(t!(
+            "search-page-git-failed-silently",
+            status = exit_status(failure.exit)
+        ))),
+        Ok(Err(failure)) => Err(SearchFailure::Said(failure.message)),
+        Err(ClientError::Refused(RequestFailure::Stopped)) => return None,
+        Err(ClientError::Refused(RequestFailure::NoGit)) => Err(SearchFailure::NoGit),
+        Err(error) => Err(SearchFailure::Said(error.to_string())),
+    })
+}
+
+fn exit_status(exit: SessionExit) -> String {
+    match exit {
+        SessionExit::Code(code) => code.to_string(),
+        SessionExit::Signal(signal) => format!("signal {signal}"),
+    }
+}
+
+fn field_colors(theme: &Theme) -> TextFieldColors {
+    let color = |key| theme.interface_color(key, InterfaceSection::FilesPanel);
+    TextFieldColors {
+        text: color(InterfaceColorKey::Text),
+        placeholder: color(InterfaceColorKey::TextTertiary),
+        selection: color(InterfaceColorKey::SelectionBackground),
+    }
+}
+
+impl Render for FilesPanel {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let appearance = cx.global::<Appearance>();
+        let theme = appearance.theme;
+        let metrics = appearance.metrics;
+        let page = Self::shown_page(cx).unwrap_or(PanelPage::Files);
+        let body = match page {
+            PanelPage::Search => search_page::search_page(self, theme, metrics, window, cx),
+            PanelPage::Files | PanelPage::Changes => {
+                file_rows::file_list_page(self, page, theme, metrics, window, cx)
+            }
+        };
+        div()
+            .id("files-panel")
+            .role(Role::Group)
+            .aria_label(t!("files-panel-title"))
+            .track_focus(&self.focus_handle)
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(self.width))
+            .h_full()
+            .bg(theme.interface_color(InterfaceColorKey::Background, InterfaceSection::FilesPanel))
+            .child(panel_header::panel_header(page, theme))
+            .child(body)
+            .children(self.row_menu_view(theme, metrics, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
+    use gpui::TestAppContext;
+    use multishell_core::model::worktree::Worktree;
+    use multishell_core::store::{StateFile, WorkspaceStore};
+
+    use super::*;
+
+    #[test]
+    fn the_git_badge_opens_the_panel_on_changes_under_modified() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let repository = Path::new("/repos/demo");
+        store.add_project(repository, None);
+        let worktree = Worktree::new(repository, repository.to_path_buf(), "main".to_owned());
+        store.replace_worktrees(vec![worktree], repository, &BTreeSet::new());
+        store.set_change_scope(ChangeScope::Branch);
+        store.set_shows_files_panel(false);
+        let cx = TestAppContext::single();
+
+        cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            show_modified_files(&repository.to_path_buf(), cx);
+        });
+
+        cx.update(|cx| {
+            let workspace = saved_workspace(cx).unwrap();
+            assert!(workspace.shows_files_panel);
+            assert_eq!(
+                PanelPage::of(workspace.files_panel_mode),
+                PanelPage::Changes
+            );
+            assert_eq!(workspace.change_scope, ChangeScope::Modified);
+        });
+    }
+
+    #[test]
+    fn a_stopped_search_lands_nothing_and_a_silent_failure_names_its_status() {
+        assert_eq!(
+            search_answer(Err(ClientError::Refused(RequestFailure::Stopped))),
+            None
+        );
+        let silent = TextSearchFailure {
+            message: String::new(),
+            exit: SessionExit::Code(2),
+        };
+        assert_eq!(
+            search_answer(Ok(Err(silent))),
+            Some(Err(SearchFailure::Said(
+                "git grep ended with status 2 and said nothing.".to_owned()
+            )))
+        );
+        assert_eq!(
+            search_answer(Err(ClientError::Refused(RequestFailure::NoGit))),
+            Some(Err(SearchFailure::NoGit))
+        );
+    }
+}

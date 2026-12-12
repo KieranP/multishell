@@ -22,26 +22,21 @@
   Cost: moving a repository is a new project.
 - **Shell out to git.** libgit2's worktree support is its worst part, gitoxide's
   incomplete, porcelain a stable contract. Cost: git must be installed.
-- **git is looked up twice**, on the process's own PATH at launch and on the
-  login shell's once that environment lands. Launch does not wait on the login
-  shell, and the process's PATH from the Finder misses Nix and version managers.
-- **The login shell's environment rides on the runner**, so `git-lfs`,
+- **Each daemon looks git up once, on its host's login shell PATH**, and its
+  first git run waits for that capture (8 s at most). The Finder's or ssh's PATH
+  misses Nix and version managers. A daemon under test keeps its own PATH and
+  never starts the account's shell.
+- **The login shell's environment rides on every git run**, so `git-lfs`,
   credential helpers and diff drivers are found too, and a key agent, global
-  config or SSH command set there applies. Hence the coordinator is rebuilt when
-  the environment lands even if launch found git.
+  config or SSH command set there applies.
 - **Not its repository variables or locale**: a `GIT_DIR` exported in an rc file
   would aim every read at one repository, and alerts match git's English.
-- **Apple's `/usr/bin/git` is looked past once the environment lands**, through
-  `xcrun --find git`: the shim finds that git again on every call, about 3.6 ms
-  each, 180 ms a tick at 50 worktrees. Launch keeps the shim, not to run xcrun
-  on the main thread. Cost: a changed Xcode is not seen until the next capture.
+- **Apple's `/usr/bin/git` is looked past**, through `xcrun --find git`: the
+  shim finds that git again on every call, about 3.6 ms each, 180 ms a tick at
+  50 worktrees. Cost: a changed Xcode is not seen until the daemon restarts.
 - **xcrun is not asked where no developer directory exists**, judged off the
   disk in xcrun's own order. With no tools it may raise their install dialog,
   and before the lookup a Mac with no projects ran no git at all.
-- **The rebuilt coordinator keeps the launch one's line counts, merge slots and
-  git run log.** Merge reads still in flight hold the old slots, and a fresh set
-  let sixteen git processes run where the width is eight. A fresh log would drop
-  the runs Debug Info counted before the login shell's PATH landed.
 - **Nothing in the core blocks a pool thread.** Waits inside `Task`s held a pool
   thread per core until GCD ran out and the suite hung, so blocking file work
   goes to GCD instead; worktrees/line-count-badge.md has the cost.

@@ -1,0 +1,334 @@
+//! The mouse over a pane: clicks, drags and the wheel, to a program that
+//! asked for the mouse or to selection and the scrollback.
+
+use std::time::Duration;
+
+use gpui::{
+    ClipboardItem, Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, Point, ScrollDelta, ScrollEvent, Task, Window,
+};
+use libghostty_vt::mouse::{Action, Button};
+
+use super::TerminalPane;
+use crate::platform::selection_clipboard;
+use crate::terminal::config::MiddleClickAction;
+use crate::terminal::input::ghostty_mods;
+use crate::terminal::pointer_routing::{
+    MouseCapture, WheelRoute, first_held, program_button, released_unheard, wheel_arrow,
+    wheel_route,
+};
+use crate::terminal::screen::PointerReport;
+use crate::terminal::wheel_scroll::{
+    WheelDelta, WheelRule, WheelScroll, sideways_wheel_button, viewport_scroll, wheel_button,
+};
+
+/// Ghostty's `selection_scroll_ms`: a drag held past an edge scrolls a row
+/// this often, in a pane and in a file tab.
+pub(crate) const AUTOSCROLL_INTERVAL: Duration = Duration::from_millis(15);
+
+#[derive(Default)]
+pub(super) struct PointerState {
+    /// Buttons pressed over this pane and not yet released; their drags and
+    /// releases are the pane's wherever in the window they happen.
+    held: Vec<MouseButton>,
+    /// Where the pointer last was, in the window.
+    position: Option<Point<Pixels>>,
+    is_selecting: bool,
+    rows: WheelScroll,
+    columns: WheelScroll,
+    autoscroll: Option<Task<()>>,
+}
+
+impl PointerState {
+    pub(super) fn is_holding_a_button(&self) -> bool {
+        !self.held.is_empty()
+    }
+}
+
+impl TerminalPane {
+    /// The file's `mouse-reporting`, unless the pane's toggle has turned it.
+    pub(super) fn reports_mouse(&self) -> bool {
+        self.mouse_reporting_toggle
+            .unwrap_or(self.settings.mouse_reporting)
+    }
+
+    fn capture(&self) -> Option<MouseCapture> {
+        let screen = self.screen.as_ref()?;
+        Some(MouseCapture::new(
+            self.reports_mouse(),
+            screen.program_tracks_mouse(),
+            self.settings.mouse_shift_capture,
+        ))
+    }
+
+    /// Right and middle clicks take the keyboard as a left one does.
+    pub(super) fn mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&self.focus_handle, cx);
+        self.pointer.position = Some(event.position);
+        if !self.pointer.held.contains(&event.button) {
+            self.pointer.held.push(event.button);
+        }
+        let (Some(capture), Some(point)) = (self.capture(), self.grid_point(event.position)) else {
+            return;
+        };
+        if capture.takes_button(event.modifiers.shift) {
+            if let Some(screen) = &mut self.screen {
+                screen.clear_selection();
+                screen.cancel_selection_gesture();
+            }
+            let button = program_button(event.button);
+            self.report(Action::Press, Some(button), event.position, event.modifiers);
+            cx.notify();
+            return;
+        }
+        match event.button {
+            MouseButton::Left => {
+                if let Some(screen) = &mut self.screen {
+                    screen.selection_press(point);
+                    self.pointer.is_selecting = true;
+                }
+            }
+            MouseButton::Middle => self.paste_on_middle_click(cx),
+            MouseButton::Right | MouseButton::Navigate(_) => {}
+        }
+        cx.notify();
+    }
+
+    fn paste_on_middle_click(&mut self, cx: &mut Context<Self>) {
+        let text = match self.settings.middle_click_action {
+            MiddleClickAction::ClipboardPaste => {
+                cx.read_from_clipboard().and_then(|item| item.text())
+            }
+            MiddleClickAction::PrimaryPaste => selection_clipboard::read(cx),
+            MiddleClickAction::Ignore => None,
+        };
+        let _nothing_to_paste = self.paste(text, cx);
+    }
+
+    /// A move over the pane with no button of its held.
+    pub(super) fn hover(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.take_unheard_releases(event, cx);
+        if !self.pointer.is_holding_a_button() {
+            self.pointer_moved(event, cx);
+        }
+    }
+
+    /// A move anywhere in the window while a button pressed on the pane is held.
+    pub(super) fn drag(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        self.take_unheard_releases(event, cx);
+        if self.pointer.is_holding_a_button() {
+            self.pointer_moved(event, cx);
+        }
+    }
+
+    /// A pane not painted when a button went up hears no release, so the
+    /// next move ends what it began: the selection, the program's press.
+    fn take_unheard_releases(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        for button in released_unheard(&self.pointer.held, event.pressed_button) {
+            let release = MouseUpEvent {
+                button,
+                position: event.position,
+                modifiers: event.modifiers,
+                click_count: 1,
+            };
+            self.mouse_up(&release, cx);
+        }
+    }
+
+    fn pointer_moved(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        self.pointer.position = Some(event.position);
+        let Some(capture) = self.capture() else {
+            return;
+        };
+        let is_holding = self.pointer.is_holding_a_button();
+        if capture.takes_motion(event.modifiers.shift, is_holding) {
+            let button = first_held(&self.pointer.held).map(program_button);
+            self.report(Action::Motion, button, event.position, event.modifiers);
+            return;
+        }
+        if !self.pointer.is_selecting || !self.pointer.held.contains(&MouseButton::Left) {
+            return;
+        }
+        let Some(point) = self.grid_point(event.position) else {
+            return;
+        };
+        if let Some(screen) = &mut self.screen {
+            screen.selection_drag(point);
+        }
+        self.follow_autoscroll(cx);
+        cx.notify();
+    }
+
+    /// A release anywhere in the window of a button pressed on the pane.
+    pub(super) fn mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        let Some(index) = self.pointer.held.iter().position(|b| *b == event.button) else {
+            return;
+        };
+        self.pointer.held.remove(index);
+        self.pointer.position = Some(event.position);
+        if event.button == MouseButton::Left && std::mem::take(&mut self.pointer.is_selecting) {
+            self.pointer.autoscroll = None;
+            if let (Some(point), Some(screen)) = (self.grid_point(event.position), &mut self.screen)
+            {
+                screen.selection_release(point);
+            }
+            self.copy_on_select(cx);
+        }
+        if let Some(capture) = self.capture()
+            && capture.takes_button(event.modifiers.shift)
+        {
+            let button = program_button(event.button);
+            self.report(
+                Action::Release,
+                Some(button),
+                event.position,
+                event.modifiers,
+            );
+        }
+        cx.notify();
+    }
+
+    /// Ghostty's `copy-on-select`, done as the drag ends rather than at
+    /// each move.
+    fn copy_on_select(&mut self, cx: &mut Context<Self>) {
+        let copy_on_select = self.settings.copy_on_select;
+        if !copy_on_select.copies_to_clipboard() && !copy_on_select.copies_to_primary() {
+            return;
+        }
+        let Some(text) = self
+            .screen
+            .as_ref()
+            .and_then(|screen| screen.selected_text())
+        else {
+            return;
+        };
+        if copy_on_select.copies_to_primary() {
+            selection_clipboard::write(text.clone(), cx);
+        }
+        if copy_on_select.copies_to_clipboard() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
+    fn follow_autoscroll(&mut self, cx: &mut Context<Self>) {
+        let is_autoscrolling = self
+            .screen
+            .as_ref()
+            .is_some_and(|screen| screen.is_selection_autoscrolling());
+        if !is_autoscrolling {
+            self.pointer.autoscroll = None;
+            return;
+        }
+        if self.pointer.autoscroll.is_some() {
+            return;
+        }
+        self.pointer.autoscroll = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(AUTOSCROLL_INTERVAL).await;
+                if this.update(cx, Self::autoscroll_step).is_err() {
+                    return;
+                }
+            }
+        }));
+    }
+
+    fn autoscroll_step(&mut self, cx: &mut Context<Self>) {
+        let Some(point) = self.pointer.position.and_then(|p| self.grid_point(p)) else {
+            return;
+        };
+        if let Some(screen) = &mut self.screen
+            && screen.is_selection_autoscrolling()
+        {
+            screen.selection_autoscroll_step(point);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn scroll_wheel(
+        &mut self,
+        event: &ScrollEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.pointer.position = Some(event.position);
+        let (Some(capture), Some(screen)) = (self.capture(), &mut self.screen) else {
+            return;
+        };
+        let size = screen.size();
+        let (sideways, upward) = match event.delta {
+            ScrollDelta::Lines(lines) => (WheelDelta::Lines(lines.x), WheelDelta::Lines(lines.y)),
+            ScrollDelta::Pixels(points) => (
+                WheelDelta::Points(f32::from(points.x)),
+                WheelDelta::Points(f32::from(points.y)),
+            ),
+        };
+        let rule = WheelRule::host();
+        let multiplier = self.settings.mouse_scroll_multiplier;
+        let rows = self
+            .pointer
+            .rows
+            .rows(upward, size.cell_height as f32, multiplier, rule);
+        let columns = self
+            .pointer
+            .columns
+            .columns(sideways, size.cell_width as f32, rule);
+        if capture.is_reporting() {
+            screen.clear_selection();
+        }
+        let route = wheel_route(
+            screen.is_alternate_screen(),
+            screen.has_alternate_scroll(),
+            screen.program_tracks_mouse(),
+            capture,
+        );
+        match route {
+            WheelRoute::Arrows if rows != 0 => {
+                screen.clear_selection();
+                let arrow = wheel_arrow(rows, screen.has_application_cursor_keys());
+                self.send(arrow.repeat(rows.unsigned_abs() as usize));
+            }
+            WheelRoute::Arrows => {}
+            WheelRoute::Program => {
+                let turns = (0..rows.unsigned_abs())
+                    .map(|_| wheel_button(rows))
+                    .chain((0..columns.unsigned_abs()).map(|_| sideways_wheel_button(columns)));
+                for button in turns.collect::<Vec<_>>() {
+                    self.report(Action::Press, Some(button), event.position, event.modifiers);
+                }
+            }
+            WheelRoute::Scrollback if rows != 0 => screen.scroll(viewport_scroll(rows)),
+            WheelRoute::Scrollback => {}
+        }
+        cx.notify();
+    }
+
+    fn report(
+        &mut self,
+        action: Action,
+        button: Option<Button>,
+        position: Point<Pixels>,
+        modifiers: Modifiers,
+    ) {
+        let Some(point) = self.grid_point(position) else {
+            return;
+        };
+        let is_holding = self.pointer.is_holding_a_button();
+        let Some(screen) = &mut self.screen else {
+            return;
+        };
+        let bytes = screen.encode_mouse(PointerReport {
+            action,
+            button,
+            mods: ghostty_mods(modifiers),
+            x: point.x as f32,
+            y: point.y as f32,
+            any_button_pressed: is_holding,
+        });
+        self.send(bytes);
+    }
+}

@@ -1,0 +1,43 @@
+direction: down
+
+host: "Host the agent runs on" {
+  agent: "Agent\nClaude Code, Codex, opencode…"
+  helper: "multishell agent-hook"
+  pty: "pty output"
+
+  daemon: "Daemon" {
+    socket: "helper socket"
+    screen: "session screen\nOSC 7501, OSC 133, bell"
+    states: "agent_states\nreport, roster, program rules"
+    wakes: "state_wakes\npid poll every 2 s, worker sweep"
+    worktrees: "worktree_states\ndirectory-only reports"
+
+    socket -> states: "SessionStateReport"
+    socket -> worktrees: "report with no pane"
+    screen -> states: "engine signals"
+    wakes -> states: "process gone, worker failed"
+  }
+
+  agent -> helper: "hook command"
+  helper -> daemon.socket: "one JSON line"
+  agent -> pty: "OSC 7501"
+  pty -> daemon.screen
+}
+
+app: "App" {
+  client: "Client"
+  activity: "agents::activity\nsummaries, runtimes,\nworktree states"
+  rows: "Sidebar pane rows\nand worktree dots"
+  board: "Agents Dashboard"
+  banners: "notifications::policy\nbanners, Dock badge"
+  seen: "Focused pane and\nworktree in view"
+
+  client -> activity: "SessionUpdate::Changed\nWorktreeStateEvent"
+  client -> banners: "SessionUpdate::News\nWorktreeStateEvent::News"
+  activity -> rows
+  activity -> board
+  seen -> client: "SetSeen, SetSeenWorktree,\nClearState: sent on to agent_states"
+}
+
+host.daemon.states -> app.client: "SessionChanged\nSessionNews"
+host.daemon.worktrees -> app.client: "WorktreeChanged\nWorktreeNews"

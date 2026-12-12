@@ -105,7 +105,8 @@
 - **The base goes by refname too**: a tag ties with a local trunk and with a
   remote-tracking one alike, a tag named `origin/main` included. The short form
   stays for what a badge says it was merged into.
-- **Every project's per-branch merge reads share one width of eight.** The poll
+- **Every project's per-branch merge reads share one width of eight**, a
+  watch's projects all drawing on one set of slots. The poll
   scans four projects at once, and each project reading eight branches at once
   started up to 32 git processes a round after a fetch moved every base. A
   read's cost is timed from when it gets a slot, not from its wait.

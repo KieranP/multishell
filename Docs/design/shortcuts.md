@@ -71,11 +71,15 @@ the bottom.
   keys, Cancel keeps both as they were. The reset arrow asks the same where the
   default now belongs to another command, so no path leaves two commands on one
   key.
-- **One judge, `ShortcutOverrides.judge`**, for the page, the reset arrow and
-  `config global`, so none lets through what another refuses.
+- **One judge**, for the page, the reset arrow and `config global`, so none lets
+  through what another refuses. In the Rust app it is
+  `settings::shortcuts::judge` over Core's `KeyCombination::refusal` and
+  `ShortcutOverrides::command_holding`; `config global` waits for its step.
 - **Restore Defaults sits in the page header and asks once, inline**, before
   clearing every change in every part. Not per part: a part is a fit to the
   window, not a unit anyone restores.
+- **The Rust app saves a change but does not yet apply it**: the menus and the
+  panes' key bindings read the defaults until the menus step lands.
 - **The engine is told to unbind every command's default and override but the
   clipboard four's.** Unbinding a freed default too keeps a freed ⌘F from
   reaching Ghostty's own search bar, which an embedding never shows. The whole
@@ -100,17 +104,16 @@ the bottom.
 - **A changed command's keys skip SwiftUI's layout localisation** (`.custom`,
   and `allowsAutomaticKeyEquivalentLocalization` off): they were typed on this
   layout, and remapping would move them to where the US key sits.
-- **The recorder is an `NSEvent` local monitor**, which sees a key before the
-  menus do and swallows it, so typing ⌘W records ⌘W rather than closing the
-  window.
+- **The recorder is a keystroke interceptor** (gpui's `intercept_keystrokes`),
+  which sees a key before any binding does and stops it, so typing ⌘W records ⌘W
+  rather than closing the window. The page's keys are drawn by Core's
+  `KeyCombination::glyphs`, in the menus' modifier order.
 - **A named key's glyph spelled as the key is that key**: `cmd+←` from the
   command line is the arrow, not a character no key types. A glyph for a key
   with no case here, ⏎ or ⎋, is refused rather than kept as a character.
-- **The key is the layout's character with no modifier pressed**,
-  `characters(byApplyingModifiers: [])`, as a menu's key equivalent matches.
-  Except an F-key or arrow, where that translation gives a control code (0x10,
-  0x1C), not the private-use character AppKit's menus use; those come from
-  `charactersIgnoringModifiers` (`ShortcutRecorderInputTests`).
+- **The key is the layout's character with no modifier pressed**, as a menu's
+  key equivalent matches: gpui's keystroke key, shifted back for a capital, with
+  F-keys and arrows read by name (`settings::shortcuts::combination_of`).
 - **In `config global`, a command left to a default another's change took reads
   blank, not `none`**, which would write a change back.
 - **The three questions the issue left open went as mocked**, pending the owner:
@@ -122,9 +125,9 @@ the bottom.
   change**, as Restore Defaults or the command line can change them under it,
   and when the page goes. Keypad Enter is not recorded: its key equivalent is
   not Return's, so the menu would not fire on it.
-- **The recorder takes keys typed in its own window only**; a key in another
-  window ends recording and goes through, or a Delete in a pane cleared the
-  command.
+- **The recorder takes keys typed in its own window only**, the interceptor
+  comparing window ids; a key in another window goes through, or a Delete in a
+  pane cleared the command.
 - **Focus Next and Previous Pane are ⌘] and ⌘[**, Ghostty's own `goto_split`
   keys and iTerm's, so they take the keys a pane already had for this. They walk
   the tab's panes in reading order and wrap, as the group pair does; a direction
@@ -144,6 +147,23 @@ the bottom.
   each with a heading needed 563 pt of a 558 pt column. The row has no title,
   the sidebar naming the part, and so no (i) on Edit's keys; the owner's call on
   2026-11-20.
+- **Off macOS the pane and group keys are Ghostty's Linux ones**, the Mac's with
+  Ctrl for ⌘ and Shift added where Ctrl alone belongs to the shell. Close Pane
+  is Ctrl+Shift+W and Close Tab Ctrl+Alt+W; Split Right Ctrl+Shift+D and Split
+  Down Ctrl+Alt+D; Focus Next and Previous Pane Ctrl+Super+] and [, as Ghostty's
+  `goto_split`; Focus Next and Previous Group Ctrl+Alt+→ and ←; Move Tab to New
+  Group Ctrl+Alt+G. Cost: GNOME's default workspace keys take Ctrl+Alt+← and →,
+  so under GNOME the group pair never reaches the app.
+- **Off macOS a file tab's find is Ctrl+F, Ctrl+G and Ctrl+Shift+G**, no Shift
+  added: a file tab runs no shell to want Ctrl alone. Close Find has no key of
+  its own there; Escape in the field closes it. Copy and Select All in a file
+  tab are Ctrl+C and Ctrl+A for the same reason.
+- **Off macOS the quick switcher is Ctrl+Shift+P and its Commands
+  Ctrl+Alt+Shift+P**, the Mac's with Shift added: Ctrl+P belongs to the shell,
+  and Ctrl+Alt+P is already Filter Projects there.
+- **A part's sidebar row counts the commands changed in it**, so a change made
+  and forgotten is found without opening every part. A command left with no
+  keys by Replace counts, holding a change of its own.
 - **Reviewed and left as is**:
   - Filter Projects stays ⌥⌘P, the owner's call on 2026-11-20, though ⌥⌘F is the
     Mac's "go to the search field" and ⌥⌘J Xcode's Filter in Navigator. ⌥⌘F

@@ -40,7 +40,7 @@ Worktree sheet's task. Newest at the bottom.
   written into them is shell text too: quoted where it landed, a `$(…)` in a
   branch ran anyway inside the user's own quotes, which close or ignore ours.
 - **So each placeholder there reads a variable** (`MULTISHELL_BRANCH` and the
-  rest), set by `env` around the login shell so no shell parses a value on the
+  rest), set in the session's environment so no shell parses a value on the
   way. The read is quoted in one spelling that is one word in sh, zsh, bash,
   dash, tcsh and fish, each checked with hostile values.
 - **Finding the user's quotes needs the login shell's name**: fish alone reads
@@ -84,3 +84,13 @@ Worktree sheet's task. Newest at the bottom.
   2.1.325, Claude asks before resuming a conversation whose prompt cache has
   expired when re-reading it costs at least 5% of the five-hour limit. The pane
   shows Waiting, which is what it is doing, so nothing passes a flag to skip it.
+- **The custom command reaches the login shell as `eval` and its line**, two
+  words quoted as an agent's are: the session hands its first program over as
+  words, and `eval` is the one that runs text in every shell. Checked in sh,
+  bash, zsh, dash, ksh, tcsh and fish with a hostile task. Cost: tcsh refuses
+  a line break inside the quotes, so a multi-line custom command would not run
+  there; nothing writes one yet.
+- **Whether an agent is installed is its host's answer**: the daemon there reads
+  its login shell's PATH once, with no history file, a remote project's agent
+  running on that host. Until it answers, a tab starts the agent asked for, and
+  a missing one fails in the pane.

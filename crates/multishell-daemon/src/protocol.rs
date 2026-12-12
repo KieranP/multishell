@@ -1,0 +1,17 @@
+//! What the app and a daemon say to each other: framed messages, JSON for
+//! control and raw bytes for a session's streams. See Docs/develop/rust-daemon.md.
+
+mod frame;
+mod handshake;
+mod messages;
+pub(crate) mod wire_path;
+
+pub use frame::FrameError;
+pub(crate) use frame::{Frame, read_frame, write_frame};
+pub use handshake::HandshakeError;
+pub(crate) use handshake::Hello;
+pub use messages::{
+    Event, LaunchCommand, RequestFailure, SessionExit, SessionId, SessionLaunch, SessionState,
+    SessionSummary, StateDetail, StateNews, TerminalSize, WindowAsk, WorkerSummary,
+};
+pub(crate) use messages::{ReplyBody, ReplyMessage, RequestBody, RequestId, RequestMessage};

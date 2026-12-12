@@ -1,0 +1,17 @@
+[package]
+name = "multishell-test-support"
+version = "0.1.0"
+description = "Scratch directories, shells and waits the test suites share."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+process-wrap.workspace = true
+rustix.workspace = true
+tempfile = "3"
+tokio.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,514 @@
+{
+  "agentFlags" : {
+
+  },
+  "allChangesTabs" : [
+    {
+      "groupID" : "E9BEC3AB-D869-47F4-B682-5EA5BD2D8D66",
+      "id" : "AE8495A5-661D-4B31-9D51-59A166F46AE0",
+      "scroll" : {
+        "path" : "docs/format.md",
+        "scroll" : {
+          "isHEADsLine" : true,
+          "line" : 1,
+          "rowsFromLine" : 0,
+          "x" : 0
+        }
+      },
+      "worktreeID" : "/scratch/home/code/widgets-search"
+    }
+  ],
+  "appearance" : {
+    "fileFontSize" : 12,
+    "fontSize" : 13,
+    "themeID" : "solarized-light",
+    "uiFontSize" : 13
+  },
+  "autoStartAgent" : false,
+  "autoStartAgentOnCreate" : false,
+  "changeScope" : "modified",
+  "confirmsWorktreeRemoval" : true,
+  "customAgentCommand" : "",
+  "customEditorCommand" : "",
+  "customShellPath" : "",
+  "defaultShell" : "/tmp/mss/home/bin/tab/sh",
+  "deletesBranchWithWorktree" : false,
+  "diffAlgorithm" : "histogram",
+  "fileTabLayout" : "unified",
+  "fileTabRendering" : "source",
+  "fileTabs" : [
+    {
+      "groupID" : "E9BEC3AB-D869-47F4-B682-5EA5BD2D8D66",
+      "id" : "8255A91B-86FF-47C0-B653-208B613455D1",
+      "path" : "src/lib.rs",
+      "scroll" : {
+        "isHEADsLine" : true,
+        "line" : 1,
+        "rowsFromLine" : 0,
+        "x" : 0
+      },
+      "worktreeID" : "/scratch/home/code/widgets-search"
+    },
+    {
+      "groupID" : "E9BEC3AB-D869-47F4-B682-5EA5BD2D8D66",
+      "id" : "E7421085-1FE1-4F89-B49C-6054C8E9F1E4",
+      "path" : "src/search.rs",
+      "scroll" : {
+        "isHEADsLine" : false,
+        "line" : 1,
+        "rowsFromLine" : 0,
+        "x" : 0
+      },
+      "worktreeID" : "/scratch/home/code/widgets-search"
+    },
+    {
+      "groupID" : "E9BEC3AB-D869-47F4-B682-5EA5BD2D8D66",
+      "id" : "48CEBF73-227F-4F9B-9A35-1E216E02B287",
+      "path" : "README.md",
+      "scroll" : {
+        "isHEADsLine" : false,
+        "line" : 1,
+        "rowsFromLine" : 0,
+        "x" : 0
+      },
+      "worktreeID" : "/scratch/home/code/widgets-search"
+    },
+    {
+      "groupID" : "E9BEC3AB-D869-47F4-B682-5EA5BD2D8D66",
+      "id" : "AB18D96A-8A95-4EE9-85F8-C24E00526A8F",
+      "path" : "docs/logo.svg",
+      "scroll" : {
+        "isHEADsLine" : false,
+        "line" : 1,
+        "rowsFromLine" : 0,
+        "x" : 0
+      },
+      "worktreeID" : "/scratch/home/code/widgets-search"
+    },
+    {
+      "groupID" : "E9BEC3AB-D869-47F4-B682-5EA5BD2D8D66",
+      "id" : "A3ACD815-D785-4506-B6E3-BFC516CD8541",
+      "path" : "assets/board.png",
+      "worktreeID" : "/scratch/home/code/widgets-search"
+    },
+    {
+      "groupID" : "B576E2B8-310F-49C8-9906-878E321E90DE",
+      "id" : "1BDCA439-E260-4F53-802D-8A683EC0FB5F",
+      "path" : "src/parser.rs",
+      "scroll" : {
+        "isHEADsLine" : false,
+        "line" : 1,
+        "rowsFromLine" : 0,
+        "x" : 0
+      },
+      "worktreeID" : "/scratch/home/code/widgets-parser-crash"
+    }
+  ],
+  "filesPanelMode" : "all",
+  "focusedGroupByWorktree" : {
+    "/scratch/home/code/scripts-types" : "674FE0D5-0CFE-44E9-844C-5D5DF8112B10",
+    "/scratch/home/code/site" : "595001B0-E86E-4346-B9E6-5E65C0B1F3D4",
+    "/scratch/home/code/widgets-parser-crash" : "5680F729-FBEB-40B5-9DE8-07D49CB96EB6",
+    "/scratch/home/code/widgets-search" : "E9BEC3AB-D869-47F4-B682-5EA5BD2D8D66"
+  },
+  "gitStatusIndicator" : "stagedAndUnstaged",
+  "hiddenWorktrees" : [
+
+  ],
+  "hookTimeoutSeconds" : 60,
+  "notifications" : {
+    "attention" : false,
+    "done" : false,
+    "error" : false
+  },
+  "opensTerminalOnCreate" : true,
+  "opensTerminalOnSelect" : false,
+  "portBlockSize" : 10,
+  "portBlockStart" : 3000,
+  "portBlocks" : {
+    "/scratch/home/code/scripts" : 3,
+    "/scratch/home/code/scripts-types" : 4,
+    "/scratch/home/code/site" : 5,
+    "/scratch/home/code/widgets" : 0,
+    "/scratch/home/code/widgets-parser-crash" : 1,
+    "/scratch/home/code/widgets-search" : 2
+  },
+  "projects" : [
+    {
+      "isExpanded" : true,
+      "path" : "file:///scratch/home/code/widgets/",
+      "settings" : {
+        "actionShortcuts" : {
+
+        },
+        "actions" : [
+
+        ],
+        "copiedPaths" : "",
+        "disabledIntegrations" : [
+
+        ],
+        "linkedPaths" : "",
+        "postCreateHook" : "",
+        "postDeleteHook" : "",
+        "preCreateHook" : "",
+        "preDeleteHook" : "",
+        "sharedHooks" : [
+
+        ]
+      }
+    },
+    {
+      "isExpanded" : true,
+      "path" : "file:///scratch/home/code/scripts/",
+      "settings" : {
+        "actionShortcuts" : {
+
+        },
+        "actions" : [
+
+        ],
+        "copiedPaths" : "",
+        "disabledIntegrations" : [
+
+        ],
+        "linkedPaths" : "",
+        "postCreateHook" : "",
+        "postDeleteHook" : "",
+        "preCreateHook" : "",
+        "preDeleteHook" : "",
+        "sharedHooks" : [
+
+        ]
+      }
+    },
+    {
+      "isExpanded" : true,
+      "path" : "file:///scratch/home/code/site/",
+      "settings" : {
+        "actionShortcuts" : {
+
+        },
+        "actions" : [
+
+        ],
+        "copiedPaths" : "",
+        "disabledIntegrations" : [
+
+        ],
+        "linkedPaths" : "",
+        "postCreateHook" : "",
+        "postDeleteHook" : "",
+        "preCreateHook" : "",
+        "preDeleteHook" : "",
+        "sharedHooks" : [
+
+        ]
+      }
+    }
+  ],
+  "sendConflictsToPreferredAgent" : false,
+  "sessions" : [
+    {
+      "id" : "91FCF118-1897-4F37-B74C-ABF5E75DA38E",
+      "title" : "",
+      "workingDirectory" : "file:///scratch/home/code/widgets-search/",
+      "worktreeID" : "/scratch/home/code/widgets-search"
+    },
+    {
+      "command" : [
+        "/tmp/mss/home/bin/sh",
+        "-l",
+        "-i",
+        "-c",
+        "# A login profile's path_helper put /etc/paths ahead of the helper's directory,\n# so `multishell` reached another build's; ours go first. terminals/sessions.md.\nif [ -n \"${MULTISHELL_LEADING_PATH-}\" ] && [ -n \"${PATH-}\" ]; then\n  _multishell_left=\"$PATH:\"\n  _multishell_rest=\"\"\n  while [ -n \"$_multishell_left\" ]; do\n    _multishell_entry=\"${_multishell_left%%:*}\"\n    _multishell_left=\"${_multishell_left#*:}\"\n    case \":$MULTISHELL_LEADING_PATH:\" in\n      *\":$_multishell_entry:\"*) ;;\n      *) _multishell_rest=\"${_multishell_rest:+$_multishell_rest:}$_multishell_entry\" ;;\n    esac\n  done\n  PATH=\"$MULTISHELL_LEADING_PATH${_multishell_rest:+:$_multishell_rest}\"\n  unset _multishell_left _multishell_rest _multishell_entry\nfi\ngit log --graph --oneline --decorate --all\nexec /tmp/mss/home/bin/tab/sh -l"
+      ],
+      "id" : "694A9DF4-5DD1-4447-90A4-53565C2A167F",
+      "title" : "git",
+      "workingDirectory" : "file:///scratch/home/code/widgets-search/",
+      "worktreeID" : "/scratch/home/code/widgets-search"
+    },
+    {
+      "id" : "0C0EF621-E216-4513-891A-F4F7717878E9",
+      "title" : "",
+      "workingDirectory" : "file:///scratch/home/code/widgets-parser-crash/",
+      "worktreeID" : "/scratch/home/code/widgets-parser-crash"
+    },
+    {
+      "id" : "814411CC-6936-4B53-BE23-8D668F6605F2",
+      "title" : "",
+      "workingDirectory" : "file:///scratch/home/code/widgets-parser-crash/",
+      "worktreeID" : "/scratch/home/code/widgets-parser-crash"
+    },
+    {
+      "id" : "E2835DC4-1840-4019-B78B-2429836560B8",
+      "title" : "",
+      "workingDirectory" : "file:///scratch/home/code/widgets-parser-crash/",
+      "worktreeID" : "/scratch/home/code/widgets-parser-crash"
+    },
+    {
+      "command" : [
+        "/tmp/mss/home/bin/sh",
+        "-l",
+        "-i",
+        "-c",
+        "# A login profile's path_helper put /etc/paths ahead of the helper's directory,\n# so `multishell` reached another build's; ours go first. terminals/sessions.md.\nif [ -n \"${MULTISHELL_LEADING_PATH-}\" ] && [ -n \"${PATH-}\" ]; then\n  _multishell_left=\"$PATH:\"\n  _multishell_rest=\"\"\n  while [ -n \"$_multishell_left\" ]; do\n    _multishell_entry=\"${_multishell_left%%:*}\"\n    _multishell_left=\"${_multishell_left#*:}\"\n    case \":$MULTISHELL_LEADING_PATH:\" in\n      *\":$_multishell_entry:\"*) ;;\n      *) _multishell_rest=\"${_multishell_rest:+$_multishell_rest:}$_multishell_entry\" ;;\n    esac\n  done\n  PATH=\"$MULTISHELL_LEADING_PATH${_multishell_rest:+:$_multishell_rest}\"\n  unset _multishell_left _multishell_rest _multishell_entry\nfi\ngit show --stat HEAD\nexec /tmp/mss/home/bin/tab/sh -l"
+      ],
+      "id" : "30C7D1CA-41AD-463F-A172-FD6B4DC9AC7F",
+      "title" : "git",
+      "workingDirectory" : "file:///scratch/home/code/widgets-parser-crash/",
+      "worktreeID" : "/scratch/home/code/widgets-parser-crash"
+    },
+    {
+      "id" : "6E9963B5-4AB1-40AF-B61A-BCBB6D377F1E",
+      "title" : "",
+      "workingDirectory" : "file:///scratch/home/code/scripts-types/",
+      "worktreeID" : "/scratch/home/code/scripts-types"
+    },
+    {
+      "id" : "D0E351D5-06BE-4799-9AB8-BAF3745A3FDC",
+      "title" : "",
+      "workingDirectory" : "file:///scratch/home/code/site/",
+      "worktreeID" : "/scratch/home/code/site"
+    }
+  ],
+  "shortcuts" : {
+
+  },
+  "showsActiveWorktreesFirst" : false,
+  "showsAllTerminals" : false,
+  "showsFilesPanel" : false,
+  "showsIgnoredFiles" : true,
+  "tabGroups" : [
+    {
+      "activeTabID" : "9354B605-631C-4ECF-B430-2CD508419B8B",
+      "id" : "E9BEC3AB-D869-47F4-B682-5EA5BD2D8D66",
+      "tabOrder" : [
+        "9354B605-631C-4ECF-B430-2CD508419B8B",
+        "CEEE860D-919F-4458-AD8A-C52DBA0F61A3",
+        "8255A91B-86FF-47C0-B653-208B613455D1",
+        "E7421085-1FE1-4F89-B49C-6054C8E9F1E4",
+        "48CEBF73-227F-4F9B-9A35-1E216E02B287",
+        "AB18D96A-8A95-4EE9-85F8-C24E00526A8F",
+        "A3ACD815-D785-4506-B6E3-BFC516CD8541",
+        "AE8495A5-661D-4B31-9D51-59A166F46AE0"
+      ],
+      "weight" : 1,
+      "worktreeID" : "/scratch/home/code/widgets-search"
+    },
+    {
+      "activeTabID" : "87D32365-4616-47D4-8492-594E6490C188",
+      "id" : "5680F729-FBEB-40B5-9DE8-07D49CB96EB6",
+      "tabOrder" : [
+        "87D32365-4616-47D4-8492-594E6490C188"
+      ],
+      "weight" : 0.5,
+      "worktreeID" : "/scratch/home/code/widgets-parser-crash"
+    },
+    {
+      "activeTabID" : "1BDCA439-E260-4F53-802D-8A683EC0FB5F",
+      "id" : "B576E2B8-310F-49C8-9906-878E321E90DE",
+      "tabOrder" : [
+        "CEE11AE5-E3DA-4A2F-8289-FE811F6136A2",
+        "1BDCA439-E260-4F53-802D-8A683EC0FB5F"
+      ],
+      "weight" : 0.5,
+      "worktreeID" : "/scratch/home/code/widgets-parser-crash"
+    },
+    {
+      "activeTabID" : "D669660C-626A-47E5-8702-4A390A18C3BA",
+      "id" : "674FE0D5-0CFE-44E9-844C-5D5DF8112B10",
+      "tabOrder" : [
+        "D669660C-626A-47E5-8702-4A390A18C3BA"
+      ],
+      "weight" : 1,
+      "worktreeID" : "/scratch/home/code/scripts-types"
+    },
+    {
+      "activeTabID" : "76C01B13-30EC-41A8-AB67-5E6B49E75F41",
+      "id" : "595001B0-E86E-4346-B9E6-5E65C0B1F3D4",
+      "tabOrder" : [
+        "76C01B13-30EC-41A8-AB67-5E6B49E75F41"
+      ],
+      "weight" : 1,
+      "worktreeID" : "/scratch/home/code/site"
+    }
+  ],
+  "tabs" : [
+    {
+      "focusedSessionID" : "91FCF118-1897-4F37-B74C-ABF5E75DA38E",
+      "groupID" : "E9BEC3AB-D869-47F4-B682-5EA5BD2D8D66",
+      "id" : "9354B605-631C-4ECF-B430-2CD508419B8B",
+      "root" : {
+        "terminal" : {
+          "_0" : "91FCF118-1897-4F37-B74C-ABF5E75DA38E"
+        }
+      },
+      "worktreeID" : "/scratch/home/code/widgets-search"
+    },
+    {
+      "focusedSessionID" : "694A9DF4-5DD1-4447-90A4-53565C2A167F",
+      "groupID" : "E9BEC3AB-D869-47F4-B682-5EA5BD2D8D66",
+      "id" : "CEEE860D-919F-4458-AD8A-C52DBA0F61A3",
+      "root" : {
+        "terminal" : {
+          "_0" : "694A9DF4-5DD1-4447-90A4-53565C2A167F"
+        }
+      },
+      "worktreeID" : "/scratch/home/code/widgets-search"
+    },
+    {
+      "focusedSessionID" : "0C0EF621-E216-4513-891A-F4F7717878E9",
+      "groupID" : "5680F729-FBEB-40B5-9DE8-07D49CB96EB6",
+      "id" : "87D32365-4616-47D4-8492-594E6490C188",
+      "root" : {
+        "split" : {
+          "axis" : "horizontal",
+          "children" : [
+            {
+              "split" : {
+                "axis" : "vertical",
+                "children" : [
+                  {
+                    "terminal" : {
+                      "_0" : "0C0EF621-E216-4513-891A-F4F7717878E9"
+                    }
+                  },
+                  {
+                    "terminal" : {
+                      "_0" : "E2835DC4-1840-4019-B78B-2429836560B8"
+                    }
+                  }
+                ],
+                "weights" : [
+                  1,
+                  1
+                ]
+              }
+            },
+            {
+              "terminal" : {
+                "_0" : "814411CC-6936-4B53-BE23-8D668F6605F2"
+              }
+            }
+          ],
+          "weights" : [
+            1,
+            1
+          ]
+        }
+      },
+      "worktreeID" : "/scratch/home/code/widgets-parser-crash"
+    },
+    {
+      "focusedSessionID" : "30C7D1CA-41AD-463F-A172-FD6B4DC9AC7F",
+      "groupID" : "B576E2B8-310F-49C8-9906-878E321E90DE",
+      "id" : "CEE11AE5-E3DA-4A2F-8289-FE811F6136A2",
+      "root" : {
+        "terminal" : {
+          "_0" : "30C7D1CA-41AD-463F-A172-FD6B4DC9AC7F"
+        }
+      },
+      "worktreeID" : "/scratch/home/code/widgets-parser-crash"
+    },
+    {
+      "focusedSessionID" : "6E9963B5-4AB1-40AF-B61A-BCBB6D377F1E",
+      "groupID" : "674FE0D5-0CFE-44E9-844C-5D5DF8112B10",
+      "id" : "D669660C-626A-47E5-8702-4A390A18C3BA",
+      "root" : {
+        "terminal" : {
+          "_0" : "6E9963B5-4AB1-40AF-B61A-BCBB6D377F1E"
+        }
+      },
+      "worktreeID" : "/scratch/home/code/scripts-types"
+    },
+    {
+      "focusedSessionID" : "D0E351D5-06BE-4799-9AB8-BAF3745A3FDC",
+      "groupID" : "595001B0-E86E-4346-B9E6-5E65C0B1F3D4",
+      "id" : "76C01B13-30EC-41A8-AB67-5E6B49E75F41",
+      "root" : {
+        "terminal" : {
+          "_0" : "D0E351D5-06BE-4799-9AB8-BAF3745A3FDC"
+        }
+      },
+      "worktreeID" : "/scratch/home/code/site"
+    }
+  ],
+  "trashesRemovedWorktrees" : false,
+  "worktreeDefaults" : {
+    "branchPrefix" : "",
+    "worktreeDirectory" : "../{project}-worktrees"
+  },
+  "worktreeNames" : {
+
+  },
+  "worktreeSortOrder" : "alphabetical",
+  "worktrees" : [
+    {
+      "branch" : "main",
+      "createdAt" : 738925200,
+      "head" : "63f187adc2bc4317ebb848c0615d31aaf5189f44",
+      "isBare" : false,
+      "isInitializing" : false,
+      "isLocked" : false,
+      "isPrimary" : true,
+      "path" : "file:///scratch/home/code/widgets/",
+      "projectID" : "/scratch/home/code/widgets"
+    },
+    {
+      "branch" : "fix/parser-crash",
+      "createdAt" : 738925200,
+      "head" : "f38136225af2db099c7416de9a98cfdf396c4121",
+      "isBare" : false,
+      "isInitializing" : false,
+      "isLocked" : false,
+      "isPrimary" : false,
+      "path" : "file:///scratch/home/code/widgets-parser-crash/",
+      "projectID" : "/scratch/home/code/widgets"
+    },
+    {
+      "branch" : "feature/search",
+      "createdAt" : 738925200,
+      "head" : "0e2b6c16d2ef1c32cf280c9921ed188a4d2d1637",
+      "isBare" : false,
+      "isInitializing" : false,
+      "isLocked" : false,
+      "isPrimary" : false,
+      "path" : "file:///scratch/home/code/widgets-search/",
+      "projectID" : "/scratch/home/code/widgets"
+    },
+    {
+      "branch" : "main",
+      "createdAt" : 738925200,
+      "head" : "9f9134550dec8c68627c066f739aba18020482eb",
+      "isBare" : false,
+      "isInitializing" : false,
+      "isLocked" : false,
+      "isPrimary" : true,
+      "path" : "file:///scratch/home/code/scripts/",
+      "projectID" : "/scratch/home/code/scripts"
+    },
+    {
+      "branch" : "chore/types",
+      "createdAt" : 738925200,
+      "head" : "9f9134550dec8c68627c066f739aba18020482eb",
+      "isBare" : false,
+      "isInitializing" : false,
+      "isLocked" : false,
+      "isPrimary" : false,
+      "path" : "file:///scratch/home/code/scripts-types/",
+      "projectID" : "/scratch/home/code/scripts"
+    },
+    {
+      "branch" : "main",
+      "createdAt" : 738925200,
+      "head" : "bc6866840fdd7f0d17a30fdbae2ff230111a346a",
+      "isBare" : false,
+      "isInitializing" : false,
+      "isLocked" : false,
+      "isPrimary" : true,
+      "path" : "file:///scratch/home/code/site/",
+      "projectID" : "/scratch/home/code/site"
+    }
+  ]
+}

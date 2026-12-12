@@ -38,14 +38,11 @@ algorithm. Newest at the bottom, above "Reviewed and left as is".
   counted.
 - **The read is unmapped.** Mapped, a file another process truncates under it
   faults past the end, which is a signal and not an error a `try?` can catch.
-- **The reads are synchronous, so they run through `runOnDispatch`**, as the
-  list's stats of each worktree do. `Task.detached` runs on the cooperative
-  pool, which is as wide as the cores: a probe of 64 blocking detached tasks
-  peaked at 12 on 12 cores, and an unrelated task waited 5.15 s for a thread.
-  Cost: a dead mount holds a GCD thread per read rather than queueing them.
-- **So a child process's timers and completion run on a queue of their own.**
-  With GCD's 64 constrained threads held by such reads, the global queue ran no
-  timer: every git run hung, its own timeout included.
+- **The reads are synchronous, so they run on tokio's blocking pool**, never on
+  the daemon's async threads, which are as wide as the cores: in Swift a probe
+  of 64 blocking reads on its cooperative pool peaked at 12 on 12 cores, and an
+  unrelated task waited 5.15 s for a thread. Cost: a dead mount holds a
+  blocking thread per read.
 - **Past 50,000 new files the paths are not kept as strings**, though every one
   is still counted.
 - **Every count comes from one list of changed files**, for every worktree read,

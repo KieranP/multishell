@@ -1,0 +1,41 @@
+direction: down
+
+desktop: "This machine" {
+  app: "Multishell app process" {
+    views: "GPUI views\nsidebar, tabs, panes, board"
+    state: "WorkspaceState\n(multishell-core store)"
+    hosts: "Hosts\none Client per host"
+    local: "In-process daemon\n(multishell-daemon)"
+
+    views -> state: "changes"
+    views -> hosts: "requests"
+    hosts <-> local: "frames over an\nin-memory duplex"
+  }
+
+  file: "state.json\n(Swift format)" {shape: cylinder}
+  helper: "multishell helper\n(multishell-cli)"
+  shells: "Local ptys and shells" {shape: page}
+  agent: "Local agent hooks" {shape: page}
+  ssh: "ssh -T, BatchMode" {shape: hexagon}
+
+  app.state -> file: "saved off the UI thread"
+  app.local <-> shells: "pty bytes"
+  agent -> helper: "runs"
+  helper -> app.local: "helper socket\none JSON line"
+  app.hosts -> ssh: "frames"
+}
+
+remote: "Another host" {
+  relay: "multishell daemon --stdio\nrelay"
+  daemon: "multishell daemon\nkept running in its own session"
+  shells: "Remote ptys and shells" {shape: page}
+  agent: "Remote agent hooks" {shape: page}
+  helper: "multishell helper"
+
+  relay <-> daemon: "daemon.sock"
+  daemon <-> shells: "pty bytes"
+  agent -> helper: "runs"
+  helper -> daemon: "helper socket"
+}
+
+desktop.ssh <-> remote.relay: "stdin and stdout"

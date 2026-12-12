@@ -70,6 +70,10 @@ pointer. Newest at the bottom.
   nothing, one rule read the same way everywhere, so a leftover neither masks
   the icon a repo's file names nor is written back into it. Cost: a project that
   had one draws the folder.
+- **The Rust build draws 25 of the palette's symbols, hand-drawn after them**, as
+  Apple's licence keeps SF Symbols to its own platforms; `lock` is drawn filled
+  and `shippingbox` as the cube. Any other name draws the folder until the
+  picker lands (step 16) with a drawing per symbol it offers.
 - **Sidebar rows compare everything but their closures**, so SwiftUI skips a row
   whose state has not moved. The closures are rebuilt on every render and never
   compare equal. Without the comparison each rebuild re-ran every row's tooltips

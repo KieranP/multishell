@@ -1,0 +1,545 @@
+//! What git says of each worktree row, as the daemon of its project's host
+//! watches and reports it: status, the default branch, last commits and merges. See
+//! Docs/design/worktrees/watching-and-status-reads.md.
+
+mod badge;
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use gpui::{App, Global};
+use multishell_core::model::project::{HostName, ProjectId};
+use multishell_core::model::workspace::Workspace as SavedWorkspace;
+use multishell_core::model::worktree::{Worktree, WorktreeId};
+use multishell_daemon::{
+    Client, DefaultBranchName, GitStateEvent, GitWatchOrder, MergeState, StatusCounting,
+    WatchedProject, WatchedWorktree, WorktreeStatus,
+};
+
+pub(crate) use badge::{
+    GitBadge, GitBadgeForm, GitBadgePart, RowBadgeFit, is_certainly_merged, line_count_words,
+    merged_summary, removal_note, row_badge_fit, shows_merged_badge, status_summary,
+};
+
+use crate::agents::{self, BoardCover};
+use crate::files;
+use crate::hosts::Hosts;
+use crate::projects;
+use crate::sidebar::ListingState;
+use crate::workspace_state::{WorkspaceState, saved_workspace};
+use crate::worktrees;
+
+#[derive(Default)]
+pub(crate) struct GitState {
+    statuses: HashMap<PathBuf, WorktreeStatus>,
+    default_branches: HashMap<ProjectId, DefaultBranchName>,
+    last_commits: HashMap<ProjectId, HashMap<String, i64>>,
+    merges: HashMap<ProjectId, HashMap<String, MergeState>>,
+    is_frontmost: bool,
+    /// A shot or a script driving the helper reads as a window in front.
+    is_always_frontmost: bool,
+    /// The last order each host's daemon was sent, `None` naming this machine.
+    sent: HashMap<Option<HostName>, GitWatchOrder>,
+    /// What the sidebar lists besides the store, which decides the rows in view.
+    sidebar_listing: ListingState,
+}
+
+impl Global for GitState {}
+
+/// Hears the local daemon's watch, and sends each host's daemon what to
+/// watch each time the workspace or the window's place in front changes.
+pub(crate) fn start(is_always_frontmost: bool, cx: &mut App) {
+    let Some(client) = Hosts::client(None, cx) else {
+        return;
+    };
+    cx.set_global(GitState {
+        is_always_frontmost,
+        ..GitState::default()
+    });
+    hear(&client, cx);
+    cx.observe_global::<WorkspaceState>(follow_workspace)
+        .detach();
+    cx.observe_global::<BoardCover>(send_order).detach();
+    send_order(cx);
+}
+
+/// The filter, a chevron under it or a Hidden section changed what the
+/// sidebar lists.
+pub(crate) fn set_sidebar_listing(listing: &ListingState, cx: &mut App) {
+    if let Some(state) = cx.try_global::<GitState>()
+        && state.sidebar_listing != *listing
+    {
+        cx.global_mut::<GitState>().sidebar_listing = listing.clone();
+        send_order(cx);
+    }
+}
+
+/// A fresh connection to `host` has no order yet, and its events are heard
+/// from it alone.
+pub(crate) fn host_connected(host: &str, client: &Client, cx: &mut App) {
+    if !cx.has_global::<GitState>() {
+        return;
+    }
+    cx.global_mut::<GitState>()
+        .sent
+        .remove(&Some(host.to_owned()));
+    hear(client, cx);
+    send_order(cx);
+}
+
+/// Whether a window of the app is the one in front.
+pub(crate) fn set_frontmost(is_frontmost: bool, cx: &mut App) {
+    if let Some(state) = cx.try_global::<GitState>()
+        && state.is_frontmost != is_frontmost
+    {
+        cx.global_mut::<GitState>().is_frontmost = is_frontmost;
+        send_order(cx);
+    }
+}
+
+fn hear(client: &Client, cx: &mut App) {
+    let mut events = client.git_state_events();
+    cx.spawn(async move |cx| {
+        while let Some(event) = events.recv().await {
+            cx.update(|cx| take_event(event, cx));
+        }
+    })
+    .detach();
+}
+
+fn take_event(event: GitStateEvent, cx: &mut App) {
+    if !cx.has_global::<GitState>() {
+        return;
+    }
+    match event {
+        GitStateEvent::Status { worktree, status } => {
+            cx.global_mut::<GitState>()
+                .statuses
+                .insert(worktree, status);
+        }
+        GitStateEvent::Branches {
+            project,
+            default_branch,
+            last_commits,
+        } => {
+            let state = cx.global_mut::<GitState>();
+            match default_branch {
+                Some(name) => state.default_branches.insert(project.clone(), name),
+                None => state.default_branches.remove(&project),
+            };
+            state.last_commits.insert(project, last_commits);
+        }
+        GitStateEvent::Merges { project, states } => {
+            cx.global_mut::<GitState>().merges.insert(project, states);
+        }
+        GitStateEvent::ProjectPresence {
+            project,
+            is_missing,
+        } => {
+            let came_back = projects::set_missing(&project, is_missing, cx);
+            if came_back {
+                worktrees::refresh_project(project, cx).detach();
+            }
+        }
+        GitStateEvent::WorktreesChanged { project } => {
+            worktrees::refresh_project(project, cx).detach();
+        }
+        // File tabs redraw themselves; the rest of the window has nothing new.
+        GitStateEvent::FilesChanged { worktree, paths } => {
+            files::hear_files_changed(files::FilesChanged { worktree, paths }, cx);
+            return;
+        }
+    }
+    cx.refresh_windows();
+}
+
+fn follow_workspace(cx: &mut App) {
+    forget_gone(cx);
+    send_order(cx);
+}
+
+/// Drops what git said of worktrees and projects no longer listed, so one
+/// made again in the same folder shows nothing until it is read.
+fn forget_gone(cx: &mut App) {
+    let (Some(workspace), true) = (saved_workspace(cx), cx.has_global::<GitState>()) else {
+        return;
+    };
+    let worktrees: HashSet<WorktreeId> = workspace
+        .worktrees
+        .iter()
+        .map(|it| it.id().clone())
+        .collect();
+    let projects: HashSet<ProjectId> = workspace
+        .projects
+        .iter()
+        .map(|it| it.id().clone())
+        .collect();
+    let state = cx.global_mut::<GitState>();
+    state
+        .statuses
+        .retain(|worktree, _| worktrees.contains(worktree));
+    state
+        .default_branches
+        .retain(|project, _| projects.contains(project));
+    state
+        .last_commits
+        .retain(|project, _| projects.contains(project));
+    state.merges.retain(|project, _| projects.contains(project));
+}
+
+fn send_order(cx: &mut App) {
+    let (Some(state), Some(workspace)) = (cx.try_global::<GitState>(), saved_workspace(cx)) else {
+        return;
+    };
+    let is_frontmost = state.is_frontmost || state.is_always_frontmost;
+    let orders: Vec<(Option<HostName>, Client, GitWatchOrder)> =
+        ordered_hosts(workspace, state.sent.keys())
+            .into_iter()
+            .filter_map(|host| {
+                let client = Hosts::client(host.as_deref(), cx)?;
+                let order = watch_order(
+                    workspace,
+                    host.as_deref(),
+                    is_frontmost,
+                    &state.sidebar_listing,
+                    agents::is_board_shown(cx),
+                );
+                (state.sent.get(&host) != Some(&order)).then_some((host, client, order))
+            })
+            .collect();
+    for (host, client, order) in orders {
+        client.watch_git(order.clone());
+        cx.global_mut::<GitState>().sent.insert(host, order);
+    }
+}
+
+/// This machine, each host a project names, and each one sent an order before,
+/// which an empty order then stops watching a removed project.
+fn ordered_hosts<'a>(
+    workspace: &SavedWorkspace,
+    sent: impl Iterator<Item = &'a Option<HostName>>,
+) -> Vec<Option<HostName>> {
+    let mut hosts: Vec<Option<HostName>> = workspace
+        .projects
+        .iter()
+        .filter_map(|project| project.host.clone())
+        .map(Some)
+        .chain(sent.cloned())
+        .collect();
+    hosts.push(None);
+    hosts.sort();
+    hosts.dedup();
+    hosts
+}
+
+/// Every project on `host` and its worktrees; a row is wanted where the
+/// sidebar or the board shows it, it is selected, or a checkout there would move it.
+fn watch_order(
+    workspace: &SavedWorkspace,
+    host: Option<&str>,
+    is_frontmost: bool,
+    listing: &ListingState,
+    is_board_shown: bool,
+) -> GitWatchOrder {
+    let selected = workspace.selected_worktree_id.as_ref();
+    let shown: HashSet<&WorktreeId> = listing.shown_rows(workspace).into_iter().collect();
+    let is_on_board =
+        |worktree: &WorktreeId| is_board_shown && workspace.sessions_in(worktree).next().is_some();
+    let projects = workspace
+        .projects
+        .iter()
+        .filter(|project| project.host.as_deref() == host)
+        .map(|project| WatchedProject {
+            folder: project.id().clone(),
+            default_branch_override: project.settings.default_branch.clone(),
+            worktrees: workspace
+                .worktrees_of(project.id())
+                .map(|worktree| WatchedWorktree {
+                    folder: worktree.id().clone(),
+                    branch: worktree.branch.clone(),
+                    is_primary: worktree.is_primary,
+                    is_bare: worktree.is_bare,
+                    is_wanted: worktree.is_primary
+                        || selected == Some(worktree.id())
+                        || shown.contains(worktree.id())
+                        || is_on_board(worktree.id()),
+                })
+                .collect(),
+        })
+        .collect();
+    GitWatchOrder {
+        projects,
+        counting: StatusCounting {
+            indicator: workspace.git_status_indicator,
+            algorithm: workspace.diff_algorithm,
+        },
+        is_frontmost,
+    }
+}
+
+/// Its last status, `None` until git has answered.
+pub(crate) fn status_of<'a>(worktree: &Path, cx: &'a App) -> Option<&'a WorktreeStatus> {
+    cx.try_global::<GitState>()?.statuses.get(worktree)
+}
+
+/// The project's default branch as git's scan resolved it, the setting
+/// included; `None` until the first scan, when main and master stand in.
+pub(crate) fn trunk_of<'a>(project: &Path, cx: &'a App) -> Option<&'a str> {
+    Some(&default_branch_of(project, cx)?.name_without_remote)
+}
+
+/// The base the project's merges are measured against; `None` until the first scan.
+pub(crate) fn default_branch_of<'a>(project: &Path, cx: &'a App) -> Option<&'a DefaultBranchName> {
+    cx.try_global::<GitState>()?.default_branches.get(project)
+}
+
+/// Its verdict, for a worktree the badge could ever apply to.
+pub(crate) fn merge_state_of<'a>(worktree: &Worktree, cx: &'a App) -> Option<&'a MergeState> {
+    if !badge::merge_badge_applies(worktree, trunk_of(&worktree.project_id, cx)) {
+        return None;
+    }
+    cx.try_global::<GitState>()?
+        .merges
+        .get(&worktree.project_id)?
+        .get(worktree.branch.as_ref()?)
+}
+
+/// Seconds since the epoch of its branch's last commit.
+pub(crate) fn last_commit_of(worktree: &Worktree, cx: &App) -> Option<i64> {
+    let state = cx.try_global::<GitState>()?;
+    let commits = state.last_commits.get(&worktree.project_id)?;
+    commits.get(worktree.branch.as_ref()?).copied()
+}
+
+/// When its branch was last committed to, for the last-commit sort orders.
+pub(crate) fn last_commit_time_of(worktree: &Worktree, cx: &App) -> Option<SystemTime> {
+    let seconds = u64::try_from(last_commit_of(worktree, cx)?).ok()?;
+    Some(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds))
+}
+
+/// Reads its status now, past the pace, as `worktrees show` does; `false`
+/// where git did not answer.
+pub(crate) async fn read_status_now(
+    worktree: PathBuf,
+    client: Client,
+    cx: &mut gpui::AsyncApp,
+) -> bool {
+    let Ok(Some(status)) = client.read_status(worktree.clone()).await else {
+        return false;
+    };
+    cx.update(|cx| {
+        if cx.has_global::<GitState>() {
+            cx.global_mut::<GitState>()
+                .statuses
+                .insert(worktree, status);
+            cx.refresh_windows();
+        }
+    });
+    true
+}
+
+#[cfg(test)]
+pub(crate) fn hear_status_for_test(worktree: PathBuf, status: WorktreeStatus, cx: &mut App) {
+    cx.default_global::<GitState>();
+    take_event(GitStateEvent::Status { worktree, status }, cx);
+}
+
+#[cfg(test)]
+pub(crate) fn hear_default_branch_for_test(
+    project: PathBuf,
+    default_branch: DefaultBranchName,
+    cx: &mut App,
+) {
+    cx.default_global::<GitState>();
+    let event = GitStateEvent::Branches {
+        project,
+        default_branch: Some(default_branch),
+        last_commits: HashMap::new(),
+    };
+    take_event(event, cx);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use multishell_core::model::project::Project;
+    use multishell_core::model::session::TerminalSession;
+
+    use super::*;
+
+    fn worktree(folder: &str, project: &Project, is_primary: bool) -> Worktree {
+        let mut worktree = Worktree::new(Path::new(folder), project.id().clone(), "a".to_owned());
+        worktree.is_primary = is_primary;
+        worktree.branch = Some(folder.rsplit('/').next().unwrap().to_owned());
+        worktree
+    }
+
+    #[test]
+    fn a_worktree_made_again_in_a_removed_ones_folder_has_no_status_until_read() {
+        use multishell_core::store::{StateFile, WorkspaceStore};
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let project = Path::new("/code/widgets");
+        let main = Worktree::new(project, project.to_path_buf(), "main".to_owned());
+        let feature = Worktree::new(
+            Path::new("/code/widgets-feat"),
+            project.to_path_buf(),
+            "feat".to_owned(),
+        );
+        store.add_project(project, None);
+        let none = std::collections::BTreeSet::new();
+        store.replace_worktrees(vec![main.clone(), feature.clone()], project, &none);
+        let cx = gpui::TestAppContext::single();
+        let status = WorktreeStatus {
+            insertions: 3,
+            ..Default::default()
+        };
+        cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            hear_status_for_test(feature.id().clone(), status, cx);
+        });
+
+        cx.update(|cx| {
+            crate::workspace_state::change(cx, |store| {
+                store.replace_worktrees(vec![main.clone()], project, &none)
+            });
+            follow_workspace(cx);
+            crate::workspace_state::change(cx, |store| {
+                store.replace_worktrees(vec![main.clone(), feature.clone()], project, &none)
+            });
+            follow_workspace(cx);
+        });
+
+        let status = cx.update(|cx| status_of(feature.id(), cx).cloned());
+        assert_eq!(status, None);
+    }
+
+    #[test]
+    fn a_collapsed_projects_rows_are_wanted_only_where_primary_or_selected() {
+        let mut collapsed = Project::new(Path::new("/code/widgets"));
+        collapsed.is_expanded = false;
+        let open = Project::new(Path::new("/code/site"));
+        let workspace = SavedWorkspace {
+            worktrees: vec![
+                worktree("/code/widgets", &collapsed, true),
+                worktree("/code/widgets-feat", &collapsed, false),
+                worktree("/code/widgets-fix", &collapsed, false),
+                worktree("/code/site-docs", &open, false),
+            ],
+            selected_worktree_id: Some(PathBuf::from("/code/widgets-fix")),
+            projects: vec![collapsed, open],
+            ..SavedWorkspace::default()
+        };
+
+        let order = watch_order(&workspace, None, true, &ListingState::default(), false);
+
+        let wanted: Vec<(&Path, bool)> = order
+            .projects
+            .iter()
+            .flat_map(|project| &project.worktrees)
+            .map(|it| (it.folder.as_path(), it.is_wanted))
+            .collect();
+        assert_eq!(
+            wanted,
+            [
+                (Path::new("/code/widgets"), true),
+                (Path::new("/code/widgets-feat"), false),
+                (Path::new("/code/widgets-fix"), true),
+                (Path::new("/code/site-docs"), true),
+            ]
+        );
+        assert!(order.is_frontmost);
+    }
+
+    #[test]
+    fn rows_the_filter_the_hidden_section_or_the_board_shows_are_wanted_in_a_collapsed_project() {
+        let mut collapsed = Project::new(Path::new("/code/widgets"));
+        collapsed.is_expanded = false;
+        let mut workspace = SavedWorkspace {
+            worktrees: vec![
+                worktree("/code/widgets", &collapsed, true),
+                worktree("/code/widgets-feat", &collapsed, false),
+                worktree("/code/widgets-old", &collapsed, false),
+                worktree("/code/widgets-live", &collapsed, false),
+            ],
+            hidden_worktree_ids: [PathBuf::from("/code/widgets-old")].into(),
+            projects: vec![collapsed],
+            ..SavedWorkspace::default()
+        };
+        let live = PathBuf::from("/code/widgets-live");
+        workspace.sessions.push(TerminalSession::new(
+            live.clone(),
+            live.clone(),
+            String::new(),
+        ));
+        let wanted = |listing: &ListingState, is_board_shown| -> Vec<bool> {
+            watch_order(&workspace, None, true, listing, is_board_shown).projects[0]
+                .worktrees
+                .iter()
+                .map(|it| it.is_wanted)
+                .collect()
+        };
+        let mut filtered = ListingState::default();
+        filtered.set_filter_text("feat".to_owned());
+        let mut showing_hidden = ListingState::default();
+        showing_hidden.set_filter_text("widgets".to_owned());
+        showing_hidden.toggle_hidden_section(&PathBuf::from("/code/widgets"));
+
+        assert_eq!(wanted(&filtered, false), [true, true, false, false]);
+        assert_eq!(wanted(&showing_hidden, false), [true, true, true, true]);
+        assert_eq!(
+            wanted(&ListingState::default(), true),
+            [true, false, false, true]
+        );
+    }
+
+    #[test]
+    fn a_hidden_row_is_not_wanted_though_its_project_is_open() {
+        let open = Project::new(Path::new("/code/site"));
+        let workspace = SavedWorkspace {
+            worktrees: vec![worktree("/code/site-old", &open, false)],
+            hidden_worktree_ids: [PathBuf::from("/code/site-old")].into(),
+            projects: vec![open],
+            ..SavedWorkspace::default()
+        };
+
+        let order = watch_order(&workspace, None, true, &ListingState::default(), false);
+
+        assert!(!order.projects[0].worktrees[0].is_wanted);
+    }
+
+    #[test]
+    fn each_hosts_order_holds_its_own_projects_and_no_others() {
+        let mut remote = Project::new(Path::new("/srv/api"));
+        remote.host = Some("build-box".to_owned());
+        let workspace = SavedWorkspace {
+            projects: vec![remote, Project::new(Path::new("/code/site"))],
+            ..SavedWorkspace::default()
+        };
+
+        let folders = |host| -> Vec<PathBuf> {
+            watch_order(&workspace, host, false, &ListingState::default(), false)
+                .projects
+                .into_iter()
+                .map(|it| it.folder)
+                .collect()
+        };
+
+        assert_eq!(folders(None), [Path::new("/code/site")]);
+        assert_eq!(folders(Some("build-box")), [Path::new("/srv/api")]);
+        assert!(folders(Some("elsewhere")).is_empty());
+    }
+
+    #[test]
+    fn a_host_whose_last_project_went_is_still_sent_an_order() {
+        let workspace = SavedWorkspace::default();
+        let sent = [Some("build-box".to_owned())];
+
+        let hosts = ordered_hosts(&workspace, sent.iter());
+
+        assert_eq!(hosts, [None, Some("build-box".to_owned())]);
+    }
+}

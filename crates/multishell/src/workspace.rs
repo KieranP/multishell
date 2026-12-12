@@ -1,0 +1,1068 @@
+mod file_opening;
+pub(crate) use file_opening::{open_file_in_tab, open_file_tab_for_helper};
+#[cfg(test)]
+mod tests;
+mod worktree_header;
+
+use std::collections::{HashMap, HashSet};
+use std::ops::RangeInclusive;
+
+use gpui::{
+    AnyElement, AnyView, App, ClickEvent, Context, CursorStyle, DragMoveEvent, Entity, Focusable,
+    MouseButton, MouseDownEvent, PromptLevel, Subscription, Window, div, hsla, prelude::*, px,
+};
+use multishell_core::model::project::ProjectId;
+use multishell_core::model::tabs::{TabId, TabRef};
+use multishell_core::model::worktree::WorktreeId;
+use multishell_core::shared::id::SessionId;
+use multishell_daemon::SessionState;
+use uuid::Uuid;
+
+use crate::agents::{
+    self, AgentBoard, AgentBoardEvent, AgentBoardView, BoardCover, BoardLane, board_cards,
+};
+use crate::app::{FilterProjects, ToggleQuickSwitcher, ToggleQuickSwitcherCommands, log_error};
+use crate::appearance::Appearance;
+use crate::components::empty_drag_preview::EmptyDragPreview;
+use crate::files_panel::{
+    FilesPanel, FilesPanelEvent, INITIAL_PANEL_WIDTH, PanelPage, files_panel_toggle,
+    panel_width_range,
+};
+use crate::git_state::GitState;
+use crate::hosts::Hosts;
+use crate::metrics::{
+    HAIRLINE_THICKNESS, HEADER_GLYPH_BUTTON_SIDE, HEADER_HEIGHT, PANEL_SIDE_INSET,
+};
+use crate::notifications;
+use crate::panel_widths::{PanelEdge, dragged_width, save_width, saved_width, widths_file};
+use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
+use crate::quick_switcher::{
+    self, QuickSwitcher, QuickSwitcherEvent, SwitcherChoice, SwitcherScope, note_selected,
+};
+use crate::sidebar::{
+    INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, icon_tint_slot, project_glyph,
+    sidebar_width_range,
+};
+use crate::tabs::{OpenPanes, PanePlace, TabArea};
+use crate::text_width::line_width_in;
+use crate::theme::{InterfaceColorKey, InterfaceSection};
+use crate::words::t;
+use crate::workspace_state::{WorkspaceState, change, saved_workspace};
+use crate::worktrees::{
+    NewWorktreeSheet, NewWorktreeSheetEvent, SettledSelection, WorktreeStages, WorktreeTabs,
+    display_name, forget_auto_renames_but, show_creation, shown_creation, stage_of, stage_view,
+    tabs_by_worktree,
+};
+pub(crate) use worktree_header::abbreviated_path;
+use worktree_header::{HeaderText, worktree_header};
+
+/// How wide a panel's edge answers the pointer, wider than its hairline.
+const RESIZE_GRAB_WIDTH: f32 = 8.0;
+
+/// Dims the window behind a sheet.
+const SHEET_BACKDROP_OPACITY: f32 = 0.3;
+const SHEET_TOP_GAP: f32 = 80.0;
+
+/// The window's root: the sidebar, the selected worktree's header over its
+/// tab area, and the Files panel, each panel's edge draggable.
+pub(crate) struct Workspace {
+    sidebar: Entity<Sidebar>,
+    /// Each worktree's tab area, made when it is first selected or asked for,
+    /// which starts its shells, and dropped when it leaves the store.
+    tab_areas: HashMap<WorktreeId, Entity<TabArea>>,
+    panes: Entity<OpenPanes>,
+    /// Built on each change of a pane or the store, drawn only while shown,
+    /// since the Dock badge and the sidebar's counts read it either way.
+    board: Entity<AgentBoardView>,
+    /// The selection as last rendered, so a change to it opens a first tab.
+    settled_selection: SettledSelection,
+    /// The worktree whose area last took the keyboard.
+    focused_worktree: Option<WorktreeId>,
+    /// The worktree last told to its host as looked at, with that host.
+    seen_worktree: Option<(Option<String>, WorktreeId)>,
+    /// What `ui dismiss` names it by, beside it.
+    sheet: Option<(AnyView, &'static str, Subscription)>,
+    quick_switcher: Option<(Entity<QuickSwitcher>, Subscription)>,
+    files_panel: Entity<FilesPanel>,
+    _sidebar_events: Subscription,
+    _board_events: Subscription,
+    _files_panel_events: Subscription,
+    _settling: [Subscription; 3],
+    /// Not clamped: a window narrowed and widened again gets it back.
+    sidebar_width: f32,
+    sidebar_drag: Option<EdgeDrag>,
+    files_panel_width: f32,
+    files_panel_drag: Option<EdgeDrag>,
+}
+
+/// Where a panel's edge was taken hold of.
+struct EdgeDrag {
+    start_width: f32,
+    start_x: f32,
+}
+
+/// What dragging the sidebar's edge carries.
+#[derive(Clone, Copy)]
+struct SidebarResize;
+
+/// What dragging the Files panel's edge carries.
+#[derive(Clone, Copy)]
+struct FilesPanelResize;
+
+impl Workspace {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
+        let sidebar = cx.new(Sidebar::new);
+        let sidebar_events = cx.subscribe_in(
+            &sidebar,
+            window,
+            |workspace, _, event, window, cx| match event {
+                SidebarEvent::NewWorktree(project) => {
+                    workspace.open_new_worktree_sheet(project.clone(), window, cx);
+                }
+                SidebarEvent::NewRemoteProject => {
+                    workspace.open_remote_project_sheet(window, cx);
+                }
+                SidebarEvent::ShowPane(pane) => {
+                    workspace.show_pane(*pane, cx);
+                }
+                SidebarEvent::ClearWorktreeState(worktree) => {
+                    workspace.clear_worktree_state(worktree, cx);
+                }
+                SidebarEvent::ReturnKeyboard => {
+                    workspace.focused_worktree = None;
+                    workspace.focus_selected(window, cx);
+                }
+            },
+        );
+        let panes = cx.new(|_| OpenPanes::default());
+        cx.observe(&panes, |workspace, _, cx| {
+            workspace.refresh_board(cx);
+            cx.notify();
+        })
+        .detach();
+        let files_panel = cx.new(|cx| FilesPanel::new(window, cx));
+        let files_panel_events = cx.subscribe_in(
+            &files_panel,
+            window,
+            |workspace, panel, event, window, cx| match event {
+                FilesPanelEvent::OpenFile(opening) if opening.page == PanelPage::Changes => {
+                    workspace.show_all_changes_at(&opening.worktree, &opening.path, cx);
+                }
+                FilesPanelEvent::OpenFile(opening) => {
+                    let find_text = (opening.page == PanelPage::Search)
+                        .then(|| panel.read(cx).search_text().map(str::to_owned))
+                        .flatten();
+                    workspace.open_file(opening.clone(), find_text, window, cx);
+                }
+            },
+        );
+        let board = cx.new(AgentBoardView::new);
+        let board_events = cx.subscribe(&board, |workspace, _, event, cx| {
+            let AgentBoardEvent::ShowPane(pane) = event;
+            workspace.show_pane(pane.uuid(), cx);
+        });
+        // A card's git counts are read when the board is built.
+        cx.observe_global::<GitState>(|workspace, cx| workspace.refresh_board(cx))
+            .detach();
+        cx.default_global::<BoardCover>();
+        let cover_changes = cx.observe_global_in::<BoardCover>(window, Workspace::cover_changed);
+        notifications::set_window_looked_at(window.is_window_active(), cx);
+        cx.observe_window_activation(window, |_, window, cx| {
+            notifications::set_window_looked_at(window.is_window_active(), cx);
+        })
+        .detach();
+        // Settled on each change, not each frame: an unattended macOS window is
+        // hidden and draws only for a screenshot, where Xvfb's draws every frame.
+        let saved_changes = cx.observe_global_in::<WorkspaceState>(window, Workspace::settle);
+        let stage_changes = cx.observe_global_in::<WorktreeStages>(window, Workspace::settle);
+        cx.defer_in(window, Workspace::settle);
+        Workspace {
+            sidebar,
+            tab_areas: HashMap::new(),
+            panes,
+            board,
+            settled_selection: SettledSelection::default(),
+            focused_worktree: None,
+            seen_worktree: None,
+            sheet: None,
+            quick_switcher: None,
+            files_panel,
+            _sidebar_events: sidebar_events,
+            _board_events: board_events,
+            _files_panel_events: files_panel_events,
+            _settling: [saved_changes, stage_changes, cover_changes],
+            sidebar_width: widths_file()
+                .and_then(|file| saved_width(&file, PanelEdge::Sidebar))
+                .unwrap_or(INITIAL_SIDEBAR_WIDTH),
+            sidebar_drag: None,
+            files_panel_width: widths_file()
+                .and_then(|file| saved_width(&file, PanelEdge::FilesPanel))
+                .unwrap_or(INITIAL_PANEL_WIDTH),
+            files_panel_drag: None,
+        }
+    }
+
+    /// Tells a host which of its worktrees is looked at, as it changes, so
+    /// the worktree's own Done clears as a pane's does.
+    fn update_seen_worktree(&mut self, window: &Window, cx: &App) {
+        let saved = saved_workspace(cx);
+        let looked_at = looked_at_worktree(
+            saved.and_then(|it| it.selected_worktree_id.as_ref()),
+            window.is_window_active(),
+            agents::is_board_shown(cx),
+        )
+        .and_then(|worktree| {
+            let host = saved?.host_of(worktree)?.map(str::to_owned);
+            Some((host, worktree.clone()))
+        });
+        if looked_at == self.seen_worktree {
+            return;
+        }
+        if let Some((host, _)) = &self.seen_worktree
+            && looked_at
+                .as_ref()
+                .is_none_or(|(next_host, _)| next_host != host)
+        {
+            send_seen_worktree(host.as_deref(), None, cx);
+        }
+        if let Some((host, worktree)) = &looked_at {
+            send_seen_worktree(host.as_deref(), Some(worktree.clone()), cx);
+        }
+        self.seen_worktree = looked_at;
+    }
+
+    pub(crate) fn files_panel(&self) -> &Entity<FilesPanel> {
+        &self.files_panel
+    }
+
+    pub(crate) fn panes(&self) -> &Entity<OpenPanes> {
+        &self.panes
+    }
+
+    pub(crate) fn tab_areas(&self) -> impl Iterator<Item = (&WorktreeId, &Entity<TabArea>)> {
+        self.tab_areas.iter()
+    }
+
+    /// The worktree's area, which starts the shells of its tabs; `None` for
+    /// a worktree not in the store.
+    pub(crate) fn tab_area_of(
+        &mut self,
+        worktree: &WorktreeId,
+        cx: &mut Context<Workspace>,
+    ) -> Option<Entity<TabArea>> {
+        if let Some(area) = self.tab_areas.get(worktree) {
+            return Some(area.clone());
+        }
+        saved_workspace(cx)?.worktree(worktree)?;
+        let panes = self.panes.clone();
+        let area = cx.new(|cx| {
+            let mut area = TabArea::new(worktree.clone(), panes, cx);
+            area.settle_file_tabs(cx);
+            area
+        });
+        cx.observe(&area, |workspace, _, cx| {
+            workspace.settle_shown_file(cx);
+            cx.notify();
+        })
+        .detach();
+        self.tab_areas.insert(worktree.clone(), area.clone());
+        Some(area)
+    }
+
+    /// Selects the tab's worktree and shows the tab there; `false` where no
+    /// worktree holds it.
+    pub(crate) fn show_tab(&mut self, tab: Uuid, cx: &mut Context<Workspace>) -> bool {
+        let id = TabId::from_uuid(tab);
+        let worktree = saved_workspace(cx)
+            .and_then(|workspace| workspace.tab_ref(id))
+            .map(|tab| tab.worktree_id().clone());
+        let Some(worktree) = worktree else {
+            return false;
+        };
+        self.tab_area_of(&worktree, cx);
+        show_creation(None, cx);
+        agents::set_board_shown(false, cx);
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.reveal(&worktree, cx));
+        change(cx, |store| {
+            store.select_worktree(Some(&worktree));
+            store.activate_tab(id);
+        });
+        true
+    }
+
+    /// Selects the pane's worktree and hands it the keyboard there; `false`
+    /// where no tab holds it.
+    pub(crate) fn show_pane(&mut self, pane: Uuid, cx: &mut Context<Workspace>) -> bool {
+        let id = SessionId::from_uuid(pane);
+        let worktree = saved_workspace(cx)
+            .and_then(|workspace| workspace.tab_owning(id))
+            .map(|tab| tab.worktree_id.clone());
+        let Some(worktree) = worktree else {
+            return false;
+        };
+        self.tab_area_of(&worktree, cx);
+        show_creation(None, cx);
+        agents::set_board_shown(false, cx);
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.reveal(&worktree, cx));
+        change(cx, |store| {
+            store.reveal_worktree(&worktree);
+            store.focus_session(id);
+        });
+        true
+    }
+
+    /// Selects the worktree from a banner about it; nothing for one gone.
+    pub(crate) fn show_worktree(&mut self, worktree: &WorktreeId, cx: &mut Context<Workspace>) {
+        if self.tab_area_of(worktree, cx).is_none() {
+            return;
+        }
+        show_creation(None, cx);
+        agents::set_board_shown(false, cx);
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.reveal(worktree, cx));
+        change(cx, |store| store.reveal_worktree(worktree));
+    }
+
+    /// What `worktrees list` and the sidebar read of each worktree's tabs:
+    /// its terminals, and the most urgent state of those running.
+    pub(crate) fn worktree_tabs(&self, cx: &App) -> HashMap<WorktreeId, WorktreeTabs> {
+        let Some(workspace) = saved_workspace(cx) else {
+            return HashMap::new();
+        };
+        let panes = self.panes.read(cx);
+        tabs_by_worktree(workspace, |worktree, sessions| {
+            let pane_states = sessions
+                .iter()
+                .filter_map(|session| panes.summary(*session, cx)?.state);
+            SessionState::most_urgent(pane_states.chain(agents::worktree_state(worktree, cx)))
+        })
+    }
+
+    fn open_new_worktree_sheet(
+        &mut self,
+        project: ProjectId,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let sheet = cx.new(|cx| NewWorktreeSheet::new(Some(project), window, cx));
+        let events = cx.subscribe_in(&sheet, window, |workspace, _, event, window, cx| {
+            let NewWorktreeSheetEvent::Closed = event;
+            workspace.close_sheet(window, cx);
+        });
+        self.sheet = Some((sheet.into(), "new-worktree", events));
+        cx.notify();
+    }
+
+    fn open_remote_project_sheet(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let sheet = cx.new(|cx| RemoteProjectSheet::new(window, cx));
+        let events = cx.subscribe_in(&sheet, window, |workspace, _, event, window, cx| {
+            let RemoteProjectSheetEvent::Closed = event;
+            workspace.close_sheet(window, cx);
+        });
+        self.sheet = Some((sheet.into(), "remote-project", events));
+        cx.notify();
+    }
+
+    fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.sheet = None;
+        self.return_keyboard(window, cx);
+        cx.notify();
+    }
+
+    /// The selected worktree's area takes the keyboard back.
+    pub(crate) fn return_keyboard(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        self.focused_worktree = None;
+        self.focus_selected(window, cx);
+    }
+
+    pub(crate) fn quick_switcher(&self) -> Option<&Entity<QuickSwitcher>> {
+        self.quick_switcher.as_ref().map(|(switcher, _)| switcher)
+    }
+
+    /// Cmd+P and Shift+Cmd+P: its own key again closes it, the other one
+    /// changes its scope.
+    fn toggle_quick_switcher(
+        &mut self,
+        scope: SwitcherScope,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        match self.quick_switcher() {
+            Some(switcher) if switcher.read(cx).scope() == scope => {
+                self.close_quick_switcher(window, cx);
+            }
+            Some(switcher) => switcher.update(cx, |switcher, cx| switcher.set_scope(scope, cx)),
+            None => self.open_quick_switcher(scope, window, cx),
+        }
+    }
+
+    /// Opened where it is shut, else moved to `scope` where one is given;
+    /// `false` under a sheet, which holds the keyboard.
+    pub(crate) fn show_quick_switcher(
+        &mut self,
+        scope: Option<SwitcherScope>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> bool {
+        match (self.quick_switcher(), scope) {
+            (Some(switcher), Some(scope)) => {
+                switcher.update(cx, |switcher, cx| switcher.set_scope(scope, cx));
+            }
+            (Some(_), None) => {}
+            (None, scope) => {
+                self.open_quick_switcher(scope.unwrap_or(SwitcherScope::All), window, cx)
+            }
+        }
+        self.quick_switcher.is_some()
+    }
+
+    fn open_quick_switcher(
+        &mut self,
+        scope: SwitcherScope,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.sheet.is_some() {
+            return;
+        }
+        let panes = self.panes.clone();
+        let switcher = cx.new(|cx| QuickSwitcher::new(scope, panes, window, cx));
+        let events =
+            cx.subscribe_in(
+                &switcher,
+                window,
+                |workspace, _, event, window, cx| match event {
+                    QuickSwitcherEvent::Closed => workspace.close_quick_switcher(window, cx),
+                    QuickSwitcherEvent::LostKeyboard => {
+                        workspace.dismiss_quick_switcher(cx);
+                    }
+                    QuickSwitcherEvent::Chose(target) => {
+                        let choice = workspace.choose_switcher_row(target.clone(), window, cx);
+                        if let SwitcherChoice::OpeningFile(opening) = choice {
+                            workspace.open_file(opening, None, window, cx);
+                        }
+                    }
+                },
+            );
+        window.focus(&switcher.focus_handle(cx), cx);
+        self.quick_switcher = Some((switcher, events));
+        cx.notify();
+    }
+
+    /// Escape, or a click outside it, hands the keyboard back to the pane.
+    fn close_quick_switcher(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if self.dismiss_quick_switcher(cx) {
+            self.return_keyboard(window, cx);
+        }
+    }
+
+    /// Takes it down, leaving the keyboard where it is; `false` where it was down.
+    fn dismiss_quick_switcher(&mut self, cx: &mut Context<Workspace>) -> bool {
+        let was_up = self.quick_switcher.take().is_some();
+        cx.notify();
+        was_up
+    }
+
+    /// A row chosen by Return, a click or a request. A file is left to the
+    /// caller: a click opens a PDF in its app, a request refuses it.
+    pub(crate) fn choose_switcher_row(
+        &mut self,
+        target: quick_switcher::SwitcherTarget,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> SwitcherChoice {
+        self.dismiss_quick_switcher(cx);
+        quick_switcher::choose(self, target, window, cx)
+    }
+
+    /// `ui dismiss`: the switcher, else the sheet, by the kind it is; `None`
+    /// where neither is up.
+    pub(crate) fn dismiss_presentation(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Option<&'static str> {
+        if self.quick_switcher.is_some() {
+            self.close_quick_switcher(window, cx);
+            return Some("quick-switcher");
+        }
+        let kind = self.sheet.as_ref().map(|(_, kind, _)| *kind)?;
+        self.close_sheet(window, cx);
+        Some(kind)
+    }
+
+    /// The selected worktree's header, else a clear band where the title bar
+    /// sits; it carries the Files panel's toggle while the panel is shut.
+    fn header(&self, width: f32, shows_panel: bool, window: &Window, cx: &App) -> AnyElement {
+        let appearance = cx.global::<Appearance>();
+        let text = saved_workspace(cx).and_then(|workspace| {
+            let worktree = workspace.selected_worktree()?;
+            let project = workspace.project(&worktree.project_id)?;
+            let custom_name = workspace.custom_worktree_names.get(worktree.id());
+            // A remote folder is on its host, whose home this side does not know.
+            let home = project.host.is_none().then(std::env::home_dir).flatten();
+            Some(HeaderText {
+                project_name: project.name(),
+                worktree_name: display_name(workspace, worktree),
+                branch_beside_custom_name: custom_name.map(|_| worktree.name()),
+                path: abbreviated_path(worktree.folder(), home.as_deref()),
+                is_project_missing: projects::is_missing(project.id(), cx),
+                icon_glyph: project_glyph(project.settings.icon_glyph.as_deref()),
+                icon_tint: icon_tint_slot(project.settings.icon_tint()),
+            })
+        });
+        let Some(text) = text else {
+            return div().flex_none().h(px(HEADER_HEIGHT)).into_any_element();
+        };
+        let width_of = line_width_in(window, appearance.ui_font_family.clone());
+        if shows_panel {
+            return worktree_header(text, width, appearance.theme, appearance.metrics, &width_of);
+        }
+        let toggle_width = HEADER_GLYPH_BUTTON_SIDE + PANEL_SIDE_INSET;
+        let header = worktree_header(
+            text,
+            width - toggle_width,
+            appearance.theme,
+            appearance.metrics,
+            &width_of,
+        );
+        div()
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .bg(appearance
+                .theme
+                .interface_color(InterfaceColorKey::Background, InterfaceSection::Header))
+            .child(div().flex_1().min_w_0().child(header))
+            .child(
+                div()
+                    .flex_none()
+                    .pr(px(PANEL_SIDE_INSET))
+                    .child(files_panel_toggle(false, appearance.theme)),
+            )
+            .into_any_element()
+    }
+
+    /// Brings the areas, panes and keyboard in line with the saved workspace.
+    fn settle(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let selected = saved_workspace(cx).and_then(|it| it.selected_worktree_id.clone());
+        note_selected(selected.as_ref(), cx);
+        self.settle_tab_areas(cx);
+        self.settle_shown_file(cx);
+        self.settle_panes(window, cx);
+        self.focus_selected(window, cx);
+        self.refresh_board(cx);
+        if let Some(workspace) = saved_workspace(cx) {
+            let saved: HashSet<SessionId> = workspace.sessions.iter().map(|it| it.id).collect();
+            let listed: HashSet<WorktreeId> = workspace
+                .worktrees
+                .iter()
+                .map(|it| it.id().clone())
+                .collect();
+            agents::forget_panes_but(|pane| saved.contains(&pane), cx);
+            agents::forget_worktrees_but(|worktree| listed.contains(worktree), cx);
+            forget_auto_renames_but(|worktree| listed.contains(worktree), cx);
+        }
+        notifications::withdraw_gone(cx);
+        notifications::withdraw_in_view(cx);
+        cx.notify();
+    }
+
+    /// A double-click on the panel's edge fits it to its rows.
+    fn fit_files_panel(
+        &mut self,
+        range: RangeInclusive<f32>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let width = self
+            .files_panel
+            .update(cx, |panel, cx| panel.fitted_width(window, cx));
+        self.files_panel_width = width.clamp(*range.start(), *range.end());
+        self.save_files_panel_width();
+        cx.notify();
+    }
+
+    fn save_files_panel_width(&self) {
+        let saving = widths_file()
+            .map(|file| save_width(&file, PanelEdge::FilesPanel, self.files_panel_width));
+        if let Some(Err(error)) = saving {
+            log_error("saving the Files panel width", &error);
+        }
+    }
+
+    /// The Files panel marks the file whose tab is in front of the selected
+    /// worktree's focused group, or the file an All changes tab there lights.
+    fn settle_shown_file(&mut self, cx: &mut Context<Workspace>) {
+        let Some(workspace) = saved_workspace(cx) else {
+            return;
+        };
+        let Some(worktree) = workspace.selected_worktree_id.clone() else {
+            return;
+        };
+        let area = self.tab_areas.get(&worktree);
+        let path = workspace
+            .focused_group(&worktree)
+            .and_then(|group| group.shown_tab_id)
+            .and_then(|id| workspace.tab_ref(id))
+            .and_then(|tab| match tab {
+                TabRef::File(tab) => Some(tab.path.clone()),
+                TabRef::AllChanges(tab) => {
+                    let view = area?.read(cx).all_changes_tab(tab.id)?;
+                    view.read(cx).lit_file().map(str::to_owned)
+                }
+                TabRef::Terminal(_) => None,
+            });
+        self.files_panel
+            .update(cx, |panel, cx| panel.set_shown_file(worktree, path, cx));
+    }
+
+    /// The board covers the panes, so the keyboard leaves them, which tells
+    /// each shell it is no longer seen; hidden, the selected worktree takes it back.
+    fn cover_changed(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if agents::is_board_shown(cx) {
+            window.focus(&self.board.focus_handle(cx), cx);
+        } else {
+            self.focused_worktree = None;
+            self.focus_selected(window, cx);
+        }
+        notifications::withdraw_in_view(cx);
+        cx.notify();
+    }
+
+    /// The board's cards, the sidebar's counts and the Dock's badge, from
+    /// the panes as they are now.
+    fn refresh_board(&mut self, cx: &mut Context<Workspace>) {
+        let shows_all_terminals = saved_workspace(cx).is_some_and(|it| it.shows_all_terminals);
+        let board = self.agent_board(cx);
+        notifications::show_badge_count(board.count(BoardLane::Waiting), cx);
+        let counts = board.sidebar_counts();
+        self.sidebar
+            .update(cx, |sidebar, _| sidebar.set_board_counts(counts));
+        self.board.update(cx, |view, cx| {
+            view.set_board(board, shows_all_terminals);
+            cx.notify();
+        });
+    }
+
+    /// What `board list` prints: the board as it would be drawn.
+    pub(crate) fn agent_board(&self, cx: &App) -> AgentBoard {
+        let shows_all_terminals = saved_workspace(cx).is_some_and(|it| it.shows_all_terminals);
+        AgentBoard::new(board_cards(self.panes.read(cx), cx), shows_all_terminals)
+    }
+
+    /// Makes the selected worktree's area, with a first tab where the settings
+    /// say so and it has none, and drops the areas of worktrees gone.
+    fn settle_tab_areas(&mut self, cx: &mut Context<Workspace>) {
+        let Some(workspace) = saved_workspace(cx) else {
+            return;
+        };
+        self.tab_areas
+            .retain(|id, _| workspace.worktree(id).is_some());
+        let selected = workspace.selected_worktree().map(|it| it.id());
+        let is_staged = selected.is_some_and(|id| stage_of(id, cx).is_some());
+        let Some(id) = self.settled_selection.take(selected, is_staged) else {
+            return;
+        };
+        let opens_first_tab = workspace.tabs_in(&id).next().is_none()
+            && workspace
+                .tab_groups
+                .iter()
+                .all(|group| group.worktree_id != id)
+            && workspace
+                .worktree(&id)
+                .and_then(|worktree| workspace.project(&worktree.project_id))
+                .and_then(|project| project.settings.opens_terminal_on_select)
+                .unwrap_or(workspace.opens_terminal_on_select);
+        self.tab_area_of(&id, cx);
+        if opens_first_tab {
+            crate::agent_launch::open_default_tab(&id, None, cx);
+        }
+    }
+
+    /// A pane for each session of every worktree with an area.
+    fn settle_panes(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(workspace) = saved_workspace(cx) else {
+            return;
+        };
+        let warm: HashSet<&WorktreeId> = self.tab_areas.keys().collect();
+        let Some((saved, launches)) = self.panes.read(cx).wanted(workspace, &warm) else {
+            return;
+        };
+        self.panes.update(cx, |panes, cx| {
+            panes.reconcile(&saved, launches, window, cx);
+        });
+    }
+
+    fn focus_selected(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        if self.sheet.is_some() || self.quick_switcher.is_some() || agents::is_board_shown(cx) {
+            return;
+        }
+        let selected = saved_workspace(cx).and_then(|it| it.selected_worktree_id.clone());
+        if selected == self.focused_worktree {
+            return;
+        }
+        if let Some(area) = selected.as_ref().and_then(|id| self.tab_areas.get(id)) {
+            window.focus(&area.focus_handle(cx), cx);
+            self.focused_worktree = selected;
+        }
+    }
+
+    /// Where a pane is drawn: only in a group's shown tab, in the worktree
+    /// whose tabs the detail shows, else its last bounds are stale.
+    pub(crate) fn place_of_pane(&self, pane: Uuid, cx: &App) -> PanePlace {
+        let id = SessionId::from_uuid(pane);
+        let Some(workspace) = saved_workspace(cx) else {
+            return PanePlace::Nowhere;
+        };
+        let Some(tab) = workspace.tab_owning(id) else {
+            return PanePlace::Nowhere;
+        };
+        let is_drawn = worktree_in_view(cx) == Some(&tab.worktree_id)
+            && workspace
+                .group(tab.group_id)
+                .is_some_and(|group| group.shown_tab_id == Some(tab.id));
+        match self.panes.read(cx).pane(id) {
+            Some(open) if is_drawn => PanePlace::Shown(open.read(cx).drawn_bounds()),
+            _ => PanePlace::OffScreen,
+        }
+    }
+
+    /// A stage under way or failed stands in for the tabs until it ends.
+    fn detail_body(&self, cx: &Context<Workspace>) -> Option<AnyElement> {
+        let theme = cx.global::<Appearance>().theme;
+        if let Some(folder) = shown_creation(cx)
+            && let Some(stage) = stage_of(folder, cx)
+        {
+            return Some(stage_view(folder, stage, theme));
+        }
+        let selected = saved_workspace(cx)?.selected_worktree_id.as_ref()?;
+        if let Some(stage) = stage_of(selected, cx) {
+            return Some(stage_view(selected, stage, theme));
+        }
+        Some(self.tab_areas.get(selected)?.clone().into_any_element())
+    }
+
+    /// As Swift's Clear Status did: each pane's dot, then the worktree's own,
+    /// which reports naming only its folder leave.
+    fn clear_worktree_state(&mut self, worktree: &WorktreeId, cx: &mut Context<Workspace>) {
+        let Some(workspace) = saved_workspace(cx) else {
+            return;
+        };
+        let sessions: Vec<_> = workspace.sessions_in(worktree).map(|it| it.id).collect();
+        let host = workspace
+            .worktree(worktree)
+            .and_then(|it| crate::hosts::host_of_project(&it.project_id, cx));
+        let panes = self.panes.read(cx);
+        for session in sessions {
+            if let Some(pane) = panes.pane(session) {
+                pane.read(cx).clear_state(cx);
+            }
+        }
+        if let Some(client) = Hosts::client(host.as_deref(), cx) {
+            let clearing = client.clear_worktree_state(worktree.clone());
+            cx.spawn(async move |_, _| {
+                if let Err(error) = clearing.await {
+                    log_error("clearing a worktree's state", &error);
+                }
+            })
+            .detach();
+        }
+    }
+
+    fn take_hold_of_edge(&mut self, event: &MouseDownEvent, sidebar_width: f32) {
+        self.sidebar_drag = Some(EdgeDrag {
+            start_width: sidebar_width,
+            start_x: f32::from(event.position.x),
+        });
+    }
+
+    fn take_hold_of_panel_edge(&mut self, event: &MouseDownEvent, panel_width: f32) {
+        self.files_panel_drag = Some(EdgeDrag {
+            start_width: panel_width,
+            start_x: f32::from(event.position.x),
+        });
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.update_seen_worktree(window, cx);
+        let appearance = cx.global::<Appearance>();
+        let theme = appearance.theme;
+        let ui_font_family = appearance.ui_font_family.clone();
+        let window_width = f32::from(window.viewport_size().width);
+        let range = sidebar_width_range(window_width);
+        let sidebar_width = self.sidebar_width.clamp(*range.start(), *range.end());
+        let area_width = window_width - sidebar_width - HAIRLINE_THICKNESS;
+        let panel_range = panel_width_range(area_width);
+        let panel_width = self
+            .files_panel_width
+            .clamp(*panel_range.start(), *panel_range.end());
+        let shows_panel = saved_workspace(cx).is_some_and(|it| it.shows_files_panel)
+            && worktree_in_view(cx).is_some();
+        let detail_width = if shows_panel {
+            area_width - panel_width - HAIRLINE_THICKNESS
+        } else {
+            area_width
+        };
+        self.files_panel
+            .update(cx, |panel, _| panel.set_width(panel_width));
+        for area in self.tab_areas.values() {
+            area.update(cx, |area, _| area.set_width(detail_width));
+        }
+        self.board
+            .update(cx, |board, _| board.set_width(detail_width));
+        let worktree_tabs = self.worktree_tabs(cx);
+        let selected_rows = saved_workspace(cx)
+            .and_then(|it| it.selected_worktree_id.as_ref())
+            .and_then(|id| self.tab_areas.get(id))
+            .map(|area| area.read(cx).pane_rows(cx))
+            .unwrap_or_default();
+        if let Some(switcher) = self.quick_switcher() {
+            let tabs = worktree_tabs.clone();
+            switcher.update(cx, |switcher, _| switcher.set_worktree_tabs(tabs));
+        }
+        self.sidebar.update(cx, |sidebar, _| {
+            sidebar.set_width(sidebar_width);
+            sidebar.set_worktree_tabs(worktree_tabs, selected_rows);
+        });
+        let is_board_shown = agents::is_board_shown(cx);
+        let body = if is_board_shown {
+            None
+        } else {
+            self.detail_body(cx)
+        };
+        let switcher = self.quick_switcher().cloned();
+        let sheet = self.sheet.as_ref().map(|(sheet, _, _)| {
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .flex_col()
+                .items_center()
+                .pt(px(SHEET_TOP_GAP))
+                .bg(hsla(0.0, 0.0, 0.0, SHEET_BACKDROP_OPACITY))
+                .occlude()
+                .child(sheet.clone())
+        });
+
+        let edge = div()
+            .flex_none()
+            .w(px(HAIRLINE_THICKNESS))
+            .h_full()
+            .bg(theme.interface_color(InterfaceColorKey::Border, InterfaceSection::ProjectsPanel));
+        // Drawn last, over the tab area, whose tabs would otherwise take half of it.
+        let grab = div()
+            .id("sidebar-edge")
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(px(
+                sidebar_width + (HAIRLINE_THICKNESS - RESIZE_GRAB_WIDTH) / 2.0
+            ))
+            .w(px(RESIZE_GRAB_WIDTH))
+            .cursor(CursorStyle::ResizeLeftRight)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |workspace, event: &MouseDownEvent, _, _| {
+                    workspace.take_hold_of_edge(event, sidebar_width);
+                }),
+            )
+            .on_drag(SidebarResize, |_, _, _, cx| cx.new(|_| EmptyDragPreview));
+        let detail = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .bg(theme.interface_color(InterfaceColorKey::Background, InterfaceSection::Detail))
+            .when(is_board_shown, |detail| detail.child(self.board.clone()))
+            .when(!is_board_shown, |detail| {
+                detail
+                    .child(self.header(detail_width, shows_panel, window, cx))
+                    .child(div().flex_1().min_h_0().children(body))
+            });
+
+        let panel_edge_x = sidebar_width + HAIRLINE_THICKNESS + detail_width;
+        let panel = shows_panel.then(|| {
+            let edge = div()
+                .flex_none()
+                .w(px(HAIRLINE_THICKNESS))
+                .h_full()
+                .bg(theme.interface_color(InterfaceColorKey::Border, InterfaceSection::FilesPanel));
+            let grab = div()
+                .id("files-panel-edge")
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(px(
+                    panel_edge_x + (HAIRLINE_THICKNESS - RESIZE_GRAB_WIDTH) / 2.0
+                ))
+                .w(px(RESIZE_GRAB_WIDTH))
+                .cursor(CursorStyle::ResizeLeftRight)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |workspace, event: &MouseDownEvent, _, _| {
+                        workspace.take_hold_of_panel_edge(event, panel_width);
+                    }),
+                )
+                .on_click(cx.listener({
+                    let range = panel_range.clone();
+                    move |workspace, event: &ClickEvent, window, cx| {
+                        if event.click_count() == 2 {
+                            workspace.fit_files_panel(range.clone(), window, cx);
+                        }
+                    }
+                }))
+                .on_drag(FilesPanelResize, |_, _, _, cx| cx.new(|_| EmptyDragPreview));
+            (edge, self.files_panel.clone(), grab)
+        });
+        let (panel_edge, panel, panel_grab) = match panel {
+            Some((edge, panel, grab)) => (Some(edge), Some(panel), Some(grab)),
+            None => (None, None, None),
+        };
+
+        div()
+            .relative()
+            .flex()
+            .flex_row()
+            .size_full()
+            .font_family(ui_font_family)
+            .on_action(cx.listener(|workspace, _: &FilterProjects, window, cx| {
+                workspace
+                    .sidebar
+                    .update(cx, |sidebar, cx| sidebar.filter_projects(window, cx));
+            }))
+            .on_action(
+                cx.listener(|workspace, _: &ToggleQuickSwitcher, window, cx| {
+                    workspace.toggle_quick_switcher(SwitcherScope::All, window, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|workspace, _: &ToggleQuickSwitcherCommands, window, cx| {
+                    workspace.toggle_quick_switcher(SwitcherScope::Commands, window, cx);
+                }),
+            )
+            .on_drag_move(cx.listener(
+                move |workspace, event: &DragMoveEvent<SidebarResize>, _, cx| {
+                    let Some(drag) = &workspace.sidebar_drag else {
+                        return;
+                    };
+                    let translation = f32::from(event.event.position.x) - drag.start_x;
+                    workspace.sidebar_width =
+                        dragged_width(drag.start_width, translation, range.clone());
+                    cx.notify();
+                },
+            ))
+            .on_drag_move(cx.listener(
+                move |workspace, event: &DragMoveEvent<FilesPanelResize>, _, cx| {
+                    let Some(drag) = &workspace.files_panel_drag else {
+                        return;
+                    };
+                    let translation = f32::from(event.event.position.x) - drag.start_x;
+                    workspace.files_panel_width =
+                        dragged_width(drag.start_width, -translation, panel_range.clone());
+                    cx.notify();
+                },
+            ))
+            .on_drop(cx.listener(|workspace, _: &FilesPanelResize, _, _| {
+                workspace.files_panel_drag = None;
+                workspace.save_files_panel_width();
+            }))
+            .on_drop(cx.listener(|workspace, _: &SidebarResize, _, _| {
+                workspace.sidebar_drag = None;
+                let saving = widths_file()
+                    .map(|file| save_width(&file, PanelEdge::Sidebar, workspace.sidebar_width));
+                if let Some(Err(error)) = saving {
+                    log_error("saving the sidebar width", &error);
+                }
+            }))
+            .child(self.sidebar.clone())
+            .child(edge)
+            .child(detail)
+            .children(panel_edge)
+            .children(panel)
+            .child(grab)
+            .children(panel_grab)
+            .children(sheet)
+            .children(switcher)
+    }
+}
+
+/// The worktree whose tabs the detail draws: none under the board or a stage,
+/// as `detail_body` decides. The Files panel lists it.
+pub(crate) fn worktree_in_view(cx: &App) -> Option<&WorktreeId> {
+    let creation_staged = shown_creation(cx).is_some_and(|folder| stage_of(folder, cx).is_some());
+    if agents::is_board_shown(cx) || creation_staged {
+        return None;
+    }
+    let selected = saved_workspace(cx)?.selected_worktree_id.as_ref()?;
+    stage_of(selected, cx).is_none().then_some(selected)
+}
+
+/// The worktree a person sees: the selected one, in a window they are looking
+/// at, with the board not over it.
+fn looked_at_worktree(
+    selected: Option<&WorktreeId>,
+    is_window_active: bool,
+    is_board_shown: bool,
+) -> Option<&WorktreeId> {
+    selected.filter(|_| is_window_active && !is_board_shown)
+}
+
+/// An alert over the workspace window, for what has no window of its own to
+/// say it in; nothing before that window opens.
+pub(crate) fn alert_in_main_window(title: &str, message: &str, cx: &mut App) {
+    let Some(window) = cx
+        .windows()
+        .into_iter()
+        .find_map(|it| it.downcast::<Workspace>())
+    else {
+        return;
+    };
+    let ok = t!("action-ok");
+    let _closed = window.update(cx, |_, window, cx| {
+        drop(window.prompt(
+            PromptLevel::Warning,
+            title,
+            Some(message),
+            &[ok.as_str()],
+            cx,
+        ));
+    });
+}
+
+/// A new connection to `host` has been told no worktree is seen, so each
+/// window showing one of its worktrees tells it again at its next draw.
+pub(crate) fn host_reconnected(host: &str, cx: &mut App) {
+    for window in cx.windows() {
+        let Some(window) = window.downcast::<Workspace>() else {
+            continue;
+        };
+        let _closed = window.update(cx, |workspace, _, cx| {
+            if let Some((Some(seen_host), _)) = &workspace.seen_worktree
+                && seen_host == host
+            {
+                workspace.seen_worktree = None;
+                cx.notify();
+            }
+        });
+    }
+}
+
+fn send_seen_worktree(host: Option<&str>, worktree: Option<WorktreeId>, cx: &App) {
+    let Some(client) = Hosts::client(host, cx) else {
+        return;
+    };
+    let sent = client.set_seen_worktree(worktree);
+    cx.background_spawn(async move {
+        if let Err(error) = sent.await {
+            log_error("telling a host which worktree is looked at", &error);
+        }
+    })
+    .detach();
+}

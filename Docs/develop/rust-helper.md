@@ -1,0 +1,138 @@
+# The helper and its socket
+
+The `multishell` command speaks the Swift app's socket protocol byte for byte,
+so shell integration, agent hooks and the user's own scripts keep working
+against the Rust app. The Swift app on `main` is the reference for every line
+and exit code; where this build differs, this file says so.
+
+## Where things are
+
+- `crates/multishell-cli`: the binary. Argument parsing, help, refusal wording
+  and the reports the shell integration and hooks send.
+- `crates/multishell-daemon/src/helper_socket/`: the socket client and server,
+  newline-framed JSON lines of at most 64 KB, and the socket's lock file.
+- `crates/multishell-daemon/src/control/`: the wire types, `ControlRequest`,
+  `ControlReply`, `ControlRefusal` and `SessionStateReport`, encoded as Swift's
+  `JSONEncoder` did (sorted keys, `_0` for an unlabelled value, upper-case
+  UUIDs).
+- `crates/multishell/src/window_requests.rs`: the app's answers.
+
+The helper links the daemon crate for these types, never GPUI, and builds to
+about 3 MB.
+
+## The binary's name
+
+Cargo builds the helper as `multishell-cli`. macOS's default file system folds
+case, so a `multishell` beside the app's `Multishell` in one target folder is
+the same file, and whichever links last replaces the other. The shell
+integration calls the helper by the path the daemon gives it, so the name does
+not reach a user until packaging (step 19) installs it as `multishell`.
+
+## Who answers what
+
+- **The daemon** reads each line. A session report (`state`, `command-started`,
+  `command-finished`, or a line `relay` reads from a bash shell) goes to the
+  session whose pane id it names and changes its state; a report for no session
+  changes nothing. Reports get no answer, as in Swift.
+- **The app** answers a request: the daemon forwards it over the protocol to the
+  client that last asked for window requests, and writes the reply back to the
+  helper. With no app connected the helper gets `noWindow`. A helper that hangs
+  up first is told to the app as withdrawn, which stops a `worktrees add`: the
+  hook or `git worktree add` running then, or the next one where none is.
+
+The requests in this build are `info`, `quit`, `window size`, `debug screenshot`
+(window, one pane or `--settings`), `tabs` `open`, `open-file`,
+`open-all-changes`, `select`, `close`, `move`, `resize`, `step` and `find`,
+`panes` `split`, `select` and `close`, `config global set`, `projects list` and
+`projects add`, `worktrees` `list`, `add`, `remove`, `show`, `rename`,
+`auto-rename`, `select`, `hide`, `unhide` and `resize-groups`, `board list`,
+`ui show` and `ui hide` (`board`, `all-terminals`, `settings` and
+`project-settings`, with `--page`), `ui menu`, `ui switcher`, `ui dismiss`,
+`files` `list`, `filter`, `expand`, `collapse` and `search`, `debug report` and
+`debug notifications`, and the hooks' `agent-hook`, `install-agent-hooks` and
+`remove-agent-hooks`. Any other command or subcommand the Swift helper knew, and
+`help environment`, exit 2 with "X is not in this build of Multishell yet", a
+usage error, so a script sees the same code as for a typo. A refusal's hint
+keeps Swift's words even where it names such a command (`multishell tabs list`),
+since each lands with a later step.
+
+## Differences from Swift, and why
+
+- **`worktrees show` and `list` carry no git status, merge state or pull
+  request** until step 7 reads them, and `state` comes only from the tabs.
+  `worktrees clear-status` and `update` are not in this build.
+- **`tabs resize` answers `done`**, where Swift described the tab: `tabs show`,
+  which reads its layout, is not in this build.
+- **A tab moved to a worktree on another host is refused** with `tabNotMoved`:
+  its shell runs on the host it started on, and Swift had no hosts.
+- **`config global set` takes `themeID`, naming a built-in theme, and the Files
+  panel's `filesPanelMode`, `changeScope` and `showsIgnoredFiles`**, and saves
+  it. Any other key is `noSetting`.
+- **`ui dismiss` takes down the quick switcher, else the New Worktree or Remote
+  Project sheet**, naming it `quick-switcher`, `new-worktree` or
+  `remote-project`; the alerts and name fields Swift's could dismiss are not in
+  this build.
+- **`ui menu` with no path is not in this build**, where Swift listed the menu
+  items; with one it performs the item. No item is ever greyed out, so
+  `menuItemDisabled` is never sent.
+- **`tabs step` never refuses `fileTabShowsRenderedPage`** until rendered tabs
+  land (12h). Into an All changes file not yet read it steps to the file's
+  header, as the arrow does, where Swift had read every file.
+- **`tabs find` over an All changes tab counts only the files read**, which the
+  tab does as they near the view; Swift had read every file. Its answer
+  describes the tab as Swift's `tabs show` did, though `tabs show` is not in
+  this build. `--close` needs the window open, where Swift's did not.
+- **`files search` answers once the whole search ends**, as Swift's did; the
+  app's search is not streamed either. A search cleared or replaced first is
+  `searchCancelled`, and a host with no git `gitNotFound`.
+- **`projects add` that fails only refuses** (`projectNotAdded`). Swift also
+  showed the "Not a git repository" alert in the window; the helper's caller is
+  a script, which reads the refusal.
+- **`projects add --host HOST`** and the `host` field of `projects list` are
+  new: Swift had no remote hosts. `daemon` is new too; the app runs it on a host
+  over ssh (Docs/design/remote-hosts.md), and a user never needs to.
+- **`info` lists one window**, `main`, and never says it is minimized: GPUI has
+  no query for that, so `window size` cannot refuse `windowMinimized`, nor
+  `tabs step` `windowMinimized` or `windowCovered`. `presented` is empty and
+  `areDebugToolsEnabled` false until those land.
+- **Each build links its own helper for the hooks.** A release's hook lines run
+  `bin/multishell` in the state folder (below) through `$HOME`, as Swift's did;
+  a debug build's run `bin.debug-NAME/multishell` beside it, where every Swift
+  build re-pointed the one link. The daemon points the link at its helper when
+  it serves the socket, on whichever host it runs, where Swift's app did at
+  launch.
+- **The unreachable message** leaves out "`multishell open` starts it", since
+  `open` is not in this build.
+- **`relay` checks for its shell once a second** while the pipe is quiet, with
+  `poll` and `kill(pid, 0)`. Swift woke on the exit itself through kqueue; one
+  path for macOS and Linux costs a second's lag, and only after the shell ends.
+
+## The socket's place
+
+`StatePaths` in the daemon: `~/Library/Application Support/Multishell` on macOS,
+`$XDG_DATA_HOME/multishell` (else `~/.local/share/multishell`) on Linux. A
+release's socket is `multishell.sock`. A debug build's files carry a variant,
+from `MULTISHELL_VARIANT` at compile time or else `debug`, so a debug build
+never answers on the installed app's socket. `MULTISHELL_CONTROL_SOCKET`
+overrides the path in a debug helper only.
+
+## Shutting down
+
+The app's quit handler asks the daemon to shut down: it stops the socket server,
+removing the socket file, then closes every session and removes the shell
+integration's temporary folder. A quit through `multishell quit` is answered
+before the app quits, so the helper sees its reply, then polls until the socket
+is gone.
+
+## Driving the app from a script
+
+`MULTISHELL_SCREENSHOT=FILE` saves one shot of the first frame and quits, at the
+size `MULTISHELL_WINDOW_SIZE` (`1280x800`, in points) asks for.
+
+`MULTISHELL_UNATTENDED=1` opens the window without taking focus, as a screenshot
+run does, for a script that drives it through the helper. Give the app a scratch
+`HOME` and `TMPDIR`, and `HISTFILE=` for its shells. Keep that `HOME` short: a
+socket path over 104 bytes on macOS (108 on Linux) cannot be served.
+
+`MULTISHELL_SETTINGS_APPEARANCE=dark` or `light` draws the Settings window so
+whatever the system's appearance, for a dark shot on a light desktop.

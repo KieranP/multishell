@@ -1,0 +1,567 @@
+//! A session's state as a hook or the shell integration reports it, one JSON
+//! object a line on the helper's socket. Fields are only ever added; see
+//! Docs/design/agents/reports-and-hooks.md.
+
+use serde::{Deserialize, Serialize};
+use unicode_segmentation::UnicodeSegmentation;
+use uuid::Uuid;
+
+use super::wire_uuid;
+use super::worker_report::{WorkerPhase, WorkerReport};
+use multishell_core::shared::json::socket_line;
+
+pub const REPORT_PROTOCOL_VERSION: u32 = 1;
+
+/// More than a notification banner shows, and far inside what the socket carries.
+const LONGEST_MESSAGE: usize = 500;
+/// A week: longer than any command is timed, so a longer one is a writer's number.
+const LONGEST_DURATION_SECONDS: f64 = 7.0 * 24.0 * 60.0 * 60.0;
+/// macOS's PATH_MAX; a longer one is no directory a worktree could be.
+const LONGEST_PATH_BYTES: usize = 1024;
+/// Longer than any agent's id, and dropped rather than cut: a cut one names another.
+pub(crate) const LONGEST_IDENTIFIER: usize = 128;
+/// The places a roster holds and the shells a report names, or an agent never
+/// ending its workers or a Stop naming thousands grows it for good.
+pub const ROSTER_CAPACITY: usize = 64;
+/// About what a roster holds, its places and the ids its overflow place
+/// holds; a list this long may have been cut, and prunes nothing.
+pub const LONGEST_WORKERS_OUT: usize = 1024;
+
+/// What a report says of its session, as the helper's command line spells it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReportedState {
+    /// No state; reported only to clear one.
+    Idle,
+    Running,
+    /// Waiting for the user.
+    Attention,
+    Done,
+    Error,
+}
+
+impl ReportedState {
+    /// In the order the helper's usage lists them.
+    pub const ALL: [ReportedState; 5] = [
+        ReportedState::Idle,
+        ReportedState::Running,
+        ReportedState::Attention,
+        ReportedState::Done,
+        ReportedState::Error,
+    ];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            ReportedState::Idle => "idle",
+            ReportedState::Running => "running",
+            ReportedState::Attention => "attention",
+            ReportedState::Done => "done",
+            ReportedState::Error => "error",
+        }
+    }
+
+    pub fn from_word(word: &str) -> Option<ReportedState> {
+        ReportedState::ALL.into_iter().find(|it| it.word() == word)
+    }
+
+    /// What a foreground command's exit code says. A code above 128 is a
+    /// signal, usually the user's own Ctrl+C, and is not a failure.
+    pub fn finished(exit_code: Option<i32>) -> ReportedState {
+        match exit_code {
+            Some(code) if code != 0 && code <= 128 => ReportedState::Error,
+            _ => ReportedState::Done,
+        }
+    }
+}
+
+/// One report: what the shell integration, a hook or a script says of a pane.
+/// Each optional field is left out of the line where `None`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SessionStateReport {
+    #[serde(rename = "v", default = "first_version")]
+    pub version: u32,
+    pub state: ReportedState,
+    /// The pane, from `MULTISHELL_PANE_ID` in the terminal's environment.
+    #[serde(
+        rename = "session",
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "wire_uuid::optional"
+    )]
+    pub session: Option<Uuid>,
+    #[serde(rename = "cwd", default, skip_serializing_if = "Option::is_none")]
+    pub working_directory: Option<String>,
+    /// The process the state is about, so its going can clear the state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// How long the finished command ran, in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<f64>,
+    /// Which agent the report came from, by catalogue id.
+    #[serde(rename = "agent", default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    /// The first word of the command a shell just started, without its path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// Set on the reports the shell integration sends.
+    #[serde(rename = "shell", default, skip_serializing_if = "Option::is_none")]
+    pub is_from_shell_integration: Option<bool>,
+    /// Set where the report moves a dot and another about the same thing will
+    /// raise the banner.
+    #[serde(rename = "silent", default, skip_serializing_if = "Option::is_none")]
+    pub is_silent: Option<bool>,
+    /// Set on a notification that names no worker and may only announce a
+    /// prompt a silent request raised; see agents/subagents.md.
+    #[serde(rename = "announces", default, skip_serializing_if = "Option::is_none")]
+    pub announces_raised_prompt: Option<bool>,
+    /// What a helper from before named workers wrote: `1` started, `-1` ended.
+    #[serde(rename = "subagents", default, skip_serializing_if = "Option::is_none")]
+    pub legacy_worker_count: Option<i64>,
+    /// A worker starting, calling a tool or ending.
+    #[serde(rename = "subagent", default, skip_serializing_if = "Option::is_none")]
+    pub worker: Option<WorkerReport>,
+    /// A worker or shell launched in the background, listed under its
+    /// launcher from the start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launched: Option<WorkerReport>,
+    /// A task the agent killed, drawn as failed with all it held.
+    #[serde(rename = "killed", default, skip_serializing_if = "Option::is_none")]
+    pub killed_task_id: Option<String>,
+    /// Set on the prompt that starts a turn.
+    #[serde(rename = "turn", default, skip_serializing_if = "Option::is_none")]
+    pub starts_turn: Option<bool>,
+    /// Set on an agent's session start.
+    #[serde(rename = "start", default, skip_serializing_if = "Option::is_none")]
+    pub starts_session: Option<bool>,
+    /// The shells the agent left running at its Stop, by pid.
+    #[serde(rename = "shells", default, skip_serializing_if = "Option::is_none")]
+    pub background_shells: Option<Vec<i32>>,
+    /// Set on a Stop from an agent that takes another turn when its work ends.
+    #[serde(rename = "resumes", default, skip_serializing_if = "Option::is_none")]
+    pub resumes_after_workers: Option<bool>,
+    /// The agent's own id for the conversation, from one that runs a
+    /// subagent as a conversation of its own.
+    #[serde(
+        rename = "conversation",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub conversation_id: Option<String>,
+    /// Everything a Stop says is still out, shells aside.
+    #[serde(rename = "out", default, skip_serializing_if = "Option::is_none")]
+    pub workers_out: Option<Vec<WorkerReport>>,
+    /// Set on a Stop the agent takes another turn straight after.
+    #[serde(rename = "follows", default, skip_serializing_if = "Option::is_none")]
+    pub turn_follows: Option<bool>,
+    /// Set where the agent waits on its own question though its message says
+    /// permission; the app words it.
+    #[serde(rename = "question", default, skip_serializing_if = "Option::is_none")]
+    pub asks_question: Option<bool>,
+    /// The agent's own id for the conversation at the pane, which a relaunch
+    /// resumes by.
+    #[serde(rename = "resumable", default, skip_serializing_if = "Option::is_none")]
+    pub resumable_conversation_id: Option<String>,
+    /// Set on an Idle the agent's background work outlives.
+    #[serde(rename = "keeps", default, skip_serializing_if = "Option::is_none")]
+    pub keeps_background_work: Option<bool>,
+}
+
+fn first_version() -> u32 {
+    REPORT_PROTOCOL_VERSION
+}
+
+impl SessionStateReport {
+    pub fn new(state: ReportedState) -> SessionStateReport {
+        SessionStateReport {
+            version: REPORT_PROTOCOL_VERSION,
+            state,
+            session: None,
+            working_directory: None,
+            pid: None,
+            message: None,
+            duration: None,
+            agent_id: None,
+            command: None,
+            is_from_shell_integration: None,
+            is_silent: None,
+            announces_raised_prompt: None,
+            legacy_worker_count: None,
+            worker: None,
+            launched: None,
+            killed_task_id: None,
+            starts_turn: None,
+            starts_session: None,
+            background_shells: None,
+            resumes_after_workers: None,
+            conversation_id: None,
+            workers_out: None,
+            turn_follows: None,
+            asks_question: None,
+            resumable_conversation_id: None,
+            keeps_background_work: None,
+        }
+    }
+
+    /// The roster change the report carries, an older helper's count read as
+    /// an unnamed worker starting or ending.
+    pub fn worker_change(&self) -> Option<WorkerReport> {
+        if let Some(worker) = &self.worker {
+            return Some(worker.clone());
+        }
+        match self.legacy_worker_count {
+            Some(count) if count > 0 => Some(WorkerReport::new(
+                WorkerReport::ANONYMOUS_ID,
+                WorkerPhase::Started,
+            )),
+            Some(count) if count < 0 => Some(WorkerReport::new(
+                WorkerReport::ANONYMOUS_ID,
+                WorkerPhase::Ended,
+            )),
+            _ => None,
+        }
+    }
+
+    /// The list of workers out, `None` where it may have been cut at the cap.
+    pub fn complete_workers_out(&self) -> Option<&[WorkerReport]> {
+        self.workers_out
+            .as_deref()
+            .filter(|out| out.len() < LONGEST_WORKERS_OUT)
+    }
+
+    /// `None` for anything that is not one well-formed report. Any process of
+    /// the user's may write a line, so what is read is capped as what is sent.
+    pub fn parse(line: &str) -> Option<SessionStateReport> {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        serde_json::from_str::<SessionStateReport>(trimmed)
+            .ok()
+            .map(SessionStateReport::bounded)
+    }
+
+    pub fn encoded_line(&self) -> serde_json::Result<String> {
+        socket_line(&self.clone().bounded())
+    }
+
+    /// Each field kept within what a report may say.
+    pub fn bounded(mut self) -> SessionStateReport {
+        self.working_directory = self
+            .working_directory
+            .filter(|path| path.len() <= LONGEST_PATH_BYTES);
+        self.message = self
+            .message
+            .map(|message| truncated(&message, LONGEST_MESSAGE));
+        self.duration = self.duration.filter(|seconds| {
+            seconds.is_finite() && (0.0..=LONGEST_DURATION_SECONDS).contains(seconds)
+        });
+        self.agent_id = self.agent_id.and_then(bounded_identifier);
+        self.command = self.command.as_deref().and_then(command_word);
+        // An app reading only the count would add a worker per tool call.
+        if let Some(worker) = &self.worker {
+            self.legacy_worker_count = match worker.phase {
+                WorkerPhase::Started => Some(1),
+                WorkerPhase::Ended => Some(-1),
+                WorkerPhase::Working => None,
+            };
+        }
+        self.worker = self.worker.map(WorkerReport::bounded);
+        self.launched = self
+            .launched
+            .map(WorkerReport::bounded)
+            .filter(|it| !it.is_anonymous());
+        self.killed_task_id = self.killed_task_id.and_then(bounded_identifier);
+        self.background_shells = self
+            .background_shells
+            .map(|pids| pids.into_iter().take(ROSTER_CAPACITY).collect());
+        self.conversation_id = self.conversation_id.and_then(bounded_identifier);
+        self.workers_out = self.workers_out.map(|list| {
+            list.into_iter()
+                .map(WorkerReport::bounded)
+                .filter(|it| !it.is_anonymous())
+                .take(LONGEST_WORKERS_OUT)
+                .collect()
+        });
+        self.resumable_conversation_id = self
+            .resumable_conversation_id
+            .and_then(resumable_conversation);
+        self
+    }
+}
+
+/// `deserialize_with` for a report inside a request: any process of the user's
+/// may write one, so it is capped as a report line is.
+pub(crate) fn bounded_report<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Box<SessionStateReport>, D::Error> {
+    SessionStateReport::deserialize(deserializer).map(|report| Box::new(report.bounded()))
+}
+
+/// A message another source sends, as OSC 7501's, cut as a report's is.
+pub(crate) fn bounded_message(message: &str) -> String {
+    truncated(message, LONGEST_MESSAGE)
+}
+
+pub(crate) fn truncated(message: &str, limit: usize) -> String {
+    let mut characters = message.graphemes(true);
+    let kept: String = characters.by_ref().take(limit).collect();
+    if characters.next().is_some() {
+        kept + "…"
+    } else {
+        kept
+    }
+}
+
+pub(crate) fn bounded_identifier(id: String) -> Option<String> {
+    let count = id.graphemes(true).count();
+    (count > 0 && count <= LONGEST_IDENTIFIER).then_some(id)
+}
+
+/// Letters, digits and `-_.` alone, and no leading dash: it goes on the
+/// agent's command line, where it must not read as a flag.
+fn resumable_conversation(id: String) -> Option<String> {
+    let id = bounded_identifier(id)?;
+    let is_plain = id
+        .chars()
+        .all(|it| it.is_ascii_alphanumeric() || matches!(it, '-' | '_' | '.'));
+    (is_plain && !id.starts_with('-')).then_some(id)
+}
+
+/// The first word without its path: the reader's rule, any process being able to write a line.
+fn command_word(command: &str) -> Option<String> {
+    let word = command.split_whitespace().next()?;
+    let name = word.split('/').rfind(|part| !part.is_empty())?;
+    bounded_identifier(name.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shell_report_is_written_as_the_swift_helper_wrote_it() {
+        let mut report = SessionStateReport::new(ReportedState::Running);
+        report.session = Some(Uuid::from_u128(0xAB));
+        report.working_directory = Some("/w/x".to_owned());
+        report.pid = Some(42);
+        report.command = Some("claude".to_owned());
+        report.is_from_shell_integration = Some(true);
+        assert_eq!(
+            report.encoded_line().unwrap(),
+            "{\"command\":\"claude\",\"cwd\":\"/w/x\",\"pid\":42,\
+             \"session\":\"00000000-0000-0000-0000-0000000000AB\",\"shell\":true,\
+             \"state\":\"running\",\"v\":1}\n"
+        );
+        assert_eq!(
+            SessionStateReport::parse(&report.encoded_line().unwrap()),
+            Some(report)
+        );
+    }
+
+    #[test]
+    fn the_shell_scripts_own_lines_read_as_reports() {
+        let line = "{\"v\":1,\"state\":\"error\",\"session\":\"e621e1f8-c36c-495a-93fc-0c247a3e6e5f\",\
+                    \"cwd\":\"/tmp\",\"shell\":true,\"duration\":1.250}";
+        let report = SessionStateReport::parse(line).unwrap();
+        assert_eq!(report.state, ReportedState::Error);
+        assert_eq!(
+            report.session,
+            Some(Uuid::from_u128(0xE621_E1F8_C36C_495A_93FC_0C24_7A3E_6E5F))
+        );
+        assert_eq!(report.duration, Some(1.25));
+        assert_eq!(report.is_from_shell_integration, Some(true));
+    }
+
+    #[test]
+    fn a_report_without_a_version_is_the_first_and_unknown_fields_are_passed_over() {
+        let report =
+            SessionStateReport::parse(r#"{"state":"done","subagent":{"id":"a","phase":"ended"}}"#)
+                .unwrap();
+        assert_eq!(report.version, 1);
+        assert_eq!(report.state, ReportedState::Done);
+    }
+
+    #[test]
+    fn a_line_that_is_not_one_report_is_nothing() {
+        for line in [
+            "",
+            "   ",
+            "hello",
+            r#"{"state":"sleeping"}"#,
+            r#"{"state":"done","session":"not-a-uuid"}"#,
+            r#"{"request":{"info":{}},"v":1}"#,
+        ] {
+            assert_eq!(SessionStateReport::parse(line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn what_a_report_says_is_capped_as_it_is_read() {
+        let long_path = format!("/{}", "a".repeat(LONGEST_PATH_BYTES));
+        let line = serde_json::json!({
+            "state": "attention",
+            "cwd": long_path,
+            "message": "é".repeat(LONGEST_MESSAGE + 1),
+            "duration": -1.0,
+            "agent": "",
+            "command": "  /usr/local/bin/claude --resume",
+        })
+        .to_string();
+        let report = SessionStateReport::parse(&line).unwrap();
+        assert_eq!(report.working_directory, None);
+        assert_eq!(
+            report.message,
+            Some(format!("{}…", "é".repeat(LONGEST_MESSAGE)))
+        );
+        assert_eq!(report.duration, None);
+        assert_eq!(report.agent_id, None);
+        assert_eq!(report.command.as_deref(), Some("claude"));
+    }
+
+    #[test]
+    fn a_very_long_message_is_trimmed_so_its_line_still_fits_and_a_short_one_is_left_alone() {
+        let mut report = SessionStateReport::new(ReportedState::Attention);
+        report.working_directory = Some("d".repeat(900));
+        report.message = Some("x".repeat(200_000));
+
+        let line = report.encoded_line().unwrap();
+        let sent = SessionStateReport::parse(&line).unwrap();
+
+        assert!(line.len() < 64 * 1024, "{}", line.len());
+        let message = sent.message.unwrap();
+        assert_eq!(message.chars().count(), LONGEST_MESSAGE + 1);
+        assert!(message.ends_with('…'));
+        let mut short = SessionStateReport::new(ReportedState::Attention);
+        short.message = Some("Allow rm -rf?".to_owned());
+        assert_eq!(short.bounded().message.as_deref(), Some("Allow rm -rf?"));
+    }
+
+    #[test]
+    fn an_agent_or_command_longer_than_any_agents_id_is_dropped_coming_off_the_channel() {
+        let long = "c".repeat(12_000);
+        let line = serde_json::json!({"state": "running", "agent": long, "command": long});
+
+        let report = SessionStateReport::parse(&line.to_string()).unwrap();
+
+        assert_eq!(report.agent_id, None);
+        assert_eq!(report.command, None);
+    }
+
+    #[test]
+    fn a_command_is_cut_to_its_first_word_without_its_path_or_dropped_entirely() {
+        let command_of = |written: &str| {
+            let line = serde_json::json!({"state": "running", "command": written});
+            SessionStateReport::parse(&line.to_string())
+                .unwrap()
+                .command
+        };
+        assert_eq!(
+            command_of("/opt/bin/codex --resume").as_deref(),
+            Some("codex")
+        );
+        assert_eq!(command_of("/opt/bin/").as_deref(), Some("bin"));
+        for written in ["/", "//", "   ", ""] {
+            assert_eq!(command_of(written), None, "[{written}]");
+        }
+    }
+
+    #[test]
+    fn a_full_report_round_trips_on_one_line() {
+        let mut report = SessionStateReport::new(ReportedState::Attention);
+        report.session = Some(Uuid::from_u128(7));
+        report.working_directory = Some("/w/repo".to_owned());
+        report.pid = Some(4242);
+        report.message = Some("Needs permission".to_owned());
+        report.duration = Some(12.5);
+        report.agent_id = Some("claude".to_owned());
+        report.is_silent = Some(true);
+        report.asks_question = Some(true);
+        let line = report.encoded_line().unwrap();
+        assert!(line.ends_with('\n') && !line.trim_end().contains('\n'));
+        assert_eq!(SessionStateReport::parse(&line), Some(report));
+    }
+
+    #[test]
+    fn a_resumable_conversation_is_kept_only_where_it_cannot_read_as_a_flag() {
+        let kept = |id: &str| {
+            let mut report = SessionStateReport::new(ReportedState::Running);
+            report.resumable_conversation_id = Some(id.to_owned());
+            report.bounded().resumable_conversation_id
+        };
+        let uuid = "0cb916d2-4a1e-4b9f-9c1d-6f2e1a3b5c7d";
+        assert_eq!(kept(uuid).as_deref(), Some(uuid));
+        for refused in ["--dangerously-skip-permissions", "a b", "a;rm"] {
+            assert_eq!(kept(refused), None, "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_silent_report_carries_its_flag_and_an_ordinary_one_leaves_it_out() {
+        let mut silent = SessionStateReport::new(ReportedState::Attention);
+        silent.is_silent = Some(true);
+        assert!(silent.encoded_line().unwrap().contains("\"silent\":true"));
+        assert!(
+            !SessionStateReport::new(ReportedState::Attention)
+                .encoded_line()
+                .unwrap()
+                .contains("silent")
+        );
+    }
+
+    #[test]
+    fn a_worker_writes_the_count_an_older_app_reads_and_a_tool_call_writes_none() {
+        let mut started = SessionStateReport::new(ReportedState::Running);
+        started.worker = Some(WorkerReport::new("a", WorkerPhase::Started));
+        assert!(started.encoded_line().unwrap().contains("\"subagents\":1"));
+        let mut working = SessionStateReport::new(ReportedState::Running);
+        working.worker = Some(WorkerReport::new("a", WorkerPhase::Working));
+        assert!(!working.encoded_line().unwrap().contains("subagents"));
+        let legacy = SessionStateReport::parse(r#"{"state":"running","subagents":-1}"#).unwrap();
+        assert_eq!(
+            legacy.worker_change(),
+            Some(WorkerReport::new("", WorkerPhase::Ended))
+        );
+    }
+
+    #[test]
+    fn a_stop_names_as_many_workers_out_as_a_roster_holds_and_only_named_ones() {
+        let mut report = SessionStateReport::new(ReportedState::Done);
+        report.workers_out = Some(
+            (0..LONGEST_WORKERS_OUT + 5)
+                .map(|it| WorkerReport::new(&format!("w{it}"), WorkerPhase::Started))
+                .chain([WorkerReport::new("", WorkerPhase::Started)])
+                .collect(),
+        );
+        report.background_shells = Some((0..100).collect());
+        let bounded = report.bounded();
+        assert_eq!(
+            bounded.workers_out.as_ref().unwrap().len(),
+            LONGEST_WORKERS_OUT
+        );
+        assert_eq!(bounded.complete_workers_out(), None);
+        assert_eq!(bounded.background_shells.unwrap().len(), ROSTER_CAPACITY);
+    }
+
+    #[test]
+    fn a_duration_past_a_week_or_not_finite_is_dropped() {
+        for seconds in [LONGEST_DURATION_SECONDS + 1.0, f64::INFINITY, f64::NAN] {
+            let mut report = SessionStateReport::new(ReportedState::Done);
+            report.duration = Some(seconds);
+            assert_eq!(report.bounded().duration, None, "{seconds}");
+        }
+    }
+
+    #[test]
+    fn exit_codes_become_done_or_error_and_signals_are_not_failures() {
+        assert_eq!(ReportedState::finished(Some(0)), ReportedState::Done);
+        assert_eq!(ReportedState::finished(None), ReportedState::Done);
+        assert_eq!(ReportedState::finished(Some(1)), ReportedState::Error);
+        assert_eq!(ReportedState::finished(Some(128)), ReportedState::Error);
+        assert_eq!(ReportedState::finished(Some(130)), ReportedState::Done);
+        for state in ReportedState::ALL {
+            assert_eq!(ReportedState::from_word(state.word()), Some(state));
+        }
+    }
+}

@@ -1,0 +1,570 @@
+//! One pane: a daemon session, the libghostty screen fed from it, and the
+//! keys, mouse and wheel that reach it. `pane_element` paints it.
+
+mod keyboard;
+mod pane_element;
+mod pointer;
+
+use std::time::Instant;
+
+use gpui::{
+    App, AsyncApp, Bounds, Context, EventEmitter, FocusHandle, Focusable, Font, IntoElement,
+    MouseButton, NavigationDirection, Pixels, Point, Render, Subscription, Task, WeakEntity,
+    Window, div, prelude::*,
+};
+use libghostty_vt::terminal::ScrollViewport;
+use multishell_daemon::{
+    Client, ClientError, RequestFailure, SessionId, SessionLaunch, SessionSummary, SessionUpdate,
+    StateNews, TerminalSize,
+};
+use uuid::Uuid;
+
+use super::config::TerminalSettings;
+use super::cursor_blink::CursorBlink;
+use super::grid_geometry::{CellMetrics, GridInsets, SurfaceSize, cell_at};
+use super::screen::Screen;
+use super::terminal_colors::TerminalColors;
+use super::terminal_font::{TERMINAL_FONT_SIZE, terminal_font};
+use super::{LoadedSettings, ShellHome, queue_settings_reread};
+use crate::app::log_error;
+use crate::appearance::Appearance;
+use crate::hosts::{self, Hosts, PaneEnd};
+use crate::theme::Theme;
+use keyboard::KeyboardState;
+pub(crate) use pointer::AUTOSCROLL_INTERVAL;
+use pointer::PointerState;
+
+const KEY_CONTEXT: &str = "Terminal";
+pub(crate) const PANE_SELECTOR: &str = "terminal-pane";
+const SHELL_FEATURES_VARIABLE: &str = "GHOSTTY_SHELL_FEATURES";
+
+pub(crate) enum TerminalPaneEvent {
+    /// The program ended; Swift closes the pane then, and so does this.
+    Exited,
+    /// Its title, directory or state moved, to the summary it carries: a
+    /// later update in the batch may have moved it on by the time it is heard.
+    Changed(Box<SessionSummary>),
+    /// It took the keyboard, from a click or a shortcut.
+    Focused,
+    /// Its dot moved in a way worth a banner, as it happened.
+    News(StateNews),
+}
+
+pub(crate) struct TerminalPane {
+    /// The daemon of the pane's host, as last connected.
+    client: Option<Client>,
+    ending: PaneEnd,
+    /// What the helper and the session's hooks name the pane by.
+    id: Uuid,
+    home: ShellHome,
+    /// Run through the shell before it takes over, as `tabs open -- COMMAND` asks.
+    command: Option<Vec<String>>,
+    /// The agent `command` starts, whose conversation the daemon keeps.
+    agent: Option<String>,
+    session: Option<SessionId>,
+    screen: Option<Screen>,
+    settings: TerminalSettings,
+    colors: TerminalColors,
+    font: Font,
+    /// The configured size as Ghostty's font size keybinds have left it.
+    font_size: f32,
+    focus_handle: FocusHandle,
+    /// Where the grid was last laid out, for the pointer and the next resize.
+    layout: Option<PaneLayout>,
+    pointer: PointerState,
+    /// Ghostty's `toggle_mouse_reporting`, which a reread of the file keeps.
+    mouse_reporting_toggle: Option<bool>,
+    keyboard: KeyboardState,
+    blink: CursorBlink,
+    /// Repaints at each change of a blinking cursor while the pane has the keyboard.
+    blink_timer: Option<Task<()>>,
+    is_starting: bool,
+    summary: SessionSummary,
+    /// It has the keyboard in a window being looked at, as the daemon was last told.
+    is_seen: bool,
+    _subscriptions: [Subscription; 4],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PaneLayout {
+    /// The pane in the window, in points.
+    bounds: Bounds<Pixels>,
+    insets: GridInsets,
+    cell: CellMetrics,
+    surface: SurfaceSize,
+}
+
+impl EventEmitter<TerminalPaneEvent> for TerminalPane {}
+
+impl TerminalPane {
+    /// The session opens at the first layout, so the shell starts at the
+    /// pane's real size rather than redrawing its prompt on a resize.
+    pub(crate) fn new(
+        id: Uuid,
+        home: ShellHome,
+        command: Option<Vec<String>>,
+        agent: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let settings = cx.global::<LoadedSettings>().settings.clone();
+        let colors = TerminalColors::new(cx.global::<Appearance>().theme, &settings);
+        let font = terminal_font(
+            &settings.font_families,
+            &settings.font_features,
+            &window.text_system().all_font_names(),
+        );
+        let focus_handle = cx.focus_handle();
+        let subscriptions = [
+            cx.on_focus_in(&focus_handle, window, |pane, window, cx| {
+                pane.update_seen(window, cx);
+                pane.follow_focus(window, cx);
+                cx.emit(TerminalPaneEvent::Focused);
+            }),
+            cx.on_focus_out(&focus_handle, window, |pane, _, window, cx| {
+                pane.update_seen(window, cx);
+                pane.follow_focus(window, cx);
+            }),
+            cx.observe_window_activation(window, |pane, window, cx| {
+                pane.update_seen(window, cx);
+                pane.follow_focus(window, cx);
+                if window.is_window_active() {
+                    queue_settings_reread(cx);
+                }
+            }),
+            cx.observe_global_in::<LoadedSettings>(window, Self::take_settings),
+        ];
+        Self {
+            client: None,
+            ending: Hosts::pane_end(cx),
+            id,
+            home,
+            command,
+            agent,
+            session: None,
+            screen: None,
+            settings,
+            colors,
+            font,
+            font_size: TERMINAL_FONT_SIZE,
+            focus_handle,
+            layout: None,
+            pointer: PointerState::default(),
+            mouse_reporting_toggle: None,
+            keyboard: KeyboardState::default(),
+            blink: CursorBlink::new(Instant::now()),
+            blink_timer: None,
+            is_starting: false,
+            summary: SessionSummary::default(),
+            is_seen: false,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// Where it was last laid out in the window; `None` before it has drawn.
+    pub(crate) fn drawn_bounds(&self) -> Option<Bounds<Pixels>> {
+        self.layout.map(|layout| layout.bounds)
+    }
+
+    /// Recolours the screen, its text and what the program drew alike.
+    pub(crate) fn set_theme(&mut self, theme: &Theme, cx: &mut Context<Self>) {
+        self.colors = TerminalColors::new(theme, &self.settings);
+        if let Some(screen) = &mut self.screen
+            && let Err(error) = screen.set_colors(&self.colors)
+        {
+            log_error("recolouring a terminal", &error);
+        }
+        cx.notify();
+    }
+
+    /// The user's Ghostty file changed: the theme goes back over it, and
+    /// the font follows it.
+    fn take_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = cx.global::<LoadedSettings>().settings.clone();
+        self.colors = TerminalColors::new(cx.global::<Appearance>().theme, &settings);
+        self.font = terminal_font(
+            &settings.font_families,
+            &settings.font_features,
+            &window.text_system().all_font_names(),
+        );
+        if let Some(screen) = &mut self.screen
+            && let Err(error) = screen.set_settings(&settings, &self.colors)
+        {
+            log_error("applying the terminal settings", &error);
+        }
+        self.settings = settings;
+        cx.notify();
+    }
+
+    /// Whether this pane's cursor blinks now: it has the keyboard of a
+    /// window in front.
+    fn is_focused(&self, window: &Window) -> bool {
+        self.focus_handle.is_focused(window) && window.is_window_active()
+    }
+
+    /// Ghostty lights the cursor as the keyboard comes back and stops the
+    /// blink while it is away.
+    fn follow_focus(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.is_focused(window) {
+            self.relight_cursor(cx);
+        } else {
+            self.blink_timer = None;
+        }
+        cx.notify();
+    }
+
+    fn relight_cursor(&mut self, cx: &mut Context<Self>) {
+        self.blink.relight(Instant::now());
+        self.schedule_blink(cx);
+    }
+
+    fn schedule_blink(&mut self, cx: &mut Context<Self>) {
+        let delay = self.blink.until_next_change(Instant::now());
+        self.blink_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let _pane_gone = this.update(cx, |pane, cx| {
+                if pane
+                    .screen
+                    .as_mut()
+                    .is_some_and(|screen| screen.cursor_blinks())
+                {
+                    cx.notify();
+                }
+                pane.schedule_blink(cx);
+            });
+        }));
+    }
+
+    /// What the shell last said of its title, directory and state.
+    pub(crate) fn summary(&self) -> &SessionSummary {
+        &self.summary
+    }
+
+    /// The user's own clear of the pane's state, for a dot they have dealt with.
+    pub(crate) fn clear_state(&self, cx: &App) {
+        if let (Some(client), Some(session)) = (&self.client, self.session) {
+            log_failure(
+                "clearing a terminal's state",
+                client.clear_state(session),
+                cx,
+            );
+        }
+    }
+
+    /// A state for the pane as its hook would send it; `None` before the
+    /// shell has started, with no session there to take it.
+    pub(crate) fn report_state(
+        &self,
+        report: multishell_daemon::control::SessionStateReport,
+    ) -> Option<impl Future<Output = Result<(), multishell_daemon::ClientError>> + use<>> {
+        self.session?;
+        Some(self.client.as_ref()?.report(report))
+    }
+
+    fn update_seen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let is_seen = self.focus_handle.is_focused(window) && window.is_window_active();
+        if is_seen != self.is_seen {
+            self.is_seen = is_seen;
+            self.send_seen(cx);
+        }
+    }
+
+    fn send_seen(&self, cx: &App) {
+        if let (Some(client), Some(session)) = (&self.client, self.session) {
+            let sent = client.set_seen(session, self.is_seen);
+            log_failure("telling a terminal it is seen", sent, cx);
+        }
+    }
+
+    fn start(&mut self, size: TerminalSize, cx: &mut Context<Self>) {
+        self.is_starting = true;
+        let host = self.home.host.clone();
+        let connecting = Hosts::when_connected(host.as_deref(), false, cx);
+        let features = self
+            .settings
+            .shell_integration_features
+            .environment_value(self.settings.cursor_blinks.unwrap_or(true));
+        let launch = SessionLaunch {
+            pane: self.id,
+            command: None,
+            tab_command: self.command.clone(),
+            shell: None,
+            directory: self.home.directory.clone(),
+            size,
+            environment: self
+                .home
+                .environment
+                .iter()
+                .cloned()
+                .chain([(SHELL_FEATURES_VARIABLE.to_owned(), features)])
+                .collect(),
+            agent: self.agent.clone(),
+        };
+        cx.spawn(async move |this, cx| {
+            let Some(mut client) = connecting.await else {
+                return;
+            };
+            let session = loop {
+                match client.open_session(launch.clone()).await {
+                    Ok(session) => break session,
+                    Err(error) if hosts::is_opened_again_when_back(&error, host.is_some()) => {
+                        let reconnecting =
+                            cx.update(|cx| Hosts::when_connected(host.as_deref(), false, cx));
+                        let Some(reconnected) = reconnecting.await else {
+                            return;
+                        };
+                        client = reconnected;
+                    }
+                    Err(error) => return log_error("opening a terminal session", &error),
+                }
+            };
+            let is_open = this.update(cx, |pane, cx| {
+                pane.client = Some(client.clone());
+                pane.session = Some(session);
+                if pane.is_seen {
+                    pane.send_seen(cx);
+                }
+            });
+            if is_open.is_err() {
+                let _closed_or_gone = client.close_session(session).await;
+                return;
+            }
+            loop {
+                match follow_session(&this, &client, session, cx).await {
+                    SessionEnd::Exited | SessionEnd::PaneClosed => return,
+                    SessionEnd::Disconnected if host.is_none() => return,
+                    SessionEnd::Disconnected => {}
+                }
+                let reconnecting =
+                    cx.update(|cx| Hosts::when_connected(host.as_deref(), false, cx));
+                let Some(reconnected) = reconnecting.await else {
+                    return;
+                };
+                client = reconnected;
+                let has_pane = this.update(cx, |pane, cx| {
+                    pane.client = Some(client.clone());
+                    if pane.is_seen {
+                        pane.send_seen(cx);
+                    }
+                });
+                if has_pane.is_err() {
+                    let _closed_or_gone = client.close_session(session).await;
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// A fresh screen each attach, as the snapshot that follows redraws it whole.
+    fn open_screen(&mut self, size: TerminalSize, cx: &mut Context<Self>) {
+        match Screen::new(size, &self.settings, &self.colors) {
+            Ok(screen) => self.screen = Some(screen),
+            Err(error) => log_error("starting a terminal screen", &error),
+        }
+        cx.notify();
+    }
+
+    fn apply(&mut self, updates: Vec<SessionUpdate>, cx: &mut Context<Self>) {
+        for update in updates {
+            match update {
+                SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) => {
+                    if let Some(screen) = &mut self.screen {
+                        screen.write(&bytes);
+                        if self.settings.scroll_to_bottom.on_output {
+                            screen.scroll(ScrollViewport::Bottom);
+                        }
+                    }
+                    self.blink.relight(Instant::now());
+                }
+                SessionUpdate::Changed(summary) => {
+                    self.summary = summary.clone();
+                    cx.emit(TerminalPaneEvent::Changed(Box::new(summary)));
+                }
+                SessionUpdate::News(news) => cx.emit(TerminalPaneEvent::News(news)),
+                SessionUpdate::Exited(_) => cx.emit(TerminalPaneEvent::Exited),
+            }
+        }
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn toggle_mouse_reporting_for_test(&mut self, cx: &mut Context<Self>) {
+        self.run_keybind(super::config::KeybindAction::ToggleMouseReporting, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reports_mouse_for_test(&self) -> bool {
+        self.reports_mouse()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn holds_a_button_for_test(&self) -> bool {
+        self.pointer.is_holding_a_button()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn apply_for_test(&mut self, updates: Vec<SessionUpdate>, cx: &mut Context<Self>) {
+        self.apply(updates, cx);
+    }
+
+    /// Called from layout, so a new size reaches the shell before the next frame.
+    fn fit(&mut self, layout: PaneLayout, size: TerminalSize, cx: &mut Context<Self>) {
+        self.layout = Some(layout);
+        if self.session.is_none() && !self.is_starting {
+            self.start(size, cx);
+            return;
+        }
+        if let Some(screen) = &mut self.screen {
+            screen.set_surface(layout.surface);
+        }
+        let (Some(screen), Some(session), Some(client)) =
+            (&mut self.screen, self.session, &self.client)
+        else {
+            return;
+        };
+        if screen.size() == size {
+            return;
+        }
+        if let Err(error) = screen.resize(size) {
+            return log_error("resizing a terminal screen", &error);
+        }
+        log_failure(
+            "resizing a terminal session",
+            client.resize(session, size),
+            cx,
+        );
+    }
+
+    fn send(&self, bytes: Vec<u8>) {
+        if bytes.is_empty() {
+            return;
+        }
+        if let (Some(client), Some(session)) = (&self.client, self.session)
+            && let Err(error) = client.send_input(session, bytes)
+        {
+            log_error("sending input to a terminal session", &error);
+        }
+    }
+
+    fn grid_point(&self, position: Point<Pixels>) -> Option<super::screen::GridPoint> {
+        let layout = self.layout?;
+        let size = self.screen.as_ref()?.size();
+        let x = f32::from(position.x - layout.bounds.origin.x);
+        let y = f32::from(position.y - layout.bounds.origin.y);
+        Some(cell_at(x, y, layout.insets, layout.cell, size))
+    }
+}
+
+/// The request goes as it is made; only a failure is awaited, to be logged.
+fn log_failure(
+    what: &'static str,
+    request: impl Future<Output = Result<(), ClientError>> + Send + 'static,
+    cx: &App,
+) {
+    cx.background_spawn(async move {
+        if let Err(error) = request.await {
+            log_error(what, &error);
+        }
+    })
+    .detach();
+}
+
+impl Focusable for TerminalPane {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Drop for TerminalPane {
+    /// A closed tab's shell is hung up, as `PaneEnd::close` says when.
+    fn drop(&mut self) {
+        if let (Some(client), Some(session)) = (&self.client, self.session) {
+            self.ending
+                .close(self.home.host.as_deref(), client, session);
+        }
+    }
+}
+
+/// Why a pane stopped hearing its session.
+enum SessionEnd {
+    Exited,
+    PaneClosed,
+    /// The connection to its host dropped; the session may run on there.
+    Disconnected,
+}
+
+/// Attaches and feeds the pane until the session ends, the pane goes, or
+/// the connection does.
+async fn follow_session(
+    this: &WeakEntity<TerminalPane>,
+    client: &Client,
+    session: SessionId,
+    cx: &mut AsyncApp,
+) -> SessionEnd {
+    let mut attachment = match client.attach(session).await {
+        Ok(attachment) => attachment,
+        Err(ClientError::Refused(RequestFailure::NoSuchSession(_))) => {
+            let _pane_gone = this.update(cx, |_, cx| cx.emit(TerminalPaneEvent::Exited));
+            return SessionEnd::Exited;
+        }
+        Err(_) if client.is_closed() => return SessionEnd::Disconnected,
+        Err(error) => {
+            log_error("attaching to a terminal session", &error);
+            return SessionEnd::PaneClosed;
+        }
+    };
+    let size = attachment.size;
+    if this
+        .update(cx, |pane, cx| pane.open_screen(size, cx))
+        .is_err()
+    {
+        let _closed_or_gone = client.close_session(session).await;
+        return SessionEnd::PaneClosed;
+    }
+    while let Some(first) = attachment.updates.recv().await {
+        let mut updates = vec![first];
+        while let Ok(next) = attachment.updates.try_recv() {
+            updates.push(next);
+        }
+        let has_exited = updates
+            .iter()
+            .any(|update| matches!(update, SessionUpdate::Exited(_)));
+        if this.update(cx, |pane, cx| pane.apply(updates, cx)).is_err() {
+            let _closed_or_gone = client.close_session(session).await;
+            return SessionEnd::PaneClosed;
+        }
+        if has_exited {
+            return SessionEnd::Exited;
+        }
+    }
+    SessionEnd::Disconnected
+}
+
+impl Render for TerminalPane {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("terminal-pane")
+            .debug_selector(|| PANE_SELECTOR.to_owned())
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus_handle)
+            .size_full()
+            .bg(pane_element::hsla(self.colors.background))
+            .on_key_down(cx.listener(Self::key_down))
+            .on_key_up(cx.listener(Self::key_up))
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::mouse_down))
+            .on_mouse_down(MouseButton::Middle, cx.listener(Self::mouse_down))
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(Self::mouse_down),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Forward),
+                cx.listener(Self::mouse_down),
+            )
+            .on_mouse_move(cx.listener(Self::hover))
+            .on_scroll(cx.listener(Self::scroll_wheel))
+            .child(pane_element::grid(cx.entity()))
+    }
+}

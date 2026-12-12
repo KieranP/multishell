@@ -1,0 +1,313 @@
+//! What a screen reader says for the rows and tabs the app draws by hand, as
+//! Swift's AccessibilityText says it.
+
+use multishell_daemon::SessionState;
+
+use crate::agents::BoardLane;
+use crate::words::t;
+
+/// A state's name, in a tooltip and when spoken; no state reads as idle.
+pub(crate) fn state_name(state: Option<SessionState>) -> String {
+    match state {
+        None => t!("state-idle"),
+        Some(SessionState::Running) => t!("state-running"),
+        Some(SessionState::Waiting) => t!("state-attention"),
+        Some(SessionState::Done) => t!("state-done"),
+        Some(SessionState::Failed) => t!("state-error"),
+    }
+}
+
+/// Whether a row or section that opens is open: one wording for every one.
+fn disclosure(is_expanded: bool) -> String {
+    if is_expanded {
+        t!("spoken-expanded")
+    } else {
+        t!("spoken-collapsed")
+    }
+}
+
+/// The agent a mark names, said only where the title does not already.
+fn spoken_agent(agent_name: Option<&str>, title: &str) -> Option<String> {
+    agent_name.filter(|name| *name != title).map(|name| {
+        let agent = t!("spoken-agent");
+        t!("spoken-named", first = name, second = agent)
+    })
+}
+
+pub(crate) struct SpokenTab<'a> {
+    pub(crate) title: &'a str,
+    pub(crate) is_shown: bool,
+    pub(crate) is_split: bool,
+    pub(crate) state: Option<SessionState>,
+    pub(crate) agent_name: Option<&'a str>,
+}
+
+pub(crate) fn terminal_tab(tab: SpokenTab<'_>) -> String {
+    let mut parts = vec![t!("spoken-tab", title = tab.title)];
+    parts.extend(spoken_agent(tab.agent_name, tab.title));
+    if tab.is_shown {
+        parts.push(t!("spoken-selected"));
+    }
+    if tab.is_split {
+        parts.push(t!("spoken-split"));
+    }
+    if tab.state.is_some() {
+        parts.push(state_name(tab.state));
+    }
+    parts.join(", ")
+}
+
+pub(crate) struct SpokenProject<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) is_expanded: bool,
+    pub(crate) is_missing: bool,
+    pub(crate) state: Option<SessionState>,
+    pub(crate) worktree_count: usize,
+}
+
+pub(crate) fn project(project: SpokenProject<'_>) -> String {
+    let mut parts = vec![
+        t!("spoken-project", name = project.name),
+        disclosure(project.is_expanded),
+        t!("count-worktrees", count = project.worktree_count),
+    ];
+    if project.is_missing {
+        parts.push(t!("spoken-not-reachable"));
+    }
+    if project.state.is_some() {
+        parts.push(state_name(project.state));
+    }
+    parts.join(", ")
+}
+
+/// The Hidden row under a project's worktrees, its state while collapsed.
+pub(crate) fn hidden_section(
+    is_expanded: bool,
+    worktree_count: usize,
+    state: Option<SessionState>,
+) -> String {
+    let mut parts = vec![
+        t!("spoken-hidden-section"),
+        disclosure(is_expanded),
+        t!("count-worktrees", count = worktree_count),
+    ];
+    if state.is_some() {
+        parts.push(state_name(state));
+    }
+    parts.join(", ")
+}
+
+/// The Agents Dashboard row, with the counts it shows beside its name.
+pub(crate) fn agents_dashboard(is_selected: bool, counts: &[(BoardLane, usize)]) -> String {
+    let mut parts = vec![t!("label-agents-dashboard")];
+    if is_selected {
+        parts.push(t!("spoken-selected"));
+    }
+    parts.extend(
+        counts
+            .iter()
+            .filter(|(lane, _)| lane.header_state().is_some())
+            .map(|&(lane, count)| t!("spoken-lane-count", count = count, lane = lane.title())),
+    );
+    parts.join(", ")
+}
+
+pub(crate) struct SpokenWorktree<'a> {
+    pub(crate) branch: &'a str,
+    pub(crate) custom_name: Option<&'a str>,
+    pub(crate) kind_in_sentence: String,
+    pub(crate) is_selected: bool,
+    pub(crate) state: Option<SessionState>,
+    /// What runs on the row, or failed there, in its own words.
+    pub(crate) running: Option<String>,
+    pub(crate) failed: Option<String>,
+    pub(crate) is_auto_renaming: bool,
+    pub(crate) has_auto_rename_failed: bool,
+    pub(crate) is_locked: bool,
+    pub(crate) merged: Option<String>,
+    pub(crate) git_summary: Option<String>,
+    pub(crate) terminal_count: usize,
+}
+
+/// What a worktree row's glyphs mean, in drawing order; a renamed row reads
+/// its name first and its branch after, the two lines it shows.
+pub(crate) fn worktree(row: SpokenWorktree<'_>) -> String {
+    let mut parts = vec![t!(
+        "spoken-named",
+        first = row.custom_name.unwrap_or(row.branch),
+        second = row.kind_in_sentence
+    )];
+    if row.custom_name.is_some() {
+        parts.push(t!("spoken-branch", branch = row.branch));
+    }
+    if row.is_selected {
+        parts.push(t!("spoken-selected"));
+    }
+    parts.push(state_name(row.state));
+    parts.extend(row.running);
+    parts.extend(
+        row.failed
+            .map(|title| t!("spoken-operation-failed", title = title)),
+    );
+    if row.is_auto_renaming {
+        parts.push(t!("spoken-auto-renaming"));
+    }
+    if row.has_auto_rename_failed {
+        parts.push(t!("spoken-auto-rename-failed"));
+    }
+    if row.is_locked {
+        parts.push(t!("spoken-locked"));
+    }
+    parts.extend(row.merged);
+    parts.extend(row.git_summary);
+    if row.terminal_count > 0 {
+        parts.push(t!("count-terminals", count = row.terminal_count));
+    }
+    parts.join(", ")
+}
+
+pub(crate) struct SpokenPane<'a> {
+    pub(crate) title: &'a str,
+    pub(crate) agent_name: Option<&'a str>,
+    /// Which pane of a split, and of how many.
+    pub(crate) position: Option<(usize, usize)>,
+    pub(crate) is_focused: bool,
+    pub(crate) state: Option<SessionState>,
+    pub(crate) workers: Option<String>,
+    pub(crate) elapsed: Option<String>,
+}
+
+/// One pane of a split is not a tab, so only a whole tab is read as one.
+pub(crate) fn pane(pane: SpokenPane<'_>) -> String {
+    let mut parts = vec![match pane.position {
+        None => t!("spoken-tab", title = pane.title),
+        Some(_) => pane.title.to_owned(),
+    }];
+    parts.extend(spoken_agent(pane.agent_name, pane.title));
+    if let Some((number, count)) = pane.position {
+        parts.push(t!("spoken-pane-position", number = number, count = count));
+    }
+    if pane.is_focused {
+        parts.push(t!("spoken-selected"));
+    }
+    if pane.state.is_some() {
+        parts.push(state_name(pane.state));
+    }
+    parts.extend(pane.workers);
+    parts.extend(
+        pane.elapsed
+            .map(|elapsed| t!("spoken-elapsed", elapsed = elapsed)),
+    );
+    parts.join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shown_split_agent_tab_says_its_title_agent_selection_split_and_state() {
+        let said = terminal_tab(SpokenTab {
+            title: "build",
+            is_shown: true,
+            is_split: true,
+            state: Some(SessionState::Waiting),
+            agent_name: Some("Claude Code"),
+        });
+        assert_eq!(
+            said,
+            "build, tab, Claude Code, agent, selected, split, Waiting on you"
+        );
+    }
+
+    #[test]
+    fn a_collapsed_hidden_section_says_its_count_and_the_state_it_holds() {
+        assert_eq!(
+            hidden_section(false, 2, Some(SessionState::Waiting)),
+            "Hidden worktrees, collapsed, 2 worktrees, Waiting on you"
+        );
+        assert_eq!(
+            hidden_section(true, 1, None),
+            "Hidden worktrees, expanded, 1 worktree"
+        );
+    }
+
+    #[test]
+    fn the_agents_dashboard_row_says_the_counts_it_shows_and_not_the_idle_one() {
+        let counts = [
+            (BoardLane::Waiting, 2),
+            (BoardLane::Working, 1),
+            (BoardLane::Done, 0),
+            (BoardLane::Idle, 4),
+        ];
+        assert_eq!(
+            agents_dashboard(true, &counts),
+            "Agents Dashboard, selected, 2 Waiting on you, 1 Working, 0 Done"
+        );
+    }
+
+    #[test]
+    fn a_tab_titled_by_its_agent_does_not_say_the_agent_twice() {
+        let said = terminal_tab(SpokenTab {
+            title: "Codex",
+            is_shown: false,
+            is_split: false,
+            state: None,
+            agent_name: Some("Codex"),
+        });
+        assert_eq!(said, "Codex, tab");
+    }
+
+    #[test]
+    fn a_collapsed_missing_project_says_its_worktrees_and_its_dot() {
+        let said = project(SpokenProject {
+            name: "widgets",
+            is_expanded: false,
+            is_missing: true,
+            state: Some(SessionState::Done),
+            worktree_count: 1,
+        });
+        assert_eq!(
+            said,
+            "widgets, project, collapsed, 1 worktree, not reachable, Done"
+        );
+    }
+
+    #[test]
+    fn a_renamed_worktree_reads_its_name_then_its_branch_then_its_badges() {
+        let said = worktree(SpokenWorktree {
+            branch: "kp/search",
+            custom_name: Some("Search"),
+            kind_in_sentence: "linked worktree".to_owned(),
+            is_selected: true,
+            state: None,
+            running: None,
+            failed: Some("The post-create hook failed".to_owned()),
+            is_auto_renaming: false,
+            has_auto_rename_failed: false,
+            is_locked: true,
+            merged: None,
+            git_summary: Some("+3 −1".to_owned()),
+            terminal_count: 2,
+        });
+        assert_eq!(
+            said,
+            "Search, linked worktree, branch kp/search, selected, Nothing running, \
+             failed: The post-create hook failed, locked, +3 −1, 2 terminals"
+        );
+    }
+
+    #[test]
+    fn a_split_pane_row_says_which_pane_it_is_and_not_that_it_is_a_tab() {
+        let said = pane(SpokenPane {
+            title: "zsh",
+            agent_name: None,
+            position: Some((2, 3)),
+            is_focused: false,
+            state: Some(SessionState::Running),
+            workers: None,
+            elapsed: Some("4m".to_owned()),
+        });
+        assert_eq!(said, "zsh, pane 2 of 3, Working, for 4m");
+    }
+}

@@ -25,10 +25,11 @@
 - **A create asked for over the control socket has no sheet**, so the
   `multishell` command that asked stands in for Cancel: its exit, Ctrl-C
   included, stops the pre-create.
-- **Stopped through ProcessStopper**: SIGHUP to the process group then SIGKILL.
+- **Stopped by the daemon**: SIGHUP to the process group, then SIGKILL 3 s on.
   Interactive shells ignore SIGTERM, and a shell with no terminal does not pass
-  SIGHUP on. The SIGKILL is held back only where the group's leader started
-  after the hangup, the pid being free for reuse once the group empties.
+  SIGHUP on. The group's SIGKILL comes after the grace even where the shell
+  ended sooner, and is held back only where a process holds the shell's pid
+  again, the pid being free for reuse once the shell is reaped.
 - **Age alone does not decide it**: a hook's HUP trap can start a child, as
   young as a stranger's. Cost: a stranger's group whose own leader has already
   exited is killed, which needs a pid wrap inside the three-second grace.
@@ -84,22 +85,13 @@
   file gives a port it has not. A set port is not pinned the same way: the
   prologue would carry it as shell text, which no value ever is
   (agents/launch-arguments.md).
-- **A copied directory is one APFS clone** (`clonefile`), the walk only its
-  fallback: another volume, a disk not APFS, or something unreadable, where the
-  walk names the failure. A 60,304-entry `node_modules` took 12.9s walked and
-  1.3s cloned. Cost: one syscall takes no Cancel, so Cancel waits for the clone,
-  as it waits for any file in flight. Blocks are shared until written.
-- **The clone is all or nothing**, per `man 2 clonefile`, so a failed one leaves
-  nothing for the walk to trip over.
-- **`clonefile` over the `copyfile(3)` its man page asks for on a directory.**
-  `COPYFILE_RECURSIVE | COPYFILE_CLONE` clones file by file and took 12.3s on
-  the same `node_modules`, no faster than the walk. Cost, per Apple DTS: the
-  kernel holds every write to the source tree until the clone ends, so a dev
-  server or `npm install` in the checkout waits. The tree is one the user listed
-  inside their repository, never a system folder.
-- **A clone drops a nested file's ACL**, with or without `CLONE_ACL`, where the
-  walk's `copyItem` kept it. Checking for one would cost the walk's time, and
-  the walk already dropped a folder's.
+- **A copied directory is walked, each file cloned where the disk can**
+  (`fs::copy` clones on APFS and Btrfs). Swift cloned the whole tree with one
+  `clonefile`, which needs a libc call this build does not make. Cost: Swift
+  measured a 60,304-entry `node_modules` at 12.9s walked and 1.3s cloned whole.
+  Cancel ends the walk at the next file.
+- **A copied folder's mode is set last, deepest first**, so a 0555 folder
+  still takes its children.
 - **A hook, a file list and a merge message are typed into a plain `NSTextView`,
   not SwiftUI's `TextEditor`**: that one turned `"` and `--` into curly quotes
   and a dash as they were typed, which broke the script, and has no switch for

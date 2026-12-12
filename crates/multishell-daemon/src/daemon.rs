@@ -1,0 +1,129 @@
+//! One host's daemon: its sessions, the helper's socket, and the clients that
+//! answer the helper's window requests. Every connection shares it.
+
+use std::io;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use crate::agent_hooks;
+use crate::control::{ControlRequest, SessionStateReport};
+use crate::helper_socket::{SocketFailure, SocketReplyChannel, UnixSocketServer};
+use crate::sessions::Sessions;
+use crate::window_requests::WindowRequests;
+use crate::worktree_requests::RunningOperations;
+
+/// Where the daemon serves the helper's socket and finds the helper.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DaemonSetup {
+    /// `None` serves no socket, so no hook can report; tests and tools.
+    pub socket: Option<PathBuf>,
+    /// The `multishell` the shell integration runs where it cannot write to
+    /// the socket itself.
+    pub helper: Option<PathBuf>,
+    /// Where the shells' startup files go; `None` makes a temporary folder.
+    pub integration_folder: Option<PathBuf>,
+    /// git as a terminal on the host finds it, through the login shell's
+    /// PATH; off, the daemon's own PATH, as a test wants.
+    pub finds_git_through_login_shell: bool,
+}
+
+#[derive(Clone)]
+pub(crate) struct Daemon {
+    pub(crate) sessions: Sessions,
+    pub(crate) window_requests: WindowRequests,
+    pub(crate) operations: RunningOperations,
+    helper_socket: Arc<Mutex<Option<UnixSocketServer>>>,
+    has_shut_down: Arc<AtomicBool>,
+}
+
+impl Daemon {
+    /// From inside a tokio runtime, which serves the socket. A socket that
+    /// will not start is reported and left out: the terminals work without it.
+    pub(crate) fn start(setup: &DaemonSetup) -> io::Result<Daemon> {
+        if setup.finds_git_through_login_shell {
+            crate::git::find_git_through_login_shell();
+        }
+        if let (Some(socket), Some(helper)) = (&setup.socket, &setup.helper) {
+            agent_hooks::point_beside_socket(socket, helper);
+        }
+        let sessions =
+            Sessions::start(setup.helper.as_deref(), setup.integration_folder.as_deref())?;
+        let window_requests = WindowRequests::default();
+        let helper_socket = setup.socket.clone().and_then(|path| {
+            serve_helper_socket(path, &sessions, &window_requests)
+                .inspect_err(|error| {
+                    eprintln!("multishell: serving the helper's socket: {error}");
+                })
+                .ok()
+        });
+        Ok(Daemon {
+            sessions,
+            window_requests,
+            operations: RunningOperations::default(),
+            helper_socket: Arc::new(Mutex::new(helper_socket)),
+            has_shut_down: Arc::default(),
+        })
+    }
+
+    /// Where the sessions' hooks report, while it is served.
+    pub(crate) fn socket_path(&self) -> Option<PathBuf> {
+        self.helper_socket
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|server| server.path().to_owned())
+    }
+
+    /// The socket goes first, so no hook reports into a session being hung up.
+    pub(crate) async fn shut_down(&self) {
+        let server = self
+            .helper_socket
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(server) = server {
+            server.stop();
+        }
+        self.sessions.shut_down().await;
+        self.has_shut_down.store(true, Ordering::SeqCst);
+    }
+
+    /// A host's long-lived daemon ends once asked to shut down.
+    pub(crate) fn has_shut_down(&self) -> bool {
+        self.has_shut_down.load(Ordering::SeqCst)
+    }
+}
+
+fn serve_helper_socket(
+    path: PathBuf,
+    sessions: &Sessions,
+    window_requests: &WindowRequests,
+) -> Result<UnixSocketServer, SocketFailure> {
+    let (sessions, window_requests) = (sessions.clone(), window_requests.clone());
+    let server = UnixSocketServer::new(path, move |line, channel| {
+        take_line(&line, channel, &sessions, &window_requests);
+    });
+    server.start()?;
+    Ok(server)
+}
+
+/// A report goes to its session; a request to a window. Anything else gets
+/// no answer, which the helper reads as an app older than itself.
+fn take_line(
+    line: &str,
+    channel: &SocketReplyChannel<'_>,
+    sessions: &Sessions,
+    window_requests: &WindowRequests,
+) {
+    if let Some(report) = SessionStateReport::parse(line) {
+        sessions.report(&report);
+        return;
+    }
+    let Some(request) = ControlRequest::parse(line) else {
+        return;
+    };
+    if let Some(reply) = channel.open() {
+        window_requests.forward(request, reply);
+    }
+}

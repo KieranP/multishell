@@ -1,0 +1,58 @@
+[package]
+name = "multishell"
+version = "0.1.0"
+description = "Terminals, agents and git worktrees in one window."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "Multishell"
+path = "src/main.rs"
+
+[dependencies]
+base64.workspace = true
+fluent-bundle = "0.16"
+fluent-langneg = "0.13"
+gpui = "0.3.0"
+gpui_platform = "0.3.0"
+image = { version = "0.25", default-features = false, features = ["png"] }
+libghostty-vt.workspace = true
+multishell-core = { path = "../multishell-core" }
+multishell-daemon = { path = "../multishell-daemon" }
+multishell-highlight = { path = "../multishell-highlight" }
+serde_json.workspace = true
+sys-locale = "0.3"
+thiserror.workspace = true
+tokio.workspace = true
+unic-langid = "0.9"
+unicode-segmentation = "1"
+uuid.workspace = true
+
+# Without font-kit, GPUI's macOS text system is a no-op and draws no text.
+# test-support compiles in Window::render_to_image, which the screenshot reads.
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui_platform = { version = "0.3.0", features = ["font-kit", "test-support"] }
+# The Dock icon's badge, Reduce Motion and number grouping, none of which GPUI reads.
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibility", "NSApplication", "NSDockTile", "NSResponder", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSLocale", "NSString"] }
+
+# Without a display backend, gpui_platform_linux runs headless and opens no window.
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
+raw-window-handle = "0.6"
+x11rb = "0.13"
+# The launcher entry's badge and the settings portal's Reduce Motion; GPUI's
+# Linux platform links this version already.
+zbus = { version = "6.6", default-features = false, features = ["default-rt"] }
+
+[dev-dependencies]
+fluent-syntax = "0.12"
+# TestAppContext; macOS has it through gpui_platform's test-support already.
+gpui = { version = "0.3.0", features = ["test-support"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

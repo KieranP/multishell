@@ -1,0 +1,1521 @@
+//! The All Projects pages: what every project follows unless it overrides it.
+
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use gpui::{AnyElement, App, Context, SharedString, Window, div, prelude::*, px};
+use multishell_core::integrations::shells::{
+    CUSTOM_SHELL_ID, EXTRA_SHELL_NAMES_TO_SEARCH, LOGIN_SHELL_ID, login_shell_path,
+    trimmed_custom_path,
+};
+use multishell_core::model::port_block;
+use multishell_core::model::settings::{
+    Appearance as SavedAppearance, DiffAlgorithm, GitStatusIndicator, NotificationPreference,
+};
+use multishell_core::model::workspace::Workspace;
+use multishell_core::shared::agents::{AGENTS, CUSTOM_ID, agent};
+use multishell_core::shared::editors::{self, EDITORS};
+use multishell_core::shared::session_state::SessionState;
+
+use super::colors::SettingsColors;
+use super::controls::{glyph_slot, number_field, path_text, symbol_button, text_button};
+use super::form::{FormRow, group, labeled};
+use super::location::SettingsSection;
+use super::shortcuts;
+use super::window::{FieldSpec, SettingsView, write_store};
+use crate::agent_launch::{find_agents, known_agents};
+use crate::appearance::Appearance;
+use crate::components::slider::{SliderColors, slider};
+use crate::editor_detection::{EditorDetection, find_editors, known_editors};
+use crate::hosts::Hosts;
+use crate::icons::Icon;
+use crate::metrics::Metrics;
+use crate::notifications::SHORTEST_NOTIFIED_SECONDS;
+use crate::theme::every_theme;
+use crate::words::t;
+use crate::workspace_state::saved_workspace;
+
+const POINTS_WIDTH: f32 = 40.0;
+
+/// The page's groups for `section`, top to bottom.
+pub(super) fn groups(
+    view: &mut SettingsView,
+    section: SettingsSection,
+    colors: SettingsColors,
+    window: &mut Window,
+    cx: &mut Context<SettingsView>,
+) -> Vec<AnyElement> {
+    let Some(workspace) = saved_workspace(cx).cloned() else {
+        return Vec::new();
+    };
+    match section {
+        SettingsSection::General => general(view, &workspace, colors, window, cx),
+        SettingsSection::WorktreesNew => new_worktrees(view, &workspace, colors, window, cx),
+        SettingsSection::WorktreesExisting => existing_worktrees(view, &workspace, colors, cx),
+        SettingsSection::Terminal => terminal(view, &workspace, colors, window, cx),
+        SettingsSection::AgentSettings => agent_settings(view, &workspace, colors, window, cx),
+        SettingsSection::AgentHooks => super::agent_hooks::groups(view, colors, cx),
+        SettingsSection::Notifications => notifications(view, &workspace, colors),
+        SettingsSection::Appearance => appearance(view, &workspace, colors, cx),
+        SettingsSection::ShortcutsFile
+        | SettingsSection::ShortcutsEdit
+        | SettingsSection::ShortcutsView
+        | SettingsSection::ShortcutsTerminal => shortcuts::groups(view, section, colors, cx),
+        _ => Vec::new(),
+    }
+}
+
+fn titled(title: String, rows: Vec<FormRow>, colors: SettingsColors) -> AnyElement {
+    group(Some(title.into()), rows, colors)
+}
+
+fn general(
+    view: &mut SettingsView,
+    workspace: &Workspace,
+    colors: SettingsColors,
+    window: &mut Window,
+    cx: &mut Context<SettingsView>,
+) -> Vec<AnyElement> {
+    let chosen = workspace
+        .preferred_editor_id
+        .clone()
+        .filter(|it| it != editors::NONE_ID);
+    let options = editor_options(chosen.as_deref(), &known_editors(cx));
+    let title = options
+        .iter()
+        .find(|(_, id)| *id == chosen)
+        .map(|(label, _)| label.clone())
+        .unwrap_or_default();
+    let items = view.choices(
+        options,
+        &chosen,
+        Rc::new(|id: Option<String>, cx: &mut App| {
+            write_store(|store| store.set_preferred_editor(id.as_deref()), cx);
+        }),
+        colors,
+        cx,
+    );
+    let pop_up = view.pop_up(
+        "general-editor",
+        t!("general-editor"),
+        title,
+        true,
+        items,
+        colors,
+        cx,
+    );
+    let refresh = symbol_button(
+        "general-editor-refresh",
+        Icon::Refresh,
+        t!("action-refresh"),
+        colors,
+    )
+    .on_click(|_, _, cx| {
+        if let Some(local) = Hosts::client(None, cx) {
+            find_editors(&local, cx);
+        }
+    })
+    .into_any_element();
+    let editor_info = t!(
+        "general-editor-info",
+        keys = keys_in_parentheses(
+            multishell_core::model::settings::ShortcutCommand::OpenInEditor,
+            workspace,
+        )
+    );
+    let mut editor_rows = vec![labeled(
+        "general-editor",
+        t!("general-editor"),
+        Some(editor_info.into()),
+        vec![pop_up, refresh],
+        colors,
+    )];
+    if chosen.as_deref() == Some(editors::CUSTOM_ID) {
+        editor_rows.push(
+            view.field_row(
+                "general-editor-command",
+                t!("label-command"),
+                Some(t!("general-editor-command-info")),
+                FieldSpec::new(
+                    |cx| saved(cx, |it| it.custom_editor_command.clone()),
+                    |text, cx| write_store(|store| store.set_custom_editor_command(text), cx),
+                )
+                .placeholder(t!("general-editor-command-prompt"))
+                .monospaced(),
+                window,
+                cx,
+            ),
+        );
+    }
+    let shows_ignored = workspace.shows_ignored_files;
+    let hidden_files = view.switch_row(
+        "general-show-hidden-files",
+        t!("general-show-hidden-files"),
+        Some(t!("general-show-hidden-files-info")),
+        shows_ignored,
+        true,
+        |is_on, cx| write_store(|store| store.set_shows_ignored_files(is_on), cx),
+        colors,
+    );
+    let state_file = crate::app::state_paths().map(|it| it.state_file());
+    let shown_path = state_file
+        .as_deref()
+        .map(|path| crate::workspace::abbreviated_path(path, std::env::home_dir().as_deref()))
+        .unwrap_or_default();
+    let mut storage_controls = vec![path_text(shown_path.into(), colors)];
+    if let Some(path) = state_file {
+        storage_controls.push(
+            symbol_button(
+                "general-reveal-state-file",
+                Icon::MagnifyingGlass,
+                crate::platform::reveal_in_file_browser_label(),
+                colors,
+            )
+            .on_click(move |_, _, cx| cx.reveal_path(&path))
+            .into_any_element(),
+        );
+    }
+    vec![
+        titled(t!("general-section-editor"), editor_rows, colors),
+        titled(
+            t!("general-section-files-panel"),
+            vec![hidden_files],
+            colors,
+        ),
+        titled(
+            t!("general-section-storage"),
+            vec![labeled(
+                "general-state-file",
+                t!("general-state-file"),
+                Some(t!("general-state-file-info").into()),
+                storage_controls,
+                colors,
+            )],
+            colors,
+        ),
+    ]
+}
+
+/// The editor pop-up: none, what this machine has in catalogue order, the
+/// chosen editor marked where it lacks it, an id this build does not know,
+/// then the custom command. A chosen id left out would draw a blank title.
+fn editor_options(
+    chosen: Option<&str>,
+    detection: &EditorDetection,
+) -> Vec<(String, Option<String>)> {
+    let mut options = vec![(t!("option-none"), None)];
+    for editor in &EDITORS {
+        if detection.is_installed(editor.id) {
+            options.push((editor.name.to_owned(), Some(editor.id.to_owned())));
+        } else if chosen == Some(editor.id) {
+            let label = t!("option-not-installed", name = editor.name);
+            options.push((label, Some(editor.id.to_owned())));
+        }
+    }
+    if let Some(id) = chosen.filter(|id| *id != editors::CUSTOM_ID && editors::editor(id).is_none())
+    {
+        let label = t!("option-not-installed", name = id);
+        options.push((label, Some(id.to_owned())));
+    }
+    options.push((
+        t!("option-custom-command-item"),
+        Some(editors::CUSTOM_ID.to_owned()),
+    ));
+    options
+}
+
+/// The keys in force for `command`, as an info text names them: ` (⌘T)`.
+fn keys_in_parentheses(
+    command: multishell_core::model::settings::ShortcutCommand,
+    workspace: &Workspace,
+) -> String {
+    workspace
+        .shortcut_overrides
+        .keys(command)
+        .map(|keys| t!("shortcuts-in-parentheses", keys = keys.glyphs()))
+        .unwrap_or_default()
+}
+
+fn saved<T: Default>(cx: &App, read: impl FnOnce(&Workspace) -> T) -> T {
+    saved_workspace(cx).map(read).unwrap_or_default()
+}
+
+/// A whole number typed in a field, written once it reads as one.
+fn number_spec(read: fn(&Workspace) -> i64, write: fn(i64, &mut App)) -> FieldSpec {
+    FieldSpec::new(
+        move |cx| saved(cx, |it| read(it).to_string()),
+        move |text, cx| {
+            if let Ok(number) = text.trim().parse::<i64>() {
+                write(number, cx);
+            }
+        },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn number_row(
+    view: &mut SettingsView,
+    id: &'static str,
+    label: String,
+    info: String,
+    unit: Option<String>,
+    spec: FieldSpec,
+    colors: SettingsColors,
+    window: &mut Window,
+    cx: &mut Context<SettingsView>,
+) -> FormRow {
+    let field = view.field(id, spec.text, None, false, spec.write, window, cx);
+    labeled(
+        id,
+        label,
+        Some(info.into()),
+        vec![number_field(&field, unit.map(SharedString::from), colors)],
+        colors,
+    )
+}
+
+/// "A branch typed as "tabs" is named feature/tabs."
+pub(super) fn prefix_example(prefix: &str) -> Option<String> {
+    let prefix = prefix.trim();
+    if prefix.is_empty() {
+        return None;
+    }
+    let typed = t!("worktrees-example-branch-name");
+    Some(t!(
+        "worktrees-prefix-example",
+        typed = typed.clone(),
+        branch = format!("{prefix}{typed}")
+    ))
+}
+
+fn new_worktrees(
+    view: &mut SettingsView,
+    workspace: &Workspace,
+    colors: SettingsColors,
+    window: &mut Window,
+    cx: &mut Context<SettingsView>,
+) -> Vec<AnyElement> {
+    let path = view.field_row(
+        "worktrees-path",
+        t!("worktrees-path"),
+        Some(t!("worktrees-path-info")),
+        FieldSpec::new(
+            |cx| saved(cx, |it| it.worktree_defaults.worktree_directory.clone()),
+            |text, cx| {
+                let mut defaults = saved(cx, |it| it.worktree_defaults.clone());
+                defaults.worktree_directory = text.to_owned();
+                write_store(|store| store.set_worktree_defaults(defaults), cx);
+            },
+        ),
+        window,
+        cx,
+    );
+    let prefix = view.field_row(
+        "worktrees-branch-prefix",
+        t!("worktrees-branch-prefix"),
+        Some(t!("worktrees-branch-prefix-info")),
+        FieldSpec::new(
+            |cx| saved(cx, |it| it.worktree_defaults.branch_prefix.clone()),
+            |text, cx| {
+                let mut defaults = saved(cx, |it| it.worktree_defaults.clone());
+                defaults.branch_prefix = text.to_owned();
+                write_store(|store| store.set_worktree_defaults(defaults), cx);
+            },
+        )
+        .placeholder(t!("worktrees-prefix-none")),
+        window,
+        cx,
+    );
+    let example = prefix_example(&workspace.worktree_defaults.branch_prefix)
+        .map(|example| FormRow::Caption(example.into()));
+    let timeout = number_row(
+        view,
+        "worktrees-hook-timeout",
+        t!("worktrees-hook-timeout"),
+        t!("worktrees-hook-timeout-info"),
+        Some(t!("worktrees-seconds")),
+        number_spec(
+            |it| it.project_hook_timeout_seconds,
+            |seconds, cx| write_store(|store| store.set_project_hook_timeout_seconds(seconds), cx),
+        ),
+        colors,
+        window,
+        cx,
+    );
+    let start = number_row(
+        view,
+        "worktrees-port-block-start",
+        t!("worktrees-port-block-start"),
+        t!("worktrees-port-block-start-info"),
+        None,
+        number_spec(
+            |it| it.port_block_start,
+            |port, cx| {
+                if port_block::STARTS.contains(&port) {
+                    write_store(|store| store.set_port_block_start(port), cx);
+                }
+            },
+        ),
+        colors,
+        window,
+        cx,
+    );
+    let size = number_row(
+        view,
+        "worktrees-port-block-size",
+        t!("worktrees-port-block-size"),
+        t!("worktrees-port-block-size-info"),
+        Some(t!("worktrees-ports")),
+        number_spec(
+            |it| it.port_block_size,
+            |size, cx| {
+                if port_block::SIZES.contains(&size) {
+                    write_store(|store| store.set_port_block_size(size), cx);
+                }
+            },
+        ),
+        colors,
+        window,
+        cx,
+    );
+    vec![
+        titled(
+            t!("worktrees-section-creating"),
+            [Some(path), Some(prefix), example, Some(timeout)]
+                .into_iter()
+                .flatten()
+                .collect(),
+            colors,
+        ),
+        titled(t!("worktrees-section-ports"), vec![start, size], colors),
+    ]
+}
+
+fn indicator_title(indicator: GitStatusIndicator) -> String {
+    match indicator {
+        GitStatusIndicator::StagedAndUnstaged => t!("indicator-staged-unstaged"),
+        GitStatusIndicator::StagedOnly => t!("indicator-staged"),
+    }
+}
+
+fn algorithm_title(algorithm: DiffAlgorithm) -> String {
+    match algorithm {
+        DiffAlgorithm::Histogram => t!("diff-algorithm-histogram"),
+        DiffAlgorithm::Minimal => t!("diff-algorithm-minimal"),
+        DiffAlgorithm::Myers => t!("diff-algorithm-myers"),
+        DiffAlgorithm::Patience => t!("diff-algorithm-patience"),
+    }
+}
+
+fn existing_worktrees(
+    view: &mut SettingsView,
+    workspace: &Workspace,
+    colors: SettingsColors,
+    cx: &mut Context<SettingsView>,
+) -> Vec<AnyElement> {
+    let indicator = workspace.git_status_indicator;
+    let indicator_items = view.choices(
+        GitStatusIndicator::ALL
+            .into_iter()
+            .map(|it| (indicator_title(it), it))
+            .collect(),
+        &indicator,
+        Rc::new(|it, cx: &mut App| write_store(|store| store.set_git_status_indicator(it), cx)),
+        colors,
+        cx,
+    );
+    let algorithm = workspace.diff_algorithm;
+    let algorithm_items = view.choices(
+        DiffAlgorithm::ALL
+            .into_iter()
+            .map(|it| (algorithm_title(it), it))
+            .collect(),
+        &algorithm,
+        Rc::new(|it, cx: &mut App| write_store(|store| store.set_diff_algorithm(it), cx)),
+        colors,
+        cx,
+    );
+    let indicator_row = labeled(
+        "worktrees-indicator",
+        t!("worktrees-indicator"),
+        Some(t!("worktrees-indicator-info").into()),
+        vec![view.pop_up(
+            "worktrees-indicator",
+            t!("worktrees-indicator"),
+            indicator_title(indicator),
+            true,
+            indicator_items,
+            colors,
+            cx,
+        )],
+        colors,
+    );
+    let algorithm_row = labeled(
+        "worktrees-diff-algorithm",
+        t!("worktrees-diff-algorithm"),
+        Some(t!("worktrees-diff-algorithm-info").into()),
+        vec![view.pop_up(
+            "worktrees-diff-algorithm",
+            t!("worktrees-diff-algorithm"),
+            algorithm_title(algorithm),
+            true,
+            algorithm_items,
+            colors,
+            cx,
+        )],
+        colors,
+    );
+    let removing = vec![
+        view.switch_row(
+            "worktrees-confirm-removal",
+            t!("worktrees-confirm-removal"),
+            Some(t!("worktrees-confirm-removal-info")),
+            workspace.confirms_worktree_removal,
+            true,
+            |is_on, cx| write_store(|store| store.set_confirms_worktree_removal(is_on), cx),
+            colors,
+        ),
+        view.switch_row(
+            "worktrees-delete-branch",
+            t!("worktrees-delete-branch"),
+            Some(t!("worktrees-delete-branch-info")),
+            workspace.deletes_branch_with_worktree,
+            true,
+            |is_on, cx| write_store(|store| store.set_deletes_branch_with_worktree(is_on), cx),
+            colors,
+        ),
+        view.switch_row(
+            "worktrees-trash-removed",
+            t!("worktrees-trash-removed"),
+            Some(t!("worktrees-trash-removed-info")),
+            workspace.trashes_removed_worktrees,
+            true,
+            |is_on, cx| write_store(|store| store.set_trashes_removed_worktrees(is_on), cx),
+            colors,
+        ),
+    ];
+    let has_agent = workspace.preferred_agent_id.is_some();
+    let mut updating = vec![view.switch_row(
+        "worktrees-send-conflicts",
+        t!("worktrees-send-conflicts"),
+        Some(t!("worktrees-send-conflicts-info")),
+        workspace.sends_conflicts_to_preferred_agent && has_agent,
+        has_agent,
+        |is_on, cx| {
+            write_store(
+                |store| store.set_sends_conflicts_to_preferred_agent(is_on),
+                cx,
+            )
+        },
+        colors,
+    )];
+    if !has_agent {
+        updating.push(FormRow::Caption(
+            t!("settings-agent-needed-all-projects").into(),
+        ));
+    }
+    vec![
+        titled(
+            t!("worktrees-section-change-counts"),
+            vec![indicator_row, algorithm_row],
+            colors,
+        ),
+        titled(t!("worktrees-section-removing"), removing, colors),
+        titled(t!("worktrees-section-updating"), updating, colors),
+    ]
+}
+
+/// The executables `/etc/shells` lists, then the usual shells on the app's PATH.
+pub(super) fn installed_shells() -> Vec<String> {
+    let listed = std::fs::read_to_string("/etc/shells").unwrap_or_default();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let on_path = std::env::split_paths(&path).flat_map(|folder| {
+        EXTRA_SHELL_NAMES_TO_SEARCH
+            .iter()
+            .map(move |name| folder.join(name))
+    });
+    shells_from(&listed, on_path.collect(), is_executable)
+}
+
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|it| it.is_file() && it.permissions().mode() & 0o111 != 0)
+}
+
+/// Each executable once, `/etc/shells`' order first; comments and blanks skipped.
+pub(super) fn shells_from(
+    listed: &str,
+    on_path: Vec<PathBuf>,
+    is_executable: impl Fn(&Path) -> bool,
+) -> Vec<String> {
+    let mut shells: Vec<String> = Vec::new();
+    let lines = listed
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(PathBuf::from);
+    for path in lines.chain(on_path) {
+        let text = path.display().to_string();
+        if !shells.contains(&text) && is_executable(&path) {
+            shells.push(text);
+        }
+    }
+    shells
+}
+
+/// The Default shell pop-up: the login shell, each found, a saved path no
+/// longer found, then a custom path.
+pub(super) fn shell_options(
+    chosen: Option<&str>,
+    found: &[String],
+) -> Vec<(String, Option<String>)> {
+    let login = login_shell_path();
+    let mut options = vec![(t!("option-login-shell", shell = login), None)];
+    for path in found {
+        options.push((shell_label(path), Some(path.clone())));
+    }
+    if let Some(path) = chosen.filter(|it| {
+        *it != CUSTOM_SHELL_ID && *it != LOGIN_SHELL_ID && !found.iter().any(|path| path == it)
+    }) {
+        let label = t!("option-not-installed", name = shell_label(path));
+        options.push((label, Some(path.to_owned())));
+    }
+    options.push((t!("option-custom-path"), Some(CUSTOM_SHELL_ID.to_owned())));
+    options
+}
+
+fn shell_label(path: &str) -> String {
+    let name = Path::new(path)
+        .file_name()
+        .map(|it| it.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    t!("option-shell-path", name = name, path = path)
+}
+
+/// What the custom path's caption says: blank runs the login shell, and a
+/// path with nothing executable would fail.
+pub(super) fn custom_shell_problem(
+    path: &str,
+    is_executable: impl Fn(&Path) -> bool,
+) -> Option<String> {
+    match trimmed_custom_path(path) {
+        None => Some(t!("shell-path-blank", shell = login_shell_path())),
+        Some(path) if !is_executable(Path::new(path)) => Some(t!("shell-path-not-executable")),
+        Some(_) => None,
+    }
+}
+
+fn terminal(
+    view: &mut SettingsView,
+    workspace: &Workspace,
+    colors: SettingsColors,
+    window: &mut Window,
+    cx: &mut Context<SettingsView>,
+) -> Vec<AnyElement> {
+    let chosen = workspace
+        .preferred_shell_id
+        .clone()
+        .filter(|it| it != LOGIN_SHELL_ID);
+    let options = shell_options(chosen.as_deref(), &view.shells);
+    let title = options
+        .iter()
+        .find(|(_, id)| *id == chosen)
+        .map(|(label, _)| label.clone())
+        .unwrap_or_default();
+    let items = view.choices(
+        options,
+        &chosen,
+        Rc::new(|id: Option<String>, cx: &mut App| {
+            write_store(|store| store.set_preferred_shell(id.as_deref()), cx);
+        }),
+        colors,
+        cx,
+    );
+    let refresh = symbol_button(
+        "terminal-refresh-shells",
+        Icon::Refresh,
+        t!("action-refresh"),
+        colors,
+    )
+    .on_click(cx.listener(|_, _, _, cx| refresh_shells(cx)))
+    .into_any_element();
+    let mut rows = vec![labeled(
+        "terminal-default-shell",
+        t!("terminal-default-shell"),
+        Some(t!("terminal-default-shell-info").into()),
+        vec![
+            view.pop_up(
+                "terminal-default-shell",
+                t!("terminal-default-shell"),
+                title,
+                true,
+                items,
+                colors,
+                cx,
+            ),
+            refresh,
+        ],
+        colors,
+    )];
+    if chosen.as_deref() == Some(CUSTOM_SHELL_ID) {
+        rows.push(
+            view.field_row(
+                "terminal-path",
+                t!("terminal-path"),
+                Some(t!("terminal-path-info")),
+                FieldSpec::new(
+                    |cx| saved(cx, |it| it.custom_shell_path.clone()),
+                    |text, cx| write_store(|store| store.set_custom_shell_path(text), cx),
+                )
+                .placeholder(t!("terminal-path-prompt"))
+                .monospaced(),
+                window,
+                cx,
+            ),
+        );
+        if let Some(problem) = custom_shell_problem(&workspace.custom_shell_path, is_executable) {
+            rows.push(FormRow::Caption(problem.into()));
+        }
+    }
+    let first_terminal = vec![
+        view.switch_row(
+            "terminal-open-on-select",
+            t!("terminal-open-on-select"),
+            Some(t!("terminal-open-on-select-info")),
+            workspace.opens_terminal_on_select,
+            true,
+            |is_on, cx| write_store(|store| store.set_opens_terminal_on_select(is_on), cx),
+            colors,
+        ),
+        view.switch_row(
+            "terminal-open-on-create",
+            t!("terminal-open-on-create"),
+            Some(t!("terminal-open-on-create-info")),
+            workspace.opens_terminal_on_create,
+            true,
+            |is_on, cx| write_store(|store| store.set_opens_terminal_on_create(is_on), cx),
+            colors,
+        ),
+    ];
+    vec![
+        titled(t!("terminal-section-new-tabs"), rows, colors),
+        titled(
+            t!("terminal-section-first-terminal"),
+            first_terminal,
+            colors,
+        ),
+    ]
+}
+
+fn refresh_shells(cx: &mut Context<SettingsView>) {
+    cx.spawn(async move |view, cx| {
+        let found = cx
+            .background_executor()
+            .spawn(async { installed_shells() })
+            .await;
+        let _gone = view.update(cx, |view, cx| {
+            view.shells = found;
+            cx.notify();
+        });
+    })
+    .detach();
+}
+
+/// The Preferred agent pop-up: none, each agent of the catalogue, marked
+/// where this machine lacks it, then the custom command.
+pub(super) fn agent_options(is_installed: impl Fn(&str) -> bool) -> Vec<(String, Option<String>)> {
+    let mut options = vec![(t!("option-none"), None)];
+    for agent in AGENTS.iter() {
+        let label = if is_installed(agent.id) {
+            agent.name.to_owned()
+        } else {
+            t!("option-not-installed", name = agent.name)
+        };
+        options.push((label, Some(agent.id.to_owned())));
+    }
+    options.push((t!("option-custom-command-item"), Some(CUSTOM_ID.to_owned())));
+    options
+}
+
+/// Rename agent's: the project's agent, then each agent of the catalogue.
+pub(super) fn rename_agent_options(
+    is_installed: impl Fn(&str) -> bool,
+) -> Vec<(String, Option<String>)> {
+    let mut options = agent_options(is_installed);
+    options.retain(|(_, id)| id.as_deref() != Some(CUSTOM_ID));
+    options[0].0 = t!("option-project-agent");
+    options
+}
+
+/// Rename model's: the agent's default, its listed models, and a saved one
+/// since dropped from the list, kept as written.
+pub(super) fn rename_model_options(
+    agent_id: Option<&str>,
+    chosen: Option<&str>,
+) -> Vec<(String, Option<String>)> {
+    let mut options = vec![(t!("option-agent-default-model"), None)];
+    let listed = agent_id
+        .and_then(agent)
+        .map(|it| it.one_shot.models.clone())
+        .unwrap_or_default();
+    for model in &listed {
+        options.push((model.id.to_owned(), Some(model.id.to_owned())));
+    }
+    if let Some(model) = chosen.filter(|it| !listed.iter().any(|listed| listed.id == *it)) {
+        options.push((model.to_owned(), Some(model.to_owned())));
+    }
+    options
+}
+
+/// Rename effort's: the agent's default, then what the model takes.
+pub(super) fn rename_effort_options(
+    agent_id: Option<&str>,
+    model: Option<&str>,
+) -> Vec<(String, Option<String>)> {
+    let efforts = agent_id
+        .and_then(agent)
+        .filter(|it| it.one_shot.takes_effort())
+        .map(|it| it.one_shot.efforts(model))
+        .unwrap_or_default();
+    std::iter::once((t!("option-agent-default-effort"), None))
+        .chain(
+            efforts
+                .into_iter()
+                .map(|it| (it.to_owned(), Some(it.to_owned()))),
+        )
+        .collect()
+}
+
+fn title_of<T: PartialEq>(options: &[(String, T)], chosen: &T) -> String {
+    options
+        .iter()
+        .find(|(_, value)| value == chosen)
+        .map(|(label, _)| label.clone())
+        .unwrap_or_default()
+}
+
+fn refresh_agents(cx: &mut App) {
+    if let Some(client) = Hosts::client(None, cx) {
+        find_agents(None, &client, cx);
+    }
+}
+
+/// Where agents are looked up: the login shell's PATH, or why it stood aside.
+fn agent_path_info(cx: &App) -> String {
+    match known_agents(None, cx) {
+        None => t!("agents-path-asking"),
+        Some(found) => match &found.fallback_reason {
+            Some(reason) => t!("agents-path-fallback", reason = reason.as_str()),
+            None => t!(
+                "agents-path-from-login-shell",
+                shell = found.shell.display().to_string()
+            ),
+        },
+    }
+}
+
+fn agent_settings(
+    view: &mut SettingsView,
+    workspace: &Workspace,
+    colors: SettingsColors,
+    window: &mut Window,
+    cx: &mut Context<SettingsView>,
+) -> Vec<AnyElement> {
+    let installed: Vec<String> = known_agents(None, cx)
+        .map(|it| it.installed.clone())
+        .unwrap_or_default();
+    let is_installed = |id: &str| installed.iter().any(|it| it == id);
+    let preferred = workspace.preferred_agent_id.clone();
+    let options = agent_options(is_installed);
+    let title = title_of(&options, &preferred);
+    let items = view.choices(
+        options,
+        &preferred,
+        Rc::new(|id: Option<String>, cx: &mut App| {
+            write_store(|store| store.set_preferred_agent(id.as_deref()), cx);
+        }),
+        colors,
+        cx,
+    );
+    let refresh = symbol_button(
+        "agents-refresh",
+        Icon::Refresh,
+        t!("action-refresh"),
+        colors,
+    )
+    .on_click(|_, _, cx| refresh_agents(cx))
+    .into_any_element();
+    let path_info = agent_path_info(cx);
+    let mut rows = vec![labeled(
+        "agents-preferred-agent",
+        t!("agents-preferred-agent"),
+        Some(path_info.into()),
+        vec![
+            view.pop_up(
+                "agents-preferred-agent",
+                t!("agents-preferred-agent"),
+                title,
+                true,
+                items,
+                colors,
+                cx,
+            ),
+            refresh,
+        ],
+        colors,
+    )];
+    let has_agent = preferred.is_some();
+    if preferred.as_deref() == Some(CUSTOM_ID) {
+        rows.push(
+            view.field_row(
+                "agents-command",
+                t!("label-command"),
+                Some(t!("agents-command-info")),
+                FieldSpec::new(
+                    |cx| saved(cx, |it| it.custom_agent_command.clone()),
+                    |text, cx| write_store(|store| store.set_custom_agent_command(text), cx),
+                )
+                .placeholder(t!("agents-command-prompt"))
+                .monospaced(),
+                window,
+                cx,
+            ),
+        );
+    } else {
+        let flags_id = preferred.clone();
+        let read_id = preferred.clone();
+        let field_id: &'static str = match preferred.as_deref() {
+            Some(id) => agent(id).map_or("agents-flags", |it| flags_field_id(it.id)),
+            None => "agents-flags",
+        };
+        rows.push(
+            view.field_row(
+                field_id,
+                t!("agents-flags"),
+                Some(t!("agents-flags-info")),
+                FieldSpec::new(
+                    move |cx| {
+                        let id = read_id.unwrap_or_default();
+                        saved(cx, |it| {
+                            it.agent_flags.get(&id).cloned().unwrap_or_default()
+                        })
+                    },
+                    move |text, cx| {
+                        if let Some(id) = &flags_id {
+                            write_store(|store| store.set_agent_flags(text, id), cx);
+                        }
+                    },
+                )
+                .placeholder(t!("agents-flags-none"))
+                .monospaced()
+                .enabled(has_agent),
+                window,
+                cx,
+            ),
+        );
+    }
+    rows.push(view.switch_row(
+        "agents-auto-start-tab",
+        t!("agents-auto-start-tab"),
+        Some(t!(
+            "agents-auto-start-tab-info",
+            new_tab = keys_in_parentheses(
+                multishell_core::model::settings::ShortcutCommand::NewTab,
+                workspace
+            ),
+            shell_tab = keys_in_parentheses(
+                multishell_core::model::settings::ShortcutCommand::NewShellTab,
+                workspace
+            )
+        )),
+        workspace.auto_starts_agent && has_agent,
+        has_agent,
+        |is_on, cx| write_store(|store| store.set_auto_starts_agent(is_on), cx),
+        colors,
+    ));
+    rows.push(view.switch_row(
+        "agents-auto-start-create",
+        t!("agents-auto-start-create"),
+        Some(t!("agents-auto-start-create-info")),
+        workspace.auto_starts_agent_on_create && has_agent,
+        has_agent,
+        |is_on, cx| write_store(|store| store.set_auto_starts_agent_on_create(is_on), cx),
+        colors,
+    ));
+    if !has_agent {
+        rows.push(FormRow::Caption(t!("settings-agent-needed-above").into()));
+    }
+    let rename = auto_rename_rows(view, workspace, &is_installed, colors, cx);
+    vec![
+        titled(t!("agents-section-preferred"), rows, colors),
+        titled(t!("agents-auto-rename"), rename, colors),
+    ]
+}
+
+/// Each agent's flags field apart, so a change of agent shows its own.
+fn flags_field_id(agent_id: &str) -> &'static str {
+    AGENTS
+        .iter()
+        .position(|it| it.id == agent_id)
+        .and_then(|index| FLAGS_FIELD_IDS.get(index).copied())
+        .unwrap_or("agents-flags")
+}
+
+const FLAGS_FIELD_IDS: [&str; 8] = [
+    "agents-flags-0",
+    "agents-flags-1",
+    "agents-flags-2",
+    "agents-flags-3",
+    "agents-flags-4",
+    "agents-flags-5",
+    "agents-flags-6",
+    "agents-flags-7",
+];
+
+fn auto_rename_rows(
+    view: &mut SettingsView,
+    workspace: &Workspace,
+    is_installed: &dyn Fn(&str) -> bool,
+    colors: SettingsColors,
+    cx: &mut Context<SettingsView>,
+) -> Vec<FormRow> {
+    let rename_agent = workspace.rename_agent_id.clone();
+    let agent_options = rename_agent_options(is_installed);
+    let agent_title = title_of(&agent_options, &rename_agent);
+    let agent_items = view.choices(
+        agent_options,
+        &rename_agent,
+        Rc::new(|id: Option<String>, cx: &mut App| {
+            write_store(|store| store.set_rename_agent(id.as_deref()), cx);
+        }),
+        colors,
+        cx,
+    );
+    let model = workspace.rename_model.clone();
+    let model_options = rename_model_options(rename_agent.as_deref(), model.as_deref());
+    let model_title = title_of(&model_options, &model);
+    let model_items = view.choices(
+        model_options,
+        &model,
+        Rc::new(|model: Option<String>, cx: &mut App| {
+            write_store(|store| store.set_rename_model(model.as_deref()), cx);
+        }),
+        colors,
+        cx,
+    );
+    let effort = workspace.rename_effort.clone();
+    let effort_options = rename_effort_options(rename_agent.as_deref(), model.as_deref());
+    let takes_effort = effort_options.len() > 1;
+    let effort_title = title_of(&effort_options, &effort);
+    let effort_items = view.choices(
+        effort_options,
+        &effort,
+        Rc::new(|effort: Option<String>, cx: &mut App| {
+            write_store(|store| store.set_rename_effort(effort.as_deref()), cx);
+        }),
+        colors,
+        cx,
+    );
+    let has_agent = rename_agent.is_some();
+    let refresh = symbol_button(
+        "agents-rename-refresh",
+        Icon::Refresh,
+        t!("action-refresh"),
+        colors,
+    )
+    .on_click(|_, _, cx| refresh_agents(cx))
+    .into_any_element();
+    vec![
+        labeled(
+            "agents-rename-agent",
+            t!("agents-rename-agent"),
+            Some(t!("agents-rename-agent-info").into()),
+            vec![
+                view.pop_up(
+                    "agents-rename-agent",
+                    t!("agents-rename-agent"),
+                    agent_title,
+                    true,
+                    agent_items,
+                    colors,
+                    cx,
+                ),
+                refresh,
+            ],
+            colors,
+        ),
+        labeled(
+            "agents-rename-model",
+            t!("agents-rename-model"),
+            Some(t!("agents-rename-model-info").into()),
+            vec![
+                view.pop_up(
+                    "agents-rename-model",
+                    t!("agents-rename-model"),
+                    model_title,
+                    has_agent,
+                    model_items,
+                    colors,
+                    cx,
+                ),
+                glyph_slot(),
+            ],
+            colors,
+        ),
+        labeled(
+            "agents-rename-effort",
+            t!("agents-rename-effort"),
+            Some(t!("agents-rename-effort-info").into()),
+            vec![
+                view.pop_up(
+                    "agents-rename-effort",
+                    t!("agents-rename-effort"),
+                    effort_title,
+                    has_agent && takes_effort,
+                    effort_items,
+                    colors,
+                    cx,
+                ),
+                glyph_slot(),
+            ],
+            colors,
+        ),
+    ]
+}
+
+fn notifications(
+    view: &mut SettingsView,
+    workspace: &Workspace,
+    colors: SettingsColors,
+) -> Vec<AnyElement> {
+    let preference = workspace.notification_preference;
+    let mut rows = Vec::new();
+    for state in NotificationPreference::NOTIFIABLE_STATES {
+        let (id, label, info) = match state {
+            SessionState::Attention => (
+                "notifications-attention",
+                t!("state-attention"),
+                t!("notifications-attention-info"),
+            ),
+            SessionState::Failed => (
+                "notifications-error",
+                t!("state-error"),
+                t!(
+                    "notifications-error-info",
+                    seconds = SHORTEST_NOTIFIED_SECONDS
+                ),
+            ),
+            SessionState::Done | SessionState::Running | SessionState::Idle => (
+                "notifications-done",
+                t!("state-done"),
+                t!(
+                    "notifications-done-info",
+                    seconds = SHORTEST_NOTIFIED_SECONDS
+                ),
+            ),
+        };
+        rows.push(view.switch_row(
+            id,
+            label,
+            Some(info),
+            preference.notifies(state),
+            true,
+            move |is_on, cx| {
+                let mut changed = saved(cx, |it| it.notification_preference);
+                changed.set(state, is_on);
+                write_store(|store| store.set_notification_preference(changed), cx);
+            },
+            colors,
+        ));
+    }
+    // Swift's caption for a granted permission; this build does not ask for one.
+    let caption = [
+        t!("notifications-which-tabs"),
+        t!("notifications-shown-tab"),
+    ]
+    .join(" ");
+    rows.push(FormRow::Caption(caption.into()));
+    vec![titled(t!("notifications-section-states"), rows, colors)]
+}
+
+fn slider_colors(colors: SettingsColors) -> SliderColors {
+    SliderColors {
+        track: colors.switch_off,
+        filled: colors.accent,
+        knob: gpui::white(),
+        knob_edge: colors.control_edge,
+        tick: colors.faint_text,
+    }
+}
+
+/// A font pop-up's items: the default face, then every family installed.
+pub(super) fn font_options(
+    default_label: String,
+    families: &[String],
+) -> Vec<(String, Option<String>)> {
+    std::iter::once((default_label, None))
+        .chain(families.iter().map(|it| (it.clone(), Some(it.clone()))))
+        .collect()
+}
+
+#[derive(Clone, Copy)]
+enum FontUse {
+    Terminal,
+    File,
+    Interface,
+}
+
+fn write_font(font_use: FontUse, name: Option<&str>, size: f64, cx: &mut App) {
+    match font_use {
+        FontUse::Terminal => write_store(|store| store.set_terminal_font(name, size), cx),
+        FontUse::File => write_store(|store| store.set_file_font(name, size), cx),
+        FontUse::Interface => {
+            write_store(|store| store.set_ui_font(name, size), cx);
+            let family = crate::appearance::chosen_ui_font_family(name, cx);
+            let appearance = cx.global_mut::<Appearance>();
+            appearance.metrics = Metrics::new(size as f32);
+            appearance.ui_font_family = family;
+            cx.refresh_windows();
+        }
+    }
+}
+
+fn font_rows(
+    view: &mut SettingsView,
+    font_use: FontUse,
+    saved_font: (Option<String>, f64),
+    families: &[String],
+    colors: SettingsColors,
+    cx: &mut Context<SettingsView>,
+) -> Vec<FormRow> {
+    let (name, size) = saved_font;
+    let (font_id, size_id, font_label, size_label, font_info, size_info, default_label, sizes) =
+        match font_use {
+            FontUse::Terminal => (
+                "appearance-terminal-font",
+                "appearance-terminal-size",
+                t!("appearance-terminal-font"),
+                t!("appearance-terminal-size"),
+                t!("appearance-font-info"),
+                t!("appearance-terminal-size-info"),
+                t!("option-system-monospace"),
+                SavedAppearance::TERMINAL_FONT_SIZES,
+            ),
+            FontUse::File => (
+                "appearance-file-font",
+                "appearance-file-size",
+                t!("appearance-file-font"),
+                t!("appearance-file-size"),
+                t!("appearance-file-font-info"),
+                t!("appearance-file-size-info"),
+                t!("option-system-monospace"),
+                SavedAppearance::FILE_FONT_SIZES,
+            ),
+            FontUse::Interface => (
+                "appearance-ui-font",
+                "appearance-ui-size",
+                t!("appearance-ui-font"),
+                t!("appearance-ui-size"),
+                t!("appearance-ui-font-info"),
+                t!("appearance-ui-size-info"),
+                t!("option-system-font"),
+                SavedAppearance::UI_FONT_SIZES,
+            ),
+        };
+    let options = font_options(default_label, families);
+    let title = title_of(&options, &name);
+    let items = view.choices(
+        options,
+        &name,
+        Rc::new(move |name: Option<String>, cx: &mut App| {
+            write_font(font_use, name.as_deref(), size, cx);
+        }),
+        colors,
+        cx,
+    );
+    let kept_name = name.clone();
+    let size_slider = slider(
+        size_id,
+        size_label.clone(),
+        size,
+        sizes,
+        slider_colors(colors),
+        Rc::new(move |size, _, cx| write_font(font_use, kept_name.as_deref(), size, cx)),
+    )
+    .flex_1()
+    .into_any_element();
+    let points = div()
+        .flex_none()
+        .w(px(POINTS_WIDTH))
+        .text_size(px(super::form::CONTROL_TEXT_SIZE))
+        .text_color(colors.text)
+        .child(t!("appearance-points", size = size.round() as i64))
+        .into_any_element();
+    vec![
+        labeled(
+            font_id,
+            font_label.clone(),
+            Some(font_info.into()),
+            vec![
+                view.pop_up(font_id, font_label, title, true, items, colors, cx),
+                glyph_slot(),
+            ],
+            colors,
+        ),
+        labeled(
+            size_id,
+            size_label,
+            Some(size_info.into()),
+            vec![size_slider, points],
+            colors,
+        ),
+    ]
+}
+
+fn appearance(
+    view: &mut SettingsView,
+    workspace: &Workspace,
+    colors: SettingsColors,
+    cx: &mut Context<SettingsView>,
+) -> Vec<AnyElement> {
+    let themes = every_theme();
+    let chosen = workspace.appearance.theme_id.clone();
+    let options: Vec<(String, String)> = themes
+        .iter()
+        .map(|it| (it.name().to_owned(), it.id().to_owned()))
+        .collect();
+    let title = title_of(&options, &chosen);
+    let items = view.choices(
+        options,
+        &chosen,
+        Rc::new(|id: String, cx: &mut App| {
+            crate::window_requests::apply_theme(crate::theme::theme_or_default(&id), cx);
+        }),
+        colors,
+        cx,
+    );
+    let theme_row = labeled(
+        "appearance-theme",
+        t!("appearance-theme"),
+        Some(t!("appearance-theme-info").into()),
+        vec![
+            view.pop_up(
+                "appearance-theme",
+                t!("appearance-theme"),
+                title,
+                true,
+                items,
+                colors,
+                cx,
+            ),
+            glyph_slot(),
+        ],
+        colors,
+    );
+    let themes_folder = crate::app::state_paths().map(|it| it.directory().join("themes"));
+    let open_folder = text_button(
+        "appearance-open-folder",
+        t!("appearance-open-folder"),
+        false,
+        true,
+        colors,
+    )
+    .when_some(themes_folder, |button, folder| {
+        button.on_click(move |_, _, cx| {
+            if let Err(error) = std::fs::create_dir_all(&folder) {
+                crate::app::log_error("making the themes folder", &error);
+            }
+            cx.open_with_system(&folder);
+        })
+    })
+    .into_any_element();
+    let files_row = labeled(
+        "appearance-theme-files",
+        t!("appearance-theme-files"),
+        Some(t!("appearance-theme-files-info").into()),
+        vec![open_folder],
+        colors,
+    );
+    let families = font_families(cx);
+    let saved = &workspace.appearance;
+    let terminal = font_rows(
+        view,
+        FontUse::Terminal,
+        (saved.terminal_font_name.clone(), saved.terminal_font_size),
+        &families,
+        colors,
+        cx,
+    );
+    let file = font_rows(
+        view,
+        FontUse::File,
+        (saved.file_font_name.clone(), saved.file_font_size),
+        &families,
+        colors,
+        cx,
+    );
+    let interface = font_rows(
+        view,
+        FontUse::Interface,
+        (saved.ui_font_name.clone(), saved.ui_font_size),
+        &families,
+        colors,
+        cx,
+    );
+    vec![
+        titled(
+            t!("appearance-section-theme"),
+            vec![theme_row, files_row],
+            colors,
+        ),
+        titled(t!("appearance-section-terminal"), terminal, colors),
+        titled(t!("appearance-section-file-tabs"), file, colors),
+        titled(t!("appearance-section-interface"), interface, colors),
+    ]
+}
+
+/// Every family installed, sorted, hidden system faces left out.
+fn font_families(cx: &App) -> Vec<String> {
+    let mut families: Vec<String> = cx
+        .text_system()
+        .all_font_names()
+        .into_iter()
+        .filter(|it| !it.starts_with('.'))
+        .collect();
+    families.sort_by_key(|it| it.to_lowercase());
+    families.dedup();
+    families
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shell_list_takes_etc_shells_in_order_then_the_path_skipping_repeats_and_comments() {
+        let listed = "# comment\n/bin/zsh\n\n/bin/bash\n/bin/missing\n";
+        let on_path = vec![PathBuf::from("/opt/bin/fish"), PathBuf::from("/bin/zsh")];
+        let found = shells_from(listed, on_path, |path| !path.ends_with("missing"));
+        assert_eq!(found, ["/bin/zsh", "/bin/bash", "/opt/bin/fish"]);
+    }
+
+    #[test]
+    fn a_saved_shell_no_longer_found_stays_listed_as_not_installed() {
+        let options = shell_options(Some("/usr/bin/gone"), &["/bin/zsh".to_owned()]);
+        let ids: Vec<Option<&str>> = options.iter().map(|(_, id)| id.as_deref()).collect();
+        assert_eq!(
+            ids,
+            [
+                None,
+                Some("/bin/zsh"),
+                Some("/usr/bin/gone"),
+                Some(CUSTOM_SHELL_ID)
+            ]
+        );
+        assert!(options[2].0.contains("gone"));
+    }
+
+    #[test]
+    fn a_blank_custom_shell_path_runs_the_login_shell_and_a_missing_one_would_fail() {
+        assert!(
+            custom_shell_problem("  ", |_| true).is_some_and(|it| it.contains(login_shell_path()))
+        );
+        assert_eq!(
+            custom_shell_problem("/nowhere/nu", |_| false),
+            Some(t!("shell-path-not-executable"))
+        );
+        assert_eq!(custom_shell_problem("/bin/zsh", |_| true), None);
+    }
+
+    #[test]
+    fn the_preferred_agent_list_marks_agents_this_machine_lacks_and_ends_with_custom() {
+        let options = agent_options(|id| id == "claude");
+        assert_eq!(options.first().map(|it| it.1.clone()), Some(None));
+        assert_eq!(
+            options.last().map(|it| it.1.as_deref()),
+            Some(Some(CUSTOM_ID))
+        );
+        let codex = options.iter().find(|it| it.1.as_deref() == Some("codex"));
+        assert!(codex.is_some_and(|it| it.0 != "Codex" && it.0.contains("Codex")));
+        let claude = options.iter().find(|it| it.1.as_deref() == Some("claude"));
+        assert_eq!(claude.map(|it| it.0.as_str()), Some("Claude Code"));
+    }
+
+    #[test]
+    fn rename_agent_offers_the_projects_agent_and_no_custom_command() {
+        let options = rename_agent_options(|_| true);
+        assert_eq!(options[0], (t!("option-project-agent"), None));
+        assert!(options.iter().all(|it| it.1.as_deref() != Some(CUSTOM_ID)));
+    }
+
+    #[test]
+    fn rename_model_lists_the_agents_models_and_keeps_a_saved_one_it_dropped() {
+        let options = rename_model_options(Some("claude"), Some("retired-model"));
+        let ids: Vec<Option<&str>> = options.iter().map(|(_, id)| id.as_deref()).collect();
+        assert_eq!(
+            ids,
+            [
+                None,
+                Some("fable"),
+                Some("opus"),
+                Some("sonnet"),
+                Some("haiku"),
+                Some("retired-model")
+            ]
+        );
+    }
+
+    #[test]
+    fn rename_effort_offers_only_the_default_for_an_agent_with_no_effort_flag() {
+        let claude = rename_effort_options(Some("claude"), Some("opus"));
+        assert!(claude.len() > 1);
+        let unknown = rename_effort_options(Some("no-such-agent"), None);
+        assert_eq!(unknown, [(t!("option-agent-default-effort"), None)]);
+    }
+
+    #[test]
+    fn the_prefix_example_names_the_branch_with_the_prefix_put_before() {
+        let example = prefix_example("kp/ ").unwrap_or_default();
+        assert!(example.contains("kp/tabs"), "{example}");
+    }
+
+    #[test]
+    fn a_blank_prefix_has_no_example() {
+        assert_eq!(prefix_example(" "), None);
+    }
+
+    fn editor_ids(options: &[(String, Option<String>)]) -> Vec<Option<&str>> {
+        options.iter().map(|it| it.1.as_deref()).collect()
+    }
+
+    #[test]
+    fn the_editor_list_holds_none_what_is_installed_and_the_custom_command() {
+        let zed_only = EditorDetection::new(&[], |bundle| bundle == "dev.zed.Zed");
+        let options = editor_options(None, &zed_only);
+        assert_eq!(editor_ids(&options), [None, Some("zed"), Some("custom")]);
+        assert_eq!(options[1].0, "Zed");
+    }
+
+    #[test]
+    fn a_chosen_editor_this_machine_lacks_is_listed_in_catalogue_order_marked() {
+        let zed_only = EditorDetection::new(&[], |bundle| bundle == "dev.zed.Zed");
+        let options = editor_options(Some("vscode"), &zed_only);
+        assert_eq!(
+            editor_ids(&options),
+            [None, Some("vscode"), Some("zed"), Some("custom")]
+        );
+        assert_eq!(
+            options[1].0,
+            t!("option-not-installed", name = "Visual Studio Code")
+        );
+    }
+
+    #[test]
+    fn the_editor_list_keeps_a_saved_editor_this_build_does_not_know() {
+        let options = editor_options(Some("future-editor"), &EditorDetection::default());
+        assert_eq!(
+            editor_ids(&options),
+            [None, Some("future-editor"), Some("custom")]
+        );
+    }
+}

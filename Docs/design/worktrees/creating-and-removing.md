@@ -25,9 +25,9 @@ the bottom.
   tree with a large `node_modules` or build output fills the Trash, and emptying
   it takes as long as the move saved. It is about the machine, not the repo, so
   no project overrides it.
-- **Trash and fallback run off the main actor**: a share with no trash folder
-  walks a dependency tree for as long as it takes, and the window stood still
-  for it.
+- **Trash and fallback run in the host's daemon, off the window's thread**: a
+  share with no trash folder walks a dependency tree for as long as it takes,
+  and the window stood still for it.
 - **The record is forgotten only after the Trash has the directory.** With it
   still there the record's removal would unlink it, so a Trash that returned
   with the directory in place is a failed removal.

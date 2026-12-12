@@ -1,0 +1,91 @@
+//! What the app asks a host's daemon to watch, and what it hears back.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::git::{MergeState, StatusCounting, WorktreeStatus};
+
+/// Every project and worktree the app shows from this host; each order
+/// replaces the last.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GitWatchOrder {
+    pub projects: Vec<WatchedProject>,
+    pub counting: StatusCounting,
+    /// Status is read only while a window of the app is in front.
+    pub is_frontmost: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchedProject {
+    #[serde(with = "crate::protocol::wire_path")]
+    pub folder: PathBuf,
+    /// The project's own setting, which detection never overrides.
+    pub default_branch_override: Option<String>,
+    pub worktrees: Vec<WatchedWorktree>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchedWorktree {
+    #[serde(with = "crate::protocol::wire_path")]
+    pub folder: PathBuf,
+    /// As the app last listed it; a status naming another asks for a list.
+    pub branch: Option<String>,
+    pub is_primary: bool,
+    pub is_bare: bool,
+    /// On screen or selected: only these are read on a change or a round.
+    pub is_wanted: bool,
+}
+
+/// The default branch a project's merges are measured against.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DefaultBranchName {
+    /// As git prints it short: `origin/main`.
+    pub short_name: String,
+    /// What a worktree on it has as its own branch: `main`.
+    pub name_without_remote: String,
+}
+
+/// What a watch tells the app, each only when it changed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitStateEvent {
+    Status {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        status: WorktreeStatus,
+    },
+    Branches {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+        default_branch: Option<DefaultBranchName>,
+        /// Seconds since the epoch, by local branch name.
+        last_commits: HashMap<String, i64>,
+    },
+    /// Every verdict the project has, by branch; a branch absent is unknown.
+    Merges {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+        states: HashMap<String, MergeState>,
+    },
+    /// Paths changed in a worktree, relative to it, a folder standing for
+    /// what is under it; `None` where its git changed, which may move any file's diff.
+    FilesChanged {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        paths: Option<Vec<String>>,
+    },
+    /// Sent once for each project first watched, then on each change.
+    ProjectPresence {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+        is_missing: bool,
+    },
+    /// git's worktree records moved, or a worktree's branch is not the one
+    /// the order names: the app lists the project's worktrees again.
+    WorktreesChanged {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+    },
+}

@@ -1,0 +1,26 @@
+//! Controls GPUI lacks, drawn in the app's theme and reused across features.
+
+pub(crate) mod block_button;
+pub(crate) mod context_menu;
+pub(crate) mod corner_badge;
+pub(crate) mod disclosure_chevron;
+pub(crate) mod empty_drag_preview;
+pub(crate) mod field_well;
+pub(crate) mod find_bar;
+pub(crate) mod glyph_button;
+pub(crate) mod glyph_tabs;
+pub(crate) mod knob_toggle;
+pub(crate) mod panel_footer;
+pub(crate) mod pop_up_button;
+pub(crate) mod popover;
+pub(crate) mod row_insertion;
+pub(crate) mod segmented_control;
+pub(crate) mod sheet;
+pub(crate) mod slider;
+pub(crate) mod split_divider;
+pub(crate) mod state_dot;
+pub(crate) mod text_field;
+pub(crate) mod tooltip;
+
+/// What a control runs on a click, boxed so a list of them can differ.
+pub(crate) type ClickHandler = Box<dyn Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App)>;

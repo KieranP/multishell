@@ -1,0 +1,340 @@
+//! A file tab's selection by pointer and keys: a press, drag or Shift-click in
+//! its rows, Select All and Copy, and the selection kept across a re-read and
+//! moved by find. text_selection decides; see Docs/design/files/file-tabs.md.
+
+use gpui::{
+    App, ClipboardItem, Context, DispatchPhase, Entity, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Task, Window, point, px,
+};
+
+use super::diff_rows::{DiffRow, FileRows};
+use super::diff_view::{Numbering, VERTICAL_INSET, gutter_width, row_height};
+use super::file_font;
+use super::file_tab::{FileTab, Shown, shows_split};
+use super::file_tab_view::{measured_width, shaped_line};
+use super::text_selection::{
+    SelectedColumn, TextPoint, TextSelection, autoscroll_rows, column_at, copied_text,
+    nearest_offset, point_at, text_x,
+};
+use crate::platform::selection_clipboard;
+use crate::terminal::AUTOSCROLL_INTERVAL;
+
+/// The pointer's part in a selection under way.
+#[derive(Default)]
+pub(crate) struct SelectionPointer {
+    pub(super) is_selecting: bool,
+    /// Where it last was in the window, for the next autoscroll step.
+    pub(super) position: Option<Point<Pixels>>,
+    pub(super) autoscroll: Option<Task<()>>,
+}
+
+/// A column's rows, `None` where the read has no split.
+pub(super) fn column_rows(rows: &FileRows, column: SelectedColumn) -> Option<&[DiffRow]> {
+    match column {
+        SelectedColumn::Unified => Some(&rows.unified),
+        SelectedColumn::Committed => rows.split.as_ref().map(|split| split.committed.as_slice()),
+        SelectedColumn::OnDisk => rows.split.as_ref().map(|split| split.on_disk.as_slice()),
+    }
+}
+
+/// The column find searches and Select All takes with nothing selected.
+fn searched_column(rows: &FileRows, cx: &App) -> SelectedColumn {
+    if shows_split(rows, cx) {
+        SelectedColumn::OnDisk
+    } else {
+        SelectedColumn::Unified
+    }
+}
+
+fn numbering(column: SelectedColumn) -> Numbering {
+    match column {
+        SelectedColumn::Committed => Numbering::Committed,
+        SelectedColumn::Unified | SelectedColumn::OnDisk => Numbering::OnDisk,
+    }
+}
+
+/// The place between glyphs of `text`, drawn in the file font, nearest `x`.
+pub(super) fn offset_at_x(
+    window: &Window,
+    family: &SharedString,
+    size: f32,
+    text: &str,
+    x: f32,
+) -> usize {
+    let line = shaped_line(window, family, size, text);
+    let glyph_starts: Vec<(usize, f32)> = line
+        .runs
+        .iter()
+        .flat_map(|run| run.glyphs.iter())
+        .map(|glyph| (glyph.index, f32::from(glyph.position.x)))
+        .collect();
+    nearest_offset(&glyph_starts, (text.len(), f32::from(line.width)), x)
+}
+
+/// A view whose rows a drag selects in.
+pub(super) trait DragSelecting: Sized + 'static {
+    fn pointer(&self) -> &SelectionPointer;
+    fn drag_rows(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>);
+    fn release_rows(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>);
+}
+
+/// Hears a drag and release anywhere in the window, so a drag begun in the
+/// rows goes on past their edges.
+pub(super) fn follow_drags<V: DragSelecting>(view: &Entity<V>, window: &mut Window) {
+    let dragged = view.clone();
+    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+        if phase == DispatchPhase::Bubble && dragged.read(cx).pointer().is_selecting {
+            dragged.update(cx, |view, cx| view.drag_rows(event, window, cx));
+        }
+    });
+    let released = view.clone();
+    window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+        if phase == DispatchPhase::Bubble && released.read(cx).pointer().is_selecting {
+            released.update(cx, |view, cx| view.release_rows(event, cx));
+        }
+    });
+}
+
+impl DragSelecting for FileTab {
+    fn pointer(&self) -> &SelectionPointer {
+        &self.pointer
+    }
+
+    fn drag_rows(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A release the tab never heard, as when it was not drawn, ends the drag here.
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.end_selecting(cx);
+            return;
+        }
+        self.pointer.position = Some(event.position);
+        self.extend_to_pointer(window, cx);
+        self.follow_autoscroll(window, cx);
+        cx.notify();
+    }
+
+    fn release_rows(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        if event.button == MouseButton::Left {
+            self.end_selecting(cx);
+        }
+    }
+}
+
+impl FileTab {
+    /// The selection the layout draws: one made in Split is let go in Unified.
+    pub(super) fn shown_selection(&self, cx: &App) -> Option<&TextSelection> {
+        let Shown::Text(rows) = &self.shown else {
+            return None;
+        };
+        let selection = self.selection.as_ref()?;
+        (selection.column.is_split() == shows_split(rows, cx)).then_some(selection)
+    }
+
+    /// The column and place under `position`; in `column` where given, as a
+    /// drag keeps to the side it began on.
+    fn pointed(
+        &self,
+        position: Point<Pixels>,
+        column: Option<SelectedColumn>,
+        window: &Window,
+        cx: &App,
+    ) -> Option<(SelectedColumn, TextPoint)> {
+        let Shown::Text(rows) = &self.shown else {
+            return None;
+        };
+        let is_split = shows_split(rows, cx);
+        let count = if is_split { 2 } else { 1 };
+        let (bounds, scrolled) = {
+            let state = self.list.0.borrow();
+            (state.base_handle.bounds(), state.base_handle.offset())
+        };
+        let width = f32::from(bounds.size.width);
+        let x = f32::from(position.x - bounds.origin.x);
+        let column =
+            column.unwrap_or_else(|| SelectedColumn::at(column_at(x, width, count), is_split));
+        let drawn = column_rows(rows, column)?;
+        let (family, size) = file_font(cx);
+        let height = row_height(size);
+        let digit_width = measured_width(window, &family, size, "0");
+        let gutter = gutter_width(drawn, numbering(column), digit_width, height);
+        let on_text = text_x(x, column.index(), width, count, gutter, self.offset_x);
+        let y = f32::from(position.y - bounds.origin.y - scrolled.y) - VERTICAL_INSET;
+        let place = point_at(drawn, y, height, |text| {
+            offset_at_x(window, &family, size, text, on_text)
+        });
+        Some((column, place))
+    }
+
+    /// One click places, two take a word, three a line; Shift grows the
+    /// selection in the same column instead.
+    pub(super) fn press_rows(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<FileTab>,
+    ) {
+        window.focus(&self.focus_handle, cx);
+        let Shown::Text(rows) = &self.shown else {
+            return;
+        };
+        let rows = rows.clone();
+        let Some((column, place)) = self.pointed(event.position, None, window, cx) else {
+            return;
+        };
+        let Some(drawn) = column_rows(&rows, column) else {
+            return;
+        };
+        let grown = self
+            .shown_selection(cx)
+            .filter(|selection| event.modifiers.shift && selection.column == column)
+            .map(|selection| selection.extended(drawn, place));
+        self.selection = Some(
+            grown.unwrap_or_else(|| TextSelection::press(column, drawn, place, event.click_count)),
+        );
+        self.pointer.is_selecting = true;
+        self.pointer.position = Some(event.position);
+        cx.notify();
+    }
+
+    /// Linux's selection clipboard takes what a drag selected, as its text
+    /// views do; a Mac has none.
+    fn end_selecting(&mut self, cx: &mut Context<FileTab>) {
+        self.pointer = SelectionPointer::default();
+        if let Some(text) = self.selected_text(cx) {
+            selection_clipboard::write(text, cx);
+        }
+        cx.notify();
+    }
+
+    fn extend_to_pointer(&mut self, window: &Window, cx: &App) {
+        let (Some(position), Some(selection), Shown::Text(rows)) =
+            (self.pointer.position, &self.selection, &self.shown)
+        else {
+            return;
+        };
+        let Some((_, place)) = self.pointed(position, Some(selection.column), window, cx) else {
+            return;
+        };
+        let Some(drawn) = column_rows(rows, selection.column) else {
+            return;
+        };
+        let extended = selection.extended(drawn, place);
+        self.selection = Some(extended);
+    }
+
+    fn autoscroll_direction(&self) -> i32 {
+        let Some(position) = self.pointer.position else {
+            return 0;
+        };
+        let bounds = self.list.0.borrow().base_handle.bounds();
+        autoscroll_rows(
+            f32::from(position.y),
+            f32::from(bounds.top()),
+            f32::from(bounds.bottom()),
+        )
+    }
+
+    fn follow_autoscroll(&mut self, window: &mut Window, cx: &mut Context<FileTab>) {
+        if self.autoscroll_direction() == 0 {
+            self.pointer.autoscroll = None;
+            return;
+        }
+        if self.pointer.autoscroll.is_some() {
+            return;
+        }
+        self.pointer.autoscroll = Some(cx.spawn_in(window, async move |view, cx| {
+            loop {
+                cx.background_executor().timer(AUTOSCROLL_INTERVAL).await;
+                if view
+                    .update_in(cx, |view, window, cx| view.autoscroll_step(window, cx))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        }));
+    }
+
+    fn autoscroll_step(&mut self, window: &mut Window, cx: &mut Context<FileTab>) {
+        let direction = self.autoscroll_direction();
+        if direction == 0 || !self.pointer.is_selecting {
+            return;
+        }
+        let row = row_height(file_font(cx).1);
+        let handle = self.list.0.borrow().base_handle.clone();
+        let (offset, furthest) = (handle.offset(), handle.max_offset());
+        let moved = f32::from(offset.y) - row * direction as f32;
+        let y = moved.clamp(-f32::from(furthest.y), 0.0);
+        handle.set_offset(point(offset.x, px(y)));
+        self.extend_to_pointer(window, cx);
+        cx.notify();
+    }
+
+    fn selected_text(&self, cx: &App) -> Option<String> {
+        let selection = self.shown_selection(cx).filter(|it| !it.is_empty())?;
+        let Shown::Text(rows) = &self.shown else {
+            return None;
+        };
+        Some(copied_text(column_rows(rows, selection.column)?, selection))
+    }
+
+    pub(super) fn copy_selection(&mut self, cx: &mut Context<FileTab>) {
+        if let Some(text) = self.selected_text(cx) {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
+    /// The whole of the column selected in, else the one find searches.
+    pub(super) fn select_all(&mut self, cx: &mut Context<FileTab>) {
+        let Shown::Text(rows) = &self.shown else {
+            return;
+        };
+        let column = self
+            .shown_selection(cx)
+            .map_or_else(|| searched_column(rows, cx), |selection| selection.column);
+        let Some(drawn) = column_rows(rows, column) else {
+            return;
+        };
+        self.selection = Some(TextSelection::all(column, drawn));
+        if let Some(text) = self.selected_text(cx) {
+            selection_clipboard::write(text, cx);
+        }
+        cx.notify();
+    }
+
+    /// Find's chosen match becomes the selection, so Copy takes what find
+    /// chose, as Swift's text view did.
+    pub(super) fn select_found_match(&mut self, cx: &App) {
+        let (Shown::Text(rows), Some(found)) = (&self.shown, self.find.selected_match()) else {
+            return;
+        };
+        let at = |offset| TextPoint {
+            row: found.row,
+            offset,
+        };
+        let range = at(found.range.start)..at(found.range.end);
+        self.selection = Some(TextSelection::of(searched_column(rows, cx), range));
+    }
+
+    /// After a re-read, the selection on the same rows, or none once they changed.
+    pub(super) fn carry_selection(&mut self, previous: Option<&FileRows>) {
+        let Some(selection) = self.selection.take() else {
+            return;
+        };
+        let (Some(previous), Shown::Text(rows)) = (previous, &self.shown) else {
+            return;
+        };
+        let (Some(before), Some(after)) = (
+            column_rows(previous, selection.column),
+            column_rows(rows, selection.column),
+        ) else {
+            return;
+        };
+        self.selection = selection.carried(before, after);
+    }
+
+    /// A hidden tab lets go of its rows, and so of what was selected in them.
+    pub(super) fn drop_selection(&mut self) {
+        self.selection = None;
+        self.pointer = SelectionPointer::default();
+    }
+}
