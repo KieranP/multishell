@@ -4,7 +4,10 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, Context, PromptLevel, SharedString, Window, div, prelude::*, px, svg};
+use gpui::{
+    AnyElement, App, Context, DragMoveEvent, PromptLevel, SharedString, Window, div, prelude::*,
+    px, svg,
+};
 use multishell_core::integrations::shells::LOGIN_SHELL_ID;
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::settings::{
@@ -13,7 +16,9 @@ use multishell_core::model::settings::{
 use multishell_core::model::workspace::Workspace;
 use multishell_core::shared::agents::NONE_ID;
 use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
+use uuid::Uuid;
 
+use super::action_drag::{self, DraggedAction};
 use super::action_keys;
 use super::app_pages::{agent_options, shell_options};
 use super::colors::SettingsColors;
@@ -28,6 +33,7 @@ use super::form::{
 use super::location::SettingsSection;
 use super::window::{SettingsView, write_store};
 use crate::agent_launch::{agent_display_name, known_agents};
+use crate::components::row_insertion::insertion_line;
 use crate::components::tooltip::WithTooltip;
 use crate::hosts::Hosts;
 use crate::icons::Icon;
@@ -77,6 +83,16 @@ const ACTION_NAME_WIDTH: f32 = 130.0;
 const ACTION_KEYS_WIDTH: f32 = 120.0;
 const ACTION_COLUMN_SPACING: f32 = 10.0;
 const ACTION_KEYS_SPACING: f32 = 6.0;
+const ACTION_HANDLE_SPACING: f32 = 6.0;
+
+/// An action row's index, whether it is the row in the air, and the edge
+/// its insertion line is on, `None` for no line.
+#[derive(Clone, Copy)]
+struct RowPlace {
+    index: usize,
+    is_dragged: bool,
+    line_after: Option<bool>,
+}
 
 /// The variables a hook runs with, in the order the Environment part lists them.
 pub(crate) const HOOK_VARIABLES: [WorktreePlaceholder; 5] = [
@@ -1192,8 +1208,18 @@ impl ProjectPage<'_> {
         if actions.is_empty() {
             rows.push(FormRow::Caption(t!("actions-empty").into()));
         }
-        for action in &actions {
-            rows.push(self.action_row(view, action, window, cx));
+        let drag = view.action_drag.filter(|_| cx.has_active_drag());
+        let order: Vec<Uuid> = actions.iter().map(|it| it.row).collect();
+        let line = drag
+            .and_then(|drag| drag.destination(&order))
+            .map(|(drop, _)| drop);
+        for (index, action) in actions.iter().enumerate() {
+            let place = RowPlace {
+                index,
+                is_dragged: drag.is_some_and(|it| it.dragged == action.row),
+                line_after: line.filter(|it| it.row == index).map(|it| it.is_after),
+            };
+            rows.push(self.action_row(view, action, place, window, cx));
         }
         let project = self.id();
         let add = text_button("actions-add", t!("actions-add"), false, true, colors)
@@ -1225,6 +1251,7 @@ impl ProjectPage<'_> {
         &self,
         view: &mut SettingsView,
         action: &ProjectAction,
+        place: RowPlace,
         window: &mut Window,
         cx: &mut Context<SettingsView>,
     ) -> FormRow {
@@ -1300,11 +1327,65 @@ impl ProjectPage<'_> {
             })
             .into_any_element(),
         );
-        FormRow::Row(action_columns(
-            field_box(&name, false, true, colors).into_any_element(),
+        let index = place.index;
+        let name_cell = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(ACTION_HANDLE_SPACING))
+            .child(
+                action_drag::drag_handle(row, &action.name, colors)
+                    .debug_selector(move || format!("action-drag-{index}")),
+            )
+            .child(field_box(&name, false, true, colors))
+            .into_any_element();
+        let columns = action_columns(
+            name_cell,
             field_box(&command, true, true, colors).into_any_element(),
             keys,
-        ))
+        );
+        let moved = project.clone();
+        FormRow::Row(
+            action_drag::drop_target(columns, place.is_dragged)
+                .debug_selector(move || format!("action-row-{index}"))
+                .when_some(place.line_after, |target, is_after| {
+                    target.child(insertion_line(is_after, colors.accent))
+                })
+                .on_drag_move(cx.listener(
+                    move |view, event: &DragMoveEvent<DraggedAction>, _, cx| {
+                        let Some(next) =
+                            action_drag::drag_after_move(view.action_drag, index, event)
+                        else {
+                            return;
+                        };
+                        if view.action_drag != Some(next) {
+                            view.action_drag = Some(next);
+                            cx.notify();
+                        }
+                    },
+                ))
+                .on_drop(cx.listener(move |view, dragged: &DraggedAction, _, cx| {
+                    let drag = view.action_drag.take();
+                    cx.notify();
+                    let Some(drag) = drag.filter(|it| {
+                        it.dragged == dragged.0 && it.drop.is_some_and(|drop| drop.row == index)
+                    }) else {
+                        return;
+                    };
+                    write_project(
+                        &moved,
+                        |settings| {
+                            let order: Vec<Uuid> =
+                                settings.actions.iter().map(|it| it.row).collect();
+                            if let Some((_, destination)) = drag.destination(&order) {
+                                settings.move_action(drag.dragged, destination);
+                            }
+                        },
+                        cx,
+                    );
+                }))
+                .into_any_element(),
+        )
     }
 
     fn integrations(&self, view: &mut SettingsView) -> Vec<AnyElement> {

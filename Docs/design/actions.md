@@ -4,10 +4,12 @@ Named commands a project's worktrees keep needing, Start Server or Run
 Migrations, run on request in a tab of their own (issue 47). Newest at the
 bottom.
 
-The Rust app has the Actions page, its Keys column included, but no play menu
-or runs yet, and does not read `.multishell.json`. Until it does, a removal
-frees an action's keys and a rename carries them as for a file read with no
-actions; the rules below on the file's actions wait for it.
+The Rust app has the Actions page, its Keys column and drag reordering
+included, but no play menu or runs yet, and does not read `.multishell.json`.
+Until it does, a removal frees an action's keys and a rename carries them as for
+a file read with no actions; the rules below on the file's actions wait for it.
+GPUI 0.3 has no named accessibility actions, so VoiceOver gets no Move Up and
+Move Down on a row until it does.
 
 - **Per project only.** A command such as `bin/rails db:migrate` means nothing
   outside its repository, so there is no global list.
@@ -147,8 +149,8 @@ actions; the rules below on the file's actions wait for it.
   filled in or cleared, a rename, a project removed. Keys a dropped row left
   under a name go when a rename takes that name, and its tabs stop being any
   action's, or the new action asked to restart a run not its own.
-- **A row is dragged as its own type, `io.multishell.action-row`**, never text:
-  a name or command field took a text drag as typing and pasted the row's id
+- **A row is dragged by its handle as its own type**, never text: in the Swift
+  app a name or command field took a text drag as typing and pasted the row's id
   into itself. Each row takes a drop over the gap either side of it, its line
   drawn only where the row would move.
 - **Add Action adds a blank row**, the name typed rather than a placeholder

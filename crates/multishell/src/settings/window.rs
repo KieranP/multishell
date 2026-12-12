@@ -14,6 +14,7 @@ use multishell_core::store::WorkspaceStore;
 use multishell_daemon::agent_hooks::AgentHookFile;
 use uuid::Uuid;
 
+use super::action_drag::ActionDrag;
 use super::action_keys::ActionKeysRecording;
 use super::colors::{SettingsColors, is_dark};
 use super::controls::{field_box, pop_up_face, switch};
@@ -76,6 +77,8 @@ pub(crate) struct SettingsView {
     pub(super) recording: Option<ShortcutCommand>,
     pub(super) recorded: Option<RecordedKeys>,
     pub(super) recording_action: Option<ActionKeysRecording>,
+    /// Left behind by a drag let go off the rows; read only while one is under way.
+    pub(super) action_drag: Option<ActionDrag>,
     pub(super) is_asking_to_restore: bool,
     pub(super) shells: Vec<String>,
     /// Each agent's hook file as the host last read it, empty until it answers.
@@ -158,6 +161,7 @@ impl SettingsView {
             recording: None,
             recorded: None,
             recording_action: None,
+            action_drag: None,
             is_asking_to_restore: false,
             shells: Vec::new(),
             agent_hook_files: Vec::new(),
@@ -703,8 +707,10 @@ mod tests {
     use std::path::Path;
 
     use gpui::{Modifiers, TestAppContext};
+    use multishell_core::model::settings::ProjectAction;
     use multishell_core::store::StateFile;
     use multishell_daemon::agent_hooks::InstallState;
+    use tempfile::TempDir;
 
     use super::super::location::SettingsSection;
 
@@ -793,5 +799,60 @@ mod tests {
         let copied = cx.read_from_clipboard().and_then(|item| item.text());
         assert_eq!(copied.as_deref(), Some(snippet));
         assert!(cx.debug_bounds("popover-bubble").is_some());
+    }
+
+    fn actions_page_over(names: &[&str]) -> (TempDir, TestAppContext, SettingsLocation) {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        store.add_project(Path::new("/repos/demo"), None);
+        let project = store.workspace().projects[0].id().clone();
+        let mut settings = store.workspace().projects[0].settings.clone();
+        settings.actions = names
+            .iter()
+            .map(|name| ProjectAction::new(*name, "true"))
+            .collect();
+        store.set_project_settings(&project, settings);
+        let mut cx = TestAppContext::single();
+        set_up(store, &mut cx);
+        let location = SettingsLocation {
+            scope: SettingsScope::Project(project),
+            section: SettingsSection::Actions,
+        };
+        (folder, cx, location)
+    }
+
+    fn action_names(cx: &mut gpui::VisualTestContext) -> Vec<String> {
+        cx.update(|_, cx| {
+            saved_workspace(cx).unwrap().projects[0]
+                .settings
+                .actions
+                .iter()
+                .map(|it| it.name.clone())
+                .collect()
+        })
+    }
+
+    #[test]
+    fn a_row_dragged_by_its_handle_onto_the_lower_half_of_the_last_lands_last() {
+        let (_folder, mut cx, location) = actions_page_over(&["Serve", "Migrate", "Seed"]);
+        let (_view, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
+        cx.run_until_parked();
+        let handle = cx.debug_bounds("action-drag-0").unwrap();
+        let last = cx.debug_bounds("action-row-2").unwrap();
+        let lower_half = last.bottom_left() + gpui::point(last.size.width / 2.0, px(-4.0));
+        let left = gpui::MouseButton::Left;
+
+        cx.simulate_mouse_down(handle.center(), left, Modifiers::none());
+        cx.simulate_mouse_move(
+            handle.center() + gpui::point(px(0.0), px(10.0)),
+            left,
+            Modifiers::none(),
+        );
+        cx.simulate_mouse_move(lower_half, left, Modifiers::none());
+        cx.simulate_mouse_up(lower_half, left, Modifiers::none());
+        cx.run_until_parked();
+
+        assert_eq!(action_names(cx), ["Migrate", "Seed", "Serve"]);
     }
 }

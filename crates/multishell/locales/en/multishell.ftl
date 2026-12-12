@@ -444,6 +444,7 @@ actions-added-here = Added here
 actions-column-command = Command
 actions-column-keys = Keys
 actions-command = Command
+actions-drag-help = Drag to reorder; the order is the play menu's and, on Export, .multishell.json's
 actions-empty = No actions yet
 actions-info = Each command runs as sh in a login shell, in a tab of its own in the worktree, with MULTISHELL_PORT set where it has a port, and MULTISHELL_BRANCH, MULTISHELL_WORKTREE_NAME, MULTISHELL_WORKTREE_PATH, MULTISHELL_PROJECT_NAME and MULTISHELL_PROJECT_PATH.
 actions-keys-clear-help = Remove the keys for { $name }

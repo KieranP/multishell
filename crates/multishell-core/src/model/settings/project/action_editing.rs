@@ -38,6 +38,19 @@ impl ProjectSettings {
             self.action_shortcuts.set(None, &removed.name);
         }
     }
+
+    /// The page's order is the play menu's and, on export, the file's. A
+    /// destination past the end leaves the order as it was.
+    pub fn move_action(&mut self, row: Uuid, destination: usize) {
+        let Some(source) = self.actions.iter().position(|it| it.row == row) else {
+            return;
+        };
+        if source == destination || destination >= self.actions.len() {
+            return;
+        }
+        let moved = self.actions.remove(source);
+        self.actions.insert(destination, moved);
+    }
 }
 
 #[cfg(test)]
@@ -194,6 +207,30 @@ mod tests {
 
         assert_eq!(settings.rename_action(Uuid::new_v4(), "Other"), None);
         settings.remove_action(Uuid::new_v4());
+
+        assert_eq!(settings, before);
+    }
+
+    #[test]
+    fn a_moved_row_lands_at_the_given_place_and_keeps_its_identity() {
+        let mut settings = settings(&["Serve", "Migrate", "Seed"]);
+        let serve = row(&settings, 0);
+
+        settings.move_action(serve, 2);
+
+        let names: Vec<&str> = settings.actions.iter().map(|it| it.name.as_str()).collect();
+        assert_eq!(names, ["Migrate", "Seed", "Serve"]);
+        assert_eq!(row(&settings, 2), serve);
+    }
+
+    #[test]
+    fn a_move_past_the_end_onto_itself_or_of_an_unknown_row_changes_nothing() {
+        let mut settings = settings(&["Serve", "Migrate"]);
+        let before = settings.clone();
+
+        settings.move_action(row(&settings, 0), 2);
+        settings.move_action(row(&settings, 1), 1);
+        settings.move_action(Uuid::new_v4(), 0);
 
         assert_eq!(settings, before);
     }

@@ -642,3 +642,9 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 
 - Install CLI… on the Agents page, through osascript on macOS and pkexec on Linux, off the main thread
 - The tool's state read from /usr/local/bin/multishell when the page opens, not on each redraw
+
+## ce4cbf6c Show each agent's hooks file as written, in a popover with Copy (16h)
+
+- Show on each agent's row: the file as an install writes it, in a popover with Copy
+- Daemon protocol 11: the hooks rows carry what an install would write
+- Fixed: The alerts for a file Multishell won't rewrite had lost Swift's pointer to Show

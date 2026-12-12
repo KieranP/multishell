@@ -13,6 +13,7 @@ pub(crate) mod knob_toggle;
 pub(crate) mod panel_footer;
 pub(crate) mod pop_up_button;
 pub(crate) mod popover;
+pub(crate) mod row_insertion;
 pub(crate) mod segmented_control;
 pub(crate) mod sheet;
 pub(crate) mod slider;

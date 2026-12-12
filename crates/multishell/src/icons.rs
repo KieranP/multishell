@@ -98,6 +98,7 @@ icons! {
     SplitDown = "split-down.svg",
     SplitRight = "split-right.svg",
     Terminal = "terminal.svg",
+    ThreeLines = "three-lines.svg",
     UpDownChevron = "up-down-chevron.svg",
     UseGlobal = "use-global.svg",
     WaitingRing = "waiting-ring.svg",

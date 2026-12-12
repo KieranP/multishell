@@ -17,7 +17,7 @@ use std::collections::HashMap;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, DragMoveEvent, Entity, EventEmitter, Focusable,
-    FontWeight, Hsla, IntoElement, MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point,
+    FontWeight, IntoElement, MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point,
     PromptLevel, Render, Role, SharedString, Subscription, Task, Window, div, prelude::*, px, svg,
 };
 use multishell_core::model::project::{Project, ProjectId};
@@ -36,6 +36,7 @@ use crate::components::context_menu::{
 use crate::components::field_well::{FieldWell, FieldWellColors, field_well};
 use crate::components::glyph_button::{GlyphButtonColors, glyph_button};
 use crate::components::panel_footer::panel_footer;
+use crate::components::row_insertion::insertion_line;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::components::tooltip::WithTooltip;
 use crate::git_state::{self, merged_summary, row_badge_fit, shows_merged_badge, status_summary};
@@ -92,8 +93,6 @@ const SORT_GLYPH_OPACITY: f32 = 0.7;
 /// SF Symbols' arrow.up.arrow.down at the badge size is this much wider than
 /// the badge size, measured on the Swift baseline.
 const SORT_GLYPH_SCALE: f32 = 1.4;
-const INSERTION_LINE_THICKNESS: f32 = 2.0;
-const INSERTION_LINE_SIDE_INSET: f32 = 4.0;
 
 pub(crate) struct Sidebar {
     width: f32,
@@ -632,7 +631,10 @@ impl Sidebar {
             .child(row)
             .children(rows)
             .when_some(insertion, |block, placement| {
-                block.child(insertion_line(placement, line_color))
+                block.child(insertion_line(
+                    placement == ProjectPlacement::Below,
+                    line_color,
+                ))
             })
             .on_mouse_down(
                 MouseButton::Right,
@@ -1095,22 +1097,6 @@ impl Sidebar {
 enum RowPart {
     Shown,
     Hidden,
-}
-
-/// On the side of the block the dragged project would land.
-fn insertion_line(placement: ProjectPlacement, color: Hsla) -> impl IntoElement {
-    let line = div()
-        .absolute()
-        .left(px(INSERTION_LINE_SIDE_INSET))
-        .right(px(INSERTION_LINE_SIDE_INSET))
-        .h(px(INSERTION_LINE_THICKNESS))
-        .rounded_full()
-        .bg(color);
-    let shift = px(-INSERTION_LINE_THICKNESS / 2.0);
-    match placement {
-        ProjectPlacement::Above => line.top(shift),
-        ProjectPlacement::Below => line.bottom(shift),
-    }
 }
 
 impl Render for Sidebar {

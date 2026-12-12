@@ -4,6 +4,8 @@
 use multishell_core::model::project::ProjectId;
 use multishell_core::shared::layout::ProjectPlacement;
 
+use crate::components::row_insertion::is_in_lower_half;
+
 /// What a project drag carries: the project picked up.
 #[derive(Clone, Debug)]
 pub(crate) struct DraggedProject(pub(crate) ProjectId);
@@ -27,10 +29,9 @@ impl ProjectInsertion {
     }
 }
 
-/// The upper half above, the lower half from its midpoint on below; a block
-/// not yet measured reads as its upper half.
+/// The upper half above, the lower half below.
 pub(crate) fn drop_placement(position: f32, length: f32) -> ProjectPlacement {
-    if length > 0.0 && position >= length / 2.0 {
+    if is_in_lower_half(position, length) {
         ProjectPlacement::Below
     } else {
         ProjectPlacement::Above
@@ -75,19 +76,8 @@ mod tests {
     }
 
     #[test]
-    fn the_pointer_before_the_midpoint_is_in_the_upper_half() {
-        assert_eq!(drop_placement(0.0, 100.0), ProjectPlacement::Above);
-        assert_eq!(drop_placement(49.9, 100.0), ProjectPlacement::Above);
-    }
-
-    #[test]
-    fn the_midpoint_itself_is_the_lower_half() {
+    fn the_lower_half_places_a_project_below_and_the_upper_above() {
         assert_eq!(drop_placement(50.0, 100.0), ProjectPlacement::Below);
-        assert_eq!(drop_placement(100.0, 100.0), ProjectPlacement::Below);
-    }
-
-    #[test]
-    fn a_block_not_yet_measured_reads_as_the_upper_half() {
-        assert_eq!(drop_placement(30.0, 0.0), ProjectPlacement::Above);
+        assert_eq!(drop_placement(10.0, 100.0), ProjectPlacement::Above);
     }
 }

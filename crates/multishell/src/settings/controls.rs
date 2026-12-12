@@ -28,7 +28,7 @@ const POP_UP_LEADING_INSET: f32 = 9.0;
 const POP_UP_TRAILING_INSET: f32 = 8.0;
 const BUTTON_SIDE_INSET: f32 = 10.0;
 const INFO_GLYPH_SIZE: f32 = 13.0;
-const SYMBOL_GLYPH_SIZE: f32 = 13.0;
+pub(super) const SYMBOL_GLYPH_SIZE: f32 = 13.0;
 /// AppKit's small switch.
 const SWITCH_SIZE: (f32, f32) = (32.0, 18.0);
 const FIELD_HEIGHT: f32 = 22.0;
