@@ -25,7 +25,7 @@ use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::{ChangesSince, FileContent, FileListingOrder, FileRead, FileReadOrder};
 
-use super::change_steps::{StepRefusal, change_at, is_step_untaken, refusal_past_the_ends, step};
+use super::change_steps::{BarRefusal, change_at, is_step_untaken, refusal_past_the_ends, step};
 use super::diff_rows::FileRows;
 use super::diff_view::{Column, furthest_offset_x};
 use super::file_changes::{FilesChanged, file_changes};
@@ -822,16 +822,16 @@ impl AllChangesTab {
 
     /// The arrows count from a stop only once it is laid out, so a step
     /// asked again before the list draws is refused rather than undone.
-    pub(crate) fn refusal_to_step(&self, direction: CycleDirection) -> Option<StepRefusal> {
+    pub(crate) fn refusal_to_step(&self, direction: CycleDirection) -> Option<BarRefusal> {
         if !self.has_listed {
-            return Some(StepRefusal::NotRead);
+            return Some(BarRefusal::NotRead);
         }
         let is_laid_out = self
             .stepped
             .is_some_and(|stepped| self.list.bounds_for_item(stepped).is_some());
         let top = self.list.logical_scroll_top().item_ix;
         if is_step_untaken(self.stepped, is_laid_out, top) {
-            return Some(StepRefusal::NotYetTaken);
+            return Some(BarRefusal::NotYetTaken);
         }
         refusal_past_the_ends(self.step_ends(), direction)
     }
@@ -913,6 +913,8 @@ fn content_of(read: FileRead, path: &str) -> Content {
 mod tests {
     use super::*;
     use multishell_daemon::ChangeKind;
+
+    use super::super::find_matches::FindBarReport;
 
     fn appearance(cx: &mut App) {
         cx.set_global(crate::appearance::Appearance {
@@ -1312,6 +1314,43 @@ mod tests {
         });
     }
 
+    #[gpui::test]
+    fn a_helpers_find_is_counted_only_once_the_tab_in_front_has_listed(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = finding_tab(&[&["a needle"], &["needle"]], cx);
+        let report =
+            |cx: &mut gpui::VisualTestContext| view.read_with(cx, |view, _| view.find_bar_report());
+        let refusal =
+            |cx: &mut gpui::VisualTestContext| view.read_with(cx, |view, _| view.refusal_to_find());
+
+        assert_eq!(refusal(cx), Some(BarRefusal::NotRead));
+        view.update_in(cx, |view, window, cx| {
+            view.find_from_helper("needle", window, cx);
+        });
+        cx.run_until_parked();
+        let uncounted = FindBarReport {
+            text: "needle".to_owned(),
+            total: None,
+            selected: None,
+        };
+        assert_eq!(report(cx), Some(uncounted.clone()));
+
+        view.update(cx, |view, _| {
+            view.is_in_front = true;
+            view.has_listed = true;
+        });
+        let counted = FindBarReport {
+            total: Some(2),
+            selected: Some(0),
+            ..uncounted
+        };
+        assert_eq!(report(cx), Some(counted));
+        assert_eq!(refusal(cx), None);
+        let is_tab_focused = cx.update(|window, cx| view.read(cx).focus_handle.is_focused(window));
+        assert!(is_tab_focused);
+    }
+
     type WindowPoint = gpui::Point<gpui::Pixels>;
 
     /// The middle of `file`'s `row` gutter, in the window.
@@ -1609,7 +1648,7 @@ mod tests {
         direction: CycleDirection,
         view: &gpui::Entity<AllChangesTab>,
         cx: &mut gpui::VisualTestContext,
-    ) -> Option<StepRefusal> {
+    ) -> Option<BarRefusal> {
         view.read_with(cx, |view, _| view.refusal_to_step(direction))
     }
 
@@ -1620,7 +1659,7 @@ mod tests {
         let (view, cx) = tab_of(vec![added_rows(&["a"]), added_rows(&["b"])], cx);
         assert_eq!(
             refusal_to_step(CycleDirection::Next, &view, cx),
-            Some(StepRefusal::NotRead)
+            Some(BarRefusal::NotRead)
         );
         view.update(cx, |view, _| view.has_listed = true);
 
@@ -1629,7 +1668,7 @@ mod tests {
         step_down(&view, cx);
         assert_eq!(
             refusal_to_step(CycleDirection::Next, &view, cx),
-            Some(StepRefusal::NoChangeThatWay)
+            Some(BarRefusal::NoChangeThatWay)
         );
         assert_eq!(refusal_to_step(CycleDirection::Previous, &view, cx), None);
     }
@@ -1652,7 +1691,7 @@ mod tests {
             view.refusal_to_step(CycleDirection::Previous)
         });
 
-        assert_eq!(refused_before_drawing, Some(StepRefusal::NotYetTaken));
+        assert_eq!(refused_before_drawing, Some(BarRefusal::NotYetTaken));
         cx.run_until_parked();
         assert_eq!(refusal_to_step(CycleDirection::Previous, &view, cx), None);
     }

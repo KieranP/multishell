@@ -261,12 +261,12 @@ capture.sh does.
       - [x] The bar menu, a failed Branch read's message.
     - [x] 12k. The panel's `isShown` in helper listings and an All changes
           button.
-    - [ ] 12l. The helper's `tabs open-file`, `open-all-changes`, `step` and
+    - [x] 12l. The helper's `tabs open-file`, `open-all-changes`, `step` and
           `find`.
       - [x] `tabs open-file` and `tabs open-all-changes`.
       - [x] `tabs step`, and `ui switcher --choose` on a file row answered once
             it opens or is refused.
-      - [ ] `tabs find`.
+      - [x] `tabs find`.
 13. [ ] **Review.**
     - [ ] 13a. Core: the comment model, kept in one review file per worktree,
           set aside when unreadable; sent comments dropped after a week.

@@ -36,6 +36,7 @@ use crate::worktrees::{
 };
 
 mod board_requests;
+mod file_tab_find_requests;
 mod file_tab_requests;
 mod files_requests;
 mod pane_requests;
@@ -122,6 +123,9 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         }
         ControlRequest::StepToChange { tab, direction } => {
             file_tab_requests::step_to_change(tab, direction, cx)
+        }
+        ControlRequest::FindInFileTab { id, action } => {
+            file_tab_find_requests::find_in_file_tab(id, &action, cx)
         }
         ControlRequest::ListBoard {} => board_requests::list_board(cx),
         ControlRequest::DebugNotifications {} => board_requests::debug_notifications(cx),

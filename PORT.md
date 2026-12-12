@@ -37,11 +37,9 @@ the first slice of each of 12i to 12l and 16h to 16k was merged on 2026-12-12. B
 audit against the Swift app on 2026-12-11 reopened earlier steps with the
 features they lacked; TODO.md lists every open sub-step.
 
-12j is complete. The unfinished
-slices of 12l, 16h, 16i, 16j and 16k are WIP commits on branches
-`worktree-agent-a642560808bdb2a51` (de969c97), `settings-16h` (37c12721),
-`settings-16i` (18b6e9c2), `settings-16j` (7eb67ac2) and `settings-16k`
-(9164f1c1). Bring each into this tree with `git cherry-pick --no-commit`, then
+12j and 12l are complete. The unfinished slices of 16h, 16i, 16j and 16k are
+WIP commits on branches `settings-16h` (37c12721), `settings-16i` (18b6e9c2),
+`settings-16j` (7eb67ac2) and `settings-16k` (9164f1c1). Bring each into this tree with `git cherry-pick --no-commit`, then
 `git reset`, and finish it here, one at a time.
 
 ## What binds and what does not

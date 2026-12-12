@@ -3,16 +3,16 @@
 
 use std::sync::Arc;
 
-use gpui::{Context, Focusable, ListOffset, Window, px};
+use gpui::{Context, Entity, Focusable, ListOffset, Window, px};
 use multishell_core::shared::cycle_direction::CycleDirection;
 
-use super::super::change_steps::CONTEXT_ROWS_ABOVE_A_CHANGE;
+use super::super::change_steps::{BarRefusal, CONTEXT_ROWS_ABOVE_A_CHANGE};
 use super::super::diff_rows::{DiffRow, FileRows};
-use super::super::find_matches::{FindMatch, FindState, ranges_of};
+use super::super::find_matches::{FindBarReport, FindMatch, FindState, ranges_of};
 use super::super::text_selection::{SelectedColumn, TextPoint};
 use super::layout_switch::point_across;
 use super::{AllChangesTab, Content, Item};
-use crate::components::text_field::TextFieldEvent;
+use crate::components::text_field::{TextField, TextFieldEvent};
 
 /// A file's matches by its drawn row, kept while its rows and layout stay.
 pub(super) struct FileMatches {
@@ -101,37 +101,77 @@ fn item_matches<'a>(
 
 impl AllChangesTab {
     pub(crate) fn open_find(&mut self, window: &mut Window, cx: &mut Context<AllChangesTab>) {
-        let field = match self.find_field.clone() {
-            Some(field) => field,
-            None => {
-                let field = super::super::new_find_field(window, cx);
-                self._subscriptions.push(cx.subscribe_in(
-                    &field,
-                    window,
-                    |view, _, event, window, cx| match event {
-                        TextFieldEvent::Changed(text) if *text != view.find.text => {
-                            let text = text.clone();
-                            view.search(&text, cx);
-                        }
-                        TextFieldEvent::Changed(_) => {}
-                        TextFieldEvent::Commit(_) => view.step_find(CycleDirection::Next, cx),
-                        TextFieldEvent::Cancel => view.close_find(window, cx),
-                    },
-                ));
-                self.find_field = Some(field.clone());
-                field
-            }
-        };
+        let field = self.find_field(window, cx);
         window.focus(&field.focus_handle(cx), cx);
         cx.notify();
     }
 
+    fn find_field(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<AllChangesTab>,
+    ) -> Entity<TextField> {
+        if let Some(field) = self.find_field.clone() {
+            return field;
+        }
+        let field = super::super::new_find_field(window, cx);
+        self._subscriptions.push(
+            cx.subscribe_in(&field, window, |view, _, event, window, cx| match event {
+                TextFieldEvent::Changed(text) if *text != view.find.text => {
+                    let text = text.clone();
+                    view.search(&text, cx);
+                }
+                TextFieldEvent::Changed(_) => {}
+                TextFieldEvent::Commit(_) => view.step_find(CycleDirection::Next, cx),
+                TextFieldEvent::Cancel => view.close_find(window, cx),
+            }),
+        );
+        self.find_field = Some(field.clone());
+        field
+    }
+
+    /// As text typed into the bar, which opens if down; the keyboard stays
+    /// where it is, as only Cmd+F claims the field.
+    pub(crate) fn find_from_helper(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<AllChangesTab>,
+    ) {
+        let field = self.find_field(window, cx);
+        field.update(cx, |field, cx| field.set_text(text, cx));
+        self.search(text, cx);
+    }
+
+    /// The keyboard goes back to the tab only from the field, so a helper's
+    /// close over a hidden tab leaves it where it is.
     pub(crate) fn close_find(&mut self, window: &mut Window, cx: &mut Context<AllChangesTab>) {
-        self.find_field = None;
+        let had_keyboard = self
+            .find_field
+            .take()
+            .is_some_and(|field| field.focus_handle(cx).is_focused(window));
         self.find = FindState::default();
         self.file_matches.clear();
-        window.focus(&self.focus_handle, cx);
+        if had_keyboard {
+            window.focus(&self.focus_handle, cx);
+        }
         cx.notify();
+    }
+
+    /// The find text while the bar is up.
+    pub(crate) fn find_bar_text(&self) -> Option<&str> {
+        self.find_field.as_ref().map(|_| self.find.text.as_str())
+    }
+
+    /// Counted only over files read, which the tab does as they near the view.
+    pub(crate) fn find_bar_report(&self) -> Option<FindBarReport> {
+        self.find_field.as_ref()?;
+        Some(self.find.report(self.is_in_front && self.has_listed))
+    }
+
+    /// Nothing to search until the list lands.
+    pub(crate) fn refusal_to_find(&self) -> Option<BarRefusal> {
+        (!self.has_listed).then_some(BarRefusal::NotRead)
     }
 
     fn search(&mut self, text: &str, cx: &mut Context<AllChangesTab>) {

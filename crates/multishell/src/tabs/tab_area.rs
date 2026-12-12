@@ -194,7 +194,7 @@ pub(super) struct Rename {
 #[derive(Clone)]
 pub(super) enum StripTab {
     Terminal(TerminalTab),
-    File { id: TabId, path: String },
+    File { id: TabId, title: String },
     AllChanges { id: TabId },
 }
 
@@ -249,7 +249,7 @@ pub(super) fn group_views(workspace: &SavedWorkspace, worktree: &Path) -> Vec<Gr
                     TabRef::Terminal(tab) => StripTab::Terminal(tab.clone()),
                     TabRef::File(tab) => StripTab::File {
                         id: tab.id,
-                        path: tab.path.clone(),
+                        title: workspace.file_tab_title(tab),
                     },
                     TabRef::AllChanges(tab) => StripTab::AllChanges { id: tab.id },
                 })

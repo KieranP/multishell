@@ -1,20 +1,20 @@
-//! `tabs open`, `open-all-changes`, `open-file`, `select`, `close`, `move`, `resize`
-//! and `step`.
+//! `tabs open`, `open-all-changes`, `open-file`, `select`, `close`, `move`, `resize`,
+//! `step` and `find`.
 
-use multishell_daemon::control::{ControlRequest, NewTabOrder, TabPlacement};
+use multishell_daemon::control::{ControlRequest, FindBarAction, NewTabOrder, TabPlacement};
 
 use super::{TABS, not_in_this_build};
 use crate::Environment;
 use crate::arguments::{
-    command_to_run, direction, is_forced, no_options, positionals, shares, split_at_double_dash,
-    split_path, tab_or_pane_id, worktree_id,
+    command_to_run, direction, find_action, is_forced, no_options, positionals, shares,
+    split_at_double_dash, split_path, tab_or_pane_id, worktree_id,
 };
 use crate::command_options::CommandOptions;
 use crate::control::{ask, ask_once_read};
 use crate::usage_error::{Outcome, UsageError};
 
 /// The Swift helper's other `tabs` subcommands.
-const LATER_SUBCOMMANDS: [&str; 5] = ["clear-status", "find", "list", "rename", "show"];
+const LATER_SUBCOMMANDS: [&str; 4] = ["clear-status", "list", "rename", "show"];
 
 pub(super) fn run_tabs(arguments: &[String], environment: &Environment) -> Outcome {
     let Some((subcommand, rest)) = arguments.split_first() else {
@@ -55,6 +55,18 @@ pub(super) fn run_tabs(arguments: &[String], environment: &Environment) -> Outco
                 tab,
                 environment,
             )
+        }
+        ("find", [id, text @ ..]) if text.len() <= 1 => {
+            let action = find_action(text.first(), &option_words, "tabs find", TABS)?;
+            let id = tab_or_pane_id(id, TABS)?;
+            let is_close = action == FindBarAction::Close {};
+            let request = ControlRequest::FindInFileTab { id, action };
+            // Closing needs no rows; the rest are refused while they are read.
+            if is_close {
+                ask(&request, environment)
+            } else {
+                ask_once_read(&request, id, environment)
+            }
         }
         ("select", [id]) => {
             no_options(&option_words, TABS)?;

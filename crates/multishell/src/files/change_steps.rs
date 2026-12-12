@@ -50,10 +50,10 @@ pub(crate) fn step(
     }
 }
 
-/// Why a step asked from the command line is refused: the bar draws no
-/// arrows, or the one that way is greyed out or would undo the last step.
+/// Why a step or find asked from the command line is refused: no rows to act
+/// on, or the arrow that way is greyed out or would undo the last step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum StepRefusal {
+pub(crate) enum BarRefusal {
     NotRead,
     ShowsImage,
     ShowsNotice,
@@ -65,13 +65,13 @@ pub(crate) enum StepRefusal {
 pub(crate) fn refusal_past_the_ends(
     ends: (bool, bool),
     direction: CycleDirection,
-) -> Option<StepRefusal> {
+) -> Option<BarRefusal> {
     let (can_go_up, can_go_down) = ends;
     let is_lit = match direction {
         CycleDirection::Previous => can_go_up,
         CycleDirection::Next => can_go_down,
     };
-    (!is_lit).then_some(StepRefusal::NoChangeThatWay)
+    (!is_lit).then_some(BarRefusal::NoChangeThatWay)
 }
 
 /// A step the list has not drawn since: it still sits where the step
@@ -121,7 +121,7 @@ mod tests {
     fn a_step_is_refused_only_where_the_arrow_that_way_is_greyed_out() {
         assert_eq!(
             refusal_past_the_ends((false, true), CycleDirection::Previous),
-            Some(StepRefusal::NoChangeThatWay)
+            Some(BarRefusal::NoChangeThatWay)
         );
         assert_eq!(
             refusal_past_the_ends((false, true), CycleDirection::Next),
@@ -129,7 +129,7 @@ mod tests {
         );
         assert_eq!(
             refusal_past_the_ends((true, false), CycleDirection::Next),
-            Some(StepRefusal::NoChangeThatWay)
+            Some(BarRefusal::NoChangeThatWay)
         );
     }
 

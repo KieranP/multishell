@@ -92,6 +92,16 @@ pub enum ControlRefusal {
     NoFilesFolder {
         path: String,
     },
+    /// `tabs find` acting on a bar that is not up.
+    NoFindBar {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    /// A find with nothing to find.
+    NoFindText {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
     /// The worktree has no groups, so no tab, to resize.
     NoGroups {
         id: String,
@@ -364,6 +374,10 @@ mod tests {
             (
                 ControlReply::refused(ControlRefusal::StepNotYetTaken { id }),
                 r#"{"refusal":{"stepNotYetTaken":{"id":"00000000-0000-0000-0000-000000000001"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::NoFindBar { id }),
+                r#"{"refusal":{"noFindBar":{"id":"00000000-0000-0000-0000-000000000001"}}}"#,
             ),
             (
                 ControlReply::refused(ControlRefusal::FileTabShowsNotice { id }),

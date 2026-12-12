@@ -22,11 +22,11 @@ use gpui::{App, AppContext, Context, Entity, OperatingSystem, SharedString, Wind
 use multishell_daemon::ChangeKind;
 
 pub(crate) use all_changes::{AllChangesTab, LitFileMoved};
-pub(crate) use change_steps::StepRefusal;
+pub(crate) use change_steps::BarRefusal;
 pub(crate) use file_changes::{FilesChanged, hear_files_changed};
 pub(crate) use file_tab::{FileTab, GoTo};
 pub(crate) use file_tab_scroll::file_tab_scrolls;
-pub(crate) use file_tab_view::file_name;
+pub(crate) use find_matches::FindBarReport;
 
 use crate::app::{Shortcut, window_keys};
 use crate::appearance::Appearance;

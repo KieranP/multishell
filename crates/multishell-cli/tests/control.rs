@@ -5,7 +5,9 @@
 mod support;
 
 use multishell_core::shared::cycle_direction::CycleDirection;
-use multishell_daemon::control::{ControlRefusal, ControlReply, ControlRequest, NewTabOrder};
+use multishell_daemon::control::{
+    ControlRefusal, ControlReply, ControlRequest, FindBarAction, NewTabOrder,
+};
 use support::{Listener, run};
 use uuid::Uuid;
 
@@ -27,7 +29,7 @@ fn asked(line: &[&str], reply: ControlReply) -> (support::Run, Vec<ControlReques
 fn each_command_asks_for_what_its_words_say() {
     let id = Uuid::new_v4();
     let id_text = id.to_string();
-    let lines: [(&[&str], ControlRequest); 12] = [
+    let lines: [(&[&str], ControlRequest); 16] = [
         (&["info"], ControlRequest::Info {}),
         (&["projects", "list"], ControlRequest::ListProjects {}),
         (
@@ -106,6 +108,36 @@ fn each_command_asks_for_what_its_words_say() {
             ControlRequest::StepToChange {
                 tab: id,
                 direction: CycleDirection::Previous,
+            },
+        ),
+        (
+            &["tabs", "find", &id_text, "TODO"],
+            ControlRequest::FindInFileTab {
+                id,
+                action: FindBarAction::Open {
+                    text: "TODO".to_owned(),
+                },
+            },
+        ),
+        (
+            &["tabs", "find", &id_text, "--next"],
+            ControlRequest::FindInFileTab {
+                id,
+                action: FindBarAction::Next {},
+            },
+        ),
+        (
+            &["tabs", "find", &id_text, "--previous"],
+            ControlRequest::FindInFileTab {
+                id,
+                action: FindBarAction::Previous {},
+            },
+        ),
+        (
+            &["tabs", "find", &id_text, "--close"],
+            ControlRequest::FindInFileTab {
+                id,
+                action: FindBarAction::Close {},
             },
         ),
     ];
@@ -202,6 +234,25 @@ fn a_step_refused_for_another_reason_is_said_at_once() {
 }
 
 #[test]
+fn a_find_is_asked_again_while_its_tab_is_read_but_a_close_is_not() {
+    let tab = Uuid::new_v4();
+    let not_read = ControlReply::refused(ControlRefusal::FileTabNotRead { id: tab });
+    let described = ControlReply::output("{}".to_owned());
+    for (option, asks, status) in [("TODO", 2, 0), ("--close", 1, 1)] {
+        let app = Listener::answering(vec![not_read.clone(), described.clone()]);
+        let socket = app.path_text();
+
+        let output = run(
+            &["tabs", "find", &tab.to_string(), option],
+            &[(CONTROL_SOCKET, &socket)],
+        );
+
+        assert_eq!(output.status, status, "{option}: {}", output.standard_error);
+        assert_eq!(app.lines_up_to_a_barrier().len(), asks, "{option}");
+    }
+}
+
+#[test]
 fn a_request_too_long_for_the_app_is_said_so_and_not_sent() {
     let text = "a".repeat(64 * 1024 + 1);
     let (output, requests) = asked(
@@ -268,7 +319,7 @@ fn a_control_command_goes_to_its_own_builds_socket_not_the_panes() {
 #[test]
 fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
     let tab = Uuid::new_v4().to_string();
-    let lines: [&[&str]; 30] = [
+    let lines: [&[&str]; 36] = [
         &["projects", "remove"],
         &["projects", "add", "a", "b"],
         &["projects", "add", "relative/path", "--host", "build-box"],
@@ -289,6 +340,12 @@ fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
         &["tabs", "step", &tab, "--next", "--previous"],
         &["tabs", "step", "--next"],
         &["tabs", "step", "main", "--next"],
+        &["tabs", "find", &tab],
+        &["tabs", "find", &tab, ""],
+        &["tabs", "find", &tab, "TODO", "--next"],
+        &["tabs", "find", &tab, "--close", "--previous"],
+        &["tabs", "find", &tab, "a", "b"],
+        &["tabs", "find", "main", "TODO"],
         &["config", "global", "set", "themeID"],
         &["config", "elsewhere", "list"],
         &["window", "size", "1280"],

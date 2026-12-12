@@ -26,7 +26,7 @@ use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
 use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::components::state_dot::state_dot;
 use crate::components::tooltip::WithTooltip;
-use crate::files::{change_color_key, file_name};
+use crate::files::change_color_key;
 use crate::icons::{Icon, SPLIT_ASPECT_RATIO};
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, MENU_CHEVRON_GAP, Metrics, TAB_ITEM_GAP,
@@ -360,7 +360,7 @@ impl TabArea {
             .map(|rename| rename.field.clone());
         let tab_title = match tab {
             StripTab::Terminal(tab) => self.tab_title(tab, cx),
-            StripTab::File { path, .. } => file_name(path).to_owned(),
+            StripTab::File { title, .. } => title.clone(),
             StripTab::AllChanges { .. } => t!("all-changes-tab-title"),
         };
         let is_struck = matches!(tab, StripTab::File { .. })

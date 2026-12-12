@@ -154,6 +154,12 @@ pub enum ControlRequest {
         tab: Uuid,
         direction: CycleDirection,
     },
+    /// A file or All changes tab's find bar, answered with the tab described.
+    FindInFileTab {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        action: FindBarAction,
+    },
     /// The Agents Dashboard as built for drawing, whether or not it is up.
     ListBoard {},
     /// The banners posted this run and the Dock badge.
@@ -360,6 +366,20 @@ pub struct SplitPaneOrder {
     /// Run through the login shell, a shell taking over when it quits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<Vec<String>>,
+}
+
+/// What `tabs find` asks of a find bar.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FindBarAction {
+    Close {},
+    Next {},
+    /// The bar opens with this text, as typing it into the field.
+    Open {
+        #[serde(rename = "_0")]
+        text: String,
+    },
+    Previous {},
 }
 
 /// Which project a new worktree goes in.
@@ -748,6 +768,26 @@ mod tests {
                 },
                 format!(
                     r#"{{"request":{{"stepToChange":{{"direction":{{"previous":{{}}}},"tab":"{id_text}"}}}},"v":1}}"#
+                ),
+            ),
+            (
+                ControlRequest::FindInFileTab {
+                    id: id(),
+                    action: FindBarAction::Open {
+                        text: "TODO".to_owned(),
+                    },
+                },
+                format!(
+                    r#"{{"request":{{"findInFileTab":{{"action":{{"open":{{"_0":"TODO"}}}},"id":"{id_text}"}}}},"v":1}}"#
+                ),
+            ),
+            (
+                ControlRequest::FindInFileTab {
+                    id: id(),
+                    action: FindBarAction::Close {},
+                },
+                format!(
+                    r#"{{"request":{{"findInFileTab":{{"action":{{"close":{{}}}},"id":"{id_text}"}}}},"v":1}}"#
                 ),
             ),
             (

@@ -622,3 +622,8 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 ## ff1cd7e7 Drop the hung-test note from PORT.md now 12j is committed
 
 - Docs only
+
+## bbde2698 Add the helper's tabs step, and answer switcher --choose once a file opens (12l)
+
+- `tabs step`, in Swift's request and refusals, asked again while the tab is read
+- Fixed: `ui switcher --choose` on a file row answered done before the file opened, and could open a PDF in its app

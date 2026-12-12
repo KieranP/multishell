@@ -75,6 +75,20 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::NoChangeThatWay { id } => {
             format!("tab {} has no change that way", text(*id))
         }
+        ControlRefusal::NoFindBar { id } => {
+            let id = text(*id);
+            format!(
+                "{id} has no find bar up; `multishell panes find {id} TEXT` opens a pane's, \
+                 `multishell tabs find {id} TEXT` a file or All changes tab's"
+            )
+        }
+        ControlRefusal::NoFindText { id } => {
+            let id = text(*id);
+            format!(
+                "{id} has no find text; `multishell panes find {id} TEXT` sets a pane's, \
+                 `multishell tabs find {id} TEXT` a file or All changes tab's"
+            )
+        }
         ControlRefusal::NoGroups { id } => format!(
             "worktree {id} has no tabs, so no groups; `multishell tabs open {id}` opens one"
         ),
@@ -287,6 +301,26 @@ mod tests {
         assert_eq!(
             wording(&ControlRefusal::StepNotYetTaken { id }),
             format!("tab {tab} has not yet taken its last step; ask again once it has drawn")
+        );
+    }
+
+    #[test]
+    fn a_find_refusal_is_worded_as_the_swift_helper_worded_it() {
+        let id = Uuid::from_u128(0xABCD);
+        let tab = "00000000-0000-0000-0000-00000000ABCD";
+        assert_eq!(
+            wording(&ControlRefusal::NoFindBar { id }),
+            format!(
+                "{tab} has no find bar up; `multishell panes find {tab} TEXT` opens a pane's, \
+                 `multishell tabs find {tab} TEXT` a file or All changes tab's"
+            )
+        );
+        assert_eq!(
+            wording(&ControlRefusal::NoFindText { id }),
+            format!(
+                "{tab} has no find text; `multishell panes find {tab} TEXT` sets a pane's, \
+                 `multishell tabs find {tab} TEXT` a file or All changes tab's"
+            )
         );
     }
 

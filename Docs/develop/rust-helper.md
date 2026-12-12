@@ -42,18 +42,19 @@ not reach a user until packaging (step 19) installs it as `multishell`.
 
 The requests in this build are `info`, `quit`, `window size`, `debug screenshot`
 (window, one pane or `--settings`), `tabs` `open`, `open-file`,
-`open-all-changes`, `select`, `close`, `move`, `resize` and `step`, `panes`
-`split`, `select` and `close`, `config global set`, `projects list` and `projects add`,
-`worktrees` `list`, `add`, `remove`, `show`, `rename`, `auto-rename`, `select`,
-`hide`, `unhide` and `resize-groups`, `board list`, `ui show` and `ui hide`
-(`board`, `all-terminals`, `settings` and `project-settings`, with `--page`),
-`ui menu`, `ui switcher`, `ui dismiss`, `files` `list`, `filter`, `expand`,
-`collapse` and `search`, `debug report` and `debug notifications`, and the
-hooks' `agent-hook`, `install-agent-hooks` and `remove-agent-hooks`. Any other
-command or subcommand the Swift helper knew, and `help environment`, exit 2 with
-"X is not in this build of Multishell yet", a usage error, so a script sees the
-same code as for a typo. A refusal's hint keeps Swift's words even where it names such a
-command (`multishell tabs list`), since each lands with a later step.
+`open-all-changes`, `select`, `close`, `move`, `resize`, `step` and `find`,
+`panes` `split`, `select` and `close`, `config global set`, `projects list` and
+`projects add`, `worktrees` `list`, `add`, `remove`, `show`, `rename`,
+`auto-rename`, `select`, `hide`, `unhide` and `resize-groups`, `board list`,
+`ui show` and `ui hide` (`board`, `all-terminals`, `settings` and
+`project-settings`, with `--page`), `ui menu`, `ui switcher`, `ui dismiss`,
+`files` `list`, `filter`, `expand`, `collapse` and `search`, `debug report` and
+`debug notifications`, and the hooks' `agent-hook`, `install-agent-hooks` and
+`remove-agent-hooks`. Any other command or subcommand the Swift helper knew, and
+`help environment`, exit 2 with "X is not in this build of Multishell yet", a
+usage error, so a script sees the same code as for a typo. A refusal's hint
+keeps Swift's words even where it names such a command (`multishell tabs list`),
+since each lands with a later step.
 
 ## Differences from Swift, and why
 
@@ -67,8 +68,8 @@ command (`multishell tabs list`), since each lands with a later step.
 - **`config global set` takes `themeID`, naming a built-in theme, and the Files
   panel's `filesPanelMode`, `changeScope` and `showsIgnoredFiles`**, and saves
   it. Any other key is `noSetting`.
-- **`ui dismiss` takes down the quick switcher, else the New Worktree or
-  Remote Project sheet**, naming it `quick-switcher`, `new-worktree` or
+- **`ui dismiss` takes down the quick switcher, else the New Worktree or Remote
+  Project sheet**, naming it `quick-switcher`, `new-worktree` or
   `remote-project`; the alerts and name fields Swift's could dismiss are not in
   this build.
 - **`ui menu` with no path is not in this build**, where Swift listed the menu
@@ -77,6 +78,10 @@ command (`multishell tabs list`), since each lands with a later step.
 - **`tabs step` never refuses `fileTabShowsRenderedPage`** until rendered tabs
   land (12h). Into an All changes file not yet read it steps to the file's
   header, as the arrow does, where Swift had read every file.
+- **`tabs find` over an All changes tab counts only the files read**, which the
+  tab does as they near the view; Swift had read every file. Its answer
+  describes the tab as Swift's `tabs show` did, though `tabs show` is not in
+  this build. `--close` needs the window open, where Swift's did not.
 - **`files search` answers once the whole search ends**, as Swift's did; the
   app's search is not streamed either. A search cleared or replaced first is
   `searchCancelled`, and a host with no git `gitNotFound`.
@@ -88,8 +93,8 @@ command (`multishell tabs list`), since each lands with a later step.
   over ssh (Docs/design/remote-hosts.md), and a user never needs to.
 - **`info` lists one window**, `main`, and never says it is minimized: GPUI has
   no query for that, so `window size` cannot refuse `windowMinimized`, nor
-  `tabs step` `windowMinimized` or `windowCovered`.
-  `presented` is empty and `areDebugToolsEnabled` false until those land.
+  `tabs step` `windowMinimized` or `windowCovered`. `presented` is empty and
+  `areDebugToolsEnabled` false until those land.
 - **Each build links its own helper for the hooks.** A release's hook lines run
   `bin/multishell` in the state folder (below) through `$HOME`, as Swift's did;
   a debug build's run `bin.debug-NAME/multishell` beside it, where every Swift

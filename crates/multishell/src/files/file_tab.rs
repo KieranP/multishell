@@ -17,13 +17,13 @@ use multishell_daemon::{ChangeKind, ChangesSince, DiffLine, FileContent, FileRea
 use multishell_highlight::{Highlighter, Language};
 
 use super::change_steps::{
-    CONTEXT_ROWS_ABOVE_A_CHANGE, StepRefusal, changes, refusal_past_the_ends, step,
+    BarRefusal, CONTEXT_ROWS_ABOVE_A_CHANGE, changes, refusal_past_the_ends, step,
 };
 use super::diff_rows::{DiffRow, FileRows, RowKind};
 use super::file_changes::{FilesChanged, file_changes};
 use super::file_tab_scroll::{DrawnLayout, note_file_tab_view};
 use super::file_tab_selection::SelectionPointer;
-use super::find_matches::FindState;
+use super::find_matches::{FindBarReport, FindState};
 use super::image_copies::{ImageCopy, decoded_copies, last_copy_on_disk};
 use super::text_selection::TextSelection;
 use crate::app::log_error;
@@ -381,26 +381,63 @@ impl FileTab {
         )
     }
 
-    /// The bar draws arrows only over rows with line changes; an image or a
-    /// notice being read again may yet turn to rows.
+    /// The bar draws arrows only over rows with line changes.
     pub(crate) fn refusal_to_step(
         &self,
         direction: CycleDirection,
         cx: &App,
-    ) -> Option<StepRefusal> {
-        match &self.shown {
-            Shown::Nothing => return Some(StepRefusal::NotRead),
-            Shown::Image(_) | Shown::Notice(_) if self.reading.is_some() => {
-                return Some(StepRefusal::NotRead);
-            }
-            Shown::Image(_) => return Some(StepRefusal::ShowsImage),
-            Shown::Notice(_) => return Some(StepRefusal::ShowsNotice),
-            Shown::Text(rows) if rows.counts.is_empty() => {
-                return Some(StepRefusal::NoChangeThatWay);
-            }
-            Shown::Text(_) => {}
+    ) -> Option<BarRefusal> {
+        if let Some(refusal) = self.refusal_to_act_on_rows() {
+            return Some(refusal);
+        }
+        if let Shown::Text(rows) = &self.shown
+            && rows.counts.is_empty()
+        {
+            return Some(BarRefusal::NoChangeThatWay);
         }
         refusal_past_the_ends(self.step_ends(cx), direction)
+    }
+
+    /// An image or a notice being read again may yet turn to rows.
+    pub(crate) fn refusal_to_act_on_rows(&self) -> Option<BarRefusal> {
+        match &self.shown {
+            Shown::Nothing => Some(BarRefusal::NotRead),
+            Shown::Image(_) | Shown::Notice(_) if self.reading.is_some() => {
+                Some(BarRefusal::NotRead)
+            }
+            Shown::Image(_) => Some(BarRefusal::ShowsImage),
+            Shown::Notice(_) => Some(BarRefusal::ShowsNotice),
+            Shown::Text(_) => None,
+        }
+    }
+
+    /// The find text while the bar is up.
+    pub(crate) fn find_bar_text(&self) -> Option<&str> {
+        self.find_field.as_ref().map(|_| self.find.text.as_str())
+    }
+
+    /// No bar is drawn over an image or a notice, though a find kept there
+    /// comes back with the rows.
+    pub(crate) fn find_bar_report(&self) -> Option<FindBarReport> {
+        self.find_field.as_ref()?;
+        match &self.shown {
+            Shown::Image(_) | Shown::Notice(_) => None,
+            Shown::Text(_) => Some(self.find.report(true)),
+            Shown::Nothing => Some(self.find.report(false)),
+        }
+    }
+
+    /// As text typed into the bar, which opens if down; the keyboard stays
+    /// where it is, as only Cmd+F claims the field.
+    pub(crate) fn find_from_helper(
+        &mut self,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<FileTab>,
+    ) {
+        let field = self.find_field(window, cx);
+        field.update(cx, |field, cx| field.set_text(text, cx));
+        self.search(text, true, cx);
     }
 
     pub(super) fn open_find(
@@ -409,28 +446,7 @@ impl FileTab {
         window: &mut Window,
         cx: &mut Context<FileTab>,
     ) {
-        let field = match self.find_field.clone() {
-            Some(field) => field,
-            None => {
-                let field = super::new_find_field(window, cx);
-                self._subscriptions.push(cx.subscribe_in(
-                    &field,
-                    window,
-                    |view, _, event, window, cx| match event {
-                        // Text set from code arrives here after its search already ran.
-                        TextFieldEvent::Changed(text) if *text != view.find.text => {
-                            let text = text.clone();
-                            view.search(&text, true, cx);
-                        }
-                        TextFieldEvent::Changed(_) => {}
-                        TextFieldEvent::Commit(_) => view.step_find(CycleDirection::Next, cx),
-                        TextFieldEvent::Cancel => view.close_find(window, cx),
-                    },
-                ));
-                self.find_field = Some(field.clone());
-                field
-            }
-        };
+        let field = self.find_field(window, cx);
         if let Some(text) = text {
             field.update(cx, |field, cx| field.set_text(text, cx));
             self.search(text, true, cx);
@@ -439,10 +455,38 @@ impl FileTab {
         cx.notify();
     }
 
-    pub(super) fn close_find(&mut self, window: &mut Window, cx: &mut Context<FileTab>) {
-        self.find_field = None;
+    fn find_field(&mut self, window: &mut Window, cx: &mut Context<FileTab>) -> Entity<TextField> {
+        if let Some(field) = self.find_field.clone() {
+            return field;
+        }
+        let field = super::new_find_field(window, cx);
+        self._subscriptions.push(
+            cx.subscribe_in(&field, window, |view, _, event, window, cx| match event {
+                // Text set from code arrives here after its search already ran.
+                TextFieldEvent::Changed(text) if *text != view.find.text => {
+                    let text = text.clone();
+                    view.search(&text, true, cx);
+                }
+                TextFieldEvent::Changed(_) => {}
+                TextFieldEvent::Commit(_) => view.step_find(CycleDirection::Next, cx),
+                TextFieldEvent::Cancel => view.close_find(window, cx),
+            }),
+        );
+        self.find_field = Some(field.clone());
+        field
+    }
+
+    /// The keyboard goes back to the tab only from the field, so a helper's
+    /// close over a hidden tab leaves it where it is.
+    pub(crate) fn close_find(&mut self, window: &mut Window, cx: &mut Context<FileTab>) {
+        let had_keyboard = self
+            .find_field
+            .take()
+            .is_some_and(|field| field.focus_handle(cx).is_focused(window));
         self.find = FindState::default();
-        window.focus(&self.focus_handle, cx);
+        if had_keyboard {
+            window.focus(&self.focus_handle, cx);
+        }
         cx.notify();
     }
 
@@ -457,7 +501,7 @@ impl FileTab {
         cx.notify();
     }
 
-    pub(super) fn step_find(&mut self, direction: CycleDirection, cx: &mut Context<FileTab>) {
+    pub(crate) fn step_find(&mut self, direction: CycleDirection, cx: &mut Context<FileTab>) {
         self.find.step(direction);
         if let Some(found) = self.find.selected_match() {
             self.reveal_row(found.row);
@@ -662,28 +706,25 @@ mod tests {
             view.read_with(cx, |view, cx| view.refusal_to_step(direction, cx))
         };
 
-        assert_eq!(
-            refusal(CycleDirection::Next, cx),
-            Some(StepRefusal::NotRead)
-        );
+        assert_eq!(refusal(CycleDirection::Next, cx), Some(BarRefusal::NotRead));
         view.update(cx, |view, _| {
             view.shown = Shown::Notice("binary".to_owned())
         });
         assert_eq!(
             refusal(CycleDirection::Next, cx),
-            Some(StepRefusal::ShowsNotice)
+            Some(BarRefusal::ShowsNotice)
         );
         view.update(cx, |view, _| view.shown = Shown::Image(Vec::new()));
         assert_eq!(
             refusal(CycleDirection::Next, cx),
-            Some(StepRefusal::ShowsImage)
+            Some(BarRefusal::ShowsImage)
         );
         view.update(cx, |view, _| {
             view.shown = Shown::Text(Arc::new(three_rows()));
         });
         assert_eq!(
             refusal(CycleDirection::Next, cx),
-            Some(StepRefusal::NoChangeThatWay)
+            Some(BarRefusal::NoChangeThatWay)
         );
         view.update(cx, |view, _| {
             view.shown = Shown::Text(Arc::new(one_added_line()));
@@ -691,7 +732,7 @@ mod tests {
         assert_eq!(refusal(CycleDirection::Next, cx), None);
         assert_eq!(
             refusal(CycleDirection::Previous, cx),
-            Some(StepRefusal::NoChangeThatWay)
+            Some(BarRefusal::NoChangeThatWay)
         );
     }
 
@@ -789,6 +830,68 @@ mod tests {
         cx.run_until_parked();
         cx.update(|window, cx| window.focus(&view.read(cx).focus_handle.clone(), cx));
         (view, cx)
+    }
+
+    fn is_tab_focused(view: &Entity<FileTab>, cx: &mut gpui::VisualTestContext) -> bool {
+        cx.update(|window, cx| view.read(cx).focus_handle.is_focused(window))
+    }
+
+    #[gpui::test]
+    fn a_helpers_find_counts_steps_and_closes_without_moving_the_keyboard(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        let report =
+            |cx: &mut gpui::VisualTestContext| view.read_with(cx, |view, _| view.find_bar_report());
+
+        view.update_in(cx, |view, window, cx| {
+            view.find_from_helper("points", window, cx);
+        });
+        cx.run_until_parked();
+        let opened = FindBarReport {
+            text: "points".to_owned(),
+            total: Some(2),
+            selected: Some(0),
+        };
+        assert_eq!(report(cx), Some(opened.clone()));
+        assert!(is_tab_focused(&view, cx));
+
+        view.update(cx, |view, cx| view.step_find(CycleDirection::Next, cx));
+        let stepped = FindBarReport {
+            selected: Some(1),
+            ..opened
+        };
+        assert_eq!(report(cx), Some(stepped));
+
+        view.update_in(cx, |view, window, cx| {
+            window.blur(cx);
+            view.close_find(window, cx);
+        });
+        assert_eq!(report(cx), None);
+        assert!(!is_tab_focused(&view, cx));
+    }
+
+    #[gpui::test]
+    fn a_find_kept_over_a_notice_is_not_reported_though_its_bar_text_stays(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        view.update_in(cx, |view, window, cx| {
+            view.find_from_helper("points", window, cx);
+            view.shown = Shown::Notice("binary".to_owned());
+        });
+
+        let (report, text, refusal) = view.read_with(cx, |view, _| {
+            (
+                view.find_bar_report(),
+                view.find_bar_text().map(str::to_owned),
+                view.refusal_to_act_on_rows(),
+            )
+        });
+
+        assert_eq!(report, None);
+        assert_eq!(text.as_deref(), Some("points"));
+        assert_eq!(refusal, Some(BarRefusal::ShowsNotice));
     }
 
     /// The middle of `row`'s gutter, in the window.

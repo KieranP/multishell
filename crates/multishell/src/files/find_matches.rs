@@ -96,6 +96,15 @@ fn starts_of_occurrences<T: PartialEq>(text: &[T], pattern: &[T]) -> Vec<usize> 
     starts
 }
 
+/// A find bar as `tabs find` prints it: `total` and `selected`, from 0, are
+/// `None` until the tab holds rows to count.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FindBarReport {
+    pub(crate) text: String,
+    pub(crate) total: Option<usize>,
+    pub(crate) selected: Option<usize>,
+}
+
 /// The find text, its matches and the one selected.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct FindState {
@@ -189,6 +198,15 @@ impl FindState {
         }
     }
 
+    /// What the helper reports of the bar; a count only over rows in hand.
+    pub(crate) fn report(&self, holds_rows: bool) -> FindBarReport {
+        FindBarReport {
+            text: self.text.clone(),
+            total: holds_rows.then_some(self.matches.len()),
+            selected: self.selected.filter(|_| holds_rows),
+        }
+    }
+
     /// `2/7`, or `-/7` with none selected; nothing before a find text.
     pub(crate) fn count_label(&self) -> Option<String> {
         if self.text.is_empty() {
@@ -264,6 +282,26 @@ mod tests {
         assert_eq!(find.selected, Some(1));
         find.select_at(1, 9);
         assert_eq!(find.selected, Some(2));
+    }
+
+    #[test]
+    fn a_bar_over_rows_not_in_hand_reports_its_text_but_no_count() {
+        let mut find = FindState::default();
+        find.search("a", ["a", "ba"].into_iter(), true);
+        find.step(CycleDirection::Next);
+
+        let counted = FindBarReport {
+            text: "a".to_owned(),
+            total: Some(2),
+            selected: Some(1),
+        };
+        assert_eq!(find.report(true), counted);
+        let uncounted = FindBarReport {
+            total: None,
+            selected: None,
+            ..counted
+        };
+        assert_eq!(find.report(false), uncounted);
     }
 
     #[test]

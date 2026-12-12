@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use gpui::App;
+use gpui::{App, Context, Entity};
 use multishell_core::model::tabs::{TabId, TabRef};
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
@@ -14,8 +14,8 @@ use uuid::Uuid;
 
 use super::{json_reply, known_worktree, main_window};
 use crate::agents;
-use crate::files::StepRefusal;
-use crate::workspace::open_file_tab_for_helper;
+use crate::files::{AllChangesTab, BarRefusal, FileTab};
+use crate::workspace::{Workspace, open_file_tab_for_helper};
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees::{shown_creation, stage_of};
 
@@ -90,69 +90,113 @@ pub(super) fn step_to_change(id: Uuid, direction: CycleDirection, cx: &mut App) 
 }
 
 fn step(id: Uuid, direction: CycleDirection, cx: &mut App) -> Result<(), ControlRefusal> {
-    let tab = TabId::from_uuid(id);
-    let (worktree, is_all_changes, is_in_front, selected) = {
-        let workspace = saved_workspace(cx).ok_or(ControlRefusal::NoTab { id })?;
-        let (worktree, group, is_all_changes) = match workspace.tab_ref(tab) {
-            None => return Err(ControlRefusal::NoTab { id }),
-            Some(TabRef::Terminal(_)) => return Err(ControlRefusal::TabShowsNoFile { id }),
-            Some(TabRef::File(file)) => (file.worktree_id.clone(), file.group_id, false),
-            Some(TabRef::AllChanges(all)) => (all.worktree_id.clone(), all.group_id, true),
-        };
-        let is_in_front = workspace
-            .group(group)
-            .is_some_and(|group| group.shown_tab_id == Some(tab));
-        let selected = workspace.selected_worktree_id.clone();
-        (worktree, is_all_changes, is_in_front, selected)
-    };
+    let reached = reach_file_tab(id, cx)?;
     let handle = main_window(cx).ok_or(ControlRefusal::NoWindow {})?;
-    let screen = Screen {
-        selected: selected.as_ref(),
-        is_board_shown: agents::is_board_shown(cx),
-        staged: staged_in_place_of_tabs(selected.as_deref(), cx),
-    };
-    if let Some(refusal) = refusal_to_show(id, &worktree, is_in_front, &screen) {
+    if let Some(refusal) = refusal_to_show_reached(id, &reached, cx) {
         return Err(refusal);
     }
     let refused = handle
         .update(cx, |workspace, _, cx| {
-            let area = workspace.tab_area_of(&worktree, cx)?;
-            if is_all_changes {
-                let view = area.read(cx).all_changes_tab(tab).cloned()?;
-                Some(view.update(cx, |view, cx| {
+            match reached.view(workspace, cx)? {
+                FileTabView::AllChanges(view) => Some(view.update(cx, |view, cx| {
                     let refusal = view.refusal_to_step(direction);
                     if refusal.is_none() {
                         view.step_change(direction, cx);
                     }
                     refusal
-                }))
-            } else {
-                let view = area.read(cx).file_tab(tab).cloned()?;
-                Some(view.update(cx, |view, cx| {
+                })),
+                FileTabView::File(view) => Some(view.update(cx, |view, cx| {
                     let refusal = view.refusal_to_step(direction, cx);
                     if refusal.is_none() {
                         view.step_change(direction, cx);
                     }
                     refusal
-                }))
+                })),
             }
         })
         .map_err(|_| ControlRefusal::NoWindow {})?;
     match refused {
         // The area settles a view for the tab on the next change; the helper asks again.
         None => Err(ControlRefusal::FileTabNotRead { id }),
-        Some(Some(refusal)) => Err(step_refusal(refusal, id)),
+        Some(Some(refusal)) => Err(bar_refusal(refusal, id)),
         Some(None) => Ok(()),
     }
 }
 
-fn step_refusal(refusal: StepRefusal, id: Uuid) -> ControlRefusal {
+/// A file or All changes tab as the saved workspace has it.
+pub(super) struct ReachedFileTab {
+    pub(super) tab: TabId,
+    pub(super) worktree: WorktreeId,
+    pub(super) is_all_changes: bool,
+    pub(super) is_in_front: bool,
+}
+
+/// The view a tab area holds for a file or All changes tab.
+pub(super) enum FileTabView {
+    File(Entity<FileTab>),
+    AllChanges(Entity<AllChangesTab>),
+}
+
+impl ReachedFileTab {
+    /// `None` until the area settles a view for the tab, on its next change.
+    pub(super) fn view(
+        &self,
+        workspace: &mut Workspace,
+        cx: &mut Context<Workspace>,
+    ) -> Option<FileTabView> {
+        let area = workspace.tab_area_of(&self.worktree, cx)?;
+        let area = area.read(cx);
+        if self.is_all_changes {
+            area.all_changes_tab(self.tab)
+                .cloned()
+                .map(FileTabView::AllChanges)
+        } else {
+            area.file_tab(self.tab).cloned().map(FileTabView::File)
+        }
+    }
+}
+
+pub(super) fn reach_file_tab(id: Uuid, cx: &App) -> Result<ReachedFileTab, ControlRefusal> {
+    let tab = TabId::from_uuid(id);
+    let workspace = saved_workspace(cx).ok_or(ControlRefusal::NoTab { id })?;
+    let (worktree, group, is_all_changes) = match workspace.tab_ref(tab) {
+        None => return Err(ControlRefusal::NoTab { id }),
+        Some(TabRef::Terminal(_)) => return Err(ControlRefusal::TabShowsNoFile { id }),
+        Some(TabRef::File(file)) => (file.worktree_id.clone(), file.group_id, false),
+        Some(TabRef::AllChanges(all)) => (all.worktree_id.clone(), all.group_id, true),
+    };
+    let is_in_front = workspace
+        .group(group)
+        .is_some_and(|group| group.shown_tab_id == Some(tab));
+    Ok(ReachedFileTab {
+        tab,
+        worktree,
+        is_all_changes,
+        is_in_front,
+    })
+}
+
+pub(super) fn refusal_to_show_reached(
+    id: Uuid,
+    reached: &ReachedFileTab,
+    cx: &App,
+) -> Option<ControlRefusal> {
+    let selected = saved_workspace(cx).and_then(|it| it.selected_worktree_id.clone());
+    let screen = Screen {
+        selected: selected.as_ref(),
+        is_board_shown: agents::is_board_shown(cx),
+        staged: staged_in_place_of_tabs(selected.as_deref(), cx),
+    };
+    refusal_to_show(id, &reached.worktree, reached.is_in_front, &screen)
+}
+
+pub(super) fn bar_refusal(refusal: BarRefusal, id: Uuid) -> ControlRefusal {
     match refusal {
-        StepRefusal::NotRead => ControlRefusal::FileTabNotRead { id },
-        StepRefusal::ShowsImage => ControlRefusal::FileTabShowsImage { id },
-        StepRefusal::ShowsNotice => ControlRefusal::FileTabShowsNotice { id },
-        StepRefusal::NoChangeThatWay => ControlRefusal::NoChangeThatWay { id },
-        StepRefusal::NotYetTaken => ControlRefusal::StepNotYetTaken { id },
+        BarRefusal::NotRead => ControlRefusal::FileTabNotRead { id },
+        BarRefusal::ShowsImage => ControlRefusal::FileTabShowsImage { id },
+        BarRefusal::ShowsNotice => ControlRefusal::FileTabShowsNotice { id },
+        BarRefusal::NoChangeThatWay => ControlRefusal::NoChangeThatWay { id },
+        BarRefusal::NotYetTaken => ControlRefusal::StepNotYetTaken { id },
     }
 }
 

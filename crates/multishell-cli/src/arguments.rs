@@ -4,7 +4,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use multishell_core::shared::cycle_direction::CycleDirection;
-use multishell_daemon::control::{all_weights_usable, control_id, wire_uuid};
+use multishell_daemon::control::{FindBarAction, all_weights_usable, control_id, wire_uuid};
 use uuid::Uuid;
 
 use crate::command_options::CommandOptions;
@@ -79,6 +79,37 @@ pub(crate) fn direction(
         (false, true) => Ok(Some(CycleDirection::Previous)),
         (false, false) => Ok(None),
     }
+}
+
+/// TEXT opens a bar on it; one of `--next`, `--previous` and `--close` acts
+/// on the bar up. `command` names the command in the error.
+pub(crate) fn find_action(
+    text: Option<&String>,
+    option_words: &[String],
+    command: &str,
+    topic: &'static str,
+) -> Result<FindBarAction, UsageError> {
+    let options = CommandOptions::parse(option_words, &[], &["next", "previous", "close"], topic)?;
+    let step = direction(&options, command, topic)?.map(|direction| match direction {
+        CycleDirection::Next => FindBarAction::Next {},
+        CycleDirection::Previous => FindBarAction::Previous {},
+    });
+    let close = options.has("close").then_some(FindBarAction::Close {});
+    let open = text.map(|text| FindBarAction::Open { text: text.clone() });
+    let asked: Vec<FindBarAction> = [step, close, open].into_iter().flatten().collect();
+    let [action] = <[FindBarAction; 1]>::try_from(asked).map_err(|_| {
+        UsageError::new(
+            format!("{command} needs TEXT or one of --next, --previous, --close"),
+            topic,
+        )
+    })?;
+    if matches!(&action, FindBarAction::Open { text } if text.is_empty()) {
+        return Err(UsageError::new(
+            format!("{command} needs TEXT to find"),
+            topic,
+        ));
+    }
+    Ok(action)
 }
 
 /// A tab's or pane's id, as `tabs list` prints them.
