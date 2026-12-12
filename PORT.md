@@ -83,10 +83,11 @@ Swift state files loading, and the socket protocol.
 - **Make an agent's worktree from this branch yourself** with
   `git worktree add -b <branch> <path> rust`: the Agent tool's own worktrees
   start from `main`, which is the Swift app.
-- **Linux runs one container at a time.** The podman VM has 3.8 GB and stops
-  overnight (`podman machine start` brings it back), so run
-  `MULTISHELL_LINUX_JOBS=1 Scripts/linux-run.sh make test lint`. Agents working
-  in parallel check macOS only, and the lead runs Linux on their combined work.
+- **Linux runs one container at a time**, in Apple's `container` (run
+  `container system start` after a reboot). Each run is its own VM with 8 GB;
+  `MULTISHELL_LINUX_MEMORY` and `MULTISHELL_LINUX_CPUS` change that. Agents
+  working in parallel check macOS only, and the lead runs Linux on their
+  combined work.
 - **Keep TODO.md and PROGRESS.md current** as each step lands. PROGRESS.md has
   one section per commit and one line per item, a bug fixed starting "Fixed:".
 - **Leftovers are fixed, not filed.** A step's report lists what it left; the
@@ -132,9 +133,9 @@ shape the work:
 
 - `make run` starts the app from the working tree; `make test` and `make lint`
   check it.
-- `Scripts/linux-run.sh make test` runs the same on Linux, in the container on
-  the podman VM (`podman machine start` first). The VM has 3.8 GB, so the script
-  builds with line-table debug info and two jobs.
+- `Scripts/linux-run.sh make test` runs the same on Linux, in Apple's
+  `container` (`container system start` first), with line-table debug info and
+  two jobs.
 - `Scripts/screenshots/rust.sh <out-dir>` shoots the Rust app;
   `Scripts/linux-run.sh Scripts/screenshots/rust.sh <out-dir>` does it on Linux
   under Xvfb.

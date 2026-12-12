@@ -35,13 +35,13 @@ CONFIG
 exec /usr/bin/ssh -F '$dir/ssh_config' "\$@"
 WRAPPER
   chmod 755 "$dir/bin/ssh"
-  podman run -d --rm --init --name "$name" -p "127.0.0.1:$port:22" \
+  container run -d --rm --init --name "$name" -p "127.0.0.1:$port:22" \
     -v "$dir/id_ed25519.pub:/authorized_keys:ro" \
     -v "$root/Scripts/linux/ssh-host-setup.sh:/setup.sh:ro" \
     "$image" sh /setup.sh
   ;;
 stop)
-  podman stop "$name"
+  container stop "$name"
   ;;
 *)
   echo "usage: $0 start DIR | stop" >&2

@@ -6,14 +6,26 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 # Tagged by the Containerfile's hash, so an edit to it builds a new image.
 tag=$(shasum -a 256 "$root/Scripts/linux/Containerfile" | cut -c1-12)
 image=multishell-rust-linux:$tag
-if ! podman image exists "$image"; then
-  podman build -t "$image" -f "$root/Scripts/linux/Containerfile" "$root/Scripts/linux"
+# The container network's own DNS does not answer here, and the Mac's resolver
+# at 127.0.0.1 is out of a container's reach.
+dns=${MULTISHELL_LINUX_DNS:-1.1.1.1}
+if ! container image inspect "$image" > /dev/null 2>&1; then
+  container build --dns "$dns" -t "$image" -f "$root/Scripts/linux/Containerfile" "$root/Scripts/linux"
 fi
-# The podman VM has 3.8 GB, and full debug info with more jobs gets the linker
-# killed for memory.
-exec podman run --rm --init \
+registry=multishell-cargo-registry
+if ! container volume inspect "$registry" > /dev/null 2>&1; then
+  container volume create "$registry" > /dev/null
+  # `make test` builds offline, so a new registry is filled first.
+  container run --rm --dns "$dns" -v "$root:/src" -v "$registry:/usr/local/cargo/registry" \
+    -w /src "$image" cargo fetch --locked
+fi
+# Each container is its own VM, 1 GB by default; linking the app's tests
+# with 3.8 GB got the linker killed.
+exec container run --rm --init --dns "$dns" \
+  --memory "${MULTISHELL_LINUX_MEMORY:-8G}" \
+  --cpus "${MULTISHELL_LINUX_CPUS:-4}" \
   -v "$root:/src" \
-  -v multishell-cargo-registry:/usr/local/cargo/registry \
+  -v "$registry:/usr/local/cargo/registry" \
   -e CARGO_TARGET_DIR="/src/target/linux${MULTISHELL_TARGET_SUFFIX:-}" \
   -e HISTFILE= \
   -e CARGO_PROFILE_DEV_DEBUG=line-tables-only \
