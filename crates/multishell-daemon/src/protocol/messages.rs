@@ -306,6 +306,9 @@ pub(crate) enum RequestBody {
     },
     /// Which catalogue agents are on the host's login shell PATH.
     FindAgents,
+    /// Which catalogue editors have their command on the host's login shell
+    /// PATH, as catalogue ids.
+    FindEditors,
     /// `operation` names the run for a `StopOperation`, which removing the
     /// worktree or quitting sends.
     AutoRename {
@@ -383,6 +386,7 @@ pub(crate) enum ReplyBody {
     BranchRemoved(BranchOutcome),
     Status(Option<WorktreeStatus>),
     Agents(HostAgents),
+    Editors(Vec<String>),
     Renamed(RenameOutcome),
     /// The entries a file list skipped for naming somewhere else.
     FilesPlaced {

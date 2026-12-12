@@ -1,6 +1,6 @@
 //! The desktop where GPUI does not reach it: number grouping, Reduce Motion, the
-//! file browser's name, the Dock badge, Linux's selection clipboard and the
-//! command line tool's link.
+//! file browser's name, the Dock badge, Linux's selection clipboard, the
+//! command line tool's link and the applications installed.
 
 use std::sync::LazyLock;
 
@@ -58,6 +58,23 @@ fn separator_of_locale(locale: &str) -> &'static str {
         }
         _ => ",",
     }
+}
+
+/// Whether Launch Services knows an application of `bundle_identifier`.
+/// A lookup only, which starts nothing.
+#[cfg(target_os = "macos")]
+pub(crate) fn has_application(bundle_identifier: &str) -> bool {
+    objc2_app_kit::NSWorkspace::sharedWorkspace()
+        .URLForApplicationWithBundleIdentifier(&objc2_foundation::NSString::from_str(
+            bundle_identifier,
+        ))
+        .is_some()
+}
+
+/// Linux has no bundle ids, so an editor there is found by its command alone.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn has_application(_bundle_identifier: &str) -> bool {
+    false
 }
 
 /// Reveal's menu label, named for the system's file browser.

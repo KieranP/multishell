@@ -11,6 +11,8 @@ mod client;
 mod connection;
 pub mod control;
 mod daemon;
+mod editor_detection;
+mod editor_requests;
 mod executable;
 mod file_reading;
 mod file_requests;

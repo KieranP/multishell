@@ -47,7 +47,6 @@ These land in the app only as a step uses them, and are deleted when empty.
   the installed app's identity or state either.
 - `portable_name` counts chars where Swift counted graphemes, so a worktree name
   with combining marks gets a different debug file name.
-- Linux has no answer yet for where an editor app is found.
 - Five permission tests do nothing in the container, which runs as root.
 - The OpenCode plugin's ~100 node tests need `nodejs` in the container.
 - Ten grammars build from pinned archives, so a cold build needs the network.
@@ -322,11 +321,11 @@ capture.sh does.
             agent with Add, Update and Remove, and an alert on a refusal.
       - [x] Show: the file as written, in a popover with Copy.
       - [x] Install CLI…, and the tool's state read from its link.
-    - [ ] 16i. Actions' Keys column and drag reordering; the editor catalogue.
+    - [x] 16i. Actions' Keys column and drag reordering; the editor catalogue.
       - [x] The Keys column: keys recorded, cleared and judged in place, a name
             written on Return or on leaving its field.
       - [x] Drag reordering.
-      - [ ] The editor catalogue and its detection of installed editors.
+      - [x] The editor catalogue and its detection of installed editors.
     - [ ] 16j. The repository's `.multishell.json`: shared settings, trust,
           confinement and Export; `config project` `list`, `get` and `set`.
       - [x] Core reads the file in Swift's keys, a wrong type costing its key,

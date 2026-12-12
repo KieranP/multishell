@@ -19,7 +19,9 @@ use tokio::sync::watch;
 
 use crate::app::log_error;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
-use crate::{agent_launch, agents, git_state, window_requests, workspace, worktrees};
+use crate::{
+    agent_launch, agents, editor_detection, git_state, window_requests, workspace, worktrees,
+};
 
 /// The helper Cargo builds beside the app; see multishell-cli's Cargo.toml.
 const HELPER_FILE_NAME: &str = "multishell-cli";
@@ -97,6 +99,7 @@ impl Hosts {
         window_requests::answer_from(requests, local.clone(), None, cx);
         agents::hear_worktree_states(&local, cx);
         agent_launch::find_agents(None, &local, cx);
+        editor_detection::find_editors(&local, cx);
         let pane_end = PaneEnd::default();
         let quitting = local.clone();
         let marks_quitting = pane_end.is_quitting.clone();

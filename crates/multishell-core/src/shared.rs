@@ -6,6 +6,7 @@ pub mod agents;
 pub mod choice;
 pub mod cycle_direction;
 pub mod decoding;
+pub mod editors;
 pub mod file_url;
 pub mod files_panel;
 pub mod finder_order;

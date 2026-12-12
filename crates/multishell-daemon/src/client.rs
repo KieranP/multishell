@@ -561,6 +561,17 @@ impl Client {
         }
     }
 
+    /// Catalogue editor ids whose command is on the host's login PATH.
+    pub fn find_editors(&self) -> impl Future<Output = Result<Vec<String>, ClientError>> + use<> {
+        let reply = self.request(RequestBody::FindEditors);
+        async move {
+            match reply.await? {
+                ReplyBody::Editors(ids) => Ok(ids),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
     /// Each agent's hook file on the host, read in its login shell's environment.
     pub fn read_agent_hooks(
         &self,

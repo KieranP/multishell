@@ -14,6 +14,7 @@ use multishell_core::model::settings::{
 };
 use multishell_core::model::workspace::Workspace;
 use multishell_core::shared::agents::{AGENTS, CUSTOM_ID, agent};
+use multishell_core::shared::editors::{self, EDITORS};
 use multishell_core::shared::session_state::SessionState;
 
 use super::colors::SettingsColors;
@@ -25,6 +26,7 @@ use super::window::{FieldSpec, SettingsView, write_store};
 use crate::agent_launch::{find_agents, known_agents};
 use crate::appearance::Appearance;
 use crate::components::slider::{SliderColors, slider};
+use crate::editor_detection::{EditorDetection, find_editors, known_editors};
 use crate::hosts::Hosts;
 use crate::icons::Icon;
 use crate::metrics::Metrics;
@@ -74,8 +76,11 @@ fn general(
     window: &mut Window,
     cx: &mut Context<SettingsView>,
 ) -> Vec<AnyElement> {
-    let chosen = workspace.preferred_editor_id.clone();
-    let options = editor_options(chosen.as_deref());
+    let chosen = workspace
+        .preferred_editor_id
+        .clone()
+        .filter(|it| it != editors::NONE_ID);
+    let options = editor_options(chosen.as_deref(), &known_editors(cx));
     let title = options
         .iter()
         .find(|(_, id)| *id == chosen)
@@ -99,6 +104,18 @@ fn general(
         colors,
         cx,
     );
+    let refresh = symbol_button(
+        "general-editor-refresh",
+        Icon::Refresh,
+        t!("action-refresh"),
+        colors,
+    )
+    .on_click(|_, _, cx| {
+        if let Some(local) = Hosts::client(None, cx) {
+            find_editors(&local, cx);
+        }
+    })
+    .into_any_element();
     let editor_info = t!(
         "general-editor-info",
         keys = keys_in_parentheses(
@@ -110,10 +127,10 @@ fn general(
         "general-editor",
         t!("general-editor"),
         Some(editor_info.into()),
-        vec![pop_up],
+        vec![pop_up, refresh],
         colors,
     )];
-    if chosen.as_deref() == Some(CUSTOM_ID) {
+    if chosen.as_deref() == Some(editors::CUSTOM_ID) {
         editor_rows.push(
             view.field_row(
                 "general-editor-command",
@@ -179,14 +196,31 @@ fn general(
     ]
 }
 
-/// The editor pop-up's items while the editor catalogue waits for its step:
-/// none, the custom command, and a saved id kept as written.
-pub(super) fn editor_options(chosen: Option<&str>) -> Vec<(String, Option<String>)> {
+/// The editor pop-up: none, what this machine has in catalogue order, the
+/// chosen editor marked where it lacks it, an id this build does not know,
+/// then the custom command. A chosen id left out would draw a blank title.
+fn editor_options(
+    chosen: Option<&str>,
+    detection: &EditorDetection,
+) -> Vec<(String, Option<String>)> {
     let mut options = vec![(t!("option-none"), None)];
-    if let Some(id) = chosen.filter(|it| *it != CUSTOM_ID) {
-        options.push((id.to_owned(), Some(id.to_owned())));
+    for editor in &EDITORS {
+        if detection.is_installed(editor.id) {
+            options.push((editor.name.to_owned(), Some(editor.id.to_owned())));
+        } else if chosen == Some(editor.id) {
+            let label = t!("option-not-installed", name = editor.name);
+            options.push((label, Some(editor.id.to_owned())));
+        }
     }
-    options.push((t!("option-custom-command-item"), Some(CUSTOM_ID.to_owned())));
+    if let Some(id) = chosen.filter(|id| *id != editors::CUSTOM_ID && editors::editor(id).is_none())
+    {
+        let label = t!("option-not-installed", name = id);
+        options.push((label, Some(id.to_owned())));
+    }
+    options.push((
+        t!("option-custom-command-item"),
+        Some(editors::CUSTOM_ID.to_owned()),
+    ));
     options
 }
 
@@ -1450,15 +1484,38 @@ mod tests {
         assert_eq!(prefix_example(" "), None);
     }
 
+    fn editor_ids(options: &[(String, Option<String>)]) -> Vec<Option<&str>> {
+        options.iter().map(|it| it.1.as_deref()).collect()
+    }
+
+    #[test]
+    fn the_editor_list_holds_none_what_is_installed_and_the_custom_command() {
+        let zed_only = EditorDetection::new(&[], |bundle| bundle == "dev.zed.Zed");
+        let options = editor_options(None, &zed_only);
+        assert_eq!(editor_ids(&options), [None, Some("zed"), Some("custom")]);
+        assert_eq!(options[1].0, "Zed");
+    }
+
+    #[test]
+    fn a_chosen_editor_this_machine_lacks_is_listed_in_catalogue_order_marked() {
+        let zed_only = EditorDetection::new(&[], |bundle| bundle == "dev.zed.Zed");
+        let options = editor_options(Some("vscode"), &zed_only);
+        assert_eq!(
+            editor_ids(&options),
+            [None, Some("vscode"), Some("zed"), Some("custom")]
+        );
+        assert_eq!(
+            options[1].0,
+            t!("option-not-installed", name = "Visual Studio Code")
+        );
+    }
+
     #[test]
     fn the_editor_list_keeps_a_saved_editor_this_build_does_not_know() {
-        let ids: Vec<Option<String>> = editor_options(Some("zed"))
-            .into_iter()
-            .map(|it| it.1)
-            .collect();
+        let options = editor_options(Some("future-editor"), &EditorDetection::default());
         assert_eq!(
-            ids,
-            [None, Some("zed".to_owned()), Some(CUSTOM_ID.to_owned())]
+            editor_ids(&options),
+            [None, Some("future-editor"), Some("custom")]
         );
     }
 }

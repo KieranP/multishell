@@ -162,6 +162,12 @@ Version 10 added these, each run off the read loop.
   Show to display and copy. The host makes it, as it names that host's helper
   link.
 
+## Editors
+
+- **`FindEditors`** (version 12) answers the catalogue editors whose command is
+  on the login shell's PATH. The app adds the applications Launch Services
+  knows by bundle id, a lookup the daemon, with no AppKit, cannot make.
+
 ## Terminals across the wire
 
 The daemon keeps each session's libghostty-vt as the truth: it sees OSC 133

@@ -7,6 +7,7 @@ mod agents;
 mod app;
 mod appearance;
 mod components;
+mod editor_detection;
 mod files;
 mod files_panel;
 mod git_state;

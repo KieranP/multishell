@@ -150,6 +150,11 @@ still binds.
 - **A field writes the store as it is typed in**, a number only once it is a
   value the store accepts (a port block start or size from Core's lists). Its
   text entity lives while its page shows, so a page reopened reads the store.
+- **The editor pop-up lists what this machine has**, in the catalogue's order,
+  and the chosen editor marked where it is missing, so the title never draws
+  blank. macOS finds an application by its bundle id through Launch Services,
+  else by its command on the login shell's PATH. Linux has no bundle ids and
+  goes by command alone, so Xcode and Zed Preview, which have none, never show.
 - **Reviewed and left as is**:
   - Section and command-line page words convert by two matches, not raw values:
     each is exhaustive, so a new case fails the build until both name it, where

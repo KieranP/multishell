@@ -648,3 +648,8 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Show on each agent's row: the file as an install writes it, in a popover with Copy
 - Daemon protocol 11: the hooks rows carry what an install would write
 - Fixed: The alerts for a file Multishell won't rewrite had lost Swift's pointer to Show
+
+## a0a17632 Reorder actions in Settings by dragging their handle (16i)
+
+- Actions reorder by dragging a row's handle, an accent line on the rule where it will land
+- The sidebar's half-of-row test and insertion line shared as a component
