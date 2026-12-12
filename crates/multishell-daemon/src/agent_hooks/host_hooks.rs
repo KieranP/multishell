@@ -17,6 +17,9 @@ pub struct AgentHookFile {
     #[serde(with = "crate::protocol::wire_path")]
     pub file: PathBuf,
     pub state: InstallState,
+    /// What an install writes, for Settings to show and copy. Made here, as
+    /// it names this host's helper link.
+    pub snippet: String,
 }
 
 /// Add and Update both install: the write replaces whatever of ours is there.
@@ -107,6 +110,7 @@ pub(crate) fn hook_files(
                 agent: integration.id.to_owned(),
                 file,
                 state,
+                snippet: integration.snippet(helper),
             }
         })
         .collect()
@@ -181,6 +185,26 @@ mod tests {
         change_hooks("codex", AgentHookChange::Remove, &environment, HELPER).unwrap();
         let files = hook_files(&environment, HELPER);
         assert_eq!(state_of("codex", &files), Some(InstallState::Absent));
+    }
+
+    #[test]
+    fn each_file_carries_what_an_install_writes_for_settings_to_show() {
+        let scratch = scratch_dir("host-hooks");
+        let environment = home(scratch.path());
+        change_hooks("copilot", AgentHookChange::Install, &environment, HELPER).unwrap();
+        let files = hook_files(&environment, HELPER);
+        let Some(copilot) = files.iter().find(|file| file.agent == "copilot") else {
+            panic!("no copilot in {files:?}");
+        };
+        assert_eq!(fs::read_to_string(&copilot.file).unwrap(), copilot.snippet);
+        let Some(opencode) = files.iter().find(|file| file.agent == "opencode") else {
+            panic!("no opencode in {files:?}");
+        };
+        assert!(
+            opencode.snippet.contains("homedir() + \"/bin/multishell\""),
+            "{}",
+            opencode.snippet
+        );
     }
 
     #[test]

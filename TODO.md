@@ -315,12 +315,12 @@ capture.sh does.
     - [x] 16e. Project pages, with the sort override and icon palette.
     - [x] 16f. `ui show settings --page` and `debug screenshot --settings`.
     - [x] 16g. Hooks, Actions and Integrations pages, in part.
-    - [ ] 16h. Agent hooks rows per agent and Install CLI…, from the daemon's
+    - [x] 16h. Agent hooks rows per agent and Install CLI…, from the daemon's
           `agent_hooks`; the alerts for an agent settings file that will not
           parse or holds hooks it does not know.
       - [x] The daemon's `ReadAgentHooks` and `ChangeAgentHooks`; a row per
             agent with Add, Update and Remove, and an alert on a refusal.
-      - [ ] Show: the file as written, in a popover with Copy.
+      - [x] Show: the file as written, in a popover with Copy.
       - [x] Install CLI…, and the tool's state read from its link.
     - [ ] 16i. Actions' Keys column and drag reordering; the editor catalogue.
       - [x] The Keys column: keys recorded, cleared and judged in place, a name

@@ -3,7 +3,9 @@
 
 use std::path::Path;
 
-use gpui::{AnyElement, Context, PromptLevel, SharedString, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, ClipboardItem, Context, PromptLevel, SharedString, Window, div, prelude::*, px,
+};
 use multishell_core::shared::agents::agent;
 use multishell_daemon::agent_hooks::{
     AgentHookChange, AgentHookFile, AgentHookIntegration, AgentHookRefusal, InstallState,
@@ -12,7 +14,7 @@ use multishell_daemon::agent_hooks::{
 use multishell_daemon::{ClientError, RequestFailure};
 
 use super::colors::SettingsColors;
-use super::controls::{glyph_slot, symbol_button, text_button};
+use super::controls::{glyph_slot, path_text, symbol_button, text_button};
 use super::form::{
     CONTROL_SPACING, CONTROL_TEXT_SIZE, FormRow, ROW_SPACING, group, label_with_info, labeled,
 };
@@ -20,11 +22,21 @@ use super::location::SettingsSection;
 use super::window::SettingsView;
 use crate::agent_launch::known_agents;
 use crate::app::log_error;
+use crate::components::popover::Popover;
 use crate::hosts::Hosts;
 use crate::icons::Icon;
 use crate::platform::command_line_tool::{self, TOOL_LINK, ToolInstall};
+use crate::terminal::MONOSPACED_FAMILY;
 use crate::words::t;
 use crate::workspace::abbreviated_path;
+
+/// Swift's snippet popover: 420 pt wide with its padding, the lines in a
+/// 240 pt scroll at 10 pt.
+const SNIPPET_WIDTH: f32 = 396.0;
+const SNIPPET_PADDING: f32 = 12.0;
+const SNIPPET_SPACING: f32 = 8.0;
+const SNIPPET_HEIGHT: f32 = 240.0;
+const SNIPPET_TEXT_SIZE: f32 = 10.0;
 
 /// What a row's button does to the agent's file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +66,10 @@ pub(super) struct AgentHooksRow {
     /// An older build's hooks, which Add would write over: offered as Update.
     is_stale: bool,
     pub(super) info: String,
+    /// What Show's popover holds: JSON for every agent but OpenCode's plugin.
+    pub(super) contents_label: String,
+    /// The file as the host would write it.
+    pub(super) snippet: String,
 }
 
 impl AgentHooksRow {
@@ -106,6 +122,12 @@ pub(super) fn rows(
                 display_path,
                 is_installed,
                 is_stale: file.state == InstallState::Stale,
+                contents_label: if integration.is_plugin() {
+                    t!("agent-hooks-plugin")
+                } else {
+                    t!("agent-hooks-json")
+                },
+                snippet: file.snippet.clone(),
             })
         })
         .collect()
@@ -341,6 +363,7 @@ fn hook_row(
         Some(action) => action_button(row, action, colors, cx),
         None => glyph_slot(),
     });
+    let show = show_button(row, colors);
     FormRow::Row(
         div()
             .flex()
@@ -373,10 +396,71 @@ fn hook_row(
                             .text_color(colors.secondary_text)
                             .child(row.status_label()),
                     )
-                    .children(slots),
+                    .children(slots)
+                    .child(show),
             )
             .into_any_element(),
     )
+}
+
+/// A popover, not the page: Swift found the file shown inline added 166 pt
+/// a row.
+fn show_button(row: &AgentHooksRow, colors: SettingsColors) -> AnyElement {
+    let agent = row.id;
+    let trigger = symbol_button(
+        SharedString::from(format!("agent-hooks-show-{agent}")),
+        Icon::DocumentMagnifyingGlass,
+        t!("agents-show-help", contents = row.contents_label.as_str()),
+        colors,
+    )
+    .debug_selector(move || format!("agent-hooks-show-{agent}"))
+    .cursor_pointer();
+    Popover::new(
+        format!("agent-hooks-show-{agent}-popover"),
+        trigger,
+        snippet_card(row, colors),
+        colors.popover(),
+    )
+    .sized(SNIPPET_WIDTH, SNIPPET_PADDING)
+    .into_any_element()
+}
+
+/// Where the file goes, Copy, and the lines themselves, scrolled.
+fn snippet_card(row: &AgentHooksRow, colors: SettingsColors) -> AnyElement {
+    let (agent, snippet) = (row.id, row.snippet.clone());
+    let copy = text_button(
+        SharedString::from(format!("agent-hooks-copy-{agent}")),
+        t!("action-copy"),
+        false,
+        true,
+        colors,
+    )
+    .debug_selector(move || format!("agent-hooks-copy-{agent}"))
+    .cursor_pointer()
+    .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(snippet.clone())));
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(SNIPPET_SPACING))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(SNIPPET_SPACING))
+                .child(path_text(row.display_path.clone().into(), colors))
+                .child(copy),
+        )
+        .child(
+            div()
+                .id(SharedString::from(format!("agent-hooks-snippet-{agent}")))
+                .h(px(SNIPPET_HEIGHT))
+                .overflow_y_scroll()
+                .font_family(MONOSPACED_FAMILY)
+                .text_size(px(SNIPPET_TEXT_SIZE))
+                .child(row.snippet.clone()),
+        )
+        .into_any_element()
 }
 
 fn action_button(
@@ -489,6 +573,7 @@ mod tests {
                     .iter()
                     .find(|(id, _)| *id == integration.id)
                     .map_or(InstallState::Absent, |(_, state)| *state),
+                snippet: format!("{} as written", integration.id),
             })
             .collect()
     }
@@ -553,6 +638,9 @@ mod tests {
                 .contains("/hooks in Codex once to trust Multishell's")
         );
         assert!(!claude.info.contains("/hooks in Codex"));
+        assert_eq!(claude.contents_label, "JSON");
+        assert_eq!(row(&rows, "opencode").contents_label, "Plugin");
+        assert_eq!(claude.snippet, "claude as written");
         for row in &rows {
             assert!(row.info.contains(&row.name), "{}", row.id);
         }
@@ -642,6 +730,38 @@ mod tests {
             "Installed in /usr/local/bin"
         );
         assert_eq!(command_line_tool_status(false), "Not installed");
+    }
+
+    #[test]
+    fn a_file_refused_for_what_it_holds_points_at_show_to_add_the_hooks_by_hand() {
+        let file = PathBuf::from("/Users/me/.gemini/settings.json");
+        let section = "hooks".to_owned();
+        let by_hand = [
+            AgentHookRefusal::NotPlainJson { file: file.clone() },
+            AgentHookRefusal::NotAnObject { file: file.clone() },
+            AgentHookRefusal::UnrecognisedSection {
+                file: file.clone(),
+                section: section.clone(),
+            },
+            AgentHookRefusal::UnrecognisedEntries {
+                file: file.clone(),
+                section,
+                event: "BeforeTool".to_owned(),
+            },
+        ];
+        for refusal in &by_hand {
+            let (_, message) = refusal_alert(refusal, home());
+            assert!(
+                message.contains("document button beside the agent"),
+                "{message}"
+            );
+        }
+        let unwritten = AgentHookRefusal::Unwritten {
+            file,
+            reason: "Permission denied".to_owned(),
+        };
+        let (_, message) = refusal_alert(&unwritten, home());
+        assert!(!message.contains("document button"), "{message}");
     }
 
     #[test]

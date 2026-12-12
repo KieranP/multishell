@@ -637,3 +637,8 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 ## c29058e0 Run the Linux checks in Apple's container instead of Podman
 
 - Linux checks run in Apple's `container`, each in its own 8 GB VM, with a named DNS server
+
+## 66dfdd3c Install the command line tool from Settings, and read its state from its link (16h)
+
+- Install CLI… on the Agents page, through osascript on macOS and pkexec on Linux, off the main thread
+- The tool's state read from /usr/local/bin/multishell when the page opens, not on each redraw

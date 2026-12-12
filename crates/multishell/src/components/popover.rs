@@ -1,5 +1,5 @@
-//! Text in a bubble under the control that shows it, as an AppKit popover: a
-//! press on the control opens or closes it, a press anywhere else closes it.
+//! A bubble under the control that shows it, as an AppKit popover: a press on
+//! the control opens or closes it, a press anywhere else closes it.
 
 use gpui::{
     AnyElement, App, Div, ElementId, Entity, Hsla, MouseButton, SharedString, Stateful, Window,
@@ -30,27 +30,46 @@ pub(crate) struct PopoverColors {
 pub(crate) struct Popover {
     id: SharedString,
     trigger: Stateful<Div>,
-    text: SharedString,
-    text_size: f32,
+    content: AnyElement,
+    content_width: f32,
+    padding: f32,
     colors: PopoverColors,
 }
 
 impl Popover {
     /// `id` keys the open state, unique among the trigger's siblings.
+    /// `content` is laid out at the help text's width until `sized` says.
     pub(crate) fn new(
+        id: impl Into<SharedString>,
+        trigger: Stateful<Div>,
+        content: impl IntoElement,
+        colors: PopoverColors,
+    ) -> Popover {
+        Popover {
+            id: id.into(),
+            trigger,
+            content: content.into_any_element(),
+            content_width: TEXT_WIDTH,
+            padding: PADDING,
+            colors,
+        }
+    }
+
+    pub(crate) fn text(
         id: impl Into<SharedString>,
         trigger: Stateful<Div>,
         text: SharedString,
         text_size: f32,
         colors: PopoverColors,
     ) -> Popover {
-        Popover {
-            id: id.into(),
-            trigger,
-            text,
-            text_size,
-            colors,
-        }
+        let text = div().text_size(px(text_size)).child(text);
+        Popover::new(id, trigger, text, colors)
+    }
+
+    pub(crate) fn sized(mut self, content_width: f32, padding: f32) -> Popover {
+        self.content_width = content_width;
+        self.padding = padding;
+        self
     }
 }
 
@@ -59,7 +78,8 @@ impl RenderOnce for Popover {
         let is_open = window.use_keyed_state(ElementId::Name(self.id), cx, |_, _| false);
         let shown = *is_open.read(cx);
         let toggled = is_open.clone();
-        let bubble = shown.then(|| bubble(self.text, self.text_size, self.colors, is_open));
+        let (content_width, padding, colors) = (self.content_width, self.padding, self.colors);
+        let bubble = shown.then(|| bubble(self.content, content_width, padding, colors, is_open));
         self.trigger
             .relative()
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
@@ -75,8 +95,9 @@ impl RenderOnce for Popover {
 /// Its close on a press outside is deferred past that press's own handlers, so
 /// a press on the trigger closes it rather than closing and opening again.
 fn bubble(
-    text: SharedString,
-    text_size: f32,
+    content: AnyElement,
+    content_width: f32,
+    padding: f32,
     colors: PopoverColors,
     is_open: Entity<bool>,
 ) -> AnyElement {
@@ -84,16 +105,15 @@ fn bubble(
         .id(BUBBLE_SELECTOR)
         .debug_selector(|| BUBBLE_SELECTOR.to_owned())
         .occlude()
-        .w(px(TEXT_WIDTH + 2.0 * PADDING))
-        .p(px(PADDING))
+        .w(px(content_width + 2.0 * padding))
+        .p(px(padding))
         .rounded(px(CORNER_RADIUS))
         .border(px(HAIRLINE_THICKNESS))
         .border_color(colors.border)
         .bg(colors.background)
         .shadow_md()
-        .text_size(px(text_size))
         .text_color(colors.text)
-        .child(text)
+        .child(content)
         .on_mouse_down_out(move |_, window, cx| {
             let is_open = is_open.clone();
             window.defer(cx, move |_, cx| {
@@ -137,7 +157,7 @@ mod tests {
             let trigger = div().id("trigger").size(px(20.0));
             div()
                 .size_full()
-                .child(Popover::new("help", trigger, "Help".into(), 12.0, colors))
+                .child(Popover::text("help", trigger, "Help".into(), 12.0, colors))
         }
     }
 

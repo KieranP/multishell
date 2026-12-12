@@ -158,7 +158,7 @@ pub(crate) fn info_button(
                 .size(px(INFO_GLYPH_SIZE))
                 .text_color(colors.secondary_text),
         );
-    Popover::new(
+    Popover::text(
         format!("{id}-info-popover"),
         trigger,
         text,

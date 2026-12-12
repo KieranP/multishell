@@ -158,6 +158,9 @@ Version 10 added these, each run off the read loop.
   it, current or an older build's, found in the login shell's environment, as
   the agents find them. `ChangeAgentHooks` installs or removes one agent's and
   answers the same list, or a refusal the app words, naming the file.
+- **Each file carries what an install writes** (version 11), for Settings'
+  Show to display and copy. The host makes it, as it names that host's helper
+  link.
 
 ## Terminals across the wire
 

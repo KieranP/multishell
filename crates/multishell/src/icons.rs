@@ -43,6 +43,7 @@ icons! {
     Command = "command.svg",
     Copy = "copy.svg",
     Document = "document.svg",
+    DocumentMagnifyingGlass = "document-magnifying-glass.svg",
     EllipsisCircle = "ellipsis-circle.svg",
     FileTree = "file-tree.svg",
     Folder = "folder.svg",

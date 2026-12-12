@@ -702,13 +702,27 @@ impl Render for SettingsView {
 mod tests {
     use std::path::Path;
 
-    use gpui::TestAppContext;
+    use gpui::{Modifiers, TestAppContext};
     use multishell_core::store::StateFile;
+    use multishell_daemon::agent_hooks::InstallState;
+
+    use super::super::location::SettingsSection;
 
     use super::*;
     use crate::appearance::ui_font_family;
     use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
     use crate::theme::default_theme;
+
+    fn set_up(store: WorkspaceStore, cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            cx.set_global(Appearance {
+                theme: default_theme(),
+                metrics: Metrics::new(DEFAULT_UI_FONT_SIZE),
+                ui_font_family: ui_font_family(cx),
+            });
+        });
+    }
 
     #[test]
     fn every_page_of_both_scopes_draws() {
@@ -718,14 +732,7 @@ mod tests {
         store.add_project(Path::new("/repos/demo"), None);
         let project = store.workspace().projects[0].id().clone();
         let mut cx = TestAppContext::single();
-        cx.update(|cx| {
-            crate::workspace_state::set_store_for_test(store, cx);
-            cx.set_global(Appearance {
-                theme: default_theme(),
-                metrics: Metrics::new(DEFAULT_UI_FONT_SIZE),
-                ui_font_family: ui_font_family(cx),
-            });
-        });
+        set_up(store, &mut cx);
         let window =
             cx.add_window(|window, cx| SettingsView::new(SettingsLocation::START, window, cx));
         for scope in [SettingsScope::AllProjects, SettingsScope::Project(project)] {
@@ -744,5 +751,47 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn show_opens_an_agents_file_as_written_and_copy_puts_it_on_the_clipboard() {
+        let folder = tempfile::tempdir().unwrap();
+        let (store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let mut cx = TestAppContext::single();
+        set_up(store, &mut cx);
+        let location = SettingsLocation {
+            scope: SettingsScope::AllProjects,
+            section: SettingsSection::AgentHooks,
+        };
+        let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
+        cx.run_until_parked();
+        let snippet = "{\n  \"hooks\" : {}\n}";
+        view.update(cx, |view, cx| {
+            view.agent_hook_files = vec![AgentHookFile {
+                agent: "claude".to_owned(),
+                file: "/home/me/.claude/settings.json".into(),
+                state: InstallState::Current,
+                snippet: snippet.to_owned(),
+            }];
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("popover-bubble").is_none());
+
+        let Some(show) = cx.debug_bounds("agent-hooks-show-claude") else {
+            panic!("no Show button on the claude row");
+        };
+        cx.simulate_click(show.center(), Modifiers::none());
+        cx.run_until_parked();
+        let Some(copy) = cx.debug_bounds("agent-hooks-copy-claude") else {
+            panic!("Show opened no popover with Copy");
+        };
+        cx.simulate_click(copy.center(), Modifiers::none());
+        cx.run_until_parked();
+
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some(snippet));
+        assert!(cx.debug_bounds("popover-bubble").is_some());
     }
 }

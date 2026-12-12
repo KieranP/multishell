@@ -240,8 +240,10 @@ still binds.
   hooks are still in its file, so leftovers can be taken out.
 - **The page reads each agent's file from this machine's daemon as it opens**,
   in the login shell's environment, and each Add, Update or Remove answers with
-  every file as it left them. A refusal raises an alert naming the file. Its
-  Show button, which Swift's alert points at, is not yet in the Rust app.
+  every file as it left them. A refusal raises an alert naming the file and
+  pointing at the row's Show button, whose popover holds the file as that
+  host would write it, with Copy. The host makes it, as it names the host's
+  helper link.
 - **Install CLI… links `/usr/local/bin/multishell` to this build's helper
   link**, which the daemon repoints as it starts, so the tool survives the app
   moving. It is offered over nothing or a dangling link only. Swift also
