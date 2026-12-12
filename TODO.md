@@ -5,7 +5,7 @@ in steps. Each step runs on macOS and Linux, passes lint and tests, and is
 compared with the Swift baseline before the next begins. Each commit gets a
 PROGRESS.md section of what it added, changed and fixed.
 
-<details>
+<details open>
 <summary><b>Needs the owner</b></summary>
 
 - The dark baseline: switch System Settings to Dark for one capture run, once
@@ -17,7 +17,7 @@ PROGRESS.md section of what it added, changed and fixed.
 
 </details>
 
-<details>
+<details open>
 <summary><b>Building blocks</b></summary>
 
 These land in the app only as a step uses them, and are deleted when empty.
@@ -46,7 +46,7 @@ These land in the app only as a step uses them, and are deleted when empty.
 
 </details>
 
-<details>
+<details open>
 <summary><b>Open issues to settle as their step lands</b></summary>
 
 - Swift debug builds share `io.multishell.app` with the installed app; give them
@@ -64,7 +64,7 @@ These land in the app only as a step uses them, and are deleted when empty.
 
 </details>
 
-<details>
+<details open>
 <summary><b>Left over from finished steps</b></summary>
 
 Waiting for a later step:
@@ -144,7 +144,7 @@ capture.sh does.
 
 </details>
 
-<details>
+<details open>
 <summary>[ ] 2. Tabs</summary>
 
 - [x] 2a. Window chrome at Swift's sizes, from `metrics.rs`.
@@ -158,7 +158,7 @@ capture.sh does.
 
 </details>
 
-<details>
+<details open>
 <summary>[ ] 3. Terminals through the daemon</summary>
 
 - [x] 3a. The in-process daemon, its sessions and the pty per tab.
@@ -198,7 +198,7 @@ capture.sh does.
 
 </details>
 
-<details>
+<details open>
 <summary>[ ] 5. Projects</summary>
 
 - [x] 5a. The state directory, and the Swift state file loaded and saved
@@ -217,7 +217,7 @@ capture.sh does.
 
 </details>
 
-<details>
+<details open>
 <summary>[ ] 6. Worktrees</summary>
 
 - [x] 6a. Worktrees listed per project from git, and selected.
@@ -263,7 +263,7 @@ capture.sh does.
 
 </details>
 
-<details>
+<details open>
 <summary>[ ] 10. Agents</summary>
 
 - [x] 10a. Detection and launch.
@@ -276,7 +276,7 @@ capture.sh does.
 
 </details>
 
-<details>
+<details open>
 <summary>[ ] 11. Files panel</summary>
 
 - [x] 11a. The panel beside the tab area, its width saved, and its
@@ -291,7 +291,7 @@ capture.sh does.
 
 </details>
 
-<details>
+<details open>
 <summary>[ ] 12. File tabs</summary>
 
 - [x] 12a. Text tabs with highlighting; the highlight crate back in
@@ -338,7 +338,7 @@ capture.sh does.
 
 </details>
 
-<details>
+<details open>
 <summary>[ ] 13. Review</summary>
 
 - [ ] 13a. Core: the comment model, kept in one review file per worktree,
@@ -355,7 +355,7 @@ capture.sh does.
 
 </details>
 
-<details>
+<details open>
 <summary>[ ] 14. Services</summary>
 
 - [ ] 14a. Core: `gh` and `circleci` run on the daemon in the login
@@ -392,7 +392,7 @@ capture.sh does.
 
 </details>
 
-<details>
+<details open>
 <summary>[ ] 16. Settings window. Merged from 2906780e</summary>
 
 - [x] 16a. The window, its sidebar, form controls, a slider and saving.
@@ -434,7 +434,7 @@ capture.sh does.
 
 </details>
 
-<details>
+<details open>
 <summary>[ ] 17. Dialogs, alerts and menus</summary>
 
 - [ ] 17a. A generic alert; the quit prompt while any terminal is live,
@@ -461,7 +461,7 @@ capture.sh does.
 
 </details>
 
-<details>
+<details open>
 <summary>[ ] 18. Debug tools, drawn in the detail area</summary>
 
 - [ ] 18a. Turning them on and off for the launch, from the View menu and
@@ -479,7 +479,7 @@ capture.sh does.
 
 </details>
 
-<details>
+<details open>
 <summary>[ ] 19. Packaging</summary>
 
 - [ ] 19a. The macOS .app from the Makefile: icon, Info.plist with version,
@@ -497,7 +497,7 @@ capture.sh does.
 
 </details>
 
-<details>
+<details open>
 <summary>[ ] 20. Updating from the base and fetching</summary>
 
 - [ ] 20a. Project Fetch: a timed `git fetch` with a spinner, its alerts,
@@ -511,7 +511,7 @@ capture.sh does.
 
 </details>
 
-<details>
+<details open>
 <summary>[ ] 21. Project actions</summary>
 
 - [ ] 21a. Running an action in a tab from the play menu, Terminal >
@@ -523,7 +523,7 @@ capture.sh does.
 
 </details>
 
-<details>
+<details open>
 <summary>[ ] 22. Final comparison</summary>
 
 - [ ] 22a. One fixture script that sets up every view through `multishell`.
@@ -533,7 +533,7 @@ capture.sh does.
 
 </details>
 
-<details>
+<details open>
 <summary>[ ] 23. Docs</summary>
 
 - [ ] 23a. README.md and COMPAT.md for the Rust app.

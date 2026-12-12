@@ -91,8 +91,9 @@ Swift state files loading, and the socket protocol.
   combined work.
 - **Keep TODO.md and PROGRESS.md current** as each step lands. PROGRESS.md has
   one section per commit and one line per item, a bug fixed starting "Fixed:".
-  Each section, and each step in TODO.md, is a `<details>` block, collapsed
-  until opened; a blank line after `<summary>` lets the Markdown inside render.
+  Each section, and each step in TODO.md, is a `<details>` block; a blank line
+  after `<summary>` lets the Markdown inside render. PROGRESS.md's are
+  collapsed. TODO.md's stay `<details open>` until every item in them is done.
 - **Leftovers are fixed, not filed.** A step's report lists what it left; the
   lead sends back anything that is a defect or a Swift difference with no
   reason, and records only what waits for a later step or the owner.
