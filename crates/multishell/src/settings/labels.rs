@@ -148,6 +148,7 @@ fn all_projects_row_labels(page: SettingsPage) -> Vec<String> {
             t!("agents-hooks-section"),
             t!("agents-command-line-tool"),
             t!("agents-helper-label"),
+            t!("agents-install-helper"),
         ],
         SettingsPage::Appearance => vec![
             t!("appearance-section-theme"),

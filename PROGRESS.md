@@ -627,3 +627,13 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 
 - `tabs step`, in Swift's request and refusals, asked again while the tab is read
 - Fixed: `ui switcher --choose` on a file row answered done before the file opened, and could open a PDF in its app
+
+## 42bd6c0b Add the helper's tabs find, and lengthen a file tab's title as Swift did (12l)
+
+- `tabs find` opens, steps and closes a tab's find bar, in Swift's request and refusals
+- A file tab's title gains its folder when another open file in the worktree shares its name
+- Fixed: Closing find over a hidden tab pulled the keyboard to it
+
+## c29058e0 Run the Linux checks in Apple's container instead of Podman
+
+- Linux checks run in Apple's `container`, each in its own 8 GB VM, with a named DNS server

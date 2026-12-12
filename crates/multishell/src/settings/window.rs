@@ -80,6 +80,9 @@ pub(crate) struct SettingsView {
     pub(super) shells: Vec<String>,
     /// Each agent's hook file as the host last read it, empty until it answers.
     pub(super) agent_hook_files: Vec<AgentHookFile>,
+    /// `None` until read off the main thread as the page opens.
+    pub(super) is_command_line_tool_installed: Option<bool>,
+    pub(super) is_installing_command_line_tool: bool,
     focus_handle: FocusHandle,
     sidebar_focus: FocusHandle,
     scroll: ScrollHandle,
@@ -158,6 +161,8 @@ impl SettingsView {
             is_asking_to_restore: false,
             shells: Vec::new(),
             agent_hook_files: Vec::new(),
+            is_command_line_tool_installed: None,
+            is_installing_command_line_tool: false,
             focus_handle,
             sidebar_focus,
             scroll: ScrollHandle::new(),

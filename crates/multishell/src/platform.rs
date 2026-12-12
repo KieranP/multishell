@@ -1,5 +1,6 @@
 //! The desktop where GPUI does not reach it: number grouping, Reduce Motion, the
-//! file browser's name, the Dock badge and Linux's selection clipboard.
+//! file browser's name, the Dock badge, Linux's selection clipboard and the
+//! command line tool's link.
 
 use std::sync::LazyLock;
 
@@ -7,6 +8,7 @@ use gpui::App;
 
 use crate::words::t;
 
+pub(crate) mod command_line_tool;
 mod dock_badge;
 pub(crate) mod selection_clipboard;
 #[cfg(target_os = "linux")]

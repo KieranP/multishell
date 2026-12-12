@@ -241,5 +241,10 @@ still binds.
 - **The page reads each agent's file from this machine's daemon as it opens**,
   in the login shell's environment, and each Add, Update or Remove answers with
   every file as it left them. A refusal raises an alert naming the file. Its
-  Show button, which Swift's alert points at, and Install CLI… are not yet in
-  the Rust app.
+  Show button, which Swift's alert points at, is not yet in the Rust app.
+- **Install CLI… links `/usr/local/bin/multishell` to this build's helper
+  link**, which the daemon repoints as it starts, so the tool survives the app
+  moving. It is offered over nothing or a dangling link only. Swift also
+  offered it over the `bin` link every build shared; Rust's is per variant
+  already (`bin.debug-<name>` for a debug build), so a link to it is that
+  variant's own.

@@ -12,7 +12,7 @@ use multishell_daemon::agent_hooks::{
 use multishell_daemon::{ClientError, RequestFailure};
 
 use super::colors::SettingsColors;
-use super::controls::{glyph_slot, symbol_button};
+use super::controls::{glyph_slot, symbol_button, text_button};
 use super::form::{
     CONTROL_SPACING, CONTROL_TEXT_SIZE, FormRow, ROW_SPACING, group, label_with_info, labeled,
 };
@@ -22,6 +22,7 @@ use crate::agent_launch::known_agents;
 use crate::app::log_error;
 use crate::hosts::Hosts;
 use crate::icons::Icon;
+use crate::platform::command_line_tool::{self, TOOL_LINK, ToolInstall};
 use crate::words::t;
 use crate::workspace::abbreviated_path;
 
@@ -185,6 +186,7 @@ pub(super) fn page_opened(section: SettingsSection, cx: &mut Context<SettingsVie
     if section != SettingsSection::AgentHooks {
         return;
     }
+    read_command_line_tool(cx);
     let Some(client) = Hosts::client(None, cx) else {
         return;
     };
@@ -240,6 +242,63 @@ fn change(
     .detach();
 }
 
+/// The tool is this machine's, whichever host the page's hooks are on.
+fn read_command_line_tool(cx: &mut Context<SettingsView>) {
+    cx.spawn(async move |view, cx| {
+        let is_installed = cx
+            .background_executor()
+            .spawn(async { command_line_tool::is_installed(Path::new(TOOL_LINK)) })
+            .await;
+        let _closed = view.update(cx, |view, cx| {
+            view.is_command_line_tool_installed = Some(is_installed);
+            cx.notify();
+        });
+    })
+    .detach();
+}
+
+/// Off the main thread, as it waits on the password prompt; a second click
+/// meanwhile is ignored rather than raising a second prompt.
+fn install_command_line_tool(
+    view: &mut SettingsView,
+    window: &mut Window,
+    cx: &mut Context<SettingsView>,
+) {
+    if view.is_installing_command_line_tool {
+        return;
+    }
+    view.is_installing_command_line_tool = true;
+    let installing = cx
+        .background_executor()
+        .spawn(async { command_line_tool::install_for_this_build() });
+    cx.spawn_in(window, async move |view, cx| {
+        let outcome = installing.await;
+        let _closed = view.update_in(cx, |view, window, cx| {
+            view.is_installing_command_line_tool = false;
+            if let Some((title, message)) = install_failure_alert(&outcome) {
+                let ok = t!("action-ok");
+                drop(window.prompt(
+                    PromptLevel::Critical,
+                    &title,
+                    Some(&message),
+                    &[ok.as_str()],
+                    cx,
+                ));
+            }
+            read_command_line_tool(cx);
+        });
+    })
+    .detach();
+}
+
+/// A cancel says nothing: the user chose it.
+fn install_failure_alert(outcome: &ToolInstall) -> Option<(String, String)> {
+    match outcome {
+        ToolInstall::Failed(words) => Some((t!("error-something-went-wrong"), words.clone())),
+        ToolInstall::Installed | ToolInstall::Cancelled => None,
+    }
+}
+
 /// This machine's home, where the local daemon's login shell finds the files.
 fn home() -> Option<std::path::PathBuf> {
     std::env::home_dir()
@@ -263,7 +322,11 @@ pub(super) fn groups(
             colors,
         ));
     }
-    groups.push(command_line_tool(colors));
+    groups.push(command_line_tool(
+        view.is_command_line_tool_installed,
+        colors,
+        cx,
+    ));
     groups
 }
 
@@ -348,26 +411,43 @@ fn action_button(
     .into_any_element()
 }
 
-/// The helper's install state; installing it waits for its own slice of
-/// the agent hooks step, Docs/design/settings.md says.
-fn command_line_tool(colors: SettingsColors) -> AnyElement {
-    let is_installed = Path::new("/usr/local/bin/multishell").exists();
-    let status = if is_installed {
-        t!("agents-helper-installed")
-    } else {
-        t!("agents-not-installed")
+/// Status and button wait for the read, so an installed tool never flashes
+/// Install CLI… as the page opens.
+fn command_line_tool(
+    is_installed: Option<bool>,
+    colors: SettingsColors,
+    cx: &mut Context<SettingsView>,
+) -> AnyElement {
+    let controls = match is_installed {
+        None => Vec::new(),
+        Some(is_installed) => {
+            let status = div()
+                .text_size(px(CONTROL_TEXT_SIZE))
+                .text_color(colors.secondary_text)
+                .child(command_line_tool_status(is_installed))
+                .into_any_element();
+            let install = (!is_installed).then(|| {
+                text_button(
+                    "agents-install-helper",
+                    t!("agents-install-helper"),
+                    false,
+                    true,
+                    colors,
+                )
+                .cursor_pointer()
+                .on_click(cx.listener(|view, _, window, cx| {
+                    install_command_line_tool(view, window, cx);
+                }))
+                .into_any_element()
+            });
+            std::iter::once(status).chain(install).collect()
+        }
     };
     let row = labeled(
         "agents-helper",
         t!("agents-helper-label"),
         Some(t!("agents-helper-info").into()),
-        vec![
-            div()
-                .text_size(px(CONTROL_TEXT_SIZE))
-                .text_color(colors.secondary_text)
-                .child(status)
-                .into_any_element(),
-        ],
+        controls,
         colors,
     );
     group(
@@ -375,6 +455,14 @@ fn command_line_tool(colors: SettingsColors) -> AnyElement {
         vec![row],
         colors,
     )
+}
+
+fn command_line_tool_status(is_installed: bool) -> String {
+    if is_installed {
+        t!("agents-helper-installed")
+    } else {
+        t!("agents-not-installed")
+    }
 }
 
 #[cfg(test)]
@@ -531,6 +619,29 @@ mod tests {
         assert_eq!(HookAction::Update.change(), AgentHookChange::Install);
         assert_eq!(HookAction::Add.change(), AgentHookChange::Install);
         assert_eq!(HookAction::Remove.change(), AgentHookChange::Remove);
+    }
+
+    #[test]
+    fn a_failed_install_raises_an_alert_in_the_systems_words_and_a_cancel_raises_none() {
+        let failed = ToolInstall::Failed("ln: Permission denied".to_owned());
+        assert_eq!(
+            install_failure_alert(&failed),
+            Some((
+                "Something went wrong".to_owned(),
+                "ln: Permission denied".to_owned()
+            ))
+        );
+        assert_eq!(install_failure_alert(&ToolInstall::Cancelled), None);
+        assert_eq!(install_failure_alert(&ToolInstall::Installed), None);
+    }
+
+    #[test]
+    fn the_tool_says_where_it_is_installed_or_that_it_is_not() {
+        assert_eq!(
+            command_line_tool_status(true),
+            "Installed in /usr/local/bin"
+        );
+        assert_eq!(command_line_tool_status(false), "Not installed");
     }
 
     #[test]

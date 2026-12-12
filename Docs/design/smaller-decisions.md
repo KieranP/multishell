@@ -1,12 +1,14 @@
 # Smaller decisions
 
-- **Install CLI is the one thing run as root.** The three paths go in as Apple
-  event parameters to a handler in a constant script, never interpolated into
-  it, and the script quotes them with AppleScript's own form.
-- **Interpolating and escaping by hand escaped for the shell, not for
-  AppleScript**, so a quote in the home path ended the literal and ran the rest
-  as root. Costs: four-char codes Swift does not import, and main-actor-only
-  components.
+- **Install CLI is the one thing run as root.** The shell command goes to
+  osascript as an argument its constant script runs with `do shell script`,
+  never into the script text; each path in it is single-quoted for the shell.
+  Linux runs the same command through `pkexec /bin/sh -c`.
+- **Swift once interpolated the paths into the AppleScript source**, escaped
+  for the shell, not for AppleScript, so a quote in the home path ended the
+  literal and ran the rest as root.
+- **A dismissed password prompt raises no alert.** Swift showed "User
+  canceled."; the user chose it, so there is nothing to tell them.
 - **Return presses a dialog's lead button, Escape its Cancel.** SwiftUI gives a
   cancel-role button Escape on its own but binds Return to nothing, so the
   confirmations could only be answered with the mouse.
