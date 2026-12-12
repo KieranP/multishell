@@ -2,13 +2,17 @@
 
 Each commit on the rust branch, oldest first: what it added or changed, and the bugs it fixed.
 
-## 987cfba2 Remove the Swift app ahead of the Rust rewrite
+<details>
+<summary>987cfba2 Remove the Swift app ahead of the Rust rewrite</summary>
 
 - Removed the Swift sources and tests, the SwiftPM manifest and lockfile, and the Swift CI workflow
 - Removed the swift-format and SwiftLint configs, the Makefile and the scripts only Swift used
 - The Swift app stays on main as the reference for what the app does
 
-## b81840b5 Boot the Rust app in a GPUI window on macOS and Linux
+</details>
+
+<details>
+<summary>b81840b5 Boot the Rust app in a GPUI window on macOS and Linux</summary>
 
 - Cargo workspace whose `crates/multishell` opens a GPUI window titled Multishell
 - Quit in the app menu and on Cmd+Q, Ctrl+Q on Linux
@@ -17,7 +21,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - `Scripts/linux-run.sh` runs any command in a Debian container on the podman VM, with Xvfb
 - The container holds GPUI's libraries, Zig, git and the shells zsh, bash, fish, tcsh, ksh and dash
 
-## 4b67ce19 Draw the window's chrome and a working tab strip
+</details>
+
+<details>
+<summary>4b67ce19 Draw the window's chrome and a working tab strip</summary>
 
 - Sidebar, header band, tab strip and no-tab placeholder at Swift's sizes in its default dark theme
 - Tabs open, close, select by click, Ctrl+Tab and Cmd+1 to 9, rename in place and reorder by drag
@@ -29,30 +36,45 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - `components/` for reusable controls
 - The Linux container builds with line-table debug info and two jobs, as full debug info ran out of memory
 
-## 7967b31c Plan a per-host daemon and record the port's decisions so far
+</details>
+
+<details>
+<summary>7967b31c Plan a per-host daemon and record the port's decisions so far</summary>
 
 - The plan says what runs where, the protocol, and how status and file events reach the app
 - Recorded decisions on Blitz for rendered pages, state paths and path ids, and the JSON encoder
 - Recorded decisions on our own controls over gpui-kit, chrome sizes, Linux fonts and screenshots
 
-## becac7f8 Make the text field a generic component
+</details>
+
+<details>
+<summary>becac7f8 Make the text field a generic component</summary>
 
 - `make run` starts the app from the working tree
 - The text field's owner chooses whether it takes focus when made and commits when it loses focus
 - The text field reports every edit, for fields that act as the text changes
 
-## b865e6a7 Bring PORT, TODO and PROGRESS up to date with the port so far
+</details>
+
+<details>
+<summary>b865e6a7 Bring PORT, TODO and PROGRESS up to date with the port so far</summary>
 
 - Docs only
 
-## 8c30366a Remove ThirdParty and the scripts that built from it
+</details>
+
+<details>
+<summary>8c30366a Remove ThirdParty and the scripts that built from it</summary>
 
 - Removed ThirdParty/, with the Ghostty submodule and the Ghostty and tree-sitter patches
 - Removed `Scripts/build-ghostty.sh`, `Scripts/fetch-grammars.sh` and `.prettierignore`
 - libghostty-vt comes as a git dependency, and patch 0002's fix is made on our side
 - The highlight crate pins its own grammars
 
-## 9e99fd0c Run each tab's shell through an in-process terminal daemon
+</details>
+
+<details>
+<summary>9e99fd0c Run each tab's shell through an in-process terminal daemon</summary>
 
 - `crates/multishell-daemon` runs each tab's login shell in a pty with a libghostty-vt per session
 - The app speaks the daemon's framed protocol over an in-process duplex, as a remote host will over ssh
@@ -67,7 +89,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: Dropping the client left its shells running
 - Fixed: Wide or combining text got the wrong underline width
 
-## 6f3af54b Show each shell's title, directory and command state on its tab
+</details>
+
+<details>
+<summary>6f3af54b Show each shell's title, directory and command state on its tab</summary>
 
 - The daemon writes the zsh, bash and fish integration files into a private temporary folder
 - It starts zsh through `ZDOTDIR`, bash with `--init-file` and fish with `-C`
@@ -85,7 +110,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: One shell-state test read a stale copy and could not fail
 - Fixed: Core's three key-order tests now sort what they read; no state file was affected
 
-## 6391ea71 Answer the multishell helper on each host's daemon socket
+</details>
+
+<details>
+<summary>6391ea71 Answer the multishell helper on each host's daemon socket</summary>
 
 - `crates/multishell-cli` builds the `multishell` helper, speaking Swift's socket protocol byte for byte
 - Cargo names it `multishell-cli`, since macOS folds case and the app's `Multishell` shares its folder
@@ -106,7 +134,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: A script test wrote to fd 62 from dash, which takes no fd above 9, and failed on Linux
 - Fixed: A script test had zsh connect to a socket nobody accepted, which hung the Linux run for an hour
 
-## 273cfe87 Load the Swift state file and list its projects in the sidebar
+</details>
+
+<details>
+<summary>273cfe87 Load the Swift state file and list its projects in the sidebar</summary>
 
 - `crates/multishell-core` joins the workspace with the model, the store and the Swift-exact JSON encoder
 - The app loads the state file at launch and saves it after each change, in order, off the UI thread
@@ -126,7 +157,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: A `null` setting set the whole state file aside where Swift read it as absent
 - Fixed: The words audit missed a `t!` call that rustfmt had wrapped after its parenthesis
 
-## 161bf58d List, create and remove worktrees with their hooks (step 6)
+</details>
+
+<details>
+<summary>161bf58d List, create and remove worktrees with their hooks (step 6)</summary>
 
 - The daemon lists a project's worktrees from git, and each worktree has its own tabs
 - Add a worktree on a new or existing branch, at the default branch or a named start
@@ -159,7 +193,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: Force Deletion now forces only while the branch is at the tip git refused, else `-d` judges again
 - Fixed: Cancel now stops a hung `git worktree add` or its index settle and takes back what it made
 
-## 51f635cd Show each worktree's git state, read and watched by its daemon (step 7)
+</details>
+
+<details>
+<summary>51f635cd Show each worktree's git state, read and watched by its daemon (step 7)</summary>
 
 - The daemon reads `git status` with line counts, within Swift's caps and memo
 - Ahead and behind counts, and ↑ past the default branch for a branch with no upstream
@@ -186,7 +223,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: A fetch in a linked worktree that found nothing re-read every row of the project
 - Fixed: A read begun before a worktree was forgotten could still count after a later read had failed
 
-## ccac57b3 Run projects on other hosts through a daemon reached over ssh (step 8)
+</details>
+
+<details>
+<summary>ccac57b3 Run projects on other hosts through a daemon reached over ssh (step 8)</summary>
 
 - `multishell daemon` serves one host's daemon on `daemon.sock` beside its build
 - The host daemon keeps its shell integration there, 0700 and emptied at start
@@ -214,7 +254,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: A `~` worktree folder setting led to this machine's home for a remote project
 - Fixed: A host whose last project was removed was never sent an empty order and kept watching it
 
-## 4e1b3f3a Split tabs into panes and groups, and save them (step 9)
+</details>
+
+<details>
+<summary>4e1b3f3a Split tabs into panes and groups, and save them (step 9)</summary>
 
 - Split a tab right or down from strip buttons, Cmd+D and Cmd+Shift+D, or Ctrl+Shift+D and Ctrl+Alt+D
 - Dividers drag between panes and between groups, down to 80 points a side
@@ -244,7 +287,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: `panes split` refused an agent before a missing tab
 - Fixed: A selection change on a hidden macOS window opened no first tab, where Xvfb's did
 
-## 2a2f4906 Draw the Rust app's data flow as D2 diagrams
+</details>
+
+<details>
+<summary>2a2f4906 Draw the Rust app's data flow as D2 diagrams</summary>
 
 - D2 sources with rendered SVGs for the paths the daemon and architecture docs describe in prose
 - Hosts and processes, with the in-process daemon, ssh relay and helper socket
@@ -253,7 +299,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Git state through the watch order, paced reads and the events they send
 - Window requests, the helper's asks only an app answers
 
-## 85001470 Track agents on each host and show them in rows, banners and a board (step 10)
+</details>
+
+<details>
+<summary>85001470 Track agents on each host and show them in rows, banners and a board (step 10)</summary>
 
 - Each host's daemon keeps every session's agent state, with Swift's SessionStates rules ported whole
 - Agent reports, workers and their roster, OSC 7501 program holds, pid polls and failed-worker sweeps
@@ -317,7 +366,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: The `ui` and `debug` refusals listed fewer words than Swift's
 - Fixed: Step 6's stop-while-the-index-settles test failed one run in eight on Linux, near a second's end
 
-## 0c488d20 Remove unsafe and panicking calls, and fix the pty open's -6 flake
+</details>
+
+<details>
+<summary>0c488d20 Remove unsafe and panicking calls, and fix the pty open's -6 flake</summary>
 
 - `clippy.toml` lets tests `unwrap`, `expect` and `panic!`
 - Workspace lints deny `unsafe_code`, `unwrap_used`, `expect_used`, `panic`, `unreachable`, `todo` and `unimplemented`
@@ -336,15 +388,24 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: A macOS session launch failed `Unknown error: -6`; the pty's open is retried up to five times on it
 - Fixed: A session test raced output into the attach's snapshot
 
-## bca69037 Rewrite PROGRESS.md as each commit's additions, changes and fixes
+</details>
+
+<details>
+<summary>bca69037 Rewrite PROGRESS.md as each commit's additions, changes and fixes</summary>
 
 - Prettier leaves PROGRESS.md unwrapped so an item stays on one line
 
-## 73f2f4de Bring PORT.md up to date for agents resuming the port
+</details>
+
+<details>
+<summary>73f2f4de Bring PORT.md up to date for agents resuming the port</summary>
 
 - Docs only
 
-## 4413faf3 Fix the leftovers of steps 1 to 10 in terminals, the UI and the daemon
+</details>
+
+<details>
+<summary>4413faf3 Fix the leftovers of steps 1 to 10 in terminals, the UI and the daemon</summary>
 
 - Cursor blink at Ghostty's 600 ms, relit by output and focus
 - IME and dead keys through GPUI's input handler, with the composing text underlined
@@ -394,7 +455,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: `ClearWorktreeState` could not carry a path that is not UTF-8
 - Fixed: A listed worktree at a folder that is not UTF-8 made every state save fail
 
-## 7e3864b6 Finish the leftovers of steps 5 to 10 in sheets, the sidebar and hosts
+</details>
+
+<details>
+<summary>7e3864b6 Finish the leftovers of steps 5 to 10 in sheets, the sidebar and hosts</summary>
 
 - The New Worktree sheet's Based-on picker, new or existing branch choice, agent toggle and task field
 - Linked and copied files for a new worktree, from the project's settings
@@ -414,7 +478,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: A pane hidden mid-drag never saw the button's release
 - Fixed: Two keybind and text-field tests did not reach the paths their names claimed
 
-## bfc56a2b Fix the bugs a review of every crate found, and trim its comments
+</details>
+
+<details>
+<summary>bfc56a2b Fix the bugs a review of every crate found, and trim its comments</summary>
 
 - The New Worktree sheet's project picker, telling same-named projects apart by folder
 - Help for `panes`, and the missing tabs and worktrees forms in the helper's help
@@ -442,7 +509,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: Null worktree flags in the state file dropped the worktree
 - Fixed: The window, projects and config usage errors were worded unlike Swift's
 
-## efea151e Fix a flaky git test, a lost withdrawal and blocking reads in the daemon
+</details>
+
+<details>
+<summary>efea151e Fix a flaky git test, a lost withdrawal and blocking reads in the daemon</summary>
 
 - `RequestFailure::Unanswerable` answers a later request no handler claims
 - Path checks, removal checks and the folder watcher's arming run off the async runtime's threads
@@ -455,7 +525,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: The removal prompt counted a new folder of untracked files as one change
 - Fixed: A share below the minimum rounded its points where Swift truncated them
 
-## f3901fd1 Grow the task field to eight lines, and fix stale panes, glyphs and sheets
+</details>
+
+<details>
+<summary>f3901fd1 Grow the task field to eight lines, and fix stale panes, glyphs and sheets</summary>
 
 - Text fields' multi-line mode, 3 to 8 lines then scrolling, with Option+Return for a line break
 - An icon slot in pop-ups and menus, and each project's icon in the New Worktree picker
@@ -474,7 +547,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: Ghostty's `font-feature` lines were ignored, and a comma list was refused whole
 - Fixed: The New Worktree sheet's agent toggle drew a grey pill with no knob
 
-## 6346efed Show each worktree's files, changes and search in a side panel (step 11)
+</details>
+
+<details>
+<summary>6346efed Show each worktree's files, changes and search in a side panel (step 11)</summary>
 
 - The Files panel beside the tab area, its width saved as `filesPanelWidth`, 250 pt up to half the room
 - The Files page: a tree from git's files and untracked ones, with marks, folder dots and change letters
@@ -487,7 +563,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Only the worktree in view keeps its file listing, as a Linux-sized one holds about 80 MB
 - Fixed: A helper search answered from whichever worktree came into view before it landed
 
-## 0fcaf01c Open files, diffs, images and all changes in tabs (step 12)
+</details>
+
+<details>
+<summary>0fcaf01c Open files, diffs, images and all changes in tabs (step 12)</summary>
 
 - The `multishell-highlight` crate back in the workspace, colouring text tabs
 - Daemon protocol 9: `OpenFile` and `ReadFile`, with `FilesChanged` re-reading an open tab
@@ -500,7 +579,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Text decodes as UTF-8, else Windows-1252
 - Markdown and SVG open as source until rendered tabs land
 
-## 2a974a8b Jump to any worktree, tab, file or command from a quick switcher (step 15)
+</details>
+
+<details>
+<summary>2a974a8b Jump to any worktree, tab, file or command from a quick switcher (step 15)</summary>
 
 - Cmd+P and Shift+Cmd+P, Ctrl+Shift+P and Ctrl+Alt+Shift+P on Linux, in the View menu
 - Scopes All, Agents, Worktrees, Tabs, Files and Commands, stepped by Tab
@@ -511,7 +593,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: Titles that fitted were still cut short
 - Fixed: The switcher listed its own two menu items under Commands
 
-## 2906780e Edit app and project settings in a Settings window (step 16)
+</details>
+
+<details>
+<summary>2906780e Edit app and project settings in a Settings window (step 16)</summary>
 
 - The Settings window, Cmd+, or Ctrl+, and Project Settings… from a project's menu
 - App pages: General, Worktrees, Terminal, Agents with Auto Rename's agent, model and effort, Notifications, Appearance, Shortcuts
@@ -523,15 +608,24 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: Text fields drew their text selected while unfocused
 - Fixed: A blank branch prefix still showed its example caption
 
-## b68a1cf5 Merge the quick switcher (step 15) onto file tabs
+</details>
+
+<details>
+<summary>b68a1cf5 Merge the quick switcher (step 15) onto file tabs</summary>
 
 - A switcher's file row opens the file in a tab
 
-## d151c4db Merge the Settings window (step 16) onto the quick switcher
+</details>
+
+<details>
+<summary>d151c4db Merge the Settings window (step 16) onto the quick switcher</summary>
 
 - The catalogue keeps one copy of the switcher's two menu titles, which both branches added
 
-## de77a30b Select and copy text in file and diff tabs (12i)
+</details>
+
+<details>
+<summary>de77a30b Select and copy text in file and diff tabs (12i)</summary>
 
 - Drag, Shift-click, double-click for a word and triple-click for a line, a held drag scrolling every 15 ms
 - Cmd+A and Cmd+C, Ctrl+A and Ctrl+C off macOS
@@ -539,117 +633,197 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Find's chosen match as the selection; the PRIMARY selection on Linux
 - Fixed: A click on the find bar also pressed the rows under it
 
-## 630f7a28 Keep a file tab's scroll across hiding, relaunch and Split (12i)
+</details>
+
+<details>
+<summary>630f7a28 Keep a file tab's scroll across hiding, relaunch and Split (12i)</summary>
 
 - A file tab's top line kept across hiding, relaunch, Unified and Split, and a font size change, saved in Swift's keys at quit
 - Fixed: A sideways scroll past the widest line stayed until the next wheel event
 
-## 1fa7fd9c List the Swift features the port still lacks in TODO.md
+</details>
+
+<details>
+<summary>1fa7fd9c List the Swift features the port still lacks in TODO.md</summary>
 
 - An audit against the Swift app reopened steps 2, 3, 5, 6, 10, 11 and 16 and split 13 to 21 again by feature
 
-## a0e6e2b5 Merge the shown file in listings and the All changes button (12k)
+</details>
+
+<details>
+<summary>a0e6e2b5 Merge the shown file in listings and the All changes button (12k)</summary>
 
 - The Changes page's All changes button beside its filter
 - Fixed: The helper's files listings said no row was shown
 
-## 49f0cb49 Merge the helper's open-file and open-all-changes (12l)
+</details>
+
+<details>
+<summary>49f0cb49 Merge the helper's open-file and open-all-changes (12l)</summary>
 
 - `tabs open-file` and `tabs open-all-changes`, in Swift's requests and refusals
 
-## 61c34857 Merge All changes' near-screen reads and sticky header (12j)
+</details>
+
+<details>
+<summary>61c34857 Merge All changes' near-screen reads and sticky header (12j)</summary>
 
 - The top file's header held over its rows until the next pushes it up
 - A file is read once the list lays it out, not all at once
 - Fixed: A commit emptied the tab, as a re-listed file dropped its rows to Reading
 - Fixed: A pushed header snapped back when the list was built again
 
-## 0bd51e00 Merge the shortcut counts and (i) popovers (16k)
+</details>
+
+<details>
+<summary>0bd51e00 Merge the shortcut counts and (i) popovers (16k)</summary>
 
 - Changed-shortcut counts on the Shortcuts parts' sidebar rows
 - (i) help in a popover on a press, and a popover component
 
-## 5075263d Merge the Actions page's Keys column (16i)
+</details>
+
+<details>
+<summary>5075263d Merge the Actions page's Keys column (16i)</summary>
 
 - The Actions page's Keys column: record, clear, and refuse keys a menu command holds
 - Fixed: Renaming an action on each keystroke moved another action's keys and kept blank or repeated names
 
-## dc9861c5 Merge .multishell.json reading and confinement in Core (16j)
+</details>
+
+<details>
+<summary>dc9861c5 Merge .multishell.json reading and confinement in Core (16j)</summary>
 
 - Core reads `.multishell.json` in Swift's keys and confines its directory and lists to the checkout
 - `sha256_hex` and the listed-path check moved from the daemon to Core
 
-## c79eee85 Merge the agent hooks rows in Settings (16h)
+</details>
+
+<details>
+<summary>c79eee85 Merge the agent hooks rows in Settings (16h)</summary>
 
 - Daemon protocol 10: `ReadAgentHooks` and `ChangeAgentHooks`
 - A row per agent on the Agents page with Add, Update and Remove, and Swift's refusal alert
 
-## d34634b4 Flatten PROGRESS.md and record the merged slices in PORT and TODO
+</details>
+
+<details>
+<summary>d34634b4 Flatten PROGRESS.md and record the merged slices in PORT and TODO</summary>
 
 - Docs only
 
-## 8dcc615a Scroll each All changes file sideways on its own (12j)
+</details>
+
+<details>
+<summary>8dcc615a Scroll each All changes file sideways on its own (12j)</summary>
 
 - Each file scrolls sideways on its own, the axis kept for a whole gesture
 - Fixed: Landing a 50,000-file list took 2 s on the main thread, as the read queue scanned its order
 
-## 2c9c52f5 Find in the All changes tab, and keep its top file on a re-list (12j)
+</details>
+
+<details>
+<summary>2c9c52f5 Find in the All changes tab, and keep its top file on a re-list (12j)</summary>
 
 - Find over the rows shown, in Split the file on disk's side, with the file tab's bar and keys
 - Fixed: A re-list putting a file above the top one jumped the list to the wrong file
 
-## 25cc75d5 Select and copy text in the All changes tab (12j)
+</details>
+
+<details>
+<summary>25cc75d5 Select and copy text in the All changes tab (12j)</summary>
 
 - Selection and copy within one file and column, find's match selected
 - Select All takes the file selected in, else the file at the top
 
-## a5fa5366 Light the top file's Changes row and box the stepped change in All changes (12j)
+</details>
+
+<details>
+<summary>a5fa5366 Light the top file's Changes row and box the stepped change in All changes (12j)</summary>
 
 - The Files panel lights the Changes row of the file at the tab's top
 - A step boxes every row of its change
 - Switching Unified and Split keeps the top, the selection and find's match on their source line
 - Fixed: A file above the step being read moved its box onto another change
 
-## cd4c26c5 Say where the unfinished slices and a hung daemon test are in PORT.md
+</details>
+
+<details>
+<summary>cd4c26c5 Say where the unfinished slices and a hung daemon test are in PORT.md</summary>
 
 - Docs only
 
-## 2ae9153a Add the All changes bar menu and a failed Branch read's message (12j)
+</details>
+
+<details>
+<summary>2ae9153a Add the All changes bar menu and a failed Branch read's message (12j)</summary>
 
 - The bar's menu with Swift's items, and a failed Branch read's message
 - Fixed: A daemon git-watch test could hang, its runtime waiting on a blocked read of a FIFO
 
-## ff1cd7e7 Drop the hung-test note from PORT.md now 12j is committed
+</details>
+
+<details>
+<summary>ff1cd7e7 Drop the hung-test note from PORT.md now 12j is committed</summary>
 
 - Docs only
 
-## bbde2698 Add the helper's tabs step, and answer switcher --choose once a file opens (12l)
+</details>
+
+<details>
+<summary>bbde2698 Add the helper's tabs step, and answer switcher --choose once a file opens (12l)</summary>
 
 - `tabs step`, in Swift's request and refusals, asked again while the tab is read
 - Fixed: `ui switcher --choose` on a file row answered done before the file opened, and could open a PDF in its app
 
-## 42bd6c0b Add the helper's tabs find, and lengthen a file tab's title as Swift did (12l)
+</details>
+
+<details>
+<summary>42bd6c0b Add the helper's tabs find, and lengthen a file tab's title as Swift did (12l)</summary>
 
 - `tabs find` opens, steps and closes a tab's find bar, in Swift's request and refusals
 - A file tab's title gains its folder when another open file in the worktree shares its name
 - Fixed: Closing find over a hidden tab pulled the keyboard to it
 
-## c29058e0 Run the Linux checks in Apple's container instead of Podman
+</details>
+
+<details>
+<summary>c29058e0 Run the Linux checks in Apple's container instead of Podman</summary>
 
 - Linux checks run in Apple's `container`, each in its own 8 GB VM, with a named DNS server
 
-## 66dfdd3c Install the command line tool from Settings, and read its state from its link (16h)
+</details>
+
+<details>
+<summary>66dfdd3c Install the command line tool from Settings, and read its state from its link (16h)</summary>
 
 - Install CLI… on the Agents page, through osascript on macOS and pkexec on Linux, off the main thread
 - The tool's state read from /usr/local/bin/multishell when the page opens, not on each redraw
 
-## ce4cbf6c Show each agent's hooks file as written, in a popover with Copy (16h)
+</details>
+
+<details>
+<summary>ce4cbf6c Show each agent's hooks file as written, in a popover with Copy (16h)</summary>
 
 - Show on each agent's row: the file as an install writes it, in a popover with Copy
 - Daemon protocol 11: the hooks rows carry what an install would write
 - Fixed: The alerts for a file Multishell won't rewrite had lost Swift's pointer to Show
 
-## a0a17632 Reorder actions in Settings by dragging their handle (16i)
+</details>
+
+<details>
+<summary>a0a17632 Reorder actions in Settings by dragging their handle (16i)</summary>
 
 - Actions reorder by dragging a row's handle, an accent line on the rule where it will land
 - The sidebar's half-of-row test and insertion line shared as a component
+
+</details>
+
+<details>
+<summary>d972a2fc List the installed editors in Settings from Swift's catalogue (16i)</summary>
+
+- General's editor pop-up lists the installed editors from Swift's catalogue of 21
+- Daemon protocol 12: `FindEditors` finds editor commands on the login shell's PATH
+- On macOS the app asks Launch Services for each editor's bundle id
+
+</details>

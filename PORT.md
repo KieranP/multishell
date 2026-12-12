@@ -32,15 +32,16 @@ machines, reached over ssh through a daemon, with the whole app working on them
 
 ## Where the port stands
 
-Steps 1 to 12, 15 and 16 are built on this branch, ending at c79eee85, where
-the first slice of each of 12i to 12l and 16h to 16k was merged on 2026-12-12. Blitz rendered tabs (12h) are left out for now by the owner. An
-audit against the Swift app on 2026-12-11 reopened earlier steps with the
-features they lacked; TODO.md lists every open sub-step.
+Steps 1 to 12, 15 and 16 are built on this branch, ending at c79eee85, where the
+first slice of each of 12i to 12l and 16h to 16k was merged on 2026-12-12. Blitz
+rendered tabs (12h) are left out for now by the owner. An audit against the
+Swift app on 2026-12-11 reopened earlier steps with the features they lacked;
+TODO.md lists every open sub-step.
 
-12j and 12l are complete. The unfinished slices of 16h, 16i, 16j and 16k are
-WIP commits on branches `settings-16h` (37c12721), `settings-16i` (18b6e9c2),
-`settings-16j` (7eb67ac2) and `settings-16k` (9164f1c1). Bring each into this tree with `git cherry-pick --no-commit`, then
-`git reset`, and finish it here, one at a time.
+12j, 12l, 16h and 16i are complete. The unfinished slices of 16j and 16k are WIP
+commits on branches `settings-16j` (7eb67ac2) and `settings-16k` (9164f1c1).
+Bring each into this tree with `git cherry-pick --no-commit`, then `git reset`,
+and finish it here, one at a time.
 
 ## What binds and what does not
 
@@ -90,6 +91,8 @@ Swift state files loading, and the socket protocol.
   combined work.
 - **Keep TODO.md and PROGRESS.md current** as each step lands. PROGRESS.md has
   one section per commit and one line per item, a bug fixed starting "Fixed:".
+  Each section, and each step in TODO.md, is a `<details>` block, collapsed
+  until opened; a blank line after `<summary>` lets the Markdown inside render.
 - **Leftovers are fixed, not filed.** A step's report lists what it left; the
   lead sends back anything that is a defect or a Swift difference with no
   reason, and records only what waits for a later step or the owner.
@@ -146,9 +149,9 @@ shape the work:
 - `crates/multishell-daemon` (from step 3), `crates/multishell-cli` (from
   step 4) and `crates/multishell-core` (from step 5).
 - Parked, in the ignored `.build/` and outside the workspace:
-  `.build/wip/multishell-core-pending` (Core files no
-  build uses yet, under their crate paths, each moved back by the step that
-  needs it), `.build/reference/multishell-process` (reference only) and
+  `.build/wip/multishell-core-pending` (Core files no build uses yet, under
+  their crate paths, each moved back by the step that needs it),
+  `.build/reference/multishell-process` (reference only) and
   `.build/wip/terminal-engine/` (an unfinished libghostty-vt wrapper).
 - Docs/develop/rust-data-flow.md draws how data moves between the app, the
   daemons, the helper and agents, as D2 sources with rendered SVGs.
