@@ -37,6 +37,8 @@ struct WeightedSplit<Split: Hashable & Sendable, Content: View>: View {
         resize(dividerAfter: index, by: translation, available: available)
       } onDragEnded: {
         if let moved = drag.end(over: weights) { onWeightsChange(moved) }
+      } shareEqually: {
+        if let even = SplitMath.equalShares(replacing: weights) { onWeightsChange(even) }
       }
     }
   }

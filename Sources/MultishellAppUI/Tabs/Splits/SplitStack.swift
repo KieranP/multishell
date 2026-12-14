@@ -10,6 +10,7 @@ struct SplitStack: View {
   let theme: Theme
   let onDrag: (Int, CGFloat) -> Void
   let onDragEnded: () -> Void
+  let shareEqually: () -> Void
 
   var body: some View {
     if axis == .horizontal {
@@ -44,6 +45,7 @@ struct SplitStack: View {
       theme: theme,
       onDrag: { onDrag(index, $0) },
       onDragEnded: onDragEnded,
+      shareEqually: shareEqually,
     )
   }
 }

@@ -118,6 +118,10 @@ itself. Newest at the bottom.
 - **`tabs move` places a tab beside another of its worktree, in any group**, as
   a drop on that tab does. With no drag going on, a group it empties can close
   at once.
+- **A double click on a divider gives every pane of its split an equal share**,
+  as VS Code's sash does, not just the two beside it: two dividers in a row
+  would otherwise take two double clicks. Panes or groups already even write
+  nothing.
 
 ## Reviewed and left as is
 

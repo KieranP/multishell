@@ -8,6 +8,7 @@ struct SplitDivider: View {
   let theme: Theme
   let onDrag: (CGFloat) -> Void
   let onDragEnded: () -> Void
+  let shareEqually: () -> Void
 
   @GestureState private var isDragging = false
 
@@ -35,6 +36,7 @@ struct SplitDivider: View {
             onDrag(axis == .horizontal ? value.translation.width : value.translation.height)
           }
       )
+      .simultaneousGesture(TapGesture(count: 2).onEnded { shareEqually() })
       .onChange(of: isDragging) { _, dragging in
         if !dragging { onDragEnded() }
       }

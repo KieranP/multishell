@@ -22,7 +22,7 @@ public enum LayoutWeight {
     weights.count == count ? weights : equalShares(count: count)
   }
 
-  static func equalShares(count: Int) -> [Double] {
+  public static func equalShares(count: Int) -> [Double] {
     Array(repeating: 1, count: count)
   }
 }
