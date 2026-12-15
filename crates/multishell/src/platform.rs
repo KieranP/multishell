@@ -1,7 +1,8 @@
 //! The desktop where GPUI does not reach it: number grouping, Reduce Motion, the
-//! file browser's name, the Dock badge, Linux's selection clipboard, the
+//! file browser, the Dock badge, Linux's selection clipboard, the
 //! command line tool's link and the applications installed.
 
+use std::path::Path;
 use std::sync::LazyLock;
 
 use gpui::App;
@@ -84,6 +85,31 @@ pub(crate) fn reveal_in_file_browser_label() -> String {
     } else {
         t!("action-reveal-in-file-manager")
     }
+}
+
+/// Shows `path` selected in Finder, or in Linux's file manager. A test only
+/// records it, as GPUI's test platform panics on a reveal.
+pub(crate) fn reveal_in_file_browser(path: &Path, cx: &mut App) {
+    #[cfg(test)]
+    cx.default_global::<RevealedPaths>()
+        .0
+        .push(path.to_path_buf());
+    #[cfg(not(test))]
+    cx.reveal_path(path);
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct RevealedPaths(Vec<std::path::PathBuf>);
+
+#[cfg(test)]
+impl gpui::Global for RevealedPaths {}
+
+#[cfg(test)]
+pub(crate) fn revealed_paths_for_test(cx: &App) -> Vec<std::path::PathBuf> {
+    cx.try_global::<RevealedPaths>()
+        .map(|revealed| revealed.0.clone())
+        .unwrap_or_default()
 }
 
 /// GPUI holds the flag and stills timed motion by it, but never reads the

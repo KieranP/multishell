@@ -9,6 +9,7 @@ use crate::agent_launch::{open_agent_tab, preferred_agent};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{ContextMenuItem, ViewAction};
 use crate::components::text_field::{TextField, TextFieldEvent};
+use crate::file_actions::copy_path;
 use crate::platform;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
@@ -172,14 +173,11 @@ impl Sidebar {
             }
             WorktreeMenuEntry::RevealInFileBrowser => item(
                 platform::reveal_in_file_browser_label(),
-                Box::new(move |_, _, cx| cx.reveal_path(&id)),
+                Box::new(move |_, _, cx| platform::reveal_in_file_browser(&id, cx)),
             ),
             WorktreeMenuEntry::CopyPath => item(
                 t!("action-copy-path"),
-                Box::new(move |_, _, cx| {
-                    let path = id.display().to_string();
-                    cx.write_to_clipboard(ClipboardItem::new_string(path));
-                }),
+                Box::new(move |_, _, cx| copy_path(&id, cx)),
             ),
             WorktreeMenuEntry::CopyBranch => {
                 let branch = branch.to_owned();

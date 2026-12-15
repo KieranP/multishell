@@ -315,7 +315,8 @@ capture.sh does.
   - [x] Selection and copy.
   - [x] A saved scroll.
   - [ ] The bar's overflow and actions menu.
-  - [ ] The tab menu's Open in Editor, Reveal and Copy Path.
+  - [x] The tab menu's Reveal and Copy Path.
+  - [ ] The tab menu's and the bar's Open in Editor.
 - [x] 12j. All changes:
   - [x] Reads near the screen only, stale rows kept until the new read.
   - [x] The sticky header, pushed up by the next.
