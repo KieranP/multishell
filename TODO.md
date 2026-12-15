@@ -181,7 +181,7 @@ capture.sh does.
       writes (OSC 52), secure keyboard entry, pointer shapes and hiding while
       typing, light and dark reports, right-click actions, and the keybind
       actions not yet mapped.
-- [ ] 3k. Inherited mise and direnv state cleared at launch.
+- [x] 3k. Inherited mise and direnv state cleared at launch.
 - [ ] 3l. The helper's `panes type`, `paste`, `key`, `read`, `wait`, `show`
       and `clear-status`.
 

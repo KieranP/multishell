@@ -14,6 +14,7 @@ use process_wrap::tokio::{ChildWrapper, CommandWrap, ProcessSession};
 use rustix::process::{Pid, Signal};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
+use crate::inherited_shell_state::inherited_shell_state;
 use crate::protocol::SessionExit;
 
 /// zsh has been macOS's shell for new accounts since Catalina.
@@ -35,6 +36,15 @@ pub(crate) struct Launch<'a, Argument = String> {
     pub(crate) environment: &'a [(String, String)],
     /// Names taken out of the daemon's own environment, unless `environment` sets them.
     pub(crate) removed: &'a [&'a str],
+}
+
+impl<'a, Argument> Launch<'a, Argument> {
+    /// No program is given what the shell that launched the daemon kept.
+    fn environment_changes(&self) -> Vec<(&'a str, Option<&'a str>)> {
+        let inherited = inherited_shell_state().iter().map(String::as_str);
+        let removed: Vec<&str> = self.removed.iter().copied().chain(inherited).collect();
+        environment_changes(self.environment, &removed)
+    }
 }
 
 /// The user's login shell: `$SHELL` where it names one, else the platform's.
@@ -86,7 +96,7 @@ pub(crate) fn spawn_in_pty(launch: &Launch<'_>, replica: pty_process::Pts) -> io
         .arg0(&launch.argument_zero)
         .args(launch.arguments)
         .current_dir(launch.directory);
-    for (name, value) in environment_changes(launch.environment, launch.removed) {
+    for (name, value) in launch.environment_changes() {
         command = match value {
             Some(value) => command.env(name, value),
             None => command.env_remove(name),
@@ -232,7 +242,7 @@ pub(crate) fn spawn_unattended(launch: &Launch<'_>, log: &OwnedFd) -> io::Result
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log.try_clone()?);
-    for (name, value) in environment_changes(launch.environment, launch.removed) {
+    for (name, value) in launch.environment_changes() {
         match value {
             Some(value) => command.env(name, value),
             None => command.env_remove(name),
@@ -260,7 +270,7 @@ fn spawn_detached(
         .stdin(input)
         .stdout(output)
         .stderr(errors);
-    for (name, value) in environment_changes(launch.environment, launch.removed) {
+    for (name, value) in launch.environment_changes() {
         match value {
             Some(value) => command.env(name, value),
             None => command.env_remove(name),
@@ -402,7 +412,7 @@ fn signal_group(pid: i32, signal: Signal) {
 /// and does not set.
 fn environment_changes<'a>(
     overrides: &'a [(String, String)],
-    removed: &'a [&'a str],
+    removed: &[&'a str],
 ) -> Vec<(&'a str, Option<&'a str>)> {
     let last_overrides = overrides
         .iter()

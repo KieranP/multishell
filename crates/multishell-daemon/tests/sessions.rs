@@ -8,6 +8,7 @@ use multishell_daemon::{
     Attachment, Client, ClientError, DaemonSetup, LaunchCommand, RequestFailure, SessionExit,
     SessionId, SessionLaunch, SessionUpdate, TerminalSize, connect_in_process,
 };
+use multishell_test_support::rerun::is_rerun_holding;
 use tempfile::TempDir;
 use tokio::time::timeout;
 
@@ -131,6 +132,37 @@ async fn a_resize_reaches_the_size_the_program_reads() {
     client.send_input(session, b"\r".to_vec()).unwrap();
     let (text, _) = output_until(&mut attachment, "size 12 50.").await;
     assert!(text.contains("size 12 50."), "{text:?}");
+}
+
+#[tokio::test]
+async fn a_session_is_given_none_of_what_the_shell_that_launched_the_app_kept() {
+    let kept = [
+        ("__MISE_ORIG_PATH", "/launching/bin"),
+        ("__MISE_DIFF", "launching"),
+        ("DIRENV_DIFF", "launching"),
+        ("MULTISHELL_LEADING_PATH", "/launching/helpers"),
+        ("MULTISHELL_PORT", "3000"),
+        ("DIRENV_LOG_FORMAT", "chosen"),
+        ("MISE_DATA_DIR", "chosen"),
+    ];
+    if !is_rerun_holding(
+        &kept,
+        "a_session_is_given_none_of_what_the_shell_that_launched_the_app_kept",
+    ) {
+        return;
+    }
+
+    let names_safe_to_print =
+        "^(__MISE_(ORIG_PATH|DIFF)|DIRENV_|MISE_DATA_DIR|MULTISHELL_(LEADING_PATH|PORT))";
+    let script = format!("env | grep -E '{names_safe_to_print}'; printf 'listed.'");
+    let (client, session, _home) = opened(&script).await;
+    let mut attachment = client.attach(session).await.unwrap();
+    let (text, _) = output_until(&mut attachment, "listed.").await;
+
+    assert!(!text.contains("launching"), "{text}");
+    assert!(!text.contains("MULTISHELL_PORT"), "{text}");
+    assert!(text.contains("DIRENV_LOG_FORMAT=chosen"), "{text}");
+    assert!(text.contains("MISE_DATA_DIR=chosen"), "{text}");
 }
 
 /// Not through sh: bash and sh take the terminal on by themselves, which hid

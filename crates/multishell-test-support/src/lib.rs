@@ -5,6 +5,7 @@
 
 pub mod dead_pid;
 pub mod detached;
+pub mod rerun;
 pub mod scratch;
 pub mod shells;
 pub mod wait;

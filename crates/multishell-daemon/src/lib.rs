@@ -20,6 +20,7 @@ mod git;
 mod git_watch;
 pub mod helper_socket;
 mod host_daemon;
+mod inherited_shell_state;
 mod login_environment;
 mod process;
 mod protocol;
