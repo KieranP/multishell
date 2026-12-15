@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::agent_launch;
 use crate::hosts::Hosts;
+use crate::workspace_state::saved_workspace;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Stage {
@@ -156,6 +157,15 @@ fn stages(cx: &mut App) -> &mut WorktreeStages {
 
 pub(crate) fn stage_of<'a>(folder: &Path, cx: &'a App) -> Option<&'a WorktreeStage> {
     cx.try_global::<WorktreeStages>()?.by_folder.get(folder)
+}
+
+/// A create, a removal or an add in a terminal is writing there, so git would
+/// count a half-made tree. A failed stage writes nothing until its Dismiss.
+pub(crate) fn is_being_written(folder: &Path, cx: &App) -> bool {
+    stage_of(folder, cx).is_some_and(|it| it.failure.is_none())
+        || saved_workspace(cx)
+            .and_then(|workspace| workspace.worktree(folder))
+            .is_some_and(|it| it.is_initializing)
 }
 
 /// `false` where the folder already has a stage, which refuses a second.

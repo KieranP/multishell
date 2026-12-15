@@ -82,6 +82,22 @@ struct CardMenu {
 
 pub(crate) enum AgentBoardEvent {
     ShowPane(SessionId),
+    ClearPaneState(SessionId),
+}
+
+/// What a card's menu offers of its pane, as Swift's did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CardMenuEntry {
+    GoToTerminal,
+    ClearStatus,
+}
+
+fn card_menu_entries(state: Option<SessionState>) -> Vec<CardMenuEntry> {
+    let mut entries = vec![CardMenuEntry::GoToTerminal];
+    if state.is_some() {
+        entries.push(CardMenuEntry::ClearStatus);
+    }
+    entries
 }
 
 impl EventEmitter<AgentBoardEvent> for AgentBoardView {}
@@ -397,18 +413,32 @@ impl AgentBoardView {
     ) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
         let pane = menu.pane;
-        let go = ContextMenuItem::new(
-            t!("card-go-to-terminal"),
-            cx.listener(move |board, _, _, cx| {
-                board.menu = None;
-                cx.emit(AgentBoardEvent::ShowPane(pane));
-                cx.notify();
-            }),
-        );
+        let mut cards = self.board.columns.iter().flat_map(|column| &column.cards);
+        let state = cards.find(|card| card.pane == pane)?.state;
+        let items = card_menu_entries(state)
+            .into_iter()
+            .map(|entry| {
+                let label = match entry {
+                    CardMenuEntry::GoToTerminal => t!("card-go-to-terminal"),
+                    CardMenuEntry::ClearStatus => t!("action-clear-status"),
+                };
+                ContextMenuItem::new(
+                    label,
+                    cx.listener(move |board, _, _, cx| {
+                        board.menu = None;
+                        cx.emit(match entry {
+                            CardMenuEntry::GoToTerminal => AgentBoardEvent::ShowPane(pane),
+                            CardMenuEntry::ClearStatus => AgentBoardEvent::ClearPaneState(pane),
+                        });
+                        cx.notify();
+                    }),
+                )
+            })
+            .collect();
         let dismiss = dismissing(*menu, |board: &mut AgentBoardView| &mut board.menu, cx);
         Some(context_menu(
             MenuPlacement::At(menu.position),
-            vec![go],
+            items,
             ContextMenuColors::of(theme),
             metrics.body_size(),
             dismiss,
@@ -615,6 +645,16 @@ mod tests {
         assert_eq!(
             location_branch_room(200.0, &[10.0, 40.0], Some(30.0)),
             200.0 - 50.0 - 30.0 - CARD_SPACER_MINIMUM - 16.0
+        );
+    }
+
+    #[test]
+    fn a_cards_menu_offers_clear_status_only_while_its_pane_has_one() {
+        use CardMenuEntry::*;
+        assert_eq!(card_menu_entries(None), [GoToTerminal]);
+        assert_eq!(
+            card_menu_entries(Some(SessionState::Failed)),
+            [GoToTerminal, ClearStatus]
         );
     }
 

@@ -239,7 +239,8 @@ the bottom.
   answer stands over the create settings, the switch having asked.
 - **In a window too short for a sheet its rows scroll between its title and its
   buttons**, which stay put. A sheet is drawn inside the window, whose smallest
-  size would cut Create off.
+  size would cut Create off. The field with the keyboard is scrolled into view,
+  and a scroll closes an open pop-up list, which would leave its button.
 - **With no agent to offer the sheet gives no answer**, and the create settings
   decide as they did before it asked. Answering "shell" there turned auto-start
   off for every worktree created before the PATH scan had answered.

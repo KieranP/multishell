@@ -619,3 +619,23 @@ fn a_git_directory_that_cannot_be_read_holds_up_no_other_request() {
 
     assert_eq!(got, Ok(true));
 }
+
+#[tokio::test]
+async fn a_row_wanted_again_hears_its_status_though_it_did_not_change() {
+    let (_scratch, top) = repository();
+    std::fs::write(top.join("new.txt"), "a\n").unwrap();
+    let shown = worktree(&top, "main", true);
+    let held_back = WatchedWorktree {
+        is_wanted: false,
+        ..shown.clone()
+    };
+    let mut watch = watching(order_of(&top, vec![shown.clone()], true)).await;
+    watch.status_where(&top, |it| it.untracked == 1).await;
+
+    watch
+        .client
+        .watch_git(order_of(&top, vec![held_back], true));
+    watch.client.watch_git(order_of(&top, vec![shown], true));
+
+    watch.status_where(&top, |it| it.untracked == 1).await;
+}

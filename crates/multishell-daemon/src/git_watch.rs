@@ -319,7 +319,12 @@ impl GitWatch {
                             row.reported_branch_mismatch = None;
                         }
                         row.order = worktree.clone();
-                        worktree.is_wanted && !was_wanted
+                        let is_newly_wanted = worktree.is_wanted && !was_wanted;
+                        if is_newly_wanted {
+                            // The app drops what it hears of a tree being written.
+                            row.reported = None;
+                        }
+                        is_newly_wanted
                     }
                     None => {
                         let (real_folder, is_on_shared_volume) = resolved

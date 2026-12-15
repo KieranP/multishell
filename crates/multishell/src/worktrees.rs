@@ -51,7 +51,8 @@ pub(crate) use selection::SettledSelection;
 use sort::is_trunk;
 pub(crate) use stage_view::{stage_view, stage_wording};
 pub(crate) use stages::{
-    WorktreeStage, WorktreeStages, pending_creations, show_creation, shown_creation, stage_of,
+    WorktreeStage, WorktreeStages, is_being_written, pending_creations, show_creation,
+    shown_creation, stage_of,
 };
 
 const WORKTREE_ID_VARIABLE: &str = "MULTISHELL_WORKTREE_ID";
@@ -415,7 +416,9 @@ fn status_record(status: &WorktreeStatus) -> Value {
 #[cfg(test)]
 pub(crate) use auto_rename::set_state_for_test as set_auto_rename_state_for_test;
 #[cfg(test)]
-pub(crate) use stages::{Stage, begin as begin_stage_for_test};
+pub(crate) use stages::{
+    Stage, StageFailure, begin as begin_stage_for_test, fail as fail_stage_for_test,
+};
 
 #[cfg(test)]
 mod tests {

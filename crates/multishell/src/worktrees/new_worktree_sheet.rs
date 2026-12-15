@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, Focusable, Hsla, PromptLevel, SharedString,
-    Subscription, Task, Window, div, prelude::*, px, svg,
+    AnyElement, App, Context, Entity, EventEmitter, Focusable, Hsla, PromptLevel, ScrollHandle,
+    SharedString, Subscription, Task, Window, div, prelude::*, px, svg,
 };
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_daemon::Client;
@@ -69,6 +69,7 @@ pub(crate) struct NewWorktreeSheet {
     creating: Option<PathBuf>,
     /// The picked project's branch read; picking another drops it.
     loading: Option<Task<()>>,
+    rows_scroll: ScrollHandle,
     _events: [Subscription; 4],
 }
 
@@ -146,6 +147,7 @@ impl NewWorktreeSheet {
             menu: None,
             creating: None,
             loading: None,
+            rows_scroll: ScrollHandle::new(),
             _events: [branch_events, task_events, project_changes, recolors],
         };
         sheet.fit_to_project(cx);
@@ -329,13 +331,18 @@ impl NewWorktreeSheet {
         };
         let list = (self.menu == Some(menu)).then(|| {
             let dismiss = dismissing(menu, |sheet: &mut NewWorktreeSheet| &mut sheet.menu, cx);
-            div().absolute().top_full().left_0().child(context_menu(
-                MenuPlacement::InPlace,
-                items,
-                ContextMenuColors::of(theme),
-                CONTROL_TEXT_SIZE,
-                dismiss,
-            ))
+            div()
+                .absolute()
+                .top_full()
+                .left_0()
+                .debug_selector(|| "sheet-pop-up-list".to_owned())
+                .child(context_menu(
+                    MenuPlacement::InPlace,
+                    items,
+                    ContextMenuColors::of(theme),
+                    CONTROL_TEXT_SIZE,
+                    dismiss,
+                ))
         });
         pop_up_button(
             ("sheet-pop-up", menu as usize),
@@ -344,6 +351,7 @@ impl NewWorktreeSheet {
             chosen.icon,
             colors,
         )
+        .debug_selector(move || format!("sheet-pop-up-{}", menu as usize))
         .on_click(cx.listener(move |sheet, _, _, cx| sheet.toggle_menu(menu, cx)))
         .children(list)
         .into_any_element()
@@ -743,7 +751,20 @@ impl Render for NewWorktreeSheet {
             )]
         };
         let buttons = button_row(progress).child(cancel).child(create);
-        sheet_frame(t!("sheet-new-worktree"), subtitle, rows, buttons, theme)
+        let close_menu = cx.listener(|sheet: &mut NewWorktreeSheet, _: &(), _, cx| {
+            if sheet.menu.take().is_some() {
+                cx.notify();
+            }
+        });
+        sheet_frame(
+            t!("sheet-new-worktree"),
+            subtitle,
+            rows,
+            buttons,
+            &self.rows_scroll,
+            move |window, cx| close_menu(&(), window, cx),
+            theme,
+        )
     }
 }
 

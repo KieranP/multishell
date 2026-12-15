@@ -410,8 +410,12 @@ impl TabArea {
         let next = saved_workspace(cx)
             .and_then(|workspace| neighbouring_group(workspace, &self.worktree, direction));
         if let Some(next) = next {
-            change_if_changed(cx, |store| store.focus_group(next));
+            self.focus_group(next, cx);
         }
+    }
+
+    pub(super) fn focus_group(&mut self, id: GroupId, cx: &mut Context<TabArea>) {
+        change_if_changed(cx, |store| store.focus_group(id));
     }
 
     /// The active tab beside its group, which gives up half its width.
