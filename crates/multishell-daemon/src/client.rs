@@ -564,6 +564,21 @@ impl Client {
         }
     }
 
+    /// The project's file replaced whole, and as its host then reads it.
+    pub async fn write_shared_settings(
+        &self,
+        project: PathBuf,
+        text: String,
+    ) -> Result<SharedSettingsReading, ClientError> {
+        match self
+            .request(RequestBody::WriteSharedSettings { project, text })
+            .await?
+        {
+            ReplyBody::SharedSettings(reading) => Ok(reading),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
     /// Asked once of the login shell a daemon runs, the answer kept after.
     pub fn find_agents(&self) -> impl Future<Output = Result<HostAgents, ClientError>> + use<> {
         let reply = self.request(RequestBody::FindAgents);

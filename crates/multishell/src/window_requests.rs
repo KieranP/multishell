@@ -41,6 +41,7 @@ mod file_tab_find_requests;
 mod file_tab_requests;
 mod files_requests;
 mod pane_requests;
+mod project_settings_requests;
 mod switcher_requests;
 
 /// What `info` names the one window by, as the Swift app named its main window.
@@ -81,6 +82,14 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         ControlRequest::NewTab { order } => new_tab(&order, cx),
         ControlRequest::SelectTab { id } => select_tab(id, cx),
         ControlRequest::WriteGlobalSetting { key, value } => write_global_setting(&key, &value, cx),
+        ControlRequest::ReadProjectSettings { project, key } => {
+            project_settings_requests::read(&project, key.as_deref(), cx)
+        }
+        ControlRequest::WriteProjectSetting {
+            project,
+            key,
+            value,
+        } => project_settings_requests::write(&project, &key, &value, cx),
         ControlRequest::ListProjects {} => list_projects(cx),
         ControlRequest::AddProject { path, host } => {
             return add_project(path, host.or(asking_host), ask, client, cx);

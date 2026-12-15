@@ -16,6 +16,7 @@ use super::shortcuts::{RecorderInput, command_title, recorder_input, refusal_tex
 use super::window::{SettingsView, write_store};
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
+use crate::shared_settings::settings_in_file;
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
 
@@ -123,17 +124,28 @@ fn note_line(note: ActionKeysNote, colors: SettingsColors) -> Option<(String, Hs
     }
 }
 
-/// The name the recording row has now; `None` once it is gone or blank,
-/// which ends the recording.
+/// The name the recording row has now, an own row or one of the file's;
+/// `None` once it is gone or blank, which ends the recording.
 fn recorded_name(recording: &ActionKeysRecording, cx: &App) -> Option<String> {
-    saved_workspace(cx)?
+    let own = &saved_workspace(cx)?
         .project(&recording.project)?
         .settings
-        .actions
+        .actions;
+    let in_file = settings_in_file(&recording.project, cx)
+        .and_then(|it| it.actions.as_deref())
+        .unwrap_or_default()
         .iter()
+        .filter(|action| holds_its_own_keys(action, own));
+    own.iter()
+        .chain(in_file)
         .find(|it| it.row == recording.row)
         .filter(|it| it.has_name())
         .map(|it| it.name.clone())
+}
+
+/// Keys are held by name, so an own action of a file's action's name has them.
+pub(super) fn holds_its_own_keys(in_file: &ProjectAction, own: &[ProjectAction]) -> bool {
+    !own.iter().any(|it| it.name == in_file.name)
 }
 
 fn store_keys(project: &ProjectId, name: &str, keys: Option<KeyCombination>, cx: &mut App) {

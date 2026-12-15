@@ -233,6 +233,7 @@ fn project_row_labels(page: SettingsPage) -> Vec<String> {
             t!("worktrees-active-first"),
             t!("project-icon-label"),
             t!("project-tint-label"),
+            t!("action-export"),
             t!("action-remove-project"),
         ],
         SettingsPage::Hooks => vec![

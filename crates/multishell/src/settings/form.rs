@@ -60,6 +60,32 @@ pub(crate) fn group(
     rows: Vec<FormRow>,
     colors: SettingsColors,
 ) -> AnyElement {
+    group_under(title.map(IntoElement::into_any_element), rows, colors)
+}
+
+/// A card under a title with its help behind an (i).
+pub(crate) fn group_with_info(
+    id: &'static str,
+    title: SharedString,
+    info: SharedString,
+    rows: Vec<FormRow>,
+    colors: SettingsColors,
+) -> AnyElement {
+    let title = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(LABEL_INFO_GAP))
+        .child(title)
+        .child(info_button(id, info, colors));
+    group_under(Some(title.into_any_element()), rows, colors)
+}
+
+fn group_under(
+    title: Option<AnyElement>,
+    rows: Vec<FormRow>,
+    colors: SettingsColors,
+) -> AnyElement {
     let mut entries: Vec<AnyElement> = Vec::new();
     for (index, row) in rows.into_iter().enumerate() {
         let (content, is_caption) = match row {

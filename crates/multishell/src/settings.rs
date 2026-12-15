@@ -8,11 +8,15 @@ mod app_pages;
 mod colors;
 mod controls;
 mod form;
+mod inherited;
 mod labels;
 mod location;
 mod project_pages;
+#[cfg(test)]
+mod shared_settings_on_pages;
 mod shortcuts;
 mod sidebar;
+mod trust_card;
 mod window;
 
 use base64::Engine;
@@ -28,6 +32,7 @@ use crate::app::{APP_ID, bind_keys_in, log_error, window_keys};
 use crate::screenshot::{self, when_capturable, window_png};
 use crate::workspace_state::saved_workspace;
 
+pub(crate) use app_pages::is_executable;
 use location::section_for_control_page;
 pub(crate) use location::{SettingsLocation, SettingsScope, SettingsSection};
 use window::SettingsView;

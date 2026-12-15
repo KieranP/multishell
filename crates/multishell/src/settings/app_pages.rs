@@ -537,7 +537,7 @@ pub(super) fn installed_shells() -> Vec<String> {
     shells_from(&listed, on_path.collect(), is_executable)
 }
 
-fn is_executable(path: &Path) -> bool {
+pub(crate) fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path).is_ok_and(|it| it.is_file() && it.permissions().mode() & 0o111 != 0)
 }

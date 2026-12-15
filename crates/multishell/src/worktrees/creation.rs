@@ -22,7 +22,7 @@ use super::refresh_project;
 use super::stages::{self, Stage, StageFailure};
 use crate::agent_launch::{self, FirstTab};
 use crate::hosts::Hosts;
-use crate::shared_settings::{ProjectJustRead, read_project_now};
+use crate::shared_settings::{ProjectJustRead, ProjectNotRead, read_project_now};
 use crate::words::t;
 use crate::workspace::alert_in_main_window;
 use crate::workspace_state::{change, saved_workspace};
@@ -93,11 +93,11 @@ pub(crate) fn create_worktree(
             read = read_project_now(&order.project, &client, cx) => read,
             () = &mut stopped_by => return Err(CreationFailure::Stopped),
         };
-        let project = read.ok_or(CreationFailure::NoProject)?;
+        let project = read?;
         let creation = cx.update(|cx| {
             let creation = Creation::claim(order, project, client, cx)?;
             claimed(&creation.folder, cx);
-            Ok(creation)
+            Ok::<_, CreationFailure>(creation)
         })?;
         let folder = creation.folder.clone();
         let stopping = cx.spawn(async move |cx| {
@@ -108,6 +108,18 @@ pub(crate) fn create_worktree(
         drop(stopping);
         created
     })
+}
+
+impl From<ProjectNotRead> for CreationFailure {
+    fn from(failure: ProjectNotRead) -> CreationFailure {
+        match failure {
+            ProjectNotRead::ProjectGone => CreationFailure::NoProject,
+            ProjectNotRead::FileUnread { problem } => CreationFailure::Refused {
+                title: t!("error-worktree-not-created"),
+                message: problem,
+            },
+        }
+    }
 }
 
 struct Creation {
@@ -238,9 +250,7 @@ impl Creation {
         }
         // The project may have gone, or its file changed, while the hook ran.
         let project_id = self.order.project.clone();
-        let Some(now) = read_project_now(&project_id, &self.client, cx).await else {
-            return Err(CreationFailure::NoProject);
-        };
+        let now = read_project_now(&project_id, &self.client, cx).await?;
         if cx.update(|cx| stages::is_stopped(&self.folder, cx)) {
             return Err(CreationFailure::Stopped);
         }
@@ -346,8 +356,14 @@ async fn place_listed_files(
     client: &Client,
     cx: &mut AsyncApp,
 ) -> bool {
-    let Some(project) = read_project_now(project, client, cx).await else {
-        return true;
+    let project = match read_project_now(project, client, cx).await {
+        Ok(project) => project,
+        Err(ProjectNotRead::ProjectGone) => return true,
+        Err(ProjectNotRead::FileUnread { problem }) => {
+            let failure = StageFailure::FilesNotPlaced { said: problem };
+            cx.update(|cx| stages::fail(worktree, failure, cx));
+            return false;
+        }
     };
     let mut skipped = Vec::new();
     for list in file_lists(&project) {

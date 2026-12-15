@@ -55,7 +55,7 @@ pub struct SessionLaunch {
     pub pane: Uuid,
     /// `None` runs `shell` with its integration.
     pub command: Option<LaunchCommand>,
-    /// Run through `shell` for its PATH, `shell` taking over with its
+    /// Run through the login shell for its PATH, `shell` taking over with its
     /// integration when it quits; `command` is run instead where both are set.
     #[serde(default)]
     pub tab_command: Option<Vec<String>>,
@@ -310,6 +310,12 @@ pub(crate) enum RequestBody {
         #[serde(with = "crate::protocol::wire_path")]
         project: PathBuf,
     },
+    /// The whole file replaced, answered with it as read back.
+    WriteSharedSettings {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+        text: String,
+    },
     /// Which catalogue agents are on the host's login shell PATH.
     FindAgents,
     /// Which catalogue editors have their command on the host's login shell
@@ -427,6 +433,8 @@ pub enum RequestFailure {
     Hook(HookFailure),
     #[error(transparent)]
     Files(FilesNotPlaced),
+    #[error("{0}")]
+    FileNotWritten(String),
     #[error(transparent)]
     AgentHooks(AgentHookRefusal),
     /// Ended by a `StopOperation`.

@@ -1,9 +1,11 @@
 //! A project's own settings over its repository's file; see
 //! Docs/design/settings.md.
 
-use super::{ANSI_SLOT_COUNT, ProjectAction, ProjectSettings};
+use super::{ANSI_SLOT_COUNT, NO_TINT, ProjectAction, ProjectSettings};
 use crate::model::settings::SharedProjectSettings;
 use crate::trimming::trimmed_of_all_whitespace_or_none;
+
+const FOLDER_GLYPH: &str = "folder";
 
 impl ProjectSettings {
     /// The settings in force: the file fills only the gaps the user left, and
@@ -61,6 +63,22 @@ impl ProjectSettings {
             && symbol_name(shared.icon_glyph.as_deref()).is_some();
         let takes_tint = self.icon_tint.is_none() && drawn_tint(shared.icon_tint).is_some();
         takes_glyph || takes_tint
+    }
+
+    /// The folder is stored as nothing, unless the file's glyph would show
+    /// through nothing, where it is stored by name to stand over it.
+    pub fn pick_icon_glyph(&mut self, glyph: Option<&str>, file: Option<&SharedProjectSettings>) {
+        let is_covering = symbol_name(file.and_then(|it| it.icon_glyph.as_deref())).is_some();
+        self.icon_glyph = match glyph.filter(|it| *it != FOLDER_GLYPH) {
+            Some(glyph) => Some(glyph.to_owned()),
+            None => is_covering.then(|| FOLDER_GLYPH.to_owned()),
+        };
+    }
+
+    /// No tint is stored as nothing, unless the file's would show through.
+    pub fn pick_icon_tint(&mut self, slot: Option<i64>, file: Option<&SharedProjectSettings>) {
+        let is_covering = drawn_tint(file.and_then(|it| it.icon_tint)).is_some();
+        self.set_icon_tint(slot.or(is_covering.then_some(NO_TINT)));
     }
 }
 
@@ -300,5 +318,35 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_folder_and_no_tint_are_stored_only_where_the_files_icon_would_show_through() {
+        let file = shared_icon(Some("star"), Some(4));
+        for (over, glyph, tint) in [(None, None, None), (Some(&file), Some("folder"), Some(-1))] {
+            let mut settings = icon(Some("bolt"), Some(2));
+            settings.pick_icon_glyph(None, over);
+            settings.pick_icon_tint(None, over);
+
+            assert_eq!(settings.icon_glyph.as_deref(), glyph);
+            assert_eq!(settings.icon_tint(), tint);
+            let drawn = settings.layered(over);
+            assert_eq!(drawn.icon_glyph.as_deref(), glyph);
+            assert_eq!(drawn.icon_tint(), None);
+        }
+    }
+
+    #[test]
+    fn a_picked_glyph_and_tint_stand_over_the_files() {
+        let file = shared_icon(Some("star"), Some(4));
+        let mut settings = ProjectSettings::default();
+
+        settings.pick_icon_glyph(Some("bolt"), Some(&file));
+        settings.pick_icon_tint(Some(2), Some(&file));
+
+        let drawn = settings.layered(Some(&file));
+        assert_eq!(drawn.icon_glyph.as_deref(), Some("bolt"));
+        assert_eq!(drawn.icon_tint(), Some(2));
+        assert!(!settings.takes_icon_from(&file));
     }
 }

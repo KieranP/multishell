@@ -319,7 +319,9 @@ impl SettingsView {
         cx: &mut Context<SettingsView>,
     ) -> Entity<TextField> {
         let id = SharedString::from(id.to_owned());
+        let placeholder = SharedString::from(placeholder.unwrap_or_default());
         if let Some(field) = self.fields.get(&id) {
+            field.update(cx, |field, cx| field.set_placeholder(placeholder, cx));
             return field.clone();
         }
         let colors = SettingsColors::of(is_dark(window));
@@ -327,7 +329,7 @@ impl SettingsView {
         let field = cx.new(|cx| {
             let field = TextField::new(colors.field_text(), window, cx)
                 .with_text(&initial)
-                .with_placeholder(placeholder.unwrap_or_default().into());
+                .with_placeholder(placeholder);
             if is_multi_line {
                 field.multi_line(MULTI_LINE_FIELD_LINES)
             } else {

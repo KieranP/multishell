@@ -1,4 +1,5 @@
 mod confinement;
+mod export;
 mod trust;
 
 use serde::Deserialize;
@@ -11,6 +12,7 @@ use crate::shared::hex_digest::sha256_hex;
 use crate::trimming::trimmed_of_all_whitespace_or_none;
 
 pub use confinement::ConfinedPaths;
+pub use export::SharedSettingsExport;
 pub use trust::{TrustCovered, TrustCoveredField, TrustCoveredStart};
 
 /// What a repository's `.multishell.json` ships for everyone who adds it: defaults under the
@@ -42,6 +44,8 @@ pub struct SharedProjectSettings {
     pub actions: Option<Vec<ProjectAction>>,
     /// Taken from the bytes read, as a trust answer is held against it.
     digest: Option<String>,
+    /// For an export to put back.
+    unread: export::UnreadParts,
 }
 
 impl SharedProjectSettings {
@@ -52,10 +56,12 @@ impl SharedProjectSettings {
     pub fn from_file_bytes(bytes: &[u8]) -> serde_json::Result<SharedProjectSettings> {
         // Read as an object first: a derived struct also takes a JSON array.
         let object: Map<String, Value> = serde_json::from_slice(bytes)?;
-        let written: WrittenSharedSettings = serde_json::from_value(Value::Object(object))?;
+        let written: WrittenSharedSettings = serde_json::from_value(Value::Object(object.clone()))?;
+        let read = SharedProjectSettings::from(written);
         Ok(SharedProjectSettings {
             digest: Some(sha256_hex(bytes)),
-            ..SharedProjectSettings::from(written)
+            unread: export::UnreadParts::of(object, &read),
+            ..read
         })
     }
 
@@ -139,6 +145,7 @@ impl From<WrittenSharedSettings> for SharedProjectSettings {
             icon_tint: written.icon_tint,
             actions: (!actions.is_empty()).then_some(actions),
             digest: None,
+            unread: export::UnreadParts::default(),
         }
     }
 }
@@ -152,9 +159,10 @@ mod tests {
         SharedProjectSettings::from_file_bytes(json.as_bytes()).unwrap()
     }
 
-    fn without_digest(settings: SharedProjectSettings) -> SharedProjectSettings {
+    fn fields_alone(settings: SharedProjectSettings) -> SharedProjectSettings {
         SharedProjectSettings {
             digest: None,
+            unread: export::UnreadParts::default(),
             ..settings
         }
     }
@@ -174,7 +182,7 @@ mod tests {
             }"#,
         );
         assert_eq!(
-            without_digest(shared),
+            fields_alone(shared),
             SharedProjectSettings {
                 worktree_directory: Some(".worktrees".to_owned()),
                 branch_prefix: Some("team/".to_owned()),
@@ -195,6 +203,7 @@ mod tests {
                 icon_tint: Some(3),
                 actions: Some(vec![serve()]),
                 digest: None,
+                unread: export::UnreadParts::default(),
             }
         );
     }
@@ -214,9 +223,9 @@ mod tests {
         assert_eq!(shared.branch_prefix.as_deref(), Some("team/"));
         assert_eq!((shared.icon_tint, shared.post_create_hook), (None, None));
         assert_eq!(shared.icon_glyph.as_deref(), Some("🚀"));
-        assert_eq!(without_digest(read("{}")), SharedProjectSettings::default());
+        assert_eq!(fields_alone(read("{}")), SharedProjectSettings::default());
         assert_eq!(
-            without_digest(read(r#"{ "branchPrefix": null }"#)),
+            fields_alone(read(r#"{ "branchPrefix": null }"#)),
             SharedProjectSettings::default()
         );
     }
@@ -245,7 +254,7 @@ mod tests {
             r#"{ "preCreateHook": "", "postCreateHook": "  ", "preDeleteHook": "\n",
                  "linkedPaths": "", "copiedPaths": " \t", "iconGlyph": "" }"#,
         );
-        assert_eq!(without_digest(shared), SharedProjectSettings::default());
+        assert_eq!(fields_alone(shared), SharedProjectSettings::default());
     }
 
     #[test]
@@ -313,7 +322,7 @@ mod tests {
         let second = SharedProjectSettings::from_file_bytes(spaced).unwrap();
         assert_eq!(first.digest(), Some(sha256_hex(tight).as_str()));
         assert_ne!(first.digest(), second.digest());
-        assert_eq!(without_digest(first), without_digest(second));
+        assert_eq!(fields_alone(first), fields_alone(second));
         assert_eq!(SharedProjectSettings::default().digest(), None);
     }
 }

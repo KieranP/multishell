@@ -1269,3 +1269,23 @@ fn a_decomposed_folder_name_keeps_its_tabs_names_and_blocks_through_repair() {
     assert_eq!(workspace.port_blocks.get(&id), Some(&4));
     assert_eq!(workspace.active_tab(&id).map(|it| it.id), Some(tab));
 }
+
+#[test]
+fn a_projects_shell_is_its_own_else_the_globals_which_names_no_file_on_another_host() {
+    let workspace = Workspace {
+        preferred_shell_id: Some("custom".to_owned()),
+        custom_shell_path: "/opt/fish".to_owned(),
+        ..Workspace::default()
+    };
+    let mut project = Project::new(Path::new("/code/widgets"));
+    let shell = |project: &Project| workspace.shell_path_for(project);
+
+    assert_eq!(shell(&project).as_deref(), Some("/opt/fish"));
+    project.host = Some("build-box".to_owned());
+    assert_eq!(shell(&project), None);
+    project.settings.preferred_shell_id = Some("/bin/bash".to_owned());
+    assert_eq!(shell(&project).as_deref(), Some("/bin/bash"));
+    project.host = None;
+    project.settings.preferred_shell_id = Some("login".to_owned());
+    assert_eq!(shell(&project), None);
+}

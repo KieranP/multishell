@@ -43,8 +43,9 @@ not reach a user until packaging (step 19) installs it as `multishell`.
 The requests in this build are `info`, `quit`, `window size`, `debug screenshot`
 (window, one pane or `--settings`), `tabs` `open`, `open-file`,
 `open-all-changes`, `select`, `close`, `move`, `resize`, `step` and `find`,
-`panes` `split`, `select` and `close`, `config global set`, `projects list` and
-`projects add`, `worktrees` `list`, `add`, `remove`, `show`, `rename`,
+`panes` `split`, `select` and `close`, `config global set`,
+`config project` `list`, `get` and `set`, `projects list` and `projects add`,
+`worktrees` `list`, `add`, `remove`, `show`, `rename`,
 `auto-rename`, `select`, `hide`, `unhide` and `resize-groups`, `board list`,
 `ui show` and `ui hide` (`board`, `all-terminals`, `settings` and
 `project-settings`, with `--page`), `ui menu`, `ui switcher`, `ui dismiss`,

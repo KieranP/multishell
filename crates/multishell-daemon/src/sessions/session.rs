@@ -518,10 +518,8 @@ fn program(launch: &SessionLaunch, integration: Option<&IntegrationFiles>) -> Sh
             environment: Vec::new(),
         };
     }
-    let shell = launch
-        .shell
-        .clone()
-        .unwrap_or_else(|| process::login_shell(std::env::var_os("SHELL").as_deref()));
+    let login_shell = process::login_shell(std::env::var_os("SHELL").as_deref());
+    let shell = launch.shell.as_ref().unwrap_or(&login_shell);
     let asked_zdotdir = launch
         .environment
         .iter()
@@ -529,9 +527,9 @@ fn program(launch: &SessionLaunch, integration: Option<&IntegrationFiles>) -> Sh
         .find(|(key, _)| key == "ZDOTDIR")
         .map(|(_, value)| OsString::from(value));
     let zdotdir = asked_zdotdir.or_else(|| std::env::var_os("ZDOTDIR"));
-    let start = shell_start(&shell, integration, zdotdir.as_deref());
+    let start = shell_start(shell, integration, zdotdir.as_deref());
     match &launch.tab_command {
-        Some(words) if !words.is_empty() => command_then_shell(words, &shell, &start),
+        Some(words) if !words.is_empty() => command_then_shell(words, &login_shell, &start),
         _ => start,
     }
 }
@@ -596,6 +594,8 @@ async fn until(deadline: Option<&mut Pin<Box<tokio::time::Sleep>>>) {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     #[test]
@@ -612,5 +612,32 @@ mod tests {
             recorded_exit(Ok(SessionExit::Signal(9))),
             (SessionExit::Signal(9), false)
         );
+    }
+
+    #[test]
+    fn a_chosen_shell_is_started_and_a_tabs_command_runs_in_the_login_shell_before_it() {
+        let launch = |tab_command| SessionLaunch {
+            pane: uuid::Uuid::new_v4(),
+            command: None,
+            tab_command,
+            shell: Some(PathBuf::from("/opt/fish")),
+            directory: PathBuf::from("/"),
+            size: crate::protocol::TerminalSize {
+                columns: 80,
+                rows: 24,
+                cell_width: 8,
+                cell_height: 16,
+            },
+            environment: Vec::new(),
+            agent: None,
+        };
+
+        let plain = program(&launch(None), None);
+        let through = program(&launch(Some(vec!["claude".to_owned()])), None);
+
+        assert_eq!(plain.program, PathBuf::from("/opt/fish"));
+        assert_ne!(through.program, plain.program);
+        let line = through.arguments.last().unwrap();
+        assert!(line.starts_with("claude\nexec /opt/fish"), "{line}");
     }
 }

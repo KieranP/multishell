@@ -12,7 +12,7 @@ use multishell_daemon::{Client, ClientError, RequestFailure};
 use uuid::Uuid;
 
 use super::stages::{self, Stage};
-use crate::shared_settings::read_project_now;
+use crate::shared_settings::{ProjectNotRead, read_project_now};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
 
@@ -124,8 +124,12 @@ pub(crate) async fn run_stage_hook(
     client: &Client,
     cx: &mut AsyncApp,
 ) -> Result<(), HookFailure> {
-    let Some(project) = read_project_now(project, client, cx).await else {
-        return Err(HookFailure::Stopped);
+    let project = match read_project_now(project, client, cx).await {
+        Ok(project) => project,
+        Err(ProjectNotRead::ProjectGone) => return Err(HookFailure::Stopped),
+        Err(ProjectNotRead::FileUnread { problem }) => {
+            return Err(HookFailure::Unstarted(problem));
+        }
     };
     if cx.update(|cx| stages::is_stopped(stage_key, cx)) {
         return Err(HookFailure::Stopped);

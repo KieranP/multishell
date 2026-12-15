@@ -4,12 +4,34 @@
 use uuid::Uuid;
 
 use super::ProjectSettings;
+use crate::model::settings::SharedProjectSettings;
 use crate::trimming::trimmed_of_all_whitespace_or_none;
+
+/// What the repository's file says of actions, as keys are held by name and an
+/// own action and the file's can share one.
+#[derive(Clone, Copy, Debug)]
+pub enum FileActions<'a> {
+    /// Not read yet, or it would not read: any name may be one of its.
+    Unknown,
+    Known(Option<&'a SharedProjectSettings>),
+}
+
+impl FileActions<'_> {
+    fn may_have(self, name: &str) -> bool {
+        match self {
+            FileActions::Unknown => true,
+            FileActions::Known(file) => file
+                .and_then(|it| it.actions.as_ref())
+                .is_some_and(|actions| actions.iter().any(|it| it.name == name)),
+        }
+    }
+}
 
 impl ProjectSettings {
     /// The name stored, trimmed; `None` for a blank one or one another own
-    /// action has, which changes nothing. The row's keys go with it.
-    pub fn rename_action(&mut self, row: Uuid, name: &str) -> Option<String> {
+    /// action has, which changes nothing. The row's keys go with it, unless a
+    /// trusted file's action of the old name runs by them, or one might.
+    pub fn rename_action(&mut self, row: Uuid, name: &str, file: FileActions) -> Option<String> {
         let name = trimmed_of_all_whitespace_or_none(name)?.to_owned();
         let is_taken = self
             .actions
@@ -22,19 +44,31 @@ impl ProjectSettings {
         let old = std::mem::replace(&mut action.name, name.clone());
         if old != name {
             // Keys under a name no action has were left by a dropped row.
-            self.action_shortcuts.set(None, &name);
-            self.action_shortcuts.rename(&old, &name);
+            if !file.may_have(&name) {
+                self.action_shortcuts.set(None, &name);
+            }
+            let stays_with_file = match file {
+                FileActions::Known(Some(shared)) => {
+                    self.trusts_shared_settings(shared) && file.may_have(&old)
+                }
+                FileActions::Known(None) => false,
+                FileActions::Unknown => true,
+            };
+            if !stays_with_file {
+                self.action_shortcuts.rename(&old, &name);
+            }
         }
         Some(name)
     }
 
-    /// Its keys go too, or a new action given its name would take them.
-    pub fn remove_action(&mut self, row: Uuid) {
+    /// Its keys go too, or a new action given its name would take them; they
+    /// stay where the file's action of that name is left to hold them.
+    pub fn remove_action(&mut self, row: Uuid, file: FileActions) {
         let Some(index) = self.actions.iter().position(|it| it.row == row) else {
             return;
         };
         let removed = self.actions.remove(index);
-        if removed.has_name() {
+        if removed.has_name() && !file.may_have(&removed.name) {
             self.action_shortcuts.set(None, &removed.name);
         }
     }
@@ -58,6 +92,8 @@ mod tests {
     use super::super::super::shortcuts::{KeyCombination, ShortcutKey, ShortcutModifiers};
     use super::super::ProjectAction;
     use super::*;
+
+    const NO_FILE: FileActions<'static> = FileActions::Known(None);
 
     fn control_option(character: char) -> KeyCombination {
         KeyCombination::new(
@@ -89,7 +125,7 @@ mod tests {
         let serve = row(&settings, 0);
 
         assert_eq!(
-            settings.rename_action(serve, "Start Server"),
+            settings.rename_action(serve, "Start Server", NO_FILE),
             Some("Start Server".to_owned())
         );
         assert_eq!(
@@ -97,7 +133,7 @@ mod tests {
             Some(control_option('s'))
         );
 
-        settings.remove_action(serve);
+        settings.remove_action(serve, NO_FILE);
         assert!(settings.actions.is_empty());
         assert!(settings.action_shortcuts.is_empty());
     }
@@ -113,7 +149,7 @@ mod tests {
             .set(Some(control_option('s')), "Start");
         let start = row(&settings, 1);
 
-        assert_eq!(settings.rename_action(start, "St"), None);
+        assert_eq!(settings.rename_action(start, "St", NO_FILE), None);
 
         let names: Vec<&str> = settings.actions.iter().map(|it| it.name.as_str()).collect();
         assert_eq!(names, ["St", "Start"]);
@@ -134,7 +170,7 @@ mod tests {
             .action_shortcuts
             .set(Some(control_option('s')), "Serve");
 
-        let stored = settings.rename_action(row(&settings, 0), " Start Server ");
+        let stored = settings.rename_action(row(&settings, 0), " Start Server ", NO_FILE);
 
         assert_eq!(stored, Some("Start Server".to_owned()));
         let reloaded: ProjectSettings =
@@ -150,7 +186,10 @@ mod tests {
     fn a_blank_name_is_refused_and_the_row_keeps_its_own() {
         let mut settings = settings(&["Serve"]);
 
-        assert_eq!(settings.rename_action(row(&settings, 0), "  "), None);
+        assert_eq!(
+            settings.rename_action(row(&settings, 0), "  ", NO_FILE),
+            None
+        );
 
         assert_eq!(settings.actions[0].name, "Serve");
     }
@@ -162,7 +201,7 @@ mod tests {
             .action_shortcuts
             .set(Some(control_option('s')), "Gone");
 
-        settings.rename_action(row(&settings, 0), "Gone");
+        settings.rename_action(row(&settings, 0), "Gone", NO_FILE);
 
         assert_eq!(settings.action_shortcuts.keys("Gone"), None);
     }
@@ -177,7 +216,7 @@ mod tests {
             .action_shortcuts
             .set(Some(control_option('d')), "Deploy");
 
-        settings.rename_action(row(&settings, 0), "Gone");
+        settings.rename_action(row(&settings, 0), "Gone", NO_FILE);
 
         assert_eq!(
             settings.action_shortcuts.keys("Gone"),
@@ -192,7 +231,7 @@ mod tests {
             .action_shortcuts
             .set(Some(control_option('s')), "Serve");
 
-        settings.remove_action(row(&settings, 1));
+        settings.remove_action(row(&settings, 1), NO_FILE);
 
         assert_eq!(
             settings.action_shortcuts.keys("Serve"),
@@ -205,8 +244,11 @@ mod tests {
         let mut settings = settings(&["Serve"]);
         let before = settings.clone();
 
-        assert_eq!(settings.rename_action(Uuid::new_v4(), "Other"), None);
-        settings.remove_action(Uuid::new_v4());
+        assert_eq!(
+            settings.rename_action(Uuid::new_v4(), "Other", NO_FILE),
+            None
+        );
+        settings.remove_action(Uuid::new_v4(), NO_FILE);
 
         assert_eq!(settings, before);
     }
@@ -233,5 +275,43 @@ mod tests {
         settings.move_action(Uuid::new_v4(), 0);
 
         assert_eq!(settings, before);
+    }
+
+    fn file_with_serve() -> SharedProjectSettings {
+        let json = br#"{ "actions": [{ "name": "Serve", "command": "bin/dev" }] }"#;
+        SharedProjectSettings::from_file_bytes(json).unwrap()
+    }
+
+    #[test]
+    fn a_trusted_files_action_keeps_the_keys_an_own_one_of_its_name_is_renamed_or_removed_from() {
+        let file = file_with_serve();
+        let known = FileActions::Known(Some(&file));
+        let keys = Some(control_option('s'));
+        let mut trusting = settings(&["Serve"]);
+        trusting.action_shortcuts.set(keys, "Serve");
+        trusting.record_trust_decision(file.digest().unwrap(), true);
+        let mut removing = trusting.clone();
+
+        trusting.rename_action(row(&trusting, 0), "Start", known);
+        removing.remove_action(row(&removing, 0), known);
+
+        assert_eq!(trusting.action_shortcuts.keys("Serve"), keys);
+        assert_eq!(trusting.action_shortcuts.keys("Start"), None);
+        assert_eq!(removing.action_shortcuts.keys("Serve"), keys);
+    }
+
+    #[test]
+    fn keys_a_file_not_yet_read_might_hold_are_neither_cleared_nor_moved() {
+        let keys = Some(control_option('s'));
+        let mut settings = settings(&["Start"]);
+        settings.action_shortcuts.set(keys, "Serve");
+
+        settings.rename_action(row(&settings, 0), "Serve", FileActions::Unknown);
+        assert_eq!(settings.action_shortcuts.keys("Serve"), keys);
+        settings.rename_action(row(&settings, 0), "Start", FileActions::Unknown);
+        assert_eq!(settings.action_shortcuts.keys("Start"), None);
+        settings.remove_action(row(&settings, 0), FileActions::Unknown);
+
+        assert_eq!(settings.action_shortcuts.keys("Serve"), keys);
     }
 }
