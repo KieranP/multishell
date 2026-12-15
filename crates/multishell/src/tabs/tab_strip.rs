@@ -363,6 +363,10 @@ impl TabArea {
             StripTab::File { title, .. } => title.clone(),
             StripTab::AllChanges { .. } => t!("all-changes-tab-title"),
         };
+        let path = match tab {
+            StripTab::File { path, .. } => Some(path.clone()),
+            StripTab::Terminal(_) | StripTab::AllChanges { .. } => None,
+        };
         let is_struck = matches!(tab, StripTab::File { .. })
             && self
                 .file_tab(id)
@@ -433,9 +437,11 @@ impl TabArea {
 
         div()
             .id(element_id("tab", id))
+            .debug_selector(|| format!("tab {tab_title}"))
             .role(Role::Tab)
             .aria_label(spoken)
             .aria_selected(is_shown)
+            .when_some(path, |tab, path| tab.with_tooltip(path))
             .relative()
             .flex_none()
             .w(px(fit.layout.tab_width))
@@ -683,6 +689,7 @@ fn close_button(
                 .text_color(resting)
                 .group_hover(CLOSE_BUTTON_GROUP, |glyph| glyph.text_color(lit)),
         )
+        .debug_selector(|| "close-tab".to_owned())
         .role(Role::Button)
         .aria_label(t!("tab-close"))
         .with_tooltip(t!("tab-close"))

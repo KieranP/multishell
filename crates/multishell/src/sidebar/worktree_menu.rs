@@ -35,7 +35,7 @@ enum WorktreeMenuEntry {
     NewShellTab { is_enabled: bool },
     NewAgentTab { is_enabled: bool },
     ClearStatus,
-    Remove,
+    Remove { is_enabled: bool },
     Separator,
 }
 
@@ -51,6 +51,7 @@ struct WorktreeMenuFacts {
     has_agent: bool,
     has_state: bool,
     is_removable: bool,
+    can_remove_now: bool,
 }
 
 fn worktree_menu_entries(facts: WorktreeMenuFacts) -> Vec<WorktreeMenuEntry> {
@@ -84,7 +85,10 @@ fn worktree_menu_entries(facts: WorktreeMenuFacts) -> Vec<WorktreeMenuEntry> {
         entries.extend([Separator, ClearStatus]);
     }
     if facts.is_removable {
-        entries.extend([Separator, Remove]);
+        entries.push(Separator);
+        entries.push(Remove {
+            is_enabled: facts.can_remove_now,
+        });
     }
     entries
 }
@@ -108,6 +112,7 @@ impl Sidebar {
             has_agent: preferred_agent(id, cx).is_some(),
             has_state: tabs.state.is_some(),
             is_removable: worktree.is_removable(),
+            can_remove_now: worktrees::can_remove(worktree, cx),
         };
         let branch = worktree.name();
         let live_terminals = tabs.terminal_count;
@@ -165,9 +170,7 @@ impl Sidebar {
                 };
                 item(
                     label,
-                    Box::new(move |_, _, cx| {
-                        change(cx, |store| store.set_hidden(&id, hides));
-                    }),
+                    Box::new(move |sidebar, _, cx| sidebar.set_hidden(&id, hides, cx)),
                 )
             }
             WorktreeMenuEntry::RevealInFileBrowser => item(
@@ -210,12 +213,13 @@ impl Sidebar {
                 t!("action-clear-status"),
                 Box::new(move |_, _, cx| cx.emit(SidebarEvent::ClearWorktreeState(id.clone()))),
             ),
-            WorktreeMenuEntry::Remove => item(
+            WorktreeMenuEntry::Remove { is_enabled } => item(
                 t!("menu-remove-worktree"),
                 Box::new(move |_, window, cx| {
                     worktrees::ask_to_remove(id.clone(), live_terminals, window, cx);
                 }),
-            ),
+            )
+            .disabled(!is_enabled),
         }
     }
 
@@ -248,6 +252,40 @@ impl Sidebar {
             _events: events,
         });
         cx.notify();
+    }
+
+    /// Into the project's Hidden section or back out. Hiding takes down the row's
+    /// name field, and a section the first hidden row makes starts collapsed.
+    pub(crate) fn set_hidden(
+        &mut self,
+        id: &WorktreeId,
+        is_hidden: bool,
+        cx: &mut Context<Sidebar>,
+    ) {
+        let Some(workspace) = saved_workspace(cx) else {
+            return;
+        };
+        if workspace.hidden_worktree_ids.contains(id) == is_hidden {
+            return;
+        }
+        let project = workspace.worktree(id).map(|it| it.project_id.clone());
+        let is_first_hidden = project.as_ref().is_some_and(|project| {
+            !workspace
+                .worktrees_of(project)
+                .any(|it| workspace.hidden_worktree_ids.contains(it.id()))
+        });
+        if is_hidden && self.naming.as_ref().map(|it| &it.worktree) == Some(id) {
+            self.naming = None;
+            worktrees::set_name_field_open(None, cx);
+        }
+        if is_hidden
+            && is_first_hidden
+            && let Some(project) = &project
+        {
+            self.listing.expanded_hidden_sections.remove(project);
+        }
+        change(cx, |store| store.set_hidden(id, is_hidden));
+        self.listing_changed(cx);
     }
 
     /// An empty name clears the custom one. Ignored once the edit has ended,
@@ -314,6 +352,7 @@ mod tests {
         let facts = WorktreeMenuFacts {
             is_on_this_machine: true,
             is_removable: true,
+            can_remove_now: true,
             ..WorktreeMenuFacts::default()
         };
         assert_eq!(
@@ -328,7 +367,7 @@ mod tests {
                 Separator,
                 NewShellTab { is_enabled: true },
                 Separator,
-                Remove,
+                Remove { is_enabled: true },
             ]
         );
     }
@@ -343,6 +382,7 @@ mod tests {
             is_busy: true,
             has_agent: true,
             has_state: true,
+            is_removable: true,
             ..WorktreeMenuFacts::default()
         };
         assert_eq!(
@@ -360,6 +400,8 @@ mod tests {
                 NewAgentTab { is_enabled: false },
                 Separator,
                 ClearStatus,
+                Separator,
+                Remove { is_enabled: false },
             ]
         );
     }

@@ -771,18 +771,27 @@ impl Workspace {
     }
 
     /// A stage under way or failed stands in for the tabs until it ends.
-    fn detail_body(&self, cx: &Context<Workspace>) -> Option<AnyElement> {
+    fn detail_body(&self, window: &mut Window, cx: &mut Context<Workspace>) -> Option<AnyElement> {
         let theme = cx.global::<Appearance>().theme;
-        if let Some(folder) = shown_creation(cx)
-            && let Some(stage) = stage_of(folder, cx)
-        {
-            return Some(stage_view(folder, stage, theme));
+        let creation = shown_creation(cx).filter(|folder| stage_of(folder, cx).is_some());
+        let selected =
+            saved_workspace(cx).and_then(|workspace| workspace.selected_worktree_id.as_deref());
+        let shown = creation.or(selected)?.to_path_buf();
+        if let Some(stage) = stage_of(&shown, cx).cloned() {
+            return Some(stage_view(&shown, &stage, theme, window, cx));
         }
-        let selected = saved_workspace(cx)?.selected_worktree_id.as_ref()?;
-        if let Some(stage) = stage_of(selected, cx) {
-            return Some(stage_view(selected, stage, theme));
-        }
-        Some(self.tab_areas.get(selected)?.clone().into_any_element())
+        Some(self.tab_areas.get(&shown)?.clone().into_any_element())
+    }
+
+    pub(crate) fn set_worktree_hidden(
+        &mut self,
+        worktree: &WorktreeId,
+        is_hidden: bool,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.sidebar.update(cx, |sidebar, cx| {
+            sidebar.set_hidden(worktree, is_hidden, cx)
+        });
     }
 
     /// As Swift's Clear Status did: each pane's dot, then the worktree's own,
@@ -872,7 +881,7 @@ impl Render for Workspace {
         let body = if is_board_shown {
             None
         } else {
-            self.detail_body(cx)
+            self.detail_body(window, cx)
         };
         let switcher = self.quick_switcher().cloned();
         let sheet = self.sheet.as_ref().map(|(sheet, _, _)| {

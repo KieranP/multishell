@@ -138,7 +138,7 @@ pub(crate) enum TextFieldEvent {
 }
 
 /// The colours a field takes from the area it is drawn in.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct TextFieldColors {
     pub(crate) text: Hsla,
     pub(crate) placeholder: Hsla,
@@ -151,6 +151,8 @@ pub(crate) struct TextField {
     placeholder: SharedString,
     colors: TextFieldColors,
     commits_when_left: bool,
+    /// Text to select and copy, which no edit changes.
+    is_read_only: bool,
     is_selecting_with_pointer: bool,
     /// The lines a multi-line field is tall at least and at most; `None` on one line.
     line_limits: Option<RangeInclusive<usize>>,
@@ -182,6 +184,7 @@ impl TextField {
             placeholder: SharedString::default(),
             colors,
             commits_when_left: false,
+            is_read_only: false,
             is_selecting_with_pointer: false,
             line_limits: None,
             scroll: Point::default(),
@@ -211,6 +214,14 @@ impl TextField {
         self
     }
 
+    /// Shows `text` from its start to be selected and copied, with no caret.
+    pub(crate) fn read_only(mut self, text: &str) -> TextField {
+        self.edited.reset(text);
+        self.edited.move_to_start();
+        self.is_read_only = true;
+        self
+    }
+
     /// Commits when focus or a click goes elsewhere, as an edit made in place
     /// does; a search field keeps its text and says nothing.
     pub(crate) fn commits_when_left(mut self) -> TextField {
@@ -232,8 +243,10 @@ impl TextField {
 
     /// The colours of the area it is drawn in, which changed.
     pub(crate) fn set_colors(&mut self, colors: TextFieldColors, cx: &mut Context<TextField>) {
-        self.colors = colors;
-        cx.notify();
+        if self.colors != colors {
+            self.colors = colors;
+            cx.notify();
+        }
     }
 
     /// Empties the field, reporting the change as an edit would.
@@ -259,11 +272,15 @@ impl TextField {
     }
 
     fn edit(&mut self, change: impl FnOnce(&mut EditedText), cx: &mut Context<TextField>) {
-        let before = self.edited.text().to_owned();
+        let before = self.edited.clone();
         change(&mut self.edited);
+        if self.is_read_only && self.edited.text() != before.text() {
+            self.edited = before;
+            return;
+        }
         self.reveals_caret = true;
         self.goal_x = None;
-        if self.edited.text() != before {
+        if self.edited.text() != before.text() {
             cx.emit(TextFieldEvent::Changed(self.edited.text().to_owned()));
         }
         cx.notify();
@@ -716,6 +733,23 @@ mod tests {
             commits.borrow().last(),
             Some(&TextFieldEvent::Commit("fix\nit".to_owned()))
         );
+    }
+
+    #[test]
+    fn read_only_text_is_selected_and_copied_and_no_key_changes_it() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = narrow_field(&mut cx, |field| {
+            field.multi_line(1..=8).read_only("push\nrejected")
+        });
+        cx.write_to_clipboard(ClipboardItem::new_string("pasted".to_owned()));
+
+        cx.simulate_input("x");
+        cx.simulate_keystrokes("backspace alt-enter secondary-v secondary-a");
+        cx.simulate_keystrokes("secondary-x");
+
+        assert_eq!(text_of(&field, cx), "push\nrejected");
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some("push\nrejected"));
     }
 
     #[test]

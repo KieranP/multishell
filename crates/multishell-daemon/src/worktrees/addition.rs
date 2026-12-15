@@ -21,11 +21,10 @@ const INDEX_SETTLING_MARGIN: Duration = Duration::from_millis(10);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StartPoint {
-    /// The project's default branch, with its setting's override; HEAD where
-    /// the repository has none.
-    DefaultBranch {
-        override_name: Option<String>,
-    },
+    /// The project's default branch, with its setting's override; HEAD where the
+    /// repository has none. The new branch tracks it where git's config says to.
+    DefaultBranch { override_name: Option<String> },
+    /// Never tracked; see Docs/design/services/branch-matching.md.
     Named(String),
 }
 
@@ -67,13 +66,12 @@ pub(crate) async fn add_worktree(
     }
     arguments.extend(["worktree".into(), "add".into()]);
     let checked_out = if addition.creates_branch {
-        arguments.extend([
-            "-b".into(),
-            addition.branch.clone().into(),
-            "--no-track".into(),
-        ]);
+        arguments.extend(["-b".into(), addition.branch.clone().into()]);
         match &addition.start_point {
-            StartPoint::Named(name) => start_point_ref(git, project, name).await,
+            StartPoint::Named(name) => {
+                arguments.push("--no-track".into());
+                start_point_ref(git, project, name).await
+            }
             StartPoint::DefaultBranch { override_name } => {
                 default_branch(git, project, override_name.as_deref())
                     .await
@@ -273,6 +271,55 @@ mod tests {
             ),
             ""
         );
+    }
+
+    /// A clone of a repository with `main` and `release`, and the upstream its
+    /// worktree for a new branch `feat` is left with.
+    async fn upstream_of_a_branch_started_at(start_point: StartPoint) -> String {
+        let (scratch, origin) = repository();
+        git_in(&origin, &["branch", "release"]);
+        let top = origin.with_file_name("clone");
+        git_in(&origin, &["clone", "-q", ".", top.to_str().unwrap()]);
+        let git = logging_git(
+            scratch.path(),
+            "GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 exec \"$GIT\" \"$@\"",
+        );
+        let folder = top.with_file_name("feat");
+        let mut addition = addition(&top, &folder, "feat");
+        addition.start_point = start_point;
+
+        add(&git, &addition).await.unwrap();
+
+        git_in(
+            &folder,
+            &["for-each-ref", "--format=%(upstream)", "refs/heads/feat"],
+        )
+    }
+
+    #[tokio::test]
+    async fn a_branch_started_at_the_default_branchs_remote_copy_tracks_it() {
+        let default_branch = StartPoint::DefaultBranch {
+            override_name: None,
+        };
+        let overridden = StartPoint::DefaultBranch {
+            override_name: Some("origin/release".to_owned()),
+        };
+
+        assert_eq!(
+            upstream_of_a_branch_started_at(default_branch).await,
+            "refs/remotes/origin/main"
+        );
+        assert_eq!(
+            upstream_of_a_branch_started_at(overridden).await,
+            "refs/remotes/origin/release"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_branch_started_at_another_remote_branch_tracks_nothing() {
+        let release = StartPoint::Named("origin/release".to_owned());
+
+        assert_eq!(upstream_of_a_branch_started_at(release).await, "");
     }
 
     #[tokio::test]

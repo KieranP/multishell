@@ -259,45 +259,33 @@ async fn ask(question: &RemovalQuestion, cx: &mut gpui::AsyncWindowContext) -> O
 async fn tell(notice: RemovalNotice, cx: &mut gpui::AsyncWindowContext) {
     let ok = t!("action-ok");
     let force = t!("removal-force-deletion");
-    let mut buttons = vec![ok.as_str()];
-    if notice.force_deletion.is_some() {
-        buttons.push(force.as_str());
-    }
-    let answer = cx.update(|window, cx| {
-        window.prompt(
-            PromptLevel::Critical,
-            &notice.title,
-            Some(&notice.message),
-            &buttons,
-            cx,
-        )
-    });
-    let Ok(answer) = answer else { return };
-    if answer.await != Ok(1) {
-        return;
-    }
-    let Some(removal) = notice.force_deletion else {
-        return;
-    };
-    let Ok(Some(client)) = cx.update(|_, cx| Hosts::of_project(&removal.project, cx)) else {
-        return;
-    };
-    let outcome = client.remove_branch(removal.clone()).await;
-    let Some(refused) = branch_notice(removal, outcome.map_err(|error| error.to_string())) else {
-        return;
-    };
-    let ok = t!("action-ok");
-    let shown = cx.update(|window, cx| {
-        window.prompt(
-            PromptLevel::Critical,
-            &refused.title,
-            Some(&refused.message),
-            &[ok.as_str()],
-            cx,
-        )
-    });
-    if let Ok(shown) = shown {
-        let _dismissed = shown.await;
+    let mut next = Some(notice);
+    while let Some(notice) = next.take() {
+        let mut buttons = vec![ok.as_str()];
+        if notice.force_deletion.is_some() {
+            buttons.push(force.as_str());
+        }
+        let answer = cx.update(|window, cx| {
+            window.prompt(
+                PromptLevel::Critical,
+                &notice.title,
+                Some(&notice.message),
+                &buttons,
+                cx,
+            )
+        });
+        let Ok(answer) = answer else { return };
+        if answer.await != Ok(1) {
+            return;
+        }
+        let Some(removal) = notice.force_deletion else {
+            return;
+        };
+        let Ok(Some(client)) = cx.update(|_, cx| Hosts::of_project(&removal.project, cx)) else {
+            return;
+        };
+        let outcome = client.remove_branch(removal.clone()).await;
+        next = branch_notice(removal, outcome.map_err(|error| error.to_string()));
     }
 }
 

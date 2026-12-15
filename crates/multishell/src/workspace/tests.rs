@@ -535,6 +535,44 @@ fn showing_a_pane_in_a_hidden_worktree_opens_the_hidden_section() {
 }
 
 #[test]
+fn hiding_a_projects_first_worktree_collapses_its_hidden_section_and_ends_that_rows_rename() {
+    let (_folder, mut store) = store_with_one_project();
+    store.set_hidden(Path::new(FEATURE), true);
+    let (mut cx, window) = window_over(store);
+    let feature = PathBuf::from(FEATURE);
+    let sidebar = window
+        .update(&mut cx, |workspace, window, cx| {
+            let sidebar = workspace.sidebar.clone();
+            sidebar.update(cx, |sidebar, cx| {
+                sidebar.reveal(&feature, cx);
+                sidebar.rename_for_test(&feature, window, cx);
+            });
+            workspace.set_worktree_hidden(&feature, true, cx);
+            sidebar
+        })
+        .unwrap();
+    let rename_and_rows = |cx: &TestAppContext| {
+        sidebar.read_with(cx, |sidebar, cx| {
+            let renamed = sidebar.renaming_for_test().cloned();
+            (renamed, sidebar.listed_for_test(cx))
+        })
+    };
+    let both = vec![PathBuf::from(REPOSITORY), feature.clone()];
+    assert_eq!(rename_and_rows(&cx), (Some(feature.clone()), both.clone()));
+
+    let mut set_hidden = |is_hidden| {
+        window
+            .update(&mut cx, |workspace, _, cx| {
+                workspace.set_worktree_hidden(&feature, is_hidden, cx)
+            })
+            .unwrap();
+        rename_and_rows(&cx)
+    };
+    assert_eq!(set_hidden(false), (Some(feature.clone()), both));
+    assert_eq!(set_hidden(true), (None, vec![PathBuf::from(REPOSITORY)]));
+}
+
+#[test]
 fn typing_in_the_filter_narrows_the_rows_and_showing_a_pane_it_left_out_clears_it() {
     let (_folder, mut store) = store_with_one_project();
     let pane = store

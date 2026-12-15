@@ -63,6 +63,7 @@ impl Render for Tooltip {
         let colors = tooltip_colors(appearance.theme.is_dark());
         div().pt(px(POINTER_CLEARANCE)).child(
             div()
+                .debug_selector(|| format!("tooltip {}", self.text))
                 .max_w(px(MAX_WIDTH))
                 .px(px(SIDE_PADDING))
                 .py(px(VERTICAL_PADDING))
