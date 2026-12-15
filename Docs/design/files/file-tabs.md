@@ -38,6 +38,8 @@ The Rust build's choices are marked where they part from the Swift build's.
   status to clear, a file tab keeping its file's name and running nothing. The
   file actions Swift put above them wait on the Files panel's row menu being
   shared.
+- **Close Pane closes a file or All changes tab whole**, as it has no panes, so
+  Cmd+W closes whatever is in front.
 - **A deleted file's tab stays, struck through, with the last text it read**,
   until the user closes it, as Zed does; a hidden tab whose file is gone keeps
   its rows for this.
