@@ -181,7 +181,11 @@ capture.sh does.
       writes (OSC 52), secure keyboard entry, pointer shapes and hiding while
       typing, light and dark reports, right-click actions, and the keybind
       actions not yet mapped.
-- [x] 3k. Inherited mise and direnv state cleared at launch.
+- [x] 3k. A pane's environment:
+  - [x] Inherited mise and direnv state cleared at launch.
+  - [x] The helper's folder first on `PATH`, kept there by
+        `MULTISHELL_LEADING_PATH`, so `multishell` runs in a pane.
+  - [x] `MULTISHELL_TAB_ID` and `MULTISHELL_APP_PID`.
 - [ ] 3l. The helper's `panes type`, `paste`, `key`, `read`, `wait`, `show`
       and `clear-status`.
 

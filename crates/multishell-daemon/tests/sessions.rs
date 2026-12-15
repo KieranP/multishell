@@ -9,6 +9,7 @@ use multishell_daemon::{
     SessionId, SessionLaunch, SessionUpdate, TerminalSize, connect_in_process,
 };
 use multishell_test_support::rerun::is_rerun_holding;
+use multishell_test_support::scratch::write_script;
 use tempfile::TempDir;
 use tokio::time::timeout;
 
@@ -163,6 +164,44 @@ async fn a_session_is_given_none_of_what_the_shell_that_launched_the_app_kept() 
     assert!(!text.contains("MULTISHELL_PORT"), "{text}");
     assert!(text.contains("DIRENV_LOG_FORMAT=chosen"), "{text}");
     assert!(text.contains("MISE_DATA_DIR=chosen"), "{text}");
+}
+
+#[tokio::test]
+async fn a_session_finds_the_helper_first_on_its_path_and_is_told_whose_child_its_shell_is() {
+    let home = tempfile::tempdir().unwrap();
+    let folder = home.path().join("helpers");
+    std::fs::create_dir(&folder).unwrap();
+    let helper = write_script("exit 0", &folder.join("multishell")).unwrap();
+    let setup = DaemonSetup {
+        helper: Some(helper),
+        ..DaemonSetup::default()
+    };
+    let client = connect_in_process(setup).await.unwrap();
+    let heard = home.path().join("heard");
+    let mut launch = shell_script(
+        &home,
+        &format!(
+            "printf '%s\\n' \"$PATH\" \"$MULTISHELL_LEADING_PATH\" \"$MULTISHELL_APP_PID\" \"$PPID\" > '{}'; printf 'told.'",
+            heard.display()
+        ),
+    );
+    let given = format!("/usr/bin:{}:/bin", folder.display());
+    launch.environment.push(("PATH".to_owned(), given));
+    let session = client.open_session(launch).await.unwrap();
+    let mut attachment = client.attach(session).await.unwrap();
+    output_until(&mut attachment, "told.").await;
+
+    let heard = std::fs::read_to_string(heard).unwrap();
+    let daemon = std::process::id().to_string();
+    assert_eq!(
+        heard.lines().collect::<Vec<_>>(),
+        [
+            format!("{}:/usr/bin:/bin", folder.display()).as_str(),
+            folder.to_str().unwrap(),
+            &daemon,
+            &daemon,
+        ]
+    );
 }
 
 /// Not through sh: bash and sh take the terminal on by themselves, which hid

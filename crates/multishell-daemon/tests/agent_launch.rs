@@ -12,7 +12,7 @@ use multishell_daemon::{
     DaemonSetup, SessionLaunch, SessionUpdate, TerminalSize, connect_in_process,
 };
 use multishell_test_support::scratch::{scratch_dir, write_script};
-use multishell_test_support::shells::is_installed;
+use multishell_test_support::shells::{fish, installed, is_installed};
 use tempfile::TempDir;
 use tokio::time::timeout;
 
@@ -83,7 +83,11 @@ fn launch(
 
 /// What the agent wrote, once it has: sh has no integration to mark a prompt by.
 async fn heard_after_running(scene: &Scene, launch: SessionLaunch) -> Vec<String> {
-    let client = connect_in_process(DaemonSetup::default()).await.unwrap();
+    heard_from(DaemonSetup::default(), scene, launch).await
+}
+
+async fn heard_from(setup: DaemonSetup, scene: &Scene, launch: SessionLaunch) -> Vec<String> {
+    let client = connect_in_process(setup).await.unwrap();
     let session = client.open_session(launch).await.unwrap();
     let mut attachment = client.attach(session).await.unwrap();
     let mut said = String::new();
@@ -201,5 +205,56 @@ async fn a_custom_command_reads_its_values_from_the_environment_in_each_shell() 
             ],
             "{shell}"
         );
+    }
+}
+
+#[tokio::test]
+async fn an_agent_finds_the_helper_ahead_of_what_the_login_profile_added() {
+    let shells = installed(&["/bin/zsh", "/bin/bash", "/bin/sh", "/bin/ksh", "/bin/dash"]);
+    for shell in shells.into_iter().chain(fish()) {
+        let scene = scene();
+        let home = scene.home.path();
+        let prepend = "export PATH=\"/opt/first:$PATH\"\n";
+        for profile in [".zprofile", ".bash_profile", ".profile"] {
+            std::fs::write(home.join(profile), prepend).unwrap();
+        }
+        let fish_config = home.join(".config/fish");
+        std::fs::create_dir_all(&fish_config).unwrap();
+        std::fs::write(
+            fish_config.join("config.fish"),
+            "set -gx PATH /opt/first $PATH\n",
+        )
+        .unwrap();
+        let folder = home.join("helpers");
+        std::fs::create_dir(&folder).unwrap();
+        let helper = write_script("exit 0", &folder.join("multishell")).unwrap();
+        let telling = write_script(
+            &format!("printf '%s\\n' \"$PATH\" > '{}'", scene.heard.display()),
+            &home.join("path-teller"),
+        )
+        .unwrap();
+        let no_startup_files = ["ENV", "BASH_ENV", "XDG_CONFIG_HOME"]
+            .map(|name| (name.to_owned(), String::new()))
+            .to_vec();
+        let words = vec![telling.display().to_string()];
+
+        let heard = heard_from(
+            DaemonSetup {
+                helper: Some(helper),
+                ..DaemonSetup::default()
+            },
+            &scene,
+            launch(&scene, shell, words, no_startup_files),
+        )
+        .await;
+
+        let path = heard.first().map(String::as_str).unwrap_or_default();
+        let lead = folder.display().to_string();
+        assert!(path.starts_with(&format!("{lead}:")), "{shell}: {path}");
+        assert!(
+            path.contains("/opt/first"),
+            "{shell} read no profile: {path}"
+        );
+        assert_eq!(path.matches(&lead).count(), 1, "{shell}: {path}");
     }
 }

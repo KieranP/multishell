@@ -117,19 +117,23 @@ What a shell is launched as, and what its state means. Newest at the bottom.
 - **The model keeps the keys it has posted about**, so nothing is taken back
   that was never there. Cost: a Done nobody looked at disappears when the next
   state lands, the dot being what persists.
-- **Each pane's PATH starts with the helper's directory, then the app's.**
-  libghostty appends its own executable's directory, `Contents/MacOS`, and on a
-  case-insensitive disk `multishell` there is the app, `Multishell`, so typing
-  it opened a second copy. An embedder's variables are applied after that
-  append, so the host writes PATH whole. First, not last: a build started from
-  another's pane, as `make run` is, inherits that one's `Contents/MacOS`, and an
-  installed build from before the hand-off below opened a copy of itself and
-  never answered.
-- **The integration puts the two back in front after the startup files**: a
-  login shell's profile runs `path_helper`, which moves `/etc/paths` ahead of an
+- **Each pane's PATH starts with the helper's folder**, on the machine the pane
+  runs on, so `multishell` there is that host's own build. First, not last: an
+  app started from another build's pane inherits that one's folder, and a pane on
+  a host found whatever build was installed there. Swift put the app's folder
+  second, as libghostty appended it; libghostty-vt appends nothing.
+- **A helper file of another name goes by its link beside the socket.** Cargo
+  builds `multishell-cli` beside the app, and on a case-insensitive disk
+  `multishell` in that folder is the app, `Multishell`: typing it opened a
+  second copy.
+- **The integration puts it back in front after the startup files**: a login
+  shell's profile runs `path_helper`, which moves `/etc/paths` ahead of an
   inherited PATH, so `/usr/local/bin/multishell` answered for whichever build it
   was installed from. Cost: an entry the user's own files put first sits behind
   ours.
+- **`MULTISHELL_APP_PID` is the process the shell is a child of**: the app, or
+  on a host its daemon. The helper's walk up from a prompt stops there; with
+  none, a report from a prompt named the app's own pid.
 - **An agent's or editor's line opens with the same reordering**, in the login
   shell's own syntax, a bash or fish login shell running none of our files. csh
   is left out: `-i -c` reads no `.login`, where its `path_helper` runs.

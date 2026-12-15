@@ -44,11 +44,16 @@ impl Daemon {
         if setup.finds_git_through_login_shell {
             crate::git::find_git_through_login_shell();
         }
-        if let (Some(socket), Some(helper)) = (&setup.socket, &setup.helper) {
-            agent_hooks::point_beside_socket(socket, helper);
-        }
-        let sessions =
-            Sessions::start(setup.helper.as_deref(), setup.integration_folder.as_deref())?;
+        let helper_folder = setup.helper.as_deref().and_then(|helper| {
+            let socket = setup.socket.as_deref();
+            let link = socket.and_then(|it| agent_hooks::point_beside_socket(it, helper));
+            agent_hooks::folder_on_path(helper, link.as_deref())
+        });
+        let sessions = Sessions::start(
+            setup.helper.as_deref(),
+            helper_folder,
+            setup.integration_folder.as_deref(),
+        )?;
         let window_requests = WindowRequests::default();
         let helper_socket = setup.socket.clone().and_then(|path| {
             serve_helper_socket(path, &sessions, &window_requests)

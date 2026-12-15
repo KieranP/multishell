@@ -3,24 +3,35 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::agent_hooks::integration::home_directory;
-use crate::state_paths::StatePaths;
+use crate::state_paths::{HELPER_NAME, StatePaths};
 
-/// Points this build's link beside the socket at `helper`; a failure is
-/// reported and left, as the terminals work without hooks.
-pub(crate) fn point_beside_socket(socket: &Path, helper: &Path) {
-    let Some(directory) = socket.parent() else {
-        return;
-    };
+/// Points this build's link beside the socket at `helper` and answers it; a
+/// failure is reported and left, as the terminals work without hooks.
+pub(crate) fn point_beside_socket(socket: &Path, helper: &Path) -> Option<PathBuf> {
+    let directory = socket.parent()?;
     let link = StatePaths::for_this_build_in(directory.to_path_buf()).helper_link();
     if let Err(error) = point(&link, helper) {
         eprintln!(
             "multishell: pointing {} at the helper: {error}",
             link.display()
         );
+        return None;
     }
+    Some(link)
+}
+
+/// Where a pane finds `multishell`. Cargo's `multishell-cli` goes by its link:
+/// in its own folder a disk blind to case would run the app, `Multishell`.
+pub(crate) fn folder_on_path(helper: &Path, link: Option<&Path>) -> Option<PathBuf> {
+    let named = if helper.file_name().is_some_and(|name| name == HELPER_NAME) {
+        helper
+    } else {
+        link?
+    };
+    named.parent().map(Path::to_path_buf)
 }
 
 /// Points `link` at `helper`, replacing whatever was there.
@@ -81,6 +92,30 @@ mod tests {
         point_beside_socket(&socket, Path::new("/bin/helper"));
         let link = StatePaths::for_this_build_in(root.path().to_path_buf()).helper_link();
         assert_eq!(fs::read_link(link).unwrap(), Path::new("/bin/helper"));
+    }
+
+    #[test]
+    fn a_pane_finds_the_helper_in_its_own_folder_or_its_links_where_it_is_named_otherwise() {
+        let link = Path::new("/state/bin.debug/multishell");
+        for (helper, link, folder) in [
+            (
+                "/A.app/Helpers/multishell",
+                Some(link),
+                Some("/A.app/Helpers"),
+            ),
+            (
+                "/target/debug/multishell-cli",
+                Some(link),
+                Some("/state/bin.debug"),
+            ),
+            ("/target/debug/multishell-cli", None, None),
+        ] {
+            assert_eq!(
+                folder_on_path(Path::new(helper), link),
+                folder.map(PathBuf::from),
+                "{helper}"
+            );
+        }
     }
 
     #[test]
