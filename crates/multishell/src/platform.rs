@@ -1,6 +1,6 @@
 //! The desktop where GPUI does not reach it: number grouping, Reduce Motion, the
-//! file browser's name, the Dock badge, Linux's selection clipboard, the
-//! command line tool's link and the applications installed.
+//! file browser's name, banners with a sound, the Dock badge, Linux's selection
+//! clipboard, the command line tool's link and the applications installed.
 
 use std::sync::LazyLock;
 
@@ -8,12 +8,14 @@ use gpui::App;
 
 use crate::words::t;
 
+mod banners;
 pub(crate) mod command_line_tool;
 mod dock_badge;
 pub(crate) mod selection_clipboard;
 #[cfg(target_os = "linux")]
 mod settings_portal;
 
+pub(crate) use banners::{Banner, dismiss_banner, init_banners, show_banner};
 pub(crate) use dock_badge::show_badge;
 
 /// Read once a run: a badge asks on every draw.

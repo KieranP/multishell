@@ -174,8 +174,15 @@ is drawn as. Newest at the bottom.
   connection held for the run, as a dock drops the count when its sender goes.
 - **A banner's tag is its pane's or worktree's id**, which outlives a run, so
   launch takes back a banner for every saved pane and worktree rather than a
-  list of what the last run posted. An unbundled build posts none, GPUI's
-  notifications needing a bundle.
+  list of what the last run posted. An unbundled build posts none, the
+  notification centre needing a bundle.
+- **A macOS banner plays the system's notification sound, in front or behind.**
+  GPUI's banners carry no sound and its delegate drops one while the app is in
+  front, so `mac-usernotifications` posts them. Cost: a click on a banner the
+  last run left opens the app and not its pane.
+- **The first banner waits for the permission dialog**, and of what was said
+  meanwhile only each pane's latest is posted.
+- **On Linux GPUI posts them and asks for no sound**; the desktop decides.
 
 ## Reviewed and left as is
 

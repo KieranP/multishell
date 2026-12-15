@@ -9,13 +9,14 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::SystemTime;
 
-use gpui::{App, Global, SystemNotification};
+use gpui::{App, Global};
 use multishell_core::model::tabs::TabRef;
 use multishell_core::shared::id::SessionId;
 use multishell_daemon::{SessionState, SessionSummary, StateNews};
 use serde_json::Value;
 
 use crate::agents;
+use crate::platform::{Banner, dismiss_banner, init_banners, show_banner};
 use crate::tabs::pane_title;
 use crate::window_requests::MainWindow;
 use crate::workspace_state::saved_workspace;
@@ -39,11 +40,14 @@ impl Global for Notifications {}
 /// A click on a banner brings its pane or worktree up.
 pub(crate) fn init(cx: &mut App) {
     cx.set_global(Notifications::default());
-    cx.on_system_notification_response(|response, cx| {
-        if let Some(subject) = NotificationSubject::from_tag(&response.tag) {
-            reveal(&subject, cx);
-        }
-    });
+    init_banners(
+        |tag, cx| {
+            if let Some(subject) = NotificationSubject::from_tag(tag) {
+                reveal(&subject, cx);
+            }
+        },
+        cx,
+    );
 }
 
 /// A banner the last run left describes an agent its quit ended. Tags are
@@ -62,7 +66,7 @@ pub(crate) fn withdraw_last_runs(cx: &mut App) {
         .map(|it| NotificationSubject::Worktree(it.id().clone()));
     let tags: Vec<String> = panes.chain(worktrees).map(|it| it.tag()).collect();
     for tag in tags {
-        cx.dismiss_system_notification(&tag).detach();
+        dismiss_banner(&tag, cx);
     }
 }
 
@@ -197,12 +201,12 @@ pub(crate) fn debug_record(cx: &App) -> Option<Value> {
 
 fn post(subject: NotificationSubject, title: String, news: &StateNews, cx: &mut App) {
     let body = notification_body(news);
-    cx.show_system_notification(SystemNotification {
+    let banner = Banner {
         tag: subject.tag().into(),
         title: title.clone().into(),
         body: body.clone().into(),
-        actions: Vec::new(),
-    });
+    };
+    show_banner(banner, cx);
     let notifications = cx.default_global::<Notifications>();
     notifications.up.insert(subject.clone(), news.state);
     notifications.log.append(PostedBanner {
@@ -229,7 +233,7 @@ fn withdraw(subject: &NotificationSubject, cx: &mut App) {
         .remove(subject)
         .is_some()
     {
-        cx.dismiss_system_notification(&subject.tag()).detach();
+        dismiss_banner(&subject.tag(), cx);
     }
 }
 
