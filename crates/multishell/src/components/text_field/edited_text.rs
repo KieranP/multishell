@@ -226,6 +226,19 @@ impl EditedText {
         self.is_reversed = false;
     }
 
+    /// Puts the text through `rewrite`, the caret and selection staying by the
+    /// characters they were at. Held back while an input method is composing.
+    pub(crate) fn rewrite(&mut self, rewrite: fn(&str) -> String) {
+        if self.marked.is_some() {
+            return;
+        }
+        let rewritten_length = |offset: usize| rewrite(&self.text[..offset]).len();
+        let selection =
+            rewritten_length(self.selection.start)..rewritten_length(self.selection.end);
+        self.text = rewrite(&self.text);
+        self.selection = self.clamped(selection);
+    }
+
     pub(crate) fn unmark(&mut self) {
         self.marked = None;
     }

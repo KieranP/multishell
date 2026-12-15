@@ -252,6 +252,7 @@ async fn answer(
             None => Ok(ReplyBody::Status(None)),
         },
         later @ (RequestBody::FolderKind { .. }
+        | RequestBody::HasFolder { .. }
         | RequestBody::ListWorktrees { .. }
         | RequestBody::AddWorktree { .. }
         | RequestBody::BlockingBranch { .. }

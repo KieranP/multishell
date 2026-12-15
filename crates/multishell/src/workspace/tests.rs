@@ -31,6 +31,7 @@ use crate::sidebar::sidebar_width_range;
 use crate::tabs::PanePlace;
 use crate::terminal::{TerminalPaneEvent, take_asked_links_for_test};
 use crate::theme::default_theme;
+use crate::worktrees::{answer_folder_checks_for_test, lose_folder_for_test};
 
 const REPOSITORY: &str = "/repos/demo";
 const FEATURE: &str = "/repos/feature";
@@ -1235,6 +1236,17 @@ fn a_files_line_goes_to_the_editors_command_run_in_the_files_worktree() {
 }
 
 #[test]
+fn a_terminal_editor_opens_no_tab_where_the_worktrees_folder_went_missing() {
+    let (_folder, mut cx) = window_with_editor(Some("helix"), &["helix"], &[]);
+    cx.update(|cx| crate::worktrees::lose_folder_for_test(FEATURE, cx));
+
+    open_the_feature_in_the_editor(&mut cx);
+
+    assert!(cx.has_pending_prompt());
+    assert!(cx.update(|cx| saved_workspace(cx).unwrap().sessions.is_empty()));
+}
+
+#[test]
 fn a_terminal_editors_file_is_a_tab_of_its_worktree_brought_into_view() {
     let (_folder, mut cx) = window_with_editor(Some("helix"), &["helix"], &[]);
 
@@ -1868,4 +1880,131 @@ fn panes_that_cannot_start_close_and_the_first_one_says_why() {
     cx.simulate_prompt_answer("OK");
     cx.run_until_parked();
     assert!(!cx.has_pending_prompt());
+}
+
+fn selected_worktree_of(cx: &mut TestAppContext) -> Option<PathBuf> {
+    cx.update(|cx| saved_workspace(cx).unwrap().selected_worktree_id.clone())
+}
+
+#[test]
+fn every_way_to_a_worktree_whose_folder_is_missing_is_refused_with_an_alert() {
+    let (_folder, mut store) = store_with_one_project();
+    let there = store
+        .open_tab(Path::new(FEATURE), None, None)
+        .unwrap()
+        .clone();
+    store.open_tab(Path::new(REPOSITORY), None, None).unwrap();
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    let (mut cx, window) = window_over(store);
+    cx.update(|cx| lose_folder_for_test(FEATURE, cx));
+    let feature = PathBuf::from(FEATURE);
+    type Way = (
+        &'static str,
+        Box<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>,
+    );
+    let row = feature.clone();
+    let (notified, switched) = (feature.clone(), feature.clone());
+    let (tab, pane) = (there.id.uuid(), there.focused_session_id.uuid());
+    let ways: [Way; 5] = [
+        (
+            "row",
+            Box::new(move |workspace, _, cx| {
+                workspace
+                    .sidebar
+                    .update(cx, |sidebar, cx| sidebar.show_worktree_row(&row, cx));
+            }),
+        ),
+        (
+            "notification",
+            Box::new(move |workspace, _, cx| {
+                workspace.show_worktree(&notified, cx);
+            }),
+        ),
+        (
+            "tab",
+            Box::new(move |workspace, _, cx| {
+                workspace.show_tab(tab, cx);
+            }),
+        ),
+        (
+            "pane",
+            Box::new(move |workspace, _, cx| {
+                workspace.show_pane(pane, cx);
+            }),
+        ),
+        (
+            "switcher",
+            Box::new(move |workspace, window, cx| {
+                let target = quick_switcher::SwitcherTarget::Worktree(switched.clone());
+                assert_eq!(
+                    workspace.choose_switcher_row(target, window, cx),
+                    SwitcherChoice::WorktreeNotReady(switched.clone())
+                );
+            }),
+        ),
+    ];
+
+    for (way, go) in ways {
+        window
+            .update(&mut cx, |workspace, window, cx| go(workspace, window, cx))
+            .unwrap();
+        cx.run_until_parked();
+
+        assert_eq!(
+            selected_worktree_of(&mut cx),
+            Some(PathBuf::from(REPOSITORY)),
+            "{way}"
+        );
+        let (title, message) = cx.pending_prompt().unwrap_or_else(|| panic!("{way}"));
+        assert_eq!(title, "Worktree directory is missing", "{way}");
+        assert!(message.contains(FEATURE), "{way}: {message}");
+        cx.simulate_prompt_answer("OK");
+        cx.run_until_parked();
+    }
+}
+
+#[test]
+fn a_folder_that_does_not_answer_in_a_second_is_refused_and_not_asked_again_until_it_does() {
+    let (_folder, mut store) = store_with_one_project();
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    let (mut cx, window) = window_over(store);
+    let (wake, waking) = tokio::sync::watch::channel(false);
+    let asked = std::rc::Rc::new(std::cell::Cell::new(0));
+    let counted = asked.clone();
+    cx.update(|cx| {
+        answer_folder_checks_for_test(
+            move |_| {
+                counted.set(counted.get() + 1);
+                let mut waking = waking.clone();
+                Box::pin(async move { waking.wait_for(|is_awake| *is_awake).await.is_ok() })
+            },
+            cx,
+        );
+    });
+    let click = |cx: &mut TestAppContext| {
+        window
+            .update(cx, |workspace, _, cx| {
+                workspace.sidebar.update(cx, |sidebar, cx| {
+                    sidebar.show_worktree_row(&PathBuf::from(FEATURE), cx);
+                });
+            })
+            .unwrap();
+        cx.run_until_parked();
+    };
+
+    for _ in 0..2 {
+        click(&mut cx);
+        let (title, _) = cx.pending_prompt().unwrap();
+        assert_eq!(title, "Worktree directory is not answering");
+        cx.simulate_prompt_answer("OK");
+        cx.run_until_parked();
+    }
+    assert_eq!(asked.get(), 1);
+
+    wake.send(true).unwrap();
+    cx.run_until_parked();
+    click(&mut cx);
+
+    assert_eq!(asked.get(), 2);
+    assert_eq!(selected_worktree_of(&mut cx), Some(PathBuf::from(FEATURE)));
 }

@@ -44,6 +44,10 @@ cramped names. Newest at the bottom, above "Reviewed and left as is".
   click on a dead mount froze the window until the mount timed out. A stat still
   stuck is not joined by another, and the click is refused as not answering.
   Cost: a volume that takes longer to wake is refused once.
+- **The worktree's host answers that check too** (the Rust app), so a click on a
+  remote worktree costs a round trip. A host that is away is not asked: the
+  project row and the panes say so. Nor is a worktree showing a stage, since a
+  removal that failed is read and dismissed there, its folder gone or not.
 - **A project whose directory is gone stays dimmed rather than dropped**, an
   unmounted drive not being reason to delete someone's setup.
 - **The project's host answers whether it is gone** (the Rust app, step 5): the

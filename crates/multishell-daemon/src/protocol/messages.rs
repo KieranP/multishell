@@ -249,6 +249,11 @@ pub(crate) enum RequestBody {
         #[serde(with = "crate::protocol::wire_path")]
         directory: PathBuf,
     },
+    /// Answered off the connection's reading, as a dead mount may never answer.
+    HasFolder {
+        #[serde(with = "crate::protocol::wire_path")]
+        folder: PathBuf,
+    },
     ListWorktrees {
         #[serde(with = "crate::protocol::wire_path")]
         project: PathBuf,
@@ -401,6 +406,7 @@ pub(crate) enum ReplyBody {
         size: TerminalSize,
     },
     FolderKind(FolderKind),
+    HasFolder(bool),
     Worktrees(Vec<ListedWorktree>),
     RemovalFacts(RemovalFacts),
     BlockingBranch(Option<String>),

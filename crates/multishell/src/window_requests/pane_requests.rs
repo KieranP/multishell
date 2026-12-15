@@ -9,14 +9,12 @@ use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::shared::id::SessionId;
 use multishell_core::shared::layout::{SplitAxis, TabPlacement};
 use multishell_core::store::WorkspaceStore;
-use multishell_daemon::control::{
-    ControlRefusal, ControlReply, SplitPaneOrder, control_id, wire_uuid,
-};
+use multishell_daemon::control::{ControlRefusal, ControlReply, SplitPaneOrder, wire_uuid};
 use serde_json::json;
 use uuid::Uuid;
 
 use super::tab_descriptions::show_tab;
-use super::{json_reply, main_window, no_window, requested_agent};
+use super::{json_reply, main_window, no_window, not_ready, requested_agent, shown_reply};
 use crate::agent_launch;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::tabs::{
@@ -81,8 +79,7 @@ fn splittable_tab(
 ) -> Result<TerminalTab, ControlRefusal> {
     let tab = tab_to_split(order, workspace)?;
     if is_staged(&tab.worktree_id) {
-        let id = control_id::worktree(&tab.worktree_id.display().to_string());
-        return Err(ControlRefusal::WorktreeNotReady { id });
+        return Err(not_ready(&tab.worktree_id));
     }
     Ok(tab)
 }
@@ -97,6 +94,9 @@ pub(super) fn split_pane(order: &SplitPaneOrder, cx: &mut App) -> ControlReply {
         Ok(tab) => tab,
         Err(refusal) => return refused(refusal),
     };
+    if !worktrees::require_folder(&tab.worktree_id, cx) {
+        return refused(not_ready(&tab.worktree_id));
+    }
     let agent = match requested_agent(
         order.command.is_some(),
         order.agent_id.as_deref(),
@@ -106,6 +106,9 @@ pub(super) fn split_pane(order: &SplitPaneOrder, cx: &mut App) -> ControlReply {
     ) {
         Ok(agent) => agent,
         Err(refusal) => return refused(refusal),
+    };
+    let Some(workspace) = saved_workspace(cx) else {
+        return no_window();
     };
     let is_in_view = workspace.selected_worktree_id.as_ref() == Some(&tab.worktree_id)
         && workspace.active_tab(&tab.worktree_id).map(|it| it.id) == Some(tab.id);
@@ -140,8 +143,7 @@ pub(super) fn select_pane(id: Uuid, cx: &mut App) -> ControlReply {
         return no_window();
     };
     match handle.update(cx, |workspace, _, cx| workspace.show_pane(id, cx)) {
-        Ok(true) => ControlReply::done(),
-        Ok(false) => refused(ControlRefusal::NoPane { id }),
+        Ok(shown) => shown_reply(shown, ControlRefusal::NoPane { id }),
         Err(_) => no_window(),
     }
 }
@@ -252,9 +254,11 @@ pub(super) fn move_tab_to_worktree(id: Uuid, worktree: &str, cx: &mut App) -> Co
     }
     for busy in [&from, &to] {
         if worktrees::stage_of(busy, cx).is_some() {
-            let id = control_id::worktree(&busy.display().to_string());
-            return refused(ControlRefusal::WorktreeNotReady { id });
+            return refused(not_ready(busy));
         }
+    }
+    if !worktrees::require_folder(&to, cx) {
+        return refused(not_ready(&to));
     }
     match change(cx, |store| store.move_tab_to_worktree(tab, &to)) {
         Some(true) => {

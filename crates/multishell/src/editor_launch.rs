@@ -27,7 +27,7 @@ use crate::sidebar::show_worktree;
 use crate::words::t;
 use crate::workspace::alert_in_main_window;
 use crate::workspace_state::{change, saved_workspace};
-use crate::worktrees::stage_of;
+use crate::worktrees::{require_folder, stage_of};
 
 /// The worktree, to an editor in a tab whose shell starts there.
 const TAB_FOLDER: &str = ".";
@@ -307,8 +307,11 @@ fn open(launch: EditorLaunch, target: EditorTarget<'_>, worktree: &WorktreeId, c
             })
         }
         EditorLaunch::Tab { title, command } => {
-            change(cx, |store| store.open_titled_tab(worktree, &title, command));
-            return show_worktree(worktree, cx);
+            if require_folder(worktree, cx) {
+                change(cx, |store| store.open_titled_tab(worktree, &title, command));
+                show_worktree(worktree, cx);
+            }
+            return;
         }
     };
     cx.spawn(async move |cx| {

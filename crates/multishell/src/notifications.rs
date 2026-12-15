@@ -302,7 +302,9 @@ fn reveal(subject: &NotificationSubject, cx: &mut App) {
             NotificationSubject::Pane(pane) => {
                 workspace.show_pane(pane.uuid(), cx);
             }
-            NotificationSubject::Worktree(path) => workspace.show_worktree(&path, cx),
+            NotificationSubject::Worktree(path) => {
+                workspace.show_worktree(&path, cx);
+            }
         }
     });
     if revealed.is_ok() {

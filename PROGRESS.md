@@ -1113,3 +1113,12 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Daemon protocol 18: `OpenLink`
 
 </details>
+
+<details>
+<summary>47ce0ed2 Refuse a worktree whose folder is gone, and dash branch names as typed (6j, 6m)</summary>
+
+- Selecting a worktree, or opening a tab, split or terminal editor in one, whose folder is missing or does not answer within a second says so in an alert
+- The branch field turns an unusual character into a dash where it is typed, and leaves text being composed alone
+- Daemon protocol 19: `HasFolder`
+
+</details>

@@ -270,13 +270,13 @@ capture.sh does.
       project's, not only `$SHELL`.
 - [x] 6i. Remove Worktree greyed while its worktree is being made, removed,
       updated or still checked out by git, from the app or a terminal.
-- [ ] 6j. A worktree whose folder is missing, or does not answer within a
+- [x] 6j. A worktree whose folder is missing, or does not answer within a
       second, refused with an alert when selected or opened.
 - [x] 6k. Force Deletion offered again when the branch moved since the first
       refusal.
 - [x] 6l. The create and removal pane: a failed hook's output selected and
       copied, and Cancel's tooltip saying what stopping does.
-- [ ] 6m. The New Worktree branch field keeping the caret and an input method's
+- [x] 6m. The New Worktree branch field keeping the caret and an input method's
       composition when it turns a character into `-`.
 - [x] 6n. Hiding a project's first worktree leaving the Hidden section closed,
       and ending a rename of that row.

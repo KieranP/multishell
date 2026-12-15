@@ -15,6 +15,7 @@ use crate::components::context_menu::{
 use crate::file_actions::file_menu_items;
 use crate::words::t;
 use crate::workspace_state::{change, change_if_changed, saved_workspace};
+use crate::worktrees::require_folder;
 
 /// Which of the strip's menus is open.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -115,7 +116,9 @@ impl TabArea {
                 label,
                 cx.listener(move |area, _, _, cx| {
                     area.close_menu(cx);
-                    open_agent_tab(&worktree, Some(group), &id, None, cx);
+                    if require_folder(&worktree, cx) {
+                        open_agent_tab(&worktree, Some(group), &id, None, cx);
+                    }
                 }),
             )
             .with_mark(mark)

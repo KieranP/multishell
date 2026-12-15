@@ -96,7 +96,9 @@ impl NewWorktreeSheet {
     ) -> NewWorktreeSheet {
         let colors = sheet_field_colors(sheet_theme(window));
         let branch_field = cx.new(|cx| {
-            TextField::new(colors, window, cx).with_placeholder(t!("sheet-branch-prompt").into())
+            TextField::new(colors, window, cx)
+                .rewriting_text(dashing_unusual_characters)
+                .with_placeholder(t!("sheet-branch-prompt").into())
         });
         let task_field = cx.new(|cx| {
             TextField::new(colors, window, cx)
@@ -105,14 +107,11 @@ impl NewWorktreeSheet {
         });
         window.focus(&branch_field.focus_handle(cx), cx);
         let branch_events =
-            cx.subscribe_in(&branch_field, window, |sheet, field, event, window, cx| {
+            cx.subscribe_in(&branch_field, window, |sheet, _, event, window, cx| {
                 match event {
+                    // Text still being composed reaches here unchanged.
                     TextFieldEvent::Changed(text) => {
-                        let fixed = dashing_unusual_characters(text);
-                        if fixed != *text {
-                            field.update(cx, |field, cx| field.set_text(&fixed, cx));
-                        }
-                        sheet.draft.branch = fixed;
+                        sheet.draft.branch = dashing_unusual_characters(text);
                     }
                     TextFieldEvent::Commit(_) => sheet.create(window, cx),
                     TextFieldEvent::Cancel => sheet.cancel(cx),
@@ -787,11 +786,14 @@ fn agent_toggle_colors(theme: &Theme) -> KnobToggleColors {
 mod tests {
     use std::path::Path;
 
-    use gpui::TestAppContext;
+    use gpui::{EntityInputHandler, TestAppContext, VisualTestContext, WindowHandle};
     use multishell_core::store::{StateFile, WorkspaceStore};
+
+    use tempfile::TempDir;
 
     use super::*;
     use crate::appearance::{Appearance, ui_font_family};
+    use crate::components::text_field;
     use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
     use crate::theme::{base_theme, default_theme};
     use crate::workspace_state::change;
@@ -818,6 +820,7 @@ mod tests {
         store.add_project(Path::new(GADGETS), None);
         let cx = TestAppContext::single();
         cx.update(|cx| {
+            crate::app::bind_keys_in(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
             crate::workspace_state::set_store_for_test(store, cx);
             cx.set_global(Appearance {
                 theme: default_theme(),
@@ -889,12 +892,61 @@ mod tests {
         });
     }
 
-    #[test]
-    fn removing_the_picked_project_while_the_sheet_is_up_blanks_its_picker() {
-        let (_folder, mut cx) = context_with_two_projects();
+    fn sheet_creating_in_widgets() -> (TempDir, TestAppContext, WindowHandle<NewWorktreeSheet>) {
+        let (folder, mut cx) = context_with_two_projects();
         let window = cx.add_window(|window, cx| {
             NewWorktreeSheet::new(Some(ProjectId::from(WIDGETS)), window, cx)
         });
+        (folder, cx, window)
+    }
+
+    #[test]
+    fn an_unusual_character_typed_mid_name_becomes_a_dash_with_the_caret_after_it() {
+        let (_folder, cx, window) = sheet_creating_in_widgets();
+        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        visual.run_until_parked();
+
+        visual.simulate_input("fixlogin");
+        visual.simulate_keystrokes("left left left left left");
+        visual.simulate_input("#a");
+
+        let branch = window
+            .update(&mut visual, |sheet, _, _| sheet.draft.branch.clone())
+            .unwrap();
+        assert_eq!(branch, "fix-alogin");
+    }
+
+    #[test]
+    fn an_accent_being_composed_is_left_for_the_letter_it_lands_on() {
+        let (_folder, cx, window) = sheet_creating_in_widgets();
+        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        visual.run_until_parked();
+        visual.simulate_input("caf");
+        let field = window
+            .update(&mut visual, |sheet, _, _| sheet.branch_field.clone())
+            .unwrap();
+
+        field.update_in(&mut visual, |field, window, cx| {
+            field.replace_and_mark_text_in_range(None, "\u{b4}", Some(1..1), window, cx);
+        });
+        visual.run_until_parked();
+        let composing = field.update_in(&mut visual, |field, window, cx| {
+            field.marked_text_range(window, cx)
+        });
+        field.update_in(&mut visual, |field, window, cx| {
+            field.replace_text_in_range(None, "\u{e9}", window, cx);
+        });
+        visual.run_until_parked();
+
+        let branch = window
+            .update(&mut visual, |sheet, _, _| sheet.draft.branch.clone())
+            .unwrap();
+        assert_eq!((composing, branch.as_str()), (Some(3..4), "caf\u{e9}"));
+    }
+
+    #[test]
+    fn removing_the_picked_project_while_the_sheet_is_up_blanks_its_picker() {
+        let (_folder, mut cx, window) = sheet_creating_in_widgets();
         let picked = |cx: &mut TestAppContext| {
             window
                 .update(cx, |sheet, _, _| sheet.draft.project().cloned())

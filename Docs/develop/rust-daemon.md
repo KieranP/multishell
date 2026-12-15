@@ -170,6 +170,8 @@ Version 10 added these, each run off the read loop.
 
 ## Editors
 
+- **`HasFolder`** (version 19) says whether anything is at a worktree's path,
+  starting no git, before the app shows it.
 - **`OpenLink`** (version 18) judges a path or `file:` URL clicked in a pane on
   the pane's host: a text file with its line and column, what a default app may
   open, or a refusal. Docs/design/terminals/links.md has the rule.

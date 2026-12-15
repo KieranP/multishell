@@ -30,7 +30,7 @@ use crate::settings;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::tabs::PanePlace;
 use crate::theme::known_theme;
-use crate::workspace::Workspace;
+use crate::workspace::{Shown, Workspace};
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees::{
     self, CreationFailure, NewWorktree, RemovalFailure, RemovalOrder, WorktreeTabs,
@@ -394,14 +394,27 @@ fn new_tab(order: &NewTabOrder, cx: &mut App) -> ControlReply {
     }
 }
 
+fn shown_reply(shown: Shown, gone: ControlRefusal) -> ControlReply {
+    match shown {
+        Shown::InView => ControlReply::done(),
+        Shown::Gone => ControlReply::refused(gone),
+        Shown::FolderRefused(worktree) => ControlReply::refused(not_ready(&worktree)),
+    }
+}
+
+fn not_ready(worktree: &Path) -> ControlRefusal {
+    ControlRefusal::WorktreeNotReady {
+        id: control_id::worktree(&worktree.display().to_string()),
+    }
+}
+
 fn select_tab(id: Uuid, cx: &mut App) -> ControlReply {
     let Some(handle) = main_window(cx) else {
         return no_window();
     };
     let shown = handle.update(cx, |workspace, _, cx| workspace.show_tab(id, cx));
     match shown {
-        Ok(true) => ControlReply::done(),
-        Ok(false) => ControlReply::refused(ControlRefusal::NoTab { id }),
+        Ok(shown) => shown_reply(shown, ControlRefusal::NoTab { id }),
         Err(_) => no_window(),
     }
 }
@@ -429,13 +442,14 @@ fn add_project(path: String, host: Option<HostName>, ask: WindowAsk, client: Cli
     .detach();
 }
 
-/// The worktree the helper names, refused where it is mid-stage.
-fn ready_worktree(id: &str, cx: &App) -> Result<PathBuf, ControlRefusal> {
+/// The worktree the helper names, refused where it is mid-stage or its folder
+/// is not there.
+fn ready_worktree(id: &str, cx: &mut App) -> Result<PathBuf, ControlRefusal> {
     let worktree = saved_workspace(cx)
         .and_then(|workspace| worktrees::worktree_with_control_id(workspace, id))
         .map(|worktree| worktree.id().clone())
         .ok_or_else(|| ControlRefusal::NoWorktree { id: id.to_owned() })?;
-    if worktrees::stage_of(&worktree, cx).is_some() {
+    if worktrees::stage_of(&worktree, cx).is_some() || !worktrees::require_folder(&worktree, cx) {
         return Err(ControlRefusal::WorktreeNotReady { id: id.to_owned() });
     }
     Ok(worktree)
@@ -846,6 +860,28 @@ mod tests {
     use gpui::{point, px, size};
 
     use super::*;
+
+    #[test]
+    fn the_helper_is_refused_a_worktree_or_a_new_tab_there_where_its_folder_is_missing() {
+        let (_folder, store) = crate::workspace::tests::store_with_one_project();
+        let (cx, window) = crate::workspace::tests::window_over(store);
+        let id = control_id::worktree("/repos/feature");
+        let order = NewTabOrder {
+            worktree_id: id.clone(),
+            agent_id: None,
+            task: None,
+            command: None,
+        };
+
+        cx.update(|cx| {
+            cx.set_global(MainWindow(window));
+            worktrees::lose_folder_for_test("/repos/feature", cx);
+            let refusal = Some(ControlRefusal::WorktreeNotReady { id: id.clone() });
+            assert_eq!(select_worktree(&id, cx).refusal, refusal);
+            assert_eq!(new_tab(&order, cx).refusal, refusal);
+            assert!(saved_workspace(cx).unwrap().sessions.is_empty());
+        });
+    }
 
     #[test]
     fn a_folder_inside_a_linked_worktree_names_that_worktrees_project() {
