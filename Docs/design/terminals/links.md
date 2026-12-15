@@ -11,9 +11,10 @@ What a link clicked in a pane opens. Newest at the bottom.
   guess, `and/or` reading as a path and `console.log` as a file, and text
   redrawn under a still pointer is judged at the next move. An OSC 8 link's
   target is not readable here, so its text is opened.
-- **A pane without the keyboard is handed Cmd's changes** by the app's event
-  monitor, flagsChanged reaching only the first responder. Past the pane's edge
-  no link is shown, libghostty reading the edge cell's word there.
+- **A pane without the keyboard is handed Cmd's changes** by the window's root
+  view, GPUI telling only the focused view and those around it. Past the pane's
+  edge no link is shown, the nearest cell's word being read there, and none in a
+  window not in front, which never hears Cmd let go.
 - **Reviewed and left as is, for that hand**: a Cmd press under a pointer that
   has not moved since the pane appeared judges libghostty's last position;
   sending it the pointer first would report a motion to the program on every
@@ -75,6 +76,16 @@ What a link clicked in a pane opens. Newest at the bottom.
   open until the file closed.
 - **Cost: another app's scheme, `vscode://` or `slack://`, opens nothing.**
   Ghostty's app asks before handing a scheme on.
+- **The link under the pointer is read again at each repaint**, not kept from
+  the last move as libghostty keeps it, so text printed or scrolled under a
+  still pointer is judged as it appears. Cost: while Cmd is held the whole
+  soft-wrapped line is searched each time, 2 ms for 2,000 characters and 0.7 s
+  for a million in a debug build.
+- **Cells of one OSC 8 target are underlined together**, even two links beside
+  each other, where Ghostty tells them apart by an id the bindings do not give.
+- **The web and mail are judged in place**, with no file to read, and the
+  browser gets the parsed URL rather than the text, so what was judged is what
+  opens.
 
 ## Reviewed and left as is
 

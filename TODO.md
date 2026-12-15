@@ -170,10 +170,10 @@ capture.sh does.
       keybinds, config reload, wheel speeds, bracketed paste and the primary
       selection.
 - [ ] 3g. Links, by Swift's safe-kind rule:
-  - [ ] Hover underlines and the hand, and Cmd-click opening URLs, mail and OSC
-        8 links to files.
-  - [ ] File paths with line and column, `~`, `$HOME/` and `$PWD/`, diffs' `a/`
-        and `b/`, and paths from the repository's root.
+  - [x] Hover underlines and the hand; Cmd-click opens web and mail links.
+  - [ ] OSC 8 links to files, and file paths with line and column, `~`,
+        `$HOME/`, `$PWD/`, a diff's `a/` and `b/`, or from the repository's
+        root.
   - [ ] The same while a program holds the mouse, bare file names too.
   - [ ] A beep for a refused link.
 - [ ] 3h. Find in a terminal's scrollback: a find bar per pane, match counts,

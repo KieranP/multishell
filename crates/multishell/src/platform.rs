@@ -175,6 +175,28 @@ pub(crate) fn revealed_paths_for_test(cx: &App) -> Vec<std::path::PathBuf> {
         .unwrap_or_default()
 }
 
+/// Hands `url` to the app the desktop opens it with. A test only records it.
+pub(crate) fn open_url(url: &str, cx: &mut App) {
+    #[cfg(test)]
+    cx.default_global::<OpenedUrls>().0.push(url.to_owned());
+    #[cfg(not(test))]
+    cx.open_url(url);
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct OpenedUrls(Vec<String>);
+
+#[cfg(test)]
+impl gpui::Global for OpenedUrls {}
+
+#[cfg(test)]
+pub(crate) fn opened_urls_for_test(cx: &App) -> Vec<String> {
+    cx.try_global::<OpenedUrls>()
+        .map(|opened| opened.0.clone())
+        .unwrap_or_default()
+}
+
 /// GPUI holds the flag and stills timed motion by it, but never reads the
 /// system's; read at launch and as the window comes forward.
 #[cfg(target_os = "macos")]

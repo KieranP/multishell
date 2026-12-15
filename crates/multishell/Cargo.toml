@@ -22,12 +22,14 @@ libghostty-vt.workspace = true
 multishell-core = { path = "../multishell-core" }
 multishell-daemon = { path = "../multishell-daemon" }
 multishell-highlight = { path = "../multishell-highlight" }
+regex = "1.13"
 serde_json.workspace = true
 sys-locale = "0.3"
 thiserror.workspace = true
 tokio.workspace = true
 unic-langid = "0.9"
 unicode-segmentation = "1"
+url = "2.5"
 uuid.workspace = true
 
 # Without font-kit, GPUI's macOS text system is a no-op and draws no text.

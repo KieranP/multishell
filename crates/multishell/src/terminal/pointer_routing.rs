@@ -1,7 +1,7 @@
 //! Where a click, drag or wheel turn goes: to a program that asked for the
 //! mouse, or to selection and the scrollback, by Ghostty's `Surface.zig` rules.
 
-use gpui::{MouseButton, NavigationDirection};
+use gpui::{Modifiers, MouseButton, NavigationDirection};
 use libghostty_vt::mouse::Button;
 
 use super::config::MouseShiftCapture;
@@ -40,6 +40,20 @@ impl MouseCapture {
     pub(crate) fn takes_motion(self, is_shift_held: bool, is_button_down: bool) -> bool {
         self.is_reporting && !(is_shift_held && !self.is_shift_captured && is_button_down)
     }
+}
+
+/// Whether the keys held ask for the link under the pointer: `link_key`
+/// alone, or with the Shift that takes the mouse back from a program.
+pub(crate) fn asks_for_link(capture: MouseCapture, held: Modifiers, link_key: Modifiers) -> bool {
+    if capture.takes_button(held.shift) {
+        return false;
+    }
+    let is_shift_spent = capture.is_reporting();
+    let held = Modifiers {
+        shift: held.shift && !is_shift_spent,
+        ..held
+    };
+    held == link_key
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,6 +156,33 @@ mod tests {
         assert!(capture.takes_motion(true, false));
         assert!(!capture.takes_motion(true, true));
         assert!(capture.takes_motion(false, true));
+    }
+
+    #[test]
+    fn only_the_link_key_alone_asks_for_a_link() {
+        let free = MouseCapture::new(true, false, MouseShiftCapture::False);
+        let link_key = Modifiers::command();
+        let with_shift = Modifiers {
+            shift: true,
+            ..link_key
+        };
+        assert!(asks_for_link(free, link_key, link_key));
+        assert!(!asks_for_link(free, Modifiers::none(), link_key));
+        assert!(!asks_for_link(free, with_shift, link_key));
+    }
+
+    #[test]
+    fn a_program_holding_the_mouse_gives_links_up_to_shift_unless_it_keeps_shift() {
+        let link_key = Modifiers::command();
+        let with_shift = Modifiers {
+            shift: true,
+            ..link_key
+        };
+        let gives_shift_up = capture(MouseShiftCapture::False);
+        assert!(!asks_for_link(gives_shift_up, link_key, link_key));
+        assert!(asks_for_link(gives_shift_up, with_shift, link_key));
+        let keeps_shift = capture(MouseShiftCapture::Always);
+        assert!(!asks_for_link(keeps_shift, with_shift, link_key));
     }
 
     #[test]

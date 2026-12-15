@@ -4,9 +4,9 @@
 use std::time::Instant;
 
 use gpui::{
-    App, BorderStyle, Bounds, DispatchPhase, ElementInputHandler, Entity, Font, FontStyle,
-    FontWeight, Hsla, MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba, TextAlign, TextRun,
-    Window, canvas, fill, outline, point, prelude::*, px, size,
+    App, BorderStyle, Bounds, CursorStyle, DispatchPhase, ElementInputHandler, Entity, Font,
+    FontStyle, FontWeight, Hitbox, HitboxBehavior, Hsla, MouseMoveEvent, MouseUpEvent, Pixels,
+    Point, Rgba, TextAlign, TextRun, Window, canvas, fill, outline, point, prelude::*, px, size,
 };
 use libghostty_vt::color::Rgb;
 use libghostty_vt::style::Underline;
@@ -18,6 +18,7 @@ use crate::terminal::frame::{Frame, FrameCell};
 use crate::terminal::grid_geometry::{
     CellMetrics, FaceMetrics, GridInsets, grid_size, surface_size,
 };
+use crate::terminal::links::underline;
 use crate::terminal::row_layout::{
     CursorRect, TextSpan, background_spans, cursor_rect, glyph_cell, text_spans,
 };
@@ -61,10 +62,14 @@ struct Preedit {
 pub(super) fn grid(pane: Entity<TerminalPane>) -> impl IntoElement {
     let painted = pane.clone();
     canvas(
-        move |bounds, window, cx| prepaint(&pane, bounds, window, cx),
-        move |bounds, state, window, cx| {
+        move |bounds, window, cx| {
+            let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+            (hitbox, prepaint(&pane, bounds, window, cx))
+        },
+        move |bounds, (hitbox, state), window, cx| {
             listen(&painted, bounds, window, cx);
-            if let Some(state) = state {
+            if let Some(mut state) = state {
+                show_link(&painted, &hitbox, &mut state.frame, window, cx);
                 paint(&state, window, cx);
             }
         },
@@ -84,7 +89,10 @@ fn listen(pane: &Entity<TerminalPane>, bounds: Bounds<Pixels>, window: &mut Wind
     let dragged = pane.clone();
     window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
         if phase == DispatchPhase::Bubble {
-            dragged.update(cx, |pane, cx| pane.drag(event, cx));
+            dragged.update(cx, |pane, cx| {
+                pane.drag(event, cx);
+                pane.follow_link(event.position, event.modifiers, cx);
+            });
         }
     });
     let released = pane.clone();
@@ -93,6 +101,23 @@ fn listen(pane: &Entity<TerminalPane>, bounds: Bounds<Pixels>, window: &mut Wind
             released.update(cx, |pane, cx| pane.mouse_up(event, cx));
         }
     });
+}
+
+/// GPUI calls nothing hovered while the last input was typing, which is
+/// just when Cmd is held over text that a command has printed.
+fn show_link(
+    pane: &Entity<TerminalPane>,
+    hitbox: &Hitbox,
+    frame: &mut Frame,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let is_hovered = hitbox.is_hovered(window) || window.last_input_was_keyboard();
+    let link = pane.update(cx, |pane, cx| pane.link_to_show(is_hovered, window, cx));
+    if let Some(link) = link {
+        underline(frame, &link.cells);
+        window.set_cursor_style(CursorStyle::PointingHand, hitbox);
+    }
 }
 
 fn prepaint(

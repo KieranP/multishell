@@ -4,18 +4,19 @@
 use std::time::Duration;
 
 use gpui::{
-    ClipboardItem, Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, ScrollDelta, ScrollEvent, Task, Window,
+    App, ClipboardItem, Context, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, Task, Window,
 };
 use libghostty_vt::mouse::{Action, Button};
 
 use super::TerminalPane;
-use crate::platform::selection_clipboard;
+use crate::platform::{open_url, selection_clipboard};
 use crate::terminal::config::MiddleClickAction;
 use crate::terminal::input::ghostty_mods;
+use crate::terminal::links::{LinkTarget, PaneLink, web_or_mail_url};
 use crate::terminal::pointer_routing::{
-    MouseCapture, WheelRoute, first_held, program_button, released_unheard, wheel_arrow,
-    wheel_route,
+    MouseCapture, WheelRoute, asks_for_link, first_held, program_button, released_unheard,
+    wheel_arrow, wheel_route,
 };
 use crate::terminal::screen::PointerReport;
 use crate::terminal::wheel_scroll::{
@@ -34,6 +35,11 @@ pub(super) struct PointerState {
     /// Where the pointer last was, in the window.
     position: Option<Point<Pixels>>,
     is_selecting: bool,
+    /// The column and row the left button went down on, while it is held: a
+    /// link is clicked only where it was pressed.
+    pressed_cell: Option<(u16, u16)>,
+    /// The link last painted as hovered.
+    shown_link: Option<PaneLink>,
     rows: WheelScroll,
     columns: WheelScroll,
     autoscroll: Option<Task<()>>,
@@ -42,6 +48,11 @@ pub(super) struct PointerState {
 impl PointerState {
     pub(super) fn is_holding_a_button(&self) -> bool {
         !self.held.is_empty()
+    }
+
+    #[cfg(test)]
+    pub(super) fn shown_link_for_test(&self) -> Option<&PaneLink> {
+        self.shown_link.as_ref()
     }
 }
 
@@ -76,6 +87,9 @@ impl TerminalPane {
         let (Some(capture), Some(point)) = (self.capture(), self.grid_point(event.position)) else {
             return;
         };
+        if event.button == MouseButton::Left {
+            self.pointer.pressed_cell = Some((point.column, point.row));
+        }
         if capture.takes_button(event.modifiers.shift) {
             if let Some(screen) = &mut self.screen {
                 screen.clear_selection();
@@ -130,6 +144,9 @@ impl TerminalPane {
     /// next move ends what it began: the selection, the program's press.
     fn take_unheard_releases(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         for button in released_unheard(&self.pointer.held, event.pressed_button) {
+            if button == MouseButton::Left {
+                self.pointer.pressed_cell = None;
+            }
             let release = MouseUpEvent {
                 button,
                 position: event.position,
@@ -171,6 +188,11 @@ impl TerminalPane {
         };
         self.pointer.held.remove(index);
         self.pointer.position = Some(event.position);
+        let mut clicked_link = None;
+        if event.button == MouseButton::Left && self.pointer.pressed_cell.is_some() {
+            clicked_link = self.link_under(event.position, event.modifiers, cx);
+            self.pointer.pressed_cell = None;
+        }
         if event.button == MouseButton::Left && std::mem::take(&mut self.pointer.is_selecting) {
             self.pointer.autoscroll = None;
             if let (Some(point), Some(screen)) = (self.grid_point(event.position), &mut self.screen)
@@ -178,6 +200,11 @@ impl TerminalPane {
                 screen.selection_release(point);
             }
             self.copy_on_select(cx);
+        }
+        if let Some(link) = clicked_link {
+            open_link(&link.target, cx);
+            cx.notify();
+            return;
         }
         if let Some(capture) = self.capture()
             && capture.takes_button(event.modifiers.shift)
@@ -191,6 +218,47 @@ impl TerminalPane {
             );
         }
         cx.notify();
+    }
+
+    /// The link a click at `position` with `held` down would open.
+    fn link_under(&self, position: Point<Pixels>, held: Modifiers, cx: &App) -> Option<PaneLink> {
+        if !asks_for_link(self.capture()?, held, Modifiers::secondary_key(cx))
+            || !self.drawn_bounds()?.contains(&position)
+        {
+            return None;
+        }
+        let point = self.grid_point(position)?;
+        let pressed = self.pointer.pressed_cell;
+        if pressed.is_some_and(|cell| cell != (point.column, point.row)) {
+            return None;
+        }
+        self.screen.as_ref()?.link_at(point)
+    }
+
+    /// The pointer or the keys held changed, wherever the pointer is.
+    pub(crate) fn follow_link(
+        &mut self,
+        position: Point<Pixels>,
+        held: Modifiers,
+        cx: &mut Context<Self>,
+    ) {
+        if self.link_under(position, held, cx) != self.pointer.shown_link {
+            cx.notify();
+        }
+    }
+
+    /// The link to paint as hovered. Read at each paint, so text printed or
+    /// scrolled under a still pointer is judged as it appears.
+    pub(super) fn link_to_show(
+        &mut self,
+        is_hovered: bool,
+        window: &Window,
+        cx: &App,
+    ) -> Option<PaneLink> {
+        self.pointer.shown_link = (is_hovered && window.is_window_active())
+            .then(|| self.link_under(window.mouse_position(), window.modifiers(), cx))
+            .flatten();
+        self.pointer.shown_link.clone()
     }
 
     /// Ghostty's `copy-on-select`, done as the drag ends rather than at
@@ -330,5 +398,11 @@ impl TerminalPane {
             any_button_pressed: is_holding,
         });
         self.send(bytes);
+    }
+}
+
+fn open_link(target: &LinkTarget, cx: &mut App) {
+    if let Some(url) = web_or_mail_url(target) {
+        open_url(url.as_str(), cx);
     }
 }

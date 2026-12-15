@@ -987,3 +987,12 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - The Files panel's fit is rounded up to a whole point, as the sidebar's is
 
 </details>
+
+<details>
+<summary>9d567ca7 Open web and mail links in a pane with Cmd-click (3g)</summary>
+
+- With Cmd held, or Ctrl on Linux, the link under the pointer in a pane is underlined and the pointer is a hand
+- Cmd-click opens web and mail links that pass Swift's rule; a link an OSC 8 sequence names is shown and opens nothing yet
+- A link wrapped over several rows is one link, also half scrolled out of view
+
+</details>
