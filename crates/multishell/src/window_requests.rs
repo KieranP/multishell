@@ -764,7 +764,16 @@ fn set_worktree_hidden(id: &str, is_hidden: bool, cx: &mut App) -> ControlReply 
     if !is_hideable {
         return ControlReply::refused(ControlRefusal::WorktreeNotHideable { id: id.to_owned() });
     }
-    change(cx, |store| store.set_hidden(&worktree, is_hidden));
+    let is_done_by_window = main_window(cx).is_some_and(|window| {
+        window
+            .update(cx, |workspace, _, cx| {
+                workspace.set_worktree_hidden(&worktree, is_hidden, cx)
+            })
+            .is_ok()
+    });
+    if !is_done_by_window {
+        change(cx, |store| store.set_hidden(&worktree, is_hidden));
+    }
     ControlReply::done()
 }
 

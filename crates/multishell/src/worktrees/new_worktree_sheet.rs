@@ -834,21 +834,43 @@ mod tests {
 
     #[test]
     fn a_click_on_an_item_drawn_over_its_own_button_in_a_short_window_takes_its_choice() {
+        const ITEMS: [&str; 8] = [
+            "context-menu-item 0",
+            "context-menu-item 1",
+            "context-menu-item 2",
+            "context-menu-item 3",
+            "context-menu-item 4",
+            "context-menu-item 5",
+            "context-menu-item 6",
+            "context-menu-item 7",
+        ];
         let (_folder, mut cx) = context_with_two_projects();
-        let (sheet, cx) = cx.add_window_view(|window, cx| {
-            NewWorktreeSheet::new(Some(ProjectId::from(WIDGETS)), window, cx)
+        let project = |index: usize| ProjectId::from(format!("/repos/p{index}"));
+        cx.update(|cx| {
+            change(cx, |store| {
+                store.remove_project(Path::new(WIDGETS));
+                store.remove_project(Path::new(GADGETS));
+                for index in 0..ITEMS.len() {
+                    store.add_project(&project(index), None);
+                }
+            });
         });
+        let (sheet, cx) =
+            cx.add_window_view(|window, cx| NewWorktreeSheet::new(Some(project(0)), window, cx));
         let button = cx.debug_bounds("sheet-pop-up Project").unwrap();
-        cx.simulate_resize(gpui::size(px(600.0), button.bottom() + px(20.0)));
+        let footer = cx.debug_bounds("sheet-create").unwrap().size.height;
+        cx.simulate_resize(gpui::size(px(600.0), button.bottom() + footer + px(60.0)));
         cx.simulate_click(button.center(), gpui::Modifiers::none());
-        let item = cx.debug_bounds("context-menu-item 1").unwrap();
-        let covered = item.intersect(&cx.debug_bounds("sheet-pop-up Project").unwrap());
-        assert!(!covered.is_empty(), "{item:?} misses {button:?}");
+        let button = cx.debug_bounds("sheet-pop-up Project").unwrap();
+        let (index, covered) = (1..ITEMS.len())
+            .filter_map(|index| Some((index, cx.debug_bounds(ITEMS[index])?.intersect(&button))))
+            .find(|(_, covered)| covered.contains(&covered.center()))
+            .unwrap();
 
         cx.simulate_click(covered.center(), gpui::Modifiers::none());
 
         sheet.read_with(cx, |sheet, _| {
-            assert_eq!(sheet.draft.project(), Some(&ProjectId::from(GADGETS)));
+            assert_eq!(sheet.draft.project(), Some(&project(index)));
             assert_eq!(sheet.menu, None);
         });
     }

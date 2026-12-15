@@ -4,11 +4,13 @@
 
 use std::path::Path;
 
-use gpui::{AnyElement, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, App, ElementId, SharedString, Window, div, prelude::*, px};
 
 use super::stages::{self, Stage, StageFailure, WorktreeStage};
 use crate::components::block_button::{BlockButtonColors, block_button};
 use crate::components::state_dot::{StateDotKind, state_dot};
+use crate::components::text_field::{TextField, TextFieldColors};
+use crate::components::tooltip::WithTooltip;
 use crate::metrics::PLACEHOLDER_FOOTER_GAP;
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -22,7 +24,7 @@ const DOT_SIZE: f32 = 14.0;
 const PADDING: f32 = 48.0;
 const LINE_GAP: f32 = 10.0;
 const TEXT_MAX_WIDTH: f32 = 520.0;
-const OUTPUT_MAX_HEIGHT: f32 = 320.0;
+const OUTPUT_MAX_LINES: usize = 15;
 const OUTPUT_PADDING: f32 = 10.0;
 const OUTPUT_CORNER_RADIUS: f32 = 6.0;
 
@@ -78,21 +80,29 @@ pub(crate) fn stage_wording(stage: &WorktreeStage) -> (String, String) {
     }
 }
 
-/// A hook can be stopped; git's own steps run to their end.
-fn is_cancellable(stage: &WorktreeStage) -> bool {
-    stage.failure.is_none()
-        && matches!(
-            stage.stage,
-            Stage::PreCreateHook
-                | Stage::LinkingFiles
-                | Stage::CopyingFiles
-                | Stage::PostCreateHook
-                | Stage::PreDeleteHook
-                | Stage::PostDeleteHook
-        )
+/// What Cancel does now, `None` where there is none: a hook can be stopped, and
+/// git's own steps run to their end.
+fn cancel_help(stage: &WorktreeStage) -> Option<String> {
+    if stage.failure.is_some() {
+        return None;
+    }
+    match stage.stage {
+        Stage::LinkingFiles | Stage::CopyingFiles => Some(t!("step-cancel-files-help")),
+        Stage::PreCreateHook
+        | Stage::PostCreateHook
+        | Stage::PreDeleteHook
+        | Stage::PostDeleteHook => Some(t!("step-cancel-hook-help")),
+        Stage::AddingWorktree | Stage::RemovingWorktree { .. } | Stage::DeletingBranch => None,
+    }
 }
 
-pub(crate) fn stage_view(folder: &Path, stage: &WorktreeStage, theme: &Theme) -> AnyElement {
+pub(crate) fn stage_view(
+    folder: &Path,
+    stage: &WorktreeStage,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
     let color = |key| theme.interface_color(key, InterfaceSection::Detail);
     let state_color = |key| theme.interface_color(key, InterfaceSection::States);
     let (title, detail) = stage_wording(stage);
@@ -120,19 +130,32 @@ pub(crate) fn stage_view(folder: &Path, stage: &WorktreeStage, theme: &Theme) ->
             block_button("dismiss-stage", t!("action-dismiss"), None, colors)
                 .on_click(move |_, _, cx| stages::dismiss(&key, cx)),
         )
-    } else if is_cancellable(stage) {
-        Some(
-            block_button("cancel-stage", t!("action-cancel"), None, colors)
-                .on_click(move |_, _, cx| stages::cancel(&key, cx)),
-        )
     } else {
-        None
+        cancel_help(stage).map(|help| {
+            block_button("cancel-stage", t!("action-cancel"), None, colors)
+                .with_tooltip(help)
+                .on_click(move |_, _, cx| stages::cancel(&key, cx))
+        })
     };
     let said = stage
         .failure
         .as_ref()
-        .map(|failure| failure.said().to_owned())
-        .filter(|said| !said.is_empty());
+        .map(StageFailure::said)
+        .filter(|said| !said.is_empty())
+        .map(|said| {
+            let colors = TextFieldColors {
+                text: color(InterfaceColorKey::TextSecondary),
+                placeholder: color(InterfaceColorKey::TextTertiary),
+                selection: color(InterfaceColorKey::SelectionBackground),
+            };
+            let key = ElementId::from(SharedString::from(stage_output_id(folder)));
+            let output = window.use_keyed_state(key, cx, |window, cx| {
+                TextField::selectable_text(said, colors, window, cx)
+                    .multi_line(1..=OUTPUT_MAX_LINES)
+            });
+            output.update(cx, |output, cx| output.set_colors(colors, cx));
+            output
+        });
     div()
         .size_full()
         .flex()
@@ -162,17 +185,15 @@ pub(crate) fn stage_view(folder: &Path, stage: &WorktreeStage, theme: &Theme) ->
         .when_some(said, |view, said| {
             view.child(
                 div()
-                    .id(SharedString::from(stage_output_id(folder)))
+                    .w_full()
                     .max_w(px(TEXT_MAX_WIDTH))
-                    .max_h(px(OUTPUT_MAX_HEIGHT))
-                    .overflow_y_scroll()
                     .p(px(OUTPUT_PADDING))
                     .rounded(px(OUTPUT_CORNER_RADIUS))
                     .bg(color(InterfaceColorKey::BlockBackground))
                     .font_family(MONOSPACED_FAMILY)
                     .text_size(px(OUTPUT_SIZE))
-                    .text_color(color(InterfaceColorKey::TextSecondary))
-                    .child(SharedString::from(said)),
+                    .debug_selector(|| "stage-output".to_owned())
+                    .child(said),
             )
         })
         .when_some(button, |view, button| {
@@ -212,7 +233,8 @@ mod tests {
             "Some files were not linked into the worktree"
         );
         assert!(stage_wording(&failed).1.contains("nothing else ran in it"));
-        assert!(is_cancellable(&stage(Stage::CopyingFiles, None)));
+        let cancel = cancel_help(&stage(Stage::CopyingFiles, None));
+        assert!(cancel.unwrap().starts_with("Ends the list once the file"));
     }
 
     #[test]
@@ -225,8 +247,42 @@ mod tests {
                 "The worktree stays if the hook refuses.".to_owned()
             )
         );
-        assert!(is_cancellable(&hook));
-        assert!(!is_cancellable(&stage(Stage::AddingWorktree, None)));
+        assert!(
+            cancel_help(&hook)
+                .unwrap()
+                .starts_with("Ends the hook now.")
+        );
+        assert_eq!(cancel_help(&stage(Stage::AddingWorktree, None)), None);
+    }
+
+    #[test]
+    fn a_failed_hooks_output_is_selected_and_copied_from_the_pane() {
+        use crate::components::text_field;
+        let folder = PathBuf::from("/repos/demo");
+        let (_state, mut store) = crate::workspace::tests::store_with_one_project();
+        store.select_worktree(Some(&folder));
+        let (mut cx, window) = crate::workspace::tests::window_over(store);
+        cx.update(|cx| {
+            crate::app::bind_keys_in(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
+            stages::begin(&folder, &folder, "main", Stage::PostCreateHook, cx);
+            let failure = StageFailure::PostCreateHook {
+                did_finish: true,
+                said: "npm: not found\nexit 127".to_owned(),
+            };
+            stages::fail(&folder, failure, cx);
+        });
+        window
+            .update(&mut cx, |_, window, _| window.activate_window())
+            .unwrap();
+        let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+        visual.run_until_parked();
+        let output = visual.debug_bounds("stage-output").unwrap();
+
+        visual.simulate_click(output.center(), gpui::Modifiers::none());
+        visual.simulate_keystrokes("secondary-a secondary-c");
+
+        let copied = visual.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some("npm: not found\nexit 127"));
     }
 
     #[test]
@@ -242,6 +298,6 @@ mod tests {
             stage_wording(&timed_out).0,
             "The post-create hook did not finish"
         );
-        assert!(!is_cancellable(&timed_out));
+        assert_eq!(cancel_help(&timed_out), None);
     }
 }

@@ -134,8 +134,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 2. Tabs</summary>
+<details>
+<summary>[x] 2. Tabs</summary>
 
 - [x] 2a. Window chrome at Swift's sizes, from `metrics.rs`.
 - [x] 2b. The tab strip: new, close, select, rename and drag reorder.
@@ -151,7 +151,7 @@ capture.sh does.
 - [x] 2i. A double click on the sidebar's edge fitting it to its widest row.
 - [x] 2j. Close Pane, Close Tab and Move Tab to New Group acting on a file or
       All changes tab in front, where they do nothing.
-- [ ] 2k. A file tab's tooltip with its path.
+- [x] 2k. A file tab's tooltip with its path.
 
 </details>
 
@@ -264,21 +264,21 @@ capture.sh does.
 - [x] 6d. Each worktree with its own tabs.
 - [x] 6e. The Hidden section, the worktree sort menu and inline rename.
 - [x] 6f. The helper's `worktrees clear-status`.
-- [ ] 6g. A new branch from the trunk's remote branch tracking it, where every
+- [x] 6g. A new branch from the trunk's remote branch tracking it, where every
       new branch is now made with `--no-track`.
 - [ ] 6h. Hooks started through the Shell setting's shell, global or the
       project's, not only `$SHELL`.
-- [ ] 6i. Remove Worktree greyed while its worktree is being made, removed,
+- [x] 6i. Remove Worktree greyed while its worktree is being made, removed,
       updated or still checked out by git, from the app or a terminal.
 - [ ] 6j. A worktree whose folder is missing, or does not answer within a
       second, refused with an alert when selected or opened.
-- [ ] 6k. Force Deletion offered again when the branch moved since the first
+- [x] 6k. Force Deletion offered again when the branch moved since the first
       refusal.
-- [ ] 6l. The create and removal pane: a failed hook's output selected and
+- [x] 6l. The create and removal pane: a failed hook's output selected and
       copied, and Cancel's tooltip saying what stopping does.
 - [ ] 6m. The New Worktree branch field keeping the caret and an input method's
       composition when it turns a character into `-`.
-- [ ] 6n. Hiding a project's first worktree leaving the Hidden section closed,
+- [x] 6n. Hiding a project's first worktree leaving the Hidden section closed,
       and ending a rename of that row.
 
 </details>

@@ -194,8 +194,14 @@ pub(super) struct Rename {
 #[derive(Clone)]
 pub(super) enum StripTab {
     Terminal(TerminalTab),
-    File { id: TabId, title: String },
-    AllChanges { id: TabId },
+    File {
+        id: TabId,
+        title: String,
+        path: String,
+    },
+    AllChanges {
+        id: TabId,
+    },
 }
 
 impl StripTab {
@@ -250,6 +256,7 @@ pub(super) fn group_views(workspace: &SavedWorkspace, worktree: &Path) -> Vec<Gr
                     TabRef::File(tab) => StripTab::File {
                         id: tab.id,
                         title: workspace.file_tab_title(tab),
+                        path: tab.path.clone(),
                     },
                     TabRef::AllChanges(tab) => StripTab::AllChanges { id: tab.id },
                 })
@@ -1068,5 +1075,26 @@ mod tests {
             visual.simulate_keystrokes("cmd-w");
             assert_eq!(strips(&mut visual), [vec![terminal]]);
         }
+    }
+
+    fn rest_pointer_on(selector: &'static str, visual: &mut gpui::VisualTestContext) {
+        let at = visual.debug_bounds(selector).unwrap().center();
+        visual.simulate_mouse_move(at, None, gpui::Modifiers::none());
+        visual
+            .executor()
+            .advance_clock(std::time::Duration::from_secs(2));
+        visual.run_until_parked();
+    }
+
+    #[test]
+    fn a_file_tab_names_its_path_under_a_resting_pointer_and_its_close_button_says_close_tab() {
+        let (_folder, mut visual, _, _) = window_with_a_tab_in_front(open_file);
+
+        rest_pointer_on("tab main.rs", &mut visual);
+        assert!(visual.debug_bounds("tooltip src/main.rs").is_some());
+
+        rest_pointer_on("close-tab", &mut visual);
+        assert!(visual.debug_bounds("tooltip Close Tab").is_some());
+        assert!(visual.debug_bounds("tooltip src/main.rs").is_none());
     }
 }

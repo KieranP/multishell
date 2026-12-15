@@ -77,7 +77,11 @@ impl Render for Tooltip {
                 .font_family(appearance.ui_font_family.clone())
                 .text_size(px(TEXT_SIZE))
                 .text_color(colors.text)
-                .child(self.text.clone()),
+                .child(
+                    div()
+                        .debug_selector(|| format!("tooltip {}", self.text))
+                        .child(self.text.clone()),
+                ),
         )
     }
 }

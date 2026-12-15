@@ -14,13 +14,16 @@ use multishell_daemon::worktrees::{
     FilePlacement, FilePlacing, FilesNotPlaced, HookFailure, PlacingFailure, StartPoint,
     WorktreeAddition,
 };
-use multishell_daemon::{Client, ClientError, RequestFailure, is_valid_branch_name};
+use multishell_daemon::{
+    Client, ClientError, DefaultBranchName, RequestFailure, is_valid_branch_name,
+};
 use uuid::Uuid;
 
 use super::hooks::{HookStage, HookWorktree, first_creation_stage, hook_outcome, run_stage_hook};
 use super::refresh_project;
 use super::stages::{self, Stage, StageFailure};
 use crate::agent_launch::{self, FirstTab};
+use crate::git_state::default_branch_of;
 use crate::hosts::Hosts;
 use crate::shared_settings::{ProjectJustRead, read_project_now};
 use crate::words::t;
@@ -255,12 +258,13 @@ impl Creation {
         }
         let operation = Uuid::new_v4();
         cx.update(|cx| stages::advance(&self.folder, Stage::AddingWorktree, Some(operation), cx));
-        let start_point = match &self.order.start_point {
-            Some(named) => StartPoint::Named(named.clone()),
-            None => StartPoint::DefaultBranch {
-                override_name: now.in_force.settings.default_branch.clone(),
-            },
-        };
+        let start_point = cx.update(|cx| {
+            start_point(
+                self.order.start_point.as_deref(),
+                default_branch_of(&project_id, cx),
+                now.in_force.settings.default_branch.as_deref(),
+            )
+        });
         let addition = WorktreeAddition {
             project: now.in_force.folder().to_path_buf(),
             folder: self.folder.clone(),
@@ -294,6 +298,24 @@ impl Creation {
         };
         cx.update(|cx| stages::rekey(&self.folder, &id, cx));
         Ok(id)
+    }
+}
+
+/// The trunk picked by name starts as the default branch, the only start git may
+/// track; see Docs/design/services/branch-matching.md.
+fn start_point(
+    picked: Option<&str>,
+    trunk: Option<&DefaultBranchName>,
+    override_name: Option<&str>,
+) -> StartPoint {
+    match picked {
+        Some(name) if trunk.is_none_or(|trunk| name != trunk.short_name) => {
+            StartPoint::Named(name.to_owned())
+        }
+        // A pick stands for itself: the setting may have changed since.
+        _ => StartPoint::DefaultBranch {
+            override_name: picked.or(override_name).map(str::to_owned),
+        },
     }
 }
 
@@ -524,6 +546,28 @@ mod tests {
         let mut settings = ProjectSettings::default();
         set(&mut settings);
         settings
+    }
+
+    #[test]
+    fn the_trunks_remote_branch_picked_by_name_is_the_start_whatever_the_setting_says_since() {
+        let trunk = DefaultBranchName {
+            short_name: "origin/main".to_owned(),
+            name_without_remote: "main".to_owned(),
+        };
+        let start = |picked| start_point(picked, Some(&trunk), Some("develop"));
+        let default_branch = |name: &str| StartPoint::DefaultBranch {
+            override_name: Some(name.to_owned()),
+        };
+
+        assert_eq!(start(None), default_branch("develop"));
+        assert_eq!(start(Some("origin/main")), default_branch("origin/main"));
+        for other in ["main", "origin/release", "upstream/main"] {
+            assert_eq!(start(Some(other)), StartPoint::Named(other.to_owned()));
+        }
+        assert_eq!(
+            start_point(Some("origin/main"), None, None),
+            StartPoint::Named("origin/main".to_owned())
+        );
     }
 
     #[test]

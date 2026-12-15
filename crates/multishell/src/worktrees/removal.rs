@@ -30,7 +30,7 @@ pub(crate) enum RemovalFailure {
     NoWorktree,
     /// The project's own checkout, or a bare repository.
     NotRemovable,
-    /// Being created or removed, or holding a failed stage.
+    /// Being created, removed or checked out by git, or holding a failed stage.
     NotReady,
     /// `None` where git could not count them.
     CommitsOnNoBranch(Option<usize>),
@@ -53,6 +53,13 @@ pub(crate) struct RemovalNotice {
     pub(crate) force_deletion: Option<BranchRemoval>,
 }
 
+/// Whether Remove may start now; its menu item is greyed where not.
+pub(crate) fn can_remove(worktree: &Worktree, cx: &App) -> bool {
+    worktree.is_removable()
+        && !worktree.is_initializing
+        && stages::stage_of(worktree.id(), cx).is_none()
+}
+
 pub(crate) fn remove_worktree(
     order: RemovalOrder,
     cx: &mut App,
@@ -73,7 +80,7 @@ pub(crate) fn remove_worktree(
     }
     let branch = worktree.branch.clone().unwrap_or_default();
     let first = first_removal_stage(&project_in_force(&project, cx), moves_to_trash);
-    if !stages::begin(worktree.id(), project.id(), &branch, first, cx) {
+    if worktree.is_initializing || !stages::begin(worktree.id(), project.id(), &branch, first, cx) {
         return Task::ready(Err(RemovalFailure::NotReady));
     }
     let removal = Removal {
@@ -212,7 +219,7 @@ impl Removal {
 }
 
 /// What git refused, with Force Deletion offered where `-d` was the refused one,
-/// to run only while the branch is where the refusal saw it.
+/// or judged a branch moved since, to run only while it is where the refusal saw it.
 pub(crate) fn branch_notice(
     removal: BranchRemoval,
     outcome: Result<BranchOutcome, String>,
@@ -223,9 +230,13 @@ pub(crate) fn branch_notice(
         Err(said) => (said, None),
     };
     let title = t!("error-branch-not-deleted", branch = removal.branch.clone());
+    let refused_at = removal.force_only_at_tip.clone();
     // With no tip read, a forced retry could delete commits nobody was shown.
     let force_deletion = tip
-        .filter(|_| removal.deletion == BranchDeletion::Merged)
+        .filter(|tip| {
+            removal.deletion == BranchDeletion::Merged
+                || refused_at.is_some_and(|refused_at| refused_at != *tip)
+        })
         .map(|tip| BranchRemoval {
             deletion: BranchDeletion::Forced,
             force_only_at_tip: Some(tip),
@@ -291,6 +302,50 @@ mod tests {
             branch_notice(removal(BranchDeletion::Forced), Ok(BranchOutcome::Deleted)),
             None
         );
+    }
+
+    #[test]
+    fn force_deletion_is_offered_again_only_where_the_branch_moved_since_the_refusal() {
+        let asked = BranchRemoval {
+            force_only_at_tip: Some("a1b2".to_owned()),
+            ..removal(BranchDeletion::Forced)
+        };
+        let refused_at = |tip: &str| {
+            let outcome = BranchOutcome::NotDeleted {
+                said: "not fully merged".to_owned(),
+                tip: Some(tip.to_owned()),
+            };
+            branch_notice(asked.clone(), Ok(outcome)).unwrap()
+        };
+
+        let at_new_tip = BranchRemoval {
+            force_only_at_tip: Some("c3d4".to_owned()),
+            ..removal(BranchDeletion::Forced)
+        };
+        assert_eq!(refused_at("c3d4").force_deletion, Some(at_new_tip));
+        assert_eq!(refused_at("a1b2").force_deletion, None);
+    }
+
+    #[test]
+    fn a_worktree_mid_stage_or_still_checked_out_by_git_cannot_be_removed_yet() {
+        let project = std::path::PathBuf::from("/repos/widgets");
+        let idle = Worktree::new(
+            std::path::Path::new("/repos/feat"),
+            project.clone(),
+            "a1".to_owned(),
+        );
+        let mut checking_out = idle.clone();
+        checking_out.is_initializing = true;
+        let cx = gpui::TestAppContext::single();
+
+        cx.update(|cx| {
+            assert!(can_remove(&idle, cx));
+            assert!(!can_remove(&checking_out, cx));
+            stages::begin(idle.id(), &project, "feat", Stage::PostCreateHook, cx);
+            assert!(!can_remove(&idle, cx));
+            stages::end(idle.id(), cx);
+            assert!(can_remove(&idle, cx));
+        });
     }
 
     #[test]

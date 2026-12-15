@@ -1053,3 +1053,16 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: the trust question's buttons were cut off there too; its text box shrinks and still says when there is more below
 
 </details>
+
+<details>
+<summary>2aa867b7 Track the trunk, guard Remove Worktree and read failed hooks (6g, 6i, 6k, 6l, 6n, 2k)</summary>
+
+- A branch started at the trunk's remote copy is left to git's tracking config; any other start tracks nothing
+- Remove Worktree is greyed while its worktree is being made, removed or checked out, and after a failed stage until Dismiss
+- An add that died is read again every 30 s until git's lock is old enough to call it finished
+- Force Deletion is offered again where the branch moved since the refusal
+- A failed hook's output can be selected and copied, and Cancel's tooltip says what it ends
+- Fixed: hiding a project's first worktree opened the Hidden section
+- A file tab's tooltip gives its path
+
+</details>

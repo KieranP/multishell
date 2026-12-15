@@ -223,6 +223,7 @@ impl TextField {
         let mut field = TextField::new(colors, window, cx)
             .multi_line(1..=usize::MAX)
             .with_text(text);
+        field.edited.move_to_start();
         field.is_read_only = true;
         field.focus_handle = field.focus_handle.tab_stop(false);
         field
