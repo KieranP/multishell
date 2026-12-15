@@ -290,8 +290,9 @@ impl Sidebar {
     /// A click on a worktree's row, which hands its tabs the keyboard even
     /// where it was already selected and the filter or a rename held it.
     pub(crate) fn show_worktree_row(&mut self, worktree: &WorktreeId, cx: &mut Context<Sidebar>) {
-        show_worktree(worktree, cx);
-        cx.emit(SidebarEvent::ReturnKeyboard);
+        if show_worktree(worktree, cx) {
+            cx.emit(SidebarEvent::ReturnKeyboard);
+        }
     }
 
     /// The rows in view follow the listing, and git reads only those.
@@ -992,7 +993,8 @@ impl Sidebar {
                     let id = id.clone();
                     move |dragged: &DraggedTab, _, cx| {
                         let DraggedTab(tab) = *dragged;
-                        if takes_dragged_tab(dragged, &id, cx) {
+                        if takes_dragged_tab(dragged, &id, cx) && worktrees::require_folder(&id, cx)
+                        {
                             change(cx, |store| store.move_tab_to_worktree(tab, &id));
                         }
                     }
@@ -1254,11 +1256,16 @@ fn takes_dragged_tab(dragged: &DraggedTab, worktree: &WorktreeId, cx: &App) -> b
     })
 }
 
-/// Selects the worktree with its tabs in view, the board or a creation taken down.
-fn show_worktree(worktree: &WorktreeId, cx: &mut App) {
+/// Selects the worktree with its tabs in view, the board or a creation taken
+/// down; `false` where its folder is refused.
+fn show_worktree(worktree: &WorktreeId, cx: &mut App) -> bool {
+    if !worktrees::require_folder(worktree, cx) {
+        return false;
+    }
     show_creation(None, cx);
     agents::set_board_shown(false, cx);
     change(cx, |store| store.select_worktree(Some(worktree)));
+    true
 }
 
 /// A field typed into in the sidebar, as the filter and a worktree's name are.

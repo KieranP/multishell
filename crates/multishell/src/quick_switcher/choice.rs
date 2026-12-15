@@ -9,7 +9,7 @@ use super::recent::recent_worktrees;
 use super::rows::SwitcherTarget;
 use crate::app::menu_action;
 use crate::files_panel::{FileOpening, PanelPage};
-use crate::workspace::Workspace;
+use crate::workspace::{Shown, Workspace};
 use crate::workspace_state::saved_workspace;
 use crate::worktrees::stage_of;
 
@@ -23,7 +23,7 @@ pub(crate) enum SwitcherChoice {
     ProjectWithNoWorktree(ProjectId),
     /// The row led to a worktree, tab or pane gone since it was listed.
     RowGone,
-    /// Being created or removed, or showing a failed stage.
+    /// Being created or removed, showing a failed stage, or its folder refused.
     WorktreeNotReady(WorktreeId),
 }
 
@@ -58,7 +58,7 @@ fn go_to(
     if stage_of(&worktree, cx).is_some() {
         return SwitcherChoice::WorktreeNotReady(worktree);
     }
-    let is_shown = match target {
+    let shown = match target {
         SwitcherTarget::AllChangesTab(id) | SwitcherTarget::FileTab(id) => {
             workspace.show_tab(id.uuid(), cx)
         }
@@ -72,14 +72,13 @@ fn go_to(
             });
         }
         SwitcherTarget::Project(_) | SwitcherTarget::Worktree(_) | SwitcherTarget::Command(_) => {
-            workspace.show_worktree(&worktree, cx);
-            true
+            workspace.show_worktree(&worktree, cx)
         }
     };
-    if is_shown {
-        SwitcherChoice::Done
-    } else {
-        SwitcherChoice::RowGone
+    match shown {
+        Shown::InView => SwitcherChoice::Done,
+        Shown::Gone => SwitcherChoice::RowGone,
+        Shown::FolderRefused(worktree) => SwitcherChoice::WorktreeNotReady(worktree),
     }
 }
 

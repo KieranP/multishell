@@ -50,8 +50,8 @@ use crate::words::t;
 use crate::workspace_state::{WorkspaceState, change, saved_workspace};
 use crate::worktrees::{
     NewWorktreeSheet, NewWorktreeSheetEvent, SettledSelection, WorktreeStages, WorktreeTabs,
-    display_name, forget_auto_renames_but, show_creation, shown_creation, stage_of, stage_view,
-    tabs_by_worktree,
+    display_name, forget_auto_renames_but, require_folder, show_creation, shown_creation, stage_of,
+    stage_view, tabs_by_worktree,
 };
 pub(crate) use worktree_header::abbreviated_path;
 use worktree_header::{HeaderText, worktree_header};
@@ -62,6 +62,15 @@ const RESIZE_GRAB_WIDTH: f32 = 8.0;
 /// Dims the window behind a sheet.
 const SHEET_BACKDROP_OPACITY: f32 = 0.3;
 const SHEET_TOP_GAP: f32 = 80.0;
+
+/// What asking for a tab, pane or worktree came to.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Shown {
+    InView,
+    Gone,
+    /// Its worktree's folder is missing or not answering, which an alert says.
+    FolderRefused(WorktreeId),
+}
 
 /// The window's root: the sidebar, the selected worktree's header over its
 /// tab area, and the Files panel, each panel's edge draggable.
@@ -269,16 +278,18 @@ impl Workspace {
         Some(area)
     }
 
-    /// Selects the tab's worktree and shows the tab there; `false` where no
-    /// worktree holds it.
-    pub(crate) fn show_tab(&mut self, tab: Uuid, cx: &mut Context<Workspace>) -> bool {
+    /// Selects the tab's worktree and shows the tab there.
+    pub(crate) fn show_tab(&mut self, tab: Uuid, cx: &mut Context<Workspace>) -> Shown {
         let id = TabId::from_uuid(tab);
         let worktree = saved_workspace(cx)
             .and_then(|workspace| workspace.tab_ref(id))
             .map(|tab| tab.worktree_id().clone());
         let Some(worktree) = worktree else {
-            return false;
+            return Shown::Gone;
         };
+        if !require_folder(&worktree, cx) {
+            return Shown::FolderRefused(worktree);
+        }
         self.tab_area_of(&worktree, cx);
         show_creation(None, cx);
         agents::set_board_shown(false, cx);
@@ -288,19 +299,21 @@ impl Workspace {
             store.select_worktree(Some(&worktree));
             store.activate_tab(id);
         });
-        true
+        Shown::InView
     }
 
-    /// Selects the pane's worktree and hands it the keyboard there; `false`
-    /// where no tab holds it.
-    pub(crate) fn show_pane(&mut self, pane: Uuid, cx: &mut Context<Workspace>) -> bool {
+    /// Selects the pane's worktree and hands it the keyboard there.
+    pub(crate) fn show_pane(&mut self, pane: Uuid, cx: &mut Context<Workspace>) -> Shown {
         let id = SessionId::from_uuid(pane);
         let worktree = saved_workspace(cx)
             .and_then(|workspace| workspace.tab_owning(id))
             .map(|tab| tab.worktree_id.clone());
         let Some(worktree) = worktree else {
-            return false;
+            return Shown::Gone;
         };
+        if !require_folder(&worktree, cx) {
+            return Shown::FolderRefused(worktree);
+        }
         self.tab_area_of(&worktree, cx);
         show_creation(None, cx);
         agents::set_board_shown(false, cx);
@@ -310,19 +323,28 @@ impl Workspace {
             store.reveal_worktree(&worktree);
             store.focus_session(id);
         });
-        true
+        Shown::InView
     }
 
-    /// Selects the worktree from a banner about it; nothing for one gone.
-    pub(crate) fn show_worktree(&mut self, worktree: &WorktreeId, cx: &mut Context<Workspace>) {
-        if self.tab_area_of(worktree, cx).is_none() {
-            return;
+    /// Selects the worktree, as from a banner about it.
+    pub(crate) fn show_worktree(
+        &mut self,
+        worktree: &WorktreeId,
+        cx: &mut Context<Workspace>,
+    ) -> Shown {
+        if saved_workspace(cx).is_none_or(|it| it.worktree(worktree).is_none()) {
+            return Shown::Gone;
         }
+        if !require_folder(worktree, cx) {
+            return Shown::FolderRefused(worktree.clone());
+        }
+        self.tab_area_of(worktree, cx);
         show_creation(None, cx);
         agents::set_board_shown(false, cx);
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.reveal(worktree, cx));
         change(cx, |store| store.reveal_worktree(worktree));
+        Shown::InView
     }
 
     /// What `worktrees list` and the sidebar read of each worktree's tabs:

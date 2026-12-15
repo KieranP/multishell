@@ -204,8 +204,9 @@ impl Sidebar {
                     let Some(agent) = preferred_agent(&id, cx) else {
                         return;
                     };
-                    show_worktree(&id, cx);
-                    open_agent_tab(&id, None, &agent, None, cx);
+                    if show_worktree(&id, cx) {
+                        open_agent_tab(&id, None, &agent, None, cx);
+                    }
                 }),
             )
             .disabled(!is_enabled),
@@ -307,8 +308,9 @@ impl Sidebar {
 
 /// Brings the worktree into view, past the board or a creation, with a new shell there.
 fn open_shell_tab(worktree: &WorktreeId, cx: &mut App) {
-    show_worktree(worktree, cx);
-    change(cx, |store| store.open_tab(worktree, None, None));
+    if show_worktree(worktree, cx) {
+        change(cx, |store| store.open_tab(worktree, None, None));
+    }
 }
 
 #[cfg(test)]

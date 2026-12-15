@@ -4,6 +4,7 @@
 
 mod auto_rename;
 mod creation;
+mod folder_check;
 mod hooks;
 mod list_reads;
 mod new_worktree_draft;
@@ -43,6 +44,9 @@ pub(crate) use auto_rename::{
     forget_auto_renames_but, set_name_field_open,
 };
 pub(crate) use creation::{CreationFailure, NewWorktree, create_worktree, planned_worktree};
+pub(crate) use folder_check::require_folder;
+#[cfg(test)]
+pub(crate) use folder_check::{answer_folder_checks_for_test, lose_folder_for_test};
 pub(crate) use new_worktree_draft::project_picker_labels;
 pub(crate) use new_worktree_sheet::{NewWorktreeSheet, NewWorktreeSheetEvent};
 pub(crate) use removal::{RemovalFailure, RemovalOrder, can_remove, remove_worktree};

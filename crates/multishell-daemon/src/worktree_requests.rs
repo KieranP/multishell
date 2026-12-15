@@ -7,6 +7,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use multishell_core::on_disk::is_known_absent;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
@@ -58,6 +59,15 @@ pub(crate) fn answer_later(
         RequestBody::FolderKind { directory } => {
             let directory = directory.clone();
             Box::pin(async move { Ok(ReplyBody::FolderKind(git::folder_kind(&directory).await)) })
+        }
+        RequestBody::HasFolder { folder } => {
+            let folder = folder.clone();
+            Box::pin(async move {
+                tokio::task::spawn_blocking(move || !is_known_absent(&folder))
+                    .await
+                    .map(ReplyBody::HasFolder)
+                    .map_err(|_| RequestFailure::Unanswerable)
+            })
         }
         RequestBody::ListWorktrees { project } => {
             let project = project.clone();

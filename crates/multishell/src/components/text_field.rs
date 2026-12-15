@@ -151,6 +151,8 @@ pub(crate) struct TextField {
     placeholder: SharedString,
     colors: TextFieldColors,
     commits_when_left: bool,
+    /// What each edit's text is put through, as a branch name's dashes.
+    rewrite: Option<fn(&str) -> String>,
     /// Text to select and copy, which no edit changes.
     is_read_only: bool,
     is_selecting_with_pointer: bool,
@@ -184,6 +186,7 @@ impl TextField {
             placeholder: SharedString::default(),
             colors,
             commits_when_left: false,
+            rewrite: None,
             is_read_only: false,
             is_selecting_with_pointer: false,
             line_limits: None,
@@ -226,6 +229,13 @@ impl TextField {
     /// does; a search field keeps its text and says nothing.
     pub(crate) fn commits_when_left(mut self) -> TextField {
         self.commits_when_left = true;
+        self
+    }
+
+    /// Puts the text through `rewrite` at each edit, once an input method is
+    /// done composing.
+    pub(crate) fn rewriting_text(mut self, rewrite: fn(&str) -> String) -> TextField {
+        self.rewrite = Some(rewrite);
         self
     }
 
@@ -274,6 +284,9 @@ impl TextField {
     fn edit(&mut self, change: impl FnOnce(&mut EditedText), cx: &mut Context<TextField>) {
         let before = self.edited.clone();
         change(&mut self.edited);
+        if let Some(rewrite) = self.rewrite {
+            self.edited.rewrite(rewrite);
+        }
         if self.is_read_only && self.edited.text() != before.text() {
             self.edited = before;
             return;

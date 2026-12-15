@@ -272,6 +272,14 @@ impl Client {
         }
     }
 
+    /// Whether anything is at `folder` on this host, one it may not read included.
+    pub async fn has_folder(&self, folder: PathBuf) -> Result<bool, ClientError> {
+        match self.request(RequestBody::HasFolder { folder }).await? {
+            ReplyBody::HasFolder(is_present) => Ok(is_present),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
     /// The project's worktrees as git lists them, refused where git's answer
     /// could drop every tab: empty, or another repository's.
     pub async fn list_worktrees(

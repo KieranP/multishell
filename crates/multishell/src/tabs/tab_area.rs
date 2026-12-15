@@ -34,6 +34,7 @@ use crate::files::{AllChangesTab, FileTab, LitFileMoved};
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 use crate::workspace_state::{WorkspaceState, change, change_if_changed, saved_workspace};
+use crate::worktrees::require_folder;
 
 actions!(
     tabs,
@@ -356,7 +357,9 @@ impl TabArea {
 
     pub(super) fn open_tab(&mut self, group: Option<GroupId>, cx: &mut Context<TabArea>) {
         let worktree = self.worktree.clone();
-        change(cx, |store| store.open_tab(&worktree, group, None));
+        if require_folder(&worktree, cx) {
+            change(cx, |store| store.open_tab(&worktree, group, None));
+        }
     }
 
     pub(super) fn close_tab(&mut self, id: TabId, cx: &mut Context<TabArea>) {
@@ -374,7 +377,9 @@ impl TabArea {
     }
 
     pub(super) fn split_tab(&mut self, tab: TabId, axis: SplitAxis, cx: &mut Context<TabArea>) {
-        change(cx, |store| store.split_focused_pane(tab, axis));
+        if require_folder(&self.worktree, cx) {
+            change(cx, |store| store.split_focused_pane(tab, axis));
+        }
     }
 
     fn active_tab(&self, cx: &App) -> Option<TerminalTab> {
@@ -837,7 +842,9 @@ impl Render for TabArea {
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|area, _: &NewTab, _, cx| {
-                crate::agent_launch::open_default_tab(&area.worktree.clone(), None, cx);
+                if require_folder(&area.worktree, cx) {
+                    crate::agent_launch::open_default_tab(&area.worktree.clone(), None, cx);
+                }
             }))
             .on_action(cx.listener(|area, _: &CloseTab, _, cx| area.close_active_tab(cx)))
             .on_action(cx.listener(|area, _: &ClosePane, _, cx| area.close_active_pane(cx)))
@@ -1057,6 +1064,25 @@ mod tests {
             tab.session_ids().len()
         });
         assert_eq!(panes, 1);
+    }
+
+    #[test]
+    fn the_new_tab_and_split_keys_open_nothing_where_the_worktrees_folder_went_missing() {
+        let open_shell = |store: &mut WorkspaceStore| {
+            let tab = store.open_tab(Path::new(REPOSITORY), None, None);
+            tab.unwrap().id
+        };
+        for keys in ["cmd-t", "cmd-d"] {
+            let (_folder, mut visual, ..) = window_with_a_tab_in_front(open_shell);
+            visual.update(|_, cx| crate::worktrees::lose_folder_for_test(REPOSITORY, cx));
+
+            visual.simulate_keystrokes(keys);
+            visual.run_until_parked();
+
+            assert!(visual.has_pending_prompt(), "{keys}");
+            let sessions = visual.update(|_, cx| saved_workspace(cx).unwrap().sessions.len());
+            assert_eq!(sessions, 2, "{keys}");
+        }
     }
 
     #[test]

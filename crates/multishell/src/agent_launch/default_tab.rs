@@ -12,6 +12,7 @@ use multishell_core::model::worktree::WorktreeId;
 
 use super::open_agent_tab;
 use crate::workspace_state::{change, saved_workspace};
+use crate::worktrees::require_folder;
 
 /// A created worktree's first tab, as its creator asked.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,7 +53,7 @@ pub(crate) fn open_held_back_tab(worktree: &Path, cx: &mut App) {
         workspace.tabs_in(worktree).next().is_none()
             && (matches!(first, FirstTab::Agent { .. }) || opens_on_create)
     });
-    if opens {
+    if opens && require_folder(worktree, cx) {
         open_tab_as(worktree, None, Opening::Created(first), cx);
     }
 }
