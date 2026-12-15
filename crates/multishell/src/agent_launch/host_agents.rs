@@ -48,7 +48,7 @@ pub(crate) fn known_agents<'a>(host: Option<&str>, cx: &'a App) -> Option<&'a Ho
 
 /// The login shell's name, which says how a custom line is quoted: the
 /// host's where it has answered, else this machine's `$SHELL`, else `sh`.
-pub(super) fn shell_name(host: Option<&str>, cx: &App) -> String {
+pub(crate) fn shell_name(host: Option<&str>, cx: &App) -> String {
     let shell = known_agents(host, cx)
         .map(|agents| agents.shell.clone())
         .or_else(|| {

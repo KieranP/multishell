@@ -1,6 +1,10 @@
 //! The editors people install, as a static table. Ids are strings in the
 //! workspace so a newer build's editor loads harmlessly on an older one.
 
+mod custom_command;
+
+pub use custom_command::custom_editor_command_line;
+
 /// The editor choice meaning none; a saved `None` means the same.
 pub const NONE_ID: &str = "none";
 /// A command template the user typed, with `{path}` for the worktree or the

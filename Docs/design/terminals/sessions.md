@@ -89,6 +89,13 @@ What a shell is launched as, and what its state means. Newest at the bottom.
   not news, a build is. A bell in a background tab is a dot.
 - **A terminal editor opens as a tab**, one run in the background failing
   silently with no tty. Cost: a relaunch reopens the editor.
+- **The tab saves its command as it was opened**, the editor's name or the
+  custom line, so editing the custom command in Settings leaves open tabs alone.
+  The line reads the worktree's path from a variable every pane there has, so no
+  path is saved with it.
+- **A terminal editor runs by its name, as an agent does**, not by the file
+  detection found. Cost: a shell alias of that name wins, so with `vim` aliased
+  to `nvim` the Vim choice opens Neovim.
 - **That background launch captures nothing and is never timed out.** A shim can
   hold the editor open as long as the file is, so a bound would end the editor
   the user just asked for, and pipes were two descriptors per click for the life

@@ -9,7 +9,7 @@ use crate::agent_launch::{open_agent_tab, preferred_agent};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{ContextMenuItem, ViewAction};
 use crate::components::text_field::{TextField, TextFieldEvent};
-use crate::editor_launch::{chosen_editor_needs_a_tab, open_worktree_in_editor};
+use crate::editor_launch::open_worktree_in_editor;
 use crate::file_actions::copy_path;
 use crate::platform;
 use crate::words::t;
@@ -51,7 +51,6 @@ struct WorktreeMenuFacts {
     is_hidden: bool,
     is_on_this_machine: bool,
     is_busy: bool,
-    can_open_in_editor: bool,
     has_agent: bool,
     has_state: bool,
     is_removable: bool,
@@ -74,7 +73,7 @@ fn worktree_menu_entries(facts: WorktreeMenuFacts) -> Vec<WorktreeMenuEntry> {
     entries.push(Separator);
     if facts.is_on_this_machine {
         entries.push(OpenInEditor {
-            is_enabled: facts.can_open_in_editor,
+            is_enabled: !facts.is_busy,
         });
         entries.push(RevealInFileBrowser);
     }
@@ -105,15 +104,13 @@ impl Sidebar {
         let workspace = saved_workspace(cx)?;
         let worktree = workspace.worktree(id)?;
         let tabs = self.worktree_tabs.get(id).copied().unwrap_or_default();
-        let is_busy = worktrees::stage_of(id, cx).is_some();
         let facts = WorktreeMenuFacts {
             can_auto_rename: worktrees::can_auto_rename(id, cx),
             has_custom_name: workspace.custom_worktree_names.contains_key(id),
             is_hideable: worktree.is_hideable(),
             is_hidden: workspace.hidden_worktree_ids.contains(id),
             is_on_this_machine: crate::hosts::host_of_project(&worktree.project_id, cx).is_none(),
-            is_busy,
-            can_open_in_editor: !is_busy && !chosen_editor_needs_a_tab(workspace, cx),
+            is_busy: worktrees::stage_of(id, cx).is_some(),
             has_agent: preferred_agent(id, cx).is_some(),
             has_state: tabs.state.is_some(),
             is_removable: worktree.is_removable(),
@@ -324,7 +321,6 @@ mod tests {
     fn a_plain_local_worktree_offers_rename_copying_tabs_and_removal() {
         let facts = WorktreeMenuFacts {
             is_on_this_machine: true,
-            can_open_in_editor: true,
             is_removable: true,
             ..WorktreeMenuFacts::default()
         };
@@ -344,6 +340,26 @@ mod tests {
                 Remove,
             ]
         );
+    }
+
+    #[test]
+    fn a_busy_worktree_on_this_machine_greys_open_in_editor_and_its_new_tabs() {
+        let facts = WorktreeMenuFacts {
+            is_on_this_machine: true,
+            is_busy: true,
+            has_agent: true,
+            ..WorktreeMenuFacts::default()
+        };
+
+        let entries = worktree_menu_entries(facts);
+
+        for greyed in [
+            OpenInEditor { is_enabled: false },
+            NewShellTab { is_enabled: false },
+            NewAgentTab { is_enabled: false },
+        ] {
+            assert!(entries.contains(&greyed), "{greyed:?}");
+        }
     }
 
     #[test]

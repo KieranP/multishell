@@ -739,6 +739,23 @@ fn a_custom_title_is_kept_trimmed_and_a_blank_one_clears_it() {
 }
 
 #[test]
+fn a_titled_tab_is_saved_with_its_title_and_command() {
+    let (mut store, worktree) = demo_store();
+    let command = vec!["nvim".to_owned(), ".".to_owned()];
+
+    let opened = store
+        .open_titled_tab(&worktree, "Neovim", command.clone())
+        .unwrap();
+
+    let saved = store
+        .workspace()
+        .session(opened.focused_session_id)
+        .unwrap();
+    assert_eq!(saved.title, "Neovim");
+    assert_eq!(saved.command, Some(command));
+}
+
+#[test]
 fn a_plain_shell_is_saved_untitled_and_a_command_tab_by_its_program() {
     let (mut store, worktree) = demo_store();
     let shell = open(&mut store, &worktree);

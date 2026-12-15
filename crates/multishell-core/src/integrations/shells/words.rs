@@ -74,6 +74,11 @@ pub fn program_of(line: &str) -> Option<String> {
     None
 }
 
+/// A program's own name, without the directories it was written with.
+pub fn program_name(program: &str) -> &str {
+    program.rsplit('/').next().unwrap_or(program)
+}
+
 fn is_assignment(word: &str) -> bool {
     let Some((name, _)) = word.split_once('=') else {
         return false;

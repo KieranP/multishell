@@ -1060,6 +1060,82 @@ fn an_editors_command_runs_in_the_worktree_under_the_projects_shell() {
 }
 
 #[test]
+fn a_terminal_editor_opens_as_a_tab_of_its_worktree_brought_into_view_past_the_board() {
+    let (_folder, mut cx) = window_with_editor(Some("nvim"), &["nvim"], &[]);
+    cx.update(|cx| {
+        change(cx, |store| {
+            store.select_worktree(Some(Path::new(REPOSITORY)))
+        });
+        agents::set_board_shown(true, cx);
+    });
+
+    open_the_feature_in_the_editor(&mut cx);
+
+    cx.update(|cx| {
+        let workspace = saved_workspace(cx).unwrap();
+        assert_eq!(workspace.tabs_in(Path::new(FEATURE)).count(), 1);
+        let tab = workspace.tabs_in(Path::new(FEATURE)).next().unwrap();
+        let session = workspace.session(tab.focused_session_id).unwrap();
+        assert_eq!(session.title, "Neovim");
+        assert_eq!(
+            session.command,
+            Some(vec!["nvim".to_owned(), ".".to_owned()])
+        );
+        assert_eq!(
+            workspace.selected_worktree_id.as_deref(),
+            Some(Path::new(FEATURE))
+        );
+        assert!(!agents::is_board_shown(cx));
+        assert_eq!(editor_runs_for_test(cx), []);
+    });
+    assert_eq!(cx.pending_prompt(), None);
+}
+
+#[test]
+fn the_custom_commands_tab_reads_the_path_from_a_variable_its_pane_is_given() {
+    let (_folder, mut cx) = window_with_editor(Some("custom"), &[], &[]);
+    cx.update(|cx| change(cx, |store| store.set_custom_editor_command("my-editor")));
+
+    open_the_feature_in_the_editor(&mut cx);
+
+    cx.update(|cx| {
+        let workspace = saved_workspace(cx).unwrap();
+        let tab = workspace.tabs_in(Path::new(FEATURE)).next().unwrap();
+        let session = workspace.session(tab.focused_session_id).unwrap();
+        assert_eq!(session.title, "my-editor");
+        assert_eq!(
+            session.command,
+            Some(vec![
+                "eval".to_owned(),
+                r#"my-editor "$MULTISHELL_WORKTREE_PATH""#.to_owned()
+            ])
+        );
+        let worktree = workspace.worktree(Path::new(FEATURE)).unwrap();
+        let home = crate::worktrees::shell_home(workspace, worktree);
+        assert!(
+            home.environment
+                .contains(&("MULTISHELL_WORKTREE_PATH".to_owned(), FEATURE.to_owned()))
+        );
+    });
+}
+
+#[test]
+fn a_custom_editor_with_no_command_written_says_where_to_type_one() {
+    let (_folder, mut cx) = window_with_editor(Some("custom"), &[], &[]);
+
+    open_the_feature_in_the_editor(&mut cx);
+
+    assert_eq!(
+        cx.pending_prompt(),
+        Some((
+            "No editor command".to_owned(),
+            "Type the command in Settings > General, with {path} for the worktree.".to_owned()
+        ))
+    );
+    cx.update(|cx| assert!(saved_workspace(cx).unwrap().tabs.is_empty()));
+}
+
+#[test]
 fn a_worktree_opened_with_no_editor_chosen_or_installed_says_so() {
     let (_folder, mut cx) = window_with_editor(None, &["vscode"], &[]);
     open_the_feature_in_the_editor(&mut cx);

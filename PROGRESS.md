@@ -1018,3 +1018,13 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - New dependency: `mac-usernotifications`, as GPUI's banners are silent
 
 </details>
+
+<details>
+<summary>ff90e99c Open a worktree in a terminal editor or a custom command (17f)</summary>
+
+- Neovim, Vim, Emacs and Helix open in a tab titled with their name, its worktree brought into view
+- The custom command runs in a tab as typed, its path read from a variable; a line without `{path}` is given it
+- An empty custom command says where to type one
+- Open in Editor is greyed only while the worktree is busy
+
+</details>

@@ -24,7 +24,7 @@ use command::{StartFacts, agent_start};
 pub(crate) use default_tab::{FirstTab, expect_first_tab, open_default_tab, open_held_back_tab};
 #[cfg(test)]
 pub(crate) use host_agents::hear_agents as hear_agents_for_test;
-pub(crate) use host_agents::{find_agents, known_agents};
+pub(crate) use host_agents::{find_agents, known_agents, shell_name};
 
 /// What this run knows of agent tabs beyond the saved workspace.
 #[derive(Default)]
@@ -213,7 +213,7 @@ pub(crate) fn pane_start(session: SessionId, host: Option<&str>, cx: &mut App) -
             ..PaneStart::default()
         };
     }
-    let shell_name = host_agents::shell_name(host, cx);
+    let shell_name = shell_name(host, cx);
     let facts = StartFacts {
         is_restored,
         task: task.as_deref(),
