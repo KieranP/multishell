@@ -20,7 +20,7 @@ use crate::agent_launch::known_agents;
 use crate::app::log_error;
 use crate::git_state;
 use crate::hosts::{Hosts, host_of_project};
-use crate::notifications::hear_worktree_news;
+use crate::notifications::{hear_auto_rename_failure, withdraw_about_worktree};
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
 
@@ -122,7 +122,7 @@ fn holds_nothing_to_name(
     status.staged == 0 && is_on_base
 }
 
-/// The failure has been read.
+/// The failure has been read, or a new run makes it old news; its banner goes too.
 pub(crate) fn clear_auto_rename_failure(worktree: &Path, cx: &mut App) {
     let renames = cx.default_global::<AutoRenames>();
     if matches!(
@@ -130,6 +130,7 @@ pub(crate) fn clear_auto_rename_failure(worktree: &Path, cx: &mut App) {
         Some(AutoRenameState::Failed(_))
     ) {
         renames.states.remove(worktree);
+        withdraw_about_worktree(worktree, cx);
     }
 }
 
@@ -190,6 +191,7 @@ pub(crate) fn auto_rename(worktree: &Path, cx: &mut App) -> bool {
     let id = worktree.to_path_buf();
     if known_agents(host.as_deref(), cx).is_none() {
         let message = t!("auto-rename-still-looking", agent = agent_name);
+        clear_auto_rename_failure(worktree, cx);
         cx.default_global::<AutoRenames>()
             .states
             .insert(id, AutoRenameState::Failed(message));
@@ -199,6 +201,7 @@ pub(crate) fn auto_rename(worktree: &Path, cx: &mut App) -> bool {
         return false;
     };
     stop_runs_on_quit(cx);
+    clear_auto_rename_failure(worktree, cx);
     let operation = started.operation;
     let renames = cx.default_global::<AutoRenames>();
     renames.states.insert(id.clone(), AutoRenameState::Running);
@@ -333,7 +336,7 @@ fn finish(
                 .states
                 .insert(worktree.to_path_buf(), AutoRenameState::Failed(message));
             if let Some(news) = news {
-                hear_worktree_news(worktree, &news, cx);
+                hear_auto_rename_failure(worktree, &news, cx);
             }
         }
     }
@@ -399,9 +402,134 @@ pub(crate) fn set_state_for_test(worktree: &Path, state: AutoRenameState, cx: &m
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
+    use gpui::TestAppContext;
+    use multishell_core::model::settings::NotificationPreference;
+    use multishell_core::model::worktree::Worktree;
     use multishell_core::shared::agents::CUSTOM_ID;
+    use multishell_core::shared::session_state::SessionState as SavedState;
+    use multishell_core::store::{StateFile, WorkspaceStore};
+    use multishell_daemon::DefaultBranchName;
+    use tempfile::TempDir;
 
     use super::*;
+    use crate::notifications::hear_worktree_news;
+
+    const PROJECT: &str = "/repos/acme";
+    const FEATURE: &str = "/repos/acme-search";
+
+    fn app_whose_auto_rename_timed_out() -> (TempDir, TestAppContext) {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let project = Path::new(PROJECT);
+        let mut feature = Worktree::new(
+            Path::new(FEATURE),
+            project.to_path_buf(),
+            "search".to_owned(),
+        );
+        feature.branch = Some("search".to_owned());
+        store.add_project(project, None);
+        store.replace_worktrees(vec![feature], project, &BTreeSet::new());
+        store.set_preferred_agent(Some("claude"));
+        let mut preference = NotificationPreference::default();
+        preference.set(SavedState::Failed, true);
+        store.set_notification_preference(preference);
+
+        let cx = TestAppContext::single();
+        cx.update(|cx| {
+            cx.set_app_identity("multishell.test", "Multishell");
+            crate::notifications::init(cx);
+            crate::workspace_state::set_store_for_test(store, cx);
+            let base = DefaultBranchName {
+                short_name: "origin/main".to_owned(),
+                name_without_remote: "main".to_owned(),
+            };
+            git_state::hear_default_branch_for_test(project.to_path_buf(), base, cx);
+            let operation = Uuid::new_v4();
+            let run = Run {
+                operation,
+                host: None,
+                agent_name: "Claude Code",
+                branch: Some("search".to_owned()),
+                name_at_start: None,
+            };
+            let renames = cx.default_global::<AutoRenames>();
+            renames.runs.insert(FEATURE.into(), run);
+            renames
+                .states
+                .insert(FEATURE.into(), AutoRenameState::Running);
+            let outcome = RenameOutcome {
+                branch: Some("search".to_owned()),
+                result: Err(RenameFailure::TimedOut { seconds: 90 }),
+            };
+            finish(Path::new(FEATURE), operation, Ok(outcome), cx);
+        });
+        cx.run_until_parked();
+        (folder, cx)
+    }
+
+    #[test]
+    fn an_auto_rename_failure_banner_says_so_before_where_it_is() {
+        let (_folder, cx) = app_whose_auto_rename_timed_out();
+
+        let banners = cx.delivered_system_notifications();
+        assert_eq!(banners.len(), 1);
+        assert_eq!(banners[0].title, "Auto Rename failed · acme › search");
+        assert_eq!(
+            banners[0].body,
+            "Claude Code gave no name within 90 seconds."
+        );
+    }
+
+    #[test]
+    fn clearing_an_auto_rename_failure_takes_its_banner_down() {
+        let (_folder, cx) = app_whose_auto_rename_timed_out();
+
+        cx.update(|cx| clear_auto_rename_failure(Path::new(FEATURE), cx));
+        cx.run_until_parked();
+
+        assert!(cx.delivered_system_notifications().is_empty());
+        assert_eq!(cx.dismissed_system_notifications().len(), 1);
+    }
+
+    #[test]
+    fn a_new_auto_rename_run_takes_the_last_failures_banner_down() {
+        let (_folder, cx) = app_whose_auto_rename_timed_out();
+
+        assert!(cx.update(|cx| auto_rename(Path::new(FEATURE), cx)));
+        cx.run_until_parked();
+
+        assert!(cx.delivered_system_notifications().is_empty());
+        let state = cx.update(|cx| auto_rename_state(Path::new(FEATURE), cx).cloned());
+        assert!(
+            matches!(&state, Some(AutoRenameState::Failed(why)) if why.contains("still asking")),
+            "{state:?}"
+        );
+    }
+
+    #[test]
+    fn clearing_where_no_auto_rename_failed_leaves_a_reports_banner_up() {
+        let (_folder, cx) = app_whose_auto_rename_timed_out();
+        cx.update(|cx| {
+            clear_auto_rename_failure(Path::new(FEATURE), cx);
+            let report = StateNews {
+                state: SessionState::Failed,
+                message: None,
+                duration: None,
+                is_silent: false,
+                asks_question: false,
+            };
+            hear_worktree_news(Path::new(FEATURE), &report, cx);
+            clear_auto_rename_failure(Path::new(FEATURE), cx);
+        });
+        cx.run_until_parked();
+
+        let banners = cx.delivered_system_notifications();
+        assert_eq!(banners.len(), 1);
+        assert_eq!(banners[0].title, "search · acme › search");
+    }
 
     fn resolve(
         agent: Option<&str>,

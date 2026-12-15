@@ -63,6 +63,7 @@ const RESIZE_GRAB_WIDTH: f32 = 8.0;
 /// Dims the window behind a sheet.
 const SHEET_BACKDROP_OPACITY: f32 = 0.3;
 const SHEET_TOP_GAP: f32 = 80.0;
+const SHEET_BOTTOM_GAP: f32 = 20.0;
 
 /// The window's root: the sidebar, the selected worktree's header over its
 /// tab area, and the Files panel, each panel's edge draggable.
@@ -831,6 +832,7 @@ impl Render for Workspace {
                 .flex_col()
                 .items_center()
                 .pt(px(SHEET_TOP_GAP))
+                .pb(px(SHEET_BOTTOM_GAP))
                 .bg(hsla(0.0, 0.0, 0.0, SHEET_BACKDROP_OPACITY))
                 .occlude()
                 .child(sheet.clone())

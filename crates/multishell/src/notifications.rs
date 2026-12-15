@@ -19,6 +19,7 @@ use crate::agents;
 use crate::platform::{Banner, dismiss_banner, init_banners, show_banner};
 use crate::tabs::pane_title;
 use crate::window_requests::MainWindow;
+use crate::words::t;
 use crate::workspace_state::saved_workspace;
 use crate::worktrees::{display_name, shown_creation, stage_of};
 use log::{NotificationLog, PostedBanner};
@@ -105,6 +106,16 @@ pub(crate) fn hear_pane_news(
 
 /// A report naming only a directory, which the worktree's row shows.
 pub(crate) fn hear_worktree_news(worktree: &Path, news: &StateNews, cx: &mut App) {
+    hear_about_worktree(worktree, None, news, cx);
+}
+
+pub(crate) fn hear_auto_rename_failure(worktree: &Path, news: &StateNews, cx: &mut App) {
+    let subject = t!("auto-rename-banner-subject");
+    hear_about_worktree(worktree, Some(subject), news, cx);
+}
+
+/// `subject` leads the banner's title, the worktree's name where `None`.
+fn hear_about_worktree(worktree: &Path, subject: Option<String>, news: &StateNews, cx: &mut App) {
     let is_on_screen = is_looked_at(cx) && worktree_with_tabs_drawn(cx) == Some(worktree);
     let Some(workspace) = saved_workspace(cx) else {
         return;
@@ -115,7 +126,7 @@ pub(crate) fn hear_worktree_news(worktree: &Path, news: &StateNews, cx: &mut App
     let Some((project, name)) = place_names(worktree, cx) else {
         return;
     };
-    let title = notification_title(&name, &project, &name);
+    let title = notification_title(subject.as_ref().unwrap_or(&name), &project, &name);
     post(
         NotificationSubject::Worktree(worktree.to_owned()),
         title,
@@ -135,6 +146,11 @@ pub(crate) fn worktree_state_moved(worktree: &Path, state: Option<SessionState>,
         state,
         cx,
     );
+}
+
+/// A worktree has one banner, so this takes a directory report's down as well.
+pub(crate) fn withdraw_about_worktree(worktree: &Path, cx: &mut App) {
+    withdraw(&NotificationSubject::Worktree(worktree.to_owned()), cx);
 }
 
 /// Every pane in view, and its worktree, lose their banners once looked at.

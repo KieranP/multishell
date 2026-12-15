@@ -88,8 +88,7 @@ pub(super) fn render(
             color: lit,
         };
         let mark = lit_pane_mark(agent, BUTTON_TEXT_SIZE, resting, Some(light), theme);
-        let selector = id.to_string();
-        block_button(id, label, Some(mark), colors).debug_selector(move || selector)
+        block_button(id, label, Some(mark), colors)
     };
     let shell_button = button("new-shell-tab".into(), t!("menu-new-shell-tab"), None)
         .on_click(cx.listener(|area, _, _, cx| area.open_tab(None, cx)));

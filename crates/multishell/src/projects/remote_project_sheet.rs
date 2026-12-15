@@ -142,22 +142,19 @@ impl Render for RemoteProjectSheet {
         let progress = self
             .is_adding
             .then(|| progress_note(t!("sheet-adding-on", host = self.host.trim()), theme));
+        let row = |label: String, field: &Entity<TextField>| {
+            labelled_row(label, field_box(field.clone(), theme), theme).into_any_element()
+        };
         sheet_frame(
             t!("sheet-new-remote-project"),
             t!("sheet-remote-project-note"),
+            vec![
+                row(t!("sheet-host"), &self.host_field),
+                row(t!("sheet-path"), &self.path_field),
+            ],
+            button_row(progress).child(cancel).child(add),
             theme,
         )
-        .child(labelled_row(
-            t!("sheet-host"),
-            field_box(self.host_field.clone(), theme),
-            theme,
-        ))
-        .child(labelled_row(
-            t!("sheet-path"),
-            field_box(self.path_field.clone(), theme),
-            theme,
-        ))
-        .child(button_row(progress).child(cancel).child(add))
     }
 }
 

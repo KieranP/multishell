@@ -2,8 +2,8 @@
 //! the window shares.
 
 use gpui::{
-    Context, Div, Entity, FontWeight, Hsla, SharedString, Subscription, Window, WindowAppearance,
-    div, prelude::*, px, relative,
+    AnyElement, Context, Div, Entity, FontWeight, Hsla, SharedString, Subscription, Window,
+    WindowAppearance, div, prelude::*, px, relative,
 };
 
 use crate::components::state_dot::{StateDotKind, state_dot};
@@ -72,10 +72,18 @@ fn color(theme: &Theme, key: InterfaceColorKey) -> Hsla {
     theme.interface_color(key, InterfaceSection::QuickSwitcher)
 }
 
-/// The sheet's box, its title and the note under it.
-pub(crate) fn sheet_frame(title: String, note: String, theme: &Theme) -> Div {
+/// The sheet's box: its title and the note under it, the rows, then the
+/// buttons. In a window too short for it the rows alone give way and scroll.
+pub(crate) fn sheet_frame(
+    title: String,
+    note: String,
+    rows: Vec<AnyElement>,
+    buttons: Div,
+    theme: &Theme,
+) -> Div {
     div()
         .w(px(SHEET_WIDTH))
+        .min_h_0()
         .p(px(SHEET_PADDING))
         .flex()
         .flex_col()
@@ -88,6 +96,7 @@ pub(crate) fn sheet_frame(title: String, note: String, theme: &Theme) -> Div {
         .text_color(color(theme, InterfaceColorKey::Text))
         .child(
             div()
+                .flex_none()
                 .flex()
                 .flex_col()
                 .gap(px(3.0))
@@ -104,6 +113,14 @@ pub(crate) fn sheet_frame(title: String, note: String, theme: &Theme) -> Div {
                         .child(SharedString::from(note)),
                 ),
         )
+        .child(
+            div()
+                .id("sheet-rows")
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(div().flex().flex_col().gap(px(ROW_GAP)).children(rows)),
+        )
+        .child(buttons.flex_none())
 }
 
 /// A label and what follows it on one line.

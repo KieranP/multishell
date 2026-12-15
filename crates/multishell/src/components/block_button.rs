@@ -21,7 +21,8 @@ pub(crate) struct BlockButtonColors {
     pub(crate) hovered_text: Hsla,
 }
 
-/// Its id names its group too, for a glyph that lights with it.
+/// Its id names its group too, for a glyph that lights with it, and finds it
+/// in a test.
 pub(crate) fn block_button(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
@@ -29,8 +30,10 @@ pub(crate) fn block_button(
     colors: BlockButtonColors,
 ) -> Stateful<Div> {
     let id = id.into();
+    let selector = id.to_string();
     div()
         .id(ElementId::from(id.clone()))
+        .debug_selector(move || selector)
         .group(id)
         .flex_none()
         .flex()

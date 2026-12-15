@@ -237,6 +237,9 @@ the bottom.
   against the wrong project.
 - **The New Worktree sheet asks whether the first tab starts an agent**, and its
   answer stands over the create settings, the switch having asked.
+- **In a window too short for a sheet its rows scroll between its title and its
+  buttons**, which stay put. A sheet is drawn inside the window, whose smallest
+  size would cut Create off.
 - **With no agent to offer the sheet gives no answer**, and the create settings
   decide as they did before it asked. Answering "shell" there turned auto-start
   off for every worktree created before the PATH scan had answered.
