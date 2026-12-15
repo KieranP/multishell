@@ -69,27 +69,15 @@ These land in the app only as a step uses them, and are deleted when empty.
 
 Waiting for a later step:
 
-- Menus and dialogs (17): shortcut overrides applied to menus and keys; the
-  Split and Fetch items, quit and close dialogs for a working agent, the
-  unsafe-paste confirmation.
-- Settings (16): Auto Rename's agent, model and effort, notifications, keys.
-- File tabs (12): the Files panel's file open and row menu items that open a
-  file; the find text a search passes to its tab.
 - Review, PR and CI pages (13, 14): a saved panel mode naming one shows Files.
-- The terminal font and size from Settings reach panes; the file font reaches
-  file tabs (12).
-- File tabs (12): file and All changes tabs are kept and saved but not drawn;
-  embedded repositories become change targets with their readers.
 - The repository's `.multishell.json` file lists reaching a create wait for
   16j's layering slice.
-- The project sort override and the icon picker (16): 25 of Swift's icon names
-  draw a bundled glyph, the rest the folder, as SF Symbols cannot be bundled.
+- 25 of Swift's project icon names draw a bundled glyph, the rest the folder, as
+  SF Symbols cannot be bundled.
 - A Linux dock shows the badge only once packaging (19) installs
   `multishell.desktop`.
 - The helper's commands not in this build exit 2; each is listed under the step
   that adds it.
-- Spoken labels (9, 11, 12): a group's position, the drop bands, file and All
-  changes tabs, Files, Changes and Search rows, and the diff's Changes rotor.
 - Builds for other systems sit beside the app until packaging (19).
 
 Left, with a reason:
@@ -103,6 +91,10 @@ Left, with a reason:
 - Auto Rename's nothing-to-name check lacks branch tips in the app, so "at the
   base's tip" is refused by the daemon, not before the run.
 - Right-click word select is not built.
+- GPUI cannot tell the two Option keys apart, for `macos-option-as-alt` left or
+  right, nor give the Mac's double-click speed, taken as 500 ms.
+- Git config and ignore files draw as plain text, as no grammar crate for them
+  takes our tree-sitter.
 - File tabs read UTF-8, else Windows-1252, where Swift also guessed Shift-JIS
   and MacRoman; GPUI decodes no HEIC or ICNS and draws a GIF's first frame.
 - Search answers once git ends, with the old rows kept until then, as the
@@ -154,7 +146,14 @@ capture.sh does.
 - [x] 2e. The generic text field component.
 - [ ] 2f. The window's 720 by 420 minimum and its frame kept across launches;
       `window full-screen`, `sidebar-width` and `panel-width`.
-- [ ] 2g. The helper's `tabs list`, `show`, `rename` and `clear-status`.
+- [ ] 2g. The helper's `tabs list`, `show`, `rename` and `clear-status`, and
+      `help environment`, which lists what a pane's shell is given.
+- [ ] 2h. A double click on a header band zooming or minimizing the window, by
+      the system's setting, in the main and Settings windows.
+- [ ] 2i. A double click on the sidebar's edge fitting it to its widest row.
+- [ ] 2j. Close Pane, Close Tab and Move Tab to New Group acting on a file or
+      All changes tab in front, where they do nothing.
+- [ ] 2k. A file tab's tooltip with its path.
 
 </details>
 
@@ -164,26 +163,63 @@ capture.sh does.
 - [x] 3a. The in-process daemon, its sessions and the pty per tab.
 - [x] 3b. libghostty-vt on both sides, the daemon's copy as the truth.
 - [x] 3c. Drawing, keys, selection, clipboard and scrolling in the pane.
-- [x] 3d. zsh, bash and fish integration: OSC 7 directory, OSC 133 marks,
-      titles from the shell.
+- [x] 3d. zsh, bash and fish integration: OSC 7 directory, OSC 133 marks, titles
+      from the shell.
 - [x] 3e. The tab's state dot.
 - [x] 3f. Cursor blink, IME and dead keys, mouse reporting, autoscroll,
       keybinds, config reload, wheel speeds, bracketed paste and the primary
       selection.
-- [ ] 3g. Links: hover underlines, Cmd-click opens URLs, file paths with line
-      and column, and OSC 8 links, by Swift's safe-kind rule.
+- [ ] 3g. Links, by Swift's safe-kind rule:
+  - [ ] Hover underlines and the hand, and Cmd-click opening URLs, mail and OSC
+        8 links to files.
+  - [ ] File paths with line and column, `~`, `$HOME/` and `$PWD/`, diffs' `a/`
+        and `b/`, and paths from the repository's root.
+  - [ ] The same while a program holds the mouse, bare file names too.
+  - [ ] A beep for a refused link.
 - [ ] 3h. Find in a terminal's scrollback: a find bar per pane, match counts,
       next and previous, Cmd+F over a selection; `panes find`.
-- [ ] 3i. Files and images dropped or pasted on a pane: quoted paths, or
-      mentions when an agent holds it; promised files; a pasted image saved
-      to the drops folder.
-- [ ] 3j. The rest of Ghostty's behaviour: programs' clipboard reads and
-      writes (OSC 52), secure keyboard entry, pointer shapes and hiding while
-      typing, light and dark reports, right-click actions, and the keybind
-      actions not yet mapped.
-- [ ] 3k. Inherited mise and direnv state cleared at launch.
-- [ ] 3l. The helper's `panes type`, `paste`, `key`, `read`, `wait`, `show`
-      and `clear-status`.
+- [ ] 3i. Files and images dropped or pasted on a pane:
+  - [ ] Quoted paths, or mentions when an agent holds it, a name with a control
+        character left out.
+  - [ ] Promised files, and a border on the pane under the drag.
+  - [ ] A pasted image saved to the drops folder, which launch sweeps of files a
+        week old.
+- [ ] 3j. The rest of what Ghostty does with input:
+  - [ ] Programs' clipboard reads and writes (OSC 52), secure keyboard entry,
+        and light and dark reports.
+  - [ ] Key releases, repeats and lone modifiers for the Kitty keyboard
+        protocol, and focus reports (mode 1004).
+  - [ ] Pointer shapes, hiding while typing, right-click actions, and
+        focus-follows-mouse.
+  - [ ] A click at the prompt moving the cursor there, Shift-click extending a
+        selection and Option-drag selecting a rectangle.
+  - [ ] Keybind sequences, chains and key tables, and the actions not yet
+        mapped, such as `close_surface` and `adjust_selection`.
+- [ ] 3k. A pane's environment:
+  - [ ] Inherited mise and direnv state cleared at launch.
+  - [ ] The helper's folder first on `PATH`, kept there by
+        `MULTISHELL_LEADING_PATH`, so `multishell` runs in a pane.
+  - [ ] `MULTISHELL_TAB_ID` and `MULTISHELL_APP_PID`.
+- [ ] 3l. The helper's `panes type`, `paste`, `key`, `read`, `wait`, `show` and
+      `clear-status`.
+- [ ] 3m. The rest of what Ghostty draws:
+  - [ ] Images in a pane, by the Kitty graphics protocol.
+  - [ ] Curly, double, dotted and dashed underlines, and overlines.
+  - [ ] Box-drawing, block and Powerline characters drawn to fill their cells.
+- [ ] 3n. The Ghostty settings Swift passed on and this build drops or reads
+      without acting on:
+  - [ ] Background images and opacity, padding balance and colour, and alpha
+        blending.
+  - [ ] Bold and italic families, styles, variations, code point maps, thicken
+        and the `adjust-` keys.
+  - [ ] `cursor-opacity`, `cell-foreground` and the like as colours,
+        `palette-generate`, `selection-clear-on-copy`, `key-remap`, `link` and
+        `search-` keys.
+  - [ ] `term`, `title-report`, `enquiry-response` and `image-storage-limit`.
+- [ ] 3o. The terminal font and size from Settings > Appearance reaching panes,
+      which draw at 13 points.
+- [ ] 3p. A terminal that cannot start closing its pane with an alert, where it
+      stays blank.
 
 </details>
 
@@ -192,9 +228,8 @@ capture.sh does.
 
 - [x] 4a. The `multishell-cli` crate.
 - [x] 4b. The daemon serving the helper's socket in Swift's protocol.
-- [x] 4c. Window requests forwarded to the app: `info`, `quit`,
-      `window size`, `debug screenshot`, `tabs open`, `tabs select` and
-      `config global set`.
+- [x] 4c. Window requests forwarded to the app: `info`, `quit`, `window size`,
+      `debug screenshot`, `tabs open`, `tabs select` and `config global set`.
 
 </details>
 
@@ -204,16 +239,20 @@ capture.sh does.
 - [x] 5a. The state directory, and the Swift state file loaded and saved
       unchanged.
 - [x] 5b. Typed settings.
-- [x] 5c. Add, remove and reorder projects in the sidebar; missing ones
-      dimmed.
+- [x] 5c. Add, remove and reorder projects in the sidebar; missing ones dimmed.
 - [x] 5d. The projects filter, sort menu and removal prompt.
 - [x] 5e. Project icons and tints for 25 of Swift's symbol names.
 - [x] 5f. `projects add` and `projects list`.
 - [ ] 5g. The no-selection placeholder, with New Project when there is no
       project; the project menu's Refresh and Reveal in Finder.
 - [ ] 5h. The helper's `projects remove`, `move`, `expand`, `collapse`,
-      `expand-hidden`, `collapse-hidden` and `refresh`, `sidebar`,
-      `ui filter`, and `config global list` and `get`.
+      `expand-hidden`, `collapse-hidden` and `refresh`, `sidebar list` and
+      `ui filter`.
+- [ ] 5i. The helper's `config global list` and `get`, and `set` for every key,
+      where this build takes `themeID` and three panel keys.
+- [ ] 5j. A project git cannot read, its `.git` gone or damaged, dimmed with one
+      alert, not only one whose folder is gone.
+- [ ] 5k. Removing a project stopping its running creates and hooks.
 
 </details>
 
@@ -223,21 +262,39 @@ capture.sh does.
 - [x] 6a. Worktrees listed per project from git, and selected.
 - [x] 6b. The New Worktree sheet: project, Based-on, branch, agent and a task
       field of 3 to 8 lines.
-- [x] 6c. Creation and removal, with hooks, ports, linked and copied files,
-      and the submodule guard.
+- [x] 6c. Creation and removal, with hooks, ports, linked and copied files, and
+      the submodule guard.
 - [x] 6d. Each worktree with its own tabs.
 - [x] 6e. The Hidden section, the worktree sort menu and inline rename.
 - [ ] 6f. The helper's `worktrees clear-status`.
+- [ ] 6g. A new branch from the trunk's remote branch tracking it, where every
+      new branch is now made with `--no-track`.
+- [ ] 6h. Hooks started through the Shell setting's shell, global or the
+      project's, not only `$SHELL`.
+- [ ] 6i. Remove Worktree greyed while its worktree is being made, removed,
+      updated or still checked out by git, from the app or a terminal.
+- [ ] 6j. A worktree whose folder is missing, or does not answer within a
+      second, refused with an alert when selected or opened.
+- [ ] 6k. Force Deletion offered again when the branch moved since the first
+      refusal.
+- [ ] 6l. The create and removal pane: a failed hook's output selected and
+      copied, and Cancel's tooltip saying what stopping does.
+- [ ] 6m. The New Worktree branch field keeping the caret and an input method's
+      composition when it turns a character into `-`.
+- [ ] 6n. Hiding a project's first worktree leaving the Hidden section closed,
+      and ending a rename of that row.
 
 </details>
 
-<details>
-<summary>[x] 7. Git state</summary>
+<details open>
+<summary>[ ] 7. Git state</summary>
 
 - [x] 7a. Status and line-count badges.
 - [x] 7b. Ahead arrows and merged branches.
 - [x] 7c. The watcher and paced reads, on the host's daemon.
 - [x] 7d. Git found through the login environment and `xcrun`.
+- [ ] 7e. No change counts on a row while its tree is still being written, by a
+      create, a removal or an add in a terminal.
 
 </details>
 
@@ -248,18 +305,20 @@ capture.sh does.
 - [x] 8b. Sessions that outlive the connection, reattached on reconnect.
 - [x] 8c. Install of the matching build, and removal of builds unused for 30
       days.
-- [x] 8d. A host per project, with its design file. Every later step is
-      checked on a local and a remote project, against the Linux container's
-      sshd.
+- [x] 8d. A host per project, with its design file. Every later step is checked
+      on a local and a remote project, against the Linux container's sshd.
 
 </details>
 
-<details>
-<summary>[x] 9. Groups and splits</summary>
+<details open>
+<summary>[ ] 9. Groups and splits</summary>
 
 - [x] 9a. Pane trees, saved.
 - [x] 9b. Drag and drop of tabs and panes.
 - [x] 9c. Drop bands.
+- [ ] 9d. A click into a file or All changes tab, or on the empty part of a tab
+      strip, focusing that group, so shortcuts act there.
+- [ ] 9e. A split tab's own symbol where no agent is at its prompt.
 
 </details>
 
@@ -272,50 +331,67 @@ capture.sh does.
 - [x] 10d. Notifications and the dock or taskbar badge.
 - [x] 10e. The Agents Dashboard.
 - [x] 10f. Auto rename.
-- [ ] 10g. The no-tabs placeholder's button per agent.
+- [ ] 10g. The no-tabs placeholder: its title naming the worktree, a button per
+      agent, and the caption that goes with them.
+- [ ] 10h. Banners playing the system's notification sound.
+- [ ] 10i. Auto Rename's failure banner titled "Auto Rename failed", and taken
+      down by a click on the row's warning or a new run.
+- [ ] 10j. A board card's own Clear Status, above the worktree's actions.
 
 </details>
 
 <details open>
 <summary>[ ] 11. Files panel</summary>
 
-- [x] 11a. The panel beside the tab area, its width saved, and its
-      shortcuts.
-- [x] 11b. The Files page: a tree with marks, dots, submodules and a row
-      menu.
+- [x] 11a. The panel beside the tab area, its width saved, and its shortcuts.
+- [x] 11b. The Files page: a tree with marks, dots, submodules and a row menu.
 - [x] 11c. The Changes page, by Modified or Branch scope.
 - [x] 11d. The Search page, through git grep on the host's daemon.
 - [x] 11e. The helper's `files` commands and `ui menu PATH`.
-- [ ] 11f. A row's line-count badge opening the Changes page; the header's
-      Files toggle shown while the panel is shut.
+- [ ] 11f. A row's line-count badge opening the Changes page under Modified, its
+      filter cleared.
+- [x] 11g. The header's Files toggle shown while the panel is shut.
+- [ ] 11h. Return in the Search field waiting for the typed text's results,
+      where it now opens a line the last text found.
+- [ ] 11i. A search error selected and copied, and a tooltip with the whole of
+      the panel footer's text.
 
 </details>
 
 <details open>
 <summary>[ ] 12. File tabs</summary>
 
-- [x] 12a. Text tabs with highlighting; the highlight crate back in
-      `crates/`.
+- [x] 12a. Text tabs with highlighting; the highlight crate back in `crates/`.
 - [x] 12b. File reads through the host's daemon (protocol 9), for remote
       projects.
-- [x] 12c. Opening from the Files panel by the daemon's rule; the shown file
-      lit in the panel; the edge's double-click fit.
+- [x] 12c. Opening from the Files panel by the daemon's rule; the shown file lit
+      in the panel; the edge's double-click fit.
 - [x] 12d. Diffs, unified and split, with word changes.
 - [x] 12e. Find in a tab, taking the find text a search passes.
 - [x] 12f. Image tabs, Before and After, capped at 3,072 pixels.
 - [x] 12g. The All changes tab.
 - [ ] 12h. Rendered tabs through Blitz. Left out by the owner on 2026-12-11;
       Markdown and SVG open as Source meanwhile. The probe's findings are in
-      Docs/develop/rust-port.md. Swift's covers: the Source and Rendered
-      switch saved per tab, GitHub-flavoured Markdown with highlighted code
-      and GitHub's heading ids, no page scripts, SVG as an image, worktree
-      images, remote images through a public-address-only HTTPS client,
-      links by the pane's rule, find and a saved scroll.
+      Docs/develop/rust-port.md. Swift's covers:
+  - [ ] One Source and Rendered switch for every Markdown and SVG tab, saved
+        with the settings; none on a notice or a deleted file.
+  - [ ] GitHub-flavoured Markdown: highlighted code, GitHub's heading ids,
+        footnotes, task lists and the tag filter, with no page scripts.
+  - [ ] SVG as an image; worktree, inline `data:` and remote images, the last
+        through a public-address-only HTTPS client.
+  - [ ] The theme's colours and the file font, and pinch zoom.
+  - [ ] Links by the pane's rule, with a beep for a refused one.
+  - [ ] Find, and the scroll kept until quit and across a re-read.
+  - [ ] The arrows, counts and Unified and Split switch off on a page, and
+        `tabs step` refused there.
 - [ ] 12i. File tabs:
   - [x] Selection and copy.
   - [x] A saved scroll.
   - [ ] The bar's overflow and actions menu.
   - [ ] The tab menu's Open in Editor, Reveal and Copy Path.
+  - [ ] A right-click menu on file and diff text, with Copy.
+  - [ ] Keys that scroll and select: Page Up and Down, Home and End, Cmd+Up and
+        Cmd+Down, the arrows, and Shift with them.
 - [x] 12j. All changes:
   - [x] Reads near the screen only, stale rows kept until the new read.
   - [x] The sticky header, pushed up by the next.
@@ -324,71 +400,163 @@ capture.sh does.
   - [x] Selection and copy within one file, find's match selected.
   - [x] The lit Changes row for the file at the top.
   - [x] The stepped change's box.
-  - [x] The source line kept across Unified and Split, the selection and
-        find's match with it.
+  - [x] The source line kept across Unified and Split, the selection and find's
+        match with it.
   - [x] The bar menu, a failed Branch read's message.
-- [x] 12k. The panel's `isShown` in helper listings and an All changes
-      button.
-- [x] 12l. The helper's `tabs open-file`, `open-all-changes`, `step` and
-      `find`.
+- [x] 12k. The panel's `isShown` in helper listings and an All changes button.
+- [x] 12l. The helper's `tabs open-file`, `open-all-changes`, `step` and `find`.
   - [x] `tabs open-file` and `tabs open-all-changes`.
-  - [x] `tabs step`, and `ui switcher --choose` on a file row answered once
-        it opens or is refused.
+  - [x] `tabs step`, and `ui switcher --choose` on a file row answered once it
+        opens or is refused.
   - [x] `tabs find`.
+- [ ] 12m. Find in file and All changes tabs: Cmd+F taking the selected text,
+      and Shift+Return for the previous match.
+- [ ] 12n. A search line opening its file with that very match selected, by line
+      and column, for a regular expression too.
+- [ ] 12o. The stepped change: its box kept across a re-read and dropped by a
+      click elsewhere, and the arrows counting from what is in view.
+- [ ] 12p. All changes: Show Branch on an empty Modified tab; Open File beside
+      an image's or a capped file's notice.
+- [ ] 12q. The tab's change dot for images, binary, too large, unreadable and
+      empty new files.
+- [ ] 12r. A hidden tab's title struck, or not, as its file is deleted or comes
+      back.
+- [ ] 12s. A beep when a click cannot open a file or a switcher row's place.
+- [ ] 12t. Scrollbars in the file lists, search results, file tabs and All
+      changes; none is drawn in code, so check on screen.
+- [ ] 12u. A file in an embedded repository or submodule read against that
+      repository, and read again as its git moves.
 
 </details>
 
 <details open>
 <summary>[ ] 13. Review</summary>
 
-- [ ] 13a. Core: the comment model, kept in one review file per worktree,
-      set aside when unreadable; sent comments dropped after a week.
-- [ ] 13b. Comments on lines in file, diff and All changes tabs: the
-      composer from a gutter drag or the text menu, cards with Edit, Delete
-      and Dismiss, anchored by quoted text, with Pending, Lines changed,
-      Sent and Outdated states.
-- [ ] 13c. Comment counts on tab titles and Files and Changes rows; the
-      panel's Review page, grouped by file, with Clear sent.
-- [ ] 13d. Send handoff to an agent: a Markdown file in the drops folder and
-      a mention pasted into the chosen agent's pane.
-- [ ] 13e. The helper's `review add`, `list`, `clear` and `send`.
+- [ ] 13a. Core: the comment model, kept in one review file per worktree:
+  - [ ] An unreadable file set aside with an alert, and one for a failed save.
+  - [ ] Sent comments dropped after a week; the file deleted with its worktree
+        and kept when only its project leaves the sidebar.
+- [ ] 13b. Comments on lines in file, diff and All changes tabs:
+  - [ ] The composer, from the gutter's + or a drag down it, or Comment on
+        Lines… in the text menu: Cmd+Return adds, Escape cancels, Save when
+        editing.
+  - [ ] A draft kept while its tab is hidden or its layout changes; a second
+        composer refused over unsaved text; closing the tab asking first.
+  - [ ] Cards with Edit, Delete and Dismiss, anchored by quoted text, in their
+        To send, Lines changed, Sent and Outdated states, a stale one quoting
+        the lines it was written on.
+  - [ ] A removed line's comment shown only under the scope it was written in.
+  - [ ] All changes' folds held open two lines around a comment.
+- [ ] 13c. The Review page and the counts:
+  - [ ] Counts on tab titles, Files and Changes rows and All changes headers; a
+        dot on the Review glyph while comments wait.
+  - [ ] Rows grouped by file, with their lines, state and (Branch) or
+        (Modified); a click opening the tab at the card, outlined.
+  - [ ] The row menu's Delete or Dismiss, Clear sent, and the empty page.
+- [ ] 13d. Send handoff to an agent, shared with the pull request and CI pages:
+  - [ ] A Markdown file in the drops folder and a mention pasted into the chosen
+        agent's pane, which takes the keyboard; Return is left to the user.
+  - [ ] One agent picker for the three pages, each agent with its tab and state,
+        starting on the agent last focused.
+  - [ ] The footer: what was sent and to whom, no agent here, the pane closed,
+        or the paste refused.
+- [ ] 13e. The helper's `review add`, `list`, `clear` and `send`, with
+      `--removed`, `--sent`, `--to` and `--worktree`.
 
 </details>
 
 <details open>
 <summary>[ ] 14. Services</summary>
 
-- [ ] 14a. Core: `gh` and `circleci` run on the daemon in the login
-      environment, their sign-in checks, the paced read schedule, and
-      matching branches to pull requests by their published upstream.
-- [ ] 14b. Pull request and CI glyphs on worktree rows, and the worktree
-      menu's Open Pull Request and CI items.
-- [ ] 14c. Create Pull Request: asking before pushing an unpublished branch,
-      the push, then the host's new-PR page.
-- [ ] 14d. The pull request page: summary, the merge path, checks, and the
-      merge form with method, message, Merge When Ready and Cancel
-      Auto-Merge.
-- [ ] 14e. A merged pull request as proof for the merged badge and for
+- [ ] 14a. Reads, on the host's daemon:
+  - [ ] `gh` and `circleci` found and run in the login environment, with their
+        version and sign-in checks.
+  - [ ] Branches matched to pull requests by their published upstream.
+  - [ ] The schedule: every two minutes, every minute while a run or check is
+        under way, only for projects in view and while the app is in front, and
+        again on a push or a return to the front after 30 seconds.
+  - [ ] The last answer kept when a read fails, and said to be old: "Not updated
+        since" or "Not read yet", with the reason.
+  - [ ] An integration switched in Settings acting at once: off drops the
+        project's marks and pages, on reads straight away.
+- [ ] 14b. Marks on worktree rows:
+  - [ ] The pull request glyph: open, draft, merged or closed, green only where
+        it would merge now, red for changes requested, and a corner dot for
+        conflicts or auto-merge.
+  - [ ] The CI glyph: passed, failed, running, on hold, cancelled or unknown,
+        its ring still under Reduce Motion.
+  - [ ] A click opening the panel on that page; a tooltip with the title, state,
+        CI outcome and a commit that is not the local tip.
+  - [ ] The merged badge giving way to a shown pull request, and the order a
+        crowded row drops its marks in.
+  - [ ] Spoken labels, and the spoken actions Show Pull Request and Show CI
+        Runs.
+  - [ ] The worktree menu's Open Pull Request and CI items.
+- [ ] 14c. Create Pull Request:
+  - [ ] The question before a push, for a new branch, for commits the remote
+        lacks and for a remote branch this one does not track.
+  - [ ] The push, then the host's new-PR page; the button off meanwhile.
+  - [ ] Alerts: branch not pushed, no remote, remotes or unpushed commits
+        unknown, the page not opened.
+- [ ] 14d. The pull request page:
+  - [ ] Its tab in the panel's header, only while `gh` is installed; a saved
+        page whose tool has gone showing Files.
+  - [ ] The card: number, title, state, branches and a link to the browser.
+  - [ ] Empty pages: no pull request (pushed or not, with Create), the trunk, no
+        branch, not hosted, turned off, not read yet.
+  - [ ] Notes for a stale list, stale checks, unread comments, and commits made
+        since the pull request merged.
+  - [ ] The merge path: draft, conflicts, behind base, checks, review and rules,
+        each with its hint, and Merge off while steps are left.
+  - [ ] Checks with Required tags and "2 of 4" counts, in lists that collapse,
+        each opening in the browser.
+  - [ ] Review threads: author, file and line, Outdated and the comment's first
+        lines, each opening in the browser.
+  - [ ] Its end: Remove Worktree once merged, Create Pull Request once closed or
+        outgrown.
+  - [ ] The merge form: the repository's allowed methods, subject and message
+        from GitHub's own, edits kept per method, Restore Default, rebase's
+        note, and no merge rights or auto-merge said.
+  - [ ] Merge When Ready and Cancel Auto-Merge, the accepted state, the form
+        closing when the head moves, and alerts for each refusal.
+- [ ] 14e. A merged pull request as proof for the merged badge, its tooltip and
       worktree removal.
-- [ ] 14f. The CI page through CircleCI: the latest run, workflows and jobs,
-      failures and earlier runs.
-- [ ] 14g. Send feedback to an agent: failing checks with their logs and
-      unresolved review threads from the PR page, failed jobs from the CI
-      page.
-- [ ] 14h. The helper's `pr send`, `ci send`, `ui show pull-request` and
-      `ci`, the `pullRequest` and `ci` fields of `worktrees show`, and
+- [ ] 14f. The CI page, through CircleCI:
+  - [ ] Its tab in the panel's header, only while a new enough `circleci` is
+        installed.
+  - [ ] The latest run: status, commit, subject, age, whether it ran on the
+        local tip, and a link to the browser.
+  - [ ] Workflows and jobs, each job opening in the browser; a failed job's
+        report text, selectable, and Run output for text naming no job.
+  - [ ] Earlier runs, opening to their workflows.
+  - [ ] Empty pages: no runs, not pushed, no CI configuration, not hosted, no
+        branch, turned off, not read yet.
+- [ ] 14g. Send feedback to an agent, with 13d's picker and footer:
+  - [ ] A box per item and one per step, with a mixed state; failing required
+        checks, threads and failed jobs start checked.
+  - [ ] "N to send" on a collapsed list, and a sent mark that a click takes
+        back.
+  - [ ] Failing checks with the last 80 lines of their logs, unresolved review
+        threads, and failed jobs with their report.
+  - [ ] A warning where the failure ran on another commit, and "Reading what to
+        send" while logs are read.
+- [ ] 14h. The helper's `pr send`, `ci send`, `ui show pull-request` and `ci`,
+      the `pullRequest` and `ci` fields of `worktrees show`, and
       `debug services stand-in` and `clear` for the fixtures.
 
 </details>
 
-<details>
-<summary>[x] 15. Quick switcher. Merged from 2a974a8b</summary>
+<details open>
+<summary>[ ] 15. Quick switcher. Merged from 2a974a8b</summary>
 
 - [x] 15a. Cmd+P and Shift+Cmd+P, with scopes stepped by Tab.
 - [x] 15b. Matching and ranking, with waiting agents lifted.
 - [x] 15c. Recent worktrees, places, files and commands.
 - [x] 15d. Choosing a row; a file row opens its tab.
 - [x] 15e. `ui switcher` and `ui dismiss`.
+- [ ] 15f. Commands left out while their menu item is greyed, with editing, Find
+      and theme items left out and Show Hidden Files as Toggle Hidden Files, as
+      17c's menus land.
 
 </details>
 
@@ -397,17 +565,17 @@ capture.sh does.
 
 - [x] 16a. The window, its sidebar, form controls, a slider and saving.
 - [x] 16b. General, Appearance and Terminal pages.
-- [x] 16c. Worktrees, Agents and Notifications pages, with Auto Rename's
-      agent, model and effort.
+- [x] 16c. Worktrees, Agents and Notifications pages, with Auto Rename's agent,
+      model and effort.
 - [x] 16d. Shortcuts: recording, taken and reserved keys, resets.
 - [x] 16e. Project pages, with the sort override and icon palette.
 - [x] 16f. `ui show settings --page` and `debug screenshot --settings`.
 - [x] 16g. Hooks, Actions and Integrations pages, in part.
 - [x] 16h. Agent hooks rows per agent and Install CLI…, from the daemon's
-      `agent_hooks`; the alerts for an agent settings file that will not
-      parse or holds hooks it does not know.
-  - [x] The daemon's `ReadAgentHooks` and `ChangeAgentHooks`; a row per
-        agent with Add, Update and Remove, and an alert on a refusal.
+      `agent_hooks`; the alerts for an agent settings file that will not parse
+      or holds hooks it does not know.
+  - [x] The daemon's `ReadAgentHooks` and `ChangeAgentHooks`; a row per agent
+        with Add, Update and Remove, and an alert on a refusal.
   - [x] Show: the file as written, in a popover with Copy.
   - [x] Install CLI…, and the tool's state read from its link.
 - [x] 16i. Actions' Keys column and drag reordering; the editor catalogue.
@@ -417,47 +585,106 @@ capture.sh does.
   - [x] The editor catalogue and its detection of installed editors.
 - [ ] 16j. The repository's `.multishell.json`: shared settings, trust,
       confinement and Export; `config project` `list`, `get` and `set`.
-  - [x] Core reads the file in Swift's keys, a wrong type costing its key,
-        with the digest of its bytes, and confines its directory and lists
-        to the checkout.
-  - [ ] The trust question and its saved answer, the file read per project
-        on the host's daemon and re-read as its mtime moves.
-  - [ ] Settings layering the trusted values under the user's, each page
-        saying where a value comes from; a create re-confining on disk.
+  - [x] Core reads the file in Swift's keys, a wrong type costing its key, with
+        the digest of its bytes, and confines its directory and lists to the
+        checkout.
+  - [ ] The trust question and its saved answer, the file read per project on
+        the host's daemon and re-read as its mtime moves.
+  - [ ] Settings layering the trusted values under the user's, each page saying
+        where a value comes from; a create re-confining on disk.
   - [ ] Export, keeping the file's unknown keys and carrying the answer.
 - [ ] 16k. Settings odds and ends:
   - [x] Changed-shortcut counts in the sidebar; (i) popovers on click.
-  - [ ] Asking for notification permission.
+  - [ ] Asking for notification permission as a toggle turns on, and the
+        captions for not asked and refused.
   - [ ] Integration tool status and repository-fit lines.
-- [ ] 16l. The user themes folder watched and redrawn live, an alert for a
-      theme file that will not read, and the example themes written.
+  - [ ] The Global column's values as links to the All Projects page that sets
+        them.
+  - [ ] The default branch's "Not detected" and "No branch to measure merges
+        against", where it now says it is still looking.
+  - [ ] The worktrees left without a port block, named under the port fields.
+  - [ ] Font pickers: monospaced families apart from the rest, a missing font
+        said, and Refresh.
+  - [ ] The icon picker's 14 named groups with a jump bar, arrow keys and
+        Return, and tooltips naming each icon and tint.
+  - [ ] Shortcut recording showing held modifiers, and ended by a click
+        elsewhere.
+  - [ ] Shells searched for on the login PATH, "not installed" for a missing
+        login shell, and Refresh on a project's shell and agent.
+  - [ ] A project's agent flags hidden for a custom agent.
+  - [ ] The (i) on Hooks > Environment, and New Agent Tab's keys in the agent's.
+  - [ ] Removing a project returning to All Projects, not closing the window.
+  - [ ] The window opening on the workspace window's screen, and the search
+        finding Theme files.
+- [ ] 16l. The user themes folder watched and redrawn live, with a button to
+      reload it, an alert for a theme file that will not read, and the example
+      themes written.
+- [ ] 16m. The Default shell setting, custom path and project override starting
+      the shells of new panes, where every pane runs `$SHELL`.
 
 </details>
 
 <details open>
 <summary>[ ] 17. Dialogs, alerts and menus</summary>
 
-- [ ] 17a. A generic alert; the quit prompt while any terminal is live,
-      unless Settings turns it off; the close prompt for a working agent;
-      closing the window quits.
+- [ ] 17a. A generic alert; the quit prompt while any terminal is live, unless
+      Settings turns it off; the close prompt for a working agent or an unsent
+      review comment; closing the window quits.
 - [ ] 17b. The unsafe-paste confirmation.
-- [ ] 17c. Swift's full menu bar: About with the commit, File, Edit, Find,
-      View (Review pane, hidden files, the theme picker, Debug Tools),
-      Terminal (splits, focus, tabs, Actions) and Window; the default keys
-      not yet bound: New Worktree, New Project, New Shell Tab, New Agent
-      Tab, Open in Editor and Review pane; `ui menu` with no path listing
-      every item.
-- [ ] 17d. The remaining dialogs and name fields, and `ui dismiss` for each;
-      one question at a time, and a question raised from Settings shown in
-      that window; the alerts Swift raises for the state file, a taken
-      socket, a missing worktree folder, no port block left, too many open
-      files, and a page the browser could not open.
-- [ ] 17e. The detail header's worktree menu and Actions play button, and
-      the board card's worktree actions.
-- [ ] 17f. Open in Editor for worktrees and files: installed editors from
-      the catalogue, terminal editors in an Editor tab, a custom command,
-      file links from panes, and its alerts.
+- [ ] 17c. Swift's full menu bar:
+  - [ ] Multishell: About with the version and commit, Services, Hide, Hide
+        Others and Show All.
+  - [ ] File: New Project, New Worktree, New Tab, New Shell Tab, New Agent Tab,
+        Open in Editor, Close Pane and Close Tab.
+  - [ ] Edit: Undo, Redo, Cut, Copy, Paste, Select All, and Find's four items.
+  - [ ] View: the Review pane, Show Hidden Files, the theme picker, Enable Debug
+        Tools and full screen.
+  - [ ] Terminal: splits, pane and group focus, next and previous tab, Move Tab
+        to New Group, and Actions.
+  - [ ] Window: Minimize, Zoom and the open windows.
+  - [ ] Items greyed while they cannot act, and ticks on the pane and hidden
+        files items.
+  - [ ] The default keys not yet bound: New Worktree, New Project, New Shell
+        Tab, New Agent Tab, Open in Editor and Review pane.
+  - [ ] Shortcut overrides from Settings applied to menus, tooltips and keys.
+  - [ ] `ui menu` with no path listing every item, and refusing a greyed one.
+- [ ] 17d. The remaining dialogs and name fields:
+  - [ ] `ui dismiss` for each, and `info` listing each with an alert's words.
+  - [ ] One question at a time, a click for a second beeping; a question raised
+        from Settings shown in that window; one about a worktree closing when
+        the worktree goes.
+  - [ ] State file alerts: unreadable and moved aside, unreadable and left, a
+        link whose target is away at launch or goes later, and saves failing.
+  - [ ] Launch alerts: git not found, and another Multishell holding the socket
+        or no socket at all.
+  - [ ] Terminal alerts: too many open files, and no agent chosen for New Agent
+        Tab.
+  - [ ] Worktree alerts: no port block left, and a repository with no commits.
+  - [ ] Removal refusals in Swift's words and from the catalogue, saying what to
+        do next, where the daemon's own short English shows.
+  - [ ] A page the browser could not open.
+- [ ] 17e. The detail header's worktree menu and Actions play button, the board
+      card's worktree actions, and a long branch name shortened from its prefix
+      in the header and under a custom name.
+- [ ] 17f. Open in Editor:
+  - [ ] For worktrees, and for files from panel rows, tabs, file links in panes
+        and the notices of files a tab cannot show.
+  - [ ] Installed editors from the catalogue, terminal editors in an Editor tab,
+        and a custom command.
+  - [ ] With none chosen, a file in the system's text editor and an alert for a
+        worktree; alerts for no command and an editor not installed.
 - [ ] 17g. Undo and redo in text fields.
+- [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
+  - [ ] A group's position, the drop bands, file and All changes tabs, and the
+        find bar's match count.
+  - [ ] Files, Changes and Search rows, and the diff's lines and Changes rotor.
+  - [ ] Dashboard cards and columns, and each worker behind the worker chip.
+  - [ ] The quick switcher's name, headings and rows, each row said as the
+        arrows reach it.
+  - [ ] Settings: the scope picker, sidebar rows, table headings, pop-up values,
+        icons and tints.
+  - [ ] Actions on rows: Rename, Show Modified Files and Clear Auto Rename
+        Failure on a worktree, Rename on a tab, Move Up and Down on an action.
 
 </details>
 
@@ -465,61 +692,109 @@ capture.sh does.
 <summary>[ ] 18. Debug tools, drawn in the detail area</summary>
 
 - [ ] 18a. Turning them on and off for the launch, from the View menu and
-      `debug tools`; `info` reporting it.
-- [ ] 18b. The sampler: CPU, memory, disk, wakeups, threads and frame rate,
-      kept 15 minutes; processes matched to panes; the app's own memory by
+      `debug tools`; `info` reporting it. Off drops every sample.
+- [ ] 18b. The sampler, once a second, kept 15 minutes: CPU by thread, memory,
+      memory pressure, disk, wakeups, threads, open files, peak memory, file
+      events and frame rate; processes matched to panes; the app's own memory by
       part, file tabs included.
-- [ ] 18c. The log of git, `gh` and `circleci` runs on each host's daemon,
-      the app's work tallies, marks, and the app log.
-- [ ] 18d. Debug Info: the stall summary, range and Pause, the timeline
-      charts, and the CPU, memory, app activity and CLI activity tables.
-- [ ] 18e. Quick stats at the sidebar's foot.
-- [ ] 18f. The helper's `debug info`, `samples`, `memory`, `git`, `mark` and
-      `log`.
+- [ ] 18c. The log of git, `gh` and `circleci` runs on each host's daemon, the
+      app's work tallies, marks, and the app log.
+- [ ] 18d. Debug Info, over the panes:
+  - [ ] The stall summary, the 1, 5 and 15 minute ranges, and Pause.
+  - [ ] Twelve tiles in Swift's order: Frame Rate, CPU, Memory, Memory Pressure,
+        Wakeups, Disk, State Reports, CLI Activity, File Events, Threads, Open
+        Files and Peak Memory.
+  - [ ] Split charts with legends, shaded stalls, and hitches, stalls and
+        pressure in their own colours.
+  - [ ] One pointer line across every chart, the tiles reading that moment.
+  - [ ] CPU Breakdown: thread groups opening to their threads.
+  - [ ] Memory Breakdown: the app opening to its parts, a tab to its terminal
+        and process tree, with Other processes and Total rows.
+  - [ ] App Activity: count, times and bytes written of state reports and saves.
+  - [ ] CLI Activity: runs, total, mean and slowest time, mean and peak memory,
+        and where the slowest ran.
+  - [ ] Sorting by any column header, the caption naming the sort; empty tables
+        said; columns stacked and tiles in one column where narrow.
+  - [ ] Spoken labels for tiles, rows, headers and quick stats.
+- [ ] 18e. Quick stats at the sidebar's foot: CPU, memory and disk a second,
+      each with its last minute drawn, a click opening Debug Info.
+- [ ] 18f. The helper's `debug info`, `samples` (`--last`, `--follow`,
+      `--count`, `--summary`), `memory`, `git`, `mark` (also to Instruments) and
+      `log` (`--since`, `--follow`, `--plain`).
 
 </details>
 
 <details open>
 <summary>[ ] 19. Packaging</summary>
 
-- [ ] 19a. The macOS .app from the Makefile: icon, Info.plist with version,
-      commit, the debug variant and privacy strings, licences, the helper in
-      `Contents/Helpers`, and `make install`.
-- [ ] 19b. Signing with a stable local identity, the hardened runtime and
-      entitlements.
+- [ ] 19a. The macOS .app from the Makefile:
+  - [ ] Icon, Info.plist with the privacy strings and automatic graphics
+        switching, licences, and the helper in `Contents/Helpers`.
+  - [ ] The version from a `vX.Y.Z` tag, else the commit's date; the build
+        number, the commit with `-dirty`, and the copyright line.
+  - [ ] The debug variant from the worktree's name, with its own bundle id.
+  - [ ] `make release`, `make install`, `make clean` and
+        `make signing-identity`.
+- [ ] 19b. Signing with a stable local identity, else ad hoc, the hardened
+      runtime and entitlements.
 - [ ] 19c. The Linux binary and `multishell.desktop`.
-- [ ] 19d. `multishell` builds for each OS and architecture a remote host
-      may run.
+- [ ] 19d. `multishell` builds for each OS and architecture a remote host may
+      run.
 - [ ] 19e. The app installing those builds over ssh.
-- [ ] 19f. Launch: a second launch brings the running app forward; the app
-      hands helper arguments to its helper and writes the `bin` and `cli`
-      links; the open-file limit raised; `multishell open`.
+- [ ] 19f. Launch: a second launch brings the running app forward; the app hands
+      helper arguments to its helper and writes the `bin` and `cli` links; the
+      open-file limit raised; `multishell open`.
+- [ ] 19g. Ghostty's terminfo shipped, so a shell can run as `xterm-ghostty`
+      where Rust says `xterm-256color`, and `GHOSTTY_RESOURCES_DIR` set for
+      startup files that source Ghostty's integration.
+- [ ] 19h. The GitHub workflow running lint and tests, on macOS and Linux.
 
 </details>
 
 <details open>
 <summary>[ ] 20. Updating from the base and fetching</summary>
 
-- [ ] 20a. Project Fetch: a timed `git fetch` with a spinner, its alerts,
-      and a re-read; `projects fetch`.
-- [ ] 20b. Merge from Base and Rebase onto Base from the row, header and
-      card menus: the base's remote fetched, a question when an agent works
-      or the branch is pushed, refusals by name.
-- [ ] 20c. A stopped update: the row's conflict state, Abort with its
-      prompt, and Send Conflicts To an agent.
-- [ ] 20d. The helper's `worktrees update`, and stops in `worktrees show`.
+- [ ] 20a. Project Fetch: a timed `git fetch` with a spinner, its alerts, and a
+      re-read; `projects fetch`.
+- [ ] 20b. Merge from Base and Rebase onto Base:
+  - [ ] From the row, header and card menus, the base's remote fetched first.
+  - [ ] The row's spinner, its tooltip naming the step.
+  - [ ] A question when an agent works, or a rebase would rewrite a pushed
+        branch.
+  - [ ] Refusals by name: uncommitted changes listed, a merge, rebase,
+        cherry-pick, revert or `git am` stopped there, the branch moved, the
+        base changed or gone, the index locked, and no remote.
+- [ ] 20c. An update stopped on conflicts:
+  - [ ] The row's "Rebasing · 2 conflicts" in place of its counts, a warning
+        glyph where cramped.
+  - [ ] Abort, asking where an agent is working.
+  - [ ] Send Conflicts To an agent here or a New Agent Tab, its pane then shown,
+        and an alert where the paste fails.
+  - [ ] The setting that sends conflicts to the preferred agent in a new tab by
+        itself, global and per project, which saves but does nothing today.
+- [ ] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
+      and `--rewrite-pushed`, and stops in `worktrees show`.
 
 </details>
 
 <details open>
 <summary>[ ] 21. Project actions</summary>
 
-- [ ] 21a. Running an action in a tab from the play menu, Terminal >
-      Actions, the quick switcher and its keys, with its run state shown.
-- [ ] 21b. The restart prompt, asking before replacing a busy tab, the run's
-      end reported and a shell taking the tab, and actions from an untrusted
-      file held back.
-- [ ] 21c. The helper's `actions list` and `actions run`.
+- [ ] 21a. Running an action in a tab from the play menu, Terminal > Actions,
+      the quick switcher and its keys:
+  - [ ] The play menu: state and keys per row, a running dot on the button, the
+        project's own actions apart from the file's, and Edit Actions….
+  - [ ] Keys taken from the panes only where the action is in force.
+  - [ ] The action's play mark on tabs, sidebar pane rows, board cards and
+        switcher rows.
+- [ ] 21b. A run's life:
+  - [ ] The restart prompt, before replacing a tab still running something.
+  - [ ] The end reported, and a shell taking the tab.
+  - [ ] A rename followed by its open tabs and prompt; a removal letting them
+        go.
+  - [ ] Actions from an untrusted file greyed, with Review and Trust….
+- [ ] 21c. The helper's `actions list` and `actions run`, with `--restart` and
+      `--force`.
 
 </details>
 
