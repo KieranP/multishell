@@ -13,7 +13,7 @@ use crate::git::{
     FileListing, FileListingOrder, FolderEntry, FolderKind, ListedWorktree, NewWorktreeBranches,
     TextSearchFailure, TextSearchQuery, TextSearchResults, WorktreeStatus,
 };
-use crate::git_watch::{GitStateEvent, GitWatchOrder};
+use crate::git_watch::{GitStateEvent, GitWatchOrder, SharedSettingsReading};
 use crate::worktrees::{
     BranchOutcome, BranchRemoval, FilePlacing, FilesNotPlaced, HookFailure, HookRun, RemovalFacts,
     WorktreeAddition, WorktreeRemoval,
@@ -304,6 +304,12 @@ pub(crate) enum RequestBody {
         #[serde(with = "crate::protocol::wire_path")]
         worktree: PathBuf,
     },
+    /// A project's `.multishell.json` read and confined now, for a create or a
+    /// removal to use: the watch's last reading can be older than the file.
+    ReadSharedSettings {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+    },
     /// Which catalogue agents are on the host's login shell PATH.
     FindAgents,
     /// Which catalogue editors have their command on the host's login shell
@@ -392,6 +398,7 @@ pub(crate) enum ReplyBody {
     FilesPlaced {
         skipped: Vec<String>,
     },
+    SharedSettings(SharedSettingsReading),
     Files(Box<FileListing>),
     FolderEntries(Vec<FolderEntry>),
     TextFound(Result<TextSearchResults, TextSearchFailure>),

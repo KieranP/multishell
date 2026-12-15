@@ -12,6 +12,7 @@ use super::hooks::{HookStage, HookWorktree, first_removal_stage, hook_outcome, r
 use super::refresh_project;
 use super::stages::{self, Stage, StageFailure};
 use crate::hosts::Hosts;
+use crate::shared_settings::project_in_force;
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
 
@@ -71,7 +72,7 @@ pub(crate) fn remove_worktree(
         return Task::ready(Err(RemovalFailure::NotRemovable));
     }
     let branch = worktree.branch.clone().unwrap_or_default();
-    let first = first_removal_stage(&project, moves_to_trash);
+    let first = first_removal_stage(&project_in_force(&project, cx), moves_to_trash);
     if !stages::begin(worktree.id(), project.id(), &branch, first, cx) {
         return Task::ready(Err(RemovalFailure::NotReady));
     }
@@ -125,7 +126,7 @@ impl Removal {
         };
         let pre_delete = run_stage_hook(
             HookStage::PreDelete,
-            &self.project,
+            self.project.id(),
             &hooked,
             folder,
             &self.client,
@@ -175,7 +176,7 @@ impl Removal {
         // The branch goes only after the hook ran, which may have pushed it.
         let post_delete = run_stage_hook(
             HookStage::PostDelete,
-            &self.project,
+            self.project.id(),
             &hooked,
             folder,
             &self.client,

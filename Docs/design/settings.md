@@ -1,8 +1,9 @@
 # Settings
 
-The app reads a repository's `.multishell.json` and asks to trust it, but no
-setting takes a value from it yet: layering, a page's trust card and Export (the
-bullets on them below) wait; what they say a user sees still binds.
+The app takes a setting from a repository's `.multishell.json` wherever it acts
+on one, but the project pages still show the user's own alone: their trust card,
+where a value comes from, and Export (the bullets on them below) wait; what they
+say a user sees still binds.
 
 - **Project over global; `nil` follows the global.** Blank means absent, since
   "none" and "no opinion" come to the same thing and a second sentinel would
@@ -53,11 +54,19 @@ bullets on them below) wait; what they say a user sees still binds.
   inside the repository, mirrored into the worktree; `~` and variables are never
   expanded.
 - **A list is wholly the user's or the repo's**, the repo's taken only where the
-  user's is blank, so a create decides it once and carries the answer on the
-  value (`WorktreeFileList`).
-- **A create re-confines against the disk** before `git worktree add`: a branch
-  can commit the symlink without changing the bytes that were read, so the mtime
-  never moves and the cached yes stands.
+  user's is blank, so a create decides it once and tells the daemon
+  (`FilePlacing::is_repository_list`).
+- **A create or a removal reads the file again each time it uses it**
+  (`read_project_now`): before it plans the folder, before each hook, before git
+  adds and before the lists. The watch's last reading can be older than the
+  file, and a branch can commit a symlink without moving the file's bytes. The
+  answers are those saved at that moment, so a file edited after a yes runs
+  nothing, and the create goes on with the user's own settings. Swift confined
+  the copy it had again, once, before the add. Cost: one read of the host per
+  use.
+- **A create whose folder the file no longer gives is refused**, where its
+  pre-create hook pulled a new file or a link into the checkout: the folder was
+  already claimed and shown, and the add would follow the link.
 - **Confinement is not enough.** `copiedPaths: .aws.json` names something inside
   the checkout, and a gitignored `.aws.json` there is not the repo's to ask for.
   So all three wait for the one-time yes the hooks wait for.
@@ -84,8 +93,10 @@ bullets on them below) wait; what they say a user sees still binds.
   its text cannot scroll. It says when there is more below, as blank lines
   could hide a command past the box, and spells out characters that hide or
   reorder text. Return ignores, Escape decides later, and Trust has no key.
-- **Layering is asked of Core**, `ProjectSettings::effective_worktree_settings`
-  and `agents::effective_id`, never a field read alone. The override table is
+- **Layering is asked of Core**, `ProjectSettings::layered` through the app's
+  `project_in_force`, then `effective_worktree_settings` and
+  `agents::effective_id`, never a field read alone. The layered copy is never
+  saved, or the file's values would become the user's. The override table is
   the exception, where blank must keep meaning "follow the global".
 - **A project page's captions come from the layered values**: where the folder
   resolves, what a typed branch is named and where it goes (through the New

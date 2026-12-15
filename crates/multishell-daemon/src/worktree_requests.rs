@@ -11,6 +11,7 @@ use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use crate::git::{self, GitRefusal, git_executable, list_worktrees};
+use crate::git_watch::SharedSettingsReading;
 use crate::protocol::{ReplyBody, RequestBody, RequestFailure};
 use crate::worktrees::{
     AddFailure, add_worktree, hook_shell, place_files, removal_facts, remove_branch,
@@ -172,6 +173,17 @@ pub(crate) fn answer_later(
                 }
             })
         }
+        RequestBody::ReadSharedSettings { project } => {
+            let project = project.clone();
+            Box::pin(async move {
+                tokio::task::spawn_blocking(move || {
+                    SharedSettingsReading::of(&project, dirs::home_dir().as_deref())
+                })
+                .await
+                .map(ReplyBody::SharedSettings)
+                .map_err(|error| RequestFailure::LaunchFailed(error.to_string()))
+            })
+        }
         _ => return None,
     };
     Some(answering)
@@ -205,6 +217,7 @@ mod tests {
                 worktree: worktree.clone(),
                 placement: FilePlacement::Copy,
                 list: ".env\n~/.aws".to_owned(),
+                is_repository_list: false,
             },
         };
 
@@ -219,5 +232,34 @@ mod tests {
             })
         );
         assert!(worktree.join(".env").exists());
+    }
+
+    #[tokio::test]
+    async fn a_projects_file_is_read_and_held_to_the_checkout_afresh_each_time_it_is_asked_for() {
+        let scratch = tempfile::tempdir().unwrap();
+        let (project, elsewhere) = (
+            scratch.path().join("repo"),
+            scratch.path().join("elsewhere"),
+        );
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let text = r#"{ "worktreeDirectory": "trees" }"#;
+        std::fs::write(project.join(".multishell.json"), text).unwrap();
+        let body = RequestBody::ReadSharedSettings {
+            project: project.clone(),
+        };
+        let read = async || match answer_later(&body, &RunningOperations::default())
+            .unwrap()
+            .await
+        {
+            Ok(ReplyBody::SharedSettings(SharedSettingsReading::File {
+                confined_paths, ..
+            })) => confined_paths.worktree_directory,
+            other => panic!("{other:?}"),
+        };
+
+        assert_eq!(read().await.as_deref(), Some("trees"));
+        std::os::unix::fs::symlink(&elsewhere, project.join("trees")).unwrap();
+        assert_eq!(read().await, None);
     }
 }

@@ -21,6 +21,7 @@ use crate::agents::{agent_at_prompt, began_for};
 use crate::app::MenuCommand;
 use crate::git_state;
 use crate::projects;
+use crate::shared_settings::project_in_force;
 use crate::sidebar::{icon_tint_slot, project_glyph};
 use crate::tabs::{OpenPanes, numbered_panes, pane_title};
 use crate::words::t;
@@ -57,7 +58,7 @@ impl<'a> AppRows<'a> {
             let listed: Vec<&Worktree> = workspace.worktrees_of(project.id()).collect();
             let sorted = sorted_worktrees(
                 workspace,
-                project.id(),
+                &project_in_force(project, cx).settings,
                 &listed,
                 &active,
                 git_state::trunk_of(project.id(), cx),
@@ -197,12 +198,13 @@ impl RowSource for AppRows<'_> {
             .projects
             .iter()
             .map(|project| {
+                let settings = project_in_force(project, self.cx).settings;
                 let home = project.host.is_none().then_some(home.as_deref()).flatten();
                 SwitcherRow::new(
                     SwitcherTarget::Project(project.id().clone()),
                     SwitcherRowKind::Project {
-                        glyph: project_glyph(project.settings.icon_glyph.as_deref()),
-                        tint: icon_tint_slot(project.settings.icon_tint()),
+                        glyph: project_glyph(settings.icon_glyph.as_deref()),
+                        tint: icon_tint_slot(settings.icon_tint()),
                         is_missing: projects::is_missing(project.id(), self.cx),
                     },
                     project.name(),

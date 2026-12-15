@@ -549,6 +549,7 @@ fn new_worktree(
             selects: order.selects_worktree,
             first_tab,
         },
+        |_, _| {},
         withdrawn,
         cx,
     );

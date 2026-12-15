@@ -557,6 +557,7 @@ impl Workspace {
             let worktree = workspace.selected_worktree()?;
             let project = workspace.project(&worktree.project_id)?;
             let custom_name = workspace.custom_worktree_names.get(worktree.id());
+            let settings = shared_settings::project_in_force(project, cx).settings;
             // A remote folder is on its host, whose home this side does not know.
             let home = project.host.is_none().then(std::env::home_dir).flatten();
             Some(HeaderText {
@@ -565,8 +566,8 @@ impl Workspace {
                 branch_beside_custom_name: custom_name.map(|_| worktree.name()),
                 path: abbreviated_path(worktree.folder(), home.as_deref()),
                 is_project_missing: projects::is_missing(project.id(), cx),
-                icon_glyph: project_glyph(project.settings.icon_glyph.as_deref()),
-                icon_tint: icon_tint_slot(project.settings.icon_tint()),
+                icon_glyph: project_glyph(settings.icon_glyph.as_deref()),
+                icon_tint: icon_tint_slot(settings.icon_tint()),
             })
         });
         let Some(text) = text else {
@@ -732,6 +733,7 @@ impl Workspace {
             && workspace
                 .worktree(&id)
                 .and_then(|worktree| workspace.project(&worktree.project_id))
+                .map(|project| shared_settings::project_in_force(project, cx))
                 .and_then(|project| project.settings.opens_terminal_on_select)
                 .unwrap_or(workspace.opens_terminal_on_select);
         self.tab_area_of(&id, cx);

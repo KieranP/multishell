@@ -1,15 +1,15 @@
-//! Each project's `.multishell.json` as its host's daemon last read it, and
-//! whether the user is to be asked to trust it. See Docs/design/settings.md.
+//! Each project's `.multishell.json` as its host last read it, the settings it
+//! gives, and the question of trusting it. See Docs/design/settings.md.
 
 mod trust_question;
 mod trust_sheet;
 
 use std::collections::HashMap;
 
-use gpui::{App, Global};
-use multishell_core::model::project::ProjectId;
-use multishell_core::model::settings::SharedProjectSettings;
-use multishell_daemon::SharedSettingsReading;
+use gpui::{App, AsyncApp, Global};
+use multishell_core::model::project::{Project, ProjectId};
+use multishell_core::model::settings::{ProjectSettings, SharedProjectSettings};
+use multishell_daemon::{Client, SharedSettingsReading};
 
 use crate::app::log_error;
 use crate::words::t;
@@ -48,6 +48,14 @@ impl SharedFile {
             },
         }
     }
+
+    /// One that will not read gives nothing, as no file does.
+    fn settings(&self) -> Option<&SharedProjectSettings> {
+        match self {
+            SharedFile::Settings(shared) => Some(shared),
+            SharedFile::Absent | SharedFile::Unreadable { .. } => None,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -58,6 +66,56 @@ pub(crate) struct SharedSettings {
 }
 
 impl Global for SharedSettings {}
+
+/// The project with the settings in force: its file's, as last read, under the
+/// user's own. For reading only, or the file's values become the user's.
+pub(crate) fn project_in_force(project: &Project, cx: &App) -> Project {
+    let file = cx
+        .try_global::<SharedSettings>()
+        .and_then(|it| it.files.get(project.id()));
+    layered(project, file.and_then(SharedFile::settings))
+}
+
+fn layered(project: &Project, shared: Option<&SharedProjectSettings>) -> Project {
+    let mut in_force = project.clone();
+    in_force.settings = project.settings.layered(shared);
+    in_force
+}
+
+/// A project read for a create or a removal to act on.
+pub(crate) struct ProjectJustRead {
+    pub(crate) in_force: Project,
+    /// The user's own, to tell which of the values in force are the file's.
+    pub(crate) own: ProjectSettings,
+}
+
+/// By the file as the host's disk has it now and the answers saved now, as the
+/// last reading can be older than either. `None` where the project has gone.
+pub(crate) async fn read_project_now(
+    project: &ProjectId,
+    client: &Client,
+    cx: &mut AsyncApp,
+) -> Option<ProjectJustRead> {
+    let reading = client.read_shared_settings(project.clone()).await;
+    cx.update(|cx| {
+        let file = match reading {
+            Ok(reading) => {
+                hear_reading(project.clone(), reading.clone(), cx);
+                cx.refresh_windows();
+                SharedFile::of(reading)
+            }
+            Err(error) => {
+                log_error("reading a project's shared settings", &error);
+                SharedFile::Absent
+            }
+        };
+        let found = saved_workspace(cx)?.project(project)?;
+        Some(ProjectJustRead {
+            in_force: layered(found, file.settings()),
+            own: found.settings.clone(),
+        })
+    })
+}
 
 /// A first read asks nothing, or a launch would open with a question for a
 /// project nobody turned to; one that changed under the selected project does.
@@ -110,10 +168,8 @@ pub(crate) fn take_project_to_ask_about(cx: &mut App) -> Option<ProjectId> {
 /// The question the project's file raises now; `None` where it asks for
 /// nothing or the user has answered about these bytes.
 pub(crate) fn trust_question_about(project: &ProjectId, cx: &App) -> Option<TrustQuestion> {
-    let SharedFile::Settings(shared) = cx.try_global::<SharedSettings>()?.files.get(project)?
-    else {
-        return None;
-    };
+    let file = cx.try_global::<SharedSettings>()?.files.get(project)?;
+    let shared = file.settings()?;
     TrustQuestion::about(saved_workspace(cx)?.project(project)?, shared)
 }
 

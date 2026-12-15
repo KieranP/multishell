@@ -80,8 +80,6 @@ Waiting for a later step:
   file tabs (12).
 - File tabs (12): file and All changes tabs are kept and saved but not drawn;
   embedded repositories become change targets with their readers.
-- The repository's `.multishell.json` file lists reaching a create wait for
-  16j's layering slice.
 - The project sort override and the icon picker (16): 25 of Swift's icon names
   draw a bundled glyph, the rest the folder, as SF Symbols cannot be bundled.
 - A Linux dock shows the badge only once packaging (19) installs
@@ -422,8 +420,10 @@ capture.sh does.
         to the checkout.
   - [x] The trust question and its saved answer, the file read per project
         on the host's daemon and re-read as its mtime moves.
-  - [ ] Settings layering the trusted values under the user's, each page
-        saying where a value comes from; a create re-confining on disk.
+  - [x] Settings layering the trusted values under the user's wherever one is
+        used; a create and a removal reading the file again as they use it.
+  - [ ] Each project page saying where a value comes from, with the trust
+        card that changes an answer and the file's own actions.
   - [ ] Export, keeping the file's unknown keys and carrying the answer.
 - [ ] 16k. Settings odds and ends:
   - [x] Changed-shortcut counts in the sidebar; (i) popovers on click.

@@ -47,7 +47,8 @@
   reads the reader's checkout, git-ignored files included.
 - **A repo's list is held to the checkout twice and refused past it.** Lexically
   first, so `~/x` or a `..` that climbs out is refused rather than skipped for
-  not existing; then against the disk, every folder on the way.
+  not existing; then against the disk as each entry is placed, every folder on
+  the way. A refused entry fails the list, so the post-create hook waits.
 - **A symlink a repo's list names is judged by where it leads**, since
   `copyItem` copies the link rather than following it: one leading out is
   refused, one staying inside is placed. One inside a listed directory is kept,

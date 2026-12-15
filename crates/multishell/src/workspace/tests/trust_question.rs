@@ -108,6 +108,17 @@ impl Asking {
         })
     }
 
+    /// The agent each tab's pane was opened for, `None` for a shell.
+    fn agents_of_tabs_in(&mut self, worktree: &str) -> Vec<Option<String>> {
+        self.cx.update(|_, cx| {
+            let workspace = saved_workspace(cx).unwrap();
+            workspace
+                .sessions_in(Path::new(worktree))
+                .map(|session| session.agent_id.clone())
+                .collect()
+        })
+    }
+
     fn click(&mut self, selector: &'static str) {
         let button = self.cx.debug_bounds(selector).unwrap();
         self.cx.simulate_click(button.center(), Modifiers::none());
@@ -430,4 +441,40 @@ fn a_hook_padded_past_the_box_says_there_is_more_to_read() {
     let button = app.cx.debug_bounds("trust-trust").unwrap();
     let viewport = app.cx.update(|window, _| window.viewport_size());
     assert!(button.bottom() < viewport.height);
+}
+
+#[test]
+fn a_file_that_opens_no_terminal_on_select_needs_no_yes() {
+    let mut app = asking();
+    app.hear(confined_by_nothing(r#"{ "opensTerminalOnSelect": false }"#));
+
+    app.turn_to(FEATURE);
+
+    assert_eq!(app.question(), None);
+    assert_eq!(app.agents_of_tabs_in(FEATURE), Vec::<Option<String>>::new());
+}
+
+#[test]
+fn a_file_that_starts_the_agent_starts_it_only_once_trusted() {
+    const STARTS_AGENT: &str = r#"{ "autoStartAgent": true }"#;
+    for is_trusted in [false, true] {
+        let mut app = asking();
+        app.cx.update(|_, cx| {
+            change(cx, |store| {
+                store.set_preferred_agent(Some("codex"));
+                if is_trusted {
+                    let project = Path::new(REPOSITORY);
+                    let mut settings = store.workspace().project(project).unwrap().settings.clone();
+                    settings.record_trust_decision(&sha256_hex(STARTS_AGENT.as_bytes()), true);
+                    store.set_project_settings(project, settings);
+                }
+            });
+        });
+        app.hear(confined_by_nothing(STARTS_AGENT));
+
+        app.turn_to(FEATURE);
+
+        let agent = is_trusted.then(|| "codex".to_owned());
+        assert_eq!(app.agents_of_tabs_in(FEATURE), [agent]);
+    }
 }

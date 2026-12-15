@@ -21,6 +21,7 @@ use crate::app::log_error;
 use crate::git_state;
 use crate::hosts::{Hosts, host_of_project};
 use crate::notifications::hear_worktree_news;
+use crate::shared_settings::project_in_force;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
 
@@ -160,7 +161,7 @@ fn planned_run(worktree: &Path, cx: &App) -> Option<(RenameRun, &'static str)> {
     let run = RenameRun {
         worktree: listed.folder().to_path_buf(),
         project: project.folder().to_path_buf(),
-        default_branch_override: project.settings.default_branch.clone(),
+        default_branch_override: project_in_force(project, cx).settings.default_branch,
         agent: choice.agent.id.to_owned(),
         model: choice.model,
         effort: choice.effort,

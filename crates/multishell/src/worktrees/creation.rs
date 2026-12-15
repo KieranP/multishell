@@ -6,12 +6,13 @@ use std::path::{Path, PathBuf};
 
 use gpui::{App, AsyncApp, Task};
 use multishell_core::model::project::{Project, ProjectId};
-use multishell_core::model::settings::WorktreeSettings;
+use multishell_core::model::settings::{SharedProjectSettings, WorktreeSettings};
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_core::on_disk::comparable_path;
 use multishell_core::shared::listed_paths::listed_paths;
 use multishell_daemon::worktrees::{
-    FilePlacement, FilePlacing, FilesNotPlaced, HookFailure, StartPoint, WorktreeAddition,
+    FilePlacement, FilePlacing, FilesNotPlaced, HookFailure, PlacingFailure, StartPoint,
+    WorktreeAddition,
 };
 use multishell_daemon::{Client, ClientError, RequestFailure, is_valid_branch_name};
 use uuid::Uuid;
@@ -21,6 +22,7 @@ use super::refresh_project;
 use super::stages::{self, Stage, StageFailure};
 use crate::agent_launch::{self, FirstTab};
 use crate::hosts::Hosts;
+use crate::shared_settings::{ProjectJustRead, read_project_now};
 use crate::words::t;
 use crate::workspace::alert_in_main_window;
 use crate::workspace_state::{change, saved_workspace};
@@ -71,72 +73,37 @@ pub(crate) fn planned_worktree(
     (branch, folder)
 }
 
-/// Its id once git has made it and the list has it; the post-create hook runs
-/// on in the pane. `stopped_by` ending stops it as the sheet's Cancel does.
+/// Its id once git has made it and the list has it, its setup running on.
+/// `claimed` hears the folder, which the file read now may have moved.
 pub(crate) fn create_worktree(
     order: NewWorktree,
+    claimed: impl FnOnce(&Path, &mut App) + 'static,
     stopped_by: impl Future<Output = ()> + 'static,
     cx: &mut App,
 ) -> Task<Result<WorktreeId, CreationFailure>> {
-    let found = saved_workspace(cx).and_then(|workspace| {
-        let project = workspace.project(&order.project)?.clone();
-        let client = Hosts::client(project.host.as_deref(), cx)?;
-        let planned = planned_worktree(
-            &project,
-            &workspace.worktree_defaults,
-            &order.branch,
-            order.creates_branch,
-            client.home(),
-        );
-        Some((project, planned, client))
-    });
-    let Some((project, (branch, folder), client)) = found else {
+    let Some(client) = saved_workspace(cx)
+        .and_then(|workspace| workspace.project(&order.project))
+        .and_then(|project| Hosts::client(project.host.as_deref(), cx))
+    else {
         return Task::ready(Err(CreationFailure::NoProject));
     };
-    if !is_valid_branch_name(&branch) {
-        return Task::ready(Err(CreationFailure::InvalidBranchName(branch)));
-    }
-    // Claimed, a listed path's row would show a create git is bound to refuse.
-    let listed = saved_workspace(cx).and_then(|workspace| {
-        let worktrees: Vec<&Worktree> = workspace.worktrees_of(project.id()).collect();
-        listed_at(&worktrees, &folder)
-    });
-    if let Some(listed) = listed {
-        return Task::ready(Err(CreationFailure::Refused {
-            title: t!("error-worktree-not-created"),
-            message: t!(
-                "error-worktree-path-listed",
-                path = listed.display().to_string()
-            ),
-        }));
-    }
-    if !stages::begin(
-        &folder,
-        project.id(),
-        &branch,
-        first_creation_stage(&project),
-        cx,
-    ) {
-        return Task::ready(Err(CreationFailure::Busy));
-    }
-    if order.selects {
-        stages::show_creation(Some(&folder), cx);
-    }
-    let stopping = cx.spawn({
-        let folder = folder.clone();
-        async move |cx| {
+    cx.spawn(async move |cx| {
+        let mut stopped_by = Box::pin(stopped_by);
+        let read = tokio::select! {
+            read = read_project_now(&order.project, &client, cx) => read,
+            () = &mut stopped_by => return Err(CreationFailure::Stopped),
+        };
+        let project = read.ok_or(CreationFailure::NoProject)?;
+        let creation = cx.update(|cx| {
+            let creation = Creation::claim(order, project, client, cx)?;
+            claimed(&creation.folder, cx);
+            Ok(creation)
+        })?;
+        let folder = creation.folder.clone();
+        let stopping = cx.spawn(async move |cx| {
             stopped_by.await;
             cx.update(|cx| stages::cancel(&folder, cx));
-        }
-    });
-    let creation = Creation {
-        order,
-        project,
-        branch,
-        folder,
-        client,
-    };
-    cx.spawn(async move |cx| {
+        });
         let created = creation.run(cx).await;
         drop(stopping);
         created
@@ -145,13 +112,59 @@ pub(crate) fn create_worktree(
 
 struct Creation {
     order: NewWorktree,
-    project: Project,
+    /// As it was when the folder was claimed.
+    project: ProjectJustRead,
     branch: String,
     folder: PathBuf,
     client: Client,
 }
 
 impl Creation {
+    /// Plans the worktree and takes its folder, so no other create or removal can.
+    fn claim(
+        order: NewWorktree,
+        project: ProjectJustRead,
+        client: Client,
+        cx: &mut App,
+    ) -> Result<Creation, CreationFailure> {
+        let workspace = saved_workspace(cx).ok_or(CreationFailure::NoProject)?;
+        let (branch, folder) = planned_worktree(
+            &project.in_force,
+            &workspace.worktree_defaults,
+            &order.branch,
+            order.creates_branch,
+            client.home(),
+        );
+        if !is_valid_branch_name(&branch) {
+            return Err(CreationFailure::InvalidBranchName(branch));
+        }
+        // Claimed, a listed path's row would show a create git is bound to refuse.
+        let worktrees: Vec<&Worktree> = workspace.worktrees_of(&order.project).collect();
+        if let Some(listed) = listed_at(&worktrees, &folder) {
+            return Err(CreationFailure::Refused {
+                title: t!("error-worktree-not-created"),
+                message: t!(
+                    "error-worktree-path-listed",
+                    path = listed.display().to_string()
+                ),
+            });
+        }
+        let first = first_creation_stage(&project.in_force);
+        if !stages::begin(&folder, &order.project, &branch, first, cx) {
+            return Err(CreationFailure::Busy);
+        }
+        if order.selects {
+            stages::show_creation(Some(&folder), cx);
+        }
+        Ok(Creation {
+            order,
+            project,
+            branch,
+            folder,
+            client,
+        })
+    }
+
     async fn run(self, cx: &mut AsyncApp) -> Result<WorktreeId, CreationFailure> {
         let added = self.add(cx).await;
         if added.is_err() {
@@ -171,7 +184,7 @@ impl Creation {
             branch: self.branch.clone(),
             port,
         };
-        let (project, client, hooked_id) = (self.project, self.client, id.clone());
+        let (project, client, hooked_id) = (self.order.project, self.client, id.clone());
         cx.spawn(async move |cx| {
             if place_listed_files(&project, &hooked_id, &client, cx).await {
                 run_post_create_hook(&project, &worktree, &hooked_id, &client, cx).await;
@@ -184,7 +197,7 @@ impl Creation {
     /// Up to the refresh that lists it, its stage moved to the id git gave it.
     async fn add(&self, cx: &mut AsyncApp) -> Result<WorktreeId, CreationFailure> {
         if self.order.creates_branch {
-            let project = self.project.folder().to_path_buf();
+            let project = self.project.in_force.folder().to_path_buf();
             let blocking = self
                 .client
                 .blocking_branch(project, self.branch.clone())
@@ -206,7 +219,7 @@ impl Creation {
         };
         let pre_create = run_stage_hook(
             HookStage::PreCreate,
-            &self.project,
+            &self.order.project,
             &worktree,
             &self.folder,
             &self.client,
@@ -223,27 +236,33 @@ impl Creation {
                 });
             }
         }
-        // The project may have gone while the hook ran.
-        let project_id = self.project.id().clone();
-        let is_still_added = cx.update(|cx| {
-            saved_workspace(cx).is_some_and(|workspace| workspace.project(&project_id).is_some())
-        });
-        if !is_still_added {
+        // The project may have gone, or its file changed, while the hook ran.
+        let project_id = self.order.project.clone();
+        let Some(now) = read_project_now(&project_id, &self.client, cx).await else {
             return Err(CreationFailure::NoProject);
-        }
+        };
         if cx.update(|cx| stages::is_stopped(&self.folder, cx)) {
             return Err(CreationFailure::Stopped);
+        }
+        if is_folder_taken_back(&self.project, &now) {
+            return Err(CreationFailure::Refused {
+                title: t!("error-worktree-not-created"),
+                message: t!(
+                    "error-worktree-directory-changed",
+                    file = SharedProjectSettings::FILE_NAME
+                ),
+            });
         }
         let operation = Uuid::new_v4();
         cx.update(|cx| stages::advance(&self.folder, Stage::AddingWorktree, Some(operation), cx));
         let start_point = match &self.order.start_point {
             Some(named) => StartPoint::Named(named.clone()),
             None => StartPoint::DefaultBranch {
-                override_name: self.project.settings.default_branch.clone(),
+                override_name: now.in_force.settings.default_branch.clone(),
             },
         };
         let addition = WorktreeAddition {
-            project: self.project.folder().to_path_buf(),
+            project: now.in_force.folder().to_path_buf(),
             folder: self.folder.clone(),
             branch: self.branch.clone(),
             creates_branch: self.order.creates_branch,
@@ -278,42 +297,75 @@ impl Creation {
     }
 }
 
+/// Whether the folder came from the project's file and no longer does: the file
+/// edited, its answer withdrawn, or a link now leading out of the checkout.
+fn is_folder_taken_back(claimed: &ProjectJustRead, now: &ProjectJustRead) -> bool {
+    let directory = &claimed.in_force.settings.worktree_directory;
+    claimed.own.worktree_directory.is_none()
+        && directory.is_some()
+        && *directory != now.in_force.settings.worktree_directory
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FileList {
+    placement: FilePlacement,
+    text: String,
+    is_the_repositorys: bool,
+}
+
 /// The project's file lists in the order they are placed, blank ones left out.
-pub(crate) fn file_lists(project: &Project) -> Vec<(FilePlacement, &str)> {
-    let settings = &project.settings;
+fn file_lists(project: &ProjectJustRead) -> Vec<FileList> {
+    let (own, in_force) = (&project.own, &project.in_force.settings);
     [
-        (FilePlacement::Link, settings.linked_paths.as_str()),
-        (FilePlacement::Copy, settings.copied_paths.as_str()),
+        (
+            FilePlacement::Link,
+            &in_force.linked_paths,
+            &own.linked_paths,
+        ),
+        (
+            FilePlacement::Copy,
+            &in_force.copied_paths,
+            &own.copied_paths,
+        ),
     ]
     .into_iter()
-    .filter(|(_, list)| !listed_paths(list).is_empty())
+    .filter(|(_, text, _)| !listed_paths(text).is_empty())
+    .map(|(placement, text, own)| FileList {
+        placement,
+        text: text.clone(),
+        is_the_repositorys: own.is_empty(),
+    })
     .collect()
 }
 
 /// Places each list in its own stage; `false` where one failed or was stopped,
 /// ending the setup. Entries naming somewhere else are said once, in a failure.
 async fn place_listed_files(
-    project: &Project,
+    project: &ProjectId,
     worktree: &WorktreeId,
     client: &Client,
     cx: &mut AsyncApp,
 ) -> bool {
+    let Some(project) = read_project_now(project, client, cx).await else {
+        return true;
+    };
     let mut skipped = Vec::new();
-    for (placement, list) in file_lists(project) {
+    for list in file_lists(&project) {
         if cx.update(|cx| stages::is_stopped(worktree, cx)) {
             break;
         }
         let operation = Uuid::new_v4();
-        let stage = match placement {
+        let stage = match list.placement {
             FilePlacement::Link => Stage::LinkingFiles,
             FilePlacement::Copy => Stage::CopyingFiles,
         };
         cx.update(|cx| stages::advance(worktree, stage, Some(operation), cx));
         let placing = FilePlacing {
-            repository: project.folder().to_path_buf(),
+            repository: project.in_force.folder().to_path_buf(),
             worktree: worktree.clone(),
-            placement,
-            list: list.to_owned(),
+            placement: list.placement,
+            list: list.text,
+            is_repository_list: list.is_the_repositorys,
         };
         let failure = match client.place_files(operation, placing).await {
             Ok(more) => {
@@ -351,13 +403,20 @@ fn files_not_placed_message(not_placed: &FilesNotPlaced, skipped: &[String]) -> 
     let paths = not_placed
         .failures
         .iter()
-        .map(|failure| format!("{}: {}", failure.path, failure.said))
+        .map(|failure| format!("{}: {}", failure.path, placing_failure(&failure.cause)))
         .collect::<Vec<_>>()
         .join("\n");
     std::iter::once(paths)
         .chain(skipped_message(skipped))
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+fn placing_failure(cause: &PlacingFailure) -> String {
+    match cause {
+        PlacingFailure::LeadsOutside => t!("error-listed-file-leads-outside"),
+        PlacingFailure::System(said) => said.clone(),
+    }
 }
 
 /// What an entry must be, and the entries that were not; none for none.
@@ -383,7 +442,7 @@ fn alert_skipped(skipped: &[String], cx: &mut AsyncApp) {
 
 /// Ended where it ran, failed where it failed: its failure shows on the pane.
 async fn run_post_create_hook(
-    project: &Project,
+    project: &ProjectId,
     worktree: &HookWorktree,
     id: &WorktreeId,
     client: &Client,
@@ -447,43 +506,112 @@ fn branch_taken_message(branch: &str, existing: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use multishell_core::model::settings::ProjectSettings;
+    use multishell_daemon::worktrees::PathNotPlaced;
+
     use super::*;
+
+    fn read(own: ProjectSettings, in_force: ProjectSettings) -> ProjectJustRead {
+        let mut project = Project::new(Path::new("/repos/widgets"));
+        project.settings = in_force;
+        ProjectJustRead {
+            in_force: project,
+            own,
+        }
+    }
+
+    fn settings(set: impl FnOnce(&mut ProjectSettings)) -> ProjectSettings {
+        let mut settings = ProjectSettings::default();
+        set(&mut settings);
+        settings
+    }
 
     #[test]
     fn the_linked_list_is_placed_before_the_copied_one_and_a_list_of_comments_is_none() {
-        let mut project = Project::new(Path::new("/repos/widgets"));
-        project.settings.linked_paths = "# shared\n\n".to_owned();
-        project.settings.copied_paths = ".env".to_owned();
-        assert_eq!(file_lists(&project), [(FilePlacement::Copy, ".env")]);
+        let placed = |linked: &str| -> Vec<(FilePlacement, String)> {
+            let own = settings(|it| {
+                it.linked_paths = linked.to_owned();
+                it.copied_paths = ".env".to_owned();
+            });
+            file_lists(&read(own.clone(), own))
+                .into_iter()
+                .map(|it| (it.placement, it.text))
+                .collect()
+        };
 
-        project.settings.linked_paths = "node_modules".to_owned();
         assert_eq!(
-            file_lists(&project),
+            placed("# shared\n\n"),
+            [(FilePlacement::Copy, ".env".to_owned())]
+        );
+        assert_eq!(
+            placed("node_modules"),
             [
-                (FilePlacement::Link, "node_modules"),
-                (FilePlacement::Copy, ".env")
+                (FilePlacement::Link, "node_modules".to_owned()),
+                (FilePlacement::Copy, ".env".to_owned())
             ]
         );
+    }
+
+    #[test]
+    fn only_a_list_the_user_left_empty_is_the_repositorys() {
+        let own = settings(|it| it.copied_paths = ".env".to_owned());
+        let mut in_force = own.clone();
+        in_force.linked_paths = "node_modules".to_owned();
+
+        let lists: Vec<bool> = file_lists(&read(own, in_force))
+            .iter()
+            .map(|it| it.is_the_repositorys)
+            .collect();
+
+        assert_eq!(lists, [true, false]);
+    }
+
+    #[test]
+    fn a_folder_is_taken_back_only_where_the_file_gave_it_and_gives_another_or_none_now() {
+        let directory = |it: Option<&str>| {
+            settings(|settings| settings.worktree_directory = it.map(str::to_owned))
+        };
+        let files = |it| read(directory(None), directory(it));
+        let own = read(directory(Some("trees")), directory(Some("trees")));
+
+        assert!(is_folder_taken_back(&files(Some("trees")), &files(None)));
+        assert!(is_folder_taken_back(
+            &files(Some("trees")),
+            &files(Some("other"))
+        ));
+        assert!(!is_folder_taken_back(
+            &files(Some("trees")),
+            &files(Some("trees"))
+        ));
+        assert!(!is_folder_taken_back(&files(None), &files(Some("trees"))));
+        assert!(!is_folder_taken_back(&own, &files(None)));
     }
 
     #[test]
     fn a_list_that_failed_names_each_path_with_its_cause_then_the_entries_skipped() {
         let not_placed = FilesNotPlaced {
             placement: FilePlacement::Copy,
-            failures: vec![multishell_daemon::worktrees::PathNotPlaced {
-                path: "node_modules".to_owned(),
-                said: "Permission denied".to_owned(),
-            }],
+            failures: vec![
+                PathNotPlaced {
+                    path: "node_modules".to_owned(),
+                    cause: PlacingFailure::System("Permission denied".to_owned()),
+                },
+                PathNotPlaced {
+                    path: "link/key".to_owned(),
+                    cause: PlacingFailure::LeadsOutside,
+                },
+            ],
             skipped: Vec::new(),
             was_stopped: false,
         };
 
         assert_eq!(
             files_not_placed_message(&not_placed, &[]),
-            "node_modules: Permission denied"
+            "node_modules: Permission denied\n\
+             link/key: It leads outside the repository or the worktree."
         );
         let message = files_not_placed_message(&not_placed, &["~/.aws".to_owned()]);
-        assert!(message.starts_with("node_modules: Permission denied\n\nAn entry is a path"));
+        assert!(message.contains("the worktree.\n\nAn entry is a path"));
         assert!(message.ends_with("placed:\n\n• ~/.aws"));
     }
 
