@@ -36,6 +36,8 @@ uuid.workspace = true
 # test-support compiles in Window::render_to_image, which the screenshot reads.
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui_platform = { version = "0.3.0", features = ["font-kit", "test-support"] }
+# Banners with a sound, which GPUI's play without.
+mac-usernotifications = { version = "0.3", default-features = false }
 # The Dock icon's badge, Reduce Motion and number grouping, none of which GPUI reads.
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibility", "NSApplication", "NSDockTile", "NSResponder", "NSWorkspace"] }

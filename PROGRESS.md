@@ -1009,3 +1009,12 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - `make test TESTS="name"` runs only the tests whose names contain it
 
 </details>
+
+<details>
+<summary>59a5ada9 Play the notification sound with a banner on macOS (10h)</summary>
+
+- In an app bundle on macOS a banner plays the system's notification sound, in front or behind
+- The first banner waits for the permission dialog, and only each pane's latest is posted after it
+- New dependency: `mac-usernotifications`, as GPUI's banners are silent
+
+</details>

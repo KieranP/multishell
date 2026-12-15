@@ -330,7 +330,7 @@ capture.sh does.
 - [x] 10f. Auto rename.
 - [x] 10g. The no-tabs placeholder: its title naming the worktree, a button per
       agent, and the caption that goes with them.
-- [ ] 10h. Banners playing the system's notification sound.
+- [x] 10h. Banners playing the system's notification sound.
 - [ ] 10i. Auto Rename's failure banner titled "Auto Rename failed", and taken
       down by a click on the row's warning or a new run.
 - [ ] 10j. A board card's own Clear Status, above the worktree's actions.
@@ -739,6 +739,8 @@ capture.sh does.
         `make signing-identity`.
 - [ ] 19b. Signing with a stable local identity, else ad hoc, the hardened
       runtime and entitlements.
+  - [ ] Hear 10h's banner sound in the signed app, in front and behind, and
+        click the banner: none has been posted yet.
 - [ ] 19c. The Linux binary and `multishell.desktop`.
 - [ ] 19d. `multishell` builds for each OS and architecture a remote host may
       run.
