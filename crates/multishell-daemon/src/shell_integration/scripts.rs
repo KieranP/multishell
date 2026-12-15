@@ -79,6 +79,17 @@ pub(crate) fn fish_init(helper: &str) -> String {
     script("fish", "init.fish", helper) + "\n"
 }
 
+/// The integration's own reordering of PATH, for a line through a login shell
+/// that reads none of our files: POSIX but for zsh's and fish's.
+pub(super) fn leading_path_statement(shell_name: &str) -> &'static str {
+    let (folder, name) = match shell_name {
+        "zsh" => ("zsh", "leading-path.zsh"),
+        "fish" => ("fish", "leading-path.fish"),
+        _ => ("bash", "leading-path.sh"),
+    };
+    resource(folder, name).unwrap_or_default()
+}
+
 /// What `ZDOTDIR` is left as when a file ends.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ChainEnd {

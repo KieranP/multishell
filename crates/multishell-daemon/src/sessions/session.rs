@@ -38,6 +38,12 @@ const TERM_PROGRAM: &str = "ghostty";
 const PANE_ID_VARIABLE: &str = "MULTISHELL_PANE_ID";
 /// Where a hook inside the session reports.
 const SOCKET_VARIABLE: &str = "MULTISHELL_SOCKET";
+/// The process the session's shell is a child of, where the helper's walk up
+/// from a prompt stops: the app, or a host's daemon.
+const APP_PID_VARIABLE: &str = "MULTISHELL_APP_PID";
+/// What the shell puts back in front of PATH once a login profile has moved
+/// it; Docs/design/terminals/sessions.md.
+const LEADING_PATH_VARIABLE: &str = "MULTISHELL_LEADING_PATH";
 
 type ExitFuture = Pin<Box<dyn Future<Output = io::Result<SessionExit>>>>;
 
@@ -75,6 +81,7 @@ impl Session {
         launch: &SessionLaunch,
         socket: Option<&Path>,
         integration: Option<&IntegrationFiles>,
+        helper_folder: Option<&Path>,
     ) -> io::Result<Session> {
         let (controller, replica) = pty::open(launch.size)?;
         let screen = Screen::new(launch.size).map_err(io::Error::other)?;
@@ -84,12 +91,19 @@ impl Session {
             ("COLORTERM".to_owned(), "truecolor".to_owned()),
             ("TERM_PROGRAM".to_owned(), TERM_PROGRAM.to_owned()),
             (PANE_ID_VARIABLE.to_owned(), wire_uuid::text(launch.pane)),
+            (APP_PID_VARIABLE.to_owned(), std::process::id().to_string()),
         ];
         if let Some(socket) = socket {
             environment.push((SOCKET_VARIABLE.to_owned(), socket.display().to_string()));
         }
-        // The integration's last, so a ZDOTDIR the client set is handed on, not used.
         environment.extend(launch.environment.iter().cloned());
+        if let Some(folder) = helper_folder {
+            let folder = folder.display().to_string();
+            let path = search_path(&folder, inherited_path(&launch.environment).as_deref());
+            environment.push(("PATH".to_owned(), path));
+            environment.push((LEADING_PATH_VARIABLE.to_owned(), folder));
+        }
+        // Last, so a ZDOTDIR the client set is handed on, not used.
         environment.extend(start.environment);
         let (program, argument_zero, arguments) =
             (start.program, start.argument_zero, start.arguments);
@@ -492,6 +506,27 @@ impl Session {
     }
 }
 
+/// The PATH the client gave the session, else the daemon's own.
+fn inherited_path(given: &[(String, String)]) -> Option<String> {
+    let given = given.iter().rev().find(|(name, _)| name == "PATH");
+    given.map(|(_, path)| path.clone()).or_else(|| {
+        let path = std::env::var_os("PATH")?;
+        Some(path.to_string_lossy().into_owned())
+    })
+}
+
+/// The helper's folder leads, so another build's on the PATH never answers.
+fn search_path(helper_folder: &str, inherited: Option<&str>) -> String {
+    let others = inherited
+        .unwrap_or_default()
+        .split(':')
+        .filter(|entry| !entry.is_empty() && *entry != helper_folder);
+    std::iter::once(helper_folder)
+        .chain(others)
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
 /// The command asked for, else the shell with its integration.
 fn program(launch: &SessionLaunch, integration: Option<&IntegrationFiles>) -> ShellStart {
     if let Some(command) = &launch.command {
@@ -581,6 +616,18 @@ async fn until(deadline: Option<&mut Pin<Box<tokio::time::Sleep>>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_helpers_folder_leads_the_path_once_ahead_of_another_builds() {
+        assert_eq!(
+            search_path(
+                "/build/bin",
+                Some("/usr/bin:/installed/bin:/build/bin::/bin")
+            ),
+            "/build/bin:/usr/bin:/installed/bin:/bin"
+        );
+        assert_eq!(search_path("/build/bin", None), "/build/bin");
+    }
 
     #[test]
     fn a_wait_that_failed_with_the_child_unreaped_leaves_a_program_to_hang_up() {

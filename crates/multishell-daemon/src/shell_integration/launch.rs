@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 
 use super::IntegrationFiles;
 use super::quoting::any_shell_quoted;
-use super::scripts::USER_ZDOTDIR_VARIABLE;
+use super::scripts::{USER_ZDOTDIR_VARIABLE, leading_path_statement};
 
+const LOGIN_FLAG: &str = "-l";
 /// Runs a tab's command where the login shell would refuse `-l -i -c`.
 const FALLBACK_SHELL: &str = "/bin/sh";
 
@@ -77,9 +78,13 @@ pub(crate) fn command_then_shell(words: &[String], shell: &Path, start: &ShellSt
         .map(|word| any_shell_quoted(word))
         .collect::<Vec<_>>()
         .join(" ");
-    // A newline, not `; `: a line ending in `&` or a comment would swallow the hand-over.
-    let line = format!("{command_line}\n{}", hand_over(start));
     let (program, flags) = command_line_invocation(shell);
+    // A newline, not `; `: a line ending in `&` or a comment would swallow the hand-over.
+    let line = format!(
+        "{}{command_line}\n{}",
+        leading_path_line(&program, flags),
+        hand_over(start)
+    );
     let mut arguments: Vec<String> = flags.iter().map(|flag| (*flag).to_owned()).collect();
     arguments.push(line);
     ShellStart {
@@ -90,13 +95,22 @@ pub(crate) fn command_then_shell(words: &[String], shell: &Path, start: &ShellSt
     }
 }
 
+/// Empty where no login profile runs to move the helper's folder back.
+fn leading_path_line(shell: &Path, flags: &[&str]) -> String {
+    if flags.contains(&LOGIN_FLAG) {
+        format!("{}\n", leading_path_statement(executable_name(shell)))
+    } else {
+        String::new()
+    }
+}
+
 /// The program and flags a command line runs through so it finds the user's
 /// PATH: the login shell where it takes `-l -i -c`, else what it can.
 pub(crate) fn command_line_invocation(shell: &Path) -> (PathBuf, &'static [&'static str]) {
     match executable_name(shell) {
         "csh" | "tcsh" => (shell.to_owned(), &["-i", "-c"]),
         "sh" | "bash" | "zsh" | "fish" | "dash" | "ksh" | "mksh" => {
-            (shell.to_owned(), &["-l", "-i", "-c"])
+            (shell.to_owned(), &[LOGIN_FLAG, "-i", "-c"])
         }
         _ => (PathBuf::from(FALLBACK_SHELL), &["-c"]),
     }
@@ -116,7 +130,7 @@ fn hand_over(start: &ShellStart) -> String {
     }
     words.push(start.program.display().to_string());
     if start.argument_zero.to_string_lossy().starts_with('-') {
-        words.push("-l".to_owned());
+        words.push(LOGIN_FLAG.to_owned());
     }
     words.extend(start.arguments.iter().cloned());
     words
@@ -226,7 +240,10 @@ mod tests {
         let zdotdir = any_shell_quoted(&format!("ZDOTDIR={}", files.zsh_directory().display()));
         assert_eq!(
             start.arguments[3],
-            format!("npm 'run dev'\nexec env {zdotdir} /bin/zsh -l")
+            format!(
+                "{}\nnpm 'run dev'\nexec env {zdotdir} /bin/zsh -l",
+                leading_path_statement("zsh")
+            )
         );
         assert!(start.environment.is_empty());
     }

@@ -91,10 +91,11 @@ pub(crate) struct Sessions {
 
 impl Sessions {
     /// `helper` is the `multishell` a shell's integration falls back to
-    /// where it cannot write to the socket itself; `integration_folder` as
-    /// `DaemonSetup` says.
+    /// where it cannot write to the socket itself, and `helper_folder` where
+    /// its panes find it; `integration_folder` as `DaemonSetup` says.
     pub(crate) fn start(
         helper: Option<&Path>,
+        helper_folder: Option<PathBuf>,
         integration_folder: Option<&Path>,
     ) -> io::Result<Sessions> {
         let (messages, received) = mpsc::unbounded_channel();
@@ -120,7 +121,7 @@ impl Sessions {
                 local.spawn_local(WorktreeStates::default().run(worktree_messages));
                 local.block_on(
                     &runtime,
-                    run_sessions(received, thread_registry, integration),
+                    run_sessions(received, thread_registry, integration, helper_folder),
                 );
             })?;
         Ok(Sessions {
@@ -288,6 +289,7 @@ async fn run_sessions(
     mut messages: mpsc::UnboundedReceiver<ThreadMessage>,
     registry: Registry,
     mut integration: Option<IntegrationFiles>,
+    helper_folder: Option<PathBuf>,
 ) {
     let mut is_shut_down = false;
     while let Some(message) = messages.recv().await {
@@ -322,6 +324,7 @@ async fn run_sessions(
             &request.launch,
             request.socket.as_deref(),
             integration.as_ref(),
+            helper_folder.as_deref(),
         );
         let result = match started {
             Ok(session) => {
@@ -375,7 +378,7 @@ mod tests {
     #[tokio::test]
     async fn a_pane_opened_from_two_connections_at_once_gets_one_session() {
         let home = tempfile::tempdir().unwrap();
-        let sessions = Sessions::start(None, Some(&home.path().join("integration"))).unwrap();
+        let sessions = Sessions::start(None, None, Some(&home.path().join("integration"))).unwrap();
         let launch = SessionLaunch {
             pane: Uuid::new_v4(),
             command: Some(crate::protocol::LaunchCommand {

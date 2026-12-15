@@ -234,6 +234,32 @@ async fn a_session_outlives_its_ssh_and_the_reconnected_app_attaches_to_it_as_it
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_pane_on_a_host_runs_that_hosts_own_build_as_multishell() {
+    let fake = FakeHost::new();
+    let mut link = keep_connected(fake.host(this_build()));
+    let client = connected(&mut link.status, &mut Vec::new()).await;
+    let found = fake.home.path().join("found");
+    let script = format!(
+        "command -v multishell > '{}'; printf 'looked.'; sleep 30",
+        found.display()
+    );
+    let session = client
+        .open_session(launch(fake.home.path(), &script))
+        .await
+        .unwrap();
+    let mut attachment = client.attach(session).await.unwrap();
+    output_until(&mut attachment.updates, "looked.").await;
+
+    let found = std::fs::read_to_string(found).unwrap();
+    let installed = fake.installed_builds();
+    assert_eq!(
+        std::fs::canonicalize(found.trim()).unwrap(),
+        std::fs::canonicalize(&installed[0]).unwrap()
+    );
+    stop_daemon(&client).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_host_ssh_cannot_reach_is_unreachable_in_ssh_s_own_words() {
     let fake = FakeHost::new();
     let refusing = write_script(

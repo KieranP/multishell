@@ -8,6 +8,7 @@ use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::id::SessionId;
 use multishell_daemon::SessionSummary;
+use multishell_daemon::control::wire_uuid;
 
 use crate::agent_launch::{self, PaneStart};
 use crate::agents;
@@ -15,6 +16,8 @@ use crate::terminal::{ShellHome, TerminalPane, TerminalPaneEvent};
 use crate::theme::Theme;
 use crate::workspace_state::{change, change_if_changed};
 use crate::worktrees;
+
+const TAB_ID_VARIABLE: &str = "MULTISHELL_TAB_ID";
 
 #[derive(Default)]
 pub(crate) struct OpenPanes {
@@ -63,6 +66,10 @@ impl OpenPanes {
                 let mut home = worktrees::shell_home(workspace, worktree);
                 if !session.working_directory.as_os_str().is_empty() {
                     home.directory.clone_from(&session.working_directory);
+                }
+                if let Some(tab) = workspace.tab_owning(session.id) {
+                    let tab = wire_uuid::text(tab.id.uuid());
+                    home.environment.push((TAB_ID_VARIABLE.to_owned(), tab));
                 }
                 Some(PaneLaunch {
                     id: session.id,
@@ -145,5 +152,48 @@ impl OpenPanes {
             open.pane.update(cx, |pane, cx| pane.set_theme(theme, cx));
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use multishell_core::model::worktree::Worktree;
+    use multishell_core::shared::layout::SplitAxis;
+    use multishell_core::store::{StateFile, WorkspaceStore};
+
+    use super::*;
+
+    #[test]
+    fn each_pane_of_a_split_tab_is_told_the_tab_it_is_in() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let repository = Path::new("/repos/demo");
+        store.add_project(repository, None);
+        let worktree = Worktree::new(repository, repository.to_path_buf(), "main".to_owned());
+        store.replace_worktrees(vec![worktree], repository, &Default::default());
+        store.open_tab(repository, None, None).unwrap();
+        let tab = store.workspace().tabs[0].id;
+        store
+            .split_focused_pane(tab, SplitAxis::Horizontal)
+            .unwrap();
+        let worktree = PathBuf::from(repository);
+
+        let (_, launches) = OpenPanes::default()
+            .wanted(store.workspace(), &HashSet::from([&worktree]))
+            .unwrap();
+
+        let told: Vec<Option<&str>> = launches
+            .iter()
+            .map(|launch| {
+                let variables = launch.home.environment.iter();
+                let mut named = variables.filter(|(name, _)| name == "MULTISHELL_TAB_ID");
+                named.next().map(|(_, value)| value.as_str())
+            })
+            .collect();
+        let tab = tab.uuid().to_string().to_uppercase();
+        assert_eq!(told, [Some(tab.as_str()); 2]);
     }
 }

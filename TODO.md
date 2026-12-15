@@ -195,11 +195,11 @@ capture.sh does.
         selection and Option-drag selecting a rectangle.
   - [ ] Keybind sequences, chains and key tables, and the actions not yet
         mapped, such as `close_surface` and `adjust_selection`.
-- [ ] 3k. A pane's environment:
+- [x] 3k. A pane's environment:
   - [x] Inherited mise and direnv state cleared at launch.
-  - [ ] The helper's folder first on `PATH`, kept there by
+  - [x] The helper's folder first on `PATH`, kept there by
         `MULTISHELL_LEADING_PATH`, so `multishell` runs in a pane.
-  - [ ] `MULTISHELL_TAB_ID` and `MULTISHELL_APP_PID`.
+  - [x] `MULTISHELL_TAB_ID` and `MULTISHELL_APP_PID`.
 - [ ] 3l. The helper's `panes type`, `paste`, `key`, `read`, `wait`, `show` and
       `clear-status`.
 - [ ] 3m. The rest of what Ghostty draws:

@@ -135,6 +135,36 @@ async fn a_session_is_told_its_pane_and_where_to_report() {
 }
 
 #[tokio::test]
+async fn a_helper_of_another_name_is_run_as_multishell_through_the_link_beside_the_socket() {
+    let socket = ScratchSocket::new("link");
+    let home = scratch_dir("link");
+    let helper = write_script(
+        "printf 'the helper ran.'",
+        &home.path().join("multishell-cli"),
+    );
+    write_script("printf 'the app ran.'", &home.path().join("Multishell")).unwrap();
+    let setup = DaemonSetup {
+        socket: Some(socket.path().to_owned()),
+        helper: Some(helper.unwrap()),
+        ..DaemonSetup::default()
+    };
+    let client = connect_in_process(setup).await.unwrap();
+    let session = client
+        .open_session(launch(
+            home.path(),
+            Uuid::new_v4(),
+            script("multishell; printf 'done.'; sleep 5"),
+        ))
+        .await
+        .unwrap();
+    let mut attachment = client.attach(session).await.unwrap();
+
+    let text = output_until(&mut attachment, "done.").await;
+
+    assert!(text.contains("the helper ran."), "{text:?}");
+}
+
+#[tokio::test]
 async fn a_report_naming_a_sessions_pane_sets_its_state_and_idle_clears_it() {
     let socket = ScratchSocket::new("report");
     let home = scratch_dir("report");

@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 const LONGEST_VARIANT_NAME: usize = 14;
 /// Room left for a cut name once `-` and four hex digits of its hash follow.
 const CUT_VARIANT_NAME: usize = 9;
-const HELPER_NAME: &str = "multishell";
+/// What a user, a script and an agent type to run the helper.
+pub(crate) const HELPER_NAME: &str = "multishell";
 
 /// The state directory and this build's variant, from which every file's path follows.
 #[derive(Clone, Debug, PartialEq, Eq)]
