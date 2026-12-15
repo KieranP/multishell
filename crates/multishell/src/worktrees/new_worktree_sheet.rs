@@ -22,7 +22,8 @@ use super::stages;
 use crate::agent_launch::{agent_display_name, known_agents, new_tab_agent_ids};
 use crate::components::block_button::{BlockButtonColors, block_button};
 use crate::components::context_menu::{
-    ContextMenuColors, ContextMenuItem, MenuPlacement, context_menu, dismissing,
+    ContextMenuColors, ContextMenuItem, MenuButton, MenuPlacement, check_mark, context_menu,
+    dismissing,
 };
 use crate::components::knob_toggle::{KnobToggleColors, knob_toggle};
 use crate::components::pop_up_button::{PopUpButtonColors, pop_up_button};
@@ -34,7 +35,6 @@ use crate::components::sheet::{
 };
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::hosts::Hosts;
-use crate::icons::Icon;
 use crate::sidebar::project_glyph;
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -344,7 +344,7 @@ impl NewWorktreeSheet {
             chosen.icon,
             colors,
         )
-        .on_click(cx.listener(move |sheet, _, _, cx| sheet.toggle_menu(menu, cx)))
+        .on_menu_press(cx.listener(move |sheet, _, _, cx| sheet.toggle_menu(menu, cx)))
         .children(list)
         .into_any_element()
     }
@@ -370,7 +370,7 @@ impl NewWorktreeSheet {
                         cx.notify();
                     }),
                 )
-                .with_mark(check_mark(name == chosen, mark_color))
+                .with_mark(check_mark(name == chosen, MARK_SIZE, mark_color))
             })
             .collect()
     }
@@ -410,7 +410,7 @@ impl NewWorktreeSheet {
                         sheet.pick_project(id.clone(), cx);
                     }),
                 )
-                .with_mark(check_mark(is_picked, mark))
+                .with_mark(check_mark(is_picked, MARK_SIZE, mark))
                 .with_icon(project_icon(project, mark))
             })
             .collect();
@@ -596,17 +596,6 @@ fn project_icon(project: &Project, color: Hsla) -> AnyElement {
         .size(px(PROJECT_ICON_SIZE))
         .text_color(color)
         .into_any_element()
-}
-
-fn check_mark(is_checked: bool, color: Hsla) -> AnyElement {
-    match is_checked {
-        true => svg()
-            .path(Icon::Checkmark.path())
-            .size(px(MARK_SIZE))
-            .text_color(color)
-            .into_any_element(),
-        false => div().into_any_element(),
-    }
 }
 
 fn alert(failure: CreationFailure, window: &mut Window, cx: &mut App) {

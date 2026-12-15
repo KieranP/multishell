@@ -22,6 +22,7 @@ use crate::agent_launch::agent_display_name;
 use crate::agents::{agent_at_prompt, pane_mark};
 use crate::app::shortcut_label;
 use crate::appearance::Appearance;
+use crate::components::context_menu::MenuButton;
 use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
 use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::components::state_dot::state_dot;
@@ -772,12 +773,9 @@ impl TabArea {
             .when(!is_menu_open, |button| {
                 button.with_tooltip(new_tab_help(is_focused_group))
             })
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |area, _, _, cx| {
-                    area.toggle_menu(OpenTabMenu::NewTab(group), cx);
-                }),
-            );
+            .on_menu_press(cx.listener(move |area, _, _, cx| {
+                area.toggle_menu(OpenTabMenu::NewTab(group), cx);
+            }));
         // A file or All changes tab in front has no pane to split.
         let split_tint = match shown {
             Some(_) => resting,

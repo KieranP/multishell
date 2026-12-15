@@ -15,8 +15,9 @@ use super::{FilesPanel, LIST_BOTTOM_INSET, LIST_SIDE_INSET, field_area};
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::field_well::{FieldWell, FieldWellColors, field_well, well_height};
 use crate::components::panel_footer::panel_footer;
-use crate::components::segmented_control::{Segment, SegmentedControlColors, segmented_control};
+use crate::components::segmented_control::{SegmentedControlColors, segmented_control};
 use crate::components::tooltip::WithTooltip;
+use crate::files::change_scope_segments;
 use crate::git_state::{self, line_count_words};
 use crate::icons::Icon;
 use crate::metrics::{
@@ -166,20 +167,6 @@ fn all_changes_button(panel: &FilesPanel, theme: &Theme, metrics: Metrics) -> St
 /// its own fill.
 fn scope_switch(theme: &Theme, metrics: Metrics, cx: &Context<FilesPanel>) -> Stateful<Div> {
     let color = |key| theme.interface_color(key, InterfaceSection::Header);
-    let scope = saved_workspace(cx)
-        .map(|it| it.change_scope)
-        .unwrap_or_default();
-    let segment = |label: String, value: ChangeScope| Segment {
-        label: label.into(),
-        is_chosen: scope == value,
-        on_click: Box::new(move |_, _, cx| {
-            change(cx, |store| store.set_change_scope(value));
-        }),
-    };
-    let segments = vec![
-        segment(t!("files-panel-modified"), ChangeScope::Modified),
-        segment(t!("files-panel-branch"), ChangeScope::Branch),
-    ];
     let colors = SegmentedControlColors {
         background: color(InterfaceColorKey::Fill),
         border: color(InterfaceColorKey::Fill),
@@ -195,7 +182,7 @@ fn scope_switch(theme: &Theme, metrics: Metrics, cx: &Context<FilesPanel>) -> St
         .with_tooltip(t!("files-panel-change-scope-help"))
         .child(segmented_control(
             "change-scope-segments",
-            segments,
+            change_scope_segments(cx),
             metrics.secondary(),
             colors,
         ))

@@ -318,6 +318,7 @@ files-panel-clear-filter = Clear Filter
 files-panel-open-all-changes = Show All Changes in One Tab
 files-panel-modified = Modified
 files-panel-branch = Branch
+files-panel-change-scope = What changes are counted against
 files-panel-change-scope-help = Modified counts against the last commit; Branch, everything since the base branch, committed or not
 files-panel-changed-files = { $count ->
     [one] { $count } changed file ·
@@ -359,6 +360,8 @@ search-page-paths = Paths, e.g. src/ !*.test.js
 search-page-paths-help = Git pathspecs split at spaces; one starting ! leaves its paths out
 
 # A file tab: its bar, notices and find.
+file-actions = File Actions
+file-view-options = View Options
 file-mode-changed = Mode changed
 file-previous-change = Previous Change
 file-next-change = Next Change

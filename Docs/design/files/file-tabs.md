@@ -144,8 +144,11 @@ The Rust build's choices are marked where they part from the Swift build's.
 - **The step buttons are chevrons**, as the All changes mockup drew them, in a
   file tab's bar and the All changes bar alike (owner's pick, 2026-11-17).
 - **The bar reads `src › tabs › name.rs`, the counts, then the arrows, scope and
-  layout switches.** The Rust bar has no overflow menu for a narrow group and no
-  actions menu yet; its folder crumb is cut from the start where room runs out.
+  layout switches, and ends in the file's menu**, the one a Files panel row has.
+  Where the switches do not fit beside the name, all of them move to one View
+  Options menu, a section each with the choice checked. The folder gives way
+  first and never moves the switches: cut at its start, then hidden under about
+  eight letters. A long name is cut last.
 - **Every read of a worktree file passes the same link check, not only the
   open**: a folder swapped for a link out after a tab opened rendered the
   outside file as context rows. A path leading out reads as gone, as git sees

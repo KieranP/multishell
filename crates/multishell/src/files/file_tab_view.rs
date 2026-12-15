@@ -4,16 +4,18 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, Hsla, IntoElement, Render, SharedString,
-    StyledText, Window, div, img, prelude::*, px, svg,
+    AnyElement, App, Context, Div, Entity, Hsla, IntoElement, Render, SharedString, StyledText,
+    Window, div, img, prelude::*, px, svg,
 };
 use multishell_core::model::settings::{ChangeScope, FileTabLayout};
+use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
 
 use super::change_steps::{change_at, changes};
 use super::diff_rows::LineCounts;
 use super::diff_view::{RowColors, RowsLook, columns, furthest_offset_x, row_height, widest_chars};
 use super::file_tab::{FileTab, Shown, shows_split};
+use super::file_tab_menus::FileTabMenu;
 use super::image_copies::ImageCopy;
 use super::{
     CloseFind, CopySelection, FindInFile, FindNext, FindPrevious, KEY_CONTEXT, SelectAll, file_font,
@@ -25,7 +27,7 @@ use crate::components::text_field::TextField;
 use crate::components::tooltip::WithTooltip;
 use crate::git_state;
 use crate::icons::Icon;
-use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, Metrics};
+use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
@@ -34,7 +36,10 @@ pub(crate) const BAR_HEIGHT: f32 = 30.0;
 pub(super) const BAR_LEADING: f32 = 12.0;
 pub(super) const BAR_TRAILING: f32 = 8.0;
 pub(super) const BAR_SPACING: f32 = 6.0;
-const STEP_BUTTON_WIDTH: f32 = 28.0;
+pub(super) const COUNTS_GAP: f32 = 4.0;
+pub(super) const SCOPE_SWITCH_WIDTH: f32 = 150.0;
+pub(super) const LAYOUT_SWITCH_WIDTH: f32 = 130.0;
+pub(super) const STEP_BUTTON_WIDTH: f32 = 28.0;
 const STEP_BUTTON_HEIGHT: f32 = 20.0;
 const STEP_GLYPH_SIDE: f32 = 12.0;
 const FIND_BAR_INSET: f32 = 8.0;
@@ -59,131 +64,38 @@ pub(crate) fn count_parts(counts: LineCounts) -> (Option<String>, Option<String>
     )
 }
 
-impl FileTab {
-    fn bar(&self, window: &mut Window, cx: &mut Context<FileTab>) -> impl IntoElement + use<> {
-        let appearance = cx.global::<Appearance>();
-        let (theme, metrics) = (appearance.theme, appearance.metrics);
-        let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
-        let rows = match &self.shown {
-            Shown::Text(rows) => Some(rows.clone()),
-            _ => None,
-        };
-        let counts = rows
-            .as_ref()
-            .map(|rows| rows.counts)
-            .filter(|counts| !counts.is_empty());
-        let (added, removed) = counts.map(count_parts).unwrap_or_default();
-        let git = |key| theme.interface_color(key, InterfaceSection::Git);
-        let offers_scope = saved_workspace(cx)
-            .and_then(|workspace| workspace.worktree(&self.worktree))
-            .is_some_and(|worktree| {
-                git_state::default_branch_of(&worktree.project_id, cx).is_some()
-            });
-        let offers_layout = rows.as_ref().is_some_and(|rows| rows.offers_split());
-        let (can_go_up, can_go_down) = self.step_ends(cx);
-        let switch_colors = bar_switch_colors(theme);
-        let location = div()
-            .flex()
-            .flex_row()
-            .min_w_0()
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .children(folder_crumb(&self.path).map(|folder| {
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis_start()
-                    .pr(px(BAR_SPACING))
-                    .text_color(color(InterfaceColorKey::TextTertiary))
-                    .child(folder)
-            }))
-            .child(
-                div()
-                    .flex_none()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(color(InterfaceColorKey::Text))
-                    .when(self.is_file_gone, |name| name.line_through())
-                    .child(file_name(&self.path).to_owned()),
-            );
-        let _ = window;
-        div()
-            .flex()
-            .flex_row()
-            .flex_none()
-            .items_center()
-            .gap(px(BAR_SPACING))
-            .w_full()
-            .h(px(BAR_HEIGHT))
-            .pl(px(BAR_LEADING))
-            .pr(px(BAR_TRAILING))
-            .overflow_hidden()
-            .text_size(px(metrics.secondary()))
-            .bg(color(InterfaceColorKey::Background))
-            .border_b(px(HAIRLINE_THICKNESS))
-            .border_color(color(InterfaceColorKey::Border))
-            .child(location)
-            .when(counts.is_some(), |bar| {
-                bar.child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .gap(px(4.0))
-                        .text_size(px(metrics.caption()))
-                        .children(added.map(|text| {
-                            div().text_color(git(InterfaceColorKey::Added)).child(text)
-                        }))
-                        .children(removed.map(|text| {
-                            div()
-                                .text_color(git(InterfaceColorKey::Removed))
-                                .child(text)
-                        })),
-                )
-            })
-            .when(
-                rows.as_ref().is_some_and(|rows| rows.has_mode_change),
-                |bar| {
-                    bar.child(
-                        div()
-                            .flex_none()
-                            .text_color(color(InterfaceColorKey::TextTertiary))
-                            .child(t!("file-mode-changed")),
-                    )
-                },
-            )
-            .child(div().flex_1().min_w(px(8.0)))
-            .when(counts.is_some(), |bar| {
-                bar.child(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .flex_row()
-                        .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
-                        .bg(switch_colors.background)
-                        .child(self.step_button(CycleDirection::Previous, can_go_up, theme, cx))
-                        .child(self.step_button(CycleDirection::Next, can_go_down, theme, cx)),
-                )
-            })
-            .when(offers_scope, |bar| {
-                bar.child(scope_switch(switch_colors, metrics, cx))
-            })
-            .when(offers_layout, |bar| {
-                bar.child(layout_switch(switch_colors, metrics, cx))
-            })
-    }
-
-    fn step_button(
-        &self,
-        direction: CycleDirection,
-        is_enabled: bool,
-        theme: &Theme,
-        cx: &mut Context<FileTab>,
-    ) -> impl IntoElement + use<> {
-        let entity = cx.entity();
-        step_button(direction, is_enabled, theme, move |_, cx| {
-            entity.update(cx, |view, cx| view.step_change(direction, cx));
+/// The counts `count_parts` gave, in the colours of what they count.
+pub(super) fn line_counts(
+    added: Option<String>,
+    removed: Option<String>,
+    theme: &Theme,
+    metrics: Metrics,
+) -> Div {
+    let counted = |text: Option<String>, key| {
+        text.map(|text| {
+            div()
+                .text_color(theme.interface_color(key, InterfaceSection::Git))
+                .child(text)
         })
-    }
+    };
+    div()
+        .flex()
+        .flex_none()
+        .gap(px(COUNTS_GAP))
+        .whitespace_nowrap()
+        .text_size(px(metrics.caption()))
+        .children(counted(added, InterfaceColorKey::Added))
+        .children(counted(removed, InterfaceColorKey::Removed))
+}
 
+/// Branch has something to count against once the project's base is known.
+pub(super) fn offers_change_scope(worktree: &WorktreeId, cx: &App) -> bool {
+    saved_workspace(cx)
+        .and_then(|workspace| workspace.worktree(worktree))
+        .is_some_and(|worktree| git_state::default_branch_of(&worktree.project_id, cx).is_some())
+}
+
+impl FileTab {
     fn text_body(&mut self, window: &mut Window, cx: &mut Context<FileTab>) -> AnyElement {
         let Shown::Text(rows) = &self.shown else {
             return div().into_any_element();
@@ -379,32 +291,65 @@ pub(super) fn shaped_line(
         .shape_line(SharedString::from(text.to_owned()), px(size), &[run], None)
 }
 
+/// In the order a switch and a menu list them.
+pub(super) const CHANGE_SCOPES: [ChangeScope; 2] = [ChangeScope::Modified, ChangeScope::Branch];
+pub(super) const FILE_TAB_LAYOUTS: [FileTabLayout; 2] =
+    [FileTabLayout::Unified, FileTabLayout::Split];
+
+pub(super) fn change_scope_name(scope: ChangeScope) -> String {
+    match scope {
+        ChangeScope::Modified => t!("files-panel-modified"),
+        ChangeScope::Branch => t!("files-panel-branch"),
+    }
+}
+
+pub(super) fn layout_name(layout: FileTabLayout) -> String {
+    match layout {
+        FileTabLayout::Unified => t!("file-unified"),
+        FileTabLayout::Split => t!("file-split"),
+    }
+}
+
+pub(super) fn chosen_change_scope(cx: &App) -> ChangeScope {
+    saved_workspace(cx)
+        .map(|it| it.change_scope)
+        .unwrap_or_default()
+}
+
+pub(super) fn chosen_layout(cx: &App) -> FileTabLayout {
+    saved_workspace(cx)
+        .map(|it| it.file_tab_layout)
+        .unwrap_or_default()
+}
+
+/// Modified and Branch for a switch, the Files panel's included.
+pub(crate) fn change_scope_segments(cx: &App) -> Vec<Segment> {
+    let chosen = chosen_change_scope(cx);
+    CHANGE_SCOPES
+        .into_iter()
+        .map(|scope| Segment {
+            label: change_scope_name(scope).into(),
+            is_chosen: scope == chosen,
+            on_click: Box::new(move |_, _, cx| {
+                change(cx, |store| store.set_change_scope(scope));
+            }),
+        })
+        .collect()
+}
+
 pub(super) fn scope_switch(
     colors: SegmentedControlColors,
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement {
-    let scope = saved_workspace(cx)
-        .map(|it| it.change_scope)
-        .unwrap_or_default();
-    let segment = |label: String, value: ChangeScope| Segment {
-        label: label.into(),
-        is_chosen: scope == value,
-        on_click: Box::new(move |_, _, cx| {
-            change(cx, |store| store.set_change_scope(value));
-        }),
-    };
     div()
         .id("file-change-scope")
         .flex_none()
-        .w(px(150.0))
+        .w(px(SCOPE_SWITCH_WIDTH))
         .with_tooltip(t!("files-panel-change-scope-help"))
         .child(segmented_control(
             "file-change-scope-segments",
-            vec![
-                segment(t!("files-panel-modified"), ChangeScope::Modified),
-                segment(t!("files-panel-branch"), ChangeScope::Branch),
-            ],
+            change_scope_segments(cx),
             metrics.secondary(),
             colors,
         ))
@@ -415,27 +360,25 @@ pub(super) fn layout_switch(
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement {
-    let layout = saved_workspace(cx)
-        .map(|it| it.file_tab_layout)
-        .unwrap_or_default();
-    let segment = |label: String, value: FileTabLayout| Segment {
-        label: label.into(),
-        is_chosen: layout == value,
-        on_click: Box::new(move |_, _, cx| {
-            change(cx, |store| store.set_file_tab_layout(value));
-        }),
-    };
+    let chosen = chosen_layout(cx);
+    let segments = FILE_TAB_LAYOUTS
+        .into_iter()
+        .map(|layout| Segment {
+            label: layout_name(layout).into(),
+            is_chosen: layout == chosen,
+            on_click: Box::new(move |_, _, cx| {
+                change(cx, |store| store.set_file_tab_layout(layout));
+            }),
+        })
+        .collect();
     div()
         .id("file-layout")
         .flex_none()
-        .w(px(130.0))
+        .w(px(LAYOUT_SWITCH_WIDTH))
         .with_tooltip(t!("file-layout"))
         .child(segmented_control(
             "file-layout-segments",
-            vec![
-                segment(t!("file-unified"), FileTabLayout::Unified),
-                segment(t!("file-split"), FileTabLayout::Split),
-            ],
+            segments,
             metrics.secondary(),
             colors,
         ))
@@ -512,6 +455,12 @@ fn notice(text: &str, theme: &Theme, metrics: Metrics) -> AnyElement {
 impl Render for FileTab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<FileTab>) -> impl IntoElement {
         self.follow_layout(cx);
+        let content = self.bar_content(cx);
+        let fit = self.bar_fit(&content, window, cx);
+        // Its button leaves the bar as the switches come back to it.
+        if !fit.moves_switches_to_menu && self.bar_menu == Some(FileTabMenu::ViewOptions) {
+            self.bar_menu = None;
+        }
         let appearance = cx.global::<Appearance>();
         let (theme, metrics) = (appearance.theme, appearance.metrics);
         let background = RowColors::of(theme).background();
@@ -524,6 +473,7 @@ impl Render for FileTab {
         let body = body.unwrap_or_else(|| self.text_body(window, cx));
         let takes_find = matches!(self.shown, Shown::Text(_) | Shown::Notice(_));
         let overlay = self.find_overlay(cx);
+        let menu = self.open_bar_menu(content.offered, theme, metrics, cx);
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
@@ -547,14 +497,15 @@ impl Render for FileTab {
             .flex_col()
             .size_full()
             .bg(background)
-            .child(self.bar(window, cx))
+            .child(self.bar(content, fit, cx))
             .child(
                 div()
                     .relative()
                     .flex_1()
                     .min_h_0()
                     .child(body)
-                    .children(overlay),
+                    .children(overlay)
+                    .children(menu),
             )
     }
 }

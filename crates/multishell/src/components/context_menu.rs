@@ -4,10 +4,11 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Hsla, MouseButton, Pixels, Point, SharedString, Window,
-    anchored, deferred, div, prelude::*, px,
+    AccessibleAction, AnyElement, App, ClickEvent, Context, FontWeight, Hsla, MouseButton, Pixels,
+    Point, SharedString, Window, anchored, deferred, div, prelude::*, px, svg,
 };
 
+use crate::icons::Icon;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 
 /// As an AppKit menu sets its items: a row's height and its text's inset.
@@ -22,6 +23,8 @@ const ITEM_CORNER_RADIUS: f32 = 4.0;
 const MENU_MIN_WIDTH: f32 = 160.0;
 /// AppKit draws an item it cannot act on at about this share of its text.
 const DISABLED_TEXT_OPACITY: f32 = 0.35;
+const HEADING_TEXT_OPACITY: f32 = 0.6;
+const HEADING_SIZE_BELOW_ITEMS: f32 = 2.0;
 /// Kept off the window's edges, as a menu near one opens back toward the middle.
 const WINDOW_MARGIN: f32 = 8.0;
 
@@ -40,6 +43,8 @@ pub(crate) enum ContextMenuItem {
         on_click: Option<ClickHandler>,
     },
     Separator,
+    /// Names the items under it and takes no click.
+    Heading(SharedString),
 }
 
 impl ContextMenuItem {
@@ -86,7 +91,7 @@ impl ContextMenuItem {
 impl ContextMenuItem {
     pub(crate) fn label_for_test(&self) -> Option<&str> {
         match self {
-            ContextMenuItem::Action { label, .. } => Some(label),
+            ContextMenuItem::Action { label, .. } | ContextMenuItem::Heading(label) => Some(label),
             ContextMenuItem::Separator => None,
         }
     }
@@ -132,6 +137,35 @@ pub(crate) enum MenuPlacement {
     At(Point<Pixels>),
     InPlace,
 }
+
+/// The mark of a menu's chosen item; one not chosen keeps the mark's room empty.
+pub(crate) fn check_mark(is_checked: bool, size: f32, color: Hsla) -> AnyElement {
+    if !is_checked {
+        return div().into_any_element();
+    }
+    svg()
+        .path(Icon::Checkmark.path())
+        .size(px(size))
+        .text_color(color)
+        .into_any_element()
+}
+
+pub(crate) trait MenuButton: StatefulInteractiveElement + Sized {
+    /// Opens or closes a menu on the press: the press dismisses an open one, so
+    /// a click, which comes at the release, would open it again.
+    fn on_menu_press(self, toggle: impl Fn(&(), &mut Window, &mut App) + 'static) -> Self {
+        let toggle = Rc::new(toggle);
+        let toggle_for_screen_reader = toggle.clone();
+        self.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            toggle(&(), window, cx);
+        })
+        .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
+            toggle_for_screen_reader(&(), window, cx);
+        })
+    }
+}
+
+impl<E: StatefulInteractiveElement> MenuButton for E {}
 
 /// A menu's `dismiss` for a view that keeps its open menu in `menu_of`: it
 /// closes `shown` only, so the click that opened another menu keeps that one.
@@ -205,6 +239,18 @@ fn menu_of_height(
                 .items_center()
                 .px(px(ITEM_SIDE_INSET))
                 .child(div().w_full().h(px(1.0)).bg(colors.border))
+                .into_any_element(),
+            ContextMenuItem::Heading(label) => div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .h(px(ITEM_HEIGHT))
+                .px(px(ITEM_SIDE_INSET))
+                .text_size(px(font_size - HEADING_SIZE_BELOW_ITEMS))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.text)
+                .opacity(HEADING_TEXT_OPACITY)
+                .child(label)
                 .into_any_element(),
             ContextMenuItem::Action {
                 label,

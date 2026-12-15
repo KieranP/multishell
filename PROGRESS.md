@@ -913,3 +913,37 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: A report typed at a pane's prompt named the app's own process
 
 </details>
+
+<details>
+<summary>27b090fb Ask before trusting a repository's .multishell.json (16j)</summary>
+
+- A sheet asks whether to trust what a repository's `.multishell.json` runs or names on disk, when its project is turned to; nothing in the file is applied yet
+- The answer is kept per version of the file, so any edit asks again, and a question goes as its file changes
+- Daemon protocol 13: `SharedSettings` carries the file, read and confined on the project's host
+
+</details>
+
+<details>
+<summary>8043ad44 Open the typed search's line on Return, not the last one's (11h)</summary>
+
+- Fixed: Return in the Search field opened a line the text before had found, or one a rerun no longer listed
+- Fixed: A searched file opening in a worktree not in view took the keyboard into its hidden find bar
+
+</details>
+
+<details>
+<summary>17c1ed40 Draw panes in the font and size chosen in Settings (3o)</summary>
+
+- Panes draw in the terminal font and size from Settings, open ones resizing their sessions as either changes
+- A font picked in Settings replaces the Ghostty file's list; the reset key returns to the size in Settings
+
+</details>
+
+<details>
+<summary>46d901f4 Give a file tab's bar its file's menu and a narrow one's (12i)</summary>
+
+- A file tab's bar ends in its file's menu, and a narrow one moves its switches to a View Options menu
+- A screen reader can press New Tab
+- Fixed: Pressing a menu's button a second time reopened the menu, in the All changes bar, the sort button, Settings and the New Worktree sheet
+
+</details>

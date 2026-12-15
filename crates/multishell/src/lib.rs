@@ -17,6 +17,7 @@ mod icons;
 mod metrics;
 mod notifications;
 mod panel_widths;
+mod path_fit;
 mod platform;
 mod projects;
 mod quick_switcher;

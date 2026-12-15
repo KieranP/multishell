@@ -21,6 +21,7 @@ use super::change_steps::{
 };
 use super::diff_rows::{DiffRow, FileRows, RowKind};
 use super::file_changes::{FilesChanged, file_changes};
+use super::file_tab_menus::FileTabMenu;
 use super::file_tab_scroll::{DrawnLayout, note_file_tab_view};
 use super::file_tab_selection::SelectionPointer;
 use super::find_matches::{FindBarReport, FindState};
@@ -88,6 +89,9 @@ pub(crate) struct FileTab {
     is_read_owed: bool,
     last_read_cost: Duration,
     last_read_end: Option<Instant>,
+    /// What the bar lays itself out in.
+    pub(super) width: f32,
+    pub(super) bar_menu: Option<FileTabMenu>,
     pub(super) find: FindState,
     pub(super) find_field: Option<Entity<TextField>>,
     pub(super) list: UniformListScrollHandle,
@@ -137,6 +141,8 @@ impl FileTab {
             is_read_owed: true,
             last_read_cost: Duration::ZERO,
             last_read_end: None,
+            width: 0.0,
+            bar_menu: None,
             find: FindState::default(),
             find_field: None,
             list: UniformListScrollHandle::new(),
@@ -167,6 +173,7 @@ impl FileTab {
             return;
         }
         self.is_in_front = is_in_front;
+        self.bar_menu = None;
         if is_in_front {
             if self.is_read_owed {
                 self.read_now(cx);

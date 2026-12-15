@@ -259,6 +259,7 @@ impl AllChangesTab {
             return;
         }
         self.is_in_front = is_in_front;
+        self.bar_menu = None;
         if is_in_front {
             self.list_now(cx);
             return;
@@ -914,6 +915,8 @@ mod tests {
     use super::*;
     use multishell_daemon::ChangeKind;
 
+    use super::super::bar_menu::{MENU_BUTTON_SIDE, menu_right_inset};
+    use super::super::file_tab_view::BAR_HEIGHT;
     use super::super::find_matches::FindBarReport;
 
     fn appearance(cx: &mut App) {
@@ -1921,5 +1924,26 @@ mod tests {
                 .count()
         });
         assert_eq!(collapsed, 0);
+    }
+
+    #[gpui::test]
+    fn a_second_press_on_the_bars_menu_button_closes_its_menu(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = unread_tab(3, cx);
+        let width = cx.update(|window, _| window.viewport_size().width);
+        let button = gpui::point(
+            width - gpui::px(menu_right_inset(0) - MENU_BUTTON_SIDE / 2.0),
+            gpui::px(BAR_HEIGHT / 2.0),
+        );
+        let is_open = |cx: &mut gpui::VisualTestContext| {
+            view.read_with(cx, |view, _| view.bar_menu.is_some())
+        };
+
+        cx.simulate_click(button, gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert!(is_open(cx));
+
+        cx.simulate_click(button, gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert!(!is_open(cx));
     }
 }

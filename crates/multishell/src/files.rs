@@ -3,11 +3,14 @@
 
 mod all_changes;
 mod all_changes_view;
+mod bar_menu;
 mod change_steps;
 mod diff_rows;
 mod diff_view;
 mod file_changes;
 mod file_tab;
+mod file_tab_bar;
+mod file_tab_menus;
 mod file_tab_scroll;
 mod file_tab_selection;
 mod file_tab_view;
@@ -26,6 +29,7 @@ pub(crate) use change_steps::BarRefusal;
 pub(crate) use file_changes::{FilesChanged, hear_files_changed};
 pub(crate) use file_tab::{FileTab, GoTo};
 pub(crate) use file_tab_scroll::file_tab_scrolls;
+pub(crate) use file_tab_view::change_scope_segments;
 pub(crate) use find_matches::FindBarReport;
 
 use crate::app::{Shortcut, window_keys};

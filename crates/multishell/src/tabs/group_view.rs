@@ -166,9 +166,10 @@ impl TabArea {
             StripTab::Terminal(tab) => {
                 Some(self.pane_node(&tab.root, tab.id, Vec::new(), look, cx))
             }
-            StripTab::File { id, .. } => self
-                .file_tab(*id)
-                .map(|view| view.clone().into_any_element()),
+            StripTab::File { id, .. } => self.file_tab(*id).cloned().map(|view| {
+                view.update(cx, |view, _| view.set_width(width));
+                view.into_any_element()
+            }),
             StripTab::AllChanges { id } => self
                 .all_changes_tab(*id)
                 .map(|view| view.clone().into_any_element()),

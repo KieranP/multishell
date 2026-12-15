@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Context, Entity, FocusHandle, Focusable, FontWeight, Hsla, KeystrokeEvent,
-    ScrollHandle, SharedString, Subscription, Window, actions, div, prelude::*, px, svg,
+    AnyElement, App, Context, Entity, FocusHandle, Focusable, FontWeight, KeystrokeEvent,
+    ScrollHandle, SharedString, Subscription, Window, actions, div, prelude::*, px,
 };
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::settings::{KeyCombination, ShortcutCommand};
@@ -26,10 +26,10 @@ use super::sidebar::SIDEBAR_WIDTH;
 use super::{action_keys, agent_hooks, app_pages, project_pages, shortcuts};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
-    ContextMenuItem, MenuPlacement, context_menu, dismissing, scrolling_context_menu,
+    ContextMenuItem, MenuButton, MenuPlacement, check_mark, context_menu, dismissing,
+    scrolling_context_menu,
 };
 use crate::components::text_field::{TextField, TextFieldEvent};
-use crate::icons::Icon;
 use crate::metrics::HAIRLINE_THICKNESS;
 use crate::words::t;
 use crate::workspace::abbreviated_path;
@@ -48,7 +48,7 @@ const HEADER_SIDE_INSET: f32 = 18.0;
 const HEADER_TITLE_SIZE: f32 = 15.0;
 const HEADER_GAP: f32 = 6.0;
 const MENU_TEXT_SIZE: f32 = 13.0;
-const MARK_SIZE: f32 = 10.0;
+pub(super) const MARK_SIZE: f32 = 10.0;
 const MULTI_LINE_FIELD_LINES: std::ops::RangeInclusive<usize> = 3..=8;
 /// Past this many items a pop-up's list scrolls, as every font would run off the window.
 const SCROLLING_MENU_ITEMS: usize = 16;
@@ -449,7 +449,7 @@ impl SettingsView {
         pop_up_face(id, label, title, is_enabled, colors)
             .when(is_enabled, |face| {
                 face.cursor_pointer()
-                    .on_click(cx.listener(move |view, _, _, cx| {
+                    .on_menu_press(cx.listener(move |view, _, _, cx| {
                         view.toggle_menu(toggled.clone(), cx);
                     }))
             })
@@ -479,7 +479,7 @@ impl SettingsView {
                         cx.notify();
                     }),
                 )
-                .with_mark(check_mark(is_chosen, colors.text))
+                .with_mark(check_mark(is_chosen, MARK_SIZE, colors.text))
             })
             .collect()
     }
@@ -613,18 +613,6 @@ impl FieldSpec {
 
 pub(super) fn menu_of(view: &mut SettingsView) -> &mut Option<SharedString> {
     &mut view.open_menu
-}
-
-pub(super) fn check_mark(is_checked: bool, color: Hsla) -> AnyElement {
-    if is_checked {
-        svg()
-            .path(Icon::Checkmark.path())
-            .size(px(MARK_SIZE))
-            .text_color(color)
-            .into_any_element()
-    } else {
-        div().into_any_element()
-    }
 }
 
 /// Writes through the store and saves, as every page's controls do.

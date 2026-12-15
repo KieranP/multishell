@@ -6,26 +6,26 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, FontWeight, Hsla, IntoElement, MouseButton, Pixels,
-    Render, ScrollEvent, SharedString, Window, canvas, div, list, prelude::*, px, svg,
+    AnyElement, App, Bounds, Context, Div, Entity, FontWeight, Hsla, IntoElement, MouseButton,
+    Pixels, Render, ScrollEvent, SharedString, Window, canvas, div, list, prelude::*, px, svg,
 };
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::ChangeKind;
 
 use super::all_changes::{AllChangesTab, CachedColumns, ChangedFile, ColumnsKey, Content, Item};
+use super::bar_menu::{menu_button, open_menu};
 use super::diff_view::{Column, RowColors, RowsLook, columns, row, row_height, widest_chars};
 use super::file_tab_selection::follow_drags;
 use super::file_tab_view::{
     BAR_HEIGHT, BAR_LEADING, BAR_SPACING, BAR_TRAILING, bar_switch_colors, count_parts, file_name,
-    find_overlay, layout_switch, measured_width, scope_switch, step_button,
+    find_overlay, layout_switch, line_counts, measured_width, offers_change_scope, scope_switch,
+    step_button,
 };
 use super::{
     CloseFind, CopySelection, FindInFile, FindNext, FindPrevious, KEY_CONTEXT, SelectAll, file_font,
 };
 use crate::appearance::Appearance;
-use crate::components::context_menu::{
-    ContextMenuColors, ContextMenuItem, MenuPlacement, context_menu, dismissing,
-};
+use crate::components::context_menu::{ContextMenuItem, dismissing};
 use crate::components::tooltip::WithTooltip;
 use crate::files_panel::changes_listing_order;
 use crate::git_state;
@@ -50,8 +50,6 @@ const HEADER_GLYPH_SIDE: f32 = 12.0;
 const OPEN_GLYPH_SIDE: f32 = 14.0;
 const FOLD_HEIGHT_EXTRA: f32 = 6.0;
 const BOX_BORDER_WIDTH: f32 = 1.0;
-const MENU_BUTTON_SIDE: f32 = 20.0;
-const MENU_GLYPH_SIDE: f32 = 14.0;
 
 /// Where a file's rows lie across the list: their left edge and width.
 pub(super) fn rows_across(list: Bounds<Pixels>) -> (f32, f32) {
@@ -190,14 +188,8 @@ impl AllChangesTab {
         cx: &mut Context<AllChangesTab>,
     ) -> impl IntoElement + use<> {
         let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
-        let git = |key| theme.interface_color(key, InterfaceSection::Git);
         let (added, removed) = self.counts();
         let (added, removed) = count_parts(super::diff_rows::LineCounts { added, removed });
-        let offers_scope = saved_workspace(cx)
-            .and_then(|workspace| workspace.worktree(&self.worktree))
-            .is_some_and(|worktree| {
-                git_state::default_branch_of(&worktree.project_id, cx).is_some()
-            });
         let switch_colors = bar_switch_colors(theme);
         let (can_go_up, can_go_down) = self.step_ends();
         let entity = cx.entity();
@@ -238,23 +230,7 @@ impl AllChangesTab {
                         .child(t!("all-changes-file-count", count = self.files.len())),
                 )
             })
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .gap(px(4.0))
-                    .text_size(px(metrics.caption()))
-                    .children(
-                        added.map(|text| {
-                            div().text_color(git(InterfaceColorKey::Added)).child(text)
-                        }),
-                    )
-                    .children(removed.map(|text| {
-                        div()
-                            .text_color(git(InterfaceColorKey::Removed))
-                            .child(text)
-                    })),
-            )
+            .child(line_counts(added, removed, theme, metrics))
             .child(div().flex_1().min_w(px(8.0)))
             .when(!self.files.is_empty(), |bar| {
                 bar.child(
@@ -278,51 +254,26 @@ impl AllChangesTab {
                         )),
                 )
             })
-            .when(offers_scope, |bar| {
+            .when(offers_change_scope(&self.worktree, cx), |bar| {
                 bar.child(scope_switch(switch_colors, metrics, cx))
             })
             .child(layout_switch(switch_colors, metrics, cx))
-            .child(self.menu_button(theme, cx))
+            .child(menu_button(
+                "all-changes-actions",
+                Icon::EllipsisCircle,
+                t!("all-changes-actions"),
+                self.bar_menu.is_some(),
+                theme,
+                cx.listener(|view, _, _, cx| view.toggle_bar_menu(cx)),
+            ))
     }
 
-    /// Where a file tab's bar ends in its file's menu, so both bars end alike.
-    fn menu_button(
-        &self,
-        theme: &Theme,
-        cx: &mut Context<AllChangesTab>,
-    ) -> impl IntoElement + use<> {
-        let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
-        let fill = color(InterfaceColorKey::Fill);
-        let label = t!("all-changes-actions");
-        div()
-            .id("all-changes-actions")
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(px(MENU_BUTTON_SIDE))
-            .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
-            .hover(move |button| button.bg(fill))
-            .child(
-                svg()
-                    .path(Icon::EllipsisCircle.path())
-                    .size(px(MENU_GLYPH_SIDE))
-                    .text_color(color(InterfaceColorKey::TextSecondary)),
-            )
-            .role(gpui::Role::Button)
-            .aria_label(SharedString::from(label.clone()))
-            .with_tooltip(label)
-            .on_click(cx.listener(|view, _, _, cx| view.toggle_bar_menu(cx)))
-    }
-
-    /// The open bar menu, under the bar's end: drawn over the files, as the bar
-    /// clips what overflows it.
     fn bar_menu(
         &self,
         theme: &Theme,
         metrics: Metrics,
         cx: &mut Context<AllChangesTab>,
-    ) -> Option<impl IntoElement + use<>> {
+    ) -> Option<Div> {
         let open = self.bar_menu?;
         let label = if self.expands_all() {
             t!("all-changes-expand-all")
@@ -335,19 +286,7 @@ impl AllChangesTab {
         )
         .disabled(self.files.is_empty());
         let dismiss = dismissing(open, |view: &mut AllChangesTab| &mut view.bar_menu, cx);
-        Some(
-            div()
-                .absolute()
-                .top_0()
-                .right(px(BAR_TRAILING))
-                .child(context_menu(
-                    MenuPlacement::InPlace,
-                    vec![toggle],
-                    ContextMenuColors::of(theme),
-                    metrics.body_size(),
-                    dismiss,
-                )),
-        )
+        Some(open_menu(vec![toggle], 0, theme, metrics, dismiss))
     }
 
     /// Reading while the first list is out, then why there is nothing to show.
