@@ -262,6 +262,7 @@ async fn answer(
         | RequestBody::RunHook { .. }
         | RequestBody::PlaceFiles { .. }
         | RequestBody::ReadSharedSettings { .. }
+        | RequestBody::WriteSharedSettings { .. }
         | RequestBody::FindAgents
         | RequestBody::FindEditors
         | RequestBody::RunEditor(_)

@@ -42,6 +42,7 @@ mod file_tab_requests;
 mod files_requests;
 mod main_window_requests;
 mod pane_requests;
+mod project_settings_requests;
 mod state_clearing_requests;
 mod switcher_requests;
 mod tab_descriptions;
@@ -106,6 +107,14 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
             return state_clearing_requests::clear_worktree_state(&id, ask, client, cx);
         }
         ControlRequest::WriteGlobalSetting { key, value } => write_global_setting(&key, &value, cx),
+        ControlRequest::ReadProjectSettings { project, key } => {
+            project_settings_requests::read(&project, key.as_deref(), cx)
+        }
+        ControlRequest::WriteProjectSetting {
+            project,
+            key,
+            value,
+        } => project_settings_requests::write(&project, &key, &value, cx),
         ControlRequest::ListProjects {} => list_projects(cx),
         ControlRequest::AddProject { path, host } => {
             return add_project(path, host.or(asking_host), ask, client, cx);

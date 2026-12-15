@@ -1088,3 +1088,15 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Daemon protocol 16: `RunEditor` takes a line and column
 
 </details>
+
+<details>
+<summary>4b563bb2 Show and export the repository's settings, and choose a shell (16j, 16m)</summary>
+
+- Project pages say where a value comes from, with the trust card that changes an answer, and the Actions page lists the file's actions
+- Export writes the settings in force over `.multishell.json`, keeping keys this build does not know
+- `config project` `list`, `get` and `set`
+- New panes start the shell the project or the settings chose
+- Fixed: a create or a removal went on without a trusted hook where `.multishell.json` could not be read; it now stops and says why
+- Daemon protocol 17: `WriteSharedSettings`
+
+</details>

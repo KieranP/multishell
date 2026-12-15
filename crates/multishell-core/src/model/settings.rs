@@ -16,10 +16,11 @@ pub use choices::{
 };
 pub use notifications::NotificationPreference;
 pub use project::{
-    ANSI_SLOT_COUNT, ActionShortcuts, ProjectAction, ProjectSettings, TrustDecision,
+    ANSI_SLOT_COUNT, ActionShortcuts, FileActions, ProjectAction, ProjectSettings, TrustDecision,
 };
 pub use shared_project_settings::{
-    ConfinedPaths, SharedProjectSettings, TrustCovered, TrustCoveredField, TrustCoveredStart,
+    ConfinedPaths, SharedProjectSettings, SharedSettingsExport, TrustCovered, TrustCoveredField,
+    TrustCoveredStart,
 };
 pub use shortcuts::{
     KeyCombination, ReservedShortcut, ShortcutCommand, ShortcutKey, ShortcutModifiers,

@@ -86,6 +86,17 @@ pub enum ControlRequest {
         key: String,
         value: String,
     },
+    /// Every one of the project's own settings, or the one `key` names.
+    ReadProjectSettings {
+        project: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
+    },
+    WriteProjectSetting {
+        project: String,
+        key: String,
+        value: String,
+    },
     ListProjects {},
     /// An absolute path; the app finds the repository's main worktree. On
     /// `host`, as ssh names it, where given; else on the asking helper's host.
@@ -597,6 +608,21 @@ mod tests {
                     value: "nord".to_owned(),
                 },
                 r#"{"request":{"writeGlobalSetting":{"key":"themeID","value":"nord"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::ReadProjectSettings {
+                    project: "p-89abcdef".to_owned(),
+                    key: None,
+                },
+                r#"{"request":{"readProjectSettings":{"project":"p-89abcdef"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::WriteProjectSetting {
+                    project: "p-89abcdef".to_owned(),
+                    key: "iconTint".to_owned(),
+                    value: "3".to_owned(),
+                },
+                r#"{"request":{"writeProjectSetting":{"key":"iconTint","project":"p-89abcdef","value":"3"}},"v":1}"#,
             ),
             (
                 ControlRequest::ListProjects {},

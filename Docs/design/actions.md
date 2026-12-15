@@ -5,9 +5,8 @@ Migrations, run on request in a tab of their own (issue 47). Newest at the
 bottom.
 
 The Rust app has the Actions page, its Keys column and drag reordering
-included, but no play menu or runs yet, and does not read `.multishell.json`.
-Until it does, a removal frees an action's keys and a rename carries them as for
-a file read with no actions; the rules below on the file's actions wait for it.
+included, and the file's actions listed under the user's own, but no play menu or
+runs yet.
 GPUI 0.3 has no named accessibility actions, so VoiceOver gets no Move Up and
 Move Down on a row until it does.
 

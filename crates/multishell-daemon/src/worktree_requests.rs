@@ -17,6 +17,7 @@ use crate::worktrees::{
     AddFailure, add_worktree, hook_shell, place_files, removal_facts, remove_branch,
     remove_worktree, run_hook,
 };
+use multishell_core::store::write_shared_settings_text;
 
 /// The hooks and adds under way, by the id the app gave each, so a Cancel
 /// reaches one.
@@ -182,6 +183,19 @@ pub(crate) fn answer_later(
                 .await
                 .map(ReplyBody::SharedSettings)
                 .map_err(|error| RequestFailure::LaunchFailed(error.to_string()))
+            })
+        }
+        RequestBody::WriteSharedSettings { project, text } => {
+            let (project, text) = (project.clone(), text.clone());
+            Box::pin(async move {
+                tokio::task::spawn_blocking(move || {
+                    write_shared_settings_text(&project, &text)
+                        .map_err(|error| RequestFailure::FileNotWritten(error.to_string()))?;
+                    let reading = SharedSettingsReading::of(&project, dirs::home_dir().as_deref());
+                    Ok(ReplyBody::SharedSettings(reading))
+                })
+                .await
+                .unwrap_or_else(|error| Err(RequestFailure::LaunchFailed(error.to_string())))
             })
         }
         _ => return None,

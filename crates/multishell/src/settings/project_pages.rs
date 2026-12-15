@@ -11,7 +11,7 @@ use gpui::{
 use multishell_core::integrations::shells::LOGIN_SHELL_ID;
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::settings::{
-    ProjectAction, ProjectSettings, ServiceIntegration, WorktreeSettings, WorktreeSortOrder,
+    ProjectAction, ProjectSettings, ServiceIntegration, SharedProjectSettings, WorktreeSortOrder,
 };
 use multishell_core::model::workspace::Workspace;
 use multishell_core::shared::agents::NONE_ID;
@@ -27,49 +27,26 @@ use super::controls::{
     tight_symbol_button,
 };
 use super::form::{
-    FormRow, SMALL_TEXT_SIZE, caption, column_headings, global_value, group, label_with_info,
+    FormRow, ROW_TEXT_SIZE, SMALL_TEXT_SIZE, caption, column_headings, group, label_with_info,
     labeled, override_columns,
 };
+use super::inherited::{FollowedValue, Inherited, container_caption, on_off, prefix_caption};
 use super::location::SettingsSection;
+use super::trust_card::trust_card;
 use super::window::{SettingsView, write_store};
 use crate::agent_launch::{agent_display_name, known_agents};
 use crate::components::row_insertion::insertion_line;
 use crate::components::tooltip::WithTooltip;
 use crate::hosts::Hosts;
 use crate::icons::Icon;
+use crate::shared_settings::{
+    self, file_actions, project_in_force, settings_in_file, with_hidden_characters_spelled_out,
+};
 use crate::sidebar::{DRAWN_PROJECT_GLYPHS, order_name};
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::ANSI_SLOT_COUNT;
 use crate::words::t;
-use crate::workspace::abbreviated_path;
 use crate::workspace_state::saved_workspace;
-use crate::worktrees::planned_worktree;
-
-/// Where the project's worktrees go, as the path row's caption says.
-fn container_caption(
-    project: &Project,
-    defaults: &WorktreeSettings,
-    home: Option<&Path>,
-) -> String {
-    let settings = project.settings.effective_worktree_settings(defaults);
-    let container = settings.worktree_container(&project.name(), project.folder(), home);
-    t!(
-        "project-resolves-to",
-        path = abbreviated_path(&container, home)
-    )
-}
-
-/// What a typed branch would be named and where it would go, as the prefix row's caption says.
-fn prefix_caption(project: &Project, defaults: &WorktreeSettings, home: Option<&Path>) -> String {
-    let typed = t!("worktrees-example-branch-name");
-    let (branch, folder) = planned_worktree(project, defaults, &typed, true, home);
-    t!(
-        "project-prefix-example",
-        typed = typed,
-        branch = branch,
-        path = abbreviated_path(&folder, home)
-    )
-}
 
 /// The branch merges are measured against, once git has named it.
 fn default_branch_caption(short_name: Option<&str>) -> String {
@@ -134,12 +111,17 @@ pub(super) fn groups(
     let Some(project) = workspace.project(id).cloned() else {
         return Vec::new();
     };
+    let file = settings_in_file(id, cx).cloned().unwrap_or_default();
     let page = ProjectPage {
         workspace: &workspace,
         project: &project,
+        in_force: project_in_force(&project, cx),
+        file_in_force: project.settings.shared_settings_in_force(&file),
+        file,
         colors,
     };
-    match section {
+    let trust = trust_card(&project, section, colors, cx);
+    let groups = match section {
         SettingsSection::General => page.general(view, cx),
         SettingsSection::Worktrees => page.worktrees(view, window, cx),
         SettingsSection::HooksCreate => page.hooks_create(view, window, cx),
@@ -150,7 +132,8 @@ pub(super) fn groups(
         SettingsSection::Actions => page.actions(view, window, cx),
         SettingsSection::Integrations => page.integrations(view),
         _ => Vec::new(),
-    }
+    };
+    trust.into_iter().chain(groups).collect()
 }
 
 /// Rewrites the project's settings and saves; a project gone by then is left alone.
@@ -178,7 +161,7 @@ struct OverrideRow {
     id: &'static str,
     label: String,
     info: String,
-    global: String,
+    followed: FollowedValue,
     own: Option<Vec<AnyElement>>,
     caption: Option<String>,
 }
@@ -186,6 +169,10 @@ struct OverrideRow {
 struct ProjectPage<'a> {
     workspace: &'a Workspace,
     project: &'a Project,
+    in_force: Project,
+    /// What the repository's file says, trusted or not.
+    file: SharedProjectSettings,
+    file_in_force: SharedProjectSettings,
     colors: SettingsColors,
 }
 
@@ -270,11 +257,7 @@ impl ProjectPage<'_> {
                 .flex()
                 .flex_col()
                 .gap(px(4.0))
-                .child(override_columns(
-                    name,
-                    global_value(row.global, colors),
-                    cell,
-                ))
+                .child(override_columns(name, row.followed.cell(colors), cell))
                 .children(row.caption.map(|it| caption(it.into(), colors)))
                 .into_any_element(),
         )
@@ -416,13 +399,16 @@ impl ProjectPage<'_> {
             ],
             colors,
         );
-        let global_order = self.workspace.worktree_sort_order;
+        let order = Inherited::new(
+            self.file_in_force.worktree_sort_order,
+            self.workspace.worktree_sort_order,
+        );
         let sort = self.override_row(
             OverrideRow {
                 id: "project-sort-worktrees",
                 label: t!("project-sort-worktrees"),
                 info: t!("project-sort-worktrees-info"),
-                global: order_name(global_order),
+                followed: order.shown_as(order_name(order.value)),
                 own: self.settings().worktree_sort_order.map(|order| {
                     self.pop_up_cell(
                         view,
@@ -439,32 +425,21 @@ impl ProjectPage<'_> {
                 }),
                 caption: None,
             },
-            move |settings| settings.worktree_sort_order = Some(global_order),
+            move |settings| settings.worktree_sort_order = Some(order.value),
             |settings| settings.worktree_sort_order = None,
             cx,
         );
-        let global_active = self.workspace.shows_active_worktrees_first;
-        let active = self.override_row(
-            OverrideRow {
-                id: "project-active-first",
-                label: t!("worktrees-active-first"),
-                info: t!("project-active-first-info"),
-                global: on_off(global_active),
-                own: self.settings().shows_active_worktrees_first.map(|is_on| {
-                    self.switch_cell(
-                        "project-active-first",
-                        t!("worktrees-active-first"),
-                        is_on,
-                        true,
-                        |is_on, settings| {
-                            settings.shows_active_worktrees_first = Some(is_on);
-                        },
-                    )
-                }),
-                caption: None,
-            },
-            move |settings| settings.shows_active_worktrees_first = Some(global_active),
-            |settings| settings.shows_active_worktrees_first = None,
+        let active = self.bool_row(
+            "project-active-first",
+            t!("worktrees-active-first"),
+            t!("project-active-first-info"),
+            Inherited::new(
+                self.file_in_force.shows_active_worktrees_first,
+                self.workspace.shows_active_worktrees_first,
+            ),
+            self.settings().shows_active_worktrees_first,
+            |settings, value| settings.shows_active_worktrees_first = value,
+            true,
             cx,
         );
         let sidebar = self.table(t!("project-table-sidebar"), vec![sort, active]);
@@ -479,6 +454,22 @@ impl ProjectPage<'_> {
                     .flex_row()
                     .items_center()
                     .gap(px(8.0))
+                    .child(
+                        text_button("project-export", t!("action-export"), false, true, colors)
+                            .on_click({
+                                let id = id.clone();
+                                move |_, window, cx| export(&id, window, cx)
+                            }),
+                    )
+                    .child(super::controls::info_button(
+                        "project-export",
+                        t!(
+                            "project-export-info",
+                            file = SharedProjectSettings::FILE_NAME
+                        )
+                        .into(),
+                        colors,
+                    ))
                     .child(div().flex_1())
                     .child(
                         text_button(
@@ -502,12 +493,13 @@ impl ProjectPage<'_> {
         vec![about, sidebar, icon, removal]
     }
 
-    /// The glyph palette and the theme's sixteen tints, each a click away.
+    /// The glyph palette and the theme's sixteen tints, showing the icon drawn,
+    /// the file's included; a click writes the user's over it.
     fn icon_group(&self, cx: &Context<SettingsView>) -> AnyElement {
         let colors = self.colors;
         let theme = cx.global::<crate::appearance::Appearance>().theme;
-        let chosen_glyph = self.settings().icon_glyph.clone();
-        let tint = crate::sidebar::icon_tint_slot(self.settings().icon_tint());
+        let chosen_glyph = self.in_force.settings.icon_glyph.clone();
+        let tint = crate::sidebar::icon_tint_slot(self.in_force.settings.icon_tint());
         let tint_color = tint.map_or(colors.text, |slot| theme.project_icon_rgb(slot).into());
         let mut seen: Vec<Icon> = Vec::new();
         let mut cells: Vec<AnyElement> = Vec::new();
@@ -545,8 +537,12 @@ impl ProjectPage<'_> {
                     })
                     .hover(|cell| cell.bg(colors.well))
                     .on_click(move |_, _, cx| {
-                        let glyph = glyph.clone();
-                        write_project(&project, move |settings| settings.icon_glyph = glyph, cx);
+                        let file = settings_in_file(&project, cx).cloned();
+                        write_project(
+                            &project,
+                            |settings| settings.pick_icon_glyph(glyph.as_deref(), file.as_ref()),
+                            cx,
+                        );
                     })
                     .child(
                         svg()
@@ -569,6 +565,7 @@ impl ProjectPage<'_> {
         swatches.push(
             div()
                 .id("project-tint-none")
+                .debug_selector(|| "project-tint-none".to_owned())
                 .size(px(SWATCH_SIDE))
                 .rounded_full()
                 .border(px(1.0))
@@ -579,7 +576,12 @@ impl ProjectPage<'_> {
                     swatch.border(px(SELECTED_RING)).border_color(colors.accent)
                 })
                 .on_click(move |_, _, cx| {
-                    write_project(&no_tint, |settings| settings.set_icon_tint(None), cx)
+                    let file = settings_in_file(&no_tint, cx).cloned();
+                    write_project(
+                        &no_tint,
+                        |settings| settings.pick_icon_tint(None, file.as_ref()),
+                        cx,
+                    )
                 })
                 .into_any_element(),
         );
@@ -598,7 +600,12 @@ impl ProjectPage<'_> {
                     })
                     .on_click(move |_, _, cx| {
                         let stored = i64::try_from(slot).ok();
-                        write_project(&project, move |settings| settings.set_icon_tint(stored), cx);
+                        let file = settings_in_file(&project, cx).cloned();
+                        write_project(
+                            &project,
+                            |settings| settings.pick_icon_tint(stored, file.as_ref()),
+                            cx,
+                        );
                     })
                     .into_any_element(),
             );
@@ -609,42 +616,48 @@ impl ProjectPage<'_> {
             .gap(px(PALETTE_SPACING))
             .children(swatches)
             .into_any_element();
-        group(
-            None,
-            vec![
-                FormRow::Row(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(6.0))
-                        .child(label_with_info(
-                            "project-icon",
-                            t!("project-icon-label").into(),
-                            Some(t!("project-icon-info").into()),
-                            colors,
-                        ))
-                        .child(palette)
-                        .into_any_element(),
-                ),
-                FormRow::Row(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(12.0))
-                        .child(label_with_info(
-                            "project-tint",
-                            t!("project-tint-label").into(),
-                            Some(t!("project-tint-info").into()),
-                            colors,
-                        ))
-                        .child(tints)
-                        .into_any_element(),
-                ),
-            ],
-            colors,
-        )
+        let mut rows = vec![
+            FormRow::Row(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .child(label_with_info(
+                        "project-icon",
+                        t!("project-icon-label").into(),
+                        Some(t!("project-icon-info").into()),
+                        colors,
+                    ))
+                    .child(palette)
+                    .into_any_element(),
+            ),
+            FormRow::Row(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.0))
+                    .child(label_with_info(
+                        "project-tint",
+                        t!("project-tint-label").into(),
+                        Some(t!("project-tint-info").into()),
+                        colors,
+                    ))
+                    .child(tints)
+                    .into_any_element(),
+            ),
+        ];
+        if self.settings().takes_icon_from(&self.file) {
+            rows.push(FormRow::Caption(
+                t!(
+                    "project-icon-from-file",
+                    file = SharedProjectSettings::FILE_NAME
+                )
+                .into(),
+            ));
+        }
+        group(None, rows, colors)
     }
 
     fn worktrees(
@@ -668,17 +681,25 @@ impl ProjectPage<'_> {
                 cx,
             )
         });
-        let global_path = defaults.worktree_directory.clone();
+        let directory = Inherited::new(
+            self.file_in_force.worktree_directory.clone(),
+            defaults.worktree_directory.clone(),
+        );
         let path = self.override_row(
             OverrideRow {
                 id: "project-worktree-path",
                 label: t!("project-worktree-path"),
                 info: t!("project-worktree-path-info"),
-                global: defaults.worktree_directory.clone(),
+                followed: directory.shown_or(t!("inherited-default")),
                 own: path_own,
-                caption: Some(container_caption(self.project, &defaults, home.as_deref())),
+                caption: Some(container_caption(
+                    &self.in_force,
+                    directory.is_from_file && settings.worktree_directory.is_none(),
+                    &defaults,
+                    home.as_deref(),
+                )),
             },
-            move |settings| settings.worktree_directory = Some(global_path.clone()),
+            move |settings| settings.worktree_directory = Some(directory.value.clone()),
             |settings| settings.worktree_directory = None,
             cx,
         );
@@ -693,21 +714,25 @@ impl ProjectPage<'_> {
                 cx,
             )
         });
-        let global_prefix = defaults.branch_prefix.clone();
+        let inherited_prefix = Inherited::new(
+            self.file_in_force.branch_prefix.clone(),
+            defaults.branch_prefix.clone(),
+        );
         let prefix = self.override_row(
             OverrideRow {
                 id: "project-branch-prefix",
                 label: t!("project-branch-prefix"),
                 info: t!("project-branch-prefix-info"),
-                global: if defaults.branch_prefix.trim().is_empty() {
-                    t!("worktrees-prefix-none")
-                } else {
-                    defaults.branch_prefix.clone()
-                },
+                followed: inherited_prefix.shown_or(t!("worktrees-prefix-none")),
                 own: prefix_own,
-                caption: Some(prefix_caption(self.project, &defaults, home.as_deref())),
+                caption: Some(prefix_caption(
+                    &self.in_force,
+                    inherited_prefix.is_from_file && settings.branch_prefix.is_none(),
+                    &defaults,
+                    home.as_deref(),
+                )),
             },
-            move |settings| settings.branch_prefix = Some(global_prefix.clone()),
+            move |settings| settings.branch_prefix = Some(inherited_prefix.value.clone()),
             |settings| settings.branch_prefix = None,
             cx,
         );
@@ -726,20 +751,27 @@ impl ProjectPage<'_> {
                 cx,
             )
         });
-        let seed_branch = detected.clone().unwrap_or_default();
+        let inherited_branch = Inherited::new(
+            self.file_in_force.default_branch.clone(),
+            detected.clone().unwrap_or_default(),
+        );
+        let followed_branch = match inherited_branch.is_from_file {
+            true => inherited_branch.shown_or(t!("option-none")),
+            false => FollowedValue::global(detected.map_or_else(
+                || t!("inherited-detecting"),
+                |branch| t!("inherited-detected", branch = branch),
+            )),
+        };
         let branch = self.override_row(
             OverrideRow {
                 id: "project-default-branch",
                 label: t!("project-default-branch"),
                 info: t!("project-default-branch-info"),
-                global: detected.map_or_else(
-                    || t!("inherited-detecting"),
-                    |branch| t!("inherited-detected", branch = branch),
-                ),
+                followed: followed_branch,
                 own: branch_own,
                 caption: Some(branch_caption),
             },
-            move |settings| settings.default_branch = Some(seed_branch.clone()),
+            move |settings| settings.default_branch = Some(inherited_branch.value.clone()),
             |settings| settings.default_branch = None,
             cx,
         );
@@ -750,7 +782,7 @@ impl ProjectPage<'_> {
                 id: "project-send-conflicts",
                 label: t!("worktrees-send-conflicts"),
                 info: t!("project-send-conflicts-info"),
-                global: on_off(global_sends),
+                followed: FollowedValue::global(on_off(global_sends)),
                 own: settings.sends_conflicts_to_preferred_agent.map(|is_on| {
                     self.switch_cell(
                         "project-send-conflicts",
@@ -777,7 +809,8 @@ impl ProjectPage<'_> {
         ]
     }
 
-    /// A hook or list of paths: a monospaced box of several lines, written as typed.
+    /// A hook or list of paths: a monospaced box of several lines, written as
+    /// typed. Blank, it shows `in_file` in grey, whether or not that is trusted.
     #[allow(clippy::too_many_arguments)]
     fn script_row(
         &self,
@@ -785,6 +818,7 @@ impl ProjectPage<'_> {
         id: &'static str,
         label: String,
         info: String,
+        in_file: Option<&str>,
         read: fn(&ProjectSettings) -> String,
         write: fn(&mut ProjectSettings, &str),
         window: &mut Window,
@@ -795,7 +829,7 @@ impl ProjectPage<'_> {
         let field = view.field(
             id,
             move |cx| read(&project_settings(&read_from, cx)),
-            None,
+            in_file.map(with_hidden_characters_spelled_out),
             true,
             Rc::new(move |text, cx| write_project(&project, |settings| write(settings, text), cx)),
             window,
@@ -815,6 +849,7 @@ impl ProjectPage<'_> {
                 ))
                 .child(
                     div()
+                        .debug_selector(|| format!("{id}-box"))
                         .p(px(6.0))
                         .rounded(px(5.0))
                         .bg(self.colors.field)
@@ -834,13 +869,14 @@ impl ProjectPage<'_> {
         window: &mut Window,
         cx: &mut Context<SettingsView>,
     ) -> Vec<AnyElement> {
-        let file = ".multishell.json";
+        let file = SharedProjectSettings::FILE_NAME;
         let rows = vec![
             self.script_row(
                 view,
                 "hooks-pre-create",
                 t!("hooks-pre-create"),
                 t!("hooks-pre-create-info"),
+                self.file.pre_create_hook.as_deref(),
                 |it| it.pre_create_hook.clone(),
                 |it, text| it.pre_create_hook = text.to_owned(),
                 window,
@@ -851,6 +887,7 @@ impl ProjectPage<'_> {
                 "hooks-linked-paths",
                 t!("hooks-linked-paths"),
                 t!("hooks-linked-paths-info", file = file),
+                self.file.linked_paths.as_deref(),
                 |it| it.linked_paths.clone(),
                 |it, text| it.linked_paths = text.to_owned(),
                 window,
@@ -861,6 +898,7 @@ impl ProjectPage<'_> {
                 "hooks-copied-paths",
                 t!("hooks-copied-paths"),
                 t!("hooks-copied-paths-info", file = file),
+                self.file.copied_paths.as_deref(),
                 |it| it.copied_paths.clone(),
                 |it, text| it.copied_paths = text.to_owned(),
                 window,
@@ -871,6 +909,7 @@ impl ProjectPage<'_> {
                 "hooks-post-create",
                 t!("hooks-post-create"),
                 t!("hooks-post-create-info"),
+                self.file.post_create_hook.as_deref(),
                 |it| it.post_create_hook.clone(),
                 |it, text| it.post_create_hook = text.to_owned(),
                 window,
@@ -892,6 +931,7 @@ impl ProjectPage<'_> {
                 "hooks-pre-delete",
                 t!("hooks-pre-delete"),
                 t!("hooks-pre-delete-info"),
+                self.file.pre_delete_hook.as_deref(),
                 |it| it.pre_delete_hook.clone(),
                 |it, text| it.pre_delete_hook = text.to_owned(),
                 window,
@@ -902,6 +942,7 @@ impl ProjectPage<'_> {
                 "hooks-post-delete",
                 t!("hooks-post-delete"),
                 t!("hooks-post-delete-info"),
+                self.file.post_delete_hook.as_deref(),
                 |it| it.post_delete_hook.clone(),
                 |it, text| it.post_delete_hook = text.to_owned(),
                 window,
@@ -979,7 +1020,7 @@ impl ProjectPage<'_> {
                 id: "project-default-shell",
                 label: t!("project-default-shell"),
                 info: t!("project-default-shell-info"),
-                global: global_title,
+                followed: FollowedValue::global(global_title),
                 own: own_shell.map(|chosen| {
                     let options = shell_options(chosen.as_deref(), &found);
                     self.pop_up_cell(
@@ -1011,7 +1052,10 @@ impl ProjectPage<'_> {
             "project-open-on-select",
             t!("terminal-open-on-select"),
             t!("project-open-on-select-info"),
-            self.workspace.opens_terminal_on_select,
+            Inherited::new(
+                self.file_in_force.opens_terminal_on_select,
+                self.workspace.opens_terminal_on_select,
+            ),
             settings.opens_terminal_on_select,
             |settings, value| settings.opens_terminal_on_select = value,
             true,
@@ -1021,7 +1065,10 @@ impl ProjectPage<'_> {
             "project-open-on-create",
             t!("terminal-open-on-create"),
             t!("project-open-on-create-info"),
-            self.workspace.opens_terminal_on_create,
+            Inherited::new(
+                self.file_in_force.opens_terminal_on_create,
+                self.workspace.opens_terminal_on_create,
+            ),
             settings.opens_terminal_on_create,
             |settings, value| settings.opens_terminal_on_create = value,
             true,
@@ -1040,7 +1087,7 @@ impl ProjectPage<'_> {
         id: &'static str,
         label: String,
         info: String,
-        global: bool,
+        inherited: Inherited<bool>,
         own: Option<bool>,
         set: fn(&mut ProjectSettings, Option<bool>),
         is_enabled: bool,
@@ -1051,7 +1098,7 @@ impl ProjectPage<'_> {
                 id,
                 label: label.clone(),
                 info,
-                global: on_off(global),
+                followed: inherited.shown(),
                 own: own.map(|is_on| {
                     self.switch_cell(
                         id,
@@ -1063,7 +1110,7 @@ impl ProjectPage<'_> {
                 }),
                 caption: None,
             },
-            move |settings| set(settings, Some(global)),
+            move |settings| set(settings, Some(inherited.value)),
             move |settings| set(settings, None),
             cx,
         )
@@ -1096,7 +1143,7 @@ impl ProjectPage<'_> {
                 id: "project-preferred-agent",
                 label: t!("project-preferred-agent"),
                 info: t!("project-preferred-agent-info", keys = String::new()),
-                global: global_title,
+                followed: FollowedValue::global(global_title),
                 own: settings.preferred_agent_id.clone().map(|chosen| {
                     self.pop_up_cell(
                         view,
@@ -1145,11 +1192,11 @@ impl ProjectPage<'_> {
                 id: "project-flags",
                 label: t!("project-flags"),
                 info: t!("project-flags-info"),
-                global: if global_flags.trim().is_empty() {
+                followed: FollowedValue::global(if global_flags.trim().is_empty() {
                     t!("agents-flags-none")
                 } else {
                     global_flags
-                },
+                }),
                 own: flags_own,
                 caption: None,
             },
@@ -1162,7 +1209,10 @@ impl ProjectPage<'_> {
             "project-auto-start-tab",
             t!("agents-auto-start-tab"),
             t!("project-auto-start-tab-info"),
-            self.workspace.auto_starts_agent,
+            Inherited::new(
+                self.file_in_force.auto_starts_agent,
+                self.workspace.auto_starts_agent,
+            ),
             settings.auto_starts_agent,
             |settings, value| settings.auto_starts_agent = value,
             has_agent,
@@ -1172,7 +1222,10 @@ impl ProjectPage<'_> {
             "project-auto-start-create",
             t!("agents-auto-start-create"),
             t!("project-auto-start-create-info"),
-            self.workspace.auto_starts_agent_on_create,
+            Inherited::new(
+                self.file_in_force.auto_starts_agent_on_create,
+                self.workspace.auto_starts_agent_on_create,
+            ),
             settings.auto_starts_agent_on_create,
             |settings, value| settings.auto_starts_agent_on_create = value,
             has_agent,
@@ -1191,14 +1244,7 @@ impl ProjectPage<'_> {
         cx: &mut Context<SettingsView>,
     ) -> Vec<AnyElement> {
         let colors = self.colors;
-        let heading = |text: String| {
-            div()
-                .text_size(px(SMALL_TEXT_SIZE))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(colors.secondary_text)
-                .child(text)
-                .into_any_element()
-        };
+        let heading = |text| column_heading(text, colors);
         let mut rows: Vec<FormRow> = vec![FormRow::Row(action_columns(
             heading(t!("actions-added-here")),
             heading(t!("actions-column-command")),
@@ -1242,7 +1288,69 @@ impl ProjectPage<'_> {
                 .child(info)
                 .into_any_element(),
         ));
-        vec![group(None, rows, colors)]
+        std::iter::once(group(None, rows, colors))
+            .chain(self.file_actions_table(view, cx))
+            .collect()
+    }
+
+    /// The file's actions, read only but for their keys; their names faint
+    /// until a yes lets them run.
+    fn file_actions_table(
+        &self,
+        view: &SettingsView,
+        cx: &Context<SettingsView>,
+    ) -> Option<AnyElement> {
+        let colors = self.colors;
+        let in_file = self.file.actions.as_deref()?;
+        let own = &self.settings().actions;
+        let name_color = match self.settings().trusts_shared_settings(&self.file) {
+            true => colors.text,
+            false => colors.faint_text,
+        };
+        // Whole, however long: the page's Trust button covers all of it.
+        let cell = |text: &str, color| {
+            div()
+                .text_size(px(ROW_TEXT_SIZE))
+                .text_color(color)
+                .child(with_hidden_characters_spelled_out(text))
+        };
+        let heading = action_columns(
+            column_heading(
+                t!(
+                    "inherited-from-file",
+                    file = SharedProjectSettings::FILE_NAME
+                ),
+                colors,
+            ),
+            column_heading(t!("actions-column-command"), colors),
+            vec![column_heading(t!("actions-column-keys"), colors)],
+        );
+        let rows = in_file.iter().map(|action| {
+            let is_replaced = own
+                .iter()
+                .any(|it| it.is_filled_in() && it.name == action.name);
+            let name = div()
+                .flex()
+                .flex_col()
+                .child(cell(&action.name, name_color))
+                .children(
+                    is_replaced
+                        .then(|| caption(t!("actions-replaced-by-added-here").into(), colors)),
+                );
+            let keys = action_keys::holds_its_own_keys(action, own).then(|| {
+                let held = self.settings().action_shortcuts.keys(&action.name);
+                action_keys::keys_cell(view, &self.id(), action, held, colors, cx)
+            });
+            FormRow::Row(action_columns(
+                name.into_any_element(),
+                cell(&action.command, colors.secondary_text)
+                    .font_family(MONOSPACED_FAMILY)
+                    .into_any_element(),
+                keys.into_iter().collect(),
+            ))
+        });
+        let rows = std::iter::once(FormRow::Row(heading)).chain(rows).collect();
+        Some(group(None, rows, colors))
     }
 
     /// Fields keyed by the action's row id, so a removal above keeps each
@@ -1266,7 +1374,7 @@ impl ProjectPage<'_> {
                 let project = project.clone();
                 move |text, cx| {
                     let mut settings = project_settings(&project, cx);
-                    match settings.rename_action(row, text) {
+                    match settings.rename_action(row, text, file_actions(&project, cx)) {
                         Some(stored) => {
                             write_store(|store| store.set_project_settings(&project, settings), cx);
                             stored
@@ -1323,7 +1431,9 @@ impl ProjectPage<'_> {
             )
             .ml_auto()
             .on_click(move |_, _, cx| {
-                write_project(&removed, |settings| settings.remove_action(row), cx);
+                let mut settings = project_settings(&removed, cx);
+                settings.remove_action(row, file_actions(&removed, cx));
+                write_store(|store| store.set_project_settings(&removed, settings), cx);
             })
             .into_any_element(),
         );
@@ -1427,12 +1537,13 @@ impl ProjectPage<'_> {
     }
 }
 
-fn on_off(is_on: bool) -> String {
-    if is_on {
-        t!("inherited-on")
-    } else {
-        t!("inherited-off")
-    }
+fn column_heading(text: String, colors: SettingsColors) -> AnyElement {
+    div()
+        .text_size(px(SMALL_TEXT_SIZE))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(colors.secondary_text)
+        .child(text)
+        .into_any_element()
 }
 
 /// The Actions page's three columns at one width for its heading and every
@@ -1465,6 +1576,32 @@ fn has_agent(workspace: &Workspace, settings: &ProjectSettings) -> bool {
         settings.preferred_agent_id.as_deref(),
     )
     .is_some()
+}
+
+fn export(project: &ProjectId, window: &mut Window, cx: &mut App) {
+    let client = Hosts::of_project(project, cx);
+    let project = project.clone();
+    window
+        .spawn(cx, async move |cx| {
+            let outcome = match client {
+                Some(client) => shared_settings::export(project, client, cx).await,
+                None => Err(t!("error-host-not-connected")),
+            };
+            let Err(problem) = outcome else {
+                return;
+            };
+            let _closed = cx.update(|window, cx| {
+                let ok = t!("action-ok");
+                drop(window.prompt(
+                    PromptLevel::Critical,
+                    &t!("error-unreadable-shared-settings-title"),
+                    Some(&problem),
+                    &[ok.as_str()],
+                    cx,
+                ));
+            });
+        })
+        .detach();
 }
 
 /// As the sidebar's Remove Project…, asked on the Settings window.
@@ -1503,36 +1640,6 @@ fn confirm_removal(id: &ProjectId, name: &str, window: &mut Window, cx: &mut App
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn widgets() -> (Project, WorktreeSettings) {
-        let mut project = Project::new(Path::new("/home/dev/widgets"));
-        project.settings.branch_prefix = Some("kp/".to_owned());
-        let defaults = WorktreeSettings {
-            worktree_directory: "~/trees/{project}".to_owned(),
-            branch_prefix: String::new(),
-        };
-        (project, defaults)
-    }
-
-    #[test]
-    fn the_path_caption_resolves_the_folder_with_the_home_abbreviated() {
-        let (project, defaults) = widgets();
-        let caption = container_caption(&project, &defaults, Some(Path::new("/home/dev")));
-        assert_eq!(caption, t!("project-resolves-to", path = "~/trees/widgets"));
-    }
-
-    #[test]
-    fn the_prefix_caption_names_the_branch_and_the_folder_it_would_go_in() {
-        let (project, defaults) = widgets();
-        let caption = prefix_caption(&project, &defaults, Some(Path::new("/home/dev")));
-        let expected = t!(
-            "project-prefix-example",
-            typed = "tabs",
-            branch = "kp/tabs",
-            path = "~/trees/widgets/kp-tabs"
-        );
-        assert_eq!(caption, expected);
-    }
 
     #[test]
     fn the_default_branch_caption_waits_for_git_then_names_the_branch() {

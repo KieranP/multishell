@@ -8,6 +8,7 @@ mod port_blocks;
 mod repair;
 mod retired_agents;
 
+use crate::integrations::shells::effective_shell_path;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -122,6 +123,21 @@ impl Workspace {
             .ok()
             .filter(|seconds| *seconds > 0)
             .map(Duration::from_secs)
+    }
+
+    /// The shell a project's panes start, `None` for its host's login shell.
+    /// On another host only the project's own choice applies: the global names
+    /// a file on this machine.
+    pub fn shell_path_for(&self, project: &Project) -> Option<String> {
+        let global = self
+            .preferred_shell_id
+            .as_deref()
+            .filter(|_| project.host.is_none());
+        effective_shell_path(
+            global,
+            project.settings.preferred_shell_id.as_deref(),
+            &self.custom_shell_path,
+        )
     }
 }
 

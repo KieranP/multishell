@@ -581,7 +581,7 @@ capture.sh does.
         written on Return or on leaving its field.
   - [x] Drag reordering.
   - [x] The editor catalogue and its detection of installed editors.
-- [ ] 16j. The repository's `.multishell.json`: shared settings, trust,
+- [x] 16j. The repository's `.multishell.json`: shared settings, trust,
       confinement and Export; `config project` `list`, `get` and `set`.
   - [x] Core reads the file in Swift's keys, a wrong type costing its key, with
         the digest of its bytes, and confines its directory and lists to the
@@ -590,9 +590,9 @@ capture.sh does.
         the host's daemon and re-read as its mtime moves.
   - [x] Settings layering the trusted values under the user's wherever one is
         used; a create and a removal reading the file again as they use it.
-  - [ ] Each project page saying where a value comes from, with the trust
+  - [x] Each project page saying where a value comes from, with the trust
         card that changes an answer and the file's own actions.
-  - [ ] Export, keeping the file's unknown keys and carrying the answer.
+  - [x] Export, keeping the file's unknown keys and carrying the answer.
 - [ ] 16k. Settings odds and ends:
   - [x] Changed-shortcut counts in the sidebar; (i) popovers on click.
   - [ ] Asking for notification permission as a toggle turns on, and the
@@ -619,7 +619,7 @@ capture.sh does.
 - [ ] 16l. The user themes folder watched and redrawn live, with a button to
       reload it, an alert for a theme file that will not read, and the example
       themes written.
-- [ ] 16m. The Default shell setting, custom path and project override starting
+- [x] 16m. The Default shell setting, custom path and project override starting
       the shells of new panes, where every pane runs `$SHELL`.
 
 </details>

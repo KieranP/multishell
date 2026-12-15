@@ -68,7 +68,7 @@ fn covered_text(covered: &TrustCovered) -> String {
 
 /// A bidirectional override or a zero-width space makes a command read as
 /// another one.
-fn with_hidden_characters_spelled_out(text: &str) -> String {
+pub(crate) fn with_hidden_characters_spelled_out(text: &str) -> String {
     text.chars()
         .map(|character| match is_hidden(character) {
             true => character.escape_unicode().to_string(),

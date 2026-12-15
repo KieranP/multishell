@@ -4,6 +4,7 @@ use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read};
 use std::path::Path;
 
+use crate::file_write::write_atomically_creating_directory;
 use crate::model::settings::SharedProjectSettings;
 
 /// Far past any real file; a repository may commit one of any size.
@@ -38,6 +39,19 @@ pub fn read_shared_settings_text(repository: &Path) -> io::Result<Option<String>
     String::from_utf8(bytes)
         .map(Some)
         .map_err(|_| io::Error::new(ErrorKind::InvalidData, "it is not UTF-8 text"))
+}
+
+/// Whole or not at all. A link at its path is replaced, never written through,
+/// as a repository may have committed one to a file of the user's.
+pub fn write_shared_settings_text(repository: &Path, text: &str) -> io::Result<()> {
+    // The write makes missing folders, which would bring back a project's.
+    if !repository.is_dir() {
+        return Err(io::Error::from(ErrorKind::NotFound));
+    }
+    write_atomically_creating_directory(
+        &repository.join(SharedProjectSettings::FILE_NAME),
+        text.as_bytes(),
+    )
 }
 
 fn is_missing(error: &io::Error) -> bool {
@@ -114,5 +128,25 @@ mod tests {
         .unwrap();
 
         assert_eq!(read_shared_settings_text(root.path()).unwrap(), None);
+    }
+
+    #[test]
+    fn a_write_replaces_a_committed_link_and_never_makes_a_missing_repository() {
+        let root = scratch_dir("shared-settings-write");
+        let mine = root.path().join("mine.json");
+        fs::write(&mine, "mine").unwrap();
+        let repository = root.path().join("repo");
+        assert!(write_shared_settings_text(&repository, "{}").is_err());
+        assert!(!repository.exists());
+        fs::create_dir(&repository).unwrap();
+        symlink(&mine, repository.join(SharedProjectSettings::FILE_NAME)).unwrap();
+
+        write_shared_settings_text(&repository, "{}").unwrap();
+
+        assert_eq!(
+            read_shared_settings_text(&repository).unwrap().as_deref(),
+            Some("{}")
+        );
+        assert_eq!(fs::read_to_string(&mine).unwrap(), "mine");
     }
 }

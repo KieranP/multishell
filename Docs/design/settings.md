@@ -1,10 +1,5 @@
 # Settings
 
-The app takes a setting from a repository's `.multishell.json` wherever it acts
-on one, but the project pages still show the user's own alone: their trust card,
-where a value comes from, and Export (the bullets on them below) wait; what they
-say a user sees still binds.
-
 - **Project over global; `nil` follows the global.** Blank means absent, since
   "none" and "no opinion" come to the same thing and a second sentinel would
   lose the distinction next load.
@@ -67,6 +62,10 @@ say a user sees still binds.
 - **A create whose folder the file no longer gives is refused**, where its
   pre-create hook pulled a new file or a link into the checkout: the folder was
   already claimed and shown, and the add would follow the link.
+- **A create or a removal stops where the file could not be read** and last held
+  settings, or was never read: going on would skip a hook that could refuse it.
+  One last found absent, or read but not parsed, gave nothing, so stops
+  nothing. A watch finding it unreadable in between changes neither.
 - **Confinement is not enough.** `copiedPaths: .aws.json` names something inside
   the checkout, and a gitignored `.aws.json` there is not the repo's to ask for.
   So all three wait for the one-time yes the hooks wait for.
@@ -226,10 +225,9 @@ say a user sees still binds.
 - **Export stores its trust answer before the write**, the digest being known
   from the bytes. Stored after, a poll reading the file in between asked the
   user to trust hooks they had just exported, and nothing withdrew it.
-- **Exports land in the order they were asked**, through the `SaveOrder` ticket
-  the store's saves use, one order per project. Two on a slow volume otherwise
-  landed backwards, the older overwriting the newer, and a late finish recorded
-  the older's bytes, even with the newer still being written.
+- **A project's exports run one at a time**, one asked for meanwhile running
+  after. Two on a slow volume otherwise landed backwards, the older overwriting
+  the newer.
 - **An editor's tab turns to its worktree through `select`, as a click does.**
   It selected through the store and skipped the question, so a tab opened in
   another project's worktree ran with that file unasked about
@@ -259,9 +257,14 @@ say a user sees still binds.
 - **A greyed switch's caption says where to pick an agent in one sentence**, its
   place chosen by the page (`AgentPickerPlace`): above, on the picker's own
   page.
-- **The trust card names only what its page takes from the file**
-  (`SharedSettingsTrustLines`): hooks and file lists on Create, hooks on Delete
-  and Environment.
+- **The trust card names only what its page takes from the file**: hooks and
+  file lists on Create, hooks on Delete and Environment, actions on Actions.
+- **Its button answers for the bytes drawn with it.** A press redraws the page,
+  so an edit heard just before was trusted by the release; the button is named
+  by the file's digest, and a release over another file's is no click.
+- **On another host only a project's own Default shell applies**: the global
+  names a file on this machine. A tab's agent still runs through the login
+  shell, the chosen one taking over when it quits.
 - **A caption wraps a path only after a slash**, a hyphen joined to what follows
   it: wrapped at any hyphen, a path broke mid-folder.
 - **Agent hooks' row buttons are symbols in fixed slots**, so the status and

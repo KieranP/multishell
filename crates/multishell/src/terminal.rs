@@ -105,6 +105,8 @@ pub(crate) struct ShellHome {
     pub(crate) environment: Vec<(String, String)>,
     /// `None` for this machine.
     pub(crate) host: Option<HostName>,
+    /// `None` for the host's login shell.
+    pub(crate) shell: Option<PathBuf>,
 }
 
 /// The account's home folder, where the terminal settings are read from.

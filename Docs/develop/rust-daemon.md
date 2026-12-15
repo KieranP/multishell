@@ -118,6 +118,8 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
   by date and size on each batch and tick whatever is in front.
 - **`ReadSharedSettings`** (version 15) reads and confines that file now, watched
   or not, for a create or a removal about to use it.
+  **`WriteSharedSettings`** (version 17) replaces it whole for Export, answering
+  with it as read back.
 - **`ReadStatus`** reads one worktree now, past the pace and in the background,
   for `worktrees show`. `None` where git failed or the connection has no watch.
 - **The watcher is the `notify` crate**: FSEvents on macOS, inotify on Linux. It

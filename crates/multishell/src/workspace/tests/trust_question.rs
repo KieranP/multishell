@@ -1,4 +1,4 @@
-use gpui::{Modifiers, VisualTestContext};
+use gpui::{Modifiers, MouseButton, VisualTestContext};
 use multishell_core::model::settings::{SharedProjectSettings, TrustDecision};
 use multishell_core::shared::hex_digest::sha256_hex;
 use multishell_daemon::SharedSettingsReading;
@@ -238,6 +238,26 @@ fn a_file_edited_while_its_question_is_up_is_asked_about_as_it_now_is() {
     app.click("trust-trust");
 
     assert_eq!(app.decisions(), [decision(DOWNLOADS, true)]);
+}
+
+#[test]
+fn a_press_on_trust_released_over_the_question_about_an_edit_answers_neither() {
+    let mut app = asking();
+    app.hear(confined_by_nothing(INSTALLS));
+    app.turn_to(FEATURE);
+    let trust = app.cx.debug_bounds("trust-trust").unwrap().center();
+
+    app.cx
+        .simulate_mouse_down(trust, MouseButton::Left, Modifiers::none());
+    app.hear(confined_by_nothing(DOWNLOADS));
+    let trust_now = app.cx.debug_bounds("trust-trust").unwrap();
+    assert!(trust_now.contains(&trust));
+    app.cx
+        .simulate_mouse_up(trust, MouseButton::Left, Modifiers::none());
+    app.cx.run_until_parked();
+
+    assert_eq!(app.decisions(), []);
+    assert!(app.asks_about(DOWNLOADS));
 }
 
 #[test]

@@ -1,6 +1,7 @@
 mod action;
 mod action_editing;
 mod layering;
+mod named_settings;
 mod trust;
 
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,7 @@ use crate::shared::decoding::{lossy, tolerant};
 #[cfg(test)]
 pub(crate) use action::samples as action_samples;
 pub use action::{ActionShortcuts, ProjectAction};
+pub use action_editing::FileActions;
 
 /// The numbered colours of a theme's palette, normal 0-7 then bright 8-15,
 /// which a project's icon tint names one of.

@@ -18,7 +18,7 @@ mod stage_view;
 mod stages;
 
 use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use gpui::{App, Task};
@@ -226,6 +226,7 @@ pub(crate) fn sorted_worktrees<'a>(
 /// Where its shells start, told its path, id and port as Swift's were.
 pub(crate) fn shell_home(workspace: &SavedWorkspace, worktree: &Worktree) -> ShellHome {
     let folder = worktree.folder();
+    let project = workspace.project(&worktree.project_id);
     let path = folder.display().to_string();
     let mut environment = vec![
         (WORKTREE_ID_VARIABLE.to_owned(), control_id::worktree(&path)),
@@ -243,9 +244,10 @@ pub(crate) fn shell_home(workspace: &SavedWorkspace, worktree: &Worktree) -> She
     ShellHome {
         directory: folder.to_path_buf(),
         environment,
-        host: workspace
-            .project(&worktree.project_id)
-            .and_then(|project| project.host.clone()),
+        host: project.and_then(|it| it.host.clone()),
+        shell: project
+            .and_then(|it| workspace.shell_path_for(it))
+            .map(PathBuf::from),
     }
 }
 
@@ -651,5 +653,25 @@ mod tests {
                 "MULTISHELL_PORT"
             ]
         );
+    }
+
+    #[test]
+    fn a_worktrees_panes_start_the_shell_its_project_chose() {
+        let mut project = Project::new(Path::new("/code/widgets"));
+        project.settings.preferred_shell_id = Some("/opt/fish".to_owned());
+        let worktree = Worktree::new(
+            Path::new("/code/widgets"),
+            PathBuf::from("/code/widgets"),
+            "a".to_owned(),
+        );
+        let workspace = SavedWorkspace {
+            projects: vec![project],
+            preferred_shell_id: Some("/bin/bash".to_owned()),
+            ..SavedWorkspace::default()
+        };
+
+        let home = shell_home(&workspace, &worktree);
+
+        assert_eq!(home.shell.as_deref(), Some(Path::new("/opt/fish")));
     }
 }

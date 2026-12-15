@@ -24,6 +24,15 @@ usage: multishell config global set KEY VALUE
     filesPanelMode, files, git or search; changeScope, modified or
     branch; and showsIgnoredFiles, true or false. It refuses the other
     keys until their settings land.
+usage: multishell config project PROJECT_ID list
+usage: multishell config project PROJECT_ID get KEY
+usage: multishell config project PROJECT_ID set KEY VALUE
+    Read or change a project's own settings, by the state file's keys.
+    VALUE null hands a key back to the global; a key that takes text
+    keeps VALUE as typed, quotes and all, and any other reads it as JSON,
+    so `true` and `12` mean what they say. The shared-settings trust
+    answers are the app's own question to ask, and actions and their keys
+    are set on the project's Actions page, which judges the keys.
 ";
 
 pub(crate) const DEBUG: &str = "\

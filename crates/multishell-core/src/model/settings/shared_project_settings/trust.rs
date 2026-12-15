@@ -96,7 +96,7 @@ impl SharedProjectSettings {
         stripped
     }
 
-    fn covered_field(&self, field: TrustCoveredField) -> &Option<String> {
+    pub(super) fn covered_field(&self, field: TrustCoveredField) -> &Option<String> {
         match field {
             TrustCoveredField::WorktreeDirectory => &self.worktree_directory,
             TrustCoveredField::PreCreateHook => &self.pre_create_hook,
@@ -108,7 +108,7 @@ impl SharedProjectSettings {
         }
     }
 
-    fn covered_field_mut(&mut self, field: TrustCoveredField) -> &mut Option<String> {
+    pub(super) fn covered_field_mut(&mut self, field: TrustCoveredField) -> &mut Option<String> {
         match field {
             TrustCoveredField::WorktreeDirectory => &mut self.worktree_directory,
             TrustCoveredField::PreCreateHook => &mut self.pre_create_hook,
@@ -120,7 +120,7 @@ impl SharedProjectSettings {
         }
     }
 
-    fn covered_start(&self, start: TrustCoveredStart) -> &Option<bool> {
+    pub(super) fn covered_start(&self, start: TrustCoveredStart) -> &Option<bool> {
         match start {
             TrustCoveredStart::StartsAgent => &self.auto_starts_agent,
             TrustCoveredStart::StartsAgentOnCreate => &self.auto_starts_agent_on_create,
@@ -129,7 +129,7 @@ impl SharedProjectSettings {
         }
     }
 
-    fn covered_start_mut(&mut self, start: TrustCoveredStart) -> &mut Option<bool> {
+    pub(super) fn covered_start_mut(&mut self, start: TrustCoveredStart) -> &mut Option<bool> {
         match start {
             TrustCoveredStart::StartsAgent => &mut self.auto_starts_agent,
             TrustCoveredStart::StartsAgentOnCreate => &mut self.auto_starts_agent_on_create,

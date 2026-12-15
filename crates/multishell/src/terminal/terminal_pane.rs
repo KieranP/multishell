@@ -307,7 +307,7 @@ impl TerminalPane {
             pane: self.id,
             command: None,
             tab_command: self.command.clone(),
-            shell: None,
+            shell: self.home.shell.clone(),
             directory: self.home.directory.clone(),
             size,
             environment: self
