@@ -871,3 +871,29 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Docs only
 
 </details>
+
+<details>
+<summary>850f0001 Record the crash fix and first agent slices, and where the rest is</summary>
+
+- Docs only
+
+</details>
+
+<details>
+<summary>0ece4811 Open the Changes page from a row's line counts (11f)</summary>
+
+- A click on a row's line counts selects the worktree and opens Changes under Modified, its filter cleared
+- Fixed: The app froze when that click cleared the filter of a worktree not in view
+- Fixed: The header showed the panel's toggle while a create or removal stood in for the tabs, where it did nothing
+
+</details>
+
+<details>
+<summary>414ea11e Reopen the window where it was left, at least 720 by 420 (2f)</summary>
+
+- The window reopens where it was left, on the same screen, from `window-frame.json` beside the state file
+- A least window size of 720 by 420, which `window size` keeps to as well as to the screen
+- The helper's `window full-screen`, `sidebar-width` and `panel-width`
+- Fixed: The sidebar could take half the window beside an open Files panel
+
+</details>
