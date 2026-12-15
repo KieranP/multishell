@@ -855,4 +855,21 @@ mod tests {
 
         assert_eq!(action_names(cx), ["Migrate", "Seed", "Serve"]);
     }
+
+    #[test]
+    fn the_pointer_entering_a_same_button_draws_override_in_its_place() {
+        let (_folder, mut cx, location) = actions_page_over(&["Serve"]);
+        let (_view, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
+        cx.run_until_parked();
+        let row =
+            cx.update(|_, cx| saved_workspace(cx).unwrap().projects[0].settings.actions[0].row);
+        let selector: &'static str = format!("action-keys-{row}").leak();
+        let same = cx.debug_bounds(selector).unwrap();
+
+        cx.simulate_mouse_move(same.center(), None, Modifiers::none());
+        cx.run_until_parked();
+
+        let hovered = cx.debug_bounds(selector).unwrap();
+        assert!(hovered.size.width > same.size.width);
+    }
 }

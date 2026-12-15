@@ -2,7 +2,8 @@
 //! a hairline for pop-ups and buttons, a small switch, the (i) beside a label.
 
 use gpui::{
-    AnyElement, Div, ElementId, Entity, Role, SharedString, Stateful, div, prelude::*, px, svg,
+    AnyElement, App, ClickEvent, Div, ElementId, Entity, Role, SharedString, Stateful, Window, div,
+    prelude::*, px, svg,
 };
 
 use super::colors::SettingsColors;
@@ -284,46 +285,85 @@ const OVERRIDE_START_SIDE_INSET: f32 = 8.0;
 const SHORTCUT_KEYS_WIDTH: f32 = 76.0;
 const SHORTCUT_KEYS_SIDE_INSET: f32 = 8.0;
 
+type ClickListener = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
 /// "Same", reading "Override" under the pointer, for a row following its
 /// global or default; `help` names what a click overrides.
+#[derive(IntoElement)]
+pub(crate) struct OverrideStartButton {
+    id: SharedString,
+    help: SharedString,
+    colors: SettingsColors,
+    on_click: Option<ClickListener>,
+}
+
 pub(crate) fn override_start_button(
     id: impl Into<SharedString>,
     help: impl Into<SharedString>,
     colors: SettingsColors,
-) -> Stateful<Div> {
-    let id: SharedString = id.into();
-    let help = help.into();
-    let group = SharedString::from(format!("{id}-start"));
-    div()
-        .id(ElementId::Name(id))
-        .group(group.clone())
-        .role(Role::Button)
-        .aria_label(help.clone())
-        .flex_none()
-        .px(px(OVERRIDE_START_SIDE_INSET))
-        .py(px(CONTROL_VERTICAL_INSET))
-        .line_height(px(CONTROL_LINE_HEIGHT))
-        .rounded(px(CONTROL_RADIUS))
-        .border(px(1.0))
-        .border_dashed()
-        .border_color(colors.outline)
-        .hover(|button| button.border_color(colors.accent))
-        .text_size(px(CONTROL_TEXT_SIZE))
-        .cursor_pointer()
-        .with_tooltip(help)
-        .child(
-            div()
-                .text_color(colors.faint_text)
-                .group_hover(group.clone(), |same| same.hidden())
-                .child(t!("project-override-same")),
-        )
-        .child(
-            div()
-                .hidden()
-                .text_color(colors.accent)
-                .group_hover(group, |start| start.block())
-                .child(t!("project-override-start")),
-        )
+) -> OverrideStartButton {
+    OverrideStartButton {
+        id: id.into(),
+        help: help.into(),
+        colors,
+        on_click: None,
+    }
+}
+
+impl OverrideStartButton {
+    pub(crate) fn on_click(
+        mut self,
+        listener: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_click = Some(Box::new(listener));
+        self
+    }
+}
+
+impl RenderOnce for OverrideStartButton {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // Hover is state, not a style: a hover style that changes `display` paints
+        // a child GPUI never prepainted, which panics, and none resizes the button.
+        let state = SharedString::from(format!("{}-start-hover", self.id));
+        let is_hovered = window.use_keyed_state(ElementId::Name(state), cx, |_, _| false);
+        let (label, text_color, outline) = if *is_hovered.read(cx) {
+            let accent = self.colors.accent;
+            (t!("project-override-start"), accent, accent)
+        } else {
+            let colors = self.colors;
+            (
+                t!("project-override-same"),
+                colors.faint_text,
+                colors.outline,
+            )
+        };
+        let selector = self.id.to_string();
+        div()
+            .id(ElementId::Name(self.id))
+            .debug_selector(move || selector.clone())
+            .role(Role::Button)
+            .aria_label(self.help.clone())
+            .flex_none()
+            .px(px(OVERRIDE_START_SIDE_INSET))
+            .py(px(CONTROL_VERTICAL_INSET))
+            .line_height(px(CONTROL_LINE_HEIGHT))
+            .rounded(px(CONTROL_RADIUS))
+            .border(px(1.0))
+            .border_dashed()
+            .border_color(outline)
+            .text_size(px(CONTROL_TEXT_SIZE))
+            .text_color(text_color)
+            .cursor_pointer()
+            .with_tooltip(self.help)
+            .on_hover(move |hovered, _, cx| {
+                is_hovered.update(cx, |it, cx| {
+                    *it = *hovered;
+                    cx.notify();
+                });
+            })
+            .when_some(self.on_click, |button, listener| button.on_click(listener))
+            .child(label)
+    }
 }
 
 /// Keys on the control face: a changed command's or an action's, or the
