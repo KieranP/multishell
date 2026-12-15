@@ -16,7 +16,7 @@ use crate::terminal::config::KeybindAction;
 use crate::terminal::input::{
     KeyInput, committed_key, is_alt_meta, is_left_to_input_handler, key_input,
 };
-use crate::terminal::terminal_font::{TERMINAL_FONT_SIZE, stepped_font_size};
+use crate::terminal::terminal_font::stepped_font_size;
 
 #[derive(Debug, Default)]
 pub(super) struct KeyboardState {
@@ -106,15 +106,15 @@ impl TerminalPane {
                 true
             }
             KeybindAction::IncreaseFontSize(step) => {
-                self.font_size = stepped_font_size(self.font_size, step, true);
+                self.font_size_by_key = Some(stepped_font_size(self.font_size(), step, true));
                 true
             }
             KeybindAction::DecreaseFontSize(step) => {
-                self.font_size = stepped_font_size(self.font_size, step, false);
+                self.font_size_by_key = Some(stepped_font_size(self.font_size(), step, false));
                 true
             }
             KeybindAction::ResetFontSize => {
-                self.font_size = TERMINAL_FONT_SIZE;
+                self.font_size_by_key = None;
                 true
             }
             KeybindAction::ToggleMouseReporting => {

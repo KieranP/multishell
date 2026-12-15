@@ -102,7 +102,7 @@ fn prepaint(
     cx: &mut App,
 ) -> Option<PaintState> {
     pane.update(cx, |pane, cx| {
-        let font_size = px(pane.font_size);
+        let font_size = px(pane.font_size());
         let scale = window.scale_factor();
         let text_system = window.text_system();
         let font_id = text_system.resolve_font(&pane.font);

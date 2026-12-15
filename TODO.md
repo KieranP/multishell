@@ -76,8 +76,6 @@ Waiting for a later step:
 - File tabs (12): the Files panel's file open and row menu items that open a
   file; the find text a search passes to its tab.
 - Review, PR and CI pages (13, 14): a saved panel mode naming one shows Files.
-- The terminal font and size from Settings reach panes; the file font reaches
-  file tabs (12).
 - File tabs (12): file and All changes tabs are kept and saved but not drawn;
   embedded repositories become change targets with their readers.
 - The repository's `.multishell.json` file lists reaching a create wait for
@@ -188,6 +186,8 @@ capture.sh does.
   - [x] `MULTISHELL_TAB_ID` and `MULTISHELL_APP_PID`.
 - [ ] 3l. The helper's `panes type`, `paste`, `key`, `read`, `wait`, `show`
       and `clear-status`.
+- [x] 3o. The terminal font and size from Settings > Appearance reaching
+      panes, open ones included.
 
 </details>
 

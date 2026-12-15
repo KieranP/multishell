@@ -4,6 +4,8 @@
 mod keyboard;
 mod pane_element;
 mod pointer;
+#[cfg(test)]
+mod tests;
 
 use std::time::Instant;
 
@@ -24,12 +26,13 @@ use super::cursor_blink::CursorBlink;
 use super::grid_geometry::{CellMetrics, GridInsets, SurfaceSize, cell_at};
 use super::screen::Screen;
 use super::terminal_colors::TerminalColors;
-use super::terminal_font::{TERMINAL_FONT_SIZE, terminal_font};
+use super::terminal_font::{ChosenFont, terminal_font};
 use super::{LoadedSettings, ShellHome, queue_settings_reread};
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::hosts::{self, Hosts, PaneEnd};
 use crate::theme::Theme;
+use crate::workspace_state::WorkspaceState;
 use keyboard::KeyboardState;
 pub(crate) use pointer::AUTOSCROLL_INTERVAL;
 use pointer::PointerState;
@@ -65,9 +68,11 @@ pub(crate) struct TerminalPane {
     screen: Option<Screen>,
     settings: TerminalSettings,
     colors: TerminalColors,
+    chosen_font: ChosenFont,
     font: Font,
-    /// The configured size as Ghostty's font size keybinds have left it.
-    font_size: f32,
+    /// What Ghostty's font size keybinds set, which as in Ghostty a change
+    /// to the settings leaves alone; `None` draws at the chosen size.
+    font_size_by_key: Option<f32>,
     focus_handle: FocusHandle,
     /// Where the grid was last laid out, for the pointer and the next resize.
     layout: Option<PaneLayout>,
@@ -82,7 +87,7 @@ pub(crate) struct TerminalPane {
     summary: SessionSummary,
     /// It has the keyboard in a window being looked at, as the daemon was last told.
     is_seen: bool,
-    _subscriptions: [Subscription; 4],
+    _subscriptions: [Subscription; 5],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,11 +114,8 @@ impl TerminalPane {
     ) -> Self {
         let settings = cx.global::<LoadedSettings>().settings.clone();
         let colors = TerminalColors::new(cx.global::<Appearance>().theme, &settings);
-        let font = terminal_font(
-            &settings.font_families,
-            &settings.font_features,
-            &window.text_system().all_font_names(),
-        );
+        let chosen_font = ChosenFont::saved(cx);
+        let font = drawn_font(&chosen_font, &settings, window);
         let focus_handle = cx.focus_handle();
         let subscriptions = [
             cx.on_focus_in(&focus_handle, window, |pane, window, cx| {
@@ -133,6 +135,7 @@ impl TerminalPane {
                 }
             }),
             cx.observe_global_in::<LoadedSettings>(window, Self::take_settings),
+            cx.observe_global_in::<WorkspaceState>(window, Self::follow_chosen_font),
         ];
         Self {
             client: None,
@@ -145,8 +148,9 @@ impl TerminalPane {
             screen: None,
             settings,
             colors,
+            chosen_font,
             font,
-            font_size: TERMINAL_FONT_SIZE,
+            font_size_by_key: None,
             focus_handle,
             layout: None,
             pointer: PointerState::default(),
@@ -182,11 +186,7 @@ impl TerminalPane {
     fn take_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = cx.global::<LoadedSettings>().settings.clone();
         self.colors = TerminalColors::new(cx.global::<Appearance>().theme, &settings);
-        self.font = terminal_font(
-            &settings.font_families,
-            &settings.font_features,
-            &window.text_system().all_font_names(),
-        );
+        self.font = drawn_font(&self.chosen_font, &settings, window);
         if let Some(screen) = &mut self.screen
             && let Err(error) = screen.set_settings(&settings, &self.colors)
         {
@@ -194,6 +194,21 @@ impl TerminalPane {
         }
         self.settings = settings;
         cx.notify();
+    }
+
+    /// The next layout measures the new cells and resizes the session to them.
+    fn follow_chosen_font(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = ChosenFont::saved(cx);
+        if chosen == self.chosen_font {
+            return;
+        }
+        self.font = drawn_font(&chosen, &self.settings, window);
+        self.chosen_font = chosen;
+        cx.notify();
+    }
+
+    fn font_size(&self) -> f32 {
+        self.font_size_by_key.unwrap_or(self.chosen_font.size)
     }
 
     /// Whether this pane's cursor blinks now: it has the keyboard of a
@@ -454,6 +469,10 @@ impl TerminalPane {
         let y = f32::from(position.y - layout.bounds.origin.y);
         Some(cell_at(x, y, layout.insets, layout.cell, size))
     }
+}
+
+fn drawn_font(chosen: &ChosenFont, settings: &TerminalSettings, window: &Window) -> Font {
+    terminal_font(chosen, settings, &window.text_system().all_font_names())
 }
 
 /// The request goes as it is made; only a failure is awaited, to be logged.
