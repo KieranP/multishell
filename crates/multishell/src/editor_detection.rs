@@ -9,26 +9,36 @@ use crate::app::log_error;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct EditorDetection {
-    /// Catalogue ids, in catalogue order.
-    installed: Vec<&'static str>,
+    found: Vec<FoundEditor>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FoundEditor {
+    id: &'static str,
+    /// Found by its bundle id, else by its command alone.
+    pub(crate) has_application: bool,
 }
 
 impl EditorDetection {
     /// `on_path` holds the ids the login PATH has a command for.
     pub(crate) fn new(on_path: &[String], has_application: impl Fn(&str) -> bool) -> Self {
-        let installed = EDITORS
+        let found = EDITORS
             .iter()
-            .filter(|editor| {
-                editor.bundle_identifier.is_some_and(&has_application)
-                    || on_path.iter().any(|id| id == editor.id)
+            .map(|editor| FoundEditor {
+                id: editor.id,
+                has_application: editor.bundle_identifier.is_some_and(&has_application),
             })
-            .map(|editor| editor.id)
+            .filter(|it| it.has_application || on_path.iter().any(|id| id == it.id))
             .collect();
-        EditorDetection { installed }
+        EditorDetection { found }
+    }
+
+    pub(crate) fn found(&self, id: &str) -> Option<FoundEditor> {
+        self.found.iter().find(|it| it.id == id).copied()
     }
 
     pub(crate) fn is_installed(&self, id: &str) -> bool {
-        self.installed.contains(&id)
+        self.found(id).is_some()
     }
 }
 
@@ -71,6 +81,11 @@ pub(crate) fn known_editors(cx: &App) -> EditorDetection {
 }
 
 #[cfg(test)]
+pub(crate) fn set_known_editors_for_test(detection: EditorDetection, cx: &mut App) {
+    cx.set_global(KnownEditors(detection));
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -81,7 +96,12 @@ mod tests {
             ["dev.zed.Zed", "com.example.unknown"].contains(&bundle)
         });
 
-        assert_eq!(detection.installed, ["vscode", "zed", "nvim"]);
+        let found: Vec<(&str, bool)> = detection
+            .found
+            .iter()
+            .map(|it| (it.id, it.has_application))
+            .collect();
+        assert_eq!(found, [("vscode", false), ("zed", true), ("nvim", false)]);
         assert!(detection.is_installed("zed"));
         assert!(!detection.is_installed("cursor"));
     }

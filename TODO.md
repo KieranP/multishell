@@ -455,9 +455,15 @@ capture.sh does.
       files, and a page the browser could not open.
 - [ ] 17e. The detail header's worktree menu and Actions play button, and
       the board card's worktree actions.
-- [ ] 17f. Open in Editor for worktrees and files: installed editors from
-      the catalogue, terminal editors in an Editor tab, a custom command,
-      file links from panes, and its alerts.
+- [ ] 17f. Open in Editor:
+  - [x] A worktree's menu opening it in an installed application, by its
+        bundle id or its own command, with alerts for no editor chosen, one
+        not installed and a command that fails.
+  - [ ] Terminal editors in an Editor tab, and a custom command with its
+        alert for none written; the menu item is greyed for both until then.
+  - [ ] Files, from panel rows, tabs, file links in panes and the notices of
+        files a tab cannot show; with no editor chosen, in the system's text
+        editor.
 - [ ] 17g. Undo and redo in text fields.
 
 </details>

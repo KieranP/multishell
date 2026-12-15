@@ -167,6 +167,9 @@ Version 10 added these, each run off the read loop.
 - **`FindEditors`** (version 12) answers the catalogue editors whose command is
   on the login shell's PATH. The app adds the applications Launch Services
   knows by bundle id, a lookup the daemon, with no AppKit, cannot make.
+- **`RunEditor`** (version 14) runs an editor's own command on a worktree or a
+  file through the project's shell, and answers as it ends, which may be as the
+  editor closes. The app asks only this machine's daemon.
 
 ## Terminals across the wire
 

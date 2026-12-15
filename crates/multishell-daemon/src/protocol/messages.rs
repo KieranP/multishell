@@ -8,6 +8,7 @@ use crate::agent_detection::HostAgents;
 use crate::agent_hooks::{AgentHookChange, AgentHookFile, AgentHookRefusal};
 use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport, bounded_report, wire_uuid};
+use crate::editor_launch::{EditorRun, EditorRunFailure};
 use crate::file_reading::{FileOpening, FileRead, FileReadOrder};
 use crate::git::{
     FileListing, FileListingOrder, FolderEntry, FolderKind, ListedWorktree, NewWorktreeBranches,
@@ -309,6 +310,8 @@ pub(crate) enum RequestBody {
     /// Which catalogue editors have their command on the host's login shell
     /// PATH, as catalogue ids.
     FindEditors,
+    /// An editor's command handed a worktree or a file, answered as it ends.
+    RunEditor(EditorRun),
     /// `operation` names the run for a `StopOperation`, which removing the
     /// worktree or quitting sends.
     AutoRename {
@@ -387,6 +390,7 @@ pub(crate) enum ReplyBody {
     Status(Option<WorktreeStatus>),
     Agents(HostAgents),
     Editors(Vec<String>),
+    EditorRan(Result<(), EditorRunFailure>),
     Renamed(RenameOutcome),
     /// The entries a file list skipped for naming somewhere else.
     FilesPlaced {

@@ -185,6 +185,11 @@ pub(crate) fn begin(
     true
 }
 
+#[cfg(test)]
+pub(crate) fn begin_removal_for_test(folder: &Path, project: &ProjectId, cx: &mut App) {
+    begin(folder, project, "feat", Stage::PreDeleteHook, cx);
+}
+
 /// The next stage, and the operation Cancel stops where it has one.
 pub(crate) fn advance(folder: &Path, stage: Stage, operation: Option<Uuid>, cx: &mut App) {
     if let Some(entry) = stages(cx).by_folder.get_mut(folder) {

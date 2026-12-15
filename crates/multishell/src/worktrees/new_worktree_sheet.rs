@@ -344,6 +344,7 @@ impl NewWorktreeSheet {
             chosen.icon,
             colors,
         )
+        .debug_selector(move || format!("sheet-pop-up {menu:?}"))
         .on_menu_press(cx.listener(move |sheet, _, _, cx| sheet.toggle_menu(menu, cx)))
         .children(list)
         .into_any_element()
@@ -777,14 +778,13 @@ mod tests {
     const WIDGETS: &str = "/repos/widgets";
     const GADGETS: &str = "/repos/gadgets";
 
-    #[test]
-    fn removing_the_picked_project_while_the_sheet_is_up_blanks_its_picker() {
+    fn context_with_two_projects() -> (tempfile::TempDir, TestAppContext) {
         let folder = tempfile::tempdir().unwrap();
         let (mut store, _) =
             WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
         store.add_project(Path::new(WIDGETS), None);
         store.add_project(Path::new(GADGETS), None);
-        let mut cx = TestAppContext::single();
+        let cx = TestAppContext::single();
         cx.update(|cx| {
             crate::workspace_state::set_store_for_test(store, cx);
             cx.set_global(Appearance {
@@ -793,6 +793,51 @@ mod tests {
                 ui_font_family: ui_font_family(cx),
             });
         });
+        (folder, cx)
+    }
+
+    #[test]
+    fn a_click_on_an_item_of_an_open_pop_up_takes_its_choice_and_closes_the_list() {
+        let (_folder, mut cx) = context_with_two_projects();
+        let (sheet, cx) = cx.add_window_view(|window, cx| {
+            NewWorktreeSheet::new(Some(ProjectId::from(WIDGETS)), window, cx)
+        });
+        let button = cx.debug_bounds("sheet-pop-up Project").unwrap();
+        cx.simulate_click(button.center(), gpui::Modifiers::none());
+        let item = cx.debug_bounds("context-menu-item 1").unwrap();
+
+        cx.simulate_click(item.center(), gpui::Modifiers::none());
+
+        sheet.read_with(cx, |sheet, _| {
+            assert_eq!(sheet.draft.project(), Some(&ProjectId::from(GADGETS)));
+            assert_eq!(sheet.menu, None);
+        });
+    }
+
+    #[test]
+    fn a_click_on_an_item_drawn_over_its_own_button_in_a_short_window_takes_its_choice() {
+        let (_folder, mut cx) = context_with_two_projects();
+        let (sheet, cx) = cx.add_window_view(|window, cx| {
+            NewWorktreeSheet::new(Some(ProjectId::from(WIDGETS)), window, cx)
+        });
+        let button = cx.debug_bounds("sheet-pop-up Project").unwrap();
+        cx.simulate_resize(gpui::size(px(600.0), button.bottom() + px(20.0)));
+        cx.simulate_click(button.center(), gpui::Modifiers::none());
+        let item = cx.debug_bounds("context-menu-item 1").unwrap();
+        let covered = item.intersect(&cx.debug_bounds("sheet-pop-up Project").unwrap());
+        assert!(!covered.is_empty(), "{item:?} misses {button:?}");
+
+        cx.simulate_click(covered.center(), gpui::Modifiers::none());
+
+        sheet.read_with(cx, |sheet, _| {
+            assert_eq!(sheet.draft.project(), Some(&ProjectId::from(GADGETS)));
+            assert_eq!(sheet.menu, None);
+        });
+    }
+
+    #[test]
+    fn removing_the_picked_project_while_the_sheet_is_up_blanks_its_picker() {
+        let (_folder, mut cx) = context_with_two_projects();
         let window = cx.add_window(|window, cx| {
             NewWorktreeSheet::new(Some(ProjectId::from(WIDGETS)), window, cx)
         });

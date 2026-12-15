@@ -2,32 +2,31 @@
 //! An application found by its bundle id instead is the app's to look up.
 
 use std::ffi::OsStr;
+use std::path::PathBuf;
 
-use multishell_core::shared::editors::EDITORS;
+use multishell_core::shared::editors::{EDITORS, editor};
 
 use crate::executable::find_executable;
 use crate::login_environment::LoginEnvironment;
 
 /// Catalogue ids, in catalogue order.
 pub(crate) fn editors_on_path(environment: &LoginEnvironment) -> Vec<String> {
-    let Some(path) = environment.path() else {
-        return Vec::new();
-    };
     EDITORS
         .iter()
-        .filter(|editor| {
-            editor
-                .executable
-                .is_some_and(|name| find_executable(name, OsStr::new(path)).is_some())
-        })
+        .filter(|editor| executable_of(editor.id, environment).is_some())
         .map(|editor| editor.id.to_owned())
         .collect()
+}
+
+/// `None` for an id the catalogue lacks, or one whose command is not on the PATH.
+pub(crate) fn executable_of(id: &str, environment: &LoginEnvironment) -> Option<PathBuf> {
+    let path = environment.path()?;
+    find_executable(editor(id)?.executable?, OsStr::new(path))
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
-    use std::path::PathBuf;
 
     use multishell_test_support::scratch::{scratch_dir, write_script};
 

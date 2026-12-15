@@ -1,11 +1,12 @@
 //! The desktop where GPUI does not reach it: number grouping, Reduce Motion, the
 //! file browser, the Dock badge, Linux's selection clipboard, the
-//! command line tool's link and the applications installed.
+//! command line tool's link and the applications installed, opened by their id.
 
 use std::path::Path;
+use std::process::Command;
 use std::sync::LazyLock;
 
-use gpui::App;
+use gpui::{App, Task};
 
 use crate::words::t;
 
@@ -76,6 +77,68 @@ pub(crate) fn has_application(bundle_identifier: &str) -> bool {
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn has_application(_bundle_identifier: &str) -> bool {
     false
+}
+
+/// Opens `target` in the application of `bundle_identifier`, answering with the
+/// system's words where it cannot. A test only records it.
+pub(crate) fn open_in_application(
+    bundle_identifier: &'static str,
+    target: &Path,
+    cx: &mut App,
+) -> Task<Result<(), String>> {
+    #[cfg(test)]
+    {
+        cx.default_global::<ApplicationOpens>()
+            .0
+            .push((bundle_identifier, target.to_path_buf()));
+        Task::ready(Ok(()))
+    }
+    #[cfg(not(test))]
+    {
+        let mut command = open_in_application_command(bundle_identifier, target);
+        cx.background_executor().spawn(async move {
+            let output = command.output().map_err(|error| error.to_string())?;
+            if output.status.success() {
+                return Ok(());
+            }
+            let said = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+            Err(if said.is_empty() {
+                how_it_ended(output.status.code())
+            } else {
+                said
+            })
+        })
+    }
+}
+
+/// `open` hands the file over and ends at once. Linux never finds an editor by
+/// its bundle id, so it runs the editor's own command instead.
+fn open_in_application_command(bundle_identifier: &str, target: &Path) -> Command {
+    let mut open = Command::new("/usr/bin/open");
+    open.args(["-b", bundle_identifier]).arg(target);
+    open
+}
+
+/// `None` is a program a signal ended.
+pub(crate) fn how_it_ended(code: Option<i32>) -> String {
+    match code {
+        Some(code) => t!("error-exit-status", status = code),
+        None => t!("error-ended-by-signal"),
+    }
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct ApplicationOpens(Vec<(&'static str, std::path::PathBuf)>);
+
+#[cfg(test)]
+impl gpui::Global for ApplicationOpens {}
+
+#[cfg(test)]
+pub(crate) fn application_opens_for_test(cx: &App) -> Vec<(&'static str, std::path::PathBuf)> {
+    cx.try_global::<ApplicationOpens>()
+        .map(|opens| opens.0.clone())
+        .unwrap_or_default()
 }
 
 /// Reveal's menu label, named for the system's file browser.
@@ -149,6 +212,14 @@ fn reduces_motion_from(reduced_motion: Option<u32>, enables_animations: Option<b
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_application_is_named_by_its_bundle_id_and_its_target_is_one_argument() {
+        let command = open_in_application_command("dev.zed.Zed", Path::new("/a b/$x"));
+        let arguments: Vec<_> = command.get_args().collect();
+        assert_eq!(command.get_program(), "/usr/bin/open");
+        assert_eq!(arguments, ["-b", "dev.zed.Zed", "/a b/$x"]);
+    }
 
     #[test]
     fn the_portals_reduced_motion_wins_and_gnomes_switch_answers_without_it() {

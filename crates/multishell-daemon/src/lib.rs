@@ -12,6 +12,7 @@ mod connection;
 pub mod control;
 mod daemon;
 mod editor_detection;
+mod editor_launch;
 mod editor_requests;
 mod executable;
 mod file_reading;
@@ -39,6 +40,7 @@ pub use client::{
 };
 pub use connection::connect_in_process;
 pub use daemon::DaemonSetup;
+pub use editor_launch::{EditorRun, EditorRunFailure};
 pub use file_reading::{
     DiffLine, FileContent, FileOpening, FileRead, FileReadOrder, IMAGE_SIZE_LIMIT, ImageBytes,
     LineKind, TEXT_SIZE_LIMIT, opens_as_image, opens_in_default_application,

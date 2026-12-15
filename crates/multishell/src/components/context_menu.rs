@@ -260,6 +260,7 @@ fn menu_of_height(
             } => {
                 let row = div()
                     .id(("context-menu-item", index))
+                    .debug_selector(move || format!("context-menu-item {index}"))
                     .flex()
                     .items_center()
                     .gap(px(MARK_GAP))

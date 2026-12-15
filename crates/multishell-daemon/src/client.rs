@@ -14,6 +14,7 @@ use crate::agent_detection::HostAgents;
 use crate::agent_hooks::{AgentHookChange, AgentHookFile};
 use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport};
+use crate::editor_launch::{EditorRun, EditorRunFailure};
 use crate::file_reading::{FileOpening, FileRead, FileReadOrder};
 use crate::git::{
     FileListing, FileListingOrder, FolderEntry, FolderKind, ListedWorktree, NewWorktreeBranches,
@@ -567,6 +568,20 @@ impl Client {
         async move {
             match reply.await? {
                 ReplyBody::Editors(ids) => Ok(ids),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// Resolves as the editor's command ends, which may be as the editor closes.
+    pub fn run_editor(
+        &self,
+        run: EditorRun,
+    ) -> impl Future<Output = Result<Result<(), EditorRunFailure>, ClientError>> + use<> {
+        let reply = self.request(RequestBody::RunEditor(run));
+        async move {
+            match reply.await? {
+                ReplyBody::EditorRan(ended) => Ok(ended),
                 _ => Err(ClientError::UnexpectedReply),
             }
         }
