@@ -50,6 +50,7 @@ use crate::metrics::{
     SIDEBAR_ROW_SIDE_INSET, SIDEBAR_ROW_SPACING,
 };
 use crate::projects;
+use crate::shared_settings::project_in_force;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::spoken::{self, SpokenProject, SpokenWorktree};
 use crate::tabs::{DraggedTab, PaneRow};
@@ -578,12 +579,13 @@ impl Sidebar {
         });
         let toggle = {
             let id = id.clone();
+            let settings = project_in_force(project, cx).settings;
             let facts = ToggleFacts {
                 is_expanded,
                 folder: project.id().display().to_string(),
                 is_missing,
-                glyph: project_glyph(project.settings.icon_glyph.as_deref()),
-                tint: icon_tint_slot(project.settings.icon_tint()),
+                glyph: project_glyph(settings.icon_glyph.as_deref()),
+                tint: icon_tint_slot(settings.icon_tint()),
                 collapsed_state: shown_state,
             };
             toggle_area(
@@ -885,7 +887,7 @@ impl Sidebar {
         let last_commit = |worktree: &Worktree| git_state::last_commit_time_of(worktree, cx);
         let sorted = worktrees::sorted_worktrees(
             workspace,
-            project.id(),
+            &project_in_force(project, cx).settings,
             listed,
             &active,
             trunk,

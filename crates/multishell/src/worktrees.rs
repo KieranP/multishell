@@ -11,6 +11,8 @@ mod new_worktree_sheet;
 mod removal;
 mod removal_dialog;
 mod selection;
+#[cfg(test)]
+mod shared_settings_in_use;
 mod sort;
 mod stage_view;
 mod stages;
@@ -21,6 +23,7 @@ use std::time::SystemTime;
 
 use gpui::{App, Task};
 use multishell_core::model::project::ProjectId;
+use multishell_core::model::settings::ProjectSettings;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_core::shared::id::SessionId;
@@ -189,18 +192,15 @@ pub(crate) fn is_on_trunk(worktree: &Worktree, cx: &App) -> bool {
     is_trunk(worktree.branch.as_deref(), trunk)
 }
 
-/// `worktrees`, all of `project`'s, in the order its sort settings say.
+/// `worktrees`, all of one project's, in the order its settings in force say.
 pub(crate) fn sorted_worktrees<'a>(
     workspace: &SavedWorkspace,
-    project: &ProjectId,
+    settings: &ProjectSettings,
     worktrees: &[&'a Worktree],
     active: &BTreeSet<WorktreeId>,
     trunk: Option<&str>,
     last_commit: impl Fn(&Worktree) -> Option<SystemTime>,
 ) -> Vec<&'a Worktree> {
-    let Some(settings) = workspace.project(project).map(|it| &it.settings) else {
-        return Vec::new();
-    };
     let rule = sort::SortRule {
         order: settings
             .worktree_sort_order
@@ -611,7 +611,7 @@ mod tests {
         let listed: Vec<&Worktree> = workspace.worktrees.iter().collect();
         let shown = sorted_worktrees(
             &workspace,
-            project.id(),
+            &project.settings,
             &listed,
             &BTreeSet::new(),
             Some("develop"),

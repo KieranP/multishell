@@ -20,7 +20,7 @@ use crate::git::{
     FileListing, FileListingOrder, FolderEntry, FolderKind, ListedWorktree, NewWorktreeBranches,
     TextSearchFailure, TextSearchQuery, TextSearchResults, WorktreeStatus,
 };
-use crate::git_watch::{GitStateEvent, GitWatchOrder};
+use crate::git_watch::{GitStateEvent, GitWatchOrder, SharedSettingsReading};
 use crate::protocol::{
     Event, Frame, FrameError, HandshakeError, Hello, ReplyBody, RequestBody, RequestFailure,
     RequestId, RequestMessage, SessionExit, SessionId, SessionLaunch, SessionState, SessionSummary,
@@ -547,6 +547,20 @@ impl Client {
     ) -> Result<Option<WorktreeStatus>, ClientError> {
         match self.request(RequestBody::ReadStatus { worktree }).await? {
             ReplyBody::Status(status) => Ok(status),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// The project's file as its host's disk has it now, confined there.
+    pub async fn read_shared_settings(
+        &self,
+        project: PathBuf,
+    ) -> Result<SharedSettingsReading, ClientError> {
+        match self
+            .request(RequestBody::ReadSharedSettings { project })
+            .await?
+        {
+            ReplyBody::SharedSettings(reading) => Ok(reading),
             _ => Err(ClientError::UnexpectedReply),
         }
     }

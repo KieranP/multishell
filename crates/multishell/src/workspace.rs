@@ -759,6 +759,7 @@ impl Workspace {
             && workspace
                 .worktree(&id)
                 .and_then(|worktree| workspace.project(&worktree.project_id))
+                .map(|project| shared_settings::project_in_force(project, cx))
                 .and_then(|project| project.settings.opens_terminal_on_select)
                 .unwrap_or(workspace.opens_terminal_on_select);
         self.tab_area_of(&id, cx);
@@ -1115,14 +1116,15 @@ fn header_text(cx: &App) -> Option<HeaderText> {
     let renamed = worktree.filter(|it| workspace.custom_worktree_names.contains_key(it.id()));
     // A remote folder is on its host, whose home this side does not know.
     let home = project.host.is_none().then(std::env::home_dir).flatten();
+    let settings = shared_settings::project_in_force(project, cx).settings;
     Some(HeaderText {
         project_name: project.name(),
         worktree_name,
         branch_beside_custom_name: renamed.map(Worktree::name),
         path: abbreviated_path(folder, home.as_deref()),
         is_project_missing: projects::is_missing(project.id(), cx),
-        icon_glyph: project_glyph(project.settings.icon_glyph.as_deref()),
-        icon_tint: icon_tint_slot(project.settings.icon_tint()),
+        icon_glyph: project_glyph(settings.icon_glyph.as_deref()),
+        icon_tint: icon_tint_slot(settings.icon_tint()),
     })
 }
 

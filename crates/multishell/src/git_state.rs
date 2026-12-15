@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use gpui::{App, Global};
-use multishell_core::model::project::{HostName, ProjectId};
+use multishell_core::model::project::{HostName, Project, ProjectId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_daemon::{
@@ -26,7 +26,7 @@ use crate::agents::{self, BoardCover};
 use crate::files;
 use crate::hosts::Hosts;
 use crate::projects;
-use crate::shared_settings;
+use crate::shared_settings::{self, SharedSettings, project_in_force};
 use crate::sidebar::ListingState;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
 use crate::worktrees;
@@ -62,6 +62,7 @@ pub(crate) fn start(is_always_frontmost: bool, cx: &mut App) {
     cx.observe_global::<WorkspaceState>(follow_workspace)
         .detach();
     cx.observe_global::<BoardCover>(send_order).detach();
+    cx.observe_global::<SharedSettings>(send_order).detach();
     send_order(cx);
 }
 
@@ -209,6 +210,7 @@ fn send_order(cx: &mut App) {
                     is_frontmost,
                     &state.sidebar_listing,
                     agents::is_board_shown(cx),
+                    &|project| project_in_force(project, cx).settings.default_branch,
                 );
                 (state.sent.get(&host) != Some(&order)).then_some((host, client, order))
             })
@@ -246,6 +248,7 @@ fn watch_order(
     is_frontmost: bool,
     listing: &ListingState,
     is_board_shown: bool,
+    default_branch_override: &dyn Fn(&Project) -> Option<String>,
 ) -> GitWatchOrder {
     let selected = workspace.selected_worktree_id.as_ref();
     let shown: HashSet<&WorktreeId> = listing.shown_rows(workspace).into_iter().collect();
@@ -257,7 +260,7 @@ fn watch_order(
         .filter(|project| project.host.as_deref() == host)
         .map(|project| WatchedProject {
             folder: project.id().clone(),
-            default_branch_override: project.settings.default_branch.clone(),
+            default_branch_override: default_branch_override(project),
             worktrees: workspace
                 .worktrees_of(project.id())
                 .map(|worktree| WatchedWorktree {
@@ -423,6 +426,42 @@ mod tests {
     }
 
     #[test]
+    fn merges_are_measured_against_the_branch_the_repositorys_file_names_once_it_is_read() {
+        use multishell_core::store::{StateFile, WorkspaceStore};
+        use multishell_daemon::SharedSettingsReading;
+
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let project = folder.path().join("widgets");
+        store.add_project(&project, None);
+        let cx = gpui::TestAppContext::single();
+        let ordered = || {
+            cx.update(|cx| {
+                cx.global::<GitState>().sent[&None].projects[0]
+                    .default_branch_override
+                    .clone()
+            })
+        };
+        cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            Hosts::start_for_test(cx);
+            start(false, cx);
+        });
+        assert_eq!(ordered(), None);
+
+        cx.update(|cx| {
+            let reading = SharedSettingsReading::File {
+                text: r#"{ "defaultBranch": "develop" }"#.to_owned(),
+                confined_paths: Default::default(),
+            };
+            shared_settings::hear_reading(project, reading, cx);
+        });
+
+        assert_eq!(ordered().as_deref(), Some("develop"));
+    }
+
+    #[test]
     fn a_collapsed_projects_rows_are_wanted_only_where_primary_or_selected() {
         let mut collapsed = Project::new(Path::new("/code/widgets"));
         collapsed.is_expanded = false;
@@ -439,7 +478,14 @@ mod tests {
             ..SavedWorkspace::default()
         };
 
-        let order = watch_order(&workspace, None, true, &ListingState::default(), false);
+        let order = watch_order(
+            &workspace,
+            None,
+            true,
+            &ListingState::default(),
+            false,
+            &|_| None,
+        );
 
         let wanted: Vec<(&Path, bool)> = order
             .projects
@@ -481,7 +527,7 @@ mod tests {
             String::new(),
         ));
         let wanted = |listing: &ListingState, is_board_shown| -> Vec<bool> {
-            watch_order(&workspace, None, true, listing, is_board_shown).projects[0]
+            watch_order(&workspace, None, true, listing, is_board_shown, &|_| None).projects[0]
                 .worktrees
                 .iter()
                 .map(|it| it.is_wanted)
@@ -511,7 +557,14 @@ mod tests {
             ..SavedWorkspace::default()
         };
 
-        let order = watch_order(&workspace, None, true, &ListingState::default(), false);
+        let order = watch_order(
+            &workspace,
+            None,
+            true,
+            &ListingState::default(),
+            false,
+            &|_| None,
+        );
 
         assert!(!order.projects[0].worktrees[0].is_wanted);
     }
@@ -526,11 +579,18 @@ mod tests {
         };
 
         let folders = |host| -> Vec<PathBuf> {
-            watch_order(&workspace, host, false, &ListingState::default(), false)
-                .projects
-                .into_iter()
-                .map(|it| it.folder)
-                .collect()
+            watch_order(
+                &workspace,
+                host,
+                false,
+                &ListingState::default(),
+                false,
+                &|_| None,
+            )
+            .projects
+            .into_iter()
+            .map(|it| it.folder)
+            .collect()
         };
 
         assert_eq!(folders(None), [Path::new("/code/site")]);

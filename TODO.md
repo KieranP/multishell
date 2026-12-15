@@ -70,8 +70,6 @@ These land in the app only as a step uses them, and are deleted when empty.
 Waiting for a later step:
 
 - Review, PR and CI pages (13, 14): a saved panel mode naming one shows Files.
-- The repository's `.multishell.json` file lists reaching a create wait for
-  16j's layering slice.
 - 25 of Swift's project icon names draw a bundled glyph, the rest the folder, as
   SF Symbols cannot be bundled.
 - A Linux dock shows the badge only once packaging (19) installs
@@ -590,8 +588,10 @@ capture.sh does.
         checkout.
   - [x] The trust question and its saved answer, the file read per project on
         the host's daemon and re-read as its mtime moves.
-  - [ ] Settings layering the trusted values under the user's, each page saying
-        where a value comes from; a create re-confining on disk.
+  - [x] Settings layering the trusted values under the user's wherever one is
+        used; a create and a removal reading the file again as they use it.
+  - [ ] Each project page saying where a value comes from, with the trust
+        card that changes an answer and the file's own actions.
   - [ ] Export, keeping the file's unknown keys and carrying the answer.
 - [ ] 16k. Settings odds and ends:
   - [x] Changed-shortcut counts in the sidebar; (i) popovers on click.

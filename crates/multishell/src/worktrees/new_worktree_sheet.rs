@@ -4,7 +4,7 @@
 //! Cancel can stop them. See Docs/design/worktrees/creating-and-removing.md.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, Focusable, Hsla, PromptLevel, SharedString,
@@ -35,6 +35,7 @@ use crate::components::sheet::{
 };
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::hosts::Hosts;
+use crate::shared_settings::project_in_force;
 use crate::sidebar::project_glyph;
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -165,12 +166,15 @@ impl NewWorktreeSheet {
         let project = workspace
             .zip(self.draft.project())
             .and_then(|(workspace, id)| {
-                let project = workspace.project(id)?;
+                let project = project_in_force(workspace.project(id)?, cx);
                 Some((workspace, project))
             });
         self.draft.fit_agent(
-            project.is_some_and(|(workspace, it)| workspace.auto_starts_agent_on_create(it)),
             project
+                .as_ref()
+                .is_some_and(|(workspace, it)| workspace.auto_starts_agent_on_create(it)),
+            project
+                .as_ref()
                 .and_then(|(workspace, it)| workspace.effective_agent_id(it))
                 .map(str::to_owned),
             self.offered_agents(cx),
@@ -215,7 +219,7 @@ impl NewWorktreeSheet {
 
     fn plan(&self, cx: &App) -> Option<Plan> {
         let workspace = saved_workspace(cx)?;
-        let project = workspace.project(self.draft.project()?)?;
+        let project = &project_in_force(workspace.project(self.draft.project()?)?, cx);
         let client = Hosts::client(project.host.as_deref(), cx);
         let (qualified, folder) = planned_worktree(
             project,
@@ -274,7 +278,13 @@ impl NewWorktreeSheet {
             selects: true,
             first_tab: self.draft.first_tab(),
         };
-        let creating = create_worktree(order, std::future::pending(), cx);
+        let sheet = cx.weak_entity();
+        let claimed = move |folder: &Path, cx: &mut App| {
+            let _closed = sheet.update(cx, |sheet, _| {
+                sheet.creating = Some(folder.to_path_buf());
+            });
+        };
+        let creating = create_worktree(order, claimed, std::future::pending(), cx);
         self.creating = Some(plan.folder);
         self.menu = None;
         cx.spawn_in(window, async move |sheet, cx| {
@@ -412,13 +422,13 @@ impl NewWorktreeSheet {
                     }),
                 )
                 .with_mark(check_mark(is_picked, MARK_SIZE, mark))
-                .with_icon(project_icon(project, mark))
+                .with_icon(project_icon(project, mark, cx))
             })
             .collect();
         let chosen = picked.map_or_else(|| t!("sheet-choose-project"), label_of);
         let icon = picked
             .and_then(|id| workspace.project(id))
-            .map(|project| project_icon(project, chosen_color));
+            .map(|project| project_icon(project, chosen_color, cx));
         let picker = self.pop_up(
             SheetMenu::Project,
             Chosen { text: chosen, icon },
@@ -590,10 +600,11 @@ impl Choice {
 }
 
 /// Untinted, as a menu draws an item's image in its text colour.
-fn project_icon(project: &Project, color: Hsla) -> AnyElement {
+fn project_icon(project: &Project, color: Hsla, cx: &App) -> AnyElement {
+    let settings = project_in_force(project, cx).settings;
     svg()
         .flex_none()
-        .path(project_glyph(project.settings.icon_glyph.as_deref()).path())
+        .path(project_glyph(settings.icon_glyph.as_deref()).path())
         .size(px(PROJECT_ICON_SIZE))
         .text_color(color)
         .into_any_element()

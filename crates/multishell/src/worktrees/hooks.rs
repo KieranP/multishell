@@ -5,13 +5,14 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui::AsyncApp;
-use multishell_core::model::project::Project;
+use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
 use multishell_daemon::worktrees::{HookFailure, HookRun};
 use multishell_daemon::{Client, ClientError, RequestFailure};
 use uuid::Uuid;
 
 use super::stages::{self, Stage};
+use crate::shared_settings::read_project_now;
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
 
@@ -113,18 +114,24 @@ impl HookStage {
     }
 }
 
-/// Runs the project's hook for `stage` on its host, the worktree's stage
-/// showing it meanwhile; `Ok` where the field is blank.
+/// Runs the project's hook for `stage`, read now so a file edited since its yes
+/// runs nothing. `Stopped` once the project has gone, as its hook had no say.
 pub(crate) async fn run_stage_hook(
     stage: HookStage,
-    project: &Project,
+    project: &ProjectId,
     worktree: &HookWorktree,
     stage_key: &Path,
     client: &Client,
     cx: &mut AsyncApp,
 ) -> Result<(), HookFailure> {
+    let Some(project) = read_project_now(project, client, cx).await else {
+        return Err(HookFailure::Stopped);
+    };
+    if cx.update(|cx| stages::is_stopped(stage_key, cx)) {
+        return Err(HookFailure::Stopped);
+    }
     let timeout = cx.update(|cx| saved_workspace(cx).and_then(|it| it.project_hook_timeout()));
-    let Some(run) = hook_run(stage, project, worktree, timeout) else {
+    let Some(run) = hook_run(stage, &project.in_force, worktree, timeout) else {
         return Ok(());
     };
     let hook = Uuid::new_v4();

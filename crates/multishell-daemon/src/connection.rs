@@ -261,6 +261,7 @@ async fn answer(
         | RequestBody::RemoveBranch(_)
         | RequestBody::RunHook { .. }
         | RequestBody::PlaceFiles { .. }
+        | RequestBody::ReadSharedSettings { .. }
         | RequestBody::FindAgents
         | RequestBody::FindEditors
         | RequestBody::RunEditor(_)

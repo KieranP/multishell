@@ -54,6 +54,7 @@ zbus = { version = "6.6", default-features = false, features = ["default-rt"] }
 fluent-syntax = "0.12"
 # TestAppContext; macOS has it through gpui_platform's test-support already.
 gpui = { version = "0.3.0", features = ["test-support"] }
+multishell-test-support = { path = "../multishell-test-support" }
 tempfile.workspace = true
 
 [lints]

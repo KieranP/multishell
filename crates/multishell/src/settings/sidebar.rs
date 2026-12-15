@@ -14,6 +14,7 @@ use crate::components::context_menu::{
     ContextMenuItem, MenuButton, MenuPlacement, check_mark, context_menu, dismissing,
 };
 use crate::icons::Icon;
+use crate::shared_settings::project_in_force;
 use crate::sidebar::{icon_tint_slot, project_glyph};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
@@ -166,10 +167,11 @@ fn scope_picker(
     let theme = cx.global::<crate::appearance::Appearance>().theme;
     let picture = match project {
         Some(project) => {
-            let tint = icon_tint_slot(project.settings.icon_tint())
+            let settings = project_in_force(project, cx).settings;
+            let tint = icon_tint_slot(settings.icon_tint())
                 .map_or(general, |slot| theme.project_icon_rgb(slot).into());
             tile(
-                project_glyph(project.settings.icon_glyph.as_deref()),
+                project_glyph(settings.icon_glyph.as_deref()),
                 tint,
                 SCOPE_TILE_SIDE,
                 WELL_RADIUS,

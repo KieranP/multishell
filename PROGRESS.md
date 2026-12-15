@@ -996,3 +996,16 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - A link wrapped over several rows is one link, also half scrolled out of view
 
 </details>
+
+<details>
+<summary>e530d548 Use a trusted .multishell.json wherever a setting acts (16j)</summary>
+
+- A repository's file fills the gaps the user left; what can run or reach the disk waits for the yes
+- A create and a removal read the file again on its host at each use, so one edited after a yes runs nothing
+- The repository's file lists reach a create, and an entry leading out of the checkout fails the list
+- The icon, sort order, default branch and first tabs take the file's values in the sidebar, header, switcher and sheet
+- Fixed: removing a project while its worktree was being removed skipped the pre-delete hook
+- Daemon protocol 15: `ReadSharedSettings`, and `FilePlacing` says whose list it is
+- `make test TESTS="name"` runs only the tests whose names contain it
+
+</details>

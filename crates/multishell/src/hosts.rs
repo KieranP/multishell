@@ -89,11 +89,7 @@ impl Hosts {
     /// The local daemon serves the helper's socket and the window's requests;
     /// quitting stops it and its shell files, leaving a host's daemon running.
     pub(crate) fn start(cx: &mut App) -> Result<(), HostsError> {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .thread_name("multishell-daemon")
-            .enable_all()
-            .build()?;
+        let runtime = daemon_runtime()?;
         let local = runtime.block_on(connect_in_process(daemon_setup()))?;
         let requests = runtime.block_on(local.answer_window_requests())?;
         window_requests::answer_from(requests, local.clone(), None, cx);
@@ -131,6 +127,23 @@ impl Hosts {
         cx.observe_global::<WorkspaceState>(follow_named_hosts)
             .detach();
         Ok(())
+    }
+
+    /// A daemon with no socket, so no test reaches the account's own.
+    #[cfg(test)]
+    pub(crate) fn start_for_test(cx: &mut App) {
+        let runtime = daemon_runtime().unwrap();
+        let local = runtime
+            .block_on(connect_in_process(DaemonSetup::default()))
+            .unwrap();
+        cx.set_global(Hosts {
+            runtime,
+            local,
+            remotes: HashMap::new(),
+            builds: BuildShelf::new(None, None),
+            pane_end: PaneEnd::default(),
+            adding: HashMap::new(),
+        });
     }
 
     /// `None` for this machine when its daemon did not start, which `start`
@@ -429,6 +442,14 @@ fn close_away_sessions(host: &str, client: &Client, cx: &mut gpui::AsyncApp) {
         }
         forget_unnamed_hosts_soon(cx);
     });
+}
+
+fn daemon_runtime() -> std::io::Result<Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .thread_name("multishell-daemon")
+        .enable_all()
+        .build()
 }
 
 /// This build's socket, in a state folder made if missing, and the helper

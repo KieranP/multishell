@@ -26,7 +26,8 @@ pub enum SharedSettingsReading {
 }
 
 impl SharedSettingsReading {
-    fn of(project: &Path, home: Option<&Path>) -> SharedSettingsReading {
+    /// Asks the disk.
+    pub(crate) fn of(project: &Path, home: Option<&Path>) -> SharedSettingsReading {
         match read_shared_settings_text(project) {
             Ok(None) => SharedSettingsReading::NoFile,
             Ok(Some(text)) => {
