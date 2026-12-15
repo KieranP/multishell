@@ -15,6 +15,7 @@ use multishell_daemon::control::{
 use serde_json::json;
 use uuid::Uuid;
 
+use super::tab_descriptions::show_tab;
 use super::{json_reply, main_window, no_window, requested_agent};
 use crate::agent_launch;
 use crate::tabs::{
@@ -26,6 +27,22 @@ use crate::worktrees;
 
 fn refused(refusal: ControlRefusal) -> ControlReply {
     ControlReply::refused(refusal)
+}
+
+/// A terminal tab, which has panes and a title of its own to set.
+pub(super) fn reach_terminal_tab(id: Uuid, cx: &App) -> Result<&TerminalTab, ControlRefusal> {
+    saved_workspace(cx)
+        .ok_or(ControlRefusal::NoTab { id })
+        .and_then(|workspace| terminal_tab(id, workspace))
+}
+
+fn terminal_tab(id: Uuid, workspace: &SavedWorkspace) -> Result<&TerminalTab, ControlRefusal> {
+    match workspace.tab_ref(TabId::from_uuid(id)) {
+        Some(TabRef::Terminal(tab)) => Ok(tab),
+        Some(TabRef::File(_)) => Err(ControlRefusal::TabShowsAFile { id }),
+        Some(TabRef::AllChanges(_)) => Err(ControlRefusal::TabShowsAllChanges { id }),
+        None => Err(ControlRefusal::NoTab { id }),
+    }
 }
 
 /// The pane the helper was called from, `None` where this app holds no such
@@ -44,17 +61,15 @@ fn tab_to_split(
         return Ok(tab.clone());
     }
     if let Some(tab) = order.tab_id {
-        return workspace
-            .tab(TabId::from_uuid(tab))
-            .cloned()
-            .ok_or(ControlRefusal::NoTab { id: tab });
+        return terminal_tab(tab, workspace).cloned();
     }
-    workspace
+    let shown = workspace
         .selected_worktree_id
         .as_ref()
-        .and_then(|worktree| workspace.active_tab(worktree))
-        .cloned()
-        .ok_or(ControlRefusal::NothingInView {})
+        .and_then(|worktree| workspace.focused_group(worktree))
+        .and_then(|group| workspace.shown_tab_ref(group))
+        .ok_or(ControlRefusal::NothingInView {})?;
+    terminal_tab(shown.id().uuid(), workspace).cloned()
 }
 
 /// The tab a split order may split, or Swift's refusal, checked in its order.
@@ -220,8 +235,9 @@ pub(super) fn move_tab_to_worktree(id: Uuid, worktree: &str, cx: &mut App) -> Co
     let Some(workspace) = saved_workspace(cx) else {
         return no_window();
     };
-    let Some(from) = workspace.tab(tab).map(|it| it.worktree_id.clone()) else {
-        return refused(ControlRefusal::NoTab { id });
+    let from = match terminal_tab(id, workspace) {
+        Ok(tab) => tab.worktree_id.clone(),
+        Err(refusal) => return refused(refusal),
     };
     let Some(to) =
         worktrees::worktree_with_control_id(workspace, worktree).map(|it| it.id().clone())
@@ -330,9 +346,9 @@ pub(super) fn resize_split(
     shares: &[f64],
     cx: &mut App,
 ) -> ControlReply {
-    let id = TabId::from_uuid(tab);
-    let Some(found) = saved_workspace(cx).and_then(|it| it.tab(id)).cloned() else {
-        return refused(ControlRefusal::NoTab { id: tab });
+    let found = match reach_terminal_tab(tab, cx) {
+        Ok(found) => found.clone(),
+        Err(refusal) => return refused(refusal),
     };
     let Some((axis, children)) = found.root.split_at(path) else {
         return refused(ControlRefusal::NoSplit {
@@ -344,7 +360,31 @@ pub(super) fn resize_split(
     if let Some(refusal) = share_refusal(shares, children.len(), length) {
         return share_reply(refusal, shares);
     }
-    change(cx, |store| store.set_split_weights(shares, path, id));
+    change(cx, |store| store.set_split_weights(shares, path, found.id));
+    show_tab(tab, cx)
+}
+
+pub(super) fn rename_tab(id: Uuid, title: Option<&str>, cx: &mut App) -> ControlReply {
+    let (tab, worktree) = match reach_terminal_tab(id, cx) {
+        Ok(tab) => (tab.id, tab.worktree_id.clone()),
+        Err(refusal) => return refused(refusal),
+    };
+    let renamed_in_its_area = main_window(cx).and_then(|handle| {
+        handle
+            .update(cx, |workspace, window, cx| {
+                let (_, area) = workspace.tab_areas().find(|(id, _)| **id == worktree)?;
+                let area = area.clone();
+                area.update(cx, |area, cx| {
+                    area.rename_from_helper(tab, title, window, cx);
+                });
+                Some(())
+            })
+            .ok()
+            .flatten()
+    });
+    if renamed_in_its_area.is_none() {
+        change(cx, |store| store.set_custom_title(tab, title));
+    }
     ControlReply::done()
 }
 
@@ -425,5 +465,34 @@ mod tests {
         );
 
         assert_eq!(moved, Ok(()));
+    }
+
+    #[test]
+    fn a_file_or_all_changes_tab_is_refused_for_what_it_shows_where_a_terminals_is_needed() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, worktree) = store_of_one_worktree(folder.path());
+        let terminal = store.open_tab(worktree.id(), None, None).unwrap().id;
+        let all_changes = store.open_all_changes_tab(worktree.id()).unwrap().id.uuid();
+        let file = store
+            .open_file_tab("a.rs", worktree.id())
+            .unwrap()
+            .id
+            .uuid();
+        store.select_worktree(Some(worktree.id()));
+        let reached = |id| terminal_tab(id, store.workspace()).map(|tab| tab.id);
+
+        assert_eq!(reached(terminal.uuid()), Ok(terminal));
+        assert_eq!(
+            reached(file),
+            Err(ControlRefusal::TabShowsAFile { id: file })
+        );
+        assert_eq!(
+            reached(all_changes),
+            Err(ControlRefusal::TabShowsAllChanges { id: all_changes })
+        );
+        assert_eq!(
+            tab_to_split(&order(None, None), store.workspace()).map(|tab| tab.id),
+            Err(ControlRefusal::TabShowsAFile { id: file })
+        );
     }
 }

@@ -27,8 +27,8 @@ struct TitlePlace<'a> {
     home: &'a str,
 }
 
-/// A pane's title wherever it is drawn or named: its tab's name where the user
-/// gave one, else what the pane says of itself, else the title it was saved with.
+/// A pane's title wherever it is drawn: its tab's name where the user gave
+/// one, else what the pane says of itself, else the title it was saved with.
 pub(crate) fn pane_title(
     tab: &TerminalTab,
     saved_title: Option<&str>,
@@ -39,15 +39,39 @@ pub(crate) fn pane_title(
     let home = home.to_string_lossy();
     shown_title(
         tab.custom_title.as_deref(),
-        summary
-            .and_then(|summary| summary.title.as_deref())
-            .or(saved_title.filter(|title| !title.is_empty())),
+        reported_title(saved_title, summary),
         summary.and_then(|summary| summary.directory.as_deref()),
         Some(TitlePlace {
             worktree: &worktree,
             home: &home,
         }),
     )
+}
+
+/// `pane_title` with the program's own title as it came, for the command line.
+pub(crate) fn raw_pane_title(
+    tab: &TerminalTab,
+    saved_title: Option<&str>,
+    summary: Option<&SessionSummary>,
+) -> String {
+    let directory = summary.and_then(|summary| summary.directory.as_deref());
+    tab.custom_title
+        .as_deref()
+        .or(reported_title(saved_title, summary))
+        .map_or_else(|| directory_or_shell(directory), str::to_owned)
+}
+
+fn reported_title<'a>(
+    saved_title: Option<&'a str>,
+    summary: Option<&'a SessionSummary>,
+) -> Option<&'a str> {
+    summary
+        .and_then(|summary| summary.title.as_deref())
+        .or(saved_title.filter(|title| !title.is_empty()))
+}
+
+fn directory_or_shell(directory: Option<&Path>) -> String {
+    directory.map_or_else(|| t!("tab-shell"), |path| path.display().to_string())
 }
 
 /// The user's name, else the program's title, else the program's directory,
@@ -64,7 +88,7 @@ fn shown_title(
     if let Some(reported) = reported_title {
         return shown_reported_title(reported, place);
     }
-    directory.map_or_else(|| t!("tab-shell"), |path| path.display().to_string())
+    directory_or_shell(directory)
 }
 
 /// Without its leading status glyph and trailing blanks, and a directory inside
@@ -138,6 +162,9 @@ fn without_status_glyph(title: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+
+    use multishell_core::model::tabs::GroupId;
+    use multishell_core::shared::id::SessionId;
 
     use super::*;
 
@@ -266,5 +293,23 @@ mod tests {
             shown_title(Some("Mine"), Some("make"), directory, None),
             "Mine"
         );
+    }
+
+    #[test]
+    fn the_command_line_gets_the_programs_title_raw_under_the_users_name() {
+        let pane = SessionId::new();
+        let mut tab = TerminalTab::with_session(WORKTREE.into(), GroupId::new(), pane);
+        let summary = SessionSummary {
+            title: Some("✳ Request authentication".to_owned()),
+            ..SessionSummary::default()
+        };
+        assert_eq!(
+            raw_pane_title(&tab, Some("zsh"), Some(&summary)),
+            "✳ Request authentication"
+        );
+        assert_eq!(raw_pane_title(&tab, Some("zsh"), None), "zsh");
+        assert_eq!(raw_pane_title(&tab, Some(""), None), t!("tab-shell"));
+        tab.custom_title = Some("Mine".to_owned());
+        assert_eq!(raw_pane_title(&tab, None, Some(&summary)), "Mine");
     }
 }

@@ -104,6 +104,9 @@ usage: multishell projects add [PATH] [--host HOST]
 ";
 
 pub(crate) const TABS: &str = "\
+usage: multishell tabs list [WORKTREE_ID]
+    Print every worktree's tabs and panes, or one's, as JSON, with each
+    pane's state: what a script waits on for done.
 usage: multishell tabs open WORKTREE_ID [--agent ID] [--prompt TEXT]
                             [-- COMMAND [ARGUMENT...]]
     Open a tab: a shell, an agent, or COMMAND through the login shell, a
@@ -111,6 +114,10 @@ usage: multishell tabs open WORKTREE_ID [--agent ID] [--prompt TEXT]
     project's agent, refused where none is chosen. In a worktree out of
     view it opens without switching to it. Prints the tab's and its
     pane's ids as JSON.
+usage: multishell tabs show TAB_ID
+    Print the tab as JSON: its worktree, title, state, and its pane tree,
+    each split with its axis and the share each side takes, each pane on
+    screen with its frame in points from the window's top left.
 usage: multishell tabs select TAB_ID
     Show it, selecting its worktree first where that is out of view.
 usage: multishell tabs close TAB_ID [--force]
@@ -123,11 +130,17 @@ usage: multishell tabs move TAB_ID --worktree WORKTREE_ID
 usage: multishell tabs move TAB_ID --new-group
     Give it a group of its own, right of the one it was in, as Move to
     New Group does. Refused for a group's only tab.
+usage: multishell tabs rename TAB_ID [--] [TITLE]
+    Name it; no TITLE hands the title back to the shell. A TITLE that
+    starts with a dash goes after --.
 usage: multishell tabs resize TAB_ID SHARE... [--at INDEX,INDEX...]
     Set the shares of a terminal tab's split, as dragging its dividers
     does: one SHARE a side, relative, so 1 2 gives the second side two
     thirds. --at names a split inside another by each child's index from
-    the root; without it, the outermost.
+    the root, as `tabs show` nests them; without it, the outermost.
+    Prints the tab as `tabs show` does.
+usage: multishell tabs clear-status TAB_ID
+    Clear the dots of a terminal tab's panes, as its Clear Status does.
 usage: multishell tabs open-all-changes WORKTREE_ID
     Open the worktree's All changes tab, every change in one diff, as the
     Changes page's button does, and print the tab's id as JSON. One open
@@ -166,6 +179,8 @@ usage: multishell panes select PANE_ID
 usage: multishell panes close PANE_ID [--force]
     The tab goes with its last pane. Refused while its agent is working,
     unless --force.
+usage: multishell panes clear-status PANE_ID
+    Clear the pane's dot, as a board card's Clear Status does.
 ";
 
 pub(crate) const WORKTREES: &str = "\
@@ -209,9 +224,12 @@ usage: multishell worktrees auto-rename WORKTREE_ID
 usage: multishell worktrees hide|unhide WORKTREE_ID
     Move its row out of its project's list or back. Refused for the
     project's own checkout.
+usage: multishell worktrees clear-status WORKTREE_ID
+    Clear the dots of all its panes, as its Clear Status does.
 usage: multishell worktrees resize-groups WORKTREE_ID SHARE...
     Set its tab groups' shares of the width, left to right, as dragging
     the dividers between them does: one SHARE a group, relative.
+    `tabs list` prints them as groupShares.
 ";
 
 pub(crate) const WINDOW: &str = "\

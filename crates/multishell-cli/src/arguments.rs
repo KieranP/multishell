@@ -122,6 +122,11 @@ pub(crate) fn tab_or_pane_id(text: &str, topic: &'static str) -> Result<Uuid, Us
     })
 }
 
+/// A rename's second word; none, or an empty one, hands the name back.
+pub(crate) fn given_name(words: &[String]) -> Option<String> {
+    words.get(1).filter(|name| !name.is_empty()).cloned()
+}
+
 pub(crate) fn project_id(text: &str, topic: &'static str) -> Result<String, UsageError> {
     if !control_id::is_project(text) {
         return Err(UsageError::new(

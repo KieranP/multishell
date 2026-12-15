@@ -1,5 +1,5 @@
 //! `worktrees list`, `add`, `remove`, `show`, `rename`, `select`,
-//! `auto-rename`, `hide` and `unhide`.
+//! `auto-rename`, `hide`, `unhide`, `clear-status` and `resize-groups`.
 
 use multishell_daemon::control::{
     ControlRequest, NewWorktreeOrder, ProjectReference, WorktreeRemovalOrder, control_id,
@@ -7,13 +7,15 @@ use multishell_daemon::control::{
 
 use super::{WORKTREES, not_in_this_build};
 use crate::Environment;
-use crate::arguments::{absolute_path, no_options, positionals, project_id, shares, worktree_id};
+use crate::arguments::{
+    absolute_path, given_name, no_options, positionals, project_id, shares, worktree_id,
+};
 use crate::command_options::CommandOptions;
 use crate::control::{ask, ask_without_timeout};
 use crate::usage_error::{Outcome, UsageError};
 
 /// The Swift helper's other `worktrees` subcommands.
-const LATER_SUBCOMMANDS: [&str; 2] = ["clear-status", "update"];
+const LATER_SUBCOMMANDS: [&str; 1] = ["update"];
 
 pub(super) fn run_worktrees(arguments: &[String], environment: &Environment) -> Outcome {
     let Some((subcommand, rest)) = arguments.split_first() else {
@@ -59,7 +61,7 @@ pub(super) fn run_worktrees(arguments: &[String], environment: &Environment) -> 
         ("rename", [_] | [_, _]) => {
             no_options(&option_words, WORKTREES)?;
             let id = worktree_id(&words[0], WORKTREES)?;
-            let name = words.get(1).filter(|it| !it.is_empty()).cloned();
+            let name = given_name(&words);
             ask(&ControlRequest::RenameWorktree { id, name }, environment)
         }
         ("auto-rename", [id]) => {
@@ -79,6 +81,11 @@ pub(super) fn run_worktrees(arguments: &[String], environment: &Environment) -> 
                 hidden: word == "hide",
             };
             ask(&request, environment)
+        }
+        ("clear-status", [id]) => {
+            no_options(&option_words, WORKTREES)?;
+            let id = worktree_id(id, WORKTREES)?;
+            ask(&ControlRequest::ClearWorktreeState { id }, environment)
         }
         ("resize-groups", [_]) => Err(UsageError::new(
             "worktrees resize-groups takes a SHARE for each group",

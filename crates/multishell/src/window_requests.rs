@@ -41,7 +41,9 @@ mod file_tab_requests;
 mod files_requests;
 mod main_window_requests;
 mod pane_requests;
+mod state_clearing_requests;
 mod switcher_requests;
+mod tab_descriptions;
 
 /// What `info` names the one window by, as the Swift app named its main window.
 const MAIN_WINDOW_IDENTIFIER: &str = "main";
@@ -86,6 +88,22 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         ControlRequest::Screenshot { pane } => return screenshot(pane, ask, client, cx),
         ControlRequest::NewTab { order } => new_tab(&order, cx),
         ControlRequest::SelectTab { id } => select_tab(id, cx),
+        ControlRequest::ListTabs { worktree } => {
+            tab_descriptions::list_tabs(worktree.as_deref(), cx)
+        }
+        ControlRequest::DescribeTab { id } => tab_descriptions::show_tab(id, cx),
+        ControlRequest::RenameTab { id, title } => {
+            pane_requests::rename_tab(id, title.as_deref(), cx)
+        }
+        ControlRequest::ClearPaneState { id } => {
+            return state_clearing_requests::clear_pane_state(id, ask, client, cx);
+        }
+        ControlRequest::ClearTabState { id } => {
+            return state_clearing_requests::clear_tab_state(id, ask, client, cx);
+        }
+        ControlRequest::ClearWorktreeState { id } => {
+            return state_clearing_requests::clear_worktree_state(&id, ask, client, cx);
+        }
         ControlRequest::WriteGlobalSetting { key, value } => write_global_setting(&key, &value, cx),
         ControlRequest::ListProjects {} => list_projects(cx),
         ControlRequest::AddProject { path, host } => {

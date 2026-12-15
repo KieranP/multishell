@@ -154,7 +154,8 @@ capture.sh does.
 - [x] 2e. The generic text field component.
 - [x] 2f. The window's 720 by 420 minimum and its frame kept across launches;
       `window full-screen`, `sidebar-width` and `panel-width`.
-- [ ] 2g. The helper's `tabs list`, `show`, `rename` and `clear-status`.
+- [x] 2g. The helper's `tabs list`, `show`, `rename` and `clear-status`, and
+      `help environment`, which lists what a pane's shell is given.
 
 </details>
 
@@ -182,8 +183,8 @@ capture.sh does.
       typing, light and dark reports, right-click actions, and the keybind
       actions not yet mapped.
 - [ ] 3k. Inherited mise and direnv state cleared at launch.
-- [ ] 3l. The helper's `panes type`, `paste`, `key`, `read`, `wait`, `show`
-      and `clear-status`.
+- [ ] 3l. The helper's `panes type`, `paste`, `key`, `read`, `wait` and
+      `show`; `clear-status` is in.
 
 </details>
 
@@ -227,7 +228,7 @@ capture.sh does.
       and the submodule guard.
 - [x] 6d. Each worktree with its own tabs.
 - [x] 6e. The Hidden section, the worktree sort menu and inline rename.
-- [ ] 6f. The helper's `worktrees clear-status`.
+- [x] 6f. The helper's `worktrees clear-status`.
 
 </details>
 

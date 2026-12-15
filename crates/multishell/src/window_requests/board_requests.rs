@@ -13,11 +13,11 @@ use multishell_daemon::{Client, WindowAsk, WorkerSummary};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
+use super::tab_descriptions::pane_entry;
 use super::{json_reply, main_window, no_window};
-use crate::agents::{self, agent_at_prompt, out_count};
+use crate::agents::{self, out_count};
 use crate::app::log_error;
 use crate::notifications;
-use crate::tabs::pane_title;
 use crate::terminal::TerminalPaneEvent;
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees::state_word;
@@ -173,26 +173,16 @@ fn pane_description(pane: SessionId, cx: &App) -> ControlReply {
         return ControlReply::refused(ControlRefusal::NoPane { id: pane.uuid() });
     };
     let panes = window.panes().read(cx);
-    let session = workspace.session(pane);
-    let summary = panes.summary(pane, cx);
-    let mut description = json!({
-        "id": wire_uuid::text(pane.uuid()),
-        "tab": wire_uuid::text(tab.id.uuid()),
-        "worktree": control_id::worktree(&tab.worktree_id.display().to_string()),
-        "title": pane_title(tab, session.map(|it| it.title.as_str()), summary),
-        "isLive": panes.pane(pane).is_some(),
-        "isFocused": tab.focused_session_id == pane,
-        "workers": summary.map_or_else(Vec::new, |summary| {
-            let since_summary = agents::since_summary(pane, cx).unwrap_or_default();
-            worker_records(&summary.detail.workers, since_summary, SystemTime::now())
-        }),
+    let mut description = pane_entry(workspace, tab, pane, Some(panes), cx);
+    description["tab"] = json!(wire_uuid::text(tab.id.uuid()));
+    let worktree = tab.worktree_id.display().to_string();
+    description["worktree"] = json!(control_id::worktree(&worktree));
+    description["isFocused"] = json!(tab.focused_session_id == pane);
+    let workers = panes.summary(pane, cx).map_or_else(Vec::new, |summary| {
+        let since_summary = agents::since_summary(pane, cx).unwrap_or_default();
+        worker_records(&summary.detail.workers, since_summary, SystemTime::now())
     });
-    if let Some(agent) = agent_at_prompt(summary, session) {
-        description["agent"] = json!(agent);
-    }
-    if let Some(state) = summary.and_then(|summary| summary.state) {
-        description["state"] = json!(state_word(state));
-    }
+    description["workers"] = json!(workers);
     json_reply(&description)
 }
 

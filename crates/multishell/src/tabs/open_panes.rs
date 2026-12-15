@@ -4,10 +4,11 @@
 use std::collections::{HashMap, HashSet};
 
 use gpui::{App, AppContext, Context, Entity, Subscription, Window};
+use multishell_core::model::tabs::TerminalTab;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::id::SessionId;
-use multishell_daemon::SessionSummary;
+use multishell_daemon::{SessionState, SessionSummary};
 
 use crate::agent_launch::{self, PaneStart};
 use crate::agents;
@@ -42,6 +43,34 @@ impl OpenPanes {
     /// What the pane's shell last said of itself; nothing before it has started.
     pub(crate) fn summary<'a>(&'a self, id: SessionId, cx: &'a App) -> Option<&'a SessionSummary> {
         Some(self.pane(id)?.read(cx).summary())
+    }
+
+    /// Whether the pane's shell has started, which its first layout does.
+    pub(crate) fn has_shell(&self, id: SessionId, cx: &App) -> bool {
+        self.pane(id).is_some_and(|pane| pane.read(cx).has_shell())
+    }
+
+    /// What a tab's dot says: its most urgent pane's state.
+    pub(crate) fn state_of_tab(&self, tab: &TerminalTab, cx: &App) -> Option<SessionState> {
+        SessionState::most_urgent(self.states_of(tab.session_ids(), cx))
+    }
+
+    /// The states of those of `sessions` that have one.
+    pub(crate) fn states_of(
+        &self,
+        sessions: impl IntoIterator<Item = SessionId>,
+        cx: &App,
+    ) -> impl Iterator<Item = SessionState> {
+        sessions
+            .into_iter()
+            .filter_map(|session| self.summary(session, cx)?.state)
+    }
+
+    /// The user's own clear of each pane's dot.
+    pub(crate) fn clear_states(&self, sessions: impl IntoIterator<Item = SessionId>, cx: &App) {
+        for pane in sessions.into_iter().filter_map(|id| self.pane(id)) {
+            pane.read(cx).clear_state(cx);
+        }
     }
 
     /// What `reconcile` needs: the sessions saved, and a launch for each of

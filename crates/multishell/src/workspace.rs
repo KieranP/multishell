@@ -330,9 +330,7 @@ impl Workspace {
         };
         let panes = self.panes.read(cx);
         tabs_by_worktree(workspace, |worktree, sessions| {
-            let pane_states = sessions
-                .iter()
-                .filter_map(|session| panes.summary(*session, cx)?.state);
+            let pane_states = panes.states_of(sessions.iter().copied(), cx);
             SessionState::most_urgent(pane_states.chain(agents::worktree_state(worktree, cx)))
         })
     }
@@ -777,7 +775,11 @@ impl Workspace {
 
     /// As Swift's Clear Status did: each pane's dot, then the worktree's own,
     /// which reports naming only its folder leave.
-    fn clear_worktree_state(&mut self, worktree: &WorktreeId, cx: &mut Context<Workspace>) {
+    pub(crate) fn clear_worktree_state(
+        &mut self,
+        worktree: &WorktreeId,
+        cx: &mut Context<Workspace>,
+    ) {
         let Some(workspace) = saved_workspace(cx) else {
             return;
         };
@@ -785,12 +787,7 @@ impl Workspace {
         let host = workspace
             .worktree(worktree)
             .and_then(|it| crate::hosts::host_of_project(&it.project_id, cx));
-        let panes = self.panes.read(cx);
-        for session in sessions {
-            if let Some(pane) = panes.pane(session) {
-                pane.read(cx).clear_state(cx);
-            }
-        }
+        self.panes.read(cx).clear_states(sessions, cx);
         if let Some(client) = Hosts::client(host.as_deref(), cx) {
             let clearing = client.clear_worktree_state(worktree.clone());
             cx.spawn(async move |_, _| {

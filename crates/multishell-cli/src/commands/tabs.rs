@@ -1,20 +1,17 @@
-//! `tabs open`, `open-all-changes`, `open-file`, `select`, `close`, `move`, `resize`,
-//! `step` and `find`.
+//! `tabs list`, `show`, `open` and what opens, moves, names, resizes, searches
+//! or closes one.
 
 use multishell_daemon::control::{ControlRequest, FindBarAction, NewTabOrder, TabPlacement};
 
-use super::{TABS, not_in_this_build};
+use super::TABS;
 use crate::Environment;
 use crate::arguments::{
-    command_to_run, direction, find_action, is_forced, no_options, positionals, shares,
+    command_to_run, direction, find_action, given_name, is_forced, no_options, positionals, shares,
     split_at_double_dash, split_path, tab_or_pane_id, worktree_id,
 };
 use crate::command_options::CommandOptions;
 use crate::control::{ask, ask_once_read};
 use crate::usage_error::{Outcome, UsageError};
-
-/// The Swift helper's other `tabs` subcommands.
-const LATER_SUBCOMMANDS: [&str; 4] = ["clear-status", "list", "rename", "show"];
 
 pub(super) fn run_tabs(arguments: &[String], environment: &Environment) -> Outcome {
     let Some((subcommand, rest)) = arguments.split_first() else {
@@ -29,6 +26,29 @@ pub(super) fn run_tabs(arguments: &[String], environment: &Environment) -> Outco
     }
     let (words, option_words) = positionals(rest);
     match (subcommand.as_str(), words.as_slice()) {
+        ("list", [] | [_]) => {
+            no_options(&option_words, TABS)?;
+            let worktree = words.first().map(|it| worktree_id(it, TABS)).transpose()?;
+            ask(&ControlRequest::ListTabs { worktree }, environment)
+        }
+        ("show", [id]) => {
+            no_options(&option_words, TABS)?;
+            let id = tab_or_pane_id(id, TABS)?;
+            ask(&ControlRequest::DescribeTab { id }, environment)
+        }
+        ("rename", [id] | [id, _]) => {
+            no_options(&option_words, TABS)?;
+            let request = ControlRequest::RenameTab {
+                id: tab_or_pane_id(id, TABS)?,
+                title: given_name(&words),
+            };
+            ask(&request, environment)
+        }
+        ("clear-status", [id]) => {
+            no_options(&option_words, TABS)?;
+            let id = tab_or_pane_id(id, TABS)?;
+            ask(&ControlRequest::ClearTabState { id }, environment)
+        }
         ("open-all-changes", [worktree]) => {
             no_options(&option_words, TABS)?;
             let worktree = worktree_id(worktree, TABS)?;
@@ -99,9 +119,6 @@ pub(super) fn run_tabs(arguments: &[String], environment: &Environment) -> Outco
                 shares: shares(given, TABS)?,
             };
             ask(&request, environment)
-        }
-        (later, _) if LATER_SUBCOMMANDS.contains(&later) => {
-            Err(not_in_this_build(&format!("{TABS} {later}")).into())
         }
         _ => Err(needs_a_subcommand().into()),
     }

@@ -55,6 +55,33 @@ pub enum ControlRequest {
         #[serde(with = "wire_uuid")]
         id: Uuid,
     },
+    /// Every worktree's tabs and panes, or one's by its control id.
+    ListTabs {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<String>,
+    },
+    DescribeTab {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    /// No title hands it back to the shell.
+    RenameTab {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+    },
+    ClearPaneState {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    ClearTabState {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    ClearWorktreeState {
+        id: String,
+    },
     WriteGlobalSetting {
         key: String,
         value: String,
@@ -721,6 +748,50 @@ mod tests {
                 format!(
                     r#"{{"request":{{"splitPane":{{"_0":{{"axis":"vertical","command":["top"],"tabID":"{id_text}"}}}}}},"v":1}}"#
                 ),
+            ),
+            (
+                ControlRequest::ListTabs { worktree: None },
+                r#"{"request":{"listTabs":{}},"v":1}"#.to_owned(),
+            ),
+            (
+                ControlRequest::ListTabs {
+                    worktree: Some("w-0123abcd".to_owned()),
+                },
+                r#"{"request":{"listTabs":{"worktree":"w-0123abcd"}},"v":1}"#.to_owned(),
+            ),
+            (
+                ControlRequest::DescribeTab { id: id() },
+                format!(r#"{{"request":{{"describeTab":{{"id":"{id_text}"}}}},"v":1}}"#),
+            ),
+            (
+                ControlRequest::RenameTab {
+                    id: id(),
+                    title: Some("Server".to_owned()),
+                },
+                format!(
+                    r#"{{"request":{{"renameTab":{{"id":"{id_text}","title":"Server"}}}},"v":1}}"#
+                ),
+            ),
+            (
+                ControlRequest::RenameTab {
+                    id: id(),
+                    title: None,
+                },
+                format!(r#"{{"request":{{"renameTab":{{"id":"{id_text}"}}}},"v":1}}"#),
+            ),
+            (
+                ControlRequest::ClearPaneState { id: id() },
+                format!(r#"{{"request":{{"clearPaneState":{{"id":"{id_text}"}}}},"v":1}}"#),
+            ),
+            (
+                ControlRequest::ClearTabState { id: id() },
+                format!(r#"{{"request":{{"clearTabState":{{"id":"{id_text}"}}}},"v":1}}"#),
+            ),
+            (
+                ControlRequest::ClearWorktreeState {
+                    id: "w-0123abcd".to_owned(),
+                },
+                r#"{"request":{"clearWorktreeState":{"id":"w-0123abcd"}},"v":1}"#.to_owned(),
             ),
             (
                 ControlRequest::SelectPane { id: id() },

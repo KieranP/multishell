@@ -2,23 +2,16 @@
 //! Return and close are, answered with the tab described as `tabs show` does.
 
 use gpui::{App, Context, Window};
-use multishell_core::model::tabs::TabRef;
-use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
-use multishell_daemon::control::{
-    ControlRefusal, ControlReply, FindBarAction, control_id, wire_uuid,
-};
-use serde_json::{Map, Value, json};
+use multishell_daemon::control::{ControlRefusal, ControlReply, FindBarAction};
+use serde_json::Value;
 use uuid::Uuid;
 
-use super::file_tab_requests::{
-    FileTabView, ReachedFileTab, bar_refusal, reach_file_tab, refusal_to_show_reached,
-};
+use super::file_tab_requests::{FileTabView, bar_refusal, reach_file_tab, refusal_to_show_reached};
+use super::tab_descriptions::describe_tab;
 use super::{json_reply, main_window};
-use crate::files::{BarRefusal, FindBarReport};
-use crate::words::t;
+use crate::files::BarRefusal;
 use crate::workspace::Workspace;
-use crate::workspace_state::saved_workspace;
 
 pub(super) fn find_in_file_tab(id: Uuid, action: &FindBarAction, cx: &mut App) -> ControlReply {
     match find(id, action, cx) {
@@ -54,7 +47,7 @@ fn find(id: Uuid, action: &FindBarAction, cx: &mut App) -> Result<Value, Control
                 return Err(bar_refusal(refusal, id));
             }
             view.act(action, window, cx);
-            describe(id, &reached, &view, cx).ok_or(ControlRefusal::NoTab { id })
+            describe_tab(id, Some(workspace), cx)
         })
         .map_err(|_| ControlRefusal::NoWindow {})?
 }
@@ -107,90 +100,6 @@ impl FileTabView {
     }
 }
 
-fn describe(id: Uuid, reached: &ReachedFileTab, view: &FileTabView, cx: &App) -> Option<Value> {
-    let workspace = saved_workspace(cx)?;
-    let (shows, title) = match workspace.tab_ref(reached.tab)? {
-        TabRef::File(file) => {
-            let is_deleted = match view {
-                FileTabView::File(view) => view.read(cx).is_file_gone(),
-                FileTabView::AllChanges(_) => false,
-            };
-            let shows = Shows::File {
-                path: &file.path,
-                is_deleted,
-            };
-            (shows, workspace.file_tab_title(file))
-        }
-        TabRef::AllChanges(_) => (Shows::AllChanges, t!("all-changes-tab-title")),
-        TabRef::Terminal(_) => return None,
-    };
-    let find = match view {
-        FileTabView::File(view) => view.read(cx).find_bar_report(),
-        FileTabView::AllChanges(view) => view.read(cx).find_bar_report(),
-    };
-    Some(tab_description(&FileTabFacts {
-        id,
-        shows,
-        worktree: &reached.worktree,
-        title,
-        is_shown: reached.is_in_front,
-        find,
-    }))
-}
-
-enum Shows<'a> {
-    File { path: &'a str, is_deleted: bool },
-    AllChanges,
-}
-
-struct FileTabFacts<'a> {
-    id: Uuid,
-    shows: Shows<'a>,
-    worktree: &'a WorktreeId,
-    title: String,
-    /// In front of its group.
-    is_shown: bool,
-    find: Option<FindBarReport>,
-}
-
-/// As the Swift app's `tabs show` printed a file or All changes tab, a
-/// field it had no value for left out.
-fn tab_description(facts: &FileTabFacts) -> Value {
-    let kind = match facts.shows {
-        Shows::File { .. } => "file",
-        Shows::AllChanges => "all-changes",
-    };
-    let mut description = Map::new();
-    description.insert("id".to_owned(), json!(wire_uuid::text(facts.id)));
-    description.insert("kind".to_owned(), json!(kind));
-    description.insert(
-        "worktree".to_owned(),
-        json!(control_id::worktree(&facts.worktree.display().to_string())),
-    );
-    description.insert("title".to_owned(), json!(facts.title));
-    description.insert("isShown".to_owned(), json!(facts.is_shown));
-    if let Shows::File { path, is_deleted } = facts.shows {
-        description.insert("path".to_owned(), json!(path));
-        description.insert("isDeleted".to_owned(), json!(is_deleted));
-    }
-    if let Some(find) = &facts.find {
-        description.insert("find".to_owned(), find_description(find));
-    }
-    Value::Object(description)
-}
-
-fn find_description(find: &FindBarReport) -> Value {
-    let mut description = Map::new();
-    description.insert("text".to_owned(), json!(find.text));
-    if let Some(total) = find.total {
-        description.insert("total".to_owned(), json!(total));
-    }
-    if let Some(selected) = find.selected {
-        description.insert("selected".to_owned(), json!(selected));
-    }
-    Value::Object(description)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,66 +129,5 @@ mod tests {
             refusal_to_find(&FindBarAction::Next {}, Some("x"), id),
             None
         );
-    }
-
-    #[test]
-    fn a_file_tab_with_its_bar_up_is_described_as_the_swift_app_printed_it() {
-        let worktree = WorktreeId::from("/repo");
-        let facts = FileTabFacts {
-            id: Uuid::from_u128(0xABCD),
-            shows: Shows::File {
-                path: "lib/user.rb",
-                is_deleted: false,
-            },
-            worktree: &worktree,
-            title: "user.rb".to_owned(),
-            is_shown: true,
-            find: Some(FindBarReport {
-                text: "new".to_owned(),
-                total: Some(2),
-                selected: Some(0),
-            }),
-        };
-
-        let printed = json_reply(&tab_description(&facts)).output;
-
-        let expected = format!(
-            "{{\n  \"find\" : {{\n    \"selected\" : 0,\n    \"text\" : \"new\",\n    \
-             \"total\" : 2\n  }},\n  \"id\" : \"00000000-0000-0000-0000-00000000ABCD\",\n  \
-             \"isDeleted\" : false,\n  \"isShown\" : true,\n  \"kind\" : \"file\",\n  \
-             \"path\" : \"lib/user.rb\",\n  \"title\" : \"user.rb\",\n  \
-             \"worktree\" : \"{}\"\n}}",
-            control_id::worktree("/repo")
-        );
-        assert_eq!(printed.as_deref(), Some(expected.as_str()));
-    }
-
-    #[test]
-    fn an_all_changes_tab_uncounted_or_with_its_bar_down_leaves_those_fields_out() {
-        let worktree = WorktreeId::from("/repo");
-        let uncounted = FileTabFacts {
-            id: Uuid::from_u128(1),
-            shows: Shows::AllChanges,
-            worktree: &worktree,
-            title: "All changes".to_owned(),
-            is_shown: false,
-            find: Some(FindBarReport {
-                text: "x".to_owned(),
-                total: None,
-                selected: None,
-            }),
-        };
-
-        let described = tab_description(&uncounted);
-
-        assert_eq!(described["kind"], "all-changes");
-        assert_eq!(described["find"], json!({ "text": "x" }));
-        assert!(described.get("path").is_none());
-        assert!(described.get("isDeleted").is_none());
-        let closed = tab_description(&FileTabFacts {
-            find: None,
-            ..uncounted
-        });
-        assert!(closed.get("find").is_none());
     }
 }
