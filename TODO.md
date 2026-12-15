@@ -149,7 +149,7 @@ capture.sh does.
 - [x] 2h. A double click on a header band zooming or minimizing the window, by
       the system's setting, in the main and Settings windows.
 - [x] 2i. A double click on the sidebar's edge fitting it to its widest row.
-- [ ] 2j. Close Pane, Close Tab and Move Tab to New Group acting on a file or
+- [x] 2j. Close Pane, Close Tab and Move Tab to New Group acting on a file or
       All changes tab in front, where they do nothing.
 - [ ] 2k. A file tab's tooltip with its path.
 
@@ -644,6 +644,8 @@ capture.sh does.
   - [ ] Window: Minimize, Zoom and the open windows.
   - [ ] Items greyed while they cannot act, and ticks on the pane and hidden
         files items.
+  - [ ] Tab and pane commands acting on the tab in view wherever the keyboard is
+        in the window, where they need it in the tab area.
   - [ ] The default keys not yet bound: New Worktree, New Project, New Shell
         Tab, New Agent Tab, Open in Editor and Review pane.
   - [ ] Shortcut overrides from Settings applied to menus, tooltips and keys.

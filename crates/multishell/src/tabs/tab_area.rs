@@ -374,15 +374,27 @@ impl TabArea {
         saved_workspace(cx)?.active_tab(&self.worktree).cloned()
     }
 
+    /// The focused group's shown tab, of any kind.
+    fn tab_in_front<'a>(&self, cx: &'a App) -> Option<TabRef<'a>> {
+        let workspace = saved_workspace(cx)?;
+        workspace.tab_ref(workspace.focused_group(&self.worktree)?.shown_tab_id?)
+    }
+
+    /// A file or All changes tab has no panes, so it closes whole.
     fn close_active_pane(&mut self, cx: &mut Context<TabArea>) {
-        if let Some(tab) = self.active_tab(cx) {
-            change(cx, |store| store.close_session(tab.focused_session_id));
+        match self.tab_in_front(cx) {
+            Some(TabRef::Terminal(tab)) => {
+                let pane = tab.focused_session_id;
+                change(cx, |store| store.close_session(pane));
+            }
+            Some(TabRef::File(_) | TabRef::AllChanges(_)) => self.close_active_tab(cx),
+            None => {}
         }
     }
 
     fn close_active_tab(&mut self, cx: &mut Context<TabArea>) {
-        if let Some(tab) = self.active_tab(cx) {
-            self.close_tab(tab.id, cx);
+        if let Some(id) = self.tab_in_front(cx).map(|tab| tab.id()) {
+            self.close_tab(id, cx);
         }
     }
 
@@ -411,10 +423,11 @@ impl TabArea {
 
     /// The active tab beside its group, which gives up half its width.
     fn move_active_tab_to_new_group(&mut self, cx: &mut Context<TabArea>) {
-        if let Some(tab) = self.active_tab(cx) {
+        let in_front = self.tab_in_front(cx).map(|tab| (tab.id(), tab.group_id()));
+        if let Some((id, group)) = in_front {
             change_if_changed(cx, |store| {
                 store
-                    .move_tab_to_new_group(tab.id, TabPlacement::After, tab.group_id)
+                    .move_tab_to_new_group(id, TabPlacement::After, group)
                     .is_some()
             });
         }
@@ -962,5 +975,98 @@ mod tests {
             saved.tab(renamed.id).unwrap().custom_title.clone()
         });
         assert_eq!(title.as_deref(), Some("Build"));
+    }
+
+    const REPOSITORY: &str = "/repos/demo";
+
+    /// A terminal tab, then the tab `open` adds in front of it.
+    fn window_with_a_tab_in_front(
+        open: impl FnOnce(&mut WorkspaceStore) -> TabId,
+    ) -> (tempfile::TempDir, gpui::VisualTestContext, TabId, TabId) {
+        let (folder, mut store) = store_with_one_project();
+        let repository = Path::new(REPOSITORY);
+        let terminal = store.open_tab(repository, None, None).unwrap().id;
+        let in_front = open(&mut store);
+        store.select_worktree(Some(repository));
+        let (mut cx, window) = window_over(store);
+        cx.update(|cx| {
+            crate::app::bind_keys_in(KEY_CONTEXT, shortcuts(OperatingSystem::Mac), cx);
+        });
+        window
+            .update(&mut cx, |_, window, _| window.activate_window())
+            .unwrap();
+        let visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+        visual.run_until_parked();
+        (folder, visual, terminal, in_front)
+    }
+
+    fn open_file(store: &mut WorkspaceStore) -> TabId {
+        let tab = store.open_file_tab("src/main.rs", Path::new(REPOSITORY));
+        tab.unwrap().id
+    }
+
+    fn open_all_changes(store: &mut WorkspaceStore) -> TabId {
+        let tab = store.open_all_changes_tab(Path::new(REPOSITORY));
+        tab.unwrap().id
+    }
+
+    fn strips(cx: &mut gpui::VisualTestContext) -> Vec<Vec<TabId>> {
+        cx.update(|_, cx| {
+            let workspace = saved_workspace(cx).unwrap();
+            group_views(workspace, Path::new(REPOSITORY))
+                .iter()
+                .map(GroupView::tab_ids)
+                .collect()
+        })
+    }
+
+    #[test]
+    fn the_close_keys_close_a_file_or_all_changes_tab_in_front_whole_and_then_the_tab_behind() {
+        for open in [open_file, open_all_changes] {
+            for keys in ["cmd-w", "cmd-shift-w"] {
+                let (_folder, mut visual, terminal, in_front) = window_with_a_tab_in_front(open);
+                assert_eq!(strips(&mut visual), [vec![terminal, in_front]]);
+
+                visual.simulate_keystrokes(keys);
+                assert_eq!(strips(&mut visual), [vec![terminal]], "{keys}");
+
+                visual.simulate_keystrokes(keys);
+                assert_eq!(strips(&mut visual).concat(), [], "{keys}");
+            }
+        }
+    }
+
+    #[test]
+    fn close_pane_on_a_split_terminal_tab_leaves_its_other_pane() {
+        let (_folder, mut visual, terminal, split) = window_with_a_tab_in_front(|store| {
+            let tab = store
+                .open_tab(Path::new(REPOSITORY), None, None)
+                .unwrap()
+                .id;
+            store.split_focused_pane(tab, SplitAxis::Horizontal);
+            tab
+        });
+
+        visual.simulate_keystrokes("cmd-w");
+
+        assert_eq!(strips(&mut visual), [vec![terminal, split]]);
+        let panes = visual.update(|_, cx| {
+            let tab = saved_workspace(cx).unwrap().tab(split).unwrap();
+            tab.session_ids().len()
+        });
+        assert_eq!(panes, 1);
+    }
+
+    #[test]
+    fn move_tab_to_new_group_takes_a_file_or_all_changes_tab_and_the_keyboard_goes_with_it() {
+        for open in [open_file, open_all_changes] {
+            let (_folder, mut visual, terminal, in_front) = window_with_a_tab_in_front(open);
+
+            visual.simulate_keystrokes("cmd-alt-g");
+            assert_eq!(strips(&mut visual), [vec![terminal], vec![in_front]]);
+
+            visual.simulate_keystrokes("cmd-w");
+            assert_eq!(strips(&mut visual), [vec![terminal]]);
+        }
     }
 }

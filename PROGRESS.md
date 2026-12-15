@@ -1037,3 +1037,10 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Linux follows GNOME's setting, and maximizes where the desktop does not offer it
 
 </details>
+
+<details>
+<summary>2109613a Close and move a file or All changes tab from the keyboard (2j)</summary>
+
+- Fixed: Close Pane, Close Tab and Move Tab to New Group did nothing on a file or All changes tab
+
+</details>
