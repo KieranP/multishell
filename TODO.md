@@ -150,7 +150,7 @@ capture.sh does.
       `help environment`, which lists what a pane's shell is given.
 - [ ] 2h. A double click on a header band zooming or minimizing the window, by
       the system's setting, in the main and Settings windows.
-- [ ] 2i. A double click on the sidebar's edge fitting it to its widest row.
+- [x] 2i. A double click on the sidebar's edge fitting it to its widest row.
 - [ ] 2j. Close Pane, Close Tab and Move Tab to New Group acting on a file or
       All changes tab in front, where they do nothing.
 - [ ] 2k. A file tab's tooltip with its path.

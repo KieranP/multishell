@@ -3,6 +3,7 @@
 //! the counts at its foot.
 
 mod agents_row;
+mod fitted_width;
 mod hidden_section_row;
 mod listing;
 mod pane_row;
@@ -873,7 +874,7 @@ impl Sidebar {
             branch_name_form(name, name_room(row_width, metrics, badges), &name_width)
         };
         let active = worktrees::active_worktrees(&self.worktree_tabs);
-        let selected = workspace.selected_worktree_id.as_ref();
+        let lit = lit_worktree(cx);
         let drop_fill = theme.interface_color(
             InterfaceColorKey::Selection,
             InterfaceSection::ProjectsPanel,
@@ -893,16 +894,8 @@ impl Sidebar {
         for worktree in sorted {
             let id = worktree.id().clone();
             let tabs = self.worktree_tabs.get(&id).copied().unwrap_or_default();
-            // The board stands in for the selected worktree as a stage does.
-            let is_selected =
-                showing_creation.is_none() && !agents::is_board_shown(cx) && selected == Some(&id);
-            let status = git_state::status_of(&id, cx);
-            let merge_state = git_state::merge_state_of(worktree, cx);
-            let git = RowGitState {
-                is_locked: worktree.is_locked,
-                shows_merged: shows_merged_badge(merge_state, status),
-                status: status.cloned(),
-            };
+            let is_selected = lit == Some(&id);
+            let git = row_git_state(worktree, cx);
             let auto_rename = worktrees::auto_rename_state(&id, cx);
             let stage = worktrees::stage_of(&id, cx).map(stage_title);
             let activities = row_activities(stage.clone(), auto_rename);
@@ -920,7 +913,8 @@ impl Sidebar {
             let custom_name = workspace.custom_worktree_names.get(&id).cloned();
             let branch = worktree.name();
             let name = name_form(&branch, badges_width);
-            let merged_tooltip = merged_summary(merge_state).filter(|_| git.shows_merged);
+            let merged_tooltip = merged_summary(git_state::merge_state_of(worktree, cx))
+                .filter(|_| git.shows_merged);
             let spoken = spoken::worktree(SpokenWorktree {
                 branch: &branch,
                 custom_name: custom_name.as_deref(),
@@ -1219,6 +1213,24 @@ impl Render for Sidebar {
             .child(list)
             .child(footer)
             .children(menu)
+    }
+}
+
+/// The worktree whose row is lit: none while the board or a creation stands
+/// in for the selected one.
+fn lit_worktree(cx: &App) -> Option<&WorktreeId> {
+    if shown_creation(cx).is_some() || agents::is_board_shown(cx) {
+        return None;
+    }
+    saved_workspace(cx)?.selected_worktree_id.as_ref()
+}
+
+fn row_git_state(worktree: &Worktree, cx: &App) -> RowGitState {
+    let status = git_state::status_of(worktree.id(), cx);
+    RowGitState {
+        is_locked: worktree.is_locked,
+        shows_merged: shows_merged_badge(git_state::merge_state_of(worktree, cx), status),
+        status: status.cloned(),
     }
 }
 

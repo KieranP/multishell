@@ -3,7 +3,8 @@
 //! dimmed, as are those of one whose host is not connected, named after it.
 
 use gpui::{
-    AnyElement, App, ClickEvent, Hsla, IntoElement, Role, Window, div, prelude::*, px, svg,
+    AnyElement, App, ClickEvent, FontWeight, Hsla, IntoElement, Role, Window, div, prelude::*, px,
+    svg,
 };
 use multishell_daemon::SessionState;
 
@@ -19,6 +20,7 @@ use crate::metrics::{
 };
 use crate::spoken::state_name;
 use crate::tabs::{dot_color_key, dot_kind};
+use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{ANSI_SLOT_COUNT, InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 
@@ -241,7 +243,7 @@ pub(crate) fn toggle_area(
                 .min_w_0()
                 .truncate()
                 .text_size(px(metrics.body_size()))
-                .font_weight(gpui::FontWeight::MEDIUM)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(color(InterfaceColorKey::Text))
                 .opacity(look.name_opacity)
                 .child(name)
@@ -323,6 +325,28 @@ fn missing_badge(side: f32, disc: Hsla, mark: Hsla) -> impl IntoElement {
                 .size(px(side))
                 .text_color(mark),
         )
+}
+
+/// The row's width with its name and its host's label whole.
+pub(super) fn project_row_width(
+    name: &str,
+    host: Option<&str>,
+    metrics: Metrics,
+    width_of: TextWidth,
+) -> f32 {
+    let name_face = TextFace::Interface(FontWeight::MEDIUM);
+    let mut parts = vec![
+        CHEVRON_COLUMN_WIDTH,
+        metrics.project_icon_slot(),
+        width_of(name, name_face, metrics.body_size()),
+    ];
+    parts.extend(host.map(|host| {
+        let face = TextFace::Interface(FontWeight::NORMAL);
+        width_of(host, face, metrics.secondary())
+    }));
+    parts.extend([SPACER_MIN_WIDTH, SIDEBAR_ROW_BUTTON_WIDTH]);
+    let gaps = (parts.len() - 1) as f32 * ITEM_GAP;
+    parts.iter().sum::<f32>() + gaps + 2.0 * SIDEBAR_ROW_SIDE_INSET
 }
 
 /// The row around `toggle_area`: its sides inset and the + at its end,

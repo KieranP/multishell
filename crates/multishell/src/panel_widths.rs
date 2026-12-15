@@ -27,6 +27,13 @@ pub(crate) fn dragged_width(start: f32, growth: f32, range: RangeInclusive<f32>)
     (start.clamp(least, most) + growth).clamp(least, most)
 }
 
+/// Where a double click leaves an edge: at its panel's rows whole, in whole
+/// points, held to the same room as a drag.
+pub(crate) fn fitted_width(rows_width: f32, range: RangeInclusive<f32>) -> f32 {
+    let (least, most) = range.into_inner();
+    rows_width.ceil().clamp(least, most)
+}
+
 pub(crate) fn widths_file() -> Option<PathBuf> {
     crate::app::state_paths().map(|paths| paths.widths_file())
 }
@@ -61,6 +68,13 @@ mod tests {
         save_width(&file, PanelEdge::Sidebar, 301.0).expect("the width saved");
         assert_eq!(saved_width(&file, PanelEdge::Sidebar), Some(301.0));
         assert_eq!(saved_width(&file, PanelEdge::FilesPanel), Some(320.0));
+    }
+
+    #[test]
+    fn a_fit_rounds_up_so_no_text_is_cut_and_stays_where_a_drag_could_reach() {
+        assert_eq!(fitted_width(300.2, 180.0..=640.0), 301.0);
+        assert_eq!(fitted_width(90.0, 180.0..=640.0), 180.0);
+        assert_eq!(fitted_width(900.0, 180.0..=640.0), 640.0);
     }
 
     #[test]

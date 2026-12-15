@@ -979,3 +979,11 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Daemon protocol 14: `RunEditor` runs an editor's command and answers as it ends
 
 </details>
+
+<details>
+<summary>496bfa32 Fit the sidebar to its widest row on a double click (2i)</summary>
+
+- A double click on the sidebar's edge fits it to its widest row, scrolled into view or not
+- The Files panel's fit is rounded up to a whole point, as the sidebar's is
+
+</details>

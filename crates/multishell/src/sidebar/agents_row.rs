@@ -12,6 +12,7 @@ use crate::metrics::{
 };
 use crate::spoken;
 use crate::tabs::{dot_color_key, dot_kind};
+use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 
@@ -19,6 +20,32 @@ const COUNT_DOT_GAP: f32 = 3.0;
 const NAME_COUNTS_GAP: f32 = 4.0;
 /// Under the row, apart from the Projects header.
 pub(super) const AGENTS_ROW_BOTTOM_GAP: f32 = 4.0;
+
+/// The row's width with its name whole and every count shown.
+pub(super) fn agents_row_width(
+    counts: &[(BoardLane, usize)],
+    theme: &Theme,
+    metrics: Metrics,
+    width_of: TextWidth,
+) -> f32 {
+    let medium = TextFace::Interface(FontWeight::MEDIUM);
+    let dot = INLINE_STATE_DOT_DIAMETER * theme.state_dot_scale();
+    let mut parts = vec![
+        metrics.pane_glyph_size(),
+        width_of(&t!("label-agents-dashboard"), medium, metrics.secondary()),
+        NAME_COUNTS_GAP,
+    ];
+    parts.extend(
+        counts
+            .iter()
+            .filter(|(lane, _)| lane.header_state().is_some())
+            .map(|(_, count)| {
+                dot + COUNT_DOT_GAP + width_of(&count.to_string(), medium, metrics.badge())
+            }),
+    );
+    let gaps = (parts.len() - 1) as f32 * SIDEBAR_GLYPH_GAP;
+    parts.iter().sum::<f32>() + gaps + 2.0 * SIDEBAR_ROW_SIDE_INSET
+}
 
 /// Selected while the board is up, in the worktree rows' own wash.
 pub(super) fn agents_row(

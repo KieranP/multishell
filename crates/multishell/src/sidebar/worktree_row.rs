@@ -198,14 +198,51 @@ pub(crate) fn badges_width(
     widths.iter().sum::<f32>() + gaps
 }
 
-/// What a worktree or pane row of `row_width` has beside its leading glyph:
-/// all but the indent, the glyph and the gap after it.
+/// What a row under a project takes besides what follows its leading glyph:
+/// the indent, the glyph, the gap after it and the far inset.
+pub(super) fn width_around_glyph(metrics: Metrics) -> f32 {
+    metrics.worktree_indent()
+        + SIDEBAR_ROW_SIDE_INSET
+        + metrics.pane_glyph_size()
+        + SIDEBAR_GLYPH_GAP
+}
+
+/// What a worktree or pane row of `row_width` has beside its leading glyph.
 pub(super) fn width_beside_glyph(row_width: f32, metrics: Metrics) -> f32 {
-    row_width
-        - metrics.worktree_indent()
-        - SIDEBAR_ROW_SIDE_INSET
-        - metrics.pane_glyph_size()
-        - SIDEBAR_GLYPH_GAP
+    row_width - width_around_glyph(metrics)
+}
+
+/// The badges and the gap before them, nothing where there are none.
+fn badges_and_gap(badges_width: f32) -> f32 {
+    if badges_width > 0.0 {
+        SIDEBAR_GLYPH_GAP + badges_width
+    } else {
+        0.0
+    }
+}
+
+/// The row's width with its names whole and badges `badges_width` wide kept.
+pub(super) fn worktree_row_width(
+    branch: &str,
+    custom_name: Option<&str>,
+    badges_width: f32,
+    metrics: Metrics,
+    width_of: TextWidth,
+) -> f32 {
+    let monospaced = |text: &str, size: f32| width_of(text, TextFace::Monospaced, size);
+    let names = match custom_name {
+        Some(name) => {
+            let face = TextFace::Interface(FontWeight::MEDIUM);
+            width_of(name, face, metrics.secondary()).max(monospaced(branch, metrics.badge()))
+        }
+        None => {
+            let (prefix, leaf) = split_branch_name(branch);
+            monospaced(prefix, metrics.branch_name()) + monospaced(leaf, metrics.branch_name())
+        }
+    };
+    // `badge_room` sets this much aside even for a shorter name.
+    let name_kept = monospaced(NAME_KEPT_SAMPLE, metrics.branch_name());
+    width_around_glyph(metrics) + names.max(name_kept) + badges_and_gap(badges_width)
 }
 
 /// What a row of `row_width` leaves its badges once its name keeps
@@ -221,11 +258,7 @@ pub(crate) fn badge_room(row_width: f32, metrics: Metrics, width_of: TextWidth) 
 
 /// What the name has once badges `badges_width` wide are drawn.
 pub(crate) fn name_room(row_width: f32, metrics: Metrics, badges_width: f32) -> f32 {
-    let badges = match badges_width > 0.0 {
-        true => SIDEBAR_GLYPH_GAP + badges_width,
-        false => 0.0,
-    };
-    width_beside_glyph(row_width, metrics) - badges
+    width_beside_glyph(row_width, metrics) - badges_and_gap(badges_width)
 }
 
 /// `clear_auto_rename_failure` runs on a click on that warning, and
@@ -665,6 +698,45 @@ mod tests {
             - metrics.pane_glyph_size()
             - 2.0 * SIDEBAR_GLYPH_GAP;
         assert_eq!(wide, room_without_name - 40.0);
+    }
+
+    #[test]
+    fn a_row_at_its_own_width_draws_its_whole_name_and_every_badge_and_no_narrower_one_does() {
+        let width_of = |text: &str, _: TextFace, size: f32| text.chars().count() as f32 * size;
+        let metrics = Metrics::new(crate::metrics::DEFAULT_UI_FONT_SIZE);
+        let badges = 60.0;
+        for name in ["feature/search", "main", "a"] {
+            let draws_whole = |row_width: f32| {
+                let name_width =
+                    |text: &str| width_of(text, TextFace::Monospaced, metrics.branch_name());
+                let room = name_room(row_width, metrics, badges);
+                badge_room(row_width, metrics, &width_of) >= badges && name_width(name) <= room
+            };
+
+            let width = worktree_row_width(name, None, badges, metrics, &width_of);
+
+            assert!(draws_whole(width), "{name}");
+            assert!(!draws_whole(width - 1.0), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_renamed_row_is_as_wide_as_the_longer_of_its_name_and_the_branch_under_it() {
+        let width_of = |text: &str, _: TextFace, size: f32| text.chars().count() as f32 * size;
+        let metrics = Metrics::new(crate::metrics::DEFAULT_UI_FONT_SIZE);
+        let width = |branch: &str, name: &str| {
+            worktree_row_width(branch, Some(name), 0.0, metrics, &width_of)
+        };
+        let around = width_around_glyph(metrics);
+
+        assert_eq!(
+            width("main", "A longer name"),
+            around + 13.0 * metrics.secondary()
+        );
+        assert_eq!(
+            width("feature/a-long-branch", "Short"),
+            around + 21.0 * metrics.badge()
+        );
     }
 
     #[test]
