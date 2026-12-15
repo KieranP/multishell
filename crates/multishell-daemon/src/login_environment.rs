@@ -10,6 +10,7 @@ use std::time::Duration;
 use tokio::sync::OnceCell;
 
 use crate::bounded_run::{BoundedEnd, run_bounded};
+use crate::inherited_shell_state::inherited_shell_state;
 use crate::process::{Launch, ProgramOutput};
 use crate::shell_integration::command_line_invocation;
 use crate::worktrees::hook_shell;
@@ -99,6 +100,7 @@ impl LoginEnvironment {
                         value.to_string_lossy().into_owned(),
                     )
                 })
+                .filter(|(key, _)| !inherited_shell_state().contains(key))
                 .collect(),
             fallback_reason: Some(reason),
         }
@@ -120,6 +122,7 @@ fn failure_reason(output: &ProgramOutput) -> String {
 mod tests {
     use std::time::Instant;
 
+    use multishell_test_support::rerun::is_rerun_holding;
     use multishell_test_support::shells::{ScratchShell, is_installed, long_history};
 
     use super::*;
@@ -223,5 +226,28 @@ mod tests {
         );
         assert_eq!(environment.path(), std::env::var("PATH").ok().as_deref());
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[tokio::test]
+    async fn the_daemons_own_environment_stands_in_without_what_its_launching_shell_kept() {
+        let kept = [("__MISE_DIFF", "launching"), ("MISE_DATA_DIR", "chosen")];
+        let test = "login_environment::tests::the_daemons_own_environment_stands_in_without_what_its_launching_shell_kept";
+        if !is_rerun_holding(&kept, test) {
+            return;
+        }
+
+        let environment =
+            LoginEnvironment::capture(Path::new("/missing/zsh"), Path::new("/"), &[], PATIENCE)
+                .await;
+
+        assert!(environment.fallback_reason.is_some());
+        assert_eq!(environment.variables.get("__MISE_DIFF"), None);
+        assert_eq!(
+            environment
+                .variables
+                .get("MISE_DATA_DIR")
+                .map(String::as_str),
+            Some("chosen")
+        );
     }
 }

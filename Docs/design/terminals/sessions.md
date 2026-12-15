@@ -135,12 +135,14 @@ What a shell is launched as, and what its state means. Newest at the bottom.
   is left out: `-i -c` reads no `.login`, where its `path_helper` runs.
 - **The line runs the integration's own file, so no other shell starts for it**,
   bash's written in POSIX sh so sh, ksh and dash run it too.
-- **The app drops the launching shell's own session state before any pane
-  starts**: mise's `__MISE_*`, direnv's record of what it loaded, and the
+- **No program the daemon starts is given the launching shell's own session
+  state**: mise's `__MISE_*`, direnv's record of what it loaded, and the
   session variables a Multishell pane gave it. `open` from a pane passes that
   pane's environment on, and mise in a new pane then rebuilt PATH from the
   parent's, the helper going last again; kept, the pane's variables sent hooks'
   reports to that pane and named another app's worktree. Their settings stay.
+  Taken out at each start, as changing a running process's own environment is
+  unsafe.
 - **The app's executable hands any argument but AppKit's to its helper**, for a
   shell whose own files rebuild PATH and for `Multishell help` typed against the
   bundle. AppKit's are a single dash and a name, as `-psn_` and

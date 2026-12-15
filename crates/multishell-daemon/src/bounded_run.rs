@@ -55,6 +55,7 @@ pub(crate) async fn run_bounded(
 mod tests {
     use std::path::Path;
 
+    use multishell_test_support::rerun::is_rerun_holding;
     use multishell_test_support::scratch::scratch_dir;
 
     use super::*;
@@ -91,6 +92,30 @@ mod tests {
             panic!("{end:?}");
         };
         assert_eq!(output.standard_output, b"said\n");
+    }
+
+    #[tokio::test]
+    async fn a_program_is_given_none_of_what_the_shell_that_launched_the_app_kept() {
+        let kept = [("__MISE_SESSION", "launching"), ("MULTISHELL_PORT", "3000")];
+        let test = "bounded_run::tests::a_program_is_given_none_of_what_the_shell_that_launched_the_app_kept";
+        if !is_rerun_holding(&kept, test) {
+            return;
+        }
+        let scratch = scratch_dir("bounded");
+        let arguments = script("echo \"${__MISE_SESSION-none} ${MULTISHELL_PORT-none}\"");
+
+        let end = run_bounded(
+            &launch(&arguments, scratch.path()),
+            Duration::from_secs(20),
+            None,
+        )
+        .await
+        .unwrap();
+
+        let BoundedEnd::Exited(output) = end else {
+            panic!("{end:?}");
+        };
+        assert_eq!(output.standard_output, b"none none\n");
     }
 
     #[tokio::test]

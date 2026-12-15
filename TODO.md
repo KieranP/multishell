@@ -196,7 +196,7 @@ capture.sh does.
   - [ ] Keybind sequences, chains and key tables, and the actions not yet
         mapped, such as `close_surface` and `adjust_selection`.
 - [ ] 3k. A pane's environment:
-  - [ ] Inherited mise and direnv state cleared at launch.
+  - [x] Inherited mise and direnv state cleared at launch.
   - [ ] The helper's folder first on `PATH`, kept there by
         `MULTISHELL_LEADING_PATH`, so `multishell` runs in a pane.
   - [ ] `MULTISHELL_TAB_ID` and `MULTISHELL_APP_PID`.

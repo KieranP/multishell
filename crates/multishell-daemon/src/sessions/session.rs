@@ -38,22 +38,6 @@ const TERM_PROGRAM: &str = "ghostty";
 const PANE_ID_VARIABLE: &str = "MULTISHELL_PANE_ID";
 /// Where a hook inside the session reports.
 const SOCKET_VARIABLE: &str = "MULTISHELL_SOCKET";
-/// What a pane of another Multishell gave the process that started this one.
-/// Left in, a session's hooks would report to that app's pane.
-const INHERITED_PANE_VARIABLES: [&str; 12] = [
-    "MULTISHELL_APP_PID",
-    "MULTISHELL_BRANCH",
-    "MULTISHELL_PANE_ID",
-    "MULTISHELL_PORT",
-    "MULTISHELL_PROJECT_NAME",
-    "MULTISHELL_PROJECT_PATH",
-    "MULTISHELL_SOCKET",
-    "MULTISHELL_TAB_ID",
-    "MULTISHELL_TASK",
-    "MULTISHELL_WORKTREE_ID",
-    "MULTISHELL_WORKTREE_NAME",
-    "MULTISHELL_WORKTREE_PATH",
-];
 
 type ExitFuture = Pin<Box<dyn Future<Output = io::Result<SessionExit>>>>;
 
@@ -116,7 +100,7 @@ impl Session {
                 arguments: &arguments,
                 directory: &launch.directory,
                 environment: &environment,
-                removed: &INHERITED_PANE_VARIABLES,
+                removed: &[],
             },
             replica,
         )?;
