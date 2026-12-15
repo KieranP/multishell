@@ -30,8 +30,8 @@ use crate::components::pop_up_button::{PopUpButtonColors, pop_up_button};
 use crate::components::segmented_control::{Segment, SegmentedControlColors, segmented_control};
 use crate::components::sheet::{
     LABEL_WIDTH, NOTE_SIZE, ROW_GAP, button_row, field_box, labelled_row, multi_line_field_box,
-    progress_note, recolor_fields_with_system, sheet_field_colors, sheet_frame, sheet_theme,
-    top_labelled_row,
+    progress_note, recolor_fields_with_system, sheet_field_colors, sheet_frame, sheet_rows,
+    sheet_theme, top_labelled_row,
 };
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::hosts::Hosts;
@@ -564,6 +564,7 @@ impl NewWorktreeSheet {
                     multi_line_field_box(self.task_field.clone(), theme),
                     theme,
                 )
+                .debug_selector(|| "sheet-task".to_owned())
                 .into_any_element(),
             );
         }
@@ -714,23 +715,9 @@ impl Render for NewWorktreeSheet {
             plan.as_ref().map(|it| it.folder.as_path()),
             plan.as_ref().and_then(|it| it.home.as_deref()),
         );
-        let frame = sheet_frame(t!("sheet-new-worktree"), subtitle, theme);
         let has_projects = saved_workspace(cx).is_some_and(|it| !it.projects.is_empty());
-        if !has_projects {
-            let note = Self::note(
-                t!("sheet-no-projects"),
-                color(InterfaceColorKey::TextSecondary),
-            );
-            return frame
-                .child(note)
-                .child(button_row(progress).child(cancel).child(create));
-        }
-        frame
-            .children(self.project_row(theme, cx))
-            .children(no_commits)
-            .child(modes)
-            .children(self.branch_rows(prefix, qualified, theme, cx))
-            .child(labelled_row(
+        let rows = if has_projects {
+            let location = labelled_row(
                 t!("sheet-location"),
                 div()
                     .flex_1()
@@ -741,9 +728,29 @@ impl Render for NewWorktreeSheet {
                     .text_color(color(InterfaceColorKey::TextSecondary))
                     .child(SharedString::from(location)),
                 theme,
-            ))
-            .children(self.agent_rows(theme, cx))
-            .child(button_row(progress).child(cancel).child(create))
+            );
+            self.project_row(theme, cx)
+                .into_iter()
+                .chain(no_commits)
+                .chain([modes.into_any_element()])
+                .chain(self.branch_rows(prefix, qualified, theme, cx))
+                .chain([location.into_any_element()])
+                .chain(self.agent_rows(theme, cx))
+                .collect()
+        } else {
+            vec![Self::note(
+                t!("sheet-no-projects"),
+                color(InterfaceColorKey::TextSecondary),
+            )]
+        };
+        let buttons = button_row(progress).child(cancel).child(create);
+        sheet_frame(
+            t!("sheet-new-worktree"),
+            subtitle,
+            sheet_rows(rows),
+            buttons,
+            theme,
+        )
     }
 }
 

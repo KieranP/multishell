@@ -64,6 +64,10 @@ impl TrustSheet {
         window.focus(&focus_handle, cx);
         // How far the text scrolls is known only once it has been laid out.
         cx.on_next_frame(window, |_, _, cx| cx.notify());
+        cx.observe_window_bounds(window, |_, window, cx| {
+            cx.on_next_frame(window, |_, _, cx| cx.notify());
+        })
+        .detach();
         TrustSheet {
             question,
             focus_handle,
@@ -104,9 +108,11 @@ impl Render for TrustSheet {
             text: color(InterfaceColorKey::TextSecondary),
             hovered_text: color(InterfaceColorKey::Text),
         };
+        // Not among scrolling rows, which would hide its end with nothing said.
         let covered = div()
             .id("trust-covered-text")
             .debug_selector(|| "trust-covered-text".to_owned())
+            .min_h_0()
             .max_h(px(COVERED_TEXT_MAX_HEIGHT))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
@@ -127,10 +133,8 @@ impl Render for TrustSheet {
                 .child(SharedString::from(t!("shared-settings-more-below")))
         });
         let later = block_button("trust-later", t!("dialog-decide-later"), None, colors)
-            .debug_selector(|| "trust-later".to_owned())
             .on_click(cx.listener(|_, _, _, cx| cx.emit(TrustSheetEvent::DecidedLater)));
         let trust = block_button("trust-trust", t!("shared-settings-trust"), None, colors)
-            .debug_selector(|| "trust-trust".to_owned())
             .on_click(cx.listener(|sheet, _, _, cx| sheet.answer(true, cx)));
         let default_colors = BlockButtonColors {
             text: color(InterfaceColorKey::Text),
@@ -142,33 +146,27 @@ impl Render for TrustSheet {
             None,
             default_colors,
         )
-        .debug_selector(|| "trust-ignore".to_owned())
         .on_click(cx.listener(|sheet, _, _, cx| sheet.answer(false, cx)));
-        div()
-            .key_context(KEY_CONTEXT)
-            .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|sheet, _: &Ignore, _, cx| sheet.answer(false, cx)))
-            .on_action(cx.listener(|_, _: &DecideLater, _, cx| {
-                cx.emit(TrustSheetEvent::DecidedLater);
-            }))
-            .child(
-                sheet_frame(
-                    t!(
-                        "shared-settings-title",
-                        project = self.question.project_name.as_str(),
-                        file = SharedProjectSettings::FILE_NAME
-                    ),
-                    t!("shared-settings-message"),
-                    theme,
-                )
-                .child(covered)
-                .child(
-                    button_row(more_below)
-                        .child(later)
-                        .child(trust)
-                        .child(ignore),
-                ),
-            )
+        sheet_frame(
+            t!(
+                "shared-settings-title",
+                project = self.question.project_name.as_str(),
+                file = SharedProjectSettings::FILE_NAME
+            ),
+            t!("shared-settings-message"),
+            covered,
+            button_row(more_below)
+                .child(later)
+                .child(trust)
+                .child(ignore),
+            theme,
+        )
+        .key_context(KEY_CONTEXT)
+        .track_focus(&self.focus_handle)
+        .on_action(cx.listener(|sheet, _: &Ignore, _, cx| sheet.answer(false, cx)))
+        .on_action(cx.listener(|_, _: &DecideLater, _, cx| {
+            cx.emit(TrustSheetEvent::DecidedLater);
+        }))
     }
 }
 

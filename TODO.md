@@ -331,7 +331,7 @@ capture.sh does.
 - [x] 10g. The no-tabs placeholder: its title naming the worktree, a button per
       agent, and the caption that goes with them.
 - [x] 10h. Banners playing the system's notification sound.
-- [ ] 10i. Auto Rename's failure banner titled "Auto Rename failed", and taken
+- [x] 10i. Auto Rename's failure banner titled "Auto Rename failed", and taken
       down by a click on the row's warning or a new run.
 - [ ] 10j. A board card's own Clear Status, above the worktree's actions.
 

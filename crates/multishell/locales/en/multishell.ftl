@@ -4,6 +4,7 @@ action-ok = OK
 action-remove-project = Remove Project…
 auto-rename-agent-exited = { $agent } stopped with exit status { $status } and said nothing.
 auto-rename-agent-said = { $agent } said: { $said }
+auto-rename-banner-subject = Auto Rename failed
 auto-rename-could-not-start = { $agent } could not be started: { $reason }
 auto-rename-no-name = { $agent } answered with no name.
 auto-rename-no-shared-history = This branch shares no history with { $base }, so there is nothing to compare it with.

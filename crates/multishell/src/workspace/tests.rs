@@ -1352,3 +1352,89 @@ fn a_double_click_on_a_panels_edge_in_a_header_band_leaves_the_window_alone() {
         assert_eq!(count.get(), 0, "{beside_an_edge}");
     }
 }
+
+const SMALLEST_WINDOW: gpui::Size<gpui::Pixels> = gpui::size(px(720.0), px(420.0));
+
+fn assert_buttons_in_window(
+    window_size: gpui::Size<gpui::Pixels>,
+    buttons: [&'static str; 2],
+    visual: &mut gpui::VisualTestContext,
+) {
+    for button in buttons {
+        let bounds = visual.debug_bounds(button).unwrap();
+        assert!(bounds.bottom() < window_size.height, "{button} {bounds:?}");
+    }
+}
+
+fn new_worktree_sheet_shrunk_to_the_smallest_window(
+    starts_agent: bool,
+) -> (TempDir, gpui::VisualTestContext) {
+    let (folder, mut store) = store_with_one_project();
+    store.set_opens_terminal_on_select(false);
+    store.set_preferred_agent(Some("codex"));
+    store.set_auto_starts_agent_on_create(starts_agent);
+    let (mut cx, window) = window_over(store);
+    cx.update(|cx| hear_agents(&["claude", "codex"], cx));
+    window
+        .update(&mut cx, |workspace, window, cx| {
+            workspace.open_new_worktree_sheet(ProjectId::from(REPOSITORY), window, cx);
+        })
+        .unwrap();
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+    visual.simulate_resize(gpui::size(SMALLEST_WINDOW.width, px(900.0)));
+    visual.run_until_parked();
+    assert_eq!(visual.debug_bounds("sheet-task").is_some(), starts_agent);
+    visual.simulate_resize(SMALLEST_WINDOW);
+    visual.run_until_parked();
+    (folder, visual)
+}
+
+#[test]
+fn the_new_worktree_sheet_keeps_its_buttons_in_the_smallest_window() {
+    for starts_agent in [false, true] {
+        let (_folder, mut visual) = new_worktree_sheet_shrunk_to_the_smallest_window(starts_agent);
+
+        assert_buttons_in_window(
+            SMALLEST_WINDOW,
+            ["sheet-cancel", "sheet-create"],
+            &mut visual,
+        );
+    }
+}
+
+#[test]
+fn the_new_worktree_sheets_last_row_scrolls_into_view_above_its_buttons() {
+    let (_folder, mut visual) = new_worktree_sheet_shrunk_to_the_smallest_window(true);
+    let buttons_top = visual.debug_bounds("sheet-create").unwrap().top();
+    assert!(visual.debug_bounds("sheet-task").unwrap().bottom() > buttons_top);
+
+    visual.simulate_event(gpui::ScrollEvent {
+        position: gpui::point(px(360.0), buttons_top - px(40.0)),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-1000.0))),
+        ..Default::default()
+    });
+    visual.run_until_parked();
+
+    let task = visual.debug_bounds("sheet-task").unwrap();
+    assert!(task.bottom() <= buttons_top, "{task:?}");
+    let create = visual.debug_bounds("sheet-create").unwrap();
+    assert_eq!(create.top(), buttons_top);
+}
+
+#[test]
+fn the_remote_project_sheet_keeps_its_buttons_in_a_window_shorter_than_it() {
+    let (_folder, store) = store_with_one_project();
+    let (mut cx, window) = window_over(store);
+    window
+        .update(&mut cx, |workspace, window, cx| {
+            workspace.open_remote_project_sheet(window, cx);
+        })
+        .unwrap();
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+    for window_size in [SMALLEST_WINDOW, gpui::size(px(720.0), px(280.0))] {
+        visual.simulate_resize(window_size);
+        visual.run_until_parked();
+
+        assert_buttons_in_window(window_size, ["sheet-cancel", "sheet-add"], &mut visual);
+    }
+}

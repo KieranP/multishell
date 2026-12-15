@@ -1044,3 +1044,12 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: Close Pane, Close Tab and Move Tab to New Group did nothing on a file or All changes tab
 
 </details>
+
+<details>
+<summary>34a2b8c2 Title Auto Rename's failure banner and fit sheets to the window (10i)</summary>
+
+- Auto Rename's failure banner says so first, and goes once the failure is cleared or a new run starts
+- Fixed: the New Worktree and remote project sheets' buttons were cut off in a short window; their rows scroll now
+- Fixed: the trust question's buttons were cut off there too; its text box shrinks and still says when there is more below
+
+</details>
