@@ -970,3 +970,12 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: Windows did not redraw when a host answered with its agents
 
 </details>
+
+<details>
+<summary>1a1f28c6 Open a worktree in the chosen editor from its menu (17f)</summary>
+
+- Open in Editor on a local worktree's menu hands its folder to the chosen application, or to that editor's own command run through the project's shell
+- An alert says when no editor is chosen, it is not installed, or it failed
+- Daemon protocol 14: `RunEditor` runs an editor's command and answers as it ends
+
+</details>

@@ -265,6 +265,7 @@ pub(crate) async fn write_frame(
 mod tests {
     use super::*;
     use crate::control::{ControlRefusal, ControlReply, ControlRequest};
+    use crate::editor_launch::{EditorRun, EditorRunFailure};
     use crate::protocol::messages::{
         LaunchCommand, ReplyBody, RequestBody, RequestId, SessionExit, SessionLaunch, SessionState,
         SessionSummary, StateDetail, StateNews, TerminalSize, WindowAsk, WorkerSummary,
@@ -374,6 +375,25 @@ mod tests {
             Frame::Request(RequestMessage {
                 id: RequestId(10),
                 body: RequestBody::ShutDown,
+            }),
+            Frame::Request(RequestMessage {
+                id: RequestId(11),
+                body: RequestBody::RunEditor(EditorRun {
+                    editor: "vscode".to_owned(),
+                    target: "/repos/demo/a b.rs".into(),
+                    directory: "/repos/demo".into(),
+                    shell: Some("/bin/zsh".into()),
+                }),
+            }),
+            Frame::Reply(ReplyMessage {
+                id: RequestId(11),
+                result: Ok(ReplyBody::EditorRan(Ok(()))),
+            }),
+            Frame::Reply(ReplyMessage {
+                id: RequestId(12),
+                result: Ok(ReplyBody::EditorRan(Err(EditorRunFailure::Ended(
+                    SessionExit::Code(127),
+                )))),
             }),
             Frame::Input {
                 session: SessionId(3),

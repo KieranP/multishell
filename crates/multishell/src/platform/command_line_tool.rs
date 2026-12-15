@@ -6,6 +6,7 @@ use std::io;
 use std::path::Path;
 use std::process::Command;
 
+use super::how_it_ended;
 use crate::app::state_paths;
 use crate::words::t;
 
@@ -87,10 +88,10 @@ fn is_cancel(end: &PrivilegedEnd) -> bool {
 
 fn failure_words(end: &PrivilegedEnd) -> String {
     let said = applescript_message(end.error_output.trim());
-    match (said.is_empty(), end.code) {
-        (false, _) => said.to_owned(),
-        (true, Some(code)) => t!("error-exit-status", status = code),
-        (true, None) => t!("error-ended-by-signal"),
+    if said.is_empty() {
+        how_it_ended(end.code)
+    } else {
+        said.to_owned()
     }
 }
 

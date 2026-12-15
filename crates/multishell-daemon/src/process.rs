@@ -254,6 +254,12 @@ pub(crate) fn spawn_unattended(launch: &Launch<'_>, log: &OwnedFd) -> io::Result
     Ok(())
 }
 
+/// A program given no pipes, as one that stays open would hold them, and whose
+/// output no one reads.
+pub(crate) fn spawn_without_pipes(launch: &Launch<'_, impl AsRef<OsStr>>) -> io::Result<Child> {
+    spawn_detached(launch, Stdio::null(), Stdio::null(), Stdio::null())
+}
+
 /// The command, and with it the child's ends of the pipes, is dropped before
 /// this returns, or the reads never end.
 fn spawn_detached(

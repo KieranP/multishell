@@ -263,6 +263,7 @@ async fn answer(
         | RequestBody::PlaceFiles { .. }
         | RequestBody::FindAgents
         | RequestBody::FindEditors
+        | RequestBody::RunEditor(_)
         | RequestBody::AutoRename { .. }
         | RequestBody::ListFiles { .. }
         | RequestBody::ReadFolder { .. }

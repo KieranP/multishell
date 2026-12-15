@@ -10,14 +10,19 @@ use multishell_core::model::worktree::Worktree;
 use multishell_core::shared::layout::SplitAxis;
 use multishell_core::store::{StateFile, WorkspaceStore};
 use multishell_daemon::{
-    HostAgents, SessionState, SessionSummary, SessionUpdate, StateDetail, StateNews,
-    WorktreeStateEvent, WorktreeStatus,
+    EditorRun, EditorRunFailure, HostAgents, SessionExit, SessionState, SessionSummary,
+    SessionUpdate, StateDetail, StateNews, WorktreeStateEvent, WorktreeStatus,
 };
 use tempfile::TempDir;
 
 use super::*;
 use crate::appearance::ui_font_family;
+use crate::editor_detection::{EditorDetection, set_known_editors_for_test};
+use crate::editor_launch::{
+    editor_runs_for_test, fail_editor_runs_for_test, open_worktree_in_editor,
+};
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
+use crate::platform::application_opens_for_test;
 use crate::tabs::PanePlace;
 use crate::theme::default_theme;
 
@@ -945,4 +950,131 @@ fn a_worktree_with_no_tab_wraps_its_buttons_onto_more_lines() {
     let last = visual.debug_bounds("new-agent-tab-opencode").unwrap();
 
     assert!(last.top() > shell.bottom(), "{last:?} under {shell:?}");
+}
+
+fn window_with_editor(
+    editor: Option<&str>,
+    on_path: &[&str],
+    applications: &'static [&'static str],
+) -> (TempDir, TestAppContext) {
+    let (folder, mut store) = store_with_one_project();
+    store.set_preferred_editor(editor);
+    let (cx, _window) = window_over(store);
+    let on_path: Vec<String> = on_path.iter().map(|id| (*id).to_owned()).collect();
+    cx.update(|cx| {
+        let detection = EditorDetection::new(&on_path, |bundle| applications.contains(&bundle));
+        set_known_editors_for_test(detection, cx);
+    });
+    (folder, cx)
+}
+
+fn open_the_feature_in_the_editor(cx: &mut TestAppContext) {
+    cx.update(|cx| open_worktree_in_editor(&PathBuf::from(FEATURE), cx));
+    cx.run_until_parked();
+}
+
+#[test]
+fn an_installed_application_is_handed_the_worktrees_folder_and_no_tab_opens() {
+    let (_folder, mut cx) = window_with_editor(Some("zed"), &["zed"], &["dev.zed.Zed"]);
+
+    open_the_feature_in_the_editor(&mut cx);
+
+    cx.update(|cx| {
+        assert_eq!(
+            application_opens_for_test(cx),
+            [("dev.zed.Zed", PathBuf::from(FEATURE))]
+        );
+        assert_eq!(editor_runs_for_test(cx), []);
+        assert!(saved_workspace(cx).unwrap().tabs.is_empty());
+    });
+    assert_eq!(cx.pending_prompt(), None);
+}
+
+#[test]
+fn an_editors_command_runs_in_the_worktree_under_the_projects_shell() {
+    let (_folder, mut cx) = window_with_editor(Some("vscode"), &["vscode"], &[]);
+    cx.update(|cx| {
+        crate::workspace_state::change(cx, |store| {
+            store.set_preferred_shell(Some("/bin/bash"));
+            let mut settings = store.workspace().projects[0].settings.clone();
+            settings.preferred_shell_id = Some("/opt/homebrew/bin/fish".to_owned());
+            store.set_project_settings(&PathBuf::from(REPOSITORY), settings);
+        });
+    });
+
+    open_the_feature_in_the_editor(&mut cx);
+
+    cx.update(|cx| {
+        assert_eq!(
+            editor_runs_for_test(cx),
+            [EditorRun {
+                editor: "vscode".to_owned(),
+                target: PathBuf::from(FEATURE),
+                directory: PathBuf::from(FEATURE),
+                shell: Some(PathBuf::from("/opt/homebrew/bin/fish")),
+            }]
+        );
+    });
+    assert_eq!(cx.pending_prompt(), None);
+}
+
+#[test]
+fn a_worktree_opened_with_no_editor_chosen_or_installed_says_so() {
+    let (_folder, mut cx) = window_with_editor(None, &["vscode"], &[]);
+    open_the_feature_in_the_editor(&mut cx);
+    let none_chosen = cx.pending_prompt().unwrap();
+
+    let (_folder, mut cx) = window_with_editor(Some("vscode"), &[], &[]);
+    open_the_feature_in_the_editor(&mut cx);
+    let not_installed = cx.pending_prompt().unwrap();
+
+    assert_eq!(
+        none_chosen,
+        (
+            "No editor chosen".to_owned(),
+            "Pick a preferred editor in Settings > General.".to_owned()
+        )
+    );
+    assert_eq!(not_installed.0, "Visual Studio Code is not installed");
+    assert!(
+        not_installed
+            .1
+            .starts_with("Install Visual Studio Code, or")
+    );
+}
+
+#[test]
+fn an_editors_command_that_fails_is_named_in_an_alert_with_how_it_ended() {
+    let (_folder, mut cx) = window_with_editor(Some("vscode"), &["vscode"], &[]);
+    cx.update(|cx| {
+        fail_editor_runs_for_test(EditorRunFailure::Ended(SessionExit::Code(127)), cx);
+    });
+
+    open_the_feature_in_the_editor(&mut cx);
+
+    assert_eq!(
+        cx.pending_prompt(),
+        Some((
+            "Visual Studio Code failed".to_owned(),
+            "Exit status 127.".to_owned()
+        ))
+    );
+}
+
+#[test]
+fn a_worktree_being_removed_is_not_opened_in_the_editor() {
+    let (_folder, mut cx) = window_with_editor(Some("zed"), &[], &["dev.zed.Zed"]);
+    cx.update(|cx| {
+        crate::worktrees::begin_stage_for_test(
+            Path::new(FEATURE),
+            &PathBuf::from(REPOSITORY),
+            "feat",
+            crate::worktrees::Stage::PreDeleteHook,
+            cx,
+        );
+    });
+
+    open_the_feature_in_the_editor(&mut cx);
+
+    cx.update(|cx| assert_eq!(application_opens_for_test(cx), []));
 }

@@ -8,6 +8,7 @@ mod app;
 mod appearance;
 mod components;
 mod editor_detection;
+mod editor_launch;
 mod file_actions;
 mod files;
 mod files_panel;

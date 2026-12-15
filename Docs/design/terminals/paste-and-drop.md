@@ -104,4 +104,5 @@ What can be dropped or pasted on a shell. Newest at the bottom.
 - **A word holding a newline is quoted as sh reads it, which tcsh refuses**
   (2026-11-12): tcsh wants a backslash before a newline inside single quotes,
   which every other shell keeps as text. A dropped name holding one is left out
-  before quoting; Open in Editor on such a path under a tcsh login shell fails.
+  before quoting. Open in Editor hands such a path to an editor's own command in
+  a variable, which no shell has to quote.

@@ -667,12 +667,14 @@ capture.sh does.
       card's worktree actions, and a long branch name shortened from its prefix
       in the header and under a custom name.
 - [ ] 17f. Open in Editor:
-  - [ ] For worktrees, and for files from panel rows, tabs, file links in panes
-        and the notices of files a tab cannot show.
-  - [ ] Installed editors from the catalogue, terminal editors in an Editor tab,
-        and a custom command.
-  - [ ] With none chosen, a file in the system's text editor and an alert for a
-        worktree; alerts for no command and an editor not installed.
+  - [x] A worktree's menu opening it in an installed application, by its
+        bundle id or its own command, with alerts for no editor chosen, one
+        not installed and a command that fails.
+  - [ ] Terminal editors in an Editor tab, and a custom command with its
+        alert for none written; the menu item is greyed for both until then.
+  - [ ] Files, from panel rows, tabs, file links in panes and the notices of
+        files a tab cannot show; with no editor chosen, in the system's text
+        editor.
 - [ ] 17g. Undo and redo in text fields.
 - [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
   - [ ] A group's position, the drop bands, file and All changes tabs, and the
