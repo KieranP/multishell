@@ -388,7 +388,8 @@ capture.sh does.
   - [x] Selection and copy.
   - [x] A saved scroll.
   - [ ] The bar's overflow and actions menu.
-  - [ ] The tab menu's Open in Editor, Reveal and Copy Path.
+  - [x] The tab menu's Reveal and Copy Path.
+  - [ ] The tab menu's and the bar's Open in Editor.
   - [ ] A right-click menu on file and diff text, with Copy.
   - [ ] Keys that scroll and select: Page Up and Down, Home and End, Cmd+Up and
         Cmd+Down, the arrows, and Shift with them.

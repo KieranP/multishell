@@ -19,9 +19,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    ListAlignment, ListState, Role, Subscription, UniformListScrollHandle, Window, actions, div,
-    prelude::*, px,
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, ListAlignment,
+    ListState, Role, Subscription, UniformListScrollHandle, Window, actions, div, prelude::*, px,
 };
 use multishell_core::model::settings::ChangeScope;
 use multishell_core::model::worktree::WorktreeId;
@@ -36,11 +35,9 @@ use uuid::Uuid;
 use crate::agents::BoardCover;
 use crate::app::log_error;
 use crate::appearance::Appearance;
-use crate::components::context_menu::{ContextMenuColors, MenuPlacement, context_menu, dismissing};
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::git_state::{self, GitState};
-use crate::hosts::{Hosts, host_of_project};
-use crate::metrics::Metrics;
+use crate::hosts::Hosts;
 use crate::text_width::line_width_in;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::window_requests::MainWindow;
@@ -226,38 +223,6 @@ impl FilesPanel {
         self.shown_files
             .get(self.worktree.as_ref()?)
             .map(String::as_str)
-    }
-
-    fn open_row_menu(
-        &mut self,
-        path: String,
-        position: gpui::Point<gpui::Pixels>,
-        cx: &mut Context<FilesPanel>,
-    ) {
-        self.row_menu = Some(RowMenu { path, position });
-        cx.notify();
-    }
-
-    fn row_menu_view(
-        &self,
-        theme: &Theme,
-        metrics: Metrics,
-        cx: &Context<FilesPanel>,
-    ) -> Option<AnyElement> {
-        let menu = self.row_menu.clone()?;
-        let worktree = self.worktree.as_ref()?;
-        let project = &saved_workspace(cx)?.worktree(worktree)?.project_id;
-        let is_on_this_machine = host_of_project(project, cx).is_none();
-        let items = self.row_menu_items(worktree, &menu.path, is_on_this_machine, cx);
-        let position = menu.position;
-        let dismiss = dismissing(menu, |panel: &mut FilesPanel| &mut panel.row_menu, cx);
-        Some(context_menu(
-            MenuPlacement::At(position),
-            items,
-            ContextMenuColors::of(theme),
-            metrics.body_size(),
-            dismiss,
-        ))
     }
 
     /// Follows the worktree in view and the settings, and reads what they

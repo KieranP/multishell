@@ -82,6 +82,27 @@ impl ContextMenuItem {
     }
 }
 
+#[cfg(test)]
+impl ContextMenuItem {
+    pub(crate) fn label_for_test(&self) -> Option<&str> {
+        match self {
+            ContextMenuItem::Action { label, .. } => Some(label),
+            ContextMenuItem::Separator => None,
+        }
+    }
+
+    pub(crate) fn click_for_test(&self, window: &mut Window, cx: &mut App) {
+        let ContextMenuItem::Action {
+            on_click: Some(on_click),
+            ..
+        } = self
+        else {
+            panic!("the item takes no click");
+        };
+        on_click(&ClickEvent::default(), window, cx);
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct ContextMenuColors {
     pub(crate) background: Hsla,

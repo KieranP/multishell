@@ -14,6 +14,7 @@ use crate::appearance::Appearance;
 use crate::components::context_menu::{
     ContextMenuColors, ContextMenuItem, MenuPlacement, ViewAction, context_menu, dismissing,
 };
+use crate::file_actions::file_menu_items;
 use crate::words::t;
 use crate::workspace_state::{change, change_if_changed, saved_workspace};
 
@@ -151,6 +152,24 @@ impl TabArea {
         let OpenTabMenu::Tab { tab: id, at } = self.menu? else {
             return None;
         };
+        let items = self.tab_menu_items(id, cx)?;
+        let appearance = cx.global::<Appearance>();
+        let (theme, metrics) = (appearance.theme, appearance.metrics);
+        let dismiss = dismissing(
+            OpenTabMenu::Tab { tab: id, at },
+            |area: &mut TabArea| &mut area.menu,
+            cx,
+        );
+        Some(context_menu(
+            MenuPlacement::At(at),
+            items,
+            ContextMenuColors::of(theme),
+            metrics.body_size(),
+            dismiss,
+        ))
+    }
+
+    fn tab_menu_items(&self, id: TabId, cx: &mut Context<TabArea>) -> Option<Vec<ContextMenuItem>> {
         let workspace = saved_workspace(cx)?;
         let tab = workspace.tab_ref(id)?;
         let group = tab.group_id();
@@ -166,24 +185,25 @@ impl TabArea {
             }
             None => move_and_close_entries(tabs_in_group),
         };
-        let appearance = cx.global::<Appearance>();
-        let (theme, metrics) = (appearance.theme, appearance.metrics);
-        let items = entries
-            .into_iter()
-            .map(|entry| self.tab_menu_item(entry, id, group, terminal.as_ref(), cx))
-            .collect();
-        let dismiss = dismissing(
-            OpenTabMenu::Tab { tab: id, at },
-            |area: &mut TabArea| &mut area.menu,
-            cx,
+        let mut items = match tab {
+            TabRef::File(file) => {
+                let mut items = file_menu_items(
+                    &file.worktree_id,
+                    &file.path,
+                    |area: &mut TabArea| &mut area.menu,
+                    cx,
+                )?;
+                items.push(ContextMenuItem::Separator);
+                items
+            }
+            TabRef::Terminal(_) | TabRef::AllChanges(_) => Vec::new(),
+        };
+        items.extend(
+            entries
+                .into_iter()
+                .map(|entry| self.tab_menu_item(entry, id, group, terminal.as_ref(), cx)),
         );
-        Some(context_menu(
-            MenuPlacement::At(at),
-            items,
-            ContextMenuColors::of(theme),
-            metrics.body_size(),
-            dismiss,
-        ))
+        Some(items)
     }
 
     fn tab_menu_item(
@@ -257,10 +277,136 @@ impl TabArea {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+    use std::path::{Path, PathBuf};
+
+    use gpui::{Entity, TestAppContext, VisualTestContext};
+    use multishell_core::model::worktree::Worktree;
+    use multishell_core::store::{StateFile, WorkspaceStore};
+    use tempfile::TempDir;
+
     use super::*;
+    use crate::platform;
+    use crate::tabs::open_panes::OpenPanes;
+
+    const REPOSITORY: &str = "/repos/demo";
+
+    fn store_on(host: Option<&str>) -> (TempDir, WorkspaceStore) {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let repository = Path::new(REPOSITORY);
+        store.add_project(repository, host);
+        let worktree = Worktree::new(repository, repository.to_path_buf(), "main".to_owned());
+        store.replace_worktrees(vec![worktree], repository, &BTreeSet::new());
+        (folder, store)
+    }
+
+    fn area_over(store: WorkspaceStore, cx: &mut TestAppContext) -> Entity<TabArea> {
+        cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            let panes = cx.new(|_| OpenPanes::default());
+            cx.new(|cx| TabArea::new(PathBuf::from(REPOSITORY), panes, cx))
+        })
+    }
+
+    fn items(
+        area: &Entity<TabArea>,
+        tab: TabId,
+        cx: &mut VisualTestContext,
+    ) -> Vec<ContextMenuItem> {
+        area.update(cx, |area, cx| area.tab_menu_items(tab, cx).unwrap())
+    }
+
+    fn labels(items: &[ContextMenuItem]) -> Vec<Option<&str>> {
+        items.iter().map(ContextMenuItem::label_for_test).collect()
+    }
+
+    fn click(items: &[ContextMenuItem], label: &str, cx: &mut VisualTestContext) {
+        let item = items
+            .iter()
+            .find(|item| item.label_for_test() == Some(label))
+            .unwrap();
+        cx.update(|window, cx| item.click_for_test(window, cx));
+    }
 
     #[test]
-    fn a_file_tab_offers_only_move_and_close() {
+    fn a_file_tabs_menu_reveals_its_file_and_copies_its_absolute_path() {
+        let (_folder, mut store) = store_on(None);
+        let tab = store
+            .open_file_tab("src/main.rs", Path::new(REPOSITORY))
+            .unwrap();
+        let mut cx = TestAppContext::single();
+        let area = area_over(store, &mut cx);
+        let cx = cx.add_empty_window();
+        let reveal = platform::reveal_in_file_browser_label();
+
+        let items = items(&area, tab.id, cx);
+        assert_eq!(
+            labels(&items),
+            [
+                Some(reveal.as_str()),
+                None,
+                Some("Copy Path"),
+                None,
+                Some("Move to New Group"),
+                None,
+                Some("Close Tab"),
+            ]
+        );
+        area.update(cx, |area, _| {
+            area.menu = Some(OpenTabMenu::NewTab(tab.group_id))
+        });
+        click(&items, &reveal, cx);
+        click(&items, "Copy Path", cx);
+
+        assert!(area.read_with(cx, |area, _| area.menu.is_none()));
+        assert_eq!(
+            cx.update(|_, cx| platform::revealed_paths_for_test(cx)),
+            [PathBuf::from("/repos/demo/src/main.rs")]
+        );
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some("/repos/demo/src/main.rs"));
+    }
+
+    #[test]
+    fn a_remote_file_tabs_menu_copies_its_path_but_has_nothing_to_reveal() {
+        let (_folder, mut store) = store_on(Some("build-box"));
+        let tab = store
+            .open_file_tab("src/main.rs", Path::new(REPOSITORY))
+            .unwrap();
+        let mut cx = TestAppContext::single();
+        let area = area_over(store, &mut cx);
+        let cx = cx.add_empty_window();
+
+        assert_eq!(
+            labels(&items(&area, tab.id, cx)),
+            [
+                Some("Copy Path"),
+                None,
+                Some("Move to New Group"),
+                None,
+                Some("Close Tab"),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_all_changes_tabs_menu_has_no_file_to_act_on() {
+        let (_folder, mut store) = store_on(None);
+        let tab = store.open_all_changes_tab(Path::new(REPOSITORY)).unwrap();
+        let mut cx = TestAppContext::single();
+        let area = area_over(store, &mut cx);
+        let cx = cx.add_empty_window();
+
+        assert_eq!(
+            labels(&items(&area, tab.id, cx)),
+            [Some("Move to New Group"), None, Some("Close Tab")]
+        );
+    }
+
+    #[test]
+    fn a_tab_with_no_name_of_its_own_offers_only_move_and_close() {
         assert_eq!(
             move_and_close_entries(2),
             [

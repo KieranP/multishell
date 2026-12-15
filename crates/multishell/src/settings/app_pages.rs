@@ -171,7 +171,7 @@ fn general(
                 crate::platform::reveal_in_file_browser_label(),
                 colors,
             )
-            .on_click(move |_, _, cx| cx.reveal_path(&path))
+            .on_click(move |_, _, cx| crate::platform::reveal_in_file_browser(&path, cx))
             .into_any_element(),
         );
     }

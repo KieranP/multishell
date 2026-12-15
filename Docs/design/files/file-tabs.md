@@ -34,10 +34,9 @@ The Rust build's choices are marked where they part from the Swift build's.
 - **The split buttons dim on a file or All changes tab rather than hide**:
   hiding them changed the strip's button width, and every tab resized on a
   switch.
-- **A file tab's menu offers Move to New Group and Close**, no rename and no
-  status to clear, a file tab keeping its file's name and running nothing. The
-  file actions Swift put above them wait on the Files panel's row menu being
-  shared.
+- **A file tab's menu offers its file's row menu from the Files panel, then Move
+  to New Group and Close**, no rename and no status to clear, a file tab keeping
+  its file's name and running nothing. Open in Editor is not there yet.
 - **A deleted file's tab stays, struck through, with the last text it read**,
   until the user closes it, as Zed does; a hidden tab whose file is gone keeps
   its rows for this.
