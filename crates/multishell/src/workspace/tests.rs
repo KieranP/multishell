@@ -5,15 +5,17 @@ use gpui::{TestAppContext, WindowHandle};
 use multishell_core::model::worktree::Worktree;
 use multishell_core::store::{StateFile, WorkspaceStore};
 use multishell_daemon::{
-    SessionState, SessionSummary, SessionUpdate, StateDetail, StateNews, WorktreeStateEvent,
-    WorktreeStatus,
+    LinkOpening, SessionState, SessionSummary, SessionUpdate, StateDetail, StateNews,
+    WorktreeStateEvent, WorktreeStatus,
 };
 use tempfile::TempDir;
 
 use super::*;
 use crate::appearance::ui_font_family;
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
+use crate::platform::default_application_opens_for_test;
 use crate::tabs::PanePlace;
+use crate::terminal::{TerminalPaneEvent, take_asked_links_for_test};
 use crate::theme::default_theme;
 
 const REPOSITORY: &str = "/repos/demo";
@@ -414,44 +416,126 @@ fn the_mouses_back_and_forward_buttons_reach_a_pane() {
     }
 }
 
+struct PointedLink {
+    _state_folder: TempDir,
+    window: WindowHandle<Workspace>,
+    visual: gpui::VisualTestContext,
+    terminal: gpui::Entity<crate::terminal::TerminalPane>,
+    session: SessionId,
+    position: gpui::Point<gpui::Pixels>,
+}
+
+impl PointedLink {
+    fn under_the_pointer() -> PointedLink {
+        let (folder, mut store) = store_with_one_project();
+        let pane = store
+            .open_tab(Path::new(REPOSITORY), None, None)
+            .unwrap()
+            .focused_session_id;
+        store.select_worktree(Some(Path::new(REPOSITORY)));
+        let (mut cx, window) = window_over(store);
+        cx.run_until_parked();
+        let terminal = window
+            .update(&mut cx, |workspace, window, cx| {
+                window.activate_window();
+                workspace.panes().read(cx).pane(pane).unwrap().clone()
+            })
+            .unwrap();
+        let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+        let first_rows = "https://example.com\r\n".repeat(3);
+        terminal.update(&mut visual, |pane, cx| pane.print_for_test(&first_rows, cx));
+        visual.run_until_parked();
+        let bounds = visual.debug_bounds(crate::terminal::PANE_SELECTOR).unwrap();
+        let in_second_row = bounds.origin + gpui::point(px(40.0), px(24.0));
+        visual.simulate_mouse_move(in_second_row, None, gpui::Modifiers::none());
+        PointedLink {
+            _state_folder: folder,
+            window,
+            visual,
+            terminal,
+            session: pane,
+            position: in_second_row,
+        }
+    }
+
+    fn hold_link_key(&mut self) {
+        let link_key = self
+            .visual
+            .update(|_, cx| gpui::Modifiers::secondary_key(cx));
+        self.visual.simulate_modifiers_change(link_key);
+    }
+
+    fn is_shown(&self) -> bool {
+        self.terminal
+            .read_with(&self.visual, |pane, _| pane.shows_link_for_test())
+    }
+}
+
 #[test]
 fn the_link_key_held_while_the_keyboard_is_elsewhere_shows_the_link_under_a_still_pointer() {
-    let (_folder, mut store) = store_with_one_project();
-    let pane = store
-        .open_tab(Path::new(REPOSITORY), None, None)
-        .unwrap()
-        .focused_session_id;
-    store.select_worktree(Some(Path::new(REPOSITORY)));
-    let (mut cx, window) = window_over(store);
-    cx.run_until_parked();
-    let terminal = window
-        .update(&mut cx, |workspace, window, cx| {
-            window.activate_window();
-            workspace.panes().read(cx).pane(pane).unwrap().clone()
-        })
-        .unwrap();
-    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
-    let first_rows = "https://example.com\r\n".repeat(3);
-    terminal.update(&mut visual, |pane, cx| pane.print_for_test(&first_rows, cx));
-    window
-        .update(&mut visual.cx, |workspace, window, cx| {
+    let mut link = PointedLink::under_the_pointer();
+    link.window
+        .update(&mut link.visual.cx, |workspace, window, cx| {
             let sidebar = workspace.sidebar.clone();
             sidebar.update(cx, |sidebar, cx| sidebar.filter_projects(window, cx));
         })
         .unwrap();
+    link.visual.simulate_input("a");
+
+    link.hold_link_key();
+    let while_held = link.is_shown();
+    link.visual
+        .simulate_modifiers_change(gpui::Modifiers::none());
+
+    assert_eq!((while_held, link.is_shown()), (true, false));
+}
+
+#[test]
+fn a_link_answered_after_its_pane_closed_opens_nothing() {
+    let mut link = PointedLink::under_the_pointer();
+    let folders = "/srv/docs\r\n".repeat(3);
+    link.terminal.update(&mut link.visual, |pane, cx| {
+        pane.print_for_test(&folders, cx);
+    });
+    link.hold_link_key();
+    let link_key = link
+        .visual
+        .update(|_, cx| gpui::Modifiers::secondary_key(cx));
+    link.visual.simulate_click(link.position, link_key);
+    let PointedLink {
+        _state_folder,
+        mut visual,
+        terminal,
+        session,
+        ..
+    } = link;
+    let asked = visual.update(|_, cx| take_asked_links_for_test(cx).remove(0));
+
+    drop(terminal);
+    visual.update(|_, cx| change(cx, |store| store.close_session(session)));
     visual.run_until_parked();
-    let bounds = visual.debug_bounds(crate::terminal::PANE_SELECTOR).unwrap();
-    let in_second_row = bounds.origin + gpui::point(gpui::px(40.0), gpui::px(24.0));
-    visual.simulate_mouse_move(in_second_row, None, gpui::Modifiers::none());
-    visual.simulate_input("a");
-    let link_key = visual.update(|_, cx| gpui::Modifiers::secondary_key(cx));
+    let opening = LinkOpening::DefaultApplication {
+        target: PathBuf::from("/srv/docs"),
+    };
+    asked.answer.send(opening).unwrap();
+    visual.run_until_parked();
 
-    visual.simulate_modifiers_change(link_key);
-    let while_held = terminal.read_with(&visual, |pane, _| pane.shows_link_for_test());
-    visual.simulate_modifiers_change(gpui::Modifiers::none());
-    let after = terminal.read_with(&visual, |pane, _| pane.shows_link_for_test());
+    assert!(visual.read(default_application_opens_for_test).is_empty());
+}
 
-    assert_eq!((while_held, after), (true, false));
+#[test]
+fn a_link_beneath_an_open_sheet_is_not_shown_though_the_last_input_was_typing() {
+    let mut link = PointedLink::under_the_pointer();
+    link.window
+        .update(&mut link.visual.cx, |workspace, window, cx| {
+            workspace.open_remote_project_sheet(window, cx);
+        })
+        .unwrap();
+    link.visual.simulate_input("a");
+
+    link.hold_link_key();
+
+    assert!(!link.is_shown());
 }
 
 #[test]
@@ -669,4 +753,95 @@ fn a_helper_search_answers_for_the_worktree_it_asked_after_another_comes_into_vi
     assert_eq!(in_view, Some(PathBuf::from(FEATURE)));
     assert_eq!(asked, PathBuf::from(REPOSITORY));
     assert!(waiting.try_recv().is_ok());
+}
+
+fn clicked_file(path: &str, line: Option<usize>) -> ClickedFile {
+    ClickedFile {
+        host: None,
+        path: PathBuf::from("/printed/name"),
+        resolved_path: PathBuf::from(path),
+        line,
+        column: None,
+    }
+}
+
+#[test]
+fn a_clicked_file_opens_in_a_tab_at_its_line_in_the_worktree_holding_it() {
+    let (_folder, mut store) = store_with_one_project();
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    let (mut cx, window) = window_over(store);
+    cx.run_until_parked();
+
+    let file = clicked_file("/repos/feature/src/a.rs", Some(12));
+    assert!(cx.update(|cx| open_clicked_file(file, cx)));
+
+    let feature = PathBuf::from(FEATURE);
+    let (selected, tab) = cx.update(|cx| {
+        let saved = saved_workspace(cx).unwrap();
+        (
+            saved.selected_worktree_id.clone(),
+            saved.file_tabs[0].clone(),
+        )
+    });
+    assert_eq!(selected.as_ref(), Some(&feature));
+    assert_eq!(
+        (tab.worktree_id, tab.path.as_str()),
+        (feature.clone(), "src/a.rs")
+    );
+    let line = window
+        .update(&mut cx, |workspace, _, cx| {
+            let area = workspace.tab_area_of(&feature, cx).unwrap();
+            let view = area.read(cx).file_tab(tab.id).unwrap();
+            view.read(cx).line_to_show_for_test()
+        })
+        .unwrap();
+    assert_eq!(line, Some(12));
+}
+
+#[test]
+fn a_clicked_file_in_no_worktree_opens_no_tab() {
+    let (_folder, store) = store_with_one_project();
+    let (cx, _window) = window_over(store);
+
+    assert!(!cx.update(|cx| open_clicked_file(clicked_file("/etc/hosts", None), cx)));
+
+    assert!(cx.update(|cx| saved_workspace(cx).unwrap().file_tabs.is_empty()));
+}
+
+#[test]
+fn panes_that_cannot_start_close_and_the_first_one_says_why() {
+    let (_folder, mut store) = store_with_one_project();
+    let worktree = Path::new(REPOSITORY);
+    let sessions: Vec<SessionId> = (0..2)
+        .map(|_| {
+            store
+                .open_tab(worktree, None, None)
+                .unwrap()
+                .focused_session_id
+        })
+        .collect();
+    store.select_worktree(Some(worktree));
+    let (mut cx, window) = window_over(store);
+    cx.run_until_parked();
+    let cannot_start = |cx: &mut TestAppContext, session: SessionId, reason: &str| {
+        let pane = window
+            .update(cx, |workspace, _, cx| {
+                workspace.panes().read(cx).pane(session).unwrap().clone()
+            })
+            .unwrap();
+        let event = TerminalPaneEvent::CouldNotStart(reason.to_owned());
+        pane.update(cx, |_, cx| cx.emit(event));
+    };
+
+    cannot_start(&mut cx, sessions[0], "no ptys left");
+    cannot_start(&mut cx, sessions[1], "none again");
+    cx.run_until_parked();
+
+    let left = cx.update(|cx| saved_workspace(cx).unwrap().sessions.len());
+    assert_eq!(left, 0);
+    let (_, message) = cx.pending_prompt().unwrap();
+    assert!(message.contains("no ptys left"), "{message}");
+    cx.simulate_prompt_answer("OK");
+    cx.run_until_parked();
+    assert!(!cx.has_pending_prompt());
 }

@@ -10,10 +10,11 @@ use gpui::{
 use libghostty_vt::mouse::{Action, Button};
 
 use super::TerminalPane;
-use crate::platform::{open_url, selection_clipboard};
+use crate::platform::selection_clipboard;
 use crate::terminal::config::MiddleClickAction;
 use crate::terminal::input::ghostty_mods;
-use crate::terminal::links::{LinkTarget, PaneLink, web_or_mail_url};
+use crate::terminal::link_clicks::{ClickedPane, follow_click};
+use crate::terminal::links::{LinkTarget, PaneLink};
 use crate::terminal::pointer_routing::{
     MouseCapture, WheelRoute, asks_for_link, first_held, program_button, released_unheard,
     wheel_arrow, wheel_route,
@@ -38,6 +39,9 @@ pub(super) struct PointerState {
     /// The column and row the left button went down on, while it is held: a
     /// link is clicked only where it was pressed.
     pressed_cell: Option<(u16, u16)>,
+    /// The program holding the mouse never hears of a press on a link, nor
+    /// of the drag or release after it.
+    is_press_kept_from_program: bool,
     /// The link last painted as hovered.
     shown_link: Option<PaneLink>,
     rows: WheelScroll,
@@ -89,6 +93,13 @@ impl TerminalPane {
         };
         if event.button == MouseButton::Left {
             self.pointer.pressed_cell = Some((point.column, point.row));
+            self.pointer.is_press_kept_from_program = capture.takes_button(event.modifiers.shift)
+                && self
+                    .link_under(event.position, event.modifiers, cx)
+                    .is_some();
+            if self.pointer.is_press_kept_from_program {
+                return;
+            }
         }
         if capture.takes_button(event.modifiers.shift) {
             if let Some(screen) = &mut self.screen {
@@ -162,6 +173,9 @@ impl TerminalPane {
         let Some(capture) = self.capture() else {
             return;
         };
+        if self.pointer.is_press_kept_from_program {
+            return;
+        }
         let is_holding = self.pointer.is_holding_a_button();
         if capture.takes_motion(event.modifiers.shift, is_holding) {
             let button = first_held(&self.pointer.held).map(program_button);
@@ -202,8 +216,14 @@ impl TerminalPane {
             self.copy_on_select(cx);
         }
         if let Some(link) = clicked_link {
-            open_link(&link.target, cx);
+            self.pointer.is_press_kept_from_program = false;
+            self.open_link(&link.target, cx);
             cx.notify();
+            return;
+        }
+        if event.button == MouseButton::Left
+            && std::mem::take(&mut self.pointer.is_press_kept_from_program)
+        {
             return;
         }
         if let Some(capture) = self.capture()
@@ -222,7 +242,8 @@ impl TerminalPane {
 
     /// The link a click at `position` with `held` down would open.
     fn link_under(&self, position: Point<Pixels>, held: Modifiers, cx: &App) -> Option<PaneLink> {
-        if !asks_for_link(self.capture()?, held, Modifiers::secondary_key(cx))
+        let capture = self.capture()?;
+        if !asks_for_link(capture, held, Modifiers::secondary_key(cx))
             || !self.drawn_bounds()?.contains(&position)
         {
             return None;
@@ -232,7 +253,24 @@ impl TerminalPane {
         if pressed.is_some_and(|cell| cell != (point.column, point.row)) {
             return None;
         }
-        self.screen.as_ref()?.link_at(point)
+        let screen = self.screen.as_ref()?;
+        if capture.is_reporting() {
+            screen.link_over_program_at(point)
+        } else {
+            screen.link_at(point)
+        }
+    }
+
+    /// A path is read from the directory the shell reports, else from where
+    /// the pane started.
+    fn open_link(&self, target: &LinkTarget, cx: &mut Context<Self>) {
+        let directory = self.summary.directory.as_ref();
+        let pane = ClickedPane {
+            pane: cx.weak_entity(),
+            host: self.home.host.clone(),
+            directory: directory.unwrap_or(&self.home.directory).clone(),
+        };
+        follow_click(target, pane, cx);
     }
 
     /// The pointer or the keys held changed, wherever the pointer is.
@@ -398,11 +436,5 @@ impl TerminalPane {
             any_button_pressed: is_holding,
         });
         self.send(bytes);
-    }
-}
-
-fn open_link(target: &LinkTarget, cx: &mut App) {
-    if let Some(url) = web_or_mail_url(target) {
-        open_url(url.as_str(), cx);
     }
 }

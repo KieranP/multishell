@@ -6,7 +6,9 @@ mod cursor_blink;
 mod frame;
 mod grid_geometry;
 mod input;
+mod link_clicks;
 mod links;
+mod path_links;
 mod pointer_routing;
 mod row_layout;
 mod screen;
@@ -23,6 +25,8 @@ use multishell_core::model::project::HostName;
 use crate::app::log_error;
 use config::TerminalSettings;
 
+#[cfg(test)]
+pub(crate) use link_clicks::take_asked_links_for_test;
 pub(crate) use terminal_font::EMBEDDED_FAMILY as MONOSPACED_FAMILY;
 #[cfg(test)]
 pub(crate) use terminal_pane::PANE_SELECTOR;

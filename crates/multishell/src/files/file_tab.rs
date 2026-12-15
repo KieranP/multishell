@@ -189,6 +189,11 @@ impl FileTab {
         self.apply_go_to(cx);
     }
 
+    #[cfg(test)]
+    pub(crate) fn line_to_show_for_test(&self) -> Option<usize> {
+        self.go_to.as_ref().map(|it| it.line)
+    }
+
     fn read_key(&self, cx: &App) -> Option<ReadKey> {
         let order = read_order(&self.worktree, cx)?;
         Some(ReadKey {

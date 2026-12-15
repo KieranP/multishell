@@ -1,16 +1,21 @@
-//! A file clicked in the Files panel, opened by the clicked-link rule its
-//! host's daemon applies. See Docs/design/files/file-tabs.md.
+//! A file clicked in the Files panel or in a pane's text, opened by the rules
+//! its host's daemon applies. See Docs/design/files/file-tabs.md.
+
+use std::path::{Path, PathBuf};
 
 use gpui::{App, Context, Task, Window};
+use multishell_core::model::project::HostName;
 use multishell_core::model::tabs::TabId;
+use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_daemon::{ClientError, FileOpening as Opening};
 
-use super::Workspace;
+use super::{Workspace, workspace_window};
 use crate::app::log_error;
 use crate::files::GoTo;
 use crate::files_panel::FileOpening;
 use crate::hosts::{Hosts, host_of_project};
+use crate::platform::open_in_default_application;
 use crate::workspace_state::{change, saved_workspace};
 
 impl Workspace {
@@ -41,7 +46,7 @@ impl Workspace {
                     workspace.show_file_tab(&opening.worktree, &path, go_to, window, cx);
                 }
                 Ok(Opening::DefaultApplication { file }) if is_on_this_machine => {
-                    cx.open_with_system(&file);
+                    open_in_default_application(&file, cx);
                 }
                 Ok(Opening::DefaultApplication { .. } | Opening::Refused) => {}
                 Err(error) => log_error("opening a file", &error),
@@ -95,6 +100,58 @@ impl Workspace {
             view.update(cx, |view, cx| view.go_to(go_to, window, cx));
         }
     }
+}
+
+/// A text file a click in a pane named, as an editor wants it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ClickedFile {
+    /// The pane's; `None` is this machine.
+    pub(crate) host: Option<HostName>,
+    /// By the name the pane printed, which can go through a symlink.
+    pub(crate) path: PathBuf,
+    pub(crate) resolved_path: PathBuf,
+    pub(crate) line: Option<usize>,
+    pub(crate) column: Option<usize>,
+}
+
+/// Opens it in a file tab at its line, showing the worktree it is in; `false`
+/// for a file in no worktree, which nothing opens.
+pub(crate) fn open_clicked_file(file: ClickedFile, cx: &mut App) -> bool {
+    let place = saved_workspace(cx)
+        .and_then(|saved| place_in_worktree(saved, file.host.as_deref(), &file.resolved_path));
+    let (Some((worktree, path)), Some(window)) = (place, workspace_window(cx)) else {
+        return false;
+    };
+    let go_to = file.line.map(|line| GoTo {
+        line,
+        find_text: None,
+    });
+    let opened = window.update(cx, |workspace, window, cx| {
+        let selected = saved_workspace(cx).and_then(|it| it.selected_worktree_id.as_ref());
+        if selected != Some(&worktree) {
+            workspace.show_worktree(&worktree, cx);
+        }
+        workspace.show_file_tab(&worktree, &path, go_to, window, cx);
+    });
+    opened.is_ok()
+}
+
+/// The innermost of `host`'s worktrees holding `file`, and its path there.
+fn place_in_worktree(
+    saved: &SavedWorkspace,
+    host: Option<&str>,
+    file: &Path,
+) -> Option<(WorktreeId, String)> {
+    saved
+        .worktrees
+        .iter()
+        .filter_map(|worktree| {
+            let id = worktree.id();
+            let path = file.strip_prefix(id).ok()?.to_str()?;
+            let is_on_host = saved.host_of(id)? == host;
+            (is_on_host && !path.is_empty()).then(|| (id.clone(), path.to_owned()))
+        })
+        .max_by_key(|(id, _)| id.components().count())
 }
 
 /// The daemon's answer to opening a worktree's file, and where it is asked.
@@ -153,7 +210,7 @@ fn open_by_rule(
             }),
             Ok(Opening::DefaultApplication { file }) => {
                 if may_open_other_apps && is_on_this_machine {
-                    cx.update(|cx| cx.open_with_system(&file));
+                    cx.update(|cx| open_in_default_application(&file, cx));
                 }
                 None
             }
@@ -164,4 +221,60 @@ fn open_by_rule(
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use multishell_core::model::worktree::Worktree;
+    use multishell_core::store::{StateFile, WorkspaceStore};
+
+    use super::*;
+
+    fn store_with(projects: &[(&str, Option<&str>, &[&str])]) -> WorkspaceStore {
+        let folder = tempfile::tempdir().unwrap();
+        let state = StateFile::new(folder.path().join("state.json"));
+        let (mut store, _) = WorkspaceStore::restored_from(state);
+        for (project, host, others) in projects {
+            let project = Path::new(project);
+            store.add_project(project, *host);
+            let worktrees = [project]
+                .into_iter()
+                .chain(others.iter().map(Path::new))
+                .map(|it| Worktree::new(it, project.to_path_buf(), "main".to_owned()))
+                .collect();
+            store.replace_worktrees(worktrees, project, &BTreeSet::new());
+        }
+        store
+    }
+
+    #[test]
+    fn a_file_is_in_the_innermost_worktree_of_its_own_host() {
+        let store = store_with(&[
+            ("/srv/app", None, &["/srv/app/.worktrees/fix"]),
+            ("/srv/box", Some("box"), &[]),
+        ]);
+        let place = |host, file: &str| {
+            place_in_worktree(store.workspace(), host, Path::new(file))
+                .map(|(worktree, path)| format!("{} {path}", worktree.display()))
+        };
+
+        assert_eq!(
+            place(None, "/srv/app/src/a.rs").as_deref(),
+            Some("/srv/app src/a.rs")
+        );
+        assert_eq!(
+            place(None, "/srv/app/.worktrees/fix/a.rs").as_deref(),
+            Some("/srv/app/.worktrees/fix a.rs")
+        );
+        assert_eq!(
+            place(Some("box"), "/srv/box/a.rs").as_deref(),
+            Some("/srv/box a.rs")
+        );
+        assert_eq!(place(None, "/srv/box/a.rs"), None);
+        assert_eq!(place(Some("box"), "/srv/app/a.rs"), None);
+        assert_eq!(place(None, "/srv/application/a.rs"), None);
+        assert_eq!(place(None, "/srv/app"), None);
+    }
 }

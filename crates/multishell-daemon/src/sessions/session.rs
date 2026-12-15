@@ -107,12 +107,18 @@ impl Session {
         environment.extend(start.environment);
         let (program, argument_zero, arguments) =
             (start.program, start.argument_zero, start.arguments);
+        // As Ghostty does: a tab outlives its folder's drive being unmounted.
+        let directory = if launch.directory.is_dir() {
+            &launch.directory
+        } else {
+            Path::new(".")
+        };
         let child = process::spawn_in_pty(
             &Launch {
                 program: &program,
                 argument_zero,
                 arguments: &arguments,
-                directory: &launch.directory,
+                directory,
                 environment: &environment,
                 removed: &[],
             },

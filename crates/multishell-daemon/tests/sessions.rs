@@ -278,6 +278,18 @@ async fn a_program_that_cannot_start_is_refused_with_the_reason() {
 }
 
 #[tokio::test]
+async fn a_program_whose_folder_is_gone_starts_all_the_same() {
+    let home = tempfile::tempdir().unwrap();
+    let client = connect_in_process(DaemonSetup::default()).await.unwrap();
+    let mut launch = shell_script(&home, "printf started");
+    launch.directory = home.path().join("unmounted");
+    let session = client.open_session(launch).await.unwrap();
+    let mut attachment = client.attach(session).await.unwrap();
+    let (text, _) = output_until(&mut attachment, "started").await;
+    assert!(text.contains("started"), "{text}");
+}
+
+#[tokio::test]
 async fn dropping_the_last_client_of_the_in_process_daemon_hangs_up_its_programs() {
     let (client, session, home) =
         opened("trap 'touch hung-up; exit 0' HUP; printf ready.; while :; do sleep 0.1; done")

@@ -37,6 +37,7 @@ error-project-not-added-title = Project not added
 error-project-on-another-host = { $path } is already a project on { $host }, and a path is one project on one host only.
 error-project-on-this-computer = { $path } is already a project on this computer, and a path is one project on one host only.
 error-something-went-wrong = Something went wrong
+error-terminal-not-started-message = The terminal could not be started: { $reason }
 error-worktree-busy = It is being created or removed, or shows a failed stage until its Dismiss.
 error-worktree-not-created = Worktree not created
 error-worktree-not-listed = git made { $path } but does not list it.

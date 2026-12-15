@@ -14,7 +14,7 @@ use crate::agent_detection::HostAgents;
 use crate::agent_hooks::{AgentHookChange, AgentHookFile};
 use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport};
-use crate::file_reading::{FileOpening, FileRead, FileReadOrder};
+use crate::file_reading::{FileOpening, FileRead, FileReadOrder, LinkOpening};
 use crate::git::{
     FileListing, FileListingOrder, FolderEntry, FolderKind, ListedWorktree, NewWorktreeBranches,
     TextSearchFailure, TextSearchQuery, TextSearchResults, WorktreeStatus,
@@ -666,6 +666,21 @@ impl Client {
         async move {
             match reply.await? {
                 ReplyBody::FileOpening(opening) => Ok(opening),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// What a path or `file:` URL clicked in a pane opens.
+    pub fn open_link(
+        &self,
+        directory: PathBuf,
+        link: String,
+    ) -> impl Future<Output = Result<LinkOpening, ClientError>> + use<> {
+        let reply = self.request(RequestBody::OpenLink { directory, link });
+        async move {
+            match reply.await? {
+                ReplyBody::LinkOpening(opening) => Ok(opening),
                 _ => Err(ClientError::UnexpectedReply),
             }
         }

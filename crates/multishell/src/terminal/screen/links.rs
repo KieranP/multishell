@@ -6,28 +6,47 @@ use libghostty_vt::point::{Coordinate, Point, Space};
 use libghostty_vt::screen::CellWide;
 
 use super::{GridPoint, Screen};
-use crate::terminal::links::{LinkCell, LinkTarget, PaneLink, link_range};
+use crate::terminal::links::{
+    LinkCell, LinkTarget, PaneLink, UnreadEnds, link_range, may_be_cut_short, word_link,
+};
 
 /// Most targets fit; a longer one is read again at the size libghostty asks.
 const HYPERLINK_LENGTH: usize = 512;
 /// A cell's character and its marks; no link holds a longer cluster, so one
 /// is read as a character that ends it.
 const CLUSTER_LENGTH: usize = 16;
+/// How far each side of the pointer a wrapped line is read. Whole, one of a
+/// million cells takes 24 ms, and it is read at every repaint under Cmd.
+const LINE_REACH: usize = 4096;
 const TOP_LEFT: Coordinate = Coordinate { x: 0, y: 0 };
 
-/// A soft-wrapped line's text, and the cell each piece of it came from.
+/// A soft-wrapped line's text around the pointer, and the cell each piece of
+/// it came from.
 #[derive(Default)]
 struct LineText {
     text: String,
     cells: Vec<(Range<usize>, Coordinate)>,
+    unread: UnreadEnds,
 }
 
 impl Screen {
     /// The link under `point`: an OSC 8 one before one read from the text, as
     /// in Ghostty.
     pub(crate) fn link_at(&self, point: GridPoint) -> Option<PaneLink> {
-        self.hyperlink_at(point)
-            .or_else(|| self.printed_link_at(point))
+        self.hyperlink_at(point).or_else(|| {
+            self.text_link_at(point, |line, at| {
+                let range = link_range(line, at)?;
+                let target = LinkTarget::Printed(line[range.clone()].to_owned());
+                Some((range, target))
+            })
+        })
+    }
+
+    /// As `link_at`, with the words that read as links over a program holding
+    /// the mouse.
+    pub(crate) fn link_over_program_at(&self, point: GridPoint) -> Option<PaneLink> {
+        self.link_at(point)
+            .or_else(|| self.text_link_at(point, word_link))
     }
 
     fn hyperlink_at(&self, point: GridPoint) -> Option<PaneLink> {
@@ -61,15 +80,20 @@ impl Screen {
         })
     }
 
-    fn printed_link_at(&self, point: GridPoint) -> Option<PaneLink> {
+    fn text_link_at(
+        &self,
+        point: GridPoint,
+        find: impl Fn(&str, usize) -> Option<(Range<usize>, LinkTarget)>,
+    ) -> Option<PaneLink> {
         if !self.settings.link_url {
             return None;
         }
         let pointed = self.terminal.grid_ref(point.viewport()).ok()?;
         let place = self.screen_place(pointed)?;
-        let line = self.line_text(pointed)?;
+        let line = self.line_text(place)?;
         let (under, _) = line.cells.iter().find(|(_, cell)| *cell == place)?;
-        let link = link_range(&line.text, under.start)?;
+        let (link, target) = find(&line.text, under.start)
+            .filter(|(link, _)| !may_be_cut_short(&line.text, link, line.unread))?;
         let top = self.screen_place(self.terminal.grid_ref(Point::Viewport(TOP_LEFT)).ok()?)?;
         let in_view = |cell: &Coordinate| {
             let row = u16::try_from(cell.y.checked_sub(top.y)?).ok()?;
@@ -82,36 +106,55 @@ impl Screen {
             .filter(|(text, _)| link.contains(&text.start));
         Some(PaneLink {
             cells: covered.filter_map(|(_, cell)| in_view(cell)).collect(),
-            target: LinkTarget::Printed(line.text[link].to_owned()),
+            target,
         })
     }
 
     /// The soft-wrapped line through `pointed`, stopping where the shell says
     /// its prompt does, so a prompt joins no text beside it.
-    fn line_text(&self, pointed: GridRef<'_>) -> Option<LineText> {
-        let line = self
-            .terminal
-            .select_line(pointed)
-            .with_whitespace(&[])
-            .with_semantic_prompt_boundary(true)
-            .finish()
-            .ok()??;
-        let (start, end) = (
-            self.screen_place(line.start())?,
-            self.screen_place(line.end())?,
-        );
-        let mut read = LineText::default();
-        for y in start.y..=end.y {
-            let first = if y == start.y { start.x } else { 0 };
-            let last = if y == end.y {
-                end.x
-            } else {
-                self.size.columns.saturating_sub(1)
+    fn line_text(&self, pointed: Coordinate) -> Option<LineText> {
+        let cell_at = |place| self.terminal.grid_ref(Point::Screen(place)).ok();
+        let content_at = |place| cell_at(place)?.cell().ok()?.semantic_content().ok();
+        let goes_on_below = |y| {
+            let row = cell_at(Coordinate { x: 0, y }).and_then(|first| first.row().ok());
+            row.and_then(|row| row.is_wrapped().ok()).unwrap_or(false)
+        };
+        let content = content_at(pointed)?;
+        let is_same_text = |place: &Coordinate| content_at(*place) == Some(content);
+        let last_column = self.size.columns.saturating_sub(1);
+        let before = |Coordinate { x, y }| {
+            let place = match x.checked_sub(1) {
+                Some(x) => Coordinate { x, y },
+                None => Coordinate {
+                    x: last_column,
+                    y: y.checked_sub(1).filter(|above| goes_on_below(*above))?,
+                },
             };
-            for x in first..=last {
-                let cell = Coordinate { x, y };
-                read.push(self.terminal.grid_ref(Point::Screen(cell)).ok()?, cell);
-            }
+            Some(place).filter(is_same_text)
+        };
+        let after = |Coordinate { x, y }| {
+            let place = if x < last_column {
+                Coordinate { x: x + 1, y }
+            } else if goes_on_below(y) {
+                Coordinate { x: 0, y: y + 1 }
+            } else {
+                return None;
+            };
+            Some(place).filter(is_same_text)
+        };
+        let (start, is_start_unread) = furthest(pointed, before);
+        let (end, is_end_unread) = furthest(pointed, after);
+        let mut read = LineText {
+            unread: UnreadEnds {
+                start: is_start_unread,
+                end: is_end_unread,
+            },
+            ..LineText::default()
+        };
+        let mut next = Some(start);
+        while let Some(place) = next {
+            read.push(cell_at(place)?, place);
+            next = if place == end { None } else { after(place) };
         }
         Some(read)
     }
@@ -144,6 +187,22 @@ impl LineText {
         }
         self.cells.push((start..self.text.len(), place));
     }
+}
+
+/// The last place `next` leads to from `start` within `LINE_REACH` steps, and
+/// whether it leads on past there.
+fn furthest(
+    start: Coordinate,
+    next: impl Fn(Coordinate) -> Option<Coordinate>,
+) -> (Coordinate, bool) {
+    let mut place = start;
+    for _ in 0..LINE_REACH {
+        match next(place) {
+            Some(further) => place = further,
+            None => return (place, false),
+        }
+    }
+    (place, next(place).is_some())
 }
 
 /// The target an OSC 8 sequence gave the cell; one not UTF-8 is none.
@@ -229,7 +288,45 @@ mod tests {
         screen.write(b"https://example.com\r\n/path");
         let link = screen.link_at(at(5, 0)).unwrap();
         assert_eq!(link.target, printed("https://example.com"));
-        assert_eq!(screen.link_at(at(2, 1)), None);
+        assert_eq!(screen.link_at(at(2, 1)).unwrap().target, printed("/path"));
+    }
+
+    #[test]
+    fn a_path_in_the_text_is_a_link_with_its_line_and_column() {
+        let mut screen = screen_of(40, 2, &TerminalSettings::default());
+        screen.write(b"error: src/main.rs:12:5, oh");
+        let link = screen.link_at(at(10, 0)).unwrap();
+        assert_eq!(link.target, printed("src/main.rs:12:5"));
+        assert_eq!(link.cells, cells(0, 7..23));
+        assert_eq!(screen.link_at(at(26, 0)), None);
+    }
+
+    #[test]
+    fn a_link_within_a_line_longer_than_is_read_is_found_whole() {
+        let mut screen = screen_of(200, 20, &TerminalSettings::default());
+        screen.write("x ".repeat(LINE_REACH).as_bytes());
+        screen.write(b"https://example.com/a");
+        screen.write(" x".repeat(LINE_REACH).as_bytes());
+        screen.scroll(ScrollViewport::Top);
+        let (row, column) = (2 * LINE_REACH / 200, 2 * LINE_REACH % 200);
+        screen.scroll(ScrollViewport::Delta(row as isize));
+        let link = screen.link_at(at(column as u16 + 5, 0)).unwrap();
+        assert_eq!(link.target, printed("https://example.com/a"));
+    }
+
+    #[test]
+    fn a_link_that_may_go_on_past_what_is_read_of_its_line_is_not_shown() {
+        let screen_with_link_of = |length| {
+            let mut screen = screen_of(200, 50, &TerminalSettings::default());
+            screen.write(b"https://example.com/");
+            screen.write("a".repeat(length).as_bytes());
+            screen
+        };
+        let long = screen_with_link_of(2 * LINE_REACH);
+        assert_eq!(long.link_at(at(100, 10)), None);
+        assert_eq!(long.link_at(at(100, 39)), None);
+        let short = screen_with_link_of(LINE_REACH);
+        assert!(short.link_at(at(100, 10)).is_some());
     }
 
     #[test]

@@ -103,8 +103,8 @@ fn listen(pane: &Entity<TerminalPane>, bounds: Bounds<Pixels>, window: &mut Wind
     });
 }
 
-/// GPUI calls nothing hovered while the last input was typing, which is
-/// just when Cmd is held over text that a command has printed.
+/// GPUI calls nothing hovered while the last input was typing, just when Cmd
+/// is held over printed text; its scroll test asks only what is on top.
 fn show_link(
     pane: &Entity<TerminalPane>,
     hitbox: &Hitbox,
@@ -112,7 +112,7 @@ fn show_link(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let is_hovered = hitbox.is_hovered(window) || window.last_input_was_keyboard();
+    let is_hovered = hitbox.should_handle_scroll(window);
     let link = pane.update(cx, |pane, cx| pane.link_to_show(is_hovered, window, cx));
     if let Some(link) = link {
         underline(frame, &link.cells);

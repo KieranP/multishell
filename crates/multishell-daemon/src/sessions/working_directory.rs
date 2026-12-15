@@ -5,6 +5,8 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 
+use crate::file_url::{percent_decoded, split_at_path, this_host_name};
+
 const RAW_SCHEME: &[u8] = b"kitty-shell-cwd://";
 const FILE_SCHEME: &[u8] = b"file://";
 const LOCALHOST: &[u8] = b"localhost";
@@ -43,48 +45,9 @@ fn url_parts(report: &[u8]) -> Option<(&[u8], Vec<u8>)> {
     Some((host, percent_decoded(path)))
 }
 
-/// All host where there is no slash.
-fn split_at_path(rest: &[u8]) -> (&[u8], &[u8]) {
-    rest.split_at(
-        rest.iter()
-            .position(|&byte| byte == b'/')
-            .unwrap_or(rest.len()),
-    )
-}
-
 /// No host, `localhost` or this machine's name, as Ghostty takes one.
 fn is_this_machine(host: &[u8]) -> bool {
     host.is_empty() || host == LOCALHOST || this_host_name() == host
-}
-
-/// Asked each time, as a Mac renames itself on another network. uname's node
-/// name is the one gethostname reads.
-fn this_host_name() -> Vec<u8> {
-    rustix::system::uname().nodename().to_bytes().to_vec()
-}
-
-/// A `%` not followed by two hex digits is kept as written.
-fn percent_decoded(text: &[u8]) -> Vec<u8> {
-    let mut decoded = Vec::with_capacity(text.len());
-    let mut index = 0;
-    while index < text.len() {
-        let escaped = (text[index] == b'%')
-            .then(|| text.get(index + 1..index + 3))
-            .flatten()
-            .and_then(|digits| std::str::from_utf8(digits).ok())
-            .and_then(|digits| u8::from_str_radix(digits, 16).ok());
-        match escaped {
-            Some(byte) => {
-                decoded.push(byte);
-                index += 3;
-            }
-            None => {
-                decoded.push(text[index]);
-                index += 1;
-            }
-        }
-    }
-    decoded
 }
 
 #[cfg(test)]

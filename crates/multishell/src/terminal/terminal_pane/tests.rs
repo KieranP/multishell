@@ -8,14 +8,15 @@ use gpui::{
     VisualTestContext, WindowHandle, point, px,
 };
 use multishell_core::store::{StateFile, WorkspaceStore};
-use multishell_daemon::{DaemonSetup, LaunchCommand, connect_in_process};
+use multishell_daemon::{DaemonSetup, LaunchCommand, LinkOpening, connect_in_process};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
 use super::*;
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
-use crate::platform::opened_urls_for_test;
+use crate::platform::{beeps_for_test, default_application_opens_for_test, opened_urls_for_test};
 use crate::terminal::config::KeybindAction;
+use crate::terminal::link_clicks::{AskedLink, take_asked_links_for_test};
 use crate::theme::default_theme;
 use crate::workspace_state::change;
 
@@ -216,6 +217,28 @@ impl DaemonSession {
     }
 }
 
+impl DaemonSession {
+    /// What `cat`'s pty has echoed, up to `end`.
+    fn echoed_through(&self, end: &str) -> String {
+        let read = async {
+            let mut attachment = self.client.attach(self.id).await.unwrap();
+            let mut echoed = String::new();
+            while !echoed.contains(end) {
+                if let SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) =
+                    attachment.updates.recv().await.unwrap()
+                {
+                    echoed.push_str(&String::from_utf8_lossy(&bytes));
+                }
+            }
+            echoed
+        };
+        let limit = std::time::Duration::from_secs(10);
+        self.runtime
+            .block_on(async { tokio::time::timeout(limit, read).await })
+            .unwrap()
+    }
+}
+
 impl Drop for DaemonSession {
     fn drop(&mut self) {
         let _already_closed = self.runtime.block_on(self.client.shut_down());
@@ -377,6 +400,23 @@ impl PointedPane {
     fn opened(&mut self) -> Vec<String> {
         self.pane.cx.read(opened_urls_for_test)
     }
+
+    fn click_link(&mut self, column: u16) -> Vec<AskedLink> {
+        let link_key = self.link_key();
+        self.press(column, link_key);
+        self.release(column, link_key);
+        self.pane.cx.update(take_asked_links_for_test)
+    }
+
+    fn beeps(&mut self) -> usize {
+        self.visual.run_until_parked();
+        self.pane.cx.read(beeps_for_test)
+    }
+
+    fn opened_in_default_application(&mut self) -> Vec<PathBuf> {
+        self.visual.run_until_parked();
+        self.pane.cx.read(default_application_opens_for_test)
+    }
 }
 
 #[test]
@@ -486,7 +526,7 @@ fn a_press_whose_release_went_unheard_opens_nothing_when_the_pointer_comes_back(
 }
 
 #[test]
-fn a_program_holding_the_mouse_gives_a_link_up_to_shift_alone() {
+fn a_link_opens_over_a_program_holding_the_mouse_with_shift_or_without() {
     let mut pane = PointedPane::printing(LINK_LINE);
     pane.print("\x1b[?1000h");
     let link_key = pane.link_key();
@@ -495,13 +535,47 @@ fn a_program_holding_the_mouse_gives_a_link_up_to_shift_alone() {
         ..link_key
     };
 
-    pane.press(LINK_COLUMN, link_key);
-    pane.release(LINK_COLUMN, link_key);
-    assert!(pane.opened().is_empty());
-    pane.press(LINK_COLUMN, with_shift);
-    pane.release(LINK_COLUMN, with_shift);
+    pane.hover(LINK_COLUMN, link_key);
+    assert!(pane.shows_hand());
+    for held in [link_key, with_shift] {
+        pane.press(LINK_COLUMN, held);
+        pane.release(LINK_COLUMN, held);
+    }
 
-    assert_eq!(pane.opened(), ["https://example.com/"]);
+    assert_eq!(pane.opened(), ["https://example.com/"; 2]);
+}
+
+#[test]
+fn a_bare_file_name_is_a_link_only_over_a_program_holding_the_mouse() {
+    let mut pane = PointedPane::printing("see a.rs:12, then");
+
+    let in_a_shell = pane.click_link(5);
+    pane.print("\x1b[?1000h");
+    let over_a_program = pane.click_link(5);
+
+    assert!(in_a_shell.is_empty());
+    let links: Vec<&str> = over_a_program.iter().map(|it| it.link.as_str()).collect();
+    assert_eq!(links, ["a.rs:12"]);
+}
+
+#[test]
+fn a_program_holding_the_mouse_never_hears_of_a_click_on_a_link() {
+    let mut pane = PointedPane::printing(LINK_LINE);
+    let session = DaemonSession::opened_in(&mut pane.pane);
+    pane.print(&format!("{LINK_LINE}\x1b[?1002h\x1b[?1006h"));
+    let link_key = pane.link_key();
+
+    pane.press(LINK_COLUMN, link_key);
+    let dragged_to = pane.cell(LINK_COLUMN + 2);
+    pane.visual
+        .simulate_mouse_move(dragged_to, MouseButton::Left, link_key);
+    pane.release(LINK_COLUMN + 2, link_key);
+    pane.press(PLAIN_COLUMN, link_key);
+    pane.release(PLAIN_COLUMN, link_key);
+
+    let heard = session.echoed_through("2;1m");
+    assert_eq!(heard.matches("[<").count(), 2, "{heard}");
+    assert!(pane.opened().is_empty());
 }
 
 #[test]
@@ -516,4 +590,151 @@ fn a_hyperlink_to_a_web_page_shows_the_hand_and_opens_nothing() {
     pane.release(LINK_COLUMN, link_key);
 
     assert!(pane.opened().is_empty());
+    assert_eq!(pane.beeps(), 1);
+}
+
+const PATH_LINE: &str = "see ./docs, and /srv/b now";
+const FIRST_PATH_COLUMN: u16 = 6;
+const SECOND_PATH_COLUMN: u16 = 17;
+
+fn opening_folder(path: &str) -> LinkOpening {
+    LinkOpening::DefaultApplication {
+        target: PathBuf::from(path),
+    }
+}
+
+#[test]
+fn a_clicked_path_is_looked_for_from_the_directory_the_shell_reports() {
+    let mut pane = PointedPane::printing(PATH_LINE);
+    let started_in = pane.click_link(FIRST_PATH_COLUMN).remove(0);
+    let moved = SessionSummary {
+        directory: Some(PathBuf::from("/srv/app")),
+        ..SessionSummary::default()
+    };
+    let updates = vec![SessionUpdate::Changed(moved)];
+    pane.pane
+        .window
+        .update(&mut pane.pane.cx, |pane, _, cx| pane.apply(updates, cx))
+        .unwrap();
+    let reported = pane.click_link(FIRST_PATH_COLUMN).remove(0);
+
+    let home = pane
+        .pane
+        .window
+        .update(&mut pane.pane.cx, |pane, _, _| pane.home.directory.clone())
+        .unwrap();
+    assert_eq!(
+        (started_in.link.as_str(), started_in.directory),
+        ("./docs", home)
+    );
+    assert_eq!(reported.directory, PathBuf::from("/srv/app"));
+}
+
+#[test]
+fn a_clicked_folder_opens_once_its_host_has_judged_it() {
+    let mut pane = PointedPane::printing(PATH_LINE);
+
+    let asked = pane.click_link(SECOND_PATH_COLUMN).remove(0);
+    let while_judged = pane.opened_in_default_application();
+    asked.answer.send(opening_folder("/srv/b")).unwrap();
+
+    assert!(while_judged.is_empty());
+    assert_eq!(
+        pane.opened_in_default_application(),
+        [PathBuf::from("/srv/b")]
+    );
+}
+
+#[test]
+fn a_link_answered_after_a_later_click_opens_nothing() {
+    let mut pane = PointedPane::printing(PATH_LINE);
+
+    let slow = pane.click_link(FIRST_PATH_COLUMN).remove(0);
+    let quick = pane.click_link(SECOND_PATH_COLUMN).remove(0);
+    quick.answer.send(opening_folder("/srv/b")).unwrap();
+    pane.visual.run_until_parked();
+    slow.answer.send(opening_folder("/srv/docs")).unwrap();
+
+    assert_eq!(
+        pane.opened_in_default_application(),
+        [PathBuf::from("/srv/b")]
+    );
+}
+
+#[test]
+fn a_link_clicked_again_while_it_is_judged_is_asked_once_and_opens_as_the_latest() {
+    let mut pane = PointedPane::printing(PATH_LINE);
+
+    let first = pane.click_link(FIRST_PATH_COLUMN).remove(0);
+    let other = pane.click_link(SECOND_PATH_COLUMN).remove(0);
+    let asked_again = pane.click_link(FIRST_PATH_COLUMN);
+    first.answer.send(opening_folder("/srv/docs")).unwrap();
+    other.answer.send(opening_folder("/srv/b")).unwrap();
+
+    assert!(asked_again.is_empty());
+    assert_eq!(
+        pane.opened_in_default_application(),
+        [PathBuf::from("/srv/docs")]
+    );
+}
+
+#[test]
+fn a_web_link_clicked_while_a_path_is_judged_leaves_the_path_unopened() {
+    let mut pane = PointedPane::printing("see ./docs and https://example.com now");
+
+    let slow = pane.click_link(FIRST_PATH_COLUMN).remove(0);
+    pane.click_link(SECOND_PATH_COLUMN);
+    slow.answer.send(opening_folder("/srv/docs")).unwrap();
+
+    assert_eq!(pane.opened(), ["https://example.com/"]);
+    assert!(pane.opened_in_default_application().is_empty());
+}
+
+#[test]
+fn a_folder_on_another_host_opens_nothing_here() {
+    let mut pane = PointedPane::printing(PATH_LINE);
+    pane.pane
+        .window
+        .update(&mut pane.pane.cx, |pane, _, _| {
+            pane.home.host = Some("box".to_owned());
+        })
+        .unwrap();
+
+    let asked = pane.click_link(FIRST_PATH_COLUMN).remove(0);
+    asked.answer.send(opening_folder("/srv/docs")).unwrap();
+
+    assert!(pane.opened_in_default_application().is_empty());
+    assert_eq!(pane.beeps(), 1);
+}
+
+#[test]
+fn a_link_its_host_refuses_beeps_unless_another_was_clicked_since() {
+    let mut pane = PointedPane::printing(PATH_LINE);
+
+    let overtaken = pane.click_link(FIRST_PATH_COLUMN).remove(0);
+    let latest = pane.click_link(SECOND_PATH_COLUMN).remove(0);
+    overtaken.answer.send(LinkOpening::Refused).unwrap();
+    let after_overtaken = pane.beeps();
+    latest.answer.send(LinkOpening::Refused).unwrap();
+
+    assert_eq!((after_overtaken, pane.beeps()), (0, 1));
+}
+
+#[test]
+fn only_a_launch_its_host_refused_says_a_terminal_could_not_start() {
+    let refused = |failure| reason_not_started(ClientError::Refused(failure));
+    let no_pty = RequestFailure::LaunchFailed("no ptys left".to_owned());
+    assert_eq!(refused(no_pty).as_deref(), Some("no ptys left"));
+    assert_eq!(refused(RequestFailure::ShuttingDown), None);
+    assert_eq!(reason_not_started(ClientError::Disconnected), None);
+}
+
+#[test]
+fn a_hyperlink_to_a_file_is_asked_of_the_host_by_its_target() {
+    let mut pane = PointedPane::printing("\x1b]8;;file:///srv/a.rs\x1b\\see docs\x1b]8;;\x1b\\");
+
+    let asked = pane.click_link(FIRST_PATH_COLUMN);
+
+    let links: Vec<&str> = asked.iter().map(|it| it.link.as_str()).collect();
+    assert_eq!(links, ["file:///srv/a.rs"]);
 }

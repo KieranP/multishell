@@ -2,6 +2,7 @@
 //! and the file on disk against its committed side, as rows or image bytes.
 //! Docs/design/files/file-tabs.md and image-tabs.md say why each part.
 
+mod clicked_link;
 mod committed_side;
 mod file_rules;
 mod on_disk;
@@ -23,6 +24,8 @@ use on_disk::{FileOnDisk, RepositoryLocation, is_spelled_as_given};
 use patch::{ParsedPatch, marking_staged, plain_lines};
 use text_decoding::{decode, reads_as_text};
 
+pub(crate) use clicked_link::link_opening;
+pub use clicked_link::{LinkOpening, names_a_kind_links_open};
 pub use file_rules::{opens_as_image, opens_in_default_application};
 pub(crate) use on_disk::link_target;
 pub use patch::{DiffLine, LineKind};
