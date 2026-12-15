@@ -25,13 +25,18 @@ pub(crate) fn find_agents(host: Option<&str>, client: &Client, cx: &mut App) {
             if let Some(reason) = &agents.fallback_reason {
                 log_error("reading the login shell's PATH", reason);
             }
-            cx.default_global::<KnownHostAgents>()
-                .0
-                .insert(host, agents);
+            hear_agents(host, agents, cx);
         }),
         Err(error) => log_error("finding the agents a host has", &error),
     })
     .detach();
+}
+
+pub(crate) fn hear_agents(host: Option<HostName>, agents: HostAgents, cx: &mut App) {
+    cx.default_global::<KnownHostAgents>()
+        .0
+        .insert(host, agents);
+    cx.refresh_windows();
 }
 
 /// `None` until the host has answered.

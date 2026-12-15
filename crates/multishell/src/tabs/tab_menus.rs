@@ -6,9 +6,7 @@ use multishell_core::model::tabs::{GroupId, TabId, TabRef, TerminalTab};
 use multishell_core::shared::layout::TabPlacement;
 
 use super::tab_area::TabArea;
-use crate::agent_launch::{
-    agents_of_worktree, new_agent_tab_label, new_tab_agent_ids, open_agent_tab,
-};
+use crate::agent_launch::{new_agent_tab_label, new_tab_agents_of, open_agent_tab};
 use crate::agents::pane_mark;
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
@@ -99,10 +97,7 @@ impl TabArea {
         let (theme, metrics) = (appearance.theme, appearance.metrics);
         let colors = ContextMenuColors::of(theme);
         let worktree = self.worktree().clone();
-        let custom_command = saved_workspace(cx)
-            .map(|workspace| workspace.custom_agent_command.clone())
-            .unwrap_or_default();
-        let agents = new_tab_agent_ids(agents_of_worktree(&worktree, cx), &custom_command);
+        let agents = new_tab_agents_of(&worktree, cx);
         let mark_size = metrics.secondary();
         let shell = ContextMenuItem::new(
             t!("menu-new-shell-tab"),

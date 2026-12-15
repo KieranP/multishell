@@ -138,7 +138,7 @@ pub(crate) enum TextFieldEvent {
 }
 
 /// The colours a field takes from the area it is drawn in.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct TextFieldColors {
     pub(crate) text: Hsla,
     pub(crate) placeholder: Hsla,
@@ -151,6 +151,7 @@ pub(crate) struct TextField {
     placeholder: SharedString,
     colors: TextFieldColors,
     commits_when_left: bool,
+    is_read_only: bool,
     is_selecting_with_pointer: bool,
     /// The lines a multi-line field is tall at least and at most; `None` on one line.
     line_limits: Option<RangeInclusive<usize>>,
@@ -182,6 +183,7 @@ impl TextField {
             placeholder: SharedString::default(),
             colors,
             commits_when_left: false,
+            is_read_only: false,
             is_selecting_with_pointer: false,
             line_limits: None,
             scroll: Point::default(),
@@ -211,6 +213,21 @@ impl TextField {
         self
     }
 
+    /// Wrapping text to select and copy, with no caret, which Tab passes by.
+    pub(crate) fn selectable_text(
+        text: &str,
+        colors: TextFieldColors,
+        window: &mut Window,
+        cx: &mut Context<TextField>,
+    ) -> TextField {
+        let mut field = TextField::new(colors, window, cx)
+            .multi_line(1..=usize::MAX)
+            .with_text(text);
+        field.is_read_only = true;
+        field.focus_handle = field.focus_handle.tab_stop(false);
+        field
+    }
+
     /// Commits when focus or a click goes elsewhere, as an edit made in place
     /// does; a search field keeps its text and says nothing.
     pub(crate) fn commits_when_left(mut self) -> TextField {
@@ -232,8 +249,10 @@ impl TextField {
 
     /// The colours of the area it is drawn in, which changed.
     pub(crate) fn set_colors(&mut self, colors: TextFieldColors, cx: &mut Context<TextField>) {
-        self.colors = colors;
-        cx.notify();
+        if self.colors != colors {
+            self.colors = colors;
+            cx.notify();
+        }
     }
 
     pub(crate) fn text(&self) -> &str {
@@ -263,11 +282,15 @@ impl TextField {
     }
 
     fn edit(&mut self, change: impl FnOnce(&mut EditedText), cx: &mut Context<TextField>) {
-        let before = self.edited.text().to_owned();
+        let before = self.edited.clone();
         change(&mut self.edited);
+        if self.is_read_only && self.edited.text() != before.text() {
+            self.edited = before;
+            return;
+        }
         self.reveals_caret = true;
         self.goal_x = None;
-        if self.edited.text() != before {
+        if self.edited.text() != before.text() {
             cx.emit(TextFieldEvent::Changed(self.edited.text().to_owned()));
         }
         cx.notify();
@@ -289,6 +312,9 @@ impl TextField {
     }
 
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<TextField>) {
+        if self.is_read_only {
+            return;
+        }
         self.copy(&Copy, window, cx);
         self.edit(|edited| edited.replace(None, ""), cx);
     }

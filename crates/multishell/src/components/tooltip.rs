@@ -24,6 +24,8 @@ const CORNER_RADIUS: f32 = 4.0;
 /// Where AppKit wraps a long tooltip.
 const MAX_WIDTH: f32 = 300.0;
 
+pub(crate) const TOOLTIP_SELECTOR: &str = "tooltip";
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct TooltipColors {
     background: Hsla,
@@ -63,6 +65,7 @@ impl Render for Tooltip {
         let colors = tooltip_colors(appearance.theme.is_dark());
         div().pt(px(POINTER_CLEARANCE)).child(
             div()
+                .debug_selector(|| TOOLTIP_SELECTOR.to_owned())
                 .max_w(px(MAX_WIDTH))
                 .px(px(SIDE_PADDING))
                 .py(px(VERTICAL_PADDING))

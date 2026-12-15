@@ -1148,6 +1148,7 @@ mod tests {
             .to_vec();
         store.replace_worktrees(worktrees, repository, &BTreeSet::new());
         store.select_worktree(Some(repository));
+        store.set_shows_files_panel(true);
         let mut cx = TestAppContext::single();
         cx.update(|cx| {
             crate::workspace_state::set_store_for_test(store, cx);
@@ -1373,6 +1374,75 @@ mod tests {
         });
         assert_eq!(asked, query("gadget"));
         assert_eq!((text.as_str(), paths.as_str()), ("gadget", ""));
+    }
+
+    #[test]
+    fn a_search_error_is_selected_and_copied_and_never_edited() {
+        let said = "fatal: command line, 'fo(': Unmatched ( or \\(";
+        let mut panel = panel_window();
+        panel.cx.update(|cx| {
+            let shortcuts = crate::components::text_field::shortcuts();
+            crate::app::bind_keys_in(crate::components::text_field::KEY_CONTEXT, shortcuts, cx);
+            set_page(PanelPage::Search, cx);
+        });
+        panel.begin_search("fo(");
+        panel.land("fo(", Err(SearchFailure::Said(said.to_owned())));
+        let mut visual = gpui::VisualTestContext::from_window(panel.window.into(), &panel.cx);
+        let copied = |visual: &mut gpui::VisualTestContext| {
+            visual.simulate_keystrokes("secondary-c");
+            visual.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+        };
+        visual.run_until_parked();
+        let error = visual.debug_bounds(search_page::FAILURE_SELECTOR).unwrap();
+        let (left, none) = (gpui::MouseButton::Left, gpui::Modifiers::none());
+        let inset = gpui::point(px(1.0), px(1.0));
+        let (from, to) = (error.origin + inset, error.bottom_right() - inset);
+
+        visual.simulate_mouse_down(from, left, none);
+        visual.simulate_mouse_move(to, left, none);
+        visual.simulate_mouse_up(to, left, none);
+        let dragged_over = copied(&mut visual);
+        visual.simulate_keystrokes("secondary-x backspace secondary-v");
+        visual.simulate_input("x");
+        visual.simulate_keystrokes("secondary-a");
+
+        assert_eq!(dragged_over.as_deref(), Some(said));
+        assert_eq!(copied(&mut visual).as_deref(), Some(said));
+    }
+
+    #[test]
+    fn resting_on_a_footer_that_says_something_shows_its_tooltip() {
+        for page in [PanelPage::Changes, PanelPage::Search] {
+            let mut panel = panel_window();
+            panel.cx.update(|cx| set_page(page, cx));
+            let shows_tooltip = |panel: &mut PanelWindow| {
+                let mut visual =
+                    gpui::VisualTestContext::from_window(panel.window.into(), &panel.cx);
+                visual.run_until_parked();
+                let shown = visual.update(|_, cx| FilesPanel::shown_page(cx));
+                assert_eq!(shown, Some(page));
+                let footer = visual.debug_bounds(file_rows::FOOTER_SELECTOR).unwrap();
+                let none = gpui::Modifiers::none();
+                visual.simulate_mouse_move(gpui::Point::default(), None, none);
+                visual.simulate_mouse_move(footer.center(), None, none);
+                visual.executor().advance_clock(Duration::from_secs(2));
+                visual.run_until_parked();
+                visual
+                    .debug_bounds(crate::components::tooltip::TOOLTIP_SELECTOR)
+                    .is_some()
+            };
+            assert!(!shows_tooltip(&mut panel), "{page:?} says nothing yet");
+
+            panel.update(|panel, _| {
+                let (_, state) = panel.shown_state_mut().unwrap();
+                let changes = FileTreeChanges::new(&[]);
+                state.listing = Some((FileListing::default(), changes));
+            });
+            panel.begin_search("fo");
+            panel.land("fo", found(&[("a.txt", 1)]));
+
+            assert!(shows_tooltip(&mut panel), "{page:?}");
+        }
     }
 
     #[test]

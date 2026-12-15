@@ -5,6 +5,7 @@ use multishell_core::model::settings::ChangeScope;
 use multishell_daemon::{FileListing, ListedComparison, TRACKED_PATH_LIMIT};
 
 use super::file_tree::FileTreeChanges;
+use crate::git_state::line_count_words;
 use crate::words::t;
 
 /// The words, then the line totals drawn coloured after them, then the rest.
@@ -14,6 +15,18 @@ pub(crate) struct FooterText {
     pub(crate) totals: Option<(usize, usize)>,
     /// What the list left out, parted from the changes with a dot.
     pub(crate) omissions: Option<String>,
+}
+
+impl FooterText {
+    /// All of it as one line, for a footer too narrow to show it.
+    pub(crate) fn whole(&self) -> String {
+        let totals = self.totals.map(|(insertions, deletions)| {
+            let (inserted, deleted) = line_count_words(insertions, deletions);
+            format!("{inserted} {deleted}")
+        });
+        let parts = [Some(self.changes.clone()), totals, self.omissions.clone()];
+        parts.into_iter().flatten().collect::<Vec<_>>().join(" ")
+    }
 }
 
 /// Where the listing read stands.
@@ -123,6 +136,20 @@ mod tests {
             text.omissions.as_deref(),
             Some("· Listing stops at 200000 tracked files.")
         );
+    }
+
+    #[test]
+    fn the_whole_text_runs_the_changes_their_totals_and_what_was_left_out_together() {
+        let mut capped = listing(vec![added(3)], ListedComparison::Head);
+        capped.is_tracked_capped = true;
+
+        let text = footer(&capped, ChangeScope::Modified, None);
+
+        assert_eq!(
+            text.whole(),
+            "1 changed file · +3 \u{2212}0 · Listing stops at 200000 tracked files."
+        );
+        assert_eq!(FooterText::default().whole(), "");
     }
 
     #[test]

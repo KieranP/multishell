@@ -43,12 +43,30 @@ fn art(mark: &AgentMark) -> MarkArt<'_> {
     }
 }
 
+/// What a mark with no colour of its own turns while the pointer is over the
+/// group of this name.
+pub(crate) struct MarkLight {
+    pub(crate) group: SharedString,
+    pub(crate) color: Hsla,
+}
+
 /// `size` tall; a mark is square and the terminal glyph wider. A mark the
 /// theme gives no colour, and the letters and the glyph, take `plain`.
 pub(crate) fn pane_mark(
     agent_id: Option<&str>,
     size: f32,
     plain: Hsla,
+    theme: &Theme,
+) -> AnyElement {
+    lit_pane_mark(agent_id, size, plain, None, theme)
+}
+
+/// `pane_mark`, lit with the control it is drawn in.
+pub(crate) fn lit_pane_mark(
+    agent_id: Option<&str>,
+    size: f32,
+    plain: Hsla,
+    light: Option<MarkLight>,
     theme: &Theme,
 ) -> AnyElement {
     let Some(agent_id) = agent_id else {
@@ -58,15 +76,23 @@ pub(crate) fn pane_mark(
             .w(px(size * TERMINAL_ASPECT_RATIO))
             .h(px(size))
             .text_color(plain)
+            .when_some(light, |glyph, light| {
+                glyph.group_hover(light.group, |it| it.text_color(light.color))
+            })
             .into_any_element();
     };
-    let ink = theme.agent_mark_rgb(agent_id).map_or(plain, Hsla::from);
+    let own_color = theme.agent_mark_rgb(agent_id).map(Hsla::from);
+    let ink = own_color.unwrap_or(plain);
+    let light = light.filter(|_| own_color.is_none());
     match art(&mark_of(agent_id)) {
         MarkArt::Drawn(icon) => svg()
             .path(icon.path())
             .flex_none()
             .size(px(size))
             .text_color(ink)
+            .when_some(light, |mark, light| {
+                mark.group_hover(light.group, |it| it.text_color(light.color))
+            })
             .into_any_element(),
         MarkArt::Letters(letters) => div()
             .flex_none()
@@ -81,6 +107,12 @@ pub(crate) fn pane_mark(
             .text_size(px(size * MONOGRAM_TEXT_SHARE))
             .line_height(px(size))
             .text_color(ink)
+            .when_some(light, |tile, light| {
+                tile.group_hover(light.group, |it| {
+                    it.text_color(light.color)
+                        .bg(light.color.opacity(MONOGRAM_WASH_OPACITY))
+                })
+            })
             .child(SharedString::from(letters.to_owned()))
             .into_any_element(),
     }

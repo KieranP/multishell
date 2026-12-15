@@ -188,6 +188,8 @@ fn scope_switch(theme: &Theme, metrics: Metrics, cx: &Context<FilesPanel>) -> St
         ))
 }
 
+pub(super) const FOOTER_SELECTOR: &str = "files-panel-footer";
+
 fn panel_footer_text(panel: &FilesPanel, page: PanelPage, cx: &Context<FilesPanel>) -> FooterText {
     let Some(state) = panel.shown_state() else {
         return FooterText::default();
@@ -211,7 +213,8 @@ fn panel_footer_text(panel: &FilesPanel, page: PanelPage, cx: &Context<FilesPane
     footer_text(read, scope, base)
 }
 
-fn footer_band(footer: FooterText, theme: &Theme, metrics: Metrics) -> Div {
+fn footer_band(footer: FooterText, theme: &Theme, metrics: Metrics) -> Stateful<Div> {
+    let whole = footer.whole();
     let color = |key| theme.interface_color(key, InterfaceSection::FilesPanel);
     let totals = footer.totals.map(|(insertions, deletions)| {
         line_counts(insertions, deletions, true, theme, metrics.caption())
@@ -221,6 +224,9 @@ fn footer_band(footer: FooterText, theme: &Theme, metrics: Metrics) -> Div {
         color(InterfaceColorKey::TextTertiary),
         metrics,
     )
+    .id("files-panel-footer")
+    .debug_selector(|| FOOTER_SELECTOR.to_owned())
+    .with_tooltip(whole)
     .child(SharedString::from(footer.changes))
     .children(totals)
     .children(footer.omissions.map(|omissions| {

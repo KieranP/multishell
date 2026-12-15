@@ -959,3 +959,14 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: `debug report` gave a pane's shortened title, not the program's own
 
 </details>
+
+<details>
+<summary>ef17cb1d Offer each agent in a worktree with no tabs (10g, 11i)</summary>
+
+- A worktree with no tabs names itself and has a button for a shell and for each agent its host has
+- A failed search's words can be selected and copied
+- Resting on the footer of the Files, Changes or Search page shows all of it
+- Fixed: The header named the worktree selected before while another was being created
+- Fixed: Windows did not redraw when a host answered with its agents
+
+</details>

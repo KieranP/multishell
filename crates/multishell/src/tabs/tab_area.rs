@@ -859,7 +859,12 @@ impl Render for TabArea {
                     area.child(self.groups_row(&groups, cx))
                         .children(self.tab_menu(cx))
                 } else {
-                    area.child(super::no_tabs_placeholder::render(cx))
+                    area.child(super::no_tabs_placeholder::render(
+                        &self.worktree,
+                        self.width,
+                        window,
+                        cx,
+                    ))
                 }
             })
     }

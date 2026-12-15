@@ -114,6 +114,8 @@ Newest at the bottom.
   git runs, a rerun of the rows shown included. The Rust list lays out only the
   rows near the screen, so a step from the field to a row far off scrolls by
   the heights it has measured.
+- **Why a search failed can be selected and copied**, git's words on a pattern
+  being what one looks up. It is a text field that takes no edit and no Tab.
 - **No replace.** File tabs are read only, and edits across a project are an
   agent's job here.
 - **`multishell files search TEXT`** sets the page's query on the worktree in

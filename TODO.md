@@ -330,7 +330,7 @@ capture.sh does.
 - [x] 10d. Notifications and the dock or taskbar badge.
 - [x] 10e. The Agents Dashboard.
 - [x] 10f. Auto rename.
-- [ ] 10g. The no-tabs placeholder: its title naming the worktree, a button per
+- [x] 10g. The no-tabs placeholder: its title naming the worktree, a button per
       agent, and the caption that goes with them.
 - [ ] 10h. Banners playing the system's notification sound.
 - [ ] 10i. Auto Rename's failure banner titled "Auto Rename failed", and taken
@@ -339,8 +339,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 11. Files panel</summary>
+<details>
+<summary>[x] 11. Files panel</summary>
 
 - [x] 11a. The panel beside the tab area, its width saved, and its shortcuts.
 - [x] 11b. The Files page: a tree with marks, dots, submodules and a row menu.
@@ -352,7 +352,7 @@ capture.sh does.
 - [x] 11g. The header's Files toggle shown while the panel is shut.
 - [x] 11h. Return in the Search field waiting for the typed text's results,
       where it now opens a line the last text found.
-- [ ] 11i. A search error selected and copied, and a tooltip with the whole of
+- [x] 11i. A search error selected and copied, and a tooltip with the whole of
       the panel footer's text.
 
 </details>

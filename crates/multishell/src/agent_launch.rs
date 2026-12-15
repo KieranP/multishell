@@ -22,6 +22,8 @@ use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
 use command::{StartFacts, agent_start};
 pub(crate) use default_tab::{FirstTab, expect_first_tab, open_default_tab, open_held_back_tab};
+#[cfg(test)]
+pub(crate) use host_agents::hear_agents as hear_agents_for_test;
 pub(crate) use host_agents::{find_agents, known_agents};
 
 /// What this run knows of agent tabs beyond the saved workspace.
@@ -127,6 +129,14 @@ pub(crate) fn new_tab_agent_ids(
         ids.push(CUSTOM_ID.to_owned());
     }
     ids
+}
+
+/// What a new tab in the worktree can start besides a shell.
+pub(crate) fn new_tab_agents_of(worktree: &Path, cx: &App) -> Vec<String> {
+    let custom_command = saved_workspace(cx)
+        .map(|workspace| workspace.custom_agent_command.as_str())
+        .unwrap_or_default();
+    new_tab_agent_ids(agents_of_worktree(worktree, cx), custom_command)
 }
 
 pub(crate) fn new_agent_tab_label(id: &str) -> String {
