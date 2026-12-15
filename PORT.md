@@ -38,10 +38,10 @@ rendered tabs (12h) are left out for now by the owner. An audit against the
 Swift app on 2026-12-11 reopened earlier steps with the features they lacked;
 TODO.md lists every open sub-step.
 
-12j, 12l, 16h and 16i are complete. The unfinished slices of 16j and 16k are WIP
-commits on branches `settings-16j` (7eb67ac2) and `settings-16k` (9164f1c1).
-Bring each into this tree with `git cherry-pick --no-commit`, then `git reset`,
-and finish it here, one at a time.
+The rest of steps 2, 3, 5, 6, 10, 11, 12 and 16 is being built in worktrees under
+`.claude/worktrees/` of the main checkout, on branches named `port-step-*` and
+`port-steps-*`. Merge those before starting an item of theirs. `port-step-16`
+took over the unfinished commits on `settings-16j` and `settings-16k`.
 
 ## What binds and what does not
 

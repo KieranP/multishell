@@ -827,3 +827,47 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - On macOS the app asks Launch Services for each editor's bundle id
 
 </details>
+
+<details>
+<summary>e20ff6ae Collapse each TODO.md step and PROGRESS.md commit until opened</summary>
+
+- Docs only
+
+</details>
+
+<details>
+<summary>2456e117 Keep TODO.md's unfinished steps open, collapsing only those all done</summary>
+
+- Docs only
+
+</details>
+
+<details>
+<summary>bfe3e950 Stop Settings crashing as the pointer enters a Same button</summary>
+
+- Fixed: Settings crashed as the pointer entered a Same button
+
+</details>
+
+<details>
+<summary>5c8bfc86 Give no program the launching shell's mise and direnv state (3k)</summary>
+
+- Fixed: Hooks, git and the login capture were given the launching pane's port and socket, and mise's and direnv's record of its session
+- `multishell-test-support` can run a test again in its own process with variables set
+
+</details>
+
+<details>
+<summary>c7625b42 Reveal a file tab's file and copy its path from its menu (12i)</summary>
+
+- Reveal in Finder and Copy Path in a file tab's menu, the same items a Files panel row has
+- Every reveal goes through one function, which only records the path in tests
+
+</details>
+
+<details>
+<summary>3e5a1547 List in TODO.md what the Swift app does that no step named</summary>
+
+- Docs only
+
+</details>
