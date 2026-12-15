@@ -185,7 +185,7 @@ impl Element for FieldText {
                 fill(moved, field.colors.selection)
             })
             .collect();
-        let caret = selection.is_empty().then(|| {
+        let caret = (selection.is_empty() && !field.is_read_only).then(|| {
             fill(
                 Bounds::new(caret_at + origin, size(px(CARET_WIDTH), line_height)),
                 field.colors.text,
@@ -217,12 +217,15 @@ impl Element for FieldText {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let focus_handle = self.field.read(cx).focus_handle.clone();
-        window.handle_input(
-            &focus_handle,
-            ElementInputHandler::new(bounds, self.field.clone()),
-            cx,
-        );
+        let field = self.field.read(cx);
+        let focus_handle = field.focus_handle.clone();
+        if !field.is_read_only {
+            window.handle_input(
+                &focus_handle,
+                ElementInputHandler::new(bounds, self.field.clone()),
+                cx,
+            );
+        }
         let is_focused = focus_handle.is_focused(window);
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             if is_focused {

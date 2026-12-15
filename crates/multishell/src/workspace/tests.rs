@@ -7,8 +7,8 @@ use multishell_core::model::tabs::FileTab;
 use multishell_core::model::worktree::Worktree;
 use multishell_core::store::{StateFile, WorkspaceStore};
 use multishell_daemon::{
-    SessionState, SessionSummary, SessionUpdate, StateDetail, StateNews, WorktreeStateEvent,
-    WorktreeStatus,
+    HostAgents, SessionState, SessionSummary, SessionUpdate, StateDetail, StateNews,
+    WorktreeStateEvent, WorktreeStatus,
 };
 use tempfile::TempDir;
 
@@ -812,4 +812,98 @@ fn a_searched_files_find_bar_takes_the_keyboard_only_in_the_worktree_in_view() {
         open_searched_file_then_type(REPOSITORY, &mut cx),
         (true, "foox".to_owned())
     );
+}
+
+#[test]
+fn the_header_names_the_worktree_being_created_not_the_one_selected_before() {
+    let (_folder, mut store) = store_with_one_project();
+    store.select_worktree(Some(Path::new(FEATURE)));
+    let (mut cx, _window) = window_over(store);
+    let creating = Path::new("/repos/creating");
+    let named = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        let text = cx.update(|cx| header_text(cx)).unwrap();
+        (text.project_name, text.worktree_name, text.path)
+    };
+    let selected = ("demo".to_owned(), "feat".to_owned(), FEATURE.to_owned());
+    assert_eq!(named(&mut cx), selected);
+
+    cx.update(|cx| {
+        crate::worktrees::begin_stage_for_test(
+            creating,
+            &PathBuf::from(REPOSITORY),
+            "fix/login",
+            crate::worktrees::Stage::AddingWorktree,
+            cx,
+        );
+        show_creation(Some(creating), cx);
+    });
+
+    assert_eq!(
+        named(&mut cx),
+        (
+            "demo".to_owned(),
+            "fix/login".to_owned(),
+            "/repos/creating".to_owned()
+        )
+    );
+    cx.update(|cx| show_creation(None, cx));
+    assert_eq!(named(&mut cx), selected);
+}
+
+fn window_with_no_tabs() -> (TempDir, TestAppContext, WindowHandle<Workspace>) {
+    let (folder, mut store) = store_with_one_project();
+    store.set_opens_terminal_on_select(false);
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    let (cx, window) = window_over(store);
+    cx.run_until_parked();
+    (folder, cx, window)
+}
+
+fn hear_agents(installed: &[&str], cx: &mut App) {
+    let agents = HostAgents {
+        shell: PathBuf::from("/bin/zsh"),
+        installed: installed.iter().map(|it| (*it).to_owned()).collect(),
+        fallback_reason: None,
+    };
+    crate::agent_launch::hear_agents_for_test(None, agents, cx);
+}
+
+#[test]
+fn a_worktree_with_no_tab_offers_each_agent_as_its_host_answers() {
+    let (_folder, cx, window) = window_with_no_tabs();
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+    assert!(visual.debug_bounds("new-shell-tab").is_some());
+    assert_eq!(visual.debug_bounds("new-agent-tab-codex"), None);
+
+    visual.update(|_, cx| hear_agents(&["claude", "codex"], cx));
+    visual.run_until_parked();
+
+    let claude = visual.debug_bounds("new-agent-tab-claude").unwrap();
+    let codex = visual.debug_bounds("new-agent-tab-codex").unwrap();
+    assert!(claude.right() < codex.left());
+    visual.simulate_click(codex.center(), gpui::Modifiers::none());
+    visual.run_until_parked();
+
+    let agents = visual.update(|_, cx| {
+        let workspace = saved_workspace(cx).unwrap();
+        let sessions = workspace.sessions_in(Path::new(REPOSITORY));
+        sessions.map(|it| it.agent_id.clone()).collect::<Vec<_>>()
+    });
+    assert_eq!(agents, [Some("codex".to_owned())]);
+    assert_eq!(visual.debug_bounds("new-shell-tab"), None);
+}
+
+#[test]
+fn a_worktree_with_no_tab_wraps_its_buttons_onto_more_lines() {
+    let (_folder, cx, window) = window_with_no_tabs();
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+    let offered = ["claude", "codex", "copilot", "gemini", "opencode"];
+    visual.update(|_, cx| hear_agents(&offered, cx));
+    visual.run_until_parked();
+
+    let shell = visual.debug_bounds("new-shell-tab").unwrap();
+    let last = visual.debug_bounds("new-agent-tab-opencode").unwrap();
+
+    assert!(last.top() > shell.bottom(), "{last:?} under {shell:?}");
 }

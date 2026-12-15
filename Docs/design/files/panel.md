@@ -124,7 +124,8 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   read `+1` as an edited one did, while All changes said A. Last on the row, so
   the letters line up down the list.
 - **The footer says changed files, not modified ones**, an untracked file being
-  neither, and parts a foot with `·` as the sidebar's does.
+  neither, and parts a foot with `·` as the sidebar's does. Resting on a page's
+  foot shows all of it, since a narrow panel cuts it.
 - **Every column's foot is one line at one height**, the sidebar's and each
   page's, Review's and the services' Send foot included: a name that wrapped to
   two lines moved the panel's bottom edge between pages. Only a Send's note

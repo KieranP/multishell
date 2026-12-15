@@ -1,9 +1,8 @@
 //! A text button on a block of colour with a hairline edge, an optional glyph
 //! before its label; the detail area's placeholders and stages use it.
 
-use gpui::{Div, ElementId, Hsla, SharedString, Stateful, div, prelude::*, px, svg};
+use gpui::{AnyElement, Div, ElementId, Hsla, SharedString, Stateful, div, prelude::*, px};
 
-use crate::icons::Icon;
 use crate::metrics::HAIRLINE_THICKNESS;
 
 // Fixed, not the UI font's, as the placeholders around it are.
@@ -22,25 +21,22 @@ pub(crate) struct BlockButtonColors {
     pub(crate) hovered_text: Hsla,
 }
 
-/// A glyph before the label, at this width beside the text's height.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ButtonGlyph {
-    pub(crate) icon: Icon,
-    pub(crate) width: f32,
-}
-
+/// Its id names its group too, for a glyph that lights with it.
 pub(crate) fn block_button(
-    id: &'static str,
+    id: impl Into<SharedString>,
     label: impl Into<SharedString>,
-    glyph: Option<ButtonGlyph>,
+    glyph: Option<AnyElement>,
     colors: BlockButtonColors,
 ) -> Stateful<Div> {
+    let id = id.into();
     div()
-        .id(ElementId::from(id))
+        .id(ElementId::from(id.clone()))
         .group(id)
+        .flex_none()
         .flex()
         .flex_row()
         .items_center()
+        .whitespace_nowrap()
         .gap(px(BUTTON_ICON_GAP))
         .h(px(BUTTON_HEIGHT))
         .px(px(BUTTON_SIDE_PADDING))
@@ -51,15 +47,6 @@ pub(crate) fn block_button(
         .text_size(px(BUTTON_TEXT_SIZE))
         .text_color(colors.text)
         .hover(|button| button.text_color(colors.hovered_text))
-        .when_some(glyph, |button, glyph| {
-            button.child(
-                svg()
-                    .path(glyph.icon.path())
-                    .w(px(glyph.width))
-                    .h(px(BUTTON_TEXT_SIZE))
-                    .text_color(colors.text)
-                    .group_hover(id, |it| it.text_color(colors.hovered_text)),
-            )
-        })
+        .children(glyph)
         .child(label.into())
 }

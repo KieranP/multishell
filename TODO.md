@@ -272,7 +272,7 @@ capture.sh does.
 - [x] 10d. Notifications and the dock or taskbar badge.
 - [x] 10e. The Agents Dashboard.
 - [x] 10f. Auto rename.
-- [ ] 10g. The no-tabs placeholder's button per agent.
+- [x] 10g. The no-tabs placeholder's button per agent.
 
 </details>
 

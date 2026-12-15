@@ -4,11 +4,11 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, Context, Div, FontWeight, HighlightStyle, Hsla, MouseButton, Role, SharedString,
-    Stateful, StyledText, Window, div, list, prelude::*, px, svg,
+    AnyElement, Context, Div, ElementId, FontWeight, HighlightStyle, Hsla, MouseButton, Role,
+    SharedString, Stateful, StyledText, Window, div, list, prelude::*, px, svg,
 };
 
-use super::file_rows::{CHEVRON_COLUMN_WIDTH, ROW_ITEM_GAP, row_glyph};
+use super::file_rows::{CHEVRON_COLUMN_WIDTH, FOOTER_SELECTOR, ROW_ITEM_GAP, row_glyph};
 use super::search_rows::{
     HitId, HitRun, SearchPlaceholder, SearchRow, search_placeholder, search_rows, search_summary,
     widest_line_number,
@@ -21,6 +21,7 @@ use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::field_well::{FieldWell, FieldWellColors, field_well};
 use crate::components::panel_footer::panel_footer;
 use crate::components::state_dot::{StateDotKind, state_dot};
+use crate::components::text_field::{TextField, TextFieldColors};
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_ROW_SIDE_INSET};
@@ -120,6 +121,7 @@ pub(super) fn search_page(
         accessories: Vec::new(),
         text_size: metrics.caption(),
     };
+    let failure = failure.map(|failure| failure_text(failure, theme, metrics, window, cx));
     let fields = field_area()
         .flex()
         .flex_col()
@@ -138,14 +140,7 @@ pub(super) fn search_page(
                     metrics,
                 )),
         )
-        .children(failure.map(|failure| {
-            div()
-                .text_size(px(metrics.caption()))
-                .text_color(
-                    theme.interface_color(InterfaceColorKey::Removed, InterfaceSection::Git),
-                )
-                .child(SharedString::from(failure))
-        }))
+        .children(failure)
         .child(
             div()
                 .id("search-paths")
@@ -190,12 +185,16 @@ pub(super) fn search_page(
             .into_any_element()
         }
     };
+    let summary = search_summary(&results).map(SharedString::from);
     let footer = panel_footer(
         color(InterfaceColorKey::Border),
         color(InterfaceColorKey::TextTertiary),
         metrics,
     )
-    .children(search_summary(&results).map(SharedString::from))
+    .id("search-footer")
+    .debug_selector(|| FOOTER_SELECTOR.to_owned())
+    .with_tooltip(summary.clone().unwrap_or_default())
+    .children(summary)
     .when(is_searching, |footer| {
         footer.child(
             div()
@@ -218,6 +217,36 @@ pub(super) fn search_page(
         .child(body)
         .child(footer)
         .into_any_element()
+}
+
+pub(super) const FAILURE_SELECTOR: &str = "search-failure";
+
+/// Why the search failed, to select and copy; each failure starts unselected.
+fn failure_text(
+    failure: String,
+    theme: &Theme,
+    metrics: Metrics,
+    window: &mut Window,
+    cx: &mut Context<FilesPanel>,
+) -> Div {
+    let text_color = theme.interface_color(InterfaceColorKey::Removed, InterfaceSection::Git);
+    let colors = TextFieldColors {
+        text: text_color,
+        placeholder: text_color,
+        selection: theme.interface_color(
+            InterfaceColorKey::SelectionBackground,
+            InterfaceSection::FilesPanel,
+        ),
+    };
+    let key = SharedString::from(format!("search-failure-{failure}"));
+    let text = window.use_keyed_state(ElementId::Name(key), cx, |window, cx| {
+        TextField::selectable_text(&failure, colors, window, cx)
+    });
+    text.update(cx, |text, cx| text.set_colors(colors, cx));
+    div()
+        .debug_selector(|| FAILURE_SELECTOR.to_owned())
+        .text_size(px(metrics.caption()))
+        .child(text)
 }
 
 fn search_toggle(

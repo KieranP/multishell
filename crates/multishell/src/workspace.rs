@@ -6,6 +6,7 @@ mod worktree_header;
 
 use std::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
+use std::path::Path;
 
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, Context, CursorStyle, DragMoveEvent, Entity, Focusable,
@@ -13,7 +14,7 @@ use gpui::{
 };
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::tabs::{TabId, TabRef};
-use multishell_core::model::worktree::WorktreeId;
+use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_core::shared::id::SessionId;
 use multishell_daemon::SessionState;
 use uuid::Uuid;
@@ -49,9 +50,9 @@ use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 use crate::workspace_state::{WorkspaceState, change, saved_workspace};
 use crate::worktrees::{
-    NewWorktreeSheet, NewWorktreeSheetEvent, SettledSelection, WorktreeStages, WorktreeTabs,
-    display_name, forget_auto_renames_but, show_creation, shown_creation, stage_of, stage_view,
-    tabs_by_worktree,
+    NewWorktreeSheet, NewWorktreeSheetEvent, SettledSelection, WorktreeStage, WorktreeStages,
+    WorktreeTabs, display_name, forget_auto_renames_but, show_creation, shown_creation, stage_of,
+    stage_view, tabs_by_worktree,
 };
 pub(crate) use worktree_header::abbreviated_path;
 use worktree_header::{HeaderText, worktree_header};
@@ -496,27 +497,11 @@ impl Workspace {
         Some(kind)
     }
 
-    /// The selected worktree's header, else a clear band where the title bar
+    /// `header_text` drawn, else a clear band where the title bar
     /// sits; it carries the Files panel's toggle where the panel is shut but could show.
     fn header(&self, width: f32, shows_panel: bool, window: &Window, cx: &App) -> AnyElement {
         let appearance = cx.global::<Appearance>();
-        let text = saved_workspace(cx).and_then(|workspace| {
-            let worktree = workspace.selected_worktree()?;
-            let project = workspace.project(&worktree.project_id)?;
-            let custom_name = workspace.custom_worktree_names.get(worktree.id());
-            // A remote folder is on its host, whose home this side does not know.
-            let home = project.host.is_none().then(std::env::home_dir).flatten();
-            Some(HeaderText {
-                project_name: project.name(),
-                worktree_name: display_name(workspace, worktree),
-                branch_beside_custom_name: custom_name.map(|_| worktree.name()),
-                path: abbreviated_path(worktree.folder(), home.as_deref()),
-                is_project_missing: projects::is_missing(project.id(), cx),
-                icon_glyph: project_glyph(project.settings.icon_glyph.as_deref()),
-                icon_tint: icon_tint_slot(project.settings.icon_tint()),
-            })
-        });
-        let Some(text) = text else {
+        let Some(text) = header_text(cx) else {
             return div().flex_none().h(px(HEADER_HEIGHT)).into_any_element();
         };
         let width_of = line_width_in(window, appearance.ui_font_family.clone());
@@ -737,9 +722,7 @@ impl Workspace {
     /// A stage under way or failed stands in for the tabs until it ends.
     fn detail_body(&self, cx: &Context<Workspace>) -> Option<AnyElement> {
         let theme = cx.global::<Appearance>().theme;
-        if let Some(folder) = shown_creation(cx)
-            && let Some(stage) = stage_of(folder, cx)
-        {
+        if let Some((folder, stage)) = creation_in_view(cx) {
             return Some(stage_view(folder, stage, theme));
         }
         let selected = saved_workspace(cx)?.selected_worktree_id.as_ref()?;
@@ -996,11 +979,50 @@ impl Render for Workspace {
     }
 }
 
+/// A creation the detail shows in place of the selected worktree, while its
+/// stage lasts.
+fn creation_in_view(cx: &App) -> Option<(&Path, &WorktreeStage)> {
+    let folder = shown_creation(cx)?;
+    Some((folder, stage_of(folder, cx)?))
+}
+
+/// What the header names: the worktree the detail is about, one still being
+/// created by its branch; `None` where there is none.
+fn header_text(cx: &App) -> Option<HeaderText> {
+    let workspace = saved_workspace(cx)?;
+    let creation = creation_in_view(cx);
+    let worktree = match creation {
+        Some((folder, _)) => workspace.worktree(folder),
+        None => workspace.selected_worktree(),
+    };
+    let (project, folder, worktree_name) = match (worktree, creation) {
+        (Some(worktree), _) => (
+            &worktree.project_id,
+            worktree.folder(),
+            display_name(workspace, worktree),
+        ),
+        (None, Some((folder, stage))) => (&stage.project, folder, stage.branch.clone()),
+        (None, None) => return None,
+    };
+    let project = workspace.project(project)?;
+    let renamed = worktree.filter(|it| workspace.custom_worktree_names.contains_key(it.id()));
+    // A remote folder is on its host, whose home this side does not know.
+    let home = project.host.is_none().then(std::env::home_dir).flatten();
+    Some(HeaderText {
+        project_name: project.name(),
+        worktree_name,
+        branch_beside_custom_name: renamed.map(Worktree::name),
+        path: abbreviated_path(folder, home.as_deref()),
+        is_project_missing: projects::is_missing(project.id(), cx),
+        icon_glyph: project_glyph(project.settings.icon_glyph.as_deref()),
+        icon_tint: icon_tint_slot(project.settings.icon_tint()),
+    })
+}
+
 /// The worktree whose tabs the detail draws: none under the board or a stage,
 /// as `detail_body` decides. The Files panel lists it.
 pub(crate) fn worktree_in_view(cx: &App) -> Option<&WorktreeId> {
-    let creation_staged = shown_creation(cx).is_some_and(|folder| stage_of(folder, cx).is_some());
-    if agents::is_board_shown(cx) || creation_staged {
+    if agents::is_board_shown(cx) || creation_in_view(cx).is_some() {
         return None;
     }
     let selected = saved_workspace(cx)?.selected_worktree_id.as_ref()?;

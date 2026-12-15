@@ -23,7 +23,7 @@ pub(crate) use board_view::{AgentBoardEvent, AgentBoardView};
 pub(crate) use cards::{agent_at_prompt, board_cards};
 pub(crate) use clock::{ELAPSED_TICK, redraw_every};
 pub(crate) use elapsed::short_elapsed_since;
-pub(crate) use mark::pane_mark;
+pub(crate) use mark::{MarkLight, lit_pane_mark, pane_mark};
 pub(crate) use pane_position::{position_badge, position_badge_width};
 pub(crate) use worker_chip::{chip_width, worker_chip};
 pub(crate) use workers::{out_count, worker_count_text};
