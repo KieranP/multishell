@@ -51,6 +51,8 @@ use fitted_width::fitted_list_width;
 pub(crate) use listings::{ListedPage, files_listing, search_listing};
 pub(crate) use pane_toggle::PanelPage;
 use pane_toggle::pane_toggled;
+#[cfg(test)]
+pub(crate) use panel_header::PANEL_TOGGLE_SELECTOR;
 pub(crate) use panel_header::files_panel_toggle;
 pub(crate) use panel_width::{INITIAL_PANEL_WIDTH, panel_width_range};
 use row_menu::RowMenu;
@@ -137,8 +139,8 @@ impl FilesPanel {
         let paths_field = field(t!("search-page-paths"), cx);
         let subscriptions = vec![
             cx.subscribe(&filter_field, |panel, _, event, cx| {
-                if let TextFieldEvent::Changed(text) = event {
-                    panel.set_filter(text, cx);
+                if let TextFieldEvent::Changed(_) = event {
+                    panel.follow_filter_field(cx);
                 }
             }),
             cx.subscribe(&search_field, |panel, _, event, cx| match event {
@@ -501,6 +503,13 @@ impl FilesPanel {
             state.filter.clear();
             state.built_rows = None;
         }
+    }
+
+    /// Reads the field, not the change it reported: `set_filter` writes the field,
+    /// so two queued changes each written back would undo each other for ever.
+    fn follow_filter_field(&mut self, cx: &mut Context<FilesPanel>) {
+        let text = self.filter_field.read(cx).text().to_owned();
+        self.set_filter(&text, cx);
     }
 
     pub(crate) fn set_filter(&mut self, text: &str, cx: &mut Context<FilesPanel>) {
@@ -899,10 +908,6 @@ pub(crate) fn toggle_pane(asked: PanelPage, cx: &mut App) {
 
 /// A click on a worktree row's git badge, once the row has selected its
 /// worktree: the panel open on what the badge counts, Changes under Modified.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the sidebar's git badge calls it")
-)]
 pub(crate) fn show_modified_files(worktree: &WorktreeId, cx: &mut App) {
     change(cx, |store| {
         store.set_change_scope(ChangeScope::Modified);

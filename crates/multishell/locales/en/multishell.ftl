@@ -296,6 +296,7 @@ action-copy-branch = Copy Branch
 action-copy-path = Copy Path
 action-hide-worktree = Hide Worktree
 action-reveal-in-finder = Reveal in Finder
+action-show-modified-files = Show Modified Files
 action-show-worktree = Show Worktree
 action-use-branch-name = Use Branch Name
 menu-new-agent-tab = New Agent Tab

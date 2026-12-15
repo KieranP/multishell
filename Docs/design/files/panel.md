@@ -60,8 +60,9 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   to a 1000 pt path and then a narrower window left the tabs 50 pt. Both widths
   are solved together so the layout and `multishell window` agree.
 - **A click on a row's git badge opens the panel on Changes under Modified**,
-  its filter cleared, what the badge counts, with a named accessibility action
-  on the row, whose children VoiceOver cannot reach.
+  its filter cleared, what the badge counts. The badge is a button of its own
+  to a screen reader, named Show Modified Files, as GPUI has no named actions
+  on a row.
 - **Copy Path copies the absolute path**, as the worktree's own does. A row's
   menu offers Reveal in Finder, on this machine only, and Copy Path; Open in
   Editor waits for the editor setting.
@@ -136,7 +137,7 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   Cmd+Shift+F, C and S on macOS and Ctrl+Alt+F, C and S on Linux, where
   Ctrl+Shift+letter belongs to the terminal. Each shuts the panel showing its
   page, as Swift's did. While the panel is shut, the worktree's header carries
-  its toggle.
+  its toggle, bar under a stage, where the panel cannot show.
 - **The panel's width is saved as `filesPanelWidth`**, beside the sidebar's,
   250 pt at least, 280 at first, and at most half the room left of the sidebar.
 - **Changes carries a ± button beside its filter**, a square the field's height

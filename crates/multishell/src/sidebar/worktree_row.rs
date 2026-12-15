@@ -4,8 +4,8 @@
 //! worktrees/sidebar.md.
 
 use gpui::{
-    AnyElement, Div, Entity, FontWeight, Hsla, Role, SharedString, Stateful, div, prelude::*, px,
-    svg,
+    AnyElement, App, ClickEvent, Div, Entity, FontWeight, Hsla, Role, SharedString, Stateful,
+    Window, div, prelude::*, px, svg,
 };
 use multishell_daemon::{SessionState, WorktreeStatus};
 
@@ -228,11 +228,13 @@ pub(crate) fn name_room(row_width: f32, metrics: Metrics, badges_width: f32) -> 
     width_beside_glyph(row_width, metrics) - badges
 }
 
-/// `clear_auto_rename_failure` runs on a click on that warning.
+/// `clear_auto_rename_failure` runs on a click on that warning, and
+/// `show_modified_files` on one on the git counts.
 pub(crate) fn worktree_row(
     id: impl Into<gpui::ElementId>,
     look: WorktreeRowLook,
     clear_auto_rename_failure: impl Fn(&mut gpui::App) + 'static,
+    show_modified_files: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     theme: &Theme,
     metrics: Metrics,
 ) -> Stateful<Div> {
@@ -323,6 +325,7 @@ pub(crate) fn worktree_row(
             &look.git,
             look.merged_tooltip.clone(),
             form,
+            show_modified_files,
             theme,
             metrics,
         )
@@ -461,6 +464,7 @@ fn git_badges(
     git: &RowGitState,
     merged_tooltip: Option<String>,
     form: GitBadgeForm,
+    show_modified_files: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     theme: &Theme,
     metrics: Metrics,
 ) -> Vec<AnyElement> {
@@ -502,9 +506,19 @@ fn git_badges(
         badges.push(
             div()
                 .id((row.clone(), "git"))
+                .debug_selector({
+                    let row = row.clone();
+                    move || format!("git-badge {row}")
+                })
                 .flex_none()
+                .role(Role::Button)
+                .aria_label(t!("action-show-modified-files"))
                 .child(git_counts(badge, arrows, theme, metrics))
                 .with_tooltip(status_summary(status))
+                .on_click(move |event, window, cx| {
+                    cx.stop_propagation();
+                    show_modified_files(event, window, cx);
+                })
                 .into_any_element(),
         );
     }

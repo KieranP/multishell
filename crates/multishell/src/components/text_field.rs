@@ -236,6 +236,10 @@ impl TextField {
         cx.notify();
     }
 
+    pub(crate) fn text(&self) -> &str {
+        self.edited.text()
+    }
+
     /// Empties the field, reporting the change as an edit would.
     pub(crate) fn clear(&mut self, cx: &mut Context<TextField>) {
         self.set_text("", cx);

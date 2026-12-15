@@ -348,7 +348,7 @@ capture.sh does.
 - [x] 11c. The Changes page, by Modified or Branch scope.
 - [x] 11d. The Search page, through git grep on the host's daemon.
 - [x] 11e. The helper's `files` commands and `ui menu PATH`.
-- [ ] 11f. A row's line-count badge opening the Changes page under Modified, its
+- [x] 11f. A row's line-count badge opening the Changes page under Modified, its
       filter cleared.
 - [x] 11g. The header's Files toggle shown while the panel is shut.
 - [ ] 11h. Return in the Search field waiting for the typed text's results,

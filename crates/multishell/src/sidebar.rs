@@ -39,6 +39,7 @@ use crate::components::panel_footer::panel_footer;
 use crate::components::row_insertion::insertion_line;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::components::tooltip::WithTooltip;
+use crate::files_panel::show_modified_files;
 use crate::git_state::{self, merged_summary, row_badge_fit, shows_merged_badge, status_summary};
 use crate::hosts::{HostState, Hosts};
 use crate::icons::Icon;
@@ -965,6 +966,7 @@ impl Sidebar {
                 fit,
             };
             let (select, menu_id, cleared) = (id.clone(), id.clone(), id.clone());
+            let modified = id.clone();
             let selector = format!("worktree-row {}", id.display());
             rows.push(
                 worktree_row(
@@ -974,6 +976,10 @@ impl Sidebar {
                         worktrees::clear_auto_rename_failure(&cleared, cx);
                         cx.refresh_windows();
                     },
+                    cx.listener(move |sidebar, _, _, cx| {
+                        sidebar.show_worktree_row(&modified, cx);
+                        show_modified_files(&modified, cx);
+                    }),
                     theme,
                     metrics,
                 )
@@ -1079,6 +1085,7 @@ impl Sidebar {
                     SharedString::from(format!("creating-{}", folder.display())),
                     look,
                     |_| {},
+                    |_, _, _| {},
                     theme,
                     metrics,
                 )
