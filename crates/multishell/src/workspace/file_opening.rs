@@ -73,7 +73,7 @@ impl Workspace {
         }
     }
 
-    fn show_file_tab(
+    pub(super) fn show_file_tab(
         &mut self,
         worktree: &multishell_core::model::worktree::WorktreeId,
         path: &str,

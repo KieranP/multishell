@@ -148,6 +148,8 @@ pub(crate) struct SearchState {
     pub(crate) searched_status: Option<Option<WorktreeStatus>>,
     pub(crate) collapsed: HashSet<String>,
     pub(crate) selected: Option<HitId>,
+    /// Return came before the query's rows, so its first line opens as they land.
+    pub(crate) opens_on_landing: bool,
 }
 
 impl SearchState {
@@ -171,6 +173,30 @@ impl SearchState {
             Some((_, Ok(results))) => Some(results),
             _ => None,
         }
+    }
+
+    /// The line Return opens: the selected one, in a collapsed file too, else
+    /// the first shown.
+    pub(crate) fn chosen_hit(&self) -> Option<HitId> {
+        let files = &self.results()?.files;
+        let is_listed = |hit: &&HitId| {
+            files.iter().any(|file| {
+                file.path == hit.path && file.hits.iter().any(|listed| listed.line == hit.line)
+            })
+        };
+        self.selected
+            .as_ref()
+            .filter(is_listed)
+            .cloned()
+            .or_else(|| {
+                let file = files
+                    .iter()
+                    .find(|file| !file.hits.is_empty() && !self.collapsed.contains(&file.path))?;
+                Some(HitId {
+                    path: file.path.clone(),
+                    line: file.hits.first()?.line,
+                })
+            })
     }
 
     /// Why the query in the field found nothing to list.

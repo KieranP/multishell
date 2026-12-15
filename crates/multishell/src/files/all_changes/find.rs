@@ -132,7 +132,7 @@ impl AllChangesTab {
 
     /// As text typed into the bar, which opens if down; the keyboard stays
     /// where it is, as only Cmd+F claims the field.
-    pub(crate) fn find_from_helper(
+    pub(crate) fn show_find_text(
         &mut self,
         text: &str,
         window: &mut Window,

@@ -92,13 +92,13 @@ impl FileTabView {
     fn act(&self, action: &FindBarAction, window: &mut Window, cx: &mut Context<Workspace>) {
         match self {
             FileTabView::File(view) => view.update(cx, |view, cx| match action {
-                FindBarAction::Open { text } => view.find_from_helper(text, window, cx),
+                FindBarAction::Open { text } => view.show_find_text(text, window, cx),
                 FindBarAction::Next {} => view.step_find(CycleDirection::Next, cx),
                 FindBarAction::Previous {} => view.step_find(CycleDirection::Previous, cx),
                 FindBarAction::Close {} => view.close_find(window, cx),
             }),
             FileTabView::AllChanges(view) => view.update(cx, |view, cx| match action {
-                FindBarAction::Open { text } => view.find_from_helper(text, window, cx),
+                FindBarAction::Open { text } => view.show_find_text(text, window, cx),
                 FindBarAction::Next {} => view.step_find(CycleDirection::Next, cx),
                 FindBarAction::Previous {} => view.step_find(CycleDirection::Previous, cx),
                 FindBarAction::Close {} => view.close_find(window, cx),

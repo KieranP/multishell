@@ -637,10 +637,10 @@ impl FilesPanel {
         self.shown_state().map_or("", |state| state.filter.as_str())
     }
 
-    /// What the Search page looks for, which a file it opens selects; `None`
-    /// for a pattern, whose text is no literal to find.
-    pub(crate) fn search_text(&self) -> Option<&str> {
-        let query = &self.shown_state()?.search.query;
+    /// What the worktree's Search page looks for, which a file it opens selects;
+    /// `None` for a pattern, whose text is no literal to find.
+    pub(crate) fn search_text_of(&self, worktree: &WorktreeId) -> Option<&str> {
+        let query = &self.worktrees.get(worktree)?.search.query;
         (!query.text.is_empty() && !query.is_regular_expression).then_some(query.text.as_str())
     }
 
@@ -720,6 +720,7 @@ impl FilesPanel {
             search.answered = None;
             search.collapsed.clear();
             search.selected = None;
+            search.opens_on_landing = false;
             self.search_waiters
                 .retain(|waiter| waiter.worktree != worktree);
             cx.notify();
@@ -748,8 +749,9 @@ impl FilesPanel {
                     return;
                 }
                 state.search.running = None;
-                if let Some(answer) = search_answer(found) {
-                    panel.land_search(&worktree, query, answer, cx);
+                match search_answer(found) {
+                    Some(answer) => panel.land_search(&worktree, query, answer, cx),
+                    None => state.search.opens_on_landing = false,
                 }
             });
         }));
@@ -776,6 +778,11 @@ impl FilesPanel {
             let _left = waiter.landed.send(answer.clone());
         }
         search.answered = Some((query, answer));
+        if std::mem::take(&mut search.opens_on_landing)
+            && let Some(hit) = search.chosen_hit()
+        {
+            self.open_hit(worktree.clone(), hit, cx);
+        }
         cx.notify();
     }
 
@@ -864,28 +871,20 @@ impl FilesPanel {
         }
     }
 
-    /// Return in the field: the selected line, else the first shown.
+    /// Return in the field, which waits where the rows shown answer the text before.
     fn open_chosen_hit(&mut self, cx: &mut Context<FilesPanel>) {
-        let Some(state) = self.shown_state() else {
+        let Some((worktree, state)) = self.shown_state_mut() else {
             return;
         };
-        let search = &state.search;
-        let chosen = search.selected.clone().or_else(|| {
-            search.results()?.files.iter().find_map(|file| {
-                let hit = file.hits.first()?;
-                (!search.collapsed.contains(&file.path)).then(|| HitId {
-                    path: file.path.clone(),
-                    line: hit.line,
-                })
-            })
-        });
-        if let Some(hit) = chosen {
-            self.open_hit(hit, cx);
+        if state.search.is_searching_new_query() {
+            state.search.opens_on_landing = true;
+        } else if let Some(hit) = state.search.chosen_hit() {
+            self.open_hit(worktree, hit, cx);
         }
     }
 
-    fn open_hit(&mut self, hit: HitId, cx: &mut Context<FilesPanel>) {
-        let Some((worktree, state)) = self.shown_state_mut() else {
+    fn open_hit(&mut self, worktree: WorktreeId, hit: HitId, cx: &mut Context<FilesPanel>) {
+        let Some(state) = self.worktrees.get_mut(&worktree) else {
             return;
         };
         state.search.selected = Some(hit.clone());
@@ -1121,11 +1120,12 @@ impl Render for FilesPanel {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use gpui::TestAppContext;
     use multishell_core::model::worktree::Worktree;
     use multishell_core::store::{StateFile, WorkspaceStore};
+    use multishell_daemon::{TextSearchFileHits, TextSearchHit};
 
     use super::*;
 
@@ -1156,6 +1156,257 @@ mod tests {
             );
             assert_eq!(workspace.change_scope, ChangeScope::Modified);
         });
+    }
+
+    const REPOSITORY: &str = "/repos/demo";
+    const FEATURE: &str = "/repos/feature";
+
+    struct PanelWindow {
+        cx: TestAppContext,
+        window: gpui::WindowHandle<FilesPanel>,
+        opened: Rc<std::cell::RefCell<Vec<FileOpening>>>,
+        _folder: tempfile::TempDir,
+        _opening: Subscription,
+    }
+
+    fn panel_window() -> PanelWindow {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let repository = Path::new(REPOSITORY);
+        store.add_project(repository, None);
+        let worktrees = [(REPOSITORY, "main"), (FEATURE, "feat")]
+            .map(|(folder, head)| {
+                Worktree::new(Path::new(folder), repository.to_path_buf(), head.to_owned())
+            })
+            .to_vec();
+        store.replace_worktrees(worktrees, repository, &BTreeSet::new());
+        store.select_worktree(Some(repository));
+        let mut cx = TestAppContext::single();
+        cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            cx.set_global(Appearance {
+                theme: crate::theme::default_theme(),
+                metrics: Metrics::new(crate::metrics::DEFAULT_UI_FONT_SIZE),
+                ui_font_family: crate::appearance::ui_font_family(cx),
+            });
+            cx.default_global::<BoardCover>();
+            cx.default_global::<WorktreeStages>();
+            cx.default_global::<GitState>();
+        });
+        let window = cx.add_window(FilesPanel::new);
+        cx.run_until_parked();
+        let opened = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let opening = {
+            let (opened, panel) = (opened.clone(), window.root(&mut cx).unwrap());
+            cx.update(|cx| {
+                cx.subscribe(&panel, move |_, FilesPanelEvent::OpenFile(opening), _| {
+                    opened.borrow_mut().push(opening.clone());
+                })
+            })
+        };
+        PanelWindow {
+            cx,
+            window,
+            opened,
+            _folder: folder,
+            _opening: opening,
+        }
+    }
+
+    impl PanelWindow {
+        fn update<R>(
+            &mut self,
+            act: impl FnOnce(&mut FilesPanel, &mut Context<FilesPanel>) -> R,
+        ) -> R {
+            let answer = self
+                .window
+                .update(&mut self.cx, |panel, _, cx| act(panel, cx))
+                .unwrap();
+            self.cx.run_until_parked();
+            answer
+        }
+
+        fn begin_search(&mut self, text: &str) {
+            let query = query(text);
+            self.update(|panel, _| {
+                let (_, state) = panel.shown_state_mut().unwrap();
+                state.search.query = query;
+                state.search.running = Some(Uuid::new_v4());
+            });
+        }
+
+        fn land(&mut self, text: &str, answer: SearchAnswer) {
+            let query = query(text);
+            self.update(|panel, cx| {
+                let worktree = PathBuf::from(REPOSITORY);
+                panel.worktrees.get_mut(&worktree).unwrap().search.running = None;
+                panel.land_search(&worktree, query, answer, cx);
+            });
+        }
+
+        fn press_return(&mut self) {
+            self.update(|panel, cx| panel.open_chosen_hit(cx));
+        }
+
+        fn opened(&self) -> Vec<(String, Option<usize>)> {
+            self.opened
+                .borrow()
+                .iter()
+                .map(|it| (it.path.clone(), it.line))
+                .collect()
+        }
+    }
+
+    fn query(text: &str) -> TextSearchQuery {
+        TextSearchQuery {
+            text: text.to_owned(),
+            ..TextSearchQuery::default()
+        }
+    }
+
+    fn found(hits: &[(&str, usize)]) -> SearchAnswer {
+        let files = hits
+            .iter()
+            .map(|(path, line)| TextSearchFileHits {
+                path: (*path).to_owned(),
+                hits: vec![TextSearchHit {
+                    line: *line,
+                    text: "foo".to_owned(),
+                    text_offset: 0,
+                    matches: Vec::new(),
+                    match_count: 1,
+                    is_cut_at_start: false,
+                    is_cut_at_end: false,
+                }],
+            })
+            .collect();
+        Ok(TextSearchResults {
+            files,
+            ..TextSearchResults::default()
+        })
+    }
+
+    #[test]
+    fn return_before_a_new_querys_search_ends_opens_its_first_line_once_it_does() {
+        let mut panel = panel_window();
+        panel.begin_search("fo");
+        panel.land("fo", found(&[("a.txt", 1)]));
+        panel.begin_search("foo");
+
+        panel.press_return();
+        let while_searching = panel.opened();
+        panel.land("foo", found(&[("b.txt", 3)]));
+
+        assert_eq!(while_searching, []);
+        assert_eq!(panel.opened(), [("b.txt".to_owned(), Some(3))]);
+        panel.begin_search("foo");
+        panel.land("foo", found(&[("c.txt", 1)]));
+        assert_eq!(panel.opened().len(), 1);
+    }
+
+    #[test]
+    fn a_return_waiting_while_the_text_is_typed_on_opens_the_last_texts_first_line() {
+        let mut panel = panel_window();
+        panel.begin_search("fo");
+        panel.press_return();
+        panel.begin_search("foo");
+        panel.land("foo", found(&[("b.txt", 3)]));
+
+        assert_eq!(panel.opened(), [("b.txt".to_owned(), Some(3))]);
+    }
+
+    #[test]
+    fn a_return_waiting_as_another_worktree_is_shown_opens_in_its_own_with_its_own_text() {
+        let mut panel = panel_window();
+        let repository = PathBuf::from(REPOSITORY);
+        panel.begin_search("foo");
+        panel.press_return();
+        panel.cx.update(|cx| {
+            change(cx, |store| store.select_worktree(Some(Path::new(FEATURE))));
+        });
+        panel.cx.run_until_parked();
+        panel.land("foo", found(&[("b.txt", 3)]));
+
+        let opening = panel.opened.borrow()[0].clone();
+        assert_eq!(opening.worktree, repository);
+        let text =
+            panel.update(|panel, _| panel.search_text_of(&opening.worktree).map(str::to_owned));
+        assert_eq!(text.as_deref(), Some("foo"));
+    }
+
+    #[test]
+    fn return_during_a_rerun_of_the_rows_shown_opens_at_once() {
+        let mut panel = panel_window();
+        panel.begin_search("fo");
+        panel.land("fo", found(&[("a.txt", 1)]));
+        panel.begin_search("fo");
+
+        panel.press_return();
+
+        assert_eq!(panel.opened(), [("a.txt".to_owned(), Some(1))]);
+    }
+
+    #[test]
+    fn a_return_waiting_on_a_search_that_fails_opens_nothing_later() {
+        let mut panel = panel_window();
+        panel.begin_search("fo(");
+        panel.press_return();
+        panel.land("fo(", Err(SearchFailure::NoGit));
+        panel.begin_search("foo");
+        panel.land("foo", found(&[("b.txt", 3)]));
+
+        assert_eq!(panel.opened(), []);
+    }
+
+    #[test]
+    fn return_opens_the_first_line_where_a_rerun_no_longer_lists_the_selected_one() {
+        let mut panel = panel_window();
+        panel.begin_search("fo");
+        panel.land("fo", found(&[("a.txt", 1), ("b.txt", 2)]));
+        panel.update(|panel, cx| panel.step_hit(false, cx));
+        panel.land("fo", found(&[("a.txt", 1)]));
+
+        panel.press_return();
+
+        assert_eq!(panel.opened(), [("a.txt".to_owned(), Some(1))]);
+    }
+
+    #[test]
+    fn a_search_asked_for_as_its_worktree_comes_into_view_outlasts_the_kept_one() {
+        let mut panel = panel_window();
+        let feature = PathBuf::from(FEATURE);
+        panel.update(|panel, _| {
+            let kept = panel.worktrees.entry(feature.clone()).or_default();
+            kept.search.query = TextSearchQuery {
+                paths: "src".to_owned(),
+                ..query("widget")
+            };
+        });
+        let window = panel.window;
+
+        panel.cx.update(|cx| {
+            change(cx, |store| store.select_worktree(Some(&feature)));
+            cx.defer(move |cx| {
+                let _waiting = window
+                    .update(cx, |panel, _, cx| {
+                        assert_eq!(panel.search_field.read(cx).text(), "widget");
+                        panel.search_now(query("gadget"), cx)
+                    })
+                    .unwrap();
+            });
+        });
+        panel.cx.run_until_parked();
+
+        let (asked, text, paths) = panel.update(|panel, cx| {
+            (
+                panel.shown_state().unwrap().search.query.clone(),
+                panel.search_field.read(cx).text().to_owned(),
+                panel.paths_field.read(cx).text().to_owned(),
+            )
+        });
+        assert_eq!(asked, query("gadget"));
+        assert_eq!((text.as_str(), paths.as_str()), ("gadget", ""));
     }
 
     #[test]
