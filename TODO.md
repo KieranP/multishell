@@ -168,8 +168,13 @@ capture.sh does.
 - [x] 3f. Cursor blink, IME and dead keys, mouse reporting, autoscroll,
       keybinds, config reload, wheel speeds, bracketed paste and the primary
       selection.
-- [ ] 3g. Links: hover underlines, Cmd-click opens URLs, file paths with line
-      and column, and OSC 8 links, by Swift's safe-kind rule.
+- [ ] 3g. Links, by Swift's safe-kind rule:
+  - [x] Hover underlines and the hand; Cmd-click opens web and mail links.
+  - [ ] OSC 8 links to files, and file paths with line and column, `~`,
+        `$HOME/`, `$PWD/`, a diff's `a/` and `b/`, or from the repository's
+        root.
+  - [ ] The same while a program holds the mouse, bare file names too.
+  - [ ] A beep for a refused link.
 - [ ] 3h. Find in a terminal's scrollback: a find bar per pane, match counts,
       next and previous, Cmd+F over a selection; `panes find`.
 - [ ] 3i. Files and images dropped or pasted on a pane: quoted paths, or

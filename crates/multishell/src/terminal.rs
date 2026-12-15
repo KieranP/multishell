@@ -6,6 +6,7 @@ mod cursor_blink;
 mod frame;
 mod grid_geometry;
 mod input;
+mod links;
 mod pointer_routing;
 mod row_layout;
 mod screen;

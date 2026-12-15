@@ -418,6 +418,24 @@ impl TerminalPane {
         self.pointer.is_holding_a_button()
     }
 
+    /// Opens a screen of its own for `output`, no daemon running in the test.
+    #[cfg(test)]
+    pub(crate) fn print_for_test(&mut self, output: &str, cx: &mut Context<Self>) {
+        let size = TerminalSize {
+            columns: 60,
+            rows: 10,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        self.open_screen(size, cx);
+        self.apply(vec![SessionUpdate::Output(output.as_bytes().to_vec())], cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shows_link_for_test(&self) -> bool {
+        self.pointer.shown_link_for_test().is_some()
+    }
+
     #[cfg(test)]
     pub(crate) fn apply_for_test(&mut self, updates: Vec<SessionUpdate>, cx: &mut Context<Self>) {
         self.apply(updates, cx);

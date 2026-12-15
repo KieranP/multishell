@@ -2,6 +2,7 @@
 //! and what reads it: frame, key encoder and selection. Main thread only.
 
 mod frame_builder;
+mod links;
 mod mouse_reports;
 mod selection;
 

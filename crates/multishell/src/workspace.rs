@@ -9,7 +9,8 @@ use std::ops::RangeInclusive;
 
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, Context, CursorStyle, DragMoveEvent, Entity, Focusable,
-    MouseButton, MouseDownEvent, PromptLevel, Subscription, Window, div, hsla, prelude::*, px,
+    ModifiersChangedEvent, MouseButton, MouseDownEvent, PromptLevel, Subscription, Window, div,
+    hsla, prelude::*, px,
 };
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::tabs::{TabId, TabRef};
@@ -932,6 +933,13 @@ impl Render for Workspace {
             .flex_row()
             .size_full()
             .font_family(ui_font_family)
+            .on_modifiers_changed(cx.listener(
+                |workspace, event: &ModifiersChangedEvent, window, cx| {
+                    workspace.panes.update(cx, |panes, cx| {
+                        panes.follow_held_keys(event.modifiers, window, cx);
+                    });
+                },
+            ))
             .on_action(cx.listener(|workspace, _: &FilterProjects, window, cx| {
                 workspace
                     .sidebar

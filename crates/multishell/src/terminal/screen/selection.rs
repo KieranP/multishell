@@ -19,7 +19,7 @@ pub(crate) struct GridPoint {
 }
 
 impl GridPoint {
-    fn viewport(self) -> Point {
+    pub(super) fn viewport(self) -> Point {
         Point::Viewport(Coordinate {
             x: self.column,
             y: u32::from(self.row),

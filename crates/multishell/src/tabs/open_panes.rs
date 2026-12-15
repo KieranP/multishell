@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use gpui::{App, AppContext, Context, Entity, Subscription, Window};
+use gpui::{App, AppContext, Context, Entity, Modifiers, Subscription, Window};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::id::SessionId;
@@ -144,6 +144,15 @@ impl OpenPanes {
         }
         if changed {
             cx.notify();
+        }
+    }
+
+    /// Keys went down or up; GPUI tells only the pane that has the keyboard.
+    pub(crate) fn follow_held_keys(&self, held: Modifiers, window: &Window, cx: &mut App) {
+        let position = window.mouse_position();
+        for open in self.panes.values() {
+            open.pane
+                .update(cx, |pane, cx| pane.follow_link(position, held, cx));
         }
     }
 

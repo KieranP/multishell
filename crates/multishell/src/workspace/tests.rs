@@ -415,6 +415,46 @@ fn the_mouses_back_and_forward_buttons_reach_a_pane() {
 }
 
 #[test]
+fn the_link_key_held_while_the_keyboard_is_elsewhere_shows_the_link_under_a_still_pointer() {
+    let (_folder, mut store) = store_with_one_project();
+    let pane = store
+        .open_tab(Path::new(REPOSITORY), None, None)
+        .unwrap()
+        .focused_session_id;
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    let (mut cx, window) = window_over(store);
+    cx.run_until_parked();
+    let terminal = window
+        .update(&mut cx, |workspace, window, cx| {
+            window.activate_window();
+            workspace.panes().read(cx).pane(pane).unwrap().clone()
+        })
+        .unwrap();
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+    let first_rows = "https://example.com\r\n".repeat(3);
+    terminal.update(&mut visual, |pane, cx| pane.print_for_test(&first_rows, cx));
+    window
+        .update(&mut visual.cx, |workspace, window, cx| {
+            let sidebar = workspace.sidebar.clone();
+            sidebar.update(cx, |sidebar, cx| sidebar.filter_projects(window, cx));
+        })
+        .unwrap();
+    visual.run_until_parked();
+    let bounds = visual.debug_bounds(crate::terminal::PANE_SELECTOR).unwrap();
+    let in_second_row = bounds.origin + gpui::point(gpui::px(40.0), gpui::px(24.0));
+    visual.simulate_mouse_move(in_second_row, None, gpui::Modifiers::none());
+    visual.simulate_input("a");
+    let link_key = visual.update(|_, cx| gpui::Modifiers::secondary_key(cx));
+
+    visual.simulate_modifiers_change(link_key);
+    let while_held = terminal.read_with(&visual, |pane, _| pane.shows_link_for_test());
+    visual.simulate_modifiers_change(gpui::Modifiers::none());
+    let after = terminal.read_with(&visual, |pane, _| pane.shows_link_for_test());
+
+    assert_eq!((while_held, after), (true, false));
+}
+
+#[test]
 fn a_pane_of_a_worktree_no_longer_in_view_has_nothing_to_capture() {
     let (_folder, mut store) = store_with_one_project();
     let pane = store
