@@ -1,6 +1,7 @@
 //! The desktop where GPUI does not reach it: number grouping, Reduce Motion, the
 //! file browser's name, the Dock badge, Linux's selection clipboard, the
-//! command line tool's link and the applications installed.
+//! command line tool's link, the applications installed and a title bar's double
+//! click.
 
 use std::sync::LazyLock;
 
@@ -13,8 +14,12 @@ mod dock_badge;
 pub(crate) mod selection_clipboard;
 #[cfg(target_os = "linux")]
 mod settings_portal;
+mod title_bar_double_click;
 
 pub(crate) use dock_badge::show_badge;
+#[cfg(test)]
+pub(crate) use title_bar_double_click::count_title_bar_double_clicks_for_test;
+pub(crate) use title_bar_double_click::title_bar_double_clicked;
 
 /// Read once a run: a badge asks on every draw.
 static GROUPING_SEPARATOR: LazyLock<String> = LazyLock::new(read_grouping_separator);

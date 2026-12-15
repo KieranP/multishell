@@ -34,6 +34,22 @@ pub(super) async fn reduces_motion() -> Option<bool> {
     ))
 }
 
+/// GNOME's `action-double-click-titlebar`; `None` where the portal does not
+/// hold it or cannot be reached.
+pub(super) async fn title_bar_double_click() -> Option<String> {
+    let connection = Connection::session()
+        .await
+        .inspect_err(|error| log_error("reaching the session bus for the title bar", error))
+        .ok()?;
+    read(
+        &connection,
+        "org.gnome.desktop.wm.preferences",
+        "action-double-click-titlebar",
+    )
+    .await
+    .and_then(|value| String::try_from(value).ok())
+}
+
 /// `None` for a key the portal does not hold, which it answers with an error.
 async fn read(connection: &Connection, namespace: &str, key: &str) -> Option<OwnedVariant> {
     let reply = connection

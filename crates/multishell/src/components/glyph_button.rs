@@ -2,6 +2,7 @@
 
 use gpui::{Div, Hsla, SharedString, Stateful, div, prelude::*, px, svg};
 
+use super::title_bar::TitleBarElement;
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, HEADER_GLYPH_BUTTON_SIDE, HEADER_GLYPH_SIDE};
 
@@ -21,7 +22,12 @@ pub(crate) fn glyph_button(
     let id: SharedString = id.into();
     div()
         .id(id.clone())
+        .keeps_clicks_from_title_bar()
         .group(id.clone())
+        .debug_selector({
+            let id = id.clone();
+            move || id.to_string()
+        })
         .flex_none()
         .flex()
         .items_center()

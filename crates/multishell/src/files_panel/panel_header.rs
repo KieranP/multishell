@@ -6,6 +6,7 @@ use gpui::{Div, Role, Stateful, div, prelude::*, px};
 use super::pane_toggle::PanelPage;
 use crate::components::glyph_button::{GlyphButtonColors, glyph_button};
 use crate::components::glyph_tabs::{GlyphTab, GlyphTabColors, glyph_tabs};
+use crate::components::title_bar::TitleBarElement;
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
 use crate::metrics::{HAIRLINE_THICKNESS, HEADER_HEIGHT, PANEL_SIDE_INSET};
@@ -15,7 +16,7 @@ use crate::words::t;
 /// Swift's tabs sat this far in from the panel's leading edge.
 const TABS_LEADING_INSET: f32 = 8.0;
 
-pub(super) fn panel_header(page: PanelPage, theme: &Theme) -> Div {
+pub(super) fn panel_header(page: PanelPage, theme: &Theme) -> Stateful<Div> {
     let color = |key| theme.interface_color(key, InterfaceSection::Header);
     let tab = |icon, label: String, tab_page: PanelPage| GlyphTab {
         icon,
@@ -43,6 +44,8 @@ pub(super) fn panel_header(page: PanelPage, theme: &Theme) -> Div {
         hover_fill: color(InterfaceColorKey::Fill),
     };
     div()
+        .id("files-panel-header")
+        .acts_as_title_bar()
         .flex_none()
         .flex()
         .flex_row()

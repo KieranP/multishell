@@ -29,6 +29,7 @@ use crate::components::context_menu::{
     ContextMenuItem, MenuPlacement, context_menu, dismissing, scrolling_context_menu,
 };
 use crate::components::text_field::{TextField, TextFieldEvent};
+use crate::components::title_bar::TitleBarElement;
 use crate::icons::Icon;
 use crate::metrics::HAIRLINE_THICKNESS;
 use crate::words::t;
@@ -45,6 +46,7 @@ pub(crate) const KEY_CONTEXT: &str = "SettingsWindow";
 pub(crate) const SIDEBAR_KEY_CONTEXT: &str = "SettingsSidebar";
 const HEADER_HEIGHT: f32 = 50.0;
 const HEADER_SIDE_INSET: f32 = 18.0;
+const HEADER_ACCESSORY_SELECTOR: &str = "settings-header-accessory";
 const HEADER_TITLE_SIZE: f32 = 15.0;
 const HEADER_GAP: f32 = 6.0;
 const MENU_TEXT_SIZE: f32 = 13.0;
@@ -515,6 +517,8 @@ impl SettingsView {
         let accessory = (section.page() == SettingsPage::Shortcuts)
             .then(|| shortcuts::restore_button(self.is_asking_to_restore, colors, cx));
         div()
+            .id("settings-page-header")
+            .acts_as_title_bar()
             .flex_none()
             .h(px(HEADER_HEIGHT))
             .px(px(HEADER_SIDE_INSET))
@@ -552,7 +556,14 @@ impl SettingsView {
                     .text_color(colors.secondary_text)
                     .child(header_caption(&self.location.scope, cx)),
             )
-            .children(accessory)
+            .children(accessory.map(|accessory| {
+                div()
+                    .id(HEADER_ACCESSORY_SELECTOR)
+                    .keeps_clicks_from_title_bar()
+                    .debug_selector(|| HEADER_ACCESSORY_SELECTOR.to_owned())
+                    .flex_none()
+                    .child(accessory)
+            }))
             .into_any_element()
     }
 
@@ -717,7 +728,9 @@ mod tests {
     use super::*;
     use crate::appearance::ui_font_family;
     use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
+    use crate::platform::count_title_bar_double_clicks_for_test;
     use crate::theme::default_theme;
+    use crate::workspace::tests::double_click;
 
     fn set_up(store: WorkspaceStore, cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -871,5 +884,31 @@ mod tests {
 
         let hovered = cx.debug_bounds(selector).unwrap();
         assert!(hovered.size.width > same.size.width);
+    }
+
+    #[test]
+    fn a_double_click_on_the_page_header_acts_as_one_on_a_title_bar_and_on_its_button_does_not() {
+        let folder = tempfile::tempdir().unwrap();
+        let (store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let mut cx = TestAppContext::single();
+        set_up(store, &mut cx);
+        let location = SettingsLocation {
+            scope: SettingsScope::AllProjects,
+            section: SettingsPage::Shortcuts.sections(&SettingsScope::AllProjects)[0],
+        };
+        let (_view, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
+        cx.simulate_resize(gpui::size(px(860.0), px(640.0)));
+        cx.run_until_parked();
+        let count = cx.update(|_, cx| count_title_bar_double_clicks_for_test(cx));
+        let restore = cx.debug_bounds(HEADER_ACCESSORY_SELECTOR).unwrap();
+
+        double_click(restore.center(), cx);
+        assert_eq!(count.take(), 0);
+        double_click(
+            gpui::point(px(SIDEBAR_WIDTH + 250.0), px(HEADER_HEIGHT / 2.0)),
+            cx,
+        );
+        assert_eq!(count.take(), 1);
     }
 }

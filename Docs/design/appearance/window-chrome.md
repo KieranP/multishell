@@ -152,6 +152,12 @@ pointer. Newest at the bottom.
   reporting every step. Full screen is not kept: the frame saved is the one the
   window goes back to. A run given `MULTISHELL_WINDOW_SIZE` saves none, so a
   screenshot never moves the user's window.
+- **A double click on a header band does what the desktop's setting gives a title
+  bar's**: zoom, minimize or nothing. A button on the band and a panel's edge
+  keep their double click. Linux follows GNOME's `action-double-click-titlebar`;
+  a choice there the app cannot carry out (lower, shade, window menu) does
+  nothing, and a desktop that does not offer the key maximizes. The Settings
+  window, neither resized nor minimised, stays as it is.
 
 ## Reviewed and left as is
 
