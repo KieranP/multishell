@@ -16,8 +16,8 @@ pub use multishell_core::shared::layout::{SplitAxis, TabPlacement, all_weights_u
 pub use reply::{ControlRefusal, ControlReply};
 pub use request::{
     CONTROL_PROTOCOL_VERSION, ControlRequest, ControlSettingsPage, ControlView, FindBarAction,
-    NewTabOrder, NewWorktreeOrder, ProjectReference, QuickSwitcherOrder, SplitPaneOrder,
-    WorktreeRemovalOrder,
+    NewTabOrder, NewWorktreeOrder, ProjectReference, QuickSwitcherOrder, ResizablePanel,
+    SplitPaneOrder, WorktreeRemovalOrder,
 };
 pub(crate) use session_report::{LONGEST_IDENTIFIER, bounded_message, bounded_report};
 pub use session_report::{

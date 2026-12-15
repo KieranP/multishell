@@ -222,6 +222,11 @@ pub enum ControlRefusal {
         #[serde(with = "wire_uuid")]
         id: Uuid,
     },
+    /// A panel width a drag could not reach, in points.
+    WidthOutOfRange {
+        minimum: f64,
+        maximum: f64,
+    },
     /// Sized there, the window shrinks inside the full-screen space.
     WindowInFullScreen {},
     /// In the Dock: nothing draws it, and it takes no size.
@@ -355,6 +360,13 @@ mod tests {
             (
                 ControlReply::refused(ControlRefusal::ShareBelowMinimum { points: 80.0 }),
                 r#"{"refusal":{"shareBelowMinimum":{"points":80}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::WidthOutOfRange {
+                    minimum: 180.0,
+                    maximum: 640.5,
+                }),
+                r#"{"refusal":{"widthOutOfRange":{"maximum":640.5,"minimum":180}}}"#,
             ),
             (
                 ControlReply::refused(ControlRefusal::WrongShareCount { expected: 3 }),

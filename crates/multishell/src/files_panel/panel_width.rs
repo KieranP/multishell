@@ -2,7 +2,7 @@
 
 use std::ops::RangeInclusive;
 
-const MINIMUM_PANEL_WIDTH: f32 = 250.0;
+pub(crate) const MINIMUM_PANEL_WIDTH: f32 = 250.0;
 /// Where a machine that has never moved the panel's edge starts.
 pub(crate) const INITIAL_PANEL_WIDTH: f32 = 280.0;
 

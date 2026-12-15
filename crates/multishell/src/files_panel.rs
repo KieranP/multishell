@@ -55,7 +55,7 @@ pub(crate) use listings::{ListedPage, files_listing, search_listing};
 pub(crate) use pane_toggle::PanelPage;
 use pane_toggle::pane_toggled;
 pub(crate) use panel_header::files_panel_toggle;
-pub(crate) use panel_width::{INITIAL_PANEL_WIDTH, panel_width_range};
+pub(crate) use panel_width::{INITIAL_PANEL_WIDTH, MINIMUM_PANEL_WIDTH, panel_width_range};
 use row_menu::RowMenu;
 use search_rows::{HitId, changed_span, stepped_hit};
 pub(crate) use worktree_panel::SearchAnswer;

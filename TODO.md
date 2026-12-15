@@ -152,7 +152,7 @@ capture.sh does.
 - [x] 2c. Overflow arrows and the no-tab placeholder.
 - [x] 2d. The app saving a PNG of its own window.
 - [x] 2e. The generic text field component.
-- [ ] 2f. The window's 720 by 420 minimum and its frame kept across launches;
+- [x] 2f. The window's 720 by 420 minimum and its frame kept across launches;
       `window full-screen`, `sidebar-width` and `panel-width`.
 - [ ] 2g. The helper's `tabs list`, `show`, `rename` and `clear-status`.
 

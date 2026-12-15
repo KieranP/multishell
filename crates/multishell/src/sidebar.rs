@@ -76,7 +76,7 @@ use worktree_row::{
 pub(crate) use project_row::{
     DIMMED_PROJECT_ICON_OPACITY, DRAWN_PROJECT_GLYPHS, icon_tint_slot, project_glyph, project_icon,
 };
-pub(crate) use sidebar_width::{INITIAL_SIDEBAR_WIDTH, sidebar_width_range};
+pub(crate) use sidebar_width::{INITIAL_SIDEBAR_WIDTH, MINIMUM_SIDEBAR_WIDTH, sidebar_width_range};
 pub(crate) use sort_menu::order_name;
 #[cfg(test)]
 pub(crate) use worktree_row::NAME_FIELD_SELECTOR;

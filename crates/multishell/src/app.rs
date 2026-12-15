@@ -3,8 +3,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    Action, App, Bounds, KeyBinding, KeyBindingContextPredicate, Menu, MenuItem, OperatingSystem,
-    TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px, size,
+    Action, App, KeyBinding, KeyBindingContextPredicate, Menu, MenuItem, OperatingSystem,
+    TitlebarOptions, WindowBounds, WindowOptions, actions, point, prelude::*, px,
 };
 
 use multishell_daemon::StatePaths;
@@ -26,6 +26,7 @@ use crate::settings;
 use crate::tabs;
 use crate::terminal;
 use crate::theme::{Theme, default_theme, theme_or_default};
+use crate::window_frame::{self, MINIMUM_WINDOW_SIZE};
 use crate::window_requests::MainWindow;
 use crate::words::t;
 use crate::workspace::Workspace;
@@ -50,8 +51,6 @@ actions!(
 const APP_NAME: &str = "Multishell";
 /// The window's app id on Linux, which names its desktop entry.
 pub(crate) const APP_ID: &str = "multishell";
-const INITIAL_WINDOW_WIDTH: f32 = 1200.0;
-const INITIAL_WINDOW_HEIGHT: f32 = 800.0;
 /// Centres macOS's 14 pt buttons in the 40 pt header band, and sets them as
 /// far in from the window's left edge.
 const TRAFFIC_LIGHT_INSET: f32 = 13.0;
@@ -379,11 +378,18 @@ pub(crate) fn bind_keys_in(context: &str, shortcuts: Vec<Shortcut>, cx: &mut App
 /// An unattended run, a shot or a script driving the helper, never takes
 /// focus from the user's work.
 fn open_workspace_window(cx: &mut App, screenshot_path: Option<PathBuf>, is_unattended: bool) {
-    let window_size = screenshot::requested_window_size()
-        .unwrap_or_else(|| size(px(INITIAL_WINDOW_WIDTH), px(INITIAL_WINDOW_HEIGHT)));
-    let bounds = Bounds::centered(None, window_size, cx);
+    let requested_size = screenshot::requested_window_size();
+    let place = match requested_size {
+        Some(window_size) => window_frame::centered(window_size, cx),
+        None => window_frame::opening_place(cx),
+    };
+    let window_bounds = place.bounds;
+    // A size asked for one run is not where the user left the window.
+    let frame_file = window_frame::frame_file().filter(|_| requested_size.is_none());
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_bounds: Some(window_bounds),
+        display_id: place.screen,
+        window_min_size: Some(MINIMUM_WINDOW_SIZE),
         titlebar: Some(TitlebarOptions {
             title: Some(APP_NAME.into()),
             appears_transparent: true,
@@ -396,7 +402,9 @@ fn open_workspace_window(cx: &mut App, screenshot_path: Option<PathBuf>, is_unat
     };
     let opened = cx.open_window(options, move |window, cx| {
         // macOS 27 opens the content a point taller than asked; a resize holds.
-        window.resize(window_size);
+        if let WindowBounds::Windowed(bounds) = window_bounds {
+            window.resize(bounds.size);
+        }
         if let Some(path) = screenshot_path {
             let handle = window.window_handle();
             // Queued behind the resize, which the platform applies on a later turn,
@@ -422,6 +430,9 @@ fn open_workspace_window(cx: &mut App, screenshot_path: Option<PathBuf>, is_unat
                 }
             })
             .detach();
+            if let Some(file) = frame_file {
+                window_frame::keep(file, window, cx);
+            }
             Workspace::new(window, cx)
         })
     });

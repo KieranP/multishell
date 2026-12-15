@@ -142,6 +142,16 @@ pointer. Newest at the bottom.
   before the names**, at half their layout priority. At the spacer's it was cut
   to a few points while the header had room, and at the names' a long branch cut
   the project's name (WorktreeHeaderTests).
+- **The window is at least 720 by 420, and reopens where it was left**, on the
+  screen it was left on. Swift had AppKit keep the frame in user defaults; the
+  Rust app writes `window-frame.json` beside the state file, per machine as the
+  panel widths are, and does not read the frame Swift kept. A window hanging off
+  a side stays there while 100 pt of its header shows, else it is brought back
+  whole, as is one whose screen is unplugged.
+- **The frame is written once a move or resize settles, and at quit**, a drag
+  reporting every step. Full screen is not kept: the frame saved is the one the
+  window goes back to. A run given `MULTISHELL_WINDOW_SIZE` saves none, so a
+  screenshot never moves the user's window.
 
 ## Reviewed and left as is
 
