@@ -6,7 +6,7 @@ mod support;
 
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::control::{
-    ControlRefusal, ControlReply, ControlRequest, FindBarAction, NewTabOrder,
+    ControlRefusal, ControlReply, ControlRequest, FindBarAction, NewTabOrder, ResizablePanel,
 };
 use support::{Listener, run};
 use uuid::Uuid;
@@ -29,7 +29,7 @@ fn asked(line: &[&str], reply: ControlReply) -> (support::Run, Vec<ControlReques
 fn each_command_asks_for_what_its_words_say() {
     let id = Uuid::new_v4();
     let id_text = id.to_string();
-    let lines: [(&[&str], ControlRequest); 16] = [
+    let lines: [(&[&str], ControlRequest); 19] = [
         (&["info"], ControlRequest::Info {}),
         (&["projects", "list"], ControlRequest::ListProjects {}),
         (
@@ -58,6 +58,24 @@ fn each_command_asks_for_what_its_words_say() {
             ControlRequest::ResizeWindow {
                 width: 1280.0,
                 height: 800.0,
+            },
+        ),
+        (
+            &["window", "full-screen", "on"],
+            ControlRequest::SetFullScreen { on: true },
+        ),
+        (
+            &["window", "sidebar-width", "320"],
+            ControlRequest::SetPanelWidth {
+                panel: ResizablePanel::Sidebar,
+                width: 320.0,
+            },
+        ),
+        (
+            &["window", "panel-width", "400"],
+            ControlRequest::SetPanelWidth {
+                panel: ResizablePanel::FilesPanel,
+                width: 400.0,
             },
         ),
         (

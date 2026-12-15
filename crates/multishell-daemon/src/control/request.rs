@@ -29,6 +29,15 @@ pub enum ControlRequest {
         width: f64,
         height: f64,
     },
+    SetFullScreen {
+        on: bool,
+    },
+    /// The sidebar's or the Files panel's width, in points, as its edge's drag sets it.
+    SetPanelWidth {
+        #[serde(rename = "_0")]
+        panel: ResizablePanel,
+        width: f64,
+    },
     /// The main window as drawn, or one pane, as a PNG.
     Screenshot {
         #[serde(
@@ -218,6 +227,15 @@ pub enum ControlRequest {
     },
     /// The Settings window as drawn, as a PNG.
     SettingsScreenshot {},
+}
+
+/// A side column whose edge is dragged, by the word `window` spells it with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ResizablePanel {
+    #[serde(rename = "files-panel")]
+    FilesPanel,
+    #[serde(rename = "sidebar")]
+    Sidebar,
 }
 
 /// What `ui show` opens and `ui hide` closes, by the word the command line
@@ -515,6 +533,24 @@ mod tests {
                     height: 800.5,
                 },
                 r#"{"request":{"resizeWindow":{"height":800.5,"width":1280}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SetFullScreen { on: true },
+                r#"{"request":{"setFullScreen":{"on":true}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SetPanelWidth {
+                    panel: ResizablePanel::Sidebar,
+                    width: 320.0,
+                },
+                r#"{"request":{"setPanelWidth":{"_0":"sidebar","width":320}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SetPanelWidth {
+                    panel: ResizablePanel::FilesPanel,
+                    width: 400.5,
+                },
+                r#"{"request":{"setPanelWidth":{"_0":"files-panel","width":400.5}},"v":1}"#,
             ),
             (
                 ControlRequest::Screenshot { pane: None },

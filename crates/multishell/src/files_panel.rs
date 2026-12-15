@@ -54,7 +54,7 @@ use pane_toggle::pane_toggled;
 #[cfg(test)]
 pub(crate) use panel_header::PANEL_TOGGLE_SELECTOR;
 pub(crate) use panel_header::files_panel_toggle;
-pub(crate) use panel_width::{INITIAL_PANEL_WIDTH, panel_width_range};
+pub(crate) use panel_width::{INITIAL_PANEL_WIDTH, MINIMUM_PANEL_WIDTH, panel_width_range};
 use row_menu::RowMenu;
 use search_rows::{HitId, changed_span, stepped_hit};
 pub(crate) use worktree_panel::SearchAnswer;

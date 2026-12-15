@@ -40,21 +40,21 @@ not reach a user until packaging (step 19) installs it as `multishell`.
   up first is told to the app as withdrawn, which stops a `worktrees add`: the
   hook or `git worktree add` running then, or the next one where none is.
 
-The requests in this build are `info`, `quit`, `window size`, `debug screenshot`
-(window, one pane or `--settings`), `tabs` `open`, `open-file`,
-`open-all-changes`, `select`, `close`, `move`, `resize`, `step` and `find`,
-`panes` `split`, `select` and `close`, `config global set`, `projects list` and
-`projects add`, `worktrees` `list`, `add`, `remove`, `show`, `rename`,
-`auto-rename`, `select`, `hide`, `unhide` and `resize-groups`, `board list`,
-`ui show` and `ui hide` (`board`, `all-terminals`, `settings` and
-`project-settings`, with `--page`), `ui menu`, `ui switcher`, `ui dismiss`,
-`files` `list`, `filter`, `expand`, `collapse` and `search`, `debug report` and
-`debug notifications`, and the hooks' `agent-hook`, `install-agent-hooks` and
-`remove-agent-hooks`. Any other command or subcommand the Swift helper knew, and
-`help environment`, exit 2 with "X is not in this build of Multishell yet", a
-usage error, so a script sees the same code as for a typo. A refusal's hint
-keeps Swift's words even where it names such a command (`multishell tabs list`),
-since each lands with a later step.
+The requests in this build are `info`, `quit`, `window` `size`, `full-screen`,
+`sidebar-width` and `panel-width`, `debug screenshot` (window, one pane or
+`--settings`), `tabs` `open`, `open-file`, `open-all-changes`, `select`,
+`close`, `move`, `resize`, `step` and `find`, `panes` `split`, `select` and
+`close`, `config global set`, `projects list` and `projects add`, `worktrees`
+`list`, `add`, `remove`, `show`, `rename`, `auto-rename`, `select`, `hide`,
+`unhide` and `resize-groups`, `board list`, `ui show` and `ui hide` (`board`,
+`all-terminals`, `settings` and `project-settings`, with `--page`), `ui menu`,
+`ui switcher`, `ui dismiss`, `files` `list`, `filter`, `expand`, `collapse` and
+`search`, `debug report` and `debug notifications`, and the hooks' `agent-hook`,
+`install-agent-hooks` and `remove-agent-hooks`. Any other command or subcommand
+the Swift helper knew, and `help environment`, exit 2 with "X is not in this
+build of Multishell yet", a usage error, so a script sees the same code as for a
+typo. A refusal's hint keeps Swift's words even where it names such a command
+(`multishell tabs list`), since each lands with a later step.
 
 ## Differences from Swift, and why
 
@@ -92,9 +92,14 @@ since each lands with a later step.
   new: Swift had no remote hosts. `daemon` is new too; the app runs it on a host
   over ssh (Docs/design/remote-hosts.md), and a user never needs to.
 - **`info` lists one window**, `main`, and never says it is minimized: GPUI has
-  no query for that, so `window size` cannot refuse `windowMinimized`, nor
-  `tabs step` `windowMinimized` or `windowCovered`. `presented` is empty and
-  `areDebugToolsEnabled` false until those land.
+  no query for that, so `window size` and `full-screen` cannot refuse
+  `windowMinimized`, nor `tabs step` `windowMinimized` or `windowCovered`.
+  `presented` is empty and `areDebugToolsEnabled` false until those land.
+- **`window size` moves no window**: GPUI only sizes one, so a window grown past
+  its screen's edge runs off it, where Swift slid it back on. The size is still
+  held to 720 by 420 and to the screen.
+- **`window full-screen` answers `noWindow` in an unattended macOS run**, whose
+  window is never shown: full screen would put it over the user's work.
 - **Each build links its own helper for the hooks.** A release's hook lines run
   `bin/multishell` in the state folder (below) through `$HOME`, as Swift's did;
   a debug build's run `bin.debug-NAME/multishell` beside it, where every Swift

@@ -47,6 +47,12 @@ impl StatePaths {
             .join(format!("panel-widths{}.json", self.variant))
     }
 
+    /// Where the workspace window was left, per machine as the widths are.
+    pub fn window_frame_file(&self) -> PathBuf {
+        self.directory
+            .join(format!("window-frame{}.json", self.variant))
+    }
+
     /// Where hooks and the helper reach this host's daemon. In the state
     /// directory rather than a temporary one, so a hook finds it untold.
     pub fn socket_file(&self) -> PathBuf {
@@ -174,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn a_debug_build_keeps_its_own_panel_widths_and_a_release_keeps_swifts_name() {
+    fn a_debug_build_keeps_its_own_panel_widths_and_window_frame() {
         let debug = StatePaths::new(PathBuf::from("/state"), debug_variant(None));
         let release = StatePaths::new(PathBuf::from("/state"), String::new());
         assert_eq!(
@@ -182,6 +188,14 @@ mod tests {
             Path::new("/state/panel-widths.debug.json")
         );
         assert_eq!(release.widths_file(), Path::new("/state/panel-widths.json"));
+        assert_eq!(
+            debug.window_frame_file(),
+            Path::new("/state/window-frame.debug.json")
+        );
+        assert_eq!(
+            release.window_frame_file(),
+            Path::new("/state/window-frame.json")
+        );
     }
 
     #[test]

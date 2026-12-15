@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use gpui::{App, Bounds, Global, Pixels, WindowHandle, px, size};
+use gpui::{App, Bounds, Global, Pixels, WindowHandle};
 use multishell_core::model::project::HostName;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_daemon::control::{
@@ -39,6 +39,7 @@ mod board_requests;
 mod file_tab_find_requests;
 mod file_tab_requests;
 mod files_requests;
+mod main_window_requests;
 mod pane_requests;
 mod switcher_requests;
 
@@ -75,7 +76,13 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
     let reply = match asked.request {
         ControlRequest::Info {} => info(cx),
         ControlRequest::Quit { force } => quit(force, cx),
-        ControlRequest::ResizeWindow { width, height } => resize(width, height, cx),
+        ControlRequest::ResizeWindow { width, height } => {
+            main_window_requests::resize_window(width, height, cx)
+        }
+        ControlRequest::SetFullScreen { on } => main_window_requests::set_full_screen(on, cx),
+        ControlRequest::SetPanelWidth { panel, width } => {
+            main_window_requests::set_panel_width(panel, width, cx)
+        }
         ControlRequest::Screenshot { pane } => return screenshot(pane, ask, client, cx),
         ControlRequest::NewTab { order } => new_tab(&order, cx),
         ControlRequest::SelectTab { id } => select_tab(id, cx),
@@ -240,21 +247,6 @@ fn json_reply(value: &Value) -> ControlReply {
         Ok(text) => ControlReply::output(text),
         Err(_) => ControlReply::refused(ControlRefusal::ReplyNotEncoded {}),
     }
-}
-
-fn resize(width: f64, height: f64, cx: &mut App) -> ControlReply {
-    let Some(handle) = main_window(cx) else {
-        return no_window();
-    };
-    handle
-        .update(cx, |_, window, _| {
-            if window.is_fullscreen() {
-                return ControlReply::refused(ControlRefusal::WindowInFullScreen {});
-            }
-            window.resize(size(px(width as f32), px(height as f32)));
-            ControlReply::done()
-        })
-        .unwrap_or_else(|_| no_window())
 }
 
 /// Replied once the window has drawn, which may be a frame later.
@@ -812,7 +804,7 @@ fn theme_setting(key: &str, value: &str) -> Result<&'static crate::theme::Theme,
 
 #[cfg(test)]
 mod tests {
-    use gpui::point;
+    use gpui::{point, px, size};
 
     use super::*;
 

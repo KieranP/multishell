@@ -283,6 +283,9 @@ mod tests {
             "tabs move TAB_ID --worktree WORKTREE_ID",
             "tabs move TAB_ID --new-group",
             "tabs resize TAB_ID SHARE...",
+            "window full-screen on|off",
+            "window sidebar-width WIDTH",
+            "window panel-width WIDTH",
             "worktrees resize-groups WORKTREE_ID SHARE...",
         ];
         for form in forms {

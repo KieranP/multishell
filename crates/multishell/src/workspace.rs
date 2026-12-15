@@ -1,7 +1,7 @@
 mod file_opening;
 pub(crate) use file_opening::{open_file_in_tab, open_file_tab_for_helper};
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod worktree_header;
 
 use std::collections::{HashMap, HashSet};
@@ -26,7 +26,6 @@ use crate::appearance::Appearance;
 use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::files_panel::{
     FilesPanel, FilesPanelEvent, INITIAL_PANEL_WIDTH, PanelPage, files_panel_toggle,
-    panel_width_range,
 };
 use crate::git_state::GitState;
 use crate::hosts::Hosts;
@@ -39,10 +38,8 @@ use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
 use crate::quick_switcher::{
     self, QuickSwitcher, QuickSwitcherEvent, SwitcherChoice, SwitcherScope, note_selected,
 };
-use crate::sidebar::{
-    INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, icon_tint_slot, project_glyph,
-    sidebar_width_range,
-};
+use crate::side_columns::SideColumnWidths;
+use crate::sidebar::{INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, icon_tint_slot, project_glyph};
 use crate::tabs::{OpenPanes, PanePlace, TabArea};
 use crate::text_width::line_width_in;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
@@ -582,16 +579,48 @@ impl Workspace {
             .files_panel
             .update(cx, |panel, cx| panel.fitted_width(window, cx));
         self.files_panel_width = width.clamp(*range.start(), *range.end());
-        self.save_files_panel_width();
+        self.save_panel_width(PanelEdge::FilesPanel);
         cx.notify();
     }
 
-    fn save_files_panel_width(&self) {
-        let saving = widths_file()
-            .map(|file| save_width(&file, PanelEdge::FilesPanel, self.files_panel_width));
+    fn save_panel_width(&self, edge: PanelEdge) {
+        let width = match edge {
+            PanelEdge::Sidebar => self.sidebar_width,
+            PanelEdge::FilesPanel => self.files_panel_width,
+        };
+        let saving = widths_file().map(|file| save_width(&file, edge, width));
         if let Some(Err(error)) = saving {
-            log_error("saving the Files panel width", &error);
+            log_error("saving a panel's width", &error);
         }
+    }
+
+    /// As dragging its edge there would; `Err` is what a drag could reach.
+    pub(crate) fn set_panel_width(
+        &mut self,
+        edge: PanelEdge,
+        width: f64,
+        window: &Window,
+        cx: &mut Context<Workspace>,
+    ) -> Result<(), RangeInclusive<f32>> {
+        let range = self.side_columns(window, cx).range_of(edge);
+        if !(f64::from(*range.start())..=f64::from(*range.end())).contains(&width) {
+            return Err(range);
+        }
+        match edge {
+            PanelEdge::Sidebar => self.sidebar_width = width as f32,
+            PanelEdge::FilesPanel => self.files_panel_width = width as f32,
+        }
+        self.save_panel_width(edge);
+        cx.notify();
+        Ok(())
+    }
+
+    fn side_columns(&self, window: &Window, cx: &App) -> SideColumnWidths {
+        SideColumnWidths::new(
+            f32::from(window.viewport_size().width),
+            self.sidebar_width,
+            is_files_panel_on_screen(cx).then_some(self.files_panel_width),
+        )
     }
 
     /// The Files panel marks the file whose tab is in front of the selected
@@ -795,22 +824,22 @@ impl Render for Workspace {
         let theme = appearance.theme;
         let ui_font_family = appearance.ui_font_family.clone();
         let window_width = f32::from(window.viewport_size().width);
-        let range = sidebar_width_range(window_width);
-        let sidebar_width = self.sidebar_width.clamp(*range.start(), *range.end());
+        let columns = self.side_columns(window, cx);
+        let range = columns.range_of(PanelEdge::Sidebar);
+        let sidebar_width = columns.sidebar;
         let area_width = window_width - sidebar_width - HAIRLINE_THICKNESS;
-        let panel_range = panel_width_range(area_width);
-        let panel_width = self
-            .files_panel_width
-            .clamp(*panel_range.start(), *panel_range.end());
-        let shows_panel = saved_workspace(cx).is_some_and(|it| it.shows_files_panel)
-            && worktree_in_view(cx).is_some();
+        let panel_range = columns.range_of(PanelEdge::FilesPanel);
+        let panel_width = columns.files_panel;
+        let shows_panel = is_files_panel_on_screen(cx);
         let detail_width = if shows_panel {
             area_width - panel_width - HAIRLINE_THICKNESS
         } else {
             area_width
         };
-        self.files_panel
-            .update(cx, |panel, _| panel.set_width(panel_width));
+        if shows_panel {
+            self.files_panel
+                .update(cx, |panel, _| panel.set_width(panel_width));
+        }
         for area in self.tab_areas.values() {
             area.update(cx, |area, _| area.set_width(detail_width));
         }
@@ -971,15 +1000,11 @@ impl Render for Workspace {
             ))
             .on_drop(cx.listener(|workspace, _: &FilesPanelResize, _, _| {
                 workspace.files_panel_drag = None;
-                workspace.save_files_panel_width();
+                workspace.save_panel_width(PanelEdge::FilesPanel);
             }))
             .on_drop(cx.listener(|workspace, _: &SidebarResize, _, _| {
                 workspace.sidebar_drag = None;
-                let saving = widths_file()
-                    .map(|file| save_width(&file, PanelEdge::Sidebar, workspace.sidebar_width));
-                if let Some(Err(error)) = saving {
-                    log_error("saving the sidebar width", &error);
-                }
+                workspace.save_panel_width(PanelEdge::Sidebar);
             }))
             .child(self.sidebar.clone())
             .child(edge)
@@ -1002,6 +1027,10 @@ pub(crate) fn worktree_in_view(cx: &App) -> Option<&WorktreeId> {
     }
     let selected = saved_workspace(cx)?.selected_worktree_id.as_ref()?;
     stage_of(selected, cx).is_none().then_some(selected)
+}
+
+fn is_files_panel_on_screen(cx: &App) -> bool {
+    saved_workspace(cx).is_some_and(|it| it.shows_files_panel) && worktree_in_view(cx).is_some()
 }
 
 /// The worktree a person sees: the selected one, in a window they are looking

@@ -37,7 +37,7 @@ fn listed(with_feature: bool) -> Vec<Worktree> {
     worktrees
 }
 
-fn store_with_one_project() -> (TempDir, WorkspaceStore) {
+pub(crate) fn store_with_one_project() -> (TempDir, WorkspaceStore) {
     let folder = tempfile::tempdir().unwrap();
     let (mut store, _) =
         WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
@@ -46,7 +46,7 @@ fn store_with_one_project() -> (TempDir, WorkspaceStore) {
     (folder, store)
 }
 
-fn window_over(store: WorkspaceStore) -> (TestAppContext, WindowHandle<Workspace>) {
+pub(crate) fn window_over(store: WorkspaceStore) -> (TestAppContext, WindowHandle<Workspace>) {
     let mut cx = TestAppContext::single();
     let terminal_home = tempfile::tempdir().unwrap();
     cx.update(|cx| {

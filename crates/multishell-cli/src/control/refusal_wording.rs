@@ -193,6 +193,10 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::ScreenshotFailed {} => {
             "nothing was drawn to capture; the window or pane is off screen".to_owned()
         }
+        ControlRefusal::WidthOutOfRange { minimum, maximum } => format!(
+            "the width takes {} to {} points",
+            *minimum as i64, *maximum as i64
+        ),
         ControlRefusal::WindowInFullScreen {} => {
             "the main window is in full screen; `multishell window full-screen off` takes it out"
                 .to_owned()
@@ -366,6 +370,16 @@ mod tests {
             wording(&refusal),
             "a side would be smaller than the 60 points a drag leaves it"
         );
+    }
+
+    #[test]
+    fn a_width_out_of_range_names_its_whole_points_as_swift_truncated_them() {
+        let refusal = ControlRefusal::WidthOutOfRange {
+            minimum: 180.0,
+            maximum: 640.9,
+        };
+
+        assert_eq!(wording(&refusal), "the width takes 180 to 640 points");
     }
 
     #[test]
