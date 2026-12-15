@@ -494,7 +494,7 @@ impl Workspace {
     }
 
     /// The selected worktree's header, else a clear band where the title bar
-    /// sits; it carries the Files panel's toggle while the panel is shut.
+    /// sits; it carries the Files panel's toggle where the panel is shut but could show.
     fn header(&self, width: f32, shows_panel: bool, window: &Window, cx: &App) -> AnyElement {
         let appearance = cx.global::<Appearance>();
         let text = saved_workspace(cx).and_then(|workspace| {
@@ -517,7 +517,7 @@ impl Workspace {
             return div().flex_none().h(px(HEADER_HEIGHT)).into_any_element();
         };
         let width_of = line_width_in(window, appearance.ui_font_family.clone());
-        if shows_panel {
+        if shows_panel || worktree_in_view(cx).is_none() {
             return worktree_header(text, width, appearance.theme, appearance.metrics, &width_of);
         }
         let toggle_width = HEADER_GLYPH_BUTTON_SIDE + PANEL_SIDE_INSET;

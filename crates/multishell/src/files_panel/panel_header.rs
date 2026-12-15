@@ -15,6 +15,8 @@ use crate::words::t;
 /// Swift's tabs sat this far in from the panel's leading edge.
 const TABS_LEADING_INSET: f32 = 8.0;
 
+pub(crate) const PANEL_TOGGLE_SELECTOR: &str = "files-panel-toggle";
+
 pub(super) fn panel_header(page: PanelPage, theme: &Theme) -> Div {
     let color = |key| theme.interface_color(key, InterfaceSection::Header);
     let tab = |icon, label: String, tab_page: PanelPage| GlyphTab {
@@ -77,7 +79,7 @@ pub(crate) fn files_panel_toggle(is_open: bool, theme: &Theme) -> Stateful<Div> 
         color(InterfaceColorKey::Text)
     };
     glyph_button(
-        "files-panel-toggle",
+        PANEL_TOGGLE_SELECTOR,
         Icon::SidebarRight,
         GlyphButtonColors {
             glyph: resting,
@@ -89,5 +91,6 @@ pub(crate) fn files_panel_toggle(is_open: bool, theme: &Theme) -> Stateful<Div> 
     .aria_label(t!("files-panel-toggle"))
     .aria_selected(is_open)
     .with_tooltip(t!("files-panel-toggle-help"))
+    .debug_selector(|| PANEL_TOGGLE_SELECTOR.to_owned())
     .on_click(|_, _, cx| super::toggle_panel(cx))
 }

@@ -276,8 +276,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 11. Files panel</summary>
+<details>
+<summary>[x] 11. Files panel</summary>
 
 - [x] 11a. The panel beside the tab area, its width saved, and its
       shortcuts.
@@ -286,7 +286,7 @@ capture.sh does.
 - [x] 11c. The Changes page, by Modified or Branch scope.
 - [x] 11d. The Search page, through git grep on the host's daemon.
 - [x] 11e. The helper's `files` commands and `ui menu PATH`.
-- [ ] 11f. A row's line-count badge opening the Changes page; the header's
+- [x] 11f. A row's line-count badge opening the Changes page; the header's
       Files toggle shown while the panel is shut.
 
 </details>

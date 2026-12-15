@@ -414,6 +414,8 @@ fn status_record(status: &WorktreeStatus) -> Value {
 
 #[cfg(test)]
 pub(crate) use auto_rename::set_state_for_test as set_auto_rename_state_for_test;
+#[cfg(test)]
+pub(crate) use stages::{Stage, begin as begin_stage_for_test};
 
 #[cfg(test)]
 mod tests {
