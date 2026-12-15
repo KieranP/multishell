@@ -96,6 +96,14 @@ fn starts_of_occurrences<T: PartialEq>(text: &[T], pattern: &[T]) -> Vec<usize> 
     starts
 }
 
+/// The selected text Cmd+F puts in the field, once: it stays selected, so a
+/// second Cmd+F would take it back over what was typed since.
+pub(crate) fn taken_once(selected: Option<String>, taken: &mut Option<String>) -> Option<String> {
+    let is_new = selected != *taken;
+    taken.clone_from(&selected);
+    selected.filter(|_| is_new)
+}
+
 /// A find bar as `tabs find` prints it: `total` and `selected`, from 0, are
 /// `None` until the tab holds rows to count.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 
+use super::quoting::any_shell_quoted;
+
 /// A token in a user's line, and the variable its value is read from.
 #[derive(Clone, Copy, Debug)]
 pub struct Substitution<'a> {
@@ -86,6 +88,22 @@ impl ShellLine {
             .iter()
             .map(|(key, value)| (key.as_str(), value.as_str()))
     }
+
+    /// The line after a statement setting each value it reads, for a caller
+    /// that can keep only text. csh takes no newline in a value.
+    pub fn text_setting_its_values(&self, shell_name: &str) -> String {
+        let is_csh = matches!(shell_name, "csh" | "tcsh");
+        let mut text = String::new();
+        for (variable, value) in self.environment() {
+            let value = any_shell_quoted(value);
+            text.push_str(&if is_csh {
+                format!("setenv {variable} {value}; ")
+            } else {
+                format!("export {variable}={value}; ")
+            });
+        }
+        text + &self.text
+    }
 }
 
 /// Closes the user's quote, reads the variable double-quoted, and reopens
@@ -164,6 +182,21 @@ pub(crate) mod tests {
             ShellLine::new("x", BTreeMap::new()).environment().count(),
             0
         );
+    }
+
+    #[test]
+    fn a_line_setting_its_own_values_names_each_in_its_shells_words() {
+        let line = ShellLine::substituting("vim {{branch}}", &branch("a b"), "zsh");
+        assert_eq!(
+            line.text_setting_its_values("fish"),
+            "export MULTISHELL_BRANCH='a b'; vim \"$MULTISHELL_BRANCH\""
+        );
+        assert_eq!(
+            line.text_setting_its_values("tcsh"),
+            "setenv MULTISHELL_BRANCH 'a b'; vim \"$MULTISHELL_BRANCH\""
+        );
+        let plain = ShellLine::substituting("vim", &branch("a b"), "zsh");
+        assert_eq!(plain.text_setting_its_values("zsh"), "vim");
     }
 
     #[test]

@@ -340,6 +340,11 @@ fn bind_keys(cx: &mut App) {
     bind_keys_in(files::KEY_CONTEXT, files::shortcuts(os), cx);
     bind_keys_in(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
     bind_keys_in(
+        files::FIND_FIELD_KEY_CONTEXT,
+        files::find_field_shortcuts(),
+        cx,
+    );
+    bind_keys_in(
         files_panel::SEARCH_KEY_CONTEXT,
         files_panel::search_shortcuts(),
         cx,
@@ -480,6 +485,7 @@ mod tests {
             let shortcuts = tabs::shortcuts(os)
                 .into_iter()
                 .chain(files::shortcuts(os))
+                .chain(files::find_field_shortcuts())
                 .chain(text_field::shortcuts())
                 .chain(text_field::multi_line_shortcuts())
                 .chain(files_panel::search_shortcuts())

@@ -326,7 +326,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_tabs_menu_reveals_its_file_and_copies_its_absolute_path() {
+    fn a_file_tabs_menu_opens_and_reveals_its_file_and_copies_its_absolute_path() {
         let (_folder, mut store) = store_on(None);
         let tab = store
             .open_file_tab("src/main.rs", Path::new(REPOSITORY))
@@ -340,6 +340,7 @@ mod tests {
         assert_eq!(
             labels(&items),
             [
+                Some("Open in Editor"),
                 Some(reveal.as_str()),
                 None,
                 Some("Copy Path"),
@@ -352,10 +353,15 @@ mod tests {
         area.update(cx, |area, _| {
             area.menu = Some(OpenTabMenu::NewTab(tab.group_id))
         });
+        click(&items, "Open in Editor", cx);
         click(&items, &reveal, cx);
         click(&items, "Copy Path", cx);
 
         assert!(area.read_with(cx, |area, _| area.menu.is_none()));
+        assert_eq!(
+            cx.update(|_, cx| platform::text_editor_opens_for_test(cx)),
+            [PathBuf::from("/repos/demo/src/main.rs")]
+        );
         assert_eq!(
             cx.update(|_, cx| platform::revealed_paths_for_test(cx)),
             [PathBuf::from("/repos/demo/src/main.rs")]
@@ -365,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn a_remote_file_tabs_menu_copies_its_path_but_has_nothing_to_reveal() {
+    fn a_remote_file_tabs_menu_copies_its_path_but_has_nothing_to_open_or_reveal() {
         let (_folder, mut store) = store_on(Some("build-box"));
         let tab = store
             .open_file_tab("src/main.rs", Path::new(REPOSITORY))

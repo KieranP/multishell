@@ -92,7 +92,13 @@ What a shell is launched as, and what its state means. Newest at the bottom.
 - **The tab saves its command as it was opened**, the editor's name or the
   custom line, so editing the custom command in Settings leaves open tabs alone.
   The line reads the worktree's path from a variable every pane there has, so no
-  path is saved with it.
+  path is saved with it. A file's path no pane has, so the saved line sets it
+  first, quoted for any shell. Cost: the tab fails to run again if the login
+  shell changes between csh, which spells that its own way, and another.
+- **A line and column go to an editor's own command, in that editor's words**,
+  even where its application is installed, as `open` carries neither. Xcode,
+  Nova, the custom command and an editor with no command on the PATH open the
+  file at its top.
 - **A terminal editor runs by its name, as an agent does**, not by the file
   detection found. Cost: a shell alias of that name wins, so with `vim` aliased
   to `nvim` the Vim choice opens Neovim.

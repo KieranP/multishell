@@ -21,6 +21,7 @@ use super::file_tab_view::{
     find_overlay, layout_switch, line_counts, measured_width, offers_change_scope, scope_switch,
     step_button,
 };
+use super::notice::open_in_editor_button;
 use super::{
     CloseFind, CopySelection, FindInFile, FindNext, FindPrevious, KEY_CONTEXT, SelectAll, file_font,
 };
@@ -29,6 +30,7 @@ use crate::components::context_menu::{ContextMenuItem, dismissing};
 use crate::components::tooltip::WithTooltip;
 use crate::files_panel::changes_listing_order;
 use crate::git_state;
+use crate::hosts::is_on_this_machine;
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, Metrics};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -43,7 +45,7 @@ const BOX_MARGIN: f32 = 12.0;
 /// Between one file's box and the next.
 const BOX_GAP: f32 = 10.0;
 const BOX_CORNER_RADIUS: f32 = 6.0;
-const HEADER_HEIGHT: f32 = 28.0;
+pub(super) const HEADER_HEIGHT: f32 = 28.0;
 const HEADER_SPACING: f32 = 8.0;
 const CHIP_CORNER_RADIUS: f32 = 4.0;
 const HEADER_GLYPH_SIDE: f32 = 12.0;
@@ -58,6 +60,18 @@ pub(super) fn rows_across(list: Bounds<Pixels>) -> (f32, f32) {
     (left, (f32::from(list.size.width) - 2.0 * inset).max(0.0))
 }
 pub(super) const STICKY_HEADER_SELECTOR: &str = "all-changes-sticky-header";
+
+/// How tall an item is drawn, a notice about two rows: its text's font is not
+/// the rows'.
+pub(super) fn item_height(item: &Item, row_height: f32) -> f32 {
+    match item {
+        Item::Header { .. } => HEADER_HEIGHT,
+        Item::Row { .. } => row_height,
+        Item::Fold { .. } => row_height + FOLD_HEIGHT_EXTRA,
+        Item::Notice { .. } => 2.0 * row_height,
+        Item::Bottom { .. } => BOX_CORNER_RADIUS + BOX_GAP,
+    }
+}
 
 /// The colours one render draws its items in.
 #[derive(Clone, Copy)]
@@ -100,6 +114,9 @@ impl ItemColors {
 
 /// What every item of one render reads.
 struct ItemsLook {
+    theme: &'static Theme,
+    worktree: WorktreeId,
+    is_on_this_machine: bool,
     colors: ItemColors,
     rows: RowsLook,
     metrics: Metrics,
@@ -373,6 +390,7 @@ impl Render for AllChangesTab {
         let (theme, metrics) = (appearance.theme, appearance.metrics);
         let bar = self.bar(theme, metrics, cx);
         let menu = self.bar_menu(theme, metrics, cx);
+        let text_menu = self.open_text_menu(theme, metrics, cx);
         let mut sticky = None;
         let body = if self.files.is_empty() {
             self.empty_body(theme, metrics, cx)
@@ -381,6 +399,9 @@ impl Render for AllChangesTab {
             let height = row_height(size);
             let digit_width = measured_width(window, &family, size, "0");
             let look = Arc::new(ItemsLook {
+                theme,
+                worktree: self.worktree.clone(),
+                is_on_this_machine: is_on_this_machine(&self.worktree, cx),
                 colors: ItemColors::of(theme),
                 rows: RowsLook {
                     colors: RowColors::of(theme),
@@ -464,17 +485,21 @@ impl Render for AllChangesTab {
                     &entity,
                 );
                 let pressing = entity.clone();
+                let opening_menu = entity.clone();
                 div()
                     .on_scroll(wheel_listener(&entity, item.file(), box_width, height))
                     .when(matches!(item, Item::Row { .. }), |row| {
-                        row.cursor_text().on_mouse_down(
-                            MouseButton::Left,
-                            move |event, window, cx| {
+                        row.cursor_text()
+                            .on_mouse_down(MouseButton::Left, move |event, window, cx| {
                                 pressing.update(cx, |view, cx| {
                                     view.press_row(index, event, window, cx);
                                 });
-                            },
-                        )
+                            })
+                            .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                                opening_menu.update(cx, |view, cx| {
+                                    view.press_for_menu(index, event, window, cx);
+                                });
+                            })
                     })
                     .child(element)
                     .into_any_element()
@@ -517,6 +542,8 @@ impl Render for AllChangesTab {
             }))
             .on_action(cx.listener(|view, _: &CopySelection, _, cx| view.copy_selection(cx)))
             .on_action(cx.listener(|view, _: &SelectAll, _, cx| view.select_all(cx)))
+            .on_action(cx.listener(AllChangesTab::scroll_text))
+            .on_action(cx.listener(AllChangesTab::grow_selection))
             .flex()
             .flex_col()
             .size_full()
@@ -532,7 +559,8 @@ impl Render for AllChangesTab {
                     .child(drags)
                     .children(sticky)
                     .children(overlay)
-                    .children(menu),
+                    .children(menu)
+                    .children(text_menu),
             )
     }
 }
@@ -600,20 +628,30 @@ fn item_element(
         Item::Fold { file: index, rows } => {
             fold(*index, rows.clone(), file, shows_split, look, entity)
         }
-        Item::Notice { .. } => {
-            let text = match &file.content {
-                Content::Notice(text) => text.clone(),
-                Content::Unread | Content::Rows(_) => t!("all-changes-reading"),
+        Item::Notice { file: index } => {
+            let (text, offers_editor) = match &file.content {
+                Content::Notice(notice) => (notice.text.clone(), notice.offers_editor),
+                Content::Unread | Content::Rows(_) => (t!("all-changes-reading"), false),
             };
+            let button = (offers_editor && look.is_on_this_machine).then(|| {
+                let id = format!("all-changes-editor-{index}");
+                open_in_editor_button(id, &look.worktree, &file.change.path, look.theme)
+            });
             boxed(
                 colors,
                 div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(HEADER_SPACING))
                     .px(px(12.0))
                     .py(px(10.0))
                     .bg(colors.background)
                     .text_size(px(look.metrics.secondary()))
                     .text_color(colors.text_tertiary)
-                    .child(text)
+                    .child(div().min_w_0().truncate().child(text))
+                    .children(button)
                     .into_any_element(),
             )
             .into_any_element()

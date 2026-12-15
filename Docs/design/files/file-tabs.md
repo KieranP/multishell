@@ -36,7 +36,9 @@ The Rust build's choices are marked where they part from the Swift build's.
   switch.
 - **A file tab's menu offers its file's row menu from the Files panel, then Move
   to New Group and Close**, no rename and no status to clear, a file tab keeping
-  its file's name and running nothing. Open in Editor is not there yet.
+  its file's name and running nothing.
+- **A file too large, binary or unreadable offers Open in Editor under its
+  notice**, in its tab and in All changes; a missing one has nothing to open.
 - **Close Pane closes a file or All changes tab whole**, as it has no panes, so
   Cmd+W closes whatever is in front.
 - **A deleted file's tab stays, struck through, with the last text it read**,
@@ -107,8 +109,11 @@ The Rust build's choices are marked where they part from the Swift build's.
   and counts any symbol outside ASCII as punctuation.
 - **Find is the app's own floating bar** at the tab's top right,
   appearance/window-chrome.md having ruled out a find strip. Cmd+F opens it,
-  Cmd+G and Shift+Cmd+G step, Return steps on, Escape or Option+Cmd+F closes it.
-  On Linux Ctrl takes Cmd's place and Escape alone closes it.
+  Cmd+G and Shift+Cmd+G step, Return steps on and Shift+Return back, Escape or
+  Option+Cmd+F closes it. On Linux Ctrl takes Cmd's place and Escape alone
+  closes it.
+- **Cmd+F finds the text selected on one line**, once, by a pane's rules
+  (terminals/find.md), and from the first match, not the one selected.
 - **Find compares bytes where the find text and the file are both ASCII**, one
   walk of the folded bytes (Knuth-Morris-Pratt) with matches kept leftmost and
   apart, and folds characters otherwise. Comparing the find text at each start
@@ -163,6 +168,15 @@ The Rust build's choices are marked where they part from the Swift build's.
   ⌘C copies; off macOS Ctrl+A and Ctrl+C, a file tab running no shell. A drag
   held above or below the rows scrolls a row each 15 ms, as a pane's does. On
   Linux a drag or Select All also fills the selection clipboard.
+- **The keys scroll, and Shift with them selects.** Up and Down go a row, Page
+  Up and Down a page less a row, Home, End, ⌘↑ and ⌘↓ (Ctrl+Home and Ctrl+End on
+  Linux) to either end. Shift grows the selection from the end last moved, else
+  from the first row in view. Swift's Up and Down moved a caret it never drew,
+  so the keys seemed dead until it left the view; with no Shift, Left and Right
+  do nothing here.
+- **A right click on the text offers Copy**, on the selection it falls in, else
+  on the word there, which it selects. macOS's own items, Look Up, Share and
+  Services, have no GPUI call to fill them.
 - **Copy takes the file's text, never the gutter**: no numbers or signs, a tab
   drawn as spaces copied as the tab, and a cut line whole where the selection
   reaches its mark. A Unified selection holding both removed and added rows

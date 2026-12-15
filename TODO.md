@@ -381,14 +381,14 @@ capture.sh does.
   - [ ] Find, and the scroll kept until quit and across a re-read.
   - [ ] The arrows, counts and Unified and Split switch off on a page, and
         `tabs step` refused there.
-- [ ] 12i. File tabs:
+- [x] 12i. File tabs:
   - [x] Selection and copy.
   - [x] A saved scroll.
   - [x] The bar's overflow and actions menu.
   - [x] The tab menu's Reveal and Copy Path.
-  - [ ] The tab menu's and the bar's Open in Editor.
-  - [ ] A right-click menu on file and diff text, with Copy.
-  - [ ] Keys that scroll and select: Page Up and Down, Home and End, Cmd+Up and
+  - [x] The tab menu's and the bar's Open in Editor.
+  - [x] A right-click menu on file and diff text, with Copy.
+  - [x] Keys that scroll and select: Page Up and Down, Home and End, Cmd+Up and
         Cmd+Down, the arrows, and Shift with them.
 - [x] 12j. All changes:
   - [x] Reads near the screen only, stale rows kept until the new read.
@@ -407,7 +407,7 @@ capture.sh does.
   - [x] `tabs step`, and `ui switcher --choose` on a file row answered once it
         opens or is refused.
   - [x] `tabs find`.
-- [ ] 12m. Find in file and All changes tabs: Cmd+F taking the selected text,
+- [x] 12m. Find in file and All changes tabs: Cmd+F taking the selected text,
       and Shift+Return for the previous match.
 - [ ] 12n. A search line opening its file with that very match selected, by line
       and column, for a regular expression too.
@@ -674,9 +674,9 @@ capture.sh does.
         not installed and a command that fails.
   - [x] Terminal editors in an Editor tab, and a custom command with its
         alert for none written.
-  - [ ] Files, from panel rows, tabs, file links in panes and the notices of
-        files a tab cannot show; with no editor chosen, in the system's text
-        editor.
+  - [x] Files, from panel rows, tabs and the notices of files a tab cannot
+        show; with no editor chosen, in the system's text editor.
+  - [ ] File links in panes, through the same opening.
 - [ ] 17g. Undo and redo in text fields.
 - [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
   - [ ] A group's position, the drop bands, file and All changes tabs, and the

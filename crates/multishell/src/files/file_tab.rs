@@ -24,14 +24,16 @@ use super::file_changes::{FilesChanged, file_changes};
 use super::file_tab_menus::FileTabMenu;
 use super::file_tab_scroll::{DrawnLayout, note_file_tab_view};
 use super::file_tab_selection::SelectionPointer;
-use super::find_matches::{FindBarReport, FindState};
+use super::find_matches::{FindBarReport, FindState, taken_once};
 use super::image_copies::{ImageCopy, decoded_copies, last_copy_on_disk};
+use super::notice::Notice;
+use super::text_keys::Caret;
+use super::text_menu::TextMenu;
 use super::text_selection::TextSelection;
 use crate::app::log_error;
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::git_state::{self, GitState};
 use crate::hosts::Hosts;
-use crate::words::t;
 use crate::workspace::worktree_in_view;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
 
@@ -54,7 +56,7 @@ pub(crate) enum Shown {
     Nothing,
     Text(Arc<FileRows>),
     Image(Vec<ImageCopy>),
-    Notice(String),
+    Notice(Notice),
 }
 
 /// A read's content made ready off the main thread.
@@ -104,6 +106,11 @@ pub(crate) struct FileTab {
     pub(super) stepped: Option<usize>,
     pub(super) selection: Option<TextSelection>,
     pub(super) pointer: SelectionPointer,
+    /// Where the last Shift and arrow left the selection's caret.
+    pub(super) last_caret: Option<Caret>,
+    pub(super) text_menu: Option<TextMenu>,
+    /// The selection Cmd+F last put in the field.
+    taken_find_text: Option<String>,
     go_to: Option<GoTo>,
     pub(super) focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -152,6 +159,9 @@ impl FileTab {
             stepped: None,
             selection: None,
             pointer: SelectionPointer::default(),
+            last_caret: None,
+            text_menu: None,
+            taken_find_text: None,
             go_to: None,
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -174,6 +184,7 @@ impl FileTab {
         }
         self.is_in_front = is_in_front;
         self.bar_menu = None;
+        self.text_menu = None;
         if is_in_front {
             if self.is_read_owed {
                 self.read_now(cx);
@@ -307,14 +318,10 @@ impl FileTab {
                 (Shown::Image(last), true) => Shown::Image(last_copy_on_disk(last)),
                 _ => Shown::Image(copies),
             },
-            Built::Binary(bytes) => {
-                Shown::Notice(t!("file-binary-notice", size = byte_size(bytes)))
-            }
-            Built::Missing => Shown::Notice(t!("file-missing-notice")),
-            Built::TooLarge(bytes) => {
-                Shown::Notice(t!("file-too-large-notice", size = byte_size(bytes)))
-            }
-            Built::Unreadable => Shown::Notice(t!("file-unreadable-notice")),
+            Built::Binary(bytes) => Shown::Notice(Notice::binary(bytes)),
+            Built::Missing => Shown::Notice(Notice::missing()),
+            Built::TooLarge(bytes) => Shown::Notice(Notice::too_large(bytes)),
+            Built::Unreadable => Shown::Notice(Notice::unreadable()),
         };
         self.stepped = None;
         self.carry_selection(previous.as_deref());
@@ -450,6 +457,22 @@ impl FileTab {
         let field = self.find_field(window, cx);
         field.update(cx, |field, cx| field.set_text(text, cx));
         self.search(text, true, cx);
+    }
+
+    /// Cmd+F, which finds the selected text the first time it is asked.
+    pub(super) fn open_find_on_selection(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<FileTab>,
+    ) {
+        if self.focus_handle.is_focused(window)
+            && let Some(text) =
+                taken_once(self.selected_text_to_find(cx), &mut self.taken_find_text)
+            && text != self.find.text
+        {
+            self.show_find_text(&text, window, cx);
+        }
+        self.open_find(window, cx);
     }
 
     pub(super) fn open_find(&mut self, window: &mut Window, cx: &mut Context<FileTab>) {
@@ -710,9 +733,7 @@ mod tests {
         };
 
         assert_eq!(refusal(CycleDirection::Next, cx), Some(BarRefusal::NotRead));
-        view.update(cx, |view, _| {
-            view.shown = Shown::Notice("binary".to_owned())
-        });
+        view.update(cx, |view, _| view.shown = Shown::Notice(Notice::binary(3)));
         assert_eq!(
             refusal(CycleDirection::Next, cx),
             Some(BarRefusal::ShowsNotice)
@@ -881,7 +902,7 @@ mod tests {
         let (view, cx) = shown_tab(cx);
         view.update_in(cx, |view, window, cx| {
             view.show_find_text("points", window, cx);
-            view.shown = Shown::Notice("binary".to_owned());
+            view.shown = Shown::Notice(Notice::binary(3));
         });
 
         let (report, text, refusal) = view.read_with(cx, |view, _| {
@@ -925,6 +946,132 @@ mod tests {
         cx.simulate_keystrokes("cmd-c");
 
         assert_eq!(clipboard_text(cx).as_deref(), Some("points = 1\nother\n"));
+    }
+
+    #[gpui::test]
+    fn shift_and_the_arrows_grow_the_selection_from_a_click(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = shown_tab(cx);
+        let on_first = in_gutter(&view, 0, cx);
+        cx.simulate_click(on_first, gpui::Modifiers::none());
+
+        cx.simulate_keystrokes("shift-down shift-right shift-right cmd-c");
+        assert_eq!(clipboard_text(cx).as_deref(), Some("points = 1\not"));
+        cx.simulate_keystrokes("shift-end cmd-c");
+        assert_eq!(
+            clipboard_text(cx).as_deref(),
+            Some("points = 1\nother\npoints += 2")
+        );
+    }
+
+    #[gpui::test]
+    fn the_keys_scroll_a_row_a_page_and_to_either_end_and_select_nothing(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        let lines: Vec<_> = (1..=200)
+            .map(|line| {
+                let kind = multishell_daemon::LineKind::Context;
+                multishell_daemon::DiffLine::new(kind, Some(line), Some(line), "text")
+            })
+            .collect();
+        let rows = FileRows::build(&lines, false, false, &mut |_, _| Vec::new());
+        view.update(cx, |view, cx| {
+            view.shown = Shown::Text(Arc::new(rows));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let mut scrolled = |keys: &str| {
+            cx.simulate_keystrokes(keys);
+            cx.run_until_parked();
+            view.read_with(cx, |view, _| {
+                let handle = view.list.0.borrow().base_handle.clone();
+                (
+                    -f32::from(handle.offset().y),
+                    f32::from(handle.max_offset().y),
+                    f32::from(handle.bounds().size.height),
+                )
+            })
+        };
+        let row = super::super::diff_view::row_height(12.0);
+
+        assert_eq!(scrolled("down").0, row);
+        let (paged, furthest, height) = scrolled("pagedown");
+        assert!(paged > height - 2.0 * row && paged <= height + row);
+        assert_eq!(scrolled("end").0, furthest);
+        assert!(scrolled("pageup").0 < furthest);
+        assert_eq!(scrolled("cmd-up").0, 0.0);
+        assert!(view.read_with(cx, |view, _| view.selection.is_none()));
+    }
+
+    #[gpui::test]
+    fn a_right_click_opens_a_menu_whose_copy_takes_the_word_it_fell_on(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        let on_other = in_gutter(&view, 1, cx);
+        let right = gpui::MouseButton::Right;
+
+        cx.simulate_mouse_down(on_other, right, gpui::Modifiers::none());
+        cx.simulate_mouse_up(on_other, right, gpui::Modifiers::none());
+        assert_eq!(view.read_with(cx, |view, _| view.text_menu), Some(on_other));
+        let first_item = on_other + gpui::point(gpui::px(20.0), gpui::px(14.0));
+        cx.simulate_click(first_item, gpui::Modifiers::none());
+
+        assert_eq!(clipboard_text(cx).as_deref(), Some("other"));
+        assert_eq!(view.read_with(cx, |view, _| view.text_menu), None);
+    }
+
+    #[gpui::test]
+    fn find_takes_the_selected_text_once_and_shift_return_steps_back(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        bind_the_find_field(cx);
+        let found = |cx: &mut gpui::VisualTestContext| {
+            view.read_with(cx, |view, _| (view.find.text.clone(), view.find.selected))
+        };
+        let on_first = in_gutter(&view, 0, cx);
+        cx.simulate_click(on_first, gpui::Modifiers::none());
+        cx.simulate_keystrokes("shift-right shift-right shift-right cmd-f");
+        assert_eq!(found(cx), ("poi".to_owned(), Some(0)));
+
+        cx.simulate_keystrokes("enter");
+        assert_eq!(found(cx).1, Some(1));
+        cx.simulate_keystrokes("shift-enter");
+        assert_eq!(found(cx).1, Some(0));
+
+        cx.simulate_keystrokes("escape cmd-f");
+        assert_eq!(found(cx), (String::new(), None));
+    }
+
+    #[gpui::test]
+    fn find_over_the_chosen_match_keeps_the_place_among_the_matches(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = shown_tab(cx);
+        bind_the_find_field(cx);
+        cx.simulate_keystrokes("cmd-f");
+        cx.simulate_input("points");
+        cx.simulate_keystrokes("enter");
+        let on_second = in_gutter(&view, 2, cx);
+        let right = gpui::MouseButton::Right;
+        cx.simulate_mouse_down(on_second, right, gpui::Modifiers::none());
+        cx.simulate_mouse_up(on_second, right, gpui::Modifiers::none());
+
+        cx.simulate_keystrokes("cmd-f");
+
+        assert_eq!(view.read_with(cx, |view, _| view.find.selected), Some(1));
+    }
+
+    fn bind_the_find_field(cx: &mut gpui::VisualTestContext) {
+        cx.update(|_, cx| {
+            use crate::components::text_field;
+            let bind = crate::app::bind_keys_in;
+            bind(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
+            bind(
+                super::super::FIND_FIELD_KEY_CONTEXT,
+                super::super::find_field_shortcuts(),
+                cx,
+            );
+        });
     }
 
     #[gpui::test]

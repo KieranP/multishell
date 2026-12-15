@@ -92,6 +92,8 @@ where it falls short of the Swift build, Costs says so.
   in its file tab, where Swift searched its blank side.
 - **The chosen match stays on its file's line as the list is built again**: a
   file read above it moved it by item number onto another file's match.
+- **The keys scroll the whole list**, as a file tab's do its text; with Shift they
+  stop at the ends of the file selected in, over the rows shown.
 - **A selection stays within one file**, each file being its own text; copy
   across files was not wanted (owner). It is made and copied as in a file tab,
   and find's chosen match becomes it. A drag past its file holds at the file's

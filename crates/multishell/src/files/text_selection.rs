@@ -116,6 +116,48 @@ impl TextSelection {
         self.range.is_empty()
     }
 
+    /// The end a Shift and arrow moves: the one the last drag or key reached.
+    pub(crate) fn caret(&self) -> TextPoint {
+        if self.is_before_its_anchor() {
+            self.range.start
+        } else {
+            self.range.end
+        }
+    }
+
+    /// The other end held and the caret moved, by the character from here on.
+    pub(crate) fn with_caret(&self, caret: TextPoint) -> TextSelection {
+        let held = if self.is_before_its_anchor() {
+            self.range.end
+        } else {
+            self.range.start
+        };
+        TextSelection {
+            column: self.column,
+            anchor: held..held,
+            unit: Unit::Character,
+            range: held.min(caret)..held.max(caret),
+        }
+    }
+
+    fn is_before_its_anchor(&self) -> bool {
+        self.range.start < self.anchor.start
+    }
+
+    /// What a right click at `point` acts on: the selection it fell in, else
+    /// the word there, as a Mac text view takes.
+    pub(crate) fn for_menu(
+        shown: Option<&TextSelection>,
+        column: SelectedColumn,
+        rows: &[DiffRow],
+        point: TextPoint,
+    ) -> TextSelection {
+        shown
+            .filter(|it| it.column == column && it.range.contains(&point))
+            .cloned()
+            .unwrap_or_else(|| TextSelection::press(column, rows, point, 2))
+    }
+
     /// Where the selection lands after a re-read: on the same run of rows, the
     /// copy nearest where they were, or nowhere once one of them has gone.
     pub(crate) fn carried(&self, previous: &[DiffRow], rows: &[DiffRow]) -> Option<TextSelection> {
@@ -246,6 +288,20 @@ pub(crate) fn selected_on_row(
         range: from.min(length)..to.min(length),
         runs_past_end,
     })
+}
+
+/// What Cmd+F finds of a selection: its text as drawn, which find searches,
+/// less trailing blanks; `None` for a blank one or one over several rows.
+pub(crate) fn text_to_find(rows: &[DiffRow], selection: &TextSelection) -> Option<String> {
+    let touched = touched_rows(&selection.range, rows.len())?;
+    let row = *touched.start();
+    if row != *touched.end() {
+        return None;
+    }
+    let text = rows.get(row)?.text.as_ref();
+    let on_row = selected_on_row(&selection.range, row, text.len())?;
+    let found = text.get(on_row.range)?.trim_end();
+    (!found.is_empty()).then(|| found.to_owned())
 }
 
 /// What Copy takes. Unified copies a selection holding both removed and

@@ -6,12 +6,13 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use multishell_core::integrations::shells::any_shell_quoted;
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
 use crate::process::{CapturedProgram, Launch, login_shell, stop_group, wait_for_exit};
 use crate::protocol::SessionExit;
-use crate::shell_integration::{any_shell_quoted, command_line_invocation};
+use crate::shell_integration::command_line_invocation;
 
 const SCRIPT_VARIABLE: &str = "MULTISHELL_SCRIPT";
 /// The script rides a variable so no shell's quoting reaches it.

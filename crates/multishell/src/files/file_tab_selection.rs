@@ -3,8 +3,8 @@
 //! moved by find. text_selection decides; see Docs/design/files/file-tabs.md.
 
 use gpui::{
-    App, ClipboardItem, Context, DispatchPhase, Entity, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Task, Window, point, px,
+    AnyElement, App, ClipboardItem, Context, DispatchPhase, Entity, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Task, Window,
 };
 
 use super::diff_rows::{DiffRow, FileRows};
@@ -12,12 +12,15 @@ use super::diff_view::{Numbering, VERTICAL_INSET, gutter_width, row_height};
 use super::file_font;
 use super::file_tab::{FileTab, Shown, shows_split};
 use super::file_tab_view::{measured_width, shaped_line};
+use super::text_menu::{TextMenu, text_menu, text_menu_items};
 use super::text_selection::{
     SelectedColumn, TextPoint, TextSelection, autoscroll_rows, column_at, copied_text,
-    nearest_offset, point_at, text_x,
+    nearest_offset, point_at, text_to_find, text_x,
 };
+use crate::metrics::Metrics;
 use crate::platform::selection_clipboard;
 use crate::terminal::AUTOSCROLL_INTERVAL;
+use crate::theme::Theme;
 
 /// The pointer's part in a selection under way.
 #[derive(Default)]
@@ -38,7 +41,7 @@ pub(super) fn column_rows(rows: &FileRows, column: SelectedColumn) -> Option<&[D
 }
 
 /// The column find searches and Select All takes with nothing selected.
-fn searched_column(rows: &FileRows, cx: &App) -> SelectedColumn {
+pub(super) fn searched_column(rows: &FileRows, cx: &App) -> SelectedColumn {
     if shows_split(rows, cx) {
         SelectedColumn::OnDisk
     } else {
@@ -199,10 +202,64 @@ impl FileTab {
     /// views do; a Mac has none.
     fn end_selecting(&mut self, cx: &mut Context<FileTab>) {
         self.pointer = SelectionPointer::default();
+        self.write_selection_clipboard(cx);
+        cx.notify();
+    }
+
+    pub(super) fn write_selection_clipboard(&self, cx: &mut Context<FileTab>) {
         if let Some(text) = self.selected_text(cx) {
             selection_clipboard::write(text, cx);
         }
+    }
+
+    /// A right click, which opens the text's menu on what it fell on.
+    pub(super) fn press_for_menu(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<FileTab>,
+    ) {
+        window.focus(&self.focus_handle, cx);
+        let (Some((column, place)), Shown::Text(rows)) =
+            (self.pointed(event.position, None, window, cx), &self.shown)
+        else {
+            return;
+        };
+        let Some(drawn) = column_rows(rows, column) else {
+            return;
+        };
+        let held = self.shown_selection(cx);
+        let selection = TextSelection::for_menu(held, column, drawn, place);
+        self.selection = Some(selection);
+        self.text_menu = Some(event.position);
         cx.notify();
+    }
+
+    pub(super) fn open_text_menu(
+        &self,
+        theme: &Theme,
+        metrics: Metrics,
+        cx: &Context<FileTab>,
+    ) -> Option<AnyElement> {
+        let menu_of: fn(&mut FileTab) -> &mut Option<TextMenu> = |view| &mut view.text_menu;
+        let can_copy = self.selected_text(cx).is_some();
+        let items = text_menu_items(can_copy, FileTab::copy_selection, menu_of, cx);
+        Some(text_menu(
+            self.text_menu?,
+            items,
+            menu_of,
+            theme,
+            metrics,
+            cx,
+        ))
+    }
+
+    pub(super) fn selected_text_to_find(&self, cx: &App) -> Option<String> {
+        let selection = self.shown_selection(cx)?;
+        let Shown::Text(rows) = &self.shown else {
+            return None;
+        };
+        text_to_find(column_rows(rows, selection.column)?, selection)
     }
 
     fn extend_to_pointer(&mut self, window: &Window, cx: &App) {
@@ -259,12 +316,7 @@ impl FileTab {
         if direction == 0 || !self.pointer.is_selecting {
             return;
         }
-        let row = row_height(file_font(cx).1);
-        let handle = self.list.0.borrow().base_handle.clone();
-        let (offset, furthest) = (handle.offset(), handle.max_offset());
-        let moved = f32::from(offset.y) - row * direction as f32;
-        let y = moved.clamp(-f32::from(furthest.y), 0.0);
-        handle.set_offset(point(offset.x, px(y)));
+        self.scroll_rows_by(row_height(file_font(cx).1) * direction as f32);
         self.extend_to_pointer(window, cx);
         cx.notify();
     }
@@ -295,9 +347,7 @@ impl FileTab {
             return;
         };
         self.selection = Some(TextSelection::all(column, drawn));
-        if let Some(text) = self.selected_text(cx) {
-            selection_clipboard::write(text, cx);
-        }
+        self.write_selection_clipboard(cx);
         cx.notify();
     }
 

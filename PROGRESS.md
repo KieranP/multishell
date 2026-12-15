@@ -1077,3 +1077,14 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: Tab could move to a sheet's field out of view, and scrolling a sheet left an open list behind
 
 </details>
+
+<details>
+<summary>d5f655b3 Open files in the editor at a line, and find in file tabs (17f, 12i, 12m)</summary>
+
+- Open in Editor takes a file from panel rows, tabs, the bar and the notices of files a tab cannot show, at a line where the editor takes one
+- With no editor chosen a file opens in the system's text editor
+- File and All changes tabs have a right-click Copy, and keys that scroll and select
+- Cmd+F takes the selected text, and Shift+Return goes to the previous match
+- Daemon protocol 16: `RunEditor` takes a line and column
+
+</details>

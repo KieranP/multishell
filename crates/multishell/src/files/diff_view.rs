@@ -281,6 +281,7 @@ impl FileTab {
             .bg(look.colors.background)
             .cursor_text()
             .on_mouse_down(MouseButton::Left, cx.listener(FileTab::press_rows))
+            .on_mouse_down(MouseButton::Right, cx.listener(FileTab::press_for_menu))
             .child(list)
             .child(
                 canvas(

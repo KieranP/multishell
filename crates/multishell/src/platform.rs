@@ -17,10 +17,14 @@ mod dock_badge;
 pub(crate) mod selection_clipboard;
 #[cfg(target_os = "linux")]
 mod settings_portal;
+mod text_editor;
 mod title_bar_double_click;
 
 pub(crate) use banners::{Banner, dismiss_banner, init_banners, show_banner};
 pub(crate) use dock_badge::show_badge;
+pub(crate) use text_editor::open_in_text_editor;
+#[cfg(test)]
+pub(crate) use text_editor::text_editor_opens_for_test;
 #[cfg(test)]
 pub(crate) use title_bar_double_click::count_title_bar_double_clicks_for_test;
 pub(crate) use title_bar_double_click::title_bar_double_clicked;
@@ -103,19 +107,25 @@ pub(crate) fn open_in_application(
     #[cfg(not(test))]
     {
         let mut command = open_in_application_command(bundle_identifier, target);
-        cx.background_executor().spawn(async move {
-            let output = command.output().map_err(|error| error.to_string())?;
-            if output.status.success() {
-                return Ok(());
-            }
-            let said = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-            Err(if said.is_empty() {
-                how_it_ended(output.status.code())
-            } else {
-                said
-            })
-        })
+        cx.background_executor()
+            .spawn(async move { run_opener(&mut command).map(drop) })
     }
+}
+
+/// What a command that ends once it has handed a file over printed, else why
+/// it failed in its own words. Blocking.
+#[cfg(not(test))]
+fn run_opener(command: &mut Command) -> Result<String, String> {
+    let output = command.output().map_err(|error| error.to_string())?;
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    let said = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    Err(if said.is_empty() {
+        how_it_ended(output.status.code())
+    } else {
+        said
+    })
 }
 
 /// `open` hands the file over and ends at once. Linux never finds an editor by

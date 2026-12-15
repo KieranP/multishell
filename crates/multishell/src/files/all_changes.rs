@@ -8,6 +8,7 @@ mod items;
 mod layout_switch;
 mod read_queue;
 mod selection;
+mod text_keys;
 mod top_file;
 mod wheel_axis;
 
@@ -29,9 +30,12 @@ use super::change_steps::{BarRefusal, change_at, is_step_untaken, refusal_past_t
 use super::diff_rows::FileRows;
 use super::diff_view::{Column, furthest_offset_x};
 use super::file_changes::{FilesChanged, file_changes};
-use super::file_tab::{byte_size, client_of, highlighted_rows, read_order};
+use super::file_tab::{client_of, highlighted_rows, read_order};
 use super::file_tab_selection::SelectionPointer;
 use super::find_matches::FindState;
+use super::notice::Notice;
+use super::text_keys::Caret;
+use super::text_menu::TextMenu;
 use crate::app::log_error;
 use crate::components::text_field::TextField;
 use crate::files_panel::{ListedChange, changes_in_list_order, changes_listing_order};
@@ -65,7 +69,7 @@ const OVERDRAW: f32 = 400.0;
 pub(super) enum Content {
     Unread,
     Rows(Arc<FileRows>),
-    Notice(String),
+    Notice(Notice),
 }
 
 #[derive(Clone)]
@@ -196,6 +200,11 @@ pub(crate) struct AllChangesTab {
     file_matches: HashMap<String, FileMatches>,
     selection: Option<FileSelection>,
     pointer: SelectionPointer,
+    /// Where the last Shift and arrow left the selection's caret.
+    last_caret: Option<Caret>,
+    text_menu: Option<TextMenu>,
+    /// The selection Cmd+F last put in the field.
+    taken_find_text: Option<String>,
     pub(super) focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -247,6 +256,9 @@ impl AllChangesTab {
             file_matches: HashMap::new(),
             selection: None,
             pointer: SelectionPointer::default(),
+            last_caret: None,
+            text_menu: None,
+            taken_find_text: None,
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
         }
@@ -260,6 +272,7 @@ impl AllChangesTab {
         }
         self.is_in_front = is_in_front;
         self.bar_menu = None;
+        self.text_menu = None;
         if is_in_front {
             self.list_now(cx);
             return;
@@ -531,7 +544,7 @@ impl AllChangesTab {
         };
         let landed = match content {
             Content::Rows(rows) if held + rows.unified.len() > ROW_CAP => {
-                Content::Notice(t!("all-changes-past-row-cap"))
+                Content::Notice(Notice::without_editor(t!("all-changes-past-row-cap")))
             }
             content => content,
         };
@@ -877,7 +890,9 @@ impl Focusable for AllChangesTab {
 fn relisted(old: Content, is_same_change: bool, is_same_read: bool) -> (Content, bool) {
     match old {
         Content::Rows(rows) if is_same_read => (Content::Rows(rows), !is_same_change),
-        Content::Notice(text) if is_same_read && is_same_change => (Content::Notice(text), false),
+        Content::Notice(notice) if is_same_read && is_same_change => {
+            (Content::Notice(notice), false)
+        }
         Content::Unread | Content::Rows(_) | Content::Notice(_) => (Content::Unread, true),
     }
 }
@@ -886,7 +901,7 @@ fn relisted(old: Content, is_same_change: bool, is_same_read: bool) -> (Content,
 fn content_of(read: FileRead, path: &str) -> Content {
     match read.content {
         FileContent::Text { lines, .. } if lines.is_empty() => {
-            Content::Notice(t!("all-changes-empty-file"))
+            Content::Notice(Notice::without_editor(t!("all-changes-empty-file")))
         }
         FileContent::Text {
             lines,
@@ -898,15 +913,13 @@ fn content_of(read: FileRead, path: &str) -> Content {
             has_mode_change,
             path,
         ))),
-        FileContent::Image { .. } => Content::Notice(t!("all-changes-image")),
-        FileContent::Binary { bytes } => {
-            Content::Notice(t!("file-binary-notice", size = byte_size(bytes)))
+        FileContent::Image { .. } => {
+            Content::Notice(Notice::without_editor(t!("all-changes-image")))
         }
-        FileContent::Missing => Content::Notice(t!("file-missing-notice")),
-        FileContent::TooLarge { bytes } => {
-            Content::Notice(t!("file-too-large-notice", size = byte_size(bytes)))
-        }
-        FileContent::Unreadable => Content::Notice(t!("file-unreadable-notice")),
+        FileContent::Binary { bytes } => Content::Notice(Notice::binary(bytes)),
+        FileContent::Missing => Content::Notice(Notice::missing()),
+        FileContent::TooLarge { bytes } => Content::Notice(Notice::too_large(bytes)),
+        FileContent::Unreadable => Content::Notice(Notice::unreadable()),
     }
 }
 
@@ -1045,7 +1058,7 @@ mod tests {
 
     #[test]
     fn a_file_listed_unchanged_keeps_what_it_shows_and_owes_no_read() {
-        let (content, owes_read) = relisted(Content::Notice("Empty".to_owned()), true, true);
+        let (content, owes_read) = relisted(Content::Notice(Notice::missing()), true, true);
 
         assert!(matches!(content, Content::Notice(_)));
         assert!(!owes_read);
@@ -1185,23 +1198,27 @@ mod tests {
         tab_of(files.iter().map(|texts| added_rows(texts)).collect(), cx)
     }
 
+    fn bind_tab_keys(cx: &mut gpui::TestAppContext) {
+        use crate::components::text_field;
+        cx.update(|cx| {
+            let bind = crate::app::bind_keys_in;
+            let shortcuts = super::super::shortcuts(gpui::OperatingSystem::Mac);
+            bind(super::super::KEY_CONTEXT, shortcuts, cx);
+            bind(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
+            bind(
+                super::super::FIND_FIELD_KEY_CONTEXT,
+                super::super::find_field_shortcuts(),
+                cx,
+            );
+        });
+    }
+
     fn tab_of(
         contents: Vec<Content>,
         cx: &mut gpui::TestAppContext,
     ) -> (gpui::Entity<AllChangesTab>, &mut gpui::VisualTestContext) {
         cx.update(appearance);
-        cx.update(|cx| {
-            crate::app::bind_keys_in(
-                super::super::KEY_CONTEXT,
-                super::super::shortcuts(gpui::OperatingSystem::Mac),
-                cx,
-            );
-            crate::app::bind_keys_in(
-                crate::components::text_field::KEY_CONTEXT,
-                crate::components::text_field::shortcuts(),
-                cx,
-            );
-        });
+        bind_tab_keys(cx);
         let (view, cx) =
             cx.add_window_view(|_, cx| AllChangesTab::new(WorktreeId::from("/repo"), cx));
         view.update(cx, |view, cx| {
@@ -1441,6 +1458,72 @@ mod tests {
         cx.simulate_keystrokes("escape cmd-c");
 
         assert_eq!(clipboard_text(cx).as_deref(), Some("eta"));
+    }
+
+    #[gpui::test]
+    fn shift_and_the_keys_grow_a_selection_to_its_own_files_end_and_no_further(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (_view, cx) = finding_tab(&[&["alpha", "beta"], &["other"]], cx);
+
+        cx.simulate_keystrokes("shift-down cmd-c");
+        assert_eq!(clipboard_text(cx).as_deref(), Some("alpha\n"));
+        cx.simulate_keystrokes("shift-end cmd-c");
+        assert_eq!(clipboard_text(cx).as_deref(), Some("alpha\nbeta"));
+    }
+
+    #[gpui::test]
+    fn the_keys_scroll_the_list_by_a_page_and_to_either_end_and_back(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = wide_tab(cx);
+        bind_tab_keys(cx);
+        cx.update(|window, cx| window.focus(&view.read(cx).focus_handle.clone(), cx));
+        cx.simulate_resize(gpui::size(px(800.0), px(420.0)));
+        cx.run_until_parked();
+        let mut top = |keys: &str| {
+            cx.simulate_keystrokes(keys);
+            cx.run_until_parked();
+            view.read_with(cx, |view, _| view.list.logical_scroll_top().item_ix)
+        };
+
+        let after_a_page = top("pagedown");
+        assert!(after_a_page > 10);
+        let after_two = top("pagedown");
+        assert!(top("pageup").abs_diff(after_a_page) <= 1);
+        let at_the_end = top("end");
+        assert!(at_the_end > after_two);
+        let page = after_two - after_a_page;
+        assert!((at_the_end - top("pageup")).abs_diff(page) <= 2);
+        assert_eq!(top("home"), 0);
+    }
+
+    #[gpui::test]
+    fn a_right_click_opens_a_menu_on_the_word_it_fell_on(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = finding_tab(&[&["alpha beta"]], cx);
+        let on_row = in_gutter(&view, 0, 0, cx);
+        let right = gpui::MouseButton::Right;
+
+        cx.simulate_mouse_down(on_row, right, gpui::Modifiers::none());
+        cx.simulate_mouse_up(on_row, right, gpui::Modifiers::none());
+
+        assert!(view.read_with(cx, |view, _| view.text_menu.is_some()));
+        cx.simulate_keystrokes("cmd-c");
+        assert_eq!(clipboard_text(cx).as_deref(), Some("alpha"));
+    }
+
+    #[gpui::test]
+    fn find_takes_the_selected_text_and_shift_return_steps_back_across_files(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = finding_tab(&[&["alpha"], &["alpha"]], cx);
+        cx.simulate_keystrokes("shift-end cmd-f");
+        assert_eq!(selected_place(&view, cx), Some((path(0), 0)));
+        assert!(view.read_with(cx, |view, _| view.find.text == "alpha"));
+
+        cx.simulate_keystrokes("shift-enter");
+
+        assert_eq!(selected_place(&view, cx), Some((path(1), 0)));
     }
 
     #[gpui::test]

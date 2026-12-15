@@ -270,6 +270,7 @@ mod tests {
         LaunchCommand, ReplyBody, RequestBody, RequestId, SessionExit, SessionLaunch, SessionState,
         SessionSummary, StateDetail, StateNews, TerminalSize, WindowAsk, WorkerSummary,
     };
+    use multishell_core::shared::editors::FilePlace;
     use std::time::Duration;
 
     async fn round_trip(frame: Frame) -> Frame {
@@ -381,6 +382,10 @@ mod tests {
                 body: RequestBody::RunEditor(EditorRun {
                     editor: "vscode".to_owned(),
                     target: "/repos/demo/a b.rs".into(),
+                    place: Some(FilePlace {
+                        line: 12,
+                        column: Some(5),
+                    }),
                     directory: "/repos/demo".into(),
                     shell: Some("/bin/zsh".into()),
                 }),

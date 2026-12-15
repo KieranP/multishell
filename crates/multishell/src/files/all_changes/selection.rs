@@ -6,8 +6,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
-    App, ClipboardItem, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, Window, px,
+    AnyElement, App, ClipboardItem, Context, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, Window, px,
 };
 
 use super::super::all_changes_view::rows_across;
@@ -15,12 +15,16 @@ use super::super::diff_rows::{DiffRow, FileRows};
 use super::super::diff_view::row_height;
 use super::super::file_font;
 use super::super::file_tab_selection::{DragSelecting, SelectionPointer, column_rows, offset_at_x};
+use super::super::text_menu::{TextMenu, text_menu, text_menu_items};
 use super::super::text_selection::{
-    SelectedColumn, TextPoint, TextSelection, autoscroll_rows, column_at, copied_text, text_x,
+    SelectedColumn, TextPoint, TextSelection, autoscroll_rows, column_at, copied_text,
+    text_to_find, text_x,
 };
 use super::{AllChangesTab, Content, Item};
+use crate::metrics::Metrics;
 use crate::platform::selection_clipboard;
 use crate::terminal::AUTOSCROLL_INTERVAL;
+use crate::theme::Theme;
 
 /// A selection and the file it lies in, each file being its own text.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,7 +49,7 @@ pub(super) fn file_items(items: &[Item], file: usize) -> Range<usize> {
 }
 
 /// The rows of `file` the items show, in order.
-fn shown_rows(items: &[Item], file: usize) -> Vec<usize> {
+pub(super) fn shown_rows(items: &[Item], file: usize) -> Vec<usize> {
     items
         .get(file_items(items, file))
         .unwrap_or_default()
@@ -118,7 +122,7 @@ impl AllChangesTab {
     }
 
     /// The column find searches and Select All takes with nothing selected.
-    fn searched_column(&self, file: usize) -> Option<SelectedColumn> {
+    pub(super) fn searched_column(&self, file: usize) -> Option<SelectedColumn> {
         let rows = self.file_rows(file)?;
         Some(if self.shows_split && rows.offers_split() {
             SelectedColumn::OnDisk
@@ -238,10 +242,75 @@ impl AllChangesTab {
 
     fn end_selecting(&mut self, cx: &mut Context<AllChangesTab>) {
         self.pointer = SelectionPointer::default();
+        self.write_selection_clipboard(cx);
+        cx.notify();
+    }
+
+    pub(super) fn write_selection_clipboard(&self, cx: &mut Context<AllChangesTab>) {
         if let Some(text) = self.selected_text() {
             selection_clipboard::write(text, cx);
         }
+    }
+
+    /// A right click on item `item`, which opens the text's menu on what it
+    /// fell on.
+    pub(crate) fn press_for_menu(
+        &mut self,
+        item: usize,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<AllChangesTab>,
+    ) {
+        window.focus(&self.focus_handle, cx);
+        let Some(Item::Row { file, .. }) = self.items.get(item) else {
+            return;
+        };
+        let file = *file;
+        let (Some((column, place)), Some(rows), Some(path)) = (
+            self.pointed(event.position, file, None, window, cx),
+            self.file_rows(file),
+            self.files.get(file).map(|file| file.change.path.clone()),
+        ) else {
+            return;
+        };
+        let Some(drawn) = column_rows(rows, column) else {
+            return;
+        };
+        let held = self
+            .drawn_selection()
+            .filter(|(held, _)| *held == file)
+            .map(|(_, selection)| selection);
+        let selection = TextSelection::for_menu(held, column, drawn, place);
+        self.selection = Some(FileSelection { path, selection });
+        self.text_menu = Some(event.position);
         cx.notify();
+    }
+
+    pub(crate) fn open_text_menu(
+        &self,
+        theme: &Theme,
+        metrics: Metrics,
+        cx: &Context<AllChangesTab>,
+    ) -> Option<AnyElement> {
+        let menu_of: fn(&mut AllChangesTab) -> &mut Option<TextMenu> = |view| &mut view.text_menu;
+        let can_copy = self.selected_text().is_some();
+        let items = text_menu_items(can_copy, AllChangesTab::copy_selection, menu_of, cx);
+        Some(text_menu(
+            self.text_menu?,
+            items,
+            menu_of,
+            theme,
+            metrics,
+            cx,
+        ))
+    }
+
+    pub(super) fn selected_text_to_find(&self) -> Option<String> {
+        let (file, selection) = self.drawn_selection()?;
+        text_to_find(
+            column_rows(self.file_rows(file)?, selection.column)?,
+            selection,
+        )
     }
 
     fn extend_to_pointer(&mut self, window: &Window, cx: &App) {
@@ -347,9 +416,7 @@ impl AllChangesTab {
         };
         let selection = TextSelection::all(column, drawn);
         self.selection = Some(FileSelection { path, selection });
-        if let Some(text) = self.selected_text() {
-            selection_clipboard::write(text, cx);
-        }
+        self.write_selection_clipboard(cx);
         cx.notify();
     }
 

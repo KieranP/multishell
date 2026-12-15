@@ -17,6 +17,7 @@ pub(crate) struct FoundEditor {
     id: &'static str,
     /// Found by its bundle id, else by its command alone.
     pub(crate) has_application: bool,
+    pub(crate) has_command: bool,
 }
 
 impl EditorDetection {
@@ -27,8 +28,9 @@ impl EditorDetection {
             .map(|editor| FoundEditor {
                 id: editor.id,
                 has_application: editor.bundle_identifier.is_some_and(&has_application),
+                has_command: on_path.iter().any(|id| id == editor.id),
             })
-            .filter(|it| it.has_application || on_path.iter().any(|id| id == it.id))
+            .filter(|it| it.has_application || it.has_command)
             .collect();
         EditorDetection { found }
     }
