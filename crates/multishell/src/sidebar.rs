@@ -31,7 +31,7 @@ use crate::agents::{self, BoardLane};
 use crate::app::{filter_projects_keys, log_error, shortcut_label};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
-    ContextMenuColors, ContextMenuItem, MenuPlacement, context_menu, dismissing,
+    ContextMenuColors, ContextMenuItem, MenuButton, MenuPlacement, context_menu, dismissing,
 };
 use crate::components::field_well::{FieldWell, FieldWellColors, field_well};
 use crate::components::glyph_button::{GlyphButtonColors, glyph_button};
@@ -770,7 +770,7 @@ impl Sidebar {
                     .role(Role::Button)
                     .aria_label(t!("sidebar-sort-worktrees"))
                     .with_tooltip(t!("sidebar-sort-worktrees"))
-                    .on_click(cx.listener(|sidebar, _, _, cx| {
+                    .on_menu_press(cx.listener(|sidebar, _, _, cx| {
                         sidebar.sort_menu = match sidebar.sort_menu {
                             Some(_) => None,
                             None => Some(OpenSortMenu),

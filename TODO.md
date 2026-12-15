@@ -314,7 +314,7 @@ capture.sh does.
 - [ ] 12i. File tabs:
   - [x] Selection and copy.
   - [x] A saved scroll.
-  - [ ] The bar's overflow and actions menu.
+  - [x] The bar's overflow and actions menu.
   - [x] The tab menu's Reveal and Copy Path.
   - [ ] The tab menu's and the bar's Open in Editor.
 - [x] 12j. All changes:

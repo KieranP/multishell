@@ -94,6 +94,7 @@ icons! {
     SettingsWorktrees = "settings/worktrees.svg",
     ShippingBox = "shipping-box.svg",
     SidebarRight = "sidebar-right.svg",
+    Sliders = "sliders.svg",
     Sort = "sort.svg",
     SplitDown = "split-down.svg",
     SplitRight = "split-right.svg",

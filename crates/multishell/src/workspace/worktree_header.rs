@@ -8,6 +8,7 @@ use gpui::{AnyElement, FontWeight, SharedString, div, prelude::*, px, svg};
 
 use crate::icons::Icon;
 use crate::metrics::{HEADER_HEIGHT, Metrics, PANEL_SIDE_INSET};
+use crate::path_fit::{PathFit, path_fit, truncated_path_floor};
 use crate::sidebar::{DIMMED_PROJECT_ICON_OPACITY, project_icon, split_branch_name};
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth};
@@ -30,27 +31,6 @@ pub(super) struct HeaderText {
     pub(super) is_project_missing: bool,
     pub(super) icon_glyph: Icon,
     pub(super) icon_tint: Option<usize>,
-}
-
-/// How much of the folder's path the header draws.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum PathFit {
-    Whole,
-    /// Cut at its start to this width.
-    Truncated(f32),
-    Hidden,
-}
-
-/// The path whole where it fits `room`, cut at its start down to `floor`, else
-/// hidden, as Swift's TruncatedOrHiddenText did; widths include its inset.
-pub(super) fn path_fit(room: f32, path_width: f32, floor: f32) -> PathFit {
-    if path_width <= room {
-        PathFit::Whole
-    } else if room >= floor {
-        PathFit::Truncated(room)
-    } else {
-        PathFit::Hidden
-    }
 }
 
 /// What the header's parts measure, gaps and insets in: what never gives way,
@@ -79,12 +59,6 @@ pub(super) fn header_fit(width: f32, widths: HeaderWidths, path_floor: f32) -> H
         branch,
         path: path_fit(room, widths.path, path_floor),
     }
-}
-
-/// Below this the path hides: about eight letters at `size`, where less
-/// reads as noise.
-pub(super) fn truncated_path_floor(size: f32) -> f32 {
-    size * 8.0
 }
 
 /// `path` with `home` shown as `~`, as the Swift app drew a local folder.
@@ -222,18 +196,9 @@ pub(super) fn worktree_header(
                 }),
         )
         .children(
-            match fit.path {
-                PathFit::Whole => Some(path(div().flex_none())),
-                PathFit::Truncated(room) => Some(path(
-                    div()
-                        .flex_none()
-                        .w(px(room))
-                        .overflow_hidden()
-                        .text_ellipsis_start(),
-                )),
-                PathFit::Hidden => None,
-            }
-            .map(|path| path.font_family(MONOSPACED_FAMILY)),
+            fit.path
+                .path_box()
+                .map(|shown| path(shown).font_family(MONOSPACED_FAMILY)),
         )
         .into_any_element()
 }
@@ -241,13 +206,6 @@ pub(super) fn worktree_header(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_path_is_whole_where_it_fits_cut_at_its_start_to_the_floor_then_hidden() {
-        assert_eq!(path_fit(300.0, 200.0, 80.0), PathFit::Whole);
-        assert_eq!(path_fit(120.0, 200.0, 80.0), PathFit::Truncated(120.0));
-        assert_eq!(path_fit(79.0, 200.0, 80.0), PathFit::Hidden);
-    }
 
     fn widths(branch: Option<f32>) -> HeaderWidths {
         HeaderWidths {
@@ -287,11 +245,6 @@ mod tests {
             header_fit(250.0, widths(Some(100.0)), 88.0).branch,
             Some(0.0)
         );
-    }
-
-    #[test]
-    fn the_hidden_path_floor_is_eight_letters_at_its_size() {
-        assert_eq!(truncated_path_floor(11.0), 88.0);
     }
 
     #[test]

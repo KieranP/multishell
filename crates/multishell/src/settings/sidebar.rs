@@ -9,8 +9,10 @@ use super::form::card_face;
 use super::labels::{glyph, page_title, pages_matching, part_title, search_terms, tile_color};
 use super::location::{SettingsLocation, SettingsPage, SettingsScope, SettingsSection};
 use super::shortcuts::{changed_count, overrides};
-use super::window::{SIDEBAR_KEY_CONTEXT, SettingsView, check_mark, menu_of};
-use crate::components::context_menu::{ContextMenuItem, MenuPlacement, context_menu, dismissing};
+use super::window::{MARK_SIZE, SIDEBAR_KEY_CONTEXT, SettingsView, menu_of};
+use crate::components::context_menu::{
+    ContextMenuItem, MenuButton, MenuPlacement, check_mark, context_menu, dismissing,
+};
 use crate::icons::Icon;
 use crate::sidebar::{icon_tint_slot, project_glyph};
 use crate::words::t;
@@ -220,7 +222,7 @@ fn scope_picker(
         .gap(px(8.0))
         .p(px(SCOPE_CARD_INSET))
         .cursor_pointer()
-        .on_click(cx.listener(|view, _, _, cx| {
+        .on_menu_press(cx.listener(|view, _, _, cx| {
             view.toggle_menu(SCOPE_MENU_ID.into(), cx);
         }))
         .child(picture)
@@ -260,7 +262,7 @@ fn scope_item(
             view.set_scope(option.clone(), cx);
         }),
     )
-    .with_mark(check_mark(is_shown, colors.text))
+    .with_mark(check_mark(is_shown, MARK_SIZE, colors.text))
 }
 
 /// A page's row, and its parts' while one is open, a Shortcuts part's with

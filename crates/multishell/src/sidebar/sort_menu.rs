@@ -2,12 +2,11 @@
 //! and active-at-the-top. A project's override stays in its settings; see
 //! Docs/design/worktrees/sidebar.md.
 
-use gpui::{AnyElement, Context, Hsla, div, prelude::*, px, svg};
+use gpui::{Context, Hsla};
 use multishell_core::model::settings::WorktreeSortOrder;
 
 use super::Sidebar;
-use crate::components::context_menu::ContextMenuItem;
-use crate::icons::Icon;
+use crate::components::context_menu::{ContextMenuItem, check_mark};
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
 
@@ -58,16 +57,7 @@ impl Sidebar {
         let (chosen, shows_active_first) = saved_workspace(cx)
             .map(|it| (it.worktree_sort_order, it.shows_active_worktrees_first))
             .unwrap_or_default();
-        let check = |is_checked: bool| -> AnyElement {
-            match is_checked {
-                true => svg()
-                    .path(Icon::Checkmark.path())
-                    .size(px(mark_size))
-                    .text_color(mark_color)
-                    .into_any_element(),
-                false => div().into_any_element(),
-            }
-        };
+        let check = |is_checked| check_mark(is_checked, mark_size, mark_color);
         sort_menu_entries(chosen, shows_active_first)
             .into_iter()
             .map(|entry| match entry {
