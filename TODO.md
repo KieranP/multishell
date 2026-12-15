@@ -351,7 +351,7 @@ capture.sh does.
 - [x] 11f. A row's line-count badge opening the Changes page under Modified, its
       filter cleared.
 - [x] 11g. The header's Files toggle shown while the panel is shut.
-- [ ] 11h. Return in the Search field waiting for the typed text's results,
+- [x] 11h. Return in the Search field waiting for the typed text's results,
       where it now opens a line the last text found.
 - [ ] 11i. A search error selected and copied, and a tooltip with the whole of
       the panel footer's text.

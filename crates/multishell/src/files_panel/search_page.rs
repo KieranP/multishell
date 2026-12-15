@@ -440,7 +440,11 @@ fn search_row(
                         .child(marked),
                 )
                 .on_click(move |_, _, cx| {
-                    entity.update(cx, |panel, cx| panel.open_hit(id.clone(), cx));
+                    entity.update(cx, |panel, cx| {
+                        if let Some(worktree) = panel.worktree.clone() {
+                            panel.open_hit(worktree, id.clone(), cx);
+                        }
+                    });
                 })
         }
     }

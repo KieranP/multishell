@@ -529,7 +529,7 @@ impl Render for FileTab {
             .track_focus(&self.focus_handle)
             .when(takes_find, |view| {
                 view.on_action(cx.listener(|view, _: &FindInFile, window, cx| {
-                    view.open_find(None, window, cx);
+                    view.open_find(window, cx);
                 }))
                 .on_action(cx.listener(|view, _: &FindNext, _, cx| {
                     view.step_find(CycleDirection::Next, cx);

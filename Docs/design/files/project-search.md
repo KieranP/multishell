@@ -106,8 +106,9 @@ Newest at the bottom.
 - **Up and Down in the field walk the lines; Return opens one.** A collapsed
   file's lines are skipped. A line selected before its file was collapsed is
   stepped from where it sits, and Return still opens it. Return typed before the
-  new text's search lands waits for its first file, so it never opens a line of
-  the text before; the Rust app opens from the rows shown. A key context around
+  new text's search lands waits for it, so it never opens a line of the text
+  before, and typing on keeps it waiting for the last text. A selected line a
+  rerun no longer lists gives way to the first. A key context around
   the field binds Up and Down, which a one-line field leaves free.
 - **A line's row is 2 pt shorter than its file's**, and the footer spins while
   git runs, a rerun of the rows shown included. The Rust list lays out only the

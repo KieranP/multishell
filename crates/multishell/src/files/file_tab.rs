@@ -31,6 +31,7 @@ use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::git_state::{self, GitState};
 use crate::hosts::Hosts;
 use crate::words::t;
+use crate::workspace::worktree_in_view;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
 
 /// A save shows in about a quarter second, its read waiting this long for the
@@ -183,7 +184,11 @@ impl FileTab {
     pub(crate) fn go_to(&mut self, go_to: GoTo, window: &mut Window, cx: &mut Context<FileTab>) {
         self.forget_place();
         if let Some(text) = go_to.find_text.clone() {
-            self.open_find(Some(&text), window, cx);
+            self.show_find_text(&text, window, cx);
+            // The worktree may have left view while the host answered.
+            if worktree_in_view(cx) == Some(&self.worktree) {
+                self.open_find(window, cx);
+            }
         }
         self.go_to = Some(go_to);
         self.apply_go_to(cx);
@@ -428,8 +433,8 @@ impl FileTab {
     }
 
     /// As text typed into the bar, which opens if down; the keyboard stays
-    /// where it is, as only Cmd+F claims the field.
-    pub(crate) fn find_from_helper(
+    /// where it is.
+    pub(crate) fn show_find_text(
         &mut self,
         text: &str,
         window: &mut Window,
@@ -440,17 +445,8 @@ impl FileTab {
         self.search(text, true, cx);
     }
 
-    pub(super) fn open_find(
-        &mut self,
-        text: Option<&str>,
-        window: &mut Window,
-        cx: &mut Context<FileTab>,
-    ) {
+    pub(super) fn open_find(&mut self, window: &mut Window, cx: &mut Context<FileTab>) {
         let field = self.find_field(window, cx);
-        if let Some(text) = text {
-            field.update(cx, |field, cx| field.set_text(text, cx));
-            self.search(text, true, cx);
-        }
         window.focus(&field.focus_handle(cx), cx);
         cx.notify();
     }
@@ -845,7 +841,7 @@ mod tests {
             |cx: &mut gpui::VisualTestContext| view.read_with(cx, |view, _| view.find_bar_report());
 
         view.update_in(cx, |view, window, cx| {
-            view.find_from_helper("points", window, cx);
+            view.show_find_text("points", window, cx);
         });
         cx.run_until_parked();
         let opened = FindBarReport {
@@ -877,7 +873,7 @@ mod tests {
     ) {
         let (view, cx) = shown_tab(cx);
         view.update_in(cx, |view, window, cx| {
-            view.find_from_helper("points", window, cx);
+            view.show_find_text("points", window, cx);
             view.shown = Shown::Notice("binary".to_owned());
         });
 

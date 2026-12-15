@@ -150,7 +150,10 @@ impl Workspace {
                 }
                 FilesPanelEvent::OpenFile(opening) => {
                     let find_text = (opening.page == PanelPage::Search)
-                        .then(|| panel.read(cx).search_text().map(str::to_owned))
+                        .then(|| {
+                            let panel = panel.read(cx);
+                            panel.search_text_of(&opening.worktree).map(str::to_owned)
+                        })
                         .flatten();
                     workspace.open_file(opening.clone(), find_text, window, cx);
                 }

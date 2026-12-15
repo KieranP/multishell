@@ -1326,7 +1326,7 @@ mod tests {
 
         assert_eq!(refusal(cx), Some(BarRefusal::NotRead));
         view.update_in(cx, |view, window, cx| {
-            view.find_from_helper("needle", window, cx);
+            view.show_find_text("needle", window, cx);
         });
         cx.run_until_parked();
         let uncounted = FindBarReport {
