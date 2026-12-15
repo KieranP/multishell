@@ -2,6 +2,7 @@
 
 mod choice;
 mod line;
+mod quoting;
 mod words;
 
 pub use choice::{
@@ -9,5 +10,6 @@ pub use choice::{
     login_shell_path, trimmed_custom_path,
 };
 pub use line::{ShellLine, Substitution};
+pub use quoting::any_shell_quoted;
 pub(crate) use words::split_words;
 pub use words::{program_name, program_of};

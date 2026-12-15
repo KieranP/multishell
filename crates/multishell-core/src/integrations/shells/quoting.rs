@@ -1,6 +1,8 @@
+//! One word as any shell reads it back.
+
 /// Read back whole by sh, bash, zsh, fish and csh: fish escapes a backslash
 /// inside single quotes and csh expands a `!`, so each steps outside them.
-pub(crate) fn any_shell_quoted(word: &str) -> String {
+pub fn any_shell_quoted(word: &str) -> String {
     let is_bare = |character: char| character.is_alphanumeric() || "-_./".contains(character);
     if !word.is_empty() && word.chars().all(is_bare) {
         return word.to_owned();

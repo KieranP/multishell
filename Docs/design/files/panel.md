@@ -63,8 +63,8 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   its filter cleared, what the badge counts, with a named accessibility action
   on the row, whose children VoiceOver cannot reach.
 - **Copy Path copies the absolute path**, as the worktree's own does. A row's
-  menu offers Reveal in Finder, on this machine only, and Copy Path; Open in
-  Editor waits for the editor setting.
+  menu offers Open in Editor and Reveal in Finder, both on this machine only, as
+  no app here can open a remote host's path, and Copy Path.
 - **The file whose tab is in front is lit**, or the one at the top of the All
   changes tab in front, its change letter's square taking the panel's ground,
   where the shade met the selection. Up and Down do not walk the Files rows,

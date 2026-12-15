@@ -1,9 +1,8 @@
 //! The integration scripts, embedded, and the startup files made from them:
 //! each `# include` joined in and each placeholder filled.
 
+use multishell_core::integrations::shells::any_shell_quoted;
 use multishell_core::shared::agents::AGENTS;
-
-use super::quoting::any_shell_quoted;
 
 /// Filled with the helper's path as one quoted word, so no character in a
 /// checkout's path is read as shell.

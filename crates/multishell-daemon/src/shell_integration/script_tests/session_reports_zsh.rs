@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
+use multishell_core::integrations::shells::any_shell_quoted;
 use multishell_test_support::detached::Stderr;
 use multishell_test_support::scratch::scratch_dir;
 use multishell_test_support::shells::is_installed;
@@ -15,7 +16,6 @@ use super::harness::{
     zsh_output, zsh_tab_environment,
 };
 use crate::control::{ReportedState, SessionStateReport};
-use crate::shell_integration::quoting::any_shell_quoted;
 
 const SENT_BY_PRINT: &str = "_multishell_send() { print -r -- \"sent $1\" }\n";
 const RUNNING: &str = "\"state\":\"running\"";

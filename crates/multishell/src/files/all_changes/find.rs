@@ -8,7 +8,7 @@ use multishell_core::shared::cycle_direction::CycleDirection;
 
 use super::super::change_steps::{BarRefusal, CONTEXT_ROWS_ABOVE_A_CHANGE};
 use super::super::diff_rows::{DiffRow, FileRows};
-use super::super::find_matches::{FindBarReport, FindMatch, FindState, ranges_of};
+use super::super::find_matches::{FindBarReport, FindMatch, FindState, ranges_of, taken_once};
 use super::super::text_selection::{SelectedColumn, TextPoint};
 use super::layout_switch::point_across;
 use super::{AllChangesTab, Content, Item};
@@ -100,7 +100,16 @@ fn item_matches<'a>(
 }
 
 impl AllChangesTab {
+    /// Cmd+F, which finds the selected text the first time it is asked.
     pub(crate) fn open_find(&mut self, window: &mut Window, cx: &mut Context<AllChangesTab>) {
+        let text = if self.focus_handle.is_focused(window) {
+            taken_once(self.selected_text_to_find(), &mut self.taken_find_text)
+        } else {
+            None
+        };
+        if let Some(text) = text.filter(|text| *text != self.find.text) {
+            self.find_from_helper(&text, window, cx);
+        }
         let field = self.find_field(window, cx);
         window.focus(&field.focus_handle(cx), cx);
         cx.notify();

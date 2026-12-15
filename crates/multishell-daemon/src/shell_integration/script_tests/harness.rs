@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use multishell_core::integrations::shells::any_shell_quoted;
 use multishell_test_support::detached::{Stderr, detached_output};
 use multishell_test_support::scratch::scratch_dir;
 use multishell_test_support::shells::{
@@ -12,7 +13,6 @@ use multishell_test_support::shells::{
 };
 use tempfile::TempDir;
 
-use crate::shell_integration::quoting::any_shell_quoted;
 use crate::shell_integration::{IntegrationFiles, shell_start};
 
 pub(super) const ZSH: &str = "/bin/zsh";

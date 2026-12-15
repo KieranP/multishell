@@ -16,8 +16,11 @@ mod file_tab_selection;
 mod file_tab_view;
 mod find_matches;
 mod image_copies;
+mod notice;
 mod scroll_place;
 mod side_spans;
+mod text_keys;
+mod text_menu;
 mod text_selection;
 mod word_diff;
 
@@ -53,6 +56,13 @@ actions!(
 );
 
 pub(crate) const KEY_CONTEXT: &str = "FileTab";
+/// The find field over a file or All changes tab.
+pub(crate) const FIND_FIELD_KEY_CONTEXT: &str = "FileTab > TextField";
+
+/// Return in the field steps on, and Shift+Return back.
+pub(crate) fn find_field_shortcuts() -> Vec<Shortcut> {
+    vec![("shift-enter", Box::new(FindPrevious))]
+}
 
 /// A file tab holds no shell, so Ctrl and a letter are free off macOS.
 pub(crate) fn shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
@@ -70,6 +80,7 @@ pub(crate) fn shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
     if os == OperatingSystem::Mac {
         shortcuts.push(("alt-cmd-f", Box::new(CloseFind)));
     }
+    shortcuts.extend(text_keys::shortcuts(os));
     shortcuts
 }
 

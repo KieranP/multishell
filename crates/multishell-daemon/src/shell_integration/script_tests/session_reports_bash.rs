@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
+use multishell_core::integrations::shells::any_shell_quoted;
 use multishell_test_support::detached::Stderr;
 use multishell_test_support::scratch::{scratch_dir, write_script};
 use multishell_test_support::shells::fish;
@@ -10,7 +11,6 @@ use multishell_test_support::wait::poll_until;
 use tempfile::TempDir;
 
 use super::harness::{Integration, Terminal, bashes, in_pane};
-use crate::shell_integration::quoting::any_shell_quoted;
 
 const PANE: &str = "session-reports";
 const LOG_WAIT: Duration = Duration::from_secs(10);

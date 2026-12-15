@@ -256,3 +256,43 @@ fn a_drag_held_above_the_rows_scrolls_up_below_them_down_and_over_them_not_at_al
     assert_eq!(autoscroll_rows(410.0, 50.0, 400.0), 1);
     assert_eq!(autoscroll_rows(200.0, 50.0, 400.0), 0);
 }
+
+#[test]
+fn a_caret_moves_the_end_a_drag_reached_and_holds_the_other() {
+    let rows = context(&["alpha beta", "gamma"]);
+    let press = TextSelection::press(SelectedColumn::Unified, &rows, at(0, 6), 1);
+    let down = press.extended(&rows, at(1, 3));
+    assert_eq!(down.caret(), at(1, 3));
+    assert_eq!(down.with_caret(at(0, 2)).range, at(0, 2)..at(0, 6));
+
+    let back = press.extended(&rows, at(0, 2));
+    assert_eq!(back.caret(), at(0, 2));
+    let passed = back.with_caret(at(1, 1));
+    assert_eq!(
+        (passed.range.clone(), passed.caret()),
+        (at(0, 6)..at(1, 1), at(1, 1))
+    );
+}
+
+#[test]
+fn a_right_click_takes_the_word_there_unless_it_falls_in_the_selection() {
+    let rows = context(&["alpha beta"]);
+    let held = selected(SelectedColumn::Unified, at(0, 3)..at(0, 8));
+    let menu_at =
+        |column, offset| TextSelection::for_menu(Some(&held), column, &rows, at(0, offset)).range;
+    assert_eq!(menu_at(SelectedColumn::Unified, 4), at(0, 3)..at(0, 8));
+    assert_eq!(menu_at(SelectedColumn::Unified, 9), at(0, 6)..at(0, 10));
+    assert_eq!(menu_at(SelectedColumn::OnDisk, 4), at(0, 0)..at(0, 5));
+}
+
+#[test]
+fn only_text_on_one_row_is_found_and_its_trailing_blanks_are_not() {
+    let rows = context(&["alpha beta  ", "   ", "gamma"]);
+    let found = |range| text_to_find(&rows, &selected(SelectedColumn::Unified, range));
+    assert_eq!(found(at(0, 6)..at(0, 12)).as_deref(), Some("beta"));
+    assert_eq!(found(at(2, 0)..at(2, 5)).as_deref(), Some("gamma"));
+    assert_eq!(found(at(0, 0)..at(1, 0)).as_deref(), Some("alpha beta"));
+    assert_eq!(found(at(0, 6)..at(2, 2)), None);
+    assert_eq!(found(at(1, 0)..at(1, 3)), None);
+    assert_eq!(found(at(0, 2)..at(0, 2)), None);
+}

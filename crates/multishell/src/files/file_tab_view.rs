@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Context, Div, Entity, Hsla, IntoElement, Render, SharedString, StyledText,
-    Window, div, img, prelude::*, px, svg,
+    AnyElement, App, Context, Div, Entity, Hsla, IntoElement, Render, SharedString, Stateful,
+    StyledText, Window, div, img, prelude::*, px, svg,
 };
 use multishell_core::model::settings::{ChangeScope, FileTabLayout};
 use multishell_core::model::worktree::WorktreeId;
@@ -17,6 +17,7 @@ use super::diff_view::{RowColors, RowsLook, columns, furthest_offset_x, row_heig
 use super::file_tab::{FileTab, Shown, shows_split};
 use super::file_tab_menus::FileTabMenu;
 use super::image_copies::ImageCopy;
+use super::notice::open_in_editor_button;
 use super::{
     CloseFind, CopySelection, FindInFile, FindNext, FindPrevious, KEY_CONTEXT, SelectAll, file_font,
 };
@@ -26,6 +27,7 @@ use crate::components::segmented_control::{Segment, SegmentedControlColors, segm
 use crate::components::text_field::TextField;
 use crate::components::tooltip::WithTooltip;
 use crate::git_state;
+use crate::hosts::is_on_this_machine;
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -45,6 +47,7 @@ const STEP_GLYPH_SIDE: f32 = 12.0;
 const FIND_BAR_INSET: f32 = 8.0;
 const IMAGE_INSET: f32 = 16.0;
 const IMAGE_CAPTION_GAP: f32 = 8.0;
+const NOTICE_BUTTON_GAP: f32 = 10.0;
 
 /// The folder a path sits in, leading to its name in the bar; `None` at the top.
 pub(crate) fn folder_crumb(path: &str) -> Option<String> {
@@ -438,17 +441,25 @@ fn image_body(copies: &[ImageCopy], theme: &Theme, metrics: Metrics) -> AnyEleme
         .into_any_element()
 }
 
-fn notice(text: &str, theme: &Theme, metrics: Metrics) -> AnyElement {
+fn notice(
+    text: &str,
+    button: Option<Stateful<Div>>,
+    theme: &Theme,
+    metrics: Metrics,
+) -> AnyElement {
     let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
     div()
         .size_full()
         .flex()
+        .flex_col()
         .items_center()
         .justify_center()
+        .gap(px(NOTICE_BUTTON_GAP))
         .p(px(IMAGE_INSET))
         .text_size(px(metrics.body_size()))
         .text_color(color(InterfaceColorKey::TextSecondary))
         .child(StyledText::new(text.to_owned()))
+        .children(button)
         .into_any_element()
 }
 
@@ -467,19 +478,26 @@ impl Render for FileTab {
         let body = match &self.shown {
             Shown::Text(_) => None,
             Shown::Image(copies) => Some(image_body(copies, theme, metrics)),
-            Shown::Notice(text) => Some(notice(text, theme, metrics)),
+            Shown::Notice(shown) => {
+                let offers_editor = shown.offers_editor && is_on_this_machine(&self.worktree, cx);
+                let button = offers_editor.then(|| {
+                    open_in_editor_button("file-tab-editor", &self.worktree, &self.path, theme)
+                });
+                Some(notice(&shown.text, button, theme, metrics))
+            }
             Shown::Nothing => Some(div().into_any_element()),
         };
         let body = body.unwrap_or_else(|| self.text_body(window, cx));
         let takes_find = matches!(self.shown, Shown::Text(_) | Shown::Notice(_));
         let overlay = self.find_overlay(cx);
         let menu = self.open_bar_menu(content.offered, theme, metrics, cx);
+        let text_menu = self.open_text_menu(theme, metrics, cx);
         div()
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .when(takes_find, |view| {
                 view.on_action(cx.listener(|view, _: &FindInFile, window, cx| {
-                    view.open_find(None, window, cx);
+                    view.open_find_on_selection(window, cx);
                 }))
                 .on_action(cx.listener(|view, _: &FindNext, _, cx| {
                     view.step_find(CycleDirection::Next, cx);
@@ -493,6 +511,8 @@ impl Render for FileTab {
             })
             .on_action(cx.listener(|view, _: &CopySelection, _, cx| view.copy_selection(cx)))
             .on_action(cx.listener(|view, _: &SelectAll, _, cx| view.select_all(cx)))
+            .on_action(cx.listener(FileTab::scroll_text))
+            .on_action(cx.listener(FileTab::grow_selection))
             .flex()
             .flex_col()
             .size_full()
@@ -505,7 +525,8 @@ impl Render for FileTab {
                     .min_h_0()
                     .child(body)
                     .children(overlay)
-                    .children(menu),
+                    .children(menu)
+                    .children(text_menu),
             )
     }
 }

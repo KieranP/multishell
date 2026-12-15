@@ -5,6 +5,7 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use multishell_core::shared::editors::{FilePlace, editor, editor_words};
 use serde::{Deserialize, Serialize};
 
 use crate::editor_detection::executable_of;
@@ -14,12 +15,14 @@ use crate::protocol::SessionExit;
 use crate::shell_integration::command_line_invocation;
 
 const EDITOR_VARIABLE: &str = "MULTISHELL_EDITOR_COMMAND";
+const OPTIONS_VARIABLE: &str = "MULTISHELL_EDITOR_OPTIONS";
 const TARGET_VARIABLE: &str = "MULTISHELL_EDITOR_TARGET";
-/// Both paths ride variables so no shell's quoting reaches them, and are gone
+/// Each word rides a variable so no shell's quoting reaches it, and is gone
 /// before the editor starts, which hands its environment to its terminals.
 const RUN_EDITOR_COMMAND: &str = "exec /bin/sh -c 'editor=$MULTISHELL_EDITOR_COMMAND; \
-     target=$MULTISHELL_EDITOR_TARGET; \
-     unset MULTISHELL_EDITOR_COMMAND MULTISHELL_EDITOR_TARGET; exec \"$editor\" \"$target\"'";
+     options=$MULTISHELL_EDITOR_OPTIONS; target=$MULTISHELL_EDITOR_TARGET; \
+     unset MULTISHELL_EDITOR_COMMAND MULTISHELL_EDITOR_OPTIONS MULTISHELL_EDITOR_TARGET; \
+     exec \"$editor\" $options \"$target\"'";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EditorRun {
@@ -28,6 +31,9 @@ pub struct EditorRun {
     /// The worktree's folder or the file it opens.
     #[serde(with = "crate::protocol::wire_path")]
     pub target: PathBuf,
+    /// Where in the file, for an editor whose command takes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<FilePlace>,
     /// Where it starts: the worktree's folder.
     #[serde(with = "crate::protocol::wire_path")]
     pub directory: PathBuf,
@@ -71,9 +77,13 @@ async fn run_through(
 ) -> Result<(), EditorRunFailure> {
     let (program, flags) = command_line_invocation(shell);
     let arguments: Vec<&str> = flags.iter().copied().chain([RUN_EDITOR_COMMAND]).collect();
+    let target = text(&run.target)?;
+    let editor = editor(&run.editor).ok_or(EditorRunFailure::NotInstalled)?;
+    let words = editor_words(editor, &target, run.place);
     let mut environment = environment.to_vec();
     environment.push((EDITOR_VARIABLE.to_owned(), text(executable)?));
-    environment.push((TARGET_VARIABLE.to_owned(), text(&run.target)?));
+    environment.push((OPTIONS_VARIABLE.to_owned(), words.options.join(" ")));
+    environment.push((TARGET_VARIABLE.to_owned(), words.target));
     let child = spawn_without_pipes(&Launch {
         program: &program,
         argument_zero: program.file_name().unwrap_or(OsStr::new("sh")).to_owned(),
@@ -110,6 +120,7 @@ mod tests {
         EditorRun {
             editor: "vscode".to_owned(),
             target: target.to_path_buf(),
+            place: None,
             directory: directory.to_path_buf(),
             shell: None,
         }
@@ -149,6 +160,43 @@ mod tests {
                 );
                 std::fs::remove_file(&told).unwrap();
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_editors_command_gets_the_line_and_column_as_words_of_its_own() {
+        let scratch = scratch_dir("editor launch");
+        let folder = physical_path(scratch.path()).unwrap();
+        let told = folder.join("told");
+        let script = format!("printf '%s|' \"$@\" > '{}'", told.display());
+        let shim = write_script(&script, &folder.join("idea")).unwrap();
+        let target = folder.join("a b.rs");
+        for shell in installed(&SHELLS).into_iter().chain(fish()) {
+            let scratch_shell = ScratchShell::new(shell);
+            let run = EditorRun {
+                editor: "intellij".to_owned(),
+                place: Some(FilePlace {
+                    line: 12,
+                    column: Some(5),
+                }),
+                ..run_on(&target, &folder)
+            };
+
+            let ended = run_through(
+                &scratch_shell.path,
+                &shim,
+                &run,
+                &scratch_shell.environment(),
+            )
+            .await;
+
+            assert_eq!(ended, Ok(()), "{shell}");
+            assert_eq!(
+                std::fs::read_to_string(&told).unwrap(),
+                format!("--line|12|--column|5|{}|", target.display()),
+                "{shell}"
+            );
+            std::fs::remove_file(&told).unwrap();
         }
     }
 

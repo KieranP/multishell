@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::{TestAppContext, WindowHandle};
 use multishell_core::model::worktree::Worktree;
+use multishell_core::shared::editors::FilePlace;
 use multishell_core::store::{StateFile, WorkspaceStore};
 use multishell_daemon::{
     EditorRun, EditorRunFailure, SessionExit, SessionState, SessionSummary, SessionUpdate,
@@ -14,7 +15,7 @@ use super::*;
 use crate::appearance::ui_font_family;
 use crate::editor_detection::{EditorDetection, set_known_editors_for_test};
 use crate::editor_launch::{
-    editor_runs_for_test, fail_editor_runs_for_test, open_worktree_in_editor,
+    editor_runs_for_test, fail_editor_runs_for_test, open_file_in_editor, open_worktree_in_editor,
 };
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
 use crate::platform::application_opens_for_test;
@@ -694,12 +695,80 @@ fn an_editors_command_runs_in_the_worktree_under_the_projects_shell() {
             [EditorRun {
                 editor: "vscode".to_owned(),
                 target: PathBuf::from(FEATURE),
+                place: None,
                 directory: PathBuf::from(FEATURE),
                 shell: Some(PathBuf::from("/opt/homebrew/bin/fish")),
             }]
         );
     });
     assert_eq!(cx.pending_prompt(), None);
+}
+
+fn open_a_file_of_the_feature(place: Option<FilePlace>, cx: &mut TestAppContext) -> PathBuf {
+    let file = Path::new(FEATURE).join("src/a b.rs");
+    cx.update(|cx| open_file_in_editor(&PathBuf::from(FEATURE), &file, place, cx));
+    cx.run_until_parked();
+    file
+}
+
+#[test]
+fn a_file_with_no_editor_chosen_opens_as_text_with_no_alert() {
+    let (_folder, mut cx) = window_with_editor(None, &["vscode"], &[]);
+
+    let file = open_a_file_of_the_feature(None, &mut cx);
+
+    assert_eq!(
+        cx.update(|cx| crate::platform::text_editor_opens_for_test(cx)),
+        [file]
+    );
+    assert_eq!(cx.pending_prompt(), None);
+}
+
+#[test]
+fn a_files_line_goes_to_the_editors_command_run_in_the_files_worktree() {
+    let (_folder, mut cx) = window_with_editor(Some("zed"), &["zed"], &["dev.zed.Zed"]);
+    let place = FilePlace {
+        line: 12,
+        column: Some(5),
+    };
+
+    let file = open_a_file_of_the_feature(Some(place), &mut cx);
+
+    cx.update(|cx| {
+        assert_eq!(
+            editor_runs_for_test(cx),
+            [EditorRun {
+                editor: "zed".to_owned(),
+                target: file,
+                place: Some(place),
+                directory: PathBuf::from(FEATURE),
+                shell: None,
+            }]
+        );
+        assert_eq!(application_opens_for_test(cx), []);
+    });
+}
+
+#[test]
+fn a_terminal_editors_file_is_a_tab_of_its_worktree_brought_into_view() {
+    let (_folder, mut cx) = window_with_editor(Some("helix"), &["helix"], &[]);
+
+    let file = open_a_file_of_the_feature(None, &mut cx);
+
+    cx.update(|cx| {
+        let workspace = saved_workspace(cx).unwrap();
+        let tab = workspace.tabs_in(Path::new(FEATURE)).next().unwrap();
+        let session = workspace.session(tab.focused_session_id).unwrap();
+        assert_eq!(session.title, "Helix");
+        assert_eq!(
+            session.command,
+            Some(vec!["hx".to_owned(), file.display().to_string()])
+        );
+        assert_eq!(
+            workspace.selected_worktree_id.as_deref(),
+            Some(Path::new(FEATURE))
+        );
+    });
 }
 
 #[test]

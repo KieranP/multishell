@@ -356,6 +356,13 @@ fn forget_unnamed_hosts_soon(cx: &mut App) {
     .detach();
 }
 
+/// Whether a worktree's files are here for this machine's own apps to open.
+pub(crate) fn is_on_this_machine(worktree: &Path, cx: &App) -> bool {
+    saved_workspace(cx)
+        .and_then(|workspace| workspace.worktree(worktree))
+        .is_some_and(|it| host_of_project(&it.project_id, cx).is_none())
+}
+
 pub(crate) fn host_of_project(project: &Path, cx: &App) -> Option<HostName> {
     saved_workspace(cx)?.project(project)?.host.clone()
 }

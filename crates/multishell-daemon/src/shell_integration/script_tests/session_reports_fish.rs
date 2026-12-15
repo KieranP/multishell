@@ -1,11 +1,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use multishell_core::integrations::shells::any_shell_quoted;
 use multishell_test_support::scratch::{scratch_dir, write_script};
 use multishell_test_support::shells::fish;
 
 use super::harness::{Integration, Terminal, in_pane};
-use crate::shell_integration::quoting::any_shell_quoted;
 
 struct FishRun {
     output: String,

@@ -311,12 +311,15 @@ capture.sh does.
       and GitHub's heading ids, no page scripts, SVG as an image, worktree
       images, remote images through a public-address-only HTTPS client,
       links by the pane's rule, find and a saved scroll.
-- [ ] 12i. File tabs:
+- [x] 12i. File tabs:
   - [x] Selection and copy.
   - [x] A saved scroll.
   - [x] The bar's overflow and actions menu.
   - [x] The tab menu's Reveal and Copy Path.
-  - [ ] The tab menu's and the bar's Open in Editor.
+  - [x] The tab menu's and the bar's Open in Editor.
+  - [x] A right-click menu on file and diff text, with Copy.
+  - [x] Keys that scroll and select: Page Up and Down, Home and End, Cmd+Up and
+        Cmd+Down, the arrows, and Shift with them.
 - [x] 12j. All changes:
   - [x] Reads near the screen only, stale rows kept until the new read.
   - [x] The sticky header, pushed up by the next.
@@ -336,6 +339,8 @@ capture.sh does.
   - [x] `tabs step`, and `ui switcher --choose` on a file row answered once
         it opens or is refused.
   - [x] `tabs find`.
+- [x] 12m. Find in file and All changes tabs: Cmd+F taking the selected text,
+      and Shift+Return for the previous match.
 
 </details>
 
@@ -461,9 +466,9 @@ capture.sh does.
         not installed and a command that fails.
   - [x] Terminal editors in an Editor tab, and a custom command with its
         alert for none written.
-  - [ ] Files, from panel rows, tabs, file links in panes and the notices of
-        files a tab cannot show; with no editor chosen, in the system's text
-        editor.
+  - [x] Files, from panel rows, tabs and the notices of files a tab cannot
+        show; with no editor chosen, in the system's text editor.
+  - [ ] File links in panes, through the same opening.
 - [ ] 17g. Undo and redo in text fields.
 
 </details>

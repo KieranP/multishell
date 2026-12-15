@@ -1,11 +1,11 @@
 use std::fs;
 
+use multishell_core::integrations::shells::any_shell_quoted;
 use multishell_test_support::detached::Stderr;
 use multishell_test_support::scratch::scratch_dir;
 use multishell_test_support::shells::fish;
 
 use super::harness::{output, scratch_environment};
-use crate::shell_integration::quoting::any_shell_quoted;
 
 #[test]
 fn fish_sources_an_init_file_whose_path_holds_a_space_a_quote_and_a_backslash() {

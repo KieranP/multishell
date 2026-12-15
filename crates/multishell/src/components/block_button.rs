@@ -30,14 +30,15 @@ pub(crate) struct ButtonGlyph {
 }
 
 pub(crate) fn block_button(
-    id: &'static str,
+    id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     glyph: Option<ButtonGlyph>,
     colors: BlockButtonColors,
 ) -> Stateful<Div> {
+    let id = id.into();
     div()
-        .id(ElementId::from(id))
-        .group(id)
+        .id(ElementId::from(id.clone()))
+        .group(id.clone())
         .flex()
         .flex_row()
         .items_center()
