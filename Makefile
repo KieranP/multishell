@@ -19,9 +19,10 @@ run:
 	cargo build -p multishell-cli
 	cargo run -p multishell --bin Multishell
 
+# TESTS="name other_name" runs only the tests whose names contain one of them.
 test:
 	cargo test --workspace --no-run
-	Scripts/without-login-shell.sh $(SANDBOX) cargo test --workspace --offline
+	Scripts/without-login-shell.sh $(SANDBOX) cargo test --workspace --offline -- $(TESTS)
 
 lint:
 	cargo fmt --all --check

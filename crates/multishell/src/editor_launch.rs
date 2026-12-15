@@ -4,23 +4,31 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{App, AppContext as _, Task};
-use multishell_core::integrations::shells::effective_shell_path;
+use multishell_core::integrations::shells::{effective_shell_path, program_name, program_of};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::choice::effective_id;
-use multishell_core::shared::editors::{self, CUSTOM_ID, EditorKind, NONE_ID};
+use multishell_core::shared::editors::{
+    self, CUSTOM_ID, EditorKind, NONE_ID, custom_editor_command_line,
+};
+use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
 #[cfg(not(test))]
 use multishell_daemon::ClientError;
 use multishell_daemon::{EditorRun, EditorRunFailure, SessionExit};
 
+use crate::agent_launch::shell_name;
 use crate::editor_detection::{EditorDetection, known_editors};
 #[cfg(not(test))]
 use crate::hosts::Hosts;
 use crate::platform::{self, how_it_ended};
+use crate::sidebar::show_worktree;
 use crate::words::t;
 use crate::workspace::alert_in_main_window;
-use crate::workspace_state::saved_workspace;
+use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees::stage_of;
+
+/// The worktree, to an editor in a tab whose shell starts there.
+const TAB_FOLDER: &str = ".";
 
 /// How the chosen editor opens something.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,15 +41,18 @@ enum EditorLaunch {
     BackgroundCommand {
         editor: &'static str,
     },
-    /// A terminal editor or the custom command, which nothing opens yet:
-    /// TODO.md 17f.
-    Tab,
+    /// A terminal editor, or the custom command as the login shell reads it.
+    Tab {
+        title: String,
+        command: Vec<String>,
+    },
 }
 
 /// Why Open in Editor opens nothing, as its alert says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum EditorProblem {
     NoneChosen,
+    NoCommand,
     NotInstalled { name: String },
     Failed { name: String, words: String },
 }
@@ -52,6 +63,10 @@ impl EditorProblem {
             EditorProblem::NoneChosen => {
                 (t!("error-no-editor-title"), t!("error-no-editor-message"))
             }
+            EditorProblem::NoCommand => (
+                t!("error-no-editor-command-title"),
+                t!("error-no-editor-command-message"),
+            ),
             EditorProblem::NotInstalled { name } => (
                 t!("error-not-installed-title", agent = name),
                 t!("error-editor-not-installed-message", editor = name),
@@ -72,22 +87,35 @@ fn display_name(id: &str) -> String {
     editors::editor(id).map_or_else(|| id.to_owned(), |editor| editor.name.to_owned())
 }
 
-/// The application first, as it opens without a shell.
-fn editor_launch(
-    chosen: Option<&str>,
-    detection: &EditorDetection,
-) -> Result<EditorLaunch, EditorProblem> {
-    let id = chosen.ok_or(EditorProblem::NoneChosen)?;
+/// What Settings and this machine say of the chosen editor.
+struct EditorFacts<'a> {
+    chosen: Option<&'a str>,
+    detection: &'a EditorDetection,
+    custom_command: &'a str,
+    /// The login shell's file name, which says how a custom line quotes.
+    shell_name: &'a str,
+}
+
+/// How a worktree opens, an application before its own command, as it needs
+/// no shell.
+fn editor_launch(worktree: &Path, facts: &EditorFacts<'_>) -> Result<EditorLaunch, EditorProblem> {
+    let id = facts.chosen.ok_or(EditorProblem::NoneChosen)?;
     if id == CUSTOM_ID {
-        return Ok(EditorLaunch::Tab);
+        return custom_launch(worktree, facts);
     }
     let not_installed = || EditorProblem::NotInstalled {
         name: display_name(id),
     };
     let editor = editors::editor(id).ok_or_else(not_installed)?;
-    let found = detection.found(id).ok_or_else(not_installed)?;
+    let found = facts.detection.found(id).ok_or_else(not_installed)?;
     Ok(match (editor.kind, editor.bundle_identifier) {
-        (EditorKind::Terminal, _) => EditorLaunch::Tab,
+        (EditorKind::Terminal, _) => EditorLaunch::Tab {
+            title: editor.name.to_owned(),
+            command: vec![
+                editor.executable.ok_or_else(not_installed)?.to_owned(),
+                TAB_FOLDER.to_owned(),
+            ],
+        },
         (EditorKind::Application, Some(bundle_identifier)) if found.has_application => {
             EditorLaunch::Application { bundle_identifier }
         }
@@ -95,9 +123,23 @@ fn editor_launch(
     })
 }
 
-/// Whether the chosen editor opens in a tab, which nothing does yet.
-pub(crate) fn chosen_editor_needs_a_tab(workspace: &SavedWorkspace, cx: &App) -> bool {
-    editor_launch(chosen_editor(workspace), &known_editors(cx)) == Ok(EditorLaunch::Tab)
+/// The variable the line reads is in every pane of the worktree, so the tab
+/// keeps only the line, which a relaunch runs again.
+fn custom_launch(worktree: &Path, facts: &EditorFacts<'_>) -> Result<EditorLaunch, EditorProblem> {
+    let line = custom_editor_command_line(
+        facts.custom_command,
+        WorktreePlaceholder::WorktreePath.variable(),
+        &worktree.display().to_string(),
+        facts.shell_name,
+    );
+    if line.is_empty() {
+        return Err(EditorProblem::NoCommand);
+    }
+    Ok(EditorLaunch::Tab {
+        title: program_of(facts.custom_command)
+            .map_or_else(|| t!("tab-editor"), |it| program_name(&it).to_owned()),
+        command: vec!["eval".to_owned(), line.text().to_owned()],
+    })
 }
 
 /// Nothing while the worktree is being created or removed, its folder being
@@ -107,7 +149,16 @@ pub(crate) fn open_worktree_in_editor(worktree: &WorktreeId, cx: &mut App) {
         return;
     };
     let chosen = chosen_editor(workspace).map(str::to_owned);
-    let launch = match editor_launch(chosen.as_deref(), &known_editors(cx)) {
+    let launch = editor_launch(
+        worktree,
+        &EditorFacts {
+            chosen: chosen.as_deref(),
+            detection: &known_editors(cx),
+            custom_command: &workspace.custom_editor_command,
+            shell_name: &shell_name(None, cx),
+        },
+    );
+    let launch = match launch {
         Ok(launch) => launch,
         Err(problem) => return alert(&problem, cx),
     };
@@ -136,7 +187,10 @@ pub(crate) fn open_worktree_in_editor(worktree: &WorktreeId, cx: &mut App) {
                 running.await.map_err(|failure| problem_of(failure, name))
             })
         }
-        EditorLaunch::Tab => return,
+        EditorLaunch::Tab { title, command } => {
+            change(cx, |store| store.open_titled_tab(worktree, &title, command));
+            return show_worktree(worktree, cx);
+        }
     };
     cx.spawn(async move |cx| {
         if let Err(problem) = opening.await {
@@ -234,17 +288,46 @@ mod tests {
         })
     }
 
+    fn launch(id: &str, detection: &EditorDetection) -> Result<EditorLaunch, EditorProblem> {
+        launch_with(Some(id), detection, "")
+    }
+
+    fn custom_launch_of(line: &str) -> Result<EditorLaunch, EditorProblem> {
+        launch_with(Some(CUSTOM_ID), &EditorDetection::default(), line)
+    }
+
+    fn launch_with(
+        chosen: Option<&str>,
+        detection: &EditorDetection,
+        custom_command: &str,
+    ) -> Result<EditorLaunch, EditorProblem> {
+        let facts = EditorFacts {
+            chosen,
+            detection,
+            custom_command,
+            shell_name: "zsh",
+        };
+        editor_launch(Path::new("/repos/demo"), &facts)
+    }
+
+    fn tab(title: &str, command: &[&str]) -> Result<EditorLaunch, EditorProblem> {
+        Ok(EditorLaunch::Tab {
+            title: title.to_owned(),
+            command: command.iter().map(|it| (*it).to_owned()).collect(),
+        })
+    }
+
     #[test]
     fn an_application_is_preferred_to_its_command_which_runs_in_the_background() {
         let vscode = "com.microsoft.VSCode";
         assert_eq!(
-            editor_launch(Some("vscode"), &installed(&["vscode"], vscode)),
+            launch("vscode", &installed(&["vscode"], vscode)),
             Ok(EditorLaunch::Application {
                 bundle_identifier: vscode
             })
         );
         assert_eq!(
-            editor_launch(Some("vscode"), &installed(&["vscode"], "")),
+            launch("vscode", &installed(&["vscode"], "")),
             Ok(EditorLaunch::BackgroundCommand { editor: "vscode" })
         );
     }
@@ -253,34 +336,51 @@ mod tests {
     fn no_editor_or_one_this_machine_or_build_lacks_is_told_by_name() {
         let nothing = EditorDetection::default();
         assert_eq!(
-            editor_launch(None, &nothing),
+            launch_with(None, &nothing, ""),
             Err(EditorProblem::NoneChosen)
         );
         assert_eq!(
-            editor_launch(Some("vscode"), &nothing),
+            launch("vscode", &nothing),
             not_installed("Visual Studio Code")
         );
+        assert_eq!(launch("nvim", &nothing), not_installed("Neovim"));
         assert_eq!(
-            editor_launch(Some("nvim"), &nothing),
-            not_installed("Neovim")
-        );
-        assert_eq!(
-            editor_launch(Some("future-editor"), &nothing),
+            launch("future-editor", &nothing),
             not_installed("future-editor")
         );
     }
 
     #[test]
-    fn a_terminal_editor_and_the_custom_command_need_a_tab() {
-        let detection = installed(&["nvim"], "");
+    fn a_terminal_editor_is_a_tab_in_its_name_running_its_command_on_the_tabs_folder() {
         assert_eq!(
-            editor_launch(Some("nvim"), &detection),
-            Ok(EditorLaunch::Tab)
+            launch("helix", &installed(&["helix"], "")),
+            tab("Helix", &["hx", "."])
         );
+    }
+
+    #[test]
+    fn the_custom_command_is_a_tab_the_login_shell_reads_as_typed() {
         assert_eq!(
-            editor_launch(Some(CUSTOM_ID), &detection),
-            Ok(EditorLaunch::Tab)
+            custom_launch_of("code-insiders {path}"),
+            tab(
+                "code-insiders",
+                &["eval", r#"code-insiders "$MULTISHELL_WORKTREE_PATH""#]
+            )
         );
+        assert_eq!(custom_launch_of("  "), Err(EditorProblem::NoCommand));
+    }
+
+    #[test]
+    fn a_custom_commands_tab_is_named_for_its_program_past_assignments_and_env() {
+        let title = |line| match custom_launch_of(line) {
+            Ok(EditorLaunch::Tab { title, .. }) => title,
+            other => panic!("{line}: {other:?}"),
+        };
+        assert_eq!(title("/usr/local/bin/micro"), "micro");
+        assert_eq!(title("NVIM_APPNAME=lazy nvim {path}"), "nvim");
+        assert_eq!(title("env FOO=1 /opt/bin/hx {path}"), "hx");
+        assert_eq!(title("env -i nvim {path}"), "nvim");
+        assert_eq!(title("FOO=1"), "Editor");
     }
 
     #[test]

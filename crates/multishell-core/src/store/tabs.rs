@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::WorkspaceStore;
+use crate::integrations::shells::program_name;
 use crate::model::session::TerminalSession;
 use crate::model::tabs::{
     AllChangesTab, FileTab, FileTabScroll, GroupId, TabGroup, TabId, TabRef, TerminalTab,
@@ -29,6 +30,22 @@ impl WorkspaceStore {
         self.workspace.sessions.push(session);
         self.workspace.tabs.push(tab.clone());
         self.show_new_tab(tab.id, group, worktree);
+        Some(tab)
+    }
+
+    /// A tab running `command` in the focused group, for a command whose first
+    /// word is not what the tab should be called.
+    pub fn open_titled_tab(
+        &mut self,
+        worktree: &Path,
+        title: &str,
+        command: Vec<String>,
+    ) -> Option<TerminalTab> {
+        let tab = self.open_tab(worktree, None, Some(command))?;
+        let id = tab.focused_session_id;
+        if let Some(session) = self.workspace.sessions.iter_mut().find(|it| it.id == id) {
+            title.clone_into(&mut session.title);
+        }
         Some(tab)
     }
 
@@ -534,7 +551,7 @@ fn new_session(
     let title = command
         .as_ref()
         .and_then(|command| command.first())
-        .map(|program| program.rsplit('/').next().unwrap_or(program).to_owned())
+        .map(|program| program_name(program).to_owned())
         .unwrap_or_default();
     let mut session =
         TerminalSession::new(worktree.to_path_buf(), found.folder().to_path_buf(), title);

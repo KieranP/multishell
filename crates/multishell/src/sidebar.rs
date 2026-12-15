@@ -1240,7 +1240,7 @@ fn takes_dragged_tab(dragged: &DraggedTab, worktree: &WorktreeId, cx: &App) -> b
 }
 
 /// Selects the worktree with its tabs in view, the board or a creation taken down.
-fn show_worktree(worktree: &WorktreeId, cx: &mut App) {
+pub(crate) fn show_worktree(worktree: &WorktreeId, cx: &mut App) {
     show_creation(None, cx);
     agents::set_board_shown(false, cx);
     change(cx, |store| store.select_worktree(Some(worktree)));

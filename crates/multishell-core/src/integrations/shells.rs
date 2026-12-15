@@ -9,5 +9,5 @@ pub use choice::{
     login_shell_path, trimmed_custom_path,
 };
 pub use line::{ShellLine, Substitution};
-pub use words::program_of;
 pub(crate) use words::split_words;
+pub use words::{program_name, program_of};
