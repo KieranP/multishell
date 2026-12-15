@@ -12,11 +12,11 @@ const IMAGE_EXTENSIONS: [&str; 9] = [
 ];
 
 /// Names macOS types as text whatever their bytes, so a Latin-1 `.txt` opens.
-const TEXT_EXTENSIONS: [&str; 12] = [
+pub(super) const TEXT_EXTENSIONS: [&str; 12] = [
     "csv", "htm", "html", "log", "markdown", "md", "rtf", "text", "tsv", "txt", "xml", "yaml",
 ];
 
-fn extension(name: &str) -> Option<String> {
+pub(super) fn extension(name: &str) -> Option<String> {
     let file_name = name.rsplit('/').next()?;
     let (stem, extension) = file_name.rsplit_once('.')?;
     (!stem.is_empty()).then(|| extension.to_ascii_lowercase())

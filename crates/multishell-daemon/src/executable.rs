@@ -16,7 +16,7 @@ pub(crate) fn find_executable(name: &str, search_path: &OsStr) -> Option<PathBuf
 
 /// A file that can be run. Execute permission alone passes a directory, as
 /// searchable.
-fn is_runnable_file(path: &Path) -> bool {
+pub(crate) fn is_runnable_file(path: &Path) -> bool {
     let Ok(metadata) = std::fs::metadata(path) else {
         return false;
     };

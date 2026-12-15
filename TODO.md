@@ -167,13 +167,13 @@ capture.sh does.
 - [x] 3f. Cursor blink, IME and dead keys, mouse reporting, autoscroll,
       keybinds, config reload, wheel speeds, bracketed paste and the primary
       selection.
-- [ ] 3g. Links, by Swift's safe-kind rule:
+- [x] 3g. Links, by Swift's safe-kind rule:
   - [x] Hover underlines and the hand; Cmd-click opens web and mail links.
-  - [ ] OSC 8 links to files, and file paths with line and column, `~`,
+  - [x] OSC 8 links to files, and file paths with line and column, `~`,
         `$HOME/`, `$PWD/`, a diff's `a/` and `b/`, or from the repository's
         root.
-  - [ ] The same while a program holds the mouse, bare file names too.
-  - [ ] A beep for a refused link.
+  - [x] The same while a program holds the mouse, bare file names too.
+  - [x] A beep for a refused link.
 - [ ] 3h. Find in a terminal's scrollback: a find bar per pane, match counts,
       next and previous, Cmd+F over a selection; `panes find`.
 - [ ] 3i. Files and images dropped or pasted on a pane:
@@ -215,7 +215,7 @@ capture.sh does.
   - [ ] `term`, `title-report`, `enquiry-response` and `image-storage-limit`.
 - [x] 3o. The terminal font and size from Settings > Appearance reaching panes,
       which draw at 13 points.
-- [ ] 3p. A terminal that cannot start closing its pane with an alert, where it
+- [x] 3p. A terminal that cannot start closing its pane with an alert, where it
       stays blank.
 
 </details>
@@ -668,7 +668,7 @@ capture.sh does.
 - [ ] 17e. The detail header's worktree menu and Actions play button, the board
       card's worktree actions, and a long branch name shortened from its prefix
       in the header and under a custom name.
-- [ ] 17f. Open in Editor:
+- [x] 17f. Open in Editor:
   - [x] A worktree's menu opening it in an installed application, by its
         bundle id or its own command, with alerts for no editor chosen, one
         not installed and a command that fails.
@@ -676,7 +676,7 @@ capture.sh does.
         alert for none written.
   - [x] Files, from panel rows, tabs and the notices of files a tab cannot
         show; with no editor chosen, in the system's text editor.
-  - [ ] File links in panes, through the same opening.
+  - [x] File links in panes, through the same opening.
 - [ ] 17g. Undo and redo in text fields.
 - [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
   - [ ] A group's position, the drop bands, file and All changes tabs, and the

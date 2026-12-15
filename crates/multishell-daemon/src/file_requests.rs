@@ -1,8 +1,8 @@
 //! The answers to the Files panel's and file tabs' requests: its lists, an
-//! ignored folder's entries, a search, an opening and a file's read, each run
-//! off the connection's read loop.
+//! ignored folder's entries, a search, an opening, a clicked link's and a file's
+//! read, each run off the connection's read loop.
 
-use crate::file_reading::{file_opening, read_file};
+use crate::file_reading::{LinkOpening, file_opening, link_opening, read_file};
 use crate::git::{SearchOutcome, folder_entries, list_files, search_text};
 use crate::protocol::{ReplyBody, RequestBody, RequestFailure};
 use crate::worktree_requests::{Answering, RunningOperations, git, refused};
@@ -62,6 +62,16 @@ pub(crate) fn answer_later(
             Box::pin(async move {
                 let opening = file_opening(&git().await?, &worktree, &path).await;
                 Ok(ReplyBody::FileOpening(opening))
+            })
+        }
+        RequestBody::OpenLink { directory, link } => {
+            let (directory, link) = (directory.clone(), link.clone());
+            Box::pin(async move {
+                let judged = tokio::task::spawn_blocking(move || {
+                    link_opening(&link, &directory, dirs::home_dir().as_deref())
+                });
+                let opening = judged.await.unwrap_or(LinkOpening::Refused);
+                Ok(ReplyBody::LinkOpening(opening))
             })
         }
         RequestBody::ReadFile {

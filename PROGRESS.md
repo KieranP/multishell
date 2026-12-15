@@ -1100,3 +1100,16 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Daemon protocol 17: `WriteSharedSettings`
 
 </details>
+
+<details>
+<summary>889286d5 Open file links in panes, and close a pane that cannot start (3g, 3p)</summary>
+
+- Cmd+click on a path, a `file:` URL or an OSC 8 file link opens a text file in the chosen editor at its line, a folder, image, document or archive in its default app, and beeps for anything else
+- The same over a program holding the mouse, bare file names included
+- A text file on another host opens in a file tab
+- A pane whose program cannot start closes, with one alert
+- A saved tab whose start folder is missing starts in the daemon's own folder, and one whose chosen shell is no longer installed starts the login shell
+- Fixed: a link was underlined under an open sheet
+- Daemon protocol 18: `OpenLink`
+
+</details>

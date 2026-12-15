@@ -271,6 +271,7 @@ async fn answer(
         | RequestBody::ReadFolder { .. }
         | RequestBody::SearchText { .. }
         | RequestBody::OpenFile { .. }
+        | RequestBody::OpenLink { .. }
         | RequestBody::ReadFile { .. }
         | RequestBody::ReadAgentHooks
         | RequestBody::ChangeAgentHooks { .. }) => {

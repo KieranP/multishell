@@ -17,6 +17,7 @@ use super::working_directory::{ReportedDirectory, reported_directory};
 use super::{Registry, SessionCommand};
 use crate::connection::ConnectionId;
 use crate::control::wire_uuid;
+use crate::executable::is_runnable_file;
 use crate::process::{self, KILL_AFTER_HANG_UP, Launch};
 use crate::protocol::{
     Event, Frame, ReplyBody, ReplyMessage, RequestFailure, RequestId, SessionExit, SessionId,
@@ -107,12 +108,18 @@ impl Session {
         environment.extend(start.environment);
         let (program, argument_zero, arguments) =
             (start.program, start.argument_zero, start.arguments);
+        // As Ghostty does: a tab outlives its folder's drive being unmounted.
+        let directory = if launch.directory.is_dir() {
+            &launch.directory
+        } else {
+            Path::new(".")
+        };
         let child = process::spawn_in_pty(
             &Launch {
                 program: &program,
                 argument_zero,
                 arguments: &arguments,
-                directory: &launch.directory,
+                directory,
                 environment: &environment,
                 removed: &[],
             },
@@ -538,7 +545,9 @@ fn program(launch: &SessionLaunch, integration: Option<&IntegrationFiles>) -> Sh
         };
     }
     let login_shell = process::login_shell(std::env::var_os("SHELL").as_deref());
-    let shell = launch.shell.as_ref().unwrap_or(&login_shell);
+    // One since uninstalled would fail the launch, which closes its saved tab.
+    let chosen_shell = launch.shell.as_ref().filter(|it| is_runnable_file(it));
+    let shell = chosen_shell.unwrap_or(&login_shell);
     let asked_zdotdir = launch
         .environment
         .iter()
@@ -615,6 +624,8 @@ async fn until(deadline: Option<&mut Pin<Box<tokio::time::Sleep>>>) {
 mod tests {
     use std::path::PathBuf;
 
+    use multishell_test_support::scratch::{scratch_dir, write_script};
+
     use super::*;
 
     #[test]
@@ -647,11 +658,39 @@ mod tests {
 
     #[test]
     fn a_chosen_shell_is_started_and_a_tabs_command_runs_in_the_login_shell_before_it() {
-        let launch = |tab_command| SessionLaunch {
+        let scratch = scratch_dir("chosen-shell");
+        let chosen = write_script("exit 0", &scratch.path().join("fish")).unwrap();
+        let launch = |tab_command| launch_in(&chosen, tab_command);
+
+        let plain = program(&launch(None), None);
+        let through = program(&launch(Some(vec!["claude".to_owned()])), None);
+
+        assert_eq!(plain.program, chosen);
+        assert_ne!(through.program, plain.program);
+        let line = through.arguments.last().unwrap();
+        let expected = format!("claude\nexec {}", chosen.display());
+        assert!(line.starts_with(expected.as_str()), "{line}");
+    }
+
+    #[test]
+    fn a_chosen_shell_that_is_no_longer_installed_gives_way_to_the_login_shell() {
+        let gone = Path::new("/no/such/shell");
+        let login_shell = process::login_shell(std::env::var_os("SHELL").as_deref());
+
+        let plain = program(&launch_in(gone, None), None);
+        let through = program(&launch_in(gone, Some(vec!["claude".to_owned()])), None);
+
+        assert_eq!(plain.program, login_shell);
+        let line = through.arguments.last().unwrap();
+        assert!(!line.contains("/no/such/shell"), "{line}");
+    }
+
+    fn launch_in(shell: &Path, tab_command: Option<Vec<String>>) -> SessionLaunch {
+        SessionLaunch {
             pane: uuid::Uuid::new_v4(),
             command: None,
             tab_command,
-            shell: Some(PathBuf::from("/opt/fish")),
+            shell: Some(shell.to_path_buf()),
             directory: PathBuf::from("/"),
             size: crate::protocol::TerminalSize {
                 columns: 80,
@@ -661,14 +700,6 @@ mod tests {
             },
             environment: Vec::new(),
             agent: None,
-        };
-
-        let plain = program(&launch(None), None);
-        let through = program(&launch(Some(vec!["claude".to_owned()])), None);
-
-        assert_eq!(plain.program, PathBuf::from("/opt/fish"));
-        assert_ne!(through.program, plain.program);
-        let line = through.arguments.last().unwrap();
-        assert!(line.starts_with("claude\nexec /opt/fish"), "{line}");
+        }
     }
 }

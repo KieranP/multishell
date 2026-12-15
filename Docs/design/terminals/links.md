@@ -3,43 +3,34 @@
 What a link clicked in a pane opens. Newest at the bottom.
 
 - **Cmd shows the hand and Cmd+click opens a link even where a program holds the
-  mouse**, as libghostty does in a plain shell. libghostty looks for no link
-  while a program such as Claude Code holds the mouse, and a mouse report
-  carries no Cmd, so the app reads the word under the pointer itself, and the
-  click never reaches the program. A bare name drops its `:12`, which the
-  clicked-link rule would read as a URL's scheme. Cost: the pattern is the app's
-  guess, `and/or` reading as a path and `console.log` as a file, and text
-  redrawn under a still pointer is judged at the next move. An OSC 8 link's
-  target is not readable here, so its text is opened.
+  mouse**, as in a plain shell. A mouse report carries no Cmd, so the program
+  never hears of the press, its drag or its release; Cmd over plain text is the
+  program's as before. There a word with a `/` and a letter is a link too, and
+  so is a bare file name with its `:12`. Cost: those two are a guess, `and/or`
+  reading as a path and `console.log` as a file.
 - **A pane without the keyboard is handed Cmd's changes** by the window's root
   view, GPUI telling only the focused view and those around it. Past the pane's
-  edge no link is shown, the nearest cell's word being read there, and none in a
-  window not in front, which never hears Cmd let go.
-- **Reviewed and left as is, for that hand**: a Cmd press under a pointer that
-  has not moved since the pane appeared judges libghostty's last position;
-  sending it the pointer first would report a motion to the program on every
-  Cmd. No test reaches the word and row reads, a test pane's command never
-  running, so a pane holding the mouse is checked by hand.
+  edge no link is shown, nor beneath a sheet, nor in a window not in front,
+  which never hears Cmd let go.
 - **A link clicked in a pane opens only for the web, mail, a text file in the
   editor, or a folder, image, PDF, audio, video, archive or Office file in its
-  default app**, refused with a beep otherwise. Left to libghostty, `open` ran
-  whatever target a program printed,
-  `file:///System/Applications/Calculator.app` among them, and from Ghostty
-  `ad97d33` it opens no link from a pane's text at all.
-- **It is judged off the main thread and acted on after the click**: its stats
-  can hang on a share that stopped answering, and libghostty reports the click
-  holding the pane's renderer lock, which a tab opened or focus moved takes
-  again. A late answer, after a later click or its pane's close, opens nothing,
-  so a slow one neither holds back nor overtakes the next. A link clicked again
-  while still judged is not judged again, each try parking a thread. Cost: a
-  click on such a share does nothing, not even beep.
-- **An OSC 8 hyperlink opens only a file on this Mac**, and beeps for a web or
-  mail target. Its target is not the text the pane shows, and nothing here shows
-  it before the click, as Ghostty's app does in a banner on hover; a local file
-  cannot be someone else's site. Agents, `ls --hyperlink` and gcc print their
-  paths this way.
-- **A `file:` URL opens only for this Mac**: no host, `localhost` or the Mac's
-  own name, which `ls --hyperlink` and `rg` write.
+  default app**, refused with a beep otherwise. A program can print any target,
+  `file:///System/Applications/Calculator.app` among them.
+- **The pane's host judges it, and the app acts on the answer**: the file is the
+  host's, and its stats can hang on a share that stopped answering. A late
+  answer, after a later click or its pane's close, opens nothing and does not
+  beep, so a slow one neither holds back nor overtakes the next. A link clicked
+  again while still judged is not asked again, each ask parking one of the
+  host's threads. Cost: a click on such a share does nothing.
+- **A folder or a default app's file on another host beeps**, as no app here can
+  read it.
+- **An OSC 8 hyperlink opens only a file on the pane's host**, and beeps for a
+  web or mail target. Its target is not the text the pane shows, and nothing
+  here shows it before the click, as Ghostty's app does in a banner on hover; a
+  local file cannot be someone else's site. Agents, `ls --hyperlink` and gcc
+  print their paths this way.
+- **A `file:` URL opens only for the pane's host**: no host, `localhost` or the
+  machine's own name, which `ls --hyperlink` and `rg` write.
 - **What a default app may open is a list of kinds, not a list of refusals**:
   the refusals missed a Finder alias and a `.fileloc`, whose target Launch
   Services opens, Calculator for one pointing at it, a `.shortcut` Shortcuts
@@ -47,20 +38,18 @@ What a link clicked in a pane opens. Newest at the bottom.
   kind macOS counts as runnable, a `.jar` or a macro-enabled `.docm`. Cost:
   those, an `.xcodeproj` and an unnamed kind beep.
 - **A relative path is looked for in the pane's directory, then under the
-  repository root** without a leading `a/` or `b/`, the sides `git diff` names
-  files by. libghostty joins a relative path to the shell's reported directory
-  only where the file is there, and a shell that reports none, sh or nu, leaves
+  repository root**, there without a leading `a/` or `b/` too, the sides `git
+  diff` names files by. A shell that reports no directory, sh or nu, leaves
   where the pane started.
-- **A compiler's `Sources/A.swift:12:5` opens the file** when no file has that
-  name, libghostty's pattern taking `:` as part of a path. The line is not
-  passed on. A bare `A.swift:12:5` is no link, libghostty's pattern wanting a
-  `/`, except under Cmd where a program holds the mouse.
-- **`$HOME/…` and `$PWD/…` expand**, libghostty marking any `$VAR/` path; the
-  app knows only these two as the pane's shell has them.
+- **A compiler's `Sources/A.swift:12:5` opens the file at its line** when no file
+  has the whole name, the pattern taking `:` as part of a path. `rg`'s
+  `main.rs:12:fn` gives the line alone. A bare `A.swift:12:5` is no link in a
+  plain shell, the pattern wanting a `/`.
+- **`$HOME/…` and `$PWD/…` expand**, the pattern taking any `$VAR/` path; the
+  host knows only these two as the pane's shell has them.
 - **A file is text if its type says so or its first 8 KB are UTF-8 with no zero
-  byte**: macOS has no text type for a `.rs`, a `.go` or a `Dockerfile`, and
-  calls a `.ts` an MPEG-2 video. So a location file written as XML opens as
-  text, in the editor, never through Launch Services.
+  byte**, by the rule of a clicked file in the Files panel. So a location file
+  written as XML opens as text, never through Launch Services.
 - **A text file opens in the editor Open in Editor uses**, never the file's own
   type's handler, which can run it, Python Launcher for a `.py`. Refused
   outright, every `.py`, `.js` or `.sh` a developer clicked beeped; Ghostty's
@@ -78,21 +67,19 @@ What a link clicked in a pane opens. Newest at the bottom.
   Ghostty's app asks before handing a scheme on.
 - **The link under the pointer is read again at each repaint**, not kept from
   the last move as libghostty keeps it, so text printed or scrolled under a
-  still pointer is judged as it appears. Cost: while Cmd is held the whole
-  soft-wrapped line is searched each time, 2 ms for 2,000 characters and 0.7 s
-  for a million in a debug build.
+  still pointer is judged as it appears. Only 4,096 cells either side of the
+  pointer are read: in a release build a line of 100,000 characters took 1.9 ms
+  whole and one of a million 24 ms, more than a frame. A link that may go on
+  past what was read is not shown, as its target would be cut.
+- **Paths are found by Ghostty's own pattern, written out by hand**, as its
+  look-behinds are beyond the regex crate. It agreed with the pattern on 300,000
+  random lines. It takes the words after an undotted path too, so `/etc/hosts
+  for details` finds no file, as in Ghostty.
+- **A text file on another host opens in a file tab** of the innermost worktree
+  holding it, which comes to the front, as no editor here can read it. One in no
+  worktree beeps.
 - **Cells of one OSC 8 target are underlined together**, even two links beside
   each other, where Ghostty tells them apart by an id the bindings do not give.
 - **The web and mail are judged in place**, with no file to read, and the
   browser gets the parsed URL rather than the text, so what was judged is what
   opens.
-
-## Reviewed and left as is
-
-- **A `:line:column` strip can cut a path whose part after `/` starts with a
-  combining mark** (2026-11-12). The whole text is tried first, so the strip
-  only adds a fallback.
-- **The pointer on a colon inside a run such as `": "` or `]:` finds no link**
-  (2026-11-12). libghostty hands over the whole run, not the hovered cell, so a
-  colon there is not told from the space or bracket beside it; no link on
-  punctuation beats a link to the wrong file.

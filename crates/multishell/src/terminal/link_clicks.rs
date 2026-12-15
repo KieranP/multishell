@@ -1,0 +1,169 @@
+//! Links clicked in the window's panes. One that names a file is judged by the
+//! pane's host and acted on after. Docs/design/terminals/links.md says why.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use gpui::{App, Global, WeakEntity};
+use multishell_core::model::project::HostName;
+use multishell_daemon::{ClientError, LinkOpening};
+
+use super::links::{LinkDestination, LinkTarget, destination};
+use super::terminal_pane::TerminalPane;
+use crate::app::log_error;
+use crate::platform::{beep, open_in_default_application, open_url};
+use crate::workspace::{ClickedFile, open_clicked_file};
+
+/// Where a click was made, and where its path is looked for.
+pub(super) struct ClickedPane {
+    pub(super) pane: WeakEntity<TerminalPane>,
+    pub(super) host: Option<HostName>,
+    pub(super) directory: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct HostLink {
+    host: Option<HostName>,
+    directory: PathBuf,
+    link: String,
+}
+
+#[derive(Default)]
+struct LinkClicks {
+    made: u64,
+    being_judged: HashMap<HostLink, LatestClick>,
+}
+
+impl Global for LinkClicks {}
+
+struct LatestClick {
+    number: u64,
+    pane: WeakEntity<TerminalPane>,
+}
+
+pub(super) fn follow_click(target: &LinkTarget, clicked: ClickedPane, cx: &mut App) {
+    let clicks = cx.default_global::<LinkClicks>();
+    clicks.made += 1;
+    let click = LatestClick {
+        number: clicks.made,
+        pane: clicked.pane,
+    };
+    match destination(target) {
+        Some(LinkDestination::WebOrMail(url)) => open_url(url.as_str(), cx),
+        Some(LinkDestination::OnHost(link)) => {
+            let link = HostLink {
+                host: clicked.host,
+                directory: clicked.directory,
+                link,
+            };
+            judge(link, click, cx);
+        }
+        None => beep(cx),
+    }
+}
+
+/// A link still being judged is not asked again, as each ask of one on a
+/// share that stopped answering would park another of the host's threads.
+fn judge(link: HostLink, click: LatestClick, cx: &mut App) {
+    let clicks = cx.default_global::<LinkClicks>();
+    if clicks.being_judged.insert(link.clone(), click).is_some() {
+        return;
+    }
+    let Some(answering) = ask_host(&link, cx) else {
+        cx.default_global::<LinkClicks>().being_judged.remove(&link);
+        return beep(cx);
+    };
+    cx.spawn(async move |cx| {
+        let answer = answering.await;
+        cx.update(|cx| act(&link, answer, cx));
+    })
+    .detach();
+}
+
+/// Beeps where nothing may open. A slow answer does neither once another link
+/// is clicked or the pane closed.
+fn act(link: &HostLink, answer: Result<LinkOpening, ClientError>, cx: &mut App) {
+    let clicks = cx.default_global::<LinkClicks>();
+    let made = clicks.made;
+    let Some(latest) = clicks.being_judged.remove(link) else {
+        return;
+    };
+    let Some(pane) = latest.pane.upgrade().filter(|_| latest.number == made) else {
+        return;
+    };
+    let has_opened = match answer {
+        Ok(LinkOpening::TextFile {
+            path,
+            resolved_path,
+            line,
+            column,
+        }) => {
+            let file = ClickedFile {
+                pane: pane.read(cx).id(),
+                host: link.host.clone(),
+                path,
+                resolved_path,
+                line,
+                column,
+            };
+            open_clicked_file(file, cx)
+        }
+        Ok(LinkOpening::DefaultApplication { target }) if link.host.is_none() => {
+            open_in_default_application(&target, cx);
+            true
+        }
+        Ok(LinkOpening::DefaultApplication { .. } | LinkOpening::Refused) => false,
+        Err(error) => {
+            log_error("opening a link", &error);
+            false
+        }
+    };
+    if !has_opened {
+        beep(cx);
+    }
+}
+
+/// `None` where the host is not connected.
+#[cfg(not(test))]
+fn ask_host(
+    link: &HostLink,
+    cx: &mut App,
+) -> Option<impl Future<Output = Result<LinkOpening, ClientError>> + use<>> {
+    let client = crate::hosts::Hosts::client(link.host.as_deref(), cx)?;
+    Some(client.open_link(link.directory.clone(), link.link.clone()))
+}
+
+/// A test answers for the host, when it likes.
+#[cfg(test)]
+fn ask_host(
+    link: &HostLink,
+    cx: &mut App,
+) -> Option<impl Future<Output = Result<LinkOpening, ClientError>> + use<>> {
+    let (answer, answering) = tokio::sync::oneshot::channel();
+    cx.default_global::<AskedLinks>().0.push(AskedLink {
+        link: link.link.clone(),
+        directory: link.directory.clone(),
+        answer,
+    });
+    Some(async move { answering.await.map_err(|_| ClientError::UnexpectedReply) })
+}
+
+#[cfg(test)]
+pub(crate) struct AskedLink {
+    pub(crate) link: String,
+    pub(crate) directory: PathBuf,
+    pub(crate) answer: tokio::sync::oneshot::Sender<LinkOpening>,
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct AskedLinks(Vec<AskedLink>);
+
+#[cfg(test)]
+impl Global for AskedLinks {}
+
+/// Those asked since the last call, oldest first.
+#[cfg(test)]
+pub(crate) fn take_asked_links_for_test(cx: &mut App) -> Vec<AskedLink> {
+    std::mem::take(&mut cx.default_global::<AskedLinks>().0)
+}

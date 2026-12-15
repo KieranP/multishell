@@ -262,6 +262,8 @@
 - **Its button answers for the bytes drawn with it.** A press redraws the page,
   so an edit heard just before was trusted by the release; the button is named
   by the file's digest, and a release over another file's is no click.
+- **A chosen shell no longer installed gives way to the login shell**, or every
+  saved tab it ran would close at the next launch.
 - **On another host only a project's own Default shell applies**: the global
   names a file on this machine. A tab's agent still runs through the login
   shell, the chosen one taking over when it quits.

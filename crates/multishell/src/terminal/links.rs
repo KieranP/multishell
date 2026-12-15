@@ -5,10 +5,13 @@ use std::ops::Range;
 use std::sync::{Arc, LazyLock};
 
 use libghostty_vt::style::Underline;
+use multishell_daemon::names_a_kind_links_open;
+use multishell_highlight::Language;
 use regex::Regex;
 use url::Url;
 
 use super::frame::Frame;
+use super::path_links::PathFinder;
 
 /// Where a link leads.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,6 +20,9 @@ pub(crate) enum LinkTarget {
     Printed(String),
     /// What an OSC 8 sequence named, which the pane shows nowhere.
     Hyperlink(String),
+    /// A file's bare name, its line and column after it: `main.rs:12`, which
+    /// as text alone would read as a URL with a scheme.
+    FileName(String),
 }
 
 /// A cell of the rows in view, from their top left.
@@ -53,26 +59,144 @@ static DISGUISING_CHARACTER: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
-/// The bytes of the link in `line` that covers byte `at`.
+/// The bytes of the link in `line` that covers byte `at`: as in Ghostty, the
+/// leftmost match is taken and the next looked for past it.
 pub(crate) fn link_range(line: &str, at: usize) -> Option<Range<usize>> {
+    let mut paths = PathFinder::new(line);
+    let mut from = 0;
+    let mut scheme_link = first_scheme_link(line, from);
+    while from <= at {
+        if scheme_link.as_ref().is_some_and(|it| it.start < from) {
+            scheme_link = first_scheme_link(line, from);
+        }
+        let before_scheme = scheme_link.as_ref().map_or(line.len(), |it| it.start);
+        let link = paths
+            .first_starting_in(from..before_scheme)
+            .or_else(|| scheme_link.clone())?;
+        if link.contains(&at) {
+            return Some(link);
+        }
+        from = link.end;
+    }
+    None
+}
+
+/// What reads as a link to someone asking for one over a program that holds the
+/// mouse, beyond `link_range`: a word with a slash in it, or a file's name.
+pub(crate) fn word_link(line: &str, at: usize) -> Option<(Range<usize>, LinkTarget)> {
+    if line.get(at..)?.starts_with(ends_word) {
+        return None;
+    }
+    let before = line[..at].char_indices().rev().find(|it| ends_word(it.1));
+    let start = before.map_or(0, |(index, end)| index + end.len_utf8());
+    let end = line[at..].find(ends_word).map_or(line.len(), |it| at + it);
+    let word = line[start..end].trim_end_matches(['.', ',', ';', ':', '!', '?']);
+    let range = start..start + word.len();
+    if !range.contains(&at) {
+        return None;
+    }
+    if word.contains('/') && word.contains(char::is_alphabetic) {
+        return Some((range, LinkTarget::Printed(word.to_owned())));
+    }
+    let names_a_file = is_file_name(without_position(word));
+    names_a_file.then(|| (range, LinkTarget::FileName(word.to_owned())))
+}
+
+fn ends_word(character: char) -> bool {
+    const ENDS: [char; 14] = [
+        '"', '\'', '`', '(', ')', '[', ']', '{', '}', '<', '>', '|', '│', ',',
+    ];
+    character.is_whitespace() || ENDS.contains(&character)
+}
+
+/// `main.rs` of `main.rs:12:5`.
+fn without_position(word: &str) -> &str {
+    let without_number = |text: &'_ str| -> Option<usize> {
+        let (rest, number) = text.rsplit_once(':')?;
+        let is_number = !number.is_empty() && number.bytes().all(|it| it.is_ascii_digit());
+        is_number.then_some(rest.len())
+    };
+    let once = without_number(word).map_or(word, |length| &word[..length]);
+    without_number(once).map_or(once, |length| &once[..length])
+}
+
+/// One the highlighter reads or of a kind a link may open; `e.g` and `1.2.3`
+/// are prose.
+fn is_file_name(name: &str) -> bool {
+    Language::for_path(name, None).is_some() || names_a_kind_links_open(name)
+}
+
+fn first_scheme_link(line: &str, from: usize) -> Option<Range<usize>> {
     let pattern = SCHEME_LINK.as_ref()?;
-    pattern.captures_iter(line).find_map(|found| {
+    pattern.captures_iter(line.get(from..)?).find_map(|found| {
         let (whole, scheme) = (found.get(0)?, found.get(1)?);
         let end = whole.start() + whole.as_str().trim_end_matches([',', '.']).len();
-        let range = whole.start()..end;
-        (end > scheme.end() && range.contains(&at)).then_some(range)
+        (end > scheme.end()).then_some(from + whole.start()..from + end)
     })
 }
 
-/// What the browser or mail app may be handed for a click, `None` for any
-/// other link. A program in the pane wrote it, so the schemes are a short list.
-pub(crate) fn web_or_mail_url(target: &LinkTarget) -> Option<Url> {
-    let LinkTarget::Printed(text) = target else {
-        return None;
-    };
-    if DISGUISING_CHARACTER.as_ref()?.is_match(text) {
+/// Which ends of a line's text were left unread, the line going on past them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct UnreadEnds {
+    pub(crate) start: bool,
+    pub(crate) end: bool,
+}
+
+/// Whether what was left unread of `line` could be part of `link`: nothing
+/// that ends every link stands between them.
+pub(crate) fn may_be_cut_short(line: &str, link: &Range<usize>, unread: UnreadEnds) -> bool {
+    let reaches = |between: Option<&str>| between.is_some_and(|it| !it.contains(ends_any_link));
+    unread.start && reaches(line.get(..link.start)) || unread.end && reaches(line.get(link.end..))
+}
+
+/// Blank, or a mark no branch of the pattern takes into a link.
+fn ends_any_link(character: char) -> bool {
+    const LINK_PUNCTUATION: &str = "-.~:/?#@!$&*+,;=%_()[]";
+    let is_mark = character.is_ascii_punctuation() && !LINK_PUNCTUATION.contains(character);
+    is_mark || character.is_whitespace()
+}
+
+/// What a click asks for, before anything is read from disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum LinkDestination {
+    WebOrMail(Url),
+    /// A path or a `file:` URL, for the pane's host to look for.
+    OnHost(String),
+}
+
+/// `None` where the link may open nothing. A program in the pane wrote it, so
+/// the schemes are a short list.
+pub(crate) fn destination(target: &LinkTarget) -> Option<LinkDestination> {
+    let (LinkTarget::Printed(text) | LinkTarget::Hyperlink(text) | LinkTarget::FileName(text)) =
+        target;
+    if text.is_empty() || DISGUISING_CHARACTER.as_ref()?.is_match(text) {
         return None;
     }
+    if matches!(target, LinkTarget::FileName(_)) {
+        return Some(LinkDestination::OnHost(text.clone()));
+    }
+    let is_printed = matches!(target, LinkTarget::Printed(_));
+    match scheme(text) {
+        Some(scheme) if scheme.eq_ignore_ascii_case("file") => {
+            Some(LinkDestination::OnHost(text.clone()))
+        }
+        None if is_printed => Some(LinkDestination::OnHost(text.clone())),
+        Some(_) if is_printed => web_or_mail_url(text).map(LinkDestination::WebOrMail),
+        _ => None,
+    }
+}
+
+/// A path's `:12` comes after a slash, which no scheme holds.
+fn scheme(text: &str) -> Option<&str> {
+    let (scheme, _) = text.split_once(':')?;
+    let is_scheme = scheme.starts_with(|it: char| it.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|it| it.is_ascii_alphanumeric() || matches!(it, '+' | '-' | '.'));
+    is_scheme.then_some(scheme)
+}
+
+fn web_or_mail_url(text: &str) -> Option<Url> {
     let url = Url::parse(text).ok()?;
     let is_allowed = match url.scheme() {
         // Parsing reads `https:name` as a host, where the text shows none.
@@ -262,7 +386,10 @@ mod tests {
     }
 
     fn opened(text: &str) -> Option<String> {
-        web_or_mail_url(&LinkTarget::Printed(text.to_owned())).map(String::from)
+        match destination(&LinkTarget::Printed(text.to_owned()))? {
+            LinkDestination::WebOrMail(url) => Some(url.into()),
+            LinkDestination::OnHost(link) => Some(format!("on host: {link}")),
+        }
     }
 
     #[test]
@@ -302,7 +429,6 @@ mod tests {
             "ssh://example.com",
             "x-apple.systempreferences:com.apple.preference",
             "javascript:alert(1)",
-            "file:///System/Applications/Calculator.app",
             "",
         ] {
             assert_eq!(opened(text), None, "{text}");
@@ -323,8 +449,13 @@ mod tests {
             '\u{034F}',
             '\u{E0041}',
         ] {
-            let text = format!("https://exa{character}mple.com");
-            assert_eq!(opened(&text), None, "{}", text.escape_unicode());
+            for text in [
+                format!("https://exa{character}mple.com"),
+                format!("file:///tmp/no{character}tes.txt"),
+                format!("/tmp/no{character}tes.txt"),
+            ] {
+                assert_eq!(opened(&text), None, "{}", text.escape_unicode());
+            }
         }
     }
 
@@ -332,7 +463,99 @@ mod tests {
     fn a_hyperlink_whose_target_the_pane_never_shows_opens_no_web_page_or_mail() {
         for target in ["https://example.com", "mailto:a@example.com"] {
             let hyperlink = LinkTarget::Hyperlink(target.to_owned());
-            assert_eq!(web_or_mail_url(&hyperlink), None, "{target}");
+            assert_eq!(destination(&hyperlink), None, "{target}");
+        }
+    }
+
+    #[test]
+    fn a_path_and_a_file_url_are_the_panes_hosts_to_look_for() {
+        for text in [
+            "src/a.rs:12:5",
+            "~/notes",
+            "/tmp/a:b",
+            "file:///tmp/a",
+            "FILE:/a",
+        ] {
+            assert_eq!(opened(text), Some(format!("on host: {text}")));
+        }
+    }
+
+    #[test]
+    fn a_hyperlink_names_a_file_only_by_a_file_url() {
+        let file = LinkTarget::Hyperlink("file:///tmp/a".to_owned());
+        let on_host = LinkDestination::OnHost("file:///tmp/a".to_owned());
+        assert_eq!(destination(&file), Some(on_host));
+        let path = LinkTarget::Hyperlink("/tmp/a".to_owned());
+        assert_eq!(destination(&path), None);
+    }
+
+    #[test]
+    fn a_link_beside_text_left_unread_may_be_cut_short() {
+        let line = "ttps://a.b/c.d /e/f \"g/h.i";
+        let unread = |start, end| UnreadEnds { start, end };
+        let first = 6..14;
+        let middle = 15..19;
+        let last = 21..26;
+        assert!(may_be_cut_short(line, &first, unread(true, false)));
+        assert!(!may_be_cut_short(line, &first, unread(false, true)));
+        assert!(!may_be_cut_short(line, &middle, unread(true, true)));
+        assert!(may_be_cut_short(line, &last, unread(false, true)));
+        assert!(!may_be_cut_short(line, &last, unread(true, false)));
+    }
+
+    fn word_at<'a>(word: &str, line: &'a str) -> Option<(&'a str, LinkTarget)> {
+        let (range, target) = word_link(line, line.find(word).unwrap())?;
+        Some((&line[range], target))
+    }
+
+    #[test]
+    fn a_word_with_a_slash_is_a_link_without_the_punctuation_after_it() {
+        let found = |word, line| word_at(word, line).map(|(text, _)| text);
+        assert_eq!(found("src", "wrote src/app, then"), Some("src/app"));
+        assert_eq!(found("app", "⏺ Update(src/app)."), Some("src/app"));
+        assert_eq!(found("(", "⏺ Update(src/app)."), None);
+        assert_eq!(found(" app", "src/a. app"), None);
+        assert_eq!(found("1/2", "page 1/2 of"), None);
+    }
+
+    #[test]
+    fn a_bare_file_name_is_a_link_with_its_line_and_column() {
+        for name in [
+            "README.md",
+            "main.rs",
+            "main.go",
+            "Cargo.lock",
+            "App.jsx",
+            "Makefile",
+            "icon.png",
+            "AppModel.swift:42",
+            "AppModel.swift:42:7",
+        ] {
+            let line = format!("Edited \"{name}\", ok");
+            let expected = (name, LinkTarget::FileName(name.to_owned()));
+            assert_eq!(word_at(name, &line), Some(expected), "{name}");
+        }
+        assert_eq!(
+            destination(&LinkTarget::FileName("a.swift:42".to_owned())),
+            Some(LinkDestination::OnHost("a.swift:42".to_owned()))
+        );
+    }
+
+    #[test]
+    fn prose_and_member_access_are_no_file_names() {
+        for (word, line) in [
+            ("changed", "I changed three files."),
+            ("e.g", "a tool, e.g. ripgrep"),
+            ("1.2.3", "version 1.2.3 is out"),
+            ("12", "12 tests passed"),
+            ("self.window", "    self.window = nil"),
+            ("user.id", "  let id = user.id"),
+            ("process.env", "console.log(process.env)"),
+            (".ignore", "    handler.policy = .ignore"),
+            ("dockerfile.Parse", "  ast, err := dockerfile.Parse(r)"),
+            ("Keynote.app", "open Keynote.app now"),
+        ] {
+            assert_eq!(word_at(word, line), None, "{word}");
         }
     }
 }

@@ -28,6 +28,11 @@ What a shell is launched as, and what its state means. Newest at the bottom.
 - **The shell's own end-of-command outranks a report**, whatever was in the
   foreground having returned (agents/background-work.md,
   agents/board-and-pane-rows.md).
+- **A terminal its host cannot start closes its pane with an alert**, the first
+  of several speaking for the rest until it is answered. A host that is quitting
+  or out of reach closes nothing, as the tab would be gone from the next launch.
+  Nor does a folder that is gone: the shell starts elsewhere, as Ghostty starts
+  one, so a tab outlives its drive being unmounted.
 - **A closed tab ends its shell next turn.** The view outlives any frame that
   adopted it, so the host frees the surface rather than waiting for the view,
   and on a process exit the close runs inside libghostty's own callback, where

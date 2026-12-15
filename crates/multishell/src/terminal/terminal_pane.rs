@@ -42,6 +42,8 @@ pub(crate) const PANE_SELECTOR: &str = "terminal-pane";
 const SHELL_FEATURES_VARIABLE: &str = "GHOSTTY_SHELL_FEATURES";
 
 pub(crate) enum TerminalPaneEvent {
+    /// Its host could not start its program, in the host's words.
+    CouldNotStart(String),
     /// The program ended; Swift closes the pane then, and so does this.
     Exited,
     /// Its title, directory or state moved, to the summary it carries: a
@@ -295,6 +297,10 @@ impl TerminalPane {
         }
     }
 
+    pub(super) fn id(&self) -> Uuid {
+        self.id
+    }
+
     fn start(&mut self, size: TerminalSize, cx: &mut Context<Self>) {
         self.is_starting = true;
         let host = self.home.host.clone();
@@ -334,7 +340,15 @@ impl TerminalPane {
                         };
                         client = reconnected;
                     }
-                    Err(error) => return log_error("opening a terminal session", &error),
+                    Err(error) => {
+                        log_error("opening a terminal session", &error);
+                        if let Some(reason) = reason_not_started(error) {
+                            let _pane_gone = this.update(cx, |_, cx| {
+                                cx.emit(TerminalPaneEvent::CouldNotStart(reason));
+                            });
+                        }
+                        return;
+                    }
                 }
             };
             let is_open = this.update(cx, |pane, cx| {
@@ -490,6 +504,15 @@ impl TerminalPane {
         let x = f32::from(position.x - layout.bounds.origin.x);
         let y = f32::from(position.y - layout.bounds.origin.y);
         Some(cell_at(x, y, layout.insets, layout.cell, size))
+    }
+}
+
+/// `None` where the host is quitting or the connection failed, which is no
+/// reason to close the pane.
+fn reason_not_started(error: ClientError) -> Option<String> {
+    match error {
+        ClientError::Refused(RequestFailure::LaunchFailed(reason)) => Some(reason),
+        _ => None,
     }
 }
 

@@ -9,7 +9,7 @@ use crate::agent_hooks::{AgentHookChange, AgentHookFile, AgentHookRefusal};
 use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport, bounded_report, wire_uuid};
 use crate::editor_launch::{EditorRun, EditorRunFailure};
-use crate::file_reading::{FileOpening, FileRead, FileReadOrder};
+use crate::file_reading::{FileOpening, FileRead, FileReadOrder, LinkOpening};
 use crate::git::{
     FileListing, FileListingOrder, FolderEntry, FolderKind, ListedWorktree, NewWorktreeBranches,
     TextSearchFailure, TextSearchQuery, TextSearchResults, WorktreeStatus,
@@ -358,6 +358,13 @@ pub(crate) enum RequestBody {
         worktree: PathBuf,
         path: String,
     },
+    /// What a path or `file:` URL clicked in a pane opens, a relative one
+    /// looked for from `directory`.
+    OpenLink {
+        #[serde(with = "crate::protocol::wire_path")]
+        directory: PathBuf,
+        link: String,
+    },
     /// A file tab's file against its committed side.
     ReadFile {
         #[serde(with = "crate::protocol::wire_path")]
@@ -413,6 +420,7 @@ pub(crate) enum ReplyBody {
     FolderEntries(Vec<FolderEntry>),
     TextFound(Result<TextSearchResults, TextSearchFailure>),
     FileOpening(FileOpening),
+    LinkOpening(LinkOpening),
     FileRead(Box<FileRead>),
     AgentHooks(Vec<AgentHookFile>),
     Done,

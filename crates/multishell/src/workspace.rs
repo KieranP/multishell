@@ -1,5 +1,7 @@
 mod file_opening;
-pub(crate) use file_opening::{open_file_in_tab, open_file_tab_for_helper};
+pub(crate) use file_opening::{
+    ClickedFile, open_clicked_file, open_file_in_tab, open_file_tab_for_helper,
+};
 #[cfg(test)]
 pub(crate) mod tests;
 mod worktree_header;
@@ -10,8 +12,8 @@ use std::path::Path;
 
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, Context, CursorStyle, DragMoveEvent, Entity, Focusable,
-    ModifiersChangedEvent, MouseButton, MouseDownEvent, PromptLevel, Subscription, Window, div,
-    hsla, prelude::*, px,
+    ModifiersChangedEvent, MouseButton, MouseDownEvent, PromptLevel, Subscription, Window,
+    WindowHandle, div, hsla, prelude::*, px,
 };
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::tabs::{TabId, TabRef};
@@ -1180,26 +1182,41 @@ fn looked_at_worktree(
     selected.filter(|_| is_window_active && !is_board_shown)
 }
 
+/// `None` before the workspace window opens.
+fn workspace_window(cx: &App) -> Option<WindowHandle<Workspace>> {
+    cx.windows()
+        .into_iter()
+        .find_map(|window| window.downcast::<Workspace>())
+}
+
 /// An alert over the workspace window, for what has no window of its own to
 /// say it in; nothing before that window opens.
 pub(crate) fn alert_in_main_window(title: &str, message: &str, cx: &mut App) {
-    let Some(window) = cx
-        .windows()
-        .into_iter()
-        .find_map(|it| it.downcast::<Workspace>())
-    else {
-        return;
-    };
+    drop(alert_until_answered(title, message, cx));
+}
+
+/// The alert, and what its answer arrives on.
+pub(crate) fn alert_until_answered(
+    title: &str,
+    message: &str,
+    cx: &mut App,
+) -> Option<impl Future<Output = ()> + use<>> {
+    let window = workspace_window(cx)?;
     let ok = t!("action-ok");
-    let _closed = window.update(cx, |_, window, cx| {
-        drop(window.prompt(
-            PromptLevel::Warning,
-            title,
-            Some(message),
-            &[ok.as_str()],
-            cx,
-        ));
-    });
+    let answered = window
+        .update(cx, |_, window, cx| {
+            window.prompt(
+                PromptLevel::Warning,
+                title,
+                Some(message),
+                &[ok.as_str()],
+                cx,
+            )
+        })
+        .ok()?;
+    Some(async move {
+        let _answered_or_closed = answered.await;
+    })
 }
 
 /// A new connection to `host` has been told no worktree is seen, so each

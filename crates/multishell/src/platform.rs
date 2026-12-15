@@ -192,6 +192,58 @@ pub(crate) fn revealed_paths_for_test(cx: &App) -> Vec<std::path::PathBuf> {
         .unwrap_or_default()
 }
 
+/// The system's alert sound. A test only counts it. Deferred, as a click asks
+/// for it while its own window is being updated.
+pub(crate) fn beep(cx: &mut App) {
+    #[cfg(test)]
+    {
+        cx.default_global::<Beeps>().0 += 1;
+    }
+    #[cfg(not(test))]
+    cx.defer(|cx| {
+        if let Some(window) = cx.active_window() {
+            let _closed = window.update(cx, |_, window, _| window.play_system_bell());
+        }
+    });
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct Beeps(usize);
+
+#[cfg(test)]
+impl gpui::Global for Beeps {}
+
+#[cfg(test)]
+pub(crate) fn beeps_for_test(cx: &App) -> usize {
+    cx.try_global::<Beeps>().map_or(0, |beeps| beeps.0)
+}
+
+/// Hands a file or folder to the app the desktop opens it with. A test only
+/// records it.
+pub(crate) fn open_in_default_application(target: &Path, cx: &mut App) {
+    #[cfg(test)]
+    cx.default_global::<DefaultApplicationOpens>()
+        .0
+        .push(target.to_path_buf());
+    #[cfg(not(test))]
+    cx.open_with_system(target);
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct DefaultApplicationOpens(Vec<std::path::PathBuf>);
+
+#[cfg(test)]
+impl gpui::Global for DefaultApplicationOpens {}
+
+#[cfg(test)]
+pub(crate) fn default_application_opens_for_test(cx: &App) -> Vec<std::path::PathBuf> {
+    cx.try_global::<DefaultApplicationOpens>()
+        .map(|opens| opens.0.clone())
+        .unwrap_or_default()
+}
+
 /// Hands `url` to the app the desktop opens it with. A test only records it.
 pub(crate) fn open_url(url: &str, cx: &mut App) {
     #[cfg(test)]

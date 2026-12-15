@@ -43,17 +43,15 @@ impl MouseCapture {
 }
 
 /// Whether the keys held ask for the link under the pointer: `link_key`
-/// alone, or with the Shift that takes the mouse back from a program.
+/// alone, which a mouse report has no room for, or with the Shift that takes
+/// the mouse back from a program.
 pub(crate) fn asks_for_link(capture: MouseCapture, held: Modifiers, link_key: Modifiers) -> bool {
-    if capture.takes_button(held.shift) {
-        return false;
-    }
-    let is_shift_spent = capture.is_reporting();
-    let held = Modifiers {
-        shift: held.shift && !is_shift_spent,
-        ..held
+    let with_shift = Modifiers {
+        shift: true,
+        ..link_key
     };
-    held == link_key
+    let shift_takes_mouse_back = capture.is_reporting() && !capture.takes_button(true);
+    held == link_key || shift_takes_mouse_back && held == with_shift
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,9 +177,10 @@ mod tests {
             ..link_key
         };
         let gives_shift_up = capture(MouseShiftCapture::False);
-        assert!(!asks_for_link(gives_shift_up, link_key, link_key));
+        assert!(asks_for_link(gives_shift_up, link_key, link_key));
         assert!(asks_for_link(gives_shift_up, with_shift, link_key));
         let keeps_shift = capture(MouseShiftCapture::Always);
+        assert!(asks_for_link(keeps_shift, link_key, link_key));
         assert!(!asks_for_link(keeps_shift, with_shift, link_key));
     }
 

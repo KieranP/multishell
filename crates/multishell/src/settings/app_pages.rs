@@ -1325,7 +1325,7 @@ fn appearance(
             if let Err(error) = std::fs::create_dir_all(&folder) {
                 crate::app::log_error("making the themes folder", &error);
             }
-            cx.open_with_system(&folder);
+            crate::platform::open_in_default_application(&folder, cx);
         })
     })
     .into_any_element();

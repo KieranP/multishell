@@ -17,6 +17,7 @@ mod editor_requests;
 mod executable;
 mod file_reading;
 mod file_requests;
+mod file_url;
 mod git;
 mod git_watch;
 pub mod helper_socket;
@@ -44,7 +45,8 @@ pub use daemon::DaemonSetup;
 pub use editor_launch::{EditorRun, EditorRunFailure};
 pub use file_reading::{
     DiffLine, FileContent, FileOpening, FileRead, FileReadOrder, IMAGE_SIZE_LIMIT, ImageBytes,
-    LineKind, TEXT_SIZE_LIMIT, opens_as_image, opens_in_default_application,
+    LineKind, LinkOpening, TEXT_SIZE_LIMIT, names_a_kind_links_open, opens_as_image,
+    opens_in_default_application,
 };
 pub use git::{
     BranchDeletion, ChangeKind, ChangesSince, FileChange, FileLines, FileListing, FileListingOrder,
