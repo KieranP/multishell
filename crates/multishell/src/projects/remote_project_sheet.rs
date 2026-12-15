@@ -4,7 +4,8 @@
 use std::path::PathBuf;
 
 use gpui::{
-    App, Context, Entity, EventEmitter, Focusable, PromptLevel, Subscription, Window, prelude::*,
+    App, Context, Entity, EventEmitter, Focusable, PromptLevel, ScrollHandle, Subscription, Window,
+    prelude::*,
 };
 
 use super::ProjectNotAdded;
@@ -27,6 +28,7 @@ pub(crate) struct RemoteProjectSheet {
     host: String,
     path: String,
     is_adding: bool,
+    rows_scroll: ScrollHandle,
     _events: [Subscription; 3],
 }
 
@@ -73,6 +75,7 @@ impl RemoteProjectSheet {
             host: String::new(),
             path: String::new(),
             is_adding: false,
+            rows_scroll: ScrollHandle::new(),
             _events: [host_events, path_events, recolors],
         }
     }
@@ -148,10 +151,14 @@ impl Render for RemoteProjectSheet {
         sheet_frame(
             t!("sheet-new-remote-project"),
             t!("sheet-remote-project-note"),
-            sheet_rows(vec![
-                row(t!("sheet-host"), &self.host_field),
-                row(t!("sheet-path"), &self.path_field),
-            ]),
+            sheet_rows(
+                vec![
+                    row(t!("sheet-host"), &self.host_field),
+                    row(t!("sheet-path"), &self.path_field),
+                ],
+                &self.rows_scroll,
+                |_, _| {},
+            ),
             button_row(progress).child(cancel).child(add),
             theme,
         )

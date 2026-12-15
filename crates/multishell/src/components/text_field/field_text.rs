@@ -140,6 +140,10 @@ impl Element for FieldText {
         cx: &mut App,
     ) -> FieldPaint {
         let field = self.field.read(cx);
+        let has_keyboard = field.focus_handle.is_focused(window);
+        if has_keyboard && (field.reveals_caret || !field.had_keyboard) {
+            window.request_autoscroll(bounds);
+        }
         let is_multi_line = field.line_limits.is_some();
         let (shown, runs, font_size) = shown_text(field, window);
         let line_height = window.line_height();
@@ -196,6 +200,7 @@ impl Element for FieldText {
         self.field.update(cx, |field, _| {
             field.scroll = scroll;
             field.reveals_caret = false;
+            field.had_keyboard = has_keyboard;
             field.last_layout = Some(kept);
             field.last_bounds = Some(bounds);
         });

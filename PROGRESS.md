@@ -1059,10 +1059,21 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 
 - A branch started at the trunk's remote copy is left to git's tracking config; any other start tracks nothing
 - Remove Worktree is greyed while its worktree is being made, removed or checked out, and after a failed stage until Dismiss
-- An add that died is read again every 30 s until git's lock is old enough to call it finished
+- An add that died is listed again each minute until git's lock is old enough to call it finished
 - Force Deletion is offered again where the branch moved since the refusal
 - A failed hook's output can be selected and copied, and Cancel's tooltip says what it ends
 - Fixed: hiding a project's first worktree opened the Hidden section
 - A file tab's tooltip gives its path
+
+</details>
+
+<details>
+<summary>2d753ceb Focus, split marks and card menus, and hold counts mid-checkout (9d, 9e, 10j, 7e)</summary>
+
+- A row keeps its last change counts while its tree is being written, and is read again once that ends or fails
+- A click into a file or All changes tab, or a strip's empty part, focuses its group
+- A split tab has its own symbol where no agent is at its prompt
+- A board card has its own Clear Status
+- Fixed: Tab could move to a sheet's field out of view, and scrolling a sheet left an open list behind
 
 </details>

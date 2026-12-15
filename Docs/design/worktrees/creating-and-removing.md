@@ -186,7 +186,7 @@ the bottom.
 - **A lock over ten minutes old is an add that died**: git clears it only on a
   signal it can catch, so a SIGKILL or a power cut left the row badgeless for
   good. Cost: a checkout slower than that is counted mid-way.
-- **A project wearing git's mark is listed again every round**: time passing
+- **A project wearing git's mark is listed again each minute**: time passing
   changes nothing in the records a watcher tick compares, so the age would
   otherwise be judged only at the next launch. Cost: one `git worktree list` a
   minute while an add runs.
@@ -239,7 +239,8 @@ the bottom.
   answer stands over the create settings, the switch having asked.
 - **In a window too short for a sheet its rows scroll between its title and its
   buttons**, which stay put. A sheet is drawn inside the window, whose smallest
-  size would cut Create off.
+  size would cut Create off. The field with the keyboard is scrolled into view,
+  and a scroll closes an open pop-up list, which would leave its button.
 - **With no agent to offer the sheet gives no answer**, and the create settings
   decide as they did before it asked. Answering "shell" there turned auto-start
   off for every worktree created before the PATH scan had answered.

@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use gpui::{App, Global};
+use gpui::{App, Global, Task};
 use multishell_core::model::project::{HostName, Project, ProjectId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
@@ -29,7 +29,10 @@ use crate::projects;
 use crate::shared_settings::{self, SharedSettings, project_in_force};
 use crate::sidebar::ListingState;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
-use crate::worktrees;
+use crate::worktrees::{self, WorktreeStages, is_being_written};
+
+/// Time passing ends a dead add's hold, and changes no record a watch compares.
+const RELIST_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub(crate) struct GitState {
@@ -44,6 +47,8 @@ pub(crate) struct GitState {
     sent: HashMap<Option<HostName>, GitWatchOrder>,
     /// What the sidebar lists besides the store, which decides the rows in view.
     sidebar_listing: ListingState,
+    /// Lists a project again each minute while git is making a worktree in it.
+    relisting: Option<Task<()>>,
 }
 
 impl Global for GitState {}
@@ -63,7 +68,8 @@ pub(crate) fn start(is_always_frontmost: bool, cx: &mut App) {
         .detach();
     cx.observe_global::<BoardCover>(send_order).detach();
     cx.observe_global::<SharedSettings>(send_order).detach();
-    send_order(cx);
+    cx.observe_global::<WorktreeStages>(send_order).detach();
+    follow_workspace(cx);
 }
 
 /// The filter, a chevron under it or a Hidden section changed what the
@@ -115,6 +121,9 @@ fn take_event(event: GitStateEvent, cx: &mut App) {
         return;
     }
     match event {
+        // Read before the writing began or amid it; the order that follows its
+        // end asks again.
+        GitStateEvent::Status { worktree, .. } if is_being_written(&worktree, cx) => return,
         GitStateEvent::Status { worktree, status } => {
             cx.global_mut::<GitState>()
                 .statuses
@@ -162,6 +171,39 @@ fn take_event(event: GitStateEvent, cx: &mut App) {
 fn follow_workspace(cx: &mut App) {
     forget_gone(cx);
     send_order(cx);
+    relist_while_initializing(cx);
+}
+
+fn projects_initializing(cx: &App) -> HashSet<ProjectId> {
+    saved_workspace(cx)
+        .into_iter()
+        .flat_map(|workspace| &workspace.worktrees)
+        .filter(|it| it.is_initializing)
+        .map(|it| it.project_id.clone())
+        .collect()
+}
+
+fn relist_while_initializing(cx: &mut App) {
+    if !cx.has_global::<GitState>() {
+        return;
+    }
+    let is_any_initializing = !projects_initializing(cx).is_empty();
+    if is_any_initializing == cx.global::<GitState>().relisting.is_some() {
+        return;
+    }
+    let relisting = is_any_initializing.then(|| {
+        cx.spawn(async move |cx| {
+            loop {
+                cx.background_executor().timer(RELIST_INTERVAL).await;
+                cx.update(|cx| {
+                    for project in projects_initializing(cx) {
+                        worktrees::refresh_project(project, cx).detach();
+                    }
+                });
+            }
+        })
+    });
+    cx.global_mut::<GitState>().relisting = relisting;
 }
 
 /// Drops what git said of worktrees and projects no longer listed, so one
@@ -204,7 +246,7 @@ fn send_order(cx: &mut App) {
             .into_iter()
             .filter_map(|host| {
                 let client = Hosts::client(host.as_deref(), cx)?;
-                let order = watch_order(
+                let mut order = watch_order(
                     workspace,
                     host.as_deref(),
                     is_frontmost,
@@ -212,12 +254,21 @@ fn send_order(cx: &mut App) {
                     agents::is_board_shown(cx),
                     &|project| project_in_force(project, cx).settings.default_branch,
                 );
+                hold_back_written(&mut order, |folder| is_being_written(folder, cx));
                 (state.sent.get(&host) != Some(&order)).then_some((host, client, order))
             })
             .collect();
     for (host, client, order) in orders {
         client.watch_git(order.clone());
         cx.global_mut::<GitState>().sent.insert(host, order);
+    }
+}
+
+/// A row being written is asked nothing new, and wanted again once it is not,
+/// which has it read at once.
+fn hold_back_written(order: &mut GitWatchOrder, is_being_written: impl Fn(&Path) -> bool) {
+    for worktree in order.projects.iter_mut().flat_map(|it| &mut it.worktrees) {
+        worktree.is_wanted &= !is_being_written(&worktree.folder);
     }
 }
 
@@ -327,24 +378,30 @@ pub(crate) fn last_commit_time_of(worktree: &Worktree, cx: &App) -> Option<Syste
 }
 
 /// Reads its status now, past the pace, as `worktrees show` does; `false`
-/// where git did not answer.
+/// where git did not answer or the tree is being written.
 pub(crate) async fn read_status_now(
     worktree: PathBuf,
     client: Client,
     cx: &mut gpui::AsyncApp,
 ) -> bool {
+    if cx.update(|cx| is_being_written(&worktree, cx)) {
+        return false;
+    }
     let Ok(Some(status)) = client.read_status(worktree.clone()).await else {
         return false;
     };
     cx.update(|cx| {
+        if is_being_written(&worktree, cx) {
+            return false;
+        }
         if cx.has_global::<GitState>() {
             cx.global_mut::<GitState>()
                 .statuses
                 .insert(worktree, status);
             cx.refresh_windows();
         }
-    });
-    true
+        true
+    })
 }
 
 #[cfg(test)]
@@ -567,6 +624,55 @@ mod tests {
         );
 
         assert!(!order.projects[0].worktrees[0].is_wanted);
+    }
+
+    #[test]
+    fn a_row_takes_no_status_while_its_tree_is_written_and_is_asked_of_again_after() {
+        use crate::worktrees::{Stage, StageFailure, begin_stage_for_test, fail_stage_for_test};
+        use multishell_core::store::{StateFile, WorkspaceStore};
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let project = PathBuf::from("/code/widgets");
+        let removed = PathBuf::from("/code/widgets-old");
+        let added = PathBuf::from("/code/widgets-new");
+        let mut adding = Worktree::new(&added, project.clone(), "new".to_owned());
+        adding.is_initializing = true;
+        let leaving = Worktree::new(&removed, project.clone(), "old".to_owned());
+        store.add_project(&project, None);
+        store.replace_worktrees(vec![adding, leaving], &project, &Default::default());
+        let counting = |insertions| WorktreeStatus {
+            insertions,
+            ..Default::default()
+        };
+        let shown = |worktree: &Path, cx: &App| status_of(worktree, cx).map(|it| it.insertions);
+        let wanted = |cx: &App| -> Vec<bool> {
+            let workspace = saved_workspace(cx).unwrap();
+            let listing = ListingState::default();
+            let mut order = watch_order(workspace, None, true, &listing, false, &|_| None);
+            hold_back_written(&mut order, |it| is_being_written(it, cx));
+            let rows = &order.projects[0].worktrees;
+            [&added, &removed]
+                .map(|it| rows.iter().find(|row| row.folder == *it).unwrap().is_wanted)
+                .to_vec()
+        };
+        let cx = gpui::TestAppContext::single();
+
+        cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            hear_status_for_test(removed.clone(), counting(3), cx);
+            begin_stage_for_test(&removed, &project, "old", Stage::PreDeleteHook, cx);
+            hear_status_for_test(removed.clone(), counting(900), cx);
+            hear_status_for_test(added.clone(), counting(900), cx);
+            assert_eq!((shown(&removed, cx), shown(&added, cx)), (Some(3), None));
+            assert_eq!(wanted(cx), [false, false]);
+
+            let said = String::new();
+            fail_stage_for_test(&removed, StageFailure::NotRemoved { said }, cx);
+            hear_status_for_test(removed.clone(), counting(4), cx);
+            assert_eq!(shown(&removed, cx), Some(4));
+            assert_eq!(wanted(cx), [false, true]);
+        });
     }
 
     #[test]

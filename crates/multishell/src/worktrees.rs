@@ -19,7 +19,7 @@ mod stages;
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use gpui::{App, Task};
 use multishell_core::model::project::ProjectId;
@@ -56,11 +56,11 @@ pub(crate) use stage_view::{stage_view, stage_wording};
 #[cfg(test)]
 pub(crate) use stages::show_running_creation_for_test;
 pub(crate) use stages::{
-    WorktreeStage, WorktreeStages, pending_creations, show_creation, shown_creation, stage_of,
+    WorktreeStage, WorktreeStages, is_being_written, pending_creations, show_creation,
+    shown_creation, stage_of,
 };
 
 const WORKTREE_ID_VARIABLE: &str = "MULTISHELL_WORKTREE_ID";
-const UNFINISHED_ADD_REREAD_INTERVAL: Duration = Duration::from_secs(30);
 
 /// Lists each project's worktrees, as launch does.
 pub(crate) fn refresh_every_project(cx: &mut App) {
@@ -115,12 +115,10 @@ pub(crate) fn refresh_project(project: ProjectId, cx: &mut App) -> Task<()> {
                 return;
             }
             let removing = stages::being_removed(cx);
-            let discovered: Vec<Worktree> = listed
+            let discovered = listed
                 .into_iter()
                 .map(|listed| stored_worktree(listed, &project))
                 .collect();
-            let has_unfinished_add = discovered.iter().any(|it| it.is_initializing);
-            reread_while_unfinished(&project, has_unfinished_add, cx);
             let forgotten = change(cx, |store| {
                 store.replace_worktrees(discovered, &project, &removing)
             });
@@ -132,44 +130,6 @@ pub(crate) fn refresh_project(project: ProjectId, cx: &mut App) -> Task<()> {
             }
         });
     })
-}
-
-/// An add that died leaves git's mark with nothing in the records changing, so
-/// the list is read again until the lock's age has the daemon call it finished.
-fn reread_while_unfinished(project: &ProjectId, has_unfinished_add: bool, cx: &mut App) {
-    let is_rereading = cx
-        .default_global::<WorktreeListReads>()
-        .unfinished_add_rereads
-        .contains_key(project);
-    if has_unfinished_add == is_rereading {
-        return;
-    }
-    if !has_unfinished_add {
-        cx.default_global::<WorktreeListReads>()
-            .unfinished_add_rereads
-            .remove(project);
-        return;
-    }
-    let reread = project.clone();
-    let rereading = cx.spawn(async move |cx| {
-        loop {
-            cx.background_executor()
-                .timer(UNFINISHED_ADD_REREAD_INTERVAL)
-                .await;
-            cx.update(|cx| {
-                let is_still_added = saved_workspace(cx)
-                    .is_some_and(|workspace| workspace.project(&reread).is_some());
-                if is_still_added {
-                    refresh_project(reread.clone(), cx).detach();
-                } else {
-                    reread_while_unfinished(&reread, false, cx);
-                }
-            });
-        }
-    });
-    cx.default_global::<WorktreeListReads>()
-        .unfinished_add_rereads
-        .insert(project.clone(), rereading);
 }
 
 pub(crate) fn select_main_worktree(project: &ProjectId, cx: &mut App) {
@@ -458,7 +418,9 @@ fn status_record(status: &WorktreeStatus) -> Value {
 #[cfg(test)]
 pub(crate) use auto_rename::set_state_for_test as set_auto_rename_state_for_test;
 #[cfg(test)]
-pub(crate) use stages::{Stage, begin as begin_stage_for_test};
+pub(crate) use stages::{
+    Stage, StageFailure, begin as begin_stage_for_test, fail as fail_stage_for_test,
+};
 
 #[cfg(test)]
 mod tests {

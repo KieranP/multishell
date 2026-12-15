@@ -283,14 +283,14 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 7. Git state</summary>
+<details>
+<summary>[x] 7. Git state</summary>
 
 - [x] 7a. Status and line-count badges.
 - [x] 7b. Ahead arrows and merged branches.
 - [x] 7c. The watcher and paced reads, on the host's daemon.
 - [x] 7d. Git found through the login environment and `xcrun`.
-- [ ] 7e. No change counts on a row while its tree is still being written, by a
+- [x] 7e. No change counts on a row while its tree is still being written, by a
       create, a removal or an add in a terminal.
 
 </details>
@@ -307,20 +307,20 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 9. Groups and splits</summary>
+<details>
+<summary>[x] 9. Groups and splits</summary>
 
 - [x] 9a. Pane trees, saved.
 - [x] 9b. Drag and drop of tabs and panes.
 - [x] 9c. Drop bands.
-- [ ] 9d. A click into a file or All changes tab, or on the empty part of a tab
+- [x] 9d. A click into a file or All changes tab, or on the empty part of a tab
       strip, focusing that group, so shortcuts act there.
-- [ ] 9e. A split tab's own symbol where no agent is at its prompt.
+- [x] 9e. A split tab's own symbol where no agent is at its prompt.
 
 </details>
 
-<details open>
-<summary>[ ] 10. Agents</summary>
+<details>
+<summary>[x] 10. Agents</summary>
 
 - [x] 10a. Detection and launch.
 - [x] 10b. Hooks, reports and workers.
@@ -333,7 +333,7 @@ capture.sh does.
 - [x] 10h. Banners playing the system's notification sound.
 - [x] 10i. Auto Rename's failure banner titled "Auto Rename failed", and taken
       down by a click on the row's warning or a new run.
-- [ ] 10j. A board card's own Clear Status, above the worktree's actions.
+- [x] 10j. A board card's own Clear Status, above the worktree's actions.
 
 </details>
 

@@ -2,8 +2,9 @@
 //! the window shares.
 
 use gpui::{
-    AnyElement, Context, Div, Entity, FontWeight, Hsla, SharedString, Stateful, Subscription,
-    Window, WindowAppearance, div, prelude::*, px, relative,
+    AnyElement, App, Bounds, Context, Div, Entity, FontWeight, Hsla, Pixels, ScrollHandle,
+    SharedString, Stateful, Subscription, Window, WindowAppearance, div, point, prelude::*, px,
+    relative,
 };
 
 use crate::components::state_dot::{StateDotKind, state_dot};
@@ -29,6 +30,8 @@ const MULTI_LINE_FIELD_LINE_HEIGHT: f32 = 1.25;
 const FIELD_CORNER_RADIUS: f32 = 5.0;
 const PROGRESS_DOT_SIZE: f32 = 10.0;
 const BUTTON_ROW_TOP_PADDING: f32 = 8.0;
+/// Around a field scrolled into view: its box's padding and border, and a little air.
+const REVEAL_MARGIN: f32 = 8.0;
 
 /// What a sheet draws in: the base theme of the system's light or dark, never
 /// the user's, as dialogs follow the system (Docs/design/appearance/themes.md).
@@ -117,13 +120,57 @@ pub(crate) fn sheet_frame(
         .child(buttons.flex_none())
 }
 
-/// A sheet's body of rows, which scroll where they do not fit.
-pub(crate) fn sheet_rows(rows: Vec<AnyElement>) -> Stateful<Div> {
+/// A sheet's body of rows, which scroll where they do not fit, following the field
+/// with the keyboard; `on_rows_scrolled` hears the wheel.
+pub(crate) fn sheet_rows(
+    rows: Vec<AnyElement>,
+    scroll: &ScrollHandle,
+    on_rows_scrolled: impl Fn(&mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let (revealed, wheeled) = (scroll.clone(), scroll.clone());
     div()
         .id("sheet-rows")
         .min_h_0()
         .overflow_y_scroll()
-        .child(div().flex().flex_col().gap(px(ROW_GAP)).children(rows))
+        .track_scroll(scroll)
+        .on_scroll(move |_, window, cx| {
+            if wheeled.max_offset().y > px(0.0) {
+                on_rows_scrolled(window, cx);
+            }
+        })
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(ROW_GAP))
+                .children(rows)
+                .on_children_prepainted(move |_, window, cx| {
+                    if let Some(field) = window.take_autoscroll() {
+                        reveal(field, &revealed, window, cx);
+                    }
+                }),
+        )
+}
+
+/// The rows are laid out by then, so the scroll shows in the next frame.
+fn reveal(field: Bounds<Pixels>, scroll: &ScrollHandle, window: &mut Window, cx: &mut App) {
+    let shown = scroll.bounds();
+    let margin = px(REVEAL_MARGIN);
+    let below = field.bottom() + margin - shown.bottom();
+    let above = shown.top() + margin - field.top();
+    let moved = if below > px(0.0) {
+        -below
+    } else if above > px(0.0) {
+        above
+    } else {
+        return;
+    };
+    let offset = scroll.offset();
+    let y = (offset.y + moved).clamp(-scroll.max_offset().y, px(0.0));
+    if y != offset.y {
+        scroll.set_offset(point(offset.x, y));
+        window.defer(cx, |window, _| window.refresh());
+    }
 }
 
 /// A label and what follows it on one line.

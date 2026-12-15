@@ -159,6 +159,8 @@ pub(crate) struct TextField {
     scroll: Point<Pixels>,
     /// An edit moved the caret, so the next paint scrolls it into sight.
     reveals_caret: bool,
+    /// As last drawn, so the draw after the keyboard arrives reveals the field.
+    had_keyboard: bool,
     /// Where a run of Up and Down began, so a short line between keeps it.
     goal_x: Option<Pixels>,
     last_layout: Option<Rc<FieldLayout>>,
@@ -188,6 +190,7 @@ impl TextField {
             line_limits: None,
             scroll: Point::default(),
             reveals_caret: true,
+            had_keyboard: false,
             goal_x: None,
             last_layout: None,
             last_bounds: None,

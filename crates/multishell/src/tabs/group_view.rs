@@ -174,6 +174,7 @@ impl TabArea {
                 .all_changes_tab(*id)
                 .map(|view| view.clone().into_any_element()),
         });
+        let holds_panes = group.shown_terminal_tab().is_some();
         let shows_bands = self
             .tab_drag
             .as_ref()
@@ -194,6 +195,14 @@ impl TabArea {
             .min_h_0()
             .bg(look.background)
             .children(content)
+            .debug_selector(move || format!("group-body {id}"))
+            // A pane takes the focus itself; in the capture phase, as a file's
+            // text keeps the click that selects in it.
+            .when(!holds_panes, |body| {
+                body.capture_any_mouse_down(cx.listener(move |area, _, _, cx| {
+                    area.focus_group(id, cx);
+                }))
+            })
             .when(shows_bands, |body| {
                 body.child(band(TabPlacement::Before, lit, id, selection))
                     .child(band(TabPlacement::After, lit, id, selection))

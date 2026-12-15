@@ -7,7 +7,7 @@ use gpui::{TestAppContext, WindowHandle};
 use multishell_core::model::settings::ChangeScope;
 use multishell_core::model::tabs::FileTab;
 use multishell_core::model::worktree::Worktree;
-use multishell_core::shared::layout::SplitAxis;
+use multishell_core::shared::layout::{SplitAxis, TabPlacement};
 use multishell_core::store::{StateFile, WorkspaceStore};
 use multishell_daemon::{
     EditorRun, EditorRunFailure, HostAgents, SessionExit, SessionState, SessionSummary,
@@ -1475,4 +1475,108 @@ fn the_remote_project_sheet_keeps_its_buttons_in_a_window_shorter_than_it() {
 
         assert_buttons_in_window(window_size, ["sheet-cancel", "sheet-add"], &mut visual);
     }
+}
+
+#[test]
+fn tab_into_a_sheets_field_below_the_rows_shown_scrolls_it_into_view() {
+    use crate::components::text_field::{
+        KEY_CONTEXT, MULTI_LINE_KEY_CONTEXT, multi_line_shortcuts, shortcuts,
+    };
+    let (_folder, mut visual) = new_worktree_sheet_shrunk_to_the_smallest_window(true);
+    visual.update(|_, cx| {
+        crate::app::bind_keys_in(KEY_CONTEXT, shortcuts(), cx);
+        crate::app::bind_keys_in(MULTI_LINE_KEY_CONTEXT, multi_line_shortcuts(), cx);
+    });
+
+    visual.simulate_keystrokes("tab");
+    visual.run_until_parked();
+
+    let buttons_top = visual.debug_bounds("sheet-create").unwrap().top();
+    let task = visual.debug_bounds("sheet-task").unwrap();
+    assert!(task.bottom() <= buttons_top, "{task:?}");
+
+    visual.simulate_keystrokes(&["alt-enter"; 7].join(" "));
+    visual.run_until_parked();
+    let grown = visual.debug_bounds("sheet-task").unwrap();
+    assert!(grown.size.height > task.size.height);
+    assert!(grown.bottom() <= buttons_top, "{grown:?}");
+}
+
+#[test]
+fn scrolling_a_sheets_rows_closes_its_open_pop_up_list() {
+    let (_folder, mut visual) = new_worktree_sheet_shrunk_to_the_smallest_window(true);
+    let project = visual
+        .debug_bounds("sheet-pop-up Project")
+        .unwrap()
+        .center();
+    visual.simulate_click(project, gpui::Modifiers::none());
+    visual.run_until_parked();
+    assert!(visual.debug_bounds("sheet-pop-up-list").is_some());
+
+    let create = visual.debug_bounds("sheet-create").unwrap();
+    visual.simulate_event(gpui::ScrollEvent {
+        position: gpui::point(px(200.0), create.top() - px(30.0)),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-60.0))),
+        ..Default::default()
+    });
+    visual.run_until_parked();
+
+    assert!(visual.debug_bounds("sheet-pop-up-list").is_none());
+}
+
+#[test]
+fn a_click_in_a_file_or_past_a_strips_last_tab_focuses_that_group() {
+    let (_folder, mut store) = store_with_one_project();
+    let repository = Path::new(REPOSITORY);
+    let pane_tab = store.open_tab(repository, None, None).unwrap();
+    let panes = pane_tab.group_id;
+    let file = store.open_file_tab("a.txt", repository).unwrap().id;
+    let files = store
+        .move_tab_to_new_group(file, TabPlacement::After, panes)
+        .unwrap();
+    store.open_all_changes_tab(repository).unwrap();
+    store.select_worktree(Some(repository));
+    let (mut cx, window) = window_over(store);
+    window
+        .update(&mut cx, |_, window, _| window.activate_window())
+        .unwrap();
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+    visual.simulate_resize(gpui::size(px(1400.0), px(800.0)));
+    let focused = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            saved_workspace(cx)
+                .unwrap()
+                .focused_group(repository)
+                .unwrap()
+                .id
+        })
+    };
+
+    for shown in ["a file", "all changes"] {
+        if shown == "a file" {
+            cx.update(|cx| change(cx, |store| store.activate_tab(file)));
+        }
+        for (target, expected) in [
+            (format!("strip-end {panes}"), panes),
+            (format!("group-body {files}"), files),
+            (format!("strip-end {panes}"), panes),
+            (format!("strip-end {files}"), files),
+        ] {
+            visual.run_until_parked();
+            let bounds = visual
+                .debug_bounds(Box::leak(target.clone().into_boxed_str()))
+                .unwrap();
+            visual.simulate_click(bounds.center(), gpui::Modifiers::none());
+            visual.run_until_parked();
+            assert_eq!(focused(&mut cx), expected, "{shown}, {target}");
+        }
+        cx.update(|cx| change(cx, |store| store.open_all_changes_tab(repository)));
+    }
+    let holds_keyboard = window
+        .update(&mut cx, |workspace, window, cx| {
+            let area = workspace.tab_areas.get(repository).unwrap();
+            area.focus_handle(cx).contains_focused(window, cx)
+        })
+        .unwrap();
+    assert!(holds_keyboard);
 }

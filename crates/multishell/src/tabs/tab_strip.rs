@@ -236,6 +236,17 @@ impl TabArea {
                 metrics,
                 cx,
             ))
+            .child(
+                div()
+                    .id(ElementId::NamedChild(
+                        Arc::new(ElementId::Uuid(group_id.uuid())),
+                        "strip-end".into(),
+                    ))
+                    .debug_selector(move || format!("strip-end {group_id}"))
+                    .flex_1()
+                    .h_full()
+                    .on_click(cx.listener(move |area, _, _, cx| area.focus_group(group_id, cx))),
+            )
             .child(hairline().top_0())
             .on_drop(cx.listener(move |area, _: &DraggedTab, _, cx| {
                 let insertion = area
@@ -398,7 +409,7 @@ impl TabArea {
                 let spoken = terminal_tab(SpokenTab {
                     title: &tab_title,
                     is_shown,
-                    is_split: terminal.session_ids().len() > 1,
+                    is_split: !terminal.root.is_leaf(),
                     state,
                     agent_name: agent_name.as_deref(),
                 });
@@ -839,7 +850,13 @@ struct GlyphGround {
     wash: Option<Hsla>,
 }
 
-/// The focused pane's agent mark, else the terminal glyph, its state badged on
+/// A split tab's own symbol, its panes being more than one, gives way to the
+/// mark of an agent in the focused pane.
+fn shows_split_symbol(agent: Option<&str>, tab: &TerminalTab) -> bool {
+    agent.is_none() && !tab.root.is_leaf()
+}
+
+/// The focused pane's agent mark, else the split or terminal glyph, its state badged on
 /// the corner; while there is a state it is a button that clears it.
 #[allow(clippy::too_many_arguments)]
 fn state_glyph(
@@ -858,13 +875,12 @@ fn state_glyph(
         let color = theme.interface_color(dot_color_key(state), InterfaceSection::States);
         state_dot(dot_kind(state), color, layout.diameter)
     });
-    let badged = with_corner_badge(
-        pane_mark(agent.as_deref(), size, text_color, theme),
-        badge,
-        layout,
-        ground.ring,
-        ground.wash,
-    );
+    let mark = if shows_split_symbol(agent.as_deref(), &tab) {
+        glyph(Icon::SplitRight, size, SPLIT_ASPECT_RATIO, text_color).into_any_element()
+    } else {
+        pane_mark(agent.as_deref(), size, text_color, theme)
+    };
+    let badged = with_corner_badge(mark, badge, layout, ground.ring, ground.wash);
     if state.is_none() {
         return badged.into_any_element();
     }
@@ -913,6 +929,11 @@ fn hover_glyph(icon: Icon, size: f32, resting: Hsla, lit: Hsla) -> impl IntoElem
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
+    use multishell_core::model::worktree::Worktree;
+    use multishell_core::store::{StateFile, WorkspaceStore};
+
     use super::*;
 
     #[test]
@@ -957,5 +978,23 @@ mod tests {
         assert!(is_washed(false, true));
         assert!(!is_washed(true, true));
         assert!(!is_washed(false, false));
+    }
+
+    #[test]
+    fn a_split_tab_has_its_own_symbol_only_with_no_agent_in_its_focused_pane() {
+        let folder = tempfile::tempdir().unwrap();
+        let state = folder.path().join("state.json");
+        let (mut store, _) = WorkspaceStore::restored_from(StateFile::new(state));
+        let project = Path::new("/repos/demo");
+        store.add_project(project, None);
+        let main = Worktree::new(project, project.to_path_buf(), "main".to_owned());
+        store.replace_worktrees(vec![main], project, &Default::default());
+        let whole = store.open_tab(project, None, None).unwrap();
+        store.split_focused_pane(whole.id, SplitAxis::Horizontal);
+        let split = store.workspace().tab(whole.id).unwrap();
+
+        assert!(!shows_split_symbol(None, &whole));
+        assert!(shows_split_symbol(None, split));
+        assert!(!shows_split_symbol(Some("claude"), split));
     }
 }

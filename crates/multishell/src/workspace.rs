@@ -166,9 +166,15 @@ impl Workspace {
             },
         );
         let board = cx.new(AgentBoardView::new);
-        let board_events = cx.subscribe(&board, |workspace, _, event, cx| {
-            let AgentBoardEvent::ShowPane(pane) = event;
-            workspace.show_pane(pane.uuid(), cx);
+        let board_events = cx.subscribe(&board, |workspace, _, event, cx| match event {
+            AgentBoardEvent::ShowPane(pane) => {
+                workspace.show_pane(pane.uuid(), cx);
+            }
+            AgentBoardEvent::ClearPaneState(pane) => {
+                if let Some(pane) = workspace.panes.read(cx).pane(*pane) {
+                    pane.read(cx).clear_state(cx);
+                }
+            }
         });
         // A card's git counts are read when the board is built.
         cx.observe_global::<GitState>(|workspace, cx| workspace.refresh_board(cx))

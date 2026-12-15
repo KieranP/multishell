@@ -3,15 +3,13 @@
 
 use std::collections::HashMap;
 
-use gpui::{Global, Task};
+use gpui::Global;
 use multishell_core::model::project::ProjectId;
 
 #[derive(Default)]
 pub(super) struct WorktreeListReads {
     begun: u64,
     landed: HashMap<ProjectId, u64>,
-    /// One per project with a worktree git is still checking out.
-    pub(super) unfinished_add_rereads: HashMap<ProjectId, Task<()>>,
 }
 
 impl Global for WorktreeListReads {}
