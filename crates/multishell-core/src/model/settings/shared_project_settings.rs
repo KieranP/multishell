@@ -1,4 +1,5 @@
 mod confinement;
+mod trust;
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -8,6 +9,9 @@ use super::project::ProjectAction;
 use crate::shared::decoding::{lossy, tolerant};
 use crate::shared::hex_digest::sha256_hex;
 use crate::trimming::trimmed_of_all_whitespace_or_none;
+
+pub use confinement::ConfinedPaths;
+pub use trust::{TrustCovered, TrustCoveredField, TrustCoveredStart};
 
 /// What a repository's `.multishell.json` ships for everyone who adds it: defaults under the
 /// user's own, what it runs or names on disk waiting for trust. See Docs/design/settings.md.

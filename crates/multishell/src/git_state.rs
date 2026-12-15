@@ -26,6 +26,7 @@ use crate::agents::{self, BoardCover};
 use crate::files;
 use crate::hosts::Hosts;
 use crate::projects;
+use crate::shared_settings;
 use crate::sidebar::ListingState;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
 use crate::worktrees;
@@ -142,6 +143,9 @@ fn take_event(event: GitStateEvent, cx: &mut App) {
                 worktrees::refresh_project(project, cx).detach();
             }
         }
+        GitStateEvent::SharedSettings { project, reading } => {
+            shared_settings::hear_reading(project, reading, cx);
+        }
         GitStateEvent::WorktreesChanged { project } => {
             worktrees::refresh_project(project, cx).detach();
         }
@@ -186,6 +190,7 @@ fn forget_gone(cx: &mut App) {
         .last_commits
         .retain(|project, _| projects.contains(project));
     state.merges.retain(|project, _| projects.contains(project));
+    shared_settings::forget_projects_but(|project| projects.contains(project), cx);
 }
 
 fn send_order(cx: &mut App) {

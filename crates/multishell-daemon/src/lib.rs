@@ -52,7 +52,8 @@ pub use git::{
     is_valid_branch_name,
 };
 pub use git_watch::{
-    DefaultBranchName, GitStateEvent, GitWatchOrder, WatchedProject, WatchedWorktree,
+    DefaultBranchName, GitStateEvent, GitWatchOrder, SharedSettingsReading, WatchedProject,
+    WatchedWorktree,
 };
 pub use host_daemon::{HostDaemonError, IDLE_EXIT, relay_standard_streams, serve_host};
 pub use protocol::{

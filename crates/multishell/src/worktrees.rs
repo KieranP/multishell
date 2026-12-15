@@ -50,6 +50,8 @@ pub(crate) use removal_dialog::ask_to_remove;
 pub(crate) use selection::SettledSelection;
 use sort::is_trunk;
 pub(crate) use stage_view::{stage_view, stage_wording};
+#[cfg(test)]
+pub(crate) use stages::show_running_creation_for_test;
 pub(crate) use stages::{
     WorktreeStage, WorktreeStages, pending_creations, show_creation, shown_creation, stage_of,
 };

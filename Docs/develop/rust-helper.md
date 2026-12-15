@@ -69,9 +69,10 @@ typo. A refusal's hint keeps Swift's words even where it names such a command
   panel's `filesPanelMode`, `changeScope` and `showsIgnoredFiles`**, and saves
   it. Any other key is `noSetting`.
 - **`ui dismiss` takes down the quick switcher, else the New Worktree or Remote
-  Project sheet**, naming it `quick-switcher`, `new-worktree` or
-  `remote-project`; the alerts and name fields Swift's could dismiss are not in
-  this build.
+  Project sheet or the trust question**, naming it `quick-switcher`,
+  `new-worktree`, `remote-project` or `shared-settings-trust`, the question left
+  unanswered; the alerts and name fields Swift's could dismiss are not in this
+  build.
 - **`ui menu` with no path is not in this build**, where Swift listed the menu
   items; with one it performs the item. No item is ever greyed out, so
   `menuItemDisabled` is never sent.

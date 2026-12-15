@@ -16,6 +16,7 @@ use multishell_daemon::{Client, ClientError, FolderKind};
 use serde_json::{Value, json};
 
 use crate::hosts::{HostState, Hosts};
+use crate::shared_settings::turned_to_selected_worktree;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees;
@@ -112,7 +113,10 @@ async fn add_through(
         Ok(worktrees::refresh_project(id.clone(), cx))
     })?;
     listing.await;
-    cx.update(|cx| worktrees::select_main_worktree(&id, cx));
+    cx.update(|cx| {
+        worktrees::select_main_worktree(&id, cx);
+        turned_to_selected_worktree(cx);
+    });
     Ok(id)
 }
 

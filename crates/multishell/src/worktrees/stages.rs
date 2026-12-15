@@ -292,6 +292,12 @@ pub(crate) fn show_creation(folder: Option<&Path>, cx: &mut App) {
     cx.refresh_windows();
 }
 
+#[cfg(test)]
+pub(crate) fn show_running_creation_for_test(folder: &Path, project: &ProjectId, cx: &mut App) {
+    begin(folder, project, "new", Stage::PreCreateHook, cx);
+    show_creation(Some(folder), cx);
+}
+
 pub(crate) fn shown_creation(cx: &App) -> Option<&Path> {
     cx.try_global::<WorktreeStages>()?.shown_creation.as_deref()
 }

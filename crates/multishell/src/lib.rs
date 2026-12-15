@@ -22,6 +22,7 @@ mod projects;
 mod quick_switcher;
 mod screenshot;
 mod settings;
+mod shared_settings;
 mod side_columns;
 mod sidebar;
 mod spoken;

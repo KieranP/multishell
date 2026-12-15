@@ -589,7 +589,7 @@ capture.sh does.
   - [x] Core reads the file in Swift's keys, a wrong type costing its key, with
         the digest of its bytes, and confines its directory and lists to the
         checkout.
-  - [ ] The trust question and its saved answer, the file read per project on
+  - [x] The trust question and its saved answer, the file read per project on
         the host's daemon and re-read as its mtime moves.
   - [ ] Settings layering the trusted values under the user's, each page saying
         where a value comes from; a create re-confining on disk.

@@ -49,6 +49,7 @@ use crate::metrics::{
     SIDEBAR_ROW_SIDE_INSET, SIDEBAR_ROW_SPACING,
 };
 use crate::projects;
+use crate::shared_settings::turned_to_selected_worktree;
 use crate::spoken::{self, SpokenProject, SpokenWorktree};
 use crate::tabs::{DraggedTab, PaneRow};
 use crate::text_width::{TextFace, TextWidth, line_width_in};
@@ -1003,6 +1004,7 @@ impl Sidebar {
                         let DraggedTab(tab) = *dragged;
                         if takes_dragged_tab(dragged, &id, cx) {
                             change(cx, |store| store.move_tab_to_worktree(tab, &id));
+                            turned_to_selected_worktree(cx);
                         }
                     }
                 })
@@ -1251,6 +1253,7 @@ fn show_worktree(worktree: &WorktreeId, cx: &mut App) {
     show_creation(None, cx);
     agents::set_board_shown(false, cx);
     change(cx, |store| store.select_worktree(Some(worktree)));
+    turned_to_selected_worktree(cx);
 }
 
 /// A field typed into in the sidebar, as the filter and a worktree's name are.

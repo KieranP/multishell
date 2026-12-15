@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 use super::{json_reply, main_window, no_window, requested_agent};
 use crate::agent_launch;
+use crate::shared_settings::turned_to_selected_worktree;
 use crate::tabs::{
     MINIMUM_PANE_LENGTH, PanePlace, SPLIT_DIVIDER_THICKNESS, ShareRefusal, share_refusal,
     split_room,
@@ -240,7 +241,10 @@ pub(super) fn move_tab_to_worktree(id: Uuid, worktree: &str, cx: &mut App) -> Co
         }
     }
     match change(cx, |store| store.move_tab_to_worktree(tab, &to)) {
-        Some(true) => ControlReply::done(),
+        Some(true) => {
+            turned_to_selected_worktree(cx);
+            ControlReply::done()
+        }
         _ => refused(ControlRefusal::TabNotMoved { id }),
     }
 }

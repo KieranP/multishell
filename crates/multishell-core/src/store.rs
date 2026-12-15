@@ -15,7 +15,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use save_order::{SaveOrder, Ticket};
-pub use shared_settings_file::read_shared_settings;
+pub use shared_settings_file::read_shared_settings_text;
 pub use state_file::{LoadError, ReadFailure, SaveError, StateFile};
 
 use crate::model::project::{Project, ProjectId};

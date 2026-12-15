@@ -897,3 +897,19 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: The sidebar could take half the window beside an open Files panel
 
 </details>
+
+<details>
+<summary>2a9da781 Record the window frame and line count slices in PROGRESS.md</summary>
+
+- Docs only
+
+</details>
+
+<details>
+<summary>728fa6be Run this build's multishell when typed in a pane (3k)</summary>
+
+- Panes are told their tab and the process their shell is a child of, in `MULTISHELL_TAB_ID` and `MULTISHELL_APP_PID`
+- Fixed: `multishell` typed in a pane ran another build or was not found; the app's own now leads PATH, on a remote host that host's
+- Fixed: A report typed at a pane's prompt named the app's own process
+
+</details>

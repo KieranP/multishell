@@ -23,6 +23,7 @@ use crate::platform;
 use crate::quick_switcher;
 use crate::screenshot;
 use crate::settings;
+use crate::shared_settings;
 use crate::tabs;
 use crate::terminal;
 use crate::theme::{Theme, default_theme, theme_or_default};
@@ -354,6 +355,11 @@ fn bind_keys(cx: &mut App) {
         quick_switcher::field_shortcuts(),
         cx,
     );
+    bind_keys_in(
+        shared_settings::KEY_CONTEXT,
+        shared_settings::shortcuts(),
+        cx,
+    );
     settings::bind_keys(os, cx);
 }
 
@@ -479,6 +485,7 @@ mod tests {
                 .chain(files_panel::search_shortcuts())
                 .chain(quick_switcher::shortcuts())
                 .chain(quick_switcher::field_shortcuts())
+                .chain(shared_settings::shortcuts())
                 .chain(app_shortcuts(os));
             for (keys, _) in shortcuts {
                 assert!(

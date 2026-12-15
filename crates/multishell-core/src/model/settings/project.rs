@@ -1,5 +1,6 @@
 mod action;
 mod action_editing;
+mod trust;
 
 use serde::{Deserialize, Serialize};
 

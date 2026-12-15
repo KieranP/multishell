@@ -38,6 +38,9 @@ use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
 use crate::quick_switcher::{
     self, QuickSwitcher, QuickSwitcherEvent, SwitcherChoice, SwitcherScope, note_selected,
 };
+use crate::shared_settings::{
+    self, SharedSettings, TrustQuestion, TrustSheet, TrustSheetEvent, turned_to_selected_worktree,
+};
 use crate::side_columns::SideColumnWidths;
 use crate::sidebar::{INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, icon_tint_slot, project_glyph};
 use crate::tabs::{OpenPanes, PanePlace, TabArea};
@@ -84,7 +87,7 @@ pub(crate) struct Workspace {
     _sidebar_events: Subscription,
     _board_events: Subscription,
     _files_panel_events: Subscription,
-    _settling: [Subscription; 3],
+    _settling: [Subscription; 4],
     /// Not clamped: a window narrowed and widened again gets it back.
     sidebar_width: f32,
     sidebar_drag: Option<EdgeDrag>,
@@ -172,6 +175,8 @@ impl Workspace {
         // hidden and draws only for a screenshot, where Xvfb's draws every frame.
         let saved_changes = cx.observe_global_in::<WorkspaceState>(window, Workspace::settle);
         let stage_changes = cx.observe_global_in::<WorktreeStages>(window, Workspace::settle);
+        let file_changes =
+            cx.observe_global_in::<SharedSettings>(window, Workspace::settle_trust_question);
         cx.defer_in(window, Workspace::settle);
         Workspace {
             sidebar,
@@ -187,7 +192,7 @@ impl Workspace {
             _sidebar_events: sidebar_events,
             _board_events: board_events,
             _files_panel_events: files_panel_events,
-            _settling: [saved_changes, stage_changes, cover_changes],
+            _settling: [saved_changes, stage_changes, cover_changes, file_changes],
             sidebar_width: widths_file()
                 .and_then(|file| saved_width(&file, PanelEdge::Sidebar))
                 .unwrap_or(INITIAL_SIDEBAR_WIDTH),
@@ -285,6 +290,7 @@ impl Workspace {
             store.select_worktree(Some(&worktree));
             store.activate_tab(id);
         });
+        turned_to_selected_worktree(cx);
         true
     }
 
@@ -307,6 +313,7 @@ impl Workspace {
             store.reveal_worktree(&worktree);
             store.focus_session(id);
         });
+        turned_to_selected_worktree(cx);
         true
     }
 
@@ -320,6 +327,7 @@ impl Workspace {
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.reveal(worktree, cx));
         change(cx, |store| store.reveal_worktree(worktree));
+        turned_to_selected_worktree(cx);
     }
 
     /// What `worktrees list` and the sidebar read of each worktree's tabs:
@@ -359,6 +367,54 @@ impl Workspace {
             workspace.close_sheet(window, cx);
         });
         self.sheet = Some((sheet.into(), "remote-project", events));
+        cx.notify();
+    }
+
+    /// Withdraws a question whose file has moved on, asking about what it says
+    /// now, and raises the one the user turned to a project for.
+    fn settle_trust_question(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        let mut asks_about = shared_settings::take_project_to_ask_about(cx);
+        if let Some(question) = self.trust_question_up(cx) {
+            let current = shared_settings::trust_question_about(question.project(), cx);
+            if current.as_ref() == Some(&question) {
+                return;
+            }
+            self.close_sheet(window, cx);
+            asks_about = Some(question.project().clone());
+        }
+        // Dropped rather than kept for later: the next turn to the project asks.
+        if self.sheet.is_some() || is_creation_in_view(cx) {
+            return;
+        }
+        let question =
+            asks_about.and_then(|project| shared_settings::trust_question_about(&project, cx));
+        if let Some(question) = question {
+            self.open_trust_sheet(question, window, cx);
+        }
+    }
+
+    fn trust_question_up(&self, cx: &App) -> Option<TrustQuestion> {
+        let (sheet, ..) = self.sheet.as_ref()?;
+        let sheet = sheet.clone().downcast::<TrustSheet>().ok()?;
+        Some(sheet.read(cx).question().clone())
+    }
+
+    fn open_trust_sheet(
+        &mut self,
+        question: TrustQuestion,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.dismiss_quick_switcher(cx);
+        let sheet = cx.new(|cx| TrustSheet::new(question, window, cx));
+        let events = cx.subscribe_in(&sheet, window, |workspace, sheet, event, window, cx| {
+            if let TrustSheetEvent::Answered { is_trusted } = event {
+                let question = sheet.read(cx).question().clone();
+                shared_settings::record_answer(&question, *is_trusted, cx);
+            }
+            workspace.close_sheet(window, cx);
+        });
+        self.sheet = Some((sheet.into(), "shared-settings-trust", events));
         cx.notify();
     }
 
@@ -550,6 +606,7 @@ impl Workspace {
         self.settle_tab_areas(cx);
         self.settle_shown_file(cx);
         self.settle_panes(window, cx);
+        self.settle_trust_question(window, cx);
         self.focus_selected(window, cx);
         self.refresh_board(cx);
         if let Some(workspace) = saved_workspace(cx) {
@@ -1021,8 +1078,7 @@ impl Render for Workspace {
 /// The worktree whose tabs the detail draws: none under the board or a stage,
 /// as `detail_body` decides. The Files panel lists it.
 pub(crate) fn worktree_in_view(cx: &App) -> Option<&WorktreeId> {
-    let creation_staged = shown_creation(cx).is_some_and(|folder| stage_of(folder, cx).is_some());
-    if agents::is_board_shown(cx) || creation_staged {
+    if agents::is_board_shown(cx) || is_creation_in_view(cx) {
         return None;
     }
     let selected = saved_workspace(cx)?.selected_worktree_id.as_ref()?;
@@ -1031,6 +1087,10 @@ pub(crate) fn worktree_in_view(cx: &App) -> Option<&WorktreeId> {
 
 fn is_files_panel_on_screen(cx: &App) -> bool {
     saved_workspace(cx).is_some_and(|it| it.shows_files_panel) && worktree_in_view(cx).is_some()
+}
+
+fn is_creation_in_view(cx: &App) -> bool {
+    shown_creation(cx).is_some_and(|folder| stage_of(folder, cx).is_some())
 }
 
 /// The worktree a person sees: the selected one, in a window they are looking
