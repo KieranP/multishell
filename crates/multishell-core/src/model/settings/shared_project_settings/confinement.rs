@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
+
 use super::SharedProjectSettings;
 use crate::model::project::Project;
 use crate::model::settings::WorktreeSettings;
@@ -10,19 +12,46 @@ use crate::on_disk::resolved_components_strictly_under;
 use crate::shared::listed_paths::{listed_path_stays_inside, listed_paths};
 use crate::trimming::trimmed_spaces;
 
+/// The three keys that put paths on the reader's disk, as confinement left
+/// them on the project's host, where the disk it asks is.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfinedPaths {
+    pub worktree_directory: Option<String>,
+    pub linked_paths: Option<String>,
+    pub copied_paths: Option<String>,
+}
+
 impl SharedProjectSettings {
-    /// The three keys that put paths on the reader's disk, held to the checkout,
-    /// a refused value dropped whole. The digest is untouched, so a yes still holds.
+    /// The three keys held to the checkout, a refused value dropped whole. The
+    /// digest is untouched, so a yes still holds.
     pub fn confined(&self, project: &Project, home: Option<&Path>) -> SharedProjectSettings {
-        let mut confined = self.clone();
-        if let Some(directory) = &self.worktree_directory
-            && !holds_worktree_directory(directory, project, home)
-        {
-            confined.worktree_directory = None;
+        self.with_confined_paths(self.confined_paths(project, home))
+    }
+
+    /// What `confined` keeps of the three keys. Asks the disk.
+    pub fn confined_paths(&self, project: &Project, home: Option<&Path>) -> ConfinedPaths {
+        ConfinedPaths {
+            worktree_directory: self
+                .worktree_directory
+                .clone()
+                .filter(|it| holds_worktree_directory(it, project, home)),
+            linked_paths: keeping_contained(self.linked_paths.as_deref()),
+            copied_paths: keeping_contained(self.copied_paths.as_deref()),
         }
-        confined.linked_paths = keeping_contained(self.linked_paths.as_deref());
-        confined.copied_paths = keeping_contained(self.copied_paths.as_deref());
-        confined
+    }
+
+    /// These settings with a host's confinement of the three keys; a key the
+    /// file has not got stays absent whatever `paths` says.
+    pub fn with_confined_paths(&self, paths: ConfinedPaths) -> SharedProjectSettings {
+        SharedProjectSettings {
+            worktree_directory: self
+                .worktree_directory
+                .as_ref()
+                .and(paths.worktree_directory),
+            linked_paths: self.linked_paths.as_ref().and(paths.linked_paths),
+            copied_paths: self.copied_paths.as_ref().and(paths.copied_paths),
+            ..self.clone()
+        }
     }
 }
 
@@ -207,6 +236,22 @@ mod tests {
             confined.linked_paths.as_deref(),
             Some("node_modules\n.cache")
         );
+        assert_eq!(confined.copied_paths.as_deref(), Some(".env"));
+    }
+
+    #[test]
+    fn a_hosts_paths_never_add_a_key_the_file_has_not_got() {
+        let file = lists("node_modules", ".env");
+        let paths = ConfinedPaths {
+            worktree_directory: Some("/anywhere".to_owned()),
+            linked_paths: None,
+            copied_paths: Some(".env".to_owned()),
+        };
+
+        let confined = file.with_confined_paths(paths);
+
+        assert_eq!(confined.worktree_directory, None);
+        assert_eq!(confined.linked_paths, None);
         assert_eq!(confined.copied_paths.as_deref(), Some(".env"));
     }
 

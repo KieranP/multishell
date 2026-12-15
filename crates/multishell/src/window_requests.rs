@@ -27,6 +27,7 @@ use crate::hosts::Hosts;
 use crate::projects;
 use crate::screenshot::{when_capturable, window_png};
 use crate::settings;
+use crate::shared_settings::turned_to_selected_worktree;
 use crate::tabs::PanePlace;
 use crate::theme::known_theme;
 use crate::workspace::Workspace;
@@ -734,6 +735,7 @@ fn select_worktree(id: &str, cx: &mut App) -> ControlReply {
         Ok(worktree) => {
             worktrees::show_creation(None, cx);
             change(cx, |store| store.select_worktree(Some(&worktree)));
+            turned_to_selected_worktree(cx);
             ControlReply::done()
         }
         Err(refusal) => ControlReply::refused(refusal),

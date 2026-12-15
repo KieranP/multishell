@@ -7,6 +7,7 @@ mod folder_watcher;
 mod ignore_verdicts;
 mod merge_read_log;
 mod order;
+mod shared_settings;
 mod status_read_log;
 mod volume;
 mod worktree_records;
@@ -29,6 +30,8 @@ use folder_watcher::{FolderWatcher, WatcherBatch, reported_paths};
 use ignore_verdicts::SharedIgnoreVerdicts;
 use merge_read_log::{MERGE_READ_BUDGET, MergeReadKey, MergeReadLog};
 pub use order::{DefaultBranchName, GitStateEvent, GitWatchOrder, WatchedProject, WatchedWorktree};
+pub use shared_settings::SharedSettingsReading;
+use shared_settings::{MovedSharedSettings, SharedSettingsStamp, read_if_moved};
 use status_read_log::{ReadTicket, StatusReadLog, StatusReadPace};
 use worktree_records::{WorktreeRecords, common_git_directory};
 
@@ -134,6 +137,8 @@ struct ProjectWatch {
     real_folder: Option<PathBuf>,
     common: Option<PathBuf>,
     is_missing: bool,
+    /// Of its `.multishell.json` as last read; `None` before the first read.
+    shared_settings_stamp: Option<SharedSettingsStamp>,
     records: WorktreeRecords,
     scan_due: Option<Instant>,
     is_scanning: bool,
@@ -347,6 +352,9 @@ impl GitWatch {
                     newly_wanted.push(worktree.folder.clone());
                 }
             }
+        }
+        if !new_projects.is_empty() {
+            self.read_moved_shared_settings().await;
         }
         if counting_changed {
             self.log.invalidate();
@@ -875,6 +883,7 @@ impl GitWatch {
             WatcherBatch::Everything => worktrees.into_iter().chain(git_directories).collect(),
         };
         self.check_presence().await;
+        self.read_moved_shared_settings().await;
         if changed.is_empty() {
             return;
         }
@@ -1018,9 +1027,44 @@ impl GitWatch {
         self.arm_watcher().await;
     }
 
+    /// Whatever is in front: a question up about a file must go as the file
+    /// does. A missing project keeps what was last read.
+    async fn read_moved_shared_settings(&mut self) {
+        let last_read: Vec<(PathBuf, Option<SharedSettingsStamp>)> = self
+            .projects
+            .iter()
+            .filter(|(_, project)| !project.is_missing)
+            .map(|(folder, project)| (folder.clone(), project.shared_settings_stamp.clone()))
+            .collect();
+        let moved = off_the_runtime(move || {
+            let home = dirs::home_dir();
+            last_read
+                .into_iter()
+                .filter_map(|(folder, stamp)| {
+                    read_if_moved(folder, stamp.as_ref(), home.as_deref())
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        for MovedSharedSettings {
+            project,
+            stamp,
+            reading,
+        } in moved
+        {
+            if let Some(watch) = self.projects.get_mut(&project) {
+                watch.shared_settings_stamp = Some(stamp);
+                self.outbox
+                    .push(GitStateEvent::SharedSettings { project, reading });
+            }
+        }
+    }
+
     async fn tick(&mut self) {
         self.ticks += 1;
         self.check_presence().await;
+        self.read_moved_shared_settings().await;
         if self.ticks.is_multiple_of(TICKS_PER_ROUND) {
             // The global excludes file raises no event.
             self.forget_ignore_answers();

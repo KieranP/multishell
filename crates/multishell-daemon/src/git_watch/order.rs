@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use super::shared_settings::SharedSettingsReading;
 use crate::git::{MergeState, StatusCounting, WorktreeStatus};
 
 /// Every project and worktree the app shows from this host; each order
@@ -81,6 +82,13 @@ pub enum GitStateEvent {
         #[serde(with = "crate::protocol::wire_path")]
         project: PathBuf,
         is_missing: bool,
+    },
+    /// Sent once for each project first watched, then as its
+    /// `.multishell.json` moves; not for a project that is missing.
+    SharedSettings {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+        reading: SharedSettingsReading,
     },
     /// git's worktree records moved, or a worktree's branch is not the one
     /// the order names: the app lists the project's worktrees again.

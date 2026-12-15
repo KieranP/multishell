@@ -1,9 +1,8 @@
 # Settings
 
-Core reads and confines a repository's `.multishell.json`
-(`SharedProjectSettings`), but the app does not yet read it, so its trust,
-layering and Export (the bullets on them below) wait; what they say a user sees
-still binds.
+The app reads a repository's `.multishell.json` and asks to trust it, but no
+setting takes a value from it yet: layering, a page's trust card and Export (the
+bullets on them below) wait; what they say a user sees still binds.
 
 - **Project over global; `nil` follows the global.** Blank means absent, since
   "none" and "no opinion" come to the same thing and a second sentinel would
@@ -70,6 +69,21 @@ still binds.
 - **Trust is per file, held against the sha256 of its bytes**, re-read when
   mtime moves. An answer is kept per version of the file: the file is tracked,
   so one answer per project would be asked again on every branch switch.
+- **The project's host reads the file and confines it** (`SharedSettingsReading`),
+  its disk being the one the paths name, and sends the text whole: the app
+  parses and hashes the bytes itself, so a yes is to what the question showed.
+  Only a regular file of at most 1 MiB is read, as a repository can commit a
+  link to a device.
+- **Asked when the user turns to the project**, not as its file is first read,
+  or a launch would open with a queue of questions, nor as a create selects its
+  worktree. A file edited under the selected project asks at once. Never over
+  another sheet or a create; the next turn to the project asks then.
+- **A question whose file moved on goes**, edited, deleted or no longer JSON: a
+  yes to it would be to bytes the disk no longer has.
+- **The question is a sheet, not an alert**: an alert cannot be withdrawn, and
+  its text cannot scroll. It says when there is more below, as blank lines
+  could hide a command past the box, and spells out characters that hide or
+  reorder text. Return ignores, Escape decides later, and Trust has no key.
 - **Layering is asked of Core**, `ProjectSettings::effective_worktree_settings`
   and `agents::effective_id`, never a field read alone. The override table is
   the exception, where blank must keep meaning "follow the global".

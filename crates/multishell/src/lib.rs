@@ -21,6 +21,7 @@ mod projects;
 mod quick_switcher;
 mod screenshot;
 mod settings;
+mod shared_settings;
 mod sidebar;
 mod spoken;
 mod tabs;
