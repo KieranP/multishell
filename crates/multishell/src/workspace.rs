@@ -33,7 +33,9 @@ use crate::metrics::{
     HAIRLINE_THICKNESS, HEADER_GLYPH_BUTTON_SIDE, HEADER_HEIGHT, PANEL_SIDE_INSET,
 };
 use crate::notifications;
-use crate::panel_widths::{PanelEdge, dragged_width, save_width, saved_width, widths_file};
+use crate::panel_widths::{
+    PanelEdge, dragged_width, fitted_width, save_width, saved_width, widths_file,
+};
 use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
 use crate::quick_switcher::{
     self, QuickSwitcher, QuickSwitcherEvent, SwitcherChoice, SwitcherScope, note_selected,
@@ -566,18 +568,27 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A double-click on the panel's edge fits it to its rows.
-    fn fit_files_panel(
+    /// A double click on a panel's edge fits it to its rows.
+    fn fit_panel(
         &mut self,
+        edge: PanelEdge,
         range: RangeInclusive<f32>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let width = self
-            .files_panel
-            .update(cx, |panel, cx| panel.fitted_width(window, cx));
-        self.files_panel_width = width.clamp(*range.start(), *range.end());
-        self.save_panel_width(PanelEdge::FilesPanel);
+        match edge {
+            PanelEdge::Sidebar => {
+                let rows = self.sidebar.read(cx).fitted_width(window, cx);
+                self.sidebar_width = fitted_width(rows, range);
+            }
+            PanelEdge::FilesPanel => {
+                let rows = self
+                    .files_panel
+                    .update(cx, |panel, cx| panel.fitted_width(window, cx));
+                self.files_panel_width = fitted_width(rows, range);
+            }
+        }
+        self.save_panel_width(edge);
         cx.notify();
     }
 
@@ -898,6 +909,14 @@ impl Render for Workspace {
                     workspace.take_hold_of_edge(event, sidebar_width);
                 }),
             )
+            .on_click(cx.listener({
+                let range = range.clone();
+                move |workspace, event: &ClickEvent, window, cx| {
+                    if event.click_count() == 2 {
+                        workspace.fit_panel(PanelEdge::Sidebar, range.clone(), window, cx);
+                    }
+                }
+            }))
             .on_drag(SidebarResize, |_, _, _, cx| cx.new(|_| EmptyDragPreview));
         let detail = div()
             .flex()
@@ -940,7 +959,8 @@ impl Render for Workspace {
                     let range = panel_range.clone();
                     move |workspace, event: &ClickEvent, window, cx| {
                         if event.click_count() == 2 {
-                            workspace.fit_files_panel(range.clone(), window, cx);
+                            let edge = PanelEdge::FilesPanel;
+                            workspace.fit_panel(edge, range.clone(), window, cx);
                         }
                     }
                 }))

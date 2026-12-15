@@ -6,7 +6,7 @@ use std::time::Instant;
 use gpui::{App, Div, ElementId, FontWeight, Role, SharedString, Stateful, div, prelude::*, px};
 use multishell_core::shared::id::SessionId;
 
-use super::worktree_row::width_beside_glyph;
+use super::worktree_row::{width_around_glyph, width_beside_glyph};
 use crate::agent_launch::agent_display_name;
 use crate::agents::worker_count_text;
 use crate::agents::{
@@ -44,20 +44,83 @@ pub(super) fn pane_row_fit(
     elapsed: Option<f32>,
 ) -> PaneRowFit {
     let elapsed = elapsed.filter(|_| dot.is_some());
-    let width = |shows_chip: bool, shows_elapsed: bool| {
-        let rail = dot.map(|dot| dot + elapsed.filter(|_| shows_elapsed).unwrap_or(0.0));
-        let items: Vec<f32> = [chip.filter(|_| shows_chip), rail]
-            .into_iter()
-            .flatten()
-            .collect();
-        // The spacer before them is a child too, so it adds a gap of its own.
-        let gaps = if items.is_empty() { 0 } else { items.len() + 1 };
-        items.iter().sum::<f32>() + gaps as f32 * SIDEBAR_GLYPH_GAP
-    };
     PaneRowFit {
-        shows_chip: chip.is_some() && width(true, elapsed.is_some()) <= room,
-        shows_elapsed: elapsed.is_some() && width(false, true) <= room,
+        shows_chip: chip.is_some() && trailing_width(dot, chip, elapsed) <= room,
+        shows_elapsed: elapsed.is_some() && trailing_width(dot, None, elapsed) <= room,
     }
+}
+
+/// The chip and the state's rail with the gaps before them.
+fn trailing_width(dot: Option<f32>, chip: Option<f32>, elapsed: Option<f32>) -> f32 {
+    let rail = dot.map(|dot| dot + elapsed.unwrap_or(0.0));
+    let items: Vec<f32> = [chip, rail].into_iter().flatten().collect();
+    // The spacer before them is a child too, so it adds a gap of its own.
+    let gaps = if items.is_empty() { 0 } else { items.len() + 1 };
+    items.iter().sum::<f32>() + gaps as f32 * SIDEBAR_GLYPH_GAP
+}
+
+/// What each part of a pane's row takes whole.
+struct PaneRowParts {
+    /// The mark, the number and the title.
+    leading: f32,
+    dot: Option<f32>,
+    chip: Option<f32>,
+    /// With the gap before it.
+    elapsed: Option<f32>,
+}
+
+impl PaneRowParts {
+    fn of(
+        row: &PaneRow,
+        elapsed: Option<&str>,
+        theme: &Theme,
+        metrics: Metrics,
+        width_of: TextWidth,
+    ) -> PaneRowParts {
+        let mark = match row.agent {
+            Some(_) => metrics.glyph(),
+            None => metrics.glyph() * TERMINAL_ASPECT_RATIO,
+        };
+        let number = row.number.map_or(0.0, |number| {
+            position_badge_width(number, metrics, width_of) + SIDEBAR_GLYPH_GAP
+        });
+        let weight = if row.is_focused {
+            FontWeight::MEDIUM
+        } else {
+            FontWeight::NORMAL
+        };
+        let title = width_of(&row.title, TextFace::Interface(weight), metrics.secondary());
+        PaneRowParts {
+            leading: mark + number + title,
+            dot: row.state.map(|_| dot_diameter(theme)),
+            chip: (!row.workers.is_empty()).then(|| chip_width(&row.workers, metrics, width_of)),
+            elapsed: elapsed
+                .map(|text| RAIL_GAP + width_of(text, TextFace::Monospaced, metrics.badge())),
+        }
+    }
+}
+
+fn dot_diameter(theme: &Theme) -> f32 {
+    INLINE_STATE_DOT_DIAMETER * theme.state_dot_scale()
+}
+
+fn elapsed_in_state(row: &PaneRow) -> Option<String> {
+    row.state
+        .and_then(|_| short_elapsed_since(row.since, Instant::now()))
+}
+
+/// The row's width with its title whole and nothing given up.
+pub(super) fn pane_row_width(
+    row: &PaneRow,
+    theme: &Theme,
+    metrics: Metrics,
+    width_of: TextWidth,
+) -> f32 {
+    let elapsed = elapsed_in_state(row);
+    let parts = PaneRowParts::of(row, elapsed.as_deref(), theme, metrics, width_of);
+    // The spacer's own gap is there with nothing after it.
+    let trailing = trailing_width(parts.dot, parts.chip, parts.elapsed).max(SIDEBAR_GLYPH_GAP);
+    width_around_glyph(metrics) + parts.leading + trailing
 }
 
 /// The one the keyboard is in is drawn in the text colour.
@@ -80,31 +143,15 @@ pub(super) fn pane_row(
     let state_color = row
         .state
         .map(|state| theme.interface_color(dot_color_key(state), InterfaceSection::States));
-    let dot = INLINE_STATE_DOT_DIAMETER * theme.state_dot_scale();
-    let elapsed = row
-        .state
-        .and_then(|_| short_elapsed_since(row.since, Instant::now()));
-    let fit = {
-        let mark = match row.agent {
-            Some(_) => glyph_height,
-            None => glyph_height * TERMINAL_ASPECT_RATIO,
-        };
-        let number = row.number.map_or(0.0, |number| {
-            position_badge_width(number, metrics, width_of) + SIDEBAR_GLYPH_GAP
-        });
-        let weight = if row.is_focused {
-            FontWeight::MEDIUM
-        } else {
-            FontWeight::NORMAL
-        };
-        let title = width_of(&row.title, TextFace::Interface(weight), metrics.secondary());
-        let room = width_beside_glyph(row_width, metrics) - mark - number - title;
-        let chip = (!row.workers.is_empty()).then(|| chip_width(&row.workers, metrics, width_of));
-        let elapsed = elapsed
-            .as_deref()
-            .map(|text| RAIL_GAP + width_of(text, TextFace::Monospaced, metrics.badge()));
-        pane_row_fit(room, state_color.map(|_| dot), chip, elapsed)
-    };
+    let dot = dot_diameter(theme);
+    let elapsed = elapsed_in_state(row);
+    let parts = PaneRowParts::of(row, elapsed.as_deref(), theme, metrics, width_of);
+    let fit = pane_row_fit(
+        width_beside_glyph(row_width, metrics) - parts.leading,
+        parts.dot,
+        parts.chip,
+        parts.elapsed,
+    );
     let pane = SessionId::from_uuid(row.pane);
     let agent_name = row.agent.as_deref().map(agent_display_name);
     let spoken = spoken::pane(SpokenPane {

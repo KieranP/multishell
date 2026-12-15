@@ -26,6 +26,8 @@ pub(crate) use elapsed::short_elapsed_since;
 pub(crate) use mark::pane_mark;
 pub(crate) use pane_position::{position_badge, position_badge_width};
 pub(crate) use worker_chip::{chip_width, worker_chip};
+#[cfg(test)]
+pub(crate) use workers::sample_worker;
 pub(crate) use workers::{out_count, worker_count_text};
 
 #[cfg(test)]
