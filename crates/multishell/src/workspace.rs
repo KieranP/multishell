@@ -26,6 +26,7 @@ use crate::agents::{
 use crate::app::{FilterProjects, ToggleQuickSwitcher, ToggleQuickSwitcherCommands, log_error};
 use crate::appearance::Appearance;
 use crate::components::empty_drag_preview::EmptyDragPreview;
+use crate::components::title_bar::TitleBarElement;
 use crate::files_panel::{
     FilesPanel, FilesPanelEvent, INITIAL_PANEL_WIDTH, PanelPage, files_panel_toggle,
 };
@@ -940,6 +941,7 @@ impl Render for Workspace {
         // Drawn last, over the tab area, whose tabs would otherwise take half of it.
         let grab = div()
             .id("sidebar-edge")
+            .keeps_clicks_from_title_bar()
             .absolute()
             .top_0()
             .bottom_0()
@@ -973,7 +975,13 @@ impl Render for Workspace {
             .when(is_board_shown, |detail| detail.child(self.board.clone()))
             .when(!is_board_shown, |detail| {
                 detail
-                    .child(self.header(detail_width, shows_panel, window, cx))
+                    .child(
+                        div()
+                            .id("detail-header")
+                            .acts_as_title_bar()
+                            .flex_none()
+                            .child(self.header(detail_width, shows_panel, window, cx)),
+                    )
                     .child(div().flex_1().min_h_0().children(body))
             });
 
@@ -986,6 +994,7 @@ impl Render for Workspace {
                 .bg(theme.interface_color(InterfaceColorKey::Border, InterfaceSection::FilesPanel));
             let grab = div()
                 .id("files-panel-edge")
+                .keeps_clicks_from_title_bar()
                 .absolute()
                 .top_0()
                 .bottom_0()

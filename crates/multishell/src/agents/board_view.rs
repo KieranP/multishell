@@ -25,6 +25,7 @@ use crate::components::context_menu::{
 };
 use crate::components::knob_toggle::{KnobToggleColors, knob_toggle};
 use crate::components::state_dot::{StateDotKind, state_dot};
+use crate::components::title_bar::TitleBarElement;
 use crate::components::tooltip::WithTooltip;
 use crate::git_state::{GitBadge, GitBadgeForm};
 use crate::icons::Icon;
@@ -132,12 +133,16 @@ impl AgentBoardView {
                 knob: color(InterfaceColorKey::Knob),
             },
         )
+        .keeps_clicks_from_title_bar()
+        .debug_selector(|| "show-all-terminals".to_owned())
         .with_tooltip(t!("board-show-all-terminals-info"))
         .on_click(cx.listener(|board, _, _, cx| {
             let shows = !board.shows_all_terminals;
             change(cx, |store| store.set_shows_all_terminals(shows));
         }));
         div()
+            .id("agents-dashboard-header")
+            .acts_as_title_bar()
             .flex_none()
             .flex()
             .flex_row()

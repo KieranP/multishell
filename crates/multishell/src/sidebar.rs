@@ -39,6 +39,7 @@ use crate::components::glyph_button::{GlyphButtonColors, glyph_button};
 use crate::components::panel_footer::panel_footer;
 use crate::components::row_insertion::insertion_line;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
+use crate::components::title_bar::TitleBarElement;
 use crate::components::tooltip::WithTooltip;
 use crate::files_panel::show_modified_files;
 use crate::git_state::{self, merged_summary, row_badge_fit, shows_merged_badge, status_summary};
@@ -482,6 +483,8 @@ impl Sidebar {
             )
         };
         div()
+            .id("sidebar-header")
+            .acts_as_title_bar()
             .flex_none()
             .flex()
             .flex_row()

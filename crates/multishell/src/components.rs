@@ -20,6 +20,7 @@ pub(crate) mod slider;
 pub(crate) mod split_divider;
 pub(crate) mod state_dot;
 pub(crate) mod text_field;
+pub(crate) mod title_bar;
 pub(crate) mod tooltip;
 
 /// What a control runs on a click, boxed so a list of them can differ.

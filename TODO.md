@@ -146,7 +146,7 @@ capture.sh does.
       `window full-screen`, `sidebar-width` and `panel-width`.
 - [x] 2g. The helper's `tabs list`, `show`, `rename` and `clear-status`, and
       `help environment`, which lists what a pane's shell is given.
-- [ ] 2h. A double click on a header band zooming or minimizing the window, by
+- [x] 2h. A double click on a header band zooming or minimizing the window, by
       the system's setting, in the main and Settings windows.
 - [x] 2i. A double click on the sidebar's edge fitting it to its widest row.
 - [ ] 2j. Close Pane, Close Tab and Move Tab to New Group acting on a file or

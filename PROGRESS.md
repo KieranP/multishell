@@ -1028,3 +1028,12 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Open in Editor is greyed only while the worktree is busy
 
 </details>
+
+<details>
+<summary>a743f565 Follow the title bar's double click on every header band (2h)</summary>
+
+- A double click on a header band zooms, minimizes or does nothing, as the desktop's setting says
+- Buttons on a band and a panel's edge keep their double click
+- Linux follows GNOME's setting, and maximizes where the desktop does not offer it
+
+</details>
