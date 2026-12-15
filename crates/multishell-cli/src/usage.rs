@@ -1,6 +1,7 @@
 //! The helper's help: the overview, and each command's forms and details.
 
 mod command_help;
+mod environment_help;
 mod help_group;
 mod text_style;
 mod texts;
@@ -13,6 +14,7 @@ use crate::daemon::DAEMON;
 use crate::relay::RELAY;
 use crate::reports::{COMMAND_FINISHED, COMMAND_STARTED, STATE};
 pub(crate) use command_help::CommandHelp;
+use environment_help::{ENVIRONMENT_TOPIC, environment_help};
 use help_group::{HelpEntry, HelpGroup};
 pub(crate) use text_style::TextStyle;
 
@@ -87,7 +89,7 @@ const OVERVIEW_GROUPS: [HelpGroup; 6] = [
         entries: &[
             HelpEntry {
                 name: TABS,
-                summary: "Open, select, move, resize, close",
+                summary: "Open, show, move, rename, resize, close",
             },
             HelpEntry {
                 name: PANES,
@@ -173,6 +175,10 @@ const OVERVIEW_USAGE: HelpGroup = HelpGroup {
             name: "multishell help <command>",
             summary: "A command's arguments",
         },
+        HelpEntry {
+            name: "multishell help environment",
+            summary: "What a pane's shell is given",
+        },
     ],
 };
 
@@ -202,11 +208,14 @@ pub(crate) fn usage_of(topic: &str) -> Option<&'static str> {
 }
 
 /// The overview where no topic or `help` is asked for; `None` for a word
-/// that is no command.
+/// that is neither a command nor the environment.
 pub(crate) fn help_on(topic: Option<&str>, style: TextStyle) -> Option<String> {
     let Some(topic) = topic.filter(|topic| !HELP_COMMANDS.contains(topic)) else {
         return Some(overview(style));
     };
+    if topic == ENVIRONMENT_TOPIC {
+        return Some(environment_help(style));
+    }
     let text = usage_of(topic)?;
     let mut covered: Vec<&str> = TOPIC_TEXTS
         .into_iter()
@@ -278,6 +287,11 @@ mod tests {
             "panes split [--down]",
             "panes select PANE_ID",
             "panes close PANE_ID [--force]",
+            "panes clear-status PANE_ID",
+            "tabs list [WORKTREE_ID]",
+            "tabs show TAB_ID",
+            "tabs rename TAB_ID [--] [TITLE]",
+            "tabs clear-status TAB_ID",
             "tabs close TAB_ID [--force]",
             "tabs move TAB_ID --before TAB_ID",
             "tabs move TAB_ID --worktree WORKTREE_ID",
@@ -286,6 +300,7 @@ mod tests {
             "window full-screen on|off",
             "window sidebar-width WIDTH",
             "window panel-width WIDTH",
+            "worktrees clear-status WORKTREE_ID",
             "worktrees resize-groups WORKTREE_ID SHARE...",
         ];
         for form in forms {
@@ -378,7 +393,9 @@ mod tests {
 
     #[test]
     fn no_line_of_any_help_runs_past_eighty_columns() {
-        let topics = std::iter::once(None).chain(every_topic().into_iter().map(Some));
+        let topics = [None, Some(ENVIRONMENT_TOPIC)]
+            .into_iter()
+            .chain(every_topic().into_iter().map(Some));
         for topic in topics {
             let help = help_on(topic, TextStyle::plain()).unwrap();
             for line in help.lines() {

@@ -1,4 +1,4 @@
-//! `panes split`, `panes select` and `panes close`.
+//! `panes split`, `select`, `close` and `clear-status`.
 
 use multishell_daemon::control::{ControlRequest, SplitAxis, SplitPaneOrder};
 
@@ -13,16 +13,7 @@ use crate::reports::calling_pane;
 use crate::usage_error::{Outcome, UsageError};
 
 /// The Swift helper's other `panes` subcommands.
-const LATER_SUBCOMMANDS: [&str; 8] = [
-    "clear-status",
-    "find",
-    "key",
-    "paste",
-    "read",
-    "show",
-    "type",
-    "wait",
-];
+const LATER_SUBCOMMANDS: [&str; 7] = ["find", "key", "paste", "read", "show", "type", "wait"];
 
 pub(super) fn run_panes(arguments: &[String], environment: &Environment) -> Outcome {
     let Some((subcommand, rest)) = arguments.split_first() else {
@@ -44,6 +35,11 @@ pub(super) fn run_panes(arguments: &[String], environment: &Environment) -> Outc
             let force = is_forced(&option_words, PANES)?;
             let id = tab_or_pane_id(id, PANES)?;
             ask(&ControlRequest::ClosePane { id, force }, environment)
+        }
+        ("clear-status", [id]) => {
+            no_options(&option_words, PANES)?;
+            let id = tab_or_pane_id(id, PANES)?;
+            ask(&ControlRequest::ClearPaneState { id }, environment)
         }
         (later, _) if LATER_SUBCOMMANDS.contains(&later) => {
             Err(not_in_this_build(&format!("{PANES} {later}")).into())

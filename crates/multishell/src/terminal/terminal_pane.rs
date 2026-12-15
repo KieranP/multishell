@@ -255,6 +255,10 @@ impl TerminalPane {
         &self.summary
     }
 
+    pub(crate) fn has_shell(&self) -> bool {
+        self.session.is_some()
+    }
+
     /// The user's own clear of the pane's state, for a dot they have dealt with.
     pub(crate) fn clear_state(&self, cx: &App) {
         if let (Some(client), Some(session)) = (&self.client, self.session) {

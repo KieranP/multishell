@@ -8,7 +8,7 @@ use crate::agent_hooks::{
     AGENT_HOOK, CLAUDE_HOOK, INSTALL_AGENT_HOOKS, REMOVE_AGENT_HOOKS, run_agent_hook,
     run_install_agent_hooks, run_remove_agent_hooks,
 };
-use crate::commands::{not_in_this_build, run_control};
+use crate::commands::run_control;
 use crate::daemon::{DAEMON, run_daemon};
 use crate::json_output::print_json;
 use crate::relay::{RELAY, run_relay};
@@ -33,8 +33,6 @@ const REPORT_COMMANDS: [&str; 6] = [
     CLAUDE_HOOK,
 ];
 const USAGE_EXIT: i32 = 2;
-/// Swift's help on what a pane's shell is given, which lands with `open`.
-const ENVIRONMENT_TOPIC: &str = "environment";
 
 pub(crate) fn run(arguments: &[String], environment: &Environment) -> i32 {
     if let Some(command) = arguments.first()
@@ -124,9 +122,6 @@ fn asks_for_help(arguments: &[String], words: usize) -> bool {
 
 /// Asked for, so to standard output: it pipes into a pager.
 fn print_help(topic: Option<&str>, environment: &Environment) -> i32 {
-    if topic == Some(ENVIRONMENT_TOPIC) {
-        return print_usage_error(&not_in_this_build("help environment"), &[], environment);
-    }
     let style = TextStyle::writing_to(std::io::stdout(), environment);
     let Some(text) = help_on(topic, style) else {
         print_error(&format!(

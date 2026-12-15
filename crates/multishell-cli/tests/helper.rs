@@ -116,11 +116,12 @@ fn the_window_command_has_help_of_its_own() {
 }
 
 #[test]
-fn help_on_help_or_the_version_is_answered_too() {
+fn help_on_help_the_version_or_the_environment_is_answered_too() {
     for line in [
         &["help", "--help"][..],
         &["help", "tabs", "--help"],
         &["version", "-h"],
+        &["help", "environment"],
     ] {
         let output = run(line, &[]);
         assert!(output.succeeded(), "{line:?}: {}", output.standard_error);
@@ -188,7 +189,7 @@ fn help_piped_elsewhere_is_plain_and_a_commands_opens_with_its_forms() {
     );
     let usage = tabs
         .standard_output
-        .find("Usage\n  multishell tabs open")
+        .find("Usage\n  multishell tabs list")
         .unwrap();
     let details = tabs.standard_output.find("\nDetails\n").unwrap();
     assert!(usage < details);
@@ -236,12 +237,11 @@ fn a_command_of_the_swift_helper_not_yet_in_this_build_says_so_and_asks_nothing(
 
 #[test]
 fn a_command_the_swift_helper_had_says_it_is_not_in_this_build_yet() {
-    let lines: [&[&str]; 5] = [
-        &["tabs", "list"],
+    let lines: [&[&str]; 4] = [
+        &["panes", "read"],
         &["config", "global", "list"],
         &["config", "project", "p-0000", "list"],
         &["debug", "log"],
-        &["help", "environment"],
     ];
     for line in lines {
         let output = run(line, &[]);

@@ -7,6 +7,7 @@ use gpui::{TestAppContext, WindowHandle};
 use multishell_core::model::settings::ChangeScope;
 use multishell_core::model::tabs::FileTab;
 use multishell_core::model::worktree::Worktree;
+use multishell_core::shared::layout::SplitAxis;
 use multishell_core::store::{StateFile, WorkspaceStore};
 use multishell_daemon::{
     SessionState, SessionSummary, SessionUpdate, StateDetail, StateNews, WorktreeStateEvent,
@@ -813,5 +814,41 @@ fn a_searched_files_find_bar_takes_the_keyboard_only_in_the_worktree_in_view() {
     assert_eq!(
         open_searched_file_then_type(REPOSITORY, &mut cx),
         (true, "foox".to_owned())
+    );
+}
+
+#[test]
+fn a_split_tabs_dot_shows_its_most_urgent_pane_and_not_only_the_focused_one() {
+    let (_folder, mut store) = store_with_one_project();
+    let tab = store.open_tab(Path::new(REPOSITORY), None, None).unwrap();
+    let unfocused = store
+        .split_pane(tab.focused_session_id, SplitAxis::Horizontal, None, false)
+        .unwrap();
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    let tab = store.workspace().tab(tab.id).unwrap().clone();
+    let (mut cx, window) = window_over(store);
+    cx.run_until_parked();
+
+    let mut dot_once = |pane, state| {
+        let summary = SessionSummary {
+            state: Some(state),
+            ..SessionSummary::default()
+        };
+        window
+            .update(&mut cx, |workspace, _, cx| {
+                let terminal = workspace.panes().read(cx).pane(pane).unwrap().clone();
+                terminal.update(cx, |terminal, cx| {
+                    terminal.apply_for_test(vec![SessionUpdate::Changed(summary)], cx);
+                });
+                workspace.panes().read(cx).state_of_tab(&tab, cx)
+            })
+            .unwrap()
+    };
+
+    let waiting = Some(SessionState::Waiting);
+    assert_eq!(dot_once(unfocused, SessionState::Waiting), waiting);
+    assert_eq!(
+        dot_once(tab.focused_session_id, SessionState::Running),
+        waiting
     );
 }

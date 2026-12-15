@@ -947,3 +947,15 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Fixed: Pressing a menu's button a second time reopened the menu, in the All changes bar, the sort button, Settings and the New Worktree sheet
 
 </details>
+
+<details>
+<summary>945a4243 List, show and rename tabs and clear dots by command (2g, 6f)</summary>
+
+- `tabs list`, `show`, `rename` and `clear-status`, `panes clear-status` and `worktrees clear-status`
+- `help environment` lists what a pane's shell is given, and `tabs resize` prints the tab as `tabs show` does
+- A file or All changes tab is refused by name where a terminal's is needed
+- Fixed: A split tab's dot followed only its focused pane; it shows the most urgent, and a click clears them all
+- Fixed: `isLive` was true for a pane whose shell had not started
+- Fixed: `debug report` gave a pane's shortened title, not the program's own
+
+</details>

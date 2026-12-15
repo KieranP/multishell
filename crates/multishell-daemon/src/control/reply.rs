@@ -217,6 +217,16 @@ pub enum ControlRefusal {
         #[serde(with = "wire_uuid")]
         id: Uuid,
     },
+    /// A file tab, where only a terminal tab will do.
+    TabShowsAFile {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    /// An All changes tab, with no panes and no one file.
+    TabShowsAllChanges {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
     /// A terminal tab, with no file's bar.
     TabShowsNoFile {
         #[serde(with = "wire_uuid")]
@@ -388,6 +398,14 @@ mod tests {
                 r#"{"refusal":{"stepNotYetTaken":{"id":"00000000-0000-0000-0000-000000000001"}}}"#,
             ),
             (
+                ControlReply::refused(ControlRefusal::TabShowsAFile { id }),
+                r#"{"refusal":{"tabShowsAFile":{"id":"00000000-0000-0000-0000-000000000001"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::TabShowsAllChanges { id }),
+                r#"{"refusal":{"tabShowsAllChanges":{"id":"00000000-0000-0000-0000-000000000001"}}}"#,
+            ),
+            (
                 ControlReply::refused(ControlRefusal::NoFindBar { id }),
                 r#"{"refusal":{"noFindBar":{"id":"00000000-0000-0000-0000-000000000001"}}}"#,
             ),
@@ -412,7 +430,7 @@ mod tests {
     fn an_empty_answer_or_a_refusal_this_build_does_not_know_is_no_reply() {
         assert_eq!(ControlReply::parse(""), None);
         assert_eq!(
-            ControlReply::parse(r#"{"refusal":{"tabShowsAFile":{"id":"w-1"}}}"#),
+            ControlReply::parse(r#"{"refusal":{"threadsNotRead":{"id":"w-1","reason":"x"}}}"#),
             None
         );
     }

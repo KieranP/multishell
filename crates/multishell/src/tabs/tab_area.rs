@@ -296,14 +296,11 @@ impl TabArea {
         &self.worktree
     }
 
-    /// The pane a tab's title and state follow: its focused one.
     pub(super) fn tab_state(&self, tab: &TerminalTab, cx: &App) -> Option<SessionState> {
-        self.panes
-            .read(cx)
-            .summary(tab.focused_session_id, cx)
-            .and_then(|summary| summary.state)
+        self.panes.read(cx).state_of_tab(tab, cx)
     }
 
+    /// Its focused pane's.
     pub(super) fn tab_title(&self, tab: &TerminalTab, cx: &App) -> String {
         self.pane_title(tab, tab.focused_session_id, cx)
     }
@@ -345,11 +342,9 @@ impl TabArea {
         rows
     }
 
-    /// A click on a tab's state dot clears its focused pane's.
+    /// A click on a tab's state dot clears every pane's the dot stands for.
     pub(super) fn clear_state(&self, tab: &TerminalTab, cx: &App) {
-        if let Some(pane) = self.panes.read(cx).pane(tab.focused_session_id) {
-            pane.read(cx).clear_state(cx);
-        }
+        self.panes.read(cx).clear_states(tab.session_ids(), cx);
     }
 
     pub(super) fn open_tab(&mut self, group: Option<GroupId>, cx: &mut Context<TabArea>) {
@@ -487,6 +482,23 @@ impl TabArea {
             field,
             _events: events,
         });
+        cx.notify();
+    }
+
+    /// From the command line: this tab's open name field goes, another tab's stays.
+    pub(crate) fn rename_from_helper(
+        &mut self,
+        id: TabId,
+        title: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<TabArea>,
+    ) {
+        if self.rename.as_ref().is_some_and(|rename| rename.tab == id) {
+            self.rename = None;
+            self.keyboard_holder = None;
+            self.focus_active_pane(window, cx);
+        }
+        change(cx, |store| store.set_custom_title(id, title));
         cx.notify();
     }
 
@@ -876,6 +888,7 @@ mod tests {
     use multishell_core::store::{StateFile, WorkspaceStore};
 
     use super::*;
+    use crate::workspace::tests::{store_with_one_project, window_over};
 
     #[test]
     fn pane_rows_follow_the_strips_group_by_group_not_the_order_tabs_were_opened() {
@@ -910,5 +923,39 @@ mod tests {
             .collect();
         assert!(right.is_some());
         assert_eq!(order, [second, third, first.id]);
+    }
+
+    #[test]
+    fn a_rename_from_the_command_line_takes_down_its_own_tabs_name_field_and_not_anothers() {
+        let (_folder, mut store) = store_with_one_project();
+        let repository = Path::new("/repos/demo");
+        let renamed = store.open_tab(repository, None, None).unwrap();
+        let other = store.open_tab(repository, None, None).unwrap();
+        store.select_worktree(Some(repository));
+        let (mut cx, window) = window_over(store);
+        cx.run_until_parked();
+        let mut field_left_after_renaming = |edited: &TerminalTab, id: TabId, title: &str| {
+            window
+                .update(&mut cx, |workspace, window, cx| {
+                    let area = workspace.tab_areas().next().unwrap().1.clone();
+                    area.update(cx, |area, cx| {
+                        area.begin_renaming(edited, true, window, cx);
+                        area.rename_from_helper(id, Some(title), window, cx);
+                        area.rename.as_ref().map(|rename| rename.tab)
+                    })
+                })
+                .unwrap()
+        };
+
+        let after_its_own = field_left_after_renaming(&renamed, renamed.id, "Server");
+        let after_anothers = field_left_after_renaming(&other, renamed.id, "Build");
+
+        assert_eq!(after_its_own, None);
+        assert_eq!(after_anothers, Some(other.id));
+        let title = cx.update(|cx| {
+            let saved = saved_workspace(cx).unwrap();
+            saved.tab(renamed.id).unwrap().custom_title.clone()
+        });
+        assert_eq!(title.as_deref(), Some("Build"));
     }
 }

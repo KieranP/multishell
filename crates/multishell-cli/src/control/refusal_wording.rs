@@ -121,6 +121,14 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
             text(*id),
             text(*id)
         ),
+        ControlRefusal::TabShowsAFile { id } => format!(
+            "tab {} shows a file; only a terminal tab takes that",
+            text(*id)
+        ),
+        ControlRefusal::TabShowsAllChanges { id } => format!(
+            "tab {} shows all changes, with no panes and no one file's bar",
+            text(*id)
+        ),
         ControlRefusal::TabShowsNoFile { id } => {
             format!("tab {} is a terminal's, with no file's bar", text(*id))
         }
@@ -297,6 +305,14 @@ mod tests {
         assert_eq!(
             wording(&ControlRefusal::TabNotShown { id }),
             format!("tab {tab} is not on screen; `multishell tabs select {tab}` shows it")
+        );
+        assert_eq!(
+            wording(&ControlRefusal::TabShowsAFile { id }),
+            format!("tab {tab} shows a file; only a terminal tab takes that")
+        );
+        assert_eq!(
+            wording(&ControlRefusal::TabShowsAllChanges { id }),
+            format!("tab {tab} shows all changes, with no panes and no one file's bar")
         );
         assert_eq!(
             wording(&ControlRefusal::NoChangeThatWay { id }),

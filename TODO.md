@@ -146,7 +146,7 @@ capture.sh does.
 - [x] 2e. The generic text field component.
 - [x] 2f. The window's 720 by 420 minimum and its frame kept across launches;
       `window full-screen`, `sidebar-width` and `panel-width`.
-- [ ] 2g. The helper's `tabs list`, `show`, `rename` and `clear-status`, and
+- [x] 2g. The helper's `tabs list`, `show`, `rename` and `clear-status`, and
       `help environment`, which lists what a pane's shell is given.
 - [ ] 2h. A double click on a header band zooming or minimizing the window, by
       the system's setting, in the main and Settings windows.
@@ -200,8 +200,7 @@ capture.sh does.
   - [x] The helper's folder first on `PATH`, kept there by
         `MULTISHELL_LEADING_PATH`, so `multishell` runs in a pane.
   - [x] `MULTISHELL_TAB_ID` and `MULTISHELL_APP_PID`.
-- [ ] 3l. The helper's `panes type`, `paste`, `key`, `read`, `wait`, `show` and
-      `clear-status`.
+- [ ] 3l. The helper's `panes type`, `paste`, `key`, `read`, `wait` and `show`.
 - [ ] 3m. The rest of what Ghostty draws:
   - [ ] Images in a pane, by the Kitty graphics protocol.
   - [ ] Curly, double, dotted and dashed underlines, and overlines.
@@ -266,7 +265,7 @@ capture.sh does.
       the submodule guard.
 - [x] 6d. Each worktree with its own tabs.
 - [x] 6e. The Hidden section, the worktree sort menu and inline rename.
-- [ ] 6f. The helper's `worktrees clear-status`.
+- [x] 6f. The helper's `worktrees clear-status`.
 - [ ] 6g. A new branch from the trunk's remote branch tracking it, where every
       new branch is now made with `--no-track`.
 - [ ] 6h. Hooks started through the Shell setting's shell, global or the

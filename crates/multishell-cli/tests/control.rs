@@ -29,7 +29,7 @@ fn asked(line: &[&str], reply: ControlReply) -> (support::Run, Vec<ControlReques
 fn each_command_asks_for_what_its_words_say() {
     let id = Uuid::new_v4();
     let id_text = id.to_string();
-    let lines: [(&[&str], ControlRequest); 19] = [
+    let lines: [(&[&str], ControlRequest); 28] = [
         (&["info"], ControlRequest::Info {}),
         (&["projects", "list"], ControlRequest::ListProjects {}),
         (
@@ -100,6 +100,52 @@ fn each_command_asks_for_what_its_words_say() {
         (
             &["tabs", "select", &id_text],
             ControlRequest::SelectTab { id },
+        ),
+        (
+            &["tabs", "list"],
+            ControlRequest::ListTabs { worktree: None },
+        ),
+        (
+            &["tabs", "list", "w-89abcdef"],
+            ControlRequest::ListTabs {
+                worktree: Some("w-89abcdef".to_owned()),
+            },
+        ),
+        (
+            &["tabs", "show", &id_text],
+            ControlRequest::DescribeTab { id },
+        ),
+        (
+            &["tabs", "rename", &id_text, "Server"],
+            ControlRequest::RenameTab {
+                id,
+                title: Some("Server".to_owned()),
+            },
+        ),
+        (
+            &["tabs", "rename", &id_text, "--", "- wip"],
+            ControlRequest::RenameTab {
+                id,
+                title: Some("- wip".to_owned()),
+            },
+        ),
+        (
+            &["tabs", "rename", &id_text],
+            ControlRequest::RenameTab { id, title: None },
+        ),
+        (
+            &["tabs", "clear-status", &id_text],
+            ControlRequest::ClearTabState { id },
+        ),
+        (
+            &["panes", "clear-status", &id_text],
+            ControlRequest::ClearPaneState { id },
+        ),
+        (
+            &["worktrees", "clear-status", "w-89abcdef"],
+            ControlRequest::ClearWorktreeState {
+                id: "w-89abcdef".to_owned(),
+            },
         ),
         (
             &["tabs", "open-all-changes", "w-89abcdef"],

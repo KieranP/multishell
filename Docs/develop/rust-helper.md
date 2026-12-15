@@ -42,27 +42,30 @@ not reach a user until packaging (step 19) installs it as `multishell`.
 
 The requests in this build are `info`, `quit`, `window` `size`, `full-screen`,
 `sidebar-width` and `panel-width`, `debug screenshot` (window, one pane or
-`--settings`), `tabs` `open`, `open-file`, `open-all-changes`, `select`,
-`close`, `move`, `resize`, `step` and `find`, `panes` `split`, `select` and
-`close`, `config global set`, `projects list` and `projects add`, `worktrees`
-`list`, `add`, `remove`, `show`, `rename`, `auto-rename`, `select`, `hide`,
-`unhide` and `resize-groups`, `board list`, `ui show` and `ui hide` (`board`,
+`--settings`), `tabs` `list`, `open`, `open-file`, `open-all-changes`, `show`,
+`select`, `close`, `move`, `rename`, `resize`, `clear-status`, `step` and
+`find`, `panes` `split`, `select`, `close` and `clear-status`, `config global
+set`, `projects list` and `projects add`, `worktrees` `list`, `add`, `remove`,
+`show`, `rename`, `auto-rename`, `select`, `hide`, `unhide`, `clear-status` and
+`resize-groups`, `board list`, `ui show` and `ui hide` (`board`,
 `all-terminals`, `settings` and `project-settings`, with `--page`), `ui menu`,
 `ui switcher`, `ui dismiss`, `files` `list`, `filter`, `expand`, `collapse` and
 `search`, `debug report` and `debug notifications`, and the hooks' `agent-hook`,
 `install-agent-hooks` and `remove-agent-hooks`. Any other command or subcommand
-the Swift helper knew, and `help environment`, exit 2 with "X is not in this
-build of Multishell yet", a usage error, so a script sees the same code as for a
-typo. A refusal's hint keeps Swift's words even where it names such a command
-(`multishell tabs list`), since each lands with a later step.
+the Swift helper knew exits 2 with "X is not in this build of Multishell yet", a
+usage error, so a script sees the same code as for a typo. A refusal's hint
+keeps Swift's words even where it names such a command, since each lands with a
+later step.
 
 ## Differences from Swift, and why
 
 - **`worktrees show` and `list` carry no git status, merge state or pull
   request** until step 7 reads them, and `state` comes only from the tabs.
-  `worktrees clear-status` and `update` are not in this build.
-- **`tabs resize` answers `done`**, where Swift described the tab: `tabs show`,
-  which reads its layout, is not in this build.
+  `worktrees update` is not in this build.
+- **A clear-status answers once the daemon has taken the dots away**, or after a
+  second. Swift kept the states in the app, so its listing was right at once.
+- **`tabs list` and `tabs show` start no shells.** A tab in a worktree not opened
+  since launch has `isLive` false panes, `isDeleted` false and no find bar.
 - **A tab moved to a worktree on another host is refused** with `tabNotMoved`:
   its shell runs on the host it started on, and Swift had no hosts.
 - **`config global set` takes `themeID`, naming a built-in theme, and the Files
@@ -80,9 +83,8 @@ typo. A refusal's hint keeps Swift's words even where it names such a command
   land (12h). Into an All changes file not yet read it steps to the file's
   header, as the arrow does, where Swift had read every file.
 - **`tabs find` over an All changes tab counts only the files read**, which the
-  tab does as they near the view; Swift had read every file. Its answer
-  describes the tab as Swift's `tabs show` did, though `tabs show` is not in
-  this build. `--close` needs the window open, where Swift's did not.
+  tab does as they near the view; Swift had read every file. `--close` needs
+  the window open, where Swift's did not.
 - **`files search` answers once the whole search ends**, as Swift's did; the
   app's search is not streamed either. A search cleared or replaced first is
   `searchCancelled`, and a host with no git `gitNotFound`.
