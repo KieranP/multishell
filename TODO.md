@@ -216,7 +216,7 @@ capture.sh does.
         `palette-generate`, `selection-clear-on-copy`, `key-remap`, `link` and
         `search-` keys.
   - [ ] `term`, `title-report`, `enquiry-response` and `image-storage-limit`.
-- [ ] 3o. The terminal font and size from Settings > Appearance reaching panes,
+- [x] 3o. The terminal font and size from Settings > Appearance reaching panes,
       which draw at 13 points.
 - [ ] 3p. A terminal that cannot start closing its pane with an alert, where it
       stays blank.

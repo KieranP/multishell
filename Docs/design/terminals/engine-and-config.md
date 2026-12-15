@@ -7,6 +7,12 @@ it reads. Newest at the bottom.
   defaults first, their file over them, the theme over both. So their file
   decides cursor, scrollback and padding, and cannot decide the colours the
   chrome is painted to match or the font size a settings row owns.
+- **A terminal font picked in Settings replaces their whole `font-family`
+  list**, which would otherwise trail it as fallbacks. System monospace, the
+  default, leaves the family to their file. The size has no such default, so
+  their `font-size` never counts.
+- **A pane sized by the font size keys keeps that size** when the one in
+  Settings changes, as in Ghostty, until the reset key takes it back there.
 - **Keybinds arrive as written**, less the app's own combinations and the keys
   it releases, so a binding they put over a menu item is theirs no longer.
 - **Both places the engine reads on a Mac are read, under both names**, in its
