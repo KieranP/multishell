@@ -28,66 +28,56 @@ Before reporting a rename, move, split, helper merge or change of approach:
 
 Flag code that strays from these; never propose changing them.
 
-- `update…` pushes app state out, `refresh…` re-reads from outside the app,
-  launch-time file writes are `write`.
-- Menu gates `can…`, take-downs `dismiss…`, dialog answers `answer…`,
-  command-line handlers `replyTo…`, `Pending*` dialog buttons `confirmLabel`.
-- Change arrows `step`; "move" is reordering, "jump" a far scroll.
-- "Handoff" sends to an agent, `handOver` passes to the helper, "Step" is every
-  process phase.
-- `Fake*` test doubles, `Null*` null objects, `*Modifier` view modifiers,
-  `*Caption` settings captions, `*Info` (i) strings.
-- Shared controls take `palette: AreaPalette`, not theme and section.
-- A new error type only wraps a caught `underlying` error; the app's own
-  failures are `PresentedError` cases.
-- Network code in AppCore `Network/` only.
+- `update_…` pushes app state out, `refresh_…` re-reads from outside the app,
+  `write_…` writes a file.
+- Menu gates `can_…`, take-downs `dismiss_…`, dialog answers `answer_…`, a
+  dialog's button `confirm_label`.
+- Change arrows `step_…`; "move" is reordering, "jump" a far scroll.
+- "Handoff" sends to an agent, "Step" is every process phase.
+- `Fake*` test doubles.
+- "Daemon" is the process that owns the terminals, "helper" the `multishell`
+  command, "host" the machine a daemon runs on.
+- Code that reaches the network lives in `multishell-rendered-page` alone. The
+  rest goes through `gh`, `circleci`, `git` and `ssh`.
 
 ## Do not report
 
-- Splitting `WorkspaceStore.swift`.
 - Inlining a forwarding helper that saves two callers a guard; flag one only
   with one caller or an unguarded one-expression body.
-- Moving a file because one concern calls it; generic extensions stay in
-  `Support/`.
+- Moving a file because one concern calls it.
 - Cutting the Svelte and HTML highlighting beyond Zed's (block heads,
   `style=`/`on…` injections, character references). Its bugs still count.
-- Making `AppModel` non-generic.
-- Merging `nonEmpty`, `nonBlank` and `trimmedOrNil`.
-- Replacing a hand `min(max(…))` with `clamped(to:)` where the range can be
-  empty or the value NaN.
-- Without a measurement at real scale: `isStatusWanted`'s board clause per
-  keystroke, quadratic `releaseHiddenFileTabs` and `noteFileTabChanges`,
-  `DiffGutterView.preferredWidth` per layout, `GhosttyUserConfig.base()` reads
-  per activation.
-- Missing features that are queued issues (`enhancement`, `packaging`) or
-  declined: per-turn checkpoints or rollback, one prompt to several agents, a
-  prompt queue, issue-tracker integrations, editing in file tabs, anything an
-  agent CLI does.
+- Merging `trimmed_or_none` and `trimmed_of_all_whitespace_or_none`.
+- Replacing a hand `max(…).min(…)` with `clamp` where the range can be empty:
+  `clamp` panics there.
+- An `unsafe` file that Docs/develop/rust-port.md lists, for being unsafe. Its
+  soundness still counts.
+- Missing features that are queued in TODO.md or as issues (`enhancement`,
+  `packaging`), or declined: per-turn checkpoints or rollback, one prompt to
+  several agents, a prompt queue, issue-tracker integrations, editing in file
+  tabs, anything an agent CLI does.
 - Formatting and lint.
-- `Package.resolved`, `ThirdParty/ghostty/`, `Licenses/`,
-  `THIRD-PARTY-NOTICES.md`, and the hook captures under
-  `Tests/MultishellAppCoreTests/Fixtures/`, which are never hand-edited.
+- `Cargo.lock`, `Licenses/` and the captured agent payloads in the tests, which
+  are never hand-edited.
 
 ## Always flag
 
-- A new patch under `ThirdParty/ghostty-patches/`; ask for a host-side fix
-  through the embedding API or a costed option in `Docs/`.
-- "needle" anywhere; find bar: find text, sidebar filter: search text, test
-  data: `marker`.
-- A new copy of `partitioningIndex(where:)`, `AsyncSemaphore`, `AtomicFlag` or
-  `utf16Slice`.
-- `isExecutableFile` in `Sources/`; use `FileManager.isRunnableFile(atPath:)`.
-- `take…` on an observed dictionary that removes before reading.
-- Undoing a measured performance choice: one `Query.captures` cursor across the
-  kept ranges, the atomic `(?>…)` groups in the Svelte attribute regex, stored
-  `Worktree.id` and `Project.id`, dropping rather than cancelling a started
-  Files panel tree build, the switcher and `orderedWorktrees` reading observed
-  properties into locals once per list.
-- A test whose path can reach `NSWorkspace.shared.open`; route to fakes and give
-  scratch files an extension such as `.txt`.
+- "needle" of ours anywhere; find bar: find text, sidebar filter: search text,
+  test data: `marker`. `libghostty-vt`'s own method is called that.
+- `unsafe` outside a file of its own, or in one Docs/develop/rust-port.md does
+  not list.
+- A blocking read, a `git` run or a lock held across one on GPUI's main thread.
+- A wire change in `multishell-daemon`'s `protocol/` or `control/` without a new
+  `PROTOCOL_VERSION`.
+- A renamed persisted key without `#[serde(rename)]`.
+- A `HashMap` written to a state file, whose order changes each save.
+- A view that reads state whose changes notify nothing it is drawn from: a
+  cached view then keeps its last frame.
+- A test whose path can open a file, folder or URL on the desktop; route it to
+  fakes and give scratch files an extension such as `.txt`.
 - A test or script writing `~/.claude`, `~/.codex`, `~/.gemini`, `~/.copilot`,
-  `~/.config/opencode`, shell rc or history, or
-  `~/Library/Application Support/Multishell`.
-- `Helper+DebugScreenshotTests` moved to `Scratch.remove`: an empty path there
-  deletes the repo.
+  `~/.config/opencode`, `~/.ssh`, shell rc or history, or the app's own state
+  folder.
+- A test that reads or writes the real clipboard, asks for a permission or
+  reaches the network.
 - `Docs/` text that restates mechanism, file trees or test assertions.

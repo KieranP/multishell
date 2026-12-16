@@ -25,6 +25,7 @@ in the Linux builds of `multishell` that a remote host is given.
 | Highway                         | The Highway Project Authors                   | BSD-3-Clause         | [Highway.txt](Licenses/Highway.txt)                  |
 | Wuffs                           | 2023 The Wuffs Authors                        | MIT                  | [Wuffs.txt](Licenses/Wuffs.txt)                      |
 | JetBrains Mono                  | 2020 The JetBrains Mono Project Authors       | OFL-1.1              | [JetBrains-Mono.txt](Licenses/JetBrains-Mono.txt)    |
+| Phosphor Icons                  | 2023 Phosphor Icons                           | MIT                  | [Phosphor-Icons.txt](Licenses/Phosphor-Icons.txt)    |
 | tree-sitter 0.25.10             | 2018-2024 Max Brunsfeld                       | MIT                  | [tree-sitter.txt](Licenses/tree-sitter.txt)          |
 | musl                            | 2005-2020 Rich Felker, et al.                 | MIT                  | [musl.txt](Licenses/musl.txt)                        |
 | ICU headers, via tree-sitter    | 1991-2019 Unicode, Inc.                       | ICU, Unicode licence | [ICU.txt](Licenses/ICU.txt)                          |

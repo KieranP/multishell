@@ -5,12 +5,14 @@
 <h1 align="center">Multishell</h1>
 
 <p align="center">
-  A native macOS terminal for running coding agents across many git worktrees at once.
+  A native terminal for macOS and Linux that runs coding agents across many git
+  worktrees at once.
 </p>
 
 <p align="center">
   <a href="https://github.com/KieranP/multishell/actions/workflows/ci.yml"><img src="https://github.com/KieranP/multishell/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/macOS-26%2B-black?logo=apple" alt="macOS 26 or later">
+  <img src="https://img.shields.io/badge/Linux-x86__64%20%7C%20arm64-black?logo=linux&logoColor=white" alt="Linux on x86_64 or arm64">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0 license"></a>
 </p>
 
@@ -36,21 +38,25 @@ working, waiting on you, or done.
 
 <!-- prettier-ignore -->
 > [!NOTE]
-> There is no notarised release yet. Multishell builds from source in a few
-> commands; see [Install](#install).
+> There is no packaged or notarised release yet. Multishell builds from source
+> in a few commands; see [Install](#install).
 
 ## Why Multishell
 
-- **Agents run in a real terminal.** Each one is its own CLI in a libghostty
-  pane, so its slash commands and keys work as they do anywhere else.
+- **Agents run in a real terminal.** Each one is its own CLI in a pane read by
+  Ghostty's terminal library, so its slash commands and keys work as they do
+  anywhere else.
 - **A worktree per task.** Each agent gets its own branch, checkout, ports and
   environment files, so two of them never share a checkout or bind the same
   port.
 - **You see who needs you.** Dots on every tab and row, an Agents Dashboard, a
   Dock badge and notifications. ⌘P opens on the agents waiting on you, longest
   first.
-- **Native and local.** Swift, SwiftUI and AppKit, not Electron. No account and
-  no telemetry or tracking, and agents use your own logins.
+- **Native and local.** Rust, drawn on the GPU with GPUI, not Electron. No
+  account and no telemetry or tracking, and agents use your own logins.
+- **Worktrees on another machine too.** A project can live on any host you reach
+  with `ssh`, its terminals and agents running there and going on when the
+  connection drops.
 
 ## Features
 
@@ -72,9 +78,9 @@ changed, the branch's pull request and its latest CI run.
 <tr>
 <td width="45%" valign="middle">
 <h3>Terminals that keep running</h3>
-Tabs, splits and side-by-side groups per worktree, drawn by libghostty. Every
-terminal keeps running while you look at another worktree, and a tab dragged to
-another worktree moves without restarting.
+Tabs, splits and side-by-side groups per worktree. Every terminal keeps running
+while you look at another worktree, and a tab dragged to another worktree moves
+without restarting.
 </td>
 <td width="55%" align="center">
 <a href="Screenshots/screenshot-panes-light.png"><picture>
@@ -176,9 +182,9 @@ and mentions it in the prompt of the agent you pick.
 <tr>
 <td width="45%" valign="middle">
 <h3>Jump to whoever is waiting</h3>
-⌘P lists the agents waiting on you first, longest wait at the top, then those
-still working. Type to reach any worktree, tab or file, or start with
-<code>&gt;</code> to run a menu command.
+The quick switcher lists the agents waiting on you first, longest wait at the
+top, then those still working. Type to reach any worktree, tab or file, or start
+with <code>&gt;</code> to run a menu command.
 </td>
 <td width="55%" align="center">
 <a href="Screenshots/screenshot-switcher-light.png"><picture>
@@ -190,9 +196,9 @@ still working. Type to reach any worktree, tab or file, or start with
 <tr>
 <td width="45%" valign="middle">
 <h3>Every agent on one board</h3>
-⇧⌘A lays every agent out by state: waiting on you, working, done or idle. Each
-card names its project and worktree, the lines it changed and how long it has
-been in that state.
+The Agents Dashboard lays every agent out by state: waiting on you, working,
+done or idle. Each card names its project and worktree, the lines it changed and
+how long it has been in that state.
 </td>
 <td width="55%">
 <a href="Screenshots/screenshot-board-light.png"><picture>
@@ -250,6 +256,16 @@ press the keys you want; a clash with another command asks before it takes them.
   changes. No API key, and the git branch keeps its name.
 - **Removing a worktree moves it to the Trash**, or deletes it if you prefer.
 
+### Remote hosts
+
+- **A project on any machine you can `ssh` to**, with your own config, keys and
+  agent. Nothing to install there: the first connect copies a small helper over.
+- **Its worktrees, terminals, hooks and git run on that host**, whatever the app
+  runs on. A host is Linux on x86_64 or arm64, or a Mac on Apple silicon when
+  the app is on a Mac too.
+- **A dropped connection loses nothing.** The shells go on and the panes pick
+  their screens up again, and quitting the app leaves them running.
+
 ### Pull requests and CI
 
 - **Read through `gh` and `circleci`**, both optional. A row's pull request or
@@ -280,21 +296,21 @@ press the keys you want; a clash with another command asks before it takes them.
 
 ### Keyboard
 
-| Keys  | Action                                                         |
-| ----- | -------------------------------------------------------------- |
-| ⌘P    | Go to any agent, worktree, tab, project or file, waiting first |
-| ⇧⌘P   | Run any menu command                                           |
-| ⌘N    | New worktree                                                   |
-| ⌥⌘T   | New tab with your preferred agent                              |
-| ⇧⌘T   | New shell tab                                                  |
-| ⌘D    | Split right                                                    |
-| ⇧⌘D   | Split down                                                     |
-| ⌘] ⌘[ | Next or previous pane in the tab                               |
-| ⌥⌘G   | Move the tab to a new group                                    |
-| ⇧⌘A   | Agents Dashboard                                               |
-| ⌥⌘P   | Filter the sidebar's projects                                  |
-| ⌘F    | Find in the pane or file                                       |
-| ⇧⌘O   | Open the worktree in your editor                               |
+| macOS | Linux             | Action                                                         |
+| ----- | ----------------- | -------------------------------------------------------------- |
+| ⌘P    | Ctrl+Shift+P      | Go to any agent, worktree, tab, project or file, waiting first |
+| ⇧⌘P   | Ctrl+Alt+Shift+P  | Run any menu command                                           |
+| ⌘N    | Ctrl+Shift+N      | New worktree                                                   |
+| ⌥⌘T   | Ctrl+Super+T      | New tab with your preferred agent                              |
+| ⇧⌘T   | Ctrl+Alt+Shift+T  | New shell tab                                                  |
+| ⌘D    | Ctrl+Shift+D      | Split right                                                    |
+| ⇧⌘D   | Ctrl+Alt+D        | Split down                                                     |
+| ⌘] ⌘[ | Ctrl+Super+] or [ | Next or previous pane in the tab                               |
+| ⌥⌘G   | Ctrl+Alt+G        | Move the tab to a new group                                    |
+| ⇧⌘A   | Ctrl+Alt+A        | Agents Dashboard                                               |
+| ⌥⌘P   | Ctrl+Alt+P        | Filter the sidebar's projects                                  |
+| ⌘F    | Ctrl+Shift+F      | Find in the pane or file                                       |
+| ⇧⌘O   | Ctrl+Alt+O        | Open the worktree in your editor                               |
 
 These are the defaults. Settings > Shortcuts changes a command's keys or removes
 them, bar the system's editing keys such as Undo and Copy, and
@@ -320,19 +336,17 @@ by kind of memory and by each git or gh run.
 
 ## Install
 
-You need:
+You need `git` 2.39 or newer, [Rust](https://rustup.rs) 1.96 or newer and Zig
+0.17, which compiles Ghostty's terminal library.
 
-- an Apple silicon Mac; Intel Macs are not supported
-- macOS 26 Tahoe or later
-- Xcode 26 or later (Swift 6.2), not only the command line tools
-- the Zig version Ghostty pins, `zig@0.17` today
-- `git` on your `PATH`
+### On a Mac
 
-Set up the toolchain once, and again after each Xcode update. Skip
-`xcode-select` if Xcode is already the active developer directory.
+Apple silicon and macOS 26 Tahoe or later, with Xcode 26 or later, not only the
+command line tools. Set the toolchain up once, and again after each Xcode
+update. Skip `xcode-select` if Xcode is already the active developer directory.
 
 ```sh
-brew install zig@0.17                          # Scripts/build-ghostty.sh --zig-version names the version
+brew install zig@0.17
 sudo xcode-select -s /Applications/Xcode.app
 sudo xcodebuild -license
 sudo xcodebuild -runFirstLaunch
@@ -348,18 +362,37 @@ make signing-identity   # once per machine, so macOS keeps your permission grant
 make install
 ```
 
-The first build compiles libghostty from the `ThirdParty/ghostty` submodule,
-which takes a minute or two. Open Multishell and add a repository with the
-folder button at the top of the sidebar, or ⌘O.
+### On Linux
+
+x86_64 or arm64, under X11 or Wayland, with a Vulkan driver. Zig comes from
+[ziglang.org](https://ziglang.org/download/). On Debian or Ubuntu the rest is:
+
+```sh
+sudo apt install git clang cmake pkg-config python3 libxkbcommon-dev \
+  libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev \
+  libfontconfig-dev libfreetype-dev libzstd-dev libssl-dev
+```
+
+Then clone, build and install into `~/.local`, or elsewhere with
+`make install PREFIX=/opt/multishell`:
+
+```sh
+git clone https://github.com/KieranP/multishell.git
+cd multishell
+make install
+```
+
+Multishell then has an entry in your desktop's application menu. Add a
+repository with the folder button at the top of the sidebar, or ⌘O or
+Ctrl+Shift+O.
 
 <details>
-<summary>Debug builds and build trouble</summary>
+<summary>Debug builds and remote hosts</summary>
 
 - `make run` builds and opens a debug copy with its own state, so it can run
   beside the installed one.
-- If a build fails after a pull that moved files, run `make clean` once.
-- If it stops because the submodule is past its pin, run
-  `git submodule update ThirdParty/ghostty`.
+- A remote host of another system than yours needs a helper built for it.
+  `make helpers` says which Rust targets to add, and builds them.
 
 The full build notes are in
 [Docs/develop/build/building-locally.md](Docs/develop/build/building-locally.md).
@@ -384,7 +417,8 @@ shell and agent goes.
 
 ## Status
 
-- macOS 26 and later on Apple silicon. Intel Macs are not supported.
+- macOS 26 and later on Apple silicon, and Linux on x86_64 and arm64. Intel Macs
+  are not supported.
 - English only.
 
 Every line of code was written by an AI (Claude), directed by a human who set

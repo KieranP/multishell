@@ -8,24 +8,29 @@ do.
 
 ## Platform
 
-| Item            | Value                           |
-| --------------- | ------------------------------- |
-| macOS           | 26 Tahoe and newer              |
-| Architecture    | Apple silicon; no Intel         |
-| Other platforms | None                            |
-| Build           | Xcode 26 or newer               |
-| Build tools     | Rust, Zig 0.17, Metal toolchain |
-| git             | 2.39 or newer                   |
-| Release         | Source only, no notarised build |
-| Language        | English                         |
+| Item         | macOS                           | Linux                             |
+| ------------ | ------------------------------- | --------------------------------- |
+| Version      | 26 Tahoe and newer              | glibc, X11 or Wayland, Vulkan     |
+| Architecture | Apple silicon; no Intel         | x86_64 and arm64                  |
+| Build tools  | Rust 1.96, Zig 0.17, Xcode 26   | Rust 1.96, Zig 0.17, clang, CMake |
+| git          | 2.39 or newer                   | 2.39 or newer                     |
+| Release      | Source only, no notarised build | Source only, no package           |
+| Language     | English                         | English                           |
 
-`make release` builds for the machine it runs on, so the binary is
-single-architecture rather than universal. Intel Macs are not supported, and the
-app has never been built on one. Only Xcode 27 has been built with.
+`make release` builds for the machine it runs on. On a Mac the binary is
+single-architecture rather than universal, and the app has never been built on
+an Intel one. Only Xcode 27 has been built with. On Linux it has been built and
+run only on Debian 12 and arm64, and needs the glibc of the machine that built
+it, or newer.
+
+A project's host needs Linux on x86_64 or arm64, of any distribution, or macOS
+on Apple silicon where the app is on a Mac too, and `ssh HOST` working there
+without a prompt. Its git has the same floor.
 
 git 2.39 is required, not advised: Rebase onto Base passes `--no-update-refs`,
 and no git read keeps a fallback for an older version. The Command Line Tools
-for macOS 26 ship a later git, so an older one comes from a version manager.
+for macOS 26 ship a later git, so there an older one comes from a version
+manager. Debian 12 ships 2.39.
 
 ## Shells
 
@@ -120,12 +125,13 @@ agent.
 
 Both tools are optional and never shipped. They are found on the login shell's
 PATH and run with its environment, so `GH_TOKEN` or `CIRCLECI_CLI_TOKEN` set
-there reaches them; the app never reads or stores a token. A GitHub Enterprise
-host counts once `gh auth login` names it. Reads run while the app is in front:
-one call per project for the newest hundred pull requests, and one more for each
-pushed worktree branch the hundred left out. The writes to a remote are the push
-for Create Pull Request, which asks every time, and a merge or auto-merge sent
-from the pull request page's form.
+there reaches them; the app never reads or stores a token. A project on another
+host uses the tools and logins on that host. A GitHub Enterprise host counts
+once `gh auth login` names it. Reads run while the app is in front: one call per
+project for the newest hundred pull requests, and one more for each pushed
+worktree branch the hundred left out. The writes to a remote are the push for
+Create Pull Request, which asks every time, and a merge or auto-merge sent from
+the pull request page's form.
 
 ## Reporting from anything else
 
@@ -133,8 +139,9 @@ Every terminal carries `MULTISHELL_PANE_ID`, `MULTISHELL_TAB_ID`,
 `MULTISHELL_WORKTREE_ID`, `MULTISHELL_WORKTREE_PATH`, `MULTISHELL_SOCKET` and
 `MULTISHELL_APP_PID`, plus `MULTISHELL_PORT` where its worktree holds a port
 block; `multishell help environment` lists them all. The helper sits at
-`~/Library/Application Support/Multishell/bin/multishell`. The states are
-`running`, `attention`, `done`, `error` and `idle`:
+`~/Library/Application Support/Multishell/bin/multishell`, or on Linux at
+`~/.local/share/multishell/bin/multishell`. The states are `running`,
+`attention`, `done`, `error` and `idle`:
 
 ```sh
 multishell state running --message "building"

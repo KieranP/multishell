@@ -896,8 +896,10 @@ capture.sh does.
         pop-ups, its outlined lock, and a long path's start cut.
   - [x] CI report lines, Hooks rows, a group title's (i), and Settings' copy
         buttons, push buttons and switches at Swift's sizes.
-  - [ ] Every view looked at again once those are in: the switcher's spacing,
-        the board, the panel's pages, All changes, the dialogs and both themes.
+  - [x] Every view in the Swift set laid over ours again: every Settings page
+        and every main window view, most in both themes.
+  - [ ] The rendered Markdown and SVG tabs against theirs, once 12h shows them.
+  - [ ] The dialogs, of which the Swift set has no shot.
 - [ ] 22c. Linux shots against the macOS ones.
 - [ ] 22d. Each difference fixed or recorded.
 - [ ] 22e. A sweep for anything missed, area by area, against main's source, not
@@ -961,11 +963,15 @@ capture.sh does.
 <details open>
 <summary>[ ] 23. Docs</summary>
 
-- [ ] 23a. README.md and COMPAT.md for the Rust app.
-- [ ] 23b. REVIEW.md's Swift names replaced by the Rust ones.
-- [ ] 23c. THIRD-PARTY-NOTICES.md listing the crates and grammars shipped, and
-      Phosphor Icons (MIT), whose licence text is in
-      `crates/multishell/resources/icons/projects/LICENSE`.
+- [x] 23a. README.md and COMPAT.md for the Rust app.
+- [x] 23b. REVIEW.md's Swift names replaced by the Rust ones.
+- [ ] 23c. THIRD-PARTY-NOTICES.md listing what ships, the crates and grammars
+      through `crates.txt`.
+  - [x] Phosphor Icons.
+  - [ ] The texts of the page's crates that publish none, or `make test` stops.
 - [ ] 23d. Docs/design and Docs/develop with no Swift left.
+  - [x] dependencies.md.
+  - [ ] The rest of Docs/develop, and the Docs/DEVELOP.md table.
+  - [ ] Docs/design, where Swift is named only as the reason for a choice.
 
 </details>
