@@ -69,6 +69,7 @@ impl Project {
             worktree: self.top.clone(),
             page: Some(ServicePage::CiRuns),
             opened_runs: runs.iter().map(|it| (*it).to_owned()).collect(),
+            is_read_behind: false,
         });
     }
 

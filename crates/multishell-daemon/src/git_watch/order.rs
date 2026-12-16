@@ -1,7 +1,7 @@
 //! What the app asks a host's daemon to watch, and what it hears back.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use multishell_core::model::settings::ServiceIntegration;
 use multishell_core::shared::files_panel::ServicePage;
@@ -17,10 +17,19 @@ use crate::services::{CiPageReading, ProjectServices, PullRequestPageReading};
 pub struct GitWatchOrder {
     pub projects: Vec<WatchedProject>,
     pub counting: StatusCounting,
-    /// Status is read only while a window of the app is in front.
+    /// A window of the app is in front; behind another app only the panel's
+    /// worktree has its status read, where `is_read_behind`.
     pub is_frontmost: bool,
     /// `None` where the panel is on no worktree of this host.
     pub panel: Option<WatchedPanel>,
+}
+
+impl GitWatchOrder {
+    /// The worktree whose status is read whatever app is in front.
+    pub(super) fn worktree_read_behind(&self) -> Option<&Path> {
+        let panel = self.panel.as_ref().filter(|it| it.is_read_behind)?;
+        Some(&panel.worktree)
+    }
 }
 
 /// The worktree the files panel is on.
@@ -32,6 +41,9 @@ pub struct WatchedPanel {
     pub page: Option<ServicePage>,
     /// The ids of the CI page's earlier runs open on their workflows.
     pub opened_runs: Vec<String>,
+    /// The window is on screen showing the worktree's files, so its status is
+    /// read with another app in front too.
+    pub is_read_behind: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

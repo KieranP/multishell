@@ -12,8 +12,9 @@ did. Newest at the bottom.
   the All changes tab**, so a tab never counts from somewhere other than the
   list it was opened from. Files counts against `HEAD` whatever it says, being
   what All was.
-- **Branch is read on every status read of the panel's worktree, one that moved
-  no count included**: an edit back to the base's text leaves the count against
+- **Branch is read again after each status read of the panel's worktree that
+  finds a changed file or the base moved**, one that moved no count included
+  (files/panel.md): an edit back to the base's text leaves the count against
   `HEAD` as it was, and under Staged Only an edit on disk moves no status at
   all. Each read waits ten times what the last cost, a second at least, so a
   busy checkout's take at most a tenth of a core. Only the panel's worktree and
@@ -21,7 +22,8 @@ did. Newest at the bottom.
   the result is forgotten on leaving Branch, so coming back draws none as
   current.
 - **A Branch read that fails keeps the last**, an unborn `HEAD` being the one
-  failure that is a verdict, no shared history.
+  failure that is a verdict, no shared history. A merge base past a shallow
+  clone's cut is a failure too, git not holding the commits to say.
 - **One `diff-index --raw --numstat` pass, numstat saying which paths changed
   and the raw record only how**: against a commit, a file whose stat alone moved
   gets a raw record and no count.

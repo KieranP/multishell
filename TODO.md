@@ -942,9 +942,10 @@ capture.sh does.
   - [ ] The helper's help texts and refusals, and `ui menu` on a missing folder
         answered with the alert's words, not by raising it.
   - [x] A fourth read of the areas the first three did not reach.
-  - [ ] What launch selects, when the panel and git are read, ports kept from a
-        hook still running, nested projects, and Branch with no base or a
-        shallow clone.
+  - [x] When the panel and git are read, and Branch with no base or on a shallow
+        clone.
+  - [ ] What launch selects, ports kept from a hook still running, and nested
+        projects.
   - [ ] A login shell or git found late, a `$SHELL` since removed, Gemini's
         system settings on Linux, and the helper's output to a reader that goes.
   - [ ] What was left out because it needed `unsafe`, allowed since 2026-12-16

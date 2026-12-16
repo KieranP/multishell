@@ -51,7 +51,7 @@ use crate::appearance::Appearance;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::detail_cover::ShownCover;
 use crate::files::LineMatch;
-use crate::git_state::{self, GitState};
+use crate::git_state::{self, DefaultBranchSearch, FileMarksRead, GitState, default_branch_search};
 use crate::handoff::handoff_state::HandoffState;
 use crate::handoff::recipients::HandoffRecipient;
 use crate::handoff::send_foot::{SendAsked, SendFoot};
@@ -70,6 +70,7 @@ use ci_page::CiPageState;
 use file_rows::file_row_width;
 use file_tree::{FileTreeChanges, FileTreeRow, FilesPage, TreeInputs, file_tree_rows};
 use fitted_width::fitted_list_width;
+use footer_text::ListingRead;
 pub(crate) use listings::{ListedPage, files_listing, search_listing};
 use merge_form::MergeFields;
 use merge_path_rows::CollapsedLists;
@@ -85,7 +86,8 @@ use search_rows::{HitId, changed_span, stepped_hit};
 pub(crate) use worktree_panel::SearchAnswer;
 pub(crate) use worktree_panel::SearchFailure;
 use worktree_panel::{
-    ListingKey, WorktreePanel, is_own_repository, opened_ignored_folders, opened_repositories,
+    BuiltRows, LandedListing, ListingKey, WorktreePanel, is_own_repository, opened_ignored_folders,
+    opened_repositories,
 };
 
 actions!(files_panel, [SelectNextHit, SelectPreviousHit]);
@@ -231,6 +233,7 @@ impl FilesPanel {
             }),
             cx.observe_global::<WorkspaceState>(FilesPanel::settle),
             cx.observe_global::<GitState>(FilesPanel::settle),
+            cx.observe_global::<FileMarksRead>(FilesPanel::read_what_moved),
             cx.observe_global::<WorktreeStages>(FilesPanel::settle),
             cx.observe_global::<ShownCover>(FilesPanel::settle),
             cx.observe_global::<Services>(FilesPanel::settle),
@@ -357,13 +360,17 @@ impl FilesPanel {
         }
         self.ci_page
             .follow(shown_page == Some(PanelPage::CiRuns), cx);
-        self.read_if_stale(cx);
-        self.search_again_if_stale(cx);
+        self.read_what_moved(cx);
         let colors = field_colors(cx.global::<Appearance>().theme);
         for field in [&self.filter_field, &self.search_field, &self.paths_field] {
             field.update(cx, |field, cx| field.set_colors(colors, cx));
         }
         self.redraw_with_review_rows(cx);
+    }
+
+    fn read_what_moved(&mut self, cx: &mut Context<FilesPanel>) {
+        self.read_if_stale(cx);
+        self.search_again_if_stale(cx);
     }
 
     /// The Review page's rows are drawn again only when told to be.
@@ -427,10 +434,13 @@ impl FilesPanel {
             return;
         };
         let reading = client.list_files(worktree.clone(), key.order.clone());
+        let since = key.order.since.clone();
         state.listed_key = Some(key);
         state.reading = Some(cx.spawn(async move |panel, cx| {
             let read = reading.await;
-            let _gone = panel.update(cx, |panel, cx| panel.land_listing(&worktree, read, cx));
+            let _gone = panel.update(cx, |panel, cx| {
+                panel.land_listing(&worktree, since, read, cx);
+            });
         }));
         cx.notify();
     }
@@ -438,6 +448,7 @@ impl FilesPanel {
     fn land_listing(
         &mut self,
         worktree: &WorktreeId,
+        since: ChangesSince,
         read: Result<FileListing, ClientError>,
         cx: &mut Context<FilesPanel>,
     ) {
@@ -448,14 +459,13 @@ impl FilesPanel {
         state.built_rows = None;
         match read {
             Ok(listing) => {
-                let changes = FileTreeChanges::new(&listing.changes);
-                state.listing_failed = false;
+                state.failed_since = None;
                 let opened = opened_ignored_folders(&state.expanded, &listing.ignored);
                 let repositories = opened_repositories(&state.expanded, &listing, None);
                 state
                     .read_folders
                     .retain(|folder, _| opened.contains(folder));
-                state.listing = Some((listing, changes));
+                state.listing = Some(LandedListing::new(listing, since));
                 for folder in opened {
                     self.read_folder(worktree.clone(), folder, cx);
                 }
@@ -465,7 +475,7 @@ impl FilesPanel {
             }
             Err(error) => {
                 log_error("listing a worktree's files", &error);
-                state.listing_failed = true;
+                state.failed_since = Some(since);
                 state.listed_key = None;
             }
         }
@@ -573,18 +583,24 @@ impl FilesPanel {
             return Rc::default();
         };
         let lists_ignored = saved_workspace(cx).is_some_and(|it| it.shows_ignored_files);
+        let since = counted_since(&worktree, page, cx);
         let state = self.worktrees.entry(worktree).or_default();
-        if let Some((built_page, rows)) = &state.built_rows
-            && *built_page == page
+        if let Some(built) = &state.built_rows
+            && (built.page, &built.since) == (page, &since)
         {
-            return rows.clone();
+            return built.rows.clone();
         }
-        let rows = Rc::new(match &state.listing {
-            Some((listing, changes)) => {
-                let no_folders = HashMap::new();
+        let is_counted_so = |it: &LandedListing| Some(&it.since) == since.as_ref();
+        let landed = state.listing.as_ref();
+        let rows = Rc::new(match landed {
+            Some(landed) if page != PanelPage::Changes || is_counted_so(landed) => {
+                let (no_folders, no_changes) = (HashMap::new(), FileTreeChanges::default());
                 file_tree_rows(&TreeInputs {
-                    listing,
-                    changes,
+                    listing: &landed.files,
+                    changes: match is_counted_so(landed) {
+                        true => &landed.changes,
+                        false => &no_changes,
+                    },
                     page: match page {
                         PanelPage::Changes => FilesPage::Changes,
                         _ => FilesPage::Files,
@@ -600,9 +616,13 @@ impl FilesPanel {
                     read_repositories: &state.read_repositories,
                 })
             }
-            None => Vec::new(),
+            _ => Vec::new(),
         });
-        state.built_rows = Some((page, rows.clone()));
+        state.built_rows = Some(BuiltRows {
+            page,
+            since,
+            rows: rows.clone(),
+        });
         rows
     }
 
@@ -705,9 +725,35 @@ impl FilesPanel {
         }
     }
 
-    pub(crate) fn is_reading(&self) -> bool {
-        self.shown_state()
-            .is_none_or(|state| state.reading.is_some() || state.listing.is_none())
+    pub(crate) fn is_reading(&self, page: PanelPage, cx: &App) -> bool {
+        match self.listing_read(page, cx) {
+            ListingRead::Unread => true,
+            ListingRead::NoBase => false,
+            ListingRead::Failed | ListingRead::Read(..) => self
+                .shown_state()
+                .is_some_and(|state| state.reading.is_some()),
+        }
+    }
+
+    fn listing_read(&self, page: PanelPage, cx: &App) -> ListingRead<'_> {
+        let (Some(worktree), Some(state)) = (&self.worktree, self.shown_state()) else {
+            return ListingRead::Unread;
+        };
+        let Some(since) = counted_since(worktree, page, cx) else {
+            return match has_no_base(worktree, cx) {
+                true => ListingRead::NoBase,
+                false => ListingRead::Unread,
+            };
+        };
+        if state.failed_since.as_ref() == Some(&since) {
+            return ListingRead::Failed;
+        }
+        match &state.listing {
+            Some(landed) if landed.since == since => {
+                ListingRead::Read(&landed.files, &landed.changes)
+            }
+            _ => ListingRead::Unread,
+        }
     }
 
     pub(crate) fn filter(&self) -> &str {
@@ -773,7 +819,7 @@ impl FilesPanel {
     /// after `pause`; the rows shown stay until it lands.
     fn search(&mut self, worktree: WorktreeId, pause: Duration, cx: &mut Context<FilesPanel>) {
         let client = client_of(&worktree, cx);
-        let status = git_state::status_of(&worktree, cx).cloned();
+        let marks = git_state::file_marks_of(&worktree, cx);
         let search = &mut self.worktrees.entry(worktree.clone()).or_default().search;
         search.pending = None;
         if let (Some(operation), Some(client)) = (search.running.take(), &client) {
@@ -803,7 +849,7 @@ impl FilesPanel {
         };
         let operation = Uuid::new_v4();
         search.running = Some(operation);
-        search.searched_status = Some(status);
+        search.searched_marks = Some(marks);
         search.pending = Some(cx.spawn(async move |panel, cx| {
             if !pause.is_zero() {
                 cx.background_executor().timer(pause).await;
@@ -865,14 +911,12 @@ impl FilesPanel {
         let Some(worktree) = self.worktree.clone() else {
             return;
         };
-        let status = git_state::status_of(&worktree, cx).cloned();
+        let marks = git_state::file_marks_of(&worktree, cx);
         let Some(state) = self.worktrees.get(&worktree) else {
             return;
         };
         let search = &state.search;
-        if search.query.is_empty()
-            || search.is_searching()
-            || search.searched_status.as_ref() == Some(&status)
+        if search.query.is_empty() || search.is_searching() || search.searched_marks == Some(marks)
         {
             return;
         }
@@ -1116,32 +1160,55 @@ pub(crate) fn changes_in_list_order(listing: &FileListing) -> Vec<ListedChange> 
         .collect()
 }
 
-/// What the Changes page lists a worktree's files with, which the All
-/// changes tab lists them with too.
+/// What the All changes tab lists a worktree's files with: as the Changes page
+/// does, but from `HEAD` under Branch with no base.
 pub(crate) fn changes_listing_order(worktree: &WorktreeId, cx: &App) -> Option<FileListingOrder> {
-    listing_key(worktree, PanelPage::Changes, cx).map(|key| key.order)
+    saved_workspace(cx)?.worktree(worktree)?;
+    let since = counted_since(worktree, PanelPage::Changes, cx);
+    listing_order(since.unwrap_or(ChangesSince::Head), cx)
 }
 
+/// `None` where `page` has nothing to list, under Branch with no base.
 pub(crate) fn listing_key(worktree: &WorktreeId, page: PanelPage, cx: &App) -> Option<ListingKey> {
+    let since = counted_since(worktree, page, cx)?;
+    let marks = git_state::file_marks_of(worktree, cx);
+    let is_from_base = since != ChangesSince::Head;
+    Some(ListingKey {
+        order: listing_order(since, cx)?,
+        listing_mark: marks.map(|it| it.listing),
+        contents_mark: marks.filter(|_| is_from_base).map(|it| it.contents),
+    })
+}
+
+fn listing_order(since: ChangesSince, cx: &App) -> Option<FileListingOrder> {
+    let workspace = saved_workspace(cx)?;
+    Some(FileListingOrder {
+        since,
+        counting: StatusCounting {
+            indicator: workspace.git_status_indicator,
+            algorithm: workspace.diff_algorithm,
+        },
+        lists_ignored: workspace.shows_ignored_files,
+    })
+}
+
+/// What `page` counts the worktree's changes from; `None` under Branch while
+/// its project has no base, found or looked for.
+fn counted_since(worktree: &WorktreeId, page: PanelPage, cx: &App) -> Option<ChangesSince> {
     let workspace = saved_workspace(cx)?;
     let project = &workspace.worktree(worktree)?.project_id;
-    let base = git_state::default_branch_of(project, cx);
-    let since = match (page, workspace.change_scope, base) {
-        (PanelPage::Changes, ChangeScope::Branch, Some(base)) => {
-            ChangesSince::BranchedFrom(base.short_name.clone())
-        }
-        _ => ChangesSince::Head,
-    };
-    Some(ListingKey {
-        order: FileListingOrder {
-            since,
-            counting: StatusCounting {
-                indicator: workspace.git_status_indicator,
-                algorithm: workspace.diff_algorithm,
-            },
-            lists_ignored: workspace.shows_ignored_files,
-        },
-        status: git_state::status_of(worktree, cx).cloned(),
+    if page != PanelPage::Changes || workspace.change_scope == ChangeScope::Modified {
+        return Some(ChangesSince::Head);
+    }
+    let base = git_state::default_branch_of(project, cx)?;
+    Some(ChangesSince::BranchedFrom(base.short_name.clone()))
+}
+
+/// Whether git has looked for the project's base branch and found none.
+fn has_no_base(worktree: &WorktreeId, cx: &App) -> bool {
+    let worktree = saved_workspace(cx).and_then(|it| it.worktree(worktree));
+    worktree.is_some_and(|it| {
+        default_branch_search(&it.project_id, cx) == DefaultBranchSearch::NoneFound
     })
 }
 
@@ -1232,6 +1299,7 @@ impl Render for FilesPanel {
 #[cfg(test)]
 mod tests {
     mod layout;
+    mod listing_reads;
     mod screen_reader;
 
     use std::collections::BTreeSet;
@@ -1744,8 +1812,8 @@ mod tests {
 
             panel.update(|panel, _| {
                 let (_, state) = panel.shown_state_mut().unwrap();
-                let changes = FileTreeChanges::new(&[]);
-                state.listing = Some((FileListing::default(), changes));
+                let empty = LandedListing::new(FileListing::default(), ChangesSince::Head);
+                state.listing = Some(empty);
             });
             panel.begin_search("fo");
             panel.land("fo", found(&[("a.txt", 1)]));

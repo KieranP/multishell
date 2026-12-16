@@ -73,6 +73,109 @@ async fn base_of(top: &Path) -> DefaultBranch {
 }
 
 #[tokio::test]
+async fn a_new_file_renamed_or_swapped_for_one_as_long_moves_the_status() {
+    let (_scratch, top) = repository();
+    write(&top, "notes.txt", "a\n");
+    let before = status_of(&top, StatusCounting::default()).await;
+
+    std::fs::rename(top.join("notes.txt"), top.join("ideas.txt")).unwrap();
+    let renamed = status_of(&top, StatusCounting::default()).await;
+
+    assert_eq!(renamed.untracked, before.untracked);
+    assert_ne!(renamed.marks.listing, before.marks.listing);
+}
+
+#[tokio::test]
+async fn lines_moving_from_one_changed_file_to_another_move_the_status() {
+    for indicator in both_indicators() {
+        let (_scratch, top) = repository();
+        for (file, lines) in [("a.txt", "1\n2\n"), ("b.txt", "1\n")] {
+            write(&top, file, lines);
+            git_in(&top, &["add", file]);
+        }
+        let before = status_of(&top, indicator).await;
+
+        for (file, lines) in [("a.txt", "1\n"), ("b.txt", "1\n2\n")] {
+            write(&top, file, lines);
+            git_in(&top, &["add", file]);
+        }
+        let after = status_of(&top, indicator).await;
+
+        assert_eq!(after.insertions, before.insertions);
+        assert_ne!(after.marks.listing, before.marks.listing);
+    }
+}
+
+#[tokio::test]
+async fn a_commit_dropped_where_nothing_counts_it_moves_the_status() {
+    let (_scratch, top) = repository();
+    commit(&top, "dropped.txt", "a\n");
+    let before = status_of(&top, StatusCounting::default()).await;
+
+    git_in(&top, &["reset", "-q", "--hard", "HEAD~1"]);
+    let after = status_of(&top, StatusCounting::default()).await;
+
+    assert!(before.is_clean_and_in_sync() && after.is_clean_and_in_sync());
+    assert_ne!(after.marks.listing, before.marks.listing);
+}
+
+#[tokio::test]
+async fn a_changed_file_written_again_with_as_many_lines_moves_only_the_contents() {
+    for indicator in both_indicators() {
+        let (_scratch, top) = repository();
+        commit(&top, "a.txt", "one\n");
+        write(&top, "a.txt", "two\n");
+        let before = status_of(&top, indicator).await;
+
+        write(&top, "a.txt", "three\n");
+        let after = status_of(&top, indicator).await;
+
+        assert_eq!(after.marks.listing, before.marks.listing);
+        assert_ne!(after.marks.contents, before.marks.contents);
+    }
+}
+
+#[tokio::test]
+async fn the_base_moving_moves_only_the_contents() {
+    let (_scratch, top) = repository();
+    git_in(&top, &["checkout", "-q", "-b", "feature"]);
+    let read = async |base: &DefaultBranch| {
+        let counting = StatusCounting::default();
+        status_with(&git_for_tests(), &top, counting, Some(base))
+            .await
+            .unwrap()
+    };
+    let base = base_of(&top).await;
+    let before = read(&base).await;
+
+    let moved = DefaultBranch {
+        tip: "0".repeat(40),
+        ..base
+    };
+    let after = read(&moved).await;
+
+    assert_eq!(after.marks.listing, before.marks.listing);
+    assert_ne!(after.marks.contents, before.marks.contents);
+}
+
+#[tokio::test]
+async fn a_tree_nothing_wrote_to_reads_the_same_status_after_git_refreshes_its_index() {
+    let (_scratch, top) = repository();
+    commit(&top, "a.txt", "one\n");
+    commit(&top, "b.txt", "one\n");
+    write(&top, "a.txt", "two\n");
+    write(&top, "new.txt", "new\n");
+    let before = status_of(&top, StatusCounting::default()).await;
+
+    write(&top, "b.txt", "one\n");
+    git_in(&top, &["status"]);
+    let after = status_of(&top, StatusCounting::default()).await;
+
+    assert_eq!(after, before);
+    assert_ne!(after.marks.listing, 0);
+}
+
+#[tokio::test]
 async fn a_status_read_never_writes_the_index() {
     let (_scratch, top) = repository();
     commit(&top, "README.md", "first\n");
@@ -129,7 +232,7 @@ async fn a_failed_count_since_the_last_commit_never_counts_from_the_empty_tree()
     let scratch = scratch_dir("fake-git");
     let git = logging_git(
         scratch.path(),
-        "case \"$*\" in\n  *status*) printf '## main\\0 M a.txt\\0' ;;\n  *diff-index*) exit 128 ;;\nesac",
+        "case \"$*\" in\n  *status*) printf '# branch.head main\\0001 .M N... 100644 100644 100644 a b a.txt\\0' ;;\n  *diff-index*) exit 128 ;;\nesac",
     );
 
     status_with(&git, scratch.path(), StatusCounting::default(), None)

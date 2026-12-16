@@ -9,7 +9,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use multishell_core::shared::finder_order::finder_order;
 use multishell_core::shared::text::folded_contains;
-use multishell_daemon::{ChangeKind, FileChange, FileLines, FileListing, FolderEntry};
+use multishell_daemon::{ChangeKind, FileLines, FileListing, FolderEntry};
 
 pub(crate) use changes::FileTreeChanges;
 
@@ -348,18 +348,15 @@ fn counted(lines: FileLines) -> Option<(usize, usize)> {
 /// The changes the rows mark: the worktree's, and on Files each opened
 /// repository's under its folder, which count in no Changes list.
 fn marked_changes(inputs: &TreeInputs<'_>) -> FileTreeChanges {
-    let opened = opened_repositories(inputs);
-    if inputs.page == FilesPage::Changes || opened.is_empty() {
-        return inputs.changes.clone();
+    let mut marks = inputs.changes.clone();
+    if inputs.page == FilesPage::Files {
+        for (folder, read) in opened_repositories(inputs) {
+            for change in &read.changes {
+                marks.add(&format!("{folder}/{}", change.path), change);
+            }
+        }
     }
-    let mut changes = inputs.listing.changes.clone();
-    for (folder, read) in opened {
-        changes.extend(read.changes.iter().map(|change| FileChange {
-            path: format!("{folder}/{}", change.path),
-            ..change.clone()
-        }));
-    }
-    FileTreeChanges::new(&changes)
+    marks
 }
 
 /// The repositories read as they opened whose folders are all open now.

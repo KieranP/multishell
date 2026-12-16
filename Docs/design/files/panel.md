@@ -74,10 +74,21 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   a filtered file's folder is cut at its start, keeping the folder nearest it.
 - **No drag out of the panel**, the app's drags carrying its own pasteboard
   types; a file URL would let Finder move the file.
-- **The panel's worktree is read on its host's daemon whenever its status
-  moves** while the panel lists Files or Changes, the paths, the changes and
-  their counts in one reply, so the tree and the footer never disagree. The
-  status read's own pace paces it. The list shown stays until the next lands.
+- **The panel's worktree is listed on its host's daemon whenever a change would
+  move what it draws** while the panel lists Files or Changes, the paths, the
+  changes and their counts in one reply, so the tree and the footer never
+  disagree. The status read's own pace paces it. The list shown stays until the
+  next lands, unless it counts from elsewhere: a switch of scope draws none.
+- **Each status read carries two marks, and the list is read again when its own
+  moves.** The first hashes `HEAD`'s commit, each changed path with its lines
+  and every new file's name, so a renamed new file or a dropped commit moves it
+  though every count stands. The second hashes the base's commit and each
+  changed file's size and date, for Branch, where an edit may move no count.
+  Both come from what the status read already has, porcelain v2 naming the
+  commit for nothing, bar one `lstat` a changed file. A tree nobody wrote to,
+  and a fetch that moves only the arrows, read no list, which is 0.42 s of git
+  on 96,000 files, 0.15 of it for what git ignores. Cost: a
+  `git sparse-checkout set` on a clean tree moves neither mark.
 - **The rows are built on the main thread from the last listing**, again only
   when the listing, an opened folder, the filter or the page changes, and the
   list draws only the rows on screen. The Swift app built a large listing off
@@ -92,9 +103,9 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   alone: they stay out of the worktree's Changes list, its footer and its
   folders' dots, which are what the worktree would commit. One nobody has
   initialised lists empty: `git -C` there runs against the parent, so the
-  folder must be git's top for it. The Rust app reads an opened one again when
-  the worktree's status moves, so an edit inside a nested clone, which moves
-  no status of the worktree's, shows at the next move.
+  folder must be git's top for it. The Rust app reads an opened one again with
+  the worktree's list, so an edit inside a nested clone, which moves no status
+  of the worktree's, shows at the next list.
 - **A file a sparse checkout leaves off disk lists greyed and does not open.**
 - **The pages are glyphs on the panel's header, which reaches the window's
   top**, as Orca draws them, so the worktree's header ends at the panel's edge

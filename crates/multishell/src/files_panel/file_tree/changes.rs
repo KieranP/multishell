@@ -20,38 +20,38 @@ pub(crate) struct FileTreeChanges {
 }
 
 impl FileTreeChanges {
-    /// A path listed twice, removed from the index and left on disk, keeps
-    /// the new file's kind and lines whichever comes first.
     pub(crate) fn new(changes: &[FileChange]) -> FileTreeChanges {
-        let mut by_path: BTreeMap<String, PathChange> = BTreeMap::new();
-        let mut repositories = Vec::new();
+        let mut tree = FileTreeChanges::default();
         for change in changes {
-            let path = match change.path.strip_suffix('/') {
-                Some(folder) => {
-                    repositories.push(folder.to_owned());
-                    folder
+            tree.add(&change.path, change);
+        }
+        tree
+    }
+
+    /// At `path`. One listed twice, removed from the index and left on disk,
+    /// keeps the new file's kind and lines whichever comes first.
+    pub(crate) fn add(&mut self, path: &str, change: &FileChange) {
+        let path = match path.strip_suffix('/') {
+            Some(folder) => {
+                self.repositories.push(folder.to_owned());
+                folder
+            }
+            None => path,
+        };
+        let incoming = PathChange {
+            kind: change.kind,
+            lines: change.lines,
+        };
+        self.by_path
+            .entry(path.to_owned())
+            .and_modify(|known| {
+                let kind = known.kind.combined(incoming.kind);
+                if kind == incoming.kind {
+                    *known = incoming;
                 }
-                None => change.path.as_str(),
-            };
-            let incoming = PathChange {
-                kind: change.kind,
-                lines: change.lines,
-            };
-            by_path
-                .entry(path.to_owned())
-                .and_modify(|known| {
-                    let kind = known.kind.combined(incoming.kind);
-                    if kind == incoming.kind {
-                        *known = incoming;
-                    }
-                    known.kind = kind;
-                })
-                .or_insert(incoming);
-        }
-        FileTreeChanges {
-            by_path,
-            repositories,
-        }
+                known.kind = kind;
+            })
+            .or_insert(incoming);
     }
 
     pub(crate) fn get(&self, path: &str) -> Option<PathChange> {

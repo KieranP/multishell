@@ -10,6 +10,7 @@ mod executable;
 mod fetch;
 mod file_listing;
 mod folder_kind;
+mod merge_base;
 mod merges;
 mod network_run;
 mod push;
@@ -66,7 +67,7 @@ pub(crate) use push::{commits_past, configured_push_remote, push_branch, remote_
 pub(crate) use reflog::{start_point, tips_held};
 pub(crate) use remotes::{GitRemote, remotes};
 pub(crate) use rename_material::{DIFF_BYTE_LIMIT, RenameMaterial, rename_material};
-pub use status::{FileLines, StatusCounting, WorktreeStatus};
+pub use status::{FileLines, FileMarks, StatusCounting, WorktreeStatus};
 pub(crate) use status::{UntrackedLineMemo, read_status, uncommitted_changes, untracked_files};
 pub use stopped_operation::UpdateMethod;
 pub(crate) use stopped_operation::{

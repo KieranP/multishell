@@ -56,6 +56,11 @@ impl PanelPage {
             }
         }
     }
+
+    /// Whether what it shows is read again as the worktree's files move.
+    pub(crate) fn follows_files(self) -> bool {
+        self.lists_files() || self == PanelPage::Search
+    }
 }
 
 /// Whether the panel shows after a View menu pane item for `asked`, and its

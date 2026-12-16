@@ -95,6 +95,7 @@ impl Project {
             worktree: self.top.clone(),
             page: Some(page),
             opened_runs: Vec::new(),
+            is_read_behind: false,
         });
     }
 }

@@ -39,7 +39,7 @@ use crate::detail_cover::{
     DetailCover, ShownCover, is_detail_covered, shown_cover, uncover_detail,
 };
 use crate::files_panel::{FilesPanel, FilesPanelEvent, INITIAL_PANEL_WIDTH, PanelPage};
-use crate::git_state::GitState;
+use crate::git_state::{self, GitState};
 use crate::handoff::handoff_state::forget_handoffs_but;
 use crate::hosts::Hosts;
 use crate::menus::{self, MenuFacts, listed_items};
@@ -248,7 +248,7 @@ impl Workspace {
         let cover_changes = cx.observe_global_in::<ShownCover>(window, Workspace::cover_changed);
         cx.observe_global::<DebugToolsSwitch>(|_, cx| cx.notify())
             .detach();
-        notifications::set_window_looked_at(is_looked_at(window, cx), cx);
+        tell_looks(window, cx);
         cx.observe_window_activation(window, Workspace::follow_looks)
             .detach();
         cx.observe_window_visibility(window, |workspace, _, window, cx| {
@@ -329,7 +329,7 @@ impl Workspace {
     /// For the app coming to the front or leaving it, from either window, and
     /// for this one being covered or shown.
     fn follow_looks(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
-        notifications::set_window_looked_at(is_looked_at(window, cx), cx);
+        tell_looks(window, cx);
         self.update_seen(cx);
     }
 
@@ -1569,10 +1569,12 @@ pub(crate) fn worktree_in_view(cx: &App) -> Option<&WorktreeId> {
     stage_of(selected, cx).is_none().then_some(selected)
 }
 
-/// Whichever of the app's windows has the keyboard, and not while this one is
-/// wholly covered or minimized.
-fn is_looked_at(window: &Window, cx: &App) -> bool {
-    cx.active_window().is_some() && window.is_visible()
+/// The app is in front whichever of its windows has the keyboard; this one is
+/// looked at while it is, unless wholly covered or minimized.
+fn tell_looks(window: &Window, cx: &mut App) {
+    let (is_app_in_front, is_visible) = (cx.active_window().is_some(), window.is_visible());
+    notifications::set_window_looked_at(is_app_in_front && is_visible, cx);
+    git_state::set_window_looks(is_app_in_front, is_visible, cx);
 }
 
 /// The Settings window's word that it came to the front or left it: leaving

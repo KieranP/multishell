@@ -2,6 +2,7 @@ mod board_cards;
 mod closing_and_quitting;
 mod covered_panes;
 mod early_exits;
+mod git_reads_behind;
 mod no_selection;
 mod notifications;
 mod pane_keyboard;

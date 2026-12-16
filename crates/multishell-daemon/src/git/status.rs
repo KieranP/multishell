@@ -3,6 +3,7 @@
 //! Docs/design/worktrees/line-count-badge.md.
 
 mod file_lines;
+mod file_marks;
 mod porcelain;
 mod untracked_lines;
 
@@ -18,9 +19,11 @@ use super::{
     DefaultBranch, GitRefusal, UpdateMethod, count_in, lines, output_of, unfinished_update,
 };
 use file_lines::{LineCounts, parse_numstat};
+use file_marks::{contents_mark, listing_mark};
 
 pub use file_lines::FileLines;
 pub(crate) use file_lines::numstat_record;
+pub use file_marks::FileMarks;
 use porcelain::StatusEntry;
 
 pub(crate) use untracked_lines::{UntrackedLineMemo, count_untracked_lines};
@@ -53,6 +56,7 @@ pub struct WorktreeStatus {
     /// A merge or rebase stopped partway, whoever began it; `conflicted` says
     /// how many paths it left unmerged.
     pub unfinished_update: Option<UpdateMethod>,
+    pub marks: FileMarks,
 }
 
 impl WorktreeStatus {
@@ -98,7 +102,7 @@ pub(crate) async fn uncommitted_changes(
     let arguments = [
         "--no-optional-locks",
         "status",
-        "--porcelain=v1",
+        "--porcelain=v2",
         "-z",
         "--no-renames",
     ];
@@ -119,7 +123,7 @@ pub(crate) async fn read_status(
     let arguments = [
         "--no-optional-locks",
         "status",
-        "--porcelain=v1",
+        "--porcelain=v2",
         "-z",
         "--branch",
         "--no-renames",
@@ -130,21 +134,22 @@ pub(crate) async fn read_status(
     if let Some(base) = base.filter(|base| status.counts_ahead_past(base)) {
         status.ahead = unpushed_commit_count(git, folder, base).await?;
     }
-    if !status.is_dirty() {
-        return Ok(status);
-    }
     let tracked: Vec<StatusEntry> = entries
         .iter()
         .filter(|entry| !entry.is_untracked())
         .cloned()
         .collect();
     let mut changes = tracked_changes(git, folder, &tracked, counting, status.is_unborn).await;
+    let mut changed: Vec<PathBuf> = tracked.iter().map(|it| folder.join(&it.path)).collect();
+    let mut new_files = Vec::new();
     // Kept at status's collapsed count where the list fails, so a tree with
     // new files never reads as clean.
     if tracked.len() < entries.len()
-        && let Some((count, paths)) =
-            untracked_files(git, folder, untracked_lines::FILE_LIMIT).await
+        && let Some(listed) = untracked_output(git, folder).await
     {
+        let (count, paths) = counted_paths(&listed, untracked_lines::FILE_LIMIT);
+        new_files = listed;
+        changed.extend(paths.iter().map(|it| folder.join(it)));
         status.untracked = count;
         status.changed_files = tracked.len() + count;
         if counting.indicator == GitStatusIndicator::StagedAndUnstaged {
@@ -158,6 +163,10 @@ pub(crate) async fn read_status(
             changes.extend(counted);
         }
     }
+    status.marks = FileMarks {
+        listing: listing_mark(&output.standard_output, &changes, &new_files),
+        contents: contents_mark(changed, base).await,
+    };
     status.set_lines(changes);
     Ok(status)
 }
@@ -263,13 +272,18 @@ async fn numstat_since_last_commit(
     succeeded_output(git, folder, &arguments).await
 }
 
-/// Every new file counted, as `-uall` lists them without costing the
-/// untracked cache, and the first `kept` of them.
+/// Every new file counted, and the first `kept` of them.
 pub(crate) async fn untracked_files(
     git: &Path,
     folder: &Path,
     kept: usize,
 ) -> Option<(usize, Vec<PathBuf>)> {
+    let output = untracked_output(git, folder).await?;
+    Some(counted_paths(&output, kept))
+}
+
+/// As `-uall` lists them, without costing the untracked cache.
+async fn untracked_output(git: &Path, folder: &Path) -> Option<Vec<u8>> {
     let arguments = [
         "--no-optional-locks",
         "ls-files",
@@ -277,14 +291,17 @@ pub(crate) async fn untracked_files(
         "--exclude-standard",
         "-z",
     ];
-    let output = succeeded_output(git, folder, &arguments).await?;
+    succeeded_output(git, folder, &arguments).await
+}
+
+fn counted_paths(output: &[u8], kept: usize) -> (usize, Vec<PathBuf>) {
     let records = output.split(|byte| *byte == 0).filter(|it| !it.is_empty());
     let count = records.clone().count();
     let paths = records
         .take(kept)
         .map(|path| PathBuf::from(OsStr::from_bytes(path)))
         .collect();
-    Some((count, paths))
+    (count, paths)
 }
 
 /// A read where a repository that cannot answer is a badge not drawn.

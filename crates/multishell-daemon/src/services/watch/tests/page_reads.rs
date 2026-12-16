@@ -33,6 +33,7 @@ impl Project {
             worktree: project.top.clone(),
             page: Some(ServicePage::PullRequest),
             opened_runs: Vec::new(),
+            is_read_behind: false,
         });
         project
     }

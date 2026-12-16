@@ -64,10 +64,10 @@ pub use file_reading::{
 };
 pub use git::{
     BranchDeletion, BranchUpstream, ChangeKind, ChangesSince, FileChange, FileLines, FileListing,
-    FileListingOrder, FolderEntry, FolderKind, ListedComparison, ListedWorktree, MATCH_LIMIT,
-    MergeEvidence, MergeState, NewWorktreeBranches, StatusCounting, TRACKED_PATH_LIMIT,
-    TextSearchFailure, TextSearchFileHits, TextSearchHit, TextSearchQuery, TextSearchResults,
-    WorktreeStatus, is_valid_branch_name,
+    FileListingOrder, FileMarks, FolderEntry, FolderKind, ListedComparison, ListedWorktree,
+    MATCH_LIMIT, MergeEvidence, MergeState, NewWorktreeBranches, StatusCounting,
+    TRACKED_PATH_LIMIT, TextSearchFailure, TextSearchFileHits, TextSearchHit, TextSearchQuery,
+    TextSearchResults, WorktreeStatus, is_valid_branch_name,
 };
 pub use git_watch::{
     DefaultBranchName, FolderWatcher, GitStateEvent, GitWatchOrder, SharedSettingsReading,

@@ -7,7 +7,8 @@ use std::rc::Rc;
 
 use gpui::Task;
 use multishell_daemon::{
-    FileListing, FileListingOrder, FolderEntry, TextSearchQuery, TextSearchResults, WorktreeStatus,
+    ChangesSince, FileListing, FileListingOrder, FileMarks, FolderEntry, TextSearchQuery,
+    TextSearchResults,
 };
 use uuid::Uuid;
 
@@ -16,20 +17,47 @@ use super::pane_toggle::PanelPage;
 use super::search_rows::HitId;
 use crate::words::t;
 
-/// What a listing was read for: a change to either reads it again.
+/// What a listing was read for: a change to any of it reads the listing again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ListingKey {
     pub(crate) order: FileListingOrder,
-    /// The worktree's status as the watch last heard it, which moves as its
-    /// files do.
-    pub(crate) status: Option<WorktreeStatus>,
+    /// Both `None` until git has read the worktree's status.
+    pub(crate) listing_mark: Option<u64>,
+    /// `None` too where the changes count from `HEAD`, which the listing's
+    /// mark follows on its own.
+    pub(crate) contents_mark: Option<u64>,
+}
+
+pub(crate) struct LandedListing {
+    pub(crate) files: FileListing,
+    pub(crate) changes: FileTreeChanges,
+    /// What its changes were counted from.
+    pub(crate) since: ChangesSince,
+}
+
+impl LandedListing {
+    pub(crate) fn new(files: FileListing, since: ChangesSince) -> LandedListing {
+        LandedListing {
+            changes: FileTreeChanges::new(&files.changes),
+            files,
+            since,
+        }
+    }
+}
+
+/// Rows built for a page whose changes count from `since`.
+pub(crate) struct BuiltRows {
+    pub(crate) page: PanelPage,
+    pub(crate) since: Option<ChangesSince>,
+    pub(crate) rows: Rc<Vec<FileTreeRow>>,
 }
 
 #[derive(Default)]
 pub(crate) struct WorktreePanel {
-    pub(crate) listing: Option<(FileListing, FileTreeChanges)>,
-    /// The last read failed, the listing before it kept.
-    pub(crate) listing_failed: bool,
+    pub(crate) listing: Option<LandedListing>,
+    /// What the last read was to count from, where it failed; the listing
+    /// before it is kept.
+    pub(crate) failed_since: Option<ChangesSince>,
     /// The key of the read under way or last landed; cleared by a failure,
     /// so the next change reads again.
     pub(crate) listed_key: Option<ListingKey>,
@@ -41,8 +69,8 @@ pub(crate) struct WorktreePanel {
     pub(crate) read_folders: HashMap<String, Vec<FolderEntry>>,
     /// Each opened submodule or nested clone, listed as a repository of its own.
     pub(crate) read_repositories: HashMap<String, FileListing>,
-    /// Built from the rest for a page, and dropped when any of it changes.
-    pub(crate) built_rows: Option<(PanelPage, Rc<Vec<FileTreeRow>>)>,
+    /// Built from the rest, and dropped when any of it changes.
+    pub(crate) built_rows: Option<BuiltRows>,
     pub(crate) search: SearchState,
 }
 
@@ -51,7 +79,7 @@ impl WorktreePanel {
     /// the one in view keeps them; what was opened and filtered stays.
     pub(crate) fn forget_listing(&mut self) {
         self.listing = None;
-        self.listing_failed = false;
+        self.failed_since = None;
         self.listed_key = None;
         self.reading = None;
         self.read_folders.clear();
@@ -143,9 +171,9 @@ pub(crate) struct SearchState {
     pub(crate) running: Option<Uuid>,
     /// Waits out the typing pause, then git; dropping it drops the answer.
     pub(crate) pending: Option<Task<()>>,
-    /// The status the last search began under, so files written since are
+    /// The marks the last search began under, so files written since are
     /// searched again.
-    pub(crate) searched_status: Option<Option<WorktreeStatus>>,
+    pub(crate) searched_marks: Option<Option<FileMarks>>,
     pub(crate) collapsed: HashSet<String>,
     pub(crate) selected: Option<HitId>,
     /// Return came before the query's rows, so its first line opens as they land.
