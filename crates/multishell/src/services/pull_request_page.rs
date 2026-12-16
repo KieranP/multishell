@@ -13,9 +13,8 @@ use super::merge_path::MergePath;
 use super::page_readings::threads_of;
 use super::pages::{can_head_pull_request, trunk_or_usual};
 use super::wording::{failure_text, outgrown_text, read_problem_text};
-use super::{heard_at, heard_of_project, of_worktree};
+use super::{heard_at, heard_of_project, is_turned_on, of_worktree};
 use crate::words::t;
-use crate::workspace_state::saved_workspace;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum PullRequestPage<'a> {
@@ -45,10 +44,7 @@ pub(crate) fn offers_pull_request_page(project: &Path, cx: &App) -> bool {
 }
 
 pub(crate) fn pull_request_page<'a>(worktree: &Worktree, cx: &'a App) -> PullRequestPage<'a> {
-    let is_on = saved_workspace(cx)
-        .and_then(|workspace| workspace.project(&worktree.project_id))
-        .is_some_and(|project| project.settings.enables(ServiceIntegration::GitHub));
-    if !is_on {
+    if !is_turned_on(ServiceIntegration::GitHub, &worktree.project_id, cx) {
         return PullRequestPage::TurnedOff;
     }
     let reading = heard_of_project(&worktree.project_id, cx).and_then(|it| it.pull_requests);

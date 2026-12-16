@@ -10,6 +10,7 @@ use multishell_core::model::worktree::Worktree;
 use multishell_daemon::PullRequest;
 
 use super::file_rows::with_scroll_bar;
+use super::merge_form::merge_form;
 use super::merge_path_rows::PathDrawing;
 use super::service_page::{
     ButtonPress, CARD_LINE_GAP, PAGE_GLYPH_GAP, corner_link, link_clearance, page_button,
@@ -66,6 +67,9 @@ pub(super) fn pull_request_page(
     let PullRequestPage::PullRequest { shown, is_outgrown } = page else {
         return div().flex_1().into_any_element();
     };
+    if let Some(form) = services::pending_merge(&worktree, cx) {
+        return merge_form(form, &worktree, &panel.merge_fields, theme, metrics);
+    }
     let path = services::merge_path(shown, &worktree, is_outgrown, cx);
     let drawing = PathDrawing {
         path: &path,
@@ -216,7 +220,7 @@ pub(super) fn remove_button(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::path::{Path, PathBuf};
 
     use gpui::{Modifiers, VisualTestContext};
@@ -236,7 +240,9 @@ mod tests {
     use crate::workspace_state::change;
 
     /// `feat` in view with the panel on its page.
-    fn page_hearing(services: BranchServices) -> (PanelWindow, VisualTestContext) {
+    pub(in crate::files_panel) fn page_hearing(
+        services: BranchServices,
+    ) -> (PanelWindow, VisualTestContext) {
         let panel = panel_window();
         panel.cx.update(|cx| {
             let mut worktrees = saved_workspace(cx).unwrap().worktrees.clone();
@@ -257,7 +263,10 @@ mod tests {
         (panel, visual)
     }
 
-    fn showing(state: PullRequestState, is_outgrown: bool) -> BranchServices {
+    pub(in crate::files_panel) fn showing(
+        state: PullRequestState,
+        is_outgrown: bool,
+    ) -> BranchServices {
         BranchServices {
             pull_request: Some(samples::pull_request(7, state)),
             is_pull_request_outgrown: is_outgrown,
@@ -265,7 +274,7 @@ mod tests {
         }
     }
 
-    fn click(selector: &'static str, cx: &mut VisualTestContext) {
+    pub(in crate::files_panel) fn click(selector: &'static str, cx: &mut VisualTestContext) {
         let target = cx.debug_bounds(selector).unwrap();
         cx.simulate_click(target.center(), Modifiers::none());
         cx.run_until_parked();

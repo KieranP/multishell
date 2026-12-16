@@ -22,6 +22,10 @@ To look at on screen, as no test can show it:
 - VoiceOver and Orca, starting with Rename and Show Modified Files on a worktree
   row.
 - The banner's sound and click in the signed app (19b).
+- A `sudo` prompt in a Mac pane, as secure keyboard entry has never been on
+  outside a test.
+- The pull request and CI pages against real `gh` and `circleci` logins, a merge
+  on a scratch repository first. Tests use scripts in their place.
 - The project name's weight against SF Pro Medium.
 
 To run once:
@@ -36,7 +40,8 @@ To run once:
 
 - The full test suites. They last ran after 17f, on both platforms; each merge
   since has run only the tests near it.
-- Lint and tests on Linux for everything merged since 17f.
+- Lint and tests on Linux for everything merged since 14d's checks and review
+  threads. Up to there lint and 3,985 chosen tests passed on 2026-12-17.
 - A code review and cleanup pass over the whole branch. It starts with
   `portable_name`, which the core and daemon crates each hold a copy of.
 - The parked code deleted: `.build/wip/` and `.build/reference/`. The steps that
@@ -502,7 +507,7 @@ capture.sh does.
   - [x] The push, then the host's new-PR page; the button off meanwhile.
   - [x] Alerts: branch not pushed, no remote, remotes or unpushed commits
         unknown, the page not opened.
-- [ ] 14d. The pull request page:
+- [x] 14d. The pull request page:
   - [x] Its tab in the panel's header, only while `gh` is installed; a saved
         page whose tool has gone showing Files.
   - [x] The card: number, title, state, branches and a link to the browser.
@@ -518,10 +523,10 @@ capture.sh does.
         lines, each opening in the browser.
   - [x] Its end: Remove Worktree once merged, Create Pull Request once closed or
         outgrown.
-  - [ ] The merge form: the repository's allowed methods, subject and message
+  - [x] The merge form: the repository's allowed methods, subject and message
         from GitHub's own, edits kept per method, Restore Default, rebase's
         note, and no merge rights or auto-merge said.
-  - [ ] Merge When Ready and Cancel Auto-Merge, the accepted state, the form
+  - [x] Merge When Ready and Cancel Auto-Merge, the accepted state, the form
         closing when the head moves, and alerts for each refusal.
 - [ ] 14e. A merged pull request as proof for the merged badge, its tooltip and
       worktree removal. One outgrown by later commits, and `isOutgrown` in

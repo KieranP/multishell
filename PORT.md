@@ -35,14 +35,14 @@ machines, reached over ssh through a daemon, with the whole app working on them
 As of 2026-12-17, steps 1, 2, 4 to 11, 13, 15, 17, 20 and 21 of TODO.md's 23 are
 done. What is open:
 
-- **3. Terminals**: images kept across a reattach, and the Ghostty settings not
-  acted on yet.
+- **3. Terminals**: the main screen, scrollback and images kept across a
+  reattach, and the Ghostty settings not acted on yet.
 - **12. File tabs**: rendered Markdown and SVG tabs (12h). The page's HTML and
   the fetching of its remote images are in; nothing draws it yet.
 - **14. Services**: reads, row marks, Create Pull Request and the pull request
-  page with its checks and review threads are in, and the CI page with its
-  latest run. Merging from the pull request page, a failed job's report, earlier
-  runs, sending feedback to an agent and their helper commands are not.
+  page with its checks, review threads and merging are in, and the CI page with
+  its latest run. A failed job's report, earlier runs, sending feedback to an
+  agent and their helper commands are not.
 - **16. Settings**: sizes, fonts and alignment.
 - **18. Debug tools**: the switch and the sampler are in. The logs, Debug Info,
   quick stats and the helper's `debug` commands are not.
@@ -50,22 +50,26 @@ done. What is open:
 - **22. Final comparison** and **23. Docs**. The parity sweep (22e) has read the
   whole Swift app four times, and its findings are being fixed.
 
+Step 14 comes first, as the owner asked on 2026-12-17: 14e and the rest of 14f,
+then 14g, then 14h. Everything else is paused until it is done.
+
 Work in progress is in worktrees under `.claude/worktrees/` of the main
 checkout, each on a `port-*` branch, with its uncommitted changes there. Before
 starting an item, check that none of them holds it:
 
-| Worktree         | Holds                                                    |
-| ---------------- | -------------------------------------------------------- |
-| `step-3`         | 3m, 3n                                                   |
-| `rendered-pages` | 12h                                                      |
-| `steps-5-to-11`  | 14d to 14f, 14h                                          |
-| `step-12`        | 18c to 18f, then 14g                                     |
-| `parity`         | 16n, and the sweep's board and notification findings     |
-| `parity-2`       | 22e: creates and removals, then the sidebar and dialogs  |
-| `files-parity`   | 22e: the Files panel and file tabs                       |
-| `step-2`         | 22e: tabs, panes, the header and the switcher            |
-| `step-16`        | nothing uncommitted; next, 22e's helper and shell points |
-| `linux-check`    | a checkout of `rust` for Linux runs, never edited        |
+| Worktree         | Holds                                                        |
+| ---------------- | ------------------------------------------------------------ |
+| `steps-5-to-11`  | 14e, in progress                                             |
+| `ci-page`        | the rest of 14f, in progress; then 14g                       |
+| `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
+| `rendered-pages` | paused, nothing uncommitted; next, drawing 12h               |
+| `step-12`        | paused with 18c half made; then 18d to 18f                   |
+| `parity`         | paused with 16n half made; then the board and notifications  |
+| `parity-2`       | paused, nothing uncommitted; next, 22e's wording and dialogs |
+| `files-parity`   | paused, nothing uncommitted; next, 22e's file tabs           |
+| `step-2`         | paused with 22e's tabs, panes and header half made           |
+| `step-16`        | paused, nothing uncommitted; next, 22e's helper and shell    |
+| `linux-check`    | a checkout of `rust` for Linux runs, never edited            |
 
 ## What binds and what does not
 

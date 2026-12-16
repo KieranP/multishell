@@ -30,7 +30,9 @@ use crate::protocol::{
     TerminalSize, WindowAsk, read_frame, write_frame,
 };
 use crate::service_tools::ServiceToolStatus;
-use crate::services::{ServiceReadFailure, ServiceWebPage};
+use crate::services::{
+    MergeOptions, PullRequestWrite, PullRequestWriteEnd, ServiceReadFailure, ServiceWebPage,
+};
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
     BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome, BranchPush,
@@ -832,6 +834,46 @@ impl Client {
         async move {
             match reply.await? {
                 ReplyBody::WebPage(found) => Ok(found),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    pub fn read_merge_options(
+        &self,
+        project: PathBuf,
+        page: String,
+        number: u64,
+    ) -> impl Future<Output = Result<Result<MergeOptions, ServiceReadFailure>, ClientError>> + use<>
+    {
+        let reply = self.request(RequestBody::ReadMergeOptions {
+            project,
+            page,
+            number,
+        });
+        async move {
+            match reply.await? {
+                ReplyBody::MergeOptions(options) => Ok(options),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// Goes on there if the connection is lost, so an error is no refusal.
+    pub fn write_to_pull_request(
+        &self,
+        project: PathBuf,
+        page: String,
+        write: PullRequestWrite,
+    ) -> impl Future<Output = Result<PullRequestWriteEnd, ClientError>> + use<> {
+        let reply = self.request(RequestBody::WriteToPullRequest {
+            project,
+            page,
+            write,
+        });
+        async move {
+            match reply.await? {
+                ReplyBody::PullRequestWriteEnded(end) => Ok(end),
                 _ => Err(ClientError::UnexpectedReply),
             }
         }

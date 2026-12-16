@@ -12,6 +12,8 @@ use multishell_daemon::{
     PullRequestPageReading, ReviewThreads,
 };
 
+use super::merging::weigh_merges;
+
 #[derive(Default)]
 struct PageReadings {
     pull_requests: HashMap<WorktreeId, PullRequestPageReading>,
@@ -24,6 +26,7 @@ pub(crate) fn hear_page(worktree: PathBuf, reading: PullRequestPageReading, cx: 
     cx.default_global::<PageReadings>()
         .pull_requests
         .insert(worktree, reading);
+    weigh_merges(cx);
 }
 
 pub(crate) fn hear_ci_page(worktree: PathBuf, reading: CiPageReading, cx: &mut App) {
@@ -38,6 +41,7 @@ pub(crate) fn forget_pages_but(is_listed: impl Fn(&WorktreeId) -> bool, cx: &mut
         .pull_requests
         .retain(|worktree, _| is_listed(worktree));
     readings.ci_runs.retain(|worktree, _| is_listed(worktree));
+    weigh_merges(cx);
 }
 
 fn page_of<'a>(worktree: &Worktree, cx: &'a App) -> Option<&'a PullRequestPageReading> {

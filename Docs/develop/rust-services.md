@@ -47,6 +47,28 @@ What a user sees is in Docs/design/services/.
 - **`ProjectServices::pushed_owners`** gives each remote's owner today, which
   names the head of a new pull request once the host moved the repository.
 
+## Merging
+
+- **`ReadMergeOptions` and `WriteToPullRequest`** are the merge form's two
+  requests. The write names the pull request by its page and the head by its
+  commit; a blank head is refused, as `gh` takes one for any head.
+- **A write runs `gh` once, and nothing sends it again**, in the daemon or in the
+  app. The daemon refuses a second write of a pull request while the first has no
+  answer, whichever connection asks, as `gh` outlives an app that quit.
+- **No answer is an outcome of its own**, `Unanswered`: `gh` ran past its two
+  minutes or was killed, its request failed once it could have been sent, or
+  GitHub answered with a server error. The app reads a lost connection the same
+  way. `gh` has no code for these, so its words are matched; its failures to
+  connect at all stay refusals. The words matched have not been checked against
+  a real failure, and one worded otherwise reads as a refusal.
+- **`ProjectServices::writes_read_through`** says which writes the list is sure
+  to show. The daemon numbers each write as it ends, and a list read carries the
+  last number before it began, or none while a write is under way. The app holds
+  a sent merge until that number reaches its own.
+- **The numbers start from the clock, and each watch takes one as it starts**, so
+  after a daemon restart or a lost connection the next read counts past every
+  earlier write.
+
 ## Two tasks
 
 `git_watch` owns `services::watch`, hands it each order, each finished branch
@@ -61,13 +83,14 @@ while a Mac sleeps. A clock set back reads as the pace having passed.
 
 ## Later steps
 
-Each adds a request to the same module, answered off the read loop: a pull
-request's merge options, the merge, a branch's earlier runs and a run's report.
+Each adds a request to the same module, answered off the read loop: a branch's
+earlier runs and a run's report.
 
 ## Tests
 
 The app's tests never ask the daemon for a page: its login environment is the
-account's, so `services/pages.rs` records the request instead.
+account's, so `services/pages.rs` records the request instead, and
+`services/merging/fake_daemon_calls.rs` holds a merge until the test answers it.
 
 The watch's tests run scripts named `gh` and `circleci` from a scratch folder
 that is the whole PATH, so none can reach the account's own. A daemon started

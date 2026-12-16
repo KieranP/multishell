@@ -18,7 +18,9 @@ use crate::git::{
 };
 use crate::git_watch::{GitStateEvent, GitWatchOrder, SharedSettingsReading};
 use crate::service_tools::ServiceToolStatus;
-use crate::services::{ServiceReadFailure, ServiceWebPage};
+use crate::services::{
+    MergeOptions, PullRequestWrite, PullRequestWriteEnd, ServiceReadFailure, ServiceWebPage,
+};
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
     BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome, BranchPush,
@@ -467,6 +469,20 @@ pub(crate) enum RequestBody {
         folder: PathBuf,
         page: ServiceWebPage,
     },
+    /// How the pull request at `page` may be merged, and what would be written.
+    ReadMergeOptions {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+        page: String,
+        number: u64,
+    },
+    /// Never sent again by itself: a merge cannot be undone.
+    WriteToPullRequest {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+        page: String,
+        write: PullRequestWrite,
+    },
     /// `operation` names the run for a `StopOperation`, which removing the
     /// worktree or quitting sends.
     AutoRename {
@@ -570,6 +586,8 @@ pub(crate) enum ReplyBody {
     DebugCounts(DebugCounts),
     ServiceTools(Vec<(ServiceIntegration, ServiceToolStatus)>),
     WebPage(Result<String, ServiceReadFailure>),
+    MergeOptions(Result<MergeOptions, ServiceReadFailure>),
+    PullRequestWriteEnded(PullRequestWriteEnd),
     Renamed(RenameOutcome),
     /// The entries a file list skipped for naming somewhere else.
     FilesPlaced {

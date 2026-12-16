@@ -181,6 +181,7 @@ pub(crate) struct TextField {
     line_limits: Option<RangeInclusive<usize>>,
     breaks_lines_on_return: bool,
     is_aligned_right: bool,
+    fills_height: bool,
     /// Across on one line, down on several.
     scroll: Point<Pixels>,
     /// An edit moved the caret, so the next paint scrolls it into sight.
@@ -219,6 +220,7 @@ impl TextField {
             line_limits: None,
             breaks_lines_on_return: false,
             is_aligned_right: false,
+            fills_height: false,
             scroll: Point::default(),
             reveals_caret: true,
             had_keyboard: false,
@@ -257,6 +259,12 @@ impl TextField {
     /// grouped form's value does.
     pub(crate) fn aligned_right(mut self) -> TextField {
         self.is_aligned_right = true;
+        self
+    }
+
+    /// For a multi-line field: as tall as what holds it, whatever its text.
+    pub(crate) fn filling_height(mut self) -> TextField {
+        self.fills_height = true;
         self
     }
 
@@ -304,6 +312,14 @@ impl TextField {
     ) {
         if self.placeholder != placeholder {
             self.placeholder = placeholder;
+            cx.notify();
+        }
+    }
+
+    /// Text that can still be selected and copied, while its form is busy.
+    pub(crate) fn set_read_only(&mut self, is_read_only: bool, cx: &mut Context<TextField>) {
+        if self.is_read_only != is_read_only {
+            self.is_read_only = is_read_only;
             cx.notify();
         }
     }
@@ -534,6 +550,7 @@ impl Render for TextField {
             .track_focus(&self.focus_handle)
             .cursor(CursorStyle::IBeam)
             .w_full()
+            .when(self.fills_height, |field| field.h_full())
             .on_action(cx.listener(Self::commit))
             .on_action(cx.listener(Self::cancel))
             .on_action(|_: &FocusNextField, window, cx| window.focus_next(cx))

@@ -111,6 +111,10 @@ impl Element for FieldText {
             style.size.height = line_height.into();
             return (window.request_layout(style, [], cx), ());
         };
+        if field.fills_height {
+            style.size.height = relative(1.).into();
+            return (window.request_layout(style, [], cx), ());
+        }
         let (shown, runs, font_size) = shown_text(field, window);
         let is_aligned_right = field.is_aligned_right;
         let measure = move |known: gpui::Size<Option<Pixels>>,

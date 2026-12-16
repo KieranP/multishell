@@ -2,6 +2,8 @@
 //! an Enterprise host from the repository's remotes.
 
 pub(super) mod checks;
+mod graphql;
+pub(super) mod merging;
 pub(super) mod review_threads;
 
 use std::path::Path;

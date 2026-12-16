@@ -21,7 +21,7 @@ use crate::protocol::{
 };
 use crate::sessions::SessionCommand;
 use crate::tool_requests;
-use crate::worktree_requests::{self, RunningOperations};
+use crate::worktree_requests;
 pub(crate) use stall_limit::StallLimited;
 
 /// Frames queued for one connection before a session waits for it to drain.
@@ -338,6 +338,8 @@ async fn answer(
         | RequestBody::FindShells
         | RequestBody::ReadServiceTools
         | RequestBody::FindWebPage { .. }
+        | RequestBody::ReadMergeOptions { .. }
+        | RequestBody::WriteToPullRequest { .. }
         | RequestBody::AutoRename { .. }
         | RequestBody::ListFiles { .. }
         | RequestBody::ReadFolder { .. }
@@ -359,7 +361,7 @@ async fn answer(
                     note_fetch();
                 }
             };
-            reply_later(request.id, &later, &daemon.operations, outgoing, once_done);
+            reply_later(request.id, &later, daemon, outgoing, once_done);
             return;
         }
     };
@@ -373,13 +375,14 @@ async fn answer(
 fn reply_later(
     id: RequestId,
     body: &RequestBody,
-    operations: &RunningOperations,
+    daemon: &Daemon,
     outgoing: &mpsc::Sender<Frame>,
     once_done: impl FnOnce() + Send + 'static,
 ) {
+    let operations = &daemon.operations;
     let answering = worktree_requests::answer_later(body, operations)
         .or_else(|| agent_requests::answer_later(body, operations))
-        .or_else(|| tool_requests::answer_later(body))
+        .or_else(|| tool_requests::answer_later(body, daemon))
         .or_else(|| file_requests::answer_later(body, operations));
     let answering = async move {
         let result = match answering {
@@ -442,12 +445,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_later_request_no_handler_takes_is_answered_with_a_failure() {
+        let (daemon, _) = Daemon::start(&DaemonSetup::default()).unwrap();
         let (outgoing, mut sent) = mpsc::channel(4);
 
         reply_later(
             RequestId(9),
             &RequestBody::ShutDown,
-            &RunningOperations::default(),
+            &daemon,
             &outgoing,
             || {},
         );

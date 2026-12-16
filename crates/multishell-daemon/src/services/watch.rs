@@ -21,6 +21,8 @@ use super::installed_tools::InstalledTools;
 use super::merged_heads::MergedHeads;
 use super::own_upstreams::{ReflogAnswers, own_upstreams};
 use super::project_read::ProjectRead;
+use super::pull_request_merge::WriteNumber;
+use super::pull_request_writes::PullRequestWrites;
 use super::readings::ProjectServices;
 use crate::git::{BranchUpstream, ChangesPastHead, PublishedBranches, has_changes_past_head};
 use crate::git_watch::{GitStateEvent, GitWatchOrder, WatchedPanel, WatchedProject};
@@ -61,6 +63,7 @@ pub(crate) struct ServiceWatchSetup {
     /// `None` for this host's own login shell's.
     pub(crate) environment: Option<Arc<LoginEnvironment>>,
     pub(crate) pace: ServicePace,
+    pub(crate) writes: PullRequestWrites,
 }
 
 impl Default for ServiceWatchSetup {
@@ -68,21 +71,16 @@ impl Default for ServiceWatchSetup {
         ServiceWatchSetup {
             environment: None,
             pace: ServicePace::STANDARD,
+            writes: PullRequestWrites::default(),
         }
     }
 }
 
-impl ServiceWatchSetup {
-    pub(crate) fn finding_no_tool() -> ServiceWatchSetup {
-        let environment = LoginEnvironment {
-            shell: PathBuf::from("/bin/sh"),
-            variables: HashMap::new(),
-            fallback_reason: None,
-        };
-        ServiceWatchSetup {
-            environment: Some(Arc::new(environment)),
-            ..ServiceWatchSetup::default()
-        }
+pub(crate) fn environment_finding_no_tool() -> LoginEnvironment {
+    LoginEnvironment {
+        shell: PathBuf::from("/bin/sh"),
+        variables: HashMap::new(),
+        fallback_reason: None,
     }
 }
 
@@ -117,6 +115,8 @@ impl ServiceWatchHandle {
             git,
             environment: setup.environment,
             pace: setup.pace,
+            began_after_write: setup.writes.next_number(),
+            writes: setup.writes,
             frames,
             outbox: Vec::new(),
             is_frontmost: false,
@@ -174,6 +174,10 @@ struct ProjectWatch {
     /// Read at the shorter pace of a return, once its next scan is in.
     came_to_front: bool,
     was_fetched: bool,
+    /// Those a read under way is sure to show, `None` where it may miss one.
+    reading_through: Option<WriteNumber>,
+    writes_read_through: WriteNumber,
+    last_write_read_after: Option<WriteNumber>,
     reported: Option<ProjectServices>,
 }
 
@@ -264,6 +268,9 @@ struct ServiceWatch {
     git: PathBuf,
     environment: Option<Arc<LoginEnvironment>>,
     pace: ServicePace,
+    writes: PullRequestWrites,
+    /// Every read here began after it, and so after any a lost connection sent.
+    began_after_write: WriteNumber,
     frames: mpsc::Sender<Frame>,
     outbox: Vec<GitStateEvent>,
     is_frontmost: bool,
@@ -289,6 +296,7 @@ impl ServiceWatch {
     ) {
         let mut ticks = tokio::time::interval_at(Instant::now() + self.pace.tick, self.pace.tick);
         ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut write_ends = self.writes.ends();
         loop {
             let settling = self.projects.values().filter_map(|it| it.settles_at);
             let wake = settling.chain(self.panel_settles_at).min();
@@ -306,6 +314,7 @@ impl ServiceWatch {
                     }
                 },
                 Some(done) = finished.recv() => self.finish(done),
+                Ok(()) = write_ends.changed() => self.read_after_writes(),
                 _ = ticks.tick() => self.tick(),
                 () = sleep_until(wake), if wake.is_some() => self.read_settled(),
             }
@@ -543,6 +552,20 @@ impl ServiceWatch {
         self.read_settled_panel(now);
     }
 
+    /// After a refusal too: it may have met a push, or a merge made elsewhere.
+    fn read_after_writes(&mut self) {
+        let mut written = Vec::new();
+        for (folder, watch) in &mut self.projects {
+            let last = self.writes.last_ended(folder);
+            if last != std::mem::replace(&mut watch.last_write_read_after, last) {
+                written.push(folder.clone());
+            }
+        }
+        for folder in written {
+            self.read(&folder, true, ReadPlace::AtOnce);
+        }
+    }
+
     fn tick(&mut self) {
         self.ticks += 1;
         if self.ticks.is_multiple_of(TICKS_PER_TOOL_SEARCH) && self.is_frontmost {
@@ -603,6 +626,8 @@ impl ServiceWatch {
         }
         watch.is_reading = true;
         watch.asked_at = Some(SystemTime::now());
+        let shown_writes = self.writes.shown_by_read_begun_now(folder);
+        watch.reading_through = shown_writes.map(|it| it.max(self.began_after_write));
         let read = ProjectRead {
             git: self.git.clone(),
             project: folder.to_path_buf(),
@@ -652,6 +677,11 @@ impl ServiceWatch {
             // Asked of tools or integrations it no longer has.
             Some(_) if watch.generation != generation => reads_again = Some(true),
             Some(answers) => {
+                let answered_at = |it: &ServiceAnswers| it.pull_requests.as_ref()?.answered_at;
+                let list_answered = answered_at(&answers) != answered_at(&watch.answers);
+                if let Some(through) = watch.reading_through.filter(|_| list_answered) {
+                    watch.writes_read_through = through;
+                }
                 watch.answers = *answers;
                 self.report(folder);
                 self.ask_of_merged_heads(folder, true);
@@ -674,6 +704,7 @@ impl ServiceWatch {
         let services = ProjectServices {
             is_pull_request_host_installed: self.tools.gh().is_some(),
             can_read_ci_runs: self.tools.can_read_ci_runs(),
+            writes_read_through: watch.writes_read_through,
             ..match_branches(
                 &watch.answers,
                 &watch.upstreams,

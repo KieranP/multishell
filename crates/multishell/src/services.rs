@@ -5,9 +5,11 @@ mod ci_page;
 mod glyphs;
 mod marks;
 mod merge_path;
+pub(crate) mod merging;
 mod new_pull_request;
 mod page_readings;
 mod pages;
+mod pending_merge;
 mod pull_request_page;
 mod wording;
 
@@ -34,8 +36,10 @@ pub(crate) use ci_page::{CiPage, ci_page, offers_ci_page, run_details_problem, r
 pub(crate) use glyphs::{ci_run_glyph, merge_step_glyph, pull_request_glyph};
 pub(crate) use marks::{PullRequestMark, ServiceMarks, ci_run_color};
 pub(crate) use merge_path::{
-    MergePath, MergePathEnd, MergeStep, MergeStepKind, check_name, merge_path, spoken_check,
+    MergeAction, MergePath, MergePathEnd, MergeStep, MergeStepKind, check_name, merge_path,
+    spoken_check,
 };
+pub(crate) use merging::{is_cancelling_auto_merge, pending_merge, perform_merge_action};
 pub(crate) use new_pull_request::create_pull_request;
 pub(crate) use page_readings::{forget_pages_but, hear_ci_page, hear_page, workflows_of};
 #[cfg(test)]
@@ -44,6 +48,7 @@ pub(crate) use pages::{
     PullRequestOffer, is_web_address, open_ci_job, open_ci_run, open_page, open_pull_request,
     pull_request_offer,
 };
+pub(crate) use pending_merge::{MergeFormContent, PendingMerge, method_name};
 pub(crate) use pull_request_page::{
     PullRequestPage, offers_pull_request_page, pull_request_notes, pull_request_page,
 };
@@ -68,6 +73,7 @@ pub(crate) fn hear(project: ProjectId, services: ProjectServices, cx: &mut App) 
         heard_at: SystemTime::now(),
     };
     cx.default_global::<Services>().0.insert(project, heard);
+    merging::weigh_merges(cx);
 }
 
 pub(crate) fn forget_projects_but(is_listed: impl Fn(&ProjectId) -> bool, cx: &mut App) {

@@ -12,7 +12,8 @@ use crate::debug_counts::DebugCounters;
 use crate::helper_socket::{
     SocketFailure, SocketFailureKind, SocketReplyChannel, UnixSocketServer,
 };
-use crate::services::ServiceWatchSetup;
+use crate::login_environment::LoginEnvironment;
+use crate::services::{PullRequestWrites, ServiceWatchSetup, environment_finding_no_tool};
 use crate::sessions::Sessions;
 use crate::window_requests::WindowRequests;
 use crate::worktree_requests::RunningOperations;
@@ -43,6 +44,7 @@ pub(crate) struct Daemon {
     pub(crate) operations: RunningOperations,
     pub(crate) debug_counters: Arc<DebugCounters>,
     pub(crate) drops_directory: Option<PathBuf>,
+    pub(crate) pull_request_writes: PullRequestWrites,
     finds_tools_through_login_shell: bool,
     helper_socket: Arc<Mutex<Option<UnixSocketServer>>>,
     has_shut_down: Arc<AtomicBool>,
@@ -93,6 +95,7 @@ impl Daemon {
             operations: RunningOperations::default(),
             debug_counters: Arc::default(),
             drops_directory: setup.drops_directory.clone(),
+            pull_request_writes: PullRequestWrites::default(),
             finds_tools_through_login_shell: setup.finds_tools_through_login_shell,
             helper_socket: Arc::new(Mutex::new(helper_socket)),
             has_shut_down: Arc::default(),
@@ -101,11 +104,23 @@ impl Daemon {
     }
 
     pub(crate) fn service_watch_setup(&self) -> ServiceWatchSetup {
-        if self.finds_tools_through_login_shell {
-            ServiceWatchSetup::default()
-        } else {
-            ServiceWatchSetup::finding_no_tool()
+        let environment = match self.finds_tools_through_login_shell {
+            true => None,
+            false => Some(Arc::new(environment_finding_no_tool())),
+        };
+        ServiceWatchSetup {
+            environment,
+            writes: self.pull_request_writes.clone(),
+            ..ServiceWatchSetup::default()
         }
+    }
+
+    /// Where the services' tools are found, none of them where a test asks for none.
+    pub(crate) async fn service_environment(&self) -> Arc<LoginEnvironment> {
+        Arc::new(match self.finds_tools_through_login_shell {
+            true => LoginEnvironment::of_this_host().await.clone(),
+            false => environment_finding_no_tool(),
+        })
     }
 
     /// Where the sessions' hooks report, while it is served.

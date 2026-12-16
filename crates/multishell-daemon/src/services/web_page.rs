@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use tempfile::TempDir;
-use tokio::task::spawn_blocking;
 
+use super::blocking;
 use super::installed_tools::InstalledTools;
 use super::readings::ServiceReadFailure;
 use super::tool_runner::InstalledTool;
@@ -89,14 +89,6 @@ async fn opened_by_circleci(
         .await?
         .map_err(|_| ServiceReadFailure::NotRun)?;
     printing.used_by(circleci).read(asked, folder).await
-}
-
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, ServiceReadFailure> {
-    spawn_blocking(work)
-        .await
-        .map_err(|_| ServiceReadFailure::NotRun)
 }
 
 fn with_variable(tool: &InstalledTool, (name, value): (&str, &str)) -> InstalledTool {

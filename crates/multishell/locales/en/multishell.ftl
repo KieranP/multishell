@@ -495,6 +495,37 @@ publish-message-unpushed = { $count ->
 publish-message-untracked-branch = { $remote } already has { $branch }, which this branch does not track. The push adds its commits to it, if they follow on.
 publish-push = Push
 publish-title = Push { $branch } to { $target }?
+error-auto-merge-cancel-unanswered = The request was sent, and auto-merge may be off by now. Multishell reads the pull request again.
+error-auto-merge-not-cancelled = Auto-merge for #{ $number } was not cancelled
+error-auto-merge-not-turned-on = Auto-merge was not turned on for #{ $number }
+error-auto-merge-unanswered = The request was sent, and auto-merge may be on, or the merge made. Multishell reads the pull request again before it offers another.
+error-merge-already-under-way = An earlier merge of this pull request has no answer yet.
+error-merge-unanswered = The merge was sent and may have gone through. Multishell reads the pull request again before it offers another.
+error-pull-request-not-merged = #{ $number } was not merged
+error-write-unanswered-title = { $service } gave no answer about #{ $number }
+merge-form-accepted = { $service } took the merge. Reading #{ $number } again.
+merge-form-accepted-when-ready = { $service } took it: it merges now, or once its checks pass. Reading #{ $number } again.
+merge-form-auto-merge-off = Auto-merge is turned off for this repository on { $service }. Merge once the checks pass.
+merge-form-confirm-merge = Merge
+merge-form-confirm-rebase = Rebase and Merge
+merge-form-confirm-squash = Squash and Merge
+merge-form-confirm-when-ready = Enable Auto-Merge
+merge-form-done = Done
+merge-form-heading = Merge #{ $number } into { $base }
+merge-form-heading-when-ready = Merge #{ $number } when checks pass
+merge-form-lede = { $service } merges it once its required checks pass, or at once if they have, with Multishell closed or not and with anything pushed before then.
+merge-form-message = Commit message
+merge-form-method = Merge method
+merge-form-no-message = Each commit lands on { $base } with its own message, so there is nothing to write here.
+merge-form-page-names-no-repository = The pull request's page, { $page }, names no repository to ask how it may merge.
+merge-form-reading = Asking { $service } how it may be merged
+merge-form-restore-default = Restore Default
+merge-form-role-refused = Your account on { $service } cannot merge into this repository.
+merge-form-subject = Commit subject
+merge-form-unanswered = { $service } did not say whether it took the merge of #{ $number }. Reading it again.
+merge-method-merge = Merge
+merge-method-rebase = Rebase
+merge-method-squash = Squash
 merge-path-auto-merges = Merges into { $base } by itself
 merge-path-auto-merges-hint = Once the steps above clear
 merge-path-checking-conflicts = Checking for conflicts with { $base }
@@ -528,6 +559,8 @@ merge-path-steps-left = { $count ->
     [one] { $count } step above to clear first
    *[other] { $count } steps above to clear first
 }
+merge-path-taken-hint = { $service } took the merge; the list shows it at the next read
+merge-path-unanswered-hint = { $service } did not say whether it took the merge; the list shows it at the next read
 merge-path-unresolved = { $count } unresolved
 merge-path-unresolved-comments = { $count ->
     [one] { $count } unresolved comment

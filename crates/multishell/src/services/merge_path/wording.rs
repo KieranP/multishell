@@ -5,8 +5,9 @@ use multishell_core::model::settings::ServiceIntegration;
 use multishell_daemon::{CiRunStatus, PullRequestCheck};
 
 use super::{MergeAction, MergePath, MergePathEnd, MergeStep, MergeStepKind};
+use crate::services::pending_merge::SentMerge;
 use crate::services::service_name;
-use crate::services::wording::state_text;
+use crate::services::wording::{spoken_ci_status, state_text};
 use crate::words::t;
 
 impl MergeAction {
@@ -98,6 +99,7 @@ impl MergePath<'_> {
         match self.end {
             MergePathEnd::Closed | MergePathEnd::Merged { .. } => state_text(self.pull_request),
             MergePathEnd::Offers(MergeAction::Merge)
+            | MergePathEnd::Sent(_)
             | MergePathEnd::WaitsOnChecksRead
             | MergePathEnd::WaitsOnSteps(_) => t!("merge-path-merge-into", base = self.base()),
             MergePathEnd::Offers(MergeAction::MergeWhenReady) => {
@@ -119,6 +121,13 @@ impl MergePath<'_> {
                 is_outgrown.then(|| t!("merge-path-outgrown-hint"))
             }
             MergePathEnd::Offers(MergeAction::Merge) => None,
+            MergePathEnd::Sent(answer) => {
+                let service = service_name(ServiceIntegration::GitHub);
+                Some(match answer {
+                    SentMerge::Accepted => t!("merge-path-taken-hint", service = service),
+                    SentMerge::Unanswered => t!("merge-path-unanswered-hint", service = service),
+                })
+            }
             MergePathEnd::Offers(MergeAction::MergeWhenReady) => {
                 Some(t!("merge-path-merge-when-ready-hint"))
             }
@@ -184,14 +193,7 @@ pub(crate) fn check_name(check: &PullRequestCheck) -> String {
 }
 
 pub(crate) fn spoken_check(check: &PullRequestCheck) -> String {
-    let status = match check.status {
-        CiRunStatus::Passed => t!("spoken-ci-passed"),
-        CiRunStatus::Failed => t!("spoken-ci-failed"),
-        CiRunStatus::Running => t!("spoken-ci-running"),
-        CiRunStatus::OnHold => t!("spoken-ci-on-hold"),
-        CiRunStatus::Cancelled => t!("spoken-ci-cancelled"),
-        CiRunStatus::Unknown => t!("spoken-ci-unknown"),
-    };
+    let status = spoken_ci_status(check.status);
     let required = check.is_required.then(|| t!("panel-required"));
     let parts = [Some(check_name(check)), required, Some(status)];
     parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
@@ -246,7 +248,7 @@ mod tests {
             ..pull_request(7, PullRequestState::Draft)
         };
         let threads = [review_thread("a.rs"), review_thread("b.rs")];
-        let path = MergePath::new(&shown, Some(&[]), None, &threads, false);
+        let path = MergePath::new(&shown, Some(&[]), None, &threads, false, None);
 
         let said = |title: &str, hint: Option<&str>| (title.to_owned(), hint.map(str::to_owned));
         assert_eq!(
@@ -269,7 +271,7 @@ mod tests {
         let shown = pull_request(7, PullRequestState::Open);
         let read = |checks: Option<&'static [PullRequestCheck]>| {
             let problem = Some("It did not answer in time.".to_owned());
-            let path = MergePath::new(&shown, checks, problem, &[], false);
+            let path = MergePath::new(&shown, checks, problem, &[], false, None);
             (
                 hints(&path).last().unwrap().clone(),
                 path.stale_checks_note(),
