@@ -1,13 +1,9 @@
 //! The helper's requests of the Files panel: its rows, filter and folders,
-//! its search, its settings, and the menu items that open it.
+//! its search, and the menu items that open it.
 
 use gpui::App;
-use multishell_core::model::settings::ChangeScope;
-use multishell_core::shared::files_panel::FilesPanelMode;
-use multishell_core::store::WorkspaceStore;
 use multishell_daemon::control::{ControlRefusal, ControlReply, control_id};
 use multishell_daemon::{Client, TextSearchQuery, WindowAsk};
-use serde_json::Value;
 
 use super::{json_reply, main_window, no_window};
 use crate::app::menu_action;
@@ -15,7 +11,7 @@ use crate::files_panel::{
     FilesPanel, ListedPage, PanelPage, SearchFailure, files_listing, search_listing,
 };
 use crate::workspace::worktree_in_view;
-use crate::workspace_state::{change, saved_workspace};
+use crate::workspace_state::saved_workspace;
 
 /// The page the helper reads rows from: refused with no worktree in view,
 /// then where the panel is shut or open on Search.
@@ -138,69 +134,4 @@ pub(super) fn perform_menu_item(path: &[String], cx: &mut App) -> ControlReply {
     };
     cx.dispatch_action(action.as_ref());
     ControlReply::done()
-}
-
-/// A setting of the Files panel that `config set` writes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PanelSetting {
-    Mode(FilesPanelMode),
-    Scope(ChangeScope),
-    ShowsIgnoredFiles(bool),
-}
-
-/// `None` for a key that is not the panel's.
-pub(super) fn panel_setting(
-    key: &str,
-    value: &str,
-) -> Option<Result<PanelSetting, ControlRefusal>> {
-    let setting = match key {
-        "filesPanelMode" => FilesPanelMode::from_command_name(value).map(PanelSetting::Mode),
-        "changeScope" => serde_json::from_value(Value::String(value.to_owned()))
-            .ok()
-            .map(PanelSetting::Scope),
-        "showsIgnoredFiles" => value.parse().ok().map(PanelSetting::ShowsIgnoredFiles),
-        _ => return None,
-    };
-    Some(setting.ok_or_else(|| ControlRefusal::InvalidValue {
-        key: key.to_owned(),
-        value: value.to_owned(),
-    }))
-}
-
-pub(super) fn write_panel_setting(setting: PanelSetting, cx: &mut App) -> ControlReply {
-    change(cx, |store: &mut WorkspaceStore| match setting {
-        PanelSetting::Mode(mode) => store.set_files_panel_mode(mode),
-        PanelSetting::Scope(scope) => store.set_change_scope(scope),
-        PanelSetting::ShowsIgnoredFiles(shows) => store.set_shows_ignored_files(shows),
-    });
-    ControlReply::done()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_panels_settings_take_the_swift_helpers_words() {
-        assert_eq!(
-            panel_setting("filesPanelMode", "git"),
-            Some(Ok(PanelSetting::Mode(FilesPanelMode::Changes)))
-        );
-        assert_eq!(
-            panel_setting("changeScope", "branch"),
-            Some(Ok(PanelSetting::Scope(ChangeScope::Branch)))
-        );
-        assert_eq!(
-            panel_setting("showsIgnoredFiles", "false"),
-            Some(Ok(PanelSetting::ShowsIgnoredFiles(false)))
-        );
-        assert_eq!(
-            panel_setting("showsIgnoredFiles", "no"),
-            Some(Err(ControlRefusal::InvalidValue {
-                key: "showsIgnoredFiles".to_owned(),
-                value: "no".to_owned(),
-            }))
-        );
-        assert_eq!(panel_setting("themeID", "nord"), None);
-    }
 }

@@ -537,7 +537,7 @@ pub(super) fn installed_shells() -> Vec<String> {
     shells_from(&listed, on_path.collect(), is_executable)
 }
 
-fn is_executable(path: &Path) -> bool {
+pub(super) fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path).is_ok_and(|it| it.is_file() && it.permissions().mode() & 0o111 != 0)
 }
@@ -1159,13 +1159,13 @@ pub(super) fn font_options(
 }
 
 #[derive(Clone, Copy)]
-enum FontUse {
+pub(super) enum FontUse {
     Terminal,
     File,
     Interface,
 }
 
-fn write_font(font_use: FontUse, name: Option<&str>, size: f64, cx: &mut App) {
+pub(super) fn write_font(font_use: FontUse, name: Option<&str>, size: f64, cx: &mut App) {
     match font_use {
         FontUse::Terminal => write_store(|store| store.set_terminal_font(name, size), cx),
         FontUse::File => write_store(|store| store.set_file_font(name, size), cx),
@@ -1375,7 +1375,7 @@ fn appearance(
 }
 
 /// Every family installed, sorted, hidden system faces left out.
-fn font_families(cx: &App) -> Vec<String> {
+pub(super) fn font_families(cx: &App) -> Vec<String> {
     let mut families: Vec<String> = cx
         .text_system()
         .all_font_names()

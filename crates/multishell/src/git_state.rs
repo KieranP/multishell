@@ -25,7 +25,7 @@ pub(crate) use badge::{
 use crate::agents::{self, BoardCover};
 use crate::files;
 use crate::hosts::Hosts;
-use crate::projects;
+use crate::projects::{self, MissingProjects};
 use crate::sidebar::ListingState;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
 use crate::worktrees::{self, WorktreeStages, is_being_written};
@@ -46,7 +46,8 @@ pub(crate) struct GitState {
     sent: HashMap<Option<HostName>, GitWatchOrder>,
     /// What the sidebar lists besides the store, which decides the rows in view.
     sidebar_listing: ListingState,
-    /// Lists a project again each minute while git is making a worktree in it.
+    /// Lists a project again each minute while git is making a worktree in it
+    /// or cannot read it.
     relisting: Option<Task<()>>,
 }
 
@@ -67,6 +68,8 @@ pub(crate) fn start(is_always_frontmost: bool, cx: &mut App) {
         .detach();
     cx.observe_global::<BoardCover>(send_order).detach();
     cx.observe_global::<WorktreeStages>(send_order).detach();
+    cx.observe_global::<MissingProjects>(relist_while_unsettled)
+        .detach();
     follow_workspace(cx);
 }
 
@@ -166,32 +169,35 @@ fn take_event(event: GitStateEvent, cx: &mut App) {
 fn follow_workspace(cx: &mut App) {
     forget_gone(cx);
     send_order(cx);
-    relist_while_initializing(cx);
+    relist_while_unsettled(cx);
 }
 
-fn projects_initializing(cx: &App) -> HashSet<ProjectId> {
+/// Those with a worktree git is still making, and those git could not read,
+/// whose repair raises no event.
+fn unsettled_projects(cx: &App) -> HashSet<ProjectId> {
     saved_workspace(cx)
         .into_iter()
         .flat_map(|workspace| &workspace.worktrees)
         .filter(|it| it.is_initializing)
         .map(|it| it.project_id.clone())
+        .chain(projects::unreadable_projects(cx))
         .collect()
 }
 
-fn relist_while_initializing(cx: &mut App) {
+fn relist_while_unsettled(cx: &mut App) {
     if !cx.has_global::<GitState>() {
         return;
     }
-    let is_any_initializing = !projects_initializing(cx).is_empty();
-    if is_any_initializing == cx.global::<GitState>().relisting.is_some() {
+    let is_any_unsettled = !unsettled_projects(cx).is_empty();
+    if is_any_unsettled == cx.global::<GitState>().relisting.is_some() {
         return;
     }
-    let relisting = is_any_initializing.then(|| {
+    let relisting = is_any_unsettled.then(|| {
         cx.spawn(async move |cx| {
             loop {
                 cx.background_executor().timer(RELIST_INTERVAL).await;
                 cx.update(|cx| {
-                    for project in projects_initializing(cx) {
+                    for project in unsettled_projects(cx) {
                         worktrees::refresh_project(project, cx).detach();
                     }
                 });

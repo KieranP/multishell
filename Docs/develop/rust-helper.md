@@ -43,8 +43,9 @@ not reach a user until packaging (step 19) installs it as `multishell`.
 The requests in this build are `info`, `quit`, `window size`, `debug screenshot`
 (window, one pane or `--settings`), `tabs` `open`, `open-file`,
 `open-all-changes`, `select`, `close`, `move`, `resize`, `step` and `find`,
-`panes` `split`, `select` and `close`, `config global set`, `projects list` and
-`projects add`, `worktrees` `list`, `add`, `remove`, `show`, `rename`,
+`panes` `split`, `select` and `close`, `config global` `list`, `get` and `set`,
+`projects` `list`, `add`, `remove`, `move`, `expand`, `collapse`,
+`expand-hidden`, `collapse-hidden` and `refresh`, `sidebar list`, `ui filter`, `worktrees` `list`, `add`, `remove`, `show`, `rename`,
 `auto-rename`, `select`, `hide`, `unhide` and `resize-groups`, `board list`,
 `ui show` and `ui hide` (`board`, `all-terminals`, `settings` and
 `project-settings`, with `--page`), `ui menu`, `ui switcher`, `ui dismiss`,
@@ -65,9 +66,8 @@ since each lands with a later step.
   which reads its layout, is not in this build.
 - **A tab moved to a worktree on another host is refused** with `tabNotMoved`:
   its shell runs on the host it started on, and Swift had no hosts.
-- **`config global set` takes `themeID`, naming a built-in theme, and the Files
-  panel's `filesPanelMode`, `changeScope` and `showsIgnoredFiles`**, and saves
-  it. Any other key is `noSetting`.
+- **`config global` keeps `fileTabRendering` before anything draws it** (12h), so
+  a script's value holds for when rendered tabs land.
 - **`ui dismiss` takes down the quick switcher, else the New Worktree or Remote
   Project sheet**, naming it `quick-switcher`, `new-worktree` or
   `remote-project`; the alerts and name fields Swift's could dismiss are not in

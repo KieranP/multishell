@@ -3,6 +3,7 @@
 //! the counts at its foot.
 
 mod agents_row;
+mod helper_requests;
 mod hidden_section_row;
 mod listing;
 mod pane_row;
@@ -254,15 +255,22 @@ impl Sidebar {
 
     /// Filter Projects: the field up with the keyboard in it, its text kept.
     pub(crate) fn filter_projects(&mut self, window: &mut Window, cx: &mut Context<Sidebar>) {
+        let field = self.open_filter_field(window, cx);
+        window.focus(&field.focus_handle(cx), cx);
+    }
+
+    fn open_filter_field(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Sidebar>,
+    ) -> Entity<TextField> {
         if let Some(filter) = &self.filter_field {
-            window.focus(&filter.field.focus_handle(cx), cx);
-            return;
+            return filter.field.clone();
         }
         let colors = field_colors(cx.global::<Appearance>().theme);
         let field = cx.new(|cx| {
             TextField::new(colors, window, cx).with_placeholder(t!("sidebar-filter").into())
         });
-        window.focus(&field.focus_handle(cx), cx);
         let events = cx.subscribe(&field, |sidebar, _, event, cx| match event {
             TextFieldEvent::Changed(text) => {
                 sidebar.listing.set_filter_text(text.clone());
@@ -272,10 +280,11 @@ impl Sidebar {
             TextFieldEvent::Commit(_) => {}
         });
         self.filter_field = Some(FilterField {
-            field,
+            field: field.clone(),
             _events: events,
         });
         cx.notify();
+        field
     }
 
     /// Closing clears the text, so no row is missing with nothing saying why.
@@ -846,6 +855,19 @@ impl Sidebar {
         )
     }
 
+    fn in_drawn_order<'a>(
+        &self,
+        workspace: &SavedWorkspace,
+        project: &ProjectId,
+        listed: &[&'a Worktree],
+        cx: &App,
+    ) -> Vec<&'a Worktree> {
+        let active = worktrees::active_worktrees(&self.worktree_tabs);
+        let trunk = git_state::trunk_of(project, cx);
+        let last_commit = |worktree: &Worktree| git_state::last_commit_time_of(worktree, cx);
+        worktrees::sorted_worktrees(workspace, project, listed, &active, trunk, last_commit)
+    }
+
     /// The entry's shown or hidden worktrees in sort order, the selected one's
     /// tabs under its row; the shown ones end with the creations under way.
     fn worktree_rows(
@@ -871,7 +893,6 @@ impl Sidebar {
         let name_form = |name: &str, badges: f32| {
             branch_name_form(name, name_room(row_width, metrics, badges), &name_width)
         };
-        let active = worktrees::active_worktrees(&self.worktree_tabs);
         let selected = workspace.selected_worktree_id.as_ref();
         let drop_fill = theme.interface_color(
             InterfaceColorKey::Selection,
@@ -879,17 +900,7 @@ impl Sidebar {
         );
         let showing_creation = shown_creation(cx).map(|it| it.to_path_buf());
         let mut rows = Vec::new();
-        let trunk = git_state::trunk_of(project.id(), cx);
-        let last_commit = |worktree: &Worktree| git_state::last_commit_time_of(worktree, cx);
-        let sorted = worktrees::sorted_worktrees(
-            workspace,
-            project.id(),
-            listed,
-            &active,
-            trunk,
-            last_commit,
-        );
-        for worktree in sorted {
+        for worktree in self.in_drawn_order(workspace, project.id(), listed, cx) {
             let id = worktree.id().clone();
             let tabs = self.worktree_tabs.get(&id).copied().unwrap_or_default();
             // The board stands in for the selected worktree as a stage does.

@@ -7,7 +7,7 @@ mod texts;
 
 use crate::agent_hooks::{AGENT_HOOK, INSTALL_AGENT_HOOKS, REMOVE_AGENT_HOOKS};
 use crate::commands::{
-    BOARD, CONFIG, DEBUG, FILES, INFO, PANES, PROJECTS, QUIT, TABS, UI, WINDOW, WORKTREES,
+    BOARD, CONFIG, DEBUG, FILES, INFO, PANES, PROJECTS, QUIT, SIDEBAR, TABS, UI, WINDOW, WORKTREES,
 };
 use crate::daemon::DAEMON;
 use crate::relay::RELAY;
@@ -22,7 +22,7 @@ pub(crate) const VERSION_TOPIC: &str = "--version";
 pub(crate) const VERSION_WORD: &str = "version";
 
 /// The commands each usage text covers, its help titled by them all.
-const TOPIC_TEXTS: [(&[&str], &str); 16] = [
+const TOPIC_TEXTS: [(&[&str], &str); 17] = [
     (&[VERSION_TOPIC], texts::VERSION),
     (&[STATE], texts::STATE),
     (
@@ -36,6 +36,7 @@ const TOPIC_TEXTS: [(&[&str], &str); 16] = [
     (&[INFO, QUIT], texts::APP),
     (&[CONFIG], texts::CONFIG),
     (&[BOARD], texts::BOARD),
+    (&[SIDEBAR], texts::SIDEBAR),
     (&[UI], texts::UI),
     (&[FILES], texts::FILES),
     (&[DEBUG], texts::DEBUG),
@@ -61,7 +62,7 @@ const OVERVIEW_GROUPS: [HelpGroup; 6] = [
             },
             HelpEntry {
                 name: CONFIG,
-                summary: "Change a global setting",
+                summary: "Read or change global settings",
             },
             HelpEntry {
                 name: VERSION_TOPIC,
@@ -74,7 +75,7 @@ const OVERVIEW_GROUPS: [HelpGroup; 6] = [
         entries: &[
             HelpEntry {
                 name: PROJECTS,
-                summary: "List and add",
+                summary: "List, add, move, refresh, remove",
             },
             HelpEntry {
                 name: WORKTREES,
@@ -101,6 +102,10 @@ const OVERVIEW_GROUPS: [HelpGroup; 6] = [
             HelpEntry {
                 name: BOARD,
                 summary: "The Agents Dashboard as drawn",
+            },
+            HelpEntry {
+                name: SIDEBAR,
+                summary: "The sidebar's rows as drawn",
             },
             HelpEntry {
                 name: UI,

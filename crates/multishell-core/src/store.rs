@@ -19,7 +19,7 @@ pub use shared_settings_file::read_shared_settings;
 pub use state_file::{LoadError, ReadFailure, SaveError, StateFile};
 
 use crate::model::project::{Project, ProjectId};
-use crate::model::settings::{ChangeScope, FileTabLayout, WorktreeSortOrder};
+use crate::model::settings::{ChangeScope, FileTabLayout, FileTabRendering, WorktreeSortOrder};
 use crate::model::workspace::Workspace;
 use crate::model::worktree::WorktreeId;
 use crate::shared::files_panel::FilesPanelMode;
@@ -205,6 +205,11 @@ impl WorkspaceStore {
     /// opens as the last was read.
     pub fn set_file_tab_layout(&mut self, layout: FileTabLayout) {
         self.workspace.file_tab_layout = layout;
+    }
+
+    /// Source or Rendered, one choice for every Markdown and SVG tab.
+    pub fn set_file_tab_rendering(&mut self, rendering: FileTabRendering) {
+        self.workspace.file_tab_rendering = rendering;
     }
 
     /// Show Hidden Files: what git ignores listed greyed in the Files panel.

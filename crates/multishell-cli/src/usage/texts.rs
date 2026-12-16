@@ -18,12 +18,21 @@ usage: multishell info
 ";
 
 pub(crate) const CONFIG: &str = "\
+usage: multishell config global list
+usage: multishell config global get KEY
 usage: multishell config global set KEY VALUE
-    Change a setting, through what the Settings window does. This build
-    takes themeID, a built-in theme's id such as multishell.light;
-    filesPanelMode, files, git or search; changeScope, modified or
-    branch; and showsIgnoredFiles, true or false. It refuses the other
-    keys until their settings land.
+    Read or change a setting, through what the Settings window does.
+    Keys are the state file's: autoStartAgent, defaultShell, themeID,
+    notifications.done, agentFlags.claude and the rest, which list
+    prints. An empty VALUE clears a setting that may be empty.
+    defaultShell takes a shell's full path, login or custom.
+    renameModel and renameEffort take only what renameAgentID's agent
+    lists, and are cleared when it changes; renameEffort is also cleared
+    by a renameModel that does not take it. shortcuts.split-right and
+    the rest take keys as the state file spells them, cmd+backslash, or
+    as a menu draws them, \u{2318}\\, or none; an empty VALUE is the default.
+    Keys the Settings page would refuse or another command holds are
+    refused.
 ";
 
 pub(crate) const DEBUG: &str = "\
@@ -62,10 +71,20 @@ usage: multishell ui show project-settings [PROJECT_ID] [--page PAGE]
     hooks-environment, terminal, agents, actions and integrations.
 usage: multishell ui hide board|all-terminals|settings|project-settings
     Close what `ui show` opened.
+usage: multishell ui filter [TEXT]
+    Filter the sidebar as typing in its field does; no TEXT clears it.
 usage: multishell ui menu \"TITLE > TITLE...\"
 usage: multishell ui menu TITLE TITLE...
     Choose the item, as a click on it: `ui menu \"View > Files Pane\"`, or
     each title a word. Refused where it is greyed out.
+";
+
+pub(crate) const SIDEBAR: &str = "\
+usage: multishell sidebar list
+    Print the sidebar's rows as JSON, as it draws them now: the filter's
+    text, each project in order with its chevron and dot, and under an
+    open one its worktrees in the project's order, with their dots and
+    counts, and the pane rows under the one in view.
 ";
 
 pub(crate) const FILES: &str = "\
@@ -101,6 +120,20 @@ usage: multishell projects add [PATH] [--host HOST]
     default, as New Project does, and print its id. Run in a shell on
     another host, it adds the project on that host. --host HOST, as ssh
     names it, adds the one at the absolute PATH there instead.
+usage: multishell projects remove PROJECT_ID [--force]
+    Remove it from the sidebar, closing its tabs; nothing on disk goes.
+    Refused while an agent in it is working, unless --force.
+usage: multishell projects expand|collapse PROJECT_ID
+    Open or close its row, as its chevron does.
+usage: multishell projects expand-hidden|collapse-hidden PROJECT_ID
+    Open or close its Hidden row, as that row's chevron does. Refused
+    where none of its worktrees is hidden.
+usage: multishell projects move PROJECT_ID --before PROJECT_ID
+usage: multishell projects move PROJECT_ID --after PROJECT_ID
+    Move it above or below another project, as a drag does.
+usage: multishell projects refresh PROJECT_ID
+    Ask git for its worktrees again, as its Refresh does, and return once
+    it has answered.
 ";
 
 pub(crate) const TABS: &str = "\

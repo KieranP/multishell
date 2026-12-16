@@ -46,6 +46,9 @@ cramped names. Newest at the bottom, above "Reviewed and left as is".
   Cost: a volume that takes longer to wake is refused once.
 - **A project whose directory is gone stays dimmed rather than dropped**, an
   unmounted drive not being reason to delete someone's setup.
+- **One git cannot read is dimmed too**, its `.git` gone or damaged under a
+  folder that stays. One alert gives git's words; a Refresh the user asks for
+  gives them again. A repair raises no event, so it is listed again each minute.
 - **The project's host answers whether it is gone** (the Rust app, step 5): the
   daemon that owns the folder stats it, so a remote project is judged where it
   lives. Its watcher reports the folder going and coming back (step 7).

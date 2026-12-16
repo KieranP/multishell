@@ -242,6 +242,10 @@ impl Workspace {
         self.seen_worktree = looked_at;
     }
 
+    pub(crate) fn sidebar(&self) -> &Entity<Sidebar> {
+        &self.sidebar
+    }
+
     pub(crate) fn files_panel(&self) -> &Entity<FilesPanel> {
         &self.files_panel
     }

@@ -1,4 +1,4 @@
-//! `config global set`: a setting changed as the Settings window changes it.
+//! `config global`: settings read, and changed as the Settings window changes them.
 
 use multishell_daemon::control::ControlRequest;
 
@@ -16,22 +16,24 @@ pub(super) fn run_config(arguments: &[String], environment: &Environment) -> Out
 }
 
 fn run_global(words: &[String], environment: &Environment) -> Outcome {
-    match words {
-        [verb, key, value] if verb == "set" => {
-            let request = ControlRequest::WriteGlobalSetting {
-                key: key.clone(),
-                value: value.clone(),
-            };
-            ask(&request, environment)
+    let request = match words {
+        [verb] if verb == "list" => ControlRequest::ReadGlobalSettings { key: None },
+        [verb, key] if verb == "get" => ControlRequest::ReadGlobalSettings {
+            key: Some(key.clone()),
+        },
+        [verb, key, value] if verb == "set" => ControlRequest::WriteGlobalSetting {
+            key: key.clone(),
+            value: value.clone(),
+        },
+        _ => {
+            return Err(UsageError::new(
+                "config global needs: list, get KEY or set KEY VALUE",
+                CONFIG,
+            )
+            .into());
         }
-        [verb] if verb == "list" => Err(not_in_this_build("config global list").into()),
-        [verb, _] if verb == "get" => Err(not_in_this_build("config global get").into()),
-        _ => Err(UsageError::new(
-            "config global needs: list, get KEY or set KEY VALUE",
-            CONFIG,
-        )
-        .into()),
-    }
+    };
+    ask(&request, environment)
 }
 
 #[cfg(test)]

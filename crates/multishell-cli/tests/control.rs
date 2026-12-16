@@ -5,6 +5,7 @@
 mod support;
 
 use multishell_core::shared::cycle_direction::CycleDirection;
+use multishell_core::shared::layout::ProjectPlacement;
 use multishell_daemon::control::{
     ControlRefusal, ControlReply, ControlRequest, FindBarAction, NewTabOrder,
 };
@@ -29,7 +30,7 @@ fn asked(line: &[&str], reply: ControlReply) -> (support::Run, Vec<ControlReques
 fn each_command_asks_for_what_its_words_say() {
     let id = Uuid::new_v4();
     let id_text = id.to_string();
-    let lines: [(&[&str], ControlRequest); 16] = [
+    let lines: [(&[&str], ControlRequest); 30] = [
         (&["info"], ControlRequest::Info {}),
         (&["projects", "list"], ControlRequest::ListProjects {}),
         (
@@ -51,6 +52,93 @@ fn each_command_asks_for_what_its_words_say() {
             ControlRequest::WriteGlobalSetting {
                 key: "themeID".to_owned(),
                 value: "multishell.light".to_owned(),
+            },
+        ),
+        (
+            &["config", "global", "list"],
+            ControlRequest::ReadGlobalSettings { key: None },
+        ),
+        (
+            &["config", "global", "get", "fontSize"],
+            ControlRequest::ReadGlobalSettings {
+                key: Some("fontSize".to_owned()),
+            },
+        ),
+        (
+            &["projects", "remove", "p-89abcdef"],
+            ControlRequest::RemoveProject {
+                id: "p-89abcdef".to_owned(),
+                force: false,
+            },
+        ),
+        (
+            &["projects", "remove", "p-89abcdef", "--force"],
+            ControlRequest::RemoveProject {
+                id: "p-89abcdef".to_owned(),
+                force: true,
+            },
+        ),
+        (
+            &["projects", "move", "p-89abcdef", "--before", "p-01234567"],
+            ControlRequest::MoveProject {
+                id: "p-89abcdef".to_owned(),
+                placement: ProjectPlacement::Above,
+                anchor: "p-01234567".to_owned(),
+            },
+        ),
+        (
+            &["projects", "move", "p-89abcdef", "--after", "p-01234567"],
+            ControlRequest::MoveProject {
+                id: "p-89abcdef".to_owned(),
+                placement: ProjectPlacement::Below,
+                anchor: "p-01234567".to_owned(),
+            },
+        ),
+        (
+            &["projects", "expand", "p-89abcdef"],
+            ControlRequest::SetProjectExpanded {
+                id: "p-89abcdef".to_owned(),
+                expanded: true,
+            },
+        ),
+        (
+            &["projects", "collapse", "p-89abcdef"],
+            ControlRequest::SetProjectExpanded {
+                id: "p-89abcdef".to_owned(),
+                expanded: false,
+            },
+        ),
+        (
+            &["projects", "expand-hidden", "p-89abcdef"],
+            ControlRequest::SetHiddenSectionExpanded {
+                id: "p-89abcdef".to_owned(),
+                expanded: true,
+            },
+        ),
+        (
+            &["projects", "collapse-hidden", "p-89abcdef"],
+            ControlRequest::SetHiddenSectionExpanded {
+                id: "p-89abcdef".to_owned(),
+                expanded: false,
+            },
+        ),
+        (
+            &["projects", "refresh", "p-89abcdef"],
+            ControlRequest::RefreshProject {
+                id: "p-89abcdef".to_owned(),
+            },
+        ),
+        (&["sidebar", "list"], ControlRequest::ListSidebar {}),
+        (
+            &["ui", "filter", "feat"],
+            ControlRequest::FilterSidebar {
+                text: "feat".to_owned(),
+            },
+        ),
+        (
+            &["ui", "filter"],
+            ControlRequest::FilterSidebar {
+                text: String::new(),
             },
         ),
         (
@@ -319,8 +407,15 @@ fn a_control_command_goes_to_its_own_builds_socket_not_the_panes() {
 #[test]
 fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
     let tab = Uuid::new_v4().to_string();
-    let lines: [&[&str]; 36] = [
+    let lines: [&[&str]; 43] = [
         &["projects", "remove"],
+        &["projects", "remove", "widgets"],
+        &["projects", "expand", "p-89abcdef", "--force"],
+        &["projects", "move", "p-89abcdef"],
+        &["projects", "move", "p-89abcdef", "--before", "widgets"],
+        &["sidebar"],
+        &["sidebar", "list", "extra"],
+        &["ui", "filter", "a", "b"],
         &["projects", "add", "a", "b"],
         &["projects", "add", "relative/path", "--host", "build-box"],
         &["projects", "add", "--host", "build-box"],
@@ -454,6 +549,9 @@ fn an_answer_with_no_image_writes_no_file() {
 fn each_command_a_refusal_points_to_is_one_the_helper_parses_or_says_is_not_in_this_build_yet() {
     let pane = Uuid::new_v4();
     let refusals = [
+        ControlRefusal::NoHiddenWorktrees {
+            id: "p-0123abcd".to_owned(),
+        },
         ControlRefusal::NoPane { id: pane },
         ControlRefusal::NoSetting {
             key: "x".to_owned(),
@@ -467,6 +565,7 @@ fn each_command_a_refusal_points_to_is_one_the_helper_parses_or_says_is_not_in_t
     ];
     let placeholder = |word: &str| match word {
         "PROJECT_ID" => "p-0123abcd".to_owned(),
+        "WORKTREE_ID" => "w-0123abcd".to_owned(),
         other => other.to_owned(),
     };
     for refusal in refusals {

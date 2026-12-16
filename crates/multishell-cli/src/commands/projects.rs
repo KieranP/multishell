@@ -1,27 +1,19 @@
-//! `projects list` and `projects add`.
+//! `projects`: listed, added, removed, moved, opened, closed and read again.
 
+use multishell_core::shared::layout::ProjectPlacement;
 use multishell_daemon::control::ControlRequest;
 
 use super::{PROJECTS, not_in_this_build};
 use crate::Environment;
-use crate::arguments::{absolute_path, no_options, positionals};
+use crate::arguments::{absolute_path, no_options, positionals, project_id};
 use crate::command_options::CommandOptions;
 use crate::control::{ask, ask_without_timeout};
 use crate::usage_error::{Outcome, UsageError};
 
 const HOST_OPTION: &str = "host";
 
-/// The Swift helper's other `projects` subcommands.
-const LATER_SUBCOMMANDS: [&str; 8] = [
-    "collapse",
-    "collapse-hidden",
-    "expand",
-    "expand-hidden",
-    "fetch",
-    "move",
-    "refresh",
-    "remove",
-];
+/// The Swift helper's other `projects` subcommand.
+const LATER_SUBCOMMANDS: [&str; 1] = ["fetch"];
 
 pub(super) fn run_projects(arguments: &[String], environment: &Environment) -> Outcome {
     let Some((subcommand, rest)) = arguments.split_first() else {
@@ -47,11 +39,62 @@ pub(super) fn run_projects(arguments: &[String], environment: &Environment) -> O
             };
             ask_without_timeout(&request, environment)
         }
+        ("remove", [id]) => {
+            let options = CommandOptions::parse(&option_words, &[], &["force"], PROJECTS)?;
+            let request = ControlRequest::RemoveProject {
+                id: project_id(id, PROJECTS)?,
+                force: options.has("force"),
+            };
+            ask(&request, environment)
+        }
+        ("expand" | "collapse", [id]) => {
+            no_options(&option_words, PROJECTS)?;
+            let request = ControlRequest::SetProjectExpanded {
+                id: project_id(id, PROJECTS)?,
+                expanded: subcommand == "expand",
+            };
+            ask(&request, environment)
+        }
+        ("expand-hidden" | "collapse-hidden", [id]) => {
+            no_options(&option_words, PROJECTS)?;
+            let request = ControlRequest::SetHiddenSectionExpanded {
+                id: project_id(id, PROJECTS)?,
+                expanded: subcommand == "expand-hidden",
+            };
+            ask(&request, environment)
+        }
+        ("move", [id]) => ask(&project_move(id, &option_words)?, environment),
+        ("refresh", [id]) => {
+            no_options(&option_words, PROJECTS)?;
+            let request = ControlRequest::RefreshProject {
+                id: project_id(id, PROJECTS)?,
+            };
+            ask_without_timeout(&request, environment)
+        }
         (later, [_]) if LATER_SUBCOMMANDS.contains(&later) => {
             Err(not_in_this_build(&format!("{PROJECTS} {later}")).into())
         }
         _ => Err(needs_a_subcommand().into()),
     }
+}
+
+fn project_move(id: &str, option_words: &[String]) -> Result<ControlRequest, UsageError> {
+    let options = CommandOptions::parse(option_words, &["before", "after"], &[], PROJECTS)?;
+    let (placement, anchor) = match (options.get("before"), options.get("after")) {
+        (Some(anchor), None) => (ProjectPlacement::Above, anchor),
+        (None, Some(anchor)) => (ProjectPlacement::Below, anchor),
+        _ => {
+            return Err(UsageError::new(
+                "projects move needs one of --before PROJECT_ID or --after PROJECT_ID",
+                PROJECTS,
+            ));
+        }
+    };
+    Ok(ControlRequest::MoveProject {
+        id: project_id(id, PROJECTS)?,
+        placement,
+        anchor: project_id(anchor, PROJECTS)?,
+    })
 }
 
 /// The directory this runs in where no path is given.
