@@ -1,5 +1,22 @@
 # Dependencies
 
+## The Rust build
+
+- **`Licenses/crates.txt` is written into each bundle, not kept here**:
+  `crates/multishell-packaging` asks Cargo which crates the app and its helper
+  link on this platform and collects the text each was published with.
+- **A crate published without a text stops `make test` and the bundle**, naming
+  itself. Add its text to `Licenses/crates/` and its name to the list in
+  `crates/multishell-packaging/src/texts.rs`.
+- **What comes inside a crate is listed by hand** in `THIRD-PARTY-NOTICES.md`,
+  `libghostty-vt` above all: `nm` on the debug executable says which of
+  Ghostty's C libraries the linker kept. At vt-1.0.2 those are simdutf, Highway
+  and Wuffs. Moving the pin means redoing that.
+- **A Mac never checks the crates only Linux links**, so 19c runs the same tool
+  there.
+
+## The Swift build
+
 - **`THIRD-PARTY-NOTICES.md` is written from the bundle, not the dependency
   graph.** A dependency compiled into the executable needs its notice there and
   its licence text verbatim in `Licenses/`. Adding a dependency means deciding

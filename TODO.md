@@ -744,13 +744,13 @@ capture.sh does.
 <details open>
 <summary>[ ] 19. Packaging</summary>
 
-- [ ] 19a. The macOS .app from the Makefile:
-  - [ ] Icon, Info.plist with the privacy strings and automatic graphics
+- [x] 19a. The macOS .app from the Makefile:
+  - [x] Icon, Info.plist with the privacy strings and automatic graphics
         switching, licences, and the helper in `Contents/Helpers`.
-  - [ ] The version from a `vX.Y.Z` tag, else the commit's date; the build
+  - [x] The version from a `vX.Y.Z` tag, else the commit's date; the build
         number, the commit with `-dirty`, and the copyright line.
-  - [ ] The debug variant from the worktree's name, with its own bundle id.
-  - [ ] `make release`, `make install`, `make clean` and
+  - [x] The debug variant from the worktree's name, with its own bundle id.
+  - [x] `make release`, `make install`, `make clean` and
         `make signing-identity`.
 - [ ] 19b. Signing with a stable local identity, else ad hoc, the hardened
       runtime and entitlements.
