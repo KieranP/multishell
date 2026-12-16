@@ -1,11 +1,13 @@
 #![expect(unsafe_code, reason = "every call of objc2-web-kit is unsafe")]
 
 use std::cell::RefCell;
+use std::pin::pin;
 use std::rc::Rc;
+use std::task::{Context, Waker};
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
-use multishell_rendered_page::{PageEvent, PageView};
+use multishell_rendered_page::{ImageRequest, PageEvent, PageView, TypedImage};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, Message, msg_send};
@@ -18,19 +20,48 @@ const PATIENCE: Duration = Duration::from_secs(30);
 pub(super) struct OpenPage {
     pub(super) view: PageView,
     events: Rc<RefCell<Vec<PageEvent>>>,
+    images: Rc<RefCell<Vec<ImageRequest>>>,
+    text: Rc<RefCell<String>>,
 }
 
 impl OpenPage {
     pub(super) fn load(path: &str, html: &str) -> OpenPage {
+        let page = OpenPage::begin(path, html);
+        assert_eq!(page.next_event(), PageEvent::Loaded);
+        page
+    }
+
+    /// For a page that has yet to load, as it waits for its images.
+    pub(super) fn begin(path: &str, html: &str) -> OpenPage {
         let events = Rc::new(RefCell::new(Vec::new()));
-        let heard = events.clone();
-        let view = PageView::new(path, move |event| heard.borrow_mut().push(event)).unwrap();
+        let images = Rc::new(RefCell::new(Vec::new()));
+        let text = Rc::new(RefCell::new(String::new()));
+        let (heard, asked, read) = (events.clone(), images.clone(), text.clone());
+        let hears = move |event| match event {
+            PageEvent::TextRead(text) => drop(read.replace(text)),
+            event => heard.borrow_mut().push(event),
+        };
+        let asks = move |request| asked.borrow_mut().push(request);
+        let view = PageView::new(path, hears, asks).unwrap();
         let mut frame = NSRect::ZERO;
         (frame.size.width, frame.size.height) = (600.0, 400.0);
         view.as_view().setFrame(frame);
-        let page = OpenPage { view, events };
-        page.reload(html);
-        page
+        view.load(html);
+        OpenPage {
+            view,
+            events,
+            images,
+            text,
+        }
+    }
+
+    pub(super) fn text(&self) -> String {
+        self.text.borrow().clone()
+    }
+
+    pub(super) fn next_images(&self, count: usize) -> Vec<ImageRequest> {
+        wait_for(|| self.images.borrow().len() >= count);
+        self.images.take()
     }
 
     pub(super) fn reload(&self, html: &str) {
@@ -86,6 +117,16 @@ impl OpenPage {
         answer.take().unwrap()
     }
 
+    pub(super) fn picture(&self) -> Vec<u8> {
+        let answer = Rc::new(RefCell::new(None));
+        let answered = answer.clone();
+        self.view.take_picture(move |tiff| {
+            answered.replace(Some(tiff));
+        });
+        wait_for(|| answer.borrow().is_some());
+        answer.take().flatten().unwrap()
+    }
+
     pub(super) fn kill_its_process(&self) {
         // SAFETY: WebKit's own getter, private, of the process this view started.
         let process: i32 = unsafe { msg_send![self.web_view(), _webProcessIdentifier] };
@@ -104,12 +145,22 @@ impl OpenPage {
     /// With WebKit's own view still held, as by AppKit for a turn after its window lets go.
     pub(super) fn told_once_dropped(self, time: Duration) -> Vec<PageEvent> {
         let still_held: Retained<NSView> = self.view.as_view().retain();
-        let OpenPage { view, events } = self;
+        let OpenPage { view, events, .. } = self;
         drop(view);
         let told = events_within(&events, time);
         drop(still_held);
         told
     }
+}
+
+/// Whether the request ended, by an answer or by the view no longer waiting.
+pub(super) fn answer(
+    request: ImageRequest,
+    read: impl Future<Output = Option<TypedImage>>,
+) -> bool {
+    let answering = pin!(request.answer_with(read));
+    let mut context = Context::from_waker(Waker::noop());
+    answering.poll(&mut context).is_ready()
 }
 
 fn events_within(events: &RefCell<Vec<PageEvent>>, time: Duration) -> Vec<PageEvent> {

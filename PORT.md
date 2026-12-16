@@ -32,15 +32,11 @@ machines, reached over ssh through a daemon, with the whole app working on them
 
 ## Where the port stands
 
-As of 2026-12-17, steps 1, 2, 4 to 11, 13 to 17, 20 and 21 of TODO.md's 23 are
+As of 2026-12-17, steps 1, 2, 4 to 17, 20 and 21 of TODO.md's 23 are
 done. What is open:
 
 - **3. Terminals**: the main screen, scrollback and images kept across a
   reattach, and the Ghostty settings not acted on yet.
-- **12. File tabs**: rendered Markdown and SVG tabs (12h), which the owner asked
-  for first. The Mac draws the page in a web view, and Linux has a button that
-  opens it in the browser. The Mac's images, find, kept scroll and screenshots
-  are not begun.
 - **19. Packaging**: the banner's sound and click in the signed app.
 - **22. Final comparison**. The parity sweep (22e) has read the whole Swift app
   four times, and its findings are being fixed. Heavy terminal output
@@ -59,7 +55,7 @@ starting an item, check that none of them holds it:
 | `rendered-pages` | merged, nothing uncommitted                                  |
 | `step-12`        | merged, nothing uncommitted                                  |
 | `parity`         | nothing uncommitted, free                                    |
-| `parity-2`       | merged; next, the rest of 12h on the Mac                     |
+| `parity-2`       | merged, nothing uncommitted; next, 22e's wording             |
 | `files-parity`   | merged, nothing uncommitted; next, 22f's idle shell          |
 | `step-2`         | nothing uncommitted, free                                    |
 | `step-16`        | nothing uncommitted; next, 22e's search and missing tests    |

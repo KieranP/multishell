@@ -25,6 +25,7 @@ mod image_copies;
 #[cfg(test)]
 mod layout_tests;
 mod notice;
+mod page_images;
 mod page_source;
 mod review;
 mod row_gaps;

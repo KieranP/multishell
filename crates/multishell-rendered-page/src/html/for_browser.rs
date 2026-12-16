@@ -22,6 +22,16 @@ pub enum PageImage {
     Remote(String),
 }
 
+impl PageImage {
+    /// `None` for an address the app answers no page for.
+    pub(crate) fn at(address: &str) -> Option<Self> {
+        if address.starts_with(REMOTE_IMAGE_PREFIX) {
+            return Some(Self::Remote(address.to_owned()));
+        }
+        worktree_path(address).map(Self::Worktree)
+    }
+}
+
 /// Each image `body` draws, once and in its order.
 pub(crate) fn images(body: &str, page_path: &str) -> Vec<PageImage> {
     let page = page_address(page_path);
@@ -112,10 +122,7 @@ fn is_inline(address: &str) -> bool {
 /// The image at `address` on the page at `page`, `None` for one the app's own view refuses too.
 fn named_image(address: &str, page: &str) -> Option<PageImage> {
     let resolved = Url::parse(page).ok()?.join(address).ok()?;
-    if resolved.as_str().starts_with(REMOTE_IMAGE_PREFIX) {
-        return Some(PageImage::Remote(resolved.into()));
-    }
-    worktree_path(resolved.as_str()).map(PageImage::Worktree)
+    PageImage::at(resolved.as_str())
 }
 
 fn link_for_browser(address: &str, page_path: &str, worktree: Option<&Path>) -> Option<String> {
@@ -183,6 +190,7 @@ fn inlined_candidates(
 mod tests {
     use super::*;
     use crate::html::for_page;
+    use crate::inline_image::TypedImage;
     use crate::markdown::to_html;
 
     const PAGE: &str = "docs/a b/README.md";
@@ -196,7 +204,7 @@ mod tests {
     }
 
     fn png(text: &str) -> InlineImage {
-        InlineImage::of_worktree_file(text.as_bytes())
+        InlineImage::of(&TypedImage::of_worktree_file(text.as_bytes().to_vec()))
     }
 
     fn linked(markdown: &str, root: Option<&str>) -> String {
@@ -260,7 +268,10 @@ mod tests {
 
     #[test]
     fn images_past_what_a_page_holds_leave_their_alt_text_however_often_one_is_drawn() {
-        let third = InlineImage::of_worktree_file(&vec![1; INLINE_IMAGES_LIMIT / 4]);
+        let third = InlineImage::of(&TypedImage::of_worktree_file(vec![
+            1;
+            INLINE_IMAGES_LIMIT / 4
+        ]));
         let body = "<img src=\"a.png\">".repeat(4);
         let inlined = HashMap::from([(worktree("docs/a b/a.png"), third)]);
 

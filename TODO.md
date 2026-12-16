@@ -400,8 +400,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 12. File tabs</summary>
+<details>
+<summary>[x] 12. File tabs</summary>
 
 - [x] 12a. Text tabs with highlighting; the highlight crate back in `crates/`.
 - [x] 12b. File reads through the host's daemon (protocol 9), for remote
@@ -412,7 +412,7 @@ capture.sh does.
 - [x] 12e. Find in a tab, taking the find text a search passes.
 - [x] 12f. Image tabs, Before and After, capped at 3,072 pixels.
 - [x] 12g. The All changes tab.
-- [ ] 12h. Rendered tabs, drawn by the system (owner's pick, 2026-12-17):
+- [x] 12h. Rendered tabs, drawn by the system (owner's pick, 2026-12-17):
       WKWebView on macOS, the default browser on Linux. Blitz was built as far
       as a drawn page and taken out; Docs/develop/rust-port.md says why. Swift's
       covers:
@@ -427,15 +427,14 @@ capture.sh does.
         popovers and dialogs above it, and no page scripts. `wry` was tried and
         left out: it resolves no relative link and cannot run our script with
         the page's off. Not yet seen on screen ("Needs the owner").
-  - [ ] macOS: worktree images through the daemon (`read_page_image`) and remote
+  - [x] macOS: worktree images through the daemon (`read_page_image`) and remote
         ones from public addresses alone (the one global `RemoteImages`), each
-        on a scheme handler that drops a stopped task. Only `data:` images draw.
+        on a scheme handler that drops a stopped task.
   - [x] macOS: the theme's colours and the file font, and pinch zoom.
   - [x] macOS: links by the pane's rule, with a beep for a refused one.
-  - [ ] macOS: find, with its bar and `tabs find`, and the scroll kept on the
-        tab until quit. It is kept across a re-read, and lost on hiding the tab
-        or going to Source.
-  - [ ] macOS: `debug screenshot` with the page in the shot, as GPUI's own
+  - [x] macOS: find, with its bar and `tabs find`, and the scroll kept on the
+        tab until quit.
+  - [x] macOS: `debug screenshot` with the page in the shot, as GPUI's own
         capture leaves a hole where the web view is.
   - [x] The arrows, counts and Unified and Split switch off on a page, and
         `tabs step` refused there.

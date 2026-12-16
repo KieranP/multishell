@@ -149,13 +149,30 @@ fn over_a_page_the_split_switch_takes_no_press_and_the_bar_keeps_its_places(
 }
 
 #[gpui::test]
-fn a_page_has_no_rows_to_step_through_find_in_or_select(cx: &mut TestAppContext) {
+fn a_page_has_no_rows_to_step_through_or_select(cx: &mut TestAppContext) {
+    let shown = Shown::Text(Arc::new(edited_rows()));
+    let (_folder, tab, cx) = tab_showing("README.md", shown, cx);
+
+    choose(FileTabRendering::Rendered, cx);
+
+    let refusal = Some(BarRefusal::ShowsRenderedPage);
+    tab.update(cx, |tab, cx| {
+        tab.select_all(cx);
+        assert_eq!(tab.refusal_to_step(CycleDirection::Next, cx), refusal);
+        assert_eq!(tab.step_ends(cx), (false, false));
+        assert!(tab.shown_selection(cx).is_none());
+    });
+}
+
+#[gpui::test]
+fn a_page_in_the_browser_takes_no_find_and_the_one_over_the_rows_is_kept(cx: &mut TestAppContext) {
+    #[cfg(target_os = "macos")]
+    cx.update(super::super::browser_page::open_pages_in_browser_for_test);
     let shown = Shown::Text(Arc::new(edited_rows()));
     let (_folder, tab, cx) = tab_showing("README.md", shown, cx);
     tab.update_in(cx, |tab, window, cx| {
         tab.show_find_text("points", window, cx);
         tab.open_find(window, cx);
-        tab.select_all(cx);
     });
     let is_find_focused = |cx: &mut VisualTestContext| {
         tab.update_in(cx, |tab, window, cx| {
@@ -174,13 +191,9 @@ fn a_page_has_no_rows_to_step_through_find_in_or_select(cx: &mut TestAppContext)
 
     let refusal = Some(BarRefusal::ShowsRenderedPage);
     tab.update(cx, |tab, cx| {
-        tab.select_all(cx);
-        assert_eq!(tab.refusal_to_step(CycleDirection::Next, cx), refusal);
         assert_eq!(tab.refusal_to_find(cx), refusal);
-        assert_eq!(tab.step_ends(cx), (false, false));
         assert!(!tab.takes_find(cx));
         assert!(tab.find_bar_report(cx).is_none());
-        assert!(tab.shown_selection(cx).is_none());
     });
     assert!(is_tab_focused(cx) && !is_find_focused(cx));
 

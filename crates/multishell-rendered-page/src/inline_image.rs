@@ -11,28 +11,42 @@ const RASTER: &str = "image/png";
 /// whole before it draws, and a README's screenshots come to a few megabytes.
 pub const INLINE_IMAGES_LIMIT: usize = 48 << 20;
 
+/// An image's bytes and the type a page is told they are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TypedImage {
+    pub mime_type: &'static str,
+    pub bytes: Vec<u8>,
+}
+
+impl TypedImage {
+    /// By its content, as a link called `.png` may lead to an SVG.
+    pub fn of_worktree_file(bytes: Vec<u8>) -> Self {
+        let text = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+        let is_markup = text.trim_ascii_start().starts_with(b"<");
+        let mime_type = if is_markup { SVG } else { RASTER };
+        Self { mime_type, bytes }
+    }
+
+    /// Its host chose the type, so only whether it is an SVG is taken from it.
+    pub fn of_remote(image: RemoteImage) -> Self {
+        let mime_type = if image.mime_type == SVG { SVG } else { RASTER };
+        Self {
+            mime_type,
+            bytes: image.bytes,
+        }
+    }
+}
+
 /// An image as a `data:` address, which a browser draws without asking for anything.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InlineImage(String);
 
 impl InlineImage {
-    /// By its content, as a link called `.png` may lead to an SVG.
-    pub fn of_worktree_file(bytes: &[u8]) -> Self {
-        let text = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-        let is_markup = text.trim_ascii_start().starts_with(b"<");
-        Self::typed(if is_markup { SVG } else { RASTER }, bytes)
-    }
-
-    /// Its host chose the type, so only whether it is an SVG is taken from it.
-    pub fn of_remote(image: &RemoteImage) -> Self {
-        let mime_type = if image.mime_type == SVG { SVG } else { RASTER };
-        Self::typed(mime_type, &image.bytes)
-    }
-
-    fn typed(mime_type: &str, bytes: &[u8]) -> Self {
+    pub fn of(image: &TypedImage) -> Self {
         Self(format!(
-            "data:{mime_type};base64,{}",
-            STANDARD.encode(bytes)
+            "data:{};base64,{}",
+            image.mime_type,
+            STANDARD.encode(&image.bytes)
         ))
     }
 
@@ -53,7 +67,7 @@ mod tests {
             (b"\x89PNG", RASTER),
             (b"", RASTER),
         ] {
-            let image = InlineImage::of_worktree_file(bytes);
+            let image = InlineImage::of(&TypedImage::of_worktree_file(bytes.to_vec()));
             let start = format!("data:{mime_type};base64,");
             assert!(image.address().starts_with(&start), "{image:?}");
         }
@@ -62,10 +76,10 @@ mod tests {
     #[test]
     fn a_remote_hosts_own_words_never_reach_the_address() {
         let named = |mime_type: &str| {
-            InlineImage::of_remote(&RemoteImage {
+            InlineImage::of(&TypedImage::of_remote(RemoteImage {
                 bytes: b"x".to_vec(),
                 mime_type: mime_type.to_owned(),
-            })
+            }))
         };
 
         assert_eq!(named(SVG).address(), "data:image/svg+xml;base64,eA==");

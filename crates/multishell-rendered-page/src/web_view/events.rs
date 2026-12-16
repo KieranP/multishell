@@ -5,6 +5,8 @@ use crate::page_link::PageLink;
 pub enum PageEvent {
     /// The page is on the screen. Nothing comes while its view is out of sight.
     Painted,
+    /// The page's text, for a find to search. It comes before `Loaded`.
+    TextRead(String),
     /// The page and its images have loaded, at its top.
     Loaded,
     /// A scroll settled this far down, in the page's own pixels.
@@ -21,6 +23,7 @@ impl PageEvent {
         match message.split_once(' ') {
             None if message == "painted" => Some(Self::Painted),
             Some(("scrolled", offset)) => offset.parse().ok().map(Self::Scrolled),
+            Some(("text", text)) => Some(Self::TextRead(text.to_owned())),
             _ => None,
         }
     }
@@ -36,6 +39,11 @@ mod tests {
             ("painted", Some(PageEvent::Painted)),
             ("scrolled 120.5", Some(PageEvent::Scrolled(120.5))),
             ("scrolled 0", Some(PageEvent::Scrolled(0.0))),
+            (
+                "text a  b\n",
+                Some(PageEvent::TextRead("a  b\n".to_owned())),
+            ),
+            ("text ", Some(PageEvent::TextRead(String::new()))),
             ("scrolled", None),
             ("scrolled far", None),
             ("", None),

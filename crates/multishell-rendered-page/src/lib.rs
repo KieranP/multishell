@@ -15,11 +15,11 @@ mod web_view;
 mod xml_declaration;
 
 pub use html::for_browser::PageImage;
-pub use inline_image::{INLINE_IMAGES_LIMIT, InlineImage};
+pub use inline_image::{INLINE_IMAGES_LIMIT, InlineImage, TypedImage};
 pub use page::{BrowserPage, markdown_page, svg_page};
 pub use page_address::{page_address, worktree_path};
 pub use page_link::PageLink;
 pub use remote_images::{RemoteImage, RemoteImageRefused, RemoteImages};
 pub use style::{CodeFace, PageColor, PageColors, PageStyle};
 #[cfg(target_os = "macos")]
-pub use web_view::{PageEvent, PageView};
+pub use web_view::{ImageRequest, PageEvent, PageView};

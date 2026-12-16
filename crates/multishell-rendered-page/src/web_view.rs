@@ -5,23 +5,29 @@
 
 mod delegate;
 mod events;
+mod image_request;
+mod image_tasks;
 mod navigation;
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::mem::ManuallyDrop;
+use std::ops::Range;
 
+use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{ProtocolObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
-use objc2_app_kit::{NSColor, NSView};
-use objc2_foundation::{NSRect, NSString};
+use objc2_app_kit::{NSColor, NSImage, NSView};
+use objc2_foundation::{NSError, NSRect, NSString};
 use objc2_web_kit::{
-    WKContentWorld, WKUserContentController, WKUserScript, WKUserScriptInjectionTime, WKWebView,
-    WKWebViewConfiguration, WKWebsiteDataStore,
+    WKContentWorld, WKSnapshotConfiguration, WKUserContentController, WKUserScript,
+    WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
 };
 
 use delegate::PageDelegate;
 pub use events::PageEvent;
+pub use image_request::ImageRequest;
+use image_tasks::ImageTasks;
 
 const PAGE_SCRIPT: &str = include_str!("web_view/page_script.js");
 /// The name `page_script.js` posts under.
@@ -37,15 +43,20 @@ thread_local! {
 pub struct PageView {
     view: Retained<WKWebView>,
     delegate: Retained<PageDelegate>,
+    images: Retained<ImageTasks>,
     scripts: Retained<WKUserContentController>,
     /// Where the app's script runs, out of the page's reach.
     world: Retained<WKContentWorld>,
 }
 
 impl PageView {
-    /// For the page of the file at `page_path`, from the worktree's root. `None` off the main
-    /// thread, the only one WebKit's views are made on.
-    pub fn new(page_path: &str, hears: impl Fn(PageEvent) + 'static) -> Option<PageView> {
+    /// For the page of the file at `page_path`, from the worktree's root. `asks` gets each image
+    /// to read. `None` off the main thread, the only one WebKit's views are made on.
+    pub fn new(
+        page_path: &str,
+        hears: impl Fn(PageEvent) + 'static,
+        asks: impl Fn(ImageRequest) + 'static,
+    ) -> Option<PageView> {
         let main_thread = MainThreadMarker::new()?;
         let delegate = PageDelegate::new(page_path, Box::new(hears), main_thread);
         // SAFETY: a shared world, asked for on the main thread.
@@ -54,6 +65,8 @@ impl PageView {
         let configuration = unsafe { WKWebViewConfiguration::new(main_thread) };
         keep_in_memory(&configuration, main_thread);
         run_no_page_script(&configuration);
+        let images = ImageTasks::new(Box::new(asks), main_thread);
+        images.answer_for(&configuration);
         // SAFETY: a plain getter of an object just made.
         let scripts = unsafe { configuration.userContentController() };
         run_app_script(&scripts, &delegate, &world);
@@ -72,6 +85,7 @@ impl PageView {
         Some(PageView {
             view,
             delegate,
+            images,
             scripts,
             world,
         })
@@ -83,7 +97,21 @@ impl PageView {
     }
 
     pub fn scroll_to(&self, offset: f64) {
-        let script = NSString::from_str(&format!("scrollTo(0, {offset})"));
+        self.run(&format!("scrollTo(0, {offset})"));
+    }
+
+    /// Marks a find's matches, places in the text the page told in UTF-16 units, and scrolls to
+    /// the selected one where `reveals`.
+    pub fn paint_find(&self, matches: &[Range<usize>], selected: Option<usize>, reveals: bool) {
+        let matches: Vec<[usize; 2]> = matches.iter().map(|it| [it.start, it.end]).collect();
+        let selected = selected.map_or("null".to_owned(), |index| index.to_string());
+        self.run(&format!(
+            "multishell.paintFind({matches:?}, {selected}, {reveals})"
+        ));
+    }
+
+    fn run(&self, script: &str) {
+        let script = NSString::from_str(script);
         // SAFETY: the script is ours, in our own world, and needs no answer.
         unsafe {
             self.view
@@ -104,6 +132,29 @@ impl PageView {
         let color = NSColor::colorWithSRGBRed_green_blue_alpha(red, green, blue, alpha);
         // SAFETY: the view copies the colour.
         unsafe { self.view.setUnderPageBackgroundColor(Some(&color)) };
+    }
+
+    /// What the view shows now, as a TIFF, or `None` where WebKit gives none. `hears` is called
+    /// later, or never while the page's process is stuck.
+    pub fn take_picture(&self, hears: impl FnOnce(Option<Vec<u8>>) + 'static) {
+        let hears = Cell::new(Some(hears));
+        let taken = RcBlock::new(move |image: *mut NSImage, _: *mut NSError| {
+            // SAFETY: WebKit passes null or an image live for the call.
+            let image = unsafe { image.as_ref() };
+            let tiff = image.and_then(NSImage::TIFFRepresentation);
+            if let Some(hears) = hears.take() {
+                hears(tiff.map(|tiff| tiff.to_vec()));
+            }
+        });
+        // SAFETY: a plain initialiser, on the main thread.
+        let configuration = unsafe { WKSnapshotConfiguration::new(self.delegate.mtm()) };
+        // SAFETY: a plain setter. A window out of sight has no screen update to wait for.
+        unsafe { configuration.setAfterScreenUpdates(false) };
+        // SAFETY: WebKit keeps its own hold on the block, and calls it on the main thread.
+        unsafe {
+            self.view
+                .takeSnapshotWithConfiguration_completionHandler(Some(&configuration), &taken);
+        }
     }
 
     pub fn copy_selection(&self) {
@@ -129,6 +180,7 @@ impl Drop for PageView {
     fn drop(&mut self) {
         // SAFETY: a plain call. A view only let go of stops no image task.
         unsafe { self.view.stopLoading() };
+        self.images.stop_all();
         // SAFETY: a plain setter, so a view something else still holds calls nothing here.
         unsafe { self.view.setNavigationDelegate(None) };
         let name = NSString::from_str(SCRIPT_MESSAGES);

@@ -1,5 +1,5 @@
 //! What a file tab draws: its bar over the file's rows, its image or a
-//! notice, and the find bar floating over the rows.
+//! notice, and the find bar floating over the rows or the page.
 
 use std::sync::Arc;
 
@@ -148,14 +148,14 @@ impl FileTab {
     }
 
     fn find_overlay(&self, cx: &mut Context<FileTab>) -> Option<impl IntoElement + use<>> {
-        if self.shows_page(cx) {
+        if self.shows_page_in_browser(cx) {
             return None;
         }
         let field = self.find_field.clone()?;
         Some(find_overlay(
             &cx.entity(),
             field,
-            self.find.count(),
+            self.find_count(cx),
             FileTab::step_find,
             FileTab::close_find,
             cx,

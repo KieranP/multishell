@@ -1,10 +1,8 @@
 # Rendered tabs
 
 Why a Markdown or SVG tab's Rendered page went the way it did. Newest at the
-bottom. The Rust build opens the page in the browser on Linux. On macOS it draws
-it with no images but `data:` ones, no find, and a scroll kept only while the
-page is shown (12h in TODO.md). Entries on those describe the Swift build; what
-each says a user sees binds it.
+bottom. The app draws the page in the window on macOS and opens it in the browser
+on Linux, where there is no find.
 
 - **A Markdown or SVG tab gets a Source | Rendered switch beside Unified |
   Split**, as GitHub has Code | Preview. Source is the tab as it was. One choice
@@ -95,7 +93,10 @@ each says a user sees binds it.
   resolves `..` and never climbs past the root. The model then reads only an
   image or SVG inside the worktree, through the same link check as every read
   (files/file-tabs.md) and under the image tabs' 32 MiB cap. Its type is read
-  from where a link led, since a `.png` link may lead to an SVG.
+  from its bytes, since a `.png` link may lead to an SVG.
+- **An image WebKit has stopped asking for is never answered**: that raises, and
+  ends the app. Every task is in one list on the main thread, WebKit's stop takes
+  it out, and an answer goes only to one still there. Its read stops too.
 - **A link opens by the clicked-link rule**: a worktree file in a tab, a `http`
   or `https` page in the default browser, a fragment on the page's own address
   scrolled to by WebKit, anything else, `mailto:` among it, a beep. A link for a
@@ -103,9 +104,9 @@ each says a user sees binds it.
   a meta refresh, a form, a dropped file or Reload, is cancelled. A force click
   shows no preview, which would load the link outside the page's policy.
 - **Nothing is kept on disk**: one in-memory website data store for every page.
-- **Find searches the page's text in the model**, as for rows: the page reports
-  its text nodes joined in document order once loaded, the model counts matches
-  in UTF-16 units, and the app's script paints them with the CSS Custom
+- **The app searches the page's text**, as it does rows: the page reports its
+  text nodes joined in document order once loaded, the app finds the matches and
+  hands them over in UTF-16 units, and its script paints them with the CSS Custom
   Highlight API, the selected one apart. So the bar keeps its count, Return
   steps and a switch of rendering starts the search over. A selected match is
   scrolled to across the page, and sideways in a wide code block or table. The
@@ -114,7 +115,7 @@ each says a user sees binds it.
   arrow. Text a closed `<details>` hides is counted. A soft line break renders
   as a space, not GitHub's newline, so a phrase wrapped in the source is found;
   a newline inside raw HTML text still is not.
-- **The scroll is kept in the model as the page's offset**, sent 100 ms after a
+- **The scroll is kept on the tab as the page's offset**, sent 100 ms after a
   scroll settles, so a hidden tab shown again and a re-read reopen where it was
   read. Runtime only: a relaunch opens at the top.
 - **The system draws the page in the Rust build too** (owner's pick, 2026-12-17):
@@ -125,6 +126,10 @@ each says a user sees binds it.
   view under what GPUI draws, so menus and dialogs lie over it. The theme's
   background covers it until WebKit has drawn, as a new `WKWebView` is white.
   Cost: zoom starts over at each load, as it did in Swift.
+- **A screenshot draws WebKit's picture of the page under GPUI's frame**, whose
+  own capture is clear where the page is. The picture is of the page as it stands
+  and needs no window on screen. One not there in two seconds leaves the place
+  clear, so a stuck page process cannot hold up `debug screenshot`.
 - **A tab dragged over a page lands on a clear sheet over it**, since the page
   keeps the pointer from the group behind it. A click into it makes its group
   the focused one by the keyboard going there, for the same reason.
@@ -226,9 +231,6 @@ each says a user sees binds it.
   It happens only to one that gives no length or chunks, whose body may then be
   cut; img.shields.io, raw.githubusercontent.com, upload.wikimedia.org and
   avatars.githubusercontent.com all closed cleanly.
-- **A worktree image's `stopped` id left after a late stop** (round 17):
-  unproven. It needs WebKit to stop a task it has finished, which no run has
-  shown.
 - **Open Link from a link's context menu doing nothing** (round 17): unproven.
   It rests on WebKit sending that load as `.other`, which no run has shown.
 - **A link's `ping` sending a request to this Mac** (round 19): disproven. A
