@@ -3,7 +3,7 @@ use multishell_core::model::settings::{ShortcutOverrides, ShortcutPlatform};
 
 use super::*;
 use crate::menus::{MenuCommand, RunMenuCommand};
-use crate::platform::quits_for_test;
+use crate::platform::{beeps_for_test, quits_for_test};
 use crate::window_requests::MainWindow;
 
 struct Open {
@@ -84,6 +84,10 @@ impl Open {
         self.cx.pending_prompt()
     }
 
+    fn beeps(&mut self) -> usize {
+        self.cx.update(|_, cx| beeps_for_test(cx))
+    }
+
     fn quits(&mut self) -> usize {
         self.cx.update(|_, cx| quits_for_test(cx))
     }
@@ -117,6 +121,23 @@ fn quitting_with_a_shell_open_asks_once_and_quits_only_on_quit() {
     assert!(message.ends_with("One of them has an agent that is still working."));
     open.answer("Quit");
     assert_eq!(open.quits(), 1);
+}
+
+#[test]
+fn a_quit_or_close_asked_for_while_another_question_stands_beeps_and_asks_nothing() {
+    let mut open = one_shell_open(None);
+    open.set_agent_working(true);
+
+    open.press("cmd-w");
+    open.ask_to_quit();
+    open.press("cmd-shift-w");
+    assert_eq!(open.beeps(), 2);
+    assert_eq!(open.question().unwrap().0, "Close this pane?");
+
+    open.answer("Cancel");
+    assert_eq!((open.question(), open.quits()), (None, 0));
+    open.ask_to_quit();
+    assert_eq!(open.question().unwrap().0, "Quit Multishell?");
 }
 
 #[test]

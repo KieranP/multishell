@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use gpui::{
     Action, App, Bounds, Context, Entity, FocusHandle, Focusable, IntoElement, Pixels, Render,
-    ScrollHandle, Subscription, Task, Window, div, prelude::*,
+    ScrollHandle, Subscription, Window, div, prelude::*,
 };
 use multishell_core::model::settings::ShortcutCommand;
 use multishell_core::model::tabs::{FileTabScroll, GroupId, TabId, TabRef, TerminalTab};
@@ -80,8 +80,6 @@ pub(crate) struct TabArea {
     keyboard_holder: Option<KeyboardHolder>,
     file_tabs: HashMap<TabId, Entity<FileTab>>,
     all_changes_tabs: HashMap<TabId, Entity<AllChangesTab>>,
-    /// Standing over the window; dropped with the area, it closes nothing.
-    pub(super) close_question: Option<Task<()>>,
     _follows_store: Subscription,
 }
 
@@ -231,7 +229,6 @@ impl TabArea {
             keyboard_holder: None,
             file_tabs: HashMap::new(),
             all_changes_tabs: HashMap::new(),
-            close_question: None,
             _follows_store: cx.observe_global::<WorkspaceState>(TabArea::settle_file_tabs),
         }
     }

@@ -109,12 +109,12 @@ pub(crate) fn sheet_frame(
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(SharedString::from(title)),
                 )
-                .child(
+                .children((!note.is_empty()).then(|| {
                     div()
                         .text_size(px(NOTE_SIZE))
                         .text_color(color(theme, InterfaceColorKey::TextSecondary))
-                        .child(SharedString::from(note)),
-                ),
+                        .child(SharedString::from(note))
+                })),
         )
         .child(body)
         .child(buttons.flex_none())

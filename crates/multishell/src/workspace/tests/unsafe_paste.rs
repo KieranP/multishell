@@ -56,7 +56,7 @@ impl Pasting {
     fn sheet_shown(&mut self) -> Option<&'static str> {
         self.window
             .update(&mut self.cx, |workspace, _, _| {
-                workspace.sheet.as_ref().map(|(_, kind, _)| *kind)
+                workspace.sheet.as_ref().map(|sheet| sheet.kind)
             })
             .unwrap()
     }

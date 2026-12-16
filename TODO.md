@@ -662,7 +662,7 @@ capture.sh does.
   - [x] `ui menu` with no path listing every item, and refusing a greyed one.
 - [ ] 17d. The remaining dialogs and name fields:
   - [ ] `ui dismiss` for each, and `info` listing each with an alert's words.
-  - [ ] One question at a time, a click for a second beeping; a question raised
+  - [x] One question at a time, a click for a second beeping; a question raised
         from Settings shown in that window; one about a worktree closing when
         the worktree goes.
   - [x] State file alerts: unreadable and moved aside, unreadable and left, a
