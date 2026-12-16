@@ -27,6 +27,8 @@ Docs/develop/rust-daemon/overview.md says how the app and the daemon divide.
 - `crates/multishell-cli`: the `multishell` binary, the helper's requests and
   `multishell daemon` for a remote host.
 - `crates/multishell-highlight`: tree-sitter highlighting and its grammars.
+- `crates/multishell-rendered-page`: a Markdown or SVG file's page as HTML, with
+  nothing of what lays it out.
 
 - **The daemon and the helper never link GPUI**: hooks run the helper on every
   agent event, and a remote host may have no display.
