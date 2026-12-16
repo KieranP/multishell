@@ -49,12 +49,15 @@ impl ChosenFont {
 /// `is_increase` is false.
 pub(crate) fn stepped_font_size(points: f32, step: f32, is_increase: bool) -> f32 {
     let step = step.clamp(*FONT_SIZE_STEPS.start(), *FONT_SIZE_STEPS.end());
-    let stepped = if is_increase {
+    font_size_within_limits(if is_increase {
         points + step
     } else {
         points - step
-    };
-    stepped.clamp(*FONT_SIZES.start(), *FONT_SIZES.end())
+    })
+}
+
+pub(crate) fn font_size_within_limits(points: f32) -> f32 {
+    points.clamp(*FONT_SIZES.start(), *FONT_SIZES.end())
 }
 
 pub(crate) fn load_embedded_faces(cx: &App) -> gpui::Result<()> {

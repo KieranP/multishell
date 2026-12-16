@@ -1504,3 +1504,22 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - `info` and `ui dismiss` know the question as `action-restart`
 
 </details>
+
+<details>
+<summary>1c988b7a Ghostty's key sequences, chains and key tables (3j)</summary>
+
+- A pane honours every Ghostty keybind that acts inside it: sequences, chains, key tables, catch_all and the performable, unconsumed and all prefixes
+- New actions adjust and scroll to the selection, copy a link or title, set the font size, search, and write the screen to a file
+- The app's own keys win, except for those a sequence begun or an active table names
+- Actions for tabs, splits and the window are read and do nothing yet
+
+</details>
+
+<details>
+<summary>46c572d6 The helper's actions commands (21c)</summary>
+
+- `multishell actions list WORKTREE_ID` prints a worktree's actions with their state and keys, then those waiting on trust
+- `multishell actions run WORKTREE_ID NAME` runs one in the background; `--restart` ends what its tab still runs, and `--force` an agent working there
+- The daemon protocol is 37
+
+</details>

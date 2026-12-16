@@ -105,7 +105,7 @@ impl TerminalPane {
         }
     }
 
-    fn copied_files_text(
+    pub(super) fn copied_files_text(
         &self,
         files: &[PathBuf],
         source: InputSource,

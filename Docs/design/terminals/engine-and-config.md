@@ -13,8 +13,7 @@ it reads. Newest at the bottom.
   their `font-size` never counts.
 - **A pane sized by the font size keys keeps that size** when the one in
   Settings changes, as in Ghostty, until the reset key takes it back there.
-- **Keybinds arrive as written**, less the app's own combinations and the keys
-  it releases, so a binding they put over a menu item is theirs no longer.
+- **Their keybinds** have a file of their own, keybinds.md.
 - **Both places the engine reads on a Mac are read, under both names**, in its
   own order. The XDG variable is not read, an app the Finder launched not being
   given it. Read again each time the app comes to the front, the file being
@@ -66,8 +65,6 @@ it reads. Newest at the bottom.
 - **Cost: a key is named by its place on a US keyboard**, so on another layout
   `a` types what that key types there. `GhosttyKeyInputControlKeyTests` runs
   only under the US layout.
-- **Ghostty keybinds are unbound by name**, not cleared wholesale, which also
-  removes word movement and delete-to-start.
 - **Names and menu items come from one shortcuts table** (shortcuts.md); a
   shortcut in only one list was a keystroke that worked everywhere but a pane.
 - **Clipboard binds stay bound**: in a pane the copy key is Ghostty's copy of

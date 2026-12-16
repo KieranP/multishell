@@ -197,8 +197,10 @@ capture.sh does.
   - [x] Option-drag selecting a rectangle.
   - [x] A click at the prompt moving the cursor there, and Shift-click extending
         a selection.
-  - [ ] Keybind sequences, chains and key tables, and the actions not yet
-        mapped, such as `close_surface` and `adjust_selection`.
+  - [x] Keybind sequences, chains and key tables, and the actions that act in
+        a pane, such as `adjust_selection` and `write_screen_file`.
+  - [ ] Keybind actions for the app's tabs, splits and window, such as
+        `close_surface`, `new_tab` and `goto_split`.
 - [x] 3k. A pane's environment:
   - [x] Inherited mise and direnv state cleared at launch.
   - [x] The helper's folder first on `PATH`, kept there by

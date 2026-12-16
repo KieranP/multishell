@@ -1,25 +1,24 @@
-//! Keys reaching a pane: Ghostty's keybinds, then the encoder, with text
-//! through the platform's input handler so accents and input methods compose.
+//! Keys reaching a pane: its keybinds, then the encoder, with text through
+//! the platform's input handler so accents and input methods compose.
 
 use std::ops::Range;
 
 use gpui::{
-    Bounds, ClipboardItem, Context, EntityInputHandler, KeyDownEvent, KeyUpEvent,
+    Bounds, Context, EntityInputHandler, KeyDownEvent, KeyUpEvent, Keystroke,
     ModifiersChangedEvent, Pixels, UTF16Selection, Window, point, px, size,
 };
 use libghostty_vt::focus;
 use libghostty_vt::key::{Action, OptionAsAlt};
 use libghostty_vt::terminal::ScrollViewport;
 
-use super::{TerminalPane, TerminalPaneEvent, log_failure};
+use super::helper_input::HELPER_OPTION_AS_ALT;
+use super::{TerminalPane, TerminalPaneEvent};
 use crate::app::log_error;
-use crate::platform::{moved_modifier_side, selection_clipboard};
-use crate::terminal::config::KeybindAction;
+use crate::platform::moved_modifier_side;
+use crate::terminal::active_keybinds::ActiveKeybinds;
 use crate::terminal::input::{
     HeldKeys, KeyChange, KeyInput, committed_key, is_left_to_input_handler, key_input,
 };
-use crate::terminal::screen::PasteOrigin;
-use crate::terminal::terminal_font::stepped_font_size;
 
 /// Whose key or click it is: only the user's own paste is worded for an
 /// agent's prompt.
@@ -38,6 +37,7 @@ pub(super) struct KeyboardState {
     /// The pane has the keyboard of a window in front, as the program was
     /// told if it asked.
     has_keyboard: bool,
+    pub(super) keybinds: ActiveKeybinds,
     /// What an input method is composing, drawn at the cursor until it
     /// commits.
     pub(super) preedit: Option<String>,
@@ -53,18 +53,13 @@ impl TerminalPane {
     pub(super) fn key_down(
         &mut self,
         event: &KeyDownEvent,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(input) = key_input(&event.keystroke) else {
+        let Some(input) = self.read_keystroke(&event.keystroke) else {
             return;
         };
-        let input = KeyInput {
-            is_caps_locked: self.keyboard.held.is_caps_locked(),
-            is_right_option: self.keyboard.held.is_right_option_held(),
-            ..input
-        };
-        if self.run_bound_key(&input, InputSource::User, cx) {
+        if self.run_bound_key(&input, InputSource::User, window, cx) {
             cx.stop_propagation();
             return;
         }
@@ -82,18 +77,34 @@ impl TerminalPane {
         self.type_key(&input, action, self.settings.option_as_alt, cx);
     }
 
-    /// Whether a keybind took the key, leaving nothing to type.
-    pub(super) fn run_bound_key(
+    fn read_keystroke(&self, keystroke: &Keystroke) -> Option<KeyInput> {
+        Some(KeyInput {
+            is_caps_locked: self.keyboard.held.is_caps_locked(),
+            is_right_option: self.keyboard.held.is_right_option_held(),
+            ..key_input(keystroke)?
+        })
+    }
+
+    /// A key a sequence begun or a key table active names, which comes here
+    /// before the app's own shortcuts; whether it was one.
+    pub(super) fn take_key_before_app(
         &mut self,
-        input: &KeyInput,
-        source: InputSource,
+        keystroke: &Keystroke,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(binding) = self.settings.keybinds.binding_for_key(input).cloned() else {
+        let keybinds = &self.settings.keybinds;
+        let Some(input) = self
+            .read_keystroke(keystroke)
+            .filter(|input| self.keyboard.keybinds.takes_before_app(keybinds, input))
+        else {
             return false;
         };
-        let performed = self.run_keybind(binding.action.clone(), source, cx);
-        !binding.lets_key_through(performed)
+        if !self.run_bound_key(&input, InputSource::User, window, cx) {
+            self.keyboard.held.press(&input);
+            self.type_key(&input, Action::Press, self.settings.option_as_alt, cx);
+        }
+        true
     }
 
     /// A key whose text never came back leaves nothing for a later commit
@@ -184,6 +195,30 @@ impl TerminalPane {
         self.send(sent);
     }
 
+    /// What a key sends the program, under the modes it has set.
+    pub(super) fn encoded(
+        &mut self,
+        input: &KeyInput,
+        action: Action,
+        option_as_alt: OptionAsAlt,
+    ) -> Vec<u8> {
+        let Some(screen) = &mut self.screen else {
+            return Vec::new();
+        };
+        let encoded = screen.encode_key(input, action, option_as_alt);
+        encoded.unwrap_or_else(|error| {
+            log_error("encoding a key", &error);
+            Vec::new()
+        })
+    }
+
+    pub(super) fn option_as_alt(&self, source: InputSource) -> OptionAsAlt {
+        match source {
+            InputSource::User => self.settings.option_as_alt,
+            InputSource::Helper => HELPER_OPTION_AS_ALT,
+        }
+    }
+
     pub(super) fn type_key(
         &mut self,
         input: &KeyInput,
@@ -191,16 +226,10 @@ impl TerminalPane {
         option_as_alt: OptionAsAlt,
         cx: &mut Context<Self>,
     ) {
-        let Some(screen) = &mut self.screen else {
+        let bytes = self.encoded(input, action, option_as_alt);
+        let Some(screen) = self.screen.as_mut().filter(|_| !bytes.is_empty()) else {
             return;
         };
-        let bytes = match screen.encode_key(input, action, option_as_alt) {
-            Ok(bytes) => bytes,
-            Err(error) => return log_error("encoding a key", &error),
-        };
-        if bytes.is_empty() {
-            return;
-        }
         if self.settings.selection_clear_on_typing {
             screen.clear_selection();
         }
@@ -222,107 +251,6 @@ impl TerminalPane {
             self.keyboard.held.press(&key);
         }
         self.type_key(&key, Action::Press, self.settings.option_as_alt, cx);
-    }
-
-    /// Whether the action could act, which decides where a `performable:`
-    /// binding's key goes.
-    pub(super) fn run_keybind(
-        &mut self,
-        action: KeybindAction,
-        source: InputSource,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let performed = match action {
-            KeybindAction::PasteFromClipboard => {
-                let text = self.clipboard_text(source, cx);
-                self.paste_copied(text, PasteOrigin::Clipboard, cx)
-            }
-            KeybindAction::PasteFromSelection => {
-                self.paste_copied(selection_clipboard::read(cx), PasteOrigin::Selection, cx)
-            }
-            KeybindAction::ClearScreen => self.clear_screen(cx),
-            KeybindAction::Reset => {
-                if let (Some(client), Some(session)) = (&self.client, self.session) {
-                    log_failure("resetting a terminal", client.reset_screen(session), cx);
-                }
-                true
-            }
-            KeybindAction::IncreaseFontSize(step) => {
-                self.font_size_by_key = Some(stepped_font_size(self.font_size(), step, true));
-                true
-            }
-            KeybindAction::DecreaseFontSize(step) => {
-                self.font_size_by_key = Some(stepped_font_size(self.font_size(), step, false));
-                true
-            }
-            KeybindAction::ResetFontSize => {
-                self.font_size_by_key = None;
-                true
-            }
-            KeybindAction::ToggleMouseReporting => {
-                self.mouse_reporting_toggle = Some(!self.reports_mouse());
-                true
-            }
-            KeybindAction::WriteBytes(bytes) => {
-                self.send(bytes);
-                true
-            }
-            KeybindAction::Ignore => true,
-            action => self.run_screen_keybind(action, cx),
-        };
-        cx.notify();
-        performed
-    }
-
-    fn run_screen_keybind(&mut self, action: KeybindAction, cx: &mut Context<Self>) -> bool {
-        let Some(screen) = &mut self.screen else {
-            return false;
-        };
-        let rows = screen.size().rows;
-        match action {
-            KeybindAction::CopyToClipboard => {
-                let Some(text) = screen.selected_text() else {
-                    return false;
-                };
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
-            }
-            KeybindAction::SelectAll => screen.select_all(),
-            KeybindAction::ScrollToTop => screen.scroll(ScrollViewport::Top),
-            KeybindAction::ScrollToBottom => screen.scroll(ScrollViewport::Bottom),
-            KeybindAction::ScrollPageUp => screen.scroll(ScrollViewport::Delta(-(rows as isize))),
-            KeybindAction::ScrollPageDown => screen.scroll(ScrollViewport::Delta(rows as isize)),
-            KeybindAction::ScrollPageFractional(fraction) => {
-                screen.scroll(ScrollViewport::Delta(page_fraction_rows(rows, fraction)));
-            }
-            KeybindAction::ScrollPageLines(lines) => {
-                screen.scroll(ScrollViewport::Delta(lines as isize));
-            }
-            KeybindAction::JumpToPrompt(prompts) => {
-                screen.scroll(ScrollViewport::DeltaPrompt(prompts));
-            }
-            _ => return false,
-        }
-        true
-    }
-
-    /// Done by the session, whose terminal is the truth; the cleared screen
-    /// comes back as output. Ghostty leaves the other screen alone.
-    fn clear_screen(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(screen) = &mut self.screen else {
-            return false;
-        };
-        if screen.is_alternate_screen() {
-            return false;
-        }
-        screen.clear_selection();
-        if let (Some(client), Some(session)) = (&self.client, self.session) {
-            log_failure(
-                "clearing a terminal's screen",
-                client.clear_screen(session),
-                cx,
-            );
-        }
-        true
     }
 
     pub(super) fn paste(&mut self, text: Option<String>, cx: &mut Context<Self>) -> bool {
@@ -364,11 +292,6 @@ impl TerminalPane {
             size(px(layout.cell.width), px(layout.cell.height)),
         ))
     }
-}
-
-/// Ghostty's `scroll_page_fractional`, rounded toward zero.
-fn page_fraction_rows(rows: u16, fraction: f32) -> isize {
-    (f32::from(rows) * fraction).trunc() as isize
 }
 
 fn utf16_length(text: &str) -> usize {
@@ -462,17 +385,5 @@ impl EntityInputHandler for TerminalPane {
         _: &mut Context<Self>,
     ) -> Option<usize> {
         None
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_fractional_page_scroll_drops_the_part_row_as_ghostty_does() {
-        assert_eq!(page_fraction_rows(5, 0.5), 2);
-        assert_eq!(page_fraction_rows(5, -0.5), -2);
-        assert_eq!(page_fraction_rows(24, 1.0), 24);
     }
 }

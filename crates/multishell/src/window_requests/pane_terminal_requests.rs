@@ -16,23 +16,23 @@ pub(super) fn type_into_pane(
     pressing_return: bool,
     cx: &mut App,
 ) -> ControlReply {
-    reached(id, cx, |pane, cx| {
-        pane.type_from_helper(text, pressing_return, cx)
+    reached(id, cx, |pane, window, cx| {
+        pane.type_from_helper(text, pressing_return, window, cx)
     })
 }
 
 pub(super) fn paste_into_pane(id: Uuid, text: &str, cx: &mut App) -> ControlReply {
-    reached(id, cx, |pane, cx| pane.paste_from_helper(text, cx))
+    reached(id, cx, |pane, _, cx| pane.paste_from_helper(text, cx))
 }
 
 pub(super) fn press_keys(id: Uuid, keys: &[ControlKey], cx: &mut App) -> ControlReply {
-    let pressed = in_live_pane(id, cx, |pane, _, cx| {
+    let pressed = in_live_pane(id, cx, |pane, window, cx| {
         if let Some(unknown) = keys.iter().find(|key| !key.is_known()) {
             return Err(ControlRefusal::NoKey {
                 name: unknown.key.clone(),
             });
         }
-        Ok(pane.press_from_helper(keys, cx))
+        Ok(pane.press_from_helper(keys, window, cx))
     });
     done_if_reached(id, pressed.flatten())
 }
@@ -48,9 +48,9 @@ pub(super) fn read_pane(id: Uuid, including_scrollback: bool, cx: &mut App) -> C
 fn reached(
     id: Uuid,
     cx: &mut App,
-    act: impl FnOnce(&mut TerminalPane, &mut Context<TerminalPane>) -> bool,
+    act: impl FnOnce(&mut TerminalPane, &mut Window, &mut Context<TerminalPane>) -> bool,
 ) -> ControlReply {
-    let has_reached = in_live_pane(id, cx, |pane, _, cx| act(pane, cx));
+    let has_reached = in_live_pane(id, cx, act);
     done_if_reached(id, has_reached)
 }
 

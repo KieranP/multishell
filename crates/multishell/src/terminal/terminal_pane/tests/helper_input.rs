@@ -2,10 +2,11 @@ use multishell_daemon::control::ControlKey;
 
 use super::*;
 
-fn act(pane: &mut DrawnPane, act: impl FnOnce(&mut TerminalPane, &mut Context<TerminalPane>)) {
-    pane.window
-        .update(&mut pane.cx, |pane, _, cx| act(pane, cx))
-        .unwrap();
+fn act(
+    pane: &mut DrawnPane,
+    act: impl FnOnce(&mut TerminalPane, &mut Window, &mut Context<TerminalPane>),
+) {
+    pane.window.update(&mut pane.cx, act).unwrap();
     pane.cx.run_until_parked();
 }
 
@@ -19,13 +20,13 @@ fn text_and_keys_from_the_helper_reach_the_program_as_typed() {
     let mut pane = DrawnPane::new("", (None, 13.0));
     let session = DaemonSession::opened_in(&mut pane);
 
-    act(&mut pane, |pane, cx| {
-        assert!(pane.type_from_helper("one", true, cx));
+    act(&mut pane, |pane, window, cx| {
+        assert!(pane.type_from_helper("one", true, window, cx));
     });
     session.echoed_through("one\r\none");
 
-    act(&mut pane, |pane, cx| {
-        assert!(pane.press_from_helper(&keys(&["T", "shift-2", "alt-b"]), cx));
+    act(&mut pane, |pane, window, cx| {
+        assert!(pane.press_from_helper(&keys(&["T", "shift-2", "alt-b"]), window, cx));
         assert!(pane.paste_from_helper("end", cx));
     });
     session.echoed_through("T@^[bend");
@@ -36,9 +37,9 @@ fn a_key_from_the_helper_runs_the_keybind_it_is_bound_to() {
     let mut pane = DrawnPane::new("keybind = alt+b=text:bound", (None, 13.0));
     let session = DaemonSession::opened_in(&mut pane);
 
-    act(&mut pane, |pane, cx| {
-        pane.press_from_helper(&keys(&["alt-b", "enter"]), cx);
-        pane.type_from_helper("end", false, cx);
+    act(&mut pane, |pane, window, cx| {
+        pane.press_from_helper(&keys(&["alt-b", "enter"]), window, cx);
+        pane.type_from_helper("end", false, window, cx);
     });
 
     let echoed = session.echoed_through("end");
@@ -50,10 +51,10 @@ fn a_key_from_the_helper_runs_the_keybind_it_is_bound_to() {
 fn nothing_from_the_helper_reaches_a_pane_with_no_screen_yet() {
     let mut pane = DrawnPane::new("", (None, 13.0));
 
-    act(&mut pane, |pane, cx| {
+    act(&mut pane, |pane, window, cx| {
         pane.screen = None;
-        assert!(!pane.type_from_helper("one", true, cx));
-        assert!(!pane.press_from_helper(&keys(&["a"]), cx));
+        assert!(!pane.type_from_helper("one", true, window, cx));
+        assert!(!pane.press_from_helper(&keys(&["a"]), window, cx));
         assert!(!pane.paste_from_helper("one", cx));
         assert_eq!(pane.text(true), None);
     });
@@ -64,9 +65,9 @@ fn a_paste_from_the_helper_the_user_would_be_asked_about_is_pasted_unasked() {
     let mut pane = DrawnPane::new("", (None, 13.0));
     let session = DaemonSession::opened_in(&mut pane);
 
-    act(&mut pane, |pane, cx| {
+    act(&mut pane, |pane, window, cx| {
         assert!(pane.paste_from_helper("one\ntwo", cx));
-        pane.type_from_helper("end", false, cx);
+        pane.type_from_helper("end", false, window, cx);
     });
 
     let echoed = session.echoed_through("end");
