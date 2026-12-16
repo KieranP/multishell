@@ -280,7 +280,7 @@ mod tests {
                 short_name: "origin/main".to_owned(),
                 name_without_remote: "main".to_owned(),
             };
-            hear_default_branch_for_test(PathBuf::from(REPOSITORY), base, cx);
+            hear_default_branch_for_test(PathBuf::from(REPOSITORY), Some(base), cx);
             window.refresh();
         });
         shown.run_until_parked();

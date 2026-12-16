@@ -16,6 +16,9 @@ use crate::shell_integration::command_line_invocation;
 use crate::worktrees::hook_shell;
 use environment_dump::{START_MARKER, parse_environment_dump};
 
+/// Set by the shell the environment was captured from, in the home folder.
+const CAPTURE_LOCATION_VARIABLES: [&str; 3] = ["PWD", "OLDPWD", "_"];
+
 /// Slow rc files exist, but past this the daemon would rather run with a
 /// poorer PATH than leave the agents unfound.
 const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(8);
@@ -90,6 +93,26 @@ impl LoginEnvironment {
         self.variables.get("PATH").map(String::as_str)
     }
 
+    /// For a program started in `directory`, which a CLI reading `PWD` then
+    /// finds there. `extra` is laid over the login shell's own.
+    pub(crate) fn variables_in(
+        &self,
+        directory: &Path,
+        extra: &[(&str, &str)],
+    ) -> Vec<(String, String)> {
+        self.variables
+            .iter()
+            .filter(|(key, _)| !CAPTURE_LOCATION_VARIABLES.contains(&key.as_str()))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .chain(
+                extra
+                    .iter()
+                    .map(|(key, value)| ((*key).to_owned(), (*value).to_owned())),
+            )
+            .chain([("PWD".to_owned(), directory.display().to_string())])
+            .collect()
+    }
+
     fn fallback(shell: &Path, reason: String) -> LoginEnvironment {
         LoginEnvironment {
             shell: shell.to_owned(),
@@ -105,6 +128,14 @@ impl LoginEnvironment {
             fallback_reason: Some(reason),
         }
     }
+}
+
+/// Every name in the daemon's own environment, for a launch to take out where
+/// the login shell's stands in for it.
+pub(crate) fn daemon_variable_names() -> Vec<String> {
+    std::env::vars_os()
+        .map(|(key, _)| key.to_string_lossy().into_owned())
+        .collect()
 }
 
 fn failure_reason(output: &ProgramOutput) -> String {

@@ -100,8 +100,8 @@
 - **A project page's captions come from the layered values**: where the folder
   resolves, what a typed branch is named and where it goes (through the New
   Worktree sheet's `planned_worktree`), and the branch merges are measured
-  against. A project with no default branch says Finding… for good, git_state
-  recording no scan that found none.
+  against. Where a scan found none, or the folder is gone and is never scanned,
+  it says no branch, not that it is still looking.
 - **Export writes the settings in force back over the file**, but keeps the
   file's own words where the user wrote none, or exporting would silently drop a
   teammate's committed hook.
@@ -179,6 +179,12 @@
   blank. macOS finds an application by its bundle id through Launch Services,
   else by its command on the login shell's PATH. Linux has no bundle ids and
   goes by command alone, so Xcode and Zed Preview, which have none, never show.
+- **What a page says of the host's tools is asked of that host's daemon as the
+  page opens**: the shells, and `gh` and `circleci`'s version and login, which
+  cost a network call each and so are never polled. Refresh looks through the
+  PATH the login shell gave at launch and does not run that shell again.
+- **Which fonts are fixed-pitch is read from the font files**, GPUI not saying,
+  once a run and on Refresh.
 - **Reviewed and left as is**:
   - Section and command-line page words convert by two matches, not raw values:
     each is exhaustive, so a new case fails the build until both name it, where
@@ -204,9 +210,9 @@
     included: it turns one on by its own override (owner's choice, 2026-11-27).
   - A path is written with home as `~` everywhere, the New Worktree sheet
     included, and cut at its head with an ellipsis where it is too wide.
-  - The project icon is chosen from an inline palette of the 24 glyphs the
+  - The project icon is chosen from an inline palette of the glyphs the
     sidebar draws, not Swift's pop-up grid of SF Symbols, which this build
-    cannot draw.
+    cannot draw. Two rows of them need no named groups or jump bar.
 - **Which states raise a banner is three toggles, not one picker.** The picker
   offered three of the eight answers and could not say "only when something
   failed", which is all some people want. Cost: a state file written by this
@@ -214,8 +220,7 @@
   says which tabs post and what holds for every toggle, where three (i) buttons
   said it three times. It sat under the card, the page's one caption there, its
   first sentence the card's title (2026-11-29).
-- **Permission is asked as the toggle goes on** (not yet in the Rust app, whose
-  caption says what a granted permission leaves), not at the first report, so
+- **Permission is asked as the toggle goes on**, not at the first report, so
   the dialog arrives while the user is looking at the thing it is about and a
   refusal can be answered where it is read. A toggle a hand edit turned on,
   never asked about, asks at its first banner instead.

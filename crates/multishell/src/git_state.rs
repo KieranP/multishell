@@ -37,7 +37,8 @@ const RELIST_INTERVAL: Duration = Duration::from_secs(60);
 #[derive(Default)]
 pub(crate) struct GitState {
     statuses: HashMap<PathBuf, WorktreeStatus>,
-    default_branches: HashMap<ProjectId, DefaultBranchName>,
+    /// `None` where a scan found none, absent until the first scan.
+    default_branches: HashMap<ProjectId, Option<DefaultBranchName>>,
     last_commits: HashMap<ProjectId, HashMap<String, i64>>,
     merges: HashMap<ProjectId, HashMap<String, MergeState>>,
     is_frontmost: bool,
@@ -138,10 +139,9 @@ fn take_event(event: GitStateEvent, cx: &mut App) {
             last_commits,
         } => {
             let state = cx.global_mut::<GitState>();
-            match default_branch {
-                Some(name) => state.default_branches.insert(project.clone(), name),
-                None => state.default_branches.remove(&project),
-            };
+            state
+                .default_branches
+                .insert(project.clone(), default_branch);
             state.last_commits.insert(project, last_commits);
         }
         GitStateEvent::Merges { project, states } => {
@@ -354,9 +354,32 @@ pub(crate) fn trunk_of<'a>(project: &Path, cx: &'a App) -> Option<&'a str> {
     Some(&default_branch_of(project, cx)?.name_without_remote)
 }
 
-/// The base the project's merges are measured against; `None` until the first scan.
+/// The base the project's merges are measured against; `None` until a scan finds one.
 pub(crate) fn default_branch_of<'a>(project: &Path, cx: &'a App) -> Option<&'a DefaultBranchName> {
-    cx.try_global::<GitState>()?.default_branches.get(project)
+    match default_branch_search(project, cx) {
+        DefaultBranchSearch::Found(branch) => Some(branch),
+        DefaultBranchSearch::Looking | DefaultBranchSearch::NoneFound => None,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DefaultBranchSearch<'a> {
+    Looking,
+    NoneFound,
+    Found(&'a DefaultBranchName),
+}
+
+/// A project whose folder is gone is never scanned, so it is not being looked for.
+pub(crate) fn default_branch_search<'a>(project: &Path, cx: &'a App) -> DefaultBranchSearch<'a> {
+    let scanned = cx
+        .try_global::<GitState>()
+        .and_then(|state| state.default_branches.get(project));
+    match scanned {
+        Some(Some(branch)) => DefaultBranchSearch::Found(branch),
+        Some(None) => DefaultBranchSearch::NoneFound,
+        None if projects::is_missing(&project.to_path_buf(), cx) => DefaultBranchSearch::NoneFound,
+        None => DefaultBranchSearch::Looking,
+    }
 }
 
 /// Its verdict, for a worktree the badge could ever apply to.
@@ -419,13 +442,13 @@ pub(crate) fn hear_status_for_test(worktree: PathBuf, status: WorktreeStatus, cx
 #[cfg(test)]
 pub(crate) fn hear_default_branch_for_test(
     project: PathBuf,
-    default_branch: DefaultBranchName,
+    default_branch: Option<DefaultBranchName>,
     cx: &mut App,
 ) {
     cx.default_global::<GitState>();
     let event = GitStateEvent::Branches {
         project,
-        default_branch: Some(default_branch),
+        default_branch,
         last_commits: HashMap::new(),
     };
     take_event(event, cx);
@@ -718,5 +741,45 @@ mod tests {
         let hosts = ordered_hosts(&workspace, sent.iter());
 
         assert_eq!(hosts, [None, Some("build-box".to_owned())]);
+    }
+
+    #[test]
+    fn a_default_branch_is_looked_for_until_a_scan_answers_with_one_or_none() {
+        let project = PathBuf::from("/repos/acme");
+        let main = DefaultBranchName {
+            short_name: "origin/main".to_owned(),
+            name_without_remote: "main".to_owned(),
+        };
+        let cx = gpui::TestAppContext::single();
+        cx.update(|cx| {
+            assert_eq!(
+                default_branch_search(&project, cx),
+                DefaultBranchSearch::Looking
+            );
+            hear_default_branch_for_test(project.clone(), Some(main.clone()), cx);
+            assert_eq!(
+                default_branch_search(&project, cx),
+                DefaultBranchSearch::Found(&main)
+            );
+            hear_default_branch_for_test(project.clone(), None, cx);
+            assert_eq!(
+                default_branch_search(&project, cx),
+                DefaultBranchSearch::NoneFound
+            );
+            assert_eq!(default_branch_of(&project, cx), None);
+        });
+    }
+
+    #[test]
+    fn a_missing_projects_default_branch_is_not_looked_for() {
+        let project = PathBuf::from("/repos/gone");
+        let cx = gpui::TestAppContext::single();
+        cx.update(|cx| {
+            projects::set_missing(&project, true, cx);
+            assert_eq!(
+                default_branch_search(&project, cx),
+                DefaultBranchSearch::NoneFound
+            );
+        });
     }
 }

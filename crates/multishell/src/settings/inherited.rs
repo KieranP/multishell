@@ -3,12 +3,16 @@
 
 use std::path::Path;
 
-use gpui::{AnyElement, div, prelude::*, px};
+use gpui::{AnyElement, Context, Role, SharedString, div, prelude::*, px};
 use multishell_core::model::project::Project;
 use multishell_core::model::settings::{SharedProjectSettings, WorktreeSettings};
 
 use super::colors::SettingsColors;
-use super::form::global_value;
+use super::form::{CONTROL_TEXT_SIZE, global_value};
+use super::labels::section_title;
+use super::location::{SettingsLocation, SettingsScope, SettingsSection};
+use super::window::SettingsView;
+use crate::components::tooltip::WithTooltip;
 use crate::words::t;
 use crate::workspace::abbreviated_path;
 use crate::worktrees::planned_worktree;
@@ -34,6 +38,7 @@ impl<T> Inherited<T> {
         FollowedValue {
             text,
             is_from_file: self.is_from_file,
+            set_on: None,
         }
     }
 }
@@ -65,6 +70,8 @@ pub(super) fn on_off(is_on: bool) -> String {
 pub(super) struct FollowedValue {
     pub(super) text: String,
     is_from_file: bool,
+    /// The All Projects page with the control that sets it.
+    set_on: Option<SettingsSection>,
 }
 
 impl FollowedValue {
@@ -73,7 +80,20 @@ impl FollowedValue {
         FollowedValue {
             text,
             is_from_file: false,
+            set_on: None,
         }
+    }
+
+    pub(super) fn set_on(self, section: SettingsSection) -> FollowedValue {
+        FollowedValue {
+            set_on: Some(section),
+            ..self
+        }
+    }
+
+    /// Where a click on the value leads: nowhere for the file's, which no page sets.
+    fn opens(&self) -> Option<SettingsSection> {
+        self.set_on.filter(|_| !self.is_from_file)
     }
 
     /// For a source other than the one the column is titled for.
@@ -86,12 +106,21 @@ impl FollowedValue {
         })
     }
 
-    pub(super) fn cell(self, colors: SettingsColors) -> AnyElement {
+    pub(super) fn cell(
+        self,
+        row: &'static str,
+        colors: SettingsColors,
+        cx: &Context<SettingsView>,
+    ) -> AnyElement {
         let source = self.source();
+        let value = match self.opens() {
+            Some(section) => link_to_global(row, self.text, section, colors, cx),
+            None => global_value(self.text, colors),
+        };
         div()
             .flex()
             .flex_col()
-            .child(global_value(self.text, colors))
+            .child(value)
             .children(source.map(|source| {
                 div()
                     .truncate()
@@ -101,6 +130,43 @@ impl FollowedValue {
             }))
             .into_any_element()
     }
+}
+
+fn link_to_global(
+    row: &'static str,
+    text: String,
+    section: SettingsSection,
+    colors: SettingsColors,
+    cx: &Context<SettingsView>,
+) -> AnyElement {
+    let help = t!("project-open-global", page = section_title(section));
+    let id = format!("{row}-open-global");
+    let selector = id.clone();
+    div()
+        .flex()
+        .child(
+            div()
+                .id(SharedString::from(id))
+                .debug_selector(move || selector)
+                .role(Role::Link)
+                .aria_label(help.clone())
+                .min_w_0()
+                .truncate()
+                .text_size(px(CONTROL_TEXT_SIZE))
+                .text_color(colors.secondary_text)
+                .cursor_pointer()
+                .hover(|link| link.text_color(colors.accent).underline())
+                .with_tooltip(help)
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    let location = SettingsLocation {
+                        scope: SettingsScope::AllProjects,
+                        section,
+                    };
+                    view.show_unfiltered(location, window, cx);
+                }))
+                .child(text),
+        )
+        .into_any_element()
 }
 
 /// Where the project's worktrees go, naming the file where it chose that.
@@ -207,6 +273,17 @@ mod tests {
 
         let global = Inherited::new(None, true).shown();
         assert_eq!((global.text.as_str(), global.source()), ("On", None));
+    }
+
+    #[test]
+    fn a_value_leads_to_the_page_that_sets_it_unless_the_file_gave_it() {
+        let opens = |file| {
+            let shown = Inherited::new(file, true).shown();
+            shown.set_on(SettingsSection::Terminal).opens()
+        };
+        assert_eq!(opens(None), Some(SettingsSection::Terminal));
+        assert_eq!(opens(Some(false)), None);
+        assert_eq!(FollowedValue::global("On".to_owned()).opens(), None);
     }
 
     #[test]

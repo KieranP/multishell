@@ -1144,3 +1144,17 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Daemon protocol 21, for the new window requests
 
 </details>
+
+<details>
+<summary>bbfafcdf Each host asked for its tools, and notification permission (16k)</summary>
+
+- Turning a notification on asks for the permission; the page says where to lift a refusal
+- Integrations say whether `gh` and `circleci` are installed, new enough and logged in on the project's host
+- Shells are searched for on the host's login PATH, and a missing login shell is said
+- A Global value links to the page that sets it; a default branch none was found for is said; worktrees without ports are named
+- Font lists put monospaced families first, mark a missing one and can refresh; the icon palette takes the arrows and Return
+- Recording a shortcut shows the held modifiers and ends on a click elsewhere
+- Removing a project leaves Settings open on All Projects, and Settings opens on the workspace window's screen
+- Daemon protocol 22, for the two new questions to a host
+
+</details>

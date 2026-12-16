@@ -12,7 +12,9 @@ use uuid::Uuid;
 use super::colors::SettingsColors;
 use super::controls::{keys_face, override_start_button, tight_symbol_button};
 use super::form::SMALL_TEXT_SIZE;
-use super::shortcuts::{RecorderInput, command_title, recorder_input, refusal_text, warning_text};
+use super::shortcuts::{
+    RecorderInput, command_title, recorder_input, recorder_text, refusal_text, warning_text,
+};
 use super::window::{SettingsView, write_store};
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
@@ -217,7 +219,7 @@ pub(super) fn keys_cell(
         cx.listener(move |view, _, _, cx| view.start_recording_action(project.clone(), row, cx))
     };
     let controls: Vec<AnyElement> = if recording.is_some() {
-        vec![keys_face(id, t!("shortcuts-type"), true, colors).into_any_element()]
+        vec![keys_face(id, recorder_text(view.held_modifiers), true, colors).into_any_element()]
     } else if let Some(keys) = keys {
         let cleared = project.clone();
         let name = action.name.clone();

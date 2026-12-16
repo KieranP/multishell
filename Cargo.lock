@@ -3371,6 +3371,7 @@ dependencies = [
  "fluent-bundle",
  "fluent-langneg",
  "fluent-syntax",
+ "fontdb 0.24.0",
  "gpui",
  "gpui_platform",
  "image",

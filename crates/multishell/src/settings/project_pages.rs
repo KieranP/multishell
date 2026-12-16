@@ -5,54 +5,73 @@ use std::path::Path;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Context, DragMoveEvent, PromptLevel, SharedString, Window, div, prelude::*,
-    px, svg,
+    AnyElement, App, Context, DragMoveEvent, PromptLevel, SharedString, Window, div, prelude::*, px,
 };
 use multishell_core::integrations::shells::LOGIN_SHELL_ID;
-use multishell_core::model::project::{Project, ProjectId};
+use multishell_core::model::project::{HostName, Project, ProjectId};
 use multishell_core::model::settings::{
-    ProjectAction, ProjectSettings, ServiceIntegration, SharedProjectSettings, WorktreeSortOrder,
+    ProjectAction, ProjectSettings, ServiceIntegration, SharedProjectSettings, ShortcutCommand,
+    WorktreeSortOrder,
 };
 use multishell_core::model::workspace::Workspace;
-use multishell_core::shared::agents::NONE_ID;
+use multishell_core::shared::agents::{CUSTOM_ID, NONE_ID};
 use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
 use uuid::Uuid;
 
 use super::action_drag::{self, DraggedAction};
 use super::action_keys;
-use super::app_pages::{agent_options, shell_options};
+use super::app_pages::{agent_options, keys_in_parentheses, refresh_agents, shell_options};
 use super::colors::SettingsColors;
 use super::controls::{
     field_box, info_button, override_start_button, path_text, symbol_button, text_button,
     tight_symbol_button,
 };
 use super::form::{
-    FormRow, ROW_TEXT_SIZE, SMALL_TEXT_SIZE, caption, column_headings, group, label_with_info,
-    labeled, override_columns,
+    FormRow, ROW_TEXT_SIZE, SMALL_TEXT_SIZE, caption, column_headings, group, group_with_info,
+    label_with_info, labeled, override_columns,
 };
+use super::host_tools::{find_shells, known_service_tool, known_shells, service_tool_caption};
+use super::icon_palette::icon_group;
 use super::inherited::{FollowedValue, Inherited, container_caption, on_off, prefix_caption};
 use super::location::SettingsSection;
 use super::trust_card::trust_card;
 use super::window::{SettingsView, write_store};
 use crate::agent_launch::{agent_display_name, known_agents};
 use crate::components::row_insertion::insertion_line;
-use crate::components::tooltip::WithTooltip;
+use crate::git_state::{DefaultBranchSearch, default_branch_search};
 use crate::hosts::Hosts;
 use crate::icons::Icon;
 use crate::shared_settings::{
     self, file_actions, project_in_force, settings_in_file, with_hidden_characters_spelled_out,
 };
-use crate::sidebar::{DRAWN_PROJECT_GLYPHS, order_name};
+use crate::sidebar::order_name;
 use crate::terminal::MONOSPACED_FAMILY;
-use crate::theme::ANSI_SLOT_COUNT;
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
 
-/// The branch merges are measured against, once git has named it.
-fn default_branch_caption(short_name: Option<&str>) -> String {
-    match short_name {
-        Some(branch) => t!("project-merges-measured", branch = branch),
-        None => t!("project-merge-base-finding"),
+fn default_branch_caption(search: DefaultBranchSearch) -> String {
+    match search {
+        DefaultBranchSearch::Found(branch) => {
+            t!(
+                "project-merges-measured",
+                branch = branch.short_name.as_str()
+            )
+        }
+        DefaultBranchSearch::NoneFound => t!("project-no-merge-base"),
+        DefaultBranchSearch::Looking => t!("project-merge-base-finding"),
+    }
+}
+
+fn detected_default_branch(search: DefaultBranchSearch) -> String {
+    match search {
+        DefaultBranchSearch::Found(branch) => {
+            t!(
+                "inherited-detected",
+                branch = branch.name_without_remote.as_str()
+            )
+        }
+        DefaultBranchSearch::NoneFound => t!("inherited-not-detected"),
+        DefaultBranchSearch::Looking => t!("inherited-detecting"),
     }
 }
 
@@ -79,12 +98,6 @@ pub(crate) const HOOK_VARIABLES: [WorktreePlaceholder; 5] = [
     WorktreePlaceholder::Branch,
     WorktreePlaceholder::Port,
 ];
-
-const PALETTE_CELL_SIDE: f32 = 26.0;
-const PALETTE_GLYPH_SIDE: f32 = 15.0;
-const PALETTE_SPACING: f32 = 4.0;
-const SWATCH_SIDE: f32 = 16.0;
-const SELECTED_RING: f32 = 2.0;
 
 fn hook_variable_meaning(variable: WorktreePlaceholder) -> String {
     match variable {
@@ -130,14 +143,18 @@ pub(super) fn groups(
         SettingsSection::Terminal => page.terminal(view, cx),
         SettingsSection::Agents => page.agents(view, window, cx),
         SettingsSection::Actions => page.actions(view, window, cx),
-        SettingsSection::Integrations => page.integrations(view),
+        SettingsSection::Integrations => page.integrations(view, cx),
         _ => Vec::new(),
     };
     trust.into_iter().chain(groups).collect()
 }
 
 /// Rewrites the project's settings and saves; a project gone by then is left alone.
-fn write_project(id: &ProjectId, change: impl FnOnce(&mut ProjectSettings), cx: &mut App) {
+pub(super) fn write_project(
+    id: &ProjectId,
+    change: impl FnOnce(&mut ProjectSettings),
+    cx: &mut App,
+) {
     let Some(mut settings) = saved_workspace(cx)
         .and_then(|it| it.project(id))
         .map(|it| it.settings.clone())
@@ -257,10 +274,26 @@ impl ProjectPage<'_> {
                 .flex()
                 .flex_col()
                 .gap(px(4.0))
-                .child(override_columns(name, row.followed.cell(colors), cell))
+                .child(override_columns(
+                    name,
+                    row.followed.cell(row.id, colors, cx),
+                    cell,
+                ))
                 .children(row.caption.map(|it| caption(it.into(), colors)))
                 .into_any_element(),
         )
+    }
+
+    /// Looks again on the project's own host for what a pop-up lists.
+    fn refresh_button(
+        &self,
+        id: &'static str,
+        look_again: impl Fn(Option<HostName>, &mut App) + 'static,
+    ) -> AnyElement {
+        let host = self.project.host.clone();
+        symbol_button(id, Icon::Refresh, t!("action-refresh"), self.colors)
+            .on_click(move |_, _, cx| look_again(host.clone(), cx))
+            .into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -429,21 +462,23 @@ impl ProjectPage<'_> {
             |settings| settings.worktree_sort_order = None,
             cx,
         );
+        let active_first = Inherited::new(
+            self.file_in_force.shows_active_worktrees_first,
+            self.workspace.shows_active_worktrees_first,
+        );
         let active = self.bool_row(
             "project-active-first",
             t!("worktrees-active-first"),
             t!("project-active-first-info"),
-            Inherited::new(
-                self.file_in_force.shows_active_worktrees_first,
-                self.workspace.shows_active_worktrees_first,
-            ),
+            active_first.shown(),
+            active_first.value,
             self.settings().shows_active_worktrees_first,
             |settings, value| settings.shows_active_worktrees_first = value,
             true,
             cx,
         );
         let sidebar = self.table(t!("project-table-sidebar"), vec![sort, active]);
-        let icon = self.icon_group(cx);
+        let icon = icon_group(view, self.project, &self.in_force, &self.file, colors, cx);
         let id = self.project.id().clone();
         let name = self.project.name();
         let removal = group(
@@ -493,173 +528,6 @@ impl ProjectPage<'_> {
         vec![about, sidebar, icon, removal]
     }
 
-    /// The glyph palette and the theme's sixteen tints, showing the icon drawn,
-    /// the file's included; a click writes the user's over it.
-    fn icon_group(&self, cx: &Context<SettingsView>) -> AnyElement {
-        let colors = self.colors;
-        let theme = cx.global::<crate::appearance::Appearance>().theme;
-        let chosen_glyph = self.in_force.settings.icon_glyph.clone();
-        let tint = crate::sidebar::icon_tint_slot(self.in_force.settings.icon_tint());
-        let tint_color = tint.map_or(colors.text, |slot| theme.project_icon_rgb(slot).into());
-        let mut seen: Vec<Icon> = Vec::new();
-        let mut cells: Vec<AnyElement> = Vec::new();
-        let choices = std::iter::once((None, Icon::Folder)).chain(
-            DRAWN_PROJECT_GLYPHS
-                .iter()
-                .filter(|(name, _)| *name != "folder")
-                .map(|(name, icon)| (Some(*name), *icon)),
-        );
-        for (name, icon) in choices {
-            if seen.contains(&icon) {
-                continue;
-            }
-            seen.push(icon);
-            let is_chosen = chosen_glyph.as_deref() == name
-                || (name.is_none()
-                    && crate::sidebar::project_glyph(chosen_glyph.as_deref()) == Icon::Folder
-                    && chosen_glyph.as_deref().is_none_or(|it| it == "folder"));
-            let project = self.id();
-            let glyph = name.map(str::to_owned);
-            cells.push(
-                div()
-                    .id(SharedString::from(format!(
-                        "project-icon-{}",
-                        name.unwrap_or("folder")
-                    )))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(px(PALETTE_CELL_SIDE))
-                    .rounded(px(6.0))
-                    .cursor_pointer()
-                    .when(is_chosen, |cell| {
-                        cell.border(px(SELECTED_RING)).border_color(colors.accent)
-                    })
-                    .hover(|cell| cell.bg(colors.well))
-                    .on_click(move |_, _, cx| {
-                        let file = settings_in_file(&project, cx).cloned();
-                        write_project(
-                            &project,
-                            |settings| settings.pick_icon_glyph(glyph.as_deref(), file.as_ref()),
-                            cx,
-                        );
-                    })
-                    .child(
-                        svg()
-                            .path(icon.path())
-                            .size(px(PALETTE_GLYPH_SIDE))
-                            .text_color(tint_color),
-                    )
-                    .into_any_element(),
-            );
-        }
-        let palette = div()
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .gap(px(PALETTE_SPACING))
-            .children(cells)
-            .into_any_element();
-        let mut swatches: Vec<AnyElement> = Vec::new();
-        let no_tint = self.id();
-        swatches.push(
-            div()
-                .id("project-tint-none")
-                .debug_selector(|| "project-tint-none".to_owned())
-                .size(px(SWATCH_SIDE))
-                .rounded_full()
-                .border(px(1.0))
-                .border_color(colors.outline)
-                .cursor_pointer()
-                .with_tooltip(t!("project-no-tint"))
-                .when(tint.is_none(), |swatch| {
-                    swatch.border(px(SELECTED_RING)).border_color(colors.accent)
-                })
-                .on_click(move |_, _, cx| {
-                    let file = settings_in_file(&no_tint, cx).cloned();
-                    write_project(
-                        &no_tint,
-                        |settings| settings.pick_icon_tint(None, file.as_ref()),
-                        cx,
-                    )
-                })
-                .into_any_element(),
-        );
-        for slot in 0..ANSI_SLOT_COUNT {
-            let project = self.id();
-            let color: gpui::Hsla = theme.project_icon_rgb(slot).into();
-            swatches.push(
-                div()
-                    .id(("project-tint", slot))
-                    .size(px(SWATCH_SIDE))
-                    .rounded_full()
-                    .bg(color)
-                    .cursor_pointer()
-                    .when(tint == Some(slot), |swatch| {
-                        swatch.border(px(SELECTED_RING)).border_color(colors.accent)
-                    })
-                    .on_click(move |_, _, cx| {
-                        let stored = i64::try_from(slot).ok();
-                        let file = settings_in_file(&project, cx).cloned();
-                        write_project(
-                            &project,
-                            |settings| settings.pick_icon_tint(stored, file.as_ref()),
-                            cx,
-                        );
-                    })
-                    .into_any_element(),
-            );
-        }
-        let tints = div()
-            .flex()
-            .flex_row()
-            .gap(px(PALETTE_SPACING))
-            .children(swatches)
-            .into_any_element();
-        let mut rows = vec![
-            FormRow::Row(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.0))
-                    .child(label_with_info(
-                        "project-icon",
-                        t!("project-icon-label").into(),
-                        Some(t!("project-icon-info").into()),
-                        colors,
-                    ))
-                    .child(palette)
-                    .into_any_element(),
-            ),
-            FormRow::Row(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.0))
-                    .child(label_with_info(
-                        "project-tint",
-                        t!("project-tint-label").into(),
-                        Some(t!("project-tint-info").into()),
-                        colors,
-                    ))
-                    .child(tints)
-                    .into_any_element(),
-            ),
-        ];
-        if self.settings().takes_icon_from(&self.file) {
-            rows.push(FormRow::Caption(
-                t!(
-                    "project-icon-from-file",
-                    file = SharedProjectSettings::FILE_NAME
-                )
-                .into(),
-            ));
-        }
-        group(None, rows, colors)
-    }
-
     fn worktrees(
         &self,
         view: &mut SettingsView,
@@ -690,7 +558,9 @@ impl ProjectPage<'_> {
                 id: "project-worktree-path",
                 label: t!("project-worktree-path"),
                 info: t!("project-worktree-path-info"),
-                followed: directory.shown_or(t!("inherited-default")),
+                followed: directory
+                    .shown_or(t!("inherited-default"))
+                    .set_on(SettingsSection::WorktreesNew),
                 own: path_own,
                 caption: Some(container_caption(
                     &self.in_force,
@@ -723,7 +593,9 @@ impl ProjectPage<'_> {
                 id: "project-branch-prefix",
                 label: t!("project-branch-prefix"),
                 info: t!("project-branch-prefix-info"),
-                followed: inherited_prefix.shown_or(t!("worktrees-prefix-none")),
+                followed: inherited_prefix
+                    .shown_or(t!("worktrees-prefix-none"))
+                    .set_on(SettingsSection::WorktreesNew),
                 own: prefix_own,
                 caption: Some(prefix_caption(
                     &self.in_force,
@@ -736,10 +608,13 @@ impl ProjectPage<'_> {
             |settings| settings.branch_prefix = None,
             cx,
         );
-        let default_branch = crate::git_state::default_branch_of(self.project.folder(), cx);
-        let branch_caption =
-            default_branch_caption(default_branch.map(|it| it.short_name.as_str()));
-        let detected = default_branch.map(|it| it.name_without_remote.clone());
+        let search = default_branch_search(self.project.folder(), cx);
+        let branch_caption = default_branch_caption(search);
+        let detected = detected_default_branch(search);
+        let detected_name = match search {
+            DefaultBranchSearch::Found(branch) => branch.name_without_remote.clone(),
+            DefaultBranchSearch::NoneFound | DefaultBranchSearch::Looking => String::new(),
+        };
         let branch_own = settings.default_branch.is_some().then(|| {
             self.field_cell(
                 view,
@@ -751,16 +626,11 @@ impl ProjectPage<'_> {
                 cx,
             )
         });
-        let inherited_branch = Inherited::new(
-            self.file_in_force.default_branch.clone(),
-            detected.clone().unwrap_or_default(),
-        );
+        let inherited_branch =
+            Inherited::new(self.file_in_force.default_branch.clone(), detected_name);
         let followed_branch = match inherited_branch.is_from_file {
             true => inherited_branch.shown_or(t!("option-none")),
-            false => FollowedValue::global(detected.map_or_else(
-                || t!("inherited-detecting"),
-                |branch| t!("inherited-detected", branch = branch),
-            )),
+            false => FollowedValue::global(detected),
         };
         let branch = self.override_row(
             OverrideRow {
@@ -782,7 +652,8 @@ impl ProjectPage<'_> {
                 id: "project-send-conflicts",
                 label: t!("worktrees-send-conflicts"),
                 info: t!("project-send-conflicts-info"),
-                followed: FollowedValue::global(on_off(global_sends)),
+                followed: FollowedValue::global(on_off(global_sends))
+                    .set_on(SettingsSection::WorktreesExisting),
                 own: settings.sends_conflicts_to_preferred_agent.map(|is_on| {
                     self.switch_cell(
                         "project-send-conflicts",
@@ -995,22 +866,35 @@ impl ProjectPage<'_> {
                 )
             })
             .collect();
-        vec![group(Some(t!("hooks-environment").into()), rows, colors)]
+        vec![group_with_info(
+            "hooks-environment",
+            t!("hooks-environment").into(),
+            t!("hooks-environment-info").into(),
+            rows,
+            colors,
+        )]
     }
 
     fn terminal(&self, view: &mut SettingsView, cx: &mut Context<SettingsView>) -> Vec<AnyElement> {
         let settings = self.settings();
-        let found = view.shells.clone();
+        let host = self.project.host.as_deref();
+        let shells = known_shells(host, cx).cloned();
+        // The global names a file on this machine, so another host's project
+        // follows its login shell.
         let global_shell = self
             .workspace
             .preferred_shell_id
             .clone()
-            .filter(|it| it != LOGIN_SHELL_ID);
-        let global_title = shell_options(global_shell.as_deref(), &found)
+            .filter(|it| it != LOGIN_SHELL_ID && host.is_none());
+        let global_title = shell_options(global_shell.as_deref(), shells.as_ref())
             .into_iter()
             .find(|(_, id)| *id == global_shell)
             .map(|(label, _)| label)
             .unwrap_or_default();
+        let followed_shell = match host {
+            None => FollowedValue::global(global_title).set_on(SettingsSection::Terminal),
+            Some(_) => FollowedValue::global(global_title),
+        };
         let own_shell = settings
             .preferred_shell_id
             .clone()
@@ -1020,10 +904,10 @@ impl ProjectPage<'_> {
                 id: "project-default-shell",
                 label: t!("project-default-shell"),
                 info: t!("project-default-shell-info"),
-                followed: FollowedValue::global(global_title),
+                followed: followed_shell,
                 own: own_shell.map(|chosen| {
-                    let options = shell_options(chosen.as_deref(), &found);
-                    self.pop_up_cell(
+                    let options = shell_options(chosen.as_deref(), shells.as_ref());
+                    let mut cell = self.pop_up_cell(
                         view,
                         "project-default-shell",
                         t!("project-default-shell"),
@@ -1034,12 +918,14 @@ impl ProjectPage<'_> {
                                 Some(id.unwrap_or_else(|| LOGIN_SHELL_ID.to_owned()));
                         },
                         cx,
-                    )
+                    );
+                    cell.push(self.refresh_button("project-shell-refresh", find_shells));
+                    cell
                 }),
                 caption: None,
             },
             {
-                let seed = self.workspace.preferred_shell_id.clone();
+                let seed = global_shell;
                 move |settings| {
                     settings.preferred_shell_id =
                         Some(seed.clone().unwrap_or_else(|| LOGIN_SHELL_ID.to_owned()))
@@ -1048,27 +934,31 @@ impl ProjectPage<'_> {
             |settings| settings.preferred_shell_id = None,
             cx,
         );
+        let open_on_select = Inherited::new(
+            self.file_in_force.opens_terminal_on_select,
+            self.workspace.opens_terminal_on_select,
+        );
         let select = self.bool_row(
             "project-open-on-select",
             t!("terminal-open-on-select"),
             t!("project-open-on-select-info"),
-            Inherited::new(
-                self.file_in_force.opens_terminal_on_select,
-                self.workspace.opens_terminal_on_select,
-            ),
+            open_on_select.shown().set_on(SettingsSection::Terminal),
+            open_on_select.value,
             settings.opens_terminal_on_select,
             |settings, value| settings.opens_terminal_on_select = value,
             true,
             cx,
         );
+        let open_on_create = Inherited::new(
+            self.file_in_force.opens_terminal_on_create,
+            self.workspace.opens_terminal_on_create,
+        );
         let create = self.bool_row(
             "project-open-on-create",
             t!("terminal-open-on-create"),
             t!("project-open-on-create-info"),
-            Inherited::new(
-                self.file_in_force.opens_terminal_on_create,
-                self.workspace.opens_terminal_on_create,
-            ),
+            open_on_create.shown().set_on(SettingsSection::Terminal),
+            open_on_create.value,
             settings.opens_terminal_on_create,
             |settings, value| settings.opens_terminal_on_create = value,
             true,
@@ -1087,7 +977,8 @@ impl ProjectPage<'_> {
         id: &'static str,
         label: String,
         info: String,
-        inherited: Inherited<bool>,
+        followed: FollowedValue,
+        seed: bool,
         own: Option<bool>,
         set: fn(&mut ProjectSettings, Option<bool>),
         is_enabled: bool,
@@ -1098,7 +989,7 @@ impl ProjectPage<'_> {
                 id,
                 label: label.clone(),
                 info,
-                followed: inherited.shown(),
+                followed,
                 own: own.map(|is_on| {
                     self.switch_cell(
                         id,
@@ -1110,7 +1001,7 @@ impl ProjectPage<'_> {
                 }),
                 caption: None,
             },
-            move |settings| set(settings, Some(inherited.value)),
+            move |settings| set(settings, Some(seed)),
             move |settings| set(settings, None),
             cx,
         )
@@ -1142,10 +1033,14 @@ impl ProjectPage<'_> {
             OverrideRow {
                 id: "project-preferred-agent",
                 label: t!("project-preferred-agent"),
-                info: t!("project-preferred-agent-info", keys = String::new()),
-                followed: FollowedValue::global(global_title),
+                info: t!(
+                    "project-preferred-agent-info",
+                    keys = keys_in_parentheses(ShortcutCommand::NewAgentTab, self.workspace)
+                ),
+                followed: FollowedValue::global(global_title)
+                    .set_on(SettingsSection::AgentSettings),
                 own: settings.preferred_agent_id.clone().map(|chosen| {
-                    self.pop_up_cell(
+                    let mut cell = self.pop_up_cell(
                         view,
                         "project-preferred-agent",
                         t!("project-preferred-agent"),
@@ -1155,7 +1050,11 @@ impl ProjectPage<'_> {
                             settings.preferred_agent_id = Some(id);
                         },
                         cx,
-                    )
+                    );
+                    cell.push(self.refresh_button("project-agent-refresh", |host, cx| {
+                        refresh_agents(host.as_deref(), cx);
+                    }));
+                    cell
                 }),
                 caption: None,
             },
@@ -1171,11 +1070,66 @@ impl ProjectPage<'_> {
             settings.preferred_agent_id.as_deref(),
         )
         .map(str::to_owned);
+        // A custom command is written with its own flags.
+        let flags = (agent_id.as_deref() != Some(CUSTOM_ID))
+            .then(|| self.flags_row(view, agent_id.as_deref(), window, cx));
+        let has_agent = agent_id.is_some();
+        let auto_start_tab = Inherited::new(
+            self.file_in_force.auto_starts_agent,
+            self.workspace.auto_starts_agent,
+        );
+        let tab = self.bool_row(
+            "project-auto-start-tab",
+            t!("agents-auto-start-tab"),
+            t!("project-auto-start-tab-info"),
+            auto_start_tab
+                .shown()
+                .set_on(SettingsSection::AgentSettings),
+            auto_start_tab.value,
+            settings.auto_starts_agent,
+            |settings, value| settings.auto_starts_agent = value,
+            has_agent,
+            cx,
+        );
+        let auto_start_create = Inherited::new(
+            self.file_in_force.auto_starts_agent_on_create,
+            self.workspace.auto_starts_agent_on_create,
+        );
+        let create = self.bool_row(
+            "project-auto-start-create",
+            t!("agents-auto-start-create"),
+            t!("project-auto-start-create-info"),
+            auto_start_create
+                .shown()
+                .set_on(SettingsSection::AgentSettings),
+            auto_start_create.value,
+            settings.auto_starts_agent_on_create,
+            |settings, value| settings.auto_starts_agent_on_create = value,
+            has_agent,
+            cx,
+        );
+        vec![
+            self.table(
+                t!("agents-section-preferred"),
+                [Some(agent), flags, Some(tab), Some(create)]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
+            ),
+        ]
+    }
+
+    fn flags_row(
+        &self,
+        view: &mut SettingsView,
+        agent_id: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) -> FormRow {
         let global_flags = agent_id
-            .as_ref()
             .and_then(|id| self.workspace.agent_flags.get(id).cloned())
             .unwrap_or_default();
-        let flags_own = settings.agent_flags.is_some().then(|| {
+        let flags_own = self.settings().agent_flags.is_some().then(|| {
             self.field_cell(
                 view,
                 "project-flags",
@@ -1187,7 +1141,7 @@ impl ProjectPage<'_> {
             )
         });
         let seed_flags = global_flags.clone();
-        let flags = self.override_row(
+        self.override_row(
             OverrideRow {
                 id: "project-flags",
                 label: t!("project-flags"),
@@ -1196,45 +1150,15 @@ impl ProjectPage<'_> {
                     t!("agents-flags-none")
                 } else {
                     global_flags
-                }),
+                })
+                .set_on(SettingsSection::AgentSettings),
                 own: flags_own,
                 caption: None,
             },
             move |settings| settings.agent_flags = Some(seed_flags.clone()),
             |settings| settings.agent_flags = None,
             cx,
-        );
-        let has_agent = agent_id.is_some();
-        let tab = self.bool_row(
-            "project-auto-start-tab",
-            t!("agents-auto-start-tab"),
-            t!("project-auto-start-tab-info"),
-            Inherited::new(
-                self.file_in_force.auto_starts_agent,
-                self.workspace.auto_starts_agent,
-            ),
-            settings.auto_starts_agent,
-            |settings, value| settings.auto_starts_agent = value,
-            has_agent,
-            cx,
-        );
-        let create = self.bool_row(
-            "project-auto-start-create",
-            t!("agents-auto-start-create"),
-            t!("project-auto-start-create-info"),
-            Inherited::new(
-                self.file_in_force.auto_starts_agent_on_create,
-                self.workspace.auto_starts_agent_on_create,
-            ),
-            settings.auto_starts_agent_on_create,
-            |settings, value| settings.auto_starts_agent_on_create = value,
-            has_agent,
-            cx,
-        );
-        vec![self.table(
-            t!("agents-section-preferred"),
-            vec![agent, flags, tab, create],
-        )]
+        )
     }
 
     fn actions(
@@ -1498,7 +1422,7 @@ impl ProjectPage<'_> {
         )
     }
 
-    fn integrations(&self, view: &mut SettingsView) -> Vec<AnyElement> {
+    fn integrations(&self, view: &mut SettingsView, cx: &App) -> Vec<AnyElement> {
         [
             (
                 ServiceIntegration::GitHub,
@@ -1516,7 +1440,9 @@ impl ProjectPage<'_> {
         .into_iter()
         .map(|(integration, id, label, info)| {
             let project = self.id();
-            view.switch_row(
+            let host = self.project.host.as_deref();
+            let status = known_service_tool(host, integration, cx);
+            let switch = view.switch_row(
                 id,
                 label,
                 Some(info),
@@ -1530,9 +1456,12 @@ impl ProjectPage<'_> {
                     );
                 },
                 self.colors,
-            )
+            );
+            let is_on_this_mac = cfg!(target_os = "macos") && host.is_none();
+            let caption = service_tool_caption(integration, status, is_on_this_mac);
+            let caption = FormRow::Caption(caption.into());
+            group(None, vec![switch, caption], self.colors)
         })
-        .map(|row| group(None, vec![row], self.colors))
         .collect()
     }
 }
@@ -1630,7 +1559,6 @@ fn confirm_removal(id: &ProjectId, name: &str, window: &mut Window, cx: &mut App
         if answer.await == Ok(0) {
             cx.update(|cx| {
                 crate::projects::remove_project(&id, cx);
-                super::close(cx);
             });
         }
     })
@@ -1639,17 +1567,36 @@ fn confirm_removal(id: &ProjectId, name: &str, window: &mut Window, cx: &mut App
 
 #[cfg(test)]
 mod tests {
+    use multishell_daemon::DefaultBranchName;
+
     use super::*;
 
     #[test]
-    fn the_default_branch_caption_waits_for_git_then_names_the_branch() {
+    fn the_default_branch_is_looked_for_until_a_scan_names_it_or_finds_none() {
+        let main = DefaultBranchName {
+            short_name: "origin/main".to_owned(),
+            name_without_remote: "main".to_owned(),
+        };
+        let words = |search| {
+            (
+                detected_default_branch(search),
+                default_branch_caption(search),
+            )
+        };
         assert_eq!(
-            default_branch_caption(None),
-            t!("project-merge-base-finding")
+            words(DefaultBranchSearch::Looking),
+            (t!("inherited-detecting"), t!("project-merge-base-finding"))
         );
         assert_eq!(
-            default_branch_caption(Some("origin/main")),
-            t!("project-merges-measured", branch = "origin/main")
+            words(DefaultBranchSearch::NoneFound),
+            (t!("inherited-not-detected"), t!("project-no-merge-base"))
+        );
+        assert_eq!(
+            words(DefaultBranchSearch::Found(&main)),
+            (
+                t!("inherited-detected", branch = "main"),
+                t!("project-merges-measured", branch = "origin/main")
+            )
         );
     }
 

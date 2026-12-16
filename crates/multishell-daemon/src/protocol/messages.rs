@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use multishell_core::model::settings::ServiceIntegration;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -15,6 +16,8 @@ use crate::git::{
     TextSearchFailure, TextSearchQuery, TextSearchResults, WorktreeStatus,
 };
 use crate::git_watch::{GitStateEvent, GitWatchOrder, SharedSettingsReading};
+use crate::service_tools::ServiceToolStatus;
+use crate::shell_detection::HostShells;
 use crate::worktrees::{
     BranchOutcome, BranchRemoval, FilePlacing, FilesNotPlaced, HookFailure, HookRun, RemovalFacts,
     WorktreeAddition, WorktreeRemoval,
@@ -329,6 +332,10 @@ pub(crate) enum RequestBody {
     FindEditors,
     /// An editor's command handed a worktree or a file, answered as it ends.
     RunEditor(EditorRun),
+    /// The shells a tab there can start.
+    FindShells,
+    /// What `gh` and `circleci` say of their version and login there.
+    ReadServiceTools,
     /// `operation` names the run for a `StopOperation`, which removing the
     /// worktree or quitting sends.
     AutoRename {
@@ -416,6 +423,8 @@ pub(crate) enum ReplyBody {
     Agents(HostAgents),
     Editors(Vec<String>),
     EditorRan(Result<(), EditorRunFailure>),
+    Shells(HostShells),
+    ServiceTools(Vec<(ServiceIntegration, ServiceToolStatus)>),
     Renamed(RenameOutcome),
     /// The entries a file list skipped for naming somewhere else.
     FilesPlaced {

@@ -241,7 +241,7 @@ mod tests {
                 short_name: "origin/main".to_owned(),
                 name_without_remote: "main".to_owned(),
             };
-            hear_default_branch_for_test(repository.to_path_buf(), main, cx);
+            hear_default_branch_for_test(repository.to_path_buf(), Some(main), cx);
         });
         let (view, cx) = cx.add_window_view(|_, cx| {
             let path = "src/a.rs".to_owned();

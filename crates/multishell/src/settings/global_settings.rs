@@ -22,7 +22,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
-use super::app_pages::{FontUse, font_families, is_executable, write_font};
+use super::app_pages::{FontUse, is_executable, write_font};
+use super::fonts::is_font_installed;
 use super::shortcuts::{follow_default, remove_keys, take_keys};
 use super::window::write_store;
 use crate::theme::known_theme;
@@ -238,7 +239,7 @@ fn font_settings(
     let name = optional_text(
         name_key,
         move |workspace| saved(&workspace.appearance).0.as_ref(),
-        |name, cx| font_families(cx).iter().any(|it| it == name),
+        is_font_installed,
         move |name, cx| {
             if let Some(size) = saved_workspace(cx).map(|it| saved(&it.appearance).1) {
                 write_font(font_use, name, size, cx);

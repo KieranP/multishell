@@ -91,6 +91,15 @@ const MENU_ORDER: [(Modifier, char, &str); 4] = [
 ];
 
 impl ShortcutModifiers {
+    /// In the order a menu draws them.
+    pub fn glyphs(self) -> String {
+        MENU_ORDER
+            .iter()
+            .filter(|(modifier, _, _)| self.holds(*modifier))
+            .map(|(_, glyph, _)| *glyph)
+            .collect()
+    }
+
     pub const NONE: ShortcutModifiers = ShortcutModifiers {
         control: false,
         option: false,
@@ -199,11 +208,7 @@ impl KeyCombination {
 
     /// As a Mac menu draws it, `⌃⇧⇥`, `⌘K`, `F5`.
     pub fn glyphs(&self) -> String {
-        let mut glyphs: String = MENU_ORDER
-            .iter()
-            .filter(|(modifier, _, _)| self.modifiers.holds(*modifier))
-            .map(|(_, glyph, _)| *glyph)
-            .collect();
+        let mut glyphs = self.modifiers.glyphs();
         match self.key {
             ShortcutKey::Character(character) => glyphs.push_str(&capital_of(character)),
             ShortcutKey::Function(number) => glyphs.push_str(&format!("F{number}")),
