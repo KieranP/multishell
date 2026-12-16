@@ -6,6 +6,7 @@ pub(crate) enum FrameCursorShape {
     Bar,
     Underline,
     BlockHollow,
+    Lock,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

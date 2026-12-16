@@ -1,4 +1,5 @@
 use libghostty_vt::color::{Palette, Rgb};
+use multishell_daemon::SessionColors;
 
 use super::config::TerminalSettings;
 use crate::theme::{ANSI_SLOT_COUNT, TerminalColorKey, Theme};
@@ -7,6 +8,8 @@ use crate::theme::{ANSI_SLOT_COUNT, TerminalColorKey, Theme};
 /// none, the user's Ghostty config's, else Ghostty's own.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TerminalColors {
+    /// The theme's own word, whatever background the user's file gives.
+    pub(crate) is_dark: bool,
     pub(crate) background: Rgb,
     pub(crate) foreground: Rgb,
     pub(crate) cursor: Rgb,
@@ -58,6 +61,7 @@ impl TerminalColors {
             *color = cell_rgb(theme.ansi_rgb(slot));
         }
         Self {
+            is_dark: theme.is_dark(),
             background: themed(TerminalColorKey::Background)
                 .or(settings.background)
                 .unwrap_or_default(),
@@ -80,6 +84,18 @@ impl TerminalColors {
                     .unwrap_or_default(),
             },
             palette,
+        }
+    }
+
+    /// What the daemon tells a program that asks.
+    pub(crate) fn told_to_programs(&self) -> SessionColors {
+        let channels = |color: Rgb| [color.r, color.g, color.b];
+        SessionColors {
+            is_dark: self.is_dark,
+            foreground: channels(self.foreground),
+            background: channels(self.background),
+            cursor: channels(self.cursor),
+            palette: self.palette.into_iter().map(channels).collect(),
         }
     }
 }

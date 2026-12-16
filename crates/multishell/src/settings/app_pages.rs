@@ -32,6 +32,7 @@ use crate::components::slider::{SliderColors, slider};
 use crate::editor_detection::{EditorDetection, find_editors, known_editors};
 use crate::hosts::Hosts;
 use crate::icons::Icon;
+use crate::menus::keys_in_parentheses;
 use crate::metrics::Metrics;
 use crate::notifications::SHORTEST_NOTIFIED_SECONDS;
 use crate::notifications::permission::{
@@ -127,7 +128,7 @@ fn general(
         "general-editor-info",
         keys = keys_in_parentheses(
             multishell_core::model::settings::ShortcutCommand::OpenInEditor,
-            workspace,
+            &workspace.shortcut_overrides,
         )
     );
     let mut editor_rows = vec![labeled(
@@ -229,18 +230,6 @@ fn editor_options(
         Some(editors::CUSTOM_ID.to_owned()),
     ));
     options
-}
-
-/// The keys in force for `command`, as an info text names them: ` (⌘T)`.
-pub(super) fn keys_in_parentheses(
-    command: multishell_core::model::settings::ShortcutCommand,
-    workspace: &Workspace,
-) -> String {
-    workspace
-        .shortcut_overrides
-        .keys(command)
-        .map(|keys| t!("shortcuts-in-parentheses", keys = keys.glyphs()))
-        .unwrap_or_default()
 }
 
 fn saved<T: Default>(cx: &App, read: impl FnOnce(&Workspace) -> T) -> T {
@@ -928,11 +917,11 @@ fn agent_settings(
             "agents-auto-start-tab-info",
             new_tab = keys_in_parentheses(
                 multishell_core::model::settings::ShortcutCommand::NewTab,
-                workspace
+                &workspace.shortcut_overrides
             ),
             shell_tab = keys_in_parentheses(
                 multishell_core::model::settings::ShortcutCommand::NewShellTab,
-                workspace
+                &workspace.shortcut_overrides
             )
         )),
         workspace.auto_starts_agent && has_agent,

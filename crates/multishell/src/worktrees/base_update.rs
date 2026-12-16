@@ -3,6 +3,7 @@
 //! run. See Docs/design/worktrees/updating-from-base.md.
 
 mod abort;
+mod on_request;
 mod wording;
 
 use std::collections::HashMap;
@@ -30,6 +31,7 @@ use crate::workspace_state::saved_workspace;
 use wording::Alert;
 
 pub(crate) use abort::ask_to_abort;
+pub(crate) use on_request::update_on_request;
 pub(crate) use wording::{abort_label, step_words, stop_help, stop_text};
 
 /// What the app is doing about a worktree's base: its row spins and its menu
@@ -152,6 +154,8 @@ enum NotUpdated {
     Busy,
     /// Cancelled, or beeped at while another question stood.
     Declined,
+    /// The helper that asked hung up before git wrote.
+    Withdrawn,
 }
 
 /// The worktree an update or an abort was asked of.
@@ -172,6 +176,10 @@ impl Target {
 
     fn client(&self) -> Result<&Client, ClientError> {
         self.client.as_ref().ok_or(ClientError::Disconnected)
+    }
+
+    fn is_listed(&self, cx: &App) -> bool {
+        saved_workspace(cx).is_some_and(|workspace| workspace.worktree(&self.worktree).is_some())
     }
 
     /// `false` where another step runs there, or a create or removal.
@@ -203,9 +211,7 @@ impl Target {
     /// A worktree gone meanwhile is no one's to be told about.
     fn alert(&self, (title, message): Alert, cx: &mut AsyncApp) {
         cx.update(|cx| {
-            let is_listed = saved_workspace(cx)
-                .is_some_and(|workspace| workspace.worktree(&self.worktree).is_some());
-            if is_listed {
+            if self.is_listed(cx) {
                 alert_in_main_window(&title, &message, cx);
             }
         });
@@ -266,24 +272,40 @@ impl AskedUpdate {
         window: AnyWindowHandle,
         cx: &mut AsyncApp,
     ) -> Result<BaseUpdateOutcome, NotUpdated> {
-        self.begin(BaseUpdateStep::Checking, cx)?;
-        let checked = self.check(cx).await;
-        self.target.end(cx);
-        let (base_ref, mut question) = checked?;
+        let (base_ref, mut question) = self.check_first(cx).await?;
         let mut consent = Consent::default();
         loop {
             if question.exceeds(consent) {
                 self.ask(&question, window, cx).await?;
                 consent = question.consent();
             }
-            self.begin(BaseUpdateStep::Fetching, cx)?;
-            let updated = self.fetch_then_update(&base_ref, consent, cx).await;
-            self.target.end(cx);
-            match updated {
+            match self.update(&base_ref, consent, &|| false, cx).await {
                 Err(NotUpdated::Asks(found)) => question = found,
                 ended => return ended,
             }
         }
+    }
+
+    async fn check_first(&self, cx: &mut AsyncApp) -> Result<(String, Question), NotUpdated> {
+        self.begin(BaseUpdateStep::Checking, cx)?;
+        let checked = self.check(cx).await;
+        self.target.end(cx);
+        checked
+    }
+
+    async fn update(
+        &self,
+        base_ref: &str,
+        consent: Consent,
+        is_withdrawn: &dyn Fn() -> bool,
+        cx: &mut AsyncApp,
+    ) -> Result<BaseUpdateOutcome, NotUpdated> {
+        self.begin(BaseUpdateStep::Fetching, cx)?;
+        let updated = self
+            .fetch_then_update(base_ref, consent, is_withdrawn, cx)
+            .await;
+        self.target.end(cx);
+        updated
     }
 
     /// Everything is read again after the fetch, which can take minutes while
@@ -292,6 +314,7 @@ impl AskedUpdate {
         &self,
         base_ref: &str,
         consent: Consent,
+        is_withdrawn: &dyn Fn() -> bool,
         cx: &mut AsyncApp,
     ) -> Result<BaseUpdateOutcome, NotUpdated> {
         self.target
@@ -300,10 +323,16 @@ impl AskedUpdate {
             .fetch_base(self.target.worktree.clone(), base_ref.to_owned())
             .await
             .map_err(failed_during(BaseUpdateStep::Fetching))?;
+        if is_withdrawn() {
+            return Err(NotUpdated::Withdrawn);
+        }
         self.target.advance(BaseUpdateStep::Checking, cx);
         let (base_ref, question) = self.check(cx).await?;
         if question.exceeds(consent) {
             return Err(NotUpdated::Asks(question));
+        }
+        if is_withdrawn() {
+            return Err(NotUpdated::Withdrawn);
         }
         let updating = BaseUpdateStep::Updating(self.method);
         self.target.advance(updating, cx);
@@ -373,7 +402,10 @@ impl AskedUpdate {
     /// A stop the row had not read is read too.
     async fn tell(&self, not_updated: NotUpdated, cx: &mut AsyncApp) {
         let alert = match &not_updated {
-            NotUpdated::Asks(_) | NotUpdated::Busy | NotUpdated::Declined => return,
+            NotUpdated::Asks(_)
+            | NotUpdated::Busy
+            | NotUpdated::Declined
+            | NotUpdated::Withdrawn => return,
             NotUpdated::Refused(refusal) => {
                 wording::refusal_alert(refusal, self.method, &self.branch, &self.base)
             }

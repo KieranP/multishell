@@ -1,11 +1,13 @@
-//! `worktrees list`, `add`, `remove`, `show`, `rename`, `select`,
+//! `worktrees list`, `add`, `remove`, `update`, `show`, `rename`, `select`,
 //! `auto-rename`, `hide`, `unhide`, `clear-status` and `resize-groups`.
 
 use multishell_daemon::control::{
-    ControlRequest, NewWorktreeOrder, ProjectReference, WorktreeRemovalOrder, control_id,
+    ControlRequest, NewWorktreeOrder, ProjectReference, WorktreeRemovalOrder, WorktreeUpdateOrder,
+    control_id,
 };
+use multishell_daemon::worktrees::UpdateMethod;
 
-use super::{WORKTREES, not_in_this_build};
+use super::WORKTREES;
 use crate::Environment;
 use crate::arguments::{
     absolute_path, given_name, no_options, positionals, project_id, shares, worktree_id,
@@ -13,9 +15,6 @@ use crate::arguments::{
 use crate::command_options::CommandOptions;
 use crate::control::{ask, ask_without_timeout};
 use crate::usage_error::{Outcome, UsageError};
-
-/// The Swift helper's other `worktrees` subcommands.
-const LATER_SUBCOMMANDS: [&str; 1] = ["update"];
 
 pub(super) fn run_worktrees(arguments: &[String], environment: &Environment) -> Outcome {
     let Some((subcommand, rest)) = arguments.split_first() else {
@@ -52,6 +51,10 @@ pub(super) fn run_worktrees(arguments: &[String], environment: &Environment) -> 
         ("remove", [id]) => {
             let order = removal_order(worktree_id(id, WORKTREES)?, &option_words)?;
             ask_without_timeout(&ControlRequest::RemoveWorktree { order }, environment)
+        }
+        ("update", [id]) => {
+            let order = update_order(worktree_id(id, WORKTREES)?, &option_words)?;
+            ask_without_timeout(&ControlRequest::UpdateWorktree { order }, environment)
         }
         ("show", [id]) => {
             no_options(&option_words, WORKTREES)?;
@@ -99,9 +102,6 @@ pub(super) fn run_worktrees(arguments: &[String], environment: &Environment) -> 
                 shares: shares(given, WORKTREES)?,
             };
             ask(&request, environment)
-        }
-        (later, _) if LATER_SUBCOMMANDS.contains(&later) => {
-            Err(not_in_this_build(&format!("{WORKTREES} {later}")).into())
         }
         _ => Err(needs_a_subcommand().into()),
     }
@@ -157,6 +157,31 @@ fn removal_order(id: String, option_words: &[String]) -> Result<WorktreeRemovalO
         deletes_branch: forces_branch_deletion || options.has("delete-branch"),
         forces_branch_deletion,
         force: options.has("force"),
+    })
+}
+
+fn update_order(id: String, option_words: &[String]) -> Result<WorktreeUpdateOrder, UsageError> {
+    let options = CommandOptions::parse(
+        option_words,
+        &[],
+        &["merge", "rebase", "force", "rewrite-pushed"],
+        WORKTREES,
+    )?;
+    let method = match (options.has("merge"), options.has("rebase")) {
+        (true, false) => UpdateMethod::Merge,
+        (false, true) => UpdateMethod::Rebase,
+        _ => {
+            return Err(UsageError::new(
+                "worktrees update takes one of --merge or --rebase",
+                WORKTREES,
+            ));
+        }
+    };
+    Ok(WorktreeUpdateOrder {
+        worktree_id: id,
+        method,
+        force: options.has("force"),
+        allows_rewriting_pushed_branch: options.has("rewrite-pushed"),
     })
 }
 

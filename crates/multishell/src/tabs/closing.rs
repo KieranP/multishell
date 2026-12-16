@@ -75,8 +75,10 @@ impl TabArea {
     }
 
     fn holds_review_draft(&self, id: TabId, cx: &App) -> bool {
-        self.file_tab(id)
-            .is_some_and(|view| view.read(cx).holds_unsaved_text(cx))
+        let file_tab = self.file_tab(id).map(|view| view.read(cx));
+        let all_changes_tab = self.all_changes_tab(id).map(|view| view.read(cx));
+        file_tab.is_some_and(|view| view.holds_unsaved_text(cx))
+            || all_changes_tab.is_some_and(|view| view.holds_unsaved_text(cx))
     }
 
     fn close_unasked(&mut self, closing: Closing, cx: &mut Context<TabArea>) {

@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::control_key::ControlKey;
 use super::session_report::{SessionStateReport, bounded_report};
 use super::wire_uuid;
-use crate::git::TextSearchQuery;
+use crate::git::{TextSearchQuery, UpdateMethod};
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_core::shared::json::socket_line;
 use multishell_core::shared::layout::{ProjectPlacement, SplitAxis, TabPlacement};
@@ -192,6 +192,11 @@ pub enum ControlRequest {
     RemoveWorktree {
         #[serde(rename = "_0")]
         order: WorktreeRemovalOrder,
+    },
+    /// Answered once git is done. What its menu item would ask about is refused.
+    UpdateWorktree {
+        #[serde(rename = "_0")]
+        order: WorktreeUpdateOrder,
     },
     DescribeWorktree {
         id: String,
@@ -557,6 +562,18 @@ pub struct WorktreeRemovalOrder {
     pub force: bool,
 }
 
+/// A row's Merge from Base or Rebase onto Base without its question.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeUpdateOrder {
+    #[serde(rename = "worktreeID")]
+    pub worktree_id: String,
+    pub method: UpdateMethod,
+    /// Past a working agent.
+    pub force: bool,
+    pub allows_rewriting_pushed_branch: bool,
+}
+
 /// A tab the command line asks for: a shell, an agent or a command.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -775,6 +792,17 @@ mod tests {
                     },
                 },
                 r#"{"request":{"removeWorktree":{"_0":{"deletesBranch":true,"force":false,"forcesBranchDeletion":false,"worktreeID":"w-8b1e04aa"}}},"v":1}"#,
+            ),
+            (
+                ControlRequest::UpdateWorktree {
+                    order: WorktreeUpdateOrder {
+                        worktree_id: "w-8b1e04aa".to_owned(),
+                        method: UpdateMethod::Rebase,
+                        force: false,
+                        allows_rewriting_pushed_branch: true,
+                    },
+                },
+                r#"{"request":{"updateWorktree":{"_0":{"allowsRewritingPushedBranch":true,"force":false,"method":"rebase","worktreeID":"w-8b1e04aa"}}},"v":1}"#,
             ),
             (
                 ControlRequest::ListBoard {},

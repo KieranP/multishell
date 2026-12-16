@@ -185,8 +185,11 @@ capture.sh does.
   - [x] A pasted image saved to the drops folder, which launch sweeps of files a
         week old.
 - [ ] 3j. The rest of what Ghostty does with input:
-  - [ ] Programs' clipboard reads and writes (OSC 52), secure keyboard entry,
-        and light and dark reports.
+  - [x] Programs' clipboard reads and writes (OSC 52), light and dark reports,
+        and the lock cursor at a password prompt.
+  - [ ] Secure keyboard entry. It needs Carbon's `EnableSecureEventInput` and
+        `DisableSecureEventInput`, so it waits for the owner to allow one
+        `unsafe` file, or for a crate with a safe API.
   - [ ] Key releases, repeats and lone modifiers for the Kitty keyboard
         protocol, and focus reports (mode 1004).
   - [ ] Pointer shapes, hiding while typing, right-click actions, and
@@ -438,8 +441,7 @@ capture.sh does.
   - [x] An unreadable file set aside with an alert, and one for a failed save.
   - [x] Sent comments dropped after a week; the file deleted with its worktree
         and kept when only its project leaves the sidebar.
-- [ ] 13b. Comments on lines in file, diff and All changes tabs. Ticked, an item
-      is in file and diff tabs; All changes has none of them yet:
+- [x] 13b. Comments on lines in file, diff and All changes tabs:
   - [x] The composer, from the gutter's + or a drag down it, or Comment on
         Lines… in the text menu: Cmd+Return adds, Escape cancels, Save when
         editing.
@@ -449,7 +451,7 @@ capture.sh does.
         To send, Lines changed, Sent and Outdated states, a stale one quoting
         the lines it was written on.
   - [x] A removed line's comment shown only under the scope it was written in.
-  - [ ] All of it in All changes, its folds held open two lines around a
+  - [x] All of it in All changes, its folds held open two lines around a
         comment.
 - [ ] 13c. The Review page and the counts:
   - [ ] Counts on tab titles, Files and Changes rows and All changes headers; a
@@ -641,8 +643,7 @@ capture.sh does.
 - [x] 17b. The unsafe-paste confirmation.
 - [ ] 17c. Swift's full menu bar:
   - [x] Multishell: Services, Hide, Hide Others and Show All.
-  - [ ] Multishell: About with the version and commit, which the build does not
-        know yet.
+  - [x] Multishell: About with the version and the commit the build records.
   - [x] File: New Project, New Worktree, New Tab, New Shell Tab, New Agent Tab,
         Open in Editor, Close Pane and Close Tab.
   - [x] Edit: Cut, Copy, Paste, Select All, and Find's four items.
@@ -660,7 +661,7 @@ capture.sh does.
         is.
   - [x] Default keys for New Worktree, New Project, New Shell Tab, New Agent Tab
         and Open in Editor.
-  - [ ] Shortcut overrides from Settings applied to menus, tooltips and keys.
+  - [x] Shortcut overrides from Settings applied to menus, tooltips and keys.
   - [x] `ui menu` with no path listing every item, and refusing a greyed one.
 - [ ] 17d. The remaining dialogs and name fields:
   - [ ] `ui dismiss` for each, and `info` listing each with an alert's words.
@@ -799,7 +800,8 @@ capture.sh does.
         today.
         With both, the row's tooltip takes Swift's words for a stop on conflicts:
         "The worktree's menu sends them to an agent or aborts."
-- [ ] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
+        `worktrees update` then prints the `pane` it opened, and its usage says so.
+- [x] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
       and `--rewrite-pushed`, and stops in `worktrees show`.
 
 </details>

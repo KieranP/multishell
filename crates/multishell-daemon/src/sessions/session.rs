@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
-use super::screen::{FORM_FEED, RESET, Screen, ScreenEvent};
+use super::password_prompt::PasswordPrompt;
+use super::screen::{ClipboardQuestion, FORM_FEED, RESET, Screen, ScreenEvent};
 use super::session_state::StateKeeper;
 use super::state_wakes::{self, StateWakes};
 use super::working_directory::{ReportedDirectory, reported_directory};
@@ -73,6 +74,7 @@ pub(super) struct Session {
     summary: SessionSummary,
     /// Where the subscribers were last told the agent at the prompt runs.
     told_agent_directory: Option<PathBuf>,
+    password_prompt: PasswordPrompt,
     /// The clients showing it in the pane they are looked at in.
     seen_by: Vec<ConnectionId>,
 }
@@ -87,7 +89,10 @@ impl Session {
         helper_folder: Option<&Path>,
     ) -> io::Result<Session> {
         let (controller, replica) = pty::open(launch.size)?;
-        let screen = Screen::new(launch.size).map_err(io::Error::other)?;
+        let mut screen = Screen::new(launch.size).map_err(io::Error::other)?;
+        if let Some(colors) = &launch.colors {
+            screen.set_colors(colors).map_err(io::Error::other)?;
+        }
         let start = program(launch, integration);
         let mut environment = vec![
             ("TERM".to_owned(), TERM.to_owned()),
@@ -144,6 +149,7 @@ impl Session {
             wakes: StateWakes::default(),
             summary: SessionSummary::default(),
             told_agent_directory: None,
+            password_prompt: PasswordPrompt::default(),
             seen_by: Vec::new(),
         })
     }
@@ -192,6 +198,9 @@ impl Session {
                     kill_deadline = None;
                 }
                 () = state_wakes::sleep_until(self.wakes.next()) => self.wake().await,
+                () = state_wakes::sleep_until(self.password_prompt.next_check()) => {
+                    self.check_password_prompt().await;
+                }
                 ended = &mut exit => break ended,
             }
         };
@@ -201,6 +210,7 @@ impl Session {
         }
         // Set before the drain, so a drop during it signals no reaped pid's group.
         self.exit = Some(exit);
+        self.password_prompt.end();
         self.take_last_output(&mut buffer).await;
         if let Some(registered) = registry
             .lock()
@@ -260,6 +270,10 @@ impl Session {
                 connection,
                 is_seen,
             } => self.set_seen(connection, is_seen).await,
+            SessionCommand::SetColors(colors) => {
+                let report = self.screen.set_colors(&colors).unwrap_or_default();
+                self.queue_input(report);
+            }
             SessionCommand::ClearState => {
                 self.change_state(|keeper, now| {
                     keeper.clear(now);
@@ -277,11 +291,7 @@ impl Session {
                     .await;
                 }
             }
-            SessionCommand::Input(bytes) => {
-                if !self.is_closing && self.exit.is_none() {
-                    self.pending_input.extend(bytes);
-                }
-            }
+            SessionCommand::Input(bytes) => self.queue_input(bytes),
             SessionCommand::Resize(size) => {
                 let _unchanged = self.screen.resize(size);
                 if self.exit.is_none() {
@@ -333,6 +343,9 @@ impl Session {
         if self.told_agent_directory.is_some() {
             let _gone = frames.send(self.agent_directory_event()).await;
         }
+        if self.password_prompt.is_up() {
+            let _gone = frames.send(self.password_prompt_event()).await;
+        }
         if let Some(exit) = self.exit {
             let _gone = frames.send(self.exit_event(exit)).await;
             return;
@@ -346,8 +359,11 @@ impl Session {
     /// already shows what its tab's title or dot says.
     async fn take_output(&mut self, bytes: &[u8]) {
         let answers = self.screen.write(bytes);
-        if !self.is_closing {
-            self.pending_input.extend(answers);
+        self.queue_input(answers);
+        if let Some(question) = self.screen.take_clipboard_question()
+            && !self.is_closing
+        {
+            self.ask_for_clipboard(question).await;
         }
         let output = Frame::Output {
             session: self.id,
@@ -365,6 +381,38 @@ impl Session {
             news.extend(self.note(event, now));
         }
         self.publish(before, news, now).await;
+    }
+
+    fn queue_input(&mut self, bytes: Vec<u8>) {
+        if !self.is_closing && self.exit.is_none() {
+            self.pending_input.extend(bytes);
+        }
+    }
+
+    /// One app answers, the one last looking at the session before any other,
+    /// or the program would hear two answers.
+    async fn ask_for_clipboard(&mut self, question: ClipboardQuestion) {
+        let looking = self.seen_by.iter().rev().find_map(|seer| {
+            let mut subscribers = self.subscribers.iter();
+            subscribers.find(|subscriber| subscriber.connection == *seer)
+        });
+        let asked = Frame::Event(Event::ClipboardRequested {
+            session: self.id,
+            request: question.request,
+        });
+        let is_asked = match looking.or(self.subscribers.last()) {
+            Some(subscriber) => subscriber.frames.send(asked).await.is_ok(),
+            None => false,
+        };
+        if !is_asked {
+            self.queue_input(question.refusal);
+        }
+    }
+
+    async fn check_password_prompt(&mut self) {
+        if self.password_prompt.check(&self.controller, Instant::now()) {
+            self.broadcast(self.password_prompt_event()).await;
+        }
     }
 
     fn note(&mut self, event: ScreenEvent, now: Instant) -> Option<StateNews> {
@@ -405,6 +453,9 @@ impl Session {
             self.seen_by.push(connection);
         }
         let is_seen = !self.seen_by.is_empty();
+        if self.exit.is_none() {
+            self.password_prompt.follow_seen(is_seen, Instant::now());
+        }
         self.change_state(|keeper, now| {
             keeper.set_seen(is_seen, now);
             Vec::new()
@@ -485,6 +536,13 @@ impl Session {
         Frame::Event(Event::AgentDirectoryMoved {
             session: self.id,
             directory: self.told_agent_directory.clone(),
+        })
+    }
+
+    fn password_prompt_event(&self) -> Frame {
+        Frame::Event(Event::PasswordPrompt {
+            session: self.id,
+            is_up: self.password_prompt.is_up(),
         })
     }
 
@@ -711,6 +769,7 @@ mod tests {
             },
             environment: Vec::new(),
             agent: None,
+            colors: None,
         }
     }
 }

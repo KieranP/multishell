@@ -1,4 +1,5 @@
 use super::key_combination::{KeyCombination, ShortcutKey, ShortcutModifiers};
+use super::platform::ShortcutPlatform;
 
 /// A menu command whose keys the user may change unless it `is_fixed`; `word` is its key in
 /// the state file. Declared in read order, which settles two overrides claiming one key.
@@ -149,7 +150,92 @@ impl ShortcutCommand {
         self.surface_keeps_binding() || matches!(self, Undo | Redo | Find)
     }
 
-    pub fn default_combination(self) -> KeyCombination {
+    /// Close Find has none on Linux, where Escape in its field closes it.
+    pub fn default_keys(self, platform: ShortcutPlatform) -> Option<KeyCombination> {
+        match platform {
+            ShortcutPlatform::Linux => self.linux_keys(),
+            ShortcutPlatform::Mac => Some(self.mac_keys()),
+        }
+    }
+
+    /// The fixed command that has these keys, whatever the user changed.
+    pub(super) fn fixed_on(
+        keys: KeyCombination,
+        platform: ShortcutPlatform,
+    ) -> Option<ShortcutCommand> {
+        Self::ALL.into_iter().filter(|it| it.is_fixed()).find(|it| {
+            it.default_keys(platform) == Some(keys) || it.second_keys(platform) == Some(keys)
+        })
+    }
+
+    /// On Linux a pane's own copy, paste and select all add Shift, Ctrl alone
+    /// being its program's, and a file tab finds without it.
+    fn second_keys(self, platform: ShortcutPlatform) -> Option<KeyCombination> {
+        use ShortcutCommand::*;
+        if platform == ShortcutPlatform::Mac {
+            return None;
+        }
+        Some(match self {
+            Copy => control_shift('c'),
+            Paste => control_shift('v'),
+            SelectAll => control_shift('a'),
+            Find => control('f'),
+            _ => return None,
+        })
+    }
+
+    /// Ctrl and a letter belongs to readline and the tty, so each adds Shift,
+    /// as Ghostty's do, or Alt where Shift is spent; Docs/design/shortcuts.md.
+    fn linux_keys(self) -> Option<KeyCombination> {
+        use ShortcutCommand::*;
+        const CONTROL: ShortcutModifiers = ShortcutModifiers::CONTROL;
+        let with = KeyCombination::with;
+        Some(match self {
+            ChangesPane => control_alt('c'),
+            ClosePane => control_shift('w'),
+            CloseTab => control_alt('w'),
+            Copy => control('c'),
+            Cut => control('x'),
+            FilesPane => control_alt('f'),
+            FilterProjects => control_alt('p'),
+            Find => control_shift('f'),
+            FindNext => control_shift('g'),
+            FindPrevious => control_shift('h'),
+            FocusNextGroup => with(ShortcutKey::RightArrow, CONTROL.with_option()),
+            FocusNextPane => KeyCombination::command(']', CONTROL),
+            FocusPreviousGroup => with(ShortcutKey::LeftArrow, CONTROL.with_option()),
+            FocusPreviousPane => KeyCombination::command('[', CONTROL),
+            MoveTabToNewGroup => control_alt('g'),
+            NewAgentTab => KeyCombination::command('t', CONTROL),
+            NewProject => control_shift('o'),
+            NewShellTab => with(
+                ShortcutKey::Character('t'),
+                CONTROL.with_option().with_shift(),
+            ),
+            NewTab => control_shift('t'),
+            NewWorktree => control_shift('n'),
+            NextTab => with(ShortcutKey::Tab, CONTROL),
+            OpenInEditor => control_alt('o'),
+            Paste => control('v'),
+            PreviousTab => with(ShortcutKey::Tab, CONTROL.with_shift()),
+            QuickSwitcher => control_shift('p'),
+            QuickSwitcherCommands => with(
+                ShortcutKey::Character('p'),
+                CONTROL.with_option().with_shift(),
+            ),
+            Redo => control_shift('z'),
+            ReviewPane => control_alt('r'),
+            SearchPane => control_alt('s'),
+            SelectAll => control('a'),
+            SplitDown => control_alt('d'),
+            SplitRight => control_shift('d'),
+            ToggleAgentBoard => control_alt('a'),
+            Undo => control('z'),
+            CloseFind => return None,
+        })
+    }
+
+    fn mac_keys(self) -> KeyCombination {
         use ShortcutCommand::*;
         const NONE: ShortcutModifiers = ShortcutModifiers::NONE;
         let command = KeyCombination::command;
@@ -206,6 +292,27 @@ impl ShortcutCommand {
     }
 }
 
+const fn control(character: char) -> KeyCombination {
+    KeyCombination::with(
+        ShortcutKey::Character(character),
+        ShortcutModifiers::CONTROL,
+    )
+}
+
+const fn control_alt(character: char) -> KeyCombination {
+    KeyCombination::with(
+        ShortcutKey::Character(character),
+        ShortcutModifiers::CONTROL.with_option(),
+    )
+}
+
+const fn control_shift(character: char) -> KeyCombination {
+    KeyCombination::with(
+        ShortcutKey::Character(character),
+        ShortcutModifiers::CONTROL.with_shift(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
@@ -215,21 +322,37 @@ mod tests {
 
     #[test]
     fn no_two_commands_default_to_the_same_keys() {
-        let defaults: HashSet<_> = ShortcutCommand::ALL
-            .map(ShortcutCommand::default_combination)
-            .into_iter()
-            .collect();
-        assert_eq!(defaults.len(), ShortcutCommand::ALL.len());
+        for platform in [ShortcutPlatform::Mac, ShortcutPlatform::Linux] {
+            let defaults: Vec<_> = ShortcutCommand::ALL
+                .into_iter()
+                .filter_map(|it| it.default_keys(platform))
+                .collect();
+            let distinct: HashSet<_> = defaults.iter().collect();
+            assert_eq!(distinct.len(), defaults.len(), "{platform:?}");
+        }
     }
 
     #[test]
     fn no_default_is_on_keys_the_system_keeps() {
-        for command in ShortcutCommand::ALL {
-            assert_eq!(
-                ReservedShortcut::holding(command.default_combination()),
-                None,
-                "{command:?}"
-            );
+        for platform in [ShortcutPlatform::Mac, ShortcutPlatform::Linux] {
+            for command in ShortcutCommand::ALL {
+                let reserved = command
+                    .default_keys(platform)
+                    .and_then(|keys| ReservedShortcut::holding(keys, platform));
+                assert_eq!(reserved, None, "{command:?} on {platform:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_changeable_default_could_be_chosen_again_by_hand() {
+        for platform in [ShortcutPlatform::Mac, ShortcutPlatform::Linux] {
+            for command in ShortcutCommand::changeable() {
+                let refusal = command
+                    .default_keys(platform)
+                    .and_then(|keys| keys.refusal(platform));
+                assert_eq!(refusal, None, "{command:?} on {platform:?}");
+            }
         }
     }
 

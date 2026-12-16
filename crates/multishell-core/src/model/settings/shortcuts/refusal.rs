@@ -1,15 +1,19 @@
 use super::command::ShortcutCommand;
 use super::key_combination::{KeyCombination, ShortcutKey, ShortcutModifiers};
+use super::platform::ShortcutPlatform;
 use super::reserved::ReservedShortcut;
 
 /// Why keys cannot be a command's, said under the row while it records.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ShortcutRefusal {
     /// ⌘ with an arrow or Delete, or ⌃⇧ with a sideways arrow, moves, selects
-    /// or deletes to a line's or a text's ends in every text field.
+    /// or deletes to a line's ends in every text field; Ctrl does on Linux.
     EditsText,
     /// A fixed command, Copy or Undo say, holds the keys and cannot let them go.
-    HeldByFixed(ShortcutCommand),
+    HeldByFixed {
+        keys: KeyCombination,
+        holder: ShortcutCommand,
+    },
     /// No ⌘, ⌃ or ⌥, and not an F-key: every text field would lose the key.
     NeedsModifier,
     /// ⌥ with an arrow, Delete, Return, Tab or a page key moves, deletes or
@@ -54,10 +58,67 @@ const OPTION_EDITING_KEYS: [ShortcutKey; 10] = [
     ShortcutKey::PageDown,
 ];
 
+/// Keys a text field or a file tab moves, selects or deletes by with Ctrl on
+/// Linux, Shift also selecting.
+const LINUX_EDITING_KEYS: [ShortcutKey; 6] = [
+    ShortcutKey::LeftArrow,
+    ShortcutKey::RightArrow,
+    ShortcutKey::Home,
+    ShortcutKey::End,
+    ShortcutKey::Backspace,
+    ShortcutKey::ForwardDelete,
+];
+
 impl KeyCombination {
     /// Why no command may have these keys, whoever holds them; `None` where
     /// one may. Docs/design/shortcuts.md has the rules.
-    pub fn refusal(&self) -> Option<ShortcutRefusal> {
+    pub fn refusal(&self, platform: ShortcutPlatform) -> Option<ShortcutRefusal> {
+        match platform {
+            ShortcutPlatform::Linux => self.linux_refusal(),
+            ShortcutPlatform::Mac => self.mac_refusal(),
+        }
+    }
+
+    /// Whether a program in a pane could have read the keys, which go to the
+    /// command instead.
+    pub fn is_taken_from_panes(&self, platform: ShortcutPlatform) -> bool {
+        let held = self.modifiers;
+        match platform {
+            ShortcutPlatform::Linux => {
+                !held.command && !(held.control && (held.shift || held.option))
+            }
+            ShortcutPlatform::Mac => !held.command,
+        }
+    }
+
+    /// Alt types no character on Linux, so a character may have it.
+    fn linux_refusal(&self) -> Option<ShortcutRefusal> {
+        let held = self.modifiers;
+        let is_function_key = matches!(self.key, ShortcutKey::Function(_));
+        if !is_function_key && !held.control && !held.option && !held.command {
+            return Some(ShortcutRefusal::NeedsModifier);
+        }
+        let control = ShortcutModifiers::CONTROL;
+        let edits_text = (held == control || held == control.with_shift())
+            && LINUX_EDITING_KEYS.contains(&self.key);
+        let breaks_line =
+            held == ShortcutModifiers::NONE.with_option() && self.key == ShortcutKey::Return;
+        if edits_text || breaks_line {
+            return Some(ShortcutRefusal::EditsText);
+        }
+        if let Some(reserved) = ReservedShortcut::holding(*self, ShortcutPlatform::Linux) {
+            return Some(ShortcutRefusal::Reserved(reserved));
+        }
+        self.is_program_key()
+            .then_some(ShortcutRefusal::ProgramKey(*self))
+    }
+
+    fn is_program_key(&self) -> bool {
+        self.modifiers == ShortcutModifiers::CONTROL
+            && matches!(self.key, ShortcutKey::Character(it) if PROGRAM_CHARACTERS.contains(&it))
+    }
+
+    fn mac_refusal(&self) -> Option<ShortcutRefusal> {
         let modifiers = self.modifiers;
         if !modifiers.command
             && !modifiers.control
@@ -68,14 +129,12 @@ impl KeyCombination {
         if self.is_text_editing() {
             return Some(ShortcutRefusal::EditsText);
         }
-        if let Some(reserved) = ReservedShortcut::holding(*self) {
+        if let Some(reserved) = ReservedShortcut::holding(*self, ShortcutPlatform::Mac) {
             return Some(ShortcutRefusal::Reserved(reserved));
         }
-        let program_key = modifiers == ShortcutModifiers::CONTROL
-            && matches!(self.key, ShortcutKey::Character(it) if PROGRAM_CHARACTERS.contains(&it));
         // The pane types ⌃↩ with any other modifier before any menu sees it.
         let control_return = self.key == ShortcutKey::Return && modifiers.control;
-        (program_key || control_return).then_some(ShortcutRefusal::ProgramKey(*self))
+        (self.is_program_key() || control_return).then_some(ShortcutRefusal::ProgramKey(*self))
     }
 
     /// Without ⌘ or ⌃ every text field sees the key first, F-keys aside.
@@ -110,7 +169,81 @@ mod tests {
     const NONE: ShortcutModifiers = ShortcutModifiers::NONE;
 
     fn refusal(key: ShortcutKey, modifiers: ShortcutModifiers) -> Option<ShortcutRefusal> {
-        KeyCombination::new(key, modifiers).refusal()
+        KeyCombination::new(key, modifiers).refusal(ShortcutPlatform::Mac)
+    }
+
+    #[test]
+    fn on_linux_the_keys_fields_panes_and_the_app_need_are_refused_and_the_rest_allowed() {
+        let refusal = |spelling: &str| {
+            KeyCombination::from_spelling(spelling)
+                .unwrap()
+                .refusal(ShortcutPlatform::Linux)
+        };
+        for spelling in ["k", "shift+k", "home"] {
+            assert_eq!(
+                refusal(spelling),
+                Some(ShortcutRefusal::NeedsModifier),
+                "{spelling}"
+            );
+        }
+        for spelling in [
+            "ctrl+left",
+            "ctrl+shift+right",
+            "ctrl+backspace",
+            "ctrl+shift+home",
+            "alt+enter",
+        ] {
+            assert_eq!(
+                refusal(spelling),
+                Some(ShortcutRefusal::EditsText),
+                "{spelling}"
+            );
+        }
+        for (spelling, reserved) in [
+            ("ctrl+shift+q", ReservedShortcut::Quit),
+            ("ctrl+comma", ReservedShortcut::Settings),
+            ("f11", ReservedShortcut::FullScreen),
+            ("ctrl+enter", ReservedShortcut::Send),
+        ] {
+            assert_eq!(
+                refusal(spelling),
+                Some(ShortcutRefusal::Reserved(reserved)),
+                "{spelling}"
+            );
+        }
+        for spelling in ["ctrl+c", "ctrl+d", "ctrl+bracket_left"] {
+            assert!(
+                matches!(refusal(spelling), Some(ShortcutRefusal::ProgramKey(_))),
+                "{spelling}"
+            );
+        }
+        for spelling in ["alt+l", "ctrl+alt+d", "cmd+q", "ctrl+r", "f5"] {
+            assert_eq!(refusal(spelling), None, "{spelling}");
+        }
+    }
+
+    #[test]
+    fn keys_a_program_could_have_read_are_taken_from_the_panes() {
+        let is_taken = |spelling: &str, platform| {
+            KeyCombination::from_spelling(spelling)
+                .unwrap()
+                .is_taken_from_panes(platform)
+        };
+        for (spelling, mac, linux) in [
+            ("cmd+k", false, false),
+            ("ctrl+r", true, true),
+            ("ctrl+shift+r", true, false),
+            ("ctrl+alt+r", true, false),
+            ("alt+r", true, true),
+            ("f5", true, true),
+        ] {
+            assert_eq!(is_taken(spelling, ShortcutPlatform::Mac), mac, "{spelling}");
+            assert_eq!(
+                is_taken(spelling, ShortcutPlatform::Linux),
+                linux,
+                "{spelling}"
+            );
+        }
     }
 
     #[test]
@@ -172,13 +305,13 @@ mod tests {
         let interrupt =
             KeyCombination::new(ShortcutKey::Character('c'), ShortcutModifiers::CONTROL);
         assert_eq!(
-            interrupt.refusal(),
+            interrupt.refusal(ShortcutPlatform::Mac),
             Some(ShortcutRefusal::ProgramKey(interrupt))
         );
         let control_return =
             KeyCombination::new(ShortcutKey::Return, ShortcutModifiers::CONTROL.with_shift());
         assert_eq!(
-            control_return.refusal(),
+            control_return.refusal(ShortcutPlatform::Mac),
             Some(ShortcutRefusal::ProgramKey(control_return))
         );
         assert_eq!(

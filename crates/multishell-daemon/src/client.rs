@@ -23,9 +23,10 @@ use crate::git::{
 };
 use crate::git_watch::{GitStateEvent, GitWatchOrder, SharedSettingsReading};
 use crate::protocol::{
-    Event, Frame, FrameError, HandshakeError, Hello, ReplyBody, RequestBody, RequestFailure,
-    RequestId, RequestMessage, SessionExit, SessionId, SessionLaunch, SessionState, SessionSummary,
-    StateDetail, StateNews, TerminalSize, WindowAsk, read_frame, write_frame,
+    ClipboardRequest, Event, Frame, FrameError, HandshakeError, Hello, ReplyBody, RequestBody,
+    RequestFailure, RequestId, RequestMessage, SessionColors, SessionExit, SessionId,
+    SessionLaunch, SessionState, SessionSummary, StateDetail, StateNews, TerminalSize, WindowAsk,
+    read_frame, write_frame,
 };
 use crate::service_tools::ServiceToolStatus;
 use crate::shell_detection::HostShells;
@@ -72,6 +73,12 @@ pub enum SessionUpdate {
     /// Where the agent at the prompt says it runs, told on attaching where it
     /// has; `None` once it has left.
     AgentDirectoryMoved(Option<PathBuf>),
+    /// The next `Output` asks this of the clipboard, and this client is the
+    /// one to answer it.
+    ClipboardRequested(ClipboardRequest),
+    /// Whether the program reads a line it does not echo; told on attaching
+    /// where it does.
+    PasswordPrompt(bool),
     Exited(SessionExit),
 }
 
@@ -98,6 +105,12 @@ pub struct WindowRequest {
 }
 
 impl WindowRequest {
+    /// Whether the helper that asked has hung up unanswered, read when called.
+    pub fn withdrawal_check(&self) -> impl Fn() -> bool + use<> {
+        let is_withdrawn = self.is_withdrawn.clone();
+        move || *is_withdrawn.borrow()
+    }
+
     /// Ends once the helper that asked hangs up unanswered, as its Ctrl-C does;
     /// never for one answered first.
     pub fn withdrawn(&self) -> impl Future<Output = ()> + use<> {
@@ -525,6 +538,16 @@ impl Client {
         worktree: PathBuf,
     ) -> impl Future<Output = Result<(), ClientError>> + use<> {
         let reply = self.request(RequestBody::ClearWorktreeState { worktree });
+        async move { reply.await.map(|_| ()) }
+    }
+
+    /// The colours the session's pane is now drawn in, for a program that asks.
+    pub fn set_colors(
+        &self,
+        session: SessionId,
+        colors: SessionColors,
+    ) -> impl Future<Output = Result<(), ClientError>> + use<> {
+        let reply = self.request(RequestBody::SetColors { session, colors });
         async move { reply.await.map(|_| ()) }
     }
 
@@ -1020,6 +1043,12 @@ impl Routes {
             }
             Frame::Event(Event::AgentDirectoryMoved { session, directory }) => {
                 (session, SessionUpdate::AgentDirectoryMoved(directory))
+            }
+            Frame::Event(Event::ClipboardRequested { session, request }) => {
+                (session, SessionUpdate::ClipboardRequested(request))
+            }
+            Frame::Event(Event::PasswordPrompt { session, is_up }) => {
+                (session, SessionUpdate::PasswordPrompt(is_up))
             }
             Frame::Event(Event::WorktreeChanged {
                 worktree,

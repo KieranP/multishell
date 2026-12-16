@@ -94,9 +94,12 @@ panel's Review page (issue #6). Newest at the bottom.
 - **The composer's draft is the tab's, not the card's**, so hiding the tab or
   switching layout keeps what was typed. The tab redraws on a key only when the
   text becomes empty or stops being so.
-- **Closing a file tab whose composer holds text asks first**, as a close over a
+- **Closing a tab whose composer holds text asks first**, as a close over a
   working agent does: the draft goes with the tab. `tabs close` on the command
   line does not ask, a script having named the tab.
+- **A + refused over unsaved text scrolls to the composer holding it**,
+  expanding its file in All changes: the press looked broken with the composer
+  off the screen.
 - **The composer quotes its lines when it opens.** A read landing while the user
   types would otherwise quote whatever moved onto those line numbers. An Edit
   whose comment was sent or removed meanwhile saves as a new comment, so the

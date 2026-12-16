@@ -35,6 +35,7 @@ use multishell_core::shared::id::SessionId;
 use multishell_core::shared::utc_time::UtcTime;
 use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
 use multishell_daemon::control::control_id;
+use multishell_daemon::worktrees::UpdateMethod;
 use multishell_daemon::{MergeState, SessionState, WorktreeStatus};
 use serde_json::{Value, json};
 
@@ -49,7 +50,7 @@ pub(crate) use auto_rename::{
 };
 pub(crate) use base_update::{
     BaseUpdateStep, UpdateStop, abort_label, ask_to_abort, ask_to_update, base_update_step,
-    can_update, step_words, stop_help, stop_text, updatable_base, update_stop,
+    can_update, step_words, stop_help, stop_text, updatable_base, update_on_request, update_stop,
 };
 pub(crate) use creation::{CreationFailure, NewWorktree, create_worktree, planned_worktree};
 pub(crate) use folder_check::require_folder;
@@ -330,6 +331,8 @@ pub(crate) struct GitDescription<'a> {
     pub(crate) merge: Option<&'a MergeState>,
     /// Seconds since the epoch.
     pub(crate) last_commit: Option<i64>,
+    pub(crate) stop: Option<UpdateStop>,
+    pub(crate) base_update_step: Option<BaseUpdateStep>,
 }
 
 /// `worktrees show`'s answer, as the Swift app printed it: the list line, the
@@ -345,7 +348,7 @@ pub(crate) fn worktree_description(
         description["port"] = json!(port);
     }
     if let Some(status) = git.status {
-        description["status"] = status_record(status);
+        description["status"] = status_record(status, git.stop);
     }
     description["isStatusFresh"] = json!(git.is_status_fresh);
     description["merge"] = json!(match git.merge {
@@ -362,11 +365,24 @@ pub(crate) fn worktree_description(
     if let Some(stage) = stage {
         description["operation"] = stages::operation_record(stage);
     }
+    if let Some(step) = git.base_update_step {
+        description["baseUpdateStep"] = json!(base_update_step_word(step));
+    }
     description
 }
 
-/// The counts the row's badge reads, and the words for them.
-fn status_record(status: &WorktreeStatus) -> Value {
+fn base_update_step_word(step: BaseUpdateStep) -> &'static str {
+    match step {
+        BaseUpdateStep::Checking => "checking",
+        BaseUpdateStep::Fetching => "fetching",
+        BaseUpdateStep::Updating(UpdateMethod::Merge) => "merging",
+        BaseUpdateStep::Updating(UpdateMethod::Rebase) => "rebasing",
+        BaseUpdateStep::Aborting(_) => "aborting",
+    }
+}
+
+/// The counts the row's badge reads, the words for them, and a stop there.
+fn status_record(status: &WorktreeStatus, stop: Option<UpdateStop>) -> Value {
     let mut record = json!({
         "changedFiles": status.changed_files,
         "insertions": status.insertions,
@@ -378,6 +394,12 @@ fn status_record(status: &WorktreeStatus) -> Value {
     });
     if let Some(branch) = &status.branch {
         record["branch"] = json!(branch);
+    }
+    if let Some(stop) = stop {
+        record["unfinishedUpdate"] = json!({
+            "conflicts": stop.conflicts,
+            "method": stop.method.subcommand(),
+        });
     }
     record
 }
@@ -537,6 +559,8 @@ mod tests {
             is_status_fresh: true,
             merge: Some(&merged),
             last_commit: Some(1_700_000_000),
+            stop: None,
+            base_update_step: None,
         };
 
         let described = worktree_description(json!({"id": "w"}), Some(3000), None, &git);
@@ -555,10 +579,52 @@ mod tests {
             is_status_fresh: false,
             merge: None,
             last_commit: None,
+            stop: None,
+            base_update_step: None,
         };
         let described = worktree_description(json!({}), None, None, &unread);
         assert_eq!(described["merge"], "unknown");
         assert!(described.get("status").is_none());
+    }
+
+    #[test]
+    fn a_description_carries_a_stop_with_its_conflict_count_and_the_step_under_way() {
+        use multishell_daemon::worktrees::UpdateMethod::{Merge, Rebase};
+
+        let status = WorktreeStatus::default();
+        let described = |stop, base_update_step| {
+            let git = GitDescription {
+                status: Some(&status),
+                is_status_fresh: true,
+                merge: None,
+                last_commit: None,
+                stop,
+                base_update_step,
+            };
+            worktree_description(json!({}), None, None, &git)
+        };
+        let stop = UpdateStop {
+            method: Rebase,
+            conflicts: 2,
+        };
+
+        let stopped = described(Some(stop), None);
+        assert_eq!(
+            stopped["status"]["unfinishedUpdate"],
+            json!({"conflicts": 2, "method": "rebase"})
+        );
+        assert!(stopped.get("baseUpdateStep").is_none());
+        let idle = described(None, None);
+        assert!(idle["status"].get("unfinishedUpdate").is_none());
+        for (step, word) in [
+            (BaseUpdateStep::Checking, "checking"),
+            (BaseUpdateStep::Fetching, "fetching"),
+            (BaseUpdateStep::Updating(Merge), "merging"),
+            (BaseUpdateStep::Updating(Rebase), "rebasing"),
+            (BaseUpdateStep::Aborting(Rebase), "aborting"),
+        ] {
+            assert_eq!(described(None, Some(step))["baseUpdateStep"], word);
+        }
     }
 
     #[test]

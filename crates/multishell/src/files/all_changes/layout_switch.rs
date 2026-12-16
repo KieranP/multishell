@@ -147,7 +147,7 @@ impl AllChangesTab {
                     ItemKey::Row(row_across(&rows, was_split, row)),
                     offset,
                 ),
-                (Some(rows), ItemKey::Fold(start)) => (
+                (Some(rows), ItemKey::Fold(start) | ItemKey::Cards(start)) => (
                     path,
                     ItemKey::Row(row_across(&rows, was_split, start)),
                     px(0.0),
@@ -174,6 +174,7 @@ impl AllChangesTab {
             };
         }
         self.shows_split = shows_split;
+        self.forget_gutter();
         self.lay_out(held, cx);
     }
 }

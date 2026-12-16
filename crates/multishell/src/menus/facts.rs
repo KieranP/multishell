@@ -1,9 +1,9 @@
 //! What each menu item's greying and tick are worked out from.
 
 use gpui::App;
-use multishell_core::model::settings::ShortcutCommand;
+use multishell_core::model::settings::{ShortcutCommand, ShortcutOverrides};
 
-use super::command::{ListedTheme, MenuCommand};
+use super::command::{ListedTheme, MenuCommand, shortcuts_in_force};
 use crate::appearance::Appearance;
 use crate::files_panel::PanelPage;
 use crate::theme::every_theme;
@@ -17,6 +17,8 @@ pub(crate) struct MenuFacts {
     pub(crate) has_worktree_in_view: bool,
     /// A sheet holds the window, so nothing under it acts.
     pub(crate) is_sheet_up: bool,
+    /// Whose keys the items draw, and whose menus these are.
+    pub(crate) shortcuts: ShortcutOverrides,
     pub(crate) shows_hidden_files: bool,
     pub(crate) shown_page: Option<PanelPage>,
     pub(crate) tab: Option<TabInView>,
@@ -43,12 +45,20 @@ pub(crate) struct FindState {
 }
 
 impl MenuFacts {
+    pub(super) fn without_window(cx: &App) -> MenuFacts {
+        MenuFacts {
+            shortcuts: shortcuts_in_force(cx),
+            ..MenuFacts::default()
+        }
+    }
+
     pub(crate) fn of(workspace: &Workspace, cx: &App) -> MenuFacts {
         let saved = saved_workspace(cx);
         MenuFacts {
             has_project: saved.is_some_and(|it| !it.projects.is_empty()),
             has_worktree_in_view: worktree_in_view(cx).is_some(),
             is_sheet_up: workspace.is_sheet_up(),
+            shortcuts: shortcuts_in_force(cx),
             shows_hidden_files: saved.is_some_and(|it| it.shows_ignored_files),
             shown_page: saved
                 .filter(|it| it.shows_files_panel)

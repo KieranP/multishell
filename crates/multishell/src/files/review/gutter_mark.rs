@@ -5,7 +5,7 @@ use std::ops::RangeInclusive;
 
 use gpui::{AnyElement, Hsla, div, prelude::*, px, svg};
 
-use crate::files::text_selection::SelectedColumn;
+use crate::files::text_selection::{SelectedColumn, column_at};
 use crate::icons::Icon;
 
 const PLUS_INSET: f32 = 2.0;
@@ -30,7 +30,56 @@ pub(crate) struct GutterPointer {
     pub(crate) drag: Option<GutterDrag>,
 }
 
+/// A row's gutter under the pointer, where its lines take a comment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct GutterSpot {
+    pub(crate) column: SelectedColumn,
+    pub(crate) row: usize,
+    pub(crate) is_on_plus: bool,
+}
+
+/// The column whose gutter is at `x` from the rows' left edge, and whether it
+/// is over the +'s place there. `None` over the text.
+pub(crate) fn gutter_at(
+    x: f32,
+    width: f32,
+    is_split: bool,
+    row_height: f32,
+    gutter_width_of: impl Fn(SelectedColumn) -> Option<f32>,
+) -> Option<(SelectedColumn, bool)> {
+    let count = if is_split { 2 } else { 1 };
+    let column = SelectedColumn::at(column_at(x, width, count), is_split);
+    let in_column = x - column.index() as f32 * width / count as f32;
+    let is_over_gutter = in_column < gutter_width_of(column)?;
+    is_over_gutter.then(|| (column, in_column < plus_width(row_height)))
+}
+
 impl GutterPointer {
+    /// Whether what is drawn changed, as for the other moves here.
+    pub(crate) fn hover(&mut self, spot: Option<GutterSpot>) -> bool {
+        let hovered = spot.map(|spot| (spot.column, spot.row));
+        std::mem::replace(&mut self.hovered, hovered) != hovered
+    }
+
+    /// A press on a +, which a click on a line number is not.
+    pub(crate) fn press(&mut self, spot: GutterSpot) -> bool {
+        if spot.is_on_plus {
+            self.drag = Some(GutterDrag {
+                column: spot.column,
+                start: spot.row,
+                end: spot.row,
+            });
+        }
+        spot.is_on_plus
+    }
+
+    pub(crate) fn drag_to(&mut self, row: usize) -> bool {
+        match &mut self.drag {
+            Some(drag) => std::mem::replace(&mut drag.end, row) != row,
+            None => false,
+        }
+    }
+
     /// What `column` draws. A drag hides the + it began on.
     pub(crate) fn mark_in(&self, column: SelectedColumn) -> GutterMark {
         GutterMark {
@@ -95,4 +144,21 @@ pub(crate) fn gutter_mark(
             )
             .into_any_element(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_gutters_first_column_takes_the_plus_in_either_half_of_a_split() {
+        let at = |x, is_split| gutter_at(x, 400.0, is_split, 17.0, |_| Some(50.0));
+
+        assert_eq!(at(10.0, false), Some((SelectedColumn::Unified, true)));
+        assert_eq!(at(30.0, false), Some((SelectedColumn::Unified, false)));
+        assert_eq!(at(60.0, false), None);
+        assert_eq!(at(210.0, true), Some((SelectedColumn::OnDisk, true)));
+        assert_eq!(at(230.0, true), Some((SelectedColumn::OnDisk, false)));
+        assert_eq!(at(260.0, true), None);
+    }
 }

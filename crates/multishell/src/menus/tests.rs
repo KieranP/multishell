@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use gpui::{Focusable, OwnedMenu, OwnedMenuItem, VisualTestContext, WindowHandle};
+use multishell_core::model::settings::{KeyCombination, ShortcutOverride};
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::layout::SplitAxis;
 use multishell_core::store::WorkspaceStore;
@@ -10,7 +11,8 @@ use super::command::ListedTheme;
 use super::facts::can_act;
 use super::*;
 use crate::files_panel::PanelPage;
-use crate::settings::shortcuts::{combination_of, keystroke_text};
+use crate::settings::shortcuts::combination_of;
+use crate::settings::write_global_setting;
 use crate::workspace::tests::{store_with_one_project, window_over};
 use crate::workspace_state::saved_workspace;
 
@@ -39,10 +41,17 @@ const THEMES: [ListedTheme; 3] = [
     },
 ];
 
+fn facts_on(platform: ShortcutPlatform) -> MenuFacts {
+    MenuFacts {
+        shortcuts: ShortcutOverrides::on(platform),
+        ..MenuFacts::default()
+    }
+}
+
 fn facts_with_themes() -> MenuFacts {
     MenuFacts {
         themes: THEMES.to_vec(),
-        ..MenuFacts::default()
+        ..facts_on(ShortcutPlatform::Mac)
     }
 }
 
@@ -64,7 +73,7 @@ fn acting(facts: &MenuFacts) -> HashSet<ShortcutCommand> {
 
 #[test]
 fn the_bar_lists_swifts_menus_in_its_order() {
-    let listed = paths(&listed_items(&facts_with_themes(), OperatingSystem::Mac));
+    let listed = paths(&listed_items(&facts_with_themes()));
     let but_themes: Vec<&str> = listed
         .iter()
         .map(String::as_str)
@@ -73,6 +82,7 @@ fn the_bar_lists_swifts_menus_in_its_order() {
     assert_eq!(
         but_themes,
         [
+            "Multishell > About Multishell",
             "Multishell > Settings…",
             "Multishell > Hide Multishell",
             "Multishell > Hide Others",
@@ -122,14 +132,14 @@ fn the_bar_lists_swifts_menus_in_its_order() {
 
 #[test]
 fn linux_lists_full_screen_and_none_of_the_items_macos_alone_has() {
-    let listed = paths(&listed_items(&MenuFacts::default(), OperatingSystem::Linux));
+    let listed = paths(&listed_items(&facts_on(ShortcutPlatform::Linux)));
     assert!(listed.contains(&"View > Enter Full Screen".to_owned()));
     assert!(!listed.iter().any(|path| path.contains("Hide Others")));
 }
 
 #[test]
 fn an_item_is_found_with_or_without_its_ellipsis_and_nothing_else_is() {
-    let items = listed_items(&MenuFacts::default(), OperatingSystem::Mac);
+    let items = listed_items(&facts_on(ShortcutPlatform::Mac));
     let command = |words: &[&str]| menu_item_at(&path(words), &items).map(|item| item.command);
     let find = Some(MenuCommand::Shortcut(ShortcutCommand::Find));
     assert_eq!(command(&["Edit", "Find", "Find…"]), find);
@@ -254,7 +264,7 @@ fn the_page_shown_the_hidden_files_and_the_theme_chosen_are_ticked() {
         theme: Some("nord"),
         ..facts_with_themes()
     };
-    let ticked: Vec<String> = listed_items(&facts, OperatingSystem::Mac)
+    let ticked: Vec<String> = listed_items(&facts)
         .into_iter()
         .filter(|item| item.is_checked)
         .map(|item| item.path.join(" > "))
@@ -271,8 +281,8 @@ fn the_page_shown_the_hidden_files_and_the_theme_chosen_are_ticked() {
 
 #[test]
 fn items_draw_the_keys_core_gives_them_on_a_mac_and_ghosttys_linux_ones_elsewhere() {
-    let keys = |words: &[&str], os| {
-        let items = listed_items(&MenuFacts::default(), os);
+    let keys = |words: &[&str], platform| {
+        let items = listed_items(&facts_on(platform));
         menu_item_at(&path(words), &items).unwrap().shortcut.clone()
     };
     for (words, mac, linux) in [
@@ -283,25 +293,35 @@ fn items_draw_the_keys_core_gives_them_on_a_mac_and_ghosttys_linux_ones_elsewher
         (["Edit", "Undo"], "⌘Z", "Ctrl+Z"),
         (["Edit", "Redo"], "⇧⌘Z", "Ctrl+Shift+Z"),
     ] {
-        assert_eq!(keys(&words, OperatingSystem::Mac).as_deref(), Some(mac));
-        assert_eq!(keys(&words, OperatingSystem::Linux).as_deref(), Some(linux));
+        assert_eq!(keys(&words, ShortcutPlatform::Mac).as_deref(), Some(mac));
+        assert_eq!(
+            keys(&words, ShortcutPlatform::Linux).as_deref(),
+            Some(linux)
+        );
     }
-    assert_eq!(keys(&["Window", "Zoom"], OperatingSystem::Mac), None);
+    assert_eq!(keys(&["Window", "Zoom"], ShortcutPlatform::Mac), None);
 }
 
 #[test]
 fn every_default_is_the_same_keys_once_spelled_for_gpui_and_read_back() {
-    for command in ShortcutCommand::ALL {
-        let keys = command.default_combination();
-        let text = keystroke_text(keys);
-        let typed = gpui::Keystroke::parse_with_os(&text, OperatingSystem::Mac).unwrap();
-        assert_eq!(combination_of(&typed), Some(keys), "{command:?}");
+    for (platform, os) in [
+        (ShortcutPlatform::Mac, gpui::OperatingSystem::Mac),
+        (ShortcutPlatform::Linux, gpui::OperatingSystem::Linux),
+    ] {
+        for command in ShortcutCommand::ALL {
+            let Some(keys) = command.default_keys(platform) else {
+                continue;
+            };
+            let text = keystroke_text(keys);
+            let typed = gpui::Keystroke::parse_with_os(&text, os).unwrap();
+            assert_eq!(combination_of(&typed), Some(keys), "{command:?}");
+        }
     }
 }
 
 #[test]
 fn the_switcher_leaves_out_editing_finding_themes_its_own_two_and_what_every_app_has() {
-    let items = listed_items(&facts_with_themes(), OperatingSystem::Mac);
+    let items = listed_items(&facts_with_themes());
     let titles: Vec<String> = items
         .iter()
         .filter(|item| item.is_for_switcher())
@@ -337,12 +357,13 @@ struct Opened {
 /// The repository in view, the Mac's menus bound.
 fn opened(prepare: impl FnOnce(&mut WorkspaceStore)) -> Opened {
     let (folder, mut store) = store_with_one_project();
+    store.set_shortcut_overrides(ShortcutOverrides::on(ShortcutPlatform::Mac));
     prepare(&mut store);
     store.select_worktree(Some(Path::new(REPOSITORY)));
     let (cx, window) = window_over(store);
     cx.update(|cx| {
         cx.set_global(crate::window_requests::MainWindow(window));
-        init(OperatingSystem::Mac, cx);
+        init(cx);
     });
     let mut cx = VisualTestContext::from_window(window.into(), &cx);
     window
@@ -582,6 +603,153 @@ fn with_settings_in_front_close_tab_closes_it_and_find_and_the_switcher_stay_shu
     assert_eq!(find, Some(FindState { is_bar_up: false }));
     assert_eq!(opened.tab_and_pane_counts(), (1, 1));
     assert_eq!(opened.cx.update(|_, cx| cx.windows().len()), 1);
+}
+
+fn changed(store: &mut WorkspaceStore, command: ShortcutCommand, spelling: &str) {
+    let mut shortcuts = store.workspace().shortcut_overrides.clone();
+    let keys = KeyCombination::from_spelling(spelling).unwrap();
+    shortcuts.set(Some(ShortcutOverride::Keys(keys)), command);
+    store.set_shortcut_overrides(shortcuts);
+}
+
+#[test]
+fn keys_taken_from_another_commands_default_run_the_one_they_were_given_to() {
+    let mut opened = opened(|store| {
+        open_terminal(store);
+        changed(store, ShortcutCommand::SplitRight, "cmd+t");
+    });
+    opened.press("cmd-t");
+    assert_eq!(opened.tab_and_pane_counts(), (1, 2));
+    opened.press("cmd-d");
+    assert_eq!(opened.tab_and_pane_counts(), (1, 2));
+
+    let items = opened.cx.update(|_, cx| menu_items_now(cx));
+    let keys = |words: &[&str]| menu_item_at(&path(words), &items).unwrap().shortcut.clone();
+    assert_eq!(keys(&["Terminal", "Split Right"]).as_deref(), Some("⌘T"));
+    assert_eq!(keys(&["File", "New Tab"]), None);
+}
+
+#[test]
+fn a_command_given_a_tabs_number_has_it() {
+    let mut opened = opened(|store| {
+        open_terminal(store);
+        changed(store, ShortcutCommand::SplitRight, "cmd+1");
+    });
+    opened.press("cmd-1");
+    assert_eq!(opened.tab_and_pane_counts(), (1, 2));
+}
+
+#[test]
+fn keys_changed_or_removed_in_settings_hold_at_once() {
+    let mut opened = opened(open_terminal);
+    let set = |opened: &mut Opened, value: &str| {
+        opened
+            .cx
+            .update(|_, cx| write_global_setting("shortcuts.new-tab", value, cx))
+            .unwrap();
+        opened.cx.run_until_parked();
+    };
+    opened.press("cmd-k");
+    assert_eq!(opened.tab_and_pane_counts(), (1, 1));
+
+    set(&mut opened, "cmd+k");
+    opened.press("cmd-k");
+    assert_eq!(opened.tab_and_pane_counts(), (2, 2));
+    opened.press("cmd-t");
+    assert_eq!(opened.tab_and_pane_counts(), (2, 2));
+    assert_eq!(opened.menu_bar_keys_for(ShortcutCommand::NewTab), ["cmd-k"]);
+
+    set(&mut opened, "none");
+    opened.press("cmd-k");
+    assert_eq!(opened.tab_and_pane_counts(), (2, 2));
+    assert!(opened.menu_bar_keys_for(ShortcutCommand::NewTab).is_empty());
+
+    set(&mut opened, "");
+    opened.press("cmd-t");
+    assert_eq!(opened.tab_and_pane_counts(), (3, 3));
+}
+
+impl Opened {
+    fn menu_bar_keys_for(&mut self, command: ShortcutCommand) -> Vec<String> {
+        let command = MenuCommand::Shortcut(command);
+        self.cx.update(|_, cx| {
+            let keymap = cx.key_bindings();
+            let keymap = keymap.borrow();
+            keymap
+                .bindings_for_action(&RunMenuCommand { command })
+                .flat_map(|binding| binding.keystrokes())
+                .map(|keystroke| keystroke.inner().unparse(gpui::OperatingSystem::Mac))
+                .collect()
+        })
+    }
+}
+
+#[test]
+fn a_text_field_and_a_pane_keep_their_own_keys_once_a_command_changes() {
+    let mut opened = opened(open_terminal);
+    opened
+        .cx
+        .update(|_, cx| write_global_setting("shortcuts.new-tab", "ctrl+r", cx))
+        .unwrap();
+    opened.cx.run_until_parked();
+
+    opened.focus_sidebar_filter();
+    opened.cx.simulate_input("demo");
+    opened.press("secondary-a secondary-x");
+    let copied = |opened: &mut Opened| opened.cx.read_from_clipboard().unwrap().text();
+    assert_eq!(copied(&mut opened).as_deref(), Some("demo"));
+
+    opened.press("cmd-1");
+    opened
+        .window
+        .update(&mut opened.cx, |workspace, _, cx| {
+            let pane = saved_workspace(cx).unwrap().sessions[0].id;
+            let pane = workspace.panes().read(cx).pane(pane).unwrap().clone();
+            pane.update(cx, |pane, cx| pane.print_for_test("built", cx));
+        })
+        .unwrap();
+    opened.cx.run_until_parked();
+    let pane_keys = match ShortcutPlatform::CURRENT {
+        ShortcutPlatform::Linux => "ctrl-shift-a ctrl-shift-c",
+        ShortcutPlatform::Mac => "cmd-a cmd-c",
+    };
+    opened.press(pane_keys);
+    assert!(copied(&mut opened).unwrap().contains("built"));
+
+    opened.press("ctrl-r");
+    assert_eq!(opened.tab_and_pane_counts(), (2, 2));
+}
+
+#[test]
+fn a_text_field_keeps_a_key_a_hand_edited_file_gave_to_a_command() {
+    let (saved, typed) = match ShortcutPlatform::CURRENT {
+        ShortcutPlatform::Linux => ("ctrl+left", "ctrl-left"),
+        ShortcutPlatform::Mac => ("alt+left", "alt-left"),
+    };
+    let mut opened = opened(|store| {
+        open_terminal(store);
+        changed(store, ShortcutCommand::NewTab, saved);
+    });
+    opened.focus_sidebar_filter();
+    opened.cx.simulate_input("demo");
+    opened.press(typed);
+    opened.cx.simulate_input("my ");
+    assert_eq!(opened.tab_and_pane_counts(), (1, 1));
+    opened.press("secondary-a secondary-c");
+    let copied = opened.cx.read_from_clipboard().unwrap().text();
+    assert_eq!(copied.as_deref(), Some("my demo"));
+}
+
+#[test]
+fn about_tells_the_version_in_the_window_in_front() {
+    let mut opened = opened(open_terminal);
+    opened.cx.dispatch_action(RunMenuCommand {
+        command: MenuCommand::About,
+    });
+    opened.cx.run_until_parked();
+    let (title, message) = opened.cx.pending_prompt().unwrap();
+    assert_eq!(title, "Multishell");
+    assert!(message.starts_with("Version "), "{message}");
 }
 
 #[test]

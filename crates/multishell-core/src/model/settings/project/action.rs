@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use super::super::shortcuts::KeyCombination;
+use super::super::shortcuts::{KeyCombination, ShortcutPlatform};
 use crate::trimming::trimmed_of_all_whitespace_or_none;
 
 /// A command a project's worktrees keep needing, such as Start Server, run on request in a
@@ -152,7 +152,9 @@ impl<'de> Deserialize<'de> for ActionShortcuts {
             else {
                 continue;
             };
-            if keys.refusal().is_none() && shortcuts.name_holding(keys).is_none() {
+            if keys.refusal(ShortcutPlatform::CURRENT).is_none()
+                && shortcuts.name_holding(keys).is_none()
+            {
                 shortcuts.set(Some(keys), name);
             }
         }

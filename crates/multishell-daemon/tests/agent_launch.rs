@@ -79,6 +79,7 @@ fn launch(
         },
         environment,
         agent: Some("claude".to_owned()),
+        colors: None,
     }
 }
 

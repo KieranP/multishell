@@ -1,15 +1,12 @@
-use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use gpui::{
     Entity, Modifiers, MouseButton, TestAppContext, UniformListScrollHandle, VisualTestContext,
     point,
 };
-use multishell_core::model::review_comment::{ReviewComment, ReviewCommentId};
+use multishell_core::model::review_comment::{DiffSide, ReviewCommentId};
 use multishell_core::model::settings::FileTabLayout;
-use multishell_core::model::worktree::Worktree;
-use multishell_core::store::{ReviewFile, StateFile, WorkspaceStore};
-use tempfile::TempDir;
+use multishell_core::store::ReviewFile;
 
 use super::super::diff_rows::tests::patched_rows;
 use super::super::diff_view::row_height;
@@ -17,48 +14,16 @@ use super::super::file_tab::tests::{
     Point, in_gutter, is_tab_focused, list_top, long_tab, read_under_branch, scroll_list,
     show_deleted, show_rows, shown_tab,
 };
+use super::super::review::CardPlacement;
+use super::super::review::test_support::{
+    WORKTREE, add_comment_on, click_button, comments, list_the_worktree, texts,
+};
 use super::super::text_selection::SelectedColumn;
 use super::*;
-use crate::components::text_field;
-use crate::review_comments::{change_comments, comments_in, set_comments_for_test};
-use crate::workspace_state::{change, set_store_for_test};
+use crate::review_comments::change_comments;
+use crate::workspace_state::change;
 
-const WORKTREE: &str = "/repo";
 const PATH: &str = "a.rs";
-
-/// The worktree the tabs here are on, its comments kept in the folder answered.
-fn list_the_worktree(cx: &mut VisualTestContext) -> TempDir {
-    let folder = tempfile::tempdir().unwrap();
-    let state = StateFile::new(folder.path().join("state.json"));
-    let (mut store, _) = WorkspaceStore::restored_from(state);
-    let repository = Path::new(WORKTREE);
-    store.add_project(repository, None);
-    let main = Worktree::new(repository, repository.to_owned(), "main".to_owned());
-    store.replace_worktrees(vec![main], repository, &BTreeSet::new());
-    cx.update(|_, cx| {
-        set_store_for_test(store, cx);
-        set_comments_for_test(folder.path().join("reviews"), cx);
-        let bind = crate::app::bind_keys_in;
-        bind(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
-        bind(
-            super::super::FIND_FIELD_KEY_CONTEXT,
-            crate::find::field_shortcuts(),
-            cx,
-        );
-        bind(
-            text_field::MULTI_LINE_KEY_CONTEXT,
-            text_field::multi_line_shortcuts(),
-            cx,
-        );
-        bind(
-            text_field::DRAFT_KEY_CONTEXT,
-            text_field::draft_shortcuts(),
-            cx,
-        );
-    });
-    cx.run_until_parked();
-    folder
-}
 
 /// `view` read whole, its composer open on the first line.
 pub(crate) fn open_composer_for_test(view: &Entity<FileTab>, cx: &mut VisualTestContext) {
@@ -79,14 +44,6 @@ fn press_plus(view: &Entity<FileTab>, row: usize, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn comments(cx: &mut VisualTestContext) -> Vec<ReviewComment> {
-    cx.update(|_, cx| comments_in(&PathBuf::from(WORKTREE), cx).to_vec())
-}
-
-fn texts(cx: &mut VisualTestContext) -> Vec<String> {
-    comments(cx).iter().map(|it| it.text().to_owned()).collect()
-}
-
 fn has_composer(view: &Entity<FileTab>, cx: &mut VisualTestContext) -> bool {
     view.read_with(cx, |view, _| view.composer.is_some())
 }
@@ -104,27 +61,7 @@ fn add_comment(
     quote: &str,
     cx: &mut VisualTestContext,
 ) -> ReviewCommentId {
-    let comment = ReviewComment::new(
-        PATH.to_owned(),
-        side,
-        scope,
-        line..=line,
-        vec![quote.to_owned()],
-        "Guard it.".to_owned(),
-    );
-    let id = comment.id;
-    cx.update(|_, cx| {
-        let worktree = PathBuf::from(WORKTREE);
-        assert!(change_comments(&worktree, cx, |it| it.push(comment)));
-    });
-    cx.run_until_parked();
-    id
-}
-
-fn click_button(selector: String, cx: &mut VisualTestContext) {
-    let button = cx.debug_bounds(Box::leak(selector.into_boxed_str()));
-    cx.simulate_click(button.unwrap().center(), Modifiers::none());
-    cx.run_until_parked();
+    add_comment_on(PATH, side, scope, line, quote, cx)
 }
 
 #[gpui::test]
@@ -458,6 +395,24 @@ fn a_composer_opened_on_the_last_row_in_view_is_scrolled_into_it(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn a_plus_refused_over_unsaved_text_scrolls_to_the_composer_holding_it(cx: &mut TestAppContext) {
+    let (view, cx) = long_tab(&[], cx);
+    let _folder = list_the_worktree(cx);
+    press_plus(&view, 1, cx);
+    cx.simulate_input("Kept");
+    scroll_list(&view, -50.0 * row_height(12.0), cx);
+    let view_bounds = view.read_with(cx, |view, _| view.list.0.borrow().base_handle.bounds());
+    let in_view = view_bounds.origin + point(px(4.0), px(60.0));
+
+    cx.simulate_click(in_view, Modifiers::none());
+    cx.run_until_parked();
+
+    assert_eq!(cards_after_rows(&view, cx), [1]);
+    let composer = cx.debug_bounds("review-composer").unwrap();
+    assert!(composer.top() >= view_bounds.top() && composer.bottom() <= view_bounds.bottom());
+}
+
+#[gpui::test]
 fn a_click_under_a_card_chooses_the_row_drawn_there(cx: &mut TestAppContext) {
     let (view, cx) = shown_tab(cx);
     let _folder = list_the_worktree(cx);
@@ -499,11 +454,14 @@ fn comment_on_lines_is_first_in_the_texts_menu_and_takes_the_selected_rows(
 #[test]
 fn a_splits_gap_is_as_tall_as_its_taller_column_and_its_cards_stack() {
     let measured = |after_row, column, height| MeasuredCard {
-        placement: CardPlacement {
-            card: CardKey::Composer,
-            after_row,
+        placed: PlacedCard {
+            column,
+            placement: CardPlacement {
+                card: CardKey::Composer,
+                first_row: after_row,
+                after_row,
+            },
         },
-        column,
         height,
     };
 
@@ -519,11 +477,4 @@ fn a_splits_gap_is_as_tall_as_its_taller_column_and_its_cards_stack() {
     let tops: Vec<f32> = laid.iter().map(|it| it.top).collect();
     assert_eq!(tops, [7.0, 63.0, 7.0]);
     assert_eq!(gaps, RowGaps::new([(4, 5)]));
-}
-
-#[test]
-fn a_card_taller_than_the_view_shows_its_top() {
-    assert_eq!(scroll_showing(100.0..150.0, 0.0, 120.0), 30.0);
-    assert_eq!(scroll_showing(100.0..150.0, 60.0, 120.0), 60.0);
-    assert_eq!(scroll_showing(100.0..400.0, 0.0, 120.0), 100.0);
 }

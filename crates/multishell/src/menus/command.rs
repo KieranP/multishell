@@ -1,12 +1,14 @@
 //! Each menu command's words and keys.
 
-use gpui::OperatingSystem;
-use multishell_core::model::settings::ShortcutCommand;
+use gpui::App;
+use multishell_core::model::settings::{
+    KeyCombination, ReservedShortcut, ShortcutCommand, ShortcutOverrides,
+};
 
-use crate::app::{shortcut_label, window_keys};
-use crate::settings::shortcuts::{command_title, keystroke_text};
+use crate::settings::shortcuts::command_title;
 use crate::theme::Theme;
 use crate::words::t;
+use crate::workspace_state::saved_workspace;
 
 /// A theme as the Theme menu lists it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,7 +28,8 @@ impl ListedTheme {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MenuCommand {
-    /// One Settings > Shortcuts lists, so its words and Mac keys are Core's.
+    About,
+    /// One Settings > Shortcuts lists, so its words are that page's.
     Shortcut(ShortcutCommand),
     ChooseTheme(ListedTheme),
     FullScreen,
@@ -44,6 +47,7 @@ impl MenuCommand {
     pub(super) fn title(self) -> String {
         use MenuCommand::*;
         match self {
+            About => t!("menu-about"),
             Shortcut(command) => command_title(command),
             ChooseTheme(theme) => theme.name.to_owned(),
             FullScreen => t!("menu-full-screen"),
@@ -58,22 +62,21 @@ impl MenuCommand {
         }
     }
 
-    /// The keys as GPUI spells them.
-    pub(super) fn keys(self, os: OperatingSystem) -> Option<String> {
+    /// With the user's changes; an item Settings does not list has keys no
+    /// command may take, and on Linux has some only where `ReservedShortcut` does.
+    pub(super) fn keys(self, shortcuts: &ShortcutOverrides) -> Option<KeyCombination> {
         use MenuCommand::*;
-        let is_mac = os == OperatingSystem::Mac;
-        let keys = match self {
-            Shortcut(command) => return command_keys(command, os),
-            FullScreen => window_keys(os, "ctrl-cmd-f", "f11"),
-            HideApp if is_mac => "cmd-h",
-            HideOtherApps if is_mac => "alt-cmd-h",
-            Minimize if is_mac => "cmd-m",
-            Quit => window_keys(os, "cmd-q", "ctrl-shift-q"),
-            Settings => window_keys(os, "cmd-,", "ctrl-,"),
-            ChooseTheme(_) | HiddenFiles | HideApp | HideOtherApps | Minimize | ShowAllApps
-            | Zoom => return None,
+        let reserved = match self {
+            Shortcut(command) => return shortcuts.keys(command),
+            FullScreen => ReservedShortcut::FullScreen,
+            HideApp => ReservedShortcut::Hide,
+            HideOtherApps => ReservedShortcut::HideOthers,
+            Minimize => ReservedShortcut::Minimize,
+            Quit => ReservedShortcut::Quit,
+            Settings => ReservedShortcut::Settings,
+            About | ChooseTheme(_) | HiddenFiles | ShowAllApps | Zoom => return None,
         };
-        Some(keys.to_owned())
+        reserved.combination(shortcuts.platform())
     }
 
     /// The Edit menu's own six, which act on whatever holds the keyboard.
@@ -84,55 +87,25 @@ impl MenuCommand {
     }
 }
 
-pub(crate) fn command_keys(command: ShortcutCommand, os: OperatingSystem) -> Option<String> {
-    if os == OperatingSystem::Mac {
-        return Some(keystroke_text(command.default_combination()));
-    }
-    linux_keys(command).map(str::to_owned)
-}
-
-/// As a menu or a tooltip names the command's keys, blank where it has none.
-pub(crate) fn command_keys_label(command: ShortcutCommand, os: OperatingSystem) -> String {
-    command_keys(command, os)
-        .map(|keys| shortcut_label(&keys, os))
+/// The keys every command has now, the user's changes among them.
+pub(crate) fn shortcuts_in_force(cx: &App) -> ShortcutOverrides {
+    saved_workspace(cx)
+        .map(|it| it.shortcut_overrides.clone())
         .unwrap_or_default()
 }
 
-/// Ctrl and a letter belongs to readline and the tty, so each adds Shift, as
-/// Ghostty's do, or Alt where Shift is spent; Docs/design/shortcuts.md.
-fn linux_keys(command: ShortcutCommand) -> Option<&'static str> {
-    use ShortcutCommand::*;
-    Some(match command {
-        ChangesPane => "ctrl-alt-c",
-        ClosePane => "ctrl-shift-w",
-        CloseTab => "ctrl-alt-w",
-        FilesPane => "ctrl-alt-f",
-        FilterProjects => "ctrl-alt-p",
-        Find => "ctrl-shift-f",
-        FindNext => "ctrl-shift-g",
-        FindPrevious => "ctrl-shift-h",
-        FocusNextGroup => "ctrl-alt-right",
-        FocusNextPane => "ctrl-super-]",
-        FocusPreviousGroup => "ctrl-alt-left",
-        FocusPreviousPane => "ctrl-super-[",
-        MoveTabToNewGroup => "ctrl-alt-g",
-        NewAgentTab => "ctrl-super-t",
-        NewProject => "ctrl-shift-o",
-        NewShellTab => "ctrl-alt-shift-t",
-        NewTab => "ctrl-shift-t",
-        NewWorktree => "ctrl-shift-n",
-        NextTab => "ctrl-tab",
-        OpenInEditor => "ctrl-alt-o",
-        PreviousTab => "ctrl-shift-tab",
-        QuickSwitcher => "ctrl-shift-p",
-        QuickSwitcherCommands => "ctrl-alt-shift-p",
-        // Bound in a text field alone, so a pane's program keeps Ctrl+Z.
-        Redo => "ctrl-shift-z",
-        SearchPane => "ctrl-alt-s",
-        SplitDown => "ctrl-alt-d",
-        SplitRight => "ctrl-shift-d",
-        ToggleAgentBoard => "ctrl-alt-a",
-        Undo => "ctrl-z",
-        CloseFind | Copy | Cut | Paste | ReviewPane | SelectAll => return None,
-    })
+/// As a tooltip ends, ` (⌘D)`; blank for a command with no keys.
+pub(crate) fn keys_in_parentheses(
+    command: ShortcutCommand,
+    shortcuts: &ShortcutOverrides,
+) -> String {
+    shortcuts
+        .keys(command)
+        .map(|keys| {
+            t!(
+                "shortcuts-in-parentheses",
+                keys = keys.label(shortcuts.platform())
+            )
+        })
+        .unwrap_or_default()
 }
