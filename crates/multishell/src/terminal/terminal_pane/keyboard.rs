@@ -19,6 +19,7 @@ use crate::terminal::active_keybinds::ActiveKeybinds;
 use crate::terminal::input::{
     HeldKeys, KeyChange, KeyInput, committed_key, is_left_to_input_handler, key_input,
 };
+use crate::terminal::secure_entry;
 
 /// Whose key or click it is: only the user's own paste is worded for an
 /// agent's prompt.
@@ -37,6 +38,8 @@ pub(super) struct KeyboardState {
     /// The pane has the keyboard of a window in front, as the program was
     /// told if it asked.
     has_keyboard: bool,
+    /// At a password prompt, or turned by the `toggle_secure_input` key.
+    pub(super) wants_secure_entry: bool,
     pub(super) keybinds: ActiveKeybinds,
     /// What an input method is composing, drawn at the cursor until it
     /// commits.
@@ -147,6 +150,7 @@ impl TerminalPane {
         }
         self.keyboard.has_keyboard = has_keyboard;
         self.follow_pointer_hiding(cx);
+        self.follow_secure_entry(cx);
         if has_keyboard {
             let held = &mut self.keyboard.held;
             held.begin(window.modifiers(), window.capslock().on);
@@ -155,6 +159,23 @@ impl TerminalPane {
             self.send_key_changes(&changes, self.settings.option_as_alt);
         }
         self.report_focus();
+    }
+
+    pub(super) fn set_at_password_prompt(&mut self, is_up: bool, cx: &mut Context<Self>) {
+        if let Some(screen) = &mut self.screen {
+            screen.set_at_password_prompt(is_up);
+        }
+        self.keyboard.wants_secure_entry = is_up;
+        self.follow_secure_entry(cx);
+    }
+
+    /// Only with the keyboard, which no window behind another app has: kept on
+    /// then, it would hide that app's keys from every other one.
+    pub(super) fn follow_secure_entry(&self, cx: &mut Context<Self>) {
+        let is_wanted = self.keyboard.has_keyboard
+            && self.keyboard.wants_secure_entry
+            && self.settings.auto_secure_input;
+        secure_entry::follow(cx.entity_id(), is_wanted, cx);
     }
 
     /// Sent too as a program first asks, which tells it how things stand.

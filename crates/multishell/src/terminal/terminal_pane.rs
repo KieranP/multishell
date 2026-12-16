@@ -38,6 +38,7 @@ use super::config::{KeybindAction, TerminalSettings};
 use super::cursor_blink::CursorBlink;
 use super::grid_geometry::{CellMetrics, GridInsets, SurfaceSize, cell_at};
 use super::screen::Screen;
+use super::secure_entry;
 use super::terminal_colors::TerminalColors;
 use super::terminal_font::{ChosenFont, terminal_font};
 use super::{LoadedSettings, ShellHome, queue_settings_reread};
@@ -210,7 +211,10 @@ impl TerminalPane {
             }),
             cx.observe_global_in::<LoadedSettings>(window, Self::take_settings),
             cx.observe_global_in::<WorkspaceState>(window, Self::follow_chosen_font),
-            cx.on_release(move |_, cx| pointer::give_up_pointer_hiding(pane, cx)),
+            cx.on_release(move |_, cx| {
+                pointer::give_up_pointer_hiding(pane, cx);
+                secure_entry::follow(pane, false, cx);
+            }),
             Self::intercept_keys(window, cx),
         ];
         Self {
@@ -299,6 +303,7 @@ impl TerminalPane {
         if self.keyboard.has_keyboard() {
             self.follow_pointer_hiding(cx);
         }
+        self.follow_secure_entry(cx);
         self.send_colors(cx);
         cx.notify();
     }
@@ -510,7 +515,10 @@ impl TerminalPane {
                 return;
             }
             loop {
-                match follow_session(&this, &client, session, cx).await {
+                let end = follow_session(&this, &client, session, cx).await;
+                // A prompt still up is told of again as the pane attaches.
+                let _pane_gone = this.update(cx, |pane, cx| pane.set_at_password_prompt(false, cx));
+                match end {
                     SessionEnd::Exited | SessionEnd::PaneClosed => return,
                     SessionEnd::Disconnected if host.is_none() => return,
                     SessionEnd::Disconnected => {}
@@ -577,12 +585,11 @@ impl TerminalPane {
                 SessionUpdate::News(news) => cx.emit(TerminalPaneEvent::News(news)),
                 SessionUpdate::AgentDirectoryMoved(directory) => self.agent_directory = directory,
                 SessionUpdate::ClipboardRequested(request) => self.offer_clipboard(request, cx),
-                SessionUpdate::PasswordPrompt(is_up) => {
-                    if let Some(screen) = &mut self.screen {
-                        screen.set_at_password_prompt(is_up);
-                    }
+                SessionUpdate::PasswordPrompt(is_up) => self.set_at_password_prompt(is_up, cx),
+                SessionUpdate::Exited(exit) => {
+                    self.set_at_password_prompt(false, cx);
+                    self.program_ended(exit, cx);
                 }
-                SessionUpdate::Exited(exit) => self.program_ended(exit, cx),
             }
         }
         if changes_nothing_drawn {

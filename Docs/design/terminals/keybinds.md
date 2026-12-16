@@ -78,10 +78,9 @@ key. A name Ghostty does not have is refused.
   `show_gtk_inspector`, `show_on_screen_keyboard`, `prompt_surface_title`,
   `set_surface_title`, `undo`, `redo`, `check_for_updates`.
 - **`toggle_readonly`**: nothing would say why the pane had stopped typing.
-- **`toggle_secure_input`** waits on secure keyboard entry
-  (engine-and-config.md).
 - **`crash`** exists to test Ghostty's own crash reports.
 - **`close_tab:other` and `close_tab:right`**: no item here closes several tabs,
   so none asks about several at once.
 - **`new_split:left` and `:up`**: a split here always opens right or below.
-- **`toggle_visibility` on Linux**, where GPUI cannot hide an app.
+- **`toggle_visibility` and `toggle_secure_input` on Linux**, where GPUI cannot
+  hide an app and the desktop has no secure keyboard entry.

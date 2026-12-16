@@ -132,6 +132,11 @@ impl TerminalPane {
                 self.toggle_mouse_reporting();
                 true
             }
+            ToggleSecureEntry => {
+                self.keyboard.wants_secure_entry = !self.keyboard.wants_secure_entry;
+                self.follow_secure_entry(cx);
+                true
+            }
             WriteBytes(bytes) => self.send_from_keybind(bytes),
             WriteCursorKey {
                 normal,

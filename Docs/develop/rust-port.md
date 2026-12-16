@@ -47,7 +47,7 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
   all.** Each start, pty and socket call goes through std, tokio, rustix or a
   crate with a safe API, so the unsafe lives in widely used dependencies.
   Nothing outside tests may `unwrap`, `expect`, `panic!` or `unreachable!`;
-  workspace lints deny both. No file holds an exception today. One that does:
+  workspace lints deny both. A file that holds an exception:
   - is small, holds only that system call, and is listed here with the safe ways
     that were tried;
   - allows `unsafe_code` for itself alone, and gives the rest of the code a safe
@@ -57,6 +57,13 @@ Docs/develop/rust-daemon.md says how the app and the daemon divide.
   - checks every pointer, length, status and thread the call relies on, and
     answers a failure with `None` or an error, never a crash;
   - is tested through its safe side, failures included.
+
+  They are:
+  - `platform/secure_event_input.rs`: Carbon's `EnableSecureEventInput` and
+    `DisableSecureEventInput`. No crate on crates.io names either, GPUI does not
+    call them, and the objc2 crates bind no Carbon. AppKit turns it on by itself
+    only for a focused `NSSecureTextField`, which would take the keys from the
+    pane.
 - **Programs start through `tokio::process`**: `pty-process` gives a session's
   program its own session with the replica as controlling terminal (setsid and
   `TIOCSCTTY` between fork and exec, no allocation), and `process-wrap`'s
