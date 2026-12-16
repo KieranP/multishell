@@ -241,6 +241,11 @@ pub(crate) fn merged_summary(state: Option<&MergeState>) -> Option<String> {
     let summary = match evidence {
         MergeEvidence::Ancestor => t!("merged-into", into = into.clone()),
         MergeEvidence::PatchEquivalent => t!("merged-into-rebased", into = into.clone()),
+        MergeEvidence::PullRequest { number } => t!(
+            "merged-into-pull-request",
+            into = into.clone(),
+            number = number.to_string()
+        ),
         MergeEvidence::UpstreamGone => t!("merged-upstream-gone"),
     };
     Some(if is_certainly_merged(state) {
@@ -260,13 +265,13 @@ pub(crate) fn removal_note(state: Option<&MergeState>, branch: &str) -> Option<S
             "merged-removal-note-upstream-gone",
             branch = branch.to_owned()
         ),
-        MergeEvidence::Ancestor | MergeEvidence::PatchEquivalent => {
-            t!(
-                "merged-removal-note",
-                branch = branch.to_owned(),
-                into = into.clone()
-            )
-        }
+        MergeEvidence::Ancestor
+        | MergeEvidence::PatchEquivalent
+        | MergeEvidence::PullRequest { .. } => t!(
+            "merged-removal-note",
+            branch = branch.to_owned(),
+            into = into.clone()
+        ),
     })
 }
 
@@ -366,6 +371,11 @@ mod tests {
             merged_summary(Some(&merged(MergeEvidence::UpstreamGone))).as_deref(),
             Some("Its upstream branch is gone from the remote")
         );
+        let by_pull_request = merged(MergeEvidence::PullRequest { number: 12345 });
+        assert_eq!(
+            merged_summary(Some(&by_pull_request)).as_deref(),
+            Some("Merged into origin/main by pull request #12345 · safe to remove")
+        );
         assert_eq!(merged_summary(Some(&MergeState::Unmerged)), None);
     }
 
@@ -428,7 +438,7 @@ mod tests {
     #[test]
     fn work_the_worktree_alone_holds_hides_the_merged_glyph() {
         let merged = MergeState::Merged {
-            evidence: MergeEvidence::Ancestor,
+            evidence: MergeEvidence::PullRequest { number: 9 },
             into: "main".to_owned(),
         };
         let pushed_ahead = WorktreeStatus {

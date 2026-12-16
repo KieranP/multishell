@@ -3,6 +3,7 @@
 
 mod ci_page;
 mod glyphs;
+mod landed_pull_request;
 mod marks;
 mod merge_path;
 pub(crate) mod merging;
@@ -34,6 +35,7 @@ use crate::workspace_state::saved_workspace;
 
 pub(crate) use ci_page::{CiPage, ci_page, offers_ci_page, run_details_problem, run_list_problem};
 pub(crate) use glyphs::{ci_run_glyph, merge_step_glyph, pull_request_glyph};
+pub(crate) use landed_pull_request::landed_pull_request;
 pub(crate) use marks::{PullRequestMark, ServiceMarks, ci_run_color};
 pub(crate) use merge_path::{
     MergeAction, MergePath, MergePathEnd, MergeStep, MergeStepKind, check_name, merge_path,

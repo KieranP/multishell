@@ -15,8 +15,8 @@ pub struct BranchRemoval {
     pub project: PathBuf,
     pub branch: String,
     pub deletion: BranchDeletion,
-    /// A forced deletion only while the branch is still at this commit, the
-    /// one a refusal showed; moved since, `-d` judges it again.
+    /// A forced deletion only while the branch is still at this commit, the one a
+    /// refusal showed or a pull request merged; moved since, `-d` judges it.
     #[serde(default)]
     pub force_only_at_tip: Option<String>,
 }

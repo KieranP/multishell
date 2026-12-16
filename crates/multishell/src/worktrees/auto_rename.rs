@@ -150,7 +150,8 @@ fn planned_run(worktree: &Path, cx: &App) -> Option<(RenameRun, &'static str)> {
     let trunk_base = (listed.branch.as_ref() == Some(&base.name_without_remote))
         .then_some(base.short_name.as_str());
     let status = git_state::status_of(worktree, cx);
-    if holds_nothing_to_name(status, git_state::merge_state_of(listed, cx), trunk_base) {
+    let merge_state = git_state::merge_state_of(listed, cx);
+    if holds_nothing_to_name(status, merge_state.as_deref(), trunk_base) {
         return None;
     }
     let choice = rename_choice(

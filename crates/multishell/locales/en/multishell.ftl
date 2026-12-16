@@ -613,6 +613,7 @@ services-stale = Not updated since { $when }: { $reason }
 services-timed-out = It did not answer in time.
 services-unreadable-answer = Its answer could not be read.
 merged-into = Merged into { $into }
+merged-into-pull-request = Merged into { $into } by pull request #{ $number }
 merged-into-rebased = Merged into { $into }, rebased
 merged-safe-to-remove = { $summary } · safe to remove
 merged-upstream-gone = Its upstream branch is gone from the remote

@@ -528,7 +528,7 @@ capture.sh does.
         note, and no merge rights or auto-merge said.
   - [x] Merge When Ready and Cancel Auto-Merge, the accepted state, the form
         closing when the head moves, and alerts for each refusal.
-- [ ] 14e. A merged pull request as proof for the merged badge, its tooltip and
+- [x] 14e. A merged pull request as proof for the merged badge, its tooltip and
       worktree removal. One outgrown by later commits, and `isOutgrown` in
       `worktrees show`, came with 14d.
 - [ ] 14f. The CI page, through CircleCI:
