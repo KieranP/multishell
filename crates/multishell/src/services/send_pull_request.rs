@@ -22,10 +22,11 @@ use super::pull_request_feedback::{checked_feedback, shown_pull_request};
 use super::pull_request_note::{PullRequestFeedback, pull_request_handoff};
 use crate::files_panel::{PanelPage, client_of};
 use crate::handoff::choices::SendableItem;
-use crate::handoff::handoff_state::{forget_miss, note_gone_while_reading, note_miss};
+use crate::handoff::handoff_state::{note_gone_while_reading, note_miss};
 use crate::handoff::recipients::HandoffRecipient;
 use crate::handoff::send_claim::{SendClaim, SendPhase, claim_send};
-use crate::handoff::worktree_choices::{choices_of, mark_items_sent};
+use crate::handoff::send_items::send_items;
+use crate::handoff::worktree_choices::choices_of;
 use crate::handoff::{Handoff, HandoffFailure, alert_if_not_written};
 use crate::workspace::Workspace;
 use crate::workspace_state::saved_workspace;
@@ -61,8 +62,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Task<Result<usize, HandoffFailure>> {
-        forget_miss(PAGE, &recipient.worktree, cx);
-        let Some(claim) = claim_send(&recipient.worktree, cx) else {
+        let Some(claim) = claim_send(PAGE, &recipient.worktree, cx) else {
             return Task::ready(Ok(0));
         };
         let outgoing =
@@ -93,7 +93,9 @@ impl Outgoing {
         cx: &mut AsyncWindowContext,
     ) -> Result<usize, HandoffFailure> {
         if !self.can_reach_agent(workspace, cx) {
-            return Err(self.missed(HandoffFailure::NotPasted, cx));
+            let (failure, recipient) = (HandoffFailure::NotPasted, &self.recipient);
+            let _app_gone = cx.update(|_, cx| note_miss(&failure, recipient, PAGE, cx));
+            return Err(failure);
         }
         self.read_logs(claim, cx).await;
         if !self.can_reach_agent(workspace, cx) {
@@ -104,25 +106,18 @@ impl Outgoing {
         let Ok(Some(handoff)) = cx.update(|_, cx| self.note(cx)) else {
             return Ok(0);
         };
-        let recipient = self.recipient.clone();
-        let handing_over = workspace.update_in(cx, |workspace, window, cx| {
-            workspace.hand_over(handoff, recipient, takes_keyboard, window, cx)
-        });
-        let handed_over = match handing_over {
-            Ok(handing_over) => handing_over.await,
-            Err(_window_closed) => Err(HandoffFailure::NotPasted),
-        };
-        if let Err(failure) = handed_over {
-            return Err(self.missed(failure, cx));
-        }
         let items: Vec<SendableItem> = self.items.into_iter().map(|(item, _)| item).collect();
-        let HandoffRecipient {
-            worktree,
-            agent_name,
-            ..
-        } = &self.recipient;
-        let _app_gone = cx.update(|_, cx| mark_items_sent(PAGE, worktree, &items, agent_name, cx));
-        Ok(items.len())
+        let recipient = &self.recipient;
+        send_items(
+            PAGE,
+            handoff,
+            &items,
+            recipient,
+            takes_keyboard,
+            workspace,
+            cx,
+        )
+        .await
     }
 
     fn can_reach_agent(
@@ -132,11 +127,6 @@ impl Outgoing {
     ) -> bool {
         let reached = workspace.update(cx, |it, cx| it.can_hand_to(&self.recipient, cx));
         reached.unwrap_or(false)
-    }
-
-    fn missed(&self, failure: HandoffFailure, cx: &mut AsyncWindowContext) -> HandoffFailure {
-        let _app_gone = cx.update(|_, cx| note_miss(&failure, &self.recipient, PAGE, cx));
-        failure
     }
 
     /// A log that cannot be read is sent as its failure: one should not hold

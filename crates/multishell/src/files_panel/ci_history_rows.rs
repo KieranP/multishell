@@ -38,6 +38,7 @@ impl WorkflowDrawing<'_> {
         let header = self.section_header(
             EARLIER_RUNS,
             t!("panel-earlier-runs", count = runs.len()),
+            None,
             is_expanded,
             |panel, cx| {
                 let shows = &mut panel.ci_page.shows_earlier_runs;
@@ -54,7 +55,7 @@ impl WorkflowDrawing<'_> {
             let is_opened = services::is_ci_run_opened(&run.id, cx);
             section = section
                 .child(self.earlier_run_row(run, is_opened, cx))
-                .children(is_opened.then(|| self.run_rows(run, window, cx)));
+                .children(is_opened.then(|| self.run_rows(run, &[], window, cx)));
         }
         Some(section)
     }

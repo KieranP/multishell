@@ -30,8 +30,8 @@ pub(crate) struct HandoffState {
     pub(super) choices: HashMap<WorktreeId, ItemChoices>,
     /// What each page's last Send did.
     pub(super) receipts: HashMap<WorktreeId, HashMap<PanelPage, String>>,
-    /// Alive while a Send of the worktree's items is under way.
-    pub(super) sends: HashMap<WorktreeId, Weak<Cell<SendPhase>>>,
+    /// Each alive while that page's Send is under way.
+    pub(super) sends: HashMap<WorktreeId, HashMap<PanelPage, Weak<Cell<SendPhase>>>>,
 }
 
 impl Global for HandoffState {}

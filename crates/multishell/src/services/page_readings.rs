@@ -12,6 +12,7 @@ use multishell_daemon::{
     PullRequestChecks, PullRequestPageReading, ReviewThreads,
 };
 
+use super::ci_failures::forget_unlisted_ci_choices;
 use super::merging::weigh_merges;
 use super::pull_request_feedback::forget_unlisted_choices;
 
@@ -34,7 +35,8 @@ pub(crate) fn hear_page(worktree: PathBuf, reading: PullRequestPageReading, cx: 
 pub(crate) fn hear_ci_page(worktree: PathBuf, reading: CiPageReading, cx: &mut App) {
     cx.default_global::<PageReadings>()
         .ci_runs
-        .insert(worktree, reading);
+        .insert(worktree.clone(), reading);
+    forget_unlisted_ci_choices(&worktree, cx);
 }
 
 pub(crate) fn forget_pages_but(is_listed: impl Fn(&WorktreeId) -> bool, cx: &mut App) {

@@ -217,6 +217,9 @@ impl Workspace {
                 FilesPanelEvent::SendPullRequestFeedback(recipient) => {
                     workspace.send_pull_request_feedback_from_page(recipient.clone(), window, cx);
                 }
+                FilesPanelEvent::SendCiFailures(recipient) => {
+                    workspace.send_ci_failures_from_page(recipient.clone(), window, cx);
+                }
             },
         );
         let board = cx.new(|cx| AgentBoardView::new(sidebar.clone(), cx));

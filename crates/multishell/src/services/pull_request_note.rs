@@ -2,14 +2,15 @@
 //! their logs, then review threads. See Docs/design/services/send-feedback.md.
 
 use multishell_core::model::settings::ServiceIntegration;
-use multishell_core::model::worktree::{are_one_commit, short_commit};
 use multishell_daemon::{CheckLog, PullRequestCheck, ReviewThread, printable};
 
 use super::merge_path::check_name;
 use super::wording::failure_text;
 use crate::handoff::Handoff;
 use crate::handoff::log_tail::log_tail;
-use crate::handoff::note_text::{NoteEntry, note_file_name, note_text};
+use crate::handoff::note_text::{
+    NoteEntry, cut_lines_caveat, in_one_line, note_file_name, note_text, other_commit_caveat,
+};
 use crate::words::t;
 
 /// A comment's diff ends at its line; the lines just above it place it.
@@ -58,19 +59,12 @@ fn check_entry(
     log: &CheckLog,
     local_tip: Option<&str>,
 ) -> NoteEntry {
-    let mut caveats = Vec::new();
-    if local_tip.is_some_and(|it| !are_one_commit(it, head_commit)) {
-        let commit = short_commit(head_commit);
-        caveats.push(t!("handoff-ran-on-other-commit", commit = commit));
-    }
+    let mut caveats = Vec::from_iter(other_commit_caveat(head_commit, local_tip));
     let mut quote = Vec::new();
     match log {
         CheckLog::Read { text, cut_lines } => {
             let tail = log_tail(text);
-            let cut_lines = cut_lines + tail.cut_lines;
-            if cut_lines > 0 {
-                caveats.push(t!("handoff-earlier-lines-cut", count = cut_lines));
-            }
+            caveats.extend(cut_lines_caveat(cut_lines + tail.cut_lines));
             if tail.lines.is_empty() {
                 caveats.push(t!("handoff-log-empty"));
             }
@@ -123,11 +117,6 @@ fn hunk_end(hunk: &str) -> Vec<String> {
     let lines: Vec<&str> = hunk.split('\n').collect();
     let start = lines.len().saturating_sub(HUNK_LINES_QUOTED);
     lines[start..].iter().map(|it| (*it).to_owned()).collect()
-}
-
-/// A check's poster names it, and a path may hold a line break.
-fn in_one_line(text: &str) -> String {
-    printable(text).replace('\n', " ")
 }
 
 #[cfg(test)]
