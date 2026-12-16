@@ -2,7 +2,7 @@
 //! it, for tests of what the app does with git.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::time::Duration;
 
 use gpui::{Task, TestAppContext};
@@ -21,14 +21,23 @@ pub(crate) struct Scratch {
 }
 
 pub(crate) fn git(directory: &Path, arguments: &[&str]) {
-    let output = Command::new("git")
+    let output = run_git(directory, arguments);
+    assert!(output.status.success(), "{output:?}");
+}
+
+/// `git` where it may exit non-zero, as one stopping on a conflict does.
+pub(crate) fn try_git(directory: &Path, arguments: &[&str]) {
+    let _stopped = run_git(directory, arguments);
+}
+
+fn run_git(directory: &Path, arguments: &[&str]) -> Output {
+    Command::new("git")
         .current_dir(directory)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
         .args(arguments)
         .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
+        .unwrap()
 }
 
 pub(crate) fn scratch() -> Scratch {
