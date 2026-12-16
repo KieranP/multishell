@@ -178,6 +178,7 @@ impl Element for FieldText {
                 bounds.size.width,
                 content,
             );
+            let x = field.aligned(f32::from(x), f32::from(bounds.size.width), content);
             point(x, px(0.0))
         };
         let origin = bounds.origin - scroll;

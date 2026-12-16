@@ -180,6 +180,7 @@ pub(crate) struct TextField {
     /// The lines a multi-line field is tall at least and at most; `None` on one line.
     line_limits: Option<RangeInclusive<usize>>,
     breaks_lines_on_return: bool,
+    is_aligned_right: bool,
     /// Across on one line, down on several.
     scroll: Point<Pixels>,
     /// An edit moved the caret, so the next paint scrolls it into sight.
@@ -217,6 +218,7 @@ impl TextField {
             is_selecting_with_pointer: false,
             line_limits: None,
             breaks_lines_on_return: false,
+            is_aligned_right: false,
             scroll: Point::default(),
             reveals_caret: true,
             had_keyboard: false,
@@ -248,6 +250,12 @@ impl TextField {
     pub(crate) fn multi_line(mut self, lines: RangeInclusive<usize>) -> TextField {
         self.line_limits = Some(lines);
         self.edited = self.edited.clone().keeping_line_breaks();
+        self
+    }
+
+    /// One line whose text ends at the field's right edge, as a number's does.
+    pub(crate) fn aligned_right(mut self) -> TextField {
+        self.is_aligned_right = true;
         self
     }
 
@@ -428,6 +436,15 @@ impl TextField {
         self.goal_x = Some(x);
     }
 
+    /// The scroll across one line, before its start where shorter text is held
+    /// at the right edge.
+    fn aligned(&self, scroll: f32, view: f32, content: f32) -> Pixels {
+        match self.is_aligned_right {
+            true => px(scroll.min(content - view)),
+            false => px(scroll),
+        }
+    }
+
     /// From window coordinates, through the scroll, to the text's offset.
     fn offset_at(&self, position: Point<Pixels>) -> usize {
         let (Some(bounds), Some(layout)) = (self.last_bounds, self.last_layout.as_ref()) else {
@@ -477,11 +494,8 @@ impl TextField {
         } else {
             let scrolled = f32::from(self.scroll.x - delta.x);
             let content = f32::from(layout.width()) + CARET_WIDTH;
-            self.scroll.x = px(scroll_within(
-                scrolled,
-                f32::from(bounds.size.width),
-                content,
-            ));
+            let view = f32::from(bounds.size.width);
+            self.scroll.x = self.aligned(scroll_within(scrolled, view, content), view, content);
         }
         if self.scroll != before {
             cx.stop_propagation();
@@ -813,6 +827,37 @@ mod tests {
 
         assert!(caret.left() >= bounds.left(), "{caret:?} in {bounds:?}");
         assert!(caret.right() <= bounds.right(), "{caret:?} in {bounds:?}");
+    }
+
+    #[test]
+    fn a_field_aligned_right_ends_its_text_at_its_right_edge_and_takes_clicks_there() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = narrow_field(&mut cx, TextField::aligned_right);
+        field.update(cx, |field, cx| field.set_text("3000", cx));
+        cx.run_until_parked();
+
+        let (bounds, caret) = caret_bounds(&field, cx);
+        assert_eq!(caret.left(), bounds.right() - px(CARET_WIDTH));
+
+        cx.simulate_event(ScrollEvent {
+            position: bounds.center(),
+            delta: gpui::ScrollDelta::Pixels(point(px(-20.0), px(0.0))),
+            ..Default::default()
+        });
+        cx.simulate_click(
+            point(bounds.left() + px(1.0), bounds.center().y),
+            gpui::Modifiers::none(),
+        );
+        assert_eq!(caret_of(&field, cx), 0);
+        let (_, caret) = caret_bounds(&field, cx);
+        assert!(caret.left() > bounds.center().x, "{caret:?} in {bounds:?}");
+
+        field.update(cx, |field, cx| {
+            field.set_text("a number far longer than the field is wide", cx)
+        });
+        cx.run_until_parked();
+        let (bounds, caret) = caret_bounds(&field, cx);
+        assert_eq!(caret.left(), bounds.right() - px(CARET_WIDTH));
     }
 
     fn text_of(field: &Entity<TextField>, cx: &mut gpui::VisualTestContext) -> String {

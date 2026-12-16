@@ -53,10 +53,19 @@ const HEADER_TITLE_SIZE: f32 = 15.0;
 const HEADER_GAP: f32 = 6.0;
 const MENU_TEXT_SIZE: f32 = 13.0;
 pub(super) const MARK_SIZE: f32 = 10.0;
-const MULTI_LINE_FIELD_LINES: std::ops::RangeInclusive<usize> = 3..=8;
+const SCRIPT_FIELD_LINES: usize = 4;
 /// Past this many items a pop-up's list scrolls, as every font would run off the window.
 const SCROLLING_MENU_ITEMS: usize = 16;
 const SCROLLING_MENU_HEIGHT: f32 = 360.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FieldShape {
+    OneLine,
+    /// A number's, its text ending at the field's right edge.
+    OneLineAtRight,
+    /// A script's, always as tall as `SCRIPT_FIELD_LINES` and scrolling past them.
+    SeveralLines,
+}
 
 /// What a field writes as it is typed in.
 pub(crate) type FieldWrite = Rc<dyn Fn(&str, &mut App)>;
@@ -358,7 +367,7 @@ impl SettingsView {
         label: String,
         text: impl FnOnce(&App) -> String,
         placeholder: Option<String>,
-        is_multi_line: bool,
+        shape: FieldShape,
         write: FieldWrite,
         window: &mut Window,
         cx: &mut Context<SettingsView>,
@@ -376,10 +385,12 @@ impl SettingsView {
                 .with_text(&initial)
                 .with_placeholder(placeholder)
                 .spoken_as(label);
-            if is_multi_line {
-                field.multi_line(MULTI_LINE_FIELD_LINES)
-            } else {
-                field
+            match shape {
+                FieldShape::OneLine => field,
+                FieldShape::OneLineAtRight => field.aligned_right(),
+                FieldShape::SeveralLines => {
+                    field.multi_line(SCRIPT_FIELD_LINES..=SCRIPT_FIELD_LINES)
+                }
             }
         });
         let subscription = cx.subscribe(&field, move |_, _, event: &TextFieldEvent, cx| {
@@ -445,7 +456,7 @@ impl SettingsView {
                 label.clone(),
                 field.text,
                 field.placeholder,
-                false,
+                FieldShape::OneLine,
                 field.write,
                 window,
                 cx,

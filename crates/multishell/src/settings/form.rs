@@ -5,7 +5,7 @@ use gpui::{AnyElement, Div, ElementId, FontWeight, SharedString, div, prelude::*
 
 use super::colors::SettingsColors;
 use super::controls::info_button;
-use crate::components::screen_reader::{heading_text, read_text};
+use crate::components::screen_reader::{ScreenReaderText, heading_text, read_text};
 use crate::metrics::HAIRLINE_THICKNESS;
 
 pub(crate) const PAGE_TOP_INSET: f32 = 18.0;
@@ -14,6 +14,8 @@ pub(crate) const PAGE_BOTTOM_INSET: f32 = 26.0;
 const GROUP_SPACING: f32 = 14.0;
 pub(crate) const CONTROL_TEXT_SIZE: f32 = 12.0;
 pub(crate) const SMALL_TEXT_SIZE: f32 = 11.0;
+/// AppKit's line for 11 pt text.
+pub(super) const SMALL_LINE_HEIGHT: f32 = 14.0;
 pub(crate) const ROW_TEXT_SIZE: f32 = 13.0;
 const GROUP_TITLE_INSET: f32 = 10.0;
 const GROUP_TITLE_GAP: f32 = 6.0;
@@ -141,6 +143,7 @@ fn group_under(
                     .px(px(GROUP_TITLE_INSET))
                     .pb(px(GROUP_TITLE_GAP))
                     .text_size(px(SMALL_TEXT_SIZE))
+                    .line_height(px(SMALL_LINE_HEIGHT))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(colors.secondary_text)
                     .child(title),
@@ -157,10 +160,30 @@ fn group_under(
 
 /// A value computed from the settings and shown live, such as a resolved path.
 pub(crate) fn caption(text: SharedString, colors: SettingsColors) -> AnyElement {
-    read_text("caption-text", text)
+    div()
+        .id("caption-text")
+        .reads_as(text.clone())
+        .child(wrapping_paths_at_slashes(&text))
         .text_size(px(SMALL_TEXT_SIZE))
+        .line_height(px(SMALL_LINE_HEIGHT))
         .text_color(colors.secondary_text)
         .into_any_element()
+}
+
+/// A wrapped path breaks after a slash and never at a hyphen, mid-folder.
+fn wrapping_paths_at_slashes(text: &str) -> String {
+    const ZERO_WIDTH_SPACE: char = '\u{200b}';
+    const WORD_JOINER: char = '\u{2060}';
+    let mut marked = String::with_capacity(text.len());
+    for character in text.chars() {
+        marked.push(character);
+        match character {
+            '/' => marked.push(ZERO_WIDTH_SPACE),
+            '-' => marked.push(WORD_JOINER),
+            _ => {}
+        }
+    }
+    marked
 }
 
 /// The label, its (i) where it has help, then the controls at the right,
@@ -215,7 +238,7 @@ pub(crate) fn label_with_info(
         .into_any_element()
 }
 
-const COLUMN_SPACING: f32 = 12.0;
+pub(super) const COLUMN_SPACING: f32 = 10.0;
 pub(super) const GLOBAL_COLUMN_WIDTH: f32 = 140.0;
 const OVERRIDE_COLUMN_WIDTH: f32 = 210.0;
 const OVERRIDE_CELL_SPACING: f32 = 6.0;
@@ -297,7 +320,35 @@ pub(crate) fn setting_name(
 pub(crate) fn global_value(text: impl Into<SharedString>, colors: SettingsColors) -> AnyElement {
     read_text("global-value", text)
         .truncate()
-        .text_size(px(CONTROL_TEXT_SIZE))
+        .text_size(px(ROW_TEXT_SIZE))
         .text_color(colors.secondary_text)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{IndentAdjustment, LineFragment, TestAppContext, font};
+
+    use super::*;
+
+    #[test]
+    fn a_wrapped_path_breaks_after_a_slash_and_not_at_a_folders_hyphen() {
+        let path = wrapping_paths_at_slashes("/repos/widgets-worktrees/feature-tabs");
+        let cx = TestAppContext::single();
+        let first_line = cx.update(|cx| {
+            let mut wrapper = cx
+                .text_system()
+                .line_wrapper(font(".SystemUIFont"), px(SMALL_TEXT_SIZE));
+            let fragments = [LineFragment::text(&path)];
+            let first = wrapper
+                .wrap_line(&fragments, px(220.0), IndentAdjustment::NoIndent)
+                .next()
+                .unwrap();
+            path[..first.ix].to_owned()
+        });
+        assert_eq!(
+            first_line.replace(['\u{200b}', '\u{2060}'], ""),
+            "/repos/widgets-worktrees/"
+        );
+    }
 }

@@ -14,7 +14,8 @@ use super::controls::{
     keys_button, keys_face, override_start_button, prominent_button, symbol_button, text_button,
 };
 use super::form::{
-    FormRow, SMALL_TEXT_SIZE, column_headings, global_value, group, override_columns, setting_name,
+    FormRow, SMALL_LINE_HEIGHT, SMALL_TEXT_SIZE, column_headings, global_value, group,
+    override_columns, setting_name,
 };
 use super::location::SettingsSection;
 use super::window::SettingsView;
@@ -565,6 +566,7 @@ fn recording_hint(platform: ShortcutPlatform) -> String {
 pub(super) fn keys_note(id: &'static str, text: String, color: gpui::Hsla) -> AnyElement {
     read_text(id, text)
         .text_size(px(SMALL_TEXT_SIZE))
+        .line_height(px(SMALL_LINE_HEIGHT))
         .text_color(color)
         .into_any_element()
 }

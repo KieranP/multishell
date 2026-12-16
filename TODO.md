@@ -631,12 +631,12 @@ capture.sh does.
       themes written.
 - [x] 16m. The Default shell setting, custom path and project override starting
       the shells of new panes, where every pane runs `$SHELL`.
-- [ ] 16n. The differences 22e's sweep found:
+- [x] 16n. The differences 22e's sweep found:
   - [x] The Shortcuts page's questions and recorder keys, the empty search, the
         scope card's name, and `multishell.json` finding a project's Actions.
   - [x] Agent pop-ups, the flags field, greyed switches, blank pop-up titles, the
         Global column and the export's alert.
-  - [ ] Sizes, fonts and alignment, Copy's tick, and the Actions page's rows.
+  - [x] Sizes, fonts and alignment, Copy's tick, and the Actions page's rows.
 
 </details>
 

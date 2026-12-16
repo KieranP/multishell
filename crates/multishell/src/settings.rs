@@ -9,6 +9,7 @@ mod app_pages;
 mod choices_on_pages;
 mod colors;
 mod controls;
+mod copy_button;
 mod fonts;
 mod form;
 mod global_settings;
@@ -16,6 +17,8 @@ mod host_tools;
 mod icon_palette;
 mod inherited;
 mod labels;
+#[cfg(test)]
+mod layout_on_pages;
 mod location;
 mod project_icon;
 mod project_pages;

@@ -21,28 +21,32 @@ use super::action_keys;
 use super::app_pages::{agent_options, refresh_agents, shell_options, title_of};
 use super::colors::SettingsColors;
 use super::controls::{
-    field_box, info_button, override_start_button, path_text, symbol_button, text_button,
-    tight_symbol_button,
+    CONTROL_LINE_HEIGHT, field_box, info_button, override_start_button, path_text, symbol_button,
+    text_button, tight_symbol_button,
 };
+use super::copy_button::CopyButton;
 use super::form::{
-    FormRow, ROW_TEXT_SIZE, caption, column_heading, column_headings, group, group_with_info,
-    label_with_info, labeled, override_columns,
+    COLUMN_SPACING, CONTROL_TEXT_SIZE, FormRow, ROW_TEXT_SIZE, SMALL_TEXT_SIZE, caption,
+    column_heading, column_headings, group, group_with_info, label_with_info, labeled,
+    override_columns,
 };
 use super::host_tools::{find_shells, known_service_tool, known_shells, service_tool_caption};
 use super::inherited::{FollowedValue, Inherited, container_caption, on_off, prefix_caption};
 use super::location::SettingsSection;
 use super::project_icon::icon_group;
 use super::trust_card::trust_card;
-use super::window::{SettingsView, write_store};
+use super::window::{FieldShape, SettingsView, write_store};
 use crate::agent_launch::known_agents;
 use crate::alert_words::settings_not_exported;
 use crate::alerts::show_alert;
 use crate::components::row_insertion::insertion_line;
 use crate::components::screen_reader::{DisabledControl, read_text, undrawn_button};
+use crate::components::tooltip::WithTooltip;
 use crate::git_state::{DefaultBranchSearch, default_branch_search};
 use crate::hosts::Hosts;
 use crate::icons::Icon;
 use crate::menus::keys_in_parentheses;
+use crate::metrics::HAIRLINE_THICKNESS;
 use crate::project_actions;
 use crate::questions::{Confirmation, confirm};
 use crate::services;
@@ -80,11 +84,18 @@ fn detected_default_branch(search: DefaultBranchSearch) -> String {
     }
 }
 
+const SCRIPT_LABEL_GAP: f32 = 4.0;
+const SCRIPT_ROW_VERTICAL_INSET: f32 = 2.0;
+const SCRIPT_VERTICAL_INSET: f32 = 4.0;
+const SCRIPT_SIDE_INSET: f32 = 9.0;
+const SCRIPT_RADIUS: f32 = 5.0;
+/// AppKit's is 13 pt; at 14 four whole lines fill the box's 56 pt.
+const SCRIPT_LINE_HEIGHT: f32 = 14.0;
 const ACTION_NAME_WIDTH: f32 = 130.0;
 const ACTION_KEYS_WIDTH: f32 = 120.0;
-const ACTION_COLUMN_SPACING: f32 = 10.0;
 const ACTION_KEYS_SPACING: f32 = 6.0;
 const ACTION_HANDLE_SPACING: f32 = 6.0;
+const ACTION_NOTE_GAP: f32 = 2.0;
 
 /// An action row's index, whether it is the row in the air, and the edge
 /// its insertion line is on, `None` for no line.
@@ -359,6 +370,7 @@ impl ProjectPage<'_> {
         id: &'static str,
         label: String,
         placeholder: Option<String>,
+        is_monospaced: bool,
         read: fn(&ProjectSettings) -> String,
         write: fn(&mut ProjectSettings, &str),
         window: &mut Window,
@@ -371,12 +383,12 @@ impl ProjectPage<'_> {
             label,
             move |cx| read(&project_settings(&read_from, cx)),
             placeholder,
-            false,
+            FieldShape::OneLine,
             Rc::new(move |text, cx| write_project(&project, |settings| write(settings, text), cx)),
             window,
             cx,
         );
-        vec![field_box(&field, true, self.colors).into_any_element()]
+        vec![field_box(&field, is_monospaced, self.colors).into_any_element()]
     }
 
     fn general(
@@ -409,7 +421,7 @@ impl ProjectPage<'_> {
                 "project-worktrees-discovered",
                 t!("project-worktrees-discovered", count = count),
             )
-            .text_size(px(super::form::CONTROL_TEXT_SIZE))
+            .text_size(px(ROW_TEXT_SIZE))
             .text_color(colors.text)
             .into_any_element(),
             symbol_button(
@@ -562,6 +574,7 @@ impl ProjectPage<'_> {
                 "project-worktree-path",
                 t!("project-worktree-path"),
                 None,
+                false,
                 |it| it.worktree_directory.clone().unwrap_or_default(),
                 |it, text| it.worktree_directory = Some(text.to_owned()),
                 window,
@@ -598,6 +611,7 @@ impl ProjectPage<'_> {
                 "project-branch-prefix",
                 t!("project-branch-prefix"),
                 Some(t!("worktrees-prefix-none")),
+                false,
                 |it| it.branch_prefix.clone().unwrap_or_default(),
                 |it, text| it.branch_prefix = Some(text.to_owned()),
                 window,
@@ -641,6 +655,7 @@ impl ProjectPage<'_> {
                 "project-default-branch",
                 t!("project-default-branch"),
                 Some("main".to_owned()),
+                false,
                 |it| it.default_branch.clone().unwrap_or_default(),
                 |it, text| it.default_branch = Some(text.to_owned()),
                 window,
@@ -723,7 +738,7 @@ impl ProjectPage<'_> {
             label.clone(),
             move |cx| read(&project_settings(&read_from, cx)),
             in_file.map(with_hidden_characters_spelled_out),
-            true,
+            FieldShape::SeveralLines,
             Rc::new(move |text, cx| write_project(&project, |settings| write(settings, text), cx)),
             window,
             cx,
@@ -732,8 +747,8 @@ impl ProjectPage<'_> {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(6.0))
-                .py(px(4.0))
+                .gap(px(SCRIPT_LABEL_GAP))
+                .py(px(SCRIPT_ROW_VERTICAL_INSET))
                 .child(label_with_info(
                     id,
                     label.into(),
@@ -743,13 +758,15 @@ impl ProjectPage<'_> {
                 .child(
                     div()
                         .debug_selector(|| format!("{id}-box"))
-                        .p(px(6.0))
-                        .rounded(px(5.0))
+                        .py(px(SCRIPT_VERTICAL_INSET - HAIRLINE_THICKNESS))
+                        .px(px(SCRIPT_SIDE_INSET - HAIRLINE_THICKNESS))
+                        .rounded(px(SCRIPT_RADIUS))
                         .bg(self.colors.field)
-                        .border(px(1.0))
+                        .border(px(HAIRLINE_THICKNESS))
                         .border_color(self.colors.outline)
                         .font_family(MONOSPACED_FAMILY)
-                        .text_size(px(super::form::CONTROL_TEXT_SIZE))
+                        .text_size(px(SMALL_TEXT_SIZE))
+                        .line_height(px(SCRIPT_LINE_HEIGHT))
                         .child(field),
                 )
                 .into_any_element(),
@@ -851,7 +868,6 @@ impl ProjectPage<'_> {
             .iter()
             .map(|variable| {
                 let name = variable.variable();
-                let copied = format!("${name}");
                 FormRow::Row(
                     div()
                         .flex()
@@ -861,25 +877,16 @@ impl ProjectPage<'_> {
                         .child(
                             read_text("hook-variable", name)
                                 .font_family(MONOSPACED_FAMILY)
-                                .text_size(px(super::form::CONTROL_TEXT_SIZE)),
+                                .text_size(px(SMALL_TEXT_SIZE)),
                         )
-                        .child(
-                            symbol_button(
-                                SharedString::from(format!("copy-{name}")),
-                                Icon::Copy,
-                                t!("action-copy-value", value = copied.clone()),
-                                colors,
-                            )
-                            .on_click(move |_, _, cx| {
-                                cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                    copied.clone(),
-                                ))
-                            }),
-                        )
+                        .child(CopyButton {
+                            text: format!("${name}").into(),
+                            colors,
+                        })
                         .child(div().flex_1())
                         .child(
                             read_text("hook-variable-meaning", hook_variable_meaning(*variable))
-                                .text_size(px(super::form::ROW_TEXT_SIZE))
+                                .text_size(px(ROW_TEXT_SIZE))
                                 .text_color(colors.secondary_text),
                         )
                         .into_any_element(),
@@ -1147,6 +1154,7 @@ impl ProjectPage<'_> {
                 "project-flags",
                 t!("project-flags"),
                 Some(t!("agents-flags-none")),
+                true,
                 |it| it.agent_flags.clone().unwrap_or_default(),
                 |it, text| it.agent_flags = Some(text.to_owned()),
                 window,
@@ -1188,7 +1196,12 @@ impl ProjectPage<'_> {
         let mut rows = vec![action_headings(t!("actions-added-here"), colors)];
         let actions = self.settings().actions.clone();
         if actions.is_empty() {
-            rows.push(FormRow::Caption(t!("actions-empty").into()));
+            rows.push(FormRow::Row(
+                read_text("actions-empty", t!("actions-empty"))
+                    .text_size(px(ROW_TEXT_SIZE))
+                    .text_color(colors.secondary_text)
+                    .into_any_element(),
+            ));
         }
         let drag = view.action_drag.filter(|_| cx.has_active_drag());
         let order: Vec<Uuid> = actions.iter().map(|it| it.row).collect();
@@ -1206,6 +1219,7 @@ impl ProjectPage<'_> {
         }
         let project = self.id();
         let add = text_button("actions-add", t!("actions-add"), false, true, colors)
+            .debug_selector(|| "actions-add".to_owned())
             .on_click(move |_, _, cx| {
                 write_project(
                     &project,
@@ -1244,12 +1258,6 @@ impl ProjectPage<'_> {
             true => colors.text,
             false => colors.faint_text,
         };
-        // Whole, however long: the page's Trust button covers all of it.
-        let cell = |id: &'static str, text: &str, color| {
-            read_text(id, with_hidden_characters_spelled_out(text))
-                .text_size(px(ROW_TEXT_SIZE))
-                .text_color(color)
-        };
         let title = t!(
             "inherited-from-file",
             file = SharedProjectSettings::FILE_NAME
@@ -1258,25 +1266,42 @@ impl ProjectPage<'_> {
             let is_replaced = own
                 .iter()
                 .any(|it| it.is_filled_in() && it.name == action.name);
-            let name = div()
-                .flex()
-                .flex_col()
-                .child(cell("name", &action.name, name_color))
-                .children(
-                    is_replaced
-                        .then(|| caption(t!("actions-replaced-by-added-here").into(), colors)),
-                );
+            let name = read_text("name", with_hidden_characters_spelled_out(&action.name))
+                .text_size(px(ROW_TEXT_SIZE))
+                .text_color(name_color);
+            // The page's Trust button covers what two lines cut off, so the tooltip holds it.
+            let whole_command = with_hidden_characters_spelled_out(&action.command);
+            let command = read_text("command", whole_command.clone())
+                .debug_selector(|| "file-action-command".to_owned())
+                .with_tooltip(whole_command)
+                .line_clamp(2)
+                .text_ellipsis()
+                .font_family(MONOSPACED_FAMILY)
+                .text_size(px(CONTROL_TEXT_SIZE))
+                .line_height(px(CONTROL_LINE_HEIGHT))
+                .text_color(colors.secondary_text);
+            let note = is_replaced.then(|| {
+                div()
+                    .debug_selector(|| "file-action-replaced".to_owned())
+                    .child(caption(t!("actions-replaced-by-added-here").into(), colors))
+            });
             let keys = action_keys::holds_its_own_keys(action, own).then(|| {
                 let held = self.settings().action_shortcuts.keys(&action.name);
                 action_keys::keys_cell(view, &self.id(), action, held, colors, cx)
             });
-            FormRow::Row(action_columns(
-                name.into_any_element(),
-                cell("command", &action.command, colors.secondary_text)
-                    .font_family(MONOSPACED_FAMILY)
+            FormRow::Row(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(ACTION_NOTE_GAP))
+                    .child(action_columns(
+                        name.into_any_element(),
+                        command.into_any_element(),
+                        keys.into_iter().collect(),
+                    ))
+                    .children(note)
                     .into_any_element(),
-                keys.into_iter().collect(),
-            ))
+            )
         });
         let headings = action_headings(title, colors);
         let rows = std::iter::once(headings).chain(rows).collect();
@@ -1313,7 +1338,7 @@ impl ProjectPage<'_> {
             t!("actions-command"),
             move |_| command_text,
             Some(t!("actions-command")),
-            false,
+            FieldShape::OneLine,
             Rc::new({
                 let project = project.clone();
                 move |text, cx| {
@@ -1504,7 +1529,7 @@ fn action_columns(name: AnyElement, command: AnyElement, keys: Vec<AnyElement>) 
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(ACTION_COLUMN_SPACING))
+        .gap(px(COLUMN_SPACING))
         .child(div().flex_none().w(px(ACTION_NAME_WIDTH)).child(name))
         .child(div().flex_1().min_w_0().child(command))
         .child(

@@ -2,12 +2,12 @@
 //! a hairline for pop-ups and buttons, a small switch, the (i) beside a label.
 
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, Entity, Role, SharedString, Stateful, Window, div,
-    prelude::*, px, svg,
+    AnyElement, App, ClickEvent, Div, ElementId, Entity, Hsla, Role, SharedString, Stateful,
+    Window, div, prelude::*, px, svg,
 };
 
 use super::colors::SettingsColors;
-use super::form::{CONTROL_SPACING, CONTROL_TEXT_SIZE, ROW_TEXT_SIZE};
+use super::form::{CONTROL_SPACING, CONTROL_TEXT_SIZE, ROW_TEXT_SIZE, SMALL_TEXT_SIZE};
 use crate::components::knob_toggle::{KnobToggleColors, knob_switch};
 use crate::components::popover::Popover;
 use crate::components::screen_reader::{DisabledControl, read_text};
@@ -33,7 +33,9 @@ const INFO_GLYPH_SIZE: f32 = 13.0;
 pub(super) const SYMBOL_GLYPH_SIZE: f32 = 13.0;
 /// AppKit's small switch.
 const SWITCH_SIZE: (f32, f32) = (32.0, 18.0);
-const FIELD_HEIGHT: f32 = 22.0;
+const FIELD_HEIGHT: f32 = 24.0;
+/// AppKit's line for 13 pt text.
+const ROW_LINE_HEIGHT: f32 = 16.0;
 const FIELD_SIDE_INSET: f32 = 6.0;
 const FIELD_RADIUS: f32 = 5.0;
 const NUMBER_FIELD_WIDTH: f32 = 60.0;
@@ -226,6 +228,15 @@ pub(crate) fn symbol_button(
     help: impl Into<SharedString>,
     colors: SettingsColors,
 ) -> Stateful<Div> {
+    colored_symbol_button(id, icon, help, colors.text)
+}
+
+pub(super) fn colored_symbol_button(
+    id: impl Into<ElementId>,
+    icon: Icon,
+    help: impl Into<SharedString>,
+    color: Hsla,
+) -> Stateful<Div> {
     let help = help.into();
     div()
         .id(id)
@@ -241,7 +252,7 @@ pub(crate) fn symbol_button(
             svg()
                 .path(icon.path())
                 .size(px(SYMBOL_GLYPH_SIZE))
-                .text_color(colors.text),
+                .text_color(color),
         )
 }
 
@@ -300,8 +311,16 @@ pub(crate) fn disabled_field_box(
 }
 
 fn field_face(is_monospaced: bool, colors: SettingsColors) -> Div {
-    div()
-        .flex_1()
+    let face = match is_monospaced {
+        true => div()
+            .font_family(MONOSPACED_FAMILY)
+            .text_size(px(CONTROL_TEXT_SIZE))
+            .line_height(px(CONTROL_LINE_HEIGHT)),
+        false => div()
+            .text_size(px(ROW_TEXT_SIZE))
+            .line_height(px(ROW_LINE_HEIGHT)),
+    };
+    face.flex_1()
         .min_w_0()
         .h(px(FIELD_HEIGHT))
         .flex()
@@ -311,9 +330,7 @@ fn field_face(is_monospaced: bool, colors: SettingsColors) -> Div {
         .bg(colors.field)
         .border(px(HAIRLINE_THICKNESS))
         .border_color(colors.outline)
-        .text_size(px(CONTROL_TEXT_SIZE))
         .text_color(colors.text)
-        .when(is_monospaced, |field| field.font_family(MONOSPACED_FAMILY))
 }
 
 /// A whole number typed in a field, its unit's slot kept so fields line up.
@@ -351,7 +368,7 @@ pub(crate) fn path_text(path: SharedString, colors: SettingsColors) -> AnyElemen
         .whitespace_nowrap()
         .text_ellipsis_start()
         .text_right()
-        .text_size(px(CONTROL_TEXT_SIZE))
+        .text_size(px(SMALL_TEXT_SIZE))
         .font_family(MONOSPACED_FAMILY)
         .text_color(colors.secondary_text)
         .into_any_element()
