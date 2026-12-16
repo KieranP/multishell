@@ -47,8 +47,8 @@ The requests in this build are `info`, `quit`, `window` `size`, `full-screen`,
 `find`, `panes` `split`, `select`, `close`, `type`, `paste`, `key`, `show`,
 `read`, `wait`, `find` and `clear-status`, `config global` `list`, `get` and
 `set`, `config project` `list`, `get` and `set`, `projects` `list`, `add`,
-`remove`, `move`, `expand`, `collapse`, `expand-hidden`, `collapse-hidden` and
-`refresh`, `sidebar list`, `ui filter`, `worktrees` `list`, `add`, `remove`,
+`remove`, `move`, `expand`, `collapse`, `expand-hidden`, `collapse-hidden`,
+`refresh` and `fetch`, `sidebar list`, `ui filter`, `worktrees` `list`, `add`, `remove`,
 `show`, `rename`, `auto-rename`, `select`, `hide`, `unhide`, `clear-status` and
 `resize-groups`, `board list`, `ui show` and `ui hide` (`board`,
 `all-terminals`, `settings` and `project-settings`, with `--page`), `ui menu`,
@@ -74,10 +74,10 @@ later step.
 - **`config global` keeps `fileTabRendering` before anything draws it** (12h), so
   a script's value holds for when rendered tabs land.
 - **`ui dismiss` takes down the quick switcher, else the New Worktree or Remote
-  Project sheet or the trust question**, naming it `quick-switcher`,
-  `new-worktree`, `remote-project` or `shared-settings-trust`, the question left
-  unanswered; the alerts and name fields Swift's could dismiss are not in this
-  build.
+  Project sheet, the trust question or the unsafe paste**, naming it
+  `quick-switcher`, `new-worktree`, `remote-project`, `shared-settings-trust` or
+  `unsafe-paste`, the question left unanswered and the text unpasted. Native
+  alerts and name fields, which Swift's could dismiss, stay up.
 - **`ui menu` with no path is not in this build**, where Swift listed the menu
   items; with one it performs the item. No item is ever greyed out, so
   `menuItemDisabled` is never sent.

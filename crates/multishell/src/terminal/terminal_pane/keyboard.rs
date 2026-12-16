@@ -10,7 +10,7 @@ use gpui::{
 use libghostty_vt::key::OptionAsAlt;
 use libghostty_vt::terminal::ScrollViewport;
 
-use super::{TerminalPane, log_failure};
+use super::{TerminalPane, TerminalPaneEvent, log_failure};
 use crate::app::log_error;
 use crate::platform::selection_clipboard;
 use crate::terminal::config::KeybindAction;
@@ -197,14 +197,25 @@ impl TerminalPane {
     }
 
     pub(super) fn paste(&mut self, text: Option<String>, cx: &mut Context<Self>) -> bool {
-        let (Some(text), Some(screen)) = (text, &mut self.screen) else {
+        let (Some(text), Some(screen)) = (text, &self.screen) else {
             return false;
         };
-        let bytes = screen.encode_paste(&text);
+        if screen.is_safe_to_paste(&text) {
+            self.paste_unasked(&text, cx);
+        } else {
+            cx.emit(TerminalPaneEvent::UnsafePaste(text));
+        }
+        true
+    }
+
+    pub(crate) fn paste_unasked(&mut self, text: &str, cx: &mut Context<Self>) {
+        let Some(screen) = &mut self.screen else {
+            return;
+        };
+        let bytes = screen.encode_paste(text);
         screen.scroll(ScrollViewport::Bottom);
         self.send(bytes);
         cx.notify();
-        true
     }
 
     /// The cursor's cell in the window, where an input method puts its

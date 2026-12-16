@@ -704,7 +704,7 @@ impl AllChangesTab {
     }
 
     /// A scroll the user made: a Changes click's file is lit no longer.
-    fn note_scrolled(&mut self) {
+    pub(super) fn note_scrolled(&mut self) {
         self.lit_by_click = None;
     }
 
@@ -1032,8 +1032,10 @@ mod tests {
     use crate::find::FindBarReport;
     use multishell_daemon::ChangeKind;
 
+    use super::super::all_changes_view::SCROLL_BAR;
     use super::super::bar_menu::{MENU_BUTTON_SIDE, menu_right_inset};
     use super::super::file_tab_view::BAR_HEIGHT;
+    use crate::components::scroll_bar::drag_thumb_for_test;
 
     fn appearance(cx: &mut App) {
         cx.set_global(crate::appearance::Appearance {
@@ -1573,6 +1575,25 @@ mod tests {
         assert_eq!(clipboard_text(cx).as_deref(), Some("alpha\n"));
         cx.simulate_keystrokes("shift-end cmd-c");
         assert_eq!(clipboard_text(cx).as_deref(), Some("alpha\nbeta"));
+    }
+
+    #[gpui::test]
+    fn dragging_the_scroll_bar_reaches_the_end_and_unlights_a_clicked_file(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = wide_tab(cx);
+        cx.simulate_resize(gpui::size(px(800.0), px(420.0)));
+        cx.run_until_parked();
+        view.update(cx, |view, _| view.lit_by_click = Some(path(0)));
+
+        drag_thumb_for_test(SCROLL_BAR, 5000.0, cx);
+
+        view.read_with(cx, |view, _| {
+            let last = view.items.len() - 1;
+            let bottom = view.list.bounds_for_item(last).map(|it| it.bottom());
+            assert_eq!(bottom, Some(view.list.viewport_bounds().bottom()));
+            assert_eq!(view.lit_by_click, None);
+        });
     }
 
     #[gpui::test]

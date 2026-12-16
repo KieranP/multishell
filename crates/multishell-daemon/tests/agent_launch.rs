@@ -61,6 +61,7 @@ fn launch(
         ("HOME".to_owned(), home.clone()),
         ("ZDOTDIR".to_owned(), home),
         ("HISTFILE".to_owned(), String::new()),
+        ("SHELL".to_owned(), shell.to_owned()),
         ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
     ];
     environment.extend(extra);

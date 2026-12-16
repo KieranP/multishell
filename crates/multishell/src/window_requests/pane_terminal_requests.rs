@@ -21,7 +21,7 @@ pub(super) fn type_into_pane(
     })
 }
 
-pub(super) fn paste_into_pane(id: Uuid, text: String, cx: &mut App) -> ControlReply {
+pub(super) fn paste_into_pane(id: Uuid, text: &str, cx: &mut App) -> ControlReply {
     reached(id, cx, |pane, cx| pane.paste_from_helper(text, cx))
 }
 
@@ -114,7 +114,7 @@ mod tests {
             let replies = cx.update(|cx| {
                 [
                     type_into_pane(id, "ls", true, cx),
-                    paste_into_pane(id, "ls".to_owned(), cx),
+                    paste_into_pane(id, "ls", cx),
                     press_keys(id, &[ControlKey::parse("ctrl-c").unwrap()], cx),
                     read_pane(id, true, cx),
                 ]

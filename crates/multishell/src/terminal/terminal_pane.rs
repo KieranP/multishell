@@ -57,6 +57,8 @@ pub(crate) enum TerminalPaneEvent {
     Changed(Box<SessionSummary>),
     /// It took the keyboard, from a click or a shortcut.
     Focused,
+    /// Text a program could run as it lands, which waits for the user's yes.
+    UnsafePaste(String),
     /// Its dot moved in a way worth a banner, as it happened.
     News(StateNews),
 }
@@ -433,6 +435,12 @@ impl TerminalPane {
         }
         self.search_on(cx);
         cx.notify();
+    }
+
+    /// A shell running, with no daemon in the test to run one.
+    #[cfg(test)]
+    pub(crate) fn hold_shell_for_test(&mut self) {
+        self.session = serde_json::from_value(serde_json::json!(1)).ok();
     }
 
     #[cfg(test)]

@@ -6,8 +6,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Context, FontStyle, FontWeight, HighlightStyle, Hsla, IntoElement, MouseButton,
-    ScrollEvent, SharedString, StyledText, Window, canvas, div, prelude::*, px, uniform_list,
+    AnyElement, App, Axis, Context, Entity, FontStyle, FontWeight, HighlightStyle, Hsla,
+    IntoElement, MouseButton, ScrollEvent, SharedString, StyledText, Window, canvas, div,
+    prelude::*, px, uniform_list,
 };
 use multishell_highlight::Role;
 
@@ -16,6 +17,7 @@ use super::file_tab::FileTab;
 use super::file_tab_selection::follow_drags;
 use super::find_matches::FindMatch;
 use super::text_selection::{TextPoint, selected_on_row};
+use crate::components::scroll_bar::{ScrollExtent, Scrollable, scroll_bar};
 use crate::theme::{FileColorKey, Theme};
 
 /// Natural rows are 15 to 18 pt by script; a fixed one a little taller than
@@ -136,6 +138,13 @@ pub(crate) struct RowColors {
     roles: RoleColors,
 }
 
+impl RowColors {
+    /// The line numbers' colour, quiet on the background of either theme.
+    pub(super) fn scroll_thumb(&self) -> Hsla {
+        self.line_number
+    }
+}
+
 #[derive(Clone, Copy)]
 struct RoleColors {
     attribute: Hsla,
@@ -253,6 +262,7 @@ impl FileTab {
         columns: Vec<Column>,
         look: RowsLook,
         widest_text: f32,
+        window: &mut Window,
         cx: &mut Context<FileTab>,
     ) -> AnyElement {
         let count = columns
@@ -274,6 +284,28 @@ impl FileTab {
         list.style().restrict_scroll_to_axis = Some(true);
         let column_count = columns.len().max(1) as f32;
         let view = cx.entity();
+        let viewport_width = f32::from(window.viewport_size().width);
+        let sideways = SidewaysText {
+            view: view.clone(),
+            furthest: furthest_offset_x(widest_text, viewport_width, column_count),
+        };
+        let thumb = look.colors.scroll_thumb();
+        let upright_bar = scroll_bar(
+            SCROLL_BAR,
+            Axis::Vertical,
+            self.list.clone(),
+            thumb,
+            window,
+            cx,
+        );
+        let sideways_bar = scroll_bar(
+            SIDEWAYS_SCROLL_BAR,
+            Axis::Horizontal,
+            sideways,
+            thumb,
+            window,
+            cx,
+        );
         div()
             .id("file-rows-area")
             .relative()
@@ -291,6 +323,8 @@ impl FileTab {
                 .absolute()
                 .size_full(),
             )
+            .child(upright_bar)
+            .child(sideways_bar)
             .on_scroll(
                 cx.listener(move |view, event: &ScrollEvent, window: &mut Window, cx| {
                     let delta = event.delta.pixel_delta(px(look.row_height));
@@ -308,6 +342,32 @@ impl FileTab {
                 }),
             )
             .into_any_element()
+    }
+}
+
+pub(crate) const SCROLL_BAR: &str = "file-tab-scroll-bar";
+const SIDEWAYS_SCROLL_BAR: &str = "file-tab-sideways-scroll-bar";
+
+/// A file tab's text moved sideways, which its list knows nothing of.
+#[derive(Clone)]
+struct SidewaysText {
+    view: Entity<FileTab>,
+    furthest: f32,
+}
+
+impl Scrollable for SidewaysText {
+    fn extent(&self, cx: &App) -> ScrollExtent {
+        ScrollExtent {
+            offset: self.view.read(cx).offset_x,
+            furthest: self.furthest,
+        }
+    }
+
+    fn scroll_to(&self, offset: f32, cx: &mut App) {
+        self.view.update(cx, |view, cx| {
+            view.offset_x = offset;
+            cx.notify();
+        });
     }
 }
 

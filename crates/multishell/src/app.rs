@@ -22,11 +22,14 @@ use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
 use crate::notifications;
 use crate::platform;
 use crate::quick_switcher;
+use crate::quitting;
+use crate::review_comments;
 use crate::screenshot;
 use crate::settings;
 use crate::shared_settings;
 use crate::tabs;
 use crate::terminal;
+use crate::terminal::unsafe_paste_sheet;
 use crate::theme::{Theme, default_theme, theme_or_default};
 use crate::window_frame::{self, MINIMUM_WINDOW_SIZE};
 use crate::window_requests::MainWindow;
@@ -72,7 +75,7 @@ pub(crate) fn state_paths() -> Option<StatePaths> {
 pub fn run() {
     let application = gpui_platform::application().with_assets(Icons);
     application.run(|cx: &mut App| {
-        cx.on_action(|_: &Quit, cx| cx.quit());
+        cx.on_action(|_: &Quit, cx| quitting::request_quit(cx));
         cx.on_action(|_: &ToggleAgentBoard, cx| agents::toggle_board(cx));
         cx.on_action(|_: &ShowFilesPane, cx| files_panel::toggle_pane(PanelPage::Files, cx));
         cx.on_action(|_: &ShowChangesPane, cx| {
@@ -103,6 +106,7 @@ pub fn run() {
         bind_keys(cx);
         cx.set_menus(app_menus());
         open_workspace_window(cx, screenshot_path, is_unattended);
+        review_comments::start(cx);
         if !is_unattended {
             cx.activate(true);
         }
@@ -368,6 +372,11 @@ fn bind_keys(cx: &mut App) {
         shared_settings::shortcuts(),
         cx,
     );
+    bind_keys_in(
+        unsafe_paste_sheet::KEY_CONTEXT,
+        unsafe_paste_sheet::shortcuts(),
+        cx,
+    );
     settings::bind_keys(os, cx);
 }
 
@@ -496,6 +505,7 @@ mod tests {
                 .chain(quick_switcher::shortcuts())
                 .chain(quick_switcher::field_shortcuts())
                 .chain(shared_settings::shortcuts())
+                .chain(unsafe_paste_sheet::shortcuts())
                 .chain(app_shortcuts(os));
             for (keys, _) in shortcuts {
                 assert!(

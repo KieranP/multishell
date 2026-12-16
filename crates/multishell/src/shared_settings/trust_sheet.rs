@@ -1,24 +1,18 @@
 //! The trust question over the window. A sheet rather than a native alert, so
 //! it can be withdrawn as the file moves on and its text scrolls.
 
-use gpui::{
-    App, Context, Div, EventEmitter, FocusHandle, Focusable, ScrollHandle, SharedString, Window,
-    actions, div, prelude::*, px,
-};
+use gpui::{App, Context, EventEmitter, FocusHandle, Focusable, Window, actions, prelude::*};
 use multishell_core::model::settings::SharedProjectSettings;
 
 use super::TrustQuestion;
 use crate::app::Shortcut;
 use crate::components::block_button::{BlockButtonColors, block_button};
-use crate::components::sheet::{NOTE_SIZE, button_row, sheet_frame, sheet_theme};
-use crate::metrics::HAIRLINE_THICKNESS;
-use crate::terminal::MONOSPACED_FAMILY;
+use crate::components::sheet::{button_row, sheet_frame, sheet_theme};
+use crate::components::sheet_text::SheetText;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::words::t;
 
 const COVERED_TEXT_MAX_HEIGHT: f32 = 240.0;
-const COVERED_TEXT_PADDING: f32 = 8.0;
-const COVERED_TEXT_CORNER_RADIUS: f32 = 5.0;
 
 pub(crate) const KEY_CONTEXT: &str = "TrustQuestion";
 
@@ -43,7 +37,7 @@ pub(crate) enum TrustSheetEvent {
 pub(crate) struct TrustSheet {
     question: TrustQuestion,
     focus_handle: FocusHandle,
-    scroll: ScrollHandle,
+    covered_text: SheetText,
 }
 
 impl EventEmitter<TrustSheetEvent> for TrustSheet {}
@@ -62,16 +56,17 @@ impl TrustSheet {
     ) -> TrustSheet {
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
-        // How far the text scrolls is known only once it has been laid out.
-        cx.on_next_frame(window, |_, _, cx| cx.notify());
-        cx.observe_window_bounds(window, |_, window, cx| {
-            cx.on_next_frame(window, |_, _, cx| cx.notify());
-        })
-        .detach();
+        let covered_text = SheetText::new(
+            "trust-covered-text",
+            question.covered_text.clone(),
+            COVERED_TEXT_MAX_HEIGHT,
+            window,
+            cx,
+        );
         TrustSheet {
             question,
             focus_handle,
-            scroll: ScrollHandle::new(),
+            covered_text,
         }
     }
 
@@ -82,20 +77,6 @@ impl TrustSheet {
     fn answer(&mut self, is_trusted: bool, cx: &mut Context<TrustSheet>) {
         cx.emit(TrustSheetEvent::Answered { is_trusted });
     }
-
-    /// Text padded with blank lines would otherwise end, to the eye, where
-    /// the box does.
-    fn has_text_below(&self) -> bool {
-        has_text_below(
-            f32::from(self.scroll.offset().y),
-            f32::from(self.scroll.max_offset().y),
-        )
-    }
-}
-
-/// `offset` runs from zero at the top down to `-max_offset` at the end.
-fn has_text_below(offset: f32, max_offset: f32) -> bool {
-    max_offset + offset > 1.0
 }
 
 impl Render for TrustSheet {
@@ -108,30 +89,6 @@ impl Render for TrustSheet {
             text: color(InterfaceColorKey::TextSecondary),
             hovered_text: color(InterfaceColorKey::Text),
         };
-        // Not among scrolling rows, which would hide its end with nothing said.
-        let covered = div()
-            .id("trust-covered-text")
-            .debug_selector(|| "trust-covered-text".to_owned())
-            .min_h_0()
-            .max_h(px(COVERED_TEXT_MAX_HEIGHT))
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .p(px(COVERED_TEXT_PADDING))
-            .rounded(px(COVERED_TEXT_CORNER_RADIUS))
-            .bg(color(InterfaceColorKey::FieldBackground))
-            .border(px(HAIRLINE_THICKNESS))
-            .border_color(color(InterfaceColorKey::FieldBorder))
-            .font_family(MONOSPACED_FAMILY)
-            .text_size(px(NOTE_SIZE))
-            .text_color(color(InterfaceColorKey::FieldText))
-            .child(SharedString::from(self.question.covered_text.clone()));
-        let more_below: Option<Div> = self.has_text_below().then(|| {
-            div()
-                .debug_selector(|| "trust-more-below".to_owned())
-                .text_size(px(NOTE_SIZE))
-                .text_color(color(InterfaceColorKey::TextSecondary))
-                .child(SharedString::from(t!("shared-settings-more-below")))
-        });
         let later = block_button("trust-later", t!("dialog-decide-later"), None, colors)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(TrustSheetEvent::DecidedLater)));
         let trust = block_button("trust-trust", t!("shared-settings-trust"), None, colors)
@@ -154,8 +111,8 @@ impl Render for TrustSheet {
                 file = SharedProjectSettings::FILE_NAME
             ),
             t!("shared-settings-message"),
-            covered,
-            button_row(more_below)
+            self.covered_text.text_box(theme),
+            button_row(self.covered_text.more_below_note(theme))
                 .child(later)
                 .child(trust)
                 .child(ignore),
@@ -167,18 +124,5 @@ impl Render for TrustSheet {
         .on_action(cx.listener(|_, _: &DecideLater, _, cx| {
             cx.emit(TrustSheetEvent::DecidedLater);
         }))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn text_below_the_box_is_told_of_until_it_is_scrolled_to_its_end() {
-        assert!(!has_text_below(0.0, 0.0));
-        assert!(has_text_below(0.0, 300.0));
-        assert!(has_text_below(-150.0, 300.0));
-        assert!(!has_text_below(-300.0, 300.0));
     }
 }

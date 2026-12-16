@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::fd::AsFd;
 use std::path::Path;
@@ -17,7 +17,7 @@ use super::working_directory::{ReportedDirectory, reported_directory};
 use super::{Registry, SessionCommand};
 use crate::connection::ConnectionId;
 use crate::control::wire_uuid;
-use crate::executable::is_runnable_file;
+use crate::executable::installed_shell;
 use crate::process::{self, KILL_AFTER_HANG_UP, Launch};
 use crate::protocol::{
     Event, Frame, ReplyBody, ReplyMessage, RequestFailure, RequestId, SessionExit, SessionId,
@@ -100,7 +100,9 @@ impl Session {
         environment.extend(launch.environment.iter().cloned());
         if let Some(folder) = helper_folder {
             let folder = folder.display().to_string();
-            let path = search_path(&folder, inherited_path(&launch.environment).as_deref());
+            let inherited = variable("PATH", &launch.environment);
+            let inherited = inherited.as_deref().map(OsStr::to_string_lossy);
+            let path = search_path(&folder, inherited.as_deref());
             environment.push(("PATH".to_owned(), path));
             environment.push((LEADING_PATH_VARIABLE.to_owned(), folder));
         }
@@ -513,13 +515,12 @@ impl Session {
     }
 }
 
-/// The PATH the client gave the session, else the daemon's own.
-fn inherited_path(given: &[(String, String)]) -> Option<String> {
-    let given = given.iter().rev().find(|(name, _)| name == "PATH");
-    given.map(|(_, path)| path.clone()).or_else(|| {
-        let path = std::env::var_os("PATH")?;
-        Some(path.to_string_lossy().into_owned())
-    })
+/// As the client gave it to the session, else as the daemon has it.
+fn variable(name: &str, given: &[(String, String)]) -> Option<OsString> {
+    let given = given.iter().rev().find(|(key, _)| key == name);
+    given
+        .map(|(_, value)| OsString::from(value))
+        .or_else(|| std::env::var_os(name))
 }
 
 /// The helper's folder leads, so another build's on the PATH never answers.
@@ -544,17 +545,9 @@ fn program(launch: &SessionLaunch, integration: Option<&IntegrationFiles>) -> Sh
             environment: Vec::new(),
         };
     }
-    let login_shell = process::login_shell(std::env::var_os("SHELL").as_deref());
-    // One since uninstalled would fail the launch, which closes its saved tab.
-    let chosen_shell = launch.shell.as_ref().filter(|it| is_runnable_file(it));
-    let shell = chosen_shell.unwrap_or(&login_shell);
-    let asked_zdotdir = launch
-        .environment
-        .iter()
-        .rev()
-        .find(|(key, _)| key == "ZDOTDIR")
-        .map(|(_, value)| OsString::from(value));
-    let zdotdir = asked_zdotdir.or_else(|| std::env::var_os("ZDOTDIR"));
+    let login_shell = process::login_shell(variable("SHELL", &launch.environment).as_deref());
+    let shell = installed_shell(launch.shell.as_deref(), &login_shell);
+    let zdotdir = variable("ZDOTDIR", &launch.environment);
     let start = shell_start(shell, integration, zdotdir.as_deref());
     match &launch.tab_command {
         Some(words) if !words.is_empty() => command_then_shell(words, &login_shell, &start),

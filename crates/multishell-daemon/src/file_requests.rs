@@ -2,7 +2,7 @@
 //! ignored folder's entries, a search, an opening, a clicked link's and a file's
 //! read, each run off the connection's read loop.
 
-use crate::file_reading::{LinkOpening, file_opening, link_opening, read_file};
+use crate::file_reading::{LinkOpening, file_opening, is_file_gone, link_opening, read_file};
 use crate::git::{SearchOutcome, folder_entries, list_files, search_text};
 use crate::protocol::{ReplyBody, RequestBody, RequestFailure};
 use crate::worktree_requests::{Answering, RunningOperations, git, refused};
@@ -85,6 +85,15 @@ pub(crate) fn answer_later(
                 Ok(ReplyBody::FileRead(Box::new(read)))
             })
         }
+        RequestBody::IsFileGone { worktree, path } => {
+            let (worktree, path) = (worktree.clone(), path.clone());
+            Box::pin(async move {
+                tokio::task::spawn_blocking(move || is_file_gone(&path, &worktree))
+                    .await
+                    .map(ReplyBody::IsFileGone)
+                    .map_err(|error| RequestFailure::Git(error.to_string()))
+            })
+        }
         _ => return None,
     };
     Some(answering)
@@ -116,6 +125,32 @@ mod tests {
         operations.stop(operation);
 
         assert_eq!(answering.await, Err(RequestFailure::Stopped));
+    }
+
+    #[tokio::test]
+    async fn a_file_is_gone_once_deleted_or_a_folder_in_its_place_and_not_for_being_large() {
+        let (_scratch, top) = repository();
+        let is_gone = |path: &str| {
+            let body = RequestBody::IsFileGone {
+                worktree: top.clone(),
+                path: path.to_owned(),
+            };
+            answer_later(&body, &RunningOperations::default()).unwrap()
+        };
+        std::fs::write(top.join("a.txt"), "text").unwrap();
+        std::fs::write(top.join("empty.txt"), "").unwrap();
+        std::fs::create_dir(top.join("folder")).unwrap();
+
+        for (path, expected) in [
+            ("a.txt", false),
+            ("empty.txt", false),
+            ("folder", true),
+            ("none.txt", true),
+            ("folder/none.txt", true),
+        ] {
+            let answer = is_gone(path).await;
+            assert_eq!(answer, Ok(ReplyBody::IsFileGone(expected)), "{path}");
+        }
     }
 
     #[tokio::test]

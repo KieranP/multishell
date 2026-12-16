@@ -1,6 +1,7 @@
 //! The projects in the sidebar: added from a folder git names a repository,
 //! removed, reordered and collapsed, and which of them are missing from disk.
 
+mod fetch;
 mod remote_project_sheet;
 
 use std::collections::BTreeSet;
@@ -16,10 +17,12 @@ use multishell_daemon::{Client, ClientError, FolderKind};
 use serde_json::{Value, json};
 
 use crate::hosts::{HostState, Hosts};
+use crate::review_comments::release_review_files;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees;
+pub(crate) use fetch::{FetchFailure, fetch, fetch_from_menu, is_fetching};
 pub(crate) use remote_project_sheet::{RemoteProjectSheet, RemoteProjectSheetEvent};
 
 /// Projects drawn dimmed: those whose folder is not there, as the daemon's
@@ -197,7 +200,8 @@ pub(crate) fn not_added_alert(
 /// Its worktrees, tabs and shells go with it; nothing on disk is touched.
 pub(crate) fn remove_project(id: &ProjectId, cx: &mut App) {
     worktrees::stop_in_project(id, cx);
-    change(cx, |store| store.remove_project(id));
+    let closed = change(cx, |store| store.remove_project(id)).unwrap_or_default();
+    release_review_files(&closed, cx);
     forget_missing(id, cx);
 }
 

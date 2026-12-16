@@ -57,6 +57,10 @@ enum Command {
         worktree: PathBuf,
         reply: oneshot::Sender<Option<WorktreeStatus>>,
     },
+    ReadBranches {
+        project: PathBuf,
+        reply: oneshot::Sender<()>,
+    },
 }
 
 impl GitWatchHandle {
@@ -81,6 +85,14 @@ impl GitWatchHandle {
     ) -> oneshot::Receiver<Option<WorktreeStatus>> {
         let (reply, answer) = oneshot::channel();
         let _watch_ended = self.0.send(Command::ReadStatus { worktree, reply });
+        answer
+    }
+
+    /// A scan begun after this call and the merges it moves, answered once
+    /// their events are sent; dropped for a project not watched.
+    pub(crate) fn read_branches(&self, project: PathBuf) -> oneshot::Receiver<()> {
+        let (reply, answer) = oneshot::channel();
+        let _watch_ended = self.0.send(Command::ReadBranches { project, reply });
         answer
     }
 }
@@ -151,6 +163,15 @@ struct ProjectWatch {
     reads_merges_again: bool,
     /// Its next merge reads draw on the round's budget, not one of their own.
     merges_share_round: bool,
+    branch_askers: BranchAskers,
+}
+
+/// Who waits on a project's branches and merges, by what they wait for next.
+#[derive(Default)]
+struct BranchAskers {
+    next_scan: Vec<oneshot::Sender<()>>,
+    this_scan: Vec<oneshot::Sender<()>>,
+    merges: Vec<oneshot::Sender<()>>,
 }
 
 enum Finished {
@@ -181,6 +202,8 @@ struct GitWatch {
     git: Option<PathBuf>,
     frames: mpsc::Sender<Frame>,
     outbox: Vec<GitStateEvent>,
+    /// Answered once the outbox is sent, so an asker has heard what moved.
+    askers_to_answer: Vec<oneshot::Sender<()>>,
     order: GitWatchOrder,
     log: StatusReadLog,
     memo: UntrackedLineMemo,
@@ -203,6 +226,7 @@ impl GitWatch {
             git,
             frames,
             outbox: Vec::new(),
+            askers_to_answer: Vec::new(),
             order: GitWatchOrder::default(),
             log: StatusReadLog::new(StatusReadPace::STANDARD),
             memo: UntrackedLineMemo::default(),
@@ -234,6 +258,7 @@ impl GitWatch {
                     None => break,
                     Some(Command::Order(order)) => self.apply_order(order).await,
                     Some(Command::ReadStatus { worktree, reply }) => self.force_read(&worktree, reply),
+                    Some(Command::ReadBranches { project, reply }) => self.force_scan(&project, reply),
                 },
                 Some(batch) = batches.recv() => self.take_batch(batch).await,
                 Some(done) = finished.recv() => self.finish(done).await,
@@ -249,6 +274,9 @@ impl GitWatch {
                 {
                     return;
                 }
+            }
+            for asker in self.askers_to_answer.drain(..) {
+                let _asker_gone = asker.send(());
             }
         }
     }
@@ -601,15 +629,29 @@ impl GitWatch {
         self.start_read(worktree, Pending::Everything, Some(reply));
     }
 
+    /// A scan under way may have read the refs before what it is asked over.
+    fn force_scan(&mut self, project: &Path, reply: oneshot::Sender<()>) {
+        let Some(watch) = self.projects.get_mut(project) else {
+            return;
+        };
+        watch.branch_askers.next_scan.push(reply);
+        if !watch.is_scanning {
+            self.start_scan(project);
+        }
+    }
+
     fn start_scan(&mut self, project: &Path) {
         let Some(watch) = self.projects.get_mut(project) else {
             return;
         };
         // Left due with no git to run, it would wake the watch at once forever.
         watch.scan_due = None;
+        let askers = std::mem::take(&mut watch.branch_askers.next_scan);
         let Some(git) = self.git.clone() else {
+            self.askers_to_answer.extend(askers);
             return;
         };
+        watch.branch_askers.this_scan.extend(askers);
         watch.is_scanning = true;
         let override_name = watch.order.default_branch_override.clone();
         let (folder, finished) = (project.to_path_buf(), self.finished.clone());
@@ -754,8 +796,24 @@ impl GitWatch {
             }
             self.read_merges(project);
         }
-        if scans_again {
-            self.ask_for_scan(project, true);
+        if let Some(watch) = self.projects.get_mut(project) {
+            let askers = std::mem::take(&mut watch.branch_askers.this_scan);
+            watch.branch_askers.merges.extend(askers);
+            if !watch.branch_askers.next_scan.is_empty() {
+                self.start_scan(project);
+            } else if scans_again {
+                self.ask_for_scan(project, true);
+            }
+        }
+        self.answer_once_merges_are_read(project);
+    }
+
+    fn answer_once_merges_are_read(&mut self, project: &Path) {
+        if let Some(watch) = self.projects.get_mut(project)
+            && !watch.is_reading_merges
+        {
+            self.askers_to_answer
+                .append(&mut watch.branch_askers.merges);
         }
     }
 
@@ -870,6 +928,7 @@ impl GitWatch {
         if std::mem::take(&mut watch.reads_merges_again) {
             self.read_merges(project);
         }
+        self.answer_once_merges_are_read(project);
     }
 
     async fn take_batch(&mut self, batch: WatcherBatch) {
@@ -937,9 +996,13 @@ impl GitWatch {
             let paths = if targets.projects_with_git_changes.contains(&row.project) {
                 None
             } else if let Some(paths) = targets.file_changes_by_worktree.get(&row.real_folder) {
+                let embedded = targets
+                    .embedded_repositories_with_git_changes
+                    .get(&row.real_folder);
                 Some(
                     paths
                         .iter()
+                        .chain(embedded.into_iter().flatten())
                         .map(|path| path.to_string_lossy().into_owned())
                         .collect(),
                 )

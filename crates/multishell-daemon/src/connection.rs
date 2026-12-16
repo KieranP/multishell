@@ -251,10 +251,30 @@ async fn answer(
             }
             None => Ok(ReplyBody::Status(None)),
         },
+        RequestBody::ReadBranches { project } => match git_watch {
+            Some(watch) => {
+                let reading = watch.read_branches(project);
+                let outgoing = outgoing.clone();
+                tokio::spawn(async move {
+                    let _watch_ended = reading.await;
+                    let reply = Frame::Reply(ReplyMessage {
+                        id: request.id,
+                        result: Ok(ReplyBody::Done),
+                    });
+                    let _client_gone = outgoing.send(reply).await;
+                });
+                return;
+            }
+            None => Ok(ReplyBody::Done),
+        },
         later @ (RequestBody::FolderKind { .. }
         | RequestBody::HasFolder { .. }
         | RequestBody::ListWorktrees { .. }
         | RequestBody::AddWorktree { .. }
+        | RequestBody::Fetch { .. }
+        | RequestBody::CheckBaseUpdate(_)
+        | RequestBody::FetchBase { .. }
+        | RequestBody::UpdateFromBase(_)
         | RequestBody::BlockingBranch { .. }
         | RequestBody::NewWorktreeBranches { .. }
         | RequestBody::RemovalFacts { .. }
@@ -276,6 +296,7 @@ async fn answer(
         | RequestBody::OpenFile { .. }
         | RequestBody::OpenLink { .. }
         | RequestBody::ReadFile { .. }
+        | RequestBody::IsFileGone { .. }
         | RequestBody::ReadAgentHooks
         | RequestBody::ChangeAgentHooks { .. }) => {
             reply_later(request.id, &later, &daemon.operations, outgoing);

@@ -1,0 +1,184 @@
+use gpui::VisualTestContext;
+
+use super::*;
+use crate::app::Quit;
+use crate::platform::quits_for_test;
+use crate::window_requests::MainWindow;
+
+struct Open {
+    _folder: TempDir,
+    cx: VisualTestContext,
+    window: WindowHandle<Workspace>,
+    tab: TabId,
+    pane: SessionId,
+}
+
+/// One terminal, its shell running, on this machine or on `host`.
+fn one_shell_open(host: Option<&str>) -> Open {
+    let (folder, mut store) = store_with_a_project_on(host);
+    let tab = store.open_tab(Path::new(REPOSITORY), None, None).unwrap();
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    let (cx, window) = window_over(store);
+    cx.update(|cx| {
+        cx.set_global(MainWindow(window));
+        crate::app::bind_keys_in(
+            crate::tabs::KEY_CONTEXT,
+            crate::tabs::shortcuts(gpui::OperatingSystem::Mac),
+            cx,
+        );
+        cx.on_action(|_: &Quit, cx| request_quit(cx));
+    });
+    let mut open = Open {
+        _folder: folder,
+        cx: VisualTestContext::from_window(window.into(), &cx),
+        window,
+        tab: tab.id,
+        pane: tab.focused_session_id,
+    };
+    window
+        .update(&mut open.cx, |workspace, window, cx| {
+            window.activate_window();
+            if let Some(pane) = workspace.panes().read(cx).pane(tab.focused_session_id) {
+                pane.clone()
+                    .update(cx, |pane, _| pane.hold_shell_for_test());
+            }
+        })
+        .unwrap();
+    open.cx.run_until_parked();
+    open
+}
+
+impl Open {
+    fn set_agent_working(&mut self, is_agent_working: bool) {
+        let summary = SessionSummary {
+            is_agent_working,
+            ..SessionSummary::default()
+        };
+        let pane = self.pane;
+        self.window
+            .update(&mut self.cx, |workspace, _, cx| {
+                let pane = workspace.panes().read(cx).pane(pane).unwrap().clone();
+                pane.update(cx, |pane, cx| {
+                    pane.apply_for_test(vec![SessionUpdate::Changed(summary)], cx);
+                });
+            })
+            .unwrap();
+        self.cx.run_until_parked();
+    }
+
+    fn press(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.cx.run_until_parked();
+    }
+
+    fn ask_to_quit(&mut self) {
+        self.cx.dispatch_action(Quit);
+        self.cx.run_until_parked();
+    }
+
+    fn answer(&mut self, button: &str) {
+        self.cx.simulate_prompt_answer(button);
+        self.cx.run_until_parked();
+    }
+
+    fn question(&self) -> Option<(String, String)> {
+        self.cx.pending_prompt()
+    }
+
+    fn quits(&mut self) -> usize {
+        self.cx.update(|_, cx| quits_for_test(cx))
+    }
+
+    fn is_tab_open(&mut self) -> bool {
+        let tab = self.tab;
+        self.cx
+            .update(|_, cx| saved_workspace(cx).unwrap().tab(tab).is_some())
+    }
+}
+
+#[test]
+fn quitting_with_a_shell_open_asks_once_and_quits_only_on_quit() {
+    let mut open = one_shell_open(None);
+
+    open.ask_to_quit();
+    open.ask_to_quit();
+    assert_eq!(
+        open.question().unwrap(),
+        (
+            "Quit Multishell?".to_owned(),
+            "One terminal is still open and will be closed.".to_owned()
+        )
+    );
+    open.answer("Cancel");
+    assert_eq!((open.question(), open.quits()), (None, 0));
+
+    open.set_agent_working(true);
+    open.ask_to_quit();
+    let (_, message) = open.question().unwrap();
+    assert!(message.ends_with("One of them has an agent that is still working."));
+    open.answer("Quit");
+    assert_eq!(open.quits(), 1);
+}
+
+#[test]
+fn a_shell_on_a_host_outlives_the_app_so_quitting_asks_nothing() {
+    let mut open = one_shell_open(Some("build-box"));
+    let has_shell = open
+        .window
+        .update(&mut open.cx, |workspace, _, cx| {
+            workspace.panes().read(cx).has_shell(open.pane, cx)
+        })
+        .unwrap();
+    assert!(has_shell);
+
+    open.ask_to_quit();
+
+    assert_eq!((open.question(), open.quits()), (None, 1));
+}
+
+#[test]
+fn closing_the_window_quits_and_a_cancel_keeps_the_window() {
+    let mut open = one_shell_open(None);
+
+    assert!(!open.cx.simulate_close());
+    open.cx.run_until_parked();
+    assert!(open.question().is_some());
+    open.answer("Cancel");
+    assert_eq!(open.quits(), 0);
+
+    assert!(!open.cx.simulate_close());
+    open.cx.run_until_parked();
+    open.answer("Quit");
+    assert_eq!(open.quits(), 1);
+}
+
+#[test]
+fn closing_a_pane_or_tab_whose_agent_works_asks_and_an_idle_ones_closes_at_once() {
+    for (keys, title, action) in [
+        ("cmd-w", "Close this pane?", "Close Pane"),
+        ("cmd-shift-w", "Close this tab?", "Close Tab"),
+    ] {
+        let mut open = one_shell_open(None);
+        open.set_agent_working(true);
+
+        open.press(keys);
+        let (asked, message) = open.question().unwrap();
+        assert_eq!(asked, title);
+        assert_eq!(
+            message,
+            "An agent here reported that it is still working. Closing ends it."
+        );
+        assert!(open.is_tab_open());
+        open.answer("Cancel");
+        assert!(open.is_tab_open(), "{keys}");
+
+        open.press(keys);
+        open.answer(action);
+        assert!(!open.is_tab_open(), "{keys}");
+
+        let mut idle = one_shell_open(None);
+        idle.press(keys);
+        assert_eq!(idle.question(), None);
+        assert!(!idle.is_tab_open(), "{keys}");
+    }
+}

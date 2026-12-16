@@ -26,7 +26,7 @@ fn text_and_keys_from_the_helper_reach_the_program_as_typed() {
 
     act(&mut pane, |pane, cx| {
         assert!(pane.press_from_helper(&keys(&["T", "shift-2", "alt-b"]), cx));
-        assert!(pane.paste_from_helper("end".to_owned(), cx));
+        assert!(pane.paste_from_helper("end", cx));
     });
     session.echoed_through("T@^[bend");
 }
@@ -54,7 +54,24 @@ fn nothing_from_the_helper_reaches_a_pane_with_no_screen_yet() {
         pane.screen = None;
         assert!(!pane.type_from_helper("one", true, cx));
         assert!(!pane.press_from_helper(&keys(&["a"]), cx));
-        assert!(!pane.paste_from_helper("one".to_owned(), cx));
+        assert!(!pane.paste_from_helper("one", cx));
         assert_eq!(pane.text(true), None);
     });
+}
+
+#[test]
+fn a_paste_from_the_helper_the_user_would_be_asked_about_is_pasted_unasked() {
+    let mut pane = DrawnPane::new("", (None, 13.0));
+    let session = DaemonSession::opened_in(&mut pane);
+
+    act(&mut pane, |pane, cx| {
+        assert!(pane.paste_from_helper("one\ntwo", cx));
+        pane.type_from_helper("end", false, cx);
+    });
+
+    let echoed = session.echoed_through("end");
+    assert!(
+        echoed.contains("one") && echoed.contains("two"),
+        "{echoed:?}"
+    );
 }

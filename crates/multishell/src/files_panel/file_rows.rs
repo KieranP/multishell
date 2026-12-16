@@ -2,8 +2,8 @@
 //! and the footer that counts the changes.
 
 use gpui::{
-    AnyElement, Context, Div, FontWeight, Hsla, MouseButton, Role, SharedString, Stateful, Window,
-    div, prelude::*, px, svg, uniform_list,
+    AnyElement, App, Axis, Context, Div, FontWeight, Hsla, MouseButton, Role, SharedString,
+    Stateful, Window, div, prelude::*, px, svg, uniform_list,
 };
 use multishell_core::model::settings::ChangeScope;
 use multishell_daemon::ChangeKind;
@@ -15,6 +15,7 @@ use super::{FilesPanel, LIST_BOTTOM_INSET, LIST_SIDE_INSET, field_area};
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::field_well::{FieldWell, FieldWellColors, field_well, well_height};
 use crate::components::panel_footer::panel_footer;
+use crate::components::scroll_bar::{Scrollable, scroll_bar};
 use crate::components::segmented_control::{SegmentedControlColors, segmented_control};
 use crate::components::tooltip::WithTooltip;
 use crate::files::change_scope_segments;
@@ -47,7 +48,7 @@ pub(super) fn file_list_page(
     page: PanelPage,
     theme: &'static Theme,
     metrics: Metrics,
-    _: &mut Window,
+    window: &mut Window,
     cx: &mut Context<FilesPanel>,
 ) -> AnyElement {
     let color = |key| theme.interface_color(key, InterfaceSection::FilesPanel);
@@ -98,6 +99,14 @@ pub(super) fn file_list_page(
     .px(px(LIST_SIDE_INSET))
     .pb(px(LIST_BOTTOM_INSET))
     .track_scroll(&panel.list_scroll);
+    let list = with_scroll_bar(
+        list,
+        panel.list_scroll.clone(),
+        LIST_SCROLL_BAR,
+        theme,
+        window,
+        cx,
+    );
     div()
         .flex()
         .flex_col()
@@ -126,6 +135,31 @@ pub(super) fn file_list_page(
         .child(list)
         .child(footer_band(footer, theme, metrics))
         .into_any_element()
+}
+
+pub(super) const LIST_SCROLL_BAR: &str = "files-panel-scroll-bar";
+
+/// A page's list filling the page, its bar over its right edge.
+pub(super) fn with_scroll_bar(
+    list: impl IntoElement,
+    scrolled: impl Scrollable,
+    id: &'static str,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let color = theme.interface_color(
+        InterfaceColorKey::TextTertiary,
+        InterfaceSection::FilesPanel,
+    );
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .child(list)
+        .child(scroll_bar(id, Axis::Vertical, scrolled, color, window, cx))
 }
 
 /// The button beside the filter that opens the All changes tab.

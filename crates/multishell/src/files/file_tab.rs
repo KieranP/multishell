@@ -96,6 +96,8 @@ pub(crate) struct FileTab {
     read_key: Option<ReadKey>,
     reading: Option<Task<()>>,
     is_read_owed: bool,
+    /// Whether a hidden tab's file is still there, for its strike and dot.
+    looking: Option<Task<()>>,
     last_read_cost: Duration,
     last_read_end: Option<Instant>,
     /// What the bar lays itself out in.
@@ -140,6 +142,7 @@ impl FileTab {
             cx.subscribe(&hub, |view, _, change: &FilesChanged, cx| {
                 if change.touches(&view.worktree, &view.path) {
                     view.read_soon(cx);
+                    view.look_for_hidden_file(cx);
                 }
             }),
             cx.observe_global::<WorkspaceState>(FileTab::follow_key),
@@ -156,6 +159,7 @@ impl FileTab {
             read_key: None,
             reading: None,
             is_read_owed: true,
+            looking: None,
             last_read_cost: Duration::ZERO,
             last_read_end: None,
             width: 0.0,
@@ -197,10 +201,17 @@ impl FileTab {
         self.bar_menu = None;
         self.text_menu = None;
         if is_in_front {
+            self.looking = None;
             if self.is_read_owed {
                 self.read_now(cx);
             }
-        } else if !self.is_file_gone {
+            return;
+        }
+        // The read let go of below may have been about to find its file gone.
+        if self.reading.is_some() {
+            self.look_for_hidden_file(cx);
+        }
+        if !self.is_file_gone {
             self.keep_place();
             self.hidden_change = self.stepped_change().or_else(|| self.hidden_change.take());
             self.stepped = None;
@@ -209,6 +220,74 @@ impl FileTab {
             self.reading = None;
             self.is_read_owed = true;
         }
+    }
+
+    /// A hidden tab reads nothing, but its title follows its file both ways.
+    fn look_for_hidden_file(&mut self, cx: &mut Context<FileTab>) {
+        if self.is_in_front {
+            return;
+        }
+        let Some(client) = client_of(&self.worktree, cx) else {
+            return;
+        };
+        let looking = client.is_file_gone(self.worktree.clone(), self.path.clone());
+        self.looking = Some(cx.spawn(async move |view, cx| match looking.await {
+            Ok(is_gone) => {
+                let _gone = view.update(cx, |view, cx| view.hear_hidden_file(is_gone, cx));
+            }
+            Err(error) => log_error("looking for a hidden tab's file", &error),
+        }));
+    }
+
+    fn hear_hidden_file(&mut self, is_gone: bool, cx: &mut Context<FileTab>) {
+        if self.is_in_front || self.is_file_gone == is_gone {
+            return;
+        }
+        if !is_gone {
+            return self.read_hidden_file(cx);
+        }
+        self.is_file_gone = true;
+        self.is_read_owed = true;
+        self.change = Some(ChangeKind::Deleted);
+        cx.notify();
+    }
+
+    /// Whether a gone file is back, which only git tells from a case-only
+    /// rename on a disk that ignores case, and the dot it then has.
+    fn read_hidden_file(&mut self, cx: &mut Context<FileTab>) {
+        let (Some(order), Some(client)) = (
+            read_order(&self.worktree, cx),
+            client_of(&self.worktree, cx),
+        ) else {
+            return;
+        };
+        let reading = client.read_file(self.worktree.clone(), self.path.clone(), order);
+        self.looking = Some(cx.spawn(async move |view, cx| match reading.await {
+            Ok(read) => {
+                let _gone = view.update(cx, |view, cx| {
+                    view.hear_hidden_read(read.is_file_gone, read.change, cx);
+                });
+            }
+            Err(error) => log_error("reading a hidden tab's file", &error),
+        }));
+    }
+
+    fn hear_hidden_read(
+        &mut self,
+        is_gone: bool,
+        change: Option<ChangeKind>,
+        cx: &mut Context<FileTab>,
+    ) {
+        if self.is_in_front || is_gone {
+            return;
+        }
+        self.is_file_gone = false;
+        self.is_read_owed = true;
+        self.change = change;
+        // The rows kept are the deleted file's, not those of what came back.
+        self.shown = Shown::Nothing;
+        self.drop_selection();
+        cx.notify();
     }
 
     /// A Search page's hit: its line brought into view and its match selected.
@@ -720,7 +799,9 @@ pub(crate) fn byte_size(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::diff_view::SCROLL_BAR;
     use super::*;
+    use crate::components::scroll_bar::{Scrollable, drag_thumb_for_test};
 
     #[test]
     fn a_size_reads_in_thousands_with_one_place_past_a_kilobyte_under_ten() {
@@ -1277,6 +1358,73 @@ mod tests {
         assert_eq!(step(&view, CycleDirection::Next, cx), Some(5));
     }
 
+    #[gpui::test]
+    fn a_hidden_tab_is_struck_as_its_file_goes_and_not_once_it_is_back(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        view.update(cx, |view, cx| {
+            view.set_in_front(true, cx);
+            view.set_in_front(false, cx);
+        });
+
+        view.update(cx, |view, cx| view.hear_hidden_file(true, cx));
+        view.read_with(cx, |view, _| {
+            assert!(view.is_file_gone() && view.is_read_owed);
+            assert_eq!(view.change(), Some(ChangeKind::Deleted));
+        });
+
+        view.update(cx, |view, cx| view.hear_hidden_read(false, None, cx));
+        view.read_with(cx, |view, _| {
+            assert!(!view.is_file_gone() && view.is_read_owed);
+            assert_eq!(view.change(), None);
+        });
+    }
+
+    #[gpui::test]
+    fn a_gone_files_kept_rows_go_once_a_read_behind_another_tab_finds_it_back(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        view.update(cx, |view, cx| view.set_in_front(true, cx));
+        show_rows(&view, &[" a", "+b"], cx);
+        view.update(cx, |view, cx| {
+            view.land(Built::Text(patched_rows(&["-a"])), true, cx);
+            view.set_in_front(false, cx);
+            view.hear_hidden_file(true, cx);
+        });
+        assert!(view.read_with(cx, |view, _| view.is_file_gone()));
+
+        view.update(cx, |view, cx| {
+            view.hear_hidden_file(false, cx);
+            view.hear_hidden_read(true, Some(ChangeKind::Deleted), cx);
+        });
+        view.read_with(cx, |view, _| {
+            assert!(view.is_file_gone());
+            assert!(matches!(view.shown, Shown::Text(_)));
+        });
+
+        view.update(cx, |view, cx| view.hear_hidden_read(false, None, cx));
+
+        view.read_with(cx, |view, _| {
+            assert!(!view.is_file_gone());
+            assert!(matches!(view.shown, Shown::Nothing));
+        });
+    }
+
+    #[gpui::test]
+    fn an_answer_on_a_hidden_file_heard_once_its_tab_is_shown_is_left_to_its_read(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        view.update(cx, |view, cx| {
+            view.set_in_front(true, cx);
+            view.hear_hidden_file(true, cx);
+        });
+
+        assert!(!view.read_with(cx, |view, _| view.is_file_gone()));
+    }
+
     fn match_at(line: usize, text: &str, column: usize) -> GoTo {
         let found = Some(LineMatch {
             text: text.to_owned(),
@@ -1419,6 +1567,20 @@ mod tests {
             let handle = view.list.0.borrow().base_handle.clone();
             handle.set_offset(gpui::point(gpui::px(0.0), gpui::px(y)));
         });
+    }
+
+    #[gpui::test]
+    fn dragging_the_scroll_bar_to_the_bottom_ends_at_the_last_row_and_selects_nothing(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = long_tab(&[2], cx);
+
+        drag_thumb_for_test(SCROLL_BAR, 5000.0, cx);
+
+        let furthest = view.read_with(cx, |view, cx| view.list.extent(cx).furthest);
+        assert!(furthest > 100.0);
+        assert_eq!(list_top(&view, cx), -furthest);
+        assert!(view.read_with(cx, |view, _| view.selection.is_none()));
     }
 
     #[gpui::test]

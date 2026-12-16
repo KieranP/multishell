@@ -267,7 +267,7 @@ impl TabArea {
             .disabled(!is_enabled),
             TabMenuEntry::Close => item(
                 t!("tab-close"),
-                Box::new(move |area, _, cx| area.close_tab(id, cx)),
+                Box::new(move |area, window, cx| area.close_tab(id, window, cx)),
             ),
         }
     }

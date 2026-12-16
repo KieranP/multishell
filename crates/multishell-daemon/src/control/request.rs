@@ -174,6 +174,10 @@ pub enum ControlRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         host: Option<String>,
     },
+    /// Answered once its worktrees and merges are read again.
+    FetchProject {
+        id: String,
+    },
     /// Every worktree, or one project's by its control id.
     ListWorktrees {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -710,6 +714,12 @@ mod tests {
                     host: Some("me@build-box".to_owned()),
                 },
                 r#"{"request":{"addProject":{"host":"me@build-box","path":"/srv/widgets"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::FetchProject {
+                    id: "p-3f9a2c1d".to_owned(),
+                },
+                r#"{"request":{"fetchProject":{"id":"p-3f9a2c1d"}},"v":1}"#,
             ),
             (
                 ControlRequest::ListWorktrees { project: None },
