@@ -70,6 +70,7 @@ impl TabArea {
                         SplitAxis::Horizontal,
                         look.divider,
                     )
+                    .debug_selector(move || format!("group-divider {index}"))
                     .on_drag(
                         DraggedDivider {
                             identity: identity.clone(),
@@ -244,14 +245,14 @@ impl TabArea {
                     }
                 }),
             )
-            .on_drop(cx.listener(move |area, _: &DraggedTab, _, cx| {
+            .on_drop(cx.listener(move |area, _: &DraggedTab, window, cx| {
                 let band = area
                     .tab_drag
                     .as_ref()
                     .and_then(|drag| drag.band)
                     .filter(|band| band.group == id);
                 let drop = band.map_or(TabDrop::Area(id), TabDrop::Band);
-                area.drop_tab(drop, cx);
+                area.drop_tab(drop, window, cx);
             }))
     }
 
@@ -273,6 +274,8 @@ impl TabArea {
         };
         let identity = SplitIdentity::of_panes(tab, path.clone(), axis, children);
         let weights = self.weights_shown(&identity, &saved);
+        // Flex leaves the rest of the length empty where what grows sums to under 1.
+        let shares = sizes(&weights, 1.0);
         let mut split = div()
             .flex()
             .size_full()
@@ -283,13 +286,15 @@ impl TabArea {
             if index > 0 {
                 let name = format!("pane-divider-{tab}-{path:?}-{index}");
                 split = split.child(
-                    split_divider(ElementId::Name(name.into()), axis, look.divider).on_drag(
-                        DraggedDivider {
-                            identity: identity.clone(),
-                            index: index - 1,
-                        },
-                        |_, _, _, cx| cx.new(|_| EmptyDragPreview),
-                    ),
+                    split_divider(ElementId::Name(name.into()), axis, look.divider)
+                        .debug_selector(move || format!("pane-divider {index}"))
+                        .on_drag(
+                            DraggedDivider {
+                                identity: identity.clone(),
+                                index: index - 1,
+                            },
+                            |_, _, _, cx| cx.new(|_| EmptyDragPreview),
+                        ),
                 );
             }
             let mut child_path = path.clone();
@@ -297,7 +302,7 @@ impl TabArea {
             split = split.child(
                 div()
                     .flex_basis(px(0.0))
-                    .flex_grow(weights[index] as f32)
+                    .flex_grow(shares[index] as f32)
                     .min_w_0()
                     .min_h_0()
                     .overflow_hidden()
@@ -369,6 +374,7 @@ fn band(
         TabPlacement::After => edge.left_0(),
     };
     let strip = div()
+        .debug_selector(move || format!("band {placement:?}"))
         .id(match placement {
             TabPlacement::Before => "band-before",
             TabPlacement::After => "band-after",

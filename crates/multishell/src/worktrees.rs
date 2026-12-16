@@ -422,7 +422,8 @@ pub(crate) use auto_rename::set_state_for_test as set_auto_rename_state_for_test
 pub(crate) use base_update::set_base_update_step_for_test;
 #[cfg(test)]
 pub(crate) use stages::{
-    Stage, StageFailure, begin as begin_stage_for_test, fail as fail_stage_for_test,
+    Stage, StageFailure, begin as begin_stage_for_test, dismiss as dismiss_stage_for_test,
+    fail as fail_stage_for_test,
 };
 
 #[cfg(test)]

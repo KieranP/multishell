@@ -1,7 +1,12 @@
 mod closing_and_quitting;
+mod covered_panes;
+mod early_exits;
 mod no_selection;
+mod pane_keyboard;
 mod presentations;
 mod screen_reader;
+mod splits_and_drags;
+mod switcher_files;
 mod trust_question;
 mod unsafe_paste;
 mod window_keybinds;
@@ -89,9 +94,13 @@ fn open_window_over(store: WorkspaceStore, cx: &mut TestAppContext) -> WindowHan
 
 /// Over the store `cx` already has.
 pub(crate) fn show_window_in(cx: &mut TestAppContext) -> WindowHandle<Workspace> {
-    let terminal_home = tempfile::tempdir().unwrap();
+    show_window_with_home(tempfile::tempdir().unwrap().path(), cx)
+}
+
+/// Its terminals read Ghostty's configuration under `home`.
+fn show_window_with_home(home: &Path, cx: &mut TestAppContext) -> WindowHandle<Workspace> {
     cx.update(|cx| {
-        crate::terminal::init_for_test(terminal_home.path(), cx);
+        crate::terminal::init_for_test(home, cx);
         cx.set_global(Appearance {
             theme: default_theme(),
             metrics: Metrics::new(DEFAULT_UI_FONT_SIZE),
@@ -185,18 +194,6 @@ fn a_worktrees_reported_state_goes_with_the_worktree() {
 
     let state = cx.update(|cx| agents::worktree_state(Path::new(FEATURE), cx));
     assert_eq!(state, None);
-}
-
-#[test]
-fn only_the_selected_worktree_of_a_window_looked_at_with_no_board_over_it_is_seen() {
-    let selected = PathBuf::from(REPOSITORY);
-    assert_eq!(
-        looked_at_worktree(Some(&selected), true, false),
-        Some(&selected)
-    );
-    assert_eq!(looked_at_worktree(Some(&selected), false, false), None);
-    assert_eq!(looked_at_worktree(Some(&selected), true, true), None);
-    assert_eq!(looked_at_worktree(None, true, false), None);
 }
 
 #[test]
@@ -1880,13 +1877,26 @@ fn a_click_in_a_file_or_past_a_strips_last_tab_focuses_that_group() {
         }
         cx.update(|cx| change(cx, |store| store.open_all_changes_tab(repository)));
     }
-    let holds_keyboard = window
-        .update(&mut cx, |workspace, window, cx| {
-            let area = workspace.tab_areas.get(repository).unwrap();
-            area.focus_handle(cx).contains_focused(window, cx)
-        })
-        .unwrap();
-    assert!(holds_keyboard);
+    let pane = pane_tab.focused_session_id;
+    for (target, is_in_pane) in [
+        (format!("strip-end {panes}"), true),
+        (format!("group-body {files}"), false),
+    ] {
+        let bounds = visual.debug_bounds(target.clone().leak()).unwrap();
+        visual.simulate_click(bounds.center(), gpui::Modifiers::none());
+        visual.run_until_parked();
+        let (pane_has_it, area_has_it) = window
+            .update(&mut cx, |workspace, window, cx| {
+                let pane = workspace.panes().read(cx).pane(pane).unwrap();
+                let pane_has_it = pane.focus_handle(cx).is_focused(window);
+                let area = workspace.tab_areas.get(repository).unwrap();
+                let area_has_it = area.focus_handle(cx).contains_focused(window, cx);
+                (pane_has_it, area_has_it)
+            })
+            .unwrap();
+        assert_eq!(pane_has_it, is_in_pane, "{target}");
+        assert!(area_has_it, "{target}");
+    }
 }
 
 fn clicked_file_on_the_box(path: &str, line: Option<usize>) -> ClickedFile {

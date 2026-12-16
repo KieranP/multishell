@@ -1,0 +1,108 @@
+use super::window_keybinds::Keyed;
+use super::*;
+use crate::worktrees::{
+    Stage, StageFailure, begin_stage_for_test, dismiss_stage_for_test, fail_stage_for_test,
+};
+
+impl Keyed {
+    fn fail_to_remove(&mut self, worktree: &str) {
+        let worktree = Path::new(worktree);
+        self.cx.update(|_, cx| {
+            let project = PathBuf::from(REPOSITORY);
+            begin_stage_for_test(worktree, &project, "main", Stage::PreDeleteHook, cx);
+            let failure = StageFailure::PreDeleteHook {
+                did_finish: true,
+                said: "exit 1".to_owned(),
+            };
+            fail_stage_for_test(worktree, failure, cx);
+        });
+        self.cx.run_until_parked();
+    }
+
+    fn dismiss(&mut self, worktree: &str) {
+        self.cx
+            .update(|_, cx| dismiss_stage_for_test(Path::new(worktree), cx));
+        self.cx.run_until_parked();
+    }
+
+    fn seen(&mut self) -> (bool, bool) {
+        let pane = self.tab().focused_session_id;
+        let seen = self.window.read_with(&self.cx, |workspace, cx| {
+            let pane = workspace.panes().read(cx).pane(pane).unwrap();
+            let worktree = workspace.seen_worktree.is_some();
+            (pane.read(cx).is_seen_for_test(), worktree)
+        });
+        seen.unwrap()
+    }
+}
+
+#[test]
+fn a_pane_and_its_worktree_are_not_seen_behind_a_stage_and_are_once_it_is_dismissed() {
+    let mut keyed = Keyed::over_tabs(1);
+    assert_eq!(keyed.seen(), (true, true));
+
+    keyed.fail_to_remove(REPOSITORY);
+    assert_eq!(keyed.seen(), (false, false));
+
+    keyed.dismiss(REPOSITORY);
+    assert_eq!(keyed.seen(), (true, true));
+    assert!(keyed.has_keyboard_in_focused_pane());
+}
+
+#[test]
+fn a_worktree_turned_to_while_it_has_a_stage_is_not_seen_until_the_stage_goes() {
+    let mut keyed = Keyed::over(|store| {
+        for worktree in [REPOSITORY, FEATURE] {
+            store.open_tab(Path::new(worktree), None, None).unwrap();
+        }
+    });
+    keyed.fail_to_remove(FEATURE);
+    assert_eq!(keyed.seen(), (true, true));
+
+    for (turned_to, seen) in [(FEATURE, (false, false)), (REPOSITORY, (true, true))] {
+        keyed.cx.update(|_, cx| {
+            change(cx, |store| {
+                store.select_worktree(Some(Path::new(turned_to)))
+            });
+        });
+        keyed.cx.run_until_parked();
+        assert_eq!(keyed.seen(), seen, "{turned_to}");
+    }
+}
+
+#[test]
+fn a_pane_and_its_worktree_are_seen_only_in_a_window_in_front_with_no_board_over_them() {
+    let mut keyed = Keyed::over_tabs(1);
+
+    keyed.cx.update(|_, cx| agents::set_board_shown(true, cx));
+    keyed.cx.run_until_parked();
+    assert_eq!(keyed.seen(), (false, false));
+    keyed.cx.update(|_, cx| agents::set_board_shown(false, cx));
+    keyed.cx.run_until_parked();
+    assert_eq!(keyed.seen(), (true, true));
+
+    keyed.cx.deactivate_window();
+    keyed.cx.run_until_parked();
+    assert_eq!(keyed.seen(), (false, false));
+}
+
+#[test]
+fn a_stage_ending_gives_the_pane_the_keyboard_unless_a_field_took_it_meanwhile() {
+    let mut shown_over_a_board = Keyed::over_tabs(1);
+    shown_over_a_board.fail_to_remove(REPOSITORY);
+    for is_shown in [true, false] {
+        shown_over_a_board
+            .cx
+            .update(|_, cx| agents::set_board_shown(is_shown, cx));
+        shown_over_a_board.cx.run_until_parked();
+    }
+    shown_over_a_board.dismiss(REPOSITORY);
+    assert!(shown_over_a_board.has_keyboard_in_focused_pane());
+
+    let mut typing = Keyed::over_tabs(1);
+    typing.fail_to_remove(REPOSITORY);
+    typing.type_in_the_filter();
+    typing.dismiss(REPOSITORY);
+    typing.cx.simulate_input("demo");
+    assert_eq!(typing.filter_text(), "demo");
+}
