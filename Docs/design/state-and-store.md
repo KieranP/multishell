@@ -67,13 +67,17 @@
 - **One copy of a build runs at a time.** Two copies both autosaved, and
   whichever wrote last decided what the next launch opened, losing every tab and
   project added in the other.
-- **The socket's held lock is what tells the second copy**, which says so in an
-  alert and writes nothing. Bringing the running copy forward and quitting is
-  still to build.
+- **A second launch asks the running copy over its socket to come forward, then
+  quits**, before it reads or writes any state. Where the running copy gives no
+  answer in 5 s, as one older than the request does not, the second opens, says
+  so in an alert and saves nothing: the socket's held lock tells it. It reads no
+  review comments, as a file that will not read would be moved aside.
+  Two copies launched within the same moment both find nobody, and the later one
+  alerts.
   The socket is per build variant, and a debug build's per worktree too, so a
   debug build beside the installed app is not a second copy.
 - **A second copy starts no shell**, as its tabs' reports would reach the running
-  copy's socket, and leaves that copy's banners up.
+  copy's socket, and leaves that copy's banners and links to its helper up.
 - **A save that fails is alerted once until one lands**: every change saves, so
   each would raise it again. One at quit is only logged, no window being left.
 - **A debug build keeps its own state file and socket**

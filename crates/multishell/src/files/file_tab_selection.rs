@@ -7,11 +7,14 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Task, Window,
 };
 
+use multishell_core::model::review_comment::DiffSide;
+
 use super::diff_rows::{DiffRow, FileRows};
-use super::diff_view::{Numbering, VERTICAL_INSET, gutter_width, row_height};
+use super::diff_view::{VERTICAL_INSET, gutter_width, row_height};
 use super::file_font;
 use super::file_tab::{FileTab, Shown, shows_split};
 use super::file_tab_view::{measured_width, shaped_line};
+use super::row_gaps::Slot;
 use super::text_menu::{TextMenu, text_menu, text_menu_items};
 use super::text_selection::{
     SelectedColumn, TextPoint, TextSelection, autoscroll_rows, column_at, copied_text,
@@ -49,11 +52,9 @@ pub(super) fn searched_column(rows: &FileRows, cx: &App) -> SelectedColumn {
     }
 }
 
-fn numbering(column: SelectedColumn) -> Numbering {
-    match column {
-        SelectedColumn::Committed => Numbering::Committed,
-        SelectedColumn::Unified | SelectedColumn::OnDisk => Numbering::OnDisk,
-    }
+/// Whose numbers the column's gutter shows.
+pub(super) fn numbering(column: SelectedColumn) -> DiffSide {
+    column.side().unwrap_or(DiffSide::OnDisk)
 }
 
 /// The place between glyphs of `text`, drawn in the file font, nearest `x`.
@@ -77,8 +78,12 @@ pub(super) fn offset_at_x(
 /// A view whose rows a drag selects in.
 pub(super) trait DragSelecting: Sized + 'static {
     fn pointer(&self) -> &SelectionPointer;
+    /// Whether a press in the rows is still held.
+    fn is_dragging(&self) -> bool {
+        self.pointer().is_selecting
+    }
     fn drag_rows(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>);
-    fn release_rows(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>);
+    fn release_rows(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>);
 }
 
 /// Hears a drag and release anywhere in the window, so a drag begun in the
@@ -86,14 +91,14 @@ pub(super) trait DragSelecting: Sized + 'static {
 pub(super) fn follow_drags<V: DragSelecting>(view: &Entity<V>, window: &mut Window) {
     let dragged = view.clone();
     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-        if phase == DispatchPhase::Bubble && dragged.read(cx).pointer().is_selecting {
+        if phase == DispatchPhase::Bubble && dragged.read(cx).is_dragging() {
             dragged.update(cx, |view, cx| view.drag_rows(event, window, cx));
         }
     });
     let released = view.clone();
-    window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-        if phase == DispatchPhase::Bubble && released.read(cx).pointer().is_selecting {
-            released.update(cx, |view, cx| view.release_rows(event, cx));
+    window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+        if phase == DispatchPhase::Bubble && released.read(cx).is_dragging() {
+            released.update(cx, |view, cx| view.release_rows(event, window, cx));
         }
     });
 }
@@ -103,11 +108,19 @@ impl DragSelecting for FileTab {
         &self.pointer
     }
 
+    fn is_dragging(&self) -> bool {
+        self.pointer.is_selecting || self.gutter.drag.is_some()
+    }
+
     fn drag_rows(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         // A release the tab never heard, as when it was not drawn, ends the drag here.
         if event.pressed_button != Some(MouseButton::Left) {
+            self.gutter.drag = None;
             self.end_selecting(cx);
             return;
+        }
+        if self.gutter.drag.is_some() {
+            return self.drag_gutter(event.position.y, cx);
         }
         self.pointer.position = Some(event.position);
         self.extend_to_pointer(window, cx);
@@ -115,8 +128,13 @@ impl DragSelecting for FileTab {
         cx.notify();
     }
 
-    fn release_rows(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
-        if event.button == MouseButton::Left {
+    fn release_rows(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.button != MouseButton::Left {
+            return;
+        }
+        if self.gutter.drag.is_some() {
+            self.release_gutter(window, cx);
+        } else {
             self.end_selecting(cx);
         }
     }
@@ -161,10 +179,20 @@ impl FileTab {
         let gutter = gutter_width(drawn, numbering(column), digit_width, height);
         let on_text = text_x(x, column.index(), width, count, gutter, self.offset_x);
         let y = f32::from(position.y - bounds.origin.y - scrolled.y) - VERTICAL_INSET;
-        let place = point_at(drawn, y, height, |text| {
+        let place = point_at(drawn, self.y_without_gaps(y, height), height, |text| {
             offset_at_x(window, &family, size, text, on_text)
         });
         Some((column, place))
+    }
+
+    /// Over a card's gap, the end of the row it is under.
+    fn y_without_gaps(&self, y: f32, row_height: f32) -> f32 {
+        let slot = (y.max(0.0) / row_height).floor();
+        match self.cards.gaps.at(slot as usize) {
+            _ if y < 0.0 => y,
+            Slot::Row(row) => y - (slot - row as f32) * row_height,
+            Slot::Gap { after_row, .. } => after_row as f32 * row_height + row_height / 2.0,
+        }
     }
 
     /// One click places, two take a word, three a line; Shift grows the
@@ -176,6 +204,9 @@ impl FileTab {
         cx: &mut Context<FileTab>,
     ) {
         window.focus(&self.focus_handle, cx);
+        if self.press_gutter(event.position, window, cx) {
+            return;
+        }
         let Shown::Text(rows) = &self.shown else {
             return;
         };
@@ -243,7 +274,13 @@ impl FileTab {
     ) -> Option<AnyElement> {
         let menu_of: fn(&mut FileTab) -> &mut Option<TextMenu> = |view| &mut view.text_menu;
         let can_copy = self.selected_text(cx).is_some();
-        let items = text_menu_items(can_copy, FileTab::copy_selection, menu_of, cx);
+        let mut items = self.comment_items(cx);
+        items.extend(text_menu_items(
+            can_copy,
+            FileTab::copy_selection,
+            menu_of,
+            cx,
+        ));
         Some(text_menu(
             self.text_menu?,
             items,

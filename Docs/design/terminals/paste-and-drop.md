@@ -53,43 +53,39 @@ What can be dropped or pasted on a shell. Newest at the bottom.
   selection beside its text, but empty or blank text does not hide the image.
   Cost: an app that puts an address as text beside a copied image pastes the
   address.
+- **The app reads a Mac's copied images itself**, GPUI 0.3.0 giving one at most
+  and none where there is any text.
+- **Cost: Linux pastes what GPUI gives.** That is one image of a copy. On
+  Wayland blank text hides it, and on X11 the image beats the text beside it, so
+  cells copied from an office suite can paste as a picture.
 - **Saved once per copy**, so the same image pasted again types the same path.
   Each paste of the user's dates its directory today, the sweep going by that
-  date, so the last path they typed resolves for a week; a program's read writes
-  no date.
-- **Only the user's own paste saves an image.** libghostty reads the clipboard
-  for one before the key, click or menu action returns, a middle click pasting
-  by default, and for a program's OSC 52 or kitty read later, on its tick.
-  Saving for those wrote a file the program could be refused, and handed it the
-  path where `clipboard-read = allow`. A key `panes key` presses or a menu
-  action `ui menu` performs is not the user's. The mark is the app's, not a
-  pane's, as an `all:` keybind pastes into every pane inside one key.
-- **A read outside the user's input reuses the file their paste saved**, so the
-  read a program makes after a kitty paste event lists gets the image's path.
-  Cost: an OSC 52 read allowed after the user pasted that copy gets it too, and
-  a listing the program never reads after leaves its file for the sweep.
-- **The pasteboard is read only for a read a pane serves**, as a keybind pasting
-  the selection clipboard would otherwise save an image for nothing.
+  date, so the last path they typed resolves for a week; a paste key `panes key`
+  presses writes no date. Linux knows a copy only by its image, so the same
+  picture copied twice is one file there.
+- **Only the user's own paste saves an image.** A paste key `panes key` presses
+  types the path their paste saved, else nothing, so no script fills the disk. A
+  program's read is to do the same once programs may read the clipboard.
 - **A PNG, JPEG, GIF or WebP is written as it came**, 3 ms for a 6 MB PNG;
   re-encoding a 12 MP JPEG as PNG took 877 ms and tripled it, and a GIF lost its
   animation. Each is written as it is read, so one image at a time is held.
-- **Cost: an image that cannot be saved pastes nothing, and says nothing**, a
-  full disk reading the same as a clipboard with no image.
-- **Cost: a copy of many images is saved before the key returns**, each fetched
-  and written on the main thread.
+- **An image offered only as TIFF is saved as a PNG**, agents reading no TIFF.
+  Any other format, such as BMP or SVG, pastes nothing.
+- **Cost: an image that cannot be saved pastes nothing, and says so only in the
+  log**, a full disk reading the same as a clipboard with no image.
+- **Cost: images are read, converted and written on the main thread**, so what
+  is typed next lands after their paths. One Universal Clipboard has yet to
+  bring from a phone holds the app until it arrives.
+- **The sweep follows no link.** It removes one in the drops directory as
+  itself, and sweeps nothing where the directory is itself a link.
 - **A mention is relative to the directory the agent's hooks report**, compared
   resolved where the spellings differ, an agent's getcwd naming a symlink's
   target. The daemon keeps it with the agent, so it goes as the agent does.
   Cost: after a worktree moves, the mention is absolute, which still resolves.
-- **Cost: the image is read on the main thread inside libghostty's read**, so
-  one Universal Clipboard has yet to bring from a phone holds the app until it
-  arrives, as text did at a few bytes.
 - **Cost: the path is this Mac's**, so a pane running ssh or a container is
   typed a path that does not exist there, as a dropped file is. On another
   host's pane a mention is always absolute, as a folder there holding the same
   path would name that host's file.
-- **Cost: an image offered only as TIFF is made a PNG on the main thread**,
-  inside libghostty's read, measured at 144 ms for a 5K one.
 - **A review, a pull request's failing checks and threads, or a CI run's failed
   jobs, is handed over as a file in the drops directory and a mention of it**,
   pasted as a drop is. An agent with mentions gets the absolute path, the

@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::agent_hooks;
 use crate::control::{ControlRequest, SessionStateReport};
-use crate::helper_socket::{SocketFailure, SocketReplyChannel, UnixSocketServer};
+use crate::helper_socket::{
+    SocketFailure, SocketFailureKind, SocketReplyChannel, UnixSocketServer,
+};
 use crate::sessions::Sessions;
 use crate::window_requests::WindowRequests;
 use crate::worktree_requests::RunningOperations;
@@ -46,7 +48,7 @@ impl Daemon {
         }
         let helper_folder = setup.helper.as_deref().and_then(|helper| {
             let socket = setup.socket.as_deref();
-            let link = socket.and_then(|it| agent_hooks::point_beside_socket(it, helper));
+            let link = socket.and_then(agent_hooks::link_beside_socket);
             agent_hooks::folder_on_path(helper, link.as_deref())
         });
         let sessions = Sessions::start(
@@ -67,6 +69,15 @@ impl Daemon {
                 (None, Some(failure))
             }
         };
+        // Another copy holding the socket has the links too, its hooks going through them.
+        let is_another_copys = socket_failure
+            .as_ref()
+            .is_some_and(|failure| failure.kind == SocketFailureKind::InUse);
+        if let (Some(socket), Some(helper)) = (&setup.socket, &setup.helper)
+            && !is_another_copys
+        {
+            agent_hooks::point_beside_socket(socket, helper);
+        }
         let daemon = Daemon {
             sessions,
             window_requests,

@@ -23,10 +23,12 @@ pub mod helper_socket;
 mod host_daemon;
 mod inherited_shell_state;
 mod login_environment;
+mod open_file_limit;
 mod process;
 mod protocol;
 mod pty;
 mod remote_host;
+mod running_copy;
 mod service_tools;
 mod sessions;
 mod shell_detection;
@@ -62,6 +64,7 @@ pub use git_watch::{
     WatchedProject, WatchedWorktree, WatcherBatch,
 };
 pub use host_daemon::{HostDaemonError, IDLE_EXIT, relay_standard_streams, serve_host};
+pub use open_file_limit::raise_open_file_limit;
 pub use protocol::{
     FrameError, HandshakeError, LaunchCommand, RequestFailure, SessionExit, SessionId,
     SessionLaunch, SessionState, SessionSummary, StateDetail, StateNews, TerminalSize, WindowAsk,
@@ -71,6 +74,7 @@ pub use remote_host::{
     BuildShelf, HostLink, HostStatus, HostSystem, RemoteFailure, RemoteHost, keep_connected,
     ssh_on_path,
 };
+pub use running_copy::{BroughtForward, bring_running_copy_forward};
 pub use service_tools::ServiceToolStatus;
 pub use shell_detection::HostShells;
 pub use state_paths::StatePaths;

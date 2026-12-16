@@ -20,7 +20,7 @@ mod fixtures;
 
 pub use catalogue::{integration, integrations};
 pub use helper_link::helper_reference;
-pub(crate) use helper_link::{folder_on_path, point_beside_socket};
+pub(crate) use helper_link::{folder_on_path, link_beside_socket, point_beside_socket};
 pub use hook_file::HookFileError;
 pub use hook_line::{RETIRED_SUBCOMMAND, SUBCOMMAND};
 pub use host_hooks::{AgentHookChange, AgentHookFile, AgentHookRefusal};

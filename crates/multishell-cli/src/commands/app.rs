@@ -1,19 +1,140 @@
-//! `info` and `quit`: the app as a whole.
+//! `open`, `info` and `quit`: the app as a whole.
 
+use std::ffi::OsStr;
+use std::io;
+use std::os::unix::fs::MetadataExt;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use multishell_daemon::control::ControlRequest;
+use multishell_daemon::control::{ControlRefusal, ControlRequest};
 use multishell_daemon::helper_socket::{SocketError, send};
+use multishell_daemon::{BroughtForward, bring_running_copy_forward};
 
-use super::{INFO, QUIT};
+use super::{INFO, OPEN, QUIT};
 use crate::Environment;
 use crate::arguments::is_forced;
-use crate::control::{ask, control_socket, refused, reply, silent};
+use crate::control::{ask, control_socket, refused, reply, reply_within, silent};
 use crate::usage_error::{Failure, Outcome, UsageError};
 
-/// How long `quit` waits for the app to go.
-const QUIT_WAIT: Duration = Duration::from_secs(30);
+/// How long `open` waits for the app to answer, and `quit` for it to go.
+const APP_WAIT: Duration = Duration::from_secs(30);
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
+/// The app's own name, in one folder with the helper outside a bundle.
+const APP_FILE_NAME: &str = "Multishell";
+const SYSTEM_OPENER: &str = "/usr/bin/open";
+/// Names a stand-in for the system's opener, for the tests, which may not
+/// launch an app; a debug build's alone, as the socket's is.
+const OPENER_VARIABLE: &str = "MULTISHELL_OPENER";
+
+/// The app a helper came with.
+#[derive(Debug, PartialEq, Eq)]
+enum OwnApp {
+    /// A macOS `.app`, which Launch Services starts.
+    Bundle(PathBuf),
+    Executable(PathBuf),
+}
+
+impl OwnApp {
+    /// Through any link to `helper`, as `/usr/local/bin/multishell` is one.
+    fn of(helper: &Path) -> Option<OwnApp> {
+        let helper = helper.canonicalize().ok()?;
+        let bundle = helper
+            .ancestors()
+            .find(|folder| folder.extension() == Some(OsStr::new("app")));
+        if let Some(bundle) = bundle {
+            return Some(OwnApp::Bundle(bundle.to_path_buf()));
+        }
+        let app = helper.with_file_name(APP_FILE_NAME);
+        // A disk blind to case finds a helper named `multishell` by the app's name.
+        let is_the_helper = app.metadata().ok()?.ino() == helper.metadata().ok()?.ino();
+        (app.is_file() && !is_the_helper).then_some(OwnApp::Executable(app))
+    }
+
+    fn path(&self) -> &Path {
+        match self {
+            OwnApp::Bundle(path) | OwnApp::Executable(path) => path,
+        }
+    }
+
+    /// Out of this terminal's process group, so Ctrl-C in it leaves the app up.
+    fn start(&self, environment: &Environment) -> io::Result<Child> {
+        let mut command = match self {
+            OwnApp::Bundle(bundle) => {
+                let mut opener = Command::new(opener(environment));
+                opener.arg(bundle);
+                opener
+            }
+            OwnApp::Executable(app) => Command::new(app),
+        };
+        command
+            .current_dir("/")
+            .process_group(0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+    }
+}
+
+fn opener(environment: &Environment) -> &str {
+    environment
+        .get(OPENER_VARIABLE)
+        .filter(|_| cfg!(debug_assertions))
+        .map_or(SYSTEM_OPENER, String::as_str)
+}
+
+/// This build's own app, brought forward or started, returning once it answers.
+pub(super) fn run_open(arguments: &[String], environment: &Environment) -> Outcome {
+    if !arguments.is_empty() {
+        return Err(UsageError::new("open takes no arguments", OPEN).into());
+    }
+    match bring_running_copy_forward(&control_socket(environment)?, APP_WAIT) {
+        BroughtForward::Done => return Ok(0),
+        BroughtForward::Refused(refusal) => return Err(refused(&refusal)),
+        BroughtForward::NoAnswer => return Err(silent()),
+        BroughtForward::NotRunning => {}
+    }
+    let app = std::env::current_exe()
+        .ok()
+        .and_then(|helper| OwnApp::of(&helper));
+    let Some(app) = app else {
+        let said = "this helper has no app beside it, so there is no app to open";
+        return Err(Failure::Said(said.to_owned()));
+    };
+    start_and_wait(&app, environment, APP_WAIT)
+}
+
+/// Any answer but that no window is open yet is the app up.
+fn start_and_wait(app: &OwnApp, environment: &Environment, wait: Duration) -> Outcome {
+    let name = app.path().display();
+    let mut started = app
+        .start(environment)
+        .map_err(|error| Failure::Said(format!("could not open {name}: {error}")))?;
+    let deadline = Instant::now() + wait;
+    loop {
+        if let Ok(Some(ended)) = started.try_wait()
+            && !ended.success()
+        {
+            return Err(Failure::Said(format!("could not open {name}: {ended}")));
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(Failure::Said(format!(
+                "{name} opened but did not answer within {} seconds",
+                wait.as_secs()
+            )));
+        }
+        let answer = reply_within(&ControlRequest::Info {}, environment, Some(remaining))?;
+        if let Ok(Some(answer)) = answer
+            && answer.refusal != Some(ControlRefusal::NoWindow {})
+        {
+            return Ok(0);
+        }
+        std::thread::sleep(POLL_INTERVAL.min(remaining));
+    }
+}
 
 pub(super) fn run_info(arguments: &[String], environment: &Environment) -> Outcome {
     if !arguments.is_empty() {
@@ -24,7 +145,7 @@ pub(super) fn run_info(arguments: &[String], environment: &Environment) -> Outco
 
 pub(super) fn run_quit(arguments: &[String], environment: &Environment) -> Outcome {
     let force = is_forced(arguments, QUIT)?;
-    quit(force, environment, QUIT_WAIT)
+    quit(force, environment, APP_WAIT)
 }
 
 /// Returns once the socket is gone, the answer itself racing the exit. An app
@@ -62,6 +183,30 @@ mod tests {
 
     use super::*;
     use crate::control::CONTROL_SOCKET_VARIABLE;
+
+    #[test]
+    fn a_helpers_app_is_its_bundle_or_the_one_beside_it_and_never_itself() {
+        let scratch = tempfile::tempdir().unwrap();
+        let root = scratch.path().canonicalize().unwrap();
+        let file_in = |folder: &str, name: &str| {
+            let folder = root.join(folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(name), name).unwrap();
+            folder.join(name)
+        };
+        let bundled = file_in("X.app/Contents/Helpers", "multishell");
+        let link = root.join("link");
+        std::os::unix::fs::symlink(&bundled, &link).unwrap();
+        let built = file_in("target", "multishell-cli");
+        let app = file_in("target", "Multishell");
+        let alone = file_in("alone", "multishell");
+
+        let bundle = OwnApp::Bundle(root.join("X.app"));
+        assert_eq!(OwnApp::of(&bundled).as_ref(), Some(&bundle));
+        assert_eq!(OwnApp::of(&link), Some(bundle));
+        assert_eq!(OwnApp::of(&built), Some(OwnApp::Executable(app)));
+        assert_eq!(OwnApp::of(&alone), None);
+    }
 
     /// Reads each request and closes without a word, as an older app does.
     fn app_answering_nothing(socket: &ScratchSocket) {

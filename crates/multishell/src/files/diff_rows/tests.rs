@@ -15,6 +15,32 @@ fn line(kind: LineKind, old: Option<u32>, new: Option<u32>, text: &str) -> DiffL
     DiffLine::new(kind, old, new, text)
 }
 
+/// Rows from lines led by `-`, `+` or a space, numbered as a patch is.
+pub(crate) fn patched_rows(lines: &[&str]) -> FileRows {
+    let (mut old, mut new) = (0, 0);
+    let lines: Vec<_> = lines
+        .iter()
+        .map(|line| {
+            use LineKind::{Added, Context, Removed};
+            let (mark, text) = line.split_at(1);
+            let kind = match mark {
+                "-" => Removed,
+                "+" => Added,
+                _ => Context,
+            };
+            old += u32::from(kind != Added);
+            new += u32::from(kind != Removed);
+            DiffLine::new(
+                kind,
+                (kind != Added).then_some(old),
+                (kind != Removed).then_some(new),
+                text,
+            )
+        })
+        .collect();
+    FileRows::build(&lines, false, false, &mut |_, _| Vec::new())
+}
+
 fn texts(rows: &[DiffRow]) -> Vec<&str> {
     rows.iter().map(|row| row.text.as_ref()).collect()
 }

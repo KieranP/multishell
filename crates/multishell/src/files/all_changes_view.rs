@@ -22,10 +22,11 @@ use super::file_tab_view::{
     layout_switch, line_counts, measured_width, offers_change_scope, scope_switch, step_button,
 };
 use super::notice::page_button;
-use super::{CopySelection, KEY_CONTEXT, SelectAll, file_font};
+use super::{KEY_CONTEXT, file_font};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{ContextMenuItem, dismissing};
 use crate::components::scroll_bar::{MeasuredList, ScrollExtent, Scrollable, scroll_bar};
+use crate::components::text_field::{Copy, SelectAll};
 use crate::components::tooltip::WithTooltip;
 use crate::files_panel::changes_listing_order;
 use crate::find::{CloseFind, FindNext, FindPrevious, OpenFind, find_overlay};
@@ -573,7 +574,7 @@ impl Render for AllChangesTab {
             .on_action(cx.listener(|view, _: &CloseFind, window, cx| {
                 view.close_find(window, cx);
             }))
-            .on_action(cx.listener(|view, _: &CopySelection, _, cx| view.copy_selection(cx)))
+            .on_action(cx.listener(|view, _: &Copy, _, cx| view.copy_selection(cx)))
             .on_action(cx.listener(|view, _: &SelectAll, _, cx| view.select_all(cx)))
             .on_action(cx.listener(AllChangesTab::scroll_text))
             .on_action(cx.listener(AllChangesTab::grow_selection))

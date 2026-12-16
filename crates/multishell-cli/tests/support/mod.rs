@@ -18,6 +18,7 @@ use tempfile::TempDir;
 
 pub const PATIENCE: Duration = Duration::from_secs(10);
 const BARRIER: &str = "barrier";
+pub const HELPER: &str = env!("CARGO_BIN_EXE_multishell-cli");
 
 /// What the helper printed and how it exited.
 pub struct Run {
@@ -35,8 +36,17 @@ impl Run {
 /// With a scratch home and no socket of a real app reachable: a variable a
 /// test does not set names nothing that is listening.
 fn helper_command(arguments: &[&str], environment: &[(&str, &str)], home: &TempDir) -> Command {
+    command_of(Path::new(HELPER), arguments, environment, home)
+}
+
+fn command_of(
+    helper: &Path,
+    arguments: &[&str],
+    environment: &[(&str, &str)],
+    home: &TempDir,
+) -> Command {
     let nobody = home.path().join("nobody.sock");
-    let mut command = Command::new(env!("CARGO_BIN_EXE_multishell-cli"));
+    let mut command = Command::new(helper);
     command
         .args(arguments)
         .env_clear()
@@ -50,8 +60,13 @@ fn helper_command(arguments: &[&str], environment: &[(&str, &str)], home: &TempD
 }
 
 pub fn run(arguments: &[&str], environment: &[(&str, &str)]) -> Run {
+    run_helper_at(Path::new(HELPER), arguments, environment)
+}
+
+/// As `run`, for a copy of the helper a test put somewhere.
+pub fn run_helper_at(helper: &Path, arguments: &[&str], environment: &[(&str, &str)]) -> Run {
     let home: TempDir = scratch_dir("helper-home");
-    let output: Output = helper_command(arguments, environment, &home)
+    let output: Output = command_of(helper, arguments, environment, &home)
         .stdin(Stdio::null())
         .output()
         .expect("the helper runs");

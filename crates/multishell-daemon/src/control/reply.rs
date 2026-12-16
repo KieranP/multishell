@@ -110,6 +110,10 @@ pub enum ControlRefusal {
     NoHiddenWorktrees {
         id: String,
     },
+    /// The menu item at this path, its titles joined with ` > `, is greyed.
+    MenuItemDisabled {
+        path: String,
+    },
     /// A key `panes key` could not name, asked for by another client.
     NoKey {
         name: String,

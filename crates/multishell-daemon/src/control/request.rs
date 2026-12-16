@@ -22,6 +22,8 @@ pub const CONTROL_PROTOCOL_VERSION: u32 = 1;
 #[serde(rename_all = "camelCase")]
 pub enum ControlRequest {
     Info {},
+    /// Rust's own: what a second copy asks of the running one before it quits.
+    BringForward {},
     Quit {
         force: bool,
     },
@@ -314,6 +316,8 @@ pub enum ControlRequest {
         #[serde(rename = "_0")]
         query: TextSearchQuery,
     },
+    /// Every item of the menu bar, greyed and ticked as it would draw now.
+    ListMenuItems {},
     /// A menu item by its titles, `["View", "Files Pane"]`, as a click would.
     PerformMenuItem {
         path: Vec<String>,
@@ -634,6 +638,10 @@ mod tests {
     fn each_request_is_written_as_the_swift_helper_wrote_it() {
         let lines = [
             (ControlRequest::Info {}, r#"{"request":{"info":{}},"v":1}"#),
+            (
+                ControlRequest::BringForward {},
+                r#"{"request":{"bringForward":{}},"v":1}"#,
+            ),
             (
                 ControlRequest::Quit { force: true },
                 r#"{"request":{"quit":{"force":true}},"v":1}"#,
@@ -1106,6 +1114,10 @@ mod tests {
                     },
                 },
                 r#"{"request":{"searchFiles":{"_0":{"isRegularExpression":false,"matchesCase":true,"matchesWholeWord":false,"paths":"src/","text":"widget"}}},"v":1}"#,
+            ),
+            (
+                ControlRequest::ListMenuItems {},
+                r#"{"request":{"listMenuItems":{}},"v":1}"#,
             ),
             (
                 ControlRequest::PerformMenuItem {

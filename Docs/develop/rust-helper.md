@@ -40,7 +40,7 @@ not reach a user until packaging (step 19) installs it as `multishell`.
   up first is told to the app as withdrawn, which stops a `worktrees add`: the
   hook or `git worktree add` running then, or the next one where none is.
 
-The requests in this build are `info`, `quit`, `window` `size`, `full-screen`,
+The requests in this build are `open`, `info`, `quit`, `window` `size`, `full-screen`,
 `sidebar-width` and `panel-width`, `debug screenshot` (window, one pane or
 `--settings`), `tabs` `list`, `open`, `open-file`, `open-all-changes`, `show`,
 `select`, `close`, `move`, `rename`, `resize`, `clear-status`, `step` and
@@ -78,9 +78,10 @@ later step.
   `quick-switcher`, `new-worktree`, `remote-project`, `shared-settings-trust` or
   `unsafe-paste`, the question left unanswered and the text unpasted. Native
   alerts and name fields, which Swift's could dismiss, stay up.
-- **`ui menu` with no path is not in this build**, where Swift listed the menu
-  items; with one it performs the item. No item is ever greyed out, so
-  `menuItemDisabled` is never sent.
+- **`ui menu` reads the app's own table, not the drawn menus**, so it answers on
+  Linux too, where no bar is drawn. Services and the open windows, which macOS
+  fills, are never listed, nor is View > Enter Full Screen on macOS. Cut, Copy,
+  Paste and Select All always read as enabled.
 - **`tabs step` never refuses `fileTabShowsRenderedPage`** until rendered tabs
   land (12h). Into an All changes file not yet read it steps to the file's
   header, as the arrow does, where Swift had read every file.
@@ -116,11 +117,15 @@ later step.
 - **Each build links its own helper for the hooks.** A release's hook lines run
   `bin/multishell` in the state folder (below) through `$HOME`, as Swift's did;
   a debug build's run `bin.debug-NAME/multishell` beside it, where every Swift
-  build re-pointed the one link. The daemon points the link at its helper when
+  build re-pointed the one link. The daemon points the link at its helper once
   it serves the socket, on whichever host it runs, where Swift's app did at
-  launch.
-- **The unreachable message** leaves out "`multishell open` starts it", since
-  `open` is not in this build.
+  launch. It keeps Swift's `cli/multishell` pointed too, which an installed
+  `/usr/local/bin/multishell` may name.
+- **`open` sends `bringForward`**, which is new, and starts the app only where
+  nobody listens; Swift's always ran `/usr/bin/open`. A helper outside a bundle,
+  on Linux or in a target folder, starts the `Multishell` beside it. On Wayland
+  an app may not raise itself without a recent press, so the compositor may only
+  mark the window as wanting attention.
 - **`relay` checks for its shell once a second** while the pipe is quiet, with
   `poll` and `kill(pid, 0)`. Swift woke on the exit itself through kqueue; one
   path for macOS and Linux costs a second's lag, and only after the shell ends.

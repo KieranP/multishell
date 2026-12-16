@@ -8,6 +8,9 @@ usage: multishell --version
 ";
 
 pub(crate) const APP: &str = "\
+usage: multishell open
+    Start the app this helper came with, or bring it forward, and return
+    once it answers.
 usage: multishell quit [--force]
     Quit the app without the confirmation, and return once it has gone.
     Refused while an agent is working, unless --force.
@@ -82,6 +85,13 @@ usage: multishell ui hide board|all-terminals|settings|project-settings
     Close what `ui show` opened.
 usage: multishell ui filter [TEXT]
     Filter the sidebar as typing in its field does; no TEXT clears it.
+usage: multishell ui menu
+    List every item of the menu bar as JSON, by its titles from the bar
+    down, enabled, ticked and with its keys as the menu would draw it
+    now. Linux draws no menu bar, and the items are the same there but
+    for the ones macOS alone has. Items macOS adds as a menu opens, such
+    as View > Enter Full Screen, are left out; `window full-screen` is
+    that one.
 usage: multishell ui menu \"TITLE > TITLE...\"
 usage: multishell ui menu TITLE TITLE...
     Choose the item, as a click on it: `ui menu \"View > Files Pane\"`, or

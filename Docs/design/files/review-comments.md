@@ -75,21 +75,25 @@ panel's Review page (issue #6). Newest at the bottom.
   marked "(Branch)" or "(Modified)". Cost: switching scope hides those cards.
 - **A range never mixes sides**, the row a drag starts on picking the side, so
   its numbers are one file's.
-- **The gap is in the row geometry**, which the forced layout, the tints, the
-  gutter, find and the change steps all place rows through, so none of them
-  learns about cards. Gaps are summed once and searched by halving, so a 1 MiB
-  file stays as fast; the drift tests run a second time with gaps open.
+- **A gap is whole blank rows of the list**, whose rows are all one height: the
+  card's height is rounded up and what is left over shared above and below.
+  Find, the change steps and the selection keep counting the file's rows, and
+  `row_gaps` converts where the list is scrolled or a click is placed.
 - **A split opens each gap in both columns at the taller column's height**, so
   one offset is still the same row on both sides. Cost: a comment inside a
   change sits between that change's removed and added rows.
-- **Cards are hosted views over the text, not text**, so copy, find and the
-  Changes rotor see rows only.
+- **Cards are drawn over the list, not rows of it**, so copy and find see rows
+  only. The first draw of a tab has no width to measure them at, so they come
+  one frame later.
+- **A composer its scope hides gives the keyboard to the tab**, its text kept: a
+  field not drawn would swallow the tab's own keys.
 - **The row at the top stays put as a card opens or closes**, so adding a
   comment above the view moves nothing in it.
 - **Comment on Lines is in the text's own menu**: the gutter's + is reachable by
   neither the keyboard nor VoiceOver. No shortcut (owner's choice, 2026-11-12).
-- **The composer's draft is the model's**, unobserved, so hiding the tab or
-  switching layout keeps what was typed without redrawing the tab on every key.
+- **The composer's draft is the tab's, not the card's**, so hiding the tab or
+  switching layout keeps what was typed. The tab redraws on a key only when the
+  text becomes empty or stops being so.
 - **Closing a file tab whose composer holds text asks first**, as a close over a
   working agent does: the draft goes with the tab. `tabs close` on the command
   line does not ask, a script having named the tab.
@@ -97,8 +101,8 @@ panel's Review page (issue #6). Newest at the bottom.
   types would otherwise quote whatever moved onto those line numbers. An Edit
   whose comment was sent or removed meanwhile saves as a new comment, so the
   text typed is not lost.
-- **The composer is plain text**, as a hook script's field is: SwiftUI's editor
-  curls quotes and dashes, which would change code quoted to the agent.
+- **The composer is plain text**, as a hook script's field is: curled quotes and
+  dashes would change code quoted to the agent.
 - **An agent whose prompt reads no mentions gets a sentence around the path**, a
   bare path saying nothing: every catalogued agent but Claude Code, and one from
   a custom command, which has no catalogue entry.

@@ -3,19 +3,26 @@ use multishell_daemon::control::ControlKey;
 
 use super::*;
 
-struct FilesOverPane {
-    pane: DrawnPane,
+pub(super) struct FilesOverPane {
+    pub(super) pane: DrawnPane,
     session: Option<DaemonSession>,
 }
 
 impl FilesOverPane {
-    fn of_a_live_pane() -> FilesOverPane {
+    pub(super) fn of_a_live_pane() -> FilesOverPane {
         let mut pane = DrawnPane::new("", (None, 13.0));
         let session = Some(DaemonSession::opened_in(&mut pane));
         FilesOverPane { pane, session }
     }
 
-    fn with_claude_in(directory: &str) -> FilesOverPane {
+    pub(super) fn of_a_pane_with_no_shell() -> FilesOverPane {
+        FilesOverPane {
+            pane: DrawnPane::new("", (None, 13.0)),
+            session: None,
+        }
+    }
+
+    pub(super) fn with_claude_in(directory: &str) -> FilesOverPane {
         let mut files = FilesOverPane::of_a_live_pane();
         files.change(|pane| {
             pane.home.directory = PathBuf::from(directory);
@@ -87,7 +94,7 @@ impl FilesOverPane {
         self.pane.cx.write_to_clipboard(item);
     }
 
-    fn press_paste_from_helper(&mut self) {
+    pub(super) fn press_paste_from_helper(&mut self) {
         self.pane
             .window
             .update(&mut self.pane.cx, |pane, _, cx| {
@@ -96,7 +103,7 @@ impl FilesOverPane {
             .unwrap();
     }
 
-    fn typed_before_end(&mut self) -> String {
+    pub(super) fn typed_before_end(&mut self) -> String {
         self.pane
             .window
             .update(&mut self.pane.cx, |pane, _, cx| {
@@ -201,10 +208,7 @@ fn a_pane_is_bordered_while_files_are_over_it_and_not_once_they_leave_or_land() 
 
 #[test]
 fn a_pane_with_no_shell_yet_offers_no_drop() {
-    let mut files = FilesOverPane {
-        pane: DrawnPane::new("", (None, 13.0)),
-        session: None,
-    };
+    let mut files = FilesOverPane::of_a_pane_with_no_shell();
 
     files.drag_in(&["/drops/a.md"]);
 
