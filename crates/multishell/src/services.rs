@@ -11,15 +11,10 @@ mod new_pull_request;
 mod page_readings;
 mod pages;
 mod pending_merge;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the page's Send, its one caller, comes with 14g's foot"
-    )
-)]
+mod pull_request_feedback;
 mod pull_request_note;
 mod pull_request_page;
+pub(crate) mod send_pull_request;
 mod wording;
 
 use std::collections::HashMap;
@@ -60,6 +55,7 @@ pub(crate) use pages::{
     pull_request_offer,
 };
 pub(crate) use pending_merge::{MergeFormContent, PendingMerge, method_name};
+pub(crate) use pull_request_feedback::{feedback_offer, thread_item};
 pub(crate) use pull_request_page::{
     PullRequestPage, offers_pull_request_page, pull_request_notes, pull_request_page,
 };

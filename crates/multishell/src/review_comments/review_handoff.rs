@@ -15,9 +15,9 @@ use crate::handoff::handoff_state::{forget_miss, note_miss};
 use crate::handoff::note_text::{NoteEntry, note_file_name, note_text};
 use crate::handoff::recipients::HandoffRecipient;
 use crate::handoff::send_foot::SendOffer;
-use crate::handoff::{Handoff, HandoffFailure};
+use crate::handoff::{Handoff, HandoffFailure, alert_if_not_written};
 use crate::words::t;
-use crate::workspace::{Workspace, alert};
+use crate::workspace::Workspace;
 use crate::workspace_state::saved_workspace;
 use crate::worktrees::display_name;
 
@@ -48,12 +48,7 @@ impl Workspace {
         cx: &mut Context<Workspace>,
     ) {
         let sending = self.send_review_noting_miss(recipient, true, window, cx);
-        cx.spawn(async move |_, cx| {
-            if let Err(HandoffFailure::NotWritten(words)) = sending.await {
-                cx.update(|cx| alert(&words, cx));
-            }
-        })
-        .detach();
+        alert_if_not_written(sending, cx);
     }
 
     /// As `send_review`, its miss said over the page's foot.

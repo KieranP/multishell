@@ -1,15 +1,19 @@
 //! What the pages' feet share and keep between draws: each worktree's pick, its
-//! panes by when they were focused, and why a page's last Send sent nothing.
+//! panes by when they were focused, and what became of each page's items.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::Path;
+use std::rc::Weak;
 
 use gpui::{App, Global};
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::id::SessionId;
 
 use super::HandoffFailure;
+use super::choices::ItemChoices;
 use super::recipients::{HandoffRecipient, ListedRecipient, recipient_shown};
+use super::send_claim::SendPhase;
 use crate::files_panel::PanelPage;
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
@@ -23,6 +27,11 @@ pub(crate) struct HandoffState {
     /// Newest first.
     focused_panes: HashMap<WorktreeId, Vec<SessionId>>,
     misses: HashMap<WorktreeId, HashMap<PanelPage, String>>,
+    pub(super) choices: HashMap<WorktreeId, ItemChoices>,
+    /// What each page's last Send did.
+    pub(super) receipts: HashMap<WorktreeId, HashMap<PanelPage, String>>,
+    /// Alive while a Send of the worktree's items is under way.
+    pub(super) sends: HashMap<WorktreeId, Weak<Cell<SendPhase>>>,
 }
 
 impl Global for HandoffState {}
@@ -92,6 +101,13 @@ pub(crate) fn note_miss(
     say_over_foot(page, &recipient.worktree, miss, cx);
 }
 
+/// The agent left, or its pane closed, while the logs to send it were read.
+pub(crate) fn note_gone_while_reading(page: PanelPage, recipient: &HandoffRecipient, cx: &mut App) {
+    let agent = recipient.agent_name.as_str();
+    let miss = t!("handoff-gone-while-reading", agent = agent);
+    say_over_foot(page, &recipient.worktree, miss, cx);
+}
+
 /// The pane a Send was to go to has closed.
 pub(crate) fn note_pane_gone(page: PanelPage, worktree: &WorktreeId, cx: &mut App) {
     say_over_foot(page, worktree, t!("handoff-pane-gone"), cx);
@@ -117,19 +133,26 @@ pub(crate) fn forget_miss(page: PanelPage, worktree: &WorktreeId, cx: &mut App) 
     }
 }
 
-/// Keeps only what worktrees still listed were picked, focused and refused.
+/// Keeps only what is of worktrees still listed.
 pub(crate) fn forget_handoffs_but(is_listed: impl Fn(&Path) -> bool, cx: &mut App) {
     let Some(state) = cx.try_global::<HandoffState>() else {
         return;
     };
-    let picks = state.picks.keys();
-    let kept = picks.chain(state.focused_panes.keys());
+    let mut kept = (state.picks.keys())
+        .chain(state.focused_panes.keys())
+        .chain(state.misses.keys())
+        .chain(state.choices.keys())
+        .chain(state.receipts.keys())
+        .chain(state.sends.keys());
     // Taking the global to write redraws every foot.
-    if kept.chain(state.misses.keys()).all(|it| is_listed(it)) {
+    if kept.all(|it| is_listed(it)) {
         return;
     }
     let state = cx.global_mut::<HandoffState>();
     state.picks.retain(|it, _| is_listed(it));
     state.focused_panes.retain(|it, _| is_listed(it));
     state.misses.retain(|it, _| is_listed(it));
+    state.choices.retain(|it, _| is_listed(it));
+    state.receipts.retain(|it, _| is_listed(it));
+    state.sends.retain(|it, _| is_listed(it));
 }

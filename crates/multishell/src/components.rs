@@ -1,6 +1,7 @@
 //! Controls GPUI lacks, drawn in the app's theme and reused across features.
 
 pub(crate) mod block_button;
+pub(crate) mod check_box;
 pub(crate) mod context_menu;
 pub(crate) mod corner_badge;
 pub(crate) mod disclosure_chevron;

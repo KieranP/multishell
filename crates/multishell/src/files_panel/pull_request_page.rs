@@ -10,6 +10,7 @@ use multishell_core::model::worktree::Worktree;
 use multishell_daemon::PullRequest;
 
 use super::file_rows::with_scroll_bar;
+use super::handoff_slot::HandoffSlots;
 use super::merge_form::merge_form;
 use super::merge_path_rows::PathDrawing;
 use super::service_page::{
@@ -19,6 +20,7 @@ use super::service_page::{
 use super::{FilesPanel, LIST_BOTTOM_INSET};
 use crate::components::empty_page::empty_page;
 use crate::components::screen_reader::{ScreenReaderText, read_text};
+use crate::handoff::worktree_choices::choices_of;
 use crate::icons::Icon;
 use crate::metrics::{Metrics, TEXT_LINE_HEIGHT};
 use crate::services::{
@@ -50,6 +52,9 @@ pub(super) fn pull_request_page(
     let Some(worktree) = worktree else {
         return div().flex_1().into_any_element();
     };
+    let (id, width) = (worktree.id(), panel.width);
+    let foot = panel.feedback_foot.clone();
+    foot.update(cx, |foot, _| foot.place(id, width));
     let page = services::pull_request_page(&worktree, cx);
     if let Some((title, detail)) = page.empty_words() {
         let create = create_button(&worktree, theme, metrics, cx);
@@ -75,6 +80,12 @@ pub(super) fn pull_request_page(
         path: &path,
         worktree: &worktree,
         collapsed: panel.collapsed_lists,
+        slots: HandoffSlots {
+            worktree: id,
+            choices: choices_of(id, cx),
+            theme,
+            metrics,
+        },
         theme,
         metrics,
     };
@@ -97,7 +108,16 @@ pub(super) fn pull_request_page(
         .children(notes)
         .child(path_rows);
     let scrolled = panel.pull_request_scroll.clone();
-    with_scroll_bar(list, scrolled, SCROLL_BAR, theme, window, cx).into_any_element()
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .child(with_scroll_bar(
+            list, scrolled, SCROLL_BAR, theme, window, cx,
+        ))
+        .child(foot)
+        .into_any_element()
 }
 
 /// The title and number, the branches and the state, under the link to the site.

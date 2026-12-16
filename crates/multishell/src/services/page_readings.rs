@@ -13,6 +13,7 @@ use multishell_daemon::{
 };
 
 use super::merging::weigh_merges;
+use super::pull_request_feedback::forget_unlisted_choices;
 
 #[derive(Default)]
 struct PageReadings {
@@ -25,7 +26,8 @@ impl Global for PageReadings {}
 pub(crate) fn hear_page(worktree: PathBuf, reading: PullRequestPageReading, cx: &mut App) {
     cx.default_global::<PageReadings>()
         .pull_requests
-        .insert(worktree, reading);
+        .insert(worktree.clone(), reading);
+    forget_unlisted_choices(&worktree, cx);
     weigh_merges(cx);
 }
 

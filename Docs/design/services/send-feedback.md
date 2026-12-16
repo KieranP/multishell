@@ -33,11 +33,12 @@ issue.
 - **A failing required check and every thread start checked, an optional failing
   check unchecked.** A passing row keeps the empty checkbox slot, so the
   Required tags stay in one column.
-- **A step's own checkbox is AppKit's, with its mixed state.** "Check all" and
-  "Uncheck all" were mocked and replaced (owner's choice, 2026-11-19). SwiftUI's
-  toggle draws no mixed state from one value, so `HandoffCheckbox` wraps
-  `NSButton` and undoes AppKit's own cycling on a click: the model decides. It
-  answers bot reviewers that leave thirty threads.
+- **A step has a checkbox of its own, mixed where only some under it are
+  checked.** "Check all" and "Uncheck all" were mocked and replaced (owner's
+  choice, 2026-11-19). It answers bot reviewers that leave thirty threads. It
+  speaks of the unsent items alone, and goes once all are sent.
+- **A row's checkbox sits beside the row's button, not in it**, so a click on it
+  opens no page and a screen reader meets both.
 - **A collapsed step says "1 to send"**, since Send carries its checked items
   unseen.
 - **Threads list under the review step, or a Comments step of their own**, since
@@ -47,8 +48,10 @@ issue.
   "Sent to Claude Code" chip was mocked and dropped: it took a line per item. A
   click on the bubble checks it again, to send the item again.
 - **Item keys change where the thing does**, so a rerun or push needs no code to
-  clear a bubble: a check by its name, link and head, since two checks can share
-  a link and some keep theirs across a push; a thread by its id and newest
+  clear a bubble: a check by its pull request, name, link and head, since two
+  checks can share a link and some keep theirs across a push, and a pull request
+  opened again from the same head is a new one to answer (the Swift app carried
+  the mark over); a thread by its id and newest
   comment, so a new comment comes back checked; a CI job by run, its place and
   job id, two workflows able to share a name, and whether its report was read,
   so one sent while its run went comes back checked when the report lands; Run
@@ -83,8 +86,9 @@ issue.
 - **Escapes and control characters are taken out of the whole note**, as anyone
   who may comment writes some of it. A bare `\r` in a log becomes a space, since
   Markdown ends a line there and the rest would leave the quote.
-- **While logs read, Send is off**, so a second click sends nothing twice: a
-  Send with checks is claimed before any read.
+- **While logs read, Send is off**, so a second click sends nothing twice: every
+  Send is claimed before any read, and one of threads alone too, its note being
+  written off the main thread.
 - **A Send off the PR page, or with the app in the background, reads its checks,
   their head and its threads first**, as the page reads them only while shown
   and frontmost, so none sent are stale. A box nobody has seen is not sent

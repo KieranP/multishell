@@ -351,25 +351,41 @@ handoff-earlier-lines-cut = { $count ->
     [1] 1 earlier line cut.
    *[other] { $count } earlier lines cut.
 }
+handoff-gone-while-reading = { $agent } was gone by the time the logs were read. Nothing was sent.
+handoff-item-count = { $count ->
+    [one] { $count } item
+   *[other] { $count } items
+}
 handoff-log-empty = Its log printed nothing.
 handoff-log-not-read = Its log could not be read: { $reason }
 handoff-no-agent = No agent in this worktree
 handoff-not-pasted = Nothing was sent to { $agent }: its pane took no paste.
 handoff-pane-gone = The pane picked has closed. Pick another.
+handoff-preparing = Reading what to send
 handoff-pull-request-introduction = Failing checks and unresolved review comments on pull request #{ $number }. Fix each, or say why it should stay as it is.
 handoff-pull-request-sentence = Address the pull request feedback in { $path }
 handoff-ran-on-other-commit = This ran on { $commit }, not the worktree's current commit.
+handoff-reading-logs = { $count ->
+    [one] Reading { $count } log
+   *[other] Reading { $count } logs
+}
 handoff-recipient-at-prompt = at its prompt
 handoff-recipient-item = { $agent } · { $tab } · { $state }
 handoff-recipient-menu = Agent to send to
 handoff-recipient-working-for = working for { $elapsed }
 handoff-run-output = Run output
 handoff-send = Send
+handoff-send-again-hint = Click to send it again
+handoff-send-all-checks = Send every failing check
+handoff-send-all-threads = Send every unresolved comment
+handoff-send-item = Send { $name }
 handoff-send-to = Send to
 handoff-sent-summary = { $items } sent to { $agent }
+handoff-sent-to = Sent to { $agent }
 handoff-thread-comment = { $author }: { $text }
 handoff-thread-link = On the pull request: { $link }
 handoff-thread-outdated = Outdated: the lines it was written on have changed since.
+handoff-to-send-count = { $count } to send
 lane-done = Done
 lane-idle = Idle
 lane-waiting = Waiting on you
@@ -1395,7 +1411,6 @@ review-removed-lines = Removed lines { $first }–{ $last }
 review-save = Save
 review-scope-branch = (Branch)
 review-scope-modified = (Modified)
-review-to-send-count = { $count } to send
 error-unreadable-shared-settings-title = Settings not exported
 error-unreadable-shared-settings-message =
     { $file } is not JSON Multishell can read, so Export left it as it is: rewriting it would lose what it holds. Fix the file, or remove it, and export again.

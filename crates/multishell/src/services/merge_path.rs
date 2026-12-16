@@ -88,7 +88,7 @@ pub(crate) enum MergePathEnd {
 }
 
 pub(crate) struct MergePath<'a> {
-    pull_request: &'a PullRequest,
+    pub(super) pull_request: &'a PullRequest,
     pub(crate) steps: Vec<MergeStep>,
     /// In the host's order; `None` until a read answers.
     pub(crate) checks: Option<&'a [PullRequestCheck]>,

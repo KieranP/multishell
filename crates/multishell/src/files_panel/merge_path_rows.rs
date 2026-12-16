@@ -9,12 +9,14 @@ use multishell_core::model::worktree::Worktree;
 use multishell_daemon::{CiRunStatus, PullRequestCheck, ReviewThread};
 
 use super::FilesPanel;
+use super::handoff_slot::HandoffSlots;
 use super::pull_request_page::{create_button, remove_button};
 use super::review_rows::{COMMENT_ITEM_GAP, COMMENT_LINE_GAP, comment_excerpt};
 use super::service_page::{ButtonPress, PAGE_GLYPH_GAP, PAGE_SIDE_INSET, page_button};
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::screen_reader::ScreenReaderText;
 use crate::components::tooltip::WithTooltip;
+use crate::handoff::worktree_choices::to_send_text;
 use crate::metrics::{Metrics, TEXT_LINE_HEIGHT};
 use crate::review_comments::chip::{ReviewChip, chip_pill};
 use crate::services::{
@@ -27,6 +29,9 @@ use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 
 pub(super) const MERGE_BUTTON: &str = "pull-request-merge";
+const STEP_BOX: &str = "merge-step-box";
+const CHECK_BOX: &str = "merge-check-box";
+const THREAD_BOX: &str = "merge-thread-box";
 const PATH_TOP_GAP: f32 = 10.0;
 const RAIL_WIDTH: f32 = 1.5;
 const RAIL_GAP: f32 = 3.0;
@@ -42,6 +47,8 @@ const CHECK_ITEM_GAP: f32 = 8.0;
 const REQUIRED_TAG_CLEARANCE: f32 = 4.0;
 const THREADS_TOP_GAP: f32 = 5.0;
 const THREAD_VERTICAL_PADDING: f32 = 5.0;
+/// Between a row, or a step's words, and its checkbox.
+const SLOT_GAP: f32 = 8.0;
 const END_BUTTON_GAP: f32 = 9.0;
 
 /// The lists a step's title collapses, open until it is clicked.
@@ -77,6 +84,14 @@ impl StepList {
             StepList::Threads => "merge-path-threads",
         }
     }
+
+    /// What its step's checkbox does, which the title, a status, does not say.
+    fn send_all_words(self) -> String {
+        match self {
+            StepList::Checks => t!("handoff-send-all-checks"),
+            StepList::Threads => t!("handoff-send-all-threads"),
+        }
+    }
 }
 
 /// What every row of the path is drawn from.
@@ -84,6 +99,7 @@ pub(super) struct PathDrawing<'a> {
     pub(super) path: &'a MergePath<'a>,
     pub(super) worktree: &'a Worktree,
     pub(super) collapsed: CollapsedLists,
+    pub(super) slots: HandoffSlots<'a>,
     pub(super) theme: &'a Theme,
     pub(super) metrics: Metrics,
 }
@@ -118,7 +134,7 @@ impl PathDrawing<'_> {
         let rows = list
             .filter(|it| !self.collapsed.is_collapsed(*it))
             .map(|it| match it {
-                StepList::Checks => self.check_rows(),
+                StepList::Checks => self.check_rows(step),
                 StepList::Threads => self.thread_rows(),
             });
         let rail = match step.status {
@@ -130,6 +146,12 @@ impl PathDrawing<'_> {
             _ => self.color(InterfaceColorKey::Border),
         };
         let glyph = merge_step_glyph(step, self.theme, self.metrics.service_glyph_size());
+        let words = self.step_words(index, step, list, cx);
+        let list_box = list.and_then(|it| {
+            let items = self.path.step_items(step);
+            let slots = &self.slots;
+            slots.of_list((STEP_BOX, index), items, it.send_all_words())
+        });
         div()
             .flex()
             .flex_row()
@@ -156,7 +178,15 @@ impl PathDrawing<'_> {
                     .flex_1()
                     .min_w_0()
                     .pb(px(STEP_GAP))
-                    .child(self.step_words(index, step, list, cx))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_start()
+                            .gap(px(SLOT_GAP))
+                            .child(words.flex_1().min_w_0())
+                            .children(list_box),
+                    )
                     .children(rows),
             )
     }
@@ -181,6 +211,12 @@ impl PathDrawing<'_> {
             return self.words(("merge-step", index), title, hint);
         };
         let is_expanded = !self.collapsed.is_collapsed(list);
+        // Send carries a collapsed list's checked items unseen.
+        let to_send = (!is_expanded)
+            .then(|| to_send_text(&self.slots.choices, &self.path.step_items(step)))
+            .flatten();
+        let parts: Vec<String> = hint.into_iter().chain(to_send).collect();
+        let hint = (!parts.is_empty()).then(|| parts.join(". "));
         let chevron = disclosure_chevron(
             chevron_turn(is_expanded),
             self.metrics.service_page_mark_size(),
@@ -254,13 +290,23 @@ impl PathDrawing<'_> {
             .children(hint.map(|it| self.hint(it)))
     }
 
-    fn check_rows(&self) -> Div {
+    /// Every row keeps its slot while any can be sent, so the Required tags
+    /// stay in one column.
+    fn check_rows(&self, step: MergeStep) -> Div {
         let checks = self.path.checks.unwrap_or_default().iter().enumerate();
+        let has_slots = !self.path.step_items(step).is_empty();
         div()
             .flex()
             .flex_col()
             .pt(px(CHECKS_TOP_GAP))
-            .children(checks.map(|(index, check)| self.check_row(index, check)))
+            .children(checks.map(|(index, check)| {
+                let slot = has_slots.then(|| {
+                    let item = self.path.check_item(check);
+                    self.slots
+                        .of_row((CHECK_BOX, index), item, &check_name(check))
+                });
+                with_slot(self.check_row(index, check), slot).items_center()
+            }))
     }
 
     fn check_row(&self, index: usize, check: &PullRequestCheck) -> Stateful<Div> {
@@ -307,7 +353,15 @@ impl PathDrawing<'_> {
             .flex()
             .flex_col()
             .pt(px(THREADS_TOP_GAP))
-            .children(threads.map(|(index, thread)| self.thread_row(index, thread)))
+            .children(threads.map(|(index, thread)| {
+                let item = Some(services::thread_item(thread));
+                let slot = self
+                    .slots
+                    .of_row((THREAD_BOX, index), item, &thread.place());
+                with_slot(self.thread_row(index, thread), Some(slot))
+                    .items_start()
+                    .py(px(THREAD_VERTICAL_PADDING))
+            }))
     }
 
     fn thread_row(&self, index: usize, thread: &ReviewThread) -> Stateful<Div> {
@@ -330,7 +384,6 @@ impl PathDrawing<'_> {
             .flex()
             .flex_col()
             .gap(px(COMMENT_LINE_GAP))
-            .py(px(THREAD_VERTICAL_PADDING))
             .child(
                 div()
                     .flex()
@@ -410,6 +463,17 @@ impl PathDrawing<'_> {
                     .children(button.map(|it| it.mt(px(END_BUTTON_GAP)))),
             )
     }
+}
+
+/// A row that opens its page beside its slot, not around it: a click on the
+/// checkbox opens nothing, and a screen reader meets both.
+fn with_slot(row: Stateful<Div>, slot: Option<Div>) -> Div {
+    div()
+        .flex()
+        .flex_row()
+        .gap(px(SLOT_GAP))
+        .child(row.flex_1().min_w_0())
+        .children(slot)
 }
 
 /// A button to its page on the host, or words alone where it names none.

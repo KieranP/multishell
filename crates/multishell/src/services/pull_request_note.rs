@@ -15,7 +15,7 @@ use crate::words::t;
 /// A comment's diff ends at its line; the lines just above it place it.
 const HUNK_LINES_QUOTED: usize = 8;
 
-pub(crate) enum PullRequestFeedback {
+pub(super) enum PullRequestFeedback {
     Check {
         check: PullRequestCheck,
         /// The head its checks were read at, as a link outlives a push.
@@ -25,13 +25,13 @@ pub(crate) enum PullRequestFeedback {
     Thread(ReviewThread),
 }
 
-pub(crate) fn pull_request_handoff(
+pub(super) fn pull_request_handoff<'a>(
     number: u64,
-    feedback: &[PullRequestFeedback],
+    feedback: impl IntoIterator<Item = &'a PullRequestFeedback>,
     local_tip: Option<&str>,
     worktree_name: &str,
 ) -> Handoff {
-    let entries = feedback.iter().map(|it| match it {
+    let entries = feedback.into_iter().map(|it| match it {
         PullRequestFeedback::Check {
             check,
             head_commit,
