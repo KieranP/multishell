@@ -393,8 +393,8 @@ capture.sh does.
 - [x] 12g. The All changes tab.
 - [ ] 12h. Rendered tabs, drawn by the system (owner's pick, 2026-12-17):
       WKWebView on macOS, the default browser on Linux. Blitz was built as far
-      as a drawn page and taken out; Docs/develop/rust-port.md says why. No page
-      is drawn yet. Swift's covers:
+      as a drawn page and taken out; Docs/develop/rust-port.md says why. Swift's
+      covers:
   - [x] The page's HTML, built and tested: GitHub-flavoured Markdown with
         highlighted code, heading ids, footnotes, task lists and the tag filter.
   - [x] Blitz, its crates and their licence texts taken out, and Swift's page
@@ -403,12 +403,12 @@ capture.sh does.
         with no view to use them yet.
   - [x] One Source and Rendered switch for every Markdown and SVG tab, saved
         with the settings; none on a notice or a deleted file.
-  - [ ] macOS: the page in a web view that follows its pane, with menus,
+  - [x] macOS: the page in a web view that follows its pane, with menus,
         popovers and dialogs still above it, and no page scripts.
   - [ ] macOS: worktree images through the daemon, inline `data:` images, and
         remote ones from public addresses alone.
-  - [ ] macOS: the theme's colours and the file font, and pinch zoom.
-  - [ ] macOS: links by the pane's rule, with a beep for a refused one.
+  - [x] macOS: the theme's colours and the file font, and pinch zoom.
+  - [x] macOS: links by the pane's rule, with a beep for a refused one.
   - [ ] macOS: find, and the scroll kept until quit and across a re-read.
   - [x] The arrows, counts and Unified and Split switch off on a page, and
         `tabs step` refused there.

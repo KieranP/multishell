@@ -1,13 +1,20 @@
 //! When a Markdown or SVG tab has a Rendered side, and what the tab shows there.
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+
 use gpui::{AnyElement, App, Context, Focusable, Window};
 use multishell_core::model::settings::FileTabRendering;
 
 use super::file_tab::{FileTab, Shown};
-use super::file_tab_view::{chosen_rendering, notice};
+use super::file_tab_view::chosen_rendering;
 use super::page_source::{RenderedFileKind, is_on_disk};
-use crate::appearance::Appearance;
-use crate::words::t;
+#[cfg(target_os = "linux")]
+pub(super) use linux::TabPage;
+#[cfg(target_os = "macos")]
+pub(super) use macos::TabPage;
 
 impl FileTab {
     /// A notice, rows let go of or a deleted file's removed lines have nothing to render.
@@ -23,21 +30,37 @@ impl FileTab {
         chosen_rendering(cx) == FileTabRendering::Rendered && self.offers_rendering()
     }
 
-    /// What stands in place of the rows, `None` on the Source side.
+    /// What stands in place of the rows, `None` on the Source side, where a page is let go of.
     pub(super) fn page_body(
         &mut self,
         window: &mut Window,
         cx: &mut Context<FileTab>,
     ) -> Option<AnyElement> {
         if !self.shows_page(cx) {
+            let page = self.page.take();
+            if page.is_some_and(|page| page.has_keyboard(window, cx)) {
+                window.focus(&self.focus_handle, cx);
+            }
             return None;
         }
         self.drop_selection();
         self.forget_what_rows_were_asked_to_show();
         self.take_keyboard_from_undrawn_find(window, cx);
-        let appearance = cx.global::<Appearance>();
-        let text = t!("file-page-not-drawn-notice");
-        Some(notice(&text, None, appearance.theme, appearance.metrics))
+        Some(self.draw_page(window, cx))
+    }
+
+    pub(super) fn copy_shown_selection(&mut self, cx: &mut Context<FileTab>) {
+        match &self.page {
+            Some(page) => page.copy_selection(cx),
+            None => self.copy_selection(cx),
+        }
+    }
+
+    pub(super) fn select_all_shown(&mut self, cx: &mut Context<FileTab>) {
+        match &self.page {
+            Some(page) => page.select_all(cx),
+            None => self.select_all(cx),
+        }
     }
 
     /// A Search hit and a Review row's comment name lines, which a page has none of.

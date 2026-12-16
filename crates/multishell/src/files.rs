@@ -23,9 +23,9 @@ mod image_copies;
 #[cfg(test)]
 mod layout_tests;
 mod notice;
-#[expect(
-    dead_code,
-    reason = "waits for the Mac's web view and the Linux browser page"
+#[cfg_attr(
+    target_os = "linux",
+    expect(dead_code, reason = "waits for the page opened in the browser")
 )]
 mod page_source;
 mod review;

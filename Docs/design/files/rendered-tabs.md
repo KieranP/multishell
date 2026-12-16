@@ -1,10 +1,9 @@
 # Rendered tabs
 
 Why a Markdown or SVG tab's Rendered page went the way it did. Newest at the
-bottom. The Rust build has the page's HTML, its addresses, the fetching of its
-images and the switch, and draws no page yet (12h in TODO.md): its Rendered side
-says so. Entries on WebKit, links, find and the scroll describe the Swift build
-until the Mac's view lands; what each says a user sees binds it.
+bottom. The Rust build draws the page on macOS with no images but `data:` ones,
+no find, and a scroll kept only while the page is shown (12h in TODO.md).
+Entries on those describe the Swift build; what each says a user sees binds it.
 
 - **A Markdown or SVG tab gets a Source | Rendered switch beside Unified |
   Split**, as GitHub has Code | Preview. Source is the tab as it was. One choice
@@ -121,6 +120,13 @@ until the Mac's view lands; what each says a user sees binds it.
   WKWebView on macOS, and the default browser on Linux, where no system view
   fits in the window. Blitz, a Rust HTML engine, had been built as far as a drawn
   page and went; develop/rust-port.md says why.
+- **The Mac's page is made as it is shown and dropped as it is hidden**, in a
+  view under what GPUI draws, so menus and dialogs lie over it. The theme's
+  background covers it until WebKit has drawn, as a new `WKWebView` is white.
+  Cost: zoom starts over at each load, as it did in Swift.
+- **A tab dragged over a page lands on a clear sheet over it**, since the page
+  keeps the pointer from the group behind it. A click into it makes its group
+  the focused one by the keyboard going there, for the same reason.
 - **A page's worktree image is asked for by a request of its own.** The one a
   tab reads its file with answers a link with the path it holds and an SVG with
   its lines, and runs git for the committed copy.

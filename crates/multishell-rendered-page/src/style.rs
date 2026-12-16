@@ -1,3 +1,5 @@
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use multishell_highlight::Role;
 
 /// Prose a little larger than code, as GitHub sets its 16 pt text over 13.6 pt code.
@@ -25,28 +27,64 @@ pub struct PageColors {
     pub text: PageColor,
 }
 
+/// One face of a code font no page can find by its name, as the app's bundled one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CodeFace {
+    pub is_bold: bool,
+    pub is_italic: bool,
+    pub truetype: &'static [u8],
+}
+
 /// A page's stylesheet: GitHub's Markdown layout in the theme's file colours and the file tab's
 /// font, so a page reads as the tab around it does. Equal ones draw a page alike.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PageStyle {
     css: String,
+    /// The family the faces go by, with them.
+    faces: Option<(String, &'static [CodeFace])>,
 }
 
 impl PageStyle {
-    /// `code_family` is `None` for the system's own code font.
+    /// `code_family` is `None` for the system's own code font. `code_faces` is empty for a font
+    /// installed on the machine.
     pub fn new(
         colors: PageColors,
         role_color: impl Fn(Role) -> PageColor,
         code_family: Option<&str>,
+        code_faces: &'static [CodeFace],
         code_size: f32,
     ) -> Self {
         Self {
             css: css(&colors, role_color, code_family, code_size),
+            faces: code_family
+                .filter(|_| !code_faces.is_empty())
+                .map(|family| (family.to_owned(), code_faces)),
         }
     }
 
     pub(crate) fn css(&self) -> &str {
         &self.css
+    }
+
+    /// The faces' own rules. Apart from `css`, as they are over a megabyte to encode.
+    pub(crate) fn font_faces(&self) -> String {
+        let Some((family, faces)) = &self.faces else {
+            return String::new();
+        };
+        let family = quoted(family);
+        faces
+            .iter()
+            .map(|face| {
+                let weight = if face.is_bold { "bold" } else { "normal" };
+                let style = if face.is_italic { "italic" } else { "normal" };
+                let encoded = STANDARD.encode(face.truetype);
+                format!(
+                    "@font-face {{ font-family: {family}; font-weight: {weight}; \
+                     font-style: {style}; \
+                     src: url(data:font/ttf;base64,{encoded}) format(\"truetype\"); }}\n"
+                )
+            })
+            .collect()
     }
 }
 
@@ -216,7 +254,7 @@ mod tests {
             Role::Keyword => gray(0xaa),
             _ => gray(7),
         };
-        PageStyle::new(colors, role_color, code_family, 12.5)
+        PageStyle::new(colors, role_color, code_family, &[], 12.5)
     }
 
     #[test]

@@ -33,6 +33,8 @@ mod signpost;
 mod standard_about_panel;
 mod text_editor;
 mod title_bar_double_click;
+#[cfg(target_os = "macos")]
+pub(crate) mod web_page;
 
 pub(crate) use about_panel::show_about_panel;
 pub(crate) use banners::{Banner, dismiss_banner, init_banners, show_banner};

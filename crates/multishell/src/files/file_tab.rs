@@ -35,6 +35,7 @@ use super::file_changes::{FilesChanged, file_changes};
 use super::file_font;
 use super::file_tab_cards::ShownCards;
 use super::file_tab_menus::FileTabMenu;
+use super::file_tab_page::TabPage;
 use super::file_tab_scroll::{DrawnLayout, note_file_tab_view};
 use super::file_tab_selection::SelectionPointer;
 use super::find_matches::{FindState, LineMatch};
@@ -152,6 +153,8 @@ pub(crate) struct FileTab {
     pub(super) worktree: WorktreeId,
     pub(super) path: String,
     pub(super) shown: Shown,
+    /// Drawn in place of the rows while the tab shows its Rendered side.
+    pub(super) page: Option<TabPage>,
     pub(super) is_file_gone: bool,
     /// Kept while the tab is hidden, as its strike is, for the strip's dot.
     change: Option<ChangeKind>,
@@ -161,7 +164,8 @@ pub(crate) struct FileTab {
     pub(super) is_read_owed: bool,
     /// Whether a hidden tab's file is still there, for its strike and dot.
     looking: Option<Task<()>>,
-    last_read_cost: Duration,
+    /// With the page made from it, which is paced as the rows are.
+    pub(super) last_read_cost: Duration,
     last_read_end: Option<Instant>,
     /// What the bar lays itself out in.
     pub(super) width: f32,
@@ -223,6 +227,7 @@ impl FileTab {
             worktree,
             path,
             shown: Shown::Nothing,
+            page: None,
             is_file_gone: false,
             change: None,
             is_in_front: false,
@@ -291,6 +296,7 @@ impl FileTab {
         if self.reading.is_some() {
             self.look_for_hidden_file(cx);
         }
+        self.page = None;
         if !self.is_file_gone {
             self.keep_place();
             self.hidden_change = self.stepped_change().or_else(|| self.hidden_change.take());

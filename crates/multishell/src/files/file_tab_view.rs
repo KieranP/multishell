@@ -562,8 +562,8 @@ impl Render for FileTab {
                     view.close_find(window, cx);
                 }))
             })
-            .on_action(cx.listener(|view, _: &Copy, _, cx| view.copy_selection(cx)))
-            .on_action(cx.listener(|view, _: &SelectAll, _, cx| view.select_all(cx)))
+            .on_action(cx.listener(|view, _: &Copy, _, cx| view.copy_shown_selection(cx)))
+            .on_action(cx.listener(|view, _: &SelectAll, _, cx| view.select_all_shown(cx)))
             .on_action(cx.listener(FileTab::scroll_text))
             .on_action(cx.listener(FileTab::grow_selection))
             .flex()

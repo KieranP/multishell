@@ -7,7 +7,7 @@ use crate::{html, markdown, xml_declaration};
 /// Raw HTML can add none of its own, its `<meta>` being escaped. The schemes are those of
 /// `page_address` and `RemoteImages::fetch`.
 const CONTENT_SECURITY_POLICY: &str = "default-src 'none'; \
-    img-src multishell-file: multishell-remote: data:; \
+    img-src multishell-file: multishell-remote: data:; font-src data:; \
     style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
 
 /// Blocking: the parse and the code blocks' highlighting run here, so call it off the UI.
@@ -28,8 +28,9 @@ fn document(kind: &str, body: &str, style: &PageStyle) -> String {
         "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\n\
          <meta http-equiv=\"Content-Security-Policy\" content=\"{CONTENT_SECURITY_POLICY}\">\n\
          <meta http-equiv=\"x-dns-prefetch-control\" content=\"off\">\n\
-         <style>{}</style>\n\
+         <style>{}{}</style>\n\
          </head><body class=\"{kind}\"><article>\n{body}\n</article></body></html>\n",
+        style.font_faces(),
         style.css()
     )
 }
@@ -57,7 +58,7 @@ mod tests {
         );
 
         let policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; \
-                      img-src multishell-file: multishell-remote: data:; \
+                      img-src multishell-file: multishell-remote: data:; font-src data:; \
                       style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">";
         assert!(page.find(policy).unwrap() < page.find("<style>").unwrap());
         assert_eq!(

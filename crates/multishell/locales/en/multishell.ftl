@@ -844,6 +844,7 @@ file-rendering = How the file is drawn
 file-source = Source
 file-rendered = Rendered
 file-page-not-drawn-notice = Rendered pages are not drawn yet. The text is under Source.
+file-page-undrawable-notice = This page could not be drawn. Its text is under Source.
 file-image-size = { $width } × { $height } pixels, { $size }
 file-image-before = Before: { $size }
 file-image-after = After: { $size }
