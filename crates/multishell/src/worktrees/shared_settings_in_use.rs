@@ -405,7 +405,7 @@ fn a_removal_keeps_the_worktree_where_a_watch_already_found_the_file_unreadable(
 fn a_create_is_refused_where_its_pre_create_hook_leaves_the_file_unreadable() {
     let mut scratch = scratch();
     let text = serde_json::json!({
-        "preCreateHook": "ln -sf .multishell.json .multishell.json",
+        "preCreateHook": "rm .multishell.json && ln -s .multishell.json .multishell.json",
         "postCreateHook": scratch.marking("post"),
     });
     scratch.trust(&text.to_string());

@@ -97,12 +97,17 @@ pub const DEFAULT_IMAGE_STORAGE_LIMIT: u32 = 320_000_000;
 pub struct TerminalRules {
     /// In bytes of decoded pixels; 0 turns images off.
     pub image_storage_limit: u32,
+    /// Whether an image may be named by a file or shared memory: only where
+    /// the app's machine is this one, as the names are its user's to give.
+    #[serde(default)]
+    pub reads_named_images: bool,
 }
 
 impl Default for TerminalRules {
     fn default() -> TerminalRules {
         TerminalRules {
             image_storage_limit: DEFAULT_IMAGE_STORAGE_LIMIT,
+            reads_named_images: false,
         }
     }
 }

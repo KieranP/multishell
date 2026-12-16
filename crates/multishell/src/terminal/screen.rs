@@ -168,6 +168,10 @@ impl Screen {
         self.surface = surface;
     }
 
+    pub(crate) fn opened_for(&self) -> Duration {
+        self.clock_origin.elapsed()
+    }
+
     pub(crate) fn resize(&mut self, size: TerminalSize) -> Result<(), Error> {
         self.terminal
             .resize(size.columns, size.rows, size.cell_width, size.cell_height)?;

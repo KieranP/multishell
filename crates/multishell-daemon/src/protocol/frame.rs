@@ -320,6 +320,7 @@ mod tests {
                     colors: Some(colors()),
                     rules: TerminalRules {
                         image_storage_limit: 5,
+                        reads_named_images: true,
                     },
                 }),
             }),
