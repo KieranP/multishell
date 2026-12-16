@@ -9,6 +9,8 @@ use super::items::Item;
 pub(crate) struct StickyHeader {
     pub(crate) file: usize,
     pub(crate) pushed_up: f32,
+    /// Part of the file's own header is still in the list, under this one.
+    pub(crate) covers_its_own: bool,
 }
 
 impl StickyHeader {
@@ -46,6 +48,7 @@ pub(crate) fn sticky_header(
     Some(StickyHeader {
         file: item.file(),
         pushed_up,
+        covers_its_own: matches!(item, Item::Header { .. }),
     })
 }
 
@@ -80,7 +83,8 @@ mod tests {
             held,
             Some(StickyHeader {
                 file: 0,
-                pushed_up: 0.0
+                pushed_up: 0.0,
+                covers_its_own: true,
             })
         );
     }
@@ -90,7 +94,7 @@ mod tests {
         let held = sticky_header(&two_files(), 2, 0.0, None, HEADER);
 
         assert_eq!(held.map(|held| held.file), Some(0));
-        assert!(held.is_some_and(|held| held.takes_clicks()));
+        assert!(held.is_some_and(|held| held.takes_clicks() && !held.covers_its_own));
     }
 
     #[test]

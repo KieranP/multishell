@@ -219,16 +219,13 @@ fn a_command_of_the_swift_helper_not_yet_in_this_build_says_so_and_asks_nothing(
     let app = Listener::new(Some(ControlReply::done()));
     let socket = app.path_text();
 
-    let output = run(
-        &["actions", "list"],
-        &[("MULTISHELL_CONTROL_SOCKET", &socket)],
-    );
+    let output = run(&["pr", "show"], &[("MULTISHELL_CONTROL_SOCKET", &socket)]);
 
     assert_eq!(output.status, 2);
     assert!(
         output
             .standard_error
-            .contains("actions is not in this build of Multishell yet"),
+            .contains("pr is not in this build of Multishell yet"),
         "{}",
         output.standard_error
     );

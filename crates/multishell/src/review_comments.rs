@@ -257,6 +257,10 @@ pub(crate) fn remove_comment(worktree: &WorktreeId, id: ReviewCommentId, cx: &mu
     change_comments(worktree, cx, |comments| comments.retain(|it| it.id != id));
 }
 
+pub(crate) fn clear_comments(worktree: &WorktreeId, cx: &mut App) {
+    change_comments(worktree, cx, Vec::clear);
+}
+
 pub(crate) fn clear_sent_comments(worktree: &WorktreeId, cx: &mut App) {
     change_comments(worktree, cx, |comments| {
         comments.retain(ReviewComment::is_pending);

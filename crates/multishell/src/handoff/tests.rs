@@ -20,11 +20,11 @@ use crate::workspace::tests::{store_with_one_project, window_over};
 
 const REPOSITORY: &str = "/repos/demo";
 
-struct Sending {
-    folder: TempDir,
-    cx: TestAppContext,
-    window: WindowHandle<Workspace>,
-    pane: SessionId,
+pub(crate) struct Sending {
+    pub(crate) folder: TempDir,
+    pub(crate) cx: TestAppContext,
+    pub(crate) window: WindowHandle<Workspace>,
+    pub(crate) pane: SessionId,
     session: DaemonSession,
 }
 
@@ -40,7 +40,7 @@ fn comment_saying(text: &str) -> ReviewComment {
 }
 
 /// One comment waiting in a worktree whose pane runs `agent`.
-fn one_comment_for(agent: &str) -> Sending {
+pub(crate) fn one_comment_for(agent: &str) -> Sending {
     let (folder, mut store) = store_with_one_project();
     let repository = PathBuf::from(REPOSITORY);
     let tab = store.open_tab(&repository, None, None).unwrap();
@@ -76,7 +76,7 @@ fn one_comment_for(agent: &str) -> Sending {
 }
 
 impl Sending {
-    fn run_agent(&mut self, agent: Option<&str>) {
+    pub(crate) fn run_agent(&mut self, agent: Option<&str>) {
         let summary = SessionSummary {
             agent: agent.map(str::to_owned),
             ..SessionSummary::default()
@@ -114,7 +114,7 @@ impl Sending {
             .unwrap()
     }
 
-    fn finish<T: 'static>(&mut self, task: Task<T>) -> T {
+    pub(crate) fn finish<T: 'static>(&mut self, task: Task<T>) -> T {
         let (sent, received) = std::sync::mpsc::channel();
         let passing_on = self.cx.update(|cx| {
             cx.spawn(async move |_| {
@@ -138,7 +138,7 @@ impl Sending {
         self.finish(sending)
     }
 
-    fn states(&mut self) -> Vec<Option<String>> {
+    pub(crate) fn states(&mut self) -> Vec<Option<String>> {
         self.cx.update(|cx| {
             let comments = comments_in(&REPOSITORY.into(), cx).iter();
             comments
@@ -154,7 +154,7 @@ impl Sending {
         files_in(&self.folder.path().join("drops"))
     }
 
-    fn is_keyboard_in_pane(&mut self) -> bool {
+    pub(crate) fn is_keyboard_in_pane(&mut self) -> bool {
         let pane = self.pane;
         let mut visual = VisualTestContext::from_window(self.window.into(), &self.cx);
         visual.run_until_parked();
@@ -166,7 +166,7 @@ impl Sending {
             .unwrap()
     }
 
-    fn take_keyboard_from_pane(&mut self) {
+    pub(crate) fn take_keyboard_from_pane(&mut self) {
         self.window
             .update(&mut self.cx, |workspace, window, cx| {
                 let panel = workspace.files_panel().focus_handle(cx);
@@ -262,8 +262,19 @@ fn a_file_that_cannot_be_written_is_said_and_the_comments_wait() {
     let mut sending = one_comment_for("claude");
     std::fs::write(sending.folder.path().join("drops"), "").unwrap();
 
-    assert_eq!(sending.send(), Err(HandoffFailure::NotWritten));
+    let recipient = sending.recipient();
+    sending
+        .window
+        .update(&mut sending.cx, |workspace, window, cx| {
+            workspace.send_review_from_page(recipient, window, cx);
+        })
+        .unwrap();
+    let is_said = poll_until(Duration::from_secs(10), || {
+        sending.cx.run_until_parked();
+        sending.cx.has_pending_prompt()
+    });
 
+    assert!(is_said);
     let (_, message) = sending.cx.pending_prompt().unwrap();
     assert!(
         message.starts_with("The file the agent would read could not be written: "),

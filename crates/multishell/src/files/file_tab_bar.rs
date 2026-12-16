@@ -7,7 +7,7 @@ use gpui::{AnyElement, Context, FontWeight, IntoElement, Window, div, prelude::*
 use multishell_core::shared::cycle_direction::CycleDirection;
 
 use super::bar_menu::{MENU_BUTTON_SIDE, menu_button};
-use super::diff_rows::FileRows;
+use super::diff_rows::{FileRows, LineCounts};
 use super::file_tab::{FileTab, Shown};
 use super::file_tab_menus::{FileTabMenu, OfferedSwitches};
 use super::file_tab_view::{
@@ -16,6 +16,7 @@ use super::file_tab_view::{
     layout_switch, line_counts, offers_change_scope, scope_switch, step_button,
 };
 use crate::appearance::Appearance;
+use crate::components::screen_reader::ScreenReaderText;
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, Metrics};
 use crate::path_fit::{PathFit, path_fit, truncated_path_floor};
@@ -30,25 +31,25 @@ const SPACER_WIDTH: f32 = 8.0;
 pub(super) struct BarContent {
     folder: Option<String>,
     name: String,
-    added: Option<String>,
-    removed: Option<String>,
+    counts: LineCounts,
     has_mode_change: bool,
     pub(super) offered: OfferedSwitches,
 }
 
 impl BarContent {
     fn has_counts(&self) -> bool {
-        self.added.is_some() || self.removed.is_some()
+        !self.counts.is_empty()
     }
 
     fn widths(&self, metrics: Metrics, width_of: TextWidth) -> BarWidths {
         let text = |text: &str, weight: FontWeight, size: f32| {
             width_of(text, TextFace::Interface(weight), size).ceil()
         };
-        let counts: Vec<f32> = [&self.added, &self.removed]
+        let (added, removed) = count_parts(self.counts);
+        let counts: Vec<f32> = [added, removed]
             .into_iter()
             .flatten()
-            .map(|count| text(count, FontWeight::NORMAL, metrics.caption()))
+            .map(|count| text(&count, FontWeight::NORMAL, metrics.caption()))
             .collect();
         let mut kept = vec![text(&self.name, FontWeight::SEMIBOLD, metrics.secondary())];
         if self.has_counts() {
@@ -139,14 +140,10 @@ impl FileTab {
 
     pub(super) fn bar_content(&self, cx: &Context<FileTab>) -> BarContent {
         let rows = self.rows();
-        let (added, removed) = rows
-            .map(|rows| count_parts(rows.counts))
-            .unwrap_or_default();
         BarContent {
             folder: folder_crumb(&self.path),
             name: file_name(&self.path).to_owned(),
-            added,
-            removed,
+            counts: rows.map(|rows| rows.counts).unwrap_or_default(),
             has_mode_change: rows.is_some_and(|rows| rows.has_mode_change),
             offered: OfferedSwitches {
                 change_scope: offers_change_scope(&self.worktree, cx),
@@ -180,6 +177,8 @@ impl FileTab {
         let has_counts = content.has_counts();
         let folder = content.folder.zip(fit.folder.path_box());
         let location = div()
+            .id("file-tab-path")
+            .reads_as(self.path.clone())
             .flex()
             .flex_row()
             .min_w_0()
@@ -218,11 +217,13 @@ impl FileTab {
             .border_color(color(InterfaceColorKey::Border))
             .child(location)
             .when(has_counts, |bar| {
-                bar.child(line_counts(content.added, content.removed, theme, metrics))
+                bar.child(line_counts(content.counts, theme, metrics))
             })
             .when(content.has_mode_change, |bar| {
                 bar.child(
                     div()
+                        .id("mode-change")
+                        .reads_as(t!("file-mode-changed"))
                         .flex_none()
                         .whitespace_nowrap()
                         .text_color(color(InterfaceColorKey::TextTertiary))

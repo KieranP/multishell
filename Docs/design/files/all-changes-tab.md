@@ -132,7 +132,8 @@ where it falls short of the Swift build, Costs says so.
 
 Left out of the Rust build for now, each drawn or kept by the Swift build:
 
-- the Changes rotor;
+- the Changes rotor, which a spoken step stands in for, see
+  [screen-reader.md](../appearance/screen-reader.md);
 - find in files away from the screen: only files near it are read, so a find
   counts a file's matches once the list nears it, where Swift read every file;
 - the fold row's chevron;

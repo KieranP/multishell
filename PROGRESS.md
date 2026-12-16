@@ -1514,3 +1514,51 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Actions for tabs, splits and the window are read and do nothing yet
 
 </details>
+
+<details>
+<summary>46c572d6 The helper's actions commands (21c)</summary>
+
+- `multishell actions list WORKTREE_ID` prints a worktree's actions with their state and keys, then those waiting on trust
+- `multishell actions run WORKTREE_ID NAME` runs one in the background; `--restart` ends what its tab still runs, and `--force` an agent working there
+- The daemon protocol is 37
+
+</details>
+
+<details>
+<summary>adeaade6 Spoken labels for the Files panel and file tabs (17h, part 2)</summary>
+
+- A screen reader reads each Files, Changes and Search row with its change, line counts and matches, and each diff line in view with its number and staging
+- A step to a change says that change's first line, and the find bar says which match is selected
+- Review cards, the composer, notices, images and All changes headers are named
+- Two-way switches and search options tell the system which is on
+- Not yet heard in VoiceOver or Orca
+
+</details>
+
+<details>
+<summary>da6664e5 Linux build and install from the Makefile (19c)</summary>
+
+- make release builds the Linux app and its helper, and make install puts them under a prefix, ~/.local unless one is given
+- The install adds a menu entry, the icon and a link to the helper in bin
+- Built, installed to a scratch prefix and started in the Linux container; the menu entry and icon are not yet seen on a real desktop
+
+</details>
+
+<details>
+<summary>74c581f3 The helper's review commands (13e)</summary>
+
+- multishell review list, add, send and clear act on a worktree's review comments, the one their pane is in unless another is named
+- review add reads the file again before it quotes its lines, and --removed comments on lines the file no longer has
+- review send pastes into the agent the Review page shows, or the pane --to names; a file it cannot write is answered, not alerted
+- The daemon protocol is 38
+
+</details>
+
+<details>
+<summary>b6fc37e0 Ghostty keybinds for tabs, splits and the window (3j)</summary>
+
+- A keybind line can open, close, step through, move and title tabs, split, step between, resize and equalize panes, and open the palette, Settings or full screen
+- Each runs the menu item that does the same, so closing and quitting still ask
+- close_tab:other, close_tab:right, new_split:left and new_split:up do nothing here; Docs/design/terminals/keybinds.md says why
+
+</details>

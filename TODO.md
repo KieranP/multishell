@@ -72,8 +72,6 @@ Waiting for a later step:
 - PR and CI pages (14): a saved panel mode naming one shows Files.
 - 25 of Swift's project icon names draw a bundled glyph, the rest the folder, as
   SF Symbols cannot be bundled.
-- A Linux dock shows the badge only once packaging (19) installs
-  `multishell.desktop`.
 - The helper's commands not in this build exit 2; each is listed under the step
   that adds it.
 - Builds for other systems sit beside the app until packaging (19).
@@ -437,8 +435,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 13. Review</summary>
+<details>
+<summary>[x] 13. Review</summary>
 
 - [x] 13a. Core: the comment model, kept in one review file per worktree:
   - [x] An unreadable file set aside with an alert, and one for a failed save.
@@ -469,7 +467,7 @@ capture.sh does.
         starting on the agent last focused.
   - [x] The footer: what was sent and to whom, no agent here, the pane closed,
         or the paste refused.
-- [ ] 13e. The helper's `review add`, `list`, `clear` and `send`, with
+- [x] 13e. The helper's `review add`, `list`, `clear` and `send`, with
       `--removed`, `--sent`, `--to` and `--worktree`.
 
 </details>
@@ -697,8 +695,10 @@ capture.sh does.
 - [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
   - [x] A group's position, the drop bands, file and All changes tabs.
   - [x] The worktree header, menus, text fields and placeholders.
-  - [ ] The find bar's match count.
-  - [ ] Files, Changes and Search rows, and the diff's lines and Changes rotor.
+  - [x] The find bar's match count.
+  - [x] Files, Changes and Search rows, the diff's lines, a step to a change said
+        in place of the Changes rotor, and the review cards in file tabs.
+  - [ ] The Review page's rows, with what takes each off the list, and its foot.
   - [ ] Dashboard cards, with what each pane is, and columns, and each worker
         behind the worker chip.
   - [ ] The quick switcher's name, headings and rows, each row said as the
@@ -763,7 +763,7 @@ capture.sh does.
         and with the entitlements.
   - [ ] Hear 10h's banner sound in the signed app, in front and behind, and
         click the banner: none has been posted yet.
-- [ ] 19c. The Linux binary and `multishell.desktop`.
+- [x] 19c. The Linux binary and `multishell.desktop`.
 - [ ] 19d. `multishell` builds for each OS and architecture a remote host may
       run.
 - [ ] 19e. The app installing those builds over ssh.
@@ -812,8 +812,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 21. Project actions</summary>
+<details>
+<summary>[x] 21. Project actions</summary>
 
 - [x] 21a. Running an action in a tab from the play menu, Terminal > Actions,
       the quick switcher and its keys:
@@ -830,7 +830,7 @@ capture.sh does.
   - [x] A rename followed by its open tabs and prompt; a removal letting them
         go.
   - [x] Actions from an untrusted file greyed, with Review and Trust….
-- [ ] 21c. The helper's `actions list` and `actions run`, with `--restart` and
+- [x] 21c. The helper's `actions list` and `actions run`, with `--restart` and
       `--force`.
 
 </details>
@@ -842,6 +842,13 @@ capture.sh does.
 - [ ] 22b. macOS shots, light and dark, against the Swift baseline.
 - [ ] 22c. Linux shots against the macOS ones.
 - [ ] 22d. Each difference fixed or recorded.
+- [ ] 22e. A sweep for anything missed, area by area, against main's source, not
+      only its shots: every view, menu item, setting, alert, key and helper
+      command; each Docs/design rule; and each Swift test's behaviour. What is
+      missing is built, or recorded with the reason it cannot be.
+- [ ] 22f. Speed and memory against the Swift release build on the same scratch
+      state: launch, idle CPU, heavy terminal output and scrolling, a large
+      diff, a large repository's panel and search, and many panes.
 
 </details>
 

@@ -7,6 +7,16 @@ use multishell_daemon::worktrees::LISTED_CHANGES;
 
 pub(crate) fn wording(refusal: &ControlRefusal) -> String {
     match refusal {
+        ControlRefusal::ActionNotFound { name } => {
+            format!("no action {name} here; `multishell actions list WORKTREE_ID` names them")
+        }
+        ControlRefusal::ActionNotTrusted { name } => format!(
+            "{name} is .multishell.json's, which has not been trusted; its project's Actions \
+             settings page trusts it"
+        ),
+        ControlRefusal::ActionTabOccupied { name } => format!(
+            "something still runs in {name}'s tab; --restart stops it and runs {name} again"
+        ),
         ControlRefusal::AgentNotInstalled { id } => {
             format!("{id} is not on the login shell's PATH")
         }
@@ -109,6 +119,23 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
                 .join(","),
             text(*id)
         ),
+        ControlRefusal::NoRecipient { id } => format!(
+            "worktree {id} has no pane with an agent to send to, or not the one named; \
+             `multishell tabs list` names its panes"
+        ),
+        ControlRefusal::NoRemovedLines { path } => format!(
+            "those lines of {path} hold no removed line; leave out --removed to comment on the \
+             file on disk"
+        ),
+        ControlRefusal::NoReviewLines { path } => {
+            format!("the tab of {path} holds no such lines on that side")
+        }
+        ControlRefusal::NoReviewTab { path } => format!(
+            "no file tab of the worktree shows {path}; `multishell tabs open-file` opens one"
+        ),
+        ControlRefusal::NothingToSend { id } => {
+            format!("worktree {id} has no review comment waiting to be sent")
+        }
         ControlRefusal::NothingInView {} => "no worktree's tabs are on screen".to_owned(),
         ControlRefusal::OnlyTabInGroup { id } => {
             format!("tab {} is its group's only tab", text(*id))
@@ -368,6 +395,24 @@ mod tests {
     }
 
     #[test]
+    fn an_action_refusal_is_worded_as_the_swift_helper_worded_it() {
+        let name = || "Serve".to_owned();
+        assert_eq!(
+            wording(&ControlRefusal::ActionNotFound { name: name() }),
+            "no action Serve here; `multishell actions list WORKTREE_ID` names them"
+        );
+        assert_eq!(
+            wording(&ControlRefusal::ActionNotTrusted { name: name() }),
+            "Serve is .multishell.json's, which has not been trusted; its project's Actions \
+             settings page trusts it"
+        );
+        assert_eq!(
+            wording(&ControlRefusal::ActionTabOccupied { name: name() }),
+            "something still runs in Serve's tab; --restart stops it and runs Serve again"
+        );
+    }
+
+    #[test]
     fn a_quick_switcher_refusal_is_worded_as_the_swift_helper_worded_it() {
         assert_eq!(
             wording(&ControlRefusal::NoSwitcherScope {
@@ -450,6 +495,39 @@ mod tests {
                  `multishell tabs find {tab} TEXT` a file or All changes tab's"
             )
         );
+    }
+
+    #[test]
+    fn a_review_refusal_is_worded_as_the_swift_helper_worded_it() {
+        let path = || "a.swift".to_owned();
+        let id = || "w-89abcdef".to_owned();
+        let worded = [
+            (
+                ControlRefusal::NoReviewTab { path: path() },
+                "no file tab of the worktree shows a.swift; `multishell tabs open-file` opens one",
+            ),
+            (
+                ControlRefusal::NoReviewLines { path: path() },
+                "the tab of a.swift holds no such lines on that side",
+            ),
+            (
+                ControlRefusal::NoRemovedLines { path: path() },
+                "those lines of a.swift hold no removed line; leave out --removed to comment on \
+                 the file on disk",
+            ),
+            (
+                ControlRefusal::NoRecipient { id: id() },
+                "worktree w-89abcdef has no pane with an agent to send to, or not the one named; \
+                 `multishell tabs list` names its panes",
+            ),
+            (
+                ControlRefusal::NothingToSend { id: id() },
+                "worktree w-89abcdef has no review comment waiting to be sent",
+            ),
+        ];
+        for (refusal, words) in worded {
+            assert_eq!(wording(&refusal), words);
+        }
     }
 
     #[test]

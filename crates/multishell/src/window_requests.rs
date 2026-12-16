@@ -27,6 +27,7 @@ use crate::appearance::Appearance;
 use crate::git_state;
 use crate::hosts::Hosts;
 use crate::presentations::{Presentation, dismiss_topmost, presented};
+use crate::project_actions::RunConsent;
 use crate::projects;
 use crate::screenshot::{when_capturable, window_png};
 use crate::settings;
@@ -38,6 +39,7 @@ use crate::worktrees::{
     self, CreationFailure, NewWorktree, RemovalFailure, RemovalOrder, WorktreeTabs,
 };
 
+mod action_requests;
 mod board_requests;
 mod file_tab_find_requests;
 mod file_tab_requests;
@@ -50,6 +52,7 @@ mod pane_requests;
 mod pane_terminal_requests;
 mod project_requests;
 mod project_settings_requests;
+mod review_requests;
 mod state_clearing_requests;
 mod switcher_requests;
 mod tab_descriptions;
@@ -182,6 +185,19 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         ControlRequest::AutoRenameWorktree { id } => auto_rename_worktree(&id, cx),
         ControlRequest::SelectWorktree { id } => select_worktree(&id, cx),
         ControlRequest::SetWorktreeHidden { id, hidden } => set_worktree_hidden(&id, hidden, cx),
+        ControlRequest::ListActions { worktree } => action_requests::list_actions(&worktree, cx),
+        ControlRequest::RunAction {
+            worktree,
+            name,
+            restart,
+            force,
+        } => {
+            let consent = RunConsent {
+                restart,
+                over_working_agent: force,
+            };
+            action_requests::run_action(&worktree, &name, consent, cx)
+        }
         ControlRequest::SplitPane { order } => pane_requests::split_pane(&order, cx),
         ControlRequest::SelectPane { id } => pane_requests::select_pane(id, cx),
         ControlRequest::ClosePane { id, force } => pane_requests::close_pane(id, force, cx),
@@ -234,6 +250,19 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         ControlRequest::SearchFiles { query } => {
             return files_requests::search_files(query, ask, client, cx);
         }
+        ControlRequest::ListReviewComments { worktree } => {
+            review_requests::list_comments(worktree.as_deref(), cx)
+        }
+        ControlRequest::AddReviewComment { order } => {
+            return review_requests::add_comment(order, ask, client, cx);
+        }
+        ControlRequest::SendReview { worktree, to } => {
+            return review_requests::send_review(worktree, to, ask, client, cx);
+        }
+        ControlRequest::ClearReviewComments {
+            worktree,
+            sent_only,
+        } => review_requests::clear_comments(worktree.as_deref(), sent_only, cx),
         ControlRequest::ListMenuItems {} => menu_requests::list_menu_items(cx),
         ControlRequest::PerformMenuItem { path } => menu_requests::perform_menu_item(&path, cx),
         ControlRequest::QuickSwitcher { order } => {

@@ -17,7 +17,7 @@ use crate::handoff::recipients::HandoffRecipient;
 use crate::handoff::send_foot::SendOffer;
 use crate::handoff::{Handoff, HandoffFailure};
 use crate::words::t;
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, alert};
 use crate::workspace_state::saved_workspace;
 use crate::worktrees::display_name;
 
@@ -40,21 +40,39 @@ pub(crate) fn review_offer(worktree: &WorktreeId, cx: &App) -> SendOffer {
 }
 
 impl Workspace {
-    /// The page's Send, whose miss its foot says.
+    /// The page's Send, which says in an alert why its file was not written.
     pub(crate) fn send_review_from_page(
         &mut self,
         recipient: HandoffRecipient,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        forget_miss(PanelPage::Review, &recipient.worktree, cx);
-        let sending = self.send_review(recipient.clone(), true, window, cx);
+        let sending = self.send_review_noting_miss(recipient, true, window, cx);
         cx.spawn(async move |_, cx| {
-            if let Err(failure) = sending.await {
-                cx.update(|cx| note_miss(failure, &recipient, PanelPage::Review, cx));
+            if let Err(HandoffFailure::NotWritten(words)) = sending.await {
+                cx.update(|cx| alert(&words, cx));
             }
         })
         .detach();
+    }
+
+    /// As `send_review`, its miss said over the page's foot.
+    pub(crate) fn send_review_noting_miss(
+        &mut self,
+        recipient: HandoffRecipient,
+        takes_keyboard: bool,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> Task<Result<usize, HandoffFailure>> {
+        forget_miss(PanelPage::Review, &recipient.worktree, cx);
+        let sending = self.send_review(recipient.clone(), takes_keyboard, window, cx);
+        cx.spawn(async move |_, cx| {
+            let sent = sending.await;
+            if let Err(failure) = &sent {
+                cx.update(|cx| note_miss(failure, &recipient, PanelPage::Review, cx));
+            }
+            sent
+        })
     }
 
     /// Answers how many comments went: 0 with none waiting, or while an

@@ -20,6 +20,19 @@ VoiceOver on macOS and Orca on Linux, both through GPUI's AccessKit tree.
   worktree's only group would say "1 of 1" before every tab.
 - **An update from the base is the row's value, not part of its label**, so a
   label being read does not change under the reader.
+- **A step to a change says the change's first line**, in place of Swift's
+  rotor of changes. The keyboard's focus stays on the file, so nothing else
+  would say where the step went.
+- **A diff's lines are words only while a screen reader is on**, and only for
+  the rows in view. A long file redraws its rows on every scroll. Moving past
+  the last row in view needs a scroll or a step first.
+- **A split reads an unchanged line once, on its right side.** Both sides hold
+  the same text.
+- **A held header and the file's own are read as one.** The file's own speaks
+  while any of it is in the list, as its buttons always work.
+- **Files, Changes and Search rows are buttons, not an outline.** An outline row
+  needs a tree around it that holds every row, and the lists hold only those
+  in view. A folder says it is one and whether it is expanded.
 - **Not given, as GPUI 0.3 has no way to**: a rotor of one's own, an action that
   opens a row's context menu, the caret and selection in a text field, and a
   terminal's text. A worktree's menu is also behind its header's button.

@@ -1146,6 +1146,8 @@ impl Render for FilesPanel {
 
 #[cfg(test)]
 mod tests {
+    mod screen_reader;
+
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
 

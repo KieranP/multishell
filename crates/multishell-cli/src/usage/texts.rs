@@ -133,6 +133,44 @@ usage: multishell files search TEXT [--case] [--word] [--regex] [--paths SPECS]
     `files search --case -- -x`.
 ";
 
+pub(crate) const REVIEW: &str = "\
+usage: multishell review list [--worktree WORKTREE_ID]
+    Print the worktree's review comments as JSON, in the order Send
+    writes them: each one's path, lines, state, the agent it went to
+    and its text. Where none is named, the worktree of the pane this runs
+    in, else the one in view; the same for every review command.
+usage: multishell review add PATH LINES TEXT [--removed] [--worktree WORKTREE_ID]
+    Comment on LINES of PATH, inside the worktree, as the composer in its
+    file tab adds one, and print the list. LINES is one number or
+    FIRST-LAST, numbered by the file on disk, or with --removed by the
+    committed side for lines the file no longer has. The file must be
+    shown in its own tab (`tabs open-file`), not the All changes tab, in
+    the main window; its lines are read again first, as they now are. TEXT
+    that starts with a dash goes after --.
+usage: multishell review send [--to PANE_ID] [--worktree WORKTREE_ID]
+    Write the comments waiting to be sent to a file and paste a mention
+    of it into the agent's prompt, as Review's Send does, then print the
+    list. No newline is typed. PANE_ID is a pane with an agent in the
+    worktree, working or not; where none is named, the one Review's
+    picker shows. Where no worktree is named, PANE_ID's comments go.
+usage: multishell review clear [--sent] [--worktree WORKTREE_ID]
+    Remove every comment, or with --sent only those already sent, as
+    Review's Clear sent does, and print the list.
+";
+
+pub(crate) const ACTIONS: &str = "\
+usage: multishell actions list WORKTREE_ID
+    Print the worktree's project actions as JSON, as its play button
+    lists them: each one's name, state and keys, then those a
+    .multishell.json not yet trusted would add.
+usage: multishell actions run WORKTREE_ID NAME [--restart] [--force]
+    Run one in its own tab in the worktree, in the background as `tabs
+    open` does. One whose tab still runs something, its own run or what
+    came after it, is refused; --restart ends that and runs it again,
+    and --force does so over an agent working in its tab. Quote a NAME
+    with a space in it: \"Run Migrations\".
+";
+
 pub(crate) const PROJECTS: &str = "\
 usage: multishell projects list
     Print every project as JSON: its id, name and path, and the host of

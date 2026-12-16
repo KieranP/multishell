@@ -125,14 +125,15 @@ jobs:
       - name: Lint
         if: ${{ !cancelled() }}
         run: docker exec linux make lint
-      - name: Build the app and its helper
+      - name: Build the app
         if: ${{ !cancelled() }}
-        run: docker exec linux cargo build --locked --release -p multishell -p multishell-cli
+        run: docker exec linux make release
       - name: Leave only the dependencies to save
         id: leave-dependencies
         if: ${{ success() && github.event_name == 'push' && steps.dependencies.outputs.cache-hit != 'true' }}
         run: |
           docker exec linux cargo clean --workspace
+          docker exec linux rm -rf target/linux/bundle
           docker exec linux chown -R "$(id -u):$(id -g)" target
       - name: Save the built dependencies
         if: ${{ steps.leave-dependencies.outcome == 'success' }}

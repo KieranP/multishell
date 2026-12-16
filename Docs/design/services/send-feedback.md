@@ -129,8 +129,7 @@ issue.
   alert**, not with a refusal of its own: a request's alert is its answer
   (agents/command-line.md), and the app presents the write's error.
 - **`review send` with a file it cannot write answers with the write's alert**,
-  not "pane has no shell yet": a request's alert replaces its refusal (tested on
-  2026-11-19). `sendReview` keeps its Bool.
+  not "pane has no shell yet", and no window shows that alert.
 - **A Send clicked as the picked agent exits, its pane still open, says its
   pane took no paste.** The shell left there was sent nothing, which is all that
   is known.

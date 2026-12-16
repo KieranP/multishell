@@ -18,8 +18,8 @@
   from `src/terminfo/` in the pinned checkout and compile it with macOS's
   `tic -x`; a test fails where the two differ. One format serves both systems'
   ncurses.
-- **A Mac never checks the crates only Linux links**, so 19c runs the same tool
-  there.
+- **A Mac never checks the crates only Linux links**: the Linux test run and
+  `make release` there do, and each stops at a crate with no text.
 
 ## The Swift build
 

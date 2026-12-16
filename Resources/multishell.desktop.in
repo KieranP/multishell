@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=@NAME@
+Comment=Terminals, agents and git worktrees in one window
+Exec=@EXECUTABLE@
+Icon=@ID@
+Terminal=false
+Categories=Development;RevisionControl;
+Keywords=terminal;shell;git;worktree;agent;
+StartupWMClass=@ID@

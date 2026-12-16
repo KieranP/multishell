@@ -83,9 +83,14 @@ pub(crate) fn window_over(store: WorkspaceStore) -> (TestAppContext, WindowHandl
 }
 
 fn open_window_over(store: WorkspaceStore, cx: &mut TestAppContext) -> WindowHandle<Workspace> {
+    cx.update(|cx| crate::workspace_state::set_store_for_test(store, cx));
+    show_window_in(cx)
+}
+
+/// Over the store `cx` already has.
+pub(crate) fn show_window_in(cx: &mut TestAppContext) -> WindowHandle<Workspace> {
     let terminal_home = tempfile::tempdir().unwrap();
     cx.update(|cx| {
-        crate::workspace_state::set_store_for_test(store, cx);
         crate::terminal::init_for_test(terminal_home.path(), cx);
         cx.set_global(Appearance {
             theme: default_theme(),

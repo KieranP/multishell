@@ -22,10 +22,12 @@ pub(crate) fn filled_button(
     text_size: f32,
     is_disabled: bool,
 ) -> Stateful<Div> {
+    let label = label.into();
     div()
         .id(id)
         .debug_selector(move || id.to_owned())
         .role(Role::Button)
+        .aria_label(label.clone())
         .flex_none()
         .flex()
         .items_center()
@@ -35,8 +37,12 @@ pub(crate) fn filled_button(
         .bg(colors.fill)
         .text_size(px(text_size))
         .text_color(colors.text)
-        .when(is_disabled, |button| button.opacity(DISABLED_OPACITY))
-        .child(label.into())
+        .when(is_disabled, |button| {
+            button
+                .opacity(DISABLED_OPACITY)
+                .a11y_synthetic_children(|it| it.parent_node().set_disabled())
+        })
+        .child(label)
 }
 
 pub(crate) fn filled_button_width(label_width: f32) -> f32 {
