@@ -51,6 +51,9 @@ pub(crate) const DEBUG: &str = "\
 usage: multishell debug tools on|off
     Turn View > Enable Debug Tools on or off. On samples once a second;
     off drops every sample.
+usage: multishell debug info show|hide
+    Show Debug Info over the panes, or put the panes back. Needs the
+    debug tools on.
 usage: multishell debug samples [--last N]
     Print the newest N samples, 1 by default, oldest first, as JSON:
     durations in milliseconds, memory in bytes, and nothing for a figure

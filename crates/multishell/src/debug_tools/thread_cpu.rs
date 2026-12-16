@@ -121,8 +121,23 @@ impl ThreadCpuMeter {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// One thread each, having spent that share of a second.
+    pub(crate) fn thread_cpu_of(main_percent: u64, terminals_percent: u64) -> ThreadCpu {
+        let mut meter = ThreadCpuMeter::default();
+        let start = Instant::now();
+        let threads = |main, terminals| {
+            [
+                thread(1, "main", main * 10),
+                thread(2, SESSIONS_THREAD_NAME, terminals * 10),
+            ]
+        };
+        meter.take_reading(&threads(0, 0), start);
+        let spent = threads(main_percent, terminals_percent);
+        meter.take_reading(&spent, second_after(start)).unwrap()
+    }
 
     fn thread(id: u64, name: &str, milliseconds: u64) -> ThreadUsage {
         ThreadUsage {

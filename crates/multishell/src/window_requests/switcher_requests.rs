@@ -7,7 +7,7 @@ use multishell_daemon::control::{ControlRefusal, ControlReply, QuickSwitcherOrde
 use multishell_daemon::{Client, WindowAsk};
 
 use super::{alert_answer, json_reply, main_window, no_window, not_ready};
-use crate::agents::is_board_shown;
+use crate::detail_cover::{DetailCover, shown_cover};
 use crate::files_panel::FileOpening;
 use crate::quick_switcher::{SwitcherChoice, SwitcherScope, switcher_listing};
 use crate::workspace::open_file_tab_for_helper;
@@ -94,12 +94,12 @@ pub(super) fn quick_switcher(
             Answer::OnceOpened {
                 file,
                 opening,
-                was_board_shown,
+                chosen_over,
             } => {
                 let is_opened = opening.await.is_some();
                 if is_opened {
                     let _closed = handle.update(cx, |workspace, _, cx| {
-                        workspace.uncover_chosen_file(&file.worktree, was_board_shown, cx);
+                        workspace.uncover_chosen_file(&file.worktree, chosen_over, cx);
                     });
                 }
                 cx.update(|cx| {
@@ -120,7 +120,7 @@ enum Answer {
     OnceOpened {
         file: FileOpening,
         opening: Task<Option<TabId>>,
-        was_board_shown: bool,
+        chosen_over: Option<DetailCover>,
     },
 }
 
@@ -134,7 +134,7 @@ fn answer_to(choice: SwitcherChoice, cx: &mut App) -> Answer {
             return Answer::OnceOpened {
                 file,
                 opening,
-                was_board_shown: is_board_shown(cx),
+                chosen_over: shown_cover(cx),
             };
         }
         SwitcherChoice::NoMenuItem(path) => ControlRefusal::NoMenuItem {

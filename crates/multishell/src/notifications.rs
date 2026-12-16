@@ -17,7 +17,7 @@ use multishell_core::shared::id::SessionId;
 use multishell_daemon::{SessionState, SessionSummary, StateNews};
 use serde_json::Value;
 
-use crate::agents;
+use crate::detail_cover::is_detail_covered;
 use crate::platform::{Banner, dismiss_banner, init_banners, show_banner};
 use crate::tabs::pane_title;
 use crate::window_requests::MainWindow;
@@ -259,10 +259,10 @@ fn is_looked_at(cx: &App) -> bool {
         .is_some_and(|notifications| notifications.is_window_looked_at)
 }
 
-/// The selected worktree where its tabs are drawn: not under the board, nor
+/// The selected worktree where its tabs are drawn: not under a cover, nor
 /// under a create's or removal's stage.
 fn worktree_with_tabs_drawn(cx: &App) -> Option<&Path> {
-    if agents::is_board_shown(cx) || shown_creation(cx).is_some() {
+    if is_detail_covered(cx) || shown_creation(cx).is_some() {
         return None;
     }
     let selected = saved_workspace(cx)?.selected_worktree_id.as_deref()?;

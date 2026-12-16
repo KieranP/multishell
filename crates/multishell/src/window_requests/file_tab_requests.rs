@@ -13,7 +13,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{json_reply, known_worktree, main_window};
-use crate::agents;
+use crate::detail_cover::is_detail_covered;
 use crate::files::{AllChangesTab, BarRefusal, FileTab};
 use crate::workspace::{Workspace, open_file_tab_for_helper};
 use crate::workspace_state::{change, saved_workspace};
@@ -184,7 +184,7 @@ pub(super) fn refusal_to_show_reached(
     let selected = saved_workspace(cx).and_then(|it| it.selected_worktree_id.clone());
     let screen = Screen {
         selected: selected.as_ref(),
-        is_board_shown: agents::is_board_shown(cx),
+        is_covered: is_detail_covered(cx),
         staged: staged_in_place_of_tabs(selected.as_deref(), cx),
     };
     refusal_to_show(id, &reached.worktree, reached.is_in_front, &screen)
@@ -203,7 +203,7 @@ pub(super) fn bar_refusal(refusal: BarRefusal, id: Uuid) -> ControlRefusal {
 /// What the window draws where a worktree's tabs go.
 struct Screen<'a> {
     selected: Option<&'a WorktreeId>,
-    is_board_shown: bool,
+    is_covered: bool,
     /// A worktree being created or removed, whose stage is drawn instead.
     staged: Option<&'a Path>,
 }
@@ -216,7 +216,7 @@ fn refusal_to_show(
     is_in_front: bool,
     screen: &Screen,
 ) -> Option<ControlRefusal> {
-    if screen.is_board_shown || screen.selected != Some(worktree) || !is_in_front {
+    if screen.is_covered || screen.selected != Some(worktree) || !is_in_front {
         return Some(ControlRefusal::TabNotShown { id });
     }
     screen
@@ -259,7 +259,7 @@ mod tests {
         let other = WorktreeId::from("/repo-fix");
         let on_screen = Screen {
             selected: Some(&worktree),
-            is_board_shown: false,
+            is_covered: false,
             staged: None,
         };
         let not_shown = Some(ControlRefusal::TabNotShown { id });
@@ -268,7 +268,7 @@ mod tests {
         assert_eq!(refusal_to_show(id, &worktree, false, &on_screen), not_shown);
         assert_eq!(refusal_to_show(id, &other, true, &on_screen), not_shown);
         let under_the_board = Screen {
-            is_board_shown: true,
+            is_covered: true,
             ..on_screen
         };
         assert_eq!(

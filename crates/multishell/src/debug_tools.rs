@@ -6,6 +6,7 @@ mod cpu_meter;
 mod frame_watch;
 mod history;
 mod memory_table;
+mod paused_readings;
 mod pending_work;
 mod run_log;
 mod sampler;
@@ -13,12 +14,15 @@ mod thread_cpu;
 
 use gpui::{App, Global};
 
+use crate::detail_cover::{DetailCover, take_down};
+
 pub(crate) use frame_watch::note_window_draw;
 pub(crate) use history::DebugSample;
 pub(crate) use memory_table::{AppPart, MemoryTable, memory_table};
+pub(crate) use paused_readings::{is_paused, set_paused, shown_samples};
 pub(crate) use run_log::{LoggedRun, RunTally};
 pub(crate) use sampler::{
-    LivePane, mark_next_sample, newest_runs, newest_samples, note_state_save,
+    LivePane, SampleLanded, mark_next_sample, newest_runs, newest_samples, note_state_save,
 };
 pub(crate) use thread_cpu::{ThreadCpu, ThreadGroup};
 
@@ -44,5 +48,14 @@ pub(crate) fn set_debug_tools_on(is_on: bool, cx: &mut App) {
         sampler::start(cx);
     } else {
         sampler::stop_and_clear(cx);
+        set_paused(false, cx);
+        take_down(DetailCover::DebugInfo, cx);
     }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    pub(crate) use super::history::tests::sample;
+    pub(crate) use super::sampler::tests::{land_samples, read_by_a_fake};
+    pub(crate) use super::thread_cpu::tests::thread_cpu_of;
 }

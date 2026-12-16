@@ -7,7 +7,7 @@ use crate::components::filled_button::{FilledButtonColors, filled_button};
 use crate::components::screen_reader::read_text;
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
-use crate::metrics::{HAIRLINE_THICKNESS, Metrics, SIDEBAR_LIST_SIDE_INSET};
+use crate::metrics::{COLUMN_CORNER_RADIUS, HAIRLINE_THICKNESS, Metrics, SIDEBAR_LIST_SIDE_INSET};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 
 /// Every services page's side margin, so its card, notes and rows line up.
@@ -16,7 +16,6 @@ pub(super) const PAGE_SIDE_INSET: f32 = SIDEBAR_LIST_SIDE_INSET + 4.0;
 pub(super) const PAGE_GLYPH_GAP: f32 = 8.0;
 pub(super) const CARD_LINE_GAP: f32 = 6.0;
 const CARD_PADDING: f32 = 12.0;
-const CARD_CORNER_RADIUS: f32 = 8.0;
 const NOTE_TOP_GAP: f32 = 6.0;
 /// What the link's hit area adds around its glyph, half on each side.
 const LINK_HIT_PADDING: f32 = 9.0;
@@ -29,7 +28,7 @@ pub(super) fn page_card(content: impl IntoElement, theme: &Theme) -> Div {
     div().flex_none().p(px(PAGE_SIDE_INSET)).child(
         div()
             .p(px(CARD_PADDING))
-            .rounded(px(CARD_CORNER_RADIUS))
+            .rounded(px(COLUMN_CORNER_RADIUS))
             .bg(color(
                 InterfaceColorKey::Background,
                 InterfaceSection::Header,

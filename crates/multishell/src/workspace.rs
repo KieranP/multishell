@@ -26,16 +26,18 @@ use multishell_core::shared::id::SessionId;
 use multishell_daemon::SessionState;
 use uuid::Uuid;
 
-use crate::agents::{
-    self, AgentBoard, AgentBoardEvent, AgentBoardView, BoardCover, BoardLane, board_cards,
-};
+use crate::agents::{self, AgentBoard, AgentBoardEvent, AgentBoardView, BoardLane, board_cards};
 use crate::alert_words::AlertWords;
 use crate::alerts::show_alert;
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::components::title_bar::TitleBarElement;
+use crate::debug_info::DebugInfoView;
 use crate::debug_tools::{DebugToolsSwitch, note_window_draw};
+use crate::detail_cover::{
+    DetailCover, ShownCover, is_detail_covered, shown_cover, uncover_detail,
+};
 use crate::files_panel::{FilesPanel, FilesPanelEvent, INITIAL_PANEL_WIDTH, PanelPage};
 use crate::git_state::GitState;
 use crate::handoff::handoff_state::forget_handoffs_but;
@@ -116,6 +118,8 @@ pub(crate) struct Workspace {
     /// Built on each change of a pane or the store, drawn only while shown,
     /// since the Dock badge and the sidebar's counts read it either way.
     board: Entity<AgentBoardView>,
+    /// Only while it is up, so it opens on its first range each time, as in Swift.
+    debug_info: Option<Entity<DebugInfoView>>,
     /// The worktree whose menu is open under the header's button.
     header_menu: Option<WorktreeId>,
     play_menu: Option<WorktreeId>,
@@ -236,8 +240,8 @@ impl Workspace {
         // A card's git counts are read when the board is built.
         cx.observe_global::<GitState>(|workspace, cx| workspace.refresh_board(cx))
             .detach();
-        cx.default_global::<BoardCover>();
-        let cover_changes = cx.observe_global_in::<BoardCover>(window, Workspace::cover_changed);
+        cx.default_global::<ShownCover>();
+        let cover_changes = cx.observe_global_in::<ShownCover>(window, Workspace::cover_changed);
         cx.observe_global::<DebugToolsSwitch>(|_, cx| cx.notify())
             .detach();
         notifications::set_window_looked_at(window.is_window_active(), cx);
@@ -266,6 +270,7 @@ impl Workspace {
             tab_areas: HashMap::new(),
             panes,
             board,
+            debug_info: None,
             header_menu: None,
             play_menu: None,
             settled_selection: SettledSelection::default(),
@@ -391,7 +396,7 @@ impl Workspace {
         }
         self.tab_area_of(&worktree, cx);
         show_creation(None, cx);
-        agents::set_board_shown(false, cx);
+        uncover_detail(cx);
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.reveal(&worktree, cx));
         change(cx, |store| {
@@ -416,7 +421,7 @@ impl Workspace {
         }
         self.tab_area_of(&worktree, cx);
         show_creation(None, cx);
-        agents::set_board_shown(false, cx);
+        uncover_detail(cx);
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.reveal(&worktree, cx));
         change(cx, |store| {
@@ -441,7 +446,7 @@ impl Workspace {
         }
         self.tab_area_of(worktree, cx);
         show_creation(None, cx);
-        agents::set_board_shown(false, cx);
+        uncover_detail(cx);
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.reveal(worktree, cx));
         change(cx, |store| store.reveal_worktree(worktree));
@@ -701,12 +706,12 @@ impl Workspace {
             _ => return,
         };
         let worktree = file.worktree.clone();
-        let was_board_shown = agents::is_board_shown(cx);
+        let chosen_over = shown_cover(cx);
         let opening = self.open_file(file, window, cx);
         cx.spawn(async move |workspace, cx| {
             if opening.await {
                 let _closed = workspace.update(cx, |workspace, cx| {
-                    workspace.uncover_chosen_file(&worktree, was_board_shown, cx);
+                    workspace.uncover_chosen_file(&worktree, chosen_over, cx);
                 });
             }
         })
@@ -982,19 +987,47 @@ impl Workspace {
             .update(cx, |panel, cx| panel.set_shown_file(worktree, path, cx));
     }
 
-    /// The board covers the panes, so the keyboard leaves them, which tells
-    /// each shell it is no longer seen; hidden, the selected worktree takes it back.
+    /// A cover takes the keyboard from the panes, which tells each shell it is no
+    /// longer seen; taken down, the selected worktree has it back.
     fn cover_changed(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
-        if agents::is_board_shown(cx) {
-            window.focus(&self.board.focus_handle(cx), cx);
-        } else {
-            if self.board.focus_handle(cx).contains_focused(window, cx) {
-                window.blur(cx);
+        let cover = shown_cover(cx);
+        let closed_debug_info = match cover {
+            Some(DetailCover::DebugInfo) => None,
+            _ => self.debug_info.take(),
+        };
+        match cover {
+            Some(DetailCover::AgentsDashboard) => {
+                window.focus(&self.board.focus_handle(cx), cx);
             }
-            self.return_keyboard(window, cx);
+            Some(DetailCover::DebugInfo) => {
+                let debug_info = cx.new(DebugInfoView::new);
+                window.focus(&debug_info.focus_handle(cx), cx);
+                self.debug_info = Some(debug_info);
+            }
+            None => {
+                let is_cover_focused = self.board.focus_handle(cx).contains_focused(window, cx)
+                    || closed_debug_info
+                        .is_some_and(|it| it.focus_handle(cx).contains_focused(window, cx));
+                if is_cover_focused {
+                    window.blur(cx);
+                }
+                self.return_keyboard(window, cx);
+            }
         }
         notifications::withdraw_in_view(cx);
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn debug_info_for_test(&self) -> Option<Entity<DebugInfoView>> {
+        self.debug_info.clone()
+    }
+
+    fn drawn_cover(&self, cover: DetailCover) -> Option<AnyView> {
+        match cover {
+            DetailCover::AgentsDashboard => Some(self.board.clone().into()),
+            DetailCover::DebugInfo => self.debug_info.clone().map(AnyView::from),
+        }
     }
 
     /// The board's cards, the sidebar's counts and the Dock's badge, from
@@ -1066,7 +1099,7 @@ impl Workspace {
     }
 
     fn focus_selected(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
-        if self.sheet.is_some() || self.quick_switcher.is_some() || agents::is_board_shown(cx) {
+        if self.sheet.is_some() || self.quick_switcher.is_some() || is_detail_covered(cx) {
             return;
         }
         let selected = saved_workspace(cx).and_then(|it| it.selected_worktree_id.clone());
@@ -1210,6 +1243,9 @@ impl Render for Workspace {
         }
         self.board
             .update(cx, |board, _| board.set_width(detail_width));
+        if let Some(debug_info) = &self.debug_info {
+            debug_info.update(cx, |view, _| view.set_width(detail_width));
+        }
         let worktree_tabs = self.worktree_tabs(cx);
         let selected_rows = saved_workspace(cx)
             .and_then(|it| it.selected_worktree_id.as_ref())
@@ -1224,8 +1260,8 @@ impl Render for Workspace {
             sidebar.set_width(sidebar_width);
             sidebar.set_worktree_tabs(worktree_tabs, selected_rows);
         });
-        let is_board_shown = agents::is_board_shown(cx);
-        let body = if is_board_shown {
+        let cover = shown_cover(cx).map(|cover| self.drawn_cover(cover));
+        let body = if cover.is_some() {
             None
         } else {
             self.detail_body(window, cx)
@@ -1284,9 +1320,9 @@ impl Render for Workspace {
             .min_w_0()
             .h_full()
             .bg(theme.interface_color(InterfaceColorKey::Background, InterfaceSection::Detail))
-            .when(is_board_shown, |detail| detail.child(self.board.clone()))
-            .when(!is_board_shown, |detail| {
-                detail
+            .map(|detail| match cover {
+                Some(cover) => detail.children(cover),
+                None => detail
                     .child(
                         div()
                             .id("detail-header")
@@ -1294,7 +1330,7 @@ impl Render for Workspace {
                             .flex_none()
                             .child(self.header(detail_width, shows_panel, window, cx)),
                     )
-                    .child(div().flex_1().min_h_0().children(body))
+                    .child(div().flex_1().min_h_0().children(body)),
             });
 
         let panel_edge_x = sidebar_width + HAIRLINE_THICKNESS + detail_width;
@@ -1434,10 +1470,10 @@ fn header_text(cx: &App) -> Option<HeaderText> {
     })
 }
 
-/// The worktree whose tabs the detail draws: none under the board or a stage,
+/// The worktree whose tabs the detail draws: none under a cover or a stage,
 /// as `detail_body` decides. The Files panel lists it.
 pub(crate) fn worktree_in_view(cx: &App) -> Option<&WorktreeId> {
-    if agents::is_board_shown(cx) || creation_in_view(cx).is_some() {
+    if is_detail_covered(cx) || creation_in_view(cx).is_some() {
         return None;
     }
     let selected = saved_workspace(cx)?.selected_worktree_id.as_ref()?;

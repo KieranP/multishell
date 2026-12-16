@@ -46,10 +46,10 @@ use multishell_daemon::{
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-use crate::agents::BoardCover;
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
+use crate::detail_cover::ShownCover;
 use crate::files::LineMatch;
 use crate::git_state::{self, GitState};
 use crate::handoff::handoff_state::HandoffState;
@@ -232,7 +232,7 @@ impl FilesPanel {
             cx.observe_global::<WorkspaceState>(FilesPanel::settle),
             cx.observe_global::<GitState>(FilesPanel::settle),
             cx.observe_global::<WorktreeStages>(FilesPanel::settle),
-            cx.observe_global::<BoardCover>(FilesPanel::settle),
+            cx.observe_global::<ShownCover>(FilesPanel::settle),
             cx.observe_global::<Services>(FilesPanel::settle),
             cx.observe_global::<ReviewComments>(FilesPanel::redraw_with_review_rows),
         ];
@@ -1291,7 +1291,7 @@ mod tests {
                 metrics: Metrics::new(crate::metrics::DEFAULT_UI_FONT_SIZE),
                 ui_font_family: crate::appearance::ui_font_family(cx),
             });
-            cx.default_global::<BoardCover>();
+            cx.default_global::<ShownCover>();
             cx.default_global::<WorktreeStages>();
             cx.default_global::<GitState>();
             cx.new(|_| OpenPanes::default())

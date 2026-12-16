@@ -1,5 +1,6 @@
 use super::window_keybinds::Keyed;
 use super::*;
+use crate::detail_cover::{DetailCover, cover_detail};
 use crate::worktrees::{
     Stage, StageFailure, begin_stage_for_test, dismiss_stage_for_test, fail_stage_for_test,
 };
@@ -71,15 +72,19 @@ fn a_worktree_turned_to_while_it_has_a_stage_is_not_seen_until_the_stage_goes() 
 }
 
 #[test]
-fn a_pane_and_its_worktree_are_seen_only_in_a_window_in_front_with_no_board_over_them() {
+fn a_pane_and_its_worktree_are_seen_only_in_a_window_in_front_with_no_cover_over_them() {
     let mut keyed = Keyed::over_tabs(1);
 
-    keyed.cx.update(|_, cx| agents::set_board_shown(true, cx));
-    keyed.cx.run_until_parked();
-    assert_eq!(keyed.seen(), (false, false));
-    keyed.cx.update(|_, cx| agents::set_board_shown(false, cx));
-    keyed.cx.run_until_parked();
-    assert_eq!(keyed.seen(), (true, true));
+    for cover in [DetailCover::AgentsDashboard, DetailCover::DebugInfo] {
+        keyed.cx.update(|_, cx| cover_detail(cover, cx));
+        keyed.cx.run_until_parked();
+        assert_eq!(keyed.seen(), (false, false), "{cover:?}");
+        assert!(!keyed.has_keyboard_in_focused_pane(), "{cover:?}");
+        keyed.cx.update(|_, cx| uncover_detail(cx));
+        keyed.cx.run_until_parked();
+        assert_eq!(keyed.seen(), (true, true), "{cover:?}");
+        assert!(keyed.has_keyboard_in_focused_pane(), "{cover:?}");
+    }
 
     keyed.cx.deactivate_window();
     keyed.cx.run_until_parked();

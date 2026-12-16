@@ -243,6 +243,7 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
             set_debug_tools_on(enabled, cx);
             ControlReply::done()
         }
+        ControlRequest::SetDebugInfo { shown } => debug_requests::show_info(shown, cx),
         ControlRequest::DebugSamples { last } => debug_requests::samples(last, cx),
         ControlRequest::DebugMemory {} => debug_requests::memory(cx),
         ControlRequest::DebugGitRuns { last } => debug_requests::runs(last, cx),
@@ -1049,6 +1050,7 @@ mod tests {
     use multishell_core::shared::id::SessionId;
 
     use super::*;
+    use crate::detail_cover::{DetailCover, shown_cover};
     use crate::worktrees::ConflictTab;
 
     #[test]
@@ -1074,6 +1076,33 @@ mod tests {
             assert_eq!(told, json!(is_on));
             assert_eq!(ticked, is_on);
         }
+    }
+
+    #[test]
+    fn debug_info_is_shown_over_the_panes_only_while_the_tools_are_on() {
+        let (_folder, store) = crate::workspace::tests::store_with_one_project();
+        let (cx, window) = crate::workspace::tests::window_over(store);
+
+        cx.update(|cx| {
+            let refusal = |reply: ControlReply| reply.refusal;
+            assert_eq!(
+                refusal(debug_requests::show_info(true, cx)),
+                Some(ControlRefusal::DebugToolsOff {})
+            );
+            set_debug_tools_on(true, cx);
+            assert_eq!(
+                refusal(debug_requests::show_info(true, cx)),
+                refusal(no_window())
+            );
+            cx.set_global(MainWindow(window));
+            for (is_shown, cover) in [(true, Some(DetailCover::DebugInfo)), (false, None)] {
+                assert_eq!(refusal(debug_requests::show_info(is_shown, cx)), None);
+                assert_eq!(shown_cover(cx), cover);
+            }
+            crate::agents::set_board_shown(true, cx);
+            assert_eq!(refusal(debug_requests::show_info(false, cx)), None);
+            assert!(crate::agents::is_board_shown(cx));
+        });
     }
 
     #[test]

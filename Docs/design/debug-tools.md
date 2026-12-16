@@ -113,10 +113,16 @@ where sluggishness comes from, in every build. Newest at the bottom.
   the GPU draws from the same RAM, and the footprint counts both. The window
   draws every pane into the same buffers, so only the app's row splits GPU out,
   as a whole.
-- **The charts are shapes, not a `Canvas`.** On macOS 27 one `Canvas` makes
-  SwiftUI draw its whole hosting view through Metal into three window-sized
-  buffers, 105 MB with Debug Info open, `.drawingGroup()` or not; shapes held 23
-  MB at the same CPU (develop/memory.md).
+- **The charts are paths in the window's own pass**, which GPUI tiles and draws
+  beside its quads with no buffer of their own, so opening Debug Info takes no
+  second window-sized texture. The Swift app had to avoid `Canvas` for that.
+- **A chart's points are worked out once a sample, not once a draw**: every
+  pointer move draws all twelve again.
+- **Debug Info redraws once a sample, and those are draws of the window**, so
+  with it open an idle app's Frame Rate reads 1 fps. Paused, no
+  sample redraws it.
+- **A figure with no reading shows a dash and a gap in its chart**, never a zero
+  line, as on Linux, which counts no process's wakeups.
 - **The command line reads the live history, not the paused panel**, so a
   script's samples run on while someone holds Debug Info still. With the tools
   off a reading is refused rather than answered empty

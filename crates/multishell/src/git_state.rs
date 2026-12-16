@@ -26,7 +26,8 @@ pub(crate) use badge::{
     status_summary,
 };
 
-use crate::agents::{self, BoardCover};
+use crate::agents;
+use crate::detail_cover::ShownCover;
 use crate::files;
 use crate::hosts::Hosts;
 use crate::projects::{self, MissingProjects};
@@ -80,7 +81,7 @@ pub(crate) fn start(is_always_frontmost: bool, cx: &mut App) {
     hear(&client, cx);
     cx.observe_global::<WorkspaceState>(follow_workspace)
         .detach();
-    cx.observe_global::<BoardCover>(send_order).detach();
+    cx.observe_global::<ShownCover>(send_order).detach();
     cx.observe_global::<SharedSettings>(send_order).detach();
     cx.observe_global::<WorktreeStages>(send_order).detach();
     cx.observe_global::<OpenedCiRuns>(send_order).detach();

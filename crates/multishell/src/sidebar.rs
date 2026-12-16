@@ -47,6 +47,7 @@ use crate::components::screen_reader::{ScreenReaderText, undrawn_button};
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::components::title_bar::TitleBarElement;
 use crate::components::tooltip::WithTooltip;
+use crate::detail_cover::{is_detail_covered, uncover_detail};
 use crate::files_panel::{show_modified_files, show_panel_page};
 use crate::git_state::{self, merged_summary, row_badge_fit, shows_merged_badge};
 use crate::handoff::recipients::HandoffRecipient;
@@ -1212,8 +1213,7 @@ impl Sidebar {
                 spoken_hint: None,
                 spoken_value: None,
                 tab_count: 0,
-                is_selected: !agents::is_board_shown(cx)
-                    && showing_creation.as_ref() == Some(&folder),
+                is_selected: !is_detail_covered(cx) && showing_creation.as_ref() == Some(&folder),
                 git: RowGitState::default(),
                 services: ServiceMarks::default(),
                 service_words: None,
@@ -1232,7 +1232,7 @@ impl Sidebar {
                 )
                 .debug_selector(move || selector)
                 .on_click(move |_, _, cx| {
-                    agents::set_board_shown(false, cx);
+                    uncover_detail(cx);
                     show_creation(Some(&folder), cx);
                 })
                 .into_any_element(),
@@ -1366,10 +1366,10 @@ impl Render for Sidebar {
     }
 }
 
-/// The worktree whose row is lit: none while the board or a creation stands
+/// The worktree whose row is lit: none while a cover or a creation stands
 /// in for the selected one.
 fn lit_worktree(cx: &App) -> Option<&WorktreeId> {
-    if shown_creation(cx).is_some() || agents::is_board_shown(cx) {
+    if shown_creation(cx).is_some() || is_detail_covered(cx) {
         return None;
     }
     saved_workspace(cx)?.selected_worktree_id.as_ref()
@@ -1459,7 +1459,7 @@ pub(crate) fn show_panel_page_of(
 /// The same for a worktree whose folder was just asked about.
 pub(crate) fn select_in_view(worktree: &WorktreeId, cx: &mut App) {
     show_creation(None, cx);
-    agents::set_board_shown(false, cx);
+    uncover_detail(cx);
     change(cx, |store| store.select_worktree(Some(worktree)));
     turned_to_selected_worktree(cx);
 }

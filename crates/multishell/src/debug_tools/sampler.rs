@@ -87,6 +87,13 @@ struct Look {
 
 impl Global for DebugSampler {}
 
+/// Told once a sample is in the history. Apart from the sampler, which marks,
+/// saves and other hosts' answers change between two samples.
+#[derive(Default)]
+pub(crate) struct SampleLanded;
+
+impl Global for SampleLanded {}
+
 impl Default for DebugSampler {
     fn default() -> DebugSampler {
         DebugSampler {
@@ -180,6 +187,7 @@ pub(super) fn start(cx: &mut App) {
             cx.background_executor().timer(SAMPLE_INTERVAL).await;
             let look = look(cx).await;
             cx.update_global(|sampler: &mut DebugSampler, _| sampler.append(look));
+            cx.update(|cx| cx.set_global(SampleLanded));
         }
     });
     cx.default_global::<DebugSampler>().run = Some(SamplingRun {
@@ -396,7 +404,7 @@ fn pane_usage(look: Look) -> PaneUsage {
 pub(super) mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use gpui::TestAppContext;
+    use gpui::{BorrowAppContext, TestAppContext};
     use multishell_daemon::RecordedWork;
     use multishell_daemon::resource_usage::ProcessActivity;
 
@@ -440,8 +448,16 @@ pub(super) mod tests {
         ProcessTree { root, processes }
     }
 
+    /// As if each were the newest look's.
+    pub(crate) fn land_samples(samples: Vec<DebugSample>, cx: &mut App) {
+        for sample in samples {
+            cx.update_global(|sampler: &mut DebugSampler, _| sampler.history.append(sample));
+            cx.set_global(SampleLanded);
+        }
+    }
+
     /// Counts the looks, so a test can tell one was taken.
-    fn read_by_a_fake(cx: &mut TestAppContext) -> Arc<AtomicU64> {
+    pub(crate) fn read_by_a_fake(cx: &mut TestAppContext) -> Arc<AtomicU64> {
         let looks = Arc::new(AtomicU64::new(0));
         let counted = looks.clone();
         cx.update(|cx| {

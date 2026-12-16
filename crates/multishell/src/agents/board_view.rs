@@ -12,7 +12,7 @@ use gpui::{
 use multishell_core::shared::id::SessionId;
 use multishell_daemon::SessionState;
 
-use super::activity::{BoardCover, is_board_shown};
+use super::activity::is_board_shown;
 use super::board::{AgentBoard, BoardCard, BoardColumn};
 use super::board_layout::{BoardLayout, columns_room};
 use super::cards::shell_name_in;
@@ -27,15 +27,17 @@ use crate::appearance::Appearance;
 use crate::components::context_menu::{
     ContextMenuColors, ContextMenuItem, MenuClose, MenuPlacement, context_menu, dismissing,
 };
+use crate::components::cover_header::cover_header;
 use crate::components::knob_toggle::{KnobToggleColors, knob_toggle};
 use crate::components::screen_reader::{ScreenReaderText, read_text};
 use crate::components::state_dot::{StateDotKind, state_dot};
 use crate::components::title_bar::TitleBarElement;
 use crate::components::tooltip::WithTooltip;
+use crate::detail_cover::ShownCover;
 use crate::git_state::{GitBadge, GitBadgeForm, status_summary};
 use crate::icons::Icon;
 use crate::metrics::{
-    HAIRLINE_THICKNESS, HEADER_HEIGHT, INLINE_STATE_DOT_DIAMETER, Metrics, PANEL_SIDE_INSET,
+    COLUMN_CORNER_RADIUS, HAIRLINE_THICKNESS, INLINE_STATE_DOT_DIAMETER, Metrics,
     STATE_DOT_DIAMETER, TEXT_LINE_HEIGHT,
 };
 use crate::sidebar::{
@@ -49,8 +51,6 @@ use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::change;
 
-const HEADER_GAP: f32 = 8.0;
-const COLUMN_CORNER_RADIUS: f32 = 8.0;
 const COLUMN_PADDING: f32 = 8.0;
 const COLUMN_GAP: f32 = 8.0;
 const COLUMN_HEADER_GAP: f32 = 7.0;
@@ -128,7 +128,7 @@ impl AgentBoardView {
         sidebar: Entity<Sidebar>,
         cx: &mut Context<AgentBoardView>,
     ) -> AgentBoardView {
-        let cover_changes = cx.observe_global::<BoardCover>(AgentBoardView::follow_cover);
+        let cover_changes = cx.observe_global::<ShownCover>(AgentBoardView::follow_cover);
         let mut board = AgentBoardView {
             board: AgentBoard::new(Vec::new(), false),
             sidebar,
@@ -180,34 +180,16 @@ impl AgentBoardView {
             let shows = !board.shows_all_terminals;
             change(cx, |store| store.set_shows_all_terminals(shows));
         }));
-        div()
-            .id("agents-dashboard-header")
-            .acts_as_title_bar()
-            .flex_none()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(HEADER_GAP))
-            .h(px(HEADER_HEIGHT))
-            .px(px(PANEL_SIDE_INSET))
-            .bg(color(InterfaceColorKey::Background))
-            .child(
-                read_text("title", t!("label-agents-dashboard"))
-                    .flex_none()
-                    .text_size(px(metrics.body_size()))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(color(InterfaceColorKey::Text)),
-            )
-            .child(
-                read_text("summary", self.board.summary())
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(metrics.caption()))
-                    .text_color(color(InterfaceColorKey::TextTertiary)),
-            )
-            .child(div().flex_1().min_w(px(HEADER_GAP)))
-            .child(toggle)
-            .into_any_element()
+        cover_header(
+            "agents-dashboard-header",
+            t!("label-agents-dashboard"),
+            self.board.summary(),
+            color(InterfaceColorKey::TextTertiary),
+            theme,
+            metrics,
+        )
+        .child(toggle)
+        .into_any_element()
     }
 
     fn column(

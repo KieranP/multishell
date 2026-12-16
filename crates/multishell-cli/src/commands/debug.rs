@@ -28,9 +28,7 @@ use crate::usage_error::{Failure, Outcome, UsageError};
 /// /tmp is shared, so a name already there is passed over; past this many the
 /// write gives up.
 const MOST_NAME_ATTEMPTS: u32 = 100;
-/// The Swift helper's other `debug` subcommands.
-const LATER_SUBCOMMANDS: [&str; 1] = ["info"];
-/// And the options of its `debug samples`.
+/// The Swift helper's other options of `debug samples`.
 const LATER_SAMPLES_OPTIONS: [&str; 3] = ["--follow", "--count", "--summary"];
 /// What `debug git` prints unless told.
 const RUNS_PRINTED: usize = 20;
@@ -47,6 +45,12 @@ pub(super) fn run_debug(arguments: &[String], environment: &Environment) -> Outc
             &ControlRequest::SetDebugTools { enabled: false },
             environment,
         ),
+        Some((subcommand, [word])) if subcommand == "info" && word == "show" => {
+            ask(&ControlRequest::SetDebugInfo { shown: true }, environment)
+        }
+        Some((subcommand, [word])) if subcommand == "info" && word == "hide" => {
+            ask(&ControlRequest::SetDebugInfo { shown: false }, environment)
+        }
         Some((subcommand, rest)) if subcommand == "samples" => {
             ask(&samples_request(rest)?, environment)
         }
@@ -69,9 +73,6 @@ pub(super) fn run_debug(arguments: &[String], environment: &Environment) -> Outc
         Some((subcommand, rest)) if subcommand == "log" => run_log(rest, environment),
         Some((subcommand, [])) if subcommand == "notifications" => {
             ask(&ControlRequest::DebugNotifications {}, environment)
-        }
-        Some((later, _)) if LATER_SUBCOMMANDS.contains(&later.as_str()) => {
-            Err(not_in_this_build(later).into())
         }
         _ => Err(UsageError::new(
             "debug needs one of: tools, info, samples, memory, notifications, git, mark, \

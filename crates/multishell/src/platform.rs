@@ -63,6 +63,35 @@ fn read_grouping_separator() -> String {
     }
 }
 
+static DECIMAL_SEPARATOR: LazyLock<String> = LazyLock::new(read_decimal_separator);
+
+pub(crate) fn decimal_separator() -> &'static str {
+    &DECIMAL_SEPARATOR
+}
+
+fn read_decimal_separator() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        objc2_foundation::NSLocale::autoupdatingCurrentLocale()
+            .decimalSeparator()
+            .to_string()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let locale = sys_locale::get_locale().unwrap_or_default();
+        decimal_separator_of_locale(&locale).to_owned()
+    }
+}
+
+/// A point where the locale groups by a comma or an apostrophe, else a comma.
+#[cfg(any(not(target_os = "macos"), test))]
+fn decimal_separator_of_locale(locale: &str) -> &'static str {
+    match separator_of_locale(locale) {
+        "," | "\u{2019}" => ".",
+        _ => ",",
+    }
+}
+
 /// CLDR's separator for the languages that do not use a comma. A table,
 /// as Linux offers no safe call that returns the locale's own.
 #[cfg(any(not(target_os = "macos"), test))]
@@ -380,5 +409,17 @@ mod tests {
         assert_eq!(separator_of_locale("sv-SE"), "\u{00A0}");
         assert_eq!(separator_of_locale("en-GB"), ",");
         assert_eq!(separator_of_locale(""), ",");
+    }
+
+    #[test]
+    fn a_fraction_takes_a_comma_where_thousands_do_not() {
+        for (locale, separator) in [
+            ("en_US.UTF-8", "."),
+            ("de_CH.UTF-8", "."),
+            ("de_DE.UTF-8", ","),
+            ("fr-FR", ","),
+        ] {
+            assert_eq!(decimal_separator_of_locale(locale), separator, "{locale}");
+        }
     }
 }

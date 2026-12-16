@@ -10,6 +10,7 @@ use multishell_core::shared::id::SessionId;
 use multishell_daemon::{Client, SessionState, SessionSummary, StateNews, WorktreeStateEvent};
 
 use super::elapsed::began;
+use crate::detail_cover::{DetailCover, cover_detail, shown_cover, take_down};
 use crate::notifications;
 
 #[derive(Default)]
@@ -24,22 +25,15 @@ struct AgentActivity {
 
 impl Global for AgentActivity {}
 
-/// Apart from the rest, so the window can observe it without waking on every summary.
-#[derive(Default)]
-pub(crate) struct BoardCover {
-    pub(crate) is_shown: bool,
-}
-
-impl Global for BoardCover {}
-
 pub(crate) fn is_board_shown(cx: &App) -> bool {
-    cx.try_global::<BoardCover>()
-        .is_some_and(|cover| cover.is_shown)
+    shown_cover(cx) == Some(DetailCover::AgentsDashboard)
 }
 
 pub(crate) fn set_board_shown(is_shown: bool, cx: &mut App) {
-    if is_board_shown(cx) != is_shown {
-        cx.set_global(BoardCover { is_shown });
+    if is_shown {
+        cover_detail(DetailCover::AgentsDashboard, cx);
+    } else {
+        take_down(DetailCover::AgentsDashboard, cx);
     }
 }
 

@@ -48,7 +48,7 @@ fn each_command_asks_for_what_its_words_say() {
         restart,
         force,
     };
-    let lines: [(&[&str], ControlRequest); 61] = [
+    let lines: [(&[&str], ControlRequest); 63] = [
         (
             &["actions", "list", "w-89abcdef"],
             ControlRequest::ListActions {
@@ -82,6 +82,14 @@ fn each_command_asks_for_what_its_words_say() {
         (
             &["debug", "tools", "off"],
             ControlRequest::SetDebugTools { enabled: false },
+        ),
+        (
+            &["debug", "info", "show"],
+            ControlRequest::SetDebugInfo { shown: true },
+        ),
+        (
+            &["debug", "info", "hide"],
+            ControlRequest::SetDebugInfo { shown: false },
         ),
         (
             &["debug", "samples"],
@@ -699,7 +707,7 @@ fn a_control_command_goes_to_its_own_builds_socket_not_the_panes() {
 #[test]
 fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
     let tab = Uuid::new_v4().to_string();
-    let lines: [&[&str]; 91] = [
+    let lines: [&[&str]; 93] = [
         &["actions"],
         &["actions", "list"],
         &["actions", "list", "w-89abcdef", "--all"],
@@ -777,6 +785,8 @@ fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
         &["debug", "tools", "maybe"],
         &["debug", "samples", "--last", "0"],
         &["debug", "samples", "--follow"],
+        &["debug", "info", "maybe"],
+        &["debug", "info"],
         &["debug", "memory", "now"],
         &["debug", "git", "--last", "none"],
         &["debug", "mark"],

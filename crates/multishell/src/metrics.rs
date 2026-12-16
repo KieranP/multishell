@@ -23,6 +23,8 @@ pub(crate) const HEADER_GLYPH_SIDE: f32 = 16.0;
 pub(crate) const HEADER_GLYPH_BUTTON_GAP: f32 = 2.0;
 /// A panel's header and footer content in from its sides.
 pub(crate) const PANEL_SIDE_INSET: f32 = 14.0;
+/// Round a board column, a Debug Info block and a services page's card.
+pub(crate) const COLUMN_CORNER_RADIUS: f32 = 8.0;
 /// Round the square a chrome glyph button lights under the pointer.
 pub(crate) const GLYPH_BUTTON_CORNER_RADIUS: f32 = 6.0;
 
@@ -206,6 +208,25 @@ impl Metrics {
 
     pub(crate) fn board_padding(self) -> f32 {
         (self.body_size * 0.9).round()
+    }
+
+    /// A Debug Info tile's name, value and caption column; a longer caption wraps.
+    pub(crate) fn debug_tile_label_width(self) -> f32 {
+        (self.body_size * 18.0).round()
+    }
+
+    /// Narrower than this, a tile's chart goes under its label.
+    pub(crate) fn debug_tile_minimum_chart_width(self) -> f32 {
+        (self.body_size * 10.0).round()
+    }
+
+    pub(crate) fn debug_tile_chart_height(self) -> f32 {
+        (self.body_size * 3.4).round()
+    }
+
+    /// A step above the body text it is set beside.
+    pub(crate) fn debug_tile_value_size(self) -> f32 {
+        self.body_size + 1.0
     }
 
     /// The mark or terminal glyph on a board card's first line.
