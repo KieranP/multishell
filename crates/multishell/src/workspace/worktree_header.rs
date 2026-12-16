@@ -1,21 +1,24 @@
 //! The selected worktree's header: its project's icon, project › name, a
 //! renamed worktree's branch, and its folder, which gives way first. Swift's
-//! WorktreeHeader; its play button, menu and Files toggle land with their steps.
+//! WorktreeHeader; its play button lands with step 21.
 
 use std::path::Path;
 
 use gpui::{AnyElement, FontWeight, SharedString, div, prelude::*, px, svg};
 
+use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
 use crate::metrics::{HEADER_HEIGHT, Metrics, PANEL_SIDE_INSET};
 use crate::path_fit::{PathFit, path_fit, truncated_path_floor};
-use crate::sidebar::{DIMMED_PROJECT_ICON_OPACITY, project_icon, split_branch_name};
+use crate::sidebar::{
+    BranchNameForm, DIMMED_PROJECT_ICON_OPACITY, branch_name_form, branch_name_text, project_icon,
+};
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 
 /// Between the header's parts, as Swift's HStack spaced them.
-const ITEM_GAP: f32 = 6.0;
+pub(super) const ITEM_GAP: f32 = 6.0;
 /// The path's own gap before it, which goes with it when it hides.
 const PATH_LEADING_INSET: f32 = 6.0;
 /// What Swift's Spacer kept clear after the path.
@@ -61,6 +64,26 @@ pub(super) fn header_fit(width: f32, widths: HeaderWidths, path_floor: f32) -> H
     }
 }
 
+/// The widest form of `name` that `room` fits and the width it is drawn at.
+/// A name the user gave is no branch, so a `/` in it parts nothing.
+fn fitted_name(
+    name: &str,
+    is_branch: bool,
+    room: f32,
+    width_of: &dyn Fn(&str) -> f32,
+) -> (BranchNameForm, f32) {
+    let form = if is_branch {
+        branch_name_form(name, room, width_of)
+    } else {
+        BranchNameForm::Leaf {
+            leaf: name.to_owned(),
+        }
+    };
+    let (prefix, leaf) = form.clone().into_drawn();
+    let width = width_of(&format!("{}{leaf}", prefix.unwrap_or_default()));
+    (form, width.min(room).max(0.0))
+}
+
 /// `path` with `home` shown as `~`, as the Swift app drew a local folder.
 pub(crate) fn abbreviated_path(path: &Path, home: Option<&Path>) -> String {
     let text = path.display().to_string();
@@ -89,19 +112,29 @@ pub(super) fn worktree_header(
         TextFace::Interface(FontWeight::SEMIBOLD),
         metrics.body_size(),
     );
-    let name_width = width_of(&text.worktree_name, TextFace::Monospaced, name_size);
+    let monospaced = |size: f32| move |text: &str| width_of(text, TextFace::Monospaced, size);
+    let before_name = 2.0 * PANEL_SIDE_INSET
+        + metrics.project_icon_slot()
+        + project_width
+        + metrics.small()
+        + ITEM_GAP * 5.0
+        + TRAILING_SPACE;
+    let name_room = (width - before_name).max(0.0);
+    let is_branch = text.branch_beside_custom_name.is_none();
+    let (name_form, name_width) = fitted_name(
+        &text.worktree_name,
+        is_branch,
+        name_room,
+        &monospaced(name_size),
+    );
+    let branch_beside = text.branch_beside_custom_name.map(|branch| {
+        let room = (name_room - name_width - ITEM_GAP).max(0.0);
+        let (form, drawn) = fitted_name(&branch, true, room, &monospaced(caption));
+        (branch, form, drawn)
+    });
     let widths = HeaderWidths {
-        kept: 2.0 * PANEL_SIDE_INSET
-            + metrics.project_icon_slot()
-            + project_width
-            + metrics.small()
-            + name_width
-            + ITEM_GAP * 5.0
-            + TRAILING_SPACE,
-        branch: text
-            .branch_beside_custom_name
-            .as_deref()
-            .map(|branch| width_of(branch, TextFace::Monospaced, caption) + ITEM_GAP),
+        kept: before_name + name_width,
+        branch: branch_beside.as_ref().map(|(_, _, drawn)| drawn + ITEM_GAP),
         path: width_of(&text.path, TextFace::Monospaced, caption) + PATH_LEADING_INSET,
     };
     let fit = header_fit(width, widths, truncated_path_floor(caption));
@@ -111,27 +144,16 @@ pub(super) fn worktree_header(
     } else {
         1.0
     };
-    let name = if text.branch_beside_custom_name.is_some() {
+    let tertiary = color(InterfaceColorKey::TextTertiary);
+    let highlight = color(InterfaceColorKey::Highlight);
+    let name = if !is_branch {
         div()
-            .flex_none()
-            .text_color(color(InterfaceColorKey::Highlight))
-            .child(SharedString::from(text.worktree_name))
+            .truncate()
+            .font_family(MONOSPACED_FAMILY)
+            .text_color(highlight)
+            .child(SharedString::from(text.worktree_name.clone()))
     } else {
-        let (prefix, leaf) = split_branch_name(&text.worktree_name);
-        div()
-            .flex_none()
-            .flex()
-            .flex_row()
-            .child(
-                div()
-                    .text_color(color(InterfaceColorKey::TextTertiary))
-                    .child(SharedString::from(prefix.to_owned())),
-            )
-            .child(
-                div()
-                    .text_color(color(InterfaceColorKey::Highlight))
-                    .child(SharedString::from(leaf.to_owned())),
-            )
+        branch_name_text(name_form, tertiary, highlight)
     };
     let path = |shown: gpui::Div| {
         shown
@@ -176,23 +198,23 @@ pub(super) fn worktree_header(
                 .text_color(color(InterfaceColorKey::TextTertiary)),
         )
         .child(
-            name.font_family(MONOSPACED_FAMILY)
+            name.id("detail-header-name")
+                .flex_none()
+                .max_w(px(name_room))
                 .font_weight(FontWeight::MEDIUM)
-                .text_size(px(name_size)),
+                .text_size(px(name_size))
+                .with_tooltip(text.worktree_name),
         )
         .children(
-            text.branch_beside_custom_name
+            branch_beside
                 .zip(fit.branch)
-                .map(|(branch, room)| {
-                    div()
+                .map(|((branch, form, _), room)| {
+                    branch_name_text(form, tertiary, tertiary)
+                        .id("detail-header-branch")
                         .flex_none()
                         .max_w(px((room - ITEM_GAP).max(0.0)))
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .font_family(MONOSPACED_FAMILY)
                         .text_size(px(caption))
-                        .text_color(color(InterfaceColorKey::TextTertiary))
-                        .child(SharedString::from(branch))
+                        .with_tooltip(branch)
                 }),
         )
         .children(
@@ -245,6 +267,28 @@ mod tests {
             header_fit(250.0, widths(Some(100.0)), 88.0).branch,
             Some(0.0)
         );
+    }
+
+    fn drawn(name: &str, is_branch: bool, room: f32) -> (String, f32) {
+        let width = |text: &str| text.chars().count() as f32;
+        let (form, width) = fitted_name(name, is_branch, room, &width);
+        let (prefix, leaf) = form.into_drawn();
+        (format!("{}{leaf}", prefix.unwrap_or_default()), width)
+    }
+
+    #[test]
+    fn a_slash_in_a_custom_name_parts_nothing_where_the_header_is_too_narrow_for_it() {
+        let name = "API / auth rework";
+        assert_eq!(drawn(name, false, 12.0), (name.to_owned(), 12.0));
+    }
+
+    #[test]
+    fn a_branch_too_long_for_the_header_gives_up_its_prefix_before_its_leaf() {
+        let fitted = |room| drawn("feature/sidebar", true, room);
+        assert_eq!(fitted(15.0), ("feature/sidebar".to_owned(), 15.0));
+        assert_eq!(fitted(14.0), ("…/sidebar".to_owned(), 9.0));
+        assert_eq!(fitted(8.0), ("sidebar".to_owned(), 7.0));
+        assert_eq!(fitted(5.0), ("sidebar".to_owned(), 5.0));
     }
 
     #[test]

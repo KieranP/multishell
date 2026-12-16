@@ -1,0 +1,166 @@
+use std::path::Path;
+
+use gpui::{Modifiers, VisualTestContext};
+use multishell_core::shared::id::SessionId;
+
+use super::*;
+use crate::components::context_menu::ContextMenuItem;
+use crate::workspace::header_buttons::WORKTREE_MENU_BUTTON;
+
+const FIRST_ITEM: &str = "context-menu-item 0";
+
+struct Opened {
+    _folder: TempDir,
+    cx: VisualTestContext,
+    window: WindowHandle<Workspace>,
+    pane: SessionId,
+}
+
+fn opened(prepare: impl FnOnce(&mut WorkspaceStore)) -> Opened {
+    let (folder, mut store) = store_with_one_project();
+    let pane = store
+        .open_tab(Path::new(FEATURE), None, None)
+        .unwrap()
+        .focused_session_id;
+    store.select_worktree(Some(Path::new(FEATURE)));
+    store.set_shows_all_terminals(true);
+    prepare(&mut store);
+    let (cx, window) = window_over(store);
+    let cx = VisualTestContext::from_window(window.into(), &cx);
+    cx.run_until_parked();
+    Opened {
+        _folder: folder,
+        cx,
+        window,
+        pane,
+    }
+}
+
+fn labels(items: &[ContextMenuItem]) -> Vec<Option<String>> {
+    let label = |item: &ContextMenuItem| item.label_for_test().map(str::to_owned);
+    items.iter().map(label).collect()
+}
+
+impl Opened {
+    fn click(&mut self, selector: &'static str) {
+        let place = self.cx.debug_bounds(selector).unwrap().center();
+        self.cx.simulate_click(place, Modifiers::none());
+        self.cx.run_until_parked();
+    }
+
+    fn renaming(&mut self) -> Option<PathBuf> {
+        self.window
+            .read_with(&self.cx, |workspace, cx| {
+                workspace.sidebar.read(cx).renaming_for_test().cloned()
+            })
+            .unwrap()
+    }
+
+    fn row_menu_labels(&mut self) -> Vec<Option<String>> {
+        self.window
+            .read_with(&self.cx, |workspace, cx| {
+                let sidebar = &workspace.sidebar;
+                let items =
+                    sidebar
+                        .read(cx)
+                        .worktree_menu_items(sidebar, &PathBuf::from(FEATURE), cx);
+                labels(&items.unwrap())
+            })
+            .unwrap()
+    }
+
+    fn card_menu_items(&mut self) -> Vec<ContextMenuItem> {
+        let pane = self.pane;
+        self.window
+            .update(&mut self.cx, |workspace, _, cx| {
+                workspace.refresh_board(cx);
+                workspace.board.update(cx, |board, cx| {
+                    board.open_menu_for_test(pane, cx);
+                    board.menu_items_for_test(cx).unwrap()
+                })
+            })
+            .unwrap()
+    }
+}
+
+#[test]
+fn the_headers_button_opens_the_selected_worktrees_menu_and_its_rename_starts_on_the_row() {
+    let mut opened = opened(|store| {
+        store.set_expanded(&PathBuf::from(REPOSITORY), false);
+        store.set_shows_files_panel(false);
+    });
+    assert_eq!(opened.cx.debug_bounds(FIRST_ITEM), None);
+
+    opened.click(WORKTREE_MENU_BUTTON);
+    opened.click(FIRST_ITEM);
+
+    assert_eq!(opened.renaming(), Some(PathBuf::from(FEATURE)));
+    assert_eq!(opened.cx.debug_bounds(FIRST_ITEM), None);
+    let field = crate::sidebar::NAME_FIELD_SELECTOR;
+    assert!(opened.cx.debug_bounds(field).is_some());
+}
+
+#[test]
+fn a_second_press_on_the_headers_button_closes_its_menu() {
+    let mut opened = opened(|_| {});
+    opened.click(WORKTREE_MENU_BUTTON);
+    assert!(opened.cx.debug_bounds(FIRST_ITEM).is_some());
+    opened.click(WORKTREE_MENU_BUTTON);
+    assert_eq!(opened.cx.debug_bounds(FIRST_ITEM), None);
+}
+
+#[test]
+fn the_headers_menu_goes_once_another_worktree_is_in_view() {
+    let mut opened = opened(|_| {});
+    opened.click(WORKTREE_MENU_BUTTON);
+    for worktree in [REPOSITORY, FEATURE] {
+        opened.cx.update(|_, cx| {
+            crate::workspace_state::change(cx, |store| {
+                store.select_worktree(Some(Path::new(worktree)));
+            });
+        });
+        opened.cx.run_until_parked();
+        assert_eq!(opened.cx.debug_bounds(FIRST_ITEM), None, "{worktree}");
+    }
+}
+
+#[test]
+fn a_cards_menu_ends_in_its_worktrees_own_under_the_worktrees_name() {
+    let mut opened = opened(|store| {
+        store.set_custom_name(&PathBuf::from(FEATURE), Some("API rework"));
+    });
+    let row = opened.row_menu_labels();
+    let items = opened.card_menu_items();
+    let mut expected = vec![
+        Some("Go to Terminal".to_owned()),
+        None,
+        Some("API rework".to_owned()),
+    ];
+    expected.extend(row);
+    assert_eq!(labels(&items), expected);
+
+    let use_branch_name = expected
+        .iter()
+        .position(|label| label.as_deref() == Some("Use Branch Name"))
+        .unwrap();
+    opened
+        .cx
+        .update(|window, cx| items[use_branch_name].click_for_test(window, cx));
+    opened.cx.run_until_parked();
+    opened.cx.update(|_, cx| {
+        assert!(
+            saved_workspace(cx)
+                .unwrap()
+                .custom_worktree_names
+                .is_empty()
+        );
+    });
+    let is_open = opened
+        .window
+        .update(&mut opened.cx, |workspace, _, cx| {
+            let board = workspace.board.clone();
+            board.update(cx, |board, cx| board.menu_items_for_test(cx).is_some())
+        })
+        .unwrap();
+    assert!(!is_open);
+}

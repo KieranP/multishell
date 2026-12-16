@@ -92,6 +92,32 @@ pub(crate) fn branch_name_form(
     BranchNameForm::Leaf { leaf }
 }
 
+/// A branch in the `form` its room allows, the prefix in a colour of its own.
+pub(crate) fn branch_name_text(form: BranchNameForm, prefix_color: Hsla, leaf_color: Hsla) -> Div {
+    let (prefix, leaf) = form.into_drawn();
+    div()
+        .flex()
+        .flex_row()
+        .min_w_0()
+        .overflow_hidden()
+        .font_family(MONOSPACED_FAMILY)
+        .whitespace_nowrap()
+        .children(prefix.map(|prefix| {
+            div()
+                .flex_none()
+                .text_color(prefix_color)
+                .child(SharedString::from(prefix))
+        }))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis_middle()
+                .text_color(leaf_color)
+                .child(SharedString::from(leaf)),
+        )
+}
+
 /// What runs on a row, or failed there, each drawn at its end with its words.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum RowActivity {
@@ -293,6 +319,30 @@ pub(crate) fn name_room(row_width: f32, metrics: Metrics, badges_width: f32) -> 
     width_beside_glyph(row_width, metrics) - badges_and_gap(badges_width)
 }
 
+/// The branch's size: smaller on a line of its own under the user's name or
+/// the field for one.
+fn branch_size(is_under_name: bool, metrics: Metrics) -> f32 {
+    if is_under_name {
+        metrics.badge()
+    } else {
+        metrics.branch_name()
+    }
+}
+
+/// The widest form of a row's branch its room fits.
+pub(super) fn row_branch_form(
+    branch: &str,
+    is_under_name: bool,
+    room: f32,
+    metrics: Metrics,
+    width_of: TextWidth,
+) -> BranchNameForm {
+    let size = branch_size(is_under_name, metrics);
+    branch_name_form(branch, room, &|text| {
+        width_of(text, TextFace::Monospaced, size)
+    })
+}
+
 /// `clear_auto_rename_failure` runs on a click on that warning, and
 /// `show_modified_files` on one on the git counts.
 pub(crate) fn worktree_row(
@@ -305,39 +355,15 @@ pub(crate) fn worktree_row(
 ) -> Stateful<Div> {
     let id: gpui::ElementId = id.into();
     let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
-    let (dimmed, leaf) = look.name.into_drawn();
     let name_has_two_lines = look.custom_name.is_some() || look.name_field.is_some();
-    let branch_line = |branch: String| {
-        div()
-            .truncate()
-            .font_family(MONOSPACED_FAMILY)
-            .text_size(px(metrics.badge()))
-            .text_color(color(InterfaceColorKey::TextTertiary))
-            .child(SharedString::from(branch))
+    let dimmed = color(InterfaceColorKey::TextTertiary);
+    let leaf_color = if name_has_two_lines {
+        dimmed
+    } else {
+        color(InterfaceColorKey::Text)
     };
-    let branch_name = div()
-        .flex_1()
-        .flex()
-        .flex_row()
-        .min_w_0()
-        .overflow_hidden()
-        .font_family(MONOSPACED_FAMILY)
-        .text_size(px(metrics.branch_name()))
-        .whitespace_nowrap()
-        .children(dimmed.map(|dimmed| {
-            div()
-                .flex_none()
-                .text_color(color(InterfaceColorKey::TextTertiary))
-                .child(SharedString::from(dimmed))
-        }))
-        .child(
-            div()
-                .min_w_0()
-                .overflow_hidden()
-                .text_ellipsis_middle()
-                .text_color(color(InterfaceColorKey::Text))
-                .child(SharedString::from(leaf)),
-        );
+    let branch = branch_name_text(look.name, dimmed, leaf_color)
+        .text_size(px(branch_size(name_has_two_lines, metrics)));
     let name: AnyElement = match (look.name_field, look.custom_name) {
         (Some(field), _) => div()
             .flex_1()
@@ -351,7 +377,7 @@ pub(crate) fn worktree_row(
                     .debug_selector(|| NAME_FIELD_SELECTOR.to_owned())
                     .child(field),
             )
-            .child(branch_line(look.branch))
+            .child(branch)
             .into_any_element(),
         (None, Some(custom_name)) => div()
             .id((id.clone(), "name"))
@@ -367,10 +393,10 @@ pub(crate) fn worktree_row(
                     .text_color(color(InterfaceColorKey::Text))
                     .child(SharedString::from(custom_name)),
             )
-            .child(branch_line(look.branch.clone()))
+            .child(branch)
             .with_tooltip(look.branch)
             .into_any_element(),
-        (None, None) => branch_name.into_any_element(),
+        (None, None) => branch.flex_1().into_any_element(),
     };
     let row_height = if name_has_two_lines {
         metrics.custom_name_row_height()
@@ -818,6 +844,21 @@ mod tests {
                 leaf: "main".to_owned()
             }
         );
+    }
+
+    #[test]
+    fn a_branch_under_a_custom_name_gives_up_its_prefix_too_but_at_its_smaller_size() {
+        let width_of = |text: &str, _: TextFace, size: f32| text.chars().count() as f32 * size;
+        let metrics = Metrics::new(crate::metrics::DEFAULT_UI_FONT_SIZE);
+        let whole_when_small = 14.0 * metrics.badge();
+        let drawn = |is_under_name, room| {
+            row_branch_form("feature/search", is_under_name, room, metrics, &width_of)
+                .into_drawn()
+                .0
+        };
+        assert_eq!(drawn(true, whole_when_small).as_deref(), Some("feature/"));
+        assert_eq!(drawn(false, whole_when_small).as_deref(), Some("…/"));
+        assert_eq!(drawn(true, whole_when_small - 1.0).as_deref(), Some("…/"));
     }
 
     #[test]

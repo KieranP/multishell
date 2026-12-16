@@ -33,6 +33,9 @@ use super::ClickHandler;
 /// What a menu item does to the view that opened the menu.
 pub(crate) type ViewAction<V> = Box<dyn Fn(&mut V, &mut Window, &mut Context<V>)>;
 
+/// Closes a menu, shared by the items that another view made for it.
+pub(crate) type MenuClose = Rc<dyn Fn(&mut Window, &mut App)>;
+
 pub(crate) enum ContextMenuItem {
     Action {
         label: SharedString,
@@ -66,6 +69,19 @@ impl ContextMenuItem {
             && is_disabled
         {
             *on_click = None;
+        }
+        self
+    }
+
+    /// Closes the menu of the view it is drawn in before it acts on another.
+    pub(crate) fn closing(mut self, close: MenuClose) -> ContextMenuItem {
+        if let ContextMenuItem::Action { on_click, .. } = &mut self
+            && let Some(act) = on_click.take()
+        {
+            *on_click = Some(Box::new(move |event, window, cx| {
+                close(window, cx);
+                act(event, window, cx);
+            }));
         }
         self
     }

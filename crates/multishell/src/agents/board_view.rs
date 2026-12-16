@@ -1,12 +1,13 @@
 //! The Agents Dashboard as drawn: its header, a column per lane, and a card
 //! per pane. What goes where is `AgentBoard`'s; this only draws it.
 
+use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, App, Context, EventEmitter, FocusHandle, Focusable, FontWeight, IntoElement,
-    MouseButton, MouseDownEvent, Pixels, Point, Render, SharedString, Subscription, Task, Window,
-    div, prelude::*, px, relative, svg,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
+    IntoElement, MouseButton, MouseDownEvent, Pixels, Point, Render, SharedString, Subscription,
+    Task, Window, div, prelude::*, px, relative, svg,
 };
 use multishell_core::shared::id::SessionId;
 use multishell_daemon::SessionState;
@@ -21,7 +22,7 @@ use super::pane_position::position_badge;
 use super::worker_chip::worker_chip;
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
-    ContextMenuColors, ContextMenuItem, MenuPlacement, context_menu, dismissing,
+    ContextMenuColors, ContextMenuItem, MenuClose, MenuPlacement, context_menu, dismissing,
 };
 use crate::components::knob_toggle::{KnobToggleColors, knob_toggle};
 use crate::components::state_dot::{StateDotKind, state_dot};
@@ -33,7 +34,9 @@ use crate::metrics::{
     HAIRLINE_THICKNESS, HEADER_HEIGHT, INLINE_STATE_DOT_DIAMETER, Metrics, PANEL_SIDE_INSET,
     STATE_DOT_DIAMETER, TEXT_LINE_HEIGHT,
 };
-use crate::sidebar::{BranchNameForm, branch_name_form, git_counts, git_counts_width};
+use crate::sidebar::{
+    BranchNameForm, Sidebar, branch_name_form, branch_name_text, git_counts, git_counts_width,
+};
 use crate::tabs::{dot_color_key, dot_kind};
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth, line_width_in};
@@ -65,6 +68,8 @@ const EMPTY_HINT_END_PADDING: f32 = 8.0;
 
 pub(crate) struct AgentBoardView {
     board: AgentBoard,
+    /// Whose worktree menu a card's ends in.
+    sidebar: Entity<Sidebar>,
     shows_all_terminals: bool,
     width: f32,
     focus_handle: FocusHandle,
@@ -104,10 +109,14 @@ fn card_menu_entries(state: Option<SessionState>) -> Vec<CardMenuEntry> {
 impl EventEmitter<AgentBoardEvent> for AgentBoardView {}
 
 impl AgentBoardView {
-    pub(crate) fn new(cx: &mut Context<AgentBoardView>) -> AgentBoardView {
+    pub(crate) fn new(
+        sidebar: Entity<Sidebar>,
+        cx: &mut Context<AgentBoardView>,
+    ) -> AgentBoardView {
         let cover_changes = cx.observe_global::<BoardCover>(AgentBoardView::follow_cover);
         let mut board = AgentBoardView {
             board: AgentBoard::new(Vec::new(), false),
+            sidebar,
             shows_all_terminals: false,
             width: f32::INFINITY,
             focus_handle: cx.focus_handle(),
@@ -417,10 +426,26 @@ impl AgentBoardView {
         cx: &Context<AgentBoardView>,
     ) -> Option<AnyElement> {
         let menu = self.menu.as_ref()?;
+        Some(context_menu(
+            MenuPlacement::At(menu.position),
+            self.menu_items(*menu, cx)?,
+            ContextMenuColors::of(theme),
+            metrics.body_size(),
+            dismissing(*menu, |board: &mut AgentBoardView| &mut board.menu, cx),
+        ))
+    }
+
+    /// What acts on the pane, then its worktree's menu under the worktree's
+    /// name, as both halves may carry a Clear Status.
+    fn menu_items(
+        &self,
+        menu: CardMenu,
+        cx: &Context<AgentBoardView>,
+    ) -> Option<Vec<ContextMenuItem>> {
         let pane = menu.pane;
         let mut cards = self.board.columns.iter().flat_map(|column| &column.cards);
-        let state = cards.find(|card| card.pane == pane)?.state;
-        let items = card_menu_entries(state)
+        let card = cards.find(|card| card.pane == pane)?;
+        let mut items: Vec<ContextMenuItem> = card_menu_entries(card.state)
             .into_iter()
             .map(|entry| {
                 let label = match entry {
@@ -440,14 +465,21 @@ impl AgentBoardView {
                 )
             })
             .collect();
-        let dismiss = dismissing(*menu, |board: &mut AgentBoardView| &mut board.menu, cx);
-        Some(context_menu(
-            MenuPlacement::At(menu.position),
-            items,
-            ContextMenuColors::of(theme),
-            metrics.body_size(),
-            dismiss,
-        ))
+        let of_worktree =
+            self.sidebar
+                .read(cx)
+                .worktree_menu_items(&self.sidebar, &card.worktree, cx);
+        if let Some(of_worktree) = of_worktree {
+            let close: MenuClose = Rc::new(dismissing(
+                menu,
+                |board: &mut AgentBoardView| &mut board.menu,
+                cx,
+            ));
+            items.push(ContextMenuItem::Separator);
+            items.push(ContextMenuItem::Heading(card.worktree_name.clone().into()));
+            items.extend(of_worktree.into_iter().map(|it| it.closing(close.clone())));
+        }
+        Some(items)
     }
 }
 
@@ -517,7 +549,20 @@ fn breadcrumb(
 ) -> AnyElement {
     let color = |key| theme.interface_color(key, InterfaceSection::AgentsCard);
     let chevron = metrics.card_breadcrumb_chevron_size();
-    let (prefix, leaf) = branch.into_drawn();
+    let name = if card.has_custom_name {
+        div()
+            .min_w_0()
+            .truncate()
+            .font_family(MONOSPACED_FAMILY)
+            .text_color(color(InterfaceColorKey::Highlight))
+            .child(SharedString::from(branch.into_drawn().1))
+    } else {
+        branch_name_text(
+            branch,
+            color(InterfaceColorKey::TextTertiary),
+            color(InterfaceColorKey::Highlight),
+        )
+    };
     div()
         .min_w_0()
         .flex()
@@ -539,30 +584,7 @@ fn breadcrumb(
                 .size(px(chevron))
                 .text_color(color(InterfaceColorKey::TextTertiary)),
         )
-        .child(
-            div()
-                .min_w_0()
-                .flex()
-                .flex_row()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .font_family(MONOSPACED_FAMILY)
-                .children(prefix.map(|prefix| {
-                    div()
-                        .flex_none()
-                        .text_color(color(InterfaceColorKey::TextTertiary))
-                        .child(SharedString::from(prefix))
-                }))
-                .child(
-                    div()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .when(card.has_custom_name, |leaf| leaf.text_ellipsis())
-                        .when(!card.has_custom_name, |leaf| leaf.text_ellipsis_middle())
-                        .text_color(color(InterfaceColorKey::Highlight))
-                        .child(SharedString::from(leaf)),
-                ),
-        )
+        .child(name)
         .into_any_element()
 }
 
@@ -634,6 +656,19 @@ impl Render for AgentBoardView {
 impl AgentBoardView {
     pub(crate) fn board_for_test(&self) -> &AgentBoard {
         &self.board
+    }
+
+    pub(crate) fn open_menu_for_test(&mut self, pane: SessionId, cx: &mut Context<AgentBoardView>) {
+        let position = Point::default();
+        self.menu = Some(CardMenu { pane, position });
+        cx.notify();
+    }
+
+    pub(crate) fn menu_items_for_test(
+        &self,
+        cx: &Context<AgentBoardView>,
+    ) -> Option<Vec<ContextMenuItem>> {
+        self.menu_items(self.menu?, cx)
     }
 }
 
