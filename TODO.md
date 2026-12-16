@@ -971,12 +971,8 @@ capture.sh does.
 - [ ] 23c. THIRD-PARTY-NOTICES.md listing what ships, the crates and grammars
       through `crates.txt`.
   - [x] Phosphor Icons.
-  - [ ] The texts of the page's crates that publish none, or `make test` stops.
-        By their sources, not yet by the check itself: anyrender, anyrender_svg,
-        anyrender_vello_cpu, image_filters_types, blitz-*, debug_timer,
-        parley_web and stylo_taffy (MIT or Apache-2.0), void (MIT), and
-        app_units, selectors, stylo*, to_shmem* (MPL-2.0). Each text goes in
-        `Licenses/crates/` and its name in multishell-packaging's `texts.rs`.
+  - [ ] The texts of the page's crates that publish none: kept in
+        `Licenses/crates/`, to be checked once the app links them (12h's view).
 - [ ] 23d. Docs/design and Docs/develop with no Swift left.
   - [x] dependencies.md.
   - [ ] The rest of Docs/develop, and the Docs/DEVELOP.md table.

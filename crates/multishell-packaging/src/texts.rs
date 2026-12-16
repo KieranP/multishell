@@ -110,6 +110,14 @@ fn licence_files_in(folder: &Path) -> Result<Vec<PathBuf>, LicenceError> {
 /// The text in Licenses/ for a crate published without its own.
 fn kept_text(name: &str) -> Option<String> {
     let kept = match name {
+        "anyrender"
+        | "anyrender_svg"
+        | "anyrender_vello_cpu"
+        | "debug_timer"
+        | "image_filters_types"
+        | "parley_web"
+        | "stylo_taffy" => "blitz",
+        "app_units" | "selectors" | "to_shmem" | "to_shmem_derive" => "stylo",
         "block2" | "dispatch2" | "objc-sys" => "objc2",
         "lyon_geom" | "lyon_path" => "lyon",
         "pathfinder_geometry" | "pathfinder_simd" => "pathfinder",
@@ -125,7 +133,10 @@ fn kept_text(name: &str) -> Option<String> {
         | "spirv"
         | "svg_fmt"
         | "taffy"
+        | "void"
         | "zune-inflate" => name,
+        _ if name.starts_with("blitz-") => "blitz",
+        _ if name.starts_with("stylo") => "stylo",
         _ if name.starts_with("objc2") => "objc2",
         _ if name.starts_with("accesskit") => "accesskit",
         _ => return kept_grammar_text(name),
