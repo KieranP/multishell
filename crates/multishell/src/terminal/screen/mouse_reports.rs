@@ -24,10 +24,13 @@ impl Screen {
         self.terminal.is_mouse_tracking().unwrap_or(false)
     }
 
-    /// The pointer the program asks for over the pane (OSC 22), a text one
-    /// until it does.
+    /// The pointer the program names (OSC 22). Until it does, text, or an arrow while
+    /// it holds the mouse, which libghostty-vt leaves to its host.
     pub(crate) fn pointer_shape(&self) -> Shape {
-        self.terminal.mouse_shape().unwrap_or(Shape::Text)
+        match self.terminal.mouse_shape() {
+            Ok(Shape::Text) | Err(_) if self.program_tracks_mouse() => Shape::Default,
+            named => named.unwrap_or(Shape::Text),
+        }
     }
 
     /// Empty where the program's mode leaves the event out, or where a

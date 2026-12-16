@@ -16,6 +16,7 @@ use super::{TerminalPane, TerminalPaneEvent};
 use crate::app::log_error;
 use crate::platform::moved_modifier_side;
 use crate::terminal::active_keybinds::ActiveKeybinds;
+use crate::terminal::composed_text::candidate_place;
 use crate::terminal::input::{
     HeldKeys, KeyChange, KeyInput, committed_key, is_left_to_input_handler, key_input,
 };
@@ -301,19 +302,23 @@ impl TerminalPane {
         is_taken
     }
 
-    /// The cursor's cell in the window, where an input method puts its
-    /// candidates.
-    fn cursor_bounds(&mut self) -> Option<Bounds<Pixels>> {
+    /// Where in the window an input method puts its candidates.
+    fn candidate_bounds(&self, range: Range<usize>) -> Option<Bounds<Pixels>> {
         let layout = self.layout?;
-        let cursor = self.screen.as_mut()?.frame().cursor?;
+        let screen = self.screen.as_ref()?;
+        let (column, row) = screen.cursor_wherever_scrolled()?;
+        let composed = self.keyboard.preedit.as_deref().unwrap_or_default();
+        let room = screen.size().columns.saturating_sub(column + 1);
+        let place = candidate_place(composed, range, room);
+        let cell = layout.cell;
         let origin = layout.bounds.origin
             + point(
-                px(layout.insets.left + f32::from(cursor.column) * layout.cell.width),
-                px(layout.insets.top + f32::from(cursor.row) * layout.cell.height),
+                px(layout.insets.left + (f32::from(column) + place.offset) * cell.width),
+                px(layout.insets.top + f32::from(row) * cell.height),
             );
         Some(Bounds::new(
             origin,
-            size(px(layout.cell.width), px(layout.cell.height)),
+            size(px(place.width * cell.width), px(cell.height)),
         ))
     }
 }
@@ -394,12 +399,12 @@ impl EntityInputHandler for TerminalPane {
 
     fn bounds_for_range(
         &mut self,
-        _: Range<usize>,
+        range: Range<usize>,
         _: Bounds<Pixels>,
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        self.cursor_bounds()
+        self.candidate_bounds(range)
     }
 
     fn character_index_for_point(

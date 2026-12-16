@@ -105,6 +105,7 @@ fn a_pane_of_another_machine_and_one_with_images_off_leave_named_images_as_they_
     let off = TerminalRules {
         reads_named_images: true,
         image_storage_limit: 0,
+        ..TerminalRules::default()
     };
     for rules in [remote, off] {
         let mut images = NamedImages::default();

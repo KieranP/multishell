@@ -1,12 +1,13 @@
 //! The desktop where GPUI does not reach it: number grouping, Reduce Motion, the
 //! file browser, banners with a sound and their permission, the Dock badge,
 //! Linux's selection clipboard, copied images, the command line tool's link, the
-//! applications installed, opened by their id, a title bar's double click, and
-//! an alert's red buttons and taking down.
+//! applications installed, opened by their id, how fast a double click is and what
+//! a title bar's does, and an alert's red buttons and taking down.
 
 use std::path::Path;
 use std::process::Command;
 use std::sync::LazyLock;
+use std::time::Duration;
 
 use gpui::{App, Task};
 
@@ -111,6 +112,19 @@ fn separator_of_locale(locale: &str) -> &'static str {
             "\u{00A0}"
         }
         _ => ",",
+    }
+}
+
+/// How long after a click another makes it a double one, which macOS lets the
+/// user choose. Linux has no setting every desktop shares.
+pub(crate) fn double_click_interval() -> Option<Duration> {
+    #[cfg(target_os = "macos")]
+    {
+        Duration::try_from_secs_f64(objc2_app_kit::NSEvent::doubleClickInterval()).ok()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
     }
 }
 
@@ -390,6 +404,13 @@ mod tests {
         let arguments: Vec<_> = command.get_args().collect();
         assert_eq!(command.get_program(), "/usr/bin/open");
         assert_eq!(arguments, ["-b", "dev.zed.Zed", "/a b/$x"]);
+    }
+
+    #[test]
+    fn only_a_mac_says_how_fast_a_double_click_is() {
+        let interval = double_click_interval();
+        assert_eq!(interval.is_some(), cfg!(target_os = "macos"));
+        assert_ne!(interval, Some(Duration::ZERO));
     }
 
     #[test]

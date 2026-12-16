@@ -267,9 +267,9 @@ mod tests {
     use crate::control::{ControlRefusal, ControlReply, ControlRequest};
     use crate::editor_launch::{EditorRun, EditorRunFailure};
     use crate::protocol::messages::{
-        ActionRun, ClipboardRequest, LaunchCommand, ReplyBody, RequestBody, RequestId,
-        SessionColors, SessionExit, SessionLaunch, SessionState, SessionSummary, StateDetail,
-        StateNews, TerminalRules, TerminalSize, WindowAsk, WorkerSummary,
+        ActionRun, ClipboardRequest, ColorReports, LaunchCommand, ReplyBody, RequestBody,
+        RequestId, SessionColors, SessionExit, SessionLaunch, SessionState, SessionSummary,
+        StateDetail, StateNews, TerminalRules, TerminalSize, WindowAsk, WorkerSummary,
     };
     use multishell_core::shared::editors::FilePlace;
     use std::time::Duration;
@@ -321,6 +321,8 @@ mod tests {
                     rules: TerminalRules {
                         image_storage_limit: 5,
                         reads_named_images: true,
+                        joins_graphemes: false,
+                        color_reports: ColorReports::EightBit,
                     },
                 }),
             }),

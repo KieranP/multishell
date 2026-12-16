@@ -98,6 +98,12 @@ impl TerminalPane {
         ))
     }
 
+    /// It tracks the mouse, and the keys held do not take the mouse back.
+    pub(super) fn program_hears_click(&self, held: Modifiers) -> bool {
+        self.capture()
+            .is_some_and(|capture| capture.takes_button(held.shift))
+    }
+
     /// Right and middle clicks take the keyboard as a left one does.
     pub(super) fn mouse_down(
         &mut self,

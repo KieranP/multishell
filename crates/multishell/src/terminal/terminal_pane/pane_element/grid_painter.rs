@@ -100,7 +100,7 @@ impl GridPainter<'_> {
         }
     }
 
-    pub(super) fn paint_line(
+    fn paint_line(
         &mut self,
         row_index: u16,
         span: &LineSpan,

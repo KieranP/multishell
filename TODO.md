@@ -900,8 +900,11 @@ capture.sh does.
   - [x] How tabs, strips, dividers and panel edges move, and what a dragged tab
         lights.
   - [x] What is left of the switcher, and the Mac's editing keys in text fields.
-  - [ ] What is left of panes: characters an input method commits in two halves,
-        its window at the composed text, and mouse buttons past forward.
+  - [x] What is left of panes: an input method's window at the composed text,
+        text composed over a hidden cursor, links and the pointer over a program
+        holding the mouse, the Mac's double-click speed, joined emoji, colour
+        reports and the keyboard lock. Characters committed in two halves and
+        mouse buttons past forward stay lost, GPUI dropping both.
   - [ ] Notifications.
   - [x] How far a file's text scrolls sideways, Escape in the panel's fields, an
         ignored folder opened again, and a file header's buttons.
@@ -919,8 +922,8 @@ capture.sh does.
   - [ ] What was left out because it needed `unsafe`, allowed since 2026-12-16
         where nothing safe does it. Each is looked at again: a Mac's graphics
         memory not mapped in and heap in use, promised files, the quit question
-        from the Dock and at log out, the Mac's double-click speed, and the date
-        and number patterns of a Linux locale.
+        from the Dock and at log out, mouse buttons past forward and a key let go
+        under Cmd, and the date and number patterns of a Linux locale.
 - [ ] 22f. Speed and memory against the Swift release build on the same scratch
       state: launch, idle CPU, heavy terminal output and scrolling, a large
       diff, a large repository's panel and search, and many panes.

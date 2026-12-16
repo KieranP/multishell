@@ -22,6 +22,8 @@ pub(crate) struct Frame {
     pub(crate) background: Rgb,
     pub(crate) rows: Vec<Arc<FrameRow>>,
     pub(crate) cursor: Option<FrameCursor>,
+    /// The cursor's column and row where in view, hidden or not.
+    pub(crate) cursor_cell: Option<(u16, u16)>,
     /// The order they are drawn in, lowest first.
     pub(crate) images: Vec<PlacedImage>,
 }

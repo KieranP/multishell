@@ -105,6 +105,22 @@ pub struct TerminalRules {
     /// the app's machine is this one, as the names are its user's to give.
     #[serde(default)]
     pub reads_named_images: bool,
+    /// A joined emoji takes the cells Unicode gives it, not those of its parts.
+    /// The app's copy of the screen goes by the same, or the two would differ.
+    pub joins_graphemes: bool,
+    pub color_reports: ColorReports,
+}
+
+/// How a program asking for the terminal's colours (OSC 4, 10, 11 and 12) is
+/// told each part of one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorReports {
+    /// It gets no answer.
+    None,
+    EightBit,
+    #[default]
+    SixteenBit,
 }
 
 impl Default for TerminalRules {
@@ -112,6 +128,8 @@ impl Default for TerminalRules {
         TerminalRules {
             image_storage_limit: DEFAULT_IMAGE_STORAGE_LIMIT,
             reads_named_images: false,
+            joins_graphemes: true,
+            color_reports: ColorReports::default(),
         }
     }
 }

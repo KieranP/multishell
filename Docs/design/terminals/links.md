@@ -8,6 +8,9 @@ What a link clicked in a pane opens. Newest at the bottom.
   program's as before. There a word with a `/` and a letter is a link too, and
   so is a bare file name with its `:12`. Cost: those two are a guess, `and/or`
   reading as a path and `console.log` as a file.
+- **Over such a program only the pointer says so**: no underline is drawn over
+  its text, and a pointer it named itself stays. With Shift, where that takes
+  the mouse back, a link looks as it does in a plain shell.
 - **A pane without the keyboard is handed Cmd's changes** by the window's root
   view, GPUI telling only the focused view and those around it. Past the pane's
   edge no link is shown, nor beneath a sheet, nor in a window not in front,

@@ -1,4 +1,5 @@
 mod clicks_in_text;
+mod composed_text;
 mod drawn_cells;
 #[cfg(target_os = "macos")]
 mod drawn_pixels;
