@@ -46,8 +46,9 @@ To run once:
 <summary><b>Before the port is called done</b></summary>
 
 - The full test suites once more. On Linux, all 5,573 tests passed on 2026-12-17
-  at abe53670, and lint at 374c2f10. On macOS the whole suite last ran after
-  17f; each merge since has run only the tests near it.
+  at abe53670, and lint and 1,753 tests near the changes at 5f091fcf. On macOS
+  the whole suite last ran after 17f; each merge since has run only the tests
+  near it.
 - Four tests that failed once on 2026-12-17 and passed when run again, with no
   cause found for any:
   - `a_newer_run_takes_the_place_of_the_one_before_at_once` timed out once in 15
@@ -81,6 +82,17 @@ To run once:
         them are kept while it is away.
   - [ ] Pushing a branch and asking git what came after a merge stay on the
         host.
+- [ ] Two crates taken out of the app's, which is 167,000 lines with its tests
+      and compiles whole at any edit (owner's yes, 2026-12-17). Time a rebuild
+      after a one-line edit first and again after each.
+  - [ ] The shared controls: `components` with `theme`, 10,700 lines, so the
+        compiler holds the rule that a control knows no feature. They use 11
+        other modules, such as text sizes and wording, which move along or are
+        passed in.
+  - [ ] The terminal's parts that draw nothing, of `terminal`'s 21,800 lines:
+        fonts, the grid, keys and Ghostty's settings. The pane's view stays. It
+        uses 19 other modules, so it goes second, after step 3.
+  - `multishell-rendered-page` stays a crate: it alone may reach the network.
 
 </details>
 
