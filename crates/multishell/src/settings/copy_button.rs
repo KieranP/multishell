@@ -6,11 +6,12 @@ use std::time::Duration;
 use gpui::{App, Context, ElementId, SharedString, Task, Window, prelude::*};
 
 use super::colors::SettingsColors;
-use super::controls::colored_symbol_button;
+use super::controls::{SYMBOL_GLYPH_SIZE, sized_symbol_button};
 use crate::clipboard::copy_text;
 use crate::icons::Icon;
 use crate::words::t;
 
+const COPY_GLYPH_SIZE: f32 = 17.0;
 const TICK_SHOWN_FOR: Duration = Duration::from_millis(1200);
 
 #[derive(IntoElement)]
@@ -41,16 +42,17 @@ impl RenderOnce for CopyButton {
         let CopyButton { text, colors } = self;
         let state = ElementId::Name(format!("copied-{text}").into());
         let tick = window.use_keyed_state(state, cx, |_, _| CopiedTick::default());
-        let (icon, word) = match tick.read(cx).0 {
-            Some(_) => (Icon::Checkmark, "copied"),
-            None => (Icon::Copy, "copy"),
+        let (icon, glyph_size, word) = match tick.read(cx).0 {
+            Some(_) => (Icon::Checkmark, SYMBOL_GLYPH_SIZE, "copied"),
+            None => (Icon::Copy, COPY_GLYPH_SIZE, "copy"),
         };
         let selector = format!("{word}-{text}");
-        colored_symbol_button(
+        sized_symbol_button(
             SharedString::from(format!("copy-{text}")),
             icon,
+            glyph_size,
             t!("action-copy-value", value = text.as_str()),
-            colors.secondary_text,
+            colors,
         )
         .debug_selector(move || selector.clone())
         .on_click(move |_, _, cx| {

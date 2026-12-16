@@ -2,8 +2,8 @@
 //! a hairline for pop-ups and buttons, a small switch, the (i) beside a label.
 
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, Entity, Hsla, Role, SharedString, Stateful,
-    Window, div, prelude::*, px, svg,
+    AnyElement, App, BoxShadow, ClickEvent, Div, ElementId, Entity, Hsla, Role, SharedString,
+    Stateful, Window, black, div, point, prelude::*, px, svg,
 };
 
 use super::colors::SettingsColors;
@@ -29,28 +29,46 @@ const DISABLED_OPACITY: f32 = 0.45;
 const DISABLED_TRACK_OPACITY: f32 = 0.27;
 const POP_UP_MIN_TITLE_WIDTH: f32 = 80.0;
 const POP_UP_CHEVRON_SIZE: f32 = 12.0;
-const GLYPH_POP_UP_CHEVRON_SIZE: f32 = 10.0;
-const POP_UP_LEADING_INSET: f32 = 9.0;
+const GLYPH_POP_UP_CHEVRON_SIZE: f32 = 9.0;
+const GLYPH_POP_UP_SIDE_INSET: f32 = 10.5;
+const POP_UP_LEADING_INSET: f32 = 8.5;
 const POP_UP_TRAILING_INSET: f32 = 6.0;
 const BUTTON_SIDE_INSET: f32 = 9.0;
+/// AppKit's push button, half a point off its pop-up at each edge.
+const BUTTON_HEIGHT: f32 = 21.0;
 const INFO_GLYPH_SIZE: f32 = 14.5;
+const TITLE_INFO_GLYPH_SIZE: f32 = 12.7;
+/// A group's title is itself in the secondary colour, which SwiftUI dims again for its (i).
+const TITLE_INFO_OPACITY: f32 = 0.5;
 pub(super) const SYMBOL_GLYPH_SIZE: f32 = 14.75;
 /// AppKit's small switch, as macOS 26 draws it.
 const SWITCH_FACE: SwitchFace = SwitchFace {
-    track_width: 43.0,
+    track_width: 44.0,
     track_height: 20.0,
-    knob_width: 24.0,
-    knob_inset: 2.5,
+    knob_width: 26.0,
+    knob_inset: 2.0,
+    has_knob_shadow: true,
 };
 const FIELD_HEIGHT: f32 = 24.0;
 /// AppKit's line for 13 pt text.
-const ROW_LINE_HEIGHT: f32 = 16.0;
+pub(super) const ROW_LINE_HEIGHT: f32 = 16.0;
 const FIELD_SIDE_INSET: f32 = 6.0;
 const FIELD_RADIUS: f32 = 5.0;
 /// Drawn round the outside of the box, as AppKit's bezel is.
 const FIELD_EDGE_WIDTH: f32 = 1.0;
 const NUMBER_FIELD_WIDTH: f32 = 60.0;
 pub(crate) const UNIT_WIDTH: f32 = 56.0;
+
+/// Measured of AppKit's push button, tighter than any of gpui's own.
+fn control_shadow() -> BoxShadow {
+    BoxShadow {
+        color: black().opacity(0.072),
+        offset: point(px(0.0), px(1.0)),
+        blur_radius: px(0.5),
+        spread_radius: px(0.0),
+        inset: false,
+    }
+}
 
 /// The face a pop-up and a button share.
 fn control_face(id: impl Into<ElementId>, colors: SettingsColors) -> Stateful<Div> {
@@ -65,7 +83,7 @@ fn control_face(id: impl Into<ElementId>, colors: SettingsColors) -> Stateful<Di
         .bg(colors.control)
         .border(px(HAIRLINE_THICKNESS))
         .border_color(colors.control_edge)
-        .shadow_xs()
+        .shadow(vec![control_shadow()])
         .text_size(px(CONTROL_TEXT_SIZE))
 }
 
@@ -87,7 +105,7 @@ pub(crate) fn pop_up_face(
         .relative()
         .flex_1()
         .min_w_0()
-        .gap(px(6.0))
+        .gap(px(4.0))
         .pl(px(POP_UP_LEADING_INSET))
         .pr(px(POP_UP_TRAILING_INSET))
         .text_size(px(ROW_TEXT_SIZE))
@@ -131,8 +149,9 @@ pub(crate) fn glyph_pop_up_face(
         .aria_value(value.into())
         .relative()
         .flex_none()
-        .gap(px(6.0))
-        .px(px(BUTTON_SIDE_INSET))
+        .h(px(BUTTON_HEIGHT))
+        .gap(px(7.5))
+        .px(px(GLYPH_POP_UP_SIDE_INSET))
         .cursor_pointer()
         .child(glyph)
         .child(
@@ -156,6 +175,7 @@ pub(crate) fn text_button(
         .role(Role::Button)
         .aria_label(label.clone())
         .flex_none()
+        .h(px(BUTTON_HEIGHT))
         .px(px(BUTTON_SIDE_INSET))
         .whitespace_nowrap()
         .text_color(if is_destructive {
@@ -212,6 +232,26 @@ pub(crate) fn info_button(
     text: SharedString,
     colors: SettingsColors,
 ) -> AnyElement {
+    info_button_drawn(id, text, INFO_GLYPH_SIZE, colors.secondary_text, colors)
+}
+
+/// The (i) beside a group's title, smaller and fainter.
+pub(super) fn title_info_button(
+    id: impl Into<SharedString>,
+    text: SharedString,
+    colors: SettingsColors,
+) -> AnyElement {
+    let color = colors.secondary_text.opacity(TITLE_INFO_OPACITY);
+    info_button_drawn(id, text, TITLE_INFO_GLYPH_SIZE, color, colors)
+}
+
+fn info_button_drawn(
+    id: impl Into<SharedString>,
+    text: SharedString,
+    glyph_size: f32,
+    glyph_color: Hsla,
+    colors: SettingsColors,
+) -> AnyElement {
     let id: SharedString = id.into();
     let trigger = div()
         .id(SharedString::from(format!("{id}-info")))
@@ -228,8 +268,8 @@ pub(crate) fn info_button(
         .child(
             svg()
                 .path(Icon::InfoCircle.path())
-                .size(px(INFO_GLYPH_SIZE))
-                .text_color(colors.secondary_text),
+                .size(px(glyph_size))
+                .text_color(glyph_color),
         );
     Popover::text(
         format!("{id}-info-popover"),
@@ -248,14 +288,15 @@ pub(crate) fn symbol_button(
     help: impl Into<SharedString>,
     colors: SettingsColors,
 ) -> Stateful<Div> {
-    colored_symbol_button(id, icon, help, colors.secondary_text)
+    sized_symbol_button(id, icon, SYMBOL_GLYPH_SIZE, help, colors)
 }
 
-pub(super) fn colored_symbol_button(
+pub(super) fn sized_symbol_button(
     id: impl Into<ElementId>,
     icon: Icon,
+    glyph_size: f32,
     help: impl Into<SharedString>,
-    color: Hsla,
+    colors: SettingsColors,
 ) -> Stateful<Div> {
     let help = help.into();
     div()
@@ -271,8 +312,8 @@ pub(super) fn colored_symbol_button(
         .child(
             svg()
                 .path(icon.path())
-                .size(px(SYMBOL_GLYPH_SIZE))
-                .text_color(color),
+                .size(px(glyph_size))
+                .text_color(colors.secondary_text),
         )
 }
 

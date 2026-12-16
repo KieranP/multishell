@@ -894,6 +894,8 @@ capture.sh does.
         greyed system button.
   - [x] A file's text on Swift's baseline; Settings' fields, greyed switches and
         pop-ups, its outlined lock, and a long path's start cut.
+  - [x] CI report lines, Hooks rows, a group title's (i), and Settings' copy
+        buttons, push buttons and switches at Swift's sizes.
   - [ ] Every view looked at again once those are in: the switcher's spacing,
         the board, the panel's pages, All changes, the dialogs and both themes.
 - [ ] 22c. Linux shots against the macOS ones.

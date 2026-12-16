@@ -1,12 +1,16 @@
 //! A small switch whose knob slides to the on side, alone or after a label.
 
-use gpui::{Div, ElementId, Hsla, Role, SharedString, Stateful, Toggled, div, prelude::*, px};
+use gpui::{
+    BoxShadow, Div, ElementId, Hsla, Role, SharedString, Stateful, Toggled, black, div, point,
+    prelude::*, px,
+};
 
 const TOGGLE_FACE: SwitchFace = SwitchFace {
     track_width: 26.0,
     track_height: 15.0,
     knob_width: 11.0,
     knob_inset: 2.0,
+    has_knob_shadow: false,
 };
 const LABEL_GAP: f32 = 6.0;
 
@@ -26,6 +30,18 @@ pub(crate) struct SwitchFace {
     pub(crate) track_height: f32,
     pub(crate) knob_width: f32,
     pub(crate) knob_inset: f32,
+    pub(crate) has_knob_shadow: bool,
+}
+
+/// Measured of AppKit's switch.
+fn knob_shadow() -> BoxShadow {
+    BoxShadow {
+        color: black().opacity(0.08),
+        offset: point(px(0.0), px(1.0)),
+        blur_radius: px(1.6),
+        spread_radius: px(0.0),
+        inset: false,
+    }
 }
 
 /// The track and its knob, drawn on or off.
@@ -34,6 +50,9 @@ fn knob_track(is_on: bool, face: SwitchFace, colors: KnobToggleColors) -> Div {
         .w(px(face.knob_width))
         .h(px(face.track_height - 2.0 * face.knob_inset))
         .rounded_full()
+        .when(face.has_knob_shadow, |knob| {
+            knob.shadow(vec![knob_shadow()])
+        })
         .bg(colors.knob);
     div()
         .flex_none()

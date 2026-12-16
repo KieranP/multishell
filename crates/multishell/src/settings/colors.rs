@@ -74,7 +74,7 @@ impl SettingsColors {
             placeholder: primary(0.54),
             disabled_text: primary(0.2),
             accent: system_blue(is_dark),
-            switch_off: primary(if is_dark { 0.22 } else { 0.09 }),
+            switch_off: primary(if is_dark { 0.22 } else { 0.098 }),
             destructive: pick(0xFF3B30, 0xFF453A),
             warning: pick(0xFF9500, 0xFF9F0A),
             selection: Hsla::from(Rgba {

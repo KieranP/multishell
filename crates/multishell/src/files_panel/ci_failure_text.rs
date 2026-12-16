@@ -10,7 +10,7 @@ use super::service_page::PAGE_SIDE_INSET;
 use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::screen_reader::read_text;
 use crate::components::text_field::{TextField, TextFieldColors};
-use crate::metrics::Metrics;
+use crate::metrics::{Metrics, text_line_height};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 
@@ -64,6 +64,7 @@ pub(super) fn failure_text(
                         .debug_selector(move || id)
                         .font_family(MONOSPACED_FAMILY)
                         .text_size(px(metrics.badge()))
+                        .line_height(px(text_line_height(metrics.badge())))
                         .child(text),
                 ),
         )

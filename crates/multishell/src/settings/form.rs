@@ -4,7 +4,7 @@
 use gpui::{AnyElement, Div, ElementId, FontWeight, SharedString, div, prelude::*, px};
 
 use super::colors::SettingsColors;
-use super::controls::info_button;
+use super::controls::{GLYPH_BUTTON_SIDE, ROW_LINE_HEIGHT, info_button, title_info_button};
 use crate::components::screen_reader::{ScreenReaderText, heading_text, read_text};
 use crate::metrics::HAIRLINE_THICKNESS;
 
@@ -29,6 +29,7 @@ pub(crate) const CONTROL_SPACING: f32 = 8.0;
 const CONTROL_MAX_WIDTH: f32 = 260.0;
 const CAPTION_BOTTOM_INSET: f32 = 8.0;
 const LABEL_INFO_GAP: f32 = 4.0;
+const TITLE_INFO_GAP: f32 = 6.0;
 
 /// A card's entry: a ruled row, or a caption tucked under the row before it.
 pub(crate) enum FormRow {
@@ -90,13 +91,19 @@ pub(crate) fn group_with_info(
     rows: Vec<FormRow>,
     colors: SettingsColors,
 ) -> AnyElement {
-    let title = div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(LABEL_INFO_GAP))
-        .child(read_text("title", title))
-        .child(info_button(id, info, colors));
+    // Laid over the line, as the (i) is taller than the title and would push the card down.
+    let info = div()
+        .absolute()
+        .left_full()
+        .ml(px(TITLE_INFO_GAP))
+        .top(px((SMALL_LINE_HEIGHT - GLYPH_BUTTON_SIDE) / 2.0))
+        .child(title_info_button(id, info, colors));
+    let title = div().flex().flex_row().child(
+        div()
+            .relative()
+            .child(read_text("title", title))
+            .child(info),
+    );
     group_under(Some(title.into_any_element()), rows, colors)
 }
 
@@ -239,6 +246,7 @@ pub(crate) fn label_with_info(
         .items_center()
         .gap(px(LABEL_INFO_GAP))
         .text_size(px(ROW_TEXT_SIZE))
+        .line_height(px(ROW_LINE_HEIGHT))
         .text_color(colors.text)
         .whitespace_nowrap()
         .child(read_text("label", label))

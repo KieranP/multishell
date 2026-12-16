@@ -66,6 +66,7 @@ const SWITCH_FACE: SwitchFace = SwitchFace {
     track_height: 16.0,
     knob_width: 20.0,
     knob_inset: 2.0,
+    has_knob_shadow: true,
 };
 const MARK_SIZE: f32 = 11.0;
 const PROJECT_ICON_SIZE: f32 = 13.0;
