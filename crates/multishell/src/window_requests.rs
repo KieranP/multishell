@@ -300,6 +300,16 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
                 cx,
             );
         }
+        ControlRequest::SendCiFailures { worktree, to } => {
+            return handoff_requests::send_ci_failures(
+                worktree,
+                to,
+                asked_withdrawn,
+                ask,
+                client,
+                cx,
+            );
+        }
         ControlRequest::ClearReviewComments {
             worktree,
             sent_only,

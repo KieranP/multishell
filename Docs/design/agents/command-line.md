@@ -69,7 +69,8 @@ The command line's requests on the reports' socket. Newest at the bottom.
   stops the pre-create hook or git as the sheet's Cancel does. The helper shuts
   its writing half after the request, so EOF says nothing; macOS sets POLLHUP
   only once both halves are shut, so the reply polls for it every 250 ms.
-  A Ctrl-C on `pr send` pastes nothing into the agent; the reads it began run on.
+  A Ctrl-C on `pr send` or `ci send` pastes nothing into the agent; the reads
+  `pr send` began run on.
 - **The app answers in data and the helper words it** (translation.md).
 - **Whatever a command prints is JSON**, so a script reads every command one
   way; `--plain` exists only where a person reads text.

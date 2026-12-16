@@ -32,18 +32,13 @@ machines, reached over ssh through a daemon, with the whole app working on them
 
 ## Where the port stands
 
-As of 2026-12-17, steps 1, 2, 4 to 11, 13, 15, 17, 20 and 21 of TODO.md's 23 are
-done. What is open:
+As of 2026-12-17, steps 1, 2, 4 to 11, 13 to 15, 17, 20 and 21 of TODO.md's 23
+are done. What is open:
 
 - **3. Terminals**: the main screen, scrollback and images kept across a
   reattach, and the Ghostty settings not acted on yet.
 - **12. File tabs**: rendered Markdown and SVG tabs (12h). The page's HTML and
   the fetching of its remote images are in; nothing draws it yet.
-- **14. Services**: reads, row marks, Create Pull Request and the pull request
-  page with its checks, review threads and merging are in, and the CI page with
-  its latest run and what its failed jobs reported. The helper shows both pages
-  and can stand in for `gh` and `circleci`. Earlier runs and sending feedback to
-  an agent, from the app or the helper, are not.
 - **16. Settings**: sizes, fonts and alignment.
 - **18. Debug tools**: the switch and the sampler are in. The logs, Debug Info,
   quick stats and the helper's `debug` commands are not.
@@ -51,8 +46,8 @@ done. What is open:
 - **22. Final comparison** and **23. Docs**. The parity sweep (22e) has read the
   whole Swift app four times, and its findings are being fixed.
 
-Step 14 comes first, as the owner asked on 2026-12-17: 14g, with what is left of
-14h. Everything else is paused until it is done.
+Step 14, which the owner asked for first, is done, so the worktrees below that
+were paused for it take up their next items.
 
 Work in progress is in worktrees under `.claude/worktrees/` of the main
 checkout, each on a `port-*` branch, with its uncommitted changes there. Before
@@ -61,7 +56,7 @@ starting an item, check that none of them holds it:
 | Worktree         | Holds                                                        |
 | ---------------- | ------------------------------------------------------------ |
 | `steps-5-to-11`  | nothing uncommitted                                          |
-| `ci-page`        | `ci send`, in progress                                       |
+| `ci-page`        | nothing uncommitted                                          |
 | `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
 | `rendered-pages` | paused, nothing uncommitted; next, drawing 12h               |
 | `step-12`        | paused with 18c half made; then 18d to 18f                   |

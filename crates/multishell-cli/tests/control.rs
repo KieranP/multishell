@@ -887,7 +887,7 @@ fn an_answer_with_no_image_writes_no_file() {
 }
 
 #[test]
-fn each_command_a_refusal_points_to_is_one_the_helper_parses_or_says_is_not_in_this_build_yet() {
+fn each_command_a_refusal_points_to_is_one_the_helper_parses() {
     let pane = Uuid::new_v4();
     let refusals = [
         ControlRefusal::ActionNotFound {
@@ -923,14 +923,7 @@ fn each_command_a_refusal_points_to_is_one_the_helper_parses_or_says_is_not_in_t
             let arguments: Vec<&str> = words[1..].iter().map(String::as_str).collect();
             let (output, _) = asked(&arguments, ControlReply::output("{}".to_owned()));
 
-            assert!(
-                output.succeeded()
-                    || output
-                        .standard_error
-                        .contains("is not in this build of Multishell yet"),
-                "{command}: {}",
-                output.standard_error
-            );
+            assert!(output.succeeded(), "{command}: {}", output.standard_error);
         }
     }
 }

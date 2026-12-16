@@ -7,6 +7,7 @@ use gpui::{Focusable, TestAppContext, VisualTestContext, WindowHandle};
 use multishell_core::model::review_comment::{DiffSide, ReviewComment, ReviewCommentState};
 use multishell_core::model::settings::ChangeScope;
 use multishell_core::shared::id::SessionId;
+use multishell_core::store::WorkspaceStore;
 use multishell_daemon::{SessionSummary, SessionUpdate};
 use multishell_test_support::wait::poll_until;
 use tempfile::TempDir;
@@ -22,6 +23,7 @@ const REPOSITORY: &str = "/repos/demo";
 
 pub(crate) struct Sending {
     pub(crate) folder: TempDir,
+    pub(crate) repository: PathBuf,
     pub(crate) cx: TestAppContext,
     pub(crate) window: WindowHandle<Workspace>,
     pub(crate) pane: SessionId,
@@ -46,8 +48,17 @@ pub(crate) fn one_comment_for(agent: &str) -> Sending {
 
 /// As `one_comment_for`, the project on `host`.
 pub(crate) fn one_comment_on(host: Option<&str>, agent: &str) -> Sending {
-    let (folder, mut store) = store_with_a_project_on(host);
-    let repository = PathBuf::from(REPOSITORY);
+    let (folder, store) = store_with_a_project_on(host);
+    one_comment_in(PathBuf::from(REPOSITORY), folder, store, agent)
+}
+
+/// As `one_comment_for`, in a worktree that `store` lists.
+pub(crate) fn one_comment_in(
+    repository: PathBuf,
+    folder: TempDir,
+    mut store: WorkspaceStore,
+    agent: &str,
+) -> Sending {
     let tab = store.open_tab(&repository, None, None).unwrap();
     store.set_files_panel_mode(PanelPage::Review.mode());
     store.set_shows_files_panel(true);
@@ -71,6 +82,7 @@ pub(crate) fn one_comment_on(host: Option<&str>, agent: &str) -> Sending {
         .unwrap();
     let mut sending = Sending {
         folder,
+        repository,
         cx,
         window,
         pane,
@@ -102,7 +114,7 @@ impl Sending {
         self.window
             .update(&mut self.cx, |workspace, _, cx| {
                 let panes = workspace.panes().read(cx);
-                let listed = handoff_recipients(&REPOSITORY.into(), panes, cx);
+                let listed = handoff_recipients(&self.repository, panes, cx);
                 let mut recipients = listed.into_iter().map(|it| it.recipient);
                 recipients.find(|it| it.pane == pane)
             })
@@ -145,7 +157,7 @@ impl Sending {
 
     pub(crate) fn states(&mut self) -> Vec<Option<String>> {
         self.cx.update(|cx| {
-            let comments = comments_in(&REPOSITORY.into(), cx).iter();
+            let comments = comments_in(&self.repository, cx).iter();
             comments
                 .map(|comment| match comment.state() {
                     ReviewCommentState::Sent { agent_name, .. } => Some(agent_name.clone()),

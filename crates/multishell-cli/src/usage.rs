@@ -8,8 +8,8 @@ mod texts;
 
 use crate::agent_hooks::{AGENT_HOOK, INSTALL_AGENT_HOOKS, REMOVE_AGENT_HOOKS};
 use crate::commands::{
-    ACTIONS, BOARD, CONFIG, DEBUG, FILES, INFO, OPEN, PANES, PR, PROJECTS, QUIT, REVIEW, SIDEBAR,
-    TABS, UI, WINDOW, WORKTREES,
+    ACTIONS, BOARD, CI, CONFIG, DEBUG, FILES, INFO, OPEN, PANES, PR, PROJECTS, QUIT, REVIEW,
+    SIDEBAR, TABS, UI, WINDOW, WORKTREES,
 };
 use crate::daemon::DAEMON;
 use crate::relay::RELAY;
@@ -25,7 +25,7 @@ pub(crate) const VERSION_TOPIC: &str = "--version";
 pub(crate) const VERSION_WORD: &str = "version";
 
 /// The commands each usage text covers, its help titled by them all.
-const TOPIC_TEXTS: [(&[&str], &str); 20] = [
+const TOPIC_TEXTS: [(&[&str], &str); 21] = [
     (&[VERSION_TOPIC], texts::VERSION),
     (&[STATE], texts::STATE),
     (
@@ -45,6 +45,7 @@ const TOPIC_TEXTS: [(&[&str], &str); 20] = [
     (&[FILES], texts::FILES),
     (&[REVIEW], texts::REVIEW),
     (&[PR], texts::PR),
+    (&[CI], texts::CI),
     (&[DEBUG], texts::DEBUG),
     (&[PROJECTS], texts::PROJECTS),
     (&[TABS], texts::TABS),
@@ -120,6 +121,10 @@ const OVERVIEW_GROUPS: [HelpGroup; 7] = [
             HelpEntry {
                 name: PR,
                 summary: "Send a pull request's checks and threads to an agent",
+            },
+            HelpEntry {
+                name: CI,
+                summary: "Send a CI run's failures to an agent",
             },
             HelpEntry {
                 name: FILES,
@@ -222,9 +227,9 @@ const OVERVIEW_EXAMPLES: [&str; 4] = [
 const OVERVIEW_NOTES: &str = "\
 Project ids look like p-3f9a2c1d, which projects list prints, and worktree
 ids like w-8b1e04aa; tabs and panes have UUIDs, which tabs open prints.
-Output is JSON. Given no worktree or tab, review, pr and panes split use
-the pane this runs in. A debug build's helper drives the debug app, a
-release build's the release app.";
+Output is JSON. Given no worktree or tab, review, pr, ci, ui show
+pull-request|ci and panes split use the pane this runs in. A debug
+build's helper drives the debug app, a release build's the release app.";
 
 /// One command's usage text, or `None` for a word that is not a command.
 pub(crate) fn usage_of(topic: &str) -> Option<&'static str> {

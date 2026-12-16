@@ -11,10 +11,12 @@ use crate::services::{CiRunStatus, ServiceStandIn};
 
 const PAGE: &str = "https://github.com/octocat/app/pull/7";
 
-/// Each call's words in angle brackets, a line each, then the job's own answer.
+/// Each call's words in angle brackets, a line each in one write as calls
+/// overlap, then the job's own answer.
 const SCRIPT: &str = r#"
 here=${0%/*}
-(printf '<%s>' "$@"; echo) >> "$here/calls"
+call=$(printf '<%s>' "$@")
+echo "$call" >> "$here/calls"
 for word; do job=${word%/logs}; done
 job=${job##*/}
 if [ -e "$here/$job-fails" ]; then /bin/cat "$here/$job-fails" >&2; exit 1; fi

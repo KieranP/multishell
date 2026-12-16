@@ -29,7 +29,7 @@ use crate::handoff::handoff_state::{forget_miss, note_gone_while_reading};
 use crate::handoff::recipients::HandoffRecipient;
 use crate::handoff::send_claim::{ItemHold, SendClaim, SendPhase, claim_send, hold_items, is_held};
 use crate::handoff::send_items::send_items;
-use crate::handoff::send_outcome::{NotSent, SendTarget, Sent};
+use crate::handoff::send_outcome::{NotSent, SendTarget, Sent, unless_stopped};
 use crate::handoff::worktree_choices::choices_of;
 use crate::handoff::{Handoff, alert_if_not_written};
 use crate::workspace::Workspace;
@@ -101,12 +101,8 @@ impl Workspace {
             }
         };
         cx.spawn_in(window, async move |workspace, cx| {
-            // Biased, so a mention that was pasted is always marked sent.
-            let sent = tokio::select! {
-                biased;
-                sent = order.send(pull_request, claim.as_ref(), &workspace, cx) => sent,
-                () = stopped_by => Err(NotSent::Stopped),
-            };
+            let sending = order.send(pull_request, claim.as_ref(), &workspace, cx);
+            let sent = unless_stopped(sending, stopped_by).await;
             let _app_gone = cx.update(|_, cx| claim.map(|it| it.end(cx)));
             sent
         })
@@ -169,22 +165,16 @@ impl Outgoing {
             recipient, items, ..
         } = self;
         let items: Vec<SendableItem> = items.into_iter().map(|(item, _)| item).collect();
-        let sent = send_items(
+        send_items(
             PAGE,
             handoff,
             &items,
-            &recipient,
+            recipient,
             takes_keyboard,
             workspace,
             cx,
-        );
-        match sent.await {
-            Ok(item_count) => Ok(Sent {
-                item_count,
-                recipient,
-            }),
-            Err(failure) => Err(NotSent::NotHandedOver(recipient.pane, failure)),
-        }
+        )
+        .await
     }
 
     fn can_reach_agent(

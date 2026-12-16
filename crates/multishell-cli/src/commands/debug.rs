@@ -15,7 +15,7 @@ use multishell_daemon::control::{
     ControlRefusal, ControlRequest, ReportedState, SessionStateReport,
 };
 
-use super::{DEBUG, not_in_this_build};
+use super::DEBUG;
 use crate::Environment;
 use crate::arguments::{absolute_path, positionals, tab_or_pane_id};
 use crate::command_options::CommandOptions;
@@ -58,7 +58,7 @@ pub(super) fn run_debug(arguments: &[String], environment: &Environment) -> Outc
             ask(&ControlRequest::DebugNotifications {}, environment)
         }
         Some((later, _)) if LATER_SUBCOMMANDS.contains(&later.as_str()) => {
-            Err(not_in_this_build(&format!("{DEBUG} {later}")).into())
+            Err(not_in_this_build(later).into())
         }
         _ => Err(UsageError::new(
             "debug needs one of: tools, info, samples, memory, notifications, git, mark, \
@@ -69,12 +69,18 @@ pub(super) fn run_debug(arguments: &[String], environment: &Environment) -> Outc
     }
 }
 
+/// A usage error, as a typo is, so a script sees exit 2 either way.
+fn not_in_this_build(words: &str) -> UsageError {
+    let says = format!("{DEBUG} {words} is not in this build of Multishell yet");
+    UsageError::without_topic(says)
+}
+
 fn samples_request(arguments: &[String]) -> Result<ControlRequest, UsageError> {
     let later = arguments
         .iter()
         .find(|word| LATER_SAMPLES_OPTIONS.contains(&word.as_str()));
     if let Some(later) = later {
-        return Err(not_in_this_build(&format!("{DEBUG} samples {later}")));
+        return Err(not_in_this_build(&format!("samples {later}")));
     }
     let options = CommandOptions::parse(arguments, &["last"], &[], DEBUG)?;
     Ok(ControlRequest::DebugSamples {

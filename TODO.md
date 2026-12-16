@@ -494,8 +494,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 14. Services</summary>
+<details>
+<summary>[x] 14. Services</summary>
 
 - [x] 14a. Reads, on the host's daemon:
   - [x] `gh` and `circleci` found and run in the login environment, with their
@@ -578,12 +578,12 @@ capture.sh does.
   - [x] The same for failed CI jobs with their report.
   - [x] A warning where the failure ran on another commit, and "Reading what to
         send" while logs are read.
-- [ ] 14h. The helper's commands. The `pullRequest` and `ci` fields of
+- [x] 14h. The helper's commands. The `pullRequest` and `ci` fields of
       `worktrees show` came with 14a.
   - [x] `ui show pull-request` and `ci`.
   - [x] `debug services stand-in` and `clear` for the fixtures, on every host.
   - [x] `pr send`, with 14g.
-  - [ ] `ci send`, with 14g.
+  - [x] `ci send`, with 14g.
 
 </details>
 

@@ -3,6 +3,7 @@
 mod actions;
 mod app;
 mod board;
+mod ci;
 mod config;
 mod debug;
 mod files;
@@ -17,10 +18,11 @@ mod window;
 mod worktrees;
 
 use crate::Environment;
-use crate::usage_error::{Outcome, UsageError};
+use crate::usage_error::Outcome;
 
 pub(crate) const ACTIONS: &str = "actions";
 pub(crate) const BOARD: &str = "board";
+pub(crate) const CI: &str = "ci";
 pub(crate) const INFO: &str = "info";
 pub(crate) const OPEN: &str = "open";
 pub(crate) const QUIT: &str = "quit";
@@ -37,15 +39,13 @@ pub(crate) const UI: &str = "ui";
 pub(crate) const WINDOW: &str = "window";
 pub(crate) const WORKTREES: &str = "worktrees";
 
-/// The Swift helper's other commands, which land with the views and agents they drive.
-const LATER_COMMANDS: [&str; 1] = ["ci"];
-
 /// `None` for a word that names no command driving the app.
 pub(crate) fn run_control(arguments: &[String], environment: &Environment) -> Option<Outcome> {
     let (word, rest) = arguments.split_first()?;
     let outcome = match word.as_str() {
         ACTIONS => actions::run_actions(rest, environment),
         BOARD => board::run_board(rest, environment),
+        CI => ci::run_ci(rest, environment),
         INFO => app::run_info(rest, environment),
         OPEN => app::run_open(rest, environment),
         QUIT => app::run_quit(rest, environment),
@@ -61,13 +61,7 @@ pub(crate) fn run_control(arguments: &[String], environment: &Environment) -> Op
         UI => ui::run_ui(rest, environment),
         WINDOW => window::run_window(rest, environment),
         WORKTREES => worktrees::run_worktrees(rest, environment),
-        later if LATER_COMMANDS.contains(&later) => Err(not_in_this_build(later).into()),
         _ => return None,
     };
     Some(outcome)
-}
-
-/// A usage error, as a typo is, so a script sees exit 2 either way.
-pub(crate) fn not_in_this_build(words: &str) -> UsageError {
-    UsageError::without_topic(format!("{words} is not in this build of Multishell yet"))
 }
