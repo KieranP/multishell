@@ -220,7 +220,7 @@ fn a_command_of_the_swift_helper_not_yet_in_this_build_says_so_and_asks_nothing(
     let socket = app.path_text();
 
     let output = run(
-        &["sidebar", "list"],
+        &["actions", "list"],
         &[("MULTISHELL_CONTROL_SOCKET", &socket)],
     );
 
@@ -228,7 +228,7 @@ fn a_command_of_the_swift_helper_not_yet_in_this_build_says_so_and_asks_nothing(
     assert!(
         output
             .standard_error
-            .contains("sidebar is not in this build of Multishell yet"),
+            .contains("actions is not in this build of Multishell yet"),
         "{}",
         output.standard_error
     );
@@ -237,10 +237,9 @@ fn a_command_of_the_swift_helper_not_yet_in_this_build_says_so_and_asks_nothing(
 
 #[test]
 fn a_command_the_swift_helper_had_says_it_is_not_in_this_build_yet() {
-    let lines: [&[&str]; 4] = [
+    let lines: [&[&str]; 3] = [
         &["panes", "read"],
-        &["config", "global", "list"],
-        &["config", "project", "p-0000", "list"],
+        &["projects", "fetch", "p-0123abcd"],
         &["debug", "log"],
     ];
     for line in lines {

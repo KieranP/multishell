@@ -1133,3 +1133,14 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Daemon protocol 20: `FileRead` carries the file's change
 
 </details>
+
+<details>
+<summary>f87ba13d Projects, the sidebar and every setting from the helper (5h, 5i, 5j, 5k)</summary>
+
+- The helper's `projects` `remove`, `move`, `expand`, `collapse`, `expand-hidden`, `collapse-hidden` and `refresh`, `sidebar list` and `ui filter`
+- `config global` `list`, `get` and `set` for every key the Settings pages write
+- A project git cannot read is dimmed with one alert, and listed again each minute until it can be read
+- Removing a project stops its running creates and hooks
+- Daemon protocol 21, for the new window requests
+
+</details>

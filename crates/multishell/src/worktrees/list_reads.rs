@@ -23,15 +23,17 @@ impl WorktreeListReads {
 
     /// `false` where a list of `project` begun later has landed first.
     pub(super) fn lands(&mut self, project: &ProjectId, serial: u64) -> bool {
-        if self
-            .landed
-            .get(project)
-            .is_some_and(|landed| *landed > serial)
-        {
+        if self.is_overtaken(project, serial) {
             return false;
         }
         self.landed.insert(project.clone(), serial);
         true
+    }
+
+    pub(super) fn is_overtaken(&self, project: &ProjectId, serial: u64) -> bool {
+        self.landed
+            .get(project)
+            .is_some_and(|landed| *landed > serial)
     }
 }
 

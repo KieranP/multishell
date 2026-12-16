@@ -8,6 +8,7 @@ mod app_pages;
 mod colors;
 mod controls;
 mod form;
+mod global_settings;
 mod inherited;
 mod labels;
 mod location;
@@ -33,6 +34,7 @@ use crate::screenshot::{self, when_capturable, window_png};
 use crate::workspace_state::saved_workspace;
 
 pub(crate) use app_pages::is_executable;
+pub(crate) use global_settings::{read_global_settings, write_global_setting};
 use location::section_for_control_page;
 pub(crate) use location::{SettingsLocation, SettingsScope, SettingsSection};
 use window::SettingsView;

@@ -242,14 +242,14 @@ capture.sh does.
 - [x] 5f. `projects add` and `projects list`.
 - [ ] 5g. The no-selection placeholder, with New Project when there is no
       project; the project menu's Refresh and Reveal in Finder.
-- [ ] 5h. The helper's `projects remove`, `move`, `expand`, `collapse`,
+- [x] 5h. The helper's `projects remove`, `move`, `expand`, `collapse`,
       `expand-hidden`, `collapse-hidden` and `refresh`, `sidebar list` and
       `ui filter`.
-- [ ] 5i. The helper's `config global list` and `get`, and `set` for every key,
+- [x] 5i. The helper's `config global list` and `get`, and `set` for every key,
       where this build takes `themeID` and three panel keys.
-- [ ] 5j. A project git cannot read, its `.git` gone or damaged, dimmed with one
+- [x] 5j. A project git cannot read, its `.git` gone or damaged, dimmed with one
       alert, not only one whose folder is gone.
-- [ ] 5k. Removing a project stopping its running creates and hooks.
+- [x] 5k. Removing a project stopping its running creates and hooks.
 
 </details>
 

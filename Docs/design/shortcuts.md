@@ -74,7 +74,7 @@ the bottom.
 - **One judge**, for the page, the reset arrow and `config global`, so none lets
   through what another refuses. In the Rust app it is
   `settings::shortcuts::judge` over Core's `KeyCombination::refusal` and
-  `ShortcutOverrides::command_holding`; `config global` waits for its step.
+  `ShortcutOverrides::command_holding`.
 - **Restore Defaults sits in the page header and asks once, inline**, before
   clearing every change in every part. Not per part: a part is a fit to the
   window, not a unit anyone restores.

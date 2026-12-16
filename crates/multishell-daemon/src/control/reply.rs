@@ -106,6 +106,10 @@ pub enum ControlRefusal {
     NoGroups {
         id: String,
     },
+    /// None of the project's worktrees is hidden, so it has no Hidden row.
+    NoHiddenWorktrees {
+        id: String,
+    },
     /// The menu holds no item at this path, its titles joined with ` > `.
     NoMenuItem {
         path: String,
@@ -165,6 +169,13 @@ pub enum ControlRefusal {
     PaneNotLive {
         #[serde(with = "wire_uuid")]
         id: Uuid,
+    },
+    /// Asked to move above or below itself.
+    ProjectBesideItself {
+        id: String,
+    },
+    ProjectFolderMissing {
+        id: String,
     },
     ProjectWithNoWorktree {
         id: String,

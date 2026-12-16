@@ -375,7 +375,7 @@ impl ProjectPage<'_> {
                 colors,
             )
             .on_click(move |_, _, cx| {
-                crate::worktrees::refresh_project(refreshed.clone(), cx).detach()
+                crate::worktrees::refresh_project_on_request(refreshed.clone(), cx).detach()
             })
             .into_any_element(),
         ];

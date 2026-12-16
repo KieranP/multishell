@@ -396,6 +396,13 @@ pub(super) fn remove_keys(command: ShortcutCommand, cx: &mut App) {
     save(changed, cx);
 }
 
+/// Back on the default, or on no keys where another command took it.
+pub(super) fn follow_default(command: ShortcutCommand, cx: &mut App) {
+    let mut changed = overrides(cx);
+    changed.set(None, command);
+    save(changed, cx);
+}
+
 /// The reset arrow: done, or a question where another command holds the default.
 fn reset_keys(command: ShortcutCommand, cx: &mut App) -> Option<RecordedKeys> {
     take_keys(command, command.default_combination(), cx)

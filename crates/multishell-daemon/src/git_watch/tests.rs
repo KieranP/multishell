@@ -705,3 +705,41 @@ async fn a_row_wanted_again_hears_its_status_though_it_did_not_change() {
 
     watch.status_where(&top, |it| it.untracked == 1).await;
 }
+
+#[tokio::test]
+async fn a_round_tells_of_a_git_directory_gone_from_a_folder_that_stays_and_of_its_return() {
+    let (_scratch, top) = repository();
+    let (frames, _frames) = tokio::sync::mpsc::channel(64);
+    let mut watch = GitWatch::new(frames, git_on_path());
+    let mut finished = watch.finished_reads.take().unwrap();
+    watch
+        .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
+        .await;
+    let relists = |watch: &mut GitWatch| {
+        std::mem::take(&mut watch.outbox)
+            .into_iter()
+            .filter(|event| matches!(event, GitStateEvent::WorktreesChanged { .. }))
+            .count()
+    };
+    let aside = top.join("git-aside");
+    std::fs::rename(top.join(".git"), &aside).unwrap();
+    relists(&mut watch);
+
+    watch.check_git_directories().await;
+    assert_eq!(relists(&mut watch), 1);
+    assert!(watch.projects[&top].common.is_none());
+
+    watch.check_git_directories().await;
+    assert_eq!(relists(&mut watch), 0);
+
+    std::fs::rename(&aside, top.join(".git")).unwrap();
+    watch.check_git_directories().await;
+    while watch.projects[&top].common.is_none() {
+        let done = tokio::time::timeout(PATIENCE, finished.recv())
+            .await
+            .expect("the git directory was found in time")
+            .unwrap();
+        watch.finish(done).await;
+    }
+    assert!(relists(&mut watch) >= 1);
+}

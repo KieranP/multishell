@@ -44,8 +44,10 @@ The requests in this build are `info`, `quit`, `window` `size`, `full-screen`,
 `sidebar-width` and `panel-width`, `debug screenshot` (window, one pane or
 `--settings`), `tabs` `list`, `open`, `open-file`, `open-all-changes`, `show`,
 `select`, `close`, `move`, `rename`, `resize`, `clear-status`, `step` and
-`find`, `panes` `split`, `select`, `close` and `clear-status`, `config global
-set`, `config project` `list`, `get` and `set`, `projects list` and `projects add`, `worktrees` `list`, `add`, `remove`,
+`find`, `panes` `split`, `select`, `close` and `clear-status`, `config global` `list`,
+`get` and `set`, `config project` `list`, `get` and `set`, `projects` `list`, `add`,
+`remove`, `move`, `expand`, `collapse`, `expand-hidden`, `collapse-hidden` and
+`refresh`, `sidebar list`, `ui filter`, `worktrees` `list`, `add`, `remove`,
 `show`, `rename`, `auto-rename`, `select`, `hide`, `unhide`, `clear-status` and
 `resize-groups`, `board list`, `ui show` and `ui hide` (`board`,
 `all-terminals`, `settings` and `project-settings`, with `--page`), `ui menu`,
@@ -68,9 +70,8 @@ later step.
   since launch has `isLive` false panes, `isDeleted` false and no find bar.
 - **A tab moved to a worktree on another host is refused** with `tabNotMoved`:
   its shell runs on the host it started on, and Swift had no hosts.
-- **`config global set` takes `themeID`, naming a built-in theme, and the Files
-  panel's `filesPanelMode`, `changeScope` and `showsIgnoredFiles`**, and saves
-  it. Any other key is `noSetting`.
+- **`config global` keeps `fileTabRendering` before anything draws it** (12h), so
+  a script's value holds for when rendered tabs land.
 - **`ui dismiss` takes down the quick switcher, else the New Worktree or Remote
   Project sheet or the trust question**, naming it `quick-switcher`,
   `new-worktree`, `remote-project` or `shared-settings-trust`, the question left

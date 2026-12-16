@@ -1004,27 +1004,7 @@ impl GitWatch {
             return;
         }
         for project in came_back {
-            let Some(git) = self.git.clone() else {
-                continue;
-            };
-            let finished = self.finished.clone();
-            tokio::spawn(async move {
-                let named = project.clone();
-                let real_folder = off_the_runtime(move || std::fs::canonicalize(named).ok())
-                    .await
-                    .flatten();
-                let common = match &real_folder {
-                    Some(folder) => common_git_directory(&git, folder).await,
-                    None => None,
-                };
-                let records = read_records(common.clone()).await;
-                let _watch_ended = finished.send(Finished::GitDirectory {
-                    project,
-                    real_folder,
-                    common,
-                    records,
-                });
-            });
+            self.find_git_directory(project, false);
         }
         if let Some(watcher) = &self.watcher {
             watcher.watch_only(&[], &[]).await;
@@ -1066,6 +1046,67 @@ impl GitWatch {
         }
     }
 
+    /// Answered by `finish_git_directory`, or by nothing where none is found
+    /// and `only_if_found`.
+    fn find_git_directory(&self, project: PathBuf, only_if_found: bool) {
+        let Some(git) = self.git.clone() else {
+            return;
+        };
+        let finished = self.finished.clone();
+        tokio::spawn(async move {
+            let named = project.clone();
+            let real_folder = off_the_runtime(move || std::fs::canonicalize(named).ok())
+                .await
+                .flatten();
+            let common = match &real_folder {
+                Some(folder) => common_git_directory(&git, folder).await,
+                None => None,
+            };
+            if common.is_none() && only_if_found {
+                return;
+            }
+            let records = read_records(common.clone()).await;
+            let _watch_ended = finished.send(Finished::GitDirectory {
+                project,
+                real_folder,
+                common,
+                records,
+            });
+        });
+    }
+
+    /// A folder that stays while its `.git` goes or comes back is not missing,
+    /// and a new `.git` is in no watched folder.
+    async fn check_git_directories(&mut self) {
+        let known: Vec<(PathBuf, PathBuf)> = self
+            .projects
+            .iter()
+            .filter_map(|(folder, watch)| Some((folder.clone(), watch.common.clone()?)))
+            .collect();
+        let lost = off_the_runtime(move || {
+            known
+                .into_iter()
+                .filter(|(_, common)| !common.is_dir())
+                .map(|(folder, _)| folder)
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        for project in lost {
+            if let Some(watch) = self.projects.get_mut(&project) {
+                watch.common = None;
+                watch.records = WorktreeRecords::default();
+                self.outbox
+                    .push(GitStateEvent::WorktreesChanged { project });
+            }
+        }
+        for (folder, watch) in &self.projects {
+            if watch.common.is_none() && !watch.is_missing {
+                self.find_git_directory(folder.clone(), true);
+            }
+        }
+    }
+
     async fn tick(&mut self) {
         self.ticks += 1;
         self.check_presence().await;
@@ -1073,6 +1114,7 @@ impl GitWatch {
         if self.ticks.is_multiple_of(TICKS_PER_ROUND) {
             // The global excludes file raises no event.
             self.forget_ignore_answers();
+            self.check_git_directories().await;
             self.read_everything();
             return;
         }

@@ -1,5 +1,5 @@
 //! `ui show` and `ui hide`: what the menu item or a click opens and closes;
-//! `ui switcher` and `ui dismiss`.
+//! `ui filter`, `ui switcher` and `ui dismiss`.
 
 use multishell_daemon::control::{
     ControlRequest, ControlSettingsPage, ControlView, QuickSwitcherOrder,
@@ -12,8 +12,6 @@ use crate::command_options::CommandOptions;
 use crate::control::ask;
 use crate::usage_error::{Outcome, UsageError};
 
-/// The Swift helper's other `ui` subcommands.
-const LATER_SUBCOMMANDS: [&str; 1] = ["filter"];
 /// What only `ui show` opens beside the views, a worktree's services' pages.
 const LATER_PAGES: [&str; 2] = ["ci", "pull-request"];
 
@@ -26,6 +24,12 @@ pub(super) fn run_ui(arguments: &[String], environment: &Environment) -> Outcome
         return ask(&switcher_request(&words, &option_words)?, environment);
     }
     let request = match (subcommand.as_str(), words.as_slice()) {
+        ("filter", [] | [_]) => {
+            no_options(&option_words, UI)?;
+            ControlRequest::FilterSidebar {
+                text: words.first().cloned().unwrap_or_default(),
+            }
+        }
         ("dismiss", []) => ControlRequest::DismissPresentation {},
         ("show", [page, ..]) if LATER_PAGES.contains(&page.as_str()) => {
             return Err(not_in_this_build(&format!("{UI} {subcommand} {page}")).into());
@@ -53,9 +57,6 @@ pub(super) fn run_ui(arguments: &[String], environment: &Environment) -> Outcome
             ControlRequest::PerformMenuItem {
                 path: menu_path(titles),
             }
-        }
-        (later, _) if LATER_SUBCOMMANDS.contains(&later) => {
-            return Err(not_in_this_build(&format!("{UI} {later}")).into());
         }
         _ => return Err(needs_a_subcommand().into()),
     };

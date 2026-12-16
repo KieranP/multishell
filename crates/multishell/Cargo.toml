@@ -23,6 +23,7 @@ multishell-core = { path = "../multishell-core" }
 multishell-daemon = { path = "../multishell-daemon" }
 multishell-highlight = { path = "../multishell-highlight" }
 regex = "1.13"
+serde.workspace = true
 serde_json.workspace = true
 sys-locale = "0.3"
 thiserror.workspace = true

@@ -29,7 +29,6 @@ use crate::screenshot::{when_capturable, window_png};
 use crate::settings;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::tabs::PanePlace;
-use crate::theme::known_theme;
 use crate::workspace::{Shown, Workspace};
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees::{
@@ -42,6 +41,7 @@ mod file_tab_requests;
 mod files_requests;
 mod main_window_requests;
 mod pane_requests;
+mod project_requests;
 mod project_settings_requests;
 mod state_clearing_requests;
 mod switcher_requests;
@@ -49,7 +49,6 @@ mod tab_descriptions;
 
 /// What `info` names the one window by, as the Swift app named its main window.
 const MAIN_WINDOW_IDENTIFIER: &str = "main";
-const THEME_SETTING: &str = "themeID";
 
 /// The workspace window, once it has opened.
 pub(crate) struct MainWindow(pub(crate) WindowHandle<Workspace>);
@@ -106,6 +105,7 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         ControlRequest::ClearWorktreeState { id } => {
             return state_clearing_requests::clear_worktree_state(&id, ask, client, cx);
         }
+        ControlRequest::ReadGlobalSettings { key } => read_global_settings(key.as_deref(), cx),
         ControlRequest::WriteGlobalSetting { key, value } => write_global_setting(&key, &value, cx),
         ControlRequest::ReadProjectSettings { project, key } => {
             project_settings_requests::read(&project, key.as_deref(), cx)
@@ -119,6 +119,25 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         ControlRequest::AddProject { path, host } => {
             return add_project(path, host.or(asking_host), ask, client, cx);
         }
+        ControlRequest::RemoveProject { id, force } => {
+            project_requests::remove_project(&id, force, cx)
+        }
+        ControlRequest::MoveProject {
+            id,
+            placement,
+            anchor,
+        } => project_requests::move_project(&id, placement, &anchor, cx),
+        ControlRequest::SetProjectExpanded { id, expanded } => {
+            project_requests::set_expanded(&id, expanded, cx)
+        }
+        ControlRequest::SetHiddenSectionExpanded { id, expanded } => {
+            project_requests::set_hidden_section_expanded(&id, expanded, cx)
+        }
+        ControlRequest::RefreshProject { id } => {
+            return project_requests::refresh_project(id, ask, client, cx);
+        }
+        ControlRequest::ListSidebar {} => project_requests::list_sidebar(cx),
+        ControlRequest::FilterSidebar { text } => project_requests::filter_sidebar(&text, cx),
         ControlRequest::ListWorktrees { project } => list_worktrees(project.as_deref(), cx),
         ControlRequest::NewWorktree { order } => {
             return new_worktree(order, asked_withdrawn, ask, client, cx);
@@ -800,19 +819,18 @@ fn set_worktree_hidden(id: &str, is_hidden: bool, cx: &mut App) -> ControlReply 
     ControlReply::done()
 }
 
-/// Only the theme so far; the other settings land with the settings window.
-fn write_global_setting(key: &str, value: &str, cx: &mut App) -> ControlReply {
-    match files_requests::panel_setting(key, value) {
-        Some(Ok(setting)) => return files_requests::write_panel_setting(setting, cx),
-        Some(Err(refusal)) => return ControlReply::refused(refusal),
-        None => {}
+fn read_global_settings(key: Option<&str>, cx: &App) -> ControlReply {
+    match settings::read_global_settings(key, cx) {
+        Ok(value) => json_reply(&value),
+        Err(refusal) => ControlReply::refused(refusal),
     }
-    let theme = match theme_setting(key, value) {
-        Ok(theme) => theme,
-        Err(refusal) => return ControlReply::refused(refusal),
-    };
-    apply_theme(theme, cx);
-    ControlReply::done()
+}
+
+fn write_global_setting(key: &str, value: &str, cx: &mut App) -> ControlReply {
+    match settings::write_global_setting(key, value, cx) {
+        Ok(()) => ControlReply::done(),
+        Err(refusal) => ControlReply::refused(refusal),
+    }
 }
 
 /// The board and its terminals live in the workspace window; Settings is a window of its own.
@@ -841,18 +859,6 @@ pub(crate) fn apply_theme(theme: &'static crate::theme::Theme, cx: &mut App) {
         });
     }
     cx.refresh_windows();
-}
-
-fn theme_setting(key: &str, value: &str) -> Result<&'static crate::theme::Theme, ControlRefusal> {
-    if key != THEME_SETTING {
-        return Err(ControlRefusal::NoSetting {
-            key: key.to_owned(),
-        });
-    }
-    known_theme(value).ok_or_else(|| ControlRefusal::InvalidValue {
-        key: key.to_owned(),
-        value: value.to_owned(),
-    })
 }
 
 #[cfg(test)]
@@ -928,24 +934,6 @@ mod tests {
                 Err(ControlRefusal::ScreenshotFailed {})
             );
         }
-    }
-
-    #[test]
-    fn the_theme_takes_a_built_in_id_and_no_other_setting_is_taken() {
-        assert!(theme_setting(THEME_SETTING, "multishell.light").is_ok());
-        assert_eq!(
-            theme_setting(THEME_SETTING, "nope").err(),
-            Some(ControlRefusal::InvalidValue {
-                key: THEME_SETTING.to_owned(),
-                value: "nope".to_owned()
-            })
-        );
-        assert_eq!(
-            theme_setting("autoStartAgent", "true").err(),
-            Some(ControlRefusal::NoSetting {
-                key: "autoStartAgent".to_owned()
-            })
-        );
     }
 
     #[test]

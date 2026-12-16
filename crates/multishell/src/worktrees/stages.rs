@@ -271,6 +271,27 @@ pub(crate) fn forget(folders: &[WorktreeId], cx: &mut App) {
     }
 }
 
+/// Its running creates and hooks stop and its failed stages go, with the
+/// project still in the store: the host to stop them on is read from there.
+pub(crate) fn stop_in_project(project: &ProjectId, cx: &mut App) {
+    let staged: Vec<(PathBuf, bool)> = stages(cx)
+        .by_folder
+        .iter()
+        .filter(|(_, entry)| entry.project == *project)
+        .map(|(folder, entry)| (folder.clone(), entry.failure.is_some()))
+        .collect();
+    for (folder, has_failed) in staged {
+        if has_failed {
+            end(&folder, cx);
+        } else {
+            cancel(&folder, cx);
+        }
+        if shown_creation(cx) == Some(folder.as_path()) {
+            show_creation(None, cx);
+        }
+    }
+}
+
 pub(crate) fn being_removed(cx: &App) -> BTreeSet<WorktreeId> {
     cx.try_global::<WorktreeStages>()
         .map(|stages| {
@@ -374,6 +395,41 @@ mod tests {
             let workspace = crate::workspace_state::saved_workspace(cx).unwrap();
             assert_eq!(workspace.tabs_in(repository).count(), 1);
             assert!(stage_of(repository, cx).is_none());
+        });
+    }
+
+    #[test]
+    fn removing_a_project_stops_its_creates_and_hooks_and_drops_its_failed_stages() {
+        use multishell_core::store::{StateFile, WorkspaceStore};
+
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let [removed, kept] = ["/repos/removed", "/repos/kept"].map(PathBuf::from);
+        store.add_project(&removed, None);
+        store.add_project(&kept, None);
+        let [adding, deleting, failed, kept_adding] =
+            ["adding", "deleting", "failed", "kept-adding"].map(PathBuf::from);
+        let cx = gpui::TestAppContext::single();
+        cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            begin(&adding, &removed, "a", Stage::AddingWorktree, cx);
+            begin(&deleting, &removed, "b", Stage::PreDeleteHook, cx);
+            begin(&failed, &removed, "c", Stage::PostCreateHook, cx);
+            begin(&kept_adding, &kept, "d", Stage::AddingWorktree, cx);
+            let failure = StageFailure::PostCreateHook {
+                did_finish: true,
+                said: "exit 1".to_owned(),
+            };
+            fail(&failed, failure, cx);
+            show_creation(Some(&adding), cx);
+
+            crate::projects::remove_project(&removed, cx);
+
+            assert!(is_stopped(&adding, cx) && is_stopped(&deleting, cx));
+            assert!(stage_of(&failed, cx).is_none());
+            assert_eq!(shown_creation(cx), None);
+            assert!(!is_stopped(&kept_adding, cx));
         });
     }
 
