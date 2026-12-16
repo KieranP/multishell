@@ -56,7 +56,7 @@ starting an item, check that none of them holds it:
 | ---------------- | ------------------------------------------------------------ |
 | `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
 | `rendered-pages` | 12h: Blitz taken out, then pages in the browser on Linux     |
-| `step-12`        | 23d's rewrite of Docs/design, in progress                    |
+| `step-12`        | merged, nothing uncommitted                                  |
 | `parity`         | nothing uncommitted, free                                    |
 | `parity-2`       | 12h: the Mac's web view; next, 22e's wording and dialogs     |
 | `files-parity`   | merged, nothing uncommitted                                  |

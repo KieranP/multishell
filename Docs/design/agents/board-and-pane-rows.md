@@ -32,7 +32,6 @@ is drawn as. Newest at the bottom.
   board.
 - **An agent's pid is polled by its host's daemon, board or no board**, since
   the daemon cannot tell whether a board is open (agents/background-work.md).
-  The Swift app polled only while the board was up.
 - **The shell's word that its foreground command returned drops the agent at
   that prompt too**, at once rather than at the next poll, so the Dock badge and
   the rows lose a quit agent as its prompt comes back.
@@ -52,9 +51,8 @@ is drawn as. Newest at the bottom.
   partial column at the edge saying there is more.
 - **No end arrows**, which the tab strip needs because a tab scrolled out of
   sight is one you forget exists; the board has four fixed columns.
-- **No line of output on a card**: each read of a pane's text takes the engine's
-  renderer lock on the main thread, a cost paid per card every time a line would
-  refresh.
+- **No line of output on a card**: each read of a pane's text is work on the
+  main thread, a cost paid per card every time a line would refresh.
 - **The selected worktree lists its panes in the sidebar**, one row per pane,
   not per tab: a tab was the row first, and a split's second pane, with its own
   agent and dot, was nowhere.
@@ -187,8 +185,5 @@ is drawn as. Newest at the bottom.
 ## Reviewed and left as is
 
 - **The pane rows' clock runs while every pane is idle** (round 1, 2026-11-04):
-  one body run every ten seconds, each idle row comparing equal and skipping its
-  redraw. Gating the task on a rail would restart it as panes change state.
-- **A card passes `PaneGlyph` a ring fill it never draws** (round 3 of the dot
-  scale review, 2026-11-08): the card's mark has no badge now, and a second
-  initialiser for one caller would be more than the unused argument costs.
+  one redraw of the sidebar every ten seconds. Stopping it would mean starting
+  it again as panes change state.

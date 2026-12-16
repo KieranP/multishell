@@ -45,7 +45,7 @@ where sluggishness comes from, in every build. Newest at the bottom.
   whole tree holds, so a small shell running a large agent comes first. The
   parent is the one the scan walked down from, so the tree costs no syscall
   beyond the walk.
-- **Self and Total both, so the gap is what a shell started.** A tab the engine
+- **Self and Total both, so the gap is what a shell started.** A tab the scan
   could not place yet shows its terminal alone, so the rows still add up. With
   no terminal reading either it shows neither, rather than a zero that reads as
   measured.
@@ -127,7 +127,7 @@ where sluggishness comes from, in every build. Newest at the bottom.
   as a whole.
 - **The charts are paths in the window's own pass**, which GPUI tiles and draws
   beside its quads with no buffer of their own, so opening Debug Info takes no
-  second window-sized texture. The Swift app had to avoid `Canvas` for that.
+  second window-sized texture.
 - **A chart's points are worked out once a sample, not once a draw**: every
   pointer move draws all twelve again.
 - **A table's rows are worked out once a sample too**, and a header's click only
@@ -144,8 +144,7 @@ where sluggishness comes from, in every build. Newest at the bottom.
   line, as on Linux, which counts no process's wakeups.
 - **The command line reads the live history, not the paused panel**, so a
   script's samples run on while someone holds Debug Info still. With the tools
-  off a reading is refused rather than answered empty
-  (AppModelControlDebugTests).
+  off a reading is refused rather than answered empty.
 - **`debug samples --summary` weighs each mean by the seconds its samples
   covered**, as a slot weighs its rates, so a held sample counts for the seconds
   it held.
@@ -183,9 +182,9 @@ where sluggishness comes from, in every build. Newest at the bottom.
   before it left, so the parts add up to the row though the readings come a
   moment apart.
 - **The region walk steps over submaps.** Entering the shared library cache, one
-  submap of thousands of regions holding a few MB, made it 15 times as long in
-  the Swift app: 2 ms against 31 in a probe. What is skipped lands in the rest.
-  Ours takes 3.4 ms in a debug build.
+  submap of thousands of regions holding a few MB, made it 15 times as long in a
+  probe, 31 ms against 2. What is skipped lands in the rest. Ours takes 3.4 ms
+  in a debug build.
 - **CPU Breakdown nests threads under the CPU tile's groups**, not under one
   another: macOS records no thread starting another. Nor can the terminals'
   split by tab: one thread parses them all.

@@ -64,15 +64,13 @@ needs beyond what the compiler asks for. Paths are from `crates/`.
   daemon's `worktrees/file_lists.rs`, a setting, a `Stage` and an editor on the
   Hooks page. If a repository may ship it, it names paths on the reader's disk,
   so it is trusted and confined as well: state-settings-and-command-line.md.
-- **A variable a hook receives** is a `WorktreePlaceholder` case in
-  `multishell-core/src/shared/worktree_placeholder.rs`, then a place in
-  `HOOK_VARIABLES` twice, in `worktrees/hooks.rs` and in
-  `settings/project_pages.rs`, which lists them for the user.
-- **Give it an arm of its own in `hook_run`.** That `match` ends in `_` for the
-  port, so a variable without one is handed the worktree's port, and nothing
-  fails.
-- **A placeholder an agent's flags may use** is the same enum's, with its value
-  in `PlaceholderValues`. The settings rows name one as an example and no page
+- **A variable a hook receives** is a `HookVariable` case in
+  `multishell/src/worktrees/hooks.rs` and a place in its `ALL`, which the Hooks
+  page lists. It takes its name from a `WorktreePlaceholder`, so an action reads
+  the same value by the same name.
+- **A placeholder an agent's flags may use** is a `WorktreePlaceholder` case in
+  `multishell-core/src/shared/worktree_placeholder.rs`, with its value in
+  `PlaceholderValues`. The settings rows name one as an example and no page
   lists them, so nothing tells a user a new one exists.
 
 ## An agent's hooks

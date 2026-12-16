@@ -64,8 +64,8 @@ from its page through `gh`.
   offering nothing until then: the list still shows the pull request as before
   the merge.
 - **A merge with no answer is not called refused.** GitHub may have made it, so
-  the alert and the form say it gave no answer, and nothing is offered again until
-  the list is read. The Swift app called it not merged and offered Merge at once.
+  the alert and the form say it gave no answer, and nothing is offered again
+  until the list is read.
 - **A list that failed to read is said on the pull request page too**, as on the
   row's tooltip: the page offers Merge from it, and the popover that said it
   went.
@@ -87,7 +87,7 @@ from its page through `gh`.
   merged.
 - **A merge or a cancel reads the project's CI runs again with its pull
   requests.** A read of the pull requests alone would need its own re-read
-  bookkeeping beside `readsPullRequests`, for a write made a few times a day.
+  bookkeeping, for a write made a few times a day.
 - **A form opened as Merge When Ready sends `--auto` if its checks pass before a
   read shows it.** `gh` then merges at once, its source says, where GitHub calls
   the pull request mergeable, so the form says the host took it to merge now or
@@ -97,19 +97,10 @@ from its page through `gh`.
   keeps an Enterprise login under `host:port`; adding the port would break the
   usual case to guess at the rare one.
 - **A sent merge and a cancel each wait for a later list answer their own way**,
-  `PendingMerge`'s accepted phase and `AutoMergeCancellation`. One ends a form
-  with the writer's words, the other a disabled button, and auto-merge shown on
-  ends the first early and off the second; one type would tie them.
-- **Whether a services read answered the list is read from its answer time
-  changing**, rather than a flag the read returns: `readPullRequests` returns
-  early in several ways and shares its call with the CI read, and a wiped
-  reading leaves no time to mistake for one.
-- **The merge code documents enum cases and fields where they sit**, as
-  `MergeReadiness.Blocker` does; the codebase's own form wins over the comment
-  rule's hoisting.
+  `PendingMerge`'s sent phase and `AutoMergeCancellation`. One ends a form with
+  the writer's words, the other a disabled button, and auto-merge shown on ends
+  the first early and off the second; one type would tie them.
 - **Confirm and Cancel Auto-Merge each mark, call `gh`, say a refusal and read
   the list again in their own lines.** One marks a form's phase and ends in it,
   the other a cancel's token; a shared helper would take both as parameters for
   two callers.
-- **`GitHubMergeOptionsRecord`'s fields are internal**, as
-  `GitHubPullRequestRecord`'s are; the records keep one form.

@@ -101,21 +101,9 @@ panel's pages.
 - **A panel tab's tooltip stays up after a click until the pointer leaves.**
   Hiding it on the click needs a gesture beside the button's own, which no test
   here can drive.
-- **`ExternalLinkButton`'s stroke and `PullRequestGlyph`'s are each written
-  out.** Both are 1.5 in 16, each glyph's own design stroke, and only the pull
-  request's keeps a one-point floor; a shared width would tie them.
 - **A rerun that starts and fails between two reads keeps the first attempt's
   report.** Unproven: it holds only if `circleci` keeps a run's id across a
   rerun, which no output here has shown.
 - **Each row glyph keeps its own spoken label** though the row ignores its
   children: they are read while the row is being renamed, when they can be
   reached, as the single button's label was.
-- **`CIJobRow` greys out a job with no id itself.** It reads one field of the
-  job, which `openCIJob` guards again; no rule chooses between rows.
-
-### Asked both ways
-
-- **Where `UIMetrics.serviceGlyphSize` lives.** Round 1 moved it from
-  `UIMetrics.swift` into `UIMetrics+ServicePages.swift`; round 3 asked it back,
-  the sidebar row using it too. Kept in `+ServicePages`: that file holds the
-  services' glyph sizes, the row's included.

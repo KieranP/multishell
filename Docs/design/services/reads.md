@@ -152,19 +152,8 @@ command-line tool.
   read again at once: the CI page's poll asks again.
 - **Every tool adoption drops the reads under way**, a login-shell re-adoption
   included: they asked tools since replaced, and each is read again at once.
-- **Each reader takes the integration count before its tool and compares it
-  after**, nine of them, as the toggles' reads always have: a token type would
-  wrap one `Int` and one comparison.
 - **The branch scan's ref query has no retry.** Every atom it asks for predates
   the 2.39 floor, so no supported git refuses one.
-- **`GitRunLog` keeps its name though `gh` and `circleci` runs join it**, so
-  Debug Info counts them beside git's. Renaming it means renaming Debug Info's
-  git command feature, 23 files written before this work; its comment says what
-  it holds.
-- **The poll asks what is due on every five-second tick, and each project's CI
-  read builds the sidebar's rows itself.** A tick with nothing due took 0.26 ms
-  at 31 worktrees in a debug build; a deadline, or passing the rows down, would
-  widen `refreshServices` and each of its callers for that.
 - **Whether the provider's file is there is read from disk on each CI read**,
   the project's checkout first and each worktree after. A worktree on a mount
   that has gone stalls only its own project's read, off the main thread, and the
@@ -180,5 +169,3 @@ command-line tool.
   `succeed…` word other than `succeeded`, a phase on hold over a failing
   outcome, and an `authentication.` error code are guesses at output 1.11 has
   never printed.
-- **`ProjectSettings.init` takes `disabledIntegrations`** though no caller
-  passes it: the init lists every setting a user sets, as it does the rest.

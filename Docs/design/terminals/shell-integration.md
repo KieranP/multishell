@@ -8,13 +8,11 @@ Newest at the bottom.
   (agents/reports-and-hooks.md).
 - **The helper sits behind a symlink each launch points at its own build's**, so
   a moved bundle breaks no hook line.
-- **The engine's own shell integration is off** (`shell-integration = none`), so
-  ours is the only one in a pane; two integrations printing marks from their own
-  hooks fought over the prompt. develop/dependencies.md has its scripts'
-  licence.
-- **bash is started straight, named without a dash**, as `--init-file <ours>
-  -i`: a login bash skips `--init-file`. Swift went through `sh` only because
-  libghostty ran a command as `exec -l`.
+- **Ours is the only shell integration in a pane**: two printing marks from
+  their own hooks fought over the prompt. develop/dependencies.md has the
+  licence of Ghostty's.
+- **bash is started straight, named without a dash**, as
+  `--init-file <ours> -i`: a login bash skips `--init-file`.
 - **A session starts with no `ZDOTDIR` of the user's**, as a stock terminal
   does, unless the app's own environment has one, as after a launch from a
   shell; that one is handed on for ours to chain to.
@@ -202,7 +200,7 @@ Newest at the bottom.
 - **bash titles its pane by directory at a prompt, never by the command**, the
   last three parts as zsh and Ghostty do, a tab having room for the end of a
   path rather than the start. Only where the `title` feature asks: a pane with
-  no title takes libghostty's from each directory report, the raw full path.
+  no title shows the directory it last reported, the raw full path.
 - **bash writes to the terminal on a descriptor of its own**, 61, opened on
   `/dev/tty`: the DEBUG trap runs inside a redirected block's redirect, and the
   output mark it printed there landed at the top of the file. Not 63: a process
@@ -275,10 +273,10 @@ Newest at the bottom.
   bash has no close-on-exec, so every command inherits the relay's descriptor
   and the terminal one, and an editor or server started in the tab held the pipe
   open long after the tab closed.
-- **Ghostty's manual-integration lines find files that do nothing.** libghostty
-  exports its resources folder to every shell, and the line Ghostty documents
-  for a manual setup sources a script from it; the bundle has a stand-in in each
-  place, the real scripts being GPLv3 and the marks ours.
+- **Ghostty's manual-integration lines find files that do nothing.**
+  `GHOSTTY_RESOURCES_DIR` names our folder in every shell, and the line Ghostty
+  documents for a manual setup sources a script from it; the bundle has a
+  stand-in in each place, the real scripts being GPLv3 and the marks ours.
 - **fish is told through `-C`**, a line it runs once its own config has, as bash
   is told through `--init-file`. Ghostty's route, a `vendor_conf.d` reached
   through `XDG_DATA_DIRS`, would be inherited by every child unless taken back.

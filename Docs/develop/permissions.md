@@ -14,8 +14,7 @@
   asking process's (design/signing.md).
 - **What a missing string costs depends on the service.** A folder is denied
   with no reason named. The device services kill the process that asked, with a
-  privacy-violation abort and nothing shown. An empty string counts as missing,
-  and no test checks the template's strings.
+  privacy-violation abort and nothing shown. An empty string counts as missing.
 - **A grant is keyed to the designated requirement**, so an ad-hoc build's bare
   cdhash loses every permission at each rebuild. A record the requirement no
   longer matches is ignored, so a changed identity is asked about again. `make

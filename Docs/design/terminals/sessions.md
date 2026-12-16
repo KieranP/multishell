@@ -44,16 +44,8 @@ What a shell is launched as, and what its state means. Newest at the bottom.
 - **The notice follows Ghostty's, less the command**: the shell that failed is
   the host's choice, which the app is not told. The time is measured in the app,
   from the host's answer to the exit, so a slow connection delays both alike.
-- **A closed tab ends its shell next turn.** The view outlives any frame that
-  adopted it, so the host frees the surface rather than waiting for the view,
-  and on a process exit the close runs inside libghostty's own callback, where
-  freeing would free the surface mid-call.
-- **Its reports stop at the close**, though the surface lives a turn longer: a
-  report queued in it reached the model for a closed session.
-- **A close libghostty is asked for while the process runs goes through the
-  app's own**, so a `close_surface` keybind asks first over a working agent, as
-  Cmd+W does. The callback's flag says only whether Ghostty would confirm, by
-  its own rule, so the surface is asked whether the process is there.
+- **A `close_surface` keybind closes as Cmd+W does**, so it asks first over a
+  working agent.
 - **Agents and shells are ids in the store, command lines at launch.** A newer
   build's agent loads harmlessly on an older one, and a custom shell is an id
   rather than a typed path, which would show as not installed either way.
@@ -151,9 +143,8 @@ What a shell is launched as, and what its state means. Newest at the bottom.
   state lands, the dot being what persists.
 - **Each pane's PATH starts with the helper's folder**, on the machine the pane
   runs on, so `multishell` there is that host's own build. First, not last: an
-  app started from another build's pane inherits that one's folder, and a pane on
-  a host found whatever build was installed there. Swift put the app's folder
-  second, as libghostty appended it; libghostty-vt appends nothing.
+  app started from another build's pane inherits that one's folder, and a pane
+  on a host found whatever build was installed there.
 - **A helper file of another name goes by its link beside the socket.** Cargo
   builds `multishell-cli` beside the app, and on a case-insensitive disk
   `multishell` in that folder is the app, `Multishell`: typing it opened a
@@ -203,12 +194,11 @@ What a shell is launched as, and what its state means. Newest at the bottom.
   start or end** (2026-11-28): bash runs no DEBUG trap for it, where zsh and
   fish run preexec. Telling it from an empty Enter by the history count misfires
   under the shared-history recipe, which rereads the history at every prompt.
-- **Until the helper carries reports, a shell's state comes from its marks**,
-  read by the daemon: an output start is Working, an end Done or Failed by its
-  status, and a prompt over a command that never ended takes Working away.
-  Reports add the agent, pid and duration in step 4. The daemon keeps the state
-  for every client, each telling it when it shows the session in a pane being
-  looked at.
+- **A shell's state comes from its marks**, read by the daemon: an output start
+  is Working, an end Done or Failed by its status, and a prompt over a command
+  that never ended takes Working away. The helper's reports add the agent, pid
+  and duration. The daemon keeps the state for every client, each telling it
+  when it shows the session in a pane being looked at.
 - **A session's TERM is `xterm-ghostty`, with `TERMINFO` naming an entry the
   daemon writes**, so the bundle, a bare debug build, Linux and a remote host's
   panes all have it and nothing goes into `~/.terminfo`. A `term` line in the

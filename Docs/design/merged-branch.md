@@ -34,8 +34,8 @@
   count against: what the branch changed since it forked against where the two
   differ now, nothing in both. A path the base changed counts as differing,
   erring towards no badge.
-- **Sign 3 is inference**, a PR closed unmerged leaving it too, so `isCertain`
-  separates the three. All three badge; only the two that are proof get a
+- **Sign 3 is inference**, a PR closed unmerged leaving it too, so the verdict
+  says which are certain. All three badge; only the two that are proof get a
   removal dialog led by the button that deletes the branch.
 - **A merged pull request headed by the branch's tip is a fourth sign**, and
   proof, taken ahead of git's inference but not its proof

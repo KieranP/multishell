@@ -1,7 +1,6 @@
 # File tabs
 
 What a file tab shows and why each went the way it did. Newest at the bottom.
-The Rust build's choices are marked where they part from the Swift build's.
 
 - **One tab per file, its changes drawn inside it.** The user reads a file and
   its change as one thing, so there is no diff tab and no Show Diff button, bar
@@ -22,15 +21,14 @@ The Rust build's choices are marked where they part from the Swift build's.
   has not got.
 - **The order is written into each group, and `tabs` kept in step**, so an older
   build reads its terminal tabs in the order this one drew them. It drops file
-  tabs, saved under a key it ignores. The Swift build's saved file tabs load
-  unchanged.
+  tabs, saved under a key it ignores.
 - **A file tab persists, its scroll saved at quit; its contents do not.** The
-  scroll is held by the file's line at the top, as Swift's `scroll` key saves
-  it, so hiding the tab, which drops its rows, a relaunch, a switch between
-  Unified and Split and a new font size all return to that line. Written on each
-  scroll, the workspace would save dozens of times a second; a crash loses what
-  moved since the last quit. A Search page hit wins over the saved place. A
-  sideways scroll, saved or left by a re-read, is held to the text's width.
+  scroll is held by the file's line at the top, so hiding the tab, which drops
+  its rows, a relaunch, a switch between Unified and Split and a new font size
+  all return to that line. Written on each scroll, the workspace would save
+  dozens of times a second; a crash loses what moved since the last quit. A
+  Search page hit wins over the saved place. A sideways scroll, saved or left by
+  a re-read, is held to the text's width.
 - **A file tab never leaves its worktree**, a file belonging to the worktree it
   was opened in, so a drop on another row is refused.
 - **The split buttons dim on a file or All changes tab rather than hide**:
@@ -55,7 +53,7 @@ The Rust build's choices are marked where they part from the Swift build's.
   case-only rename too, though the disk ignores case and opens the new spelling
   for the old: where git calls the path deleted and the disk spells it
   otherwise, it is gone. Cost: the old name's tab keeps its last text, as a
-  deleted file's does, where Swift showed git's copy removed.
+  deleted file's does.
 - **The tab shows the file on disk against `HEAD` under Modified, whatever the
   indicator says**, staged changes drawn hollow in the gutter and unstaged
   filled, as Zed does. Neither Zed nor VS Code has a staged-only view. Cost:
@@ -68,13 +66,12 @@ The Rust build's choices are marked where they part from the Swift build's.
   ahead of the frontmost and ignored-folder guards, since the window often sits
   beside the editor making the change. The status alone missed an edit that left
   the counts as they were. Cost: the watch settles a batch for 250 ms before
-  naming it, where Swift heard the file system directly.
+  naming it.
 - **The strip's dot comes from the tab's own read**: gone is deleted, every row
   added is added, any other difference modified. Where rows cannot tell, for an
   image, a binary, too large, unreadable or empty file or one committed empty,
   the read asks `git diff --name-status`, so the dot counts from the same commit
-  as the tab. Swift asked the status, or the Files panel's list under Branch,
-  and had none while that was shut. A tab never read has no dot.
+  as the tab. A tab never read has no dot.
 - **A hidden tab lets go of its rows and is owed its read**, keeping its strike,
   so content nobody sees holds no memory. Shown again it is read at once, not at
   its pace. Cost: its body and bar's counts are blank until that read lands.
@@ -96,17 +93,17 @@ The Rust build's choices are marked where they part from the Swift build's.
 - **Text is UTF-8, else Windows-1252**, Latin-1 as files hold it, the open rule
   admitting any text-typed file; git copies the file's bytes into the diff, so
   it is decoded the same way. A zero byte in the first 8,000 makes it binary, as
-  git judges. Swift's NSString also guessed Shift-JIS and MacRoman.
+  git judges. Cost: Shift-JIS and MacRoman are not guessed at, and draw as the
+  wrong letters.
 - **Rows are built and highlighted off the main thread**, and drawn as one list
   of fixed-height rows, so a 1 MiB file draws only the rows in view. A first
   read shows its text before its colours: in a release build a parse took 35 ms
   for 5,000 lines of Swift, 390 ms for 20,000 of Svelte, and the first Swift
   file 165 ms more to compile its query. A later read lands with its colours, or
-  they would go out at each save; Swift kept the old ones on until then. The
-  file on disk's side is parsed whole and the committed side only within its
-  removed runs, as a fold or a cut would otherwise parse wrong. A `#!` line
-  names the language from the file on disk's first line, the committed one only
-  where the file is gone.
+  they would go out at each save. The file on disk's side is parsed whole and
+  the committed side only within its removed runs, as a fold or a cut would
+  otherwise parse wrong. A `#!` line names the language from the file on disk's
+  first line, the committed one only where the file is gone.
 - **A file tab has its own font and size**, in Settings > Appearance, not the UI
   size less one: code read at the UI's size was too small for some and too large
   for others.
@@ -124,18 +121,16 @@ The Rust build's choices are marked where they part from the Swift build's.
   contrast, which lighter tints once avoided.
 - **A theme's translucent code colour is laid on as a fade.** GPUI lays a
   highlight's colour over the text's and keeps the text's alpha, so a comment
-  drawn plainly came out the text's colour. Comments are italic, as in Swift.
+  drawn plainly came out the text's colour. Comments are italic.
 - **The words a changed line differs in are painted darker over its tint.** A
   run of removed lines and the added run after it are diffed by word as one
   text, whitespace runs one token, so a rewrap's moved words and breaks still
   match. A run sharing under half of its shorter side is a rewrite and marked
-  nowhere. A run too costly to diff whole is paired line with line instead. The
-  Rust build weighs a word by its UTF-8 bytes where Swift counted UTF-16 units.
+  nowhere. A run too costly to diff whole is paired line with line instead. A
+  word weighs its UTF-8 bytes.
 - **A tab is drawn as spaces to the next fourth column**, so what follows lines
-  up. Swift's stops stood 28 points apart whatever the font's size, 3.9 columns
-  at the default one. A carriage return, form feed or other break inside a line
-  is drawn as its picture and copied as it was, git ending a line at a newline
-  alone.
+  up. A carriage return, form feed or other break inside a line is drawn as its
+  picture and copied as it was, git ending a line at a newline alone.
 - **Find is the app's own floating bar** at the tab's top right,
   appearance/window-chrome.md having ruled out a find strip. Cmd+F opens it,
   Cmd+G and Shift+Cmd+G step, Return steps on and Shift+Return back, Escape or
@@ -147,16 +142,15 @@ The Rust build's choices are marked where they part from the Swift build's.
   and not by the spaces it is drawn as.
 - **Find compares bytes where the find text and the file are both ASCII**, one
   walk of the folded bytes (Knuth-Morris-Pratt) with matches kept leftmost and
-  apart, and folded letters otherwise, as Foundation's search gave Swift: `é`
-  matches however its accent is written, `e` does not match inside it, and `ss`
-  finds `ß`. Unlike Foundation, an accent alone is not found, nor one person in
-  a family emoji. Comparing the find text at each start
-  was text times find text: 10,000 `=` and an `x` over 1 MiB of `=` ran past a
-  minute per keystroke.
+  apart, and folded letters otherwise: `é` matches however its accent is
+  written, `e` does not match inside it, and `ss` finds `ß`. An accent alone is
+  not found, nor one person in a family emoji. Comparing the find text at each
+  start was text times find text: 10,000 `=` and an `x` over 1 MiB of `=` ran
+  past a minute per keystroke.
 - **A match is scrolled to only as far as shows it, down and sideways**, and not
-  at all where it shows, as AppKit scrolls to a range: the rows jumped on each
-  step, and a match past the side stayed out of view. Shift and a key show the
-  end they moved the same way.
+  at all where it shows, as a Mac text view scrolls to a range: the rows jumped
+  on each step, and a match past the side stayed out of view. Shift and a key
+  show the end they moved the same way.
 - **Only a new find text or a step moves the selection**: a re-read keeps the
   nearest match. Text the Search page sets in the field searches once; the
   field's echo of it is no new text, or it took the selection back to the first
@@ -206,7 +200,7 @@ The Rust build's choices are marked where they part from the Swift build's.
   outside file as context rows. A path leading out reads as gone, as git sees
   it. Each part of the path is checked as a link, a dangling one included.
 - **A Markdown or SVG tab also offers Source | Rendered**, its own concern
-  (files/rendered-tabs.md). The Rust build draws the source only so far.
+  (files/rendered-tabs.md). Only the source is drawn so far.
 - **Text selects as a Mac text view's does.** A drag selects, Shift-click grows
   the selection, a double-click takes a word and a triple-click the line with
   its break, and a drag from either grows by words or lines. ⌘A selects all and
@@ -217,9 +211,8 @@ The Rust build's choices are marked where they part from the Swift build's.
 - **The keys scroll, and Shift with them selects.** Up and Down go a row, Page
   Up and Down a page less a row, Home, End, ⌘↑ and ⌘↓ (Ctrl+Home and Ctrl+End on
   Linux) to either end. Shift grows the selection from the end last moved, else
-  from the first row in view. Swift's Up and Down moved a caret it never drew,
-  so the keys seemed dead until it left the view; with no Shift, Left and Right
-  do nothing here.
+  from the first row in view. No caret is drawn, so keys moving one would seem
+  dead until it left the view; with no Shift, Left and Right do nothing.
 - **A right click on the text offers Copy**, on the selection it falls in, else
   on the word there, which it selects. macOS's own items, Look Up, Share and
   Services, have no GPUI call to fill them.
@@ -227,19 +220,17 @@ The Rust build's choices are marked where they part from the Swift build's.
   drawn as spaces copied as the tab, and a cut line whole where the selection
   reaches its mark. A Unified selection holding both removed and added rows
   copies each row it reaches whole, as `git diff` prints it, `-`, `+` or a space
-  first, as Swift did; any other selection copies its text, a removed line's
-  included.
+  first; any other selection copies its text, a removed line's included.
 - **In Split a selection keeps to the side it began on**, a drag into the other
   side reaching the end of its row, and copies without the padding rows. A
   switch between Unified and Split lets it go.
 - **Not built: a second selection with Cmd, a column with Option, and dragging
-  selected text out**, which AppKit's text view gave Swift.
+  selected text out**, which a Mac's text view offers.
 - **A re-read keeps the selection on the same rows**, the copy nearest where
-  they were, and lets it go once one of them changed, as Swift did. A hidden tab
-  lets it go with its rows.
+  they were, and lets it go once one of them changed. A hidden tab lets it go
+  with its rows.
 - **Find's chosen match becomes the selection**, so Copy after a find takes the
-  found text. Cost: a click elsewhere leaves that match tinted as chosen, where
-  Swift's tint moved with the click.
+  found text. Cost: a click elsewhere leaves that match tinted as chosen.
 
 ## Reviewed and left as is
 

@@ -81,9 +81,9 @@ The code is `crates/multishell/src/quick_switcher/`. Newest at the bottom, above
 
 Raised by reviews and settled; a review need not raise these again.
 
-- **A failed read listing nothing that changed.** Swift fell back to its status's
-  paths. The Rust status holds counts alone, its changes being part of the read
-  that failed, and what breaks the one, a bad index, breaks the other.
+- **A failed read listing nothing that changed.** A status holds counts alone,
+  its changes being part of the read that failed, and what breaks the one, a bad
+  index, breaks the other.
 - **Places rebuilt and ranked on each render.** A few hundred rows, each title
   folded once, take well under a millisecond; only the file search, over up to
   200,000 paths, is kept between renders.

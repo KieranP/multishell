@@ -29,14 +29,13 @@ and how the plugin subscribes. Newest at the bottom.
 - **It subscribes before it registers its hooks**, the bus replaying nothing. A
   hook that fails to register aborts the subscription before `setup` throws:
   OpenCode counts that plugin as failed, and its loop read on with nothing to
-  stop it (`aSetupThatFailsToRegisterAHookStopsReadingTheBus`).
+  stop it.
 - **Each session's last Working is its own**: two sessions in one directory
-  shared one, and one's Done swallowed the other's (`eachSessionsDoneIsItsOwn`).
-  A run's end arrives once in 2, so no second Done is dropped.
+  shared one, and one's Done swallowed the other's. A run's end arrives once in
+  2, so no second Done is dropped.
 - **The plugin's own comments name no doc path**: an installed plugin is stale
   when its text differs at all, so moving the docs (bf9d3d92) asked every
-  install to Update. A part with a design doc names it in the Swift doc comment
-  above its text instead.
+  install to Update. `opencode_plugin.rs`, which holds it, names them instead.
 
 ## Reviewed and left as is
 
@@ -50,7 +49,7 @@ and how the plugin subscribes. Newest at the bottom.
 - **Events queued before a hook fails to register may still report** (round 21):
   the window is between the subscription and one registration rejecting, and
   nothing shows it reached.
-- **`reportsWaiting` true for any plugin** (round 21): OpenCode's is the only
+- **`reports_waiting` true for any plugin** (round 21): OpenCode's is the only
   plugin and reports Waiting; another would say so when it comes.
 - **Under the service a move away's Idle settles the worktree's one entry**
   (round 25), another session's turn there with it: the cost recorded for two
@@ -66,9 +65,9 @@ and how the plugin subscribes. Newest at the bottom.
 
 - **A standalone Done listing every session's children or only its own** (round
   52): two sessions in one standalone TUI share its pane, so its own list drops
-  the other's running children until their next report. Kept its own
-  (`aSessionsDoneListsOnlyItsOwnChildrenAsOut`): the cost is round 25's shared
-  dot, and only the service, every tab's sessions in one plugin, lists all.
+  the other's running children until their next report. Kept its own: the cost
+  is round 25's shared dot, and only the service, every tab's sessions in one
+  plugin, lists all.
 - **The plugin source test checking each state's report call**: round 6 loosened
   it to any quoted state, round 13 restored the calls so a state no call sends
   fails it, and round 21 asked to drop it as rename churn. Kept round 13's, the

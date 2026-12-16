@@ -14,76 +14,45 @@ it reads. Newest at the bottom.
 - **A pane sized by the font size keys keeps that size** when the one in
   Settings changes, as in Ghostty, until the reset key takes it back there.
 - **Their keybinds** have a file of their own, keybinds.md.
-- **Both places the engine reads on a Mac are read, under both names**, in its
-  own order. The XDG variable is not read, an app the Finder launched not being
-  given it. Read again each time the app comes to the front, the file being
-  edited in another app.
-- **Their `config-file` includes are followed here**, in the engine's order.
-  Left to the engine they would resolve from the temp directory the merged text
-  is in.
-- **A relative `background-image` or `bell-audio-path` is made absolute** from
-  the file naming it, for the same reason: the image was looked for in the temp
-  directory.
-- **A line ends at `\n` or `\r\n`**, as in Ghostty. Swift reads `\r\n` as one
-  character, so a CRLF file split on `\n` was one line: its includes were lost
-  and every key after the first rode through the allow list behind it.
-- **A file is read as bytes, as Ghostty reads it**: a Latin-1 comment made a
-  strict UTF-8 read drop the whole file and its includes. A byte order mark is
-  skipped, as Ghostty skips it; kept, it joined the first key. `"?x"` names an
-  optional `x`, Ghostty's reader unquoting the line before its path parser reads
-  the `?`; read the other way round it named a file called `?x`.
-- **The merged text reaches the engine through a file under the temp
-  directory**, libghostty reading config from nothing else. The file goes the
-  moment it is read, so no copy of the build leaves one for another to sweep.
-- **A line the engine refuses costs that line, not the file**, as in Ghostty.
-  The wrapper before it refused the whole file over one complaint, which the app
-  undid by blanking lines and retrying.
-- **A config that could not be loaded at all is tried again** at the next
-  activation or theme change. The runtime keeps the text libghostty runs apart
-  from what it was offered; recording the offer first skipped every retry until
-  the file changed again.
+- **Both places Ghostty reads on a Mac are read, under both names**, in its own
+  order: the XDG folder, then Application Support. `XDG_CONFIG_HOME` counts
+  where it is absolute, though an app the Finder launched is not given it. Read
+  again each time the app comes to the front, the file being edited in another
+  app.
+- **Their `config-file` includes are followed**, in Ghostty's order.
+- **A line ends at `\n` or `\r\n`**, as in Ghostty.
+- **A file is read as bytes, as Ghostty reads it**, so a Latin-1 comment costs
+  nothing. A byte order mark is skipped, or it would join the first key. `"?x"`
+  names an optional `x`, Ghostty's reader unquoting the line before its path
+  parser reads the `?`.
+- **A line Ghostty would refuse costs that line, not the file.**
 - **A user's config is read through a list of what is allowed**, not a list of
-  what to refuse. The embedded build is not the Ghostty a user runs, and each
-  carries keys the other lacks. The keys worth refusing are about what runs and
-  what a window is, the kind a release is likeliest to add, so a refusal list is
-  one release behind where an allowance list only ever misses a nicety.
-- **The bump to Ghostty 0538f75 bore that out.** It brought
-  `vt-window-resize-allowed`, which lets a program resize the window, and the
-  key stayed out with no edit here.
-- **What is allowed is families that can only draw or drive a surface**, plus a
+  what to refuse. The keys worth refusing are about what runs and what a window
+  is, the kind a Ghostty release is likeliest to add, so a refusal list is one
+  release behind where an allowance list only ever misses a nicety.
+- **What is allowed is families that can only draw or drive a terminal**, plus a
   short list named one at a time. A family also carries a rename, so a limit key
-  that was split in two keeps every spelling whichever build is pinned.
-- **What is left out is chrome that does nothing in an embedding**, and the keys
-  that would take a decision the app has already made, such as the command, the
-  working directory, the environment, the theme and the shell integration.
+  that was split in two keeps every spelling.
+- **What is left out is window chrome, which this app draws itself**, and the
+  keys that would take a decision the app has already made, such as the command,
+  the working directory, the environment, the theme and the shell integration.
 - **Cost: a key we have not thought about is ignored in silence**, and nothing
-  says which lines of a user's file did not count.
-- **A key the command line presses is a key event, not text**, so libghostty
-  encodes Ctrl+C, Escape and the arrows as a keyboard would. Its modifier keys
-  go down before it and up after: libghostty keeps the last modifiers it saw for
-  the mouse, so a Cmd left held kept a link under the pointer lit.
-- **Cost: a key is named by its place on a US keyboard**, so on another layout
-  `a` types what that key types there. `GhosttyKeyInputControlKeyTests` runs
-  only under the US layout.
+  says which lines of a user's file did not count. An allowed family's key this
+  app has no use for is ignored the same way.
+- **A key the command line presses is a key event, not text**, so Ctrl+C, Escape
+  and the arrows are encoded as a keyboard's would be. Its modifier keys go down
+  before it and up after, as a program that hears key releases expects.
+- **It is a US keyboard's key whatever the layout**, so `a` types an a on every
+  one. Option is Alt there, whatever `macos-option-as-alt` says: the accents
+  Option types belong to a layout.
 - **Names and menu items come from one shortcuts table** (shortcuts.md); a
   shortcut in only one list was a keystroke that worked everywhere but a pane.
-- **Clipboard binds stay bound**: in a pane the copy key is Ghostty's copy of
-  the terminal's selection, and unbinding it hands the keystroke to a menu item
-  with nothing to copy.
-- **One terminal engine, embedded and named outright.** It owns the pty, the
-  renderer and the config, so a pane's surface is Metal-backed.
-- **Cost of one engine**: a pinned build that misbehaves has nothing to fall
-  back to, the unfocused fade is a scrim rather than view opacity, and nothing
-  tests the host against a real shell, a test's surface running `/bin/sleep`.
-- **The app talks to libghostty's C API itself**, after Ghostty's own macOS app,
-  built from source with our patches (develop/dependencies.md).
-- **libghostty draws on its own thread**, paced to the display the window is on,
-  so the view keeps no display link.
-- **A command key goes to the menus before the terminal**, and is typed only
-  when AppKit offers the same event again, which it does when no menu took it.
-  The event's timestamp is the identity, events comparing no other way. A key
-  libghostty binds goes to the pane first, which is why the menus' keys are
-  unbound.
+- **Clipboard binds stay bound**: in a pane the copy key copies the terminal's
+  selection.
+- **One terminal engine, libghostty-vt, named outright.** It parses what a
+  program writes and encodes keys and the mouse. The pty is the daemon's and the
+  drawing is the app's, through GPUI. Cost: a pinned build that misbehaves has
+  nothing to fall back to.
 - **The app has no context menu over a pane.** A right click goes to a program
   that holds the mouse. Elsewhere Ghostty's `right-click-action` decides, and
   its default, the context menu, only selects the word under it. Right and
@@ -92,7 +61,7 @@ it reads. Newest at the bottom.
 - **A click in a command being typed moves the cursor there**, unless
   `cursor-click-to-move` is off. A shell that asked for clicks is sent the cell,
   and any other an arrow key for each character passed, so a wide one counts
-  once. libghostty keeps which of the two a shell asked for to itself, so the
+  once. libghostty-vt keeps which of the two a shell asked for to itself, so the
   pane reads the prompt marks (OSC 133) as well. Cost: a pane joining a session
   partway through a prompt moves nothing until the next prompt.
 - **A double click on a link selects the whole link**, and a right click does
@@ -164,13 +133,6 @@ it reads. Newest at the bottom.
   session's host rewriting the library's reply, which has no setting for it.
 - **`vt-kam-allowed` lets a program stop the keyboard** (ANSI mode 2). The
   bound keys still work, and so does a paste.
-- **The runtime is built on first use**, so a copy that hands over at launch
-  never starts one.
-- **Each pane's view holds the runtime**, so libghostty's app is freed after the
-  last surface made in it. A view holding only the runtime's secure input let
-  releasing the host free the app before its surfaces, a crash.
-- **Copy-on-select never lands on a selection clipboard the user did not name.**
-  On a Mac, Ghostty's `true` and its default mean a private selection
-  pasteboard, which this app tells libghostty it lacks: every selection is
-  formatted as text and HTML that the clipboard callback then drops, and nothing
-  is copied. A user who writes `primary` or `both` asked for that.
+- **On a Mac `copy-on-select = true` copies to the clipboard**, as a Mac has no
+  selection clipboard. Ghostty's default and a blank value copy nothing there,
+  so a clipboard is never replaced by a user who did not ask.

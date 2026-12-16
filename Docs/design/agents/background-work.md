@@ -135,8 +135,8 @@ of what is out and the workers launched under others. Newest at the bottom.
   in view, no Done is seen and no banner held back.
 - **The daemon polls an agent's pid whenever one has reported**, every two
   seconds, with the board up or not: the daemon does not know whether a board is
-  open, and the poll stops when the agent goes. The Swift app polled it only for
-  the board. Cost: one `kill(pid, 0)` per watched pid per tick.
+  open, and the poll stops when the agent goes. Cost: one `kill(pid, 0)` per
+  watched pid per tick.
 - **A create's or removal's pane covers the tabs the same way**, a failed one
   until its Dismiss, which sees what the tabs then show. Seen through it, a Done
   behind a vetoed removal raised no dot and no banner.

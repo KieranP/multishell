@@ -28,8 +28,6 @@ draws. Newest at the bottom.
   and nothing to scroll would be drawn over the group beside it.
 - **New Tab sits outside the scroller too**, so a full strip cannot push it out
   of reach.
-- **A scrolling strip has no spacer.** A scroller and a spacer are both
-  infinitely flexible, and the stack would divide the strip between the two.
 - **The two splits sit in the same gutter**, on the strip rather than in the
   pane, where a button over a terminal would take a click meant for the shell.
 - **A narrow strip keeps New Tab alone.** A group can be dragged below what the
@@ -44,26 +42,8 @@ draws. Newest at the bottom.
   keystrokes alone; no auto-scroll while a tab is dragged near an end, so a
   reorder reaches only the tabs on screen; and a strip whose tabs differ widely
   in width is the one shape where the shuffle could cross a boundary twice.
-- **A wheel over the strip scrolls it sideways.** A horizontal scroll already
-  reached the scroller, so a trackpad worked from the start and a mouse, which
-  turns one way, did nothing.
-- **The turn is redirected rather than counted.** A catcher answers hit-testing
-  only for a mostly vertical scroll and hands the strip's scroller a copy turned
-  on its side. So clicks, drags and a sideways scroll reach the tabs untouched,
-  and the pixels, the momentum and the rubber band stay AppKit's.
-- **Copied rather than built**, so the phase, momentum and precision it arrived
-  with are kept. A turn that goes sideways partway through is passed on
-  unchanged, a scroll being routed by its first event.
-- **The swap writes each delta field once, from the vertical alone, lines
-  first.** The fields are coupled, so reading each and adding counted a wheel's
-  notch twice, while a trackpad's points survived only because the line write
-  had wiped them.
-- **Two halves, because neither placement can do the job alone.** Inside the
-  scroller the catcher is hit-tested and never called, a scroller taking every
-  scroll over its own content first. Outside, it cannot find the scroller
-  either, SwiftUI flattening the tree, and climbing from there took the
-  sidebar's, so the wheel scrolled the sidebar. So a marker inside the content
-  hands the scroller over, the one place the enclosing-scroller lookup is exact.
+- **A wheel over the strip scrolls it sideways**, as a mouse turns one way and a
+  strip that took a sideways scroll alone would not move under it.
 - **Stepping whole tabs came first** and read as jumpy: an arrow is a click and
   can move a tab at a time, a wheel is continuous and cannot.
 - **The strip's plus is a menu whose every item says what it starts**, which the
@@ -74,11 +54,6 @@ draws. Newest at the bottom.
   only ways left to ask for the auto-start answer by hand.
 - **The items open in the group the menu sits in**, as the split buttons do, so
   a click never acts in the group the keyboard happens to be in.
-- **Every item's icon is a rendered image**: the shell's item as a symbol label
-  drew no icon. The terminal glyph is scaled into the marks' square, being wider
-  than it, since the renderer clips what a tab lets spill over.
-- **The list is held on the model**: a menu's content is built with the view
-  around it, and every group has one.
 - **Before the login shell has answered it offers the shell alone**, rather than
   a catalogue of agents the machine may not have, and fills in when the scan
   lands.
@@ -91,12 +66,6 @@ draws. Newest at the bottom.
   read as unequal. The lit square made the button's own edges visible, and the
   chevron sat cramped against its right side. Cost: the gap to the first split
   reads a little wider at rest.
-- **AppKit's own indicator is hidden**, sitting where this one's spacing cannot
-  reach it, and the glyphs sit on a painted frame, a menu being hit-tested by
-  what its label draws.
-- **It is the plain button style, not the borderless one**: that is an AppKit
-  button, which takes a single image from its label and draws it at the leading
-  edge, so the chevron vanished and the plus sat in the corner of a wide blank.
 - **A rename from the command line leaves a name field open on another tab**, so
   a script naming one tab does not throw away what the user is typing into
   another's.
@@ -109,7 +78,7 @@ draws. Newest at the bottom.
 - **A file tab sits in the strip beside terminal tabs**, as the All changes tab
   does, in one order per group. files/file-tabs.md has why it never leaves its
   worktree and why the splits disable on it; both hold for the All changes tab.
-- **A file or All changes view reports its own focus**, a surface's report
+- **A file or All changes view reports its own focus**, a terminal's report
   reaching the store only for a pane, so a click into one in another group moves
   Cmd+W and the menus there.
 - **A reported title is drawn without an agent's leading status glyph**: Claude
@@ -124,10 +93,11 @@ draws. Newest at the bottom.
   it**, `src/routes`, and as a plain shell at the root: the row already sits
   under that worktree, and `…/demo/acme-worktrees/feat-auth` said nothing new.
   Read from the title alone, in the three forms shells write (whole, from `~`,
-  `…/` and the last parts), since the directory reports stop at the surface.
-  Cost: a `…/` title is read against the worktree's own last parts, so another
-  folder sharing them, or one inside the worktree named as it is, is drawn from
-  the wrong root. The title kept only its last parts; nothing says which.
+  `…/` and the last parts); the directory a shell reports names only a tab with
+  no title. Cost: a `…/` title is read against the worktree's own last parts, so
+  another folder sharing them, or one inside the worktree named as it is, is
+  drawn from the wrong root. The title kept only its last parts; nothing says
+  which.
 - **Every group's shown tab has its X, and any tab has one under the pointer.**
   A background tab closed by middle click alone, and another group's shown tab
   needed a click first. The X's room is kept while it is not drawn, so a title
@@ -163,52 +133,28 @@ draws. Newest at the bottom.
 ## Reviewed and left as is
 
 - **A tab that slides under or away from a still pointer keeps its hover until
-  the pointer moves** (round 1, 2026-11-05): `tracksHover`, on
-  `onContinuousHover`, hears only the pointer's own moves, so after a close or a
-  reorder the X and wash follow the next movement. Unproven on screen, and the
-  next move corrects it. A strip button or the sort menu, once chosen from, may
-  stay lit the same way (round 2), as may the header's actions menu once an item
-  opens a sheet (round 22).
-- **A click on the plus's bottom half point may miss its menu** (round 3,
-  unproven): the label paints short of the strip's hairline, and a menu is
-  hit-tested by what its label draws. Half a point, not checked on screen.
+  the pointer moves** (round 1, 2026-11-05): hover is judged on the pointer's
+  own moves, so after a close or a reorder the X and wash follow the next one.
+  Unproven on screen.
 - **A dragged shown tab shows the strip's bottom hairline through it** (round
   2): the tab fades while it is dragged, its fill with it, which is the fade
   saying it is in the air.
-- **A tab's hover is held by its face, whose body runs again on each enter and
-  exit** (round 2): a few lookups for one tab, and the badge's ring needs the
-  same wash the face draws.
 - **The shown tab's side beside a hovered neighbour reads only as the wash's
   edge** in Nord and Multishell Light (round 6), about 1.2:1, the side's own
   line matching the wash.
-- **The no-tabs caption's choice is read in the view from
-  `AppModel.offersAgentTabs`** (rounds 4 and 6, asked both ways): a type
-  wrapping the lookup is the second name translation.md rules out, and the
-  decision itself is the tested property.
 - **A shown first tab's leading side sits against whatever comes before the
   strip** (round 8): the sidebar's edge or a group's divider. A debug build's
   screenshot in both base themes showed it reading as one line (2026-11-05).
-- **Every strip part that paints calls `stripPaint`** (round 13) to stop short
-  of the bottom hairline, rather than the hairline lying over the parts with the
-  shown tab painting over it: the shown tab sits in a scroller under any overlay
-  the strip draws.
 - **The placeholder's buttons read the New Tab menu's keys** (round 4): they are
   its items, the same act in the same words, which translation.md lets one key
   carry.
 - **A tab's name field starts from its shown title** (round 1, 2026-11-04), and
   a field abandoned by a click elsewhere stores what it holds, as it stored the
   raw title before. The field starts from what the tab says.
-- **A tab face looks its worktree up for every shown title** (round 2,
-  2026-11-05): one search over a few dozen worktrees per tab drawn, and the face
-  holds no worktree to pass in. The pane rows, board and switcher pass it.
 - **A directory title is matched by its exact spelling** (round 3, 2026-11-05),
   so a `cd` typed in another case, or through a symlink, keeps its full path.
   Folding case would match wrong folders on a case-sensitive volume, and
   resolving links means reading the disk for every title drawn.
-- **The terminal tab face and `DiffTabFace`, which file and All changes tabs
-  share, each derive `isShown`, the palette, the text colour and the title
-  weight** (2026-11-12). Three one-line rules; a shared type for them would add
-  more than it removes.
 - **A status title whose text starts with a combining mark loses the mark** with
   the glyph and space before it (2026-11-12). No agent's status starts with one.
 - **A terminal tab's title is cut, never hidden** (round 1, 2026-11-29), where a

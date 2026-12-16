@@ -1,10 +1,9 @@
 # Architecture
 
-- **Core owns what exists, the GUI how it looks.** The engine owns the pty, so
-  core never sees a descriptor, a byte stream or a view. Cost: `public` on every
-  type a frontend reads, one `Platform` per frontend.
-- **Runtime state lives in AppModel, in a library not the Mac app**, so a second
-  frontend need not copy it out.
+- **Core owns what exists, the daemon what runs, the app how it looks.** The
+  daemon of each host owns its ptys, so core never sees a descriptor or a byte
+  stream, and no view starts a program. Cost: what a view needs to know of a
+  host crosses a wire, even on this machine.
 - **Reconcile, don't command.** One path for tab open and close, worktree or
   project removed, process exited, relaunch. Cost: a session that fails to open
   is removed after, not prevented.
@@ -17,7 +16,7 @@
 - **A shell exiting moves the keyboard only off its own pane**: one in a
   background tab took it from the field being typed in.
 - **A refresh still reconciles.** Without it a worktree removed outside the app
-  keeps its surfaces and its shells run on unreachable.
+  keeps its panes and its shells run on unreachable.
 - **Identity is the path.** A minted id would change under persisted selection.
   Cost: moving a repository is a new project.
 - **Shell out to git.** libgit2's worktree support is its worst part, gitoxide's
@@ -38,38 +37,27 @@
 - **xcrun is not asked where no developer directory exists**, judged off the
   disk in xcrun's own order. With no tools it may raise their install dialog,
   and before the lookup a Mac with no projects ran no git at all.
-- **Nothing in the core blocks a pool thread.** Waits inside `Task`s held a pool
-  thread per core until GCD ran out and the suite hung, so blocking file work
-  goes to GCD instead; worktrees/line-count-badge.md has the cost.
-- **The directory check before a shell starts is the one wait**, a second at
-  most on the main thread and never on a pool thread; worktrees/sidebar.md has
-  why.
+- **Blocking file work goes to tokio's blocking pool**, never an async thread of
+  the daemon's, which are only as many as the cores;
+  worktrees/line-count-badge.md has the cost.
+- **The directory check before a shell starts is the one wait on the main
+  thread**, a second at most; worktrees/sidebar.md has why.
 - **Both pipes drain at once**, or the second fills its buffer and blocks the
-  child. EOF counts as arrived a second after the exit, a backgrounded server
-  holding them open. The read ends then stay open, dropping what comes until
-  that server lets go: closing them killed it with SIGPIPE at its next line.
-  Cost: a descriptor per pipe while it runs.
-- **Out of descriptors is an error, never an empty answer.** At the limit
-  `Pipe()` hands back stdin, and `git worktree list` reading as no worktrees
-  dropped every tab.
-- **Paths are directory URLs always.** A relative worktree path resolved against
-  a URL Foundation took for a file lands in the parent.
-- **No desktop is named in the core.** Where to lift a refusal comes from the
-  platform, and one that never asks answers unavailable, so the page does not
-  promise a dialog nobody will see.
-- **Detection scans the PATH off the main thread.** It is a stat per PATH
-  directory per catalogue entry, each blocking for the mount's timeout where a
-  PATH directory sits on a mount that has gone.
-- **Cancelling the task that awaits a child does not end the child.** A
-  superseded status refresh cancelled its task mid-read, and Subprocess answers
-  a cancel with SIGKILL, so a slow `git status` never landed. Only a
-  `ProcessStopper` ends a child.
-- **A timeout whose child exits 0 is withdrawn.** A child that begins its exit
-  between the stopper's check and its SIGHUP takes the signal to no effect, and
-  a finished hook or git call read as timed out: 2 runs in 3,200 at a 50 ms
-  timeout. A SIGHUP death is never 0: bash, sh, ksh, dash and fish 4.9 re-raise
-  it, zsh, tcsh and csh exit 1.
-- **The stopper goes back to unused**, or the stage that lent it to a hook read
-  it as stopped and took back the worktree it had just made. A Cancel made while
-  the timeout stood is kept for the next child. Cost: a script that traps SIGHUP
-  and exits 0 reads as finished, which is what it said.
+  child. Its output counts as ended 250 ms after it exits, as a server it left
+  in the background holds them open. Cost: the pipes close then, and that server
+  is killed by SIGPIPE if it writes to one.
+- **Out of descriptors is an error, never an empty answer.** `git worktree list`
+  reading as no worktrees would drop every tab. The limit is raised to 10,240 at
+  launch, as launchd starts an app with 256.
+- **Core and the daemon name no desktop.** Where to lift a refused permission
+  comes from the app's `platform`, and a desktop that never asks answers
+  unavailable, so the page does not promise a dialog nobody will see.
+- **Each host's daemon scans its own PATH for what is installed**, off the loop
+  that reads requests. It is a stat per PATH directory per catalogue entry, each
+  blocking for the mount's timeout where a PATH directory sits on a mount that
+  has gone.
+- **Only a stop ends a child, never an answer nobody waits for.** A status read
+  overtaken by a later one runs to its end, or a `git status` slower than the
+  pace of its requests would never land.
+- **A child that finishes just as its timeout fires can read as timed out**,
+  though it exited 0. The window is the moment between the exit and the hang-up.

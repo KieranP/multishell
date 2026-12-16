@@ -88,10 +88,10 @@ Merge from Base and Rebase onto Base, and what a stop on conflicts offers (issue
   `--continue` or an Abort ends it.
 - **The stop is read from the files git leaves**, `rebase-merge`, `rebase-apply`
   or `MERGE_HEAD` in the checkout's git directory, with no git run: per status
-  read, a hop to Dispatch, a read of a linked checkout's `.git` file and up to
-  four stats, beside the git processes the read already starts. Anyone's stopped
-  merge or rebase reads the same, a hand-typed `git pull --rebase` included, and
-  gets the same menu.
+  read, a read of a linked checkout's `.git` file and up to four stats, beside
+  the git processes the read already starts. Anyone's stopped merge or rebase
+  reads the same, a hand-typed `git pull --rebase` included, and gets the same
+  menu.
 - **The watcher sees a stop and its end without a new rule**: each writes `HEAD`
   or the index, which count, where `MERGE_HEAD` or `rebase-merge` alone would
   not (watching-and-status-reads.md).
@@ -204,10 +204,6 @@ and a base other than the project's default branch.
   10, 2026-11-27). git's words hold its CONFLICT lines and the row still reads
   the stop, its menu offering Abort; a stop with no paths listed would tell an
   agent to resolve nothing.
-- **`UnmergedPathParser` keeps its own loop beside `TrackedFileListParser`'s**
-  (round 10, 2026-11-27). Sharing the NUL split and tab cut would cost the
-  tracked list its stop at the cap in a large repository, or need a lazy
-  sequence type, to save five lines.
 - **`--ff` also stands over `merge.ff=false`** (round 12, 2026-11-27). A branch
   with nothing of its own that takes in its base gains only an empty merge
   commit, and honouring the setting would read the config before every merge.

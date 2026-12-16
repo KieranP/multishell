@@ -58,14 +58,14 @@ itself. Newest at the bottom.
   neighbours it started between.
 - **Its own strip clear of the tabs keeps it** where the shuffle left it, the
   pointer having passed the last tab to get there.
-- **No drag leaves the app.** Finder took a tab or a project and made a file of
-  it in the Swift build; a GPUI drag never leaves its window.
+- **No drag leaves the app**, a GPUI drag staying in its window, so Finder
+  cannot make a file of a tab or a project.
 - **No band is drawn where halving the group would put either half under the
   pane minimum**, rather than make two groups nobody can read.
 - **The active tab is the focused group's**, which is what a keystroke, a split
   and a rename act on. The shown tabs are every group's, which is what "the user
   can see this" means.
-- **One pane in the window asks for the keyboard**, not one per group: a surface
+- **One pane in the window asks for the keyboard**, not one per group: a pane
   given focus reports it back, so two panes asking would leave the groups
   trading focus between renders.
 - **Costs of groups**: the old active-tab key has left the state file, read now
@@ -94,26 +94,21 @@ itself. Newest at the bottom.
   Saves coalesce, so a drag that pauses between neighbours writes once per
   pause.
 - **Nothing follows the cursor outside a strip**, a departure from the Mac
-  convention kept from the Swift build. GPUI draws a preview from any view, so a
-  ghost is now a small change if users ask for one.
+  convention. GPUI draws a preview from any view, so a ghost is now a small
+  change if users ask for one.
 - **A tab dropped in another group takes the keyboard with it.** The drop
-  activates it there, so focus has to follow or the first responder is a surface
+  activates it there, so focus has to follow or the keyboard stays with a pane
   nobody can see.
-- **That was the one move that crossed groups without reconciling**, and the
-  same pass withdraws the banner of the tab newly shown in the group the tab
-  left. Its Done dot stays until that pane is focused.
+- **The drop withdraws the banner of the tab newly shown in the group the tab
+  left.** Its Done dot stays until that pane is focused.
 - **A worktree row that would take the tab has the selected row's wash inside a
-  dashed border.** The wash alone reads as a selection. GPUI sets a dash's
-  length itself, so the dashes are not exactly the Swift build's.
+  dashed border.** The wash alone reads as a selection.
 - **A tab's own worktree row neither lights nor offers a move**, the drop there
   being refused. Lit, it promised a move the release would not make. Nor does
   any row while a create or remove runs, or has failed, on either worktree, nor
   any row for a file or All changes tab, which never leaves its worktree.
 - **A drop with no tab in the air refuses**, so a drop the session's end beat to
   the tab reports that nothing moved rather than a move that never ran.
-- **A project drag ends as a rebuilt tab button's does.** The sidebar's rows sit
-  in a `LazyVStack`, which recycles a row scrolled away mid-drag, and the
-  session's end reaches only a source still on screen, so the release ends it.
 - **`tabs move` places a tab beside another of its worktree, in any group**, as
   a drop on that tab does. With no drag going on, a group it empties can close
   at once.
@@ -122,7 +117,7 @@ itself. Newest at the bottom.
   light under the drag.
 - **A pane's saved id is its daemon session's**, so a relaunch reattaches to a
   remote shell the daemon still runs, and opens a fresh one where the program
-  has ended. A local pane's shell ends with the app, as Swift's did.
+  has ended. A local pane's shell ends with the app.
 
 ## Reviewed and left as is
 

@@ -1,8 +1,8 @@
 # The All changes tab
 
 One scrolling diff of every change in a worktree (issue #42, owner's picks of
-2026-11-14 from the mockups). This file says what the Rust build does and why;
-where it falls short of the Swift build, Costs says so.
+2026-11-14 from the mockups). What it does and why, what it leaves out being
+under Costs.
 
 - **The exception to "no diff tab"** (files/file-tabs.md). Reviewing what an
   agent did across twenty files meant twenty tabs stepped through one by one.
@@ -12,14 +12,14 @@ where it falls short of the Swift build, Costs says so.
   match on the kind say what this tab does.
 - **At most one a worktree**, never leaving it, as a file tab does not.
 - **Saved under a key of its own, read lossily**, so an older build drops it as
-  it drops file tabs, and Swift's saved tabs load unchanged.
+  it drops file tabs.
 - **A click on a Changes row shows this tab at that file** (owner's ask),
   opening it if closed and expanding the file if collapsed, rather than the
   file's tab; the Files page and Search still open the file's tab.
 - **The row of the file at the top is lit in Changes**, noted after every
   layout. A clicked row stays lit until the reader scrolls: a file near the end
   cannot reach the top, and the click otherwise seemed to do nothing (owner's
-  report in Swift).
+  report).
 - **The files are the Changes list's, in its order**, asked of the daemon with
   the panel's own listing order. A folder listed as a change, a submodule or a
   nested repository, is left out as the list leaves it.
@@ -37,8 +37,7 @@ where it falls short of the Swift build, Costs says so.
 - **A hidden tab lets go of its rows and lists again when shown**, as a file tab
   is.
 - **Once the tab holds 200,000 rows across its files, a file read shows its
-  header alone**, so one file past that by itself still shows. Swift measured
-  13 MB of rows for 82,895 lines over 1,993 files.
+  header alone**, so one file past that by itself still shows.
 - **A list of files, each a box with a margin either side**, drawn by GPUI's
   variable-height list, so a header, its rows and its folds lay out alike and
   only what is on screen is drawn.
@@ -56,7 +55,7 @@ where it falls short of the Swift build, Costs says so.
 - **The header of the file at the top is held over its rows** once its own has
   scrolled past (owner's report), keeping the box's rounded top. The next file's
   header pushes it up, and while pushed it takes no clicks: it reaches under the
-  bar, and in Swift one click on Split also opened the file.
+  bar, where a click on Split would also open the file.
 - **The header names the file, its folder dimmed, its change letter and
   counts**, a deleted file's name struck through, and ends in a button that
   opens the file by the Files panel's rule: text or an image in its own tab, a
@@ -71,19 +70,18 @@ where it falls short of the Swift build, Costs says so.
   into its changes. A step counts from where a file tab's does. With no change
   to step to the bar has no arrows.
 - **A step, or a click on a Review row, leaves three rows above its line**,
-  under the held header, and a find match lands a third of the way down, as in
-  Swift. A card's height is known only once it is drawn, so the list is moved
-  again after the frame that draws one.
+  under the held header, and a find match lands a third of the way down. A
+  card's height is known only once it is drawn, so the list is moved again after
+  the frame that draws one.
 - **The stepped change is boxed, as in a file tab**, and the box stays on its
   change as files above it are read and as its own is read again. It goes as a
   file tab's does, and on a collapse, a fold opened or a layout switch. A hide
   or another scope drops every file's rows, so there it returns with its file's.
 - **The bar carries the title, the file count, the totals, the step buttons and
   the Modified | Branch and Unified | Split switches**, the switches shared with
-  file tabs, and ends in a menu as a file tab's bar does (owner's choice in
-  Swift): a chevron pair there read as a close button beside the tab's own. The
-  menu's glyph is an ellipsis in a circle, drawn for the icon set as Swift's
-  `ellipsis.circle`.
+  file tabs, and ends in a menu as a file tab's bar does (owner's choice): a
+  chevron pair there read as a close button beside the tab's own. The menu's
+  glyph is an ellipsis in a circle.
 - **In Split a file all added or all removed shows full width** (owner's pick).
 - **A switch between Unified and Split keeps the line at the top**, by the file
   tab's rule (files/file-tabs.md): back in Unified a row Split pairs takes its
@@ -102,7 +100,7 @@ where it falls short of the Swift build, Costs says so.
   the rows shown: folded and collapsed lines are not searched, nor a file not
   yet read. In Split it searches the file on disk's side; a file shown full
   width in Split is searched as shown, so a deleted file's lines are found, as
-  in its file tab, where Swift searched its blank side.
+  in its file tab.
 - **The chosen match stays on its file's line as the list is built again**: a
   file read above it moved it by item number onto another file's match.
 - **The keys scroll the whole list**, as a file tab's do its text; with Shift
@@ -112,8 +110,7 @@ where it falls short of the Swift build, Costs says so.
   and find's chosen match becomes it. A drag past its file holds at the file's
   first or last line shown, and Copy leaves out the lines a fold hides, as the
   list does not show them. Held past the side, it scrolls that file's text.
-- **Select All takes the file selected in, else the file at the list's top**: in
-  Swift it took the file whose text view had the keyboard.
+- **Select All takes the file selected in, else the file at the list's top.**
 - **Review cards show under their lines, each file's against its own rows**
   (files/review-comments.md). A card is an item of the list, whose items are any
   height, so it needs none of the blank rows a file tab opens.
@@ -145,17 +142,23 @@ where it falls short of the Swift build, Costs says so.
 
 ## Costs
 
-Left out of the Rust build for now, each drawn or kept by the Swift build:
+Left out for now:
 
-- the Changes rotor, which a spoken step stands in for, see
+- a VoiceOver rotor of the changes, which a spoken step stands in for, see
   [screen-reader.md](../appearance/screen-reader.md);
 - find in files away from the screen: only files near it are read, so a find
-  counts a file's matches once the list nears it, where Swift read every file;
-- a saved scroll;
-- Debug Info leaves the tab out, and the helper has no `tabs find` yet, for this
-  tab or a file tab.
+  counts a file's matches once the list nears it;
+- a saved scroll.
 
 ## Reviewed and left as is
 
-Review findings on the Swift build, settled without a change, are in
-[all-changes-tab-reviewed.md](all-changes-tab-reviewed.md).
+- **An opened fold is not moved when lines are added above it**: it is kept by
+  the file on disk's line numbers, so an edit above shifts which lines show
+  open. Re-anchoring folds as comments are would cost a quote per fold for a
+  run-only convenience.
+- **A file deleted after the tab read it keeps its last text**, as its file tab
+  does, each file reading as its tab would; read afresh it shows its lines
+  removed.
+- **"Fold" for unchanged lines hidden in a file**: the design, the mockups and
+  `git` itself say fold. The Files panel's "folded" is case folding, an
+  adjective in another area, and renaming either is churn for no reader's gain.

@@ -5,11 +5,10 @@
 - **Projects are strict where other collections are lossy.** A project is the
   one thing git cannot give back, and one unknown pane kind from a newer build
   would otherwise cost every project.
-- **A field's decode verb says what a wrong type costs.** The strict one fails
-  the file, which is what moves it aside rather than saving an empty workspace
-  over it; the tolerant one costs that value alone, for what this build may not
-  understand, such as an enum case a newer build named. A verb rather than
-  `try?` or a label, either easy to miss on a wrapped line.
+- **How a field is decoded says what a wrong type costs.** A plain one fails the
+  file, which is what moves it aside rather than saving an empty workspace over
+  it. A `tolerant` one costs that value alone, for what this build may not
+  understand, such as an enum case a newer build named.
 - **References between types are repaired on load**, per-field defaults not
   reaching them. Cost: a hand edit that breaks a reference is tidied quietly.
 - **Runtime state stays out of the file.** A shell title would schedule several
@@ -21,8 +20,8 @@
 - **A state file that cannot be read is moved aside.** Unreadable and
   undecodable take one path, so a root-owned file after a restore under `sudo`
   is moved and named in the alert. A folder that cannot be searched counts as
-  holding the file, only `stat`'s "no such file" as not: `fileExists` read it as
-  no state, and the first save after a fix wrote an empty workspace over it.
+  holding the file, only `stat`'s "no such file" as not: read as no state, the
+  first save after a fix would write an empty workspace over it.
 - **The move is what frees the path to be written.** An atomic write renames on
   the directory's permission, not the file's, so without the move the first
   autosave replaces the user's projects with an empty workspace.
@@ -47,17 +46,14 @@
   tab id written twice, once naming a worktree that has gone, kept the dead copy
   and lost the live one to the dangling prune.
 - **A project is a value, so a copy is only as fresh as the render that made
-  it.** It stays a value because saves and git work take it off the main actor,
-  where a class would share mutable state.
+  it.** It stays a value because saves and git work take it off the main thread.
 - **So resolve per render and never store one.** Whatever holds one past its
-  render, a binding's closure, a button action, a fetch across the network or
-  the write-back of a read taken before awaiting git, looks the record up by id.
-  The model accessors trust what they are handed rather than paying a lookup per
-  row.
-- **`ProjectTests` is the guard.** `Project` hand-writes its coding keys, `==`
-  and `hash` to keep this run's read of a repo's file out of all three, so a
-  field added later would be silently unsaved.
-- **Saves land off the main actor.** Encoding and writing on it held the window
+  render, a click's closure, a fetch across the network or the write-back of a
+  read taken before awaiting git, looks the record up by id.
+- **What a repository's own file says is never saved.** A restored copy of it
+  would trust a file nobody has read, so this run's read of it is kept apart
+  from the project.
+- **Saves land off the main thread.** Encoding and writing on it held the window
   for every divider drag, tab move and rename on a network home directory. Cost:
   a failed save is reported a moment after the change.
 - **And in order.** A snapshot older than the last landed is dropped rather than
@@ -82,10 +78,9 @@
   each would raise it again. One at quit is only logged, no window being left.
 - **A debug build keeps its own state file and socket**
   (develop/state-on-disk.md), so a debug run beside the installed app never
-  writes over its workspace. The themes folder and the hooks' helper link are
-  shared, a debug launch pointing that link at its own helper.
-- **`WorkspaceStore` only grows**: `private(set) var workspace` keeps every
-  writer inside it, so each new mutation is another method there.
+  writes over its workspace. Only the themes folder is shared.
+- **`WorkspaceStore` only grows**: the workspace is private to it, so every
+  change is another method there.
 - **A plain shell's title is saved empty**, put in words when drawn: saved as
   the word, a nu tab kept the old language's after a change, nu never retitling.
   Cost: a build before this one draws such a tab untitled until its shell names
@@ -95,9 +90,8 @@
   id, so an older build that still has the agent opens those tabs as shells.
 - **A renamed field keeps the key it was saved under**, as the preferred shell
   keeps `defaultShell`: a new key reads every earlier file as missing it, and
-  the default replaces the user's choice. `WorkspaceTests` counts `Workspace`'s
-  keys against its fields, so a field left out of the coding keys fails there
-  rather than going unsaved.
+  the default replaces the user's choice. One test names every field's key, so a
+  rename that moves one fails.
 - **Debug tools keep nothing in the workspace**, the toggle included. A sample a
   second in the store would schedule a save a second; debug-tools.md says why
   the toggle ends with its launch.

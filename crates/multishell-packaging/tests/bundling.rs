@@ -153,6 +153,59 @@ fn every_placeholder_of_the_info_plist_is_one_the_build_fills() {
 }
 
 #[test]
+fn the_info_plist_gives_a_reason_for_each_permission_a_pane_can_ask_for() {
+    let template = fs::read_to_string(repository().join("Resources/Info.plist.in")).unwrap();
+    let mut asked_for = Vec::new();
+    for entry in template.split("<key>").skip(1) {
+        let (key, value) = entry.split_once("</key>").unwrap();
+        let Some(service) = key
+            .strip_prefix("NS")
+            .and_then(|it| it.strip_suffix("UsageDescription"))
+        else {
+            continue;
+        };
+        let reason = value
+            .trim_start()
+            .strip_prefix("<string>")
+            .and_then(|it| it.split_once("</string>"))
+            .map(|(reason, _)| reason.trim());
+        assert!(reason.is_some_and(|it| !it.is_empty()), "{service}");
+        asked_for.push(service);
+    }
+    asked_for.sort_unstable();
+
+    assert_eq!(
+        asked_for,
+        [
+            "AppleEvents",
+            "AppleMusic",
+            "BluetoothAlways",
+            "Calendars",
+            "CalendarsFullAccess",
+            "CalendarsWriteOnlyAccess",
+            "Camera",
+            "Contacts",
+            "DesktopFolder",
+            "DocumentsFolder",
+            "DownloadsFolder",
+            "FileProviderDomain",
+            "FocusStatus",
+            "LocalNetwork",
+            "LocationWhenInUse",
+            "Microphone",
+            "NetworkVolumes",
+            "PhotoLibrary",
+            "PhotoLibraryAdd",
+            "Reminders",
+            "RemindersFullAccess",
+            "RemovableVolumes",
+            "SpeechRecognition",
+            "SystemAdministration",
+        ]
+    );
+}
+
+#[test]
 fn a_template_is_filled_verbatim_and_refused_while_a_placeholder_is_left() {
     let root = scratch_dir("bundle");
     let template = root.path().join("template");

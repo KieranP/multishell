@@ -63,6 +63,7 @@ pub(crate) use creation::{CreationFailure, NewWorktree, create_worktree, planned
 #[cfg(test)]
 pub(crate) use folder_check::{answer_folder_checks_for_test, lose_folder_for_test};
 pub(crate) use folder_check::{folder_refusal, require_folder};
+pub(crate) use hooks::HookVariable;
 pub(crate) use new_worktree_draft::project_picker_labels;
 pub(crate) use new_worktree_sheet::{
     KEY_CONTEXT as SHEET_KEY_CONTEXT, NewWorktreeSheet, NewWorktreeSheetEvent,

@@ -5,8 +5,8 @@ Migrations, run on request in a tab of their own (issue 47). Newest at the
 bottom.
 
 An action runs from the play menu, the Terminal menu, the quick switcher, its
-keys and `multishell actions run`. A screen reader gets no Move Up and Move Down
-on a row yet; appearance/screen-reader.md says how a row offers one.
+keys and `multishell actions run`. A screen reader finds Move Up and Move Down
+on an action's row in Settings (appearance/screen-reader.md).
 
 - **Per project only.** A command such as `bin/rails db:migrate` means nothing
   outside its repository, so there is no global list.
@@ -25,12 +25,12 @@ on a row yet; appearance/screen-reader.md says how a row offers one.
   committed actions would all vanish the moment the user added one of their own.
 - **Export merges the same way**, so an untrusted file's actions, out of force
   and so missing from the settings in force, are written back rather than
-  dropped (`carryingOver(from:)`). A file of only the user's own, in any order,
-  is still trusted on export. An entry or a field this build cannot read goes
-  back as written, after the rest, each own action written over the entry of its
-  name (settings.md: export never rebuilds the file). Such an entry is a
-  teammate's word a newer build runs, so export no longer answers the trust
-  question for the user over it.
+  dropped. A file of only the user's own, in any order, is still trusted on
+  export. An entry or a field this build cannot read goes back as written, after
+  the rest, each own action written over the entry of its name (settings.md:
+  export never rebuilds the file). Such an entry is a teammate's word a newer
+  build runs, so export no longer answers the trust question for the user over
+  it.
 - **The file's actions wait for the yes its hooks wait for**, held against the
   same sha256 (settings.md): they run in the reader's checkout. Until then the
   play menu lists them greyed and runs nothing, and `actions run` is refused
@@ -48,11 +48,11 @@ on a row yet; appearance/screen-reader.md says how a row offers one.
   `sh -c "…"` or `eval` is parsed there.
 - **The wrapper reports the run as a shell reports a command**:
   `command-started` and `command-finished` through the helper, and OSC 133's C
-  and D for the engine. So working, done on exit 0 and failed otherwise, a
-  notification, the sidebar and the Agents Dashboard come from the paths shell
-  commands already take. An interrupt's 130 is done, a signal not being a
-  failure. The end carries its seconds, as a shell's does: without them the
-  notification rule took every run for an agent's Stop and announced it.
+  and D for the session's daemon. So working, done on exit 0 and failed
+  otherwise, a notification, the sidebar and the Agents Dashboard come from the
+  paths shell commands already take. An interrupt's 130 is done, a signal not
+  being a failure. The end carries its seconds, as a shell's does: without them
+  the notification rule took every run for an agent's Stop and announced it.
 - **Action tabs count like agents**, on the board and in the sidebar's header,
   with Show all terminals off too (owner's call, 2026-11-26). Cost: a dev server
   reads as working for as long as it runs. A card says it is an action to
@@ -74,11 +74,10 @@ on a row yet; appearance/screen-reader.md says how a row offers one.
 - **Running it again while it runs asks to restart**; the command line refuses
   instead and takes `--restart`, a script being unable to answer a dialog. After
   it ended, the tab is reused without asking.
-- **A restart is a fresh session in the old one's pane**, which the engine stops
-  as it does a closed tab's: SIGHUP to its process group, repeated until the
-  group's leader is gone. Not `ProcessStopper`, as the issue asked: the engine
-  owns the pane's child and gives no pid to stop. Cost: a grandchild that left
-  the group and ignores SIGHUP outlives the restart, holding its port.
+- **A restart is a fresh session in the old one's pane**, the daemon stopping
+  the old as it does a closed tab's, SIGHUP to its process group and a kill past
+  the grace. Cost: a grandchild that left the group and ignores SIGHUP outlives
+  the restart, holding its port.
 - **The tab keeps the action's name** over whatever the shell after it reports
   as a title.
 - **The play button sits beside the ⋯ menu, never in it.** That menu is shared
@@ -139,10 +138,9 @@ on a row yet; appearance/screen-reader.md says how a row offers one.
   cleared, a rename, a worktree of another project selected. Keys a dropped row left
   under a name go when a rename takes that name, and its tabs stop being any
   action's, or the new action asked to restart a run not its own.
-- **A row is dragged by its handle as its own type**, never text: in the Swift
-  app a name or command field took a text drag as typing and pasted the row's id
-  into itself. Each row takes a drop over the gap either side of it, its line
-  drawn only where the row would move.
+- **A row is dragged by its handle as its own type**, never text, which a name
+  or command field would take as typing. Each row takes a drop over the gap
+  either side of it, its line drawn only where the row would move.
 - **Add Action adds a blank row**, the name typed rather than a placeholder
   deleted first. A blank row takes no keys, so its keys cell waits for a name.
 - **Rows are keyed by an id each action carries in memory**, never stored and no
@@ -206,7 +204,7 @@ on a row yet; appearance/screen-reader.md says how a row offers one.
   wrapper's line runs leaves the action reading as running until its tab closes.
   No shell here was driven to show it, and marking the run from the wrapper's
   own report would leave a gap in which a second pick starts a second copy.
-- "Worktree actions" (the ⋯ menu, `WorktreeActions`) and project actions share
+- "Worktree actions" (the ⋯ menu, `worktree_menu.rs`) and project actions share
   the word: the issue names the feature, and the ⋯ menu's names predate it. Each
   is qualified where they meet.
 - Unproven: a shell the action starts, `nix develop` say, whose rc prints OSC
@@ -215,12 +213,9 @@ on a row yet; appearance/screen-reader.md says how a row offers one.
   never loads it, and the engine's end mark names no sender to tell them apart.
 - Unproven: a server slow to stop on SIGHUP, Puma say, may still hold its port
   when a restart's new run starts, which then fails. Waiting for the old
-  session's exit would need the engine to report one per replaced pane.
+  session's exit would hold every restart for it.
 - A yes given by a build before actions, to a file a newer build wrote with
   some, covers those actions after an upgrade: trust is held against the file's
   bytes, not the text shown. The agent and terminal starts added to the question
   earlier went the same way. Asking again would need each answer to record which
   fields it covered, and actions never run without a pick.
-- Unproven: an unsaved edit in a name field landing on the next row when its own
-  row is removed while the field has focus. It needs SwiftUI to report a removed
-  view's focus change, which no run here showed.

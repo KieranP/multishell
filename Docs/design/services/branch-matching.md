@@ -103,14 +103,6 @@ upstream, and a merged pull request as proof the branch landed.
   weighed at the next services read**, not at once: it moves no upstream of the
   row's, so schedules none, and a poll is at most two minutes off. The menu's
   Fetch schedules a read of its own.
-- **A branch scan overtaken by a newer one still writes its tips and dates.**
-  Unproven: the two would have to land out of order, and the next scan rewrites
-  both; `recordUpstreams` already refuses the older scan's upstreams. One begun
-  under an override since changed writes no base and drops no badge: the
-  change's own scan can land first, which a test holds it to.
-- **A scan's branch tips are kept twice**, in `BranchScan.branchTips` and in
-  `MergeInputs`, the merge reader's own contract; both come from one
-  `localBranchesByName` call.
 - **A row that really is outgrown asks git again on each services read**, a
   `rev-list` and a `cherry`, each over the commits since the merged head: a few
   rows at most, every two minutes. Keying the answer on every ref's tip to skip
@@ -149,6 +141,3 @@ upstream, and a merged pull request as proof the branch landed.
   repository** (2026-11-12): the read counts any same-named pull request as
   listed, the row matches none. Both show the branch with no pull request, and
   tests rely on such a branch being asked alone where the list has none.
-- **`publishedTipChecks` and `branchStartPoints` can be written for a project
-  removed during the git call** (2026-11-12). Each entry is checked against its
-  tips on read, and a re-added project has the same id and the same facts.

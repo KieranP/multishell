@@ -985,11 +985,10 @@ capture.sh does.
 - [ ] 23c. THIRD-PARTY-NOTICES.md listing what ships, the crates and grammars
       through `crates.txt`.
   - [x] Phosphor Icons.
-  - [ ] The texts of the page's crates that publish none: kept in
-        `Licenses/crates/`, to be checked once the app links them (12h's view).
-- [ ] 23d. Docs/design and Docs/develop with no Swift left.
+  - [ ] The texts kept for Blitz's crates taken out with them (12h).
+- [x] 23d. Docs/design and Docs/develop with no Swift left.
   - [x] dependencies.md.
   - [x] The rest of Docs/develop, and the Docs/DEVELOP.md table.
-  - [ ] Docs/design, where Swift is named only as the reason for a choice.
+  - [x] Docs/design, where Swift is named only as the reason for a choice.
 
 </details>
