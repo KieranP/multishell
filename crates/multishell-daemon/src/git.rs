@@ -60,7 +60,7 @@ pub use worktree_list::ListedWorktree;
 pub(crate) use worktree_list::{list_worktrees, listed_on, record_directory_from_git_file};
 
 /// Variables that point git at another repository than the folder's own.
-const REPOSITORY_LOCATING_VARIABLES: [&str; 15] = [
+pub(crate) const REPOSITORY_LOCATING_VARIABLES: [&str; 15] = [
     "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_COMMON_DIR",
     "GIT_CONFIG",

@@ -9,7 +9,7 @@ use gpui::{
     ScrollHandle, SharedString, Subscription, Window, actions, div, prelude::*, px, svg,
 };
 use multishell_core::model::project::ProjectId;
-use multishell_core::model::settings::{KeyCombination, ShortcutCommand};
+use multishell_core::model::settings::{KeyCombination, ShortcutCommand, ShortcutModifiers};
 use multishell_core::store::WorkspaceStore;
 use multishell_daemon::agent_hooks::AgentHookFile;
 use uuid::Uuid;
@@ -19,11 +19,12 @@ use super::action_keys::ActionKeysRecording;
 use super::colors::{SettingsColors, is_dark};
 use super::controls::{field_box, pop_up_face, switch};
 use super::form::{FormRow, SMALL_TEXT_SIZE, labeled};
+use super::icon_palette::IconWalk;
 use super::labels::{page_title, part_title, section_title};
-use super::location::{SettingsLocation, SettingsPage, SettingsScope};
-use super::shortcuts::RecordedKeys;
+use super::location::{SettingsLocation, SettingsPage, SettingsScope, SettingsSection};
+use super::shortcuts::{RecordedKeys, held_modifiers};
 use super::sidebar::SIDEBAR_WIDTH;
-use super::{action_keys, agent_hooks, app_pages, project_pages, shortcuts};
+use super::{action_keys, agent_hooks, app_pages, fonts, host_tools, project_pages, shortcuts};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
     ContextMenuItem, MenuPlacement, context_menu, dismissing, scrolling_context_menu,
@@ -31,6 +32,7 @@ use crate::components::context_menu::{
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::icons::Icon;
 use crate::metrics::HAIRLINE_THICKNESS;
+use crate::notifications::permission::read_permission_again;
 use crate::words::t;
 use crate::workspace::abbreviated_path;
 use crate::workspace_state::{change, saved_workspace};
@@ -77,10 +79,12 @@ pub(crate) struct SettingsView {
     pub(super) recording: Option<ShortcutCommand>,
     pub(super) recorded: Option<RecordedKeys>,
     pub(super) recording_action: Option<ActionKeysRecording>,
+    /// As the window was last drawn.
+    pub(super) held_modifiers: ShortcutModifiers,
+    pub(super) icon_walk: IconWalk,
     /// Left behind by a drag let go off the rows; read only while one is under way.
     pub(super) action_drag: Option<ActionDrag>,
     pub(super) is_asking_to_restore: bool,
-    pub(super) shells: Vec<String>,
     /// Each agent's hook file as the host last read it, empty until it answers.
     pub(super) agent_hook_files: Vec<AgentHookFile>,
     /// `None` until read off the main thread as the page opens.
@@ -120,6 +124,11 @@ impl SettingsView {
             }
             cx.notify();
         });
+        let came_forward = cx.observe_window_activation(window, |view, window, cx| {
+            if window.is_window_active() {
+                read_permission_for(view.location.section, cx);
+            }
+        });
         let this_window = window.window_handle().window_id();
         let view = cx.entity().downgrade();
         let recorder = cx.intercept_keystrokes(move |event: &KeystrokeEvent, window, cx| {
@@ -136,18 +145,7 @@ impl SettingsView {
                 cx.stop_propagation();
             }
         });
-        cx.spawn(async move |view, cx| {
-            let found = cx
-                .background_executor()
-                .spawn(async { app_pages::installed_shells() })
-                .await;
-            let _gone = view.update(cx, |view, cx| {
-                view.shells = found;
-                cx.notify();
-            });
-        })
-        .detach();
-        agent_hooks::page_opened(location.section, cx);
+        section_opened(&location, cx);
         let focus_handle = cx.focus_handle();
         let sidebar_focus = cx.focus_handle();
         window.focus(&sidebar_focus, cx);
@@ -161,16 +159,17 @@ impl SettingsView {
             recording: None,
             recorded: None,
             recording_action: None,
+            held_modifiers: ShortcutModifiers::NONE,
+            icon_walk: IconWalk::new(cx),
             action_drag: None,
             is_asking_to_restore: false,
-            shells: Vec::new(),
             agent_hook_files: Vec::new(),
             is_command_line_tool_installed: None,
             is_installing_command_line_tool: false,
             focus_handle,
             sidebar_focus,
             scroll: ScrollHandle::new(),
-            _subscriptions: vec![typed, recolored, recorder],
+            _subscriptions: vec![typed, recolored, came_forward, recorder],
         }
     }
 
@@ -215,10 +214,11 @@ impl SettingsView {
             self.recording = None;
             self.recorded = None;
             self.recording_action = None;
+            self.icon_walk.highlighted = None;
             self.is_asking_to_restore = false;
             self.open_menu = None;
             self.scroll.set_offset(gpui::Point::default());
-            agent_hooks::page_opened(self.location.section, cx);
+            section_opened(&self.location, cx);
         }
         cx.notify();
     }
@@ -283,9 +283,24 @@ impl SettingsView {
         cx.notify();
     }
 
+    fn is_recording(&self) -> bool {
+        self.recording.is_some() || self.recording_action.is_some()
+    }
+
+    /// A project removed here or in the sidebar leaves no page to show.
+    fn leave_a_removed_project(&mut self, cx: &mut Context<SettingsView>) {
+        let SettingsScope::Project(project) = &self.location.scope else {
+            return;
+        };
+        if saved_workspace(cx).is_some_and(|it| it.project(project).is_none()) {
+            self.set_scope(SettingsScope::AllProjects, cx);
+        }
+    }
+
     pub(super) fn end_recording(&mut self, cx: &mut Context<SettingsView>) {
         self.recording = None;
         self.recorded = None;
+        self.recording_action = None;
         cx.notify();
     }
 
@@ -499,6 +514,7 @@ impl SettingsView {
         colors: SettingsColors,
     ) -> FormRow {
         let control = switch(id, label.clone(), is_on, is_enabled, colors)
+            .debug_selector(|| id.to_owned())
             .when(is_enabled, |switch| {
                 switch.on_click(move |_, _, cx| write(!is_on, cx))
             })
@@ -613,6 +629,22 @@ impl FieldSpec {
     }
 }
 
+/// Reads again what a page shows and something outside the app changes.
+fn section_opened(location: &SettingsLocation, cx: &mut Context<SettingsView>) {
+    agent_hooks::page_opened(location.section, cx);
+    host_tools::page_opened(location, cx);
+    if location.section == SettingsSection::Appearance && fonts::known_fonts(cx).is_none() {
+        fonts::find_fonts(cx);
+    }
+    read_permission_for(location.section, cx);
+}
+
+fn read_permission_for(section: SettingsSection, cx: &mut Context<SettingsView>) {
+    if section == SettingsSection::Notifications {
+        read_permission_again(cx);
+    }
+}
+
 pub(super) fn menu_of(view: &mut SettingsView) -> &mut Option<SharedString> {
     &mut view.open_menu
 }
@@ -654,6 +686,8 @@ impl Focusable for SettingsView {
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.leave_a_removed_project(cx);
+        self.held_modifiers = held_modifiers(window.modifiers());
         let colors = SettingsColors::of(is_dark(window));
         window.set_window_title(&section_title(self.location.section));
         let font = cx.global::<Appearance>().ui_font_family.clone();
@@ -666,6 +700,18 @@ impl Render for SettingsView {
                 window.remove_window();
             }))
             .track_focus(&self.focus_handle)
+            // As the button comes up, not down: the row's hint going away moves
+            // the rows below, and the click that ends it would miss its target.
+            .capture_any_mouse_up(cx.listener(|view, _, _, cx| {
+                if view.is_recording() {
+                    view.end_recording(cx);
+                }
+            }))
+            .on_modifiers_changed(cx.listener(|view, _, _, cx| {
+                if view.is_recording() {
+                    cx.notify();
+                }
+            }))
             .size_full()
             .flex()
             .flex_row()
@@ -709,16 +755,17 @@ mod tests {
     use std::path::Path;
 
     use gpui::{Modifiers, TestAppContext};
-    use multishell_core::model::settings::ProjectAction;
+    use multishell_core::model::settings::{NotificationPreference, ProjectAction};
     use multishell_core::store::StateFile;
     use multishell_daemon::agent_hooks::InstallState;
     use tempfile::TempDir;
 
-    use super::super::location::SettingsSection;
-
     use super::*;
     use crate::appearance::ui_font_family;
     use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
+    use crate::notifications::NotificationPermission;
+    use crate::notifications::permission::fake::FakeDesk;
+    use crate::notifications::permission::known_permission;
     use crate::theme::default_theme;
 
     fn set_up(store: WorkspaceStore, cx: &mut TestAppContext) {
@@ -803,25 +850,200 @@ mod tests {
         assert!(cx.debug_bounds("popover-bubble").is_some());
     }
 
-    fn actions_page_over(names: &[&str]) -> (TempDir, TestAppContext, SettingsLocation) {
+    #[test]
+    fn the_notifications_page_reads_the_permission_as_it_opens_and_a_toggle_asks_for_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let mut none = store.workspace().notification_preference;
+        for state in NotificationPreference::NOTIFIABLE_STATES {
+            none.set(state, false);
+        }
+        store.set_notification_preference(none);
+        let mut cx = TestAppContext::single();
+        set_up(store, &mut cx);
+        let desk = cx.update(|cx| {
+            FakeDesk::install(
+                NotificationPermission::NotAsked,
+                NotificationPermission::Refused,
+                cx,
+            )
+        });
+        let location = SettingsLocation {
+            scope: SettingsScope::AllProjects,
+            section: SettingsSection::Notifications,
+        };
+        let (_view, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
+        cx.run_until_parked();
+        assert!(!desk.calls.borrow().contains(&"request"));
+        assert_eq!(
+            cx.update(|_, cx| known_permission(cx)),
+            Some(NotificationPermission::NotAsked)
+        );
+
+        let toggle = cx.debug_bounds("notifications-attention").unwrap();
+        cx.simulate_click(toggle.center(), Modifiers::none());
+        cx.run_until_parked();
+
+        assert_eq!(desk.calls.borrow().last(), Some(&"request"));
+        assert_eq!(
+            cx.update(|_, cx| known_permission(cx)),
+            Some(NotificationPermission::Refused)
+        );
+    }
+
+    fn project_page(
+        section: SettingsSection,
+        change: impl FnOnce(&mut WorkspaceStore, &ProjectId),
+    ) -> (TempDir, TestAppContext, SettingsLocation) {
         let folder = tempfile::tempdir().unwrap();
         let (mut store, _) =
             WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
         store.add_project(Path::new("/repos/demo"), None);
         let project = store.workspace().projects[0].id().clone();
-        let mut settings = store.workspace().projects[0].settings.clone();
-        settings.actions = names
-            .iter()
-            .map(|name| ProjectAction::new(*name, "true"))
-            .collect();
-        store.set_project_settings(&project, settings);
+        change(&mut store, &project);
+        let mut cx = TestAppContext::single();
+        set_up(store, &mut cx);
+        let scope = SettingsScope::Project(project);
+        (folder, cx, SettingsLocation { scope, section })
+    }
+
+    fn actions_page_over(names: &[&str]) -> (TempDir, TestAppContext, SettingsLocation) {
+        project_page(SettingsSection::Actions, |store, project| {
+            let mut settings = store.workspace().projects[0].settings.clone();
+            settings.actions = names
+                .iter()
+                .map(|name| ProjectAction::new(*name, "true"))
+                .collect();
+            store.set_project_settings(project, settings);
+        })
+    }
+
+    fn click(selector: &'static str, cx: &mut gpui::VisualTestContext) {
+        let target = cx.debug_bounds(selector).unwrap();
+        cx.simulate_click(target.center(), Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    #[test]
+    fn a_global_value_opens_the_all_projects_page_that_sets_it() {
+        let (_folder, mut cx, location) = project_page(SettingsSection::Worktrees, |_, _| {});
+        let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
+        cx.run_until_parked();
+
+        click("project-send-conflicts-open-global", cx);
+
+        let shown = view.read_with(cx, |view, _| view.location().clone());
+        assert_eq!(
+            shown,
+            SettingsLocation {
+                scope: SettingsScope::AllProjects,
+                section: SettingsSection::WorktreesExisting,
+            }
+        );
+    }
+
+    #[test]
+    fn a_default_branch_no_page_sets_is_no_link() {
+        let (_folder, mut cx, location) = project_page(SettingsSection::Worktrees, |_, _| {});
+        let (_view, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
+        cx.run_until_parked();
+        assert!(
+            cx.debug_bounds("project-default-branch-open-global")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn removing_the_project_shown_turns_the_window_to_all_projects() {
+        let (_folder, mut cx, location) = project_page(SettingsSection::General, |_, _| {});
+        let project = match &location.scope {
+            SettingsScope::Project(project) => project.clone(),
+            SettingsScope::AllProjects => panic!("a project's page is on a project"),
+        };
+        let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
+        cx.run_until_parked();
+
+        cx.update(|window, cx| {
+            change(cx, |store| store.remove_project(&project));
+            window.refresh();
+        });
+        cx.run_until_parked();
+
+        let shown = view.read_with(cx, |view, _| view.location().clone());
+        assert_eq!(shown, SettingsLocation::START);
+    }
+
+    #[test]
+    fn a_custom_agents_flags_are_not_offered_as_its_command_holds_them() {
+        for (agent, has_flags) in [("claude", true), ("custom", false)] {
+            let (_folder, mut cx, location) = project_page(SettingsSection::Agents, |store, _| {
+                store.set_preferred_agent(Some(agent));
+            });
+            let (_view, cx) =
+                cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
+            cx.run_until_parked();
+            assert_eq!(
+                cx.debug_bounds("project-flags").is_some(),
+                has_flags,
+                "{agent}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_recording_row_shows_the_modifiers_held_and_a_click_on_another_moves_to_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let (store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
         let mut cx = TestAppContext::single();
         set_up(store, &mut cx);
         let location = SettingsLocation {
-            scope: SettingsScope::Project(project),
-            section: SettingsSection::Actions,
+            scope: SettingsScope::AllProjects,
+            section: SettingsSection::ShortcutsTerminal,
         };
-        (folder, cx, location)
+        let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
+        cx.run_until_parked();
+        click(ShortcutCommand::SplitRight.word(), cx);
+        assert_eq!(
+            view.read_with(cx, |view, _| view.recording),
+            Some(ShortcutCommand::SplitRight)
+        );
+
+        cx.simulate_modifiers_change(Modifiers::command_shift());
+        cx.run_until_parked();
+        let held = view.read_with(cx, |view, _| view.held_modifiers);
+        assert_eq!(shortcuts::recorder_text(held), "⇧⌘");
+        cx.simulate_modifiers_change(Modifiers::none());
+
+        click(ShortcutCommand::SplitDown.word(), cx);
+        assert_eq!(
+            view.read_with(cx, |view, _| view.recording),
+            Some(ShortcutCommand::SplitDown)
+        );
+
+        cx.simulate_click(gpui::point(px(400.0), px(20.0)), Modifiers::none());
+        assert_eq!(view.read_with(cx, |view, _| view.recording), None);
+    }
+
+    #[test]
+    fn the_arrows_walk_the_icons_from_the_one_drawn_and_return_picks() {
+        let (_folder, mut cx, location) = project_page(SettingsSection::General, |_, _| {});
+        let (_view, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
+        cx.run_until_parked();
+        let glyph = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| {
+                let project = &saved_workspace(cx).unwrap().projects[0];
+                project.settings.icon_glyph.clone()
+            })
+        };
+        click("project-icon-bell", cx);
+        assert_eq!(glyph(cx).as_deref(), Some("bell"));
+
+        cx.simulate_keystrokes("right");
+        assert_eq!(glyph(cx).as_deref(), Some("bell"));
+        cx.simulate_keystrokes("enter");
+        assert_eq!(glyph(cx).as_deref(), Some("bolt"));
     }
 
     fn action_names(cx: &mut gpui::VisualTestContext) -> Vec<String> {

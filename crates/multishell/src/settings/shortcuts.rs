@@ -1,7 +1,9 @@
 //! Settings > Shortcuts: each menu's commands beside their default keys and
 //! the user's, recorded in place; Docs/design/shortcuts.md has the rules.
 
-use gpui::{AnyElement, App, Context, Keystroke, SharedString, div, prelude::*, px, svg};
+use gpui::{
+    AnyElement, App, Context, Keystroke, Modifiers, SharedString, div, prelude::*, px, svg,
+};
 use multishell_core::model::settings::{
     KeyCombination, ReservedShortcut, ShortcutCommand, ShortcutKey, ShortcutModifiers,
     ShortcutOverride, ShortcutOverrides, ShortcutRefusal,
@@ -106,16 +108,27 @@ pub(crate) fn holder_of_default(
         .filter(|holder| *holder != command)
 }
 
-/// A typed key as the state file keeps it; `None` for a modifier alone or a
-/// key no command may name.
-pub(crate) fn combination_of(keystroke: &Keystroke) -> Option<KeyCombination> {
-    let held = keystroke.modifiers;
-    let modifiers = ShortcutModifiers {
+pub(super) fn held_modifiers(held: Modifiers) -> ShortcutModifiers {
+    ShortcutModifiers {
         control: held.control,
         option: held.alt,
         shift: held.shift,
         command: held.platform,
-    };
+    }
+}
+
+/// What a recording row shows: the modifiers held so far, else its prompt.
+pub(super) fn recorder_text(held: ShortcutModifiers) -> String {
+    match held == ShortcutModifiers::NONE {
+        true => t!("shortcuts-type"),
+        false => held.glyphs(),
+    }
+}
+
+/// A typed key as the state file keeps it; `None` for a modifier alone or a
+/// key no command may name.
+pub(crate) fn combination_of(keystroke: &Keystroke) -> Option<KeyCombination> {
+    let modifiers = held_modifiers(keystroke.modifiers);
     let key = match keystroke.key.as_str() {
         "tab" => ShortcutKey::Tab,
         "enter" => ShortcutKey::Return,
@@ -540,7 +553,7 @@ fn row(
     } else if let Some(RecordedKeys::Taken { keys, .. }) = recorded {
         vec![keys_face(id, keys.glyphs(), false, colors).into_any_element()]
     } else if is_recording {
-        vec![keys_face(id, t!("shortcuts-type"), true, colors).into_any_element()]
+        vec![keys_face(id, recorder_text(view.held_modifiers), true, colors).into_any_element()]
     } else if is_changed {
         let keys = overrides
             .keys(command)

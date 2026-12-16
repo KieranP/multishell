@@ -1,6 +1,7 @@
 //! A program run to its end, a time bound or a stop, whichever comes first,
 //! its group hung up on then killed when it does not end by itself.
 
+use std::ffi::OsStr;
 use std::io;
 use std::time::Duration;
 
@@ -21,7 +22,7 @@ pub(crate) enum BoundedEnd {
 /// `stop` only stops where something is sent on it: a sender dropped
 /// without sending leaves the run to its end or its bound.
 pub(crate) async fn run_bounded(
-    launch: &Launch<'_>,
+    launch: &Launch<'_, impl AsRef<OsStr>>,
     bound: Duration,
     stop: Option<oneshot::Receiver<()>>,
 ) -> io::Result<BoundedEnd> {

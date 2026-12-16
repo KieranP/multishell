@@ -443,10 +443,10 @@ mod tests {
             crate::workspace_state::set_store_for_test(store, cx);
             crate::git_state::hear_default_branch_for_test(
                 PathBuf::from("/code/widgets"),
-                multishell_daemon::DefaultBranchName {
+                Some(multishell_daemon::DefaultBranchName {
                     short_name: "origin/develop".to_owned(),
                     name_without_remote: "develop".to_owned(),
-                },
+                }),
                 cx,
             );
         });

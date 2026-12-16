@@ -12,7 +12,6 @@ mod connection;
 pub mod control;
 mod daemon;
 mod editor_detection;
-mod editor_requests;
 mod executable;
 mod file_reading;
 mod file_requests;
@@ -25,9 +24,12 @@ mod process;
 mod protocol;
 mod pty;
 mod remote_host;
+mod service_tools;
 mod sessions;
+mod shell_detection;
 mod shell_integration;
 mod state_paths;
+mod tool_requests;
 mod window_requests;
 mod worktree_requests;
 pub mod worktrees;
@@ -64,4 +66,6 @@ pub use remote_host::{
     BuildShelf, HostLink, HostStatus, HostSystem, RemoteFailure, RemoteHost, keep_connected,
     ssh_on_path,
 };
+pub use service_tools::ServiceToolStatus;
+pub use shell_detection::HostShells;
 pub use state_paths::StatePaths;

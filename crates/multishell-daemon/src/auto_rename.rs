@@ -16,7 +16,7 @@ use tokio::sync::oneshot;
 use crate::agent_detection::executable_of;
 use crate::bounded_run::{BoundedEnd, run_bounded};
 use crate::git::{DIFF_BYTE_LIMIT, rename_material, scan_branches};
-use crate::login_environment::LoginEnvironment;
+use crate::login_environment::{LoginEnvironment, daemon_variable_names};
 use crate::process::{Launch, ProgramOutput};
 use crate::protocol::SessionExit;
 use printable_text::printable;
@@ -26,8 +26,6 @@ use reply::{ending, name_from};
 /// A model on a slow day takes tens of seconds for a long diff; past this
 /// nobody is watching the row.
 pub(crate) const RUN_BOUND: Duration = Duration::from_secs(90);
-/// Set by the shell the environment was captured from, in the home folder.
-const CAPTURE_LOCATION_VARIABLES: [&str; 3] = ["PWD", "OLDPWD", "_"];
 /// The run's own hooks report nowhere, or the row's dot would move for a
 /// pane that is not there.
 const QUIET_HOOKS: [(&str, &str); 2] = [
@@ -164,14 +162,14 @@ async fn ask(
 ) -> Option<Result<String, RenameFailure>> {
     let one_shot = &agent(&run.agent)?.one_shot;
     let arguments = one_shot.arguments(prompt, run.model.as_deref(), run.effort.as_deref());
-    let variables = run_environment(
-        environment,
-        &one_shot_environment(one_shot.environment),
-        &run.worktree,
-    );
-    let daemon_variables: Vec<String> = std::env::vars_os()
-        .map(|(key, _)| key.to_string_lossy().into_owned())
+    let agents_own: Vec<(&str, &str)> = one_shot
+        .environment
+        .iter()
+        .chain(&QUIET_HOOKS)
+        .copied()
         .collect();
+    let variables = environment.variables_in(&run.worktree, &agents_own);
+    let daemon_variables = daemon_variable_names();
     let removed: Vec<&str> = daemon_variables.iter().map(String::as_str).collect();
     let launch = Launch {
         program: executable,
@@ -191,34 +189,6 @@ async fn ask(
         })),
         Ok(BoundedEnd::Exited(output)) => Some(answer(&output)),
     }
-}
-
-fn one_shot_environment(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
-    pairs
-        .iter()
-        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
-        .collect()
-}
-
-/// The login shell's, less where its capture ran: the agent starts in the
-/// worktree, and a CLI reading `PWD` finds it there.
-fn run_environment(
-    environment: &LoginEnvironment,
-    agents_own: &[(String, String)],
-    worktree: &Path,
-) -> Vec<(String, String)> {
-    let quiet = QUIET_HOOKS
-        .iter()
-        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()));
-    environment
-        .variables
-        .iter()
-        .filter(|(key, _)| !CAPTURE_LOCATION_VARIABLES.contains(&key.as_str()))
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .chain(agents_own.iter().cloned())
-        .chain(quiet)
-        .chain([("PWD".to_owned(), worktree.display().to_string())])
-        .collect()
 }
 
 fn answer(output: &ProgramOutput) -> Result<String, RenameFailure> {

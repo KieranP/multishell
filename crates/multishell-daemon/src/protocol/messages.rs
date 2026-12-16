@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use multishell_core::model::settings::ServiceIntegration;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -14,6 +15,8 @@ use crate::git::{
     TextSearchFailure, TextSearchQuery, TextSearchResults, WorktreeStatus,
 };
 use crate::git_watch::{GitStateEvent, GitWatchOrder, SharedSettingsReading};
+use crate::service_tools::ServiceToolStatus;
+use crate::shell_detection::HostShells;
 use crate::worktrees::{
     BranchOutcome, BranchRemoval, FilePlacing, FilesNotPlaced, HookFailure, HookRun, RemovalFacts,
     WorktreeAddition, WorktreeRemoval,
@@ -321,6 +324,10 @@ pub(crate) enum RequestBody {
     /// Which catalogue editors have their command on the host's login shell
     /// PATH, as catalogue ids.
     FindEditors,
+    /// The shells a tab there can start.
+    FindShells,
+    /// What `gh` and `circleci` say of their version and login there.
+    ReadServiceTools,
     /// `operation` names the run for a `StopOperation`, which removing the
     /// worktree or quitting sends.
     AutoRename {
@@ -399,6 +406,8 @@ pub(crate) enum ReplyBody {
     Status(Option<WorktreeStatus>),
     Agents(HostAgents),
     Editors(Vec<String>),
+    Shells(HostShells),
+    ServiceTools(Vec<(ServiceIntegration, ServiceToolStatus)>),
     Renamed(RenameOutcome),
     /// The entries a file list skipped for naming somewhere else.
     FilesPlaced {

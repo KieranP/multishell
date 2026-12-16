@@ -427,8 +427,30 @@ capture.sh does.
   - [x] Export, keeping the file's unknown keys and carrying the answer.
 - [ ] 16k. Settings odds and ends:
   - [x] Changed-shortcut counts in the sidebar; (i) popovers on click.
-  - [ ] Asking for notification permission.
-  - [ ] Integration tool status and repository-fit lines.
+  - [x] Asking for notification permission as a toggle turns on, and the
+        captions for not asked and refused.
+  - [x] Integration tool status.
+  - [ ] Integration repository-fit lines, from step 14's reads.
+  - [x] The Global column's values as links to the All Projects page that sets
+        them.
+  - [x] The default branch's "Not detected" and "No branch to measure merges
+        against", where it now says it is still looking.
+  - [x] The worktrees left without a port block, named under the port fields.
+  - [x] Font pickers: monospaced families apart from the rest, a missing font
+        said, and Refresh.
+  - [x] The icon palette's arrow keys and Return, and tooltips naming each icon
+        and tint.
+  - [ ] The icon picker's 14 named groups with a jump bar, once more glyphs are
+        drawn than the palette's two rows.
+  - [x] Shortcut recording showing held modifiers, and ended by a click
+        elsewhere.
+  - [x] Shells searched for on the login PATH, "not installed" for a missing
+        login shell, and Refresh on a project's shell and agent.
+  - [x] A project's agent flags hidden for a custom agent.
+  - [x] The (i) on Hooks > Environment, and New Agent Tab's keys in the agent's.
+  - [x] Removing a project returning to All Projects, not closing the window.
+  - [x] The window opening on the workspace window's screen, and the search
+        finding Theme files.
 - [ ] 16l. The user themes folder watched and redrawn live, an alert for a
       theme file that will not read, and the example themes written.
 

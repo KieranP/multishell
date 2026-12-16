@@ -7,7 +7,10 @@ mod agent_hooks;
 mod app_pages;
 mod colors;
 mod controls;
+mod fonts;
 mod form;
+mod host_tools;
+mod icon_palette;
 mod inherited;
 mod labels;
 mod location;
@@ -22,14 +25,15 @@ mod window;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use gpui::{
-    App, AppContext, Bounds, Global, OperatingSystem, TitlebarOptions, WindowBounds, WindowHandle,
-    WindowOptions, point, px, size,
+    App, AppContext, Bounds, DisplayId, Global, OperatingSystem, TitlebarOptions, WindowBounds,
+    WindowHandle, WindowOptions, point, px, size,
 };
 use multishell_daemon::control::{ControlRefusal, ControlReply, ControlSettingsPage};
 use multishell_daemon::{Client, WindowAsk};
 
 use crate::app::{APP_ID, bind_keys_in, log_error, window_keys};
 use crate::screenshot::{self, when_capturable, window_png};
+use crate::window_requests::MainWindow;
 use crate::workspace_state::saved_workspace;
 
 pub(crate) use app_pages::is_executable;
@@ -70,6 +74,14 @@ fn open_window(cx: &App) -> Option<WindowHandle<SettingsView>> {
     cx.try_global::<SettingsWindow>().map(|it| it.0)
 }
 
+/// A page opened while its project's host was away asks it now.
+pub(crate) fn host_connected(host: &str, cx: &mut App) {
+    if open_window(cx).is_some() {
+        let location = current_location(cx);
+        host_tools::host_connected(host, &location, cx);
+    }
+}
+
 /// Where the window is, or where it would open.
 fn current_location(cx: &App) -> SettingsLocation {
     open_window(cx)
@@ -96,13 +108,31 @@ pub(crate) fn show(location: Option<SettingsLocation>, cx: &mut App) {
         cx.remove_global::<SettingsWindow>();
     }
     let start = location.unwrap_or(SettingsLocation::START);
+    // A menu item is handled inside the workspace window, whose screen cannot
+    // be read until that ends.
+    cx.defer(move |cx| open_at(start, is_unattended, cx));
+}
+
+/// The screen the workspace window is on; `None` is the system's main one.
+fn workspace_display(cx: &mut App) -> Option<DisplayId> {
+    let workspace = cx.try_global::<MainWindow>()?.0;
+    workspace
+        .update(cx, |_, window, cx| window.display(cx))
+        .ok()
+        .flatten()
+        .map(|display| display.id())
+}
+
+fn open_at(start: SettingsLocation, is_unattended: bool, cx: &mut App) {
+    let display_id = workspace_display(cx);
     let window_size = size(px(WINDOW_WIDTH), px(WINDOW_HEIGHT));
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
+            display_id,
             window_size,
             cx,
         ))),
+        display_id,
         titlebar: Some(TitlebarOptions {
             title: Some(labels::section_title(start.section).into()),
             appears_transparent: true,

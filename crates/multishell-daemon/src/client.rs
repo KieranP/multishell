@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use multishell_core::model::settings::ServiceIntegration;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use uuid::Uuid;
@@ -25,6 +26,8 @@ use crate::protocol::{
     RequestId, RequestMessage, SessionExit, SessionId, SessionLaunch, SessionState, SessionSummary,
     StateDetail, StateNews, TerminalSize, WindowAsk, read_frame, write_frame,
 };
+use crate::service_tools::ServiceToolStatus;
+use crate::shell_detection::HostShells;
 use crate::worktrees::{
     BranchOutcome, BranchRemoval, FilePlacing, HookRun, RemovalFacts, WorktreeAddition,
     WorktreeRemoval,
@@ -596,6 +599,31 @@ impl Client {
         async move {
             match reply.await? {
                 ReplyBody::Editors(ids) => Ok(ids),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// What new tabs there can run.
+    pub fn find_shells(&self) -> impl Future<Output = Result<HostShells, ClientError>> + use<> {
+        let reply = self.request(RequestBody::FindShells);
+        async move {
+            match reply.await? {
+                ReplyBody::Shells(shells) => Ok(shells),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// Each tool asked of its service, so for a page opening and never a poll.
+    pub fn read_service_tools(
+        &self,
+    ) -> impl Future<Output = Result<Vec<(ServiceIntegration, ServiceToolStatus)>, ClientError>> + use<>
+    {
+        let reply = self.request(RequestBody::ReadServiceTools);
+        async move {
+            match reply.await? {
+                ReplyBody::ServiceTools(tools) => Ok(tools),
                 _ => Err(ClientError::UnexpectedReply),
             }
         }

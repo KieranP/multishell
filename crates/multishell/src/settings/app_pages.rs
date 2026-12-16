@@ -1,12 +1,11 @@
 //! The All Projects pages: what every project follows unless it overrides it.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 
 use gpui::{AnyElement, App, Context, SharedString, Window, div, prelude::*, px};
 use multishell_core::integrations::shells::{
-    CUSTOM_SHELL_ID, EXTRA_SHELL_NAMES_TO_SEARCH, LOGIN_SHELL_ID, login_shell_path,
-    trimmed_custom_path,
+    CUSTOM_SHELL_ID, LOGIN_SHELL_ID, login_shell_path, trimmed_custom_path,
 };
 use multishell_core::model::port_block;
 use multishell_core::model::settings::{
@@ -16,24 +15,32 @@ use multishell_core::model::workspace::Workspace;
 use multishell_core::shared::agents::{AGENTS, CUSTOM_ID, agent};
 use multishell_core::shared::editors::{self, EDITORS};
 use multishell_core::shared::session_state::SessionState;
+use multishell_daemon::HostShells;
 
 use super::colors::SettingsColors;
 use super::controls::{glyph_slot, number_field, path_text, symbol_button, text_button};
+use super::fonts::{SuitedFamilies, find_fonts, font_options, known_fonts};
 use super::form::{FormRow, group, labeled};
+use super::host_tools::{find_shells, known_shells};
 use super::location::SettingsSection;
 use super::shortcuts;
-use super::window::{FieldSpec, SettingsView, write_store};
+use super::window::{ChoiceWrite, FieldSpec, SettingsView, write_store};
 use crate::agent_launch::{find_agents, known_agents};
 use crate::appearance::Appearance;
+use crate::components::context_menu::ContextMenuItem;
 use crate::components::slider::{SliderColors, slider};
 use crate::editor_detection::{EditorDetection, find_editors, known_editors};
 use crate::hosts::Hosts;
 use crate::icons::Icon;
 use crate::metrics::Metrics;
 use crate::notifications::SHORTEST_NOTIFIED_SECONDS;
+use crate::notifications::permission::{
+    ask_permission_if_turned_on, known_permission, permission_caption,
+};
 use crate::theme::every_theme;
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
+use crate::worktrees::display_name;
 
 const POINTS_WIDTH: f32 = 40.0;
 
@@ -55,7 +62,7 @@ pub(super) fn groups(
         SettingsSection::Terminal => terminal(view, &workspace, colors, window, cx),
         SettingsSection::AgentSettings => agent_settings(view, &workspace, colors, window, cx),
         SettingsSection::AgentHooks => super::agent_hooks::groups(view, colors, cx),
-        SettingsSection::Notifications => notifications(view, &workspace, colors),
+        SettingsSection::Notifications => notifications(view, &workspace, colors, cx),
         SettingsSection::Appearance => appearance(view, &workspace, colors, cx),
         SettingsSection::ShortcutsFile
         | SettingsSection::ShortcutsEdit
@@ -225,7 +232,7 @@ fn editor_options(
 }
 
 /// The keys in force for `command`, as an info text names them: ` (⌘T)`.
-fn keys_in_parentheses(
+pub(super) fn keys_in_parentheses(
     command: multishell_core::model::settings::ShortcutCommand,
     workspace: &Workspace,
 ) -> String {
@@ -378,6 +385,11 @@ fn new_worktrees(
         window,
         cx,
     );
+    let without_ports = worktrees_without_ports_caption(workspace);
+    let ports = [start, size]
+        .into_iter()
+        .chain(without_ports.map(|it| FormRow::Caption(it.into())))
+        .collect();
     vec![
         titled(
             t!("worktrees-section-creating"),
@@ -387,8 +399,34 @@ fn new_worktrees(
                 .collect(),
             colors,
         ),
-        titled(t!("worktrees-section-ports"), vec![start, size], colors),
+        titled(t!("worktrees-section-ports"), ports, colors),
     ]
+}
+
+/// The worktrees no block was left for; `None` while every one has its ports.
+fn worktrees_without_ports_caption(workspace: &Workspace) -> Option<String> {
+    let names: Vec<String> = workspace
+        .worktrees_without_ports()
+        .into_iter()
+        .map(|worktree| {
+            let name = display_name(workspace, worktree);
+            match workspace.project(&worktree.project_id) {
+                Some(project) => t!(
+                    "worktrees-without-ports-name",
+                    worktree = name,
+                    project = project.name()
+                ),
+                None => name,
+            }
+        })
+        .collect();
+    (!names.is_empty()).then(|| {
+        t!(
+            "worktrees-without-ports",
+            highest = port_block::HIGHEST_PORT.to_string(),
+            names = names.join(", ")
+        )
+    })
 }
 
 fn indicator_title(indicator: GitStatusIndicator) -> String {
@@ -525,63 +563,46 @@ fn existing_worktrees(
     ]
 }
 
-/// The executables `/etc/shells` lists, then the usual shells on the app's PATH.
-pub(super) fn installed_shells() -> Vec<String> {
-    let listed = std::fs::read_to_string("/etc/shells").unwrap_or_default();
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let on_path = std::env::split_paths(&path).flat_map(|folder| {
-        EXTRA_SHELL_NAMES_TO_SEARCH
-            .iter()
-            .map(move |name| folder.join(name))
-    });
-    shells_from(&listed, on_path.collect(), is_executable)
-}
-
 pub(crate) fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path).is_ok_and(|it| it.is_file() && it.permissions().mode() & 0o111 != 0)
 }
 
-/// Each executable once, `/etc/shells`' order first; comments and blanks skipped.
-pub(super) fn shells_from(
-    listed: &str,
-    on_path: Vec<PathBuf>,
-    is_executable: impl Fn(&Path) -> bool,
-) -> Vec<String> {
-    let mut shells: Vec<String> = Vec::new();
-    let lines = listed
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(PathBuf::from);
-    for path in lines.chain(on_path) {
-        let text = path.display().to_string();
-        if !shells.contains(&text) && is_executable(&path) {
-            shells.push(text);
-        }
-    }
-    shells
-}
-
 /// The Default shell pop-up: the login shell, each found, a saved path no
-/// longer found, then a custom path.
+/// longer found, then a custom path. `None` until the host has answered.
 pub(super) fn shell_options(
     chosen: Option<&str>,
-    found: &[String],
+    shells: Option<&HostShells>,
 ) -> Vec<(String, Option<String>)> {
-    let login = login_shell_path();
-    let mut options = vec![(t!("option-login-shell", shell = login), None)];
+    let login = login_shell(shells);
+    let login = match shells.is_some_and(|it| !it.is_login_shell_installed) {
+        true => t!("option-login-shell-not-installed", shell = login),
+        false => t!("option-login-shell", shell = login),
+    };
+    let mut options = vec![(login, None)];
+    let found = shells.map(|it| it.found.as_slice()).unwrap_or_default();
     for path in found {
         options.push((shell_label(path), Some(path.clone())));
     }
     if let Some(path) = chosen.filter(|it| {
         *it != CUSTOM_SHELL_ID && *it != LOGIN_SHELL_ID && !found.iter().any(|path| path == it)
     }) {
-        let label = t!("option-not-installed", name = shell_label(path));
+        let label = shell_label(path);
+        let label = match shells {
+            Some(_) => t!("option-not-installed", name = label),
+            None => label,
+        };
         options.push((label, Some(path.to_owned())));
     }
     options.push((t!("option-custom-path"), Some(CUSTOM_SHELL_ID.to_owned())));
     options
+}
+
+fn login_shell(shells: Option<&HostShells>) -> String {
+    shells.map_or_else(
+        || login_shell_path().to_owned(),
+        |it| it.login_shell.display().to_string(),
+    )
 }
 
 fn shell_label(path: &str) -> String {
@@ -616,7 +637,7 @@ fn terminal(
         .preferred_shell_id
         .clone()
         .filter(|it| it != LOGIN_SHELL_ID);
-    let options = shell_options(chosen.as_deref(), &view.shells);
+    let options = shell_options(chosen.as_deref(), known_shells(None, cx));
     let title = options
         .iter()
         .find(|(_, id)| *id == chosen)
@@ -637,7 +658,7 @@ fn terminal(
         t!("action-refresh"),
         colors,
     )
-    .on_click(cx.listener(|_, _, _, cx| refresh_shells(cx)))
+    .on_click(|_, _, cx| find_shells(None, cx))
     .into_any_element();
     let mut rows = vec![labeled(
         "terminal-default-shell",
@@ -705,20 +726,6 @@ fn terminal(
             colors,
         ),
     ]
-}
-
-fn refresh_shells(cx: &mut Context<SettingsView>) {
-    cx.spawn(async move |view, cx| {
-        let found = cx
-            .background_executor()
-            .spawn(async { installed_shells() })
-            .await;
-        let _gone = view.update(cx, |view, cx| {
-            view.shells = found;
-            cx.notify();
-        });
-    })
-    .detach();
 }
 
 /// The Preferred agent pop-up: none, each agent of the catalogue, marked
@@ -794,9 +801,9 @@ fn title_of<T: PartialEq>(options: &[(String, T)], chosen: &T) -> String {
         .unwrap_or_default()
 }
 
-fn refresh_agents(cx: &mut App) {
-    if let Some(client) = Hosts::client(None, cx) {
-        find_agents(None, &client, cx);
+pub(super) fn refresh_agents(host: Option<&str>, cx: &mut App) {
+    if let Some(client) = Hosts::client(host, cx) {
+        find_agents(host, &client, cx);
     }
 }
 
@@ -843,7 +850,7 @@ fn agent_settings(
         t!("action-refresh"),
         colors,
     )
-    .on_click(|_, _, cx| refresh_agents(cx))
+    .on_click(|_, _, cx| refresh_agents(None, cx))
     .into_any_element();
     let path_info = agent_path_info(cx);
     let mut rows = vec![labeled(
@@ -1023,7 +1030,7 @@ fn auto_rename_rows(
         t!("action-refresh"),
         colors,
     )
-    .on_click(|_, _, cx| refresh_agents(cx))
+    .on_click(|_, _, cx| refresh_agents(None, cx))
     .into_any_element();
     vec![
         labeled(
@@ -1087,6 +1094,7 @@ fn notifications(
     view: &mut SettingsView,
     workspace: &Workspace,
     colors: SettingsColors,
+    cx: &App,
 ) -> Vec<AnyElement> {
     let preference = workspace.notification_preference;
     let mut rows = Vec::new();
@@ -1121,19 +1129,17 @@ fn notifications(
             preference.notifies(state),
             true,
             move |is_on, cx| {
-                let mut changed = saved(cx, |it| it.notification_preference);
+                let before = saved(cx, |it| it.notification_preference);
+                let mut changed = before;
                 changed.set(state, is_on);
                 write_store(|store| store.set_notification_preference(changed), cx);
+                ask_permission_if_turned_on(before, changed, cx);
             },
             colors,
         ));
     }
-    // Swift's caption for a granted permission; this build does not ask for one.
-    let caption = [
-        t!("notifications-which-tabs"),
-        t!("notifications-shown-tab"),
-    ]
-    .join(" ");
+    let location = crate::platform::notification_settings_location();
+    let caption = permission_caption(known_permission(cx), location.as_deref());
     rows.push(FormRow::Caption(caption.into()));
     vec![titled(t!("notifications-section-states"), rows, colors)]
 }
@@ -1146,16 +1152,6 @@ fn slider_colors(colors: SettingsColors) -> SliderColors {
         knob_edge: colors.control_edge,
         tick: colors.faint_text,
     }
-}
-
-/// A font pop-up's items: the default face, then every family installed.
-pub(super) fn font_options(
-    default_label: String,
-    families: &[String],
-) -> Vec<(String, Option<String>)> {
-    std::iter::once((default_label, None))
-        .chain(families.iter().map(|it| (it.clone(), Some(it.clone()))))
-        .collect()
 }
 
 #[derive(Clone, Copy)]
@@ -1184,7 +1180,6 @@ fn font_rows(
     view: &mut SettingsView,
     font_use: FontUse,
     saved_font: (Option<String>, f64),
-    families: &[String],
     colors: SettingsColors,
     cx: &mut Context<SettingsView>,
 ) -> Vec<FormRow> {
@@ -1222,17 +1217,34 @@ fn font_rows(
                 SavedAppearance::UI_FONT_SIZES,
             ),
         };
-    let options = font_options(default_label, families);
-    let title = title_of(&options, &name);
-    let items = view.choices(
-        options,
-        &name,
-        Rc::new(move |name: Option<String>, cx: &mut App| {
-            write_font(font_use, name.as_deref(), size, cx);
-        }),
+    let suited = match font_use {
+        FontUse::Terminal | FontUse::File => SuitedFamilies::Monospaced,
+        FontUse::Interface => SuitedFamilies::Proportional,
+    };
+    let options = font_options(default_label, name.as_deref(), suited, known_fonts(cx));
+    let title = options
+        .suited
+        .iter()
+        .chain(&options.others)
+        .find(|(_, family)| *family == name)
+        .map(|(label, _)| label.clone())
+        .unwrap_or_default();
+    let write: ChoiceWrite<Option<String>> = Rc::new(move |name, cx| {
+        write_font(font_use, name.as_deref(), size, cx);
+    });
+    let mut items = view.choices(options.suited, &name, write.clone(), colors, cx);
+    if !options.others.is_empty() {
+        items.push(ContextMenuItem::Separator);
+        items.extend(view.choices(options.others, &name, write, colors, cx));
+    }
+    let refresh = symbol_button(
+        SharedString::from(format!("{font_id}-refresh")),
+        Icon::Refresh,
+        t!("action-refresh"),
         colors,
-        cx,
-    );
+    )
+    .on_click(|_, _, cx| find_fonts(cx))
+    .into_any_element();
     let kept_name = name.clone();
     let size_slider = slider(
         size_id,
@@ -1258,7 +1270,7 @@ fn font_rows(
             Some(font_info.into()),
             vec![
                 view.pop_up(font_id, font_label, title, true, items, colors, cx),
-                glyph_slot(),
+                refresh,
             ],
             colors,
         ),
@@ -1336,13 +1348,11 @@ fn appearance(
         vec![open_folder],
         colors,
     );
-    let families = font_families(cx);
     let saved = &workspace.appearance;
     let terminal = font_rows(
         view,
         FontUse::Terminal,
         (saved.terminal_font_name.clone(), saved.terminal_font_size),
-        &families,
         colors,
         cx,
     );
@@ -1350,7 +1360,6 @@ fn appearance(
         view,
         FontUse::File,
         (saved.file_font_name.clone(), saved.file_font_size),
-        &families,
         colors,
         cx,
     );
@@ -1358,7 +1367,6 @@ fn appearance(
         view,
         FontUse::Interface,
         (saved.ui_font_name.clone(), saved.ui_font_size),
-        &families,
         colors,
         cx,
     );
@@ -1374,34 +1382,24 @@ fn appearance(
     ]
 }
 
-/// Every family installed, sorted, hidden system faces left out.
-fn font_families(cx: &App) -> Vec<String> {
-    let mut families: Vec<String> = cx
-        .text_system()
-        .all_font_names()
-        .into_iter()
-        .filter(|it| !it.starts_with('.'))
-        .collect();
-    families.sort_by_key(|it| it.to_lowercase());
-    families.dedup();
-    families
-}
-
 #[cfg(test)]
 mod tests {
+    use multishell_core::model::project::Project;
+    use multishell_core::model::worktree::Worktree;
+
     use super::*;
 
-    #[test]
-    fn the_shell_list_takes_etc_shells_in_order_then_the_path_skipping_repeats_and_comments() {
-        let listed = "# comment\n/bin/zsh\n\n/bin/bash\n/bin/missing\n";
-        let on_path = vec![PathBuf::from("/opt/bin/fish"), PathBuf::from("/bin/zsh")];
-        let found = shells_from(listed, on_path, |path| !path.ends_with("missing"));
-        assert_eq!(found, ["/bin/zsh", "/bin/bash", "/opt/bin/fish"]);
+    fn zsh_only(is_login_shell_installed: bool) -> HostShells {
+        HostShells {
+            login_shell: "/opt/bin/fish".into(),
+            is_login_shell_installed,
+            found: vec!["/bin/zsh".to_owned()],
+        }
     }
 
     #[test]
     fn a_saved_shell_no_longer_found_stays_listed_as_not_installed() {
-        let options = shell_options(Some("/usr/bin/gone"), &["/bin/zsh".to_owned()]);
+        let options = shell_options(Some("/usr/bin/gone"), Some(&zsh_only(true)));
         let ids: Vec<Option<&str>> = options.iter().map(|(_, id)| id.as_deref()).collect();
         assert_eq!(
             ids,
@@ -1412,7 +1410,28 @@ mod tests {
                 Some(CUSTOM_SHELL_ID)
             ]
         );
-        assert!(options[2].0.contains("gone"));
+        assert_eq!(
+            options[2].0,
+            t!("option-not-installed", name = shell_label("/usr/bin/gone"))
+        );
+    }
+
+    #[test]
+    fn a_saved_shell_is_not_called_missing_before_the_host_has_answered() {
+        let options = shell_options(Some("/usr/bin/fish"), None);
+        assert_eq!(options[1].0, shell_label("/usr/bin/fish"));
+    }
+
+    #[test]
+    fn the_login_shell_is_the_hosts_and_said_to_be_missing_where_it_is_gone() {
+        assert_eq!(
+            shell_options(None, Some(&zsh_only(true)))[0].0,
+            t!("option-login-shell", shell = "/opt/bin/fish")
+        );
+        assert_eq!(
+            shell_options(None, Some(&zsh_only(false)))[0].0,
+            t!("option-login-shell-not-installed", shell = "/opt/bin/fish")
+        );
     }
 
     #[test]
@@ -1477,6 +1496,32 @@ mod tests {
     fn the_prefix_example_names_the_branch_with_the_prefix_put_before() {
         let example = prefix_example("kp/ ").unwrap_or_default();
         assert!(example.contains("kp/tabs"), "{example}");
+    }
+
+    #[test]
+    fn the_worktrees_no_block_was_left_for_are_named_with_their_project() {
+        let mut workspace = Workspace::default();
+        assert_eq!(worktrees_without_ports_caption(&workspace), None);
+
+        let project = Project::new(Path::new("/repos/acme"));
+        for folder in ["/repos/acme", "/trees/login"] {
+            let mut worktree =
+                Worktree::new(Path::new(folder), project.id().clone(), "abc".to_owned());
+            worktree.branch = Some("login".to_owned());
+            workspace.worktrees.push(worktree);
+        }
+        workspace.projects.push(project);
+        workspace.port_blocks.insert("/repos/acme".into(), 0);
+
+        let caption = worktrees_without_ports_caption(&workspace).unwrap_or_default();
+        assert_eq!(
+            caption,
+            t!(
+                "worktrees-without-ports",
+                highest = "65535",
+                names = "login (acme)"
+            )
+        );
     }
 
     #[test]

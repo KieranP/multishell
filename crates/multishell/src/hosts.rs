@@ -20,7 +20,8 @@ use tokio::sync::watch;
 use crate::app::log_error;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
 use crate::{
-    agent_launch, agents, editor_detection, git_state, window_requests, workspace, worktrees,
+    agent_launch, agents, editor_detection, git_state, settings, window_requests, workspace,
+    worktrees,
 };
 
 /// The helper Cargo builds beside the app; see multishell-cli's Cargo.toml.
@@ -411,6 +412,7 @@ fn follow_status(host: HostName, mut status: watch::Receiver<HostStatus>, cx: &m
                         agents::hear_worktree_states(&client, cx);
                         git_state::host_connected(&host, &client, cx);
                         agent_launch::find_agents(Some(&host), &client, cx);
+                        settings::host_connected(&host, cx);
                         worktrees::refresh_host(&host, cx);
                         workspace::host_reconnected(&host, cx);
                     }
