@@ -10,6 +10,10 @@ const LIVELY: ServicePace = ServicePace {
     ..PACE
 };
 
+const REPORT: &str = "circleci-run-r1---failure-report";
+const REPORT_READ: &str = "circleci run get r1 --failure-report";
+const WORKFLOWS_READ: &str = "circleci run get r1 --json";
+
 fn workflow(name: &str, outcome: &str) -> Value {
     json!({
         "name": name,
@@ -20,7 +24,8 @@ fn workflow(name: &str, outcome: &str) -> Value {
 }
 
 impl Project {
-    /// The panel on `feat`'s CI page, `r1` its newest run and `ci` its workflow.
+    /// The panel on `feat`'s CI page, `r1` its newest run and `ci` its workflow,
+    /// whose failed job reports `broke`.
     fn showing_its_runs(pace: ServicePace, phase: &str, outcome: &str) -> Project {
         let mut project = Project::at_pace(pace);
         project.lists_run("r1", phase, outcome);
@@ -28,6 +33,7 @@ impl Project {
             "circleci-run-r1",
             &json!({"workflows": [workflow("ci", outcome)]}),
         );
+        project.reports("broke");
         project.order.panel = Some(WatchedPanel {
             worktree: project.top.clone(),
             page: Some(ServicePage::CiRuns),
@@ -37,6 +43,11 @@ impl Project {
 
     fn lists_run(&self, id: &str, phase: &str, outcome: &str) {
         self.answers("circleci-list", &json!([run(id, "feat", phase, outcome)]));
+    }
+
+    fn reports(&self, text: &str) {
+        let printed = format!("## workflow: ci\n### job: test (execution 0)\n{text}\n");
+        self.says(REPORT, &printed);
     }
 
     async fn ci_page_where(&mut self, holds: impl Fn(&CiPageReading) -> bool) -> CiPageReading {
@@ -61,12 +72,17 @@ fn workflows_in(page: &CiPageReading) -> Option<&Vec<CiWorkflow>> {
     page.newest_run.as_ref()?.workflows.as_ref()
 }
 
+fn reported(page: &CiPageReading) -> Option<String> {
+    let report = page.newest_run.as_ref()?.report.as_ref()?;
+    Some(report.excerpt_of("ci", "test")?.text)
+}
+
 fn lists_workflow(name: &str) -> impl Fn(&CiPageReading) -> bool {
     move |page| workflows_in(page).is_some_and(|it| it.iter().any(|it| it.name == name))
 }
 
 #[tokio::test]
-async fn the_page_shown_reads_a_finished_runs_workflows_once() {
+async fn the_page_shown_reads_a_failed_runs_workflows_and_report_once() {
     let mut project = Project::showing_its_runs(LIVELY, "ended", "failed");
     project.send_order();
     let page = project.ci_page_where(|it| workflows_in(it).is_some()).await;
@@ -79,7 +95,67 @@ async fn the_page_shown_reads_a_finished_runs_workflows_once() {
         ("ci", CiRunStatus::Failed)
     );
     assert_eq!(workflow.jobs[0].id.as_deref(), Some("j1"));
-    assert_eq!(project.calls("circleci run get r1"), 1);
+    assert_eq!(reported(&page).as_deref(), Some("broke"));
+    assert_eq!(project.calls(WORKFLOWS_READ), 1);
+    assert_eq!(project.calls(REPORT_READ), 1);
+}
+
+#[tokio::test]
+async fn a_failing_runs_report_is_read_only_once_it_ends() {
+    let mut project = Project::showing_its_runs(LIVELY, "running", "failing");
+    project.send_order();
+    project.until(|it| it.calls(WORKFLOWS_READ) >= 3).await;
+    let while_it_runs = project.calls(REPORT_READ);
+
+    project.lists_run("r1", "ended", "failed");
+    let page = project.ci_page_where(|it| reported(it).is_some()).await;
+
+    assert_eq!(while_it_runs, 0);
+    assert_eq!(reported(&page).as_deref(), Some("broke"));
+}
+
+#[tokio::test]
+async fn a_run_that_passed_is_asked_for_no_report() {
+    let mut project = Project::showing_its_runs(LIVELY, "ended", "succeeded");
+    project.send_order();
+    let page = project.ci_page_where(|it| workflows_in(it).is_some()).await;
+    tokio::time::sleep(QUIET_SPELL).await;
+
+    assert_eq!(page.newest_run.unwrap().report, None);
+    assert_eq!(project.calls(WORKFLOWS_READ), 1);
+    assert_eq!(project.calls(REPORT_READ), 0);
+}
+
+#[tokio::test]
+async fn a_report_that_fails_to_read_says_why_beside_the_workflows_and_is_asked_again() {
+    let mut project = Project::showing_its_runs(LIVELY, "ended", "failed");
+    let fails = format!("{REPORT}-fails");
+    project.says(&fails, "unreachable\nretry");
+    project.send_order();
+    let page = project.ci_page_where(|it| workflows_in(it).is_some()).await;
+    let details = page.newest_run.unwrap();
+
+    std::fs::remove_file(project.bin().join(&fails)).unwrap();
+    let read_again = project.ci_page_where(|it| reported(it).is_some()).await;
+
+    assert_eq!(
+        details.report_failure,
+        Some(ServiceReadFailure::Said("unreachable".to_owned()))
+    );
+    assert_eq!((details.failure, details.report), (None, None));
+    assert_eq!(read_again.newest_run.unwrap().report_failure, None);
+}
+
+#[tokio::test]
+async fn a_rerun_that_passes_between_two_reads_drops_the_report_of_the_attempt_before() {
+    let mut project = Project::showing_its_runs(LIVELY, "ended", "failed");
+    project.send_order();
+    project.ci_page_where(|it| reported(it).is_some()).await;
+
+    project.lists_run("r1", "ended", "succeeded");
+    let page = project.ci_page_where(|it| reported(it).is_none()).await;
+
+    assert!(lists_workflow("ci")(&page));
 }
 
 #[tokio::test]
@@ -133,7 +209,7 @@ async fn a_run_under_way_is_read_at_the_shorter_pace_and_once_more_as_it_ends() 
 }
 
 #[tokio::test]
-async fn a_rerun_drops_the_workflows_of_the_attempt_before_it() {
+async fn a_rerun_drops_the_workflows_and_report_of_the_attempt_before_it() {
     let mut project = Project::showing_its_runs(LIVELY, "ended", "failed");
     project.send_order();
     project.ci_page_where(lists_workflow("ci")).await;
@@ -149,6 +225,7 @@ async fn a_rerun_drops_the_workflows_of_the_attempt_before_it() {
         .await;
 
     assert_eq!(workflows_in(&page), None);
+    assert_eq!(page.newest_run.unwrap().report, None);
 }
 
 #[tokio::test]

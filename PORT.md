@@ -41,8 +41,8 @@ done. What is open:
   the fetching of its remote images are in; nothing draws it yet.
 - **14. Services**: reads, row marks, Create Pull Request and the pull request
   page with its checks, review threads and merging are in, and the CI page with
-  its latest run. A failed job's report, earlier runs, sending feedback to an
-  agent and their helper commands are not.
+  its latest run and what its failed jobs reported. Earlier runs, sending
+  feedback to an agent and their helper commands are not.
 - **16. Settings**: sizes, fonts and alignment.
 - **18. Debug tools**: the switch and the sampler are in. The logs, Debug Info,
   quick stats and the helper's `debug` commands are not.

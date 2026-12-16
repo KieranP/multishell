@@ -46,7 +46,7 @@ case "$1 $2" in
   "run get") answer="$here/circleci-run-$3" ;;
 esac
 for word in "$@"; do
-  case "$word" in --required|after=*) answer="$answer-$word" ;; esac
+  case "$word" in --required|--failure-report|after=*) answer="$answer-$word" ;; esac
 done
 if [ -e "$answer-fails" ]; then /bin/cat "$answer-fails" >&2; exit 1; fi
 if [ -e "$answer" ]; then /bin/cat "$answer"; else echo '[]'; fi

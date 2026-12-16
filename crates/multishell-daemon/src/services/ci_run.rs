@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::ci_failure_report::CiFailureReport;
 use super::readings::ServiceReadFailure;
 use super::remote_repository::RemoteRepository;
 
@@ -51,19 +52,28 @@ pub struct CiJob {
     pub status: CiRunStatus,
 }
 
-/// A run's workflows as last read, and why the last read failed.
+/// A run's workflows and what it reports as last read, each with why its own
+/// last read failed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CiRunDetails {
     /// The run's id.
     pub run: String,
     pub workflows: Option<Vec<CiWorkflow>>,
     pub failure: Option<ServiceReadFailure>,
+    /// `None` until the run ends failed, as its jobs have none before.
+    pub report: Option<CiFailureReport>,
+    pub report_failure: Option<ServiceReadFailure>,
 }
 
 impl CiRun {
     /// One on hold waits on a person, perhaps for days.
     pub fn is_under_way(&self) -> bool {
         !self.is_finished && self.status != CiRunStatus::OnHold
+    }
+
+    /// Its service has one only once every job has stopped.
+    pub fn has_failure_report(&self) -> bool {
+        self.is_finished && self.status == CiRunStatus::Failed
     }
 
     /// Whether it ran `commit`, either of the two perhaps shortened.

@@ -41,7 +41,9 @@ pub(crate) use merge_path::{
 };
 pub(crate) use merging::{is_cancelling_auto_merge, pending_merge, perform_merge_action};
 pub(crate) use new_pull_request::create_pull_request;
-pub(crate) use page_readings::{forget_pages_but, hear_ci_page, hear_page, workflows_of};
+pub(crate) use page_readings::{
+    failure_report_of, forget_pages_but, hear_ci_page, hear_page, workflows_of,
+};
 #[cfg(test)]
 pub(crate) use pages::asked_pages_for_test;
 pub(crate) use pages::{
@@ -286,6 +288,8 @@ pub(crate) mod samples {
                 jobs,
             }]),
             failure: None,
+            report: None,
+            report_failure: None,
         }
     }
 

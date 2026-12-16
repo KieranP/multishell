@@ -1,6 +1,6 @@
-//! What the panel's CI page reads past the list: the newest run's workflows and
-//! jobs, for its own worktree and only while it shows. See
-//! Docs/design/services/marks-and-pages.md.
+//! What the panel's CI page reads past the list: the newest run's workflows and,
+//! once it ends failed, its report, for its own worktree and only while the page
+//! shows. See Docs/design/services/marks-and-pages.md.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -10,7 +10,7 @@ use multishell_core::shared::files_panel::ServicePage;
 use super::{Finished, ServicePace, ServiceWatch};
 use crate::git_watch::GitStateEvent;
 use crate::services::ci_run::{CiRun, CiRunDetails};
-use crate::services::readings::CiPageReading;
+use crate::services::readings::{CiPageReading, ServiceReadFailure};
 use crate::services::tool_runner::InstalledTool;
 use crate::services::{circleci, has_not_passed};
 
@@ -42,11 +42,14 @@ impl CiPageRead {
         !self.has_read_to_the_end(newest) && !has_not_passed(interval, *asked_at, now)
     }
 
-    /// A finished run's jobs no longer change.
+    /// A finished run's jobs no longer change, nor what it reports.
     fn has_read_to_the_end(&self, newest: &CiRun) -> bool {
-        let details = self.reading.newest_run.as_ref();
-        newest.is_finished
-            && details.is_some_and(|it| it.workflows.is_some() && it.failure.is_none())
+        let Some(details) = &self.reading.newest_run else {
+            return false;
+        };
+        let has_workflows = details.workflows.is_some() && details.failure.is_none();
+        let has_report = details.report.is_some() && details.report_failure.is_none();
+        newest.is_finished && has_workflows && (has_report || !newest.has_failure_report())
     }
 
     /// What a read starts from: what was read of the run before, unless it has
@@ -61,6 +64,8 @@ impl CiPageRead {
                 run: newest.id.clone(),
                 workflows: None,
                 failure: None,
+                report: None,
+                report_failure: None,
             })
     }
 }
@@ -87,6 +92,7 @@ impl ServiceWatch {
             return;
         }
         let so_far = read.details_so_far(&newest_run);
+        let reads_report = newest_run.has_failure_report();
         read.asked = Some((newest_run, now));
         read.is_reading = true;
         self.change_ci_page(&worktree, |reading| {
@@ -94,7 +100,7 @@ impl ServiceWatch {
         });
         let finished = self.finished.clone();
         tokio::spawn(async move {
-            let newest_run = read_details(&circleci, &project, so_far).await;
+            let newest_run = read_details(&circleci, &project, so_far, reads_report).await;
             let _watch_ended = finished.send(Finished::CiPage {
                 project,
                 worktree,
@@ -174,13 +180,35 @@ async fn read_details(
     circleci: &InstalledTool,
     project: &Path,
     mut details: CiRunDetails,
+    reads_report: bool,
 ) -> CiRunDetails {
-    match circleci::workflows_of(circleci, project, &details.run).await {
-        Ok(workflows) => {
-            details.workflows = Some(workflows);
-            details.failure = None;
+    let run = details.run.clone();
+    let reading_report = async {
+        match reads_report {
+            true => Some(circleci::failure_report_of(circleci, project, &run).await),
+            false => None,
         }
-        Err(failure) => details.failure = Some(failure),
+    };
+    let (workflows, report) = tokio::join!(
+        circleci::workflows_of(circleci, project, &run),
+        reading_report,
+    );
+    keep_last_read(&mut details.workflows, &mut details.failure, workflows);
+    match report {
+        Some(report) => keep_last_read(&mut details.report, &mut details.report_failure, report),
+        None => (details.report, details.report_failure) = (None, None),
     }
     details
+}
+
+/// A failed read leaves what was read before it.
+fn keep_last_read<Read>(
+    last_read: &mut Option<Read>,
+    failure: &mut Option<ServiceReadFailure>,
+    read: Result<Read, ServiceReadFailure>,
+) {
+    match read {
+        Ok(read) => (*last_read, *failure) = (Some(read), None),
+        Err(why) => *failure = Some(why),
+    }
 }

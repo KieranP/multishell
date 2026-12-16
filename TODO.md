@@ -538,7 +538,7 @@ capture.sh does.
         local tip, and a link to the browser.
   - [x] The latest run's workflows and jobs, under a title that collapses them,
         each job opening in the browser.
-  - [ ] A failed job's report text, selectable, and Run output for text naming
+  - [x] A failed job's report text, selectable, and Run output for text naming
         no job.
   - [ ] Earlier runs, opening to their workflows, the newest of them on the card
         where the row has none newer.

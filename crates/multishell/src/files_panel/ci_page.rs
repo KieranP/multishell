@@ -97,12 +97,17 @@ pub(super) fn ci_page(
         },
         cx,
     );
-    let workflows = is_expanded.then(|| drawing.rows(services::workflows_of(run, &worktree, cx)));
-    let problems = [
+    let workflows = services::workflows_of(run, &worktree, cx).to_vec();
+    let report = services::failure_report_of(run, &worktree, cx).cloned();
+    let is_report_cut_short = report.as_ref().is_some_and(|it| it.is_cut_short);
+    let notes = [
+        (is_expanded && is_report_cut_short).then(|| t!("panel-ci-report-cut")),
         services::run_details_problem(run, &worktree, cx).filter(|_| is_expanded),
         services::run_list_problem(&worktree, cx),
     ];
-    let notes = problems.into_iter().flatten().enumerate();
+    let notes = notes.into_iter().flatten().enumerate();
+    let card = page_card(summary(run, &worktree, theme, metrics, cx), theme);
+    let rows = is_expanded.then(|| drawing.rows(&workflows, report.as_ref(), window, cx));
     let list = div()
         .id("ci-page")
         .flex_1()
@@ -113,12 +118,9 @@ pub(super) fn ci_page(
         .flex_col()
         .pb(px(LIST_BOTTOM_INSET))
         .line_height(relative(TEXT_LINE_HEIGHT))
-        .child(page_card(
-            summary(run, &worktree, theme, metrics, cx),
-            theme,
-        ))
+        .child(card)
         .child(header)
-        .children(workflows)
+        .children(rows)
         .children(notes.map(|(index, note)| page_note(index, note, theme, metrics)));
     let scrolled = panel.ci_page.scroll.clone();
     with_scroll_bar(list, scrolled, SCROLL_BAR, theme, window, cx).into_any_element()
@@ -215,8 +217,8 @@ mod tests {
     use gpui::{Modifiers, VisualTestContext};
     use multishell_core::shared::files_panel::FilesPanelMode;
     use multishell_daemon::{
-        BranchServices, BranchUpstream, CiJob, CiPageReading, CiRunDetails, CiRunStatus,
-        ProjectServices, ServiceReadFailure, ServiceWebPage,
+        BranchServices, BranchUpstream, CiFailureExcerpt, CiFailureReport, CiJob, CiPageReading,
+        CiRunDetails, CiRunStatus, ProjectServices, ServiceReadFailure, ServiceWebPage,
     };
 
     use super::super::tests::{FEATURE, PanelWindow, REPOSITORY, panel_window};
@@ -386,6 +388,115 @@ mod tests {
             visual.run_until_parked();
         }
         assert_eq!(shown(&mut visual), [true; 3]);
+    }
+
+    fn excerpt(job: Option<&str>, text: &str, cut_lines: usize) -> CiFailureExcerpt {
+        CiFailureExcerpt {
+            workflow: None,
+            job: job.map(str::to_owned),
+            text: text.to_owned(),
+            cut_lines,
+        }
+    }
+
+    /// Of a run that has ended, with `lint` failed and `test` passed.
+    fn page_reporting(
+        excerpts: Vec<CiFailureExcerpt>,
+        is_cut_short: bool,
+    ) -> (PanelWindow, VisualTestContext) {
+        let ended = CiRun {
+            is_finished: true,
+            ..failed_run()
+        };
+        let (panel, visual) = page_of(Some(ended));
+        let jobs = vec![
+            samples::ci_job("lint", CiRunStatus::Failed),
+            samples::ci_job("test", CiRunStatus::Passed),
+        ];
+        let details = CiRunDetails {
+            report: Some(CiFailureReport {
+                excerpts,
+                is_cut_short,
+            }),
+            ..samples::ci_run_details(jobs)
+        };
+        hear_details(details, &panel, &visual);
+        (panel, visual)
+    }
+
+    #[test]
+    fn a_failed_jobs_text_is_under_it_and_text_naming_no_job_is_run_output_until_collapsed() {
+        let excerpts = vec![
+            excerpt(Some("lint"), "unused import", 0),
+            excerpt(None, "config error", 0),
+        ];
+        let (_panel, mut visual) = page_reporting(excerpts, false);
+        let tops = |cx: &mut VisualTestContext| {
+            [
+                "ci-job 0 0",
+                "ci-job-text 0 0",
+                "ci-job 0 1",
+                "ci-run-output",
+                "ci-run-output-text 0",
+            ]
+            .map(|it| cx.debug_bounds(it).map(|bounds| bounds.top()))
+        };
+
+        let drawn = tops(&mut visual);
+        assert!(drawn.iter().all(Option::is_some), "{drawn:?}");
+        assert!(drawn.is_sorted(), "{drawn:?}");
+        assert!(visual.debug_bounds("ci-job-text 0 1").is_none());
+        let spoken = SpokenNodes::of(&mut visual);
+        for text in ["unused import", "Run output", "config error"] {
+            assert!(spoken.values("Label").contains(&text), "{text}");
+        }
+
+        click(LATEST_RUN, &mut visual);
+        assert_eq!(tops(&mut visual), [None; 5]);
+    }
+
+    #[test]
+    fn a_failed_jobs_text_is_selected_and_copied_and_never_edited() {
+        use crate::components::text_field;
+        let said = "error: linker failed\n  exit 1";
+        let (panel, mut visual) = page_reporting(vec![excerpt(Some("lint"), said, 0)], false);
+        panel.cx.update(|cx| {
+            crate::app::bind_keys_in(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
+        });
+        let copied = |visual: &mut VisualTestContext| {
+            visual.simulate_keystrokes("secondary-c");
+            visual.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+        };
+        let text = visual.debug_bounds("ci-job-text 0 0").unwrap();
+        let (left, none) = (gpui::MouseButton::Left, Modifiers::none());
+        let inset = gpui::point(px(1.0), px(1.0));
+
+        visual.simulate_mouse_down(text.origin + inset, left, none);
+        visual.simulate_mouse_move(text.bottom_right() - inset, left, none);
+        visual.simulate_mouse_up(text.bottom_right() - inset, left, none);
+        let dragged_over = copied(&mut visual);
+        visual.simulate_keystrokes("secondary-x backspace secondary-v secondary-a");
+
+        assert_eq!(dragged_over.as_deref(), Some(said));
+        assert_eq!(copied(&mut visual).as_deref(), Some(said));
+    }
+
+    #[test]
+    fn text_and_jobs_left_out_of_a_long_report_are_said() {
+        let excerpts = vec![
+            excerpt(Some("lint"), "end of lint", 12),
+            excerpt(None, "end of config", 1),
+        ];
+        let (_panel, mut visual) = page_reporting(excerpts, true);
+
+        let spoken = SpokenNodes::of(&mut visual);
+        for text in [
+            "12 earlier lines are not shown.",
+            "1 earlier line is not shown.",
+            "The report is long, so some of it is not shown.",
+        ] {
+            assert!(spoken.values("Label").contains(&text), "{text}");
+        }
     }
 
     #[test]

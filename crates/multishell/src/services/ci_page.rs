@@ -91,9 +91,14 @@ impl CiPage<'_> {
     }
 }
 
-/// Why the run's workflows may be out of date, or are not there.
+/// Why the run's workflows or report may be out of date, or are not there.
 pub(crate) fn run_details_problem(run: &CiRun, worktree: &Worktree, cx: &App) -> Option<String> {
-    let failure = details_of(run, worktree, cx)?.failure.as_ref()?;
+    let details = details_of(run, worktree, cx)?;
+    let report_failure = details.report_failure.as_ref();
+    let failure = details
+        .failure
+        .as_ref()
+        .or(report_failure.filter(|_| run.has_failure_report()))?;
     Some(failure_text(failure, ServiceIntegration::CircleCi))
 }
 
@@ -115,12 +120,12 @@ mod tests {
     use multishell_core::model::settings::ProjectSettings;
     use multishell_core::store::{StateFile, WorkspaceStore};
     use multishell_daemon::{
-        BranchServices, BranchUpstream, CiPageReading, CiRunDetails, CiRunStatus, ProjectServices,
-        ServiceReadFailure, ServiceReadProblem, ServiceReading,
+        BranchServices, BranchUpstream, CiFailureReport, CiPageReading, CiRunDetails, CiRunStatus,
+        ProjectServices, ServiceReadFailure, ServiceReadProblem, ServiceReading,
     };
 
     use super::super::samples::{ci_job, ci_run, ci_run_details};
-    use super::super::{hear, hear_ci_page, workflows_of};
+    use super::super::{failure_report_of, hear, hear_ci_page, workflows_of};
     use super::*;
     use crate::workspace_state::{change, set_store_for_test};
 
@@ -317,6 +322,35 @@ mod tests {
         let problem = Some("It did not answer in time.".to_owned());
         assert_eq!(shown_after_hearing_of("r1"), (1, problem));
         assert_eq!(shown_after_hearing_of("r0"), (0, None));
+    }
+
+    #[test]
+    fn a_report_and_its_failed_read_are_shown_only_once_the_run_has_ended_failed() {
+        let project = project(Some("feat"));
+        let details = CiRunDetails {
+            report: Some(CiFailureReport::default()),
+            report_failure: Some(ServiceReadFailure::TimedOut),
+            ..ci_run_details(Vec::new())
+        };
+        let reading = CiPageReading {
+            newest_run: Some(details),
+        };
+        let shown = |status, is_finished| {
+            let run = CiRun {
+                is_finished,
+                ..ci_run("abc1234", status)
+            };
+            project.cx.update(|cx| {
+                hear_ci_page(project.worktree.id().clone(), reading.clone(), cx);
+                let has_report = failure_report_of(&run, &project.worktree, cx).is_some();
+                let has_problem = run_details_problem(&run, &project.worktree, cx).is_some();
+                (has_report, has_problem)
+            })
+        };
+
+        assert_eq!(shown(CiRunStatus::Failed, true), (true, true));
+        assert_eq!(shown(CiRunStatus::Failed, false), (false, false));
+        assert_eq!(shown(CiRunStatus::Passed, true), (false, false));
     }
 
     #[test]

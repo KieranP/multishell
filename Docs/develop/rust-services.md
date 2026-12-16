@@ -37,10 +37,15 @@ What a user sees is in Docs/design/services/.
 - **`GitWatchOrder::panel`** names the worktree the files panel is on and which
   services' page shows. On the pull request page the daemon reads its checks and
   review threads and sends `PullRequestPage`, which carries each part as it
-  lands. On the CI page it reads the newest run's workflows and sends `CiPage`.
-  Only the panel's own worktree keeps its threads and its run's workflows.
+  lands. On the CI page it reads the newest run's workflows, and its report once
+  it ends failed, and sends `CiPage`. Only the panel's own worktree keeps its
+  threads, its run's workflows and its report.
 - **A `CiPage` names the run it is of**, as the row's list can tell the app of a
   newer run first. The app then draws no workflows rather than the old run's.
+- **`CiRunDetails::report` is parsed and cut by the daemon**, so the page and
+  Send work from one value: each excerpt its workflow, job and text, and how many
+  lines it lost. `CiFailureReport::excerpt_of` and `unplaced_among` file it under
+  the jobs listed.
 - **`merge_blockers`** is here, not in the app, as the pace depends on it: a
   blocked merge with nothing else to account for it, just after a push, is asked
   about each minute as a running check is.
@@ -83,8 +88,8 @@ while a Mac sleeps. A clock set back reads as the pace having passed.
 
 ## Later steps
 
-Each adds a request to the same module, answered off the read loop: a branch's
-earlier runs and a run's report.
+A branch's earlier runs add a request to the same module, answered off the read
+loop.
 
 ## Tests
 

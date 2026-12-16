@@ -1,15 +1,18 @@
 //! A run's workflows and their jobs on the CI page, each job a button to its
-//! page, under a title that collapses them. See
-//! Docs/design/services/marks-and-pages.md.
+//! page over what the run's report says of it, under a title that collapses
+//! them. See Docs/design/services/marks-and-pages.md.
 
-use gpui::{Context, Div, FontWeight, Hsla, Role, SharedString, Stateful, div, prelude::*, px};
+use gpui::{
+    Context, Div, FontWeight, Hsla, Role, SharedString, Stateful, Window, div, prelude::*, px,
+};
 use multishell_core::model::worktree::Worktree;
-use multishell_daemon::{CiJob, CiRunStatus, CiWorkflow};
+use multishell_daemon::{CiFailureReport, CiJob, CiRunStatus, CiWorkflow};
 
 use super::FilesPanel;
+use super::ci_failure_text::failure_text;
 use super::service_page::PAGE_SIDE_INSET;
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
-use crate::components::screen_reader::{DisabledControl, ScreenReaderText};
+use crate::components::screen_reader::{DisabledControl, ScreenReaderText, read_text};
 use crate::components::tooltip::WithTooltip;
 use crate::metrics::Metrics;
 use crate::services::{self, ci_run_glyph, spoken_ci_status};
@@ -20,6 +23,7 @@ use crate::words::t;
 const ROW_GLYPH_GAP: f32 = 7.0;
 const CHEVRON_GAP: f32 = 6.0;
 const DISABLED_OPACITY: f32 = 0.5;
+const RUN_OUTPUT: &str = "ci-run-output";
 
 /// What every row under the card is drawn from.
 pub(super) struct WorkflowDrawing<'a> {
@@ -70,15 +74,52 @@ impl WorkflowDrawing<'_> {
             }))
     }
 
-    pub(super) fn rows(&self, workflows: &[CiWorkflow]) -> Div {
+    pub(super) fn rows(
+        &self,
+        workflows: &[CiWorkflow],
+        report: Option<&CiFailureReport>,
+        window: &mut Window,
+        cx: &mut Context<FilesPanel>,
+    ) -> Div {
+        let (theme, metrics) = (self.theme, self.metrics);
         let mut rows = div().flex_none().flex().flex_col();
         for (index, workflow) in workflows.iter().enumerate() {
-            let jobs = workflow.jobs.iter().enumerate();
-            rows = rows
-                .child(self.workflow_row(index, workflow))
-                .children(jobs.map(|(job_index, job)| self.job_row(index, job_index, job)));
+            rows = rows.child(self.workflow_row(index, workflow));
+            for (job_index, job) in workflow.jobs.iter().enumerate() {
+                let excerpt = report.and_then(|it| it.excerpt_of(&workflow.name, &job.name));
+                let text = excerpt.map(|excerpt| {
+                    let id = format!("ci-job-text {index} {job_index}");
+                    let indent = metrics.service_page_job_indent();
+                    failure_text(id, &excerpt, indent, theme, metrics, window, cx)
+                });
+                rows = rows
+                    .child(self.job_row(index, job_index, job))
+                    .children(text);
+            }
+        }
+        let unplaced = report.map(|it| it.unplaced_among(workflows));
+        let unplaced = unplaced.unwrap_or_default();
+        rows = rows.children((!unplaced.is_empty()).then(|| self.run_output_row()));
+        for (index, excerpt) in unplaced.into_iter().enumerate() {
+            let id = format!("ci-run-output-text {index}");
+            rows = rows.child(failure_text(id, excerpt, 0.0, theme, metrics, window, cx));
         }
         rows
+    }
+
+    /// Over the report's text that names no job listed.
+    fn run_output_row(&self) -> Stateful<Div> {
+        read_text(RUN_OUTPUT, t!("handoff-run-output"))
+            .debug_selector(|| RUN_OUTPUT.to_owned())
+            .flex_none()
+            .flex()
+            .items_center()
+            .px(px(PAGE_SIDE_INSET))
+            .h(px(self.metrics.pane_row_height()))
+            .whitespace_nowrap()
+            .text_size(px(self.metrics.secondary()))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(self.color(InterfaceColorKey::Text))
     }
 
     fn workflow_row(&self, index: usize, workflow: &CiWorkflow) -> Stateful<Div> {

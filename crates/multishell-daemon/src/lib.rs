@@ -26,6 +26,7 @@ mod host_daemon;
 mod inherited_shell_state;
 mod login_environment;
 mod open_file_limit;
+mod printable_text;
 mod process;
 mod program_images;
 mod protocol;
@@ -85,13 +86,13 @@ pub use remote_host::{
 pub use running_copy::{BroughtForward, bring_running_copy_forward};
 pub use service_tools::ServiceToolStatus;
 pub use services::{
-    BranchServices, CiJob, CiPageReading, CiRun, CiRunDetails, CiRunStatus, CiWorkflow,
-    MergeBlocker, MergeMessage, MergeMethod, MergeOptions, ProjectServices, PullRequest,
-    PullRequestBlocker, PullRequestCheck, PullRequestChecks, PullRequestMerge,
-    PullRequestPageReading, PullRequestReview, PullRequestState, PullRequestWrite,
-    PullRequestWriteEnd, RemoteRepository, ReviewThread, ReviewThreads, ServiceReadFailure,
-    ServiceReadProblem, ServiceReadSource, ServiceReading, ServiceStanding, ServiceWebPage,
-    WriteNumber, merge_blockers,
+    BranchServices, CiFailureExcerpt, CiFailureReport, CiJob, CiPageReading, CiRun, CiRunDetails,
+    CiRunStatus, CiWorkflow, MergeBlocker, MergeMessage, MergeMethod, MergeOptions,
+    ProjectServices, PullRequest, PullRequestBlocker, PullRequestCheck, PullRequestChecks,
+    PullRequestMerge, PullRequestPageReading, PullRequestReview, PullRequestState,
+    PullRequestWrite, PullRequestWriteEnd, RemoteRepository, ReviewThread, ReviewThreads,
+    ServiceReadFailure, ServiceReadProblem, ServiceReadSource, ServiceReading, ServiceStanding,
+    ServiceWebPage, WriteNumber, merge_blockers,
 };
 pub use sessions::{SESSIONS_THREAD_NAME, held_memory};
 pub use shell_detection::HostShells;

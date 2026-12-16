@@ -352,6 +352,7 @@ handoff-recipient-at-prompt = at its prompt
 handoff-recipient-item = { $agent } · { $tab } · { $state }
 handoff-recipient-menu = Agent to send to
 handoff-recipient-working-for = working for { $elapsed }
+handoff-run-output = Run output
 handoff-send = Send
 handoff-send-to = Send to
 handoff-sent-summary = { $items } sent to { $agent }
@@ -570,9 +571,14 @@ merge-path-waiting-on-review = Waiting on a review
 merge-path-waits-on-read = Once Multishell can read the checks
 merge-path-waits-on-reading = Once the checks are read
 panel-branch-into-base = { $head } → { $base }
+panel-ci-lines-cut = { $count ->
+    [one] { $count } earlier line is not shown.
+   *[other] { $count } earlier lines are not shown.
+}
 panel-ci-not-applicable = A worktree with no branch has no runs
 panel-ci-not-configured = This repository does not use a supported CI.
 panel-ci-off = CI is turned off for this project
+panel-ci-report-cut = The report is long, so some of it is not shown.
 panel-latest-run = Latest run
 panel-no-pull-request = No pull request for this branch
 panel-no-pull-request-pushed = This branch is pushed and has no pull request yet.
