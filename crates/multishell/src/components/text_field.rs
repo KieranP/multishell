@@ -255,8 +255,8 @@ impl TextField {
         self
     }
 
-    /// For a multi-line field: each line ends at the field's right edge, as a
-    /// grouped form's value does.
+    /// Each line ends at the field's right edge, as a number's does and a
+    /// grouped form's value.
     pub(crate) fn aligned_right(mut self) -> TextField {
         self.is_aligned_right = true;
         self
@@ -453,6 +453,15 @@ impl TextField {
         self.goal_x = Some(x);
     }
 
+    /// The scroll across one line, before its start where shorter text is held
+    /// at the right edge.
+    fn aligned(&self, scroll: f32, view: f32, content: f32) -> Pixels {
+        match self.is_aligned_right {
+            true => px(scroll.min(content - view)),
+            false => px(scroll),
+        }
+    }
+
     /// From window coordinates, through the scroll, to the text's offset.
     fn offset_at(&self, position: Point<Pixels>) -> usize {
         let (Some(bounds), Some(layout)) = (self.last_bounds, self.last_layout.as_ref()) else {
@@ -502,11 +511,8 @@ impl TextField {
         } else {
             let scrolled = f32::from(self.scroll.x - delta.x);
             let content = f32::from(layout.width()) + CARET_WIDTH;
-            self.scroll.x = px(scroll_within(
-                scrolled,
-                f32::from(bounds.size.width),
-                content,
-            ));
+            let view = f32::from(bounds.size.width);
+            self.scroll.x = self.aligned(scroll_within(scrolled, view, content), view, content);
         }
         if self.scroll != before {
             cx.stop_propagation();
@@ -885,6 +891,37 @@ mod tests {
             let gap = (line.right() - right_edge).abs();
             assert!(gap < px(0.01), "{line:?} ends at {right_edge:?}");
         }
+    }
+
+    #[test]
+    fn a_field_aligned_right_ends_its_text_at_its_right_edge_and_takes_clicks_there() {
+        let mut cx = TestAppContext::single();
+        let (field, cx) = narrow_field(&mut cx, TextField::aligned_right);
+        field.update(cx, |field, cx| field.set_text("3000", cx));
+        cx.run_until_parked();
+
+        let (bounds, caret) = caret_bounds(&field, cx);
+        assert_eq!(caret.left(), bounds.right() - px(CARET_WIDTH));
+
+        cx.simulate_event(ScrollEvent {
+            position: bounds.center(),
+            delta: gpui::ScrollDelta::Pixels(point(px(-20.0), px(0.0))),
+            ..Default::default()
+        });
+        cx.simulate_click(
+            point(bounds.left() + px(1.0), bounds.center().y),
+            gpui::Modifiers::none(),
+        );
+        assert_eq!(caret_of(&field, cx), 0);
+        let (_, caret) = caret_bounds(&field, cx);
+        assert!(caret.left() > bounds.center().x, "{caret:?} in {bounds:?}");
+
+        field.update(cx, |field, cx| {
+            field.set_text("a number far longer than the field is wide", cx)
+        });
+        cx.run_until_parked();
+        let (bounds, caret) = caret_bounds(&field, cx);
+        assert_eq!(caret.left(), bounds.right() - px(CARET_WIDTH));
     }
 
     fn text_of(field: &Entity<TextField>, cx: &mut gpui::VisualTestContext) -> String {

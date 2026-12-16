@@ -2,7 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{
+    Entity, Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
+};
 use multishell_core::model::settings::{ProjectAction, ProjectSettings};
 use multishell_core::shared::hex_digest::sha256_hex;
 use multishell_core::store::{StateFile, WorkspaceStore};
@@ -161,20 +163,28 @@ fn a_file_that_asks_for_nothing_has_no_trust_card() {
 }
 
 #[test]
-fn a_blank_hooks_box_shows_the_files_hook_untrusted_and_follows_an_edit_to_it() {
+fn a_blank_hooks_box_shows_the_files_hook_untrusted_and_scrolls_one_edited_to_be_long() {
     let mut scratch = scratch();
     let mut page = page(&mut scratch, SettingsSection::HooksCreate, HOOKS);
-    let height = |page: &mut Page| {
-        let bounds = page.cx.debug_bounds("hooks-post-create-box").unwrap();
-        bounds.size.height
+    page.cx.simulate_resize(size(px(760.0), px(400.0)));
+    let wheel_moves_the_page = |page: &mut Page| {
+        let bounds = |page: &mut Page| page.cx.debug_bounds("hooks-pre-create-box").unwrap();
+        let before = bounds(page);
+        page.cx.simulate_event(ScrollEvent {
+            position: before.center(),
+            delta: ScrollDelta::Pixels(point(px(0.0), px(-10.0))),
+            ..Default::default()
+        });
+        page.redraw();
+        bounds(page) != before
     };
-    let one_line = height(&mut page);
+    assert!(wheel_moves_the_page(&mut page));
 
-    page.hear(r#"{ "postCreateHook": "a\nb\nc\nd\ne\nf" }"#);
+    page.hear(r#"{ "preCreateHook": "a\nb\nc\nd\ne\nf" }"#);
     page.redraw();
 
-    assert!(height(&mut page) > one_line);
-    assert_eq!(page.own().post_create_hook, "");
+    assert!(!wheel_moves_the_page(&mut page));
+    assert_eq!(page.own().pre_create_hook, "");
 }
 
 #[test]

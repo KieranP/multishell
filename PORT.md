@@ -32,14 +32,13 @@ machines, reached over ssh through a daemon, with the whole app working on them
 
 ## Where the port stands
 
-As of 2026-12-17, steps 1, 2, 4 to 11, 13 to 15, 17, 20 and 21 of TODO.md's 23
-are done. What is open:
+As of 2026-12-17, steps 1, 2, 4 to 11, 13 to 17, 20 and 21 of TODO.md's 23 are
+done. What is open:
 
 - **3. Terminals**: the main screen, scrollback and images kept across a
   reattach, and the Ghostty settings not acted on yet.
 - **12. File tabs**: rendered Markdown and SVG tabs (12h). The page's HTML and
   the fetching of its remote images are in; nothing draws it yet.
-- **16. Settings**: sizes, fonts and alignment.
 - **18. Debug tools**: the switch and the sampler are in. The logs, Debug Info,
   quick stats and the helper's `debug` commands are not.
 - **19. Packaging**: the banner's sound and click in the signed app.
@@ -59,8 +58,8 @@ starting an item, check that none of them holds it:
 | `ci-page`        | nothing uncommitted                                          |
 | `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
 | `rendered-pages` | paused, nothing uncommitted; next, drawing 12h               |
-| `step-12`        | paused with 18c half made; then 18d to 18f                   |
-| `parity`         | paused with 16n half made; then the board and notifications  |
+| `step-12`        | 18c, being merged; then 18d to 18f                           |
+| `parity`         | 22e's board and notifications, next                          |
 | `parity-2`       | paused, nothing uncommitted; next, 22e's wording and dialogs |
 | `files-parity`   | paused, nothing uncommitted; next, 22e's file tabs           |
 | `step-2`         | paused with 22e's tabs, panes and header half made           |

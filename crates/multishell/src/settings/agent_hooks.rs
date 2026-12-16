@@ -14,7 +14,7 @@ use multishell_daemon::{ClientError, RequestFailure};
 use super::colors::SettingsColors;
 use super::controls::{glyph_slot, path_text, symbol_button, text_button};
 use super::form::{
-    CONTROL_SPACING, CONTROL_TEXT_SIZE, FormRow, ROW_SPACING, group, label_with_info, labeled,
+    CONTROL_SPACING, FormRow, ROW_SPACING, ROW_TEXT_SIZE, group, label_with_info, labeled,
 };
 use super::location::SettingsSection;
 use super::window::SettingsView;
@@ -378,7 +378,7 @@ fn hook_row(
                             .whitespace_nowrap()
                             .text_ellipsis_start()
                             .text_right()
-                            .text_size(px(CONTROL_TEXT_SIZE))
+                            .text_size(px(ROW_TEXT_SIZE))
                             .text_color(colors.secondary_text),
                     )
                     .children(slots)
@@ -492,7 +492,7 @@ fn command_line_tool(
         None => Vec::new(),
         Some(is_installed) => {
             let status = read_text("status", command_line_tool_status(is_installed))
-                .text_size(px(CONTROL_TEXT_SIZE))
+                .text_size(px(ROW_TEXT_SIZE))
                 .text_color(colors.secondary_text)
                 .into_any_element();
             let install = (!is_installed).then(|| {

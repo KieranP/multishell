@@ -171,6 +171,8 @@
   one for a screenshot (Docs/develop/rust-helper.md).
 - **Controls are the window's own, on 12 pt text with a 15 pt line**, AppKit's;
   gpui's taller default line made every row 3 pt over its 36 pt minimum.
+- **A file's action shows two lines of its command and the rest in a tooltip**,
+  which Swift did not have: the page's Trust button covers the part cut off.
 - **A field writes the store as it is typed in**, a number only once it is a
   value the store accepts (a port block start or size from Core's lists). Its
   text entity lives while its page shows, so a page reopened reads the store.
@@ -256,9 +258,8 @@
   field, so a long label is shortened on both pages alike.
 - **A card's pop-ups share one width and one right edge**: a pop-up fills its
   row's control column, and a row without Refresh keeps an empty slot of its
-  size (not yet in the Rust app, whose ↻ rows have a narrower pop-up). Number
-  fields keep a slot for their unit the same way. Every ↻ in the window rescans
-  or rereads; none resets, which is ↩.
+  size. Number fields keep a slot for their unit the same way. Every ↻ in the
+  window rescans or rereads; none resets, which is ↩.
 - **A greyed switch's caption says where to pick an agent in one sentence**, its
   place chosen by the page (`AgentPickerPlace`): above, on the picker's own
   page.

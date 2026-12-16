@@ -2,8 +2,9 @@
 
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
-use gpui::{AnyElement, App, Context, SharedString, Window, prelude::*, px};
+use gpui::{AnyElement, App, Context, FontFeatures, SharedString, Window, prelude::*, px};
 use multishell_core::integrations::shells::{
     CUSTOM_SHELL_ID, LOGIN_SHELL_ID, login_shell_path, trimmed_custom_path,
 };
@@ -20,11 +21,11 @@ use multishell_daemon::{HostAgents, HostShells};
 use super::colors::SettingsColors;
 use super::controls::{glyph_slot, number_field, path_text, symbol_button, text_button};
 use super::fonts::{SuitedFamilies, find_fonts, font_options, known_fonts};
-use super::form::{FormRow, group, labeled};
+use super::form::{FormRow, ROW_TEXT_SIZE, group, labeled};
 use super::host_tools::{find_shells, known_shells};
 use super::location::SettingsSection;
 use super::shortcuts;
-use super::window::{ChoiceWrite, FieldSpec, SettingsView, write_store};
+use super::window::{ChoiceWrite, FieldShape, FieldSpec, SettingsView, write_store};
 use crate::agent_launch::{find_agents, known_agents};
 use crate::appearance::Appearance;
 use crate::components::context_menu::ContextMenuItem;
@@ -284,7 +285,7 @@ fn number_row(
         label.clone(),
         spec.text,
         None,
-        false,
+        FieldShape::OneLineAtRight,
         spec.write,
         window,
         cx,
@@ -1299,7 +1300,9 @@ fn font_rows(
     )
     .flex_none()
     .w(px(POINTS_WIDTH))
-    .text_size(px(super::form::CONTROL_TEXT_SIZE))
+    .text_right()
+    .font_features(FontFeatures(Arc::new(vec![("tnum".to_owned(), 1)])))
+    .text_size(px(ROW_TEXT_SIZE))
     .text_color(colors.text)
     .into_any_element();
     vec![
