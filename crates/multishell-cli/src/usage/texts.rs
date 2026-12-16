@@ -150,8 +150,15 @@ usage: multishell ui menu
     that one.
 usage: multishell ui menu \"TITLE > TITLE...\"
 usage: multishell ui menu TITLE TITLE...
-    Choose the item, as a click on it: `ui menu \"View > Files Pane\"`, or
-    each title a word. Refused where it is greyed out.
+    Choose the item, as a click on it: `ui menu \"View > Enable Debug
+    Tools\"`, or each title a word. Refused where it is greyed out.
+usage: multishell ui switcher [TEXT] [--scope SCOPE] [--next | --previous]
+                              [--choose]
+    Open the quick switcher where it is shut, then, in this order, turn
+    it to SCOPE (all, agents, worktrees, tabs, files or commands), type
+    TEXT into its field, press an arrow, and press Return on the row
+    selected. Prints its sections and rows as JSON, the selected one
+    marked, or nothing once a row is chosen. `ui dismiss` closes it.
 ";
 
 pub(crate) const SIDEBAR: &str = "\
@@ -167,8 +174,9 @@ usage: multishell files list
     Print the Files panel's list as JSON, as it draws it now: the
     worktree, files or git, the filter, whether git's list is still
     being read, and each row with its depth, change and line counts.
-    Refused while the panel is shut or shows Search (`ui menu \"View >
-    Files Pane\"` opens it), and while the main window is closed.
+    Refused while the panel is shut or shows Search, Review, a pull request
+    or a CI page (`ui menu \"View > Files Pane\"` opens it), and while the
+    main window is closed.
 usage: multishell files filter [TEXT]
     Filter the list as typing in its field does; no TEXT clears it.
     Prints the list.
@@ -334,10 +342,9 @@ usage: multishell tabs open-file WORKTREE_ID PATH
     of view it opens without switching to it.
 usage: multishell tabs step TAB_ID --next | --previous
     Move a file or All changes tab's view to the next or previous change,
-    as the arrows on its bar do. The tab must be on screen, its main
-    window neither covered nor minimized; refused where its arrow is
-    greyed out, or a file tab shows an image or a notice in place of the
-    file's lines, which has no arrows.
+    as the arrows on its bar do. The tab must be on screen; refused where
+    its arrow is greyed out, or a file tab shows an image or a notice in
+    place of the file's lines, which has no arrows.
 usage: multishell tabs find TAB_ID TEXT
 usage: multishell tabs find TAB_ID --next | --previous | --close
     As `panes find`, over a file or All changes tab on screen, and print
@@ -419,14 +426,16 @@ usage: multishell worktrees add [PROJECT_ID] BRANCH [--from REF] [--existing]
                  project's own agent
     With neither, the first tab follows the project's create settings.
     --background leaves the view where it is: the worktree is not
-                 selected, so several adds can run at once.
+                 selected and its first tab starts out of view, so
+                 several adds can run at once.
 usage: multishell worktrees remove WORKTREE_ID [--delete-branch]
                                    [--force-delete-branch] [--force]
     Remove it as its row's Remove does, without the dialog, to the Trash
-    where the settings say. Refused while it is detached with commits no
-    branch holds, unless --force. --delete-branch deletes its branch too,
-    as git branch -d; --force-delete-branch deletes one holding commits
-    no other branch has, as git branch -D. Neither deletes the branch the
+    where the settings say. Refused while an agent in it is working, or
+    while it is detached with commits no branch holds, unless --force.
+    --delete-branch deletes its branch too, as git branch -d;
+    --force-delete-branch deletes one holding commits no other branch has,
+    as git branch -D. Neither deletes the default branch or the one the
     project's own checkout is on.
 usage: multishell worktrees update WORKTREE_ID --merge|--rebase [--force]
                                    [--rewrite-pushed]
@@ -456,8 +465,8 @@ usage: multishell worktrees auto-rename WORKTREE_ID
     `sidebar list` says while it runs and why it left the name where it
     did. Refused where the item is greyed out.
 usage: multishell worktrees hide|unhide WORKTREE_ID
-    Move its row out of its project's list or back. Refused for the
-    project's own checkout.
+    Move its row into its project's Hidden section or back, as Hide
+    Worktree and Show Worktree do. Refused for the project's own checkout.
 usage: multishell worktrees clear-status WORKTREE_ID
     Clear the dots of all its panes, as its Clear Status does.
 usage: multishell worktrees resize-groups WORKTREE_ID SHARE...
@@ -469,11 +478,10 @@ usage: multishell worktrees resize-groups WORKTREE_ID SHARE...
 pub(crate) const WINDOW: &str = "\
 usage: multishell window size WIDTH HEIGHT
     Size the main window in points, its top edge kept. Refused while it
-    is minimized or in full screen.
+    is in full screen.
 usage: multishell window full-screen on|off
     Put the main window into full screen or take it out, as View >
     Enter Full Screen does; `info` says which it is once it lands.
-    Refused while it is minimized.
 usage: multishell window sidebar-width WIDTH
 usage: multishell window panel-width WIDTH
     Set the sidebar's or the Files panel's width in points, as dragging
@@ -534,7 +542,8 @@ usage: multishell command-started [--pid N] [--command WORD]
     Report that a foreground command has started (running). For a shell
     preexec hook; pass the shell's pid so the state clears if the shell
     exits without a prompt. --command names the program it runs, its
-    first word without a path.
+    first word without a path, which marks the pane where that program
+    is an agent nobody has installed hooks for.
 usage: multishell command-finished --exit N [--duration S]
     Report that it finished: done when N is 0 or a signal, failed
     otherwise. For a shell precmd hook; a short duration posts no

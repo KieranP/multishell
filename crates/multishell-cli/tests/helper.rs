@@ -175,6 +175,25 @@ fn a_misspelt_option_with_a_value_is_a_usage_error_for_every_reporting_command()
 }
 
 #[test]
+fn ui_dismiss_with_an_option_is_a_usage_error_and_dismisses_nothing() {
+    let app = Listener::new(Some(ControlReply::output("{}".to_owned())));
+    let socket = app.path_text();
+
+    let output = run(
+        &["ui", "dismiss", "--foo"],
+        &[("MULTISHELL_CONTROL_SOCKET", &socket)],
+    );
+
+    assert_eq!(output.status, 2);
+    assert!(
+        output.standard_error.contains("unexpected argument --foo"),
+        "{}",
+        output.standard_error
+    );
+    assert!(app.lines_up_to_a_barrier().is_empty());
+}
+
+#[test]
 fn help_piped_elsewhere_is_plain_and_a_commands_opens_with_its_forms() {
     let overview = run(&["help"], &[]);
     let tabs = run(&["help", "tabs"], &[]);

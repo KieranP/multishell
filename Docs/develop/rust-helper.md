@@ -121,8 +121,9 @@ filter`, `worktrees` `list`, `add`, `remove`, `update`, `show`, `rename`,
   over ssh (Docs/design/remote-hosts.md), and a user never needs to.
 - **`info` lists one window**, `main`, and never says it is minimized: GPUI has
   no query for that, so `window size` and `full-screen` cannot refuse
-  `windowMinimized`, nor `tabs step` and `review add` `windowMinimized` or
-  `windowCovered`.
+  `windowMinimized`, nor `tabs step`, `review add` and the Files panel's list
+  `windowMinimized` or `windowCovered`. Their help promises neither, where
+  Swift's did.
 - **`window size` moves no window**: GPUI only sizes one, so a window grown past
   its screen's edge runs off it, where Swift slid it back on. The size is still
   held to 720 by 420 and to the screen.

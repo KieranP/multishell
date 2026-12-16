@@ -73,7 +73,7 @@ const OVERVIEW_GROUPS: [HelpGroup; 7] = [
             },
             HelpEntry {
                 name: CONFIG,
-                summary: "Read or change global settings",
+                summary: "Read or change global and project settings",
             },
             HelpEntry {
                 name: VERSION_TOPIC,
@@ -86,11 +86,11 @@ const OVERVIEW_GROUPS: [HelpGroup; 7] = [
         entries: &[
             HelpEntry {
                 name: PROJECTS,
-                summary: "List, add, move, refresh, remove",
+                summary: "Add, remove, order, fetch, refresh",
             },
             HelpEntry {
                 name: WORKTREES,
-                summary: "Create, show, select, hide, remove",
+                summary: "Create, show, update from base, hide, remove",
             },
             HelpEntry {
                 name: ACTIONS,
@@ -107,7 +107,7 @@ const OVERVIEW_GROUPS: [HelpGroup; 7] = [
             },
             HelpEntry {
                 name: PANES,
-                summary: "Split, select, close",
+                summary: "Split, type, paste, press keys, read, wait",
             },
         ],
     },
@@ -145,15 +145,15 @@ const OVERVIEW_GROUPS: [HelpGroup; 7] = [
             },
             HelpEntry {
                 name: UI,
-                summary: "Show and hide the Agents Dashboard, choose a menu item",
+                summary: "Views, settings, dialogs, menus, the switcher",
             },
             HelpEntry {
                 name: WINDOW,
-                summary: "The window's size",
+                summary: "Window and panel sizes",
             },
             HelpEntry {
                 name: DEBUG,
-                summary: "Screenshots, banners, a pane's state, service stand-ins",
+                summary: "Samples, logs, screenshots, service stand-ins",
             },
         ],
     },
@@ -217,19 +217,21 @@ const OVERVIEW_USAGE: HelpGroup = HelpGroup {
     ],
 };
 
-const OVERVIEW_EXAMPLES: [&str; 4] = [
+const OVERVIEW_EXAMPLES: [&str; 5] = [
+    "multishell worktrees add feat/login --agent claude --prompt \"Add login\"",
     "multishell tabs open WORKTREE_ID -- npm run dev",
-    "multishell window size 1280 800",
-    "multishell debug screenshot window.png",
+    "multishell panes split --down --agent codex",
+    "multishell panes read PANE_ID --lines 40 --plain",
     "multishell review send",
 ];
 
 const OVERVIEW_NOTES: &str = "\
-Project ids look like p-3f9a2c1d, which projects list prints, and worktree
-ids like w-8b1e04aa; tabs and panes have UUIDs, which tabs open prints.
-Output is JSON. Given no worktree or tab, review, pr, ci, ui show
-pull-request|ci and panes split use the pane this runs in. A debug
-build's helper drives the debug app, a release build's the release app.";
+Ids come from the list commands: p-3f9a2c1d and w-8b1e04aa for projects
+and worktrees, UUIDs for tabs and panes. Output is JSON; panes read and
+debug log print text with --plain. Given no worktree or tab, review, pr,
+ci, ui show pull-request|ci and panes split use the pane this runs in. A
+debug build's helper drives the debug app, a release build's the release
+app.";
 
 /// One command's usage text, or `None` for a word that is not a command.
 pub(crate) fn usage_of(topic: &str) -> Option<&'static str> {
@@ -339,6 +341,7 @@ mod tests {
             "window panel-width WIDTH",
             "worktrees clear-status WORKTREE_ID",
             "worktrees resize-groups WORKTREE_ID SHARE...",
+            "ui switcher [TEXT] [--scope SCOPE]",
         ];
         for form in forms {
             let topic = form.split(' ').next().unwrap();
@@ -370,6 +373,91 @@ mod tests {
                 help_on(Some(name), TextStyle::plain()).is_some(),
                 "{name} has no help"
             );
+        }
+    }
+
+    #[test]
+    fn the_overview_sums_up_each_command_in_swifts_words() {
+        let overview = overview(TextStyle::plain());
+        for (name, summary) in [
+            (CONFIG, "Read or change global and project settings"),
+            (PROJECTS, "Add, remove, order, fetch, refresh"),
+            (WORKTREES, "Create, show, update from base, hide, remove"),
+            (PANES, "Split, type, paste, press keys, read, wait"),
+            (UI, "Views, settings, dialogs, menus, the switcher"),
+            (WINDOW, "Window and panel sizes"),
+            (DEBUG, "Samples, logs, screenshots, service stand-ins"),
+        ] {
+            let is_summed_up = overview.lines().any(|line| {
+                line.trim_start()
+                    .strip_prefix(name)
+                    .is_some_and(|rest| rest.trim_start() == summary)
+            });
+            assert!(is_summed_up, "{name}: {summary}\n{overview}");
+        }
+    }
+
+    #[test]
+    fn the_overview_shows_how_to_hand_an_agent_a_task_and_read_a_pane_as_text() {
+        let overview = overview(TextStyle::plain());
+        for line in [
+            "  multishell worktrees add feat/login --agent claude --prompt \"Add login\"",
+            "  multishell panes split --down --agent codex",
+            "  multishell panes read PANE_ID --lines 40 --plain",
+        ] {
+            assert!(overview.lines().any(|it| it == line), "{line}");
+        }
+        assert!(
+            unwrapped(&overview)
+                .contains("Output is JSON; panes read and debug log print text with --plain.")
+        );
+    }
+
+    fn unwrapped(text: &str) -> String {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn a_commands_help_says_when_the_app_refuses_and_what_it_does_out_of_view() {
+        for (topic, fact) in [
+            (
+                WORKTREES,
+                "Refused while an agent in it is working, or while it is detached with \
+                 commits no branch holds, unless --force.",
+            ),
+            (
+                WORKTREES,
+                "Neither deletes the default branch or the one the project's own checkout \
+                 is on.",
+            ),
+            (
+                WORKTREES,
+                "the worktree is not selected and its first tab starts out of view, so \
+                 several adds can run at once.",
+            ),
+            (WORKTREES, "into its project's Hidden section or back"),
+            (
+                COMMAND_STARTED,
+                "which marks the pane where that program is an agent nobody has installed \
+                 hooks for.",
+            ),
+            (
+                FILES,
+                "Refused while the panel is shut or shows Search, Review, a pull request \
+                 or a CI page",
+            ),
+        ] {
+            let help = unwrapped(usage_of(topic).unwrap());
+            assert!(help.contains(fact), "{topic}: {fact}");
+        }
+    }
+
+    #[test]
+    fn no_help_promises_a_refusal_over_a_minimized_or_covered_window() {
+        for topic in every_topic() {
+            let help = usage_of(topic).unwrap();
+            assert!(!help.contains("minimized"), "{topic}");
+            assert!(!help.contains("covered"), "{topic}");
         }
     }
 
