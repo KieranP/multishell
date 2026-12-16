@@ -1,7 +1,7 @@
 //! One FSEvents stream on macOS, inotify on Linux, over every worktree
 //! folder and git directory, and each project's parent for its presence.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -49,7 +49,7 @@ impl FolderWatcher {
             .with_event_kinds(EventKindMask::CORE);
         let mut armed = ArmedWatcher {
             watcher: RecommendedWatcher::new(handler, config)?,
-            watched: HashSet::new(),
+            watched: HashMap::new(),
         };
         let (arming, sets) = std::sync::mpsc::channel::<WatchSet>();
         std::thread::Builder::new()
@@ -80,35 +80,39 @@ impl FolderWatcher {
 
 struct ArmedWatcher {
     watcher: RecommendedWatcher,
-    watched: HashSet<(PathBuf, bool)>,
+    /// Each with whether its subfolders are watched too.
+    watched: HashMap<PathBuf, bool>,
 }
 
 impl ArmedWatcher {
     /// A folder that cannot be watched, gone or unreadable, is left to the
     /// round and tried again at the next call.
     fn watch_only(&mut self, recursive: &[PathBuf], shallow: &[PathBuf]) {
-        let wanted: HashSet<(PathBuf, bool)> = recursive
-            .iter()
-            .map(|path| (path.clone(), true))
-            .chain(shallow.iter().map(|path| (path.clone(), false)))
-            .collect();
-        for (path, _) in self.watched.difference(&wanted) {
-            let _already_gone = self
-                .watcher
-                .update_paths(vec![PathOp::unwatch(path.clone())]);
-        }
-        let mut watched: HashSet<(PathBuf, bool)> =
-            self.watched.intersection(&wanted).cloned().collect();
-        for (path, is_recursive) in wanted.difference(&self.watched) {
+        // A project's folder can be another's parent, and the watcher keeps only
+        // its last call for a path, so the deep watch stands for both.
+        let mut wanted: HashMap<&PathBuf, bool> = shallow.iter().map(|it| (it, false)).collect();
+        wanted.extend(recursive.iter().map(|it| (it, true)));
+        self.watched.retain(|path, _| {
+            let is_wanted = wanted.contains_key(path);
+            if !is_wanted {
+                let _already_gone = self
+                    .watcher
+                    .update_paths(vec![PathOp::unwatch(path.clone())]);
+            }
+            is_wanted
+        });
+        for (path, is_recursive) in wanted {
+            if self.watched.get(path) == Some(&is_recursive) {
+                continue;
+            }
             let operation = match is_recursive {
                 true => PathOp::watch_recursive(path.clone()),
                 false => PathOp::watch_non_recursive(path.clone()),
             };
             if self.watcher.update_paths(vec![operation]).is_ok() {
-                watched.insert((path.clone(), *is_recursive));
+                self.watched.insert(path.clone(), is_recursive);
             }
         }
-        self.watched = watched;
     }
 }
 
@@ -231,6 +235,37 @@ mod tests {
                 }
                 WatcherBatch::Everything => true,
             };
+        }
+    }
+
+    const WATCHERS_OF_ONE_FOLDER: usize = 8;
+
+    #[tokio::test]
+    async fn a_folder_watched_both_with_and_without_its_subfolders_reports_a_change_deep_in_it() {
+        let scratch = multishell_test_support::scratch::scratch_dir("watch");
+        let root = std::fs::canonicalize(scratch.path()).unwrap();
+        std::fs::create_dir_all(root.join("src/deep")).unwrap();
+        let mut armed = Vec::new();
+        for _ in 0..WATCHERS_OF_ONE_FOLDER {
+            let (sender, batches) = mpsc::unbounded_channel();
+            let watcher = FolderWatcher::start(sender).unwrap();
+            let both_ways = std::slice::from_ref(&root);
+            watcher.watch_only(both_ways, both_ways).await;
+            armed.push((watcher, batches));
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        std::fs::write(root.join("src/deep/a.txt"), "a").unwrap();
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        for (_watcher, batches) in &mut armed {
+            let mut seen = false;
+            while !seen {
+                let batch = tokio::time::timeout_at(deadline, batches.recv()).await;
+                let batch = batch.expect("the deep change was reported").unwrap();
+                seen = matches!(&batch, WatcherBatch::Changed(paths)
+                    if paths.iter().any(|path| path.starts_with(root.join("src/deep"))));
+            }
         }
     }
 

@@ -180,6 +180,11 @@ that write nothing. Newest at the bottom.
   stream starts after its paths resolve and reports nothing from before, so a
   change in that window lived only in the old stream's batch, which was being
   dropped. A change reported twice costs a coalesced read.
+- **A folder wanted both with its subfolders and without is watched with
+  them.** Each project's parent is watched one level deep, and the watcher keeps
+  only its last call for a path, on macOS and Linux alike: with a project inside
+  another's folder, the outer one's deep edits waited for the round, at some
+  launches and not others.
 - **A re-arm overtaken while it awaited arms nothing**: landing last with the
   older list, it left a new worktree unwatched until the next re-arm.
 - **A queued read waits again if the pace moved while it slept.** A forced read

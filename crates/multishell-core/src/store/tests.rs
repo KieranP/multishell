@@ -799,6 +799,71 @@ fn a_worktree_under_removal_keeps_its_port_block_after_git_drops_its_record() {
     assert_eq!(store.workspace().port_blocks.get(fix.id()), None);
 }
 
+/// The demo project's store, its main worktree and a linked one, `fix`, whose
+/// removal runs on past a record git has dropped.
+fn store_removing_fix() -> (TempDir, WorkspaceStore, Worktree, Worktree) {
+    let (workspace, _) = consistent_workspace();
+    let main = workspace.worktrees[0].clone();
+    let fix = linked_worktree(&workspace, "fix");
+    let (directory, mut store) = store_holding(&workspace);
+    let demo = Path::new("/repos/demo");
+    let removing = BTreeSet::from([fix.id().clone()]);
+    store.replace_worktrees(vec![main.clone(), fix.clone()], demo, &BTreeSet::new());
+    store.replace_worktrees(vec![main.clone()], demo, &removing);
+    (directory, store, main, fix)
+}
+
+#[test]
+fn a_worktree_listed_again_while_its_removals_hook_runs_takes_a_fresh_port_block() {
+    let (_directory, mut store, main, fix) = store_removing_fix();
+    let removing = BTreeSet::from([fix.id().clone()]);
+    assert_eq!(store.workspace().port_blocks.get(fix.id()), Some(&1));
+
+    store.replace_worktrees(vec![main, fix.clone()], Path::new("/repos/demo"), &removing);
+
+    assert_eq!(store.workspace().port_blocks.get(fix.id()), Some(&2));
+}
+
+#[test]
+fn a_removals_hook_keeps_its_port_block_from_every_other_worktree_until_it_ends() {
+    let (_directory, mut store, main, fix) = store_removing_fix();
+    let demo = Path::new("/repos/demo");
+    let removing = BTreeSet::from([fix.id().clone()]);
+    let next = linked_worktree(store.workspace(), "next");
+    let later = linked_worktree(store.workspace(), "later");
+    let listed = vec![main.clone(), fix.clone()];
+    store.replace_worktrees(listed.clone(), demo, &removing);
+
+    let mut with_next = listed;
+    with_next.push(next.clone());
+    store.replace_worktrees(with_next.clone(), demo, &removing);
+    assert_eq!(store.workspace().port_blocks.get(next.id()), Some(&3));
+
+    store.replace_worktrees(with_next.clone(), demo, &BTreeSet::new());
+    with_next.push(later.clone());
+    store.replace_worktrees(with_next, demo, &BTreeSet::new());
+    assert_eq!(store.workspace().port_blocks.get(later.id()), Some(&1));
+}
+
+#[test]
+fn a_removed_project_frees_the_port_block_its_removals_hook_held() {
+    let (_directory, mut store, main, fix) = store_removing_fix();
+    let removing = BTreeSet::from([fix.id().clone()]);
+    store.replace_worktrees(vec![main, fix], Path::new("/repos/demo"), &removing);
+
+    store.remove_project(Path::new("/repos/demo"));
+    let again = Path::new("/repos/again");
+    store.add_project(again, None);
+    let listed = ["a", "b"].map(|branch| {
+        let folder = again.join(branch);
+        Worktree::new(&folder, again.to_path_buf(), "a".to_owned())
+    });
+    let second = listed[1].id().clone();
+    store.replace_worktrees(listed.to_vec(), again, &BTreeSet::new());
+
+    assert_eq!(store.workspace().port_blocks.get(&second), Some(&1));
+}
+
 #[test]
 fn a_creation_date_once_read_survives_a_listing_that_could_not_read_it() {
     let (mut workspace, _) = consistent_workspace();

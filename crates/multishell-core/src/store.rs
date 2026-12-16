@@ -11,7 +11,7 @@ mod state_file;
 mod tabs;
 mod worktrees;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -34,6 +34,12 @@ pub struct WorkspaceStore {
     /// Set where unread state is still on disk: saving the empty workspace
     /// over it deletes the user's sidebar.
     refuses_to_save: bool,
+    /// Rows kept for a removal after git dropped their record. One git lists
+    /// again was added again outside the app.
+    kept_past_their_record: BTreeSet<WorktreeId>,
+    /// The block each such row's removal hook still runs with, given to no
+    /// worktree until that removal ends.
+    removal_hook_blocks: BTreeMap<WorktreeId, i64>,
 }
 
 impl WorkspaceStore {
@@ -62,6 +68,8 @@ impl WorkspaceStore {
             workspace,
             file: Arc::new(file),
             refuses_to_save: false,
+            kept_past_their_record: BTreeSet::new(),
+            removal_hook_blocks: BTreeMap::new(),
         }
     }
 
@@ -132,8 +140,17 @@ impl WorkspaceStore {
             .into_iter()
             .filter(|worktree| discard_worktree(&mut self.workspace, worktree, id))
             .collect();
-        self.workspace.settle_port_blocks(&BTreeSet::new());
+        for id in &discarded {
+            self.kept_past_their_record.remove(id);
+            self.removal_hook_blocks.remove(id);
+        }
+        self.settle_port_blocks();
         discarded
+    }
+
+    fn settle_port_blocks(&mut self) {
+        let held_by_hooks = self.removal_hook_blocks.values().copied().collect();
+        self.workspace.settle_port_blocks(&held_by_hooks);
     }
 
     /// Puts `moving` above or below `anchor`, as a drop on that side of its

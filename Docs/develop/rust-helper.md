@@ -166,7 +166,8 @@ is gone.
 ## Driving the app from a script
 
 `MULTISHELL_SCREENSHOT=FILE` saves one shot of the first frame and quits, at the
-size `MULTISHELL_WINDOW_SIZE` (`1280x800`, in points) asks for.
+size `MULTISHELL_WINDOW_SIZE` (`1280x800`, in points) asks for. A launch selects
+no worktree, so a shot of one takes `worktrees select` and `debug screenshot`.
 
 `MULTISHELL_UNATTENDED=1` opens the window without taking focus, as a screenshot
 run does, for a script that drives it through the helper. Give the app a scratch

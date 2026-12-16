@@ -40,7 +40,9 @@ The block of ports each worktree's shells are given. Newest at the bottom.
 - **The pre-create hook gets no port**, the block coming with the refresh after
   `git worktree add`.
 - **A worktree re-added outside the app at a kept path takes a fresh block**,
-  never the one the removal's hook may be stopping servers on.
+  never the one the removal's hook may be stopping servers on. That block goes
+  to no other worktree either until the removal ends, when the next list frees
+  it.
 - **Costs of a port read once at launch**: a tab dragged to another worktree
   keeps the old one's port, and a start or size change can give a new shell a
   port an open one still uses, both until reopened. A worktree removed outside

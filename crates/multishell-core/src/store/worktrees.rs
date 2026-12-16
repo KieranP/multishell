@@ -26,6 +26,22 @@ impl WorkspaceStore {
             .filter(|it| removing.contains(it.id()) && !listed.contains(it.id()))
             .cloned()
             .collect();
+        let ours: BTreeSet<WorktreeId> = self
+            .workspace
+            .worktrees_of(project)
+            .map(|it| it.id().clone())
+            .collect();
+        let added_again: Vec<WorktreeId> = ours
+            .iter()
+            .filter(|id| self.kept_past_their_record.contains(*id) && listed.contains(id))
+            .cloned()
+            .collect();
+        self.kept_past_their_record.retain(|id| !ours.contains(id));
+        self.kept_past_their_record
+            .extend(still_removing.iter().map(|it| it.id().clone()));
+        self.removal_hook_blocks
+            .retain(|id, _| removing.contains(id));
+        self.leave_blocks_to_removal_hooks(added_again);
         // The state file keys a worktree's port, tabs and name by its path as
         // JSON text, as Swift's did, so one that is not UTF-8 failed every save.
         let fresh: Vec<Worktree> = discovered
@@ -52,8 +68,22 @@ impl WorkspaceStore {
             .worktrees
             .retain(|worktree| worktree.project_id != project);
         self.workspace.worktrees.extend(fresh);
-        self.workspace.settle_port_blocks(&BTreeSet::new());
+        self.settle_port_blocks();
         discarded
+    }
+
+    /// Each takes a fresh block, never the one its removal's hook may be
+    /// stopping servers on.
+    fn leave_blocks_to_removal_hooks(&mut self, added_again: Vec<WorktreeId>) {
+        if added_again.is_empty() {
+            return;
+        }
+        for id in added_again {
+            if let Some(block) = self.workspace.port_blocks.remove(&id) {
+                self.removal_hook_blocks.insert(id, block);
+            }
+        }
+        self.settle_port_blocks();
     }
 
     /// A date once read survives a stat that could not answer, or a blinking
