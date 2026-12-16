@@ -1001,14 +1001,43 @@ appearance-ui-font = UI font
 appearance-ui-font-info = The sidebar's, the tabs', the headers' and the panels'. Code, paths and the settings window keep their own.
 appearance-ui-size = UI size
 appearance-ui-size-info = Sidebar, tabs and header. Row heights follow it.
+debug-app-activity = App Activity
+debug-app-part-file-tabs = File tabs, { $count } open, estimated
+debug-app-part-gpu = GPU
+debug-app-part-heap = Heap, freed memory included
+debug-app-part-libraries-and-other = Libraries, stacks and other
+debug-app-row = Multishell
 debug-axis-now = now
 debug-bytes = { $count ->
     [one] { $count } byte
    *[other] { $count } bytes
 }
+debug-cli-activity = CLI Activity
+debug-column-activity = Activity
+debug-column-command = Command
+debug-column-count = Count
+debug-column-mean = Mean
+debug-column-mean-memory = Mean memory
+debug-column-peak-memory = Peak memory
+debug-column-processes = Processes
+debug-column-runs = Runs
+debug-column-self = Self
+debug-column-slowest = Slowest
+debug-column-slowest-in = Slowest in
+debug-column-tab = Tab
+debug-column-thread = Thread
+debug-column-threads = Threads
+debug-column-total = Total
+debug-column-worktree = Worktree
+debug-column-written = Written
+debug-count-and-self = { $count } · { $memory } self
+debug-cpu-breakdown = CPU Breakdown
 debug-file-events-detail = Directories the file watcher reported changed
 debug-frames-per-second = { $frames } fps
 debug-location = { $project } / { $worktree }
+debug-main-thread = Main thread
+debug-memory-breakdown = Memory Breakdown
+debug-memory-breakdown-caption = By { $sort }; Self and Total count RAM and GPU memory together
 debug-memory-pressure-detail = System-wide; past Normal, macOS takes freed memory back
 debug-memory-pressure-detail-linux = System-wide, by how long programs waited for memory
 debug-metric-cli-activity = CLI Activity
@@ -1024,9 +1053,15 @@ debug-metric-state-reports = State Reports
 debug-metric-threads = Threads
 debug-metric-wakeups = Wakeups
 debug-milliseconds = { $figure } ms
+debug-no-app-activity = No reports or saves in this range
+debug-no-cli-activity = Nothing ran in this range
 debug-no-memory = Zero KB
+debug-no-threads = No thread readings in this range
 debug-no-value = –
 debug-open-files-detail = Files, pipes and sockets the app holds
+debug-other-processes-row = Other processes
+debug-other-processes-subtitle = Git runs, hooks and panes not matched to a tab
+debug-other-threads = Other threads
 debug-pause = Pause
 debug-peak-memory-detail = The app at its largest since launch
 debug-per-second = { $figure }/s
@@ -1034,7 +1069,12 @@ debug-percent = { $figure }%
 debug-pressure-critical = Critical
 debug-pressure-normal = Normal
 debug-pressure-warning = Warning
+debug-process-count = { $count ->
+    [one] { $count } process
+   *[other] { $count } processes
+}
 debug-range = Range
+debug-range-caption = Last { $range }, by { $sort }
 debug-range-fifteen-minutes = 15 min
 debug-range-fifteen-minutes-ago = 15 min ago
 debug-range-five-minutes = 5 min
@@ -1042,8 +1082,14 @@ debug-range-five-minutes-ago = 5 min ago
 debug-range-one-minute = 1 min
 debug-range-one-minute-ago = 1 min ago
 debug-reports-handled = Handled in { $mean } mean, { $slowest } slowest
+debug-run-count = { $count ->
+    [one] { $count } run
+   *[other] { $count } runs
+}
+debug-run-memory-summary = Memory { $mean } mean, { $peak } peak
 debug-runs-under-way = { $count } running
 debug-seconds = { $figure } s
+debug-self-of-total = { $own } self of { $total }
 debug-series-app = App
 debug-series-child-processes = Child processes
 debug-series-disk-read = Read
@@ -1053,6 +1099,26 @@ debug-series-other-interrupt-wakeups = Other interrupts
 debug-series-other-threads = Other
 debug-series-package-idle-wakeups = Package idle
 debug-series-terminals = Terminals
+debug-sort-activity = activity
+debug-sort-bytes-written = bytes written
+debug-sort-command = command
+debug-sort-count = count
+debug-sort-cpu-time = total CPU time
+debug-sort-mean-duration = mean time
+debug-sort-mean-peak-memory = mean memory
+debug-sort-mean-percent = mean CPU
+debug-sort-peak-memory = peak memory
+debug-sort-process-count = processes
+debug-sort-runs = runs
+debug-sort-self-memory = self memory
+debug-sort-slowest-duration = slowest time
+debug-sort-slowest-location = where the slowest ran
+debug-sort-tab = tab
+debug-sort-thread = thread
+debug-sort-thread-count = threads
+debug-sort-total-duration = total time
+debug-sort-total-memory = total memory
+debug-sort-worktree = worktree
 debug-split-cpu = Main { $main } · Terminals { $terminals } · Other { $other } · Child processes { $children }
 debug-split-disk = Read { $read } · Written { $written }
 debug-split-memory = App { $app } · Terminals { $terminals } · Child processes { $children }
@@ -1061,7 +1127,26 @@ debug-stalled-seconds = { $count ->
     [one] { $count } second with a frame over { $threshold }
    *[other] { $count } seconds with a frame over { $threshold }
 }
+debug-state-reports-handled = State reports handled
+debug-state-saves = State saves
+debug-subtitle-count-and-self = { $subtitle } · { $count } · { $memory } self
+debug-terminal-row = Terminal
+debug-terminal-threads = Terminals
+debug-thread-count = { $count ->
+    [one] { $count } thread
+   *[other] { $count } threads
+}
+debug-thread-summary = { $threads } · mean { $mean }
+debug-time-count = { $count ->
+    [one] { $count } time
+   *[other] { $count } times
+}
+debug-timing-summary = { $count } · mean { $mean } · slowest { $slowest }
+debug-timing-summary-in = { $timing } in { $location }
 debug-title = Debug Info
+debug-total-row = Total, app and child processes
+debug-unnamed-thread = Unnamed
+debug-written = { $memory } written
 diff-algorithm-histogram = Histogram
 diff-algorithm-minimal = Minimal
 diff-algorithm-myers = Myers (git's default)

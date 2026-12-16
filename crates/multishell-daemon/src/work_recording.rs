@@ -55,6 +55,13 @@ impl WorkTally {
         self.slowest_duration = self.slowest_duration.max(other.slowest_duration);
         self.bytes_written += other.bytes_written;
     }
+
+    /// `None` where nothing was done.
+    pub fn mean_duration(&self) -> Option<Duration> {
+        u32::try_from(self.count)
+            .ok()
+            .and_then(|count| self.total_duration.checked_div(count))
+    }
 }
 
 /// What was done since the last one taken.

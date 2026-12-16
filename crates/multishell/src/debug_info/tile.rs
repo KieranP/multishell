@@ -1,11 +1,11 @@
 //! One figure as a tile: its name, legend and value beside or over its chart.
 
-use gpui::{Div, FontWeight, Hsla, IntoElement, SharedString, div, prelude::*, px, relative};
+use gpui::{Div, FontWeight, Hsla, IntoElement, SharedString, div, prelude::*, px};
 
 use super::chart::{TileChart, series_color, tile_chart};
 use super::metric::{DebugMetric, DebugSeries, ValueTone};
 use super::timeline::DebugTimeline;
-use crate::metrics::{COLUMN_CORNER_RADIUS, Metrics, TEXT_LINE_HEIGHT};
+use crate::metrics::{COLUMN_CORNER_RADIUS, Metrics, text_line_height};
 use crate::text_width::tabular_digits;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
@@ -88,7 +88,6 @@ pub(super) fn debug_tile(
         .p(px(TILE_PADDING))
         .rounded(px(COLUMN_CORNER_RADIUS))
         .bg(look.color(InterfaceColorKey::BlockBackground))
-        .line_height(relative(TEXT_LINE_HEIGHT))
         .font_features(tabular_digits())
         .map(|tile| match look.layout.shows_charts_beside_labels {
             true => tile
@@ -121,6 +120,7 @@ fn label(metric: DebugMetric, look: TileLook<'_>) -> Div {
             div()
                 .truncate()
                 .text_size(px(metrics.caption()))
+                .line_height(px(text_line_height(metrics.caption())))
                 .text_color(look.color(InterfaceColorKey::TextSecondary))
                 .child(metric.title()),
         )
@@ -131,6 +131,7 @@ fn label(metric: DebugMetric, look: TileLook<'_>) -> Div {
             div()
                 .truncate()
                 .text_size(px(metrics.debug_tile_value_size()))
+                .line_height(px(text_line_height(metrics.debug_tile_value_size())))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(value_color)
                 .child(metric.value_text(slot)),
@@ -140,6 +141,7 @@ fn label(metric: DebugMetric, look: TileLook<'_>) -> Div {
                 .map(|detail| {
                     div()
                         .text_size(px(metrics.small()))
+                        .line_height(px(text_line_height(metrics.small())))
                         .text_color(look.color(InterfaceColorKey::TextTertiary))
                         .child(detail)
                 }),
@@ -166,6 +168,7 @@ fn legend(series: &[DebugSeries], look: TileLook<'_>) -> Div {
         .flex_wrap()
         .gap_x(px(LEGEND_ENTRY_GAP))
         .text_size(px(look.metrics.small()))
+        .line_height(px(text_line_height(look.metrics.small())))
         .text_color(look.color(InterfaceColorKey::TextSecondary))
         .children(entries)
 }
@@ -182,6 +185,7 @@ fn axis(look: TileLook<'_>) -> Div {
         .justify_between()
         .whitespace_nowrap()
         .text_size(px(look.metrics.small()))
+        .line_height(px(text_line_height(look.metrics.small())))
         .text_color(look.color(InterfaceColorKey::TextTertiary))
         .child(look.timeline.range.ago_title())
         .children(time)

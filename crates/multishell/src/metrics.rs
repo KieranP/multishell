@@ -60,6 +60,12 @@ pub(crate) const INLINE_STATE_DOT_DIAMETER: f32 = 6.0;
 /// GPUI's default of 1.618 drew each board card a line taller than Swift's.
 pub(crate) const TEXT_LINE_HEIGHT: f32 = 1.2;
 
+/// Whole points, as SwiftUI gives a line, for stacks of lines whose rounding
+/// would otherwise add up.
+pub(crate) fn text_line_height(text_size: f32) -> f32 {
+    (text_size * TEXT_LINE_HEIGHT).ceil()
+}
+
 /// The chrome's sizes at one UI font size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Metrics {
@@ -227,6 +233,30 @@ impl Metrics {
     /// A step above the body text it is set beside.
     pub(crate) fn debug_tile_value_size(self) -> f32 {
         self.body_size + 1.0
+    }
+
+    /// A debug table's counts.
+    pub(crate) fn debug_count_column_width(self) -> f32 {
+        (self.body_size * 5.5).round()
+    }
+
+    pub(crate) fn debug_duration_column_width(self) -> f32 {
+        (self.body_size * 4.8).round()
+    }
+
+    pub(crate) fn debug_memory_column_width(self) -> f32 {
+        (self.body_size * 5.5).round()
+    }
+
+    /// Apart from the Total beside it, so the figure's width never moves a bar.
+    pub(crate) fn debug_memory_bar_column_width(self) -> f32 {
+        (self.body_size * 3.5).round()
+    }
+
+    /// A debug table's chevrons and nesting arrows: the square that draws one as
+    /// large as the symbol Swift drew at 8 pt.
+    pub(crate) fn debug_table_glyph_side(self) -> f32 {
+        (self.small() - 1.0) * 1.2
     }
 
     /// The mark or terminal glyph on a board card's first line.

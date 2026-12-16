@@ -39,8 +39,8 @@ done. What is open:
   reattach, and the Ghostty settings not acted on yet.
 - **12. File tabs**: rendered Markdown and SVG tabs (12h). The page's HTML and
   the fetching of its remote images are in; nothing draws it yet.
-- **18. Debug tools**: Debug Info's tiles and charts are in. Its tables, the
-  quick stats, and `debug samples` and `log` following along are not.
+- **18. Debug tools**: Debug Info is in but for its spoken labels. The quick stats,
+  and `debug samples` and `log` following along, are not.
 - **19. Packaging**: the banner's sound and click in the signed app.
 - **22. Final comparison** and **23. Docs**. The parity sweep (22e) has read the
   whole Swift app four times, and its findings are being fixed.
@@ -56,7 +56,7 @@ starting an item, check that none of them holds it:
 | ---------------- | ------------------------------------------------------------ |
 | `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
 | `rendered-pages` | drawing 12h, in progress                                     |
-| `step-12`        | 18d's tables, done and to merge; then 18e and 18f            |
+| `step-12`        | 18d's spoken labels and 18e, in progress; then 18f           |
 | `parity`         | nothing uncommitted, free                                    |
 | `parity-2`       | paused, nothing uncommitted; next, 22e's wording and dialogs |
 | `files-parity`   | 22e's file tabs, in progress                                 |

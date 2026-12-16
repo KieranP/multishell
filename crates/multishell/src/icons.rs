@@ -111,6 +111,7 @@ icons! {
     Terminal = "terminal.svg",
     ThreeLines = "three-lines.svg",
     Trash = "trash.svg",
+    TurnDownRight = "turn-down-right.svg",
     UpDownChevron = "up-down-chevron.svg",
     UseGlobal = "use-global.svg",
     WaitingRing = "waiting-ring.svg",

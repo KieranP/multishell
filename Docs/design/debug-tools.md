@@ -72,6 +72,7 @@ where sluggishness comes from, in every build. Newest at the bottom.
   each second redraws three cells, not the sidebar.
 - **Pause holds the panel, not the sampling**, so a slow second can be read
   while the sidebar keeps counting, and resuming shows the seconds paused over.
+  Memory Breakdown holds with it, its tabs as they were.
 - **A git run's memory and CPU are read as it exits**, while it is a zombie and
   before tokio reaps it: most runs finish between two samples, and no scan ever
   sees them. It is git's own lifetime peak footprint and CPU time, its children
@@ -118,6 +119,13 @@ where sluggishness comes from, in every build. Newest at the bottom.
   second window-sized texture. The Swift app had to avoid `Canvas` for that.
 - **A chart's points are worked out once a sample, not once a draw**: every
   pointer move draws all twelve again.
+- **A table's rows are worked out once a sample too**, and a header's click only
+  sorts them again. Each table is told as plain rows in the words it shows, and
+  one view draws all four, so they cannot drift apart.
+- **Sorts and opened rows last until Debug Info is shut.** Each table opens at
+  its largest total, the row worth reading.
+- **Memory Breakdown is the last second's, whatever the range**, so its caption
+  names no range. The other three add up the range.
 - **Debug Info redraws once a sample, and those are draws of the window**, so
   with it open an idle app's Frame Rate reads 1 fps. Paused, no
   sample redraws it.

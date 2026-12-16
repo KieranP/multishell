@@ -337,7 +337,7 @@ impl Meters {
                 .map(|(now, before)| now.saturating_sub(before)),
             runs_started: work.runs_started,
             runs_under_way: work.runs_under_way(),
-            runs: tallies_by_command(work.finished_runs.iter().map(|(_, run)| run)),
+            runs: tallies_by_command(&work.finished_runs),
             state_reports: work.state_reports,
             state_saves: work.state_saves,
             marks: work.marks.clone(),

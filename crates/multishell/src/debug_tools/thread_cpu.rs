@@ -39,14 +39,15 @@ impl ThreadGroup {
 /// from the main thread.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ThreadKey {
-    group: ThreadGroup,
-    name: String,
+    pub(crate) group: ThreadGroup,
+    /// Empty where the threads were never named.
+    pub(crate) name: String,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct ThreadTally {
-    thread_count: usize,
-    cpu_time: Duration,
+pub(crate) struct ThreadTally {
+    pub(crate) thread_count: usize,
+    pub(crate) cpu_time: Duration,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -64,6 +65,15 @@ impl ThreadCpu {
             .map(|(_, tally)| tally.cpu_time)
             .sum();
         percent_of_core(spent, self.elapsed)
+    }
+
+    pub(crate) fn tallies(&self) -> impl Iterator<Item = (&ThreadKey, &ThreadTally)> {
+        self.by_thread.iter()
+    }
+
+    /// The seconds its CPU was spent over.
+    pub(crate) fn elapsed(&self) -> Duration {
+        self.elapsed
     }
 
     pub(crate) fn thread_count(&self) -> usize {
@@ -126,17 +136,22 @@ pub(crate) mod tests {
 
     /// One thread each, having spent that share of a second.
     pub(crate) fn thread_cpu_of(main_percent: u64, terminals_percent: u64) -> ThreadCpu {
+        thread_cpu_by_name(&[
+            ("main", main_percent * 10),
+            (SESSIONS_THREAD_NAME, terminals_percent * 10),
+        ])
+    }
+
+    /// A thread each, with the milliseconds of one second it spent.
+    pub(crate) fn thread_cpu_by_name(spent: &[(&str, u64)]) -> ThreadCpu {
         let mut meter = ThreadCpuMeter::default();
         let start = Instant::now();
-        let threads = |main, terminals| {
-            [
-                thread(1, "main", main * 10),
-                thread(2, SESSIONS_THREAD_NAME, terminals * 10),
-            ]
-        };
-        meter.take_reading(&threads(0, 0), start);
-        let spent = threads(main_percent, terminals_percent);
-        meter.take_reading(&spent, second_after(start)).unwrap()
+        let threads: Vec<_> = (0..)
+            .zip(spent)
+            .map(|(id, (name, milliseconds))| thread(id, name, *milliseconds))
+            .collect();
+        meter.take_reading(&[thread(u64::MAX, "main", 0)], start);
+        meter.take_reading(&threads, second_after(start)).unwrap()
     }
 
     fn thread(id: u64, name: &str, milliseconds: u64) -> ThreadUsage {
