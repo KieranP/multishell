@@ -34,6 +34,9 @@ says how it is built.
   goes. Later connects find it. A new build of the app copies itself again
   beside the old. A build no app has connected to for a month is removed when
   another build's daemon starts there, unless its own daemon still runs.
+- **A host runs Linux on x86_64 or arm64**, of any distribution, or macOS on
+  Apple silicon where the app is on a Mac too. Another is _unreachable_, with
+  its system named.
 - **No other build runs.** Each app build talks only to its own copy, so an app
   and a host never disagree about what a message means.
 

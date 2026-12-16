@@ -2,6 +2,8 @@ use std::path::Path;
 
 use gpui::{Modifiers, VisualTestContext};
 use multishell_core::shared::id::SessionId;
+use multishell_daemon::WorktreeStatus;
+use multishell_daemon::worktrees::UpdateMethod;
 
 use super::*;
 use crate::components::context_menu::ContextMenuItem;
@@ -163,4 +165,78 @@ fn a_cards_menu_ends_in_its_worktrees_own_under_the_worktrees_name() {
         })
         .unwrap();
     assert!(!is_open);
+}
+
+fn stop_on_a_conflict(worktree: &str, cx: &mut gpui::App) {
+    let stopped = WorktreeStatus {
+        unfinished_update: Some(UpdateMethod::Rebase),
+        conflicted: 1,
+        ..WorktreeStatus::default()
+    };
+    crate::git_state::hear_status_for_test(worktree.into(), stopped, cx);
+}
+
+#[test]
+fn a_stop_lists_the_agents_its_conflicts_can_go_to_then_a_new_tab_greyed_with_no_agent() {
+    let mut sending = crate::handoff::tests::one_comment_for("claude");
+    sending.cx.update(|cx| stop_on_a_conflict(REPOSITORY, cx));
+    let submenu = |sending: &mut crate::handoff::tests::Sending| {
+        let read = |workspace: &Workspace, cx: &gpui::App| {
+            let sidebar = &workspace.sidebar;
+            let items = sidebar
+                .read(cx)
+                .worktree_menu_items(sidebar, &PathBuf::from(REPOSITORY), cx)
+                .unwrap();
+            let sends = items
+                .iter()
+                .find(|item| item.label_for_test() == Some("Send Conflicts To"))
+                .unwrap();
+            let items = sends.submenu_items_for_test().unwrap();
+            (labels(items), items.last().unwrap().is_disabled_for_test())
+        };
+        sending.window.read_with(&sending.cx, read).unwrap()
+    };
+
+    let (listed, is_new_tab_greyed) = submenu(&mut sending);
+
+    let agent = listed[0].clone().unwrap();
+    assert!(agent.ends_with(" · Claude Code"), "{agent}");
+    assert_eq!(listed[1..], [None, Some("New Agent Tab".to_owned())]);
+    assert!(is_new_tab_greyed);
+
+    sending.run_agent(None);
+    sending.cx.update(|cx| {
+        crate::workspace_state::change(cx, |store| store.set_preferred_agent(Some("codex")));
+    });
+    let (listed, is_new_tab_greyed) = submenu(&mut sending);
+    assert_eq!(listed, [Some("New Agent Tab".to_owned())]);
+    assert!(!is_new_tab_greyed);
+}
+
+#[test]
+fn a_press_on_the_headers_send_conflicts_row_opens_its_submenu_and_keeps_the_menu() {
+    let mut opened = opened(|store| store.set_preferred_agent(None));
+    opened.cx.update(|_, cx| stop_on_a_conflict(FEATURE, cx));
+    opened.cx.run_until_parked();
+    opened.click(WORKTREE_MENU_BUTTON);
+    let sends = opened
+        .window
+        .read_with(&opened.cx, |workspace, cx| {
+            let sidebar = &workspace.sidebar;
+            let items = sidebar
+                .read(cx)
+                .worktree_menu_items(sidebar, &PathBuf::from(FEATURE), cx)
+                .unwrap();
+            items
+                .iter()
+                .position(|item| item.label_for_test() == Some("Send Conflicts To"))
+                .unwrap()
+        })
+        .unwrap();
+    let row: &'static str = format!("context-menu-item {sends}").leak();
+
+    opened.click(row);
+
+    assert!(opened.cx.debug_bounds("submenu-item 0").is_some());
+    assert!(opened.cx.debug_bounds(FIRST_ITEM).is_some());
 }

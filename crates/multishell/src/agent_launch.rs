@@ -170,6 +170,12 @@ fn note_opened(session: SessionId, task: Option<&str>, cx: &mut App) {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn pending_task_for_test(session: SessionId, cx: &App) -> Option<String> {
+    let launches = cx.try_global::<AgentLaunches>()?;
+    launches.pending_tasks.get(&session).cloned()
+}
+
 /// The store's agent tab; its command is built as its shell starts.
 pub(crate) fn open_agent_tab(
     worktree: &Path,

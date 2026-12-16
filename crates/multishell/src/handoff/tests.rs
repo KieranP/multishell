@@ -25,7 +25,7 @@ pub(crate) struct Sending {
     pub(crate) cx: TestAppContext,
     pub(crate) window: WindowHandle<Workspace>,
     pub(crate) pane: SessionId,
-    session: DaemonSession,
+    pub(crate) session: DaemonSession,
 }
 
 fn comment_saying(text: &str) -> ReviewComment {
@@ -92,7 +92,7 @@ impl Sending {
         self.cx.run_until_parked();
     }
 
-    fn recipient(&mut self) -> HandoffRecipient {
+    pub(crate) fn recipient(&mut self) -> HandoffRecipient {
         let pane = self.pane;
         self.window
             .update(&mut self.cx, |workspace, _, cx| {
@@ -150,7 +150,7 @@ impl Sending {
         })
     }
 
-    fn notes(&self) -> Vec<PathBuf> {
+    pub(crate) fn notes(&self) -> Vec<PathBuf> {
         files_in(&self.folder.path().join("drops"))
     }
 
@@ -177,7 +177,7 @@ impl Sending {
     }
 }
 
-fn files_in(drops: &Path) -> Vec<PathBuf> {
+pub(crate) fn files_in(drops: &Path) -> Vec<PathBuf> {
     let Ok(directories) = std::fs::read_dir(drops) else {
         return Vec::new();
     };

@@ -349,11 +349,12 @@ usage: multishell worktrees update WORKTREE_ID --merge|--rebase [--force]
     Fetch, then merge the project's default branch into it or rebase it
     onto that branch, as Merge from and Rebase onto its base do, and
     print how it ended. Stopped on conflicts, it stays in progress and
-    prints the conflicted paths. Refused over uncommitted changes, which
-    are never stashed, and while an agent in it is working unless
-    --force. A rebase of a branch its remote holds is refused unless
-    --rewrite-pushed; its next push then needs --force-with-lease, and
-    nothing is pushed.
+    prints the conflicted paths, and where the project sends conflicts
+    to its agent, the pane opened for them. Refused over uncommitted
+    changes, which are never stashed, and while an agent in it is
+    working unless --force. A rebase of a branch its remote holds is
+    refused unless --rewrite-pushed; its next push then needs
+    --force-with-lease, and nothing is pushed.
 usage: multishell worktrees show WORKTREE_ID
     Print the worktree as `worktrees list` does, with the port a shell
     opened there now gets in MULTISHELL_PORT, and what its row shows:

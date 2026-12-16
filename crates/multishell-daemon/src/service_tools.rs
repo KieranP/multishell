@@ -6,21 +6,14 @@ mod github;
 
 use std::ffi::OsStr;
 use std::path::Path;
-use std::time::Duration;
 
 use multishell_core::model::settings::ServiceIntegration;
 use serde::{Deserialize, Serialize};
 
-use crate::bounded_run::{BoundedEnd, run_bounded};
+use crate::bounded_run::BoundedEnd;
 use crate::executable::find_executable;
-use crate::git::REPOSITORY_LOCATING_VARIABLES;
-use crate::login_environment::{LoginEnvironment, daemon_variable_names};
-use crate::process::{Launch, ProgramOutput};
-
-/// Each login check is a network call; one hung on a dead connection must end.
-const TOOL_TIMEOUT: Duration = Duration::from_secs(30);
-/// `gh` would read that repository for every project, as git would its own.
-const GITHUB_REPOSITORY_VARIABLE: &str = "GH_REPO";
+use crate::login_environment::LoginEnvironment;
+use crate::services::{ToolAnswer, run_tool};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ServiceToolStatus {
@@ -56,30 +49,6 @@ struct ServiceTool {
 }
 
 const SERVICE_TOOLS: [ServiceTool; 2] = [github::TOOL, circleci::TOOL];
-
-/// What a tool printed, and whether it exited 0.
-#[derive(Clone, Debug, Default)]
-struct ToolAnswer {
-    output: String,
-    error: String,
-    succeeded: bool,
-}
-
-impl ToolAnswer {
-    fn everything_said(&self) -> String {
-        format!("{}\n{}", self.output, self.error)
-    }
-}
-
-impl From<ProgramOutput> for ToolAnswer {
-    fn from(output: ProgramOutput) -> ToolAnswer {
-        ToolAnswer {
-            succeeded: output.succeeded(),
-            output: String::from_utf8_lossy(&output.standard_output).into_owned(),
-            error: String::from_utf8_lossy(&output.standard_error).into_owned(),
-        }
-    }
-}
 
 /// Every tool asked at once, as each waits on its own service.
 pub(crate) async fn service_tools(
@@ -134,35 +103,19 @@ impl ServiceTool {
         arguments: &[&str],
         environment: &LoginEnvironment,
     ) -> Option<ToolAnswer> {
-        let nowhere = Path::new("/");
-        let mut variables = environment.variables_in(nowhere, self.quiet);
-        variables.retain(|(name, _)| {
-            name != GITHUB_REPOSITORY_VARIABLE
-                && !REPOSITORY_LOCATING_VARIABLES.contains(&name.as_str())
-        });
-        let daemon_variables = daemon_variable_names();
-        let removed: Vec<&str> = daemon_variables.iter().map(String::as_str).collect();
-        let launch = Launch {
-            program: executable,
-            argument_zero: executable.as_os_str().to_owned(),
+        let end = run_tool(
+            executable,
             arguments,
-            directory: nowhere,
-            environment: &variables,
-            removed: &removed,
-        };
-        match run_bounded(&launch, TOOL_TIMEOUT, None).await {
+            Path::new("/"),
+            self.quiet,
+            environment,
+        )
+        .await;
+        match end {
             Ok(BoundedEnd::Exited(output)) => Some(output.into()),
             Ok(BoundedEnd::TimedOut | BoundedEnd::Stopped) | Err(_) => None,
         }
     }
-}
-
-fn first_line(text: &str) -> String {
-    text.lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .unwrap_or_default()
-        .to_owned()
 }
 
 #[cfg(test)]

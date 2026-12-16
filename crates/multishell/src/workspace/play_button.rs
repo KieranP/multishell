@@ -27,6 +27,7 @@ use crate::project_actions::{
     ActionRunState, OfferedAction, OfferedActions, actions_offered_in, run_action, run_state,
 };
 use crate::settings::show_project_actions;
+use crate::spoken::state_name;
 use crate::tabs::{dot_color_key, dot_kind};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
@@ -144,7 +145,11 @@ impl Workspace {
         .role(Role::Button)
         .aria_label(label.clone())
         .aria_expanded(is_open)
-        .when(is_any_running, |button| button.child(running_badge(theme)))
+        .when(is_any_running, |button| {
+            button
+                .aria_value(state_name(Some(SessionState::Running)))
+                .child(running_badge(theme))
+        })
         .when(!is_open, |button| button.with_tooltip(label))
         .on_menu_press(cx.listener(move |workspace, _: &(), _, cx| {
             workspace.play_menu = match workspace.play_menu {

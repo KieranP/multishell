@@ -75,6 +75,7 @@ fn worktree(folder: &Path, branch: &str, is_primary: bool) -> WatchedWorktree {
         is_primary,
         is_bare: false,
         is_wanted: true,
+        ..WatchedWorktree::default()
     }
 }
 
@@ -83,6 +84,7 @@ fn order_of(project: &Path, worktrees: Vec<WatchedWorktree>, is_frontmost: bool)
         projects: vec![WatchedProject {
             folder: project.to_path_buf(),
             default_branch_override: None,
+            integrations: Vec::new(),
             worktrees,
         }],
         counting: StatusCounting::default(),
@@ -501,7 +503,7 @@ async fn a_branch_read_of_a_project_not_watched_is_answered() {
 async fn a_branch_read_asked_amid_a_scan_waits_for_one_begun_after_it() {
     let (_scratch, top) = repository();
     let (frames, _received) = mpsc::channel(16);
-    let mut watch = GitWatch::new(frames, git_on_path());
+    let mut watch = GitWatch::new(frames, git_on_path(), None);
     watch
         .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
         .await;
@@ -581,7 +583,7 @@ async fn a_project_created_after_its_first_watch_reports_new_worktrees() {
 async fn with_no_git_on_the_path_a_due_scan_does_not_wake_the_watch_again_at_once() {
     let (_scratch, top) = repository();
     let (frames, _received) = mpsc::channel(16);
-    let mut watch = GitWatch::new(frames, git_on_path());
+    let mut watch = GitWatch::new(frames, git_on_path(), None);
     watch.git = None;
     watch
         .apply_order(order_of(&top, vec![worktree(&top, "main", true)], true))
@@ -608,7 +610,7 @@ async fn finished_within(watch: &mut GitWatch, wait: Duration) -> Option<Finishe
 async fn a_status_read_waits_for_one_of_the_watchs_eight_slots() {
     let (_scratch, top) = repository();
     let (frames, _received) = mpsc::channel(16);
-    let mut watch = GitWatch::new(frames, git_on_path());
+    let mut watch = GitWatch::new(frames, git_on_path(), None);
     watch
         .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
         .await;
@@ -633,7 +635,7 @@ async fn a_status_read_waits_for_one_of_the_watchs_eight_slots() {
 async fn a_branch_scan_waits_for_one_of_the_watchs_four_slots() {
     let (_scratch, top) = repository();
     let (frames, _received) = mpsc::channel(16);
-    let mut watch = GitWatch::new(frames, git_on_path());
+    let mut watch = GitWatch::new(frames, git_on_path(), None);
     watch
         .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
         .await;
@@ -657,7 +659,7 @@ async fn a_branch_scan_waits_for_one_of_the_watchs_four_slots() {
 async fn a_return_to_the_front_forgets_what_git_said_it_ignores() {
     let (_scratch, top) = repository();
     let (frames, _received) = mpsc::channel(16);
-    let mut watch = GitWatch::new(frames, git_on_path());
+    let mut watch = GitWatch::new(frames, git_on_path(), None);
     watch
         .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
         .await;
@@ -677,8 +679,8 @@ async fn a_return_to_the_front_forgets_what_git_said_it_ignores() {
     assert_eq!(verdicts.with(|it| it.is_ignored(&ignored)), None);
 }
 
-fn scan_with_branches(costly: &[&str]) -> BranchScan {
-    BranchScan {
+fn scan_with_branches(costly: &[&str]) -> (BranchScan, PublishedBranches) {
+    let scan = BranchScan {
         default_branch: Some(crate::git::DefaultBranch {
             short_name: "main".to_owned(),
             name_without_remote: "main".to_owned(),
@@ -690,7 +692,8 @@ fn scan_with_branches(costly: &[&str]) -> BranchScan {
             .map(|branch| ((*branch).to_owned(), format!("{branch}-tip")))
             .collect(),
         ..BranchScan::default()
-    }
+    };
+    (scan, PublishedBranches::default())
 }
 
 /// Two projects whose branches were each read before at a known cost, the
@@ -701,7 +704,7 @@ async fn two_projects_read_before(
     budget: Duration,
 ) -> (GitWatch, mpsc::Receiver<Frame>) {
     let (frames, received) = mpsc::channel(16);
-    let mut watch = GitWatch::new(frames, git_on_path());
+    let mut watch = GitWatch::new(frames, git_on_path(), None);
     let mut order = order_of(
         first,
         vec![
@@ -713,6 +716,7 @@ async fn two_projects_read_before(
     order.projects.push(WatchedProject {
         folder: second.to_path_buf(),
         default_branch_override: None,
+        integrations: Vec::new(),
         worktrees: vec![
             worktree(second, "main", true),
             worktree(&second.join("b"), "b", false),
@@ -847,7 +851,7 @@ async fn a_row_wanted_again_hears_its_status_though_it_did_not_change() {
 async fn a_round_tells_of_a_git_directory_gone_from_a_folder_that_stays_and_of_its_return() {
     let (_scratch, top) = repository();
     let (frames, _frames) = tokio::sync::mpsc::channel(64);
-    let mut watch = GitWatch::new(frames, git_on_path());
+    let mut watch = GitWatch::new(frames, git_on_path(), None);
     let mut finished = watch.finished_reads.take().unwrap();
     watch
         .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))

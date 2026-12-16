@@ -327,7 +327,18 @@ async fn answer(
         | RequestBody::IsFileGone { .. }
         | RequestBody::ReadAgentHooks
         | RequestBody::ChangeAgentHooks { .. }) => {
-            reply_later(request.id, &later, &daemon.operations, outgoing);
+            let note_fetch = match (&later, git_watch) {
+                (RequestBody::Fetch { project }, Some(watch)) => {
+                    Some(watch.fetch_noter(project.clone()))
+                }
+                _ => None,
+            };
+            let once_done = || {
+                if let Some(note_fetch) = note_fetch {
+                    note_fetch();
+                }
+            };
+            reply_later(request.id, &later, &daemon.operations, outgoing, once_done);
             return;
         }
     };
@@ -343,16 +354,21 @@ fn reply_later(
     body: &RequestBody,
     operations: &RunningOperations,
     outgoing: &mpsc::Sender<Frame>,
+    once_done: impl FnOnce() + Send + 'static,
 ) {
     let answering = worktree_requests::answer_later(body, operations)
         .or_else(|| agent_requests::answer_later(body, operations))
         .or_else(|| tool_requests::answer_later(body))
         .or_else(|| file_requests::answer_later(body, operations));
     let answering = async move {
-        match answering {
+        let result = match answering {
             Some(answering) => answering.await,
             None => Err(RequestFailure::Unanswerable),
+        };
+        if result.is_ok() {
+            once_done();
         }
+        result
     };
     reply_once_answered(id, answering, outgoing);
 }
@@ -411,6 +427,7 @@ mod tests {
             &RequestBody::ShutDown,
             &RunningOperations::default(),
             &outgoing,
+            || {},
         );
         drop(outgoing);
 

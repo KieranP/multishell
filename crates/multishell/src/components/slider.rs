@@ -5,9 +5,10 @@ use std::cell::Cell;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
+use gpui::accesskit::ActionData;
 use gpui::{
-    App, Bounds, Div, ElementId, Hsla, MouseButton, Pixels, Point, Role, SharedString, Stateful,
-    Window, canvas, div, prelude::*, px, relative,
+    AccessibleAction, App, Bounds, Div, ElementId, Hsla, MouseButton, Pixels, Point, Role,
+    SharedString, Stateful, Window, canvas, div, prelude::*, px, relative,
 };
 
 const HEIGHT: f32 = 22.0;
@@ -33,6 +34,11 @@ fn value_at(x: f32, left: f32, width: f32, range: &RangeInclusive<f64>) -> f64 {
     let travel = (width - KNOB_SIDE).max(1.0);
     let share = f64::from(((x - left - KNOB_SIDE / 2.0) / travel).clamp(0.0, 1.0));
     (range.start() + share * (range.end() - range.start())).round()
+}
+
+/// `value` a step up or down, kept in `range`.
+fn stepped(value: f64, step: f64, range: &RangeInclusive<f64>) -> f64 {
+    (value + step).clamp(*range.start(), *range.end())
 }
 
 /// How far along the knob's centre sits, 0 to 1.
@@ -69,6 +75,12 @@ pub(crate) fn slider(
             .h(px(TICK_HEIGHT))
             .bg(colors.tick)
     });
+    let spoken_range = range.clone();
+    let step_to = |step: f64| {
+        let (value, change) = (stepped(value, step, &range), on_change.clone());
+        move |_: Option<&ActionData>, window: &mut Window, cx: &mut App| change(value, window, cx)
+    };
+    let (step_up, step_down) = (step_to(1.0), step_to(-1.0));
     let measured = bounds.clone();
     let set = move |position: Point<Pixels>, window: &mut Window, cx: &mut App| {
         if let Some(bounds) = measured.get() {
@@ -87,6 +99,12 @@ pub(crate) fn slider(
         .id(id)
         .role(Role::Slider)
         .aria_label(label.into())
+        .aria_numeric_value(value)
+        .aria_min_numeric_value(*spoken_range.start())
+        .aria_max_numeric_value(*spoken_range.end())
+        .aria_numeric_value_step(1.0)
+        .on_a11y_action(AccessibleAction::Increment, step_up)
+        .on_a11y_action(AccessibleAction::Decrement, step_down)
         .relative()
         .w_full()
         .h(px(HEIGHT + TICK_GAP + TICK_HEIGHT))
@@ -163,6 +181,14 @@ mod tests {
         assert_eq!(value_at(-50.0, 0.0, width, &range), 9.0);
         assert_eq!(value_at(500.0, 0.0, width, &range), 24.0);
         assert_eq!(value_at(KNOB_SIDE / 2.0 + 50.0, 0.0, width, &range), 17.0);
+    }
+
+    #[test]
+    fn a_step_from_either_end_stays_in_the_range() {
+        let range = 9.0..=24.0;
+        assert_eq!(stepped(12.0, 1.0, &range), 13.0);
+        assert_eq!(stepped(24.0, 1.0, &range), 24.0);
+        assert_eq!(stepped(9.0, -1.0, &range), 9.0);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! The window's sidebar: the search, whose settings, then their pages. A
 //! split page lists its parts beneath it while one is open.
 
-use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, div, prelude::*, px, svg};
+use gpui::{AnyElement, Context, FontWeight, Hsla, Role, SharedString, div, prelude::*, px, svg};
 use multishell_core::model::settings::ShortcutOverrides;
 
 use super::colors::SettingsColors;
@@ -13,10 +13,13 @@ use super::window::{MARK_SIZE, SIDEBAR_KEY_CONTEXT, SettingsView, menu_of};
 use crate::components::context_menu::{
     ContextMenuItem, MenuButton, MenuPlacement, context_menu, dismissing,
 };
+use crate::components::screen_reader::read_text;
 use crate::icons::Icon;
 use crate::menus::shortcuts_in_force;
+use crate::project_glyphs::project_glyph;
 use crate::shared_settings::project_in_force;
-use crate::sidebar::{icon_tint_slot, project_glyph};
+use crate::sidebar::icon_tint_slot;
+use crate::spoken;
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
 use crate::worktrees::project_picker_labels;
@@ -87,13 +90,15 @@ pub(super) fn sidebar(
                 .children(rows)
                 .when(is_empty, |list| {
                     list.child(
-                        div()
-                            .pt(px(24.0))
-                            .flex()
-                            .justify_center()
-                            .text_size(px(CONTROL_FONT_SIZE))
-                            .text_color(colors.secondary_text)
-                            .child(t!("settings-no-results", query = view.search_text())),
+                        read_text(
+                            "settings-no-results",
+                            t!("settings-no-results", query = view.search_text()),
+                        )
+                        .pt(px(24.0))
+                        .flex()
+                        .justify_center()
+                        .text_size(px(CONTROL_FONT_SIZE))
+                        .text_color(colors.secondary_text),
                     )
                 }),
         )
@@ -123,7 +128,13 @@ fn search_field(view: &SettingsView, colors: SettingsColors) -> AnyElement {
 }
 
 /// A white glyph centred on a coloured rounded square.
-fn tile(icon: Icon, color: Hsla, side: f32, radius: f32, glyph_side: f32) -> AnyElement {
+fn tile(
+    glyph_path: &'static str,
+    color: Hsla,
+    side: f32,
+    radius: f32,
+    glyph_side: f32,
+) -> AnyElement {
     div()
         .flex_none()
         .flex()
@@ -134,7 +145,7 @@ fn tile(icon: Icon, color: Hsla, side: f32, radius: f32, glyph_side: f32) -> Any
         .bg(color)
         .child(
             svg()
-                .path(icon.path())
+                .path(glyph_path)
                 .size(px(glyph_side))
                 .text_color(gpui::white()),
         )
@@ -172,7 +183,7 @@ fn scope_picker(
             let tint = icon_tint_slot(settings.icon_tint())
                 .map_or(general, |slot| theme.project_icon_rgb(slot).into());
             tile(
-                project_glyph(settings.icon_glyph.as_deref()),
+                project_glyph(settings.icon_glyph.as_deref()).path,
                 tint,
                 SCOPE_TILE_SIDE,
                 WELL_RADIUS,
@@ -180,7 +191,7 @@ fn scope_picker(
             )
         }
         None => tile(
-            Icon::SettingsGeneral,
+            Icon::SettingsGeneral.path(),
             general,
             SCOPE_TILE_SIDE,
             WELL_RADIUS,
@@ -218,6 +229,9 @@ fn scope_picker(
     });
     card_face(SCOPE_CARD_RADIUS, colors)
         .id(SCOPE_MENU_ID)
+        .role(Role::ComboBox)
+        .aria_label(t!("settings-scope"))
+        .aria_value(name.clone())
         .relative()
         .flex()
         .flex_row()
@@ -308,6 +322,15 @@ fn page_rows(
     rows
 }
 
+/// `changes` is said where the row shows it.
+fn spoken_row(title: &str, is_selected: bool, changes: usize) -> String {
+    let said = spoken::selectable(title, is_selected);
+    match changes {
+        0 => said,
+        _ => t!("spoken-named", first = said, second = changes.to_string()),
+    }
+}
+
 /// A page on its coloured tile, or a part in line with the titles above it;
 /// `changes` shows at the trailing edge where above zero.
 #[allow(clippy::too_many_arguments)]
@@ -337,6 +360,8 @@ fn row(
     ));
     div()
         .id(id)
+        .role(Role::Button)
+        .aria_label(spoken_row(&title, is_selected, changes))
         .flex()
         .flex_row()
         .items_center()
@@ -355,7 +380,7 @@ fn row(
         .on_click(cx.listener(move |view, _, _, cx| view.show(target.clone(), cx)))
         .children(page.map(|page| {
             tile(
-                glyph(page),
+                glyph(page).path(),
                 tile_color(page),
                 PAGE_TILE_SIDE,
                 PAGE_TILE_RADIUS,
@@ -385,4 +410,15 @@ fn row(
             )
         })
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_says_whether_it_is_open_and_the_changes_it_counts() {
+        assert_eq!(spoken_row("Edit", false, 0), "Edit");
+        assert_eq!(spoken_row("Edit", true, 2), "Edit, selected, 2");
+    }
 }

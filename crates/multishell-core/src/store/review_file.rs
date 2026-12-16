@@ -298,17 +298,19 @@ mod tests {
     }
 
     #[test]
-    fn comments_in_a_folder_that_cannot_be_searched_are_unreadable_and_stay() {
+    fn comments_in_a_folder_that_cannot_be_opened_are_unreadable_and_stay() {
         let (directory, file) = file_holding("{}");
-        let allow = |mode| {
-            fs::set_permissions(directory.path(), fs::Permissions::from_mode(mode)).unwrap();
-        };
-        allow(0o600);
+        let aside = directory.path().with_extension("aside");
+        fs::rename(directory.path(), &aside).unwrap();
+        std::os::unix::fs::symlink(directory.path(), directory.path()).unwrap();
         let loaded = file.load();
-        allow(0o755);
+        let may_be_on_disk = file.may_be_on_disk();
+        fs::remove_file(directory.path()).unwrap();
+        fs::rename(&aside, directory.path()).unwrap();
 
         assert!(loaded.unwrap_err().backup.is_none());
-        assert!(file.may_be_on_disk());
+        assert!(may_be_on_disk);
+        assert_eq!(fs::read_to_string(&file.path).unwrap(), "{}");
     }
 
     #[test]

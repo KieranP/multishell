@@ -11,13 +11,16 @@ pub(crate) const LOCAL_PREFIX: &str = "refs/heads/";
 pub(crate) const REMOTE_PREFIX: &str = "refs/remotes/";
 /// The ref a clone records as the remote's default branch.
 const ORIGIN_HEAD: &str = "refs/remotes/origin/HEAD";
-const REF_QUERY_ATOMS: [&str; 6] = [
+const REF_QUERY_ATOMS: [&str; 9] = [
     "%(refname)",
     "%(objectname)",
     "%(upstream)",
     "%(upstream:track)",
     "%(symref)",
     "%(committerdate:unix)",
+    "%(upstream:remotename)",
+    "%(upstream:remoteref)",
+    "%(push:remotename)",
 ];
 
 /// One row of `for-each-ref` over `refs/heads` and `refs/remotes`.
@@ -32,6 +35,19 @@ pub(crate) struct BranchRef {
     pub(crate) symref: Option<String>,
     /// Seconds since the epoch of the commit it points at.
     pub(crate) committed_at: Option<i64>,
+    pub(crate) upstream: FollowedRef,
+}
+
+/// What git is configured to pull a branch from and push it to.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FollowedRef {
+    /// `refs/remotes/origin/feat`, whether or not it is still there.
+    pub(crate) tracking_ref: Option<String>,
+    /// `origin`, or `.` for a branch of this repository.
+    pub(crate) remote: Option<String>,
+    /// `refs/heads/feat`, as the remote names it.
+    pub(crate) remote_ref: Option<String>,
+    pub(crate) push_remote: Option<String>,
 }
 
 impl BranchRef {
@@ -75,6 +91,12 @@ pub(crate) fn parse_branch_refs(output: &[u8]) -> Vec<BranchRef> {
                 symref: field(4).map(str::to_owned),
                 // A date that is not a number costs the date, not the row.
                 committed_at: field(5).and_then(|seconds| seconds.parse().ok()),
+                upstream: FollowedRef {
+                    tracking_ref: upstream.map(str::to_owned),
+                    remote: field(6).map(str::to_owned),
+                    remote_ref: field(7).map(str::to_owned),
+                    push_remote: field(8).map(str::to_owned),
+                },
             })
         })
         .collect()
