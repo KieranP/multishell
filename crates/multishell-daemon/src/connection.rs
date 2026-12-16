@@ -23,6 +23,7 @@ use crate::protocol::{
 };
 use crate::services::ServiceStandIn;
 use crate::sessions::SessionCommand;
+use crate::terminal_snapshot;
 use crate::tool_requests;
 use crate::work_recording::Recording;
 use crate::worktree_requests;
@@ -43,6 +44,13 @@ impl ConnectionId {
         static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
         Self(NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed))
     }
+}
+
+/// Where the app at the other end runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AppPlace {
+    ThisProcess,
+    AcrossSsh,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -73,7 +81,7 @@ pub async fn start_in_process(setup: DaemonSetup) -> Result<InProcessDaemon, Cli
     let (daemon, socket_failure) = Daemon::start(&setup).map_err(ClientError::DaemonDidNotStart)?;
     let (app_end, daemon_end) = tokio::io::duplex(IN_PROCESS_BUFFER);
     tokio::spawn(async move {
-        if let Err(error) = serve(daemon_end, daemon).await {
+        if let Err(error) = serve(daemon_end, daemon, AppPlace::ThisProcess).await {
             log_error("serving the app from this process", &error);
         }
     });
@@ -84,7 +92,11 @@ pub async fn start_in_process(setup: DaemonSetup) -> Result<InProcessDaemon, Cli
 }
 
 /// Answers one client until it disconnects, then detaches it from every session.
-pub(crate) async fn serve<S>(stream: S, daemon: Daemon) -> Result<(), ConnectionError>
+pub(crate) async fn serve<S>(
+    stream: S,
+    daemon: Daemon,
+    app: AppPlace,
+) -> Result<(), ConnectionError>
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
@@ -99,6 +111,7 @@ where
     let (outgoing, mut queued) = mpsc::channel::<Frame>(OUTGOING_FRAMES);
     let mut writing = tokio::spawn(async move {
         while let Some(frame) = queued.recv().await {
+            let frame = packed_for(app, frame).await;
             match write_frame(&mut writer, &frame).await {
                 Err(FrameError::Unencodable(error)) => {
                     log_error("encoding a frame for the app", &error);
@@ -126,15 +139,31 @@ where
     read
 }
 
-/// A reply that would not encode still answers its request, as a failure.
+/// Here and not on the sessions' thread, where every other session would wait.
+async fn packed_for(app: AppPlace, frame: Frame) -> Frame {
+    match frame {
+        Frame::Snapshot { session, bytes } if app == AppPlace::AcrossSsh => Frame::Snapshot {
+            session,
+            bytes: terminal_snapshot::compressed(bytes).await,
+        },
+        frame => frame,
+    }
+}
+
+/// A reply that would not encode still answers its request, as a failure, and
+/// an empty snapshot still tells the app there is none to wait for.
 fn failure_in_place_of(frame: &Frame, error: &serde_json::Error) -> Option<Frame> {
-    let Frame::Reply(reply) = frame else {
-        return None;
-    };
-    Some(Frame::Reply(ReplyMessage {
-        id: reply.id,
-        result: Err(RequestFailure::Unencodable(error.to_string())),
-    }))
+    match frame {
+        Frame::Reply(reply) => Some(Frame::Reply(ReplyMessage {
+            id: reply.id,
+            result: Err(RequestFailure::Unencodable(error.to_string())),
+        })),
+        Frame::Snapshot { session, .. } => Some(Frame::Snapshot {
+            session: *session,
+            bytes: Vec::new(),
+        }),
+        _ => None,
+    }
 }
 
 /// Dropped as the connection ends, which ends the watch and the recording, and
@@ -469,7 +498,7 @@ mod tests {
     async fn the_daemon_answers_a_hello_of_another_protocol_with_its_own_and_hangs_up() {
         let (mut client_end, daemon_end) = tokio::io::duplex(4096);
         let (daemon, _) = Daemon::start(&DaemonSetup::default()).unwrap();
-        let serving = tokio::spawn(serve(daemon_end, daemon));
+        let serving = tokio::spawn(serve(daemon_end, daemon, AppPlace::ThisProcess));
         let stranger = Hello {
             protocol: Hello::ours().protocol + 1,
             version: "0.0.0".to_owned(),
@@ -545,7 +574,7 @@ mod tests {
     async fn a_client_whose_first_frame_is_not_a_hello_is_refused() {
         let (mut client_end, daemon_end) = tokio::io::duplex(4096);
         let (daemon, _) = Daemon::start(&DaemonSetup::default()).unwrap();
-        let serving = tokio::spawn(serve(daemon_end, daemon));
+        let serving = tokio::spawn(serve(daemon_end, daemon, AppPlace::ThisProcess));
         let input = Frame::Input {
             session: crate::protocol::SessionId(1),
             bytes: b"x".to_vec(),
@@ -562,8 +591,28 @@ mod tests {
         tokio::spawn(serve(
             StallLimited::new(daemon_end, stall_limit),
             daemon.clone(),
+            AppPlace::ThisProcess,
         ));
         Client::connect(app_end).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn only_a_snapshot_bound_for_another_machine_is_compressed() {
+        let snapshot = |bytes| Frame::Snapshot {
+            session: crate::protocol::SessionId(1),
+            bytes,
+        };
+        let frame = snapshot(b"GHOSTSNP".repeat(100));
+        assert_eq!(
+            packed_for(AppPlace::ThisProcess, frame.clone()).await,
+            frame
+        );
+        let Frame::Snapshot { bytes, .. } = packed_for(AppPlace::AcrossSsh, frame.clone()).await
+        else {
+            panic!("a snapshot became another frame");
+        };
+        assert!(bytes.len() < 800);
+        assert_eq!(snapshot(terminal_snapshot::expanded(bytes).await), frame);
     }
 
     #[tokio::test]
@@ -672,8 +721,10 @@ mod tests {
                         SessionUpdate::ClipboardRequested(request) => {
                             requests.push(request.reads_contents);
                         }
-                        SessionUpdate::Output(bytes) | SessionUpdate::Snapshot(bytes)
-                            if String::from_utf8_lossy(&bytes).contains("asked") =>
+                        update
+                            if update
+                                .text_for_tests()
+                                .is_some_and(|it| it.contains("asked")) =>
                         {
                             return requests;
                         }

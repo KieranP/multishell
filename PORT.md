@@ -35,9 +35,9 @@ machines, reached over ssh through a daemon, with the whole app working on them
 As of 2026-12-17, steps 1, 2, 4 to 17, 20 and 21 of TODO.md's 23 are
 done. What is open:
 
-- **3. Terminals**. Being worked on in this order: the main screen and
-  scrollback kept across a reattach, then images, both 3m; then 3n's colours,
-  keys, links and search; then its background images and opacity.
+- **3. Terminals**. What is left, in this order: images kept across a reattach
+  (3m); then 3n's colours, keys, links and search; then its background images
+  and opacity. None of it is begun.
 - **19. Packaging**: the banner's sound and click in the signed app.
 - **22. Final comparison**. The parity sweep (22e) has read the whole Swift app
   four times, and its findings are being fixed. Every Swift shot has now been
@@ -55,7 +55,7 @@ starting an item, check that none of them holds it:
 
 | Worktree         | Holds                                                        |
 | ---------------- | ------------------------------------------------------------ |
-| `step-3`         | 3m's reattach, being written; 3n's fonts are merged          |
+| `step-3`         | merged, nothing uncommitted; next, 3m's images               |
 | `rendered-pages` | merged, nothing uncommitted                                  |
 | `step-12`        | merged, nothing uncommitted                                  |
 | `parity`         | nothing uncommitted, free                                    |

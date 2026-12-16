@@ -113,17 +113,13 @@ impl DaemonSession {
             let mut attachment = self.client.attach(self.id).await.unwrap();
             let mut has_snapshot = false;
             while !has_snapshot || echoed.matches(end).count() < times {
-                match attachment.updates.recv().await.unwrap() {
-                    // Output on its way to an earlier attachment can come first, and is in it.
-                    SessionUpdate::Snapshot(bytes) => {
-                        has_snapshot = true;
-                        echoed = String::from_utf8_lossy(&bytes).into_owned();
-                    }
-                    SessionUpdate::Output(bytes) => {
-                        echoed.push_str(&String::from_utf8_lossy(&bytes));
-                    }
-                    _ => {}
+                let update = attachment.updates.recv().await.unwrap();
+                // Output on its way to an earlier attachment can come first, and is in it.
+                if matches!(update, SessionUpdate::Snapshot(_)) {
+                    has_snapshot = true;
+                    echoed.clear();
                 }
+                echoed.extend(update.text_for_tests());
             }
         };
         let limit = Duration::from_secs(10);

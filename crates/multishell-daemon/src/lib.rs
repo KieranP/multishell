@@ -41,6 +41,7 @@ mod sessions;
 mod shell_detection;
 mod shell_integration;
 mod state_paths;
+pub mod terminal_snapshot;
 mod tool_requests;
 mod window_requests;
 mod work_recording;

@@ -24,7 +24,7 @@ struct ShellSession {
     session: SessionId,
     attachment: Attachment,
     summary: SessionSummary,
-    shown: Vec<u8>,
+    shown: String,
     home: TempDir,
 }
 
@@ -80,7 +80,7 @@ impl ShellSession {
             session,
             attachment,
             summary: SessionSummary::default(),
-            shown: Vec::new(),
+            shown: String::new(),
             home,
         }
     }
@@ -110,8 +110,8 @@ impl ShellSession {
                     Some(SessionUpdate::Exited(exit)) => {
                         panic!("the shell exited {exit:?}: {}", self.shown_text());
                     }
-                    Some(SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes)) => {
-                        self.shown.extend(bytes);
+                    Some(update @ (SessionUpdate::Snapshot(_) | SessionUpdate::Output(_))) => {
+                        self.shown.extend(update.text_for_tests());
                     }
                     None => panic!("the session's updates ended"),
                 }
@@ -148,9 +148,7 @@ impl ShellSession {
     }
 
     fn shown_text(&self) -> String {
-        String::from_utf8_lossy(&self.shown)
-            .escape_debug()
-            .to_string()
+        self.shown.escape_debug().to_string()
     }
 
     async fn wait_for_prompt(&mut self) {

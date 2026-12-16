@@ -13,6 +13,10 @@ To decide:
   remote hosts take.
 - Whether `debug mark` may reach Instruments through a small `unsafe` file. The
   one safe crate builds a Swift package inside the app.
+- Whether a reattach brings back the user's whole `scrollback-limit`. The daemon
+  keeps one page a session, 243 of 10,000 lines in a test, and only that comes
+  back. Keeping it all takes as much memory again for each session, about 2 MB
+  for those 10,000 lines, and a new field in `TerminalRules`.
 
 To look at on screen, as no test can show it:
 
@@ -258,10 +262,9 @@ capture.sh does.
         protocol.
   - [x] Images a program names by file, temporary file or shared memory, in a
         local pane.
-  - [ ] A reattach keeping the main screen and scrollback under a full-screen
-        program, lost today: send libghostty's binary snapshot for every pane,
-        pixels dropped, and compressed for a remote host. Output that comes
-        before the snapshot is dropped, as it is in it. Under way in `step-3`.
+  - [x] A reattach keeping the main screen and scrollback under a full-screen
+        program: libghostty's binary snapshot for every pane, pixels dropped,
+        and compressed for a remote host.
   - [ ] Images kept across a reattach: the snapshot lists its pictures, and the
         app fills them from its old screen or asks for the pixels in pieces.
   - [x] Curly, double, dotted and dashed underlines, and overlines.

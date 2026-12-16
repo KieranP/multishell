@@ -3741,6 +3741,7 @@ dependencies = [
  "base64",
  "dirs",
  "encoding_rs",
+ "flate2",
  "jiff",
  "libc",
  "libghostty-vt",

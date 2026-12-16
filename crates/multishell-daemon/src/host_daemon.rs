@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::connection::{StallLimited, serve};
+use crate::connection::{AppPlace, StallLimited, serve};
 use crate::daemon::{Daemon, DaemonSetup};
 use crate::helper_socket::{SocketFailure, listen_claimed};
 use crate::open_file_limit::raise_open_file_limit;
@@ -133,7 +133,7 @@ async fn serve_until_idle(
                 let (daemon, connections) = (daemon.clone(), connections.clone());
                 tokio::spawn(async move {
                     let stream = StallLimited::new(stream, STALLED_CONNECTION);
-                    if let Err(error) = serve(stream, daemon).await {
+                    if let Err(error) = serve(stream, daemon, AppPlace::AcrossSsh).await {
                         log_error("serving an app", &error);
                     }
                     connections.fetch_sub(1, Ordering::SeqCst);

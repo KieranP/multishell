@@ -144,8 +144,10 @@ fn print_whole(client: &Client, file: &Path) -> impl Future<Output = ()> + Send 
         let mut attachment = client.attach(session).await.unwrap();
         let mut tail = Vec::new();
         while let Some(update) = attachment.updates.recv().await {
-            let (SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes)) = update else {
-                continue;
+            let bytes = match update {
+                SessionUpdate::Output(bytes) => bytes,
+                SessionUpdate::Snapshot(_) => update.text_for_tests().unwrap().into_bytes(),
+                _ => continue,
             };
             tail.extend_from_slice(&bytes);
             if tail.windows(END.len()).any(|it| it == END) {

@@ -67,7 +67,8 @@ pub(crate) enum Frame {
         session: SessionId,
         bytes: Vec<u8>,
     },
-    /// A session's screen and history as VT text, sent once on attach.
+    /// A session's whole terminal, as `terminal_snapshot` has it, sent once on
+    /// attach. Empty where it could not be taken or sent.
     Snapshot {
         session: SessionId,
         bytes: Vec<u8>,

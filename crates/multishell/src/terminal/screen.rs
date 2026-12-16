@@ -24,6 +24,7 @@ use libghostty_vt::render::{CellIterator, RenderState, RowIterator};
 use libghostty_vt::screen::Screen as ActiveScreen;
 use libghostty_vt::selection::gesture::Gesture;
 use libghostty_vt::terminal::ScrollViewport;
+use multishell_daemon::terminal_snapshot::{self, SnapshotError};
 use multishell_daemon::{TerminalSize, held_memory};
 
 pub(crate) use clipboard::{ClipboardOffer, PasteOrigin, SelectionOffer};
@@ -74,13 +75,34 @@ impl Screen {
         colors: &TerminalColors,
     ) -> Result<Self, Error> {
         let mut terminal = Terminal::new(size.columns, size.rows)?;
+        terminal.set_default_mode(Mode::GRAPHEME_CLUSTER, settings.joins_graphemes)?;
+        Self::around(terminal, size, settings, colors)
+    }
+
+    /// As the daemon's terminal was, with this app's limits and colours in
+    /// place of the host's. Its size may have changed since.
+    pub(crate) fn restored(
+        snapshot: &[u8],
+        size: TerminalSize,
+        settings: &TerminalSettings,
+        colors: &TerminalColors,
+    ) -> Result<Self, SnapshotError> {
+        let terminal = terminal_snapshot::restored(snapshot)?;
+        Ok(Self::around(terminal, size, settings, colors)?)
+    }
+
+    fn around(
+        mut terminal: Terminal<'static>,
+        size: TerminalSize,
+        settings: &TerminalSettings,
+        colors: &TerminalColors,
+    ) -> Result<Self, Error> {
         terminal
             .set_default_cursor_style(Some(settings.cursor_shape.vt_style()))?
             .set_default_cursor_blink(settings.cursor_blinks)?
             .set_scrollback_max_bytes(settings.scrollback_bytes)?
             .set_scrollback_max_lines(settings.scrollback_lines)?
-            .set_kitty_image_storage_limit(Some(settings.image_storage_limit.into()))?
-            .set_default_mode(Mode::GRAPHEME_CLUSTER, settings.joins_graphemes)?;
+            .set_kitty_image_storage_limit(Some(settings.image_storage_limit.into()))?;
         terminal.resize(size.columns, size.rows, size.cell_width, size.cell_height)?;
         let clipboard = clipboard::register(&mut terminal)?;
         let mut mouse = mouse::Encoder::new()?;
@@ -320,6 +342,64 @@ pub(super) mod tests {
 
     fn screen() -> Screen {
         screen_of(20, 4, &TerminalSettings::default())
+    }
+
+    /// As a pane that attaches to a session showing what `screen` does.
+    fn reattached(screen: &mut Screen, size: TerminalSize) -> Screen {
+        let snapshot = terminal_snapshot::taken_of(&mut screen.terminal).unwrap();
+        Screen::restored(&snapshot, size, &screen.settings, &screen.colors).unwrap()
+    }
+
+    #[test]
+    fn a_reattach_under_a_full_screen_program_keeps_the_main_screen_and_its_scrollback() {
+        let mut session = screen();
+        session.write(b"1\r\n2\r\n3\r\n4\r\n5\r\n6\x1b[?1049h\x1b[Hfull screen");
+        let size = session.size;
+        let mut again = reattached(&mut session, size);
+        assert_eq!(again.text(true).unwrap().trim_end(), "full screen");
+        again.write(b"\x1b[?1049l");
+        assert_eq!(again.text(true).unwrap().trim_end(), "1\n2\n3\n4\n5\n6");
+    }
+
+    #[test]
+    fn a_reattached_screen_has_the_apps_colours_and_the_programs_own() {
+        let program_background = [1, 2, 3];
+        let mut session = screen();
+        session.write(b"\x1b]4;1;rgb:01/02/03\x07\x1b[41m \x1b[42m \x1b[0mtext");
+        let mut daemon_terminal = session.terminal;
+        daemon_terminal
+            .set_default_fg_color(None)
+            .unwrap()
+            .set_default_bg_color(None)
+            .unwrap()
+            .set_default_color_palette(None)
+            .unwrap();
+        let snapshot = terminal_snapshot::taken_of(&mut daemon_terminal).unwrap();
+        let again =
+            Screen::restored(&snapshot, session.size, &session.settings, &session.colors).unwrap();
+
+        let palette = again.terminal.color_palette().unwrap().0;
+        let of = |it: libghostty_vt::color::Rgb| [it.r, it.g, it.b];
+        assert_eq!(of(palette[1]), program_background);
+        assert_eq!(of(palette[2]), of(session.colors.palette[2]));
+        assert_eq!(
+            again.terminal.fg_color().unwrap().map(of),
+            Some(of(session.colors.foreground))
+        );
+    }
+
+    #[test]
+    fn a_screen_reattached_after_its_pane_changed_size_fits_the_pane() {
+        let mut session = screen();
+        session.write(b"a line of twenty one");
+        let narrower = TerminalSize {
+            columns: 10,
+            ..session.size
+        };
+        let again = reattached(&mut session, narrower);
+        assert_eq!(again.size(), narrower);
+        assert_eq!(again.terminal.cols().unwrap(), 10);
+        assert_eq!(again.text(true).unwrap().trim_end(), "a line of twenty one");
     }
 
     fn press(screen: &mut Screen, input: &KeyInput) -> Vec<u8> {

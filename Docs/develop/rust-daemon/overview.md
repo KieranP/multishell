@@ -196,13 +196,14 @@ Version 10 added these, each run off the read loop.
 The daemon keeps each session's libghostty-vt as the truth: it sees OSC 133
 marks, OSC 7501 program status, titles and bells where they happen, so state
 dots and agent states come from the host whatever the app is doing. On attach it
-sends a snapshot of the screen and scrollback as VT text, then streams the raw
-output. The app feeds both into its own libghostty-vt and draws from that. Keys
-are encoded in the app, which has the terminal's modes, and sent as bytes; a
-resize goes the other way and both sides reflow. The daemon answers a program's
-queries, all but the clipboard's: `ClipboardRequested` goes to one client ahead
-of the output that asks, and that client's terminal answers. Images go in that
-output, and in no snapshot (Docs/design/terminals/images.md).
+sends libghostty's binary snapshot of the terminal, then streams the raw output
+(Docs/design/terminals/reattaching.md). The app makes its own libghostty-vt from
+the first, feeds it the second and draws from that. Keys are encoded in the app,
+which has the terminal's modes, and sent as bytes; a resize goes the other way
+and both sides reflow. The daemon answers a program's queries, all but the
+clipboard's: `ClipboardRequested` goes to one client ahead of the output that
+asks, and that client's terminal answers. An image's pixels go in that output,
+and in no snapshot (Docs/design/terminals/images.md).
 
 ## Agent states
 

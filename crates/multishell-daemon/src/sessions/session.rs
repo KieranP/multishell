@@ -24,6 +24,7 @@ use crate::connection::ConnectionId;
 use crate::control::wire_uuid;
 use crate::executable::installed_shell;
 use crate::process::{self, KILL_AFTER_HANG_UP, Launch};
+use crate::process_log::log_error;
 use crate::protocol::{
     ActionRun, Event, Frame, ReplyBody, ReplyMessage, RequestFailure, RequestId, SessionExit,
     SessionId, SessionLaunch, SessionSummary, StateNews,
@@ -391,7 +392,10 @@ impl Session {
         });
         let snapshot = Frame::Snapshot {
             session: self.id,
-            bytes: self.screen.snapshot().unwrap_or_default(),
+            bytes: self.screen.snapshot().unwrap_or_else(|error| {
+                log_error("taking a terminal's snapshot", &error);
+                Vec::new()
+            }),
         };
         let summary = self.changed_event(Instant::now());
         if frames.send(reply).await.is_err()

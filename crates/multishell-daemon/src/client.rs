@@ -36,6 +36,7 @@ use crate::services::{
     ServiceStandIn, ServiceWebPage,
 };
 use crate::shell_detection::HostShells;
+use crate::terminal_snapshot;
 use crate::worktrees::{
     BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome, BranchPush,
     BranchPushCheck, BranchPushRefusal, BranchRemoval, CheckedBaseUpdate, CheckedBranchPush,
@@ -72,7 +73,7 @@ pub enum ClientError {
 /// then its output and each change to the summary, then its exit.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SessionUpdate {
-    /// The screen and history as VT text, for a terminal of the attach's size.
+    /// The whole terminal at the attach's size, for `terminal_snapshot::restored`.
     Snapshot(Vec<u8>),
     Output(Vec<u8>),
     Changed(SessionSummary),
@@ -1260,7 +1261,10 @@ impl Routes {
                 }
                 return;
             }
-            Frame::Snapshot { session, bytes } => (session, SessionUpdate::Snapshot(bytes)),
+            Frame::Snapshot { session, bytes } => (
+                session,
+                SessionUpdate::Snapshot(terminal_snapshot::expanded(bytes).await),
+            ),
             Frame::Output { session, bytes } => (session, SessionUpdate::Output(bytes)),
             Frame::Event(Event::SessionExited { session, exit }) => {
                 (session, SessionUpdate::Exited(exit))

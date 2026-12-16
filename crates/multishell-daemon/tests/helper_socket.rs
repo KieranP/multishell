@@ -70,8 +70,8 @@ async fn output_until(attachment: &mut Attachment, wanted: &str) -> String {
     let mut text = String::new();
     timeout(PATIENCE, async {
         while let Some(update) = attachment.updates.recv().await {
-            if let SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) = update {
-                text.push_str(&String::from_utf8_lossy(&bytes));
+            if let Some(piece) = update.text_for_tests() {
+                text.push_str(&piece);
                 if text.contains(wanted) {
                     return;
                 }
