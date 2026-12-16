@@ -186,6 +186,7 @@ fn all_changes_of<'a>(
                 lines: Some((1, 1)),
             },
             content: Content::Rows(Arc::new(patched_rows(lines))),
+            is_file_gone: false,
         });
         view.has_listed = true;
         view.files = changed.collect();

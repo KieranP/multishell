@@ -113,8 +113,6 @@ pub(crate) struct FindState {
     pub(crate) text: String,
     pub(crate) matches: Vec<FindMatch>,
     pub(crate) selected: Option<usize>,
-    /// Counts each step and new search, the only things that move the view.
-    pub(crate) selection_moves: usize,
 }
 
 impl FindState {
@@ -136,9 +134,6 @@ impl FindState {
             })
             .collect();
         self.take_matches(text, matches, previous.as_ref());
-        if is_new_text {
-            self.selection_moves += 1;
-        }
     }
 
     /// Matches found for `text` elsewhere, the one nearest `previous` selected,
@@ -177,7 +172,6 @@ impl FindState {
         if count == 0 {
             return;
         }
-        self.selection_moves += 1;
         self.selected = Some(match (self.selected, direction) {
             (None, CycleDirection::Next) => 0,
             (None, CycleDirection::Previous) => count - 1,
@@ -186,18 +180,17 @@ impl FindState {
         });
     }
 
-    /// The match in `row` starting at `column`, else the row's first: a
-    /// project search's, counted as a move.
-    pub(crate) fn select_at(&mut self, row: usize, column: usize) {
+    /// Selects the match in `row` starting at `column`, else the row's first;
+    /// false where the row has none.
+    pub(crate) fn select_at(&mut self, row: usize, column: usize) -> bool {
         let exact = self
             .matches
             .iter()
             .position(|found| found.row == row && found.range.start == column);
         let in_row = || self.matches.iter().position(|found| found.row == row);
-        if let Some(index) = exact.or_else(in_row) {
-            self.selected = Some(index);
-            self.selection_moves += 1;
-        }
+        let found = exact.or_else(in_row);
+        self.selected = found.or(self.selected);
+        found.is_some()
     }
 
     /// What the helper reports of the bar; a count only over rows in hand.
@@ -276,9 +269,11 @@ mod tests {
         let mut find = FindState::default();
         find.search("ab", ["ab ab", "ab"].into_iter(), true);
 
-        find.select_at(0, 3);
+        assert!(find.select_at(0, 3));
         assert_eq!(find.selected, Some(1));
-        find.select_at(1, 9);
+        assert!(find.select_at(1, 9));
+        assert_eq!(find.selected, Some(2));
+        assert!(!find.select_at(5, 0));
         assert_eq!(find.selected, Some(2));
     }
 

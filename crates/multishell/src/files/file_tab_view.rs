@@ -15,7 +15,7 @@ use super::diff_rows::LineCounts;
 use super::diff_view::{RowColors, RowsLook, row_height};
 use super::file_tab::{FileTab, Shown, shows_split};
 use super::file_tab_menus::FileTabMenu;
-use super::image_copies::ImageCopy;
+use super::image_copies::{ImageCopies, ImageCopy, ImageSide};
 use super::sideways_scroll::{ColumnsLook, MeasuredColumns};
 use super::text_selection::SelectedColumn;
 use super::{KEY_CONTEXT, file_font};
@@ -120,6 +120,9 @@ impl FileTab {
             .get_or_insert_with(|| MeasuredColumns::new(rows, columns_look, window));
         let mut columns = measured.columns.clone();
         let furthest_offset_x = measured.furthest_offset_x(self.width);
+        if let Some(text) = self.text_to_show.take() {
+            self.offset_x = measured.offset_x_showing(&text, self.offset_x, self.width, window);
+        }
         if let Some(searched) = columns.last_mut()
             && !self.find.matches.is_empty()
         {
@@ -347,13 +350,14 @@ pub(super) fn layout_switch(
 
 /// Before beside After where the committed copy differs, else the one copy.
 /// Each copy sized a point to a pixel at most, its caption under it.
-fn image_body(copies: &[ImageCopy], theme: &Theme, metrics: Metrics) -> AnyElement {
+fn image_body(copies: &ImageCopies, theme: &Theme, metrics: Metrics) -> AnyElement {
     let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
-    let captioned = |index: usize, copy: &ImageCopy| {
+    let captioned = |index: usize, copy: &ImageCopy, side: Option<ImageSide>| {
+        let caption = copy.caption(side);
         div()
             .id(("image-copy", index))
             .role(gpui::Role::Image)
-            .aria_label(copy.caption())
+            .aria_label(caption.clone())
             .flex_1()
             .min_w_0()
             .h_full()
@@ -385,7 +389,7 @@ fn image_body(copies: &[ImageCopy], theme: &Theme, metrics: Metrics) -> AnyEleme
                     .text_ellipsis_middle()
                     .text_size(px(metrics.caption()))
                     .text_color(color(InterfaceColorKey::TextTertiary))
-                    .child(copy.caption()),
+                    .child(caption),
             )
     };
     let divider = color(InterfaceColorKey::Border);
@@ -393,12 +397,19 @@ fn image_body(copies: &[ImageCopy], theme: &Theme, metrics: Metrics) -> AnyEleme
         .flex()
         .flex_row()
         .size_full()
-        .children(copies.iter().enumerate().flat_map(|(index, copy)| {
-            let line = (index > 0).then(|| div().flex_none().w(px(1.0)).h_full().bg(divider));
-            line.into_iter()
-                .map(IntoElement::into_any_element)
-                .chain([captioned(index, copy).into_any_element()])
-        }))
+        .children(
+            copies
+                .drawn()
+                .into_iter()
+                .enumerate()
+                .flat_map(|(index, (copy, side))| {
+                    let line =
+                        (index > 0).then(|| div().flex_none().w(px(1.0)).h_full().bg(divider));
+                    line.into_iter()
+                        .map(IntoElement::into_any_element)
+                        .chain([captioned(index, copy, side).into_any_element()])
+                }),
+        )
         .into_any_element()
 }
 

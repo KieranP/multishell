@@ -1,8 +1,9 @@
 # How data moves in the Rust app
 
-Diagrams of the paths rust-daemon.md and rust-app-architecture.md describe in
-words. Each `.d2` file in `diagrams/` is the source; the `.svg` beside it is
-rendered from it. After editing one, render it again with D2 0.11 or later:
+Diagrams of the paths rust-daemon/overview.md and rust-app-architecture.md
+describe in words. Each `.d2` file in `diagrams/` is the source; the `.svg`
+beside it is rendered from it. After editing one, render it again with D2 0.11
+or later:
 
     d2 --layout elk Docs/develop/diagrams/<name>.d2 Docs/develop/diagrams/<name>.svg
 

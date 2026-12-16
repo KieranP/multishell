@@ -18,8 +18,8 @@ use super::super::file_tab_selection::{DragSelecting, SelectionPointer, column_r
 use super::super::review::comment_items;
 use super::super::text_menu::{TextMenu, text_menu, text_menu_items};
 use super::super::text_selection::{
-    SelectedColumn, TextPoint, TextSelection, autoscroll_rows, column_at, copied_text,
-    text_to_find, text_x,
+    SelectedColumn, TextPoint, TextSelection, column_at, copied_text, side_past, text_to_find,
+    text_x,
 };
 use super::{AllChangesTab, Content, Item};
 use crate::metrics::Metrics;
@@ -356,20 +356,27 @@ impl AllChangesTab {
         }
     }
 
-    fn autoscroll_direction(&self) -> i32 {
-        let Some(position) = self.pointer.position else {
-            return 0;
+    /// Which way the drag scrolls its file's text sideways, and which way the list.
+    fn autoscroll_directions(&self) -> (i32, i32) {
+        let (Some(position), Some(held)) = (self.pointer.position, &self.selection) else {
+            return (0, 0);
         };
         let bounds = self.list.viewport_bounds();
-        autoscroll_rows(
+        let (left, width) = rows_across(bounds);
+        let sideways = self.column_cache.get(&held.path).map_or(0, |measured| {
+            let x = f32::from(position.x) - left;
+            measured.autoscroll_side(held.selection.column, x, width)
+        });
+        let rows = side_past(
             f32::from(position.y),
             f32::from(bounds.top()),
             f32::from(bounds.bottom()),
-        )
+        );
+        (sideways, rows)
     }
 
     fn follow_autoscroll(&mut self, window: &mut Window, cx: &mut Context<AllChangesTab>) {
-        if self.autoscroll_direction() == 0 {
+        if self.autoscroll_directions() == (0, 0) {
             self.pointer.autoscroll = None;
             return;
         }
@@ -390,13 +397,19 @@ impl AllChangesTab {
     }
 
     fn autoscroll_step(&mut self, window: &mut Window, cx: &mut Context<AllChangesTab>) {
-        let direction = self.autoscroll_direction();
-        if direction == 0 || !self.pointer.is_selecting {
+        let Some((file, _)) = self.drawn_selection().filter(|_| self.pointer.is_selecting) else {
+            return;
+        };
+        let (sideways, rows) = self.autoscroll_directions();
+        let step = row_height(file_font(cx).1);
+        let (_, width) = rows_across(self.list.viewport_bounds());
+        if !self.scroll_sideways_by(step * sideways as f32, file, width) && rows == 0 {
             return;
         }
-        let row = row_height(file_font(cx).1);
-        self.note_scrolled();
-        self.list.scroll_by(px(row * direction as f32));
+        if rows != 0 {
+            self.note_scrolled();
+            self.list.scroll_by(px(step * rows as f32));
+        }
         self.extend_to_pointer(window, cx);
         cx.notify();
     }

@@ -16,7 +16,7 @@ The Swift code is gone from this branch. Read it in the checkout of `main` at
 ## Crates
 
 The program is organised by what it does, not by Swift's five libraries.
-Docs/develop/rust-daemon.md says how the app and the daemon divide.
+Docs/develop/rust-daemon/overview.md says how the app and the daemon divide.
 
 - `crates/multishell`: the GPUI app, a binary and a library of feature modules
   (workspace, sidebar, tabs, terminal views, panel, settings, theme, store,

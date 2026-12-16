@@ -1,6 +1,6 @@
 //! What runs on the machine a worktree lives on: so far, terminal sessions,
 //! what their shells report and the helper's socket, served to the app over
-//! the protocol. Docs/develop/rust-daemon.md.
+//! the protocol. Docs/develop/rust-daemon/overview.md.
 
 mod agent_detection;
 pub mod agent_hooks;
@@ -54,8 +54,8 @@ pub use daemon::DaemonSetup;
 pub use debug_counts::{DebugCounts, SessionUsage};
 pub use editor_launch::{EditorRun, EditorRunFailure};
 pub use file_reading::{
-    DiffLine, FileContent, FileOpening, FileRead, FileReadOrder, IMAGE_SIZE_LIMIT, ImageBytes,
-    LineKind, LinkOpening, TEXT_SIZE_LIMIT, names_a_kind_links_open, opens_as_image,
+    CommittedImage, DiffLine, FileContent, FileOpening, FileRead, FileReadOrder, IMAGE_SIZE_LIMIT,
+    ImageBytes, LineKind, LinkOpening, TEXT_SIZE_LIMIT, names_a_kind_links_open, opens_as_image,
     opens_in_default_application,
 };
 pub use git::{

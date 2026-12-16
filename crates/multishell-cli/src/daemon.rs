@@ -1,5 +1,5 @@
 //! `daemon`: this host's long-lived daemon, which the app reaches over ssh,
-//! and the relay ssh runs to reach it. Docs/develop/rust-daemon.md.
+//! and the relay ssh runs to reach it. Docs/develop/rust-daemon/remote-hosts.md.
 
 use multishell_daemon::{IDLE_EXIT, relay_standard_streams, serve_host};
 

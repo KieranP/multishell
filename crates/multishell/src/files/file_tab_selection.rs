@@ -16,10 +16,11 @@ use super::file_tab::{FileTab, Shown, shows_split};
 use super::file_tab_view::{measured_width, shaped_line};
 use super::review::comment_items;
 use super::row_gaps::Slot;
+use super::sideways_scroll::TextToShow;
 use super::text_menu::{TextMenu, text_menu, text_menu_items};
 use super::text_selection::{
-    SelectedColumn, TextPoint, TextSelection, autoscroll_rows, column_at, copied_text,
-    nearest_offset, point_at, text_to_find, text_x,
+    SelectedColumn, TextPoint, TextSelection, column_at, copied_text, nearest_offset, point_at,
+    side_past, text_to_find, text_x,
 };
 use crate::metrics::Metrics;
 use crate::platform::selection_clipboard;
@@ -316,20 +317,41 @@ impl FileTab {
         self.select(extended, cx);
     }
 
-    fn autoscroll_direction(&self) -> i32 {
-        let Some(position) = self.pointer.position else {
-            return 0;
+    /// Which way the drag scrolls the text sideways, and which way its rows.
+    fn autoscroll_directions(&self) -> (i32, i32) {
+        let (Some(position), Some(selection), Some(measured)) = (
+            self.pointer.position,
+            &self.selection,
+            &self.measured_columns,
+        ) else {
+            return (0, 0);
         };
         let bounds = self.list.0.borrow().base_handle.bounds();
-        autoscroll_rows(
+        let sideways = measured.autoscroll_side(
+            selection.column,
+            f32::from(position.x - bounds.left()),
+            f32::from(bounds.size.width),
+        );
+        let rows = side_past(
             f32::from(position.y),
             f32::from(bounds.top()),
             f32::from(bounds.bottom()),
-        )
+        );
+        (sideways, rows)
+    }
+
+    /// Right for a positive distance, stopping at either end; whether it moved.
+    fn scroll_sideways_by(&mut self, distance: f32) -> bool {
+        let furthest = self
+            .measured_columns
+            .as_ref()
+            .map_or(0.0, |measured| measured.furthest_offset_x(self.width));
+        let offset_x = (self.offset_x + distance).clamp(0.0, furthest);
+        std::mem::replace(&mut self.offset_x, offset_x) != offset_x
     }
 
     fn follow_autoscroll(&mut self, window: &mut Window, cx: &mut Context<FileTab>) {
-        if self.autoscroll_direction() == 0 {
+        if self.autoscroll_directions() == (0, 0) {
             self.pointer.autoscroll = None;
             return;
         }
@@ -350,11 +372,15 @@ impl FileTab {
     }
 
     fn autoscroll_step(&mut self, window: &mut Window, cx: &mut Context<FileTab>) {
-        let direction = self.autoscroll_direction();
-        if direction == 0 || !self.pointer.is_selecting {
+        if !self.pointer.is_selecting {
             return;
         }
-        self.scroll_rows_by(row_height(file_font(cx).1) * direction as f32);
+        let (sideways, rows) = self.autoscroll_directions();
+        let step = row_height(file_font(cx).1);
+        if !self.scroll_sideways_by(step * sideways as f32) && rows == 0 {
+            return;
+        }
+        self.scroll_rows_by(step * rows as f32);
         self.extend_to_pointer(window, cx);
         cx.notify();
     }
@@ -390,19 +416,25 @@ impl FileTab {
         cx.notify();
     }
 
-    /// Find's chosen match becomes the selection, so Copy takes what find
-    /// chose, as Swift's text view did.
-    pub(super) fn select_found_match(&mut self, cx: &App) {
+    /// Find's chosen match comes into view and becomes the selection, so Copy
+    /// takes what find chose, as Swift's text view did.
+    pub(super) fn show_found_match(&mut self, cx: &App) {
         let (Shown::Text(rows), Some(found)) = (&self.shown, self.find.selected_match()) else {
             return;
         };
+        let found = found.clone();
+        let column = searched_column(rows, cx);
         let at = |offset| TextPoint {
             row: found.row,
             offset,
         };
         let range = at(found.range.start)..at(found.range.end);
-        let selection = TextSelection::of(searched_column(rows, cx), range);
-        self.select(selection, cx);
+        self.select(TextSelection::of(column, range), cx);
+        self.show_text(TextToShow {
+            column,
+            row: found.row,
+            range: found.range,
+        });
     }
 
     /// After a re-read, the selection on the same rows, or none once they changed.
@@ -426,5 +458,6 @@ impl FileTab {
     pub(super) fn drop_selection(&mut self) {
         self.selection = None;
         self.pointer = SelectionPointer::default();
+        self.text_to_show = None;
     }
 }

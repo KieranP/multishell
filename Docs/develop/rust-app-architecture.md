@@ -16,8 +16,8 @@ App-wide entities, created at launch and reached through one GPUI global
   thread, as design/state-and-store.md says. It emits `StoreEvent`s that name
   what changed, so a subscriber redraws only for its own part.
 - **`Hosts`**: one connection per machine projects live on, the in-process
-  daemon for this one (design in rust-daemon.md). The models below are the
-  app's view of what each host's daemon reports, kept by subscription; the
+  daemon for this one (design in rust-daemon/overview.md). The models below are
+  the app's view of what each host's daemon reports, kept by subscription; the
   reading itself happens in the daemon.
 - **`Repositories`**: what git says about each project and worktree: status,
   line counts, merge verdicts, default-branch scans, last commits, missing
@@ -25,12 +25,12 @@ App-wide entities, created at launch and reached through one GPUI global
   watcher and the paced reads.
 - **`Sessions`**: every terminal session's state dot, reported agents and
   workers, titles and notifications (design/terminals/sessions.md,
-  design/agents/), and the reconcile against the store. The daemon owns the
-  ptys and the helper's socket, and forwards to the app the requests only a
-  window can answer.
+  design/agents/), and the reconcile against the store. The daemon owns the ptys
+  and the helper's socket, and forwards to the app the requests only a window
+  can answer.
 - **`Services`**: pull requests and CI per project (design/services/).
-- **`Environment`**: per host, the captured login shell environment, the git
-  and tool lookups, and agent, shell and editor detection.
+- **`Environment`**: per host, the captured login shell environment, the git and
+  tool lookups, and agent, shell and editor detection.
 - **`Themes`**: the theme catalogue and the active theme, with their reload.
 
 ## Views

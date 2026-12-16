@@ -28,7 +28,7 @@ and the Linux screenshots match the macOS ones.
 
 Beyond the Swift app, the port adds remote hosts: agents and worktrees on other
 machines, reached over ssh through a daemon, with the whole app working on them
-(Docs/develop/rust-daemon.md).
+(Docs/develop/rust-daemon/overview.md).
 
 ## Where the port stands
 

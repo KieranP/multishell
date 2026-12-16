@@ -1,9 +1,10 @@
 # Builds for remote hosts
 
-The app copies a build of `multishell` to each remote host (rust-daemon.md), so
-it carries one per system: `multishell-linux-x86_64` and
-`multishell-linux-aarch64`. A Linux app reaches a Mac host only with
-`multishell-macos-aarch64`, made on a Mac, put beside it by hand.
+The app copies a build of `multishell` to each remote host
+(rust-daemon/remote-hosts.md), so it carries one per system:
+`multishell-linux-x86_64` and `multishell-linux-aarch64`. A Linux app reaches a
+Mac host only with `multishell-macos-aarch64`, made on a Mac, put beside it by
+hand.
 
 - **`make helpers` builds them all** into `target/bundle/helpers/`: the two
   Linux ones on either system, and the Mac one on a Mac, whose SDK it needs. It

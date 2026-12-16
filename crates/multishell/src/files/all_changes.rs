@@ -9,6 +9,8 @@ mod find;
 mod folds;
 mod gutter;
 mod items;
+#[cfg(test)]
+mod kept_reading_tests;
 mod layout_switch;
 mod read_queue;
 mod selection;
@@ -22,12 +24,14 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, ListAlignment,
-    ListOffset, ListState, Pixels, ScrollEvent, Subscription, Task, px,
+    ListOffset, ListState, Pixels, ScrollEvent, Subscription, Task, Window, px,
 };
 use multishell_core::model::settings::FileTabLayout;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
-use multishell_daemon::{ChangesSince, FileContent, FileListingOrder, FileRead, FileReadOrder};
+use multishell_daemon::{
+    ChangesSince, FileContent, FileListingOrder, FileRead, FileReadOrder, opens_as_image,
+};
 
 use super::change_anchor::ChangeAnchor;
 use super::change_steps::{
@@ -41,7 +45,7 @@ use super::file_tab_selection::SelectionPointer;
 use super::find_matches::FindState;
 use super::notice::Notice;
 use super::review::{PlacedCard, ReviewComposer};
-use super::sideways_scroll::MeasuredColumns;
+use super::sideways_scroll::{MeasuredColumns, TextToShow};
 use super::text_keys::Caret;
 use super::text_menu::TextMenu;
 use super::wheel_axis::WheelAxisLock;
@@ -87,6 +91,8 @@ pub(super) enum Content {
 pub(super) struct ChangedFile {
     pub(super) change: ListedChange,
     pub(super) content: Content,
+    /// The content's read found the file gone.
+    pub(super) is_file_gone: bool,
 }
 
 impl ChangedFile {
@@ -188,6 +194,8 @@ pub(crate) struct AllChangesTab {
     reads: HashMap<String, Task<()>>,
     near: HashSet<String>,
     offsets_x: HashMap<String, f32>,
+    /// By its file's path.
+    text_to_show: Option<(String, TextToShow)>,
     wheel_axis: WheelAxisLock,
     pub(super) shows_split: bool,
     pub(super) items: Arc<Vec<Item>>,
@@ -257,6 +265,7 @@ impl AllChangesTab {
             reads: HashMap::new(),
             near: HashSet::new(),
             offsets_x: HashMap::new(),
+            text_to_show: None,
             wheel_axis: WheelAxisLock::default(),
             shows_split: false,
             items: Arc::default(),
@@ -326,7 +335,7 @@ impl AllChangesTab {
     fn hear_change(&mut self, change: &FilesChanged, cx: &mut Context<AllChangesTab>) {
         for file in &self.files {
             let path = &file.change.path;
-            if change.touches(&self.worktree, path) {
+            if change.touches(&self.worktree, path) && !opens_as_image(path) {
                 self.read_queue.push(path);
             }
         }
@@ -459,14 +468,22 @@ impl AllChangesTab {
         self.files = listed
             .into_iter()
             .map(|change| {
-                let (content, owes_read) = match kept.remove(&change.path) {
+                let old = kept.remove(&change.path);
+                let is_file_gone = old.as_ref().is_some_and(|old| old.is_file_gone);
+                let (content, owes_read) = match old {
+                    // Up to 32 MiB a side, and its notice says nothing of them.
+                    _ if opens_as_image(&change.path) => (image_notice(), false),
                     Some(old) => relisted(old.content, old.change == change, is_same_read),
                     None => (Content::Unread, true),
                 };
                 if owes_read {
                     owed.push(change.path.clone());
                 }
-                ChangedFile { change, content }
+                ChangedFile {
+                    change,
+                    content,
+                    is_file_gone,
+                }
             })
             .collect();
         let listed_paths: HashSet<&str> = self
@@ -562,13 +579,34 @@ impl AllChangesTab {
                 let _gone = view.update(cx, |view, cx| {
                     view.reads.remove(&for_landing);
                     if let Some((content, is_file_gone)) = content {
-                        view.land_file(&for_landing, content, is_file_gone, cx);
+                        view.land_read(&for_landing, content, is_file_gone, cx);
                     }
                     view.pump_reads(cx);
                 });
             });
             self.reads.insert(path, task);
         }
+    }
+
+    /// `content` is `None` where git or the disk could not answer, which leaves
+    /// the rows last read.
+    fn land_read(
+        &mut self,
+        path: &str,
+        content: Option<Content>,
+        is_file_gone: bool,
+        cx: &mut Context<AllChangesTab>,
+    ) {
+        let keeps_rows = self.files.iter().any(|file| {
+            file.change.path == path
+                && file.is_file_gone == is_file_gone
+                && matches!(file.content, Content::Rows(_))
+        });
+        if content.is_none() && keeps_rows {
+            return;
+        }
+        let content = content.unwrap_or_else(|| Content::Notice(Notice::unreadable()));
+        self.land_file(path, content, is_file_gone, cx);
     }
 
     fn land_file(
@@ -587,10 +625,14 @@ impl AllChangesTab {
                 Content::Unread | Content::Notice(_) => 0,
             })
             .sum();
-        if self.file_of(path).is_none() {
+        let Some(file) = self.file_of(path) else {
             return;
-        }
-        let landed = match content {
+        };
+        let last_text = self
+            .file_rows(file)
+            .filter(|_| is_file_gone)
+            .and_then(FileRows::kept_once_gone);
+        let landed = match last_text.map_or(content, Content::Rows) {
             Content::Rows(rows) if held + rows.unified.len() > ROW_CAP => {
                 Content::Notice(Notice::opening_a_tab(t!("all-changes-past-row-cap")))
             }
@@ -603,6 +645,7 @@ impl AllChangesTab {
         let Some(file) = self.files.iter_mut().find(|file| file.change.path == path) else {
             return;
         };
+        file.is_file_gone = is_file_gone;
         let previous = std::mem::replace(&mut file.content, landed);
         let previous_rows = match &previous {
             Content::Rows(rows) => Some(rows.as_ref()),
@@ -883,16 +926,39 @@ impl AllChangesTab {
             self.note_scrolled();
             return false;
         };
-        let Some(path) = self.files.get(file).map(|file| file.change.path.clone()) else {
-            return true;
-        };
-        let was = self.offset_x(file, box_width);
-        let offset = (was - sideways).clamp(0.0, self.sideways_limit(file, box_width));
-        if offset != was {
-            self.offsets_x.insert(path, offset);
+        if self.scroll_sideways_by(-sideways, file, box_width) {
             cx.notify();
         }
         true
+    }
+
+    /// `file`'s text, right for a positive distance, stopping at either end;
+    /// whether it moved.
+    fn scroll_sideways_by(&mut self, distance: f32, file: usize, box_width: f32) -> bool {
+        let Some(path) = self.files.get(file).map(|file| file.change.path.clone()) else {
+            return false;
+        };
+        let was = self.offset_x(file, box_width);
+        let offset = (was + distance).clamp(0.0, self.sideways_limit(file, box_width));
+        if offset != was {
+            self.offsets_x.insert(path, offset);
+        }
+        offset != was
+    }
+
+    /// Once the file's columns are measured, its text moved only as far as
+    /// shows what was asked for.
+    pub(super) fn show_text_sideways(&mut self, box_width: f32, window: &Window) {
+        let Some((path, text)) = self.text_to_show.take() else {
+            return;
+        };
+        let (Some(file), Some(measured)) = (self.file_of(&path), self.column_cache.get(&path))
+        else {
+            return;
+        };
+        let was = self.offset_x(file, box_width);
+        let offset = measured.offset_x_showing(&text, was, box_width, window);
+        self.scroll_sideways_by(offset - was, file, box_width);
     }
 
     fn header_of(&self, path: &str) -> Option<usize> {
@@ -1041,9 +1107,14 @@ fn relisted(old: Content, is_same_change: bool, is_same_read: bool) -> (Content,
     }
 }
 
-/// A read made into what the file's box shows. Blocking.
-fn content_of(read: FileRead, path: &str) -> Content {
-    match read.content {
+fn image_notice() -> Content {
+    Content::Notice(Notice::opening_a_tab(t!("all-changes-image")))
+}
+
+/// A read made into what the file's box shows; `None` where git or the disk
+/// could not answer. Blocking.
+fn content_of(read: FileRead, path: &str) -> Option<Content> {
+    Some(match read.content {
         FileContent::Text { lines, .. } if lines.is_empty() => {
             Content::Notice(Notice::without_action(t!("all-changes-empty-file")))
         }
@@ -1057,14 +1128,12 @@ fn content_of(read: FileRead, path: &str) -> Content {
             has_mode_change,
             path,
         ))),
-        FileContent::Image { .. } => {
-            Content::Notice(Notice::opening_a_tab(t!("all-changes-image")))
-        }
+        FileContent::Image { .. } => image_notice(),
         FileContent::Binary { bytes } => Content::Notice(Notice::binary(bytes)),
         FileContent::Missing => Content::Notice(Notice::missing()),
         FileContent::TooLarge { bytes } => Content::Notice(Notice::too_large(bytes)),
-        FileContent::Unreadable => Content::Notice(Notice::unreadable()),
-    }
+        FileContent::Unreadable => return None,
+    })
 }
 
 #[cfg(test)]
@@ -1101,6 +1170,7 @@ mod tests {
                     lines: Some((1, 1)),
                 },
                 content: Content::Unread,
+                is_file_gone: false,
             })
             .collect()
     }

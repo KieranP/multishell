@@ -1,5 +1,5 @@
 //! What the app and a daemon say to each other: framed messages, JSON for
-//! control and raw bytes for a session's streams. See Docs/develop/rust-daemon.md.
+//! control and raw bytes for a session's streams. See Docs/develop/rust-daemon/overview.md.
 
 mod frame;
 mod handshake;

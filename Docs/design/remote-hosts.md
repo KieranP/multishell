@@ -2,8 +2,8 @@
 
 A project can live on another machine. Its worktrees, terminals, git state and
 hooks all run there, so an agent can work on a box with more cores, the right OS
-or the data, while the window stays on the desk. Docs/develop/rust-daemon.md
-says how it is built.
+or the data, while the window stays on the desk.
+Docs/develop/rust-daemon/remote-hosts.md says how it is built.
 
 ## Adding one
 
@@ -52,8 +52,8 @@ says how it is built.
 - **Git state** comes from the host: status, line counts, the merged badge and
   last commits are read where the repository is, and nothing crosses the wire
   but the answers.
-- **`~` in the worktree folder setting** is the host's home, since that is
-  where the worktrees are made.
+- **`~` in the worktree folder setting** is the host's home, since that is where
+  the worktrees are made.
 
 ## Terminals
 

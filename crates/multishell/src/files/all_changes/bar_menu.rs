@@ -68,6 +68,7 @@ mod tests {
                     lines: None,
                 },
                 content: Content::Unread,
+                is_file_gone: false,
             })
             .collect()
     }

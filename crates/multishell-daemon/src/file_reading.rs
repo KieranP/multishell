@@ -86,10 +86,9 @@ pub enum FileContent {
         /// Only the mode changed: the rows are plain, with a note.
         has_mode_change: bool,
     },
-    /// The committed copy is left out where it matches the file or is no image.
     Image {
         on_disk: Option<ImageBytes>,
-        committed: Option<ImageBytes>,
+        committed: CommittedImage,
     },
     /// Not text: a zero byte early on, or git calls it binary.
     Binary { bytes: u64 },
@@ -98,6 +97,19 @@ pub enum FileContent {
     /// Past the cap, on disk or on the committed side.
     TooLarge { bytes: u64 },
     /// git could not say what the file counts from, or the disk refused it.
+    Unreadable,
+}
+
+/// An image's copy on the committed side.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommittedImage {
+    /// In no commit, past the cap, or text under an image's name.
+    Absent,
+    /// Its bytes are not sent twice.
+    SameAsOnDisk,
+    Bytes(ImageBytes),
+    /// git could not say.
     Unreadable,
 }
 
@@ -301,11 +313,7 @@ impl Reader<'_> {
             }
         };
         // Text wins where an image's name holds bytes reading as text.
-        let reads_as_image = is_image
-            && data.as_ref().is_none_or(|bytes| {
-                let start = &bytes[..bytes.len().min(TEXT_START_LENGTH)];
-                !reads_as_text(start, start.len() < bytes.len())
-            });
+        let reads_as_image = is_image && data.as_ref().is_none_or(|bytes| !starts_as_text(bytes));
         if let Some(bytes) = &data
             && !reads_as_image
             && bytes.len() as u64 > TEXT_SIZE_LIMIT
@@ -318,12 +326,16 @@ impl Reader<'_> {
             );
         }
         let is_gone = data.is_none();
+        if reads_as_image {
+            let committed = self.committed_image(data.as_deref(), side).await;
+            if data.is_some() || committed != CommittedImage::Absent {
+                let on_disk = data.map(ImageBytes);
+                return FileRead::of(FileContent::Image { on_disk, committed }, is_gone);
+            }
+        }
         let Some(side) = side else {
             return FileRead::of(FileContent::Unreadable, is_gone);
         };
-        if reads_as_image {
-            return self.image(data, side).await;
-        }
         match self.text(data, is_spelled_as_given, side).await {
             Ok(read) => read,
             Err(_) => FileRead::of(FileContent::Unreadable, is_gone),
@@ -347,26 +359,24 @@ impl Reader<'_> {
         Ok(said.map(|_| ChangeKind::Deleted))
     }
 
-    /// The copy on disk, and the committed one where it differs and is in reach.
-    async fn image(&self, on_disk: Option<Vec<u8>>, side: &CommittedSide) -> FileRead {
-        let is_gone = on_disk.is_none();
-        let committed = match side.size {
-            Some(size) if size <= IMAGE_SIZE_LIMIT => {
-                committed_bytes(self.git, self.directory, self.path, side.commit.as_deref())
-                    .await
-                    .ok()
-                    .filter(|bytes| Some(bytes) != on_disk.as_ref())
-            }
-            _ => None,
+    async fn committed_image(
+        &self,
+        on_disk: Option<&[u8]>,
+        side: Option<&CommittedSide>,
+    ) -> CommittedImage {
+        let Some(side) = side else {
+            return CommittedImage::Unreadable;
         };
-        if on_disk.is_none() && committed.is_none() {
-            return FileRead::of(FileContent::Missing, is_gone);
+        if side.size.is_none_or(|size| size > IMAGE_SIZE_LIMIT) {
+            return CommittedImage::Absent;
         }
-        let content = FileContent::Image {
-            on_disk: on_disk.map(ImageBytes),
-            committed: committed.map(ImageBytes),
-        };
-        FileRead::of(content, is_gone)
+        let commit = side.commit.as_deref();
+        match committed_bytes(self.git, self.directory, self.path, commit).await {
+            Err(_) => CommittedImage::Unreadable,
+            Ok(bytes) if on_disk == Some(bytes.as_slice()) => CommittedImage::SameAsOnDisk,
+            Ok(bytes) if starts_as_text(&bytes) => CommittedImage::Absent,
+            Ok(bytes) => CommittedImage::Bytes(ImageBytes(bytes)),
+        }
     }
 
     async fn text(
@@ -463,6 +473,11 @@ impl Reader<'_> {
         };
         Ok(FileRead::of(content, true))
     }
+}
+
+fn starts_as_text(bytes: &[u8]) -> bool {
+    let start = &bytes[..bytes.len().min(TEXT_START_LENGTH)];
+    reads_as_text(start, start.len() < bytes.len())
 }
 
 /// The rows, those the index holds marked staged where the side marks staging.
