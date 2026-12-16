@@ -33,6 +33,17 @@ rerun_holding_lock() {
     exec "${holding[@]}" "$lock" "$script" "$@"
 }
 
+# The tree's own on a Mac. On Linux Cargo's choice, as a checkout shared with a
+# container keeps a target per system.
+target_folder() {
+    local root="$1" system="$2" asked=target
+    [ "$system" = Darwin ] || asked="${CARGO_TARGET_DIR:-target}"
+    case "$asked" in
+        /*) printf %s "$asked" ;;
+        *) printf %s "$root/$asked" ;;
+    esac
+}
+
 # Three integers, the only form the key takes: a `vX.Y.Z` tag on HEAD, else
 # the commit's date with no leading zeros. The commit is bundle_commit's.
 bundle_version() {

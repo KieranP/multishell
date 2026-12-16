@@ -9,7 +9,7 @@ use multishell_core::model::worktree::Worktree;
 use multishell_daemon::{Client, ClientError, FolderKind, ListedWorktree, RequestFailure};
 
 use super::list_reads::WorktreeListReads;
-use super::{select_main_worktree, stages};
+use super::stages;
 use crate::alert_words::git_not_found;
 use crate::app::log_error;
 use crate::hosts::{Hosts, host_of_project};
@@ -119,8 +119,7 @@ pub(crate) fn unreadable_title(project: &ProjectId) -> String {
     )
 }
 
-/// Bar a list a later one beat, keeping the worktrees being removed; selects
-/// the main one where nothing is.
+/// Bar a list a later one beat, keeping the worktrees being removed.
 fn list_again(project: ProjectId, cx: &mut App) -> Task<Refreshed> {
     let Some(client) = Hosts::of_project(&project, cx) else {
         return Task::ready(Refreshed::HostAway);
@@ -175,11 +174,6 @@ fn take_list(
     stages::forget(&forgotten, cx);
     delete_review_files(&forgotten, cx);
     read_review_files_of_new_worktrees(cx);
-    let has_selection =
-        saved_workspace(cx).is_some_and(|workspace| workspace.selected_worktree().is_some());
-    if !has_selection {
-        select_main_worktree(project, cx);
-    }
     Refreshed::Listed
 }
 

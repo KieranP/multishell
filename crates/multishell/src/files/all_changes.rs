@@ -1695,7 +1695,7 @@ mod tests {
         cx.simulate_mouse_up(on_row, right, gpui::Modifiers::none());
 
         assert!(view.read_with(cx, |view, _| view.text_menu.is_some()));
-        cx.simulate_keystrokes("cmd-c");
+        cx.simulate_keystrokes("c o p enter");
         assert_eq!(clipboard_text(cx).as_deref(), Some("alpha"));
     }
 

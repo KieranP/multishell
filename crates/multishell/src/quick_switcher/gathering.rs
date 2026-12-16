@@ -114,7 +114,9 @@ impl<'a> AppRows<'a> {
         agents_only: bool,
     ) -> Vec<SwitcherRow> {
         let mut rows = Vec::new();
-        for (pane, number) in numbered_panes(tab) {
+        let numbered = numbered_panes(tab);
+        let pane_count = numbered.len();
+        for (pane, number) in numbered {
             let Some(session) = self.workspace.session(pane) else {
                 continue;
             };
@@ -141,7 +143,7 @@ impl<'a> AppRows<'a> {
                 path(&[place, &last_step]),
                 location,
             );
-            row.position = number;
+            row.position = number.map(|number| (number, pane_count));
             row.branch_span = Some(span.clone());
             row.state = summary.and_then(|summary| summary.state);
             row.since = summary.and_then(|summary| began_for(pane, summary.detail.age, self.cx));

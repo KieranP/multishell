@@ -72,7 +72,6 @@ Waiting for a later step:
 - PR and CI pages (14): a saved panel mode naming one shows Files.
 - The helper's commands not in this build exit 2; each is listed under the step
   that adds it.
-- Builds for other systems sit beside the app until packaging (19).
 
 Left, with a reason:
 
@@ -207,8 +206,8 @@ capture.sh does.
   - [x] `panes type`, `paste`, `key`, `read` and `wait`.
 - [ ] 3m. The rest of what Ghostty draws:
   - [ ] Images in a pane, by the Kitty graphics protocol.
-  - [ ] Curly, double, dotted and dashed underlines, and overlines.
-  - [ ] Box-drawing, block and Powerline characters drawn to fill their cells.
+  - [x] Curly, double, dotted and dashed underlines, and overlines.
+  - [x] Box-drawing, block and Powerline characters drawn to fill their cells.
 - [ ] 3n. The Ghostty settings Swift passed on and this build drops or reads
       without acting on:
   - [ ] Background images and opacity, padding balance and colour, and alpha
@@ -633,6 +632,12 @@ capture.sh does.
       themes written.
 - [x] 16m. The Default shell setting, custom path and project override starting
       the shells of new panes, where every pane runs `$SHELL`.
+- [ ] 16n. The differences 22e's sweep found:
+  - [x] The Shortcuts page's questions and recorder keys, the empty search, the
+        scope card's name, and `multishell.json` finding a project's Actions.
+  - [x] Agent pop-ups, the flags field, greyed switches, blank pop-up titles, the
+        Global column and the export's alert.
+  - [ ] Sizes, fonts and alignment, Copy's tick, and the Actions page's rows.
 
 </details>
 
@@ -695,23 +700,23 @@ capture.sh does.
         show; with no editor chosen, in the system's text editor.
   - [x] File links in panes, through the same opening.
 - [x] 17g. Undo and redo in text fields.
-- [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
+- [x] 17h. Spoken labels and actions, on VoiceOver and Orca:
   - [x] A group's position, the drop bands, file and All changes tabs.
   - [x] The worktree header, menus, text fields and placeholders.
   - [x] The find bar's match count.
   - [x] Files, Changes and Search rows, the diff's lines, a step to a change said
         in place of the Changes rotor, and the review cards in file tabs.
-  - [ ] The Review page's rows, with what takes each off the list, and its foot.
-  - [ ] Dashboard cards, with what each pane is, and columns, and each worker
+  - [x] The Review page's rows, with what takes each off the list, and its foot.
+  - [x] Dashboard cards, with what each pane is, and columns, and each worker
         behind the worker chip.
-  - [ ] The quick switcher's name, headings and rows, each row said as the
+  - [x] The quick switcher's name, headings and rows, each row said as the
         arrows reach it.
   - [x] Settings: the scope picker, sidebar rows, table headings, pop-up values,
         icons and tints, and the sheets' words and fields.
   - [x] Actions on rows: Rename, Show Modified Files and Clear Auto Rename
         Failure on a worktree, Rename on a tab.
   - [x] Move Up and Down on an action.
-  - [ ] The play button, its menu and its badge.
+  - [x] The play button, its menu and its badge.
 
 </details>
 
@@ -768,7 +773,7 @@ capture.sh does.
   - [ ] Hear 10h's banner sound in the signed app, in front and behind, and
         click the banner: none has been posted yet.
 - [x] 19c. The Linux binary and `multishell.desktop`.
-- [ ] 19d. `multishell` builds for each OS and architecture a remote host may
+- [x] 19d. `multishell` builds for each OS and architecture a remote host may
       run.
 - [ ] 19e. The app installing those builds over ssh.
 - [x] 19f. Launch: a second launch brings the running app forward; the app hands
@@ -846,6 +851,14 @@ capture.sh does.
       only its shots: every view, menu item, setting, alert, key and helper
       command; each Docs/design rule; and each Swift test's behaviour. What is
       missing is built, or recorded with the reason it cannot be.
+  - [x] Menus and the New Worktree sheet under the keyboard, how a failed hook
+        ended, and what a project's row answers to.
+  - [ ] Creates and removals that can lose work or run a hook out of place.
+  - [ ] The sidebar's and dialogs' look and wording.
+  - [ ] Tabs, panes, the header, the board, the switcher and notifications.
+  - [ ] The Files panel and file tabs.
+  - [ ] The helper's help texts and refusals.
+  - [ ] The areas the first three reads did not reach.
 - [ ] 22f. Speed and memory against the Swift release build on the same scratch
       state: launch, idle CPU, heavy terminal output and scrolling, a large
       diff, a large repository's panel and search, and many panes.

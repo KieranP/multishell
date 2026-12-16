@@ -5,8 +5,8 @@
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, App, Context, Div, Entity, EventEmitter, FontWeight, Hsla, SharedString, Task,
-    Window, div, prelude::*, px,
+    AnyElement, App, Context, Div, Entity, EventEmitter, FontWeight, Hsla, SharedString, Stateful,
+    Task, Window, div, prelude::*, px,
 };
 use multishell_core::model::worktree::WorktreeId;
 
@@ -19,6 +19,7 @@ use crate::components::context_menu::{
 };
 use crate::components::filled_button::{FilledButtonColors, filled_button, filled_button_width};
 use crate::components::pop_up_button::{PopUpButtonColors, pop_up_button, pop_up_button_width};
+use crate::components::screen_reader::read_text;
 use crate::components::tooltip::WithTooltip;
 use crate::files_panel::PanelPage;
 use crate::metrics::{HAIRLINE_THICKNESS, PANEL_FOOTER_HEIGHT, PANEL_SIDE_INSET};
@@ -210,11 +211,10 @@ impl SendFoot {
         });
         row()
             .children(shows_label.then(|| {
-                div()
+                read_text("send-foot-label", label)
                     .flex_none()
                     .debug_selector(|| "send-foot-label".to_owned())
                     .text_color(look.secondary)
-                    .child(label)
             }))
             .child(
                 div()
@@ -281,16 +281,15 @@ fn row() -> Div {
         .whitespace_nowrap()
 }
 
-fn said(text: String, look: &FootLook) -> Div {
-    div()
+fn said(text: String, look: &FootLook) -> Stateful<Div> {
+    read_text("send-foot-said", text)
         .flex_1()
         .min_w_0()
         .truncate()
         .text_color(look.secondary)
-        .child(text)
 }
 
-fn send_button(is_disabled: bool, look: &FootLook) -> gpui::Stateful<Div> {
+fn send_button(is_disabled: bool, look: &FootLook) -> Stateful<Div> {
     let colors = FilledButtonColors {
         fill: look.attention,
         text: look.background,
@@ -305,11 +304,10 @@ impl Render for SendFoot {
         let worktree = self.worktree.as_ref();
         let miss = worktree.and_then(|it| miss_on(self.page, it, cx));
         let miss = miss.map(|miss| {
-            div()
+            read_text("send-foot-miss", miss.to_owned())
                 .debug_selector(|| "send-foot-miss".to_owned())
                 .pt(px(MISS_TOP_INSET))
                 .text_color(look.attention)
-                .child(SharedString::from(miss.to_owned()))
         });
         let content = self.content(cx);
         if !matches!(content, Some(FootContent::Ready { .. })) {

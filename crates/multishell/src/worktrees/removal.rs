@@ -9,7 +9,9 @@ use multishell_daemon::worktrees::{BranchOutcome, BranchRemoval, HookFailure, Wo
 use multishell_daemon::{BranchDeletion, Client};
 
 use super::base_update::{base_update_step, can_update};
-use super::hooks::{HookStage, HookWorktree, first_removal_stage, hook_outcome, run_stage_hook};
+use super::hooks::{
+    HookStage, HookWorktree, first_removal_stage, hook_outcome, hook_report, run_stage_hook,
+};
 use super::refresh_project;
 use super::stages::{self, Stage, StageFailure};
 use crate::alert_words::worktree_not_removed;
@@ -149,7 +151,7 @@ impl Removal {
             Ok(()) => {}
             Err(HookFailure::Stopped) => return Err(RemovalFailure::NotRemoved),
             Err(failure) => {
-                let said = failure.to_string();
+                let said = hook_report(&failure);
                 let did_finish = !matches!(failure, HookFailure::TimedOut { .. });
                 cx.update(|cx| {
                     let failure = StageFailure::PreDeleteHook {
@@ -267,13 +269,15 @@ fn post_delete_notice(
         .unwrap_or_default();
     Some(RemovalNotice {
         title: t!("error-post-delete-hook", outcome = hook_outcome(failure)),
-        message: format!("{failure}{kept}"),
+        message: format!("{}{kept}", hook_report(failure)),
         force_deletion: None,
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use multishell_daemon::SessionExit;
+
     use super::*;
 
     fn removal(deletion: BranchDeletion) -> BranchRemoval {
@@ -356,11 +360,15 @@ mod tests {
     fn a_failed_post_delete_hook_says_the_branch_it_kept() {
         let failure = Err(HookFailure::Failed {
             message: "push rejected".to_owned(),
+            exit: SessionExit::Code(1),
         });
 
         let notice = post_delete_notice(&failure, Some("feat")).unwrap();
 
-        assert_eq!(notice.message, "push rejected\n\nThe branch feat was kept.");
+        assert_eq!(
+            notice.message,
+            "push rejected\n\nExited with status 1.\n\nThe branch feat was kept."
+        );
     }
 
     #[test]

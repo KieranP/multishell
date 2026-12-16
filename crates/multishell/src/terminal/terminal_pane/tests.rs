@@ -1,10 +1,13 @@
 mod clicks_in_text;
+mod drawn_cells;
 mod dropped_files;
 mod find;
 mod helper_input;
 mod key_sequences;
 mod keybind_actions;
 mod mouse_settings;
+#[cfg(target_os = "macos")]
+mod paint_timing;
 mod pasted_images;
 mod program_clipboard;
 mod program_keys;
@@ -106,6 +109,15 @@ struct DrawnPane {
 
 impl DrawnPane {
     fn new(ghostty_config: &str, font: (Option<&str>, f64)) -> DrawnPane {
+        let text_system = Arc::new(TwoFamilies(NoopTextSystem::new()));
+        Self::drawn_by(text_system, ghostty_config, font)
+    }
+
+    fn drawn_by(
+        text_system: Arc<dyn PlatformTextSystem>,
+        ghostty_config: &str,
+        font: (Option<&str>, f64),
+    ) -> DrawnPane {
         let state_folder = tempfile::tempdir().unwrap();
         let config_folder = state_folder.path().join(".config/ghostty");
         std::fs::create_dir_all(&config_folder).unwrap();
@@ -113,11 +125,8 @@ impl DrawnPane {
         let state_file = StateFile::new(state_folder.path().join("state.json"));
         let (mut store, _) = WorkspaceStore::restored_from(state_file);
         store.set_terminal_font(font.0, font.1);
-        let mut cx = TestAppContext::build_with_text_system(
-            TestDispatcher::new(0),
-            None,
-            Arc::new(TwoFamilies(NoopTextSystem::new())),
-        );
+        let mut cx =
+            TestAppContext::build_with_text_system(TestDispatcher::new(0), None, text_system);
         cx.update(|cx| {
             crate::workspace_state::set_store_for_test(store, cx);
             crate::terminal::init_for_test(state_folder.path(), cx);
@@ -302,7 +311,10 @@ struct PointedPane {
 
 impl PointedPane {
     fn printing(output: &str) -> PointedPane {
-        let mut pane = DrawnPane::new("", (None, 13.0));
+        Self::showing(DrawnPane::new("", (None, 13.0)), output)
+    }
+
+    fn showing(mut pane: DrawnPane, output: &str) -> PointedPane {
         pane.window
             .update(&mut pane.cx, |pane, window, cx| {
                 window.activate_window();

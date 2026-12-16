@@ -3,10 +3,12 @@
 
 use gpui::App;
 use multishell_core::model::session::TerminalSession;
+use multishell_core::model::worktree::WorktreeId;
 use multishell_daemon::SessionSummary;
 
 use super::activity::{began_for, runtime};
 use super::board::BoardCard;
+use crate::agent_launch::shell_name;
 use crate::git_state;
 use crate::tabs::{OpenPanes, numbered_panes, pane_title};
 use crate::words::t;
@@ -47,7 +49,9 @@ pub(crate) fn board_cards(panes: &OpenPanes, cx: &App) -> Vec<BoardCard> {
         let has_custom_name = workspace.custom_worktree_names.contains_key(worktree.id());
         let status = git_state::status_of(worktree.id(), cx).cloned();
         for tab in workspace.tabs_in(worktree.id()) {
-            for (pane, number) in numbered_panes(tab) {
+            let numbered = numbered_panes(tab);
+            let pane_count = numbered.len();
+            for (pane, number) in numbered {
                 if panes.pane(pane).is_none() {
                     continue;
                 }
@@ -72,12 +76,25 @@ pub(crate) fn board_cards(panes: &OpenPanes, cx: &App) -> Vec<BoardCard> {
                         .map(|summary| summary.detail.workers.clone())
                         .unwrap_or_default(),
                     number,
+                    pane_count,
                     status: status.clone(),
                 });
             }
         }
     }
     cards
+}
+
+/// The shell `worktree`'s panes run, by name, for a card with no agent.
+pub(super) fn shell_name_in(worktree: &WorktreeId, cx: &App) -> Option<String> {
+    let workspace = saved_workspace(cx)?;
+    let project = workspace.project(&workspace.worktree(worktree)?.project_id)?;
+    let chosen = workspace.shell_path_for(project);
+    let chosen = chosen.as_deref().and_then(|it| it.rsplit('/').next());
+    Some(match chosen {
+        Some(name) => name.to_owned(),
+        None => shell_name(project.host.as_deref(), cx),
+    })
 }
 
 #[cfg(test)]

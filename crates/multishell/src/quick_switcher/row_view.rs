@@ -22,7 +22,7 @@ use crate::git_state::{GitBadge, GitBadgeForm};
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics, STATE_DOT_DIAMETER};
 use crate::sidebar::{git_counts, git_counts_width, project_icon};
-use crate::spoken::state_name;
+use crate::spoken::{self, SpokenSwitcherRow, state_name};
 use crate::tabs::{dot_color_key, dot_kind};
 use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -77,7 +77,7 @@ pub(super) fn switcher_row(id: usize, row: &SwitcherRow, look: &RowLook<'_>) -> 
         .is_selected
         .then(|| color(InterfaceColorKey::SelectionBackground));
     let (trailing, trailing_width) = trailing(row, look);
-    let badge = row.position.map(|number| {
+    let badge = row.position.map(|(number, _)| {
         (
             position_badge(number, color(InterfaceColorKey::TextTertiary), metrics),
             position_badge_width(number, metrics, look.width_of) + ROW_GAP,
@@ -156,6 +156,20 @@ pub(super) fn switcher_row(id: usize, row: &SwitcherRow, look: &RowLook<'_>) -> 
         .children(location)
         .child(div().flex_1())
         .children(trailing)
+}
+
+/// What a screen reader says for `row`, as of `now`.
+pub(super) fn spoken_row(row: &SwitcherRow, now: Instant) -> String {
+    let since = row.since.filter(|_| row.state.is_some());
+    spoken::switcher_row(SpokenSwitcherRow {
+        title: &row.title,
+        location: &row.location,
+        position: row.position,
+        state: row.state,
+        elapsed: short_elapsed_since(since, now),
+        is_checked: row.is_checked,
+        shortcut: row.shortcut.as_deref(),
+    })
 }
 
 /// The typed letters bold, as runs of matched and unmatched characters.

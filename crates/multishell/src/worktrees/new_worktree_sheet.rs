@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, Focusable, Hsla, ScrollHandle, SharedString,
-    Subscription, Task, Window, div, prelude::*, px, svg,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla, ScrollHandle,
+    SharedString, Subscription, Task, Window, actions, div, prelude::*, px, svg,
 };
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::settings::ShortcutCommand;
@@ -22,6 +22,7 @@ use super::stage_view::stage_wording;
 use super::stages;
 use crate::agent_launch::{agent_display_name, known_agents, new_tab_agent_ids};
 use crate::alerts::show_alert;
+use crate::app::Shortcut;
 use crate::components::block_button::{BlockButtonColors, block_button};
 use crate::components::context_menu::{
     ContextMenuColors, ContextMenuItem, MenuButton, MenuPlacement, context_menu, dismissing,
@@ -35,7 +36,9 @@ use crate::components::sheet::{
     progress_note, recolor_fields_with_system, sheet_field_colors, sheet_frame, sheet_rows,
     sheet_theme, top_labelled_row,
 };
-use crate::components::text_field::{TextField, TextFieldEvent};
+use crate::components::text_field::{
+    FocusNextField, FocusPreviousField, TextField, TextFieldEvent,
+};
 use crate::hosts::Hosts;
 use crate::menus::{keys_in_parentheses, shortcuts_in_force};
 use crate::project_glyphs::project_glyph;
@@ -50,6 +53,22 @@ const MARK_SIZE: f32 = 11.0;
 const PROJECT_ICON_SIZE: f32 = 13.0;
 /// As Swift's task field grew, then scrolled.
 const TASK_LINES: std::ops::RangeInclusive<usize> = 3..=8;
+/// Create while it is off, and every row while the worktree is being made.
+const DISABLED_OPACITY: f32 = 0.5;
+
+pub(crate) const KEY_CONTEXT: &str = "NewWorktreeSheet";
+
+actions!(new_worktree_sheet, [Create, Cancel]);
+
+/// The sheet's own keys, for when none of its fields has the keyboard.
+pub(crate) fn shortcuts() -> Vec<Shortcut> {
+    vec![
+        ("enter", Box::new(Create)),
+        ("escape", Box::new(Cancel)),
+        ("tab", Box::new(FocusNextField)),
+        ("shift-tab", Box::new(FocusPreviousField)),
+    ]
+}
 
 pub(crate) enum NewWorktreeSheetEvent {
     Closed,
@@ -66,15 +85,19 @@ enum SheetMenu {
 
 pub(crate) struct NewWorktreeSheet {
     draft: NewWorktreeDraft,
+    /// Removed, it takes the sheet with it, whatever the picker is on by then.
+    opened_for: Option<ProjectId>,
     branch_field: Entity<TextField>,
     task_field: Entity<TextField>,
+    /// Has the keyboard where no field can, so Return and Escape still work.
+    keyboard_rest: FocusHandle,
     menu: Option<SheetMenu>,
     /// The folder of the create under way, which keeps the sheet up.
     creating: Option<PathBuf>,
     /// The picked project's branch read; picking another drops it.
     loading: Option<Task<()>>,
     rows_scroll: ScrollHandle,
-    _events: [Subscription; 4],
+    _events: [Subscription; 5],
 }
 
 impl EventEmitter<NewWorktreeSheetEvent> for NewWorktreeSheet {}
@@ -110,7 +133,16 @@ impl NewWorktreeSheet {
                 .with_placeholder(t!("sheet-task-prompt").into())
                 .spoken_as(t!("sheet-task"))
         });
-        window.focus(&branch_field.focus_handle(cx), cx);
+        let keyboard_rest = cx.focus_handle();
+        let has_projects = saved_workspace(cx).is_some_and(|it| !it.projects.is_empty());
+        if has_projects {
+            window.focus(&branch_field.focus_handle(cx), cx);
+        } else {
+            window.focus(&keyboard_rest, cx);
+        }
+        let field_gone = cx.on_focus_lost(window, |sheet, window, cx| {
+            window.focus(&sheet.keyboard_rest, cx);
+        });
         let branch_events =
             cx.subscribe_in(&branch_field, window, |sheet, _, event, window, cx| {
                 match event {
@@ -135,6 +167,11 @@ impl NewWorktreeSheet {
             let Some(workspace) = saved_workspace(cx) else {
                 return;
             };
+            let is_listed = |id| workspace.project(id).is_some();
+            if sheet.opened_for.as_ref().is_some_and(|it| !is_listed(it)) {
+                cx.emit(NewWorktreeSheetEvent::Closed);
+                return;
+            }
             let had_project = sheet.draft.project().is_some();
             sheet
                 .draft
@@ -146,14 +183,22 @@ impl NewWorktreeSheet {
         let recolors =
             recolor_fields_with_system(vec![branch_field.clone(), task_field.clone()], window, cx);
         let mut sheet = NewWorktreeSheet {
-            draft: NewWorktreeDraft::new(project),
+            draft: NewWorktreeDraft::new(project.clone()),
+            opened_for: project,
             branch_field,
             task_field,
+            keyboard_rest,
             menu: None,
             creating: None,
             loading: None,
             rows_scroll: ScrollHandle::new(),
-            _events: [branch_events, task_events, project_changes, recolors],
+            _events: [
+                branch_events,
+                task_events,
+                project_changes,
+                recolors,
+                field_gone,
+            ],
         };
         sheet.fit_to_project(cx);
         sheet
@@ -291,8 +336,7 @@ impl NewWorktreeSheet {
             });
         };
         let creating = create_worktree(order, claimed, std::future::pending(), cx);
-        self.creating = Some(plan.folder);
-        self.menu = None;
+        self.begin_creating(plan.folder, window, cx);
         cx.spawn_in(window, async move |sheet, cx| {
             let created = creating.await;
             let _closed = sheet.update_in(cx, |sheet, window, cx| {
@@ -304,6 +348,18 @@ impl NewWorktreeSheet {
             });
         })
         .detach();
+    }
+
+    /// The rows take no input from here on, so no field keeps the keyboard.
+    fn begin_creating(
+        &mut self,
+        folder: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<NewWorktreeSheet>,
+    ) {
+        window.focus(&self.keyboard_rest, cx);
+        self.creating = Some(folder);
+        self.menu = None;
         cx.notify();
     }
 
@@ -351,7 +407,7 @@ impl NewWorktreeSheet {
                 .left_0()
                 .debug_selector(|| "sheet-pop-up-list".to_owned())
                 .child(context_menu(
-                    MenuPlacement::InPlace,
+                    MenuPlacement::PopUp,
                     items,
                     ContextMenuColors::of(theme),
                     CONTROL_TEXT_SIZE,
@@ -479,7 +535,11 @@ impl NewWorktreeSheet {
                 .gap(px(2.0))
                 .children(prefix)
                 .child(field_box(self.branch_field.clone(), theme));
-            rows.push(labelled_row(t!("sheet-branch"), field, theme).into_any_element());
+            rows.push(
+                labelled_row(t!("sheet-branch"), field, theme)
+                    .debug_selector(|| "sheet-branch".to_owned())
+                    .into_any_element(),
+            );
             if draft.is_branch_name_refused(qualified) {
                 rows.push(Self::note(t!("sheet-branch-refused"), warning));
             }
@@ -542,9 +602,12 @@ impl NewWorktreeSheet {
             CONTROL_TEXT_SIZE,
             agent_toggle_colors(theme),
         )
+        .debug_selector(|| "sheet-start-agent".to_owned())
         .on_click(cx.listener(|sheet, _, _, cx| {
-            sheet.draft.starts_agent = !sheet.draft.starts_agent;
-            cx.notify();
+            if sheet.creating.is_none() {
+                sheet.draft.starts_agent = !sheet.draft.starts_agent;
+                cx.notify();
+            }
         }));
         let mut rows = vec![toggle.into_any_element()];
         if draft.starts_agent {
@@ -621,6 +684,16 @@ fn project_icon(project: &Project, color: Hsla, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// The step Cancel can stop, else that the worktree is being made at all.
+fn progress_text(stage: Option<&stages::WorktreeStage>) -> String {
+    stage
+        .filter(|it| it.stage.is_cancellable_from_sheet())
+        .map_or_else(
+            || t!("step-creating-worktree"),
+            |stage| stage_wording(stage).0,
+        )
+}
+
 fn alert(failure: CreationFailure, window: &mut Window, cx: &mut App) {
     let (title, message) = match failure {
         CreationFailure::Refused { title, message } => (title, message),
@@ -645,12 +718,11 @@ impl Render for NewWorktreeSheet {
             None => ("", self.draft.trimmed_branch()),
         };
         let checked_out = self.checked_out(cx);
-        let stage = self
+        let progress = self
             .creating
             .as_ref()
-            .and_then(|folder| stages::stage_of(folder, cx));
-        let step = stage.map(|stage| stage_wording(stage).0);
-        let is_cancellable = stage.is_some_and(|stage| stage.stage.is_cancellable_from_sheet());
+            .map(|folder| progress_note(progress_text(stages::stage_of(folder, cx)), theme));
+        let is_creating = self.creating.is_some();
         let colors = BlockButtonColors {
             background: color(InterfaceColorKey::FieldBackground),
             border: color(InterfaceColorKey::FieldBorder),
@@ -658,17 +730,13 @@ impl Render for NewWorktreeSheet {
             hovered_text: color(InterfaceColorKey::Text),
         };
         let cancel = block_button("sheet-cancel", t!("action-cancel"), None, colors)
-            .when(self.creating.is_some() && !is_cancellable, |button| {
-                button.opacity(0.5).reads_as_disabled()
-            })
             .on_click(cx.listener(|sheet, _, _, cx| sheet.cancel(cx)));
-        let can_create = self.draft.can_create(&checked_out, qualified) && self.creating.is_none();
+        let can_create = self.draft.can_create(&checked_out, qualified) && !is_creating;
         let create = block_button("sheet-create", self.draft.create_title(), None, colors)
             .when(!can_create, |button| {
-                button.opacity(0.5).reads_as_disabled()
+                button.opacity(DISABLED_OPACITY).reads_as_disabled()
             })
             .on_click(cx.listener(|sheet, _, window, cx| sheet.create(window, cx)));
-        let progress = step.map(|step| progress_note(step, theme));
         let mode = |creates: bool, label: String| Segment {
             label: label.into(),
             is_chosen: self.draft.creates_branch == creates,
@@ -727,7 +795,9 @@ impl Render for NewWorktreeSheet {
                 read_text("sheet-planned-location", location)
                     .flex_1()
                     .min_w_0()
-                    .truncate()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis_start()
                     .font_family(MONOSPACED_FAMILY)
                     .text_size(px(NOTE_SIZE))
                     .text_color(color(InterfaceColorKey::TextSecondary)),
@@ -754,15 +824,35 @@ impl Render for NewWorktreeSheet {
                 cx.notify();
             }
         });
-        sheet_frame(
-            t!("sheet-new-worktree"),
-            subtitle,
-            sheet_rows(rows, &self.rows_scroll, move |window, cx| {
-                close_menu(&(), window, cx);
-            }),
-            buttons,
-            theme,
-        )
+        let rows = sheet_rows(rows, &self.rows_scroll, move |window, cx| {
+            close_menu(&(), window, cx);
+        });
+        let body = div()
+            .id("sheet-body")
+            .relative()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(rows.when(is_creating, |rows| rows.opacity(DISABLED_OPACITY)))
+            .when(is_creating, |body| {
+                body.child(div().absolute().inset_0().block_mouse_except_scroll())
+            });
+        sheet_frame(t!("sheet-new-worktree"), subtitle, body, buttons, theme)
+            .key_context(KEY_CONTEXT)
+            .on_action(cx.listener(|sheet, _: &Create, window, cx| sheet.create(window, cx)))
+            .on_action(cx.listener(|sheet, _: &Cancel, _, cx| sheet.cancel(cx)))
+            .on_action(cx.listener(|sheet, _: &FocusNextField, window, cx| {
+                if sheet.creating.is_none() {
+                    window.focus_next(cx);
+                }
+            }))
+            .on_action(cx.listener(|sheet, _: &FocusPreviousField, window, cx| {
+                if sheet.creating.is_none() {
+                    window.focus_prev(cx);
+                }
+            }))
+            // Apart from the frame, where a click beside a field would take its keyboard.
+            .child(div().absolute().track_focus(&self.keyboard_rest))
     }
 }
 
@@ -780,6 +870,9 @@ fn agent_toggle_colors(theme: &Theme) -> KnobToggleColors {
         knob: header(InterfaceColorKey::Knob),
     }
 }
+
+#[cfg(test)]
+mod in_use;
 
 #[cfg(test)]
 mod tests {
@@ -809,25 +902,31 @@ mod tests {
         }
     }
 
-    const WIDGETS: &str = "/repos/widgets";
-    const GADGETS: &str = "/repos/gadgets";
+    pub(super) const WIDGETS: &str = "/repos/widgets";
+    pub(super) const GADGETS: &str = "/repos/gadgets";
 
-    fn context_with_two_projects() -> (tempfile::TempDir, TestAppContext) {
-        let folder = tempfile::tempdir().unwrap();
-        let (mut store, _) =
-            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
-        store.add_project(Path::new(WIDGETS), None);
-        store.add_project(Path::new(GADGETS), None);
-        let cx = TestAppContext::single();
+    pub(super) fn set_appearance(cx: &mut TestAppContext) {
         cx.update(|cx| {
-            crate::app::bind_keys_in(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
-            crate::workspace_state::set_store_for_test(store, cx);
             cx.set_global(Appearance {
                 theme: default_theme(),
                 metrics: Metrics::new(DEFAULT_UI_FONT_SIZE),
                 ui_font_family: ui_font_family(cx),
             });
         });
+    }
+
+    pub(super) fn context_with_two_projects() -> (tempfile::TempDir, TestAppContext) {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        store.add_project(Path::new(WIDGETS), None);
+        store.add_project(Path::new(GADGETS), None);
+        let mut cx = TestAppContext::single();
+        cx.update(|cx| {
+            crate::app::bind_keys_in(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
+            crate::workspace_state::set_store_for_test(store, cx);
+        });
+        set_appearance(&mut cx);
         (folder, cx)
     }
 
@@ -963,28 +1062,5 @@ mod tests {
             .update(&mut visual, |sheet, _, _| sheet.draft.branch.clone())
             .unwrap();
         assert_eq!((composing, branch.as_str()), (Some(3..4), "caf\u{e9}"));
-    }
-
-    #[test]
-    fn removing_the_picked_project_while_the_sheet_is_up_blanks_its_picker() {
-        let (_folder, mut cx, window) = sheet_creating_in_widgets();
-        let picked = |cx: &mut TestAppContext| {
-            window
-                .update(cx, |sheet, _, _| sheet.draft.project().cloned())
-                .unwrap()
-        };
-
-        window
-            .update(&mut cx, |sheet, _, cx| {
-                sheet.pick_project(ProjectId::from(GADGETS), cx);
-            })
-            .unwrap();
-        cx.update(|cx| change(cx, |store| store.remove_project(Path::new(WIDGETS))));
-        cx.run_until_parked();
-        assert_eq!(picked(&mut cx), Some(ProjectId::from(GADGETS)));
-
-        cx.update(|cx| change(cx, |store| store.remove_project(Path::new(GADGETS))));
-        cx.run_until_parked();
-        assert_eq!(picked(&mut cx), None);
     }
 }

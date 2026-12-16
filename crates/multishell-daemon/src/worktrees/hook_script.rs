@@ -39,14 +39,15 @@ pub struct HookRun {
     pub shell: Option<PathBuf>,
 }
 
-/// Why a hook did not finish well, with what it said after the marker.
+/// Why a hook did not finish well, with what it said after the marker. How it
+/// ended is the app's to word, in the user's language.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(rename_all = "snake_case")]
 pub enum HookFailure {
     #[error("{message}")]
-    Failed { message: String },
+    Failed { message: String, exit: SessionExit },
     #[error("{message}")]
-    TimedOut { message: String },
+    TimedOut { message: String, after: Duration },
     #[error("stopped")]
     Stopped,
     #[error("the hook could not start: {0}")]
@@ -90,24 +91,33 @@ pub(crate) async fn run_hook(
     tokio::pin!(exit);
     let deadline = async {
         match run.timeout {
-            Some(timeout) => tokio::time::sleep(timeout).await,
+            Some(timeout) => {
+                tokio::time::sleep(timeout).await;
+                timeout
+            }
             None => std::future::pending().await,
         }
     };
-    let (exit, ended_early) = tokio::select! {
-        exit = &mut exit => (exit, None),
-        _ = deadline => (stop_group(pid, &mut exit).await, Some(false)),
-        _ = stop => (stop_group(pid, &mut exit).await, Some(true)),
+    let (exit, ending) = tokio::select! {
+        exit = &mut exit => (exit, Ending::ByItself),
+        after = deadline => (stop_group(pid, &mut exit).await, Ending::TimedOut { after }),
+        _ = stop => (stop_group(pid, &mut exit).await, Ending::Stopped),
     };
     let exit = exit.map_err(|error| HookFailure::Unstarted(error.to_string()))?;
     let output = program.output(exit).await;
     let message = failure_message(&output.standard_output, &output.standard_error);
-    match ended_early {
-        Some(true) => Err(HookFailure::Stopped),
-        Some(false) => Err(HookFailure::TimedOut { message }),
-        None if exit == SessionExit::Code(0) => Ok(()),
-        None => Err(HookFailure::Failed { message }),
+    match ending {
+        Ending::Stopped => Err(HookFailure::Stopped),
+        Ending::TimedOut { after } => Err(HookFailure::TimedOut { message, after }),
+        Ending::ByItself if exit == SessionExit::Code(0) => Ok(()),
+        Ending::ByItself => Err(HookFailure::Failed { message, exit }),
     }
+}
+
+enum Ending {
+    ByItself,
+    TimedOut { after: Duration },
+    Stopped,
 }
 
 async fn starting_directory(run: &HookRun) -> &Path {
@@ -245,7 +255,8 @@ mod tests {
         assert_eq!(
             failure,
             Err(HookFailure::Failed {
-                message: String::new()
+                message: String::new(),
+                exit: SessionExit::Code(1),
             })
         );
         let made = std::fs::read_to_string(directory.join("made")).unwrap();
@@ -309,7 +320,8 @@ mod tests {
         assert_eq!(
             failure,
             Err(HookFailure::Failed {
-                message: "missing .env".to_owned()
+                message: "missing .env".to_owned(),
+                exit: SessionExit::Code(3),
             })
         );
     }
@@ -325,7 +337,8 @@ mod tests {
         assert_eq!(
             failure,
             Err(HookFailure::TimedOut {
-                message: "started".to_owned()
+                message: "started".to_owned(),
+                after: Duration::from_millis(300),
             })
         );
     }

@@ -28,6 +28,14 @@ tokio = { version = "1.54", features = ["fs", "io-util", "macros", "net", "proce
 unicode-segmentation = "1"
 uuid = { version = "1", features = ["v4"] }
 
+# The builds for remote hosts, each copied over ssh once per app version:
+# Docs/develop/build/helper-builds.md has the sizes.
+[profile.helper]
+inherits = "release"
+codegen-units = 1
+lto = "fat"
+strip = true
+
 [workspace.lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"

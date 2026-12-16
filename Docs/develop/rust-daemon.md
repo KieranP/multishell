@@ -246,10 +246,10 @@ Docs/design/remote-hosts.md says what a user sees.
   id is copied over the same ssh into a 0700 folder as `.partial` and renamed in
   whole. A rebuild is a new id, so a host never runs a build other than the
   app's, and old ids stay until removed by hand.
-- **Which build**: the helper beside the app for a host of this machine's OS and
-  architecture, else `multishell-<os>-<arch>` beside the app (Rust's names,
-  `linux-aarch64`). Packaging (step 19) has to ship those; a host with none is
-  unreachable, saying which system it lacks.
+- **Which build**: `multishell-<os>-<arch>` (Rust's names, `linux-aarch64`),
+  else the app's own helper for a host of this machine's OS and architecture. A
+  host with neither is unreachable, saying which system it lacks.
+  build/helper-builds.md says which an app carries and where.
 - **Lasting**: `daemon --stdio` relays its pipes to `daemon.sock` in the build's
   folder, starting `multishell daemon` in a session of its own where none
   listens, logging to `daemon.log` there. Sessions outlive a dropped connection;

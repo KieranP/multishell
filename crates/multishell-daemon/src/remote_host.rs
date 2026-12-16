@@ -26,7 +26,7 @@ use crate::process::{
     Child, Launch, PipedProgram, ProgramOutput, hang_up, run_to_end, wait_for_exit,
 };
 use build_shelf::Build;
-use ssh_commands::{install_command, parse_probe, probe_command, relay_command, ssh_arguments};
+use ssh_commands::{install_arguments, parse_probe, probe_command, relay_command, ssh_arguments};
 
 /// The wait after a failed try, doubling to the last.
 const FIRST_RETRY: Duration = Duration::from_secs(1);
@@ -209,7 +209,7 @@ fn said_by(output: &ProgramOutput) -> String {
 }
 
 async fn install(host: &RemoteHost, build: &Build) -> Result<(), RemoteFailure> {
-    let arguments = ssh_arguments(&host.destination, &install_command(&build.id, build.length));
+    let arguments = install_arguments(&host.destination, &build.id, build.length);
     let (program, pipes, ssh) = PipedProgram::start(&ssh_launch(host, &arguments))
         .map_err(RemoteFailure::SshDidNotStart)?;
     let file = build.file.clone();

@@ -1,6 +1,6 @@
 //! What a screen reader is given of the Settings window.
 
-use gpui::TestAppContext;
+use gpui::{Focusable, TestAppContext};
 use multishell_core::model::settings::{ProjectAction, ProjectSettings};
 use tempfile::TempDir;
 
@@ -181,6 +181,58 @@ fn an_icon_and_a_tint_say_which_is_chosen() {
         chosen,
         ["General, selected", "Red, selected", "folder, selected"]
     );
+}
+
+#[test]
+fn the_icon_the_arrows_reach_is_announced() {
+    let mut scratch = scratch();
+    let mut page = page(&mut scratch, SettingsSection::General, NO_FILE);
+    page.click("project-icon-field");
+    let opened = SpokenNodes::of(page.cx);
+    assert!(opened.values("Label").contains(&"folder, selected"));
+
+    page.cx.simulate_keystrokes("right");
+
+    let walked = SpokenNodes::of(page.cx);
+    assert!(walked.values("Label").contains(&"folder.fill"));
+}
+
+#[test]
+fn a_search_with_no_matches_says_so_and_what_to_try() {
+    let mut scratch = scratch();
+    let page = page(&mut scratch, SettingsSection::General, NO_FILE);
+    page.cx.update(|window, cx| {
+        let view = window.root::<SettingsView>().flatten().unwrap();
+        let search = view.read(cx).search_field().clone();
+        window.focus(&search.focus_handle(cx), cx);
+    });
+    page.cx.simulate_input("zebra");
+    page.cx.run_until_parked();
+
+    let nodes = SpokenNodes::of(page.cx);
+
+    let said = nodes.values("Label");
+    for line in [
+        "No Results for \u{201C}zebra\u{201D}",
+        "Check the spelling or try a new search.",
+    ] {
+        assert!(said.contains(&line), "{line} in {said:?}");
+    }
+}
+
+#[test]
+fn the_scope_card_names_the_project_alone_though_another_has_the_name() {
+    let mut scratch = scratch();
+    scratch.1.update(|cx| {
+        crate::workspace_state::change(cx, |store| {
+            store.add_project(std::path::Path::new("/work/acme"), None);
+        });
+    });
+    let page = page(&mut scratch, SettingsSection::General, NO_FILE);
+
+    let nodes = SpokenNodes::of(page.cx);
+
+    assert_eq!(one(&nodes, "ComboBox", "Show settings for").value, "acme");
 }
 
 #[test]

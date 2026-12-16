@@ -109,6 +109,16 @@ pub(crate) fn decide(context: &RemovalContext) -> RemovalDecision {
     })
 }
 
+/// Where the settings have answered everything and git could only be slow:
+/// whether the branch goes too. The default branch has to be known, as it is
+/// never deleted.
+fn decided_without_git(context: &RemovalContext, knows_default_branch: bool) -> Option<bool> {
+    match decide(context) {
+        RemovalDecision::Remove { deletes_branch } if knows_default_branch => Some(deletes_branch),
+        RemovalDecision::Remove { .. } | RemovalDecision::Ask(_) => None,
+    }
+}
+
 /// `Some(0)` on a branch, where none can be lost.
 fn commits_on_no_branch(context: &RemovalContext) -> Option<usize> {
     if context.branch.is_some() {
@@ -142,8 +152,8 @@ fn warning(context: &RemovalContext, commits: Option<usize>) -> Option<String> {
     (!notes.is_empty()).then(|| notes.join(" "))
 }
 
-/// Reads the worktree, asks where the settings say to, then removes it,
-/// saying in an alert what went wrong.
+/// Reads the worktree and asks, unless the settings leave nothing to ask, then
+/// removes it, saying in an alert what went wrong.
 pub(crate) fn ask_to_remove(
     worktree: WorktreeId,
     live_terminals: usize,
@@ -163,9 +173,16 @@ pub(crate) fn ask_to_remove(
             facts: None,
             merge: git_state::merge_state_of(listed, cx).cloned(),
         };
-        Some((context, listed.is_detached(), listed.project_id.clone()))
+        let knows_default_branch = git_state::trunk_of(&listed.project_id, cx).is_some();
+        let decided = decided_without_git(&context, knows_default_branch);
+        Some((
+            context,
+            decided,
+            listed.is_detached(),
+            listed.project_id.clone(),
+        ))
     });
-    let Some((context, is_detached, project)) = found else {
+    let Some((context, decided, is_detached, project)) = found else {
         return;
     };
     let Some(client) = Hosts::of_project(&project, cx) else {
@@ -174,15 +191,19 @@ pub(crate) fn ask_to_remove(
     let folder = worktree.clone();
     window
         .spawn(cx, async move |cx| {
-            let reading = client.removal_facts(folder, is_detached);
-            let facts = within(FACTS_WAIT, reading, cx).await.and_then(Result::ok);
-            let context = RemovalContext { facts, ..context };
-            let deletes_branch = match decide(&context) {
-                RemovalDecision::Remove { deletes_branch } => deletes_branch,
-                RemovalDecision::Ask(question) => match ask(&worktree, &question, cx).await {
-                    Some(deletes_branch) => deletes_branch,
-                    None => return,
-                },
+            let settled = match decided {
+                Some(deletes_branch) => Some(deletes_branch),
+                None => {
+                    let reading = client.removal_facts(folder, is_detached);
+                    let facts = within(FACTS_WAIT, reading, cx).await.and_then(Result::ok);
+                    match decide(&RemovalContext { facts, ..context }) {
+                        RemovalDecision::Remove { deletes_branch } => Some(deletes_branch),
+                        RemovalDecision::Ask(question) => ask(&worktree, &question, cx).await,
+                    }
+                }
+            };
+            let Some(deletes_branch) = settled else {
+                return;
             };
             let order = RemovalOrder {
                 worktree,
@@ -252,13 +273,21 @@ async fn ask(
     })
 }
 
+/// Force Deletion leads, so it takes Return, beside a Cancel on Escape.
+fn notice_buttons(notice: &RemovalNotice) -> Vec<PromptButton> {
+    match notice.force_deletion {
+        Some(_) => vec![
+            PromptButton::new(t!("removal-force-deletion")),
+            PromptButton::cancel(t!("action-cancel")),
+        ],
+        None => vec![PromptButton::Ok(t!("action-ok").into())],
+    }
+}
+
 async fn tell(notice: RemovalNotice, cx: &mut gpui::AsyncWindowContext) {
     let mut next = Some(notice);
     while let Some(notice) = next.take() {
-        let mut buttons = vec![PromptButton::Ok(t!("action-ok").into())];
-        if notice.force_deletion.is_some() {
-            buttons.push(PromptButton::new(t!("removal-force-deletion")));
-        }
+        let buttons = notice_buttons(&notice);
         let alert = Prompt {
             kind: PresentationKind::Alert,
             level: PromptLevel::Critical,
@@ -271,10 +300,8 @@ async fn tell(notice: RemovalNotice, cx: &mut gpui::AsyncWindowContext) {
         let Ok((_, answer)) = cx.update(|window, cx| raise(alert, window, cx)) else {
             return;
         };
-        if answer.await != Some(1) {
-            return;
-        }
-        let Some(removal) = notice.force_deletion else {
+        let chosen = answer.await;
+        let Some(removal) = notice.force_deletion.filter(|_| chosen == Some(0)) else {
             return;
         };
         let Ok(Some(client)) = cx.update(|_, cx| Hosts::of_project(&removal.project, cx)) else {
@@ -410,6 +437,61 @@ mod tests {
                 deletes_branch: false
             }
         );
+    }
+
+    #[test]
+    fn a_removal_the_settings_have_answered_waits_for_git_only_to_spare_the_default_branch() {
+        let unread = |branch| RemovalContext {
+            always_deletes_branch: true,
+            facts: None,
+            ..context(branch)
+        };
+        let feat = unread(Some("feat"));
+        assert_eq!(decided_without_git(&feat, true), Some(true));
+        assert_eq!(decided_without_git(&feat, false), None);
+
+        let trunk = RemovalContext {
+            is_trunk: true,
+            ..unread(Some("main"))
+        };
+        assert_eq!(decided_without_git(&trunk, true), Some(false));
+        assert_eq!(decided_without_git(&unread(None), true), None);
+        let confirmed = RemovalContext {
+            confirms: true,
+            ..feat
+        };
+        assert_eq!(decided_without_git(&confirmed, true), None);
+    }
+
+    #[test]
+    fn force_deletion_takes_return_beside_a_cancel_and_any_other_notice_has_ok_alone() {
+        let removal = multishell_daemon::worktrees::BranchRemoval {
+            project: "/repos/widgets".into(),
+            branch: "feat".to_owned(),
+            deletion: BranchDeletion::Forced,
+            force_only_at_tip: None,
+        };
+        let mut notice = RemovalNotice {
+            title: String::new(),
+            message: String::new(),
+            force_deletion: Some(removal),
+        };
+        let buttons = |notice: &RemovalNotice| -> Vec<(String, bool)> {
+            notice_buttons(notice)
+                .iter()
+                .map(|it| (it.label().to_string(), it.is_cancel()))
+                .collect()
+        };
+
+        assert_eq!(
+            buttons(&notice),
+            [
+                ("Force Deletion".to_owned(), false),
+                ("Cancel".to_owned(), true)
+            ]
+        );
+        notice.force_deletion = None;
+        assert_eq!(buttons(&notice), [("OK".to_owned(), false)]);
     }
 
     #[test]

@@ -12,7 +12,9 @@ mod program_clipboard;
 #[cfg(test)]
 mod tests;
 
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
@@ -29,6 +31,7 @@ use multishell_daemon::{
 use uuid::Uuid;
 
 use super::active_keybinds::ActiveKeybinds;
+use super::cell_sprites::{CellSprites, SpriteMetrics};
 use super::config::{KeybindAction, TerminalSettings};
 use super::cursor_blink::CursorBlink;
 use super::grid_geometry::{CellMetrics, GridInsets, SurfaceSize, cell_at};
@@ -39,6 +42,7 @@ use super::{LoadedSettings, ShellHome, queue_settings_reread};
 use crate::alert_words::{AlertWords, terminal_not_started, too_many_open_files};
 use crate::app::log_error;
 use crate::appearance::Appearance;
+use crate::components::context_menu::has_open_menu;
 use crate::components::text_field;
 use crate::find::{CloseFind, FindNext, FindPrevious, OpenFind};
 use crate::hosts::{self, Hosts, PaneEnd};
@@ -115,6 +119,8 @@ pub(crate) struct TerminalPane {
     colors: TerminalColors,
     chosen_font: ChosenFont,
     font: Font,
+    /// Kept between paints, and replaced as the cell's size changes.
+    sprites: Option<Rc<RefCell<CellSprites>>>,
     /// What Ghostty's font size keybinds set, which as in Ghostty a change
     /// to the settings leaves alone; `None` draws at the chosen size.
     font_size_by_key: Option<f32>,
@@ -210,6 +216,7 @@ impl TerminalPane {
             colors,
             chosen_font,
             font,
+            sprites: None,
             font_size_by_key: None,
             focus_handle,
             layout: None,
@@ -231,7 +238,7 @@ impl TerminalPane {
         let own_window = window.window_handle();
         let pane = cx.weak_entity();
         cx.intercept_keystrokes(move |event, window, cx| {
-            if window.window_handle() != own_window {
+            if window.window_handle() != own_window || has_open_menu(window, cx) {
                 return;
             }
             let is_taken = pane.update(cx, |pane, cx| {
@@ -589,6 +596,17 @@ impl TerminalPane {
     #[cfg(test)]
     pub(crate) fn apply_for_test(&mut self, updates: Vec<SessionUpdate>, cx: &mut Context<Self>) {
         self.apply(updates, cx);
+    }
+
+    fn sprites_at(&mut self, metrics: SpriteMetrics) -> Rc<RefCell<CellSprites>> {
+        if let Some(sprites) = &self.sprites
+            && sprites.borrow().metrics() == metrics
+        {
+            return sprites.clone();
+        }
+        let sprites = Rc::new(RefCell::new(CellSprites::new(metrics)));
+        self.sprites = Some(sprites.clone());
+        sprites
     }
 
     /// Called from layout, so a new size reaches the shell before the next frame.

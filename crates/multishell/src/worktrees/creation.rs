@@ -19,7 +19,9 @@ use multishell_daemon::{
 };
 use uuid::Uuid;
 
-use super::hooks::{HookStage, HookWorktree, first_creation_stage, hook_outcome, run_stage_hook};
+use super::hooks::{
+    HookStage, HookWorktree, first_creation_stage, hook_outcome, hook_report, run_stage_hook,
+};
 use super::stages::{self, Stage, StageFailure};
 use super::{display_name, refresh_project};
 use crate::agent_launch::{self, FirstTab};
@@ -151,6 +153,15 @@ impl Creation {
             order.creates_branch,
             client.home(),
         );
+        if stages::is_removal_running_at(&folder, cx) {
+            return Err(CreationFailure::Refused {
+                title: t!("error-removal-still-running-title"),
+                message: t!(
+                    "error-removal-still-running",
+                    path = folder.display().to_string()
+                ),
+            });
+        }
         if !is_valid_branch_name(&branch) {
             return Err(CreationFailure::InvalidBranchName(branch));
         }
@@ -254,7 +265,7 @@ impl Creation {
             Err(failure) => {
                 return Err(CreationFailure::Refused {
                     title: t!("error-pre-create-hook", outcome = hook_outcome(&failure)),
-                    message: failure.to_string(),
+                    message: hook_report(&failure),
                 });
             }
         }
@@ -509,7 +520,7 @@ async fn run_post_create_hook(
             id,
             StageFailure::PostCreateHook {
                 did_finish: !matches!(failure, HookFailure::TimedOut { .. }),
-                said: failure.to_string(),
+                said: hook_report(&failure),
             },
             cx,
         ),

@@ -5,11 +5,11 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$root/Scripts/build-lib.sh"
+source "$root/Scripts/helper-builds.sh"
 source "$root/Scripts/linux-layout.sh"
 
 system="$(uname -s)"
-target="$root/target"
-[ "$system" = Darwin ] || target="$(linux_target_folder "$root")"
+target="$(target_folder "$root" "$system")"
 
 rerun_holding_lock "$target/bundle/.lock" MULTISHELL_MAKE_APP_LOCKED "$root/Scripts/make-app.sh" "$@"
 
@@ -35,14 +35,31 @@ identifier="$(bundle_identifier "$config" "$variant")"
 built="$target/$config"
 output="$target/bundle/$config"
 mkdir -p "$output"
+
+# A debug app goes without, as they take minutes. A Mac's has none for a Mac host,
+# which is given the app's own helper.
+helpers="$output/helpers"
+rm -rf "$helpers"
+mkdir "$helpers"
+shipped=() helper_targets=()
+if [ "$config" = release ]; then
+    read -ra shipped <<< "$(helper_systems_with_target installed $LINUX_HELPER_SYSTEMS)"
+fi
+for helper in ${shipped[@]+"${shipped[@]}"}; do
+    build_helper "$root" "$target" "$helper" "$helpers"
+    helper_targets+=("$(helper_rust_target "$helper")")
+done
+
 crates="$output/crates.txt"
-(cd "$root" && cargo run --quiet --locked --target-dir "$target" -p multishell-packaging) > "$crates"
+(cd "$root" && cargo run --quiet --locked --target-dir "$target" -p multishell-packaging -- \
+    ${helper_targets[@]+"${helper_targets[@]}"}) > "$crates"
 
 if [ "$system" != Darwin ]; then
     id="$(linux_app_id "$config" "$variant")"
     name="$(linux_app_name "$config" "$variant")"
     layout="$output/multishell"
     assemble_linux_layout "$root" "$built" "$crates" "$layout" "$id" "$name"
+    cp -R "$helpers/." "$layout/libexec/multishell/"
     # The specification's own checker, where the desktop-file-utils package is installed.
     ! command -v desktop-file-validate >/dev/null \
         || desktop-file-validate "$layout/share/applications/$id.desktop"
@@ -51,6 +68,7 @@ if [ "$system" != Darwin ]; then
         install_linux_layout "$root" "$layout" "$install_directory" "$id" "$name"
         echo "installed $install_directory/share/applications/$id.desktop"
     fi
+    [ "$config" != release ] || note_helpers_left_out $LINUX_HELPER_SYSTEMS
     exit 0
 fi
 
@@ -64,6 +82,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$resources"
 cp "$built/Multishell" "$app/Contents/MacOS/Multishell"
 cp "$built/multishell-cli" "$app/Contents/Helpers/multishell"
 cp "$root/Resources/Multishell.icns" "$resources/Multishell.icns"
+cp -R "$helpers/." "$resources/"
 
 copy_licences "$root" "$crates" "$resources"
 
@@ -95,3 +114,4 @@ if [ -n "$install_directory" ]; then
     install_folder "$app" "$install_directory"
     echo "installed $install_directory/Multishell.app"
 fi
+[ "$config" != release ] || note_helpers_left_out $LINUX_HELPER_SYSTEMS
