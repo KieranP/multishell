@@ -3,6 +3,7 @@ mod closing_and_quitting;
 mod covered_panes;
 mod early_exits;
 mod no_selection;
+mod notifications;
 mod pane_keyboard;
 mod presentations;
 mod screen_reader;

@@ -252,10 +252,7 @@ impl ProjectWatch {
 }
 
 enum Finished {
-    Tools {
-        environment: Arc<LoginEnvironment>,
-        found: InstalledTools,
-    },
+    Tools(InstalledTools),
     CircleCiCheck {
         executable: PathBuf,
         can_read: bool,
@@ -293,6 +290,7 @@ enum Finished {
 
 struct ServiceWatch {
     git: PathBuf,
+    /// `None` for this host's own, as its login shell last said it.
     environment: Option<Arc<LoginEnvironment>>,
     pace: ServicePace,
     writes: PullRequestWrites,
@@ -468,7 +466,7 @@ impl ServiceWatch {
 
     fn finish(&mut self, finished: Finished) {
         match finished {
-            Finished::Tools { environment, found } => self.take_tools(environment, found),
+            Finished::Tools(found) => self.take_tools(found),
             Finished::CircleCiCheck {
                 executable,
                 can_read,
@@ -785,18 +783,16 @@ impl ServiceWatch {
         tokio::spawn(async move {
             let environment = match environment {
                 Some(environment) => environment,
-                None => Arc::new(LoginEnvironment::of_this_host().await.clone()),
+                None => LoginEnvironment::of_this_host().await,
             };
-            let searched = environment.clone();
-            let finding = tokio::task::spawn_blocking(move || InstalledTools::find(searched));
+            let finding = tokio::task::spawn_blocking(move || InstalledTools::find(environment));
             let found = finding.await.unwrap_or_default();
-            let _watch_ended = finished.send(Finished::Tools { environment, found });
+            let _watch_ended = finished.send(Finished::Tools(found));
         });
     }
 
-    fn take_tools(&mut self, environment: Arc<LoginEnvironment>, found: InstalledTools) {
+    fn take_tools(&mut self, found: InstalledTools) {
         self.is_finding_tools = false;
-        self.environment = Some(environment);
         if !self.tools.replace_with(found) {
             return;
         }

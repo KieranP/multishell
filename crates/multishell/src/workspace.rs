@@ -129,6 +129,8 @@ pub(crate) struct Workspace {
     focused_worktree: Option<WorktreeId>,
     /// The worktree last told to its host as looked at, with that host.
     seen_worktree: Option<(Option<String>, WorktreeId)>,
+    /// The pane last told it is looked at.
+    seen_pane: Option<SessionId>,
     sheet: Option<Sheet>,
     quick_switcher: Option<(Entity<QuickSwitcher>, Subscription)>,
     files_panel: Entity<FilesPanel>,
@@ -245,9 +247,11 @@ impl Workspace {
         let cover_changes = cx.observe_global_in::<ShownCover>(window, Workspace::cover_changed);
         cx.observe_global::<DebugToolsSwitch>(|_, cx| cx.notify())
             .detach();
-        notifications::set_window_looked_at(window.is_window_active(), cx);
-        cx.observe_window_activation(window, |_, window, cx| {
-            notifications::set_window_looked_at(window.is_window_active(), cx);
+        notifications::set_window_looked_at(is_looked_at(window, cx), cx);
+        cx.observe_window_activation(window, Workspace::follow_looks)
+            .detach();
+        cx.observe_window_visibility(window, |workspace, _, window, cx| {
+            workspace.follow_looks(window, cx);
         })
         .detach();
         // Settled on each change, not each frame: an unattended macOS window is
@@ -277,6 +281,7 @@ impl Workspace {
             settled_selection: SettledSelection::default(),
             focused_worktree: None,
             seen_worktree: None,
+            seen_pane: None,
             sheet: None,
             quick_switcher: None,
             files_panel,
@@ -316,10 +321,37 @@ impl Workspace {
         })
     }
 
+    /// For the app coming to the front or leaving it, from either window, and
+    /// for this one being covered or shown.
+    fn follow_looks(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
+        notifications::set_window_looked_at(is_looked_at(window, cx), cx);
+        self.update_seen(cx);
+    }
+
+    fn update_seen(&mut self, cx: &mut App) {
+        self.update_seen_worktree(cx);
+        self.update_seen_pane(cx);
+    }
+
+    /// The focused pane of the tab in view, wherever the keyboard is.
+    fn update_seen_pane(&mut self, cx: &mut App) {
+        let looked_at = worktree_in_view(cx)
+            .filter(|_| notifications::is_looked_at(cx))
+            .and_then(|worktree| saved_workspace(cx)?.active_tab(worktree))
+            .map(|tab| tab.focused_session_id);
+        let left = self.seen_pane.filter(|pane| looked_at != Some(*pane));
+        for (pane, is_seen) in [(left, false), (looked_at, true)] {
+            if let Some(pane) = pane.and_then(|id| self.panes.read(cx).pane(id)).cloned() {
+                pane.update(cx, |pane, cx| pane.set_seen(is_seen, cx));
+            }
+        }
+        self.seen_pane = looked_at;
+    }
+
     /// Tells a host which of its worktrees is looked at, as it changes, so
     /// the worktree's own Done clears as a pane's does.
-    fn update_seen_worktree(&mut self, window: &Window, cx: &App) {
-        let in_view = worktree_in_view(cx).filter(|_| window.is_window_active());
+    fn update_seen_worktree(&mut self, cx: &App) {
+        let in_view = worktree_in_view(cx).filter(|_| notifications::is_looked_at(cx));
         let looked_at = in_view.and_then(|worktree| {
             let host = saved_workspace(cx)?.host_of(worktree)?.map(str::to_owned);
             Some((host, worktree.clone()))
@@ -1233,7 +1265,7 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         note_window_draw(cx);
-        self.update_seen_worktree(window, cx);
+        self.update_seen(cx);
         self.settle_edge_drag(cx);
         menus::follow(self, cx);
         let in_header = worktree_in_header(cx).map(Worktree::id);
@@ -1493,6 +1525,22 @@ pub(crate) fn worktree_in_view(cx: &App) -> Option<&WorktreeId> {
     }
     let selected = saved_workspace(cx)?.selected_worktree_id.as_ref()?;
     stage_of(selected, cx).is_none().then_some(selected)
+}
+
+/// Whichever of the app's windows has the keyboard, and not while this one is
+/// wholly covered or minimized.
+fn is_looked_at(window: &Window, cx: &App) -> bool {
+    cx.active_window().is_some() && window.is_visible()
+}
+
+/// The Settings window's word that it came to the front or left it: leaving
+/// the app from there changes nothing the workspace window is told of.
+pub(crate) fn settings_came_or_left(cx: &mut App) {
+    cx.defer(|cx| {
+        if let Some(handle) = workspace_window(cx) {
+            let _closed = handle.update(cx, Workspace::follow_looks);
+        }
+    });
 }
 
 /// Where New Worktree starts from: the project of the worktree in view, else

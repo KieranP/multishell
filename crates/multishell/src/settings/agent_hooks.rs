@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use gpui::{AnyElement, ClipboardItem, Context, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
 use multishell_core::shared::agents::agent;
 use multishell_daemon::agent_hooks::{
     AgentHookChange, AgentHookFile, AgentHookIntegration, AgentHookRefusal, InstallState,
@@ -22,6 +22,7 @@ use crate::agent_launch::known_agents;
 use crate::alerts::show_alert;
 use crate::app::log_error;
 use crate::appearance::MONOSPACED_FAMILY;
+use crate::clipboard::copy_text;
 use crate::components::popover::Popover;
 use crate::components::screen_reader::{ScreenReaderText, read_text};
 use crate::hosts::Hosts;
@@ -422,7 +423,7 @@ fn snippet_card(row: &AgentHooksRow, colors: SettingsColors) -> AnyElement {
     )
     .debug_selector(move || format!("agent-hooks-copy-{agent}"))
     .cursor_pointer()
-    .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(snippet.clone())));
+    .on_click(move |_, _, cx| copy_text(snippet.clone(), cx));
     div()
         .flex()
         .flex_col()

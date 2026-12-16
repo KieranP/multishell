@@ -1,7 +1,7 @@
 //! A worktree row's context menu, and the name field its Rename opens in
 //! place of the row's names. See Docs/design/worktrees/sidebar.md.
 
-use gpui::{App, ClipboardItem, Context, Entity, Focusable, Subscription, Window, prelude::*};
+use gpui::{App, Context, Entity, Focusable, Subscription, Window, prelude::*};
 use multishell_core::model::settings::ServiceIntegration;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_daemon::worktrees::UpdateMethod;
@@ -9,6 +9,7 @@ use multishell_daemon::worktrees::UpdateMethod;
 use super::{Sidebar, SidebarEvent, field_colors, show_worktree};
 use crate::agent_launch::{open_preferred_agent_tab, preferred_agent};
 use crate::appearance::Appearance;
+use crate::clipboard::copy_text;
 use crate::components::context_menu::{ContextMenuItem, ViewAction};
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::editor_launch::open_worktree_in_editor;
@@ -413,7 +414,7 @@ impl WorktreeMenu<'_> {
                 item(
                     t!("action-copy-branch"),
                     Box::new(move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(branch.clone()));
+                        copy_text(branch.clone(), cx);
                     }),
                 )
             }

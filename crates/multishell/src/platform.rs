@@ -1,8 +1,9 @@
 //! The desktop where GPUI does not reach it: number grouping, Reduce Motion, the
 //! file browser, banners with a sound and their permission, the Dock badge,
-//! Linux's selection clipboard, copied images, the command line tool's link, the
-//! applications installed, opened by their id, how fast a double click is and what
-//! a title bar's does, and an alert's red buttons and taking down.
+//! Linux's selection clipboard, copied images, what a paste could take, the
+//! command line tool's link, the applications installed, opened by their id, how
+//! fast a double click is and what a title bar's does, the Help menu, the About
+//! panel, and an alert's red buttons and taking down.
 
 use std::path::Path;
 use std::process::Command;
@@ -13,12 +14,16 @@ use gpui::{App, Task};
 
 use crate::words::t;
 
+mod about_panel;
 mod banners;
 pub(crate) mod command_line_tool;
 pub(crate) mod copied_images;
 mod dock_badge;
+#[cfg(target_os = "macos")]
+mod help_menu;
 mod modifier_side;
 mod notification_permission;
+mod pasteable_types;
 mod raised_alert;
 #[cfg(target_os = "macos")]
 mod secure_event_input;
@@ -26,13 +31,19 @@ mod secure_keyboard;
 pub(crate) mod selection_clipboard;
 #[cfg(target_os = "linux")]
 mod settings_portal;
+#[cfg(target_os = "macos")]
+mod standard_about_panel;
 mod text_editor;
 mod title_bar_double_click;
 
+pub(crate) use about_panel::show_about_panel;
 pub(crate) use banners::{Banner, dismiss_banner, init_banners, show_banner};
 pub(crate) use dock_badge::show_badge;
+#[cfg(target_os = "macos")]
+pub(crate) use help_menu::name_help_menu;
 pub(crate) use modifier_side::{KeySide, moved_modifier_side};
 pub(crate) use notification_permission::{SystemPermissionDesk, notification_settings_location};
+pub(crate) use pasteable_types::has_something_to_paste;
 pub(crate) use raised_alert::{dismiss_alert, redden_alert};
 pub(crate) use secure_keyboard::SecureKeyboard;
 pub(crate) use text_editor::open_in_text_editor;

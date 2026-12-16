@@ -7,10 +7,11 @@ What a shell is launched as, and what its state means. Newest at the bottom.
   something happened here. Working and Waiting come from reports alone.
 - **An exit code above the signal boundary is a signal**, usually an interrupt,
   not a failure.
-- **Done is about the user, so being seen clears it**: the pane with the
-  keyboard, and the app in front with its window shown. A pane can be focused
-  for hours with the window behind another app, or minimized while the app keeps
-  the menu bar.
+- **Done is about the user, so being seen clears it**: the focused pane of the
+  tab in view, with the app in front and its window not wholly covered. A pane
+  can be focused for hours with the window behind another app, or minimized
+  while the app keeps the menu bar. The keyboard may be in a field or in
+  Settings, beside which the pane is still read.
 - **Not every pane on screen counts as seen.** A split's other pane and the
   other group's tab are in view and not looked at; clearing on the worktree's
   selection took a finished agent's dot away before anyone read it.

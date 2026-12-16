@@ -3,8 +3,8 @@
 //! moved by find. text_selection decides; see Docs/design/files/file-tabs.md.
 
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, DispatchPhase, Entity, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Task, Window,
+    AnyElement, App, Context, DispatchPhase, Entity, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, SharedString, Task, Window,
 };
 
 use multishell_core::model::review_comment::DiffSide;
@@ -22,6 +22,7 @@ use super::text_selection::{
     SelectedColumn, TextPoint, TextSelection, column_at, copied_text, nearest_offset, point_at,
     side_past, text_to_find, text_x,
 };
+use crate::clipboard::copy_text;
 use crate::metrics::Metrics;
 use crate::platform::selection_clipboard;
 use crate::terminal::AUTOSCROLL_INTERVAL;
@@ -395,7 +396,7 @@ impl FileTab {
 
     pub(super) fn copy_selection(&mut self, cx: &mut Context<FileTab>) {
         if let Some(text) = self.selected_text(cx) {
-            cx.write_to_clipboard(ClipboardItem::new_string(text));
+            copy_text(text, cx);
         }
     }
 

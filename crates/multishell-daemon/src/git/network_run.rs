@@ -33,7 +33,7 @@ pub(super) async fn run_on_network(
 ) -> io::Result<BoundedEnd> {
     let (arguments, removed) = git_arguments_and_removals(asked);
     let removed: Vec<&str> = removed.iter().map(String::as_str).collect();
-    let mut environment = git_environment(login_variables());
+    let mut environment = git_environment(&login_variables());
     environment.push(("GIT_TERMINAL_PROMPT".to_owned(), "0".to_owned()));
     let launch = git_launch(git, directory, &arguments, &environment, &removed);
     run_bounded(&launch, bound, None).await

@@ -909,7 +909,11 @@ capture.sh does.
         holding the mouse, the Mac's double-click speed, joined emoji, colour
         reports and the keyboard lock. Characters committed in two halves and
         mouse buttons past forward stay lost, GPUI dropping both.
-  - [ ] Notifications.
+  - [x] Notifications, and which pane is seen while Settings or a field has the
+        keyboard.
+  - [x] The worker list under the pointer, the Mac's Help menu and About panel,
+        Copy and Paste greyed, actions beside a terminal's checkout, and Refresh
+        asking the login shell again.
   - [x] How far a file's text scrolls sideways, Escape in the panel's fields, an
         ignored folder opened again, and a file header's buttons.
   - [x] The Files panel's and file tabs' look.

@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, App, Context, DragMoveEvent, SharedString, Window, div, prelude::*, px};
 use multishell_core::integrations::shells::LOGIN_SHELL_ID;
-use multishell_core::model::project::{HostName, Project, ProjectId};
+use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::settings::{
     ProjectAction, ProjectSettings, ServiceIntegration, SharedProjectSettings, ShortcutCommand,
     WorktreeSortOrder,
@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use super::action_drag::{self, DraggedAction};
 use super::action_keys;
-use super::app_pages::{agent_options, refresh_agents, shell_options, title_of};
+use super::app_pages::{agent_options, shell_options, title_of};
 use super::colors::SettingsColors;
 use super::controls::{
     CONTROL_LINE_HEIGHT, field_box, info_button, override_start_button, path_text, symbol_button,
@@ -30,7 +30,7 @@ use super::form::{
     column_heading, column_headings, group, group_with_info, label_with_info, labeled,
     override_columns,
 };
-use super::host_tools::{find_shells, known_service_tool, known_shells, service_tool_caption};
+use super::host_tools::{known_service_tool, known_shells, refresh_tools, service_tool_caption};
 use super::inherited::{FollowedValue, Inherited, container_caption, on_off, prefix_caption};
 use super::location::SettingsSection;
 use super::project_icon::icon_group;
@@ -302,14 +302,10 @@ impl ProjectPage<'_> {
     }
 
     /// Looks again on the project's own host for what a pop-up lists.
-    fn refresh_button(
-        &self,
-        id: &'static str,
-        look_again: impl Fn(Option<HostName>, &mut App) + 'static,
-    ) -> AnyElement {
+    fn refresh_button(&self, id: &'static str) -> AnyElement {
         let host = self.project.host.clone();
         symbol_button(id, Icon::Refresh, t!("action-refresh"), self.colors)
-            .on_click(move |_, _, cx| look_again(host.clone(), cx))
+            .on_click(move |_, _, cx| refresh_tools(host.clone(), cx))
             .into_any_element()
     }
 
@@ -945,7 +941,7 @@ impl ProjectPage<'_> {
                         },
                         cx,
                     );
-                    cell.push(self.refresh_button("project-shell-refresh", find_shells));
+                    cell.push(self.refresh_button("project-shell-refresh"));
                     cell
                 }),
                 caption: None,
@@ -1077,9 +1073,7 @@ impl ProjectPage<'_> {
                         },
                         cx,
                     );
-                    cell.push(self.refresh_button("project-agent-refresh", |host, cx| {
-                        refresh_agents(host.as_deref(), cx);
-                    }));
+                    cell.push(self.refresh_button("project-agent-refresh"));
                     cell
                 }),
                 caption: None,

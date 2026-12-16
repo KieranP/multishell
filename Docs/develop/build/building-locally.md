@@ -78,8 +78,8 @@ as the prefix it is installed in. `make install` copies that into `PREFIX`,
   `vX.Y.Z` tag on HEAD, else the commit's date. An rc tag on the same commit is
   passed over, where `git describe` picks it when annotated.
 - **The build number is the commit count**, and `MultishellCommit` names the
-  commit, with `-dirty` for a modified tree, so a bug report says what was
-  installed.
+  commit, with `-dirty` for a modified tree. The About panel shows both, so a bug
+  report says what was installed.
 - **The build sees the same values** as `MULTISHELL_VERSION` and
   `MULTISHELL_COMMIT`, Linux having no Info.plist to read them from.
 - **A debug bundle has its worktree's name**, in `MULTISHELL_VARIANT` as it

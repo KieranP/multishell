@@ -66,6 +66,21 @@ impl Keyed {
         })
     }
 
+    pub(super) fn turn_to_settings(&mut self) -> VisualTestContext {
+        self.cx.update(|_, cx| crate::settings::show(None, cx));
+        self.cx.run_until_parked();
+        let main = self.window.window_id();
+        let settings = self.cx.update(|_, cx| {
+            let mut windows = cx.windows().into_iter();
+            windows.find(|it| it.window_id() != main).unwrap()
+        });
+        let mut in_settings = VisualTestContext::from_window(settings, &self.cx);
+        in_settings.update(|window, _| window.activate_window());
+        in_settings.run_until_parked();
+        assert!(in_settings.update(|_, cx| crate::settings::is_in_front(cx)));
+        in_settings
+    }
+
     pub(super) fn press(&mut self, action: &str) {
         bind(&[&format!("ctrl+b={action}")], &mut self.cx);
         self.cx.simulate_keystrokes(KEY);

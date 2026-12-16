@@ -136,6 +136,11 @@ pub(crate) fn popover_bubble(
             let dismiss = dismiss.clone();
             window.defer(cx, move |window, cx| dismiss(window, cx));
         });
+    under_its_trigger(card)
+}
+
+/// Below the left edge of the trigger it is a child of, kept in the window.
+pub(super) fn under_its_trigger(card: impl IntoElement) -> AnyElement {
     div()
         .absolute()
         .top_full()

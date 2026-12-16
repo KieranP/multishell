@@ -57,7 +57,7 @@ starting an item, check that none of them holds it:
 | `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
 | `rendered-pages` | drawing 12h, in progress                                     |
 | `step-12`        | 18d's tables, done and to merge; then 18e and 18f            |
-| `parity`         | 22e's notifications, done and to merge                       |
+| `parity`         | nothing uncommitted, free                                    |
 | `parity-2`       | paused, nothing uncommitted; next, 22e's wording and dialogs |
 | `files-parity`   | 22e's file tabs, in progress                                 |
 | `step-2`         | nothing uncommitted, free                                    |

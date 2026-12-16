@@ -16,6 +16,7 @@ pub(crate) mod find_bar;
 pub(crate) mod glyph_button;
 pub(crate) mod glyph_tabs;
 pub(crate) mod grouped_form;
+pub(crate) mod hover_popover;
 pub(crate) mod knob_toggle;
 pub(crate) mod line_counts;
 pub(crate) mod middle_cut_text;

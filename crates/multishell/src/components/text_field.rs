@@ -11,13 +11,14 @@ use std::ops::{Range, RangeInclusive};
 use std::rc::Rc;
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, EntityInputHandler, EventEmitter,
-    FocusHandle, Focusable, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
-    Point, Render, Role, ScrollEvent, SharedString, Subscription, UTF16Selection, Window, actions,
-    div, prelude::*, px, size,
+    App, Bounds, Context, CursorStyle, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
+    Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Render, Role,
+    ScrollEvent, SharedString, Subscription, UTF16Selection, Window, actions, div, prelude::*, px,
+    size,
 };
 
 use crate::app::Shortcut;
+use crate::clipboard::copy_text;
 use edit_history::EditHistory;
 use edited_text::EditedText;
 use field_layout::{FieldLayout, scroll_within};
@@ -452,7 +453,7 @@ impl TextField {
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<TextField>) {
         let selected = self.edited.selected_text();
         if !selected.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(selected.to_owned()));
+            copy_text(selected.to_owned(), cx);
         }
     }
 
@@ -817,7 +818,7 @@ impl EntityInputHandler for TextField {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Entity, TestAppContext, hsla, point};
+    use gpui::{ClipboardItem, Entity, TestAppContext, hsla, point};
 
     use super::*;
 

@@ -3,10 +3,11 @@
 
 use std::time::Duration;
 
-use gpui::{App, ClipboardItem, Context, ElementId, SharedString, Task, Window, prelude::*};
+use gpui::{App, Context, ElementId, SharedString, Task, Window, prelude::*};
 
 use super::colors::SettingsColors;
 use super::controls::colored_symbol_button;
+use crate::clipboard::copy_text;
 use crate::icons::Icon;
 use crate::words::t;
 
@@ -53,7 +54,7 @@ impl RenderOnce for CopyButton {
         )
         .debug_selector(move || selector.clone())
         .on_click(move |_, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+            copy_text(text.to_string(), cx);
             tick.update(cx, CopiedTick::show);
         })
     }

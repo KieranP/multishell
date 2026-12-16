@@ -22,10 +22,11 @@
   Cost: moving a repository is a new project.
 - **Shell out to git.** libgit2's worktree support is its worst part, gitoxide's
   incomplete, porcelain a stable contract. Cost: git must be installed.
-- **Each daemon looks git up once, on its host's login shell PATH**, and its
-  first git run waits for that capture (8 s at most). The Finder's or ssh's PATH
-  misses Nix and version managers. A daemon under test keeps its own PATH and
-  never starts the account's shell.
+- **Each daemon looks git up once, on its host's login shell PATH**, and again
+  after a Refresh in Settings. Its first git run waits for that capture (8 s at
+  most), and a watch under way keeps the git it began with. The Finder's or
+  ssh's PATH misses Nix and version managers. A daemon under test keeps its own
+  PATH and never starts the account's shell.
 - **The login shell's environment rides on every git run**, so `git-lfs`,
   credential helpers and diff drivers are found too, and a key agent, global
   config or SSH command set there applies.
@@ -33,7 +34,7 @@
   would aim every read at one repository, and alerts match git's English.
 - **Apple's `/usr/bin/git` is looked past**, through `xcrun --find git`: the
   shim finds that git again on every call, about 3.6 ms each, 180 ms a tick at
-  50 worktrees. Cost: a changed Xcode is not seen until the daemon restarts.
+  50 worktrees. Cost: a changed Xcode is not seen until a Refresh.
 - **xcrun is not asked where no developer directory exists**, judged off the
   disk in xcrun's own order. With no tools it may raise their install dialog,
   and before the lookup a Mac with no projects ran no git at all.

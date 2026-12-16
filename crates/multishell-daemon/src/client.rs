@@ -751,7 +751,19 @@ impl Client {
         }
     }
 
-    /// Asked once of the login shell a daemon runs, the answer kept after.
+    /// Resolves once the host's login shell has answered afresh, for what it
+    /// has installed to be looked for again.
+    pub fn ask_login_shell_again(&self) -> impl Future<Output = Result<(), ClientError>> + use<> {
+        let reply = self.request(RequestBody::AskLoginShellAgain);
+        async move {
+            match reply.await? {
+                ReplyBody::Done => Ok(()),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// On the PATH the login shell last gave, asked the first time.
     pub fn find_agents(&self) -> impl Future<Output = Result<HostAgents, ClientError>> + use<> {
         let reply = self.request(RequestBody::FindAgents);
         async move {

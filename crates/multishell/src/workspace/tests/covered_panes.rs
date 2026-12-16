@@ -1,3 +1,5 @@
+use gpui::WindowVisibility;
+
 use super::window_keybinds::Keyed;
 use super::*;
 use crate::detail_cover::{DetailCover, cover_detail};
@@ -89,6 +91,65 @@ fn a_pane_and_its_worktree_are_seen_only_in_a_window_in_front_with_no_cover_over
     keyed.cx.deactivate_window();
     keyed.cx.run_until_parked();
     assert_eq!(keyed.seen(), (false, false));
+}
+
+#[test]
+fn a_pane_stays_seen_while_settings_or_a_field_has_the_keyboard_and_not_in_a_hidden_window() {
+    let mut keyed = Keyed::over_tabs(1);
+    keyed.type_in_the_filter();
+    assert_eq!(keyed.seen(), (true, true));
+
+    keyed.turn_to_settings();
+    assert_eq!(keyed.seen(), (true, true));
+
+    for (visibility, seen) in [
+        (WindowVisibility::Hidden, (false, false)),
+        (WindowVisibility::Visible, (true, true)),
+    ] {
+        keyed.cx.simulate_visibility_change(visibility);
+        keyed.cx.run_until_parked();
+        assert_eq!(keyed.seen(), seen, "{visibility:?}");
+    }
+}
+
+#[test]
+fn leaving_the_app_from_its_settings_window_leaves_the_pane_unseen() {
+    let mut keyed = Keyed::over_tabs(1);
+    let mut in_settings = keyed.turn_to_settings();
+    assert_eq!(keyed.seen(), (true, true));
+
+    in_settings.deactivate_window();
+    in_settings.run_until_parked();
+
+    assert_eq!(keyed.seen(), (false, false));
+}
+
+#[test]
+fn only_the_focused_pane_of_a_split_is_seen() {
+    let mut keyed = Keyed::over_one_split(&[SplitAxis::Horizontal]);
+    let tab = keyed.tab();
+    let seen = |keyed: &mut Keyed, pane: SessionId| {
+        let seen = keyed.window.read_with(&keyed.cx, |workspace, cx| {
+            let pane = workspace.panes().read(cx).pane(pane).unwrap();
+            pane.read(cx).is_seen_for_test()
+        });
+        seen.unwrap()
+    };
+    let panes = tab.root.session_ids();
+    let other = *panes
+        .iter()
+        .find(|id| **id != tab.focused_session_id)
+        .unwrap();
+    assert!(seen(&mut keyed, tab.focused_session_id));
+    assert!(!seen(&mut keyed, other));
+
+    keyed.cx.update(|_, cx| {
+        change(cx, |store| store.focus_session(other));
+    });
+    keyed.cx.run_until_parked();
+
+    assert!(seen(&mut keyed, other));
+    assert!(!seen(&mut keyed, tab.focused_session_id));
 }
 
 #[test]

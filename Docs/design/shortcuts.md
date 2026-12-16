@@ -185,9 +185,10 @@ the bottom.
   Ctrl+Enter. Refused: Ctrl or Ctrl+Shift with a key that moves or deletes in a
   field. Alt with a character types nothing there, so it is allowed with the
   pane warning, as Ctrl alone is; Ctrl+Shift and Super are not a pane's.
-- **About is an alert, on both systems**: the version, and the commit build.rs
-  read from git, `-dirty` where the tree was changed. A build with no git names
-  the version alone.
+- **About is the Mac's own panel, with the commit beside the build number**,
+  `-dirty` where the tree was changed. Linux, and a Mac build outside a bundle,
+  has no Info.plist to fill one and gets an alert: the version, and the commit
+  build.rs read from git where there was one.
 - **Off macOS the quick switcher is Ctrl+Shift+P and its Commands
   Ctrl+Alt+Shift+P**, the Mac's with Shift added: Ctrl+P belongs to the shell,
   and Ctrl+Alt+P is already Filter Projects there.
@@ -203,6 +204,16 @@ the bottom.
 - **A greyed item carries an action nothing listens for.** AppKit asks GPUI
   whether an item's action has a listener each time a menu opens, which undoes
   GPUI's own `disabled`. The bar is built again as a greying or a tick changes.
+- **Copy is greyed over a pane with nothing selected, and its keys then reach
+  the program**, as Ghostty's `performable:` copy does: the pane listens for Copy
+  only while something is selected.
+- **Paste is greyed while the clipboard holds no file, text or image**, told by
+  the types on it as the app comes to the front, never as the menus are drawn.
+  The app's own copies count at once, and Cmd+V pastes whatever the item says.
+  Cost: where another app fills an empty clipboard with this one still in front,
+  the item stays greyed until the app is left and returned to.
+- **The Mac's bar ends in an empty Help menu**, which AppKit fills with its
+  search of the other menus' items.
 - **macOS adds Enter Full Screen to View itself**, so the table leaves it out
   there and only binds ⌃⌘F, the key AppKit gives it.
 - **Linux draws no menu bar.** Every item but macOS's own, Services and the Hide

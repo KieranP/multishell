@@ -211,6 +211,31 @@ fn letting_a_key_go_keeps_the_selection() {
 }
 
 #[test]
+fn the_copy_keys_copy_a_selection_and_reach_the_program_with_none() {
+    let (copy_keys, as_heard) = match cfg!(target_os = "macos") {
+        true => ("cmd-c", "ESC[99;9u"),
+        false => ("ctrl-shift-c", "ESC[99;6u"),
+    };
+    let mut program = ListeningProgram::printing("\x1b[>1usome text");
+    let can_copy = |program: &mut ListeningProgram| {
+        let visual = &mut program.pane.visual;
+        visual.update(|window, cx| window.is_action_available(&text_field::Copy, cx))
+    };
+    assert!(!can_copy(&mut program));
+    program.pane.visual.simulate_keystrokes(copy_keys);
+    assert_eq!(program.pane.visual.read_from_clipboard(), None);
+
+    program.pane.pane.press(KeybindAction::SelectAll);
+    assert!(can_copy(&mut program));
+    program.pane.visual.simulate_keystrokes(copy_keys);
+    let copied = program.pane.visual.read_from_clipboard().unwrap().text();
+    assert_eq!(copied.as_deref(), Some("some text"));
+
+    let heard = program.heard();
+    assert_eq!(heard.matches(as_heard).count(), 1, "{heard}");
+}
+
+#[test]
 fn a_program_that_asks_hears_the_pane_lose_the_keyboard_and_get_it_back() {
     let mut program = ListeningProgram::printing(REPORT_FOCUS);
 

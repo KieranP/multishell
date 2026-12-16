@@ -1,13 +1,14 @@
 //! What a pane's keybinds do, and when the program gets their keys as well.
 //! See Docs/design/terminals/keybinds.md.
 
-use gpui::{ClipboardItem, Context, Window};
+use gpui::{Context, Window};
 use libghostty_vt::key::Action;
 use libghostty_vt::terminal::ScrollViewport;
 
 use super::keyboard::InputSource;
 use super::{TerminalPane, TerminalPaneEvent, log_failure};
 use crate::app::log_error;
+use crate::clipboard::copy_text;
 use crate::platform::{open_in_default_application, selection_clipboard};
 use crate::terminal::active_keybinds::KeyMeaning;
 use crate::terminal::config::{FileUse, KeybindAction, WrittenFile};
@@ -304,7 +305,7 @@ fn copy(text: Option<String>, cx: &mut Context<TerminalPane>) -> bool {
     let Some(text) = text.filter(|text| !text.is_empty()) else {
         return false;
     };
-    cx.write_to_clipboard(ClipboardItem::new_string(text));
+    copy_text(text, cx);
     true
 }
 

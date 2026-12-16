@@ -9,7 +9,9 @@ use multishell_core::model::settings::ServiceIntegration;
 use multishell_daemon::{HostShells, ServiceToolStatus};
 
 use super::location::{SettingsLocation, SettingsScope, SettingsSection};
+use crate::agent_launch::find_agents;
 use crate::app::log_error;
+use crate::editor_detection::find_editors;
 use crate::hosts::Hosts;
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
@@ -52,7 +54,29 @@ fn host_of(scope: &SettingsScope, cx: &App) -> Option<HostName> {
     saved_workspace(cx)?.project(id)?.host.clone()
 }
 
-pub(super) fn find_shells(host: Option<HostName>, cx: &mut App) {
+/// A Refresh: the login shell is asked again, then everything looked for on
+/// the PATH it gives. Looked for on the last one where it cannot be asked.
+pub(super) fn refresh_tools(host: Option<HostName>, cx: &mut App) {
+    let Some(client) = Hosts::client(host.as_deref(), cx) else {
+        return;
+    };
+    let asking = client.ask_login_shell_again();
+    cx.spawn(async move |cx| {
+        if let Err(error) = asking.await {
+            log_error("asking a host's login shell again", &error);
+        }
+        cx.update(|cx| {
+            find_agents(host.as_deref(), &client, cx);
+            if host.is_none() {
+                find_editors(&client, cx);
+            }
+            find_shells(host, cx);
+        });
+    })
+    .detach();
+}
+
+fn find_shells(host: Option<HostName>, cx: &mut App) {
     let Some(client) = Hosts::client(host.as_deref(), cx) else {
         return;
     };

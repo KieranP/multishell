@@ -22,17 +22,16 @@ use super::colors::SettingsColors;
 use super::controls::{glyph_slot, number_field, path_text, symbol_button, text_button};
 use super::fonts::{SuitedFamilies, find_fonts, font_options, known_fonts};
 use super::form::{FormRow, ROW_TEXT_SIZE, group, labeled};
-use super::host_tools::{find_shells, known_shells};
+use super::host_tools::{known_shells, refresh_tools};
 use super::location::SettingsSection;
 use super::shortcuts;
 use super::window::{ChoiceWrite, FieldShape, FieldSpec, SettingsView, write_store};
-use crate::agent_launch::{find_agents, known_agents};
+use crate::agent_launch::known_agents;
 use crate::appearance::Appearance;
 use crate::components::context_menu::ContextMenuItem;
 use crate::components::screen_reader::read_text;
 use crate::components::slider::{SliderColors, slider};
-use crate::editor_detection::{EditorDetection, find_editors, known_editors};
-use crate::hosts::Hosts;
+use crate::editor_detection::{EditorDetection, known_editors};
 use crate::icons::Icon;
 use crate::menus::keys_in_parentheses;
 use crate::metrics::Metrics;
@@ -120,11 +119,7 @@ fn general(
         t!("action-refresh"),
         colors,
     )
-    .on_click(|_, _, cx| {
-        if let Some(local) = Hosts::client(None, cx) {
-            find_editors(&local, cx);
-        }
-    })
+    .on_click(|_, _, cx| refresh_tools(None, cx))
     .into_any_element();
     let editor_info = t!(
         "general-editor-info",
@@ -676,7 +671,7 @@ fn terminal(
         t!("action-refresh"),
         colors,
     )
-    .on_click(|_, _, cx| find_shells(None, cx))
+    .on_click(|_, _, cx| refresh_tools(None, cx))
     .into_any_element();
     let mut rows = vec![labeled(
         "terminal-default-shell",
@@ -841,12 +836,6 @@ pub(super) fn title_of<T: PartialEq>(options: &[(String, T)], chosen: &T) -> Str
         .unwrap_or_default()
 }
 
-pub(super) fn refresh_agents(host: Option<&str>, cx: &mut App) {
-    if let Some(client) = Hosts::client(host, cx) {
-        find_agents(host, &client, cx);
-    }
-}
-
 /// Where agents are looked up: the login shell's PATH, or why it stood aside.
 fn agent_path_info(cx: &App) -> String {
     match known_agents(None, cx) {
@@ -886,7 +875,7 @@ fn agent_settings(
         t!("action-refresh"),
         colors,
     )
-    .on_click(|_, _, cx| refresh_agents(None, cx))
+    .on_click(|_, _, cx| refresh_tools(None, cx))
     .into_any_element();
     let path_info = agent_path_info(cx);
     let mut rows = vec![labeled(
@@ -1068,7 +1057,7 @@ fn auto_rename_rows(
         t!("action-refresh"),
         colors,
     )
-    .on_click(|_, _, cx| refresh_agents(None, cx))
+    .on_click(|_, _, cx| refresh_tools(None, cx))
     .into_any_element();
     vec![
         labeled(
