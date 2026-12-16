@@ -12,6 +12,7 @@ use multishell_daemon::StatePaths;
 use crate::agents;
 use crate::appearance::{Appearance, chosen_ui_font_family};
 use crate::components::text_field;
+use crate::drops_directory;
 use crate::files;
 use crate::files_panel::{self, PanelPage};
 use crate::find;
@@ -112,6 +113,7 @@ pub fn run() {
         cx.set_menus(app_menus());
         open_workspace_window(cx, screenshot_path, is_unattended);
         review_comments::start(cx);
+        drops_directory::start(cx);
         if !is_unattended {
             cx.activate(true);
         }

@@ -9,6 +9,7 @@ mod alerts;
 mod app;
 mod appearance;
 mod components;
+mod drops_directory;
 mod editor_detection;
 mod editor_launch;
 mod file_actions;

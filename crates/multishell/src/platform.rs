@@ -1,7 +1,7 @@
 //! The desktop where GPUI does not reach it: number grouping, Reduce Motion, the
 //! file browser, banners with a sound and their permission, the Dock badge,
-//! Linux's selection clipboard, the command line tool's link, the applications
-//! installed, opened by their id, and a title bar's double click.
+//! Linux's selection clipboard, copied images, the command line tool's link, the
+//! applications installed, opened by their id, and a title bar's double click.
 
 use std::path::Path;
 use std::process::Command;
@@ -13,6 +13,7 @@ use crate::words::t;
 
 mod banners;
 pub(crate) mod command_line_tool;
+pub(crate) mod copied_images;
 mod dock_badge;
 mod notification_permission;
 pub(crate) mod selection_clipboard;
