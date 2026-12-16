@@ -120,11 +120,11 @@ impl Scratch {
         self.finish(removing).map(drop)
     }
 
-    fn ran(&self, marker: &str) -> bool {
+    pub(super) fn ran(&self, marker: &str) -> bool {
         self.root.join(marker).exists()
     }
 
-    fn marking(&self, marker: &str) -> String {
+    pub(super) fn marking(&self, marker: &str) -> String {
         format!("touch {}", self.root.join(marker).display())
     }
 

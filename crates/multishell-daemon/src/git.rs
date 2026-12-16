@@ -43,8 +43,8 @@ pub use branch_upstreams::BranchUpstream;
 pub(crate) use branch_upstreams::PublishedBranches;
 pub use branches::{BranchDeletion, NewWorktreeBranches};
 pub(crate) use branches::{
-    branch_blocking, branch_tip, current_branch_ref, default_branch, default_branch_name,
-    delete_branch, has_local_branch, new_worktree_branches, start_point_ref,
+    branch_blocking, branch_tip, current_branch_ref, default_branch_name, delete_branch,
+    has_local_branch, new_worktree_branches, start_point_ref,
 };
 #[cfg(test)]
 pub(crate) use executable::git_on_path;
@@ -76,7 +76,9 @@ pub use text_search::{
 };
 pub(crate) use text_search::{SearchOutcome, search_text};
 pub use worktree_list::ListedWorktree;
-pub(crate) use worktree_list::{list_worktrees, listed_on, record_directory_from_git_file};
+pub(crate) use worktree_list::{
+    list_worktrees, listed_on, listed_where, record_directory_from_git_file,
+};
 
 /// Variables that point git at another repository than the folder's own.
 pub(crate) const REPOSITORY_LOCATING_VARIABLES: [&str; 15] = [

@@ -299,14 +299,11 @@ fn reveal(subject: &NotificationSubject, cx: &mut App) {
     let subject = subject.clone();
     let revealed = window.update(cx, |workspace, window, cx| {
         window.activate_window();
-        match subject {
-            NotificationSubject::Pane(pane) => {
-                workspace.show_pane(pane.uuid(), cx);
-            }
-            NotificationSubject::Worktree(path) => {
-                workspace.show_worktree(&path, cx);
-            }
-        }
+        let shown = match subject {
+            NotificationSubject::Pane(pane) => workspace.show_pane(pane.uuid(), cx),
+            NotificationSubject::Worktree(path) => workspace.show_worktree(&path, cx),
+        };
+        shown.alert_if_refused(cx);
     });
     if revealed.is_ok() {
         cx.activate(true);

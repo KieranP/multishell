@@ -52,8 +52,8 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
 
 - **Frames**: a length, a kind, a body. Control bodies are JSON through serde,
   so a capture reads in a terminal; a pty's output travels as raw bodies tagged
-  by its session, with no base64. A reply has no raw body, so a screenshot's
-  PNG and an image tab's copies go base64 in their JSON, a third larger.
+  by its session, with no base64. A reply has no raw body, so a screenshot's PNG
+  and an image tab's copies go base64 in their JSON, a third larger.
 - **A body past 16 MiB goes in parts** (version 6): leading `Part` frames of 16
   MiB, joined to the next frame, so a large window's screenshot reaches the
   helper. Past 256 MiB a frame fails alone, as one JSON refuses does.
@@ -77,19 +77,21 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
 
 ## Worktrees
 
-- **Requests**: `ListWorktrees`, `BlockingBranch`, `AddWorktree`,
-  `RemoveWorktree`, `RemoveBranch`, `RemovalFacts`, `RunHook` and
-  `StopOperation`. All but the last run off the connection's read loop, so a
-  slow git or a hook never holds up a pty.
+- **Requests**: `ListWorktrees`, `NewWorktreeBranches`, `BlockingBranch`,
+  `AddWorktree`, `JudgeRemoval`, `RemoveWorktree`, `RemoveBranch`,
+  `RemovalFacts`, `RunHook` and `StopOperation`. All but the last run off the
+  connection's read loop, so a slow git or a hook never holds up a pty.
+- **`JudgeRemoval` goes before the pre-delete hook**: refused over work held
+  there, or told another directory took the path, where no hook runs.
 - **The branch goes last, in its own request.** Swift deleted it after the
   post-delete hook; one removal request would have run it before. `RemoveBranch`
   keeps a branch the project's checkout is on and the one origin names as its
   default, and a detached checkout keeps none. A refusal carries the branch's
   tip; Force Deletion forces only while it is still there.
-- **A refused or stopped add puts back what it made**: the folders it created
-  and a branch it made, unless git lists the worktree. A stopped one also
-  force-removes the worktree git had begun. A worktree listed before git ran is
-  never taken as this add's, so adding one twice is refused.
+- **A refused or stopped add deletes a branch it made**, unless git lists the
+  worktree. A stopped one also force-removes the worktree git had begun, and the
+  folders it made that are empty. A worktree listed before git ran, or on
+  another branch, is never taken as this add's, so adding one twice is refused.
 - **Hooks** run through the host's login shell, as Swift's did, with
   `MULTISHELL_PROJECT_PATH`, `_PROJECT_NAME`, `_WORKTREE_PATH`, `_BRANCH` and
   `_PORT` (unset before a worktree has a block). A timeout hangs up on the
@@ -116,11 +118,11 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
   that left the counts alone. It goes ahead of the front and ignore guards.
   `SharedSettings` (version 13) carries a project's `.multishell.json`, checked
   by date and size on each batch and tick whatever is in front.
-- **`ReadSharedSettings`** (version 15) reads and confines that file now, watched
-  or not, for a create or a removal about to use it.
+- **`ReadSharedSettings`** (version 15) reads and confines that file now,
+  watched or not, for a create or a removal about to use it.
   **`WriteSharedSettings`** (version 17) replaces it whole for Export, answering
-  with it as read back.
-  `Services` carries a project's pull requests and runs, as rust-services.md says.
+  with it as read back. `Services` carries a project's pull requests and runs,
+  as rust-services.md says.
 - **`ReadStatus`** reads one worktree now, past the pace and in the background,
   for `worktrees show`. `None` where git failed or the connection has no watch.
 - **The watcher is the `notify` crate**: FSEvents on macOS, inotify on Linux. It
@@ -154,8 +156,8 @@ Version 9 added these, each run off the read loop.
 - **`ReadFile`** answers the file on disk against its committed side, the order
   carrying the base (`HEAD` or a branch) and the diff algorithm: rows with their
   numbers and staged marks, both image copies' bytes, or a notice (`Binary`,
-  `Missing`, `TooLarge`, `Unreadable`), whether the file is gone, and
-  what the change did to it: added, deleted, modified or nothing.
+  `Missing`, `TooLarge`, `Unreadable`), whether the file is gone, and what the
+  change did to it: added, deleted, modified or nothing.
   Docs/design/files/file-tabs.md and image-tabs.md say why each part.
 
 ## Agent hooks
@@ -166,9 +168,8 @@ Version 10 added these, each run off the read loop.
   it, current or an older build's, found in the login shell's environment, as
   the agents find them. `ChangeAgentHooks` installs or removes one agent's and
   answers the same list, or a refusal the app words, naming the file.
-- **Each file carries what an install writes** (version 11), for Settings'
-  Show to display and copy. The host makes it, as it names that host's helper
-  link.
+- **Each file carries what an install writes** (version 11), for Settings' Show
+  to display and copy. The host makes it, as it names that host's helper link.
 
 ## Editors
 
@@ -178,12 +179,12 @@ Version 10 added these, each run off the read loop.
   the pane's host: a text file with its line and column, what a default app may
   open, or a refusal. Docs/design/terminals/links.md has the rule.
 - **`FindEditors`** (version 12) answers the catalogue editors whose command is
-  on the login shell's PATH. The app adds the applications Launch Services
-  knows by bundle id, a lookup the daemon, with no AppKit, cannot make.
-- **`RunEditor`** (version 14, its place 16) runs an editor's own command on a worktree or a
-  file, at a line and column where one is given, through the project's shell, and
-  answers as it ends, which may be as the editor closes. The app asks only this
-  machine's daemon.
+  on the login shell's PATH. The app adds the applications Launch Services knows
+  by bundle id, a lookup the daemon, with no AppKit, cannot make.
+- **`RunEditor`** (version 14, its place 16) runs an editor's own command on a
+  worktree or a file, at a line and column where one is given, through the
+  project's shell, and answers as it ends, which may be as the editor closes.
+  The app asks only this machine's daemon.
 
 ## Terminals across the wire
 
@@ -195,8 +196,8 @@ output. The app feeds both into its own libghostty-vt and draws from that. Keys
 are encoded in the app, which has the terminal's modes, and sent as bytes; a
 resize goes the other way and both sides reflow. The daemon answers a program's
 queries, all but the clipboard's: `ClipboardRequested` goes to one client ahead
-of the output that asks, and that client's terminal answers. Images go
-in that output, and in no snapshot (Docs/design/terminals/images.md).
+of the output that asks, and that client's terminal answers. Images go in that
+output, and in no snapshot (Docs/design/terminals/images.md).
 
 ## Agent states
 

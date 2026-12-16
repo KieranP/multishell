@@ -340,6 +340,7 @@ mod tests {
             local: local.iter().map(|it| (*it).to_owned()).collect(),
             remote: vec!["origin/main".to_owned()],
             suggested_base: "main".to_owned(),
+            default_branch: Some("origin/main".to_owned()),
         }
     }
 

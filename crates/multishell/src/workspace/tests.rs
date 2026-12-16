@@ -122,7 +122,7 @@ fn showing_a_pane_in_a_collapsed_project_expands_it() {
 
     window
         .update(&mut cx, |workspace, _, cx| {
-            workspace.show_pane(pane.uuid(), cx)
+            workspace.show_pane(pane.uuid(), cx).alert_if_refused(cx);
         })
         .unwrap();
 
@@ -729,7 +729,7 @@ fn showing_a_pane_in_a_hidden_worktree_opens_the_hidden_section() {
 
     window
         .update(&mut cx, |workspace, _, cx| {
-            workspace.show_pane(pane.uuid(), cx)
+            workspace.show_pane(pane.uuid(), cx).alert_if_refused(cx);
         })
         .unwrap();
 
@@ -801,7 +801,7 @@ fn typing_in_the_filter_narrows_the_rows_and_showing_a_pane_it_left_out_clears_i
     assert_eq!(listed, [PathBuf::from(REPOSITORY)]);
     window
         .update(&mut visual, |workspace, _, cx| {
-            workspace.show_pane(pane.uuid(), cx)
+            workspace.show_pane(pane.uuid(), cx).alert_if_refused(cx);
         })
         .unwrap();
     let text = sidebar.read_with(&visual, |sidebar, _| {
@@ -2221,29 +2221,28 @@ fn every_way_to_a_worktree_whose_folder_is_missing_is_refused_with_an_alert() {
         (
             "notification",
             Box::new(move |workspace, _, cx| {
-                workspace.show_worktree(&notified, cx);
+                workspace.show_worktree(&notified, cx).alert_if_refused(cx);
             }),
         ),
         (
             "tab",
             Box::new(move |workspace, _, cx| {
-                workspace.show_tab(tab, cx);
+                workspace.show_tab(tab, cx).alert_if_refused(cx);
             }),
         ),
         (
             "pane",
             Box::new(move |workspace, _, cx| {
-                workspace.show_pane(pane, cx);
+                workspace.show_pane(pane, cx).alert_if_refused(cx);
             }),
         ),
         (
             "switcher",
             Box::new(move |workspace, window, cx| {
                 let target = quick_switcher::SwitcherTarget::Worktree(switched.clone());
-                assert_eq!(
-                    workspace.choose_switcher_row(target, window, cx),
-                    SwitcherChoice::WorktreeNotReady(switched.clone())
-                );
+                workspace.show_quick_switcher(None, window, cx);
+                let switcher = workspace.quick_switcher().unwrap().clone();
+                switcher.update(cx, |_, cx| cx.emit(QuickSwitcherEvent::Chose(target)));
             }),
         ),
     ];

@@ -321,6 +321,7 @@ async fn answer(
         | RequestBody::BlockingBranch { .. }
         | RequestBody::NewWorktreeBranches { .. }
         | RequestBody::RemovalFacts { .. }
+        | RequestBody::JudgeRemoval { .. }
         | RequestBody::RemoveWorktree(_)
         | RequestBody::RemoveBranch(_)
         | RequestBody::RunHook { .. }

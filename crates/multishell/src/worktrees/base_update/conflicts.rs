@@ -139,8 +139,9 @@ impl Workspace {
         let sending = self.hand_over(conflicts.handoff(), recipient, false, window, cx);
         cx.spawn(async move |workspace, cx| match sending.await {
             Ok(()) => {
-                let _window_closed =
-                    workspace.update(cx, |workspace, cx| workspace.show_pane(pane.uuid(), cx));
+                let _window_closed = workspace.update(cx, |workspace, cx| {
+                    workspace.show_pane(pane.uuid(), cx).alert_if_refused(cx);
+                });
             }
             Err(HandoffFailure::NotPasted) => {
                 let title = t!("conflicts-not-sent-title");

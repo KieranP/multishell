@@ -76,7 +76,8 @@ impl Asking {
     fn turn_to(&mut self, worktree: &str) {
         self.window
             .update(&mut self.cx, |workspace, _, cx| {
-                workspace.show_worktree(&PathBuf::from(worktree), cx);
+                let shown = workspace.show_worktree(&PathBuf::from(worktree), cx);
+                assert_eq!(shown, Shown::InView);
             })
             .unwrap();
         self.cx.run_until_parked();

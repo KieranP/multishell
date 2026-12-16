@@ -16,8 +16,8 @@ use crate::git_watch::SharedSettingsReading;
 use crate::protocol::{ReplyBody, RequestBody, RequestFailure};
 use crate::worktrees::{
     AddFailure, abort_update, add_worktree, check_base_update, check_branch_push, fetch_base,
-    hook_shell, place_files, read_unfinished_update, removal_facts, remove_branch, remove_worktree,
-    run_hook, update_from_base,
+    hook_shell, judge_removal, place_files, read_unfinished_update, removal_facts, remove_branch,
+    remove_worktree, run_hook, update_from_base,
 };
 use multishell_core::store::write_shared_settings_text;
 
@@ -198,12 +198,21 @@ pub(crate) fn answer_later(
                 ))
             })
         }
+        RequestBody::JudgeRemoval { project, folder } => {
+            let (project, folder) = (project.clone(), folder.clone());
+            Box::pin(async move {
+                judge_removal(&git().await?, &project, &folder)
+                    .await
+                    .map(ReplyBody::FoundAtPath)
+                    .map_err(RequestFailure::NotRemoved)
+            })
+        }
         RequestBody::RemoveWorktree(removal) => {
             let removal = removal.clone();
             Box::pin(async move {
                 remove_worktree(&git().await?, &removal)
                     .await
-                    .map(|()| ReplyBody::Done)
+                    .map(ReplyBody::FoundAtPath)
                     .map_err(RequestFailure::NotRemoved)
             })
         }

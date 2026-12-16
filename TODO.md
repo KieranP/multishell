@@ -845,7 +845,7 @@ capture.sh does.
       missing is built, or recorded with the reason it cannot be.
   - [x] Menus and the New Worktree sheet under the keyboard, how a failed hook
         ended, and what a project's row answers to.
-  - [ ] Creates and removals that can lose work or run a hook out of place.
+  - [x] Creates and removals that can lose work or run a hook out of place.
   - [ ] The sidebar's and dialogs' look and wording.
   - [x] Where the keyboard goes after a click, split, close or rename, a program
         failing at its start, and the switcher behind another app.
@@ -855,7 +855,8 @@ capture.sh does.
   - [ ] The Files panel's and file tabs' look.
   - [ ] A deleted or unreadable file's tab keeping its last text, a match past
         the right edge, and an image whose name is not its format.
-  - [ ] The helper's help texts and refusals.
+  - [ ] The helper's help texts and refusals, and `ui menu` on a missing folder
+        answered with the alert's words, not by raising it.
   - [x] A fourth read of the areas the first three did not reach.
   - [ ] What launch selects, when the panel and git are read, ports kept from a
         hook still running, nested projects, and Branch with no base or a
