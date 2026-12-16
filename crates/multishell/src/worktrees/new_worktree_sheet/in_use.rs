@@ -151,6 +151,30 @@ fn escape_closes_the_sheet_where_there_is_no_project_to_pick() {
 }
 
 #[test]
+fn every_control_ends_at_its_rows_right_edge() {
+    let (_folder, mut cx) = context_with_two_projects();
+    hear_agents(&mut cx);
+    let mut sheet = opened(Some(WIDGETS), &mut cx);
+    sheet.has_branches(&["main", SIDE]);
+    sheet.sheet(|sheet| sheet.draft.starts_agent = true);
+    sheet.cx.run_until_parked();
+
+    let row = sheet.cx.debug_bounds("sheet-branch").unwrap();
+
+    for selector in [
+        "sheet-pop-up Project",
+        "sheet-pop-up BaseBranch",
+        "sheet-start-agent",
+        "sheet-pop-up Agent",
+    ] {
+        let control = sheet.cx.debug_bounds(selector).unwrap();
+        assert_eq!(control.right(), row.right(), "{selector}");
+    }
+    let project = sheet.cx.debug_bounds("sheet-pop-up Project").unwrap();
+    assert!(project.left() > row.center().x, "{project:?} in {row:?}");
+}
+
+#[test]
 fn tab_goes_from_the_existing_branch_picker_to_the_task() {
     let (_folder, mut cx) = context_with_two_projects();
     hear_agents(&mut cx);

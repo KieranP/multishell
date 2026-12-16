@@ -4,14 +4,12 @@
 use gpui::{
     AnyElement, App, Bounds, Context, Div, Entity, FontWeight, Hsla, Pixels, Role, ScrollHandle,
     SharedString, Stateful, Subscription, Window, WindowAppearance, div, point, prelude::*, px,
-    relative,
 };
 
+use crate::components::progress_spinner::progress_spinner;
 use crate::components::screen_reader::read_text;
-use crate::components::state_dot::{StateDotKind, state_dot};
 use crate::components::text_field::{TextField, TextFieldColors};
 use crate::metrics::HAIRLINE_THICKNESS;
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme, base_theme};
 
 // Fixed, as Swift's sheets were.
@@ -21,15 +19,14 @@ const SHEET_CORNER_RADIUS: f32 = 10.0;
 const TITLE_SIZE: f32 = 15.0;
 const TEXT_SIZE: f32 = 13.0;
 pub(crate) const NOTE_SIZE: f32 = 12.0;
-pub(crate) const LABEL_WIDTH: f32 = 72.0;
-pub(crate) const ROW_GAP: f32 = 12.0;
+const LABEL_WIDTH: f32 = 72.0;
+const ROW_GAP: f32 = 12.0;
 const FIELD_HEIGHT: f32 = 24.0;
 const FIELD_SIDE_PADDING: f32 = 6.0;
-const MULTI_LINE_FIELD_PADDING: f32 = 4.0;
-/// AppKit's line at 13 points is about 16 tall, where GPUI's default is 21.
-const MULTI_LINE_FIELD_LINE_HEIGHT: f32 = 1.25;
 const FIELD_CORNER_RADIUS: f32 = 5.0;
-const PROGRESS_DOT_SIZE: f32 = 10.0;
+/// AppKit's small spinner.
+const PROGRESS_SPINNER_SIZE: f32 = 16.0;
+const BUTTON_ROW_GAP: f32 = 8.0;
 const BUTTON_ROW_TOP_PADDING: f32 = 8.0;
 /// Around a field scrolled into view: its box's padding and border, and a little air.
 const REVEAL_MARGIN: f32 = 8.0;
@@ -186,20 +183,6 @@ pub(crate) fn labelled_row(label: String, content: impl IntoElement, theme: &The
         .child(content)
 }
 
-/// A label level with the first line of a field several lines tall.
-pub(crate) fn top_labelled_row(label: String, content: impl IntoElement, theme: &Theme) -> Div {
-    let label = row_label(label, theme)
-        .pt(px(MULTI_LINE_FIELD_PADDING + HAIRLINE_THICKNESS))
-        .line_height(relative(MULTI_LINE_FIELD_LINE_HEIGHT));
-    div()
-        .flex()
-        .flex_row()
-        .items_start()
-        .gap(px(ROW_GAP))
-        .child(label)
-        .child(content)
-}
-
 fn row_label(label: String, theme: &Theme) -> Stateful<Div> {
     let label = SharedString::from(label);
     read_text(label.clone(), label)
@@ -208,7 +191,7 @@ fn row_label(label: String, theme: &Theme) -> Stateful<Div> {
         .text_color(color(theme, InterfaceColorKey::TextSecondary))
 }
 
-/// A text field's box, in the monospaced face.
+/// A text field's box, in the face it is set in.
 pub(crate) fn field_box(field: impl IntoElement, theme: &Theme) -> Div {
     div()
         .flex_1()
@@ -221,40 +204,20 @@ pub(crate) fn field_box(field: impl IntoElement, theme: &Theme) -> Div {
         .bg(color(theme, InterfaceColorKey::FieldBackground))
         .border(px(HAIRLINE_THICKNESS))
         .border_color(color(theme, InterfaceColorKey::FieldBorder))
-        .font_family(MONOSPACED_FAMILY)
         .child(field)
 }
 
-/// A multi-line text field's box, in the UI face, as tall as the field.
-pub(crate) fn multi_line_field_box(field: impl IntoElement, theme: &Theme) -> Div {
-    div()
-        .flex_1()
-        .min_w_0()
-        .px(px(FIELD_SIDE_PADDING))
-        .py(px(MULTI_LINE_FIELD_PADDING))
-        .rounded(px(FIELD_CORNER_RADIUS))
-        .bg(color(theme, InterfaceColorKey::FieldBackground))
-        .border(px(HAIRLINE_THICKNESS))
-        .border_color(color(theme, InterfaceColorKey::FieldBorder))
-        .line_height(relative(MULTI_LINE_FIELD_LINE_HEIGHT))
-        .child(field)
-}
-
-/// The step under way, by a spinning dot, at the start of the button row.
+/// The step under way, by a spinner, at the start of the button row.
 pub(crate) fn progress_note(step: String, theme: &Theme) -> Div {
     div()
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(6.0))
+        .gap(px(BUTTON_ROW_GAP))
         .min_w_0()
         .text_size(px(NOTE_SIZE))
         .text_color(color(theme, InterfaceColorKey::TextSecondary))
-        .child(state_dot(
-            StateDotKind::OrbitingArc,
-            theme.interface_color(InterfaceColorKey::Working, InterfaceSection::States),
-            PROGRESS_DOT_SIZE,
-        ))
+        .child(progress_spinner(theme, PROGRESS_SPINNER_SIZE))
         .child(read_text("sheet-progress", step).truncate())
 }
 
@@ -264,7 +227,7 @@ pub(crate) fn button_row(progress: Option<Div>) -> Div {
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(ROW_GAP))
+        .gap(px(BUTTON_ROW_GAP))
         .pt(px(BUTTON_ROW_TOP_PADDING))
         .children(progress)
         .child(div().flex_1())

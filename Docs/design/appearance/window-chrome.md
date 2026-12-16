@@ -111,7 +111,8 @@ pointer. Newest at the bottom.
   breathing dot, a triangle and an orbiting dot** (mockups, 2026-11-05). The
   half fill read as a level, and the breathing dot pulsed too like waiting.
 - **Work that is no terminal's state shows the system's spinner**: a fetch, a
-  row's stage, base update or Auto Rename, a search. GPUI draws no AppKit view,
+  row's stage, base update or Auto Rename, a search, a create or remove in its
+  pane and in the New Worktree sheet. GPUI draws no AppKit view,
   so it is an svg with the eight spokes' own opacities and period, read from
   AppKit on macOS 27. The spokes turn, where AppKit's stay put and fade in turn:
   GPUI's own clock has no stepped easing, and drawing each step from the app

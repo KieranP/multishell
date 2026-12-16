@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Hsla, ScrollHandle,
-    SharedString, Subscription, Task, Window, actions, div, prelude::*, px, svg,
+    Subscription, Task, Window, actions, div, prelude::*, px, svg, white,
 };
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::settings::ShortcutCommand;
@@ -27,19 +27,22 @@ use crate::components::block_button::{BlockButtonColors, block_button};
 use crate::components::context_menu::{
     ContextMenuColors, ContextMenuItem, MenuButton, MenuPlacement, context_menu, dismissing,
 };
-use crate::components::knob_toggle::{KnobToggleColors, knob_toggle};
-use crate::components::pop_up_button::{PopUpButtonColors, pop_up_button};
+use crate::components::grouped_form::{
+    form_note, form_pop_up, form_row, grouped_form, tall_form_row, unlabelled_form_row,
+};
+use crate::components::knob_toggle::{KnobToggleColors, knob_switch};
 use crate::components::screen_reader::{DisabledControl, read_text};
 use crate::components::segmented_control::{Segment, SegmentedControlColors, segmented_control};
 use crate::components::sheet::{
-    LABEL_WIDTH, NOTE_SIZE, ROW_GAP, button_row, field_box, labelled_row, multi_line_field_box,
-    progress_note, recolor_fields_with_system, sheet_field_colors, sheet_frame, sheet_rows,
-    sheet_theme, top_labelled_row,
+    button_row, field_box, progress_note, recolor_fields_with_system, sheet_field_colors,
+    sheet_frame, sheet_rows, sheet_theme,
 };
+use crate::components::system_colors::{system_blue, system_yellow};
 use crate::components::text_field::{
     FocusNextField, FocusPreviousField, TextField, TextFieldEvent,
 };
 use crate::hosts::Hosts;
+use crate::icons::Icon;
 use crate::menus::{keys_in_parentheses, shortcuts_in_force};
 use crate::metrics::HAIRLINE_THICKNESS;
 use crate::project_glyphs::project_glyph;
@@ -49,7 +52,16 @@ use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
 
+const SHEET_WIDTH: f32 = 520.0;
+/// What AppKit's grouped form leaves above and below its cards.
+const FORM_TOP_INSET: f32 = 20.0;
+const FORM_BOTTOM_INSET: f32 = 13.0;
+/// The branch prefix and field together.
+const BRANCH_CONTROL_WIDTH: f32 = 252.0;
 const CONTROL_TEXT_SIZE: f32 = 13.0;
+const LOCATION_TEXT_SIZE: f32 = 11.0;
+/// AppKit's switch in a form row.
+const SWITCH_SIZE: (f32, f32) = (36.0, 16.0);
 const MARK_SIZE: f32 = 11.0;
 const PROJECT_ICON_SIZE: f32 = 13.0;
 /// As Swift's task field grew, then scrolled.
@@ -131,6 +143,7 @@ impl NewWorktreeSheet {
         let task_field = cx.new(|cx| {
             TextField::new(colors, window, cx)
                 .multi_line(TASK_LINES)
+                .aligned_right()
                 .with_placeholder(t!("sheet-task-prompt").into())
                 .spoken_as(t!("sheet-task"))
         });
@@ -393,13 +406,6 @@ impl NewWorktreeSheet {
         theme: &Theme,
         cx: &Context<NewWorktreeSheet>,
     ) -> AnyElement {
-        let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
-        let colors = PopUpButtonColors {
-            background: color(InterfaceColorKey::FieldBackground),
-            border: color(InterfaceColorKey::FieldBorder),
-            text: color(InterfaceColorKey::FieldText),
-            chevron: color(InterfaceColorKey::TextSecondary),
-        };
         let list = (self.menu == Some(menu)).then(|| {
             let dismiss = dismissing(menu, |sheet: &mut NewWorktreeSheet| &mut sheet.menu, cx);
             div()
@@ -415,12 +421,12 @@ impl NewWorktreeSheet {
                     dismiss,
                 ))
         });
-        pop_up_button(
+        form_pop_up(
             ("sheet-pop-up", menu as usize),
             label,
             chosen.text,
             chosen.icon,
-            colors,
+            theme,
         )
         .debug_selector(move || format!("sheet-pop-up {menu:?}"))
         .on_menu_press(cx.listener(move |sheet, _, _, cx| sheet.toggle_menu(menu, cx)))
@@ -454,24 +460,11 @@ impl NewWorktreeSheet {
             .collect()
     }
 
-    fn note(text: String, color: Hsla) -> AnyElement {
-        let text = SharedString::from(text);
-        read_text(text.clone(), text)
-            .pl(px(LABEL_WIDTH + ROW_GAP))
-            .text_size(px(NOTE_SIZE))
-            .text_color(color)
-            .into_any_element()
-    }
-
     /// Lists every project by its icon, or none picked; picking one re-reads
     /// its branches.
     fn project_row(&self, theme: &Theme, cx: &Context<Self>) -> Option<AnyElement> {
         let workspace = saved_workspace(cx)?;
         let mark = theme.interface_color(InterfaceColorKey::Text, InterfaceSection::QuickSwitcher);
-        let chosen_color = theme.interface_color(
-            InterfaceColorKey::FieldText,
-            InterfaceSection::QuickSwitcher,
-        );
         let home = std::env::home_dir();
         let labels = project_picker_labels(&workspace.projects, home.as_deref());
         let label_of = |id: &ProjectId| labels.get(id).cloned().unwrap_or_default();
@@ -496,7 +489,7 @@ impl NewWorktreeSheet {
         let chosen = picked.map_or_else(|| t!("sheet-choose-project"), label_of);
         let icon = picked
             .and_then(|id| workspace.project(id))
-            .map(|project| project_icon(project, chosen_color, cx));
+            .map(|project| project_icon(project, mark, cx));
         let picker = self.pop_up(
             SheetMenu::Project,
             Chosen { text: chosen, icon },
@@ -505,7 +498,7 @@ impl NewWorktreeSheet {
             theme,
             cx,
         );
-        Some(labelled_row(t!("sheet-project"), picker, theme).into_any_element())
+        Some(form_row(t!("sheet-project"), picker).into_any_element())
     }
 
     fn branch_rows(
@@ -516,7 +509,6 @@ impl NewWorktreeSheet {
         cx: &Context<Self>,
     ) -> Vec<AnyElement> {
         let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
-        let warning = theme.interface_color(InterfaceColorKey::Failed, InterfaceSection::States);
         let checked_out = self.checked_out(cx);
         let draft = &self.draft;
         let mut rows = Vec::new();
@@ -528,8 +520,8 @@ impl NewWorktreeSheet {
                     .text_color(color(InterfaceColorKey::TextSecondary))
             });
             let field = div()
-                .flex_1()
-                .min_w_0()
+                .flex_none()
+                .w(px(BRANCH_CONTROL_WIDTH))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -537,12 +529,12 @@ impl NewWorktreeSheet {
                 .children(prefix)
                 .child(field_box(self.branch_field.clone(), theme));
             rows.push(
-                labelled_row(t!("sheet-branch"), field, theme)
+                form_row(t!("sheet-branch"), field)
                     .debug_selector(|| "sheet-branch".to_owned())
                     .into_any_element(),
             );
             if draft.is_branch_name_refused(qualified) {
-                rows.push(Self::note(t!("sheet-branch-refused"), warning));
+                rows.push(warning_note(t!("sheet-branch-refused"), theme));
             }
             let mark = color(InterfaceColorKey::Text);
             let pick = Choice::branch(|draft, name| draft.base_branch = name);
@@ -566,12 +558,11 @@ impl NewWorktreeSheet {
                 theme,
                 cx,
             );
-            rows.push(labelled_row(t!("sheet-based-on"), base, theme).into_any_element());
+            rows.push(form_row(t!("sheet-based-on"), base).into_any_element());
         } else if draft.shows_all_checked_out_note(&checked_out) {
-            rows.push(Self::note(
-                t!("sheet-all-branches-checked-out"),
-                color(InterfaceColorKey::TextSecondary),
-            ));
+            let dim = color(InterfaceColorKey::TextSecondary);
+            let text = t!("sheet-all-branches-checked-out");
+            rows.push(form_note(Icon::InfoCircle, dim, text, dim).into_any_element());
         } else {
             let available = draft.available_branches(&checked_out);
             let pick = Choice::branch(|draft, name| draft.branch = name);
@@ -585,7 +576,7 @@ impl NewWorktreeSheet {
                 theme,
                 cx,
             );
-            rows.push(labelled_row(t!("sheet-branch"), picker, theme).into_any_element());
+            rows.push(form_row(t!("sheet-branch"), picker).into_any_element());
         }
         rows
     }
@@ -596,12 +587,12 @@ impl NewWorktreeSheet {
             return Vec::new();
         }
         let color = |key| theme.interface_color(key, InterfaceSection::QuickSwitcher);
-        let toggle = knob_toggle(
+        let switch = knob_switch(
             "sheet-start-agent",
             t!("sheet-start-agent"),
             draft.starts_agent,
-            CONTROL_TEXT_SIZE,
-            agent_toggle_colors(theme),
+            SWITCH_SIZE,
+            agent_switch_colors(theme),
         )
         .debug_selector(|| "sheet-start-agent".to_owned())
         .on_click(cx.listener(|sheet, _, _, cx| {
@@ -610,7 +601,7 @@ impl NewWorktreeSheet {
                 cx.notify();
             }
         }));
-        let mut rows = vec![toggle.into_any_element()];
+        let mut rows = vec![form_row(t!("sheet-start-agent"), switch).into_any_element()];
         if draft.starts_agent {
             let choice = Choice {
                 label_of: agent_display_name,
@@ -631,15 +622,11 @@ impl NewWorktreeSheet {
                 theme,
                 cx,
             );
-            rows.push(labelled_row(t!("sheet-agent"), picker, theme).into_any_element());
+            rows.push(form_row(t!("sheet-agent"), picker).into_any_element());
             rows.push(
-                top_labelled_row(
-                    t!("sheet-task"),
-                    multi_line_field_box(self.task_field.clone(), theme),
-                    theme,
-                )
-                .debug_selector(|| "sheet-task".to_owned())
-                .into_any_element(),
+                tall_form_row(t!("sheet-task"), self.task_field.clone())
+                    .debug_selector(|| "sheet-task".to_owned())
+                    .into_any_element(),
             );
         }
         rows
@@ -683,6 +670,13 @@ fn project_icon(project: &Project, color: Hsla, cx: &App) -> AnyElement {
         .size(px(PROJECT_ICON_SIZE))
         .text_color(color)
         .into_any_element()
+}
+
+fn warning_note(text: String, theme: &Theme) -> AnyElement {
+    let text_color =
+        theme.interface_color(InterfaceColorKey::Text, InterfaceSection::QuickSwitcher);
+    let yellow = system_yellow(theme.is_dark());
+    form_note(Icon::Warning, yellow, text, text_color).into_any_element()
 }
 
 /// The step Cancel can stop, else that the worktree is being made at all.
@@ -733,11 +727,28 @@ impl Render for NewWorktreeSheet {
         let cancel = block_button("sheet-cancel", t!("action-cancel"), None, colors)
             .on_click(cx.listener(|sheet, _, _, cx| sheet.cancel(cx)));
         let can_create = self.draft.can_create(&checked_out, qualified) && !is_creating;
-        let create = block_button("sheet-create", self.draft.create_title(), None, colors)
-            .when(!can_create, |button| {
-                button.opacity(DISABLED_OPACITY).reads_as_disabled()
-            })
-            .on_click(cx.listener(|sheet, _, window, cx| sheet.create(window, cx)));
+        let blue = system_blue(theme.is_dark());
+        let default_button_colors = BlockButtonColors {
+            background: blue,
+            border: blue,
+            text: white(),
+            hovered_text: white(),
+        };
+        let create_colors = if can_create {
+            default_button_colors
+        } else {
+            colors
+        };
+        let create = block_button(
+            "sheet-create",
+            self.draft.create_title(),
+            None,
+            create_colors,
+        )
+        .when(!can_create, |button| {
+            button.opacity(DISABLED_OPACITY).reads_as_disabled()
+        })
+        .on_click(cx.listener(|sheet, _, window, cx| sheet.create(window, cx)));
         let mode = |creates: bool, label: String| Segment {
             label: label.into(),
             is_chosen: self.draft.creates_branch == creates,
@@ -776,12 +787,10 @@ impl Render for NewWorktreeSheet {
         )
         .border(px(HAIRLINE_THICKNESS))
         .border_color(color(InterfaceColorKey::FieldBorder));
-        let no_commits = self.draft.shows_no_commits_note().then(|| {
-            Self::note(
-                t!("sheet-no-commits"),
-                theme.interface_color(InterfaceColorKey::Waiting, InterfaceSection::States),
-            )
-        });
+        let no_commits = self
+            .draft
+            .shows_no_commits_note()
+            .then(|| warning_note(t!("sheet-no-commits"), theme));
         let subtitle = match &plan {
             Some(plan) => t!("sheet-creates-from", project = plan.project_name.clone()),
             None => t!("sheet-creates-from-chosen"),
@@ -792,8 +801,8 @@ impl Render for NewWorktreeSheet {
             plan.as_ref().and_then(|it| it.home.as_deref()),
         );
         let has_projects = saved_workspace(cx).is_some_and(|it| !it.projects.is_empty());
-        let rows = if has_projects {
-            let location = labelled_row(
+        let groups = if has_projects {
+            let location = form_row(
                 t!("sheet-location"),
                 read_text("sheet-planned-location", location)
                     .flex_1()
@@ -801,33 +810,41 @@ impl Render for NewWorktreeSheet {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis_start()
+                    .text_right()
                     .font_family(MONOSPACED_FAMILY)
-                    .text_size(px(NOTE_SIZE))
+                    .text_size(px(LOCATION_TEXT_SIZE))
                     .text_color(color(InterfaceColorKey::TextSecondary)),
-                theme,
             );
-            self.project_row(theme, cx)
+            let worktree_rows = self
+                .project_row(theme, cx)
                 .into_iter()
                 .chain(no_commits)
-                .chain([modes.into_any_element()])
+                .chain([unlabelled_form_row(modes).into_any_element()])
                 .chain(self.branch_rows(prefix, qualified, theme, cx))
                 .chain([location.into_any_element()])
-                .chain(self.agent_rows(theme, cx))
-                .collect()
+                .collect();
+            vec![worktree_rows, self.agent_rows(theme, cx)]
         } else {
             let keys = keys_in_parentheses(ShortcutCommand::NewProject, &shortcuts_in_force(cx));
-            vec![Self::note(
-                t!("sheet-no-projects", keys = keys),
+            let note = form_note(
+                Icon::FolderPlus,
                 color(InterfaceColorKey::TextSecondary),
-            )]
+                t!("sheet-no-projects", keys = keys),
+                color(InterfaceColorKey::Text),
+            );
+            vec![vec![note.into_any_element()]]
         };
+        let form = grouped_form(groups, theme)
+            .pt(px(FORM_TOP_INSET))
+            .pb(px(FORM_BOTTOM_INSET))
+            .into_any_element();
         let buttons = button_row(progress).child(cancel).child(create);
         let close_menu = cx.listener(|sheet: &mut NewWorktreeSheet, _: &(), _, cx| {
             if sheet.menu.take().is_some() {
                 cx.notify();
             }
         });
-        let rows = sheet_rows(rows, &self.rows_scroll, move |window, cx| {
+        let rows = sheet_rows(vec![form], &self.rows_scroll, move |window, cx| {
             close_menu(&(), window, cx);
         });
         let body = div()
@@ -841,6 +858,7 @@ impl Render for NewWorktreeSheet {
                 body.child(div().absolute().inset_0().block_mouse_except_scroll())
             });
         sheet_frame(t!("sheet-new-worktree"), subtitle, body, buttons, theme)
+            .w(px(SHEET_WIDTH))
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(|sheet, _: &Create, window, cx| sheet.create(window, cx)))
             .on_action(cx.listener(|sheet, _: &Cancel, _, cx| sheet.cancel(cx)))
@@ -859,16 +877,16 @@ impl Render for NewWorktreeSheet {
     }
 }
 
-/// The sheet's section sets no toggle colours, so the track and knob are the
-/// header's, as the board's toggle is.
-fn agent_toggle_colors(theme: &Theme) -> KnobToggleColors {
+/// On, in the Create button's blue. The sheet's section sets no other switch
+/// colours, so they are the header's.
+fn agent_switch_colors(theme: &Theme) -> KnobToggleColors {
     let header = |key| theme.interface_color(key, InterfaceSection::Header);
     KnobToggleColors {
         label: theme.interface_color(
             InterfaceColorKey::TextSecondary,
             InterfaceSection::QuickSwitcher,
         ),
-        track_on: header(InterfaceColorKey::Accent),
+        track_on: system_blue(theme.is_dark()),
         track_off: header(InterfaceColorKey::Fill),
         knob: header(InterfaceColorKey::Knob),
     }
@@ -895,10 +913,10 @@ mod tests {
     use crate::workspace_state::change;
 
     #[test]
-    fn the_agent_toggle_draws_in_colours_each_base_theme_sets() {
+    fn the_agent_switch_draws_in_colours_each_base_theme_sets() {
         let unset = gpui::Hsla::from(gpui::rgb(0x808080));
         for is_dark in [false, true] {
-            let colors = agent_toggle_colors(base_theme(is_dark));
+            let colors = agent_switch_colors(base_theme(is_dark));
             for color in [colors.label, colors.track_on, colors.track_off, colors.knob] {
                 assert_ne!(color, unset, "is_dark {is_dark}");
             }

@@ -852,7 +852,9 @@ capture.sh does.
   - [x] Menus and the New Worktree sheet under the keyboard, how a failed hook
         ended, and what a project's row answers to.
   - [x] Creates and removals that can lose work or run a hook out of place.
-  - [ ] The sidebar's and dialogs' look and wording.
+  - [x] The sidebar's look, red alert buttons and the New Worktree sheet.
+  - [ ] The sidebar's and dialogs' wording, and the create and remove pane's
+        text sizes and prominent Dismiss.
   - [x] Where the keyboard goes after a click, split, close or rename, a program
         failing at its start, and the switcher behind another app.
   - [ ] Tabs, panes, the header, the board, the switcher and notifications.
