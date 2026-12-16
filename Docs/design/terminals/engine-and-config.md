@@ -11,6 +11,24 @@ it reads. Newest at the bottom.
   list**, which would otherwise trail it as fallbacks. System monospace, the
   default, leaves the family to their file. The size has no such default, so
   their `font-size` never counts.
+- **A font picked in Settings draws bold and italic too**, so their
+  `font-family-bold` and its siblings count only under System monospace. Their
+  other `font-` and `adjust-` keys count under either.
+- **A face `font-style` names is looked for in the font files**, GPUI finding
+  one only by weight and slant, and the regular face draws until it is found.
+  Cost: a name for a width, such as Condensed, gets the usual width, and one for
+  a weight between Regular and Medium gets Regular.
+- **`font-codepoint-map` goes before the characters this app draws itself**, as
+  in Ghostty, so a box-drawing character can be given to a font. One that font
+  lacks is drawn as if it were not mapped.
+- **What GPUI has no call for is left out.** `font-variation` and its siblings,
+  as its `Font` carries no axes. `font-synthetic-style`, as it slants and
+  thickens no face itself, so italic is upright in a family without one.
+  `font-thicken` and its strength, as it thickens all text on a Mac by the
+  text's lightness and offers no switch. `freetype-load-flags`, for want of one
+  too.
+- **`adjust-icon-height` does nothing**, icons here keeping their font's size
+  where Ghostty scales them to the cell.
 - **A pane sized by the font size keys keeps that size** when the one in
   Settings changes, as in Ghostty, until the reset key takes it back there.
 - **Their keybinds** have a file of their own, keybinds.md.

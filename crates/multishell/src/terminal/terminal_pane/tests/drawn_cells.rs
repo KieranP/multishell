@@ -156,7 +156,7 @@ impl PointedPane {
             .unwrap()
     }
 
-    fn first_row_pixels(&mut self) -> f32 {
+    pub(super) fn first_row_pixels(&mut self) -> f32 {
         let layout = self.pane_layout();
         (f32::from(layout.bounds.top()) + layout.insets.top) * 2.0
     }

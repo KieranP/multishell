@@ -15,16 +15,17 @@ mod pasted_images;
 mod program_clipboard;
 mod program_keys;
 mod secure_entry;
+mod text_fonts;
 mod undrawn_panes;
 
 use std::borrow::Cow;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use gpui::{
-    DevicePixels, FontId, FontMetrics, FontRun, GlyphId, LineLayout, Modifiers, NoopTextSystem,
-    PlatformTextSystem, RenderGlyphParams, Size, TestAppContext, TestDispatcher, TextRenderingMode,
-    VisualTestContext, WindowHandle, point, px,
+    DevicePixels, Font, FontId, FontMetrics, FontRun, GlyphId, LineLayout, Modifiers,
+    NoopTextSystem, PlatformTextSystem, RenderGlyphParams, Size, TestAppContext, TestDispatcher,
+    TextRenderingMode, VisualTestContext, WindowHandle, point, px,
 };
 use multishell_core::store::{StateFile, WorkspaceStore};
 use multishell_daemon::LinkOpening;
@@ -44,12 +45,25 @@ const NARROW_FAMILY: &str = "Narrow Mono";
 const WIDE_FAMILY: &str = "Wide Mono";
 const WIDE_FONT: FontId = FontId(2);
 
-/// Two families installed, one with twice the other's advance.
-struct TwoFamilies(NoopTextSystem);
+/// Two families installed, one with twice the other's advance and no `─`.
+struct TwoFamilies {
+    noop: NoopTextSystem,
+    /// Each text shaped and the font its first run asked for.
+    shaped: Mutex<Vec<(String, FontId)>>,
+}
+
+impl TwoFamilies {
+    fn new() -> TwoFamilies {
+        TwoFamilies {
+            noop: NoopTextSystem::new(),
+            shaped: Mutex::default(),
+        }
+    }
+}
 
 impl PlatformTextSystem for TwoFamilies {
     fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> gpui::Result<()> {
-        self.0.add_fonts(fonts)
+        self.noop.add_fonts(fonts)
     }
 
     fn all_font_names(&self) -> Vec<String> {
@@ -60,19 +74,19 @@ impl PlatformTextSystem for TwoFamilies {
         if descriptor.family == WIDE_FAMILY {
             return Ok(WIDE_FONT);
         }
-        self.0.font_id(descriptor)
+        self.noop.font_id(descriptor)
     }
 
     fn font_metrics(&self, font_id: FontId) -> FontMetrics {
-        self.0.font_metrics(font_id)
+        self.noop.font_metrics(font_id)
     }
 
     fn typographic_bounds(&self, font_id: FontId, glyph: GlyphId) -> gpui::Result<Bounds<f32>> {
-        self.0.typographic_bounds(font_id, glyph)
+        self.noop.typographic_bounds(font_id, glyph)
     }
 
     fn advance(&self, font_id: FontId, glyph: GlyphId) -> gpui::Result<Size<f32>> {
-        let mut advance = self.0.advance(font_id, glyph)?;
+        let mut advance = self.noop.advance(font_id, glyph)?;
         if font_id == WIDE_FONT {
             advance.width *= 2.0;
         }
@@ -80,14 +94,17 @@ impl PlatformTextSystem for TwoFamilies {
     }
 
     fn glyph_for_char(&self, font_id: FontId, character: char) -> Option<GlyphId> {
-        self.0.glyph_for_char(font_id, character)
+        if font_id == WIDE_FONT && character == '─' {
+            return None;
+        }
+        self.noop.glyph_for_char(font_id, character)
     }
 
     fn glyph_raster_bounds(
         &self,
         params: &RenderGlyphParams,
     ) -> gpui::Result<Bounds<DevicePixels>> {
-        self.0.glyph_raster_bounds(params)
+        self.noop.glyph_raster_bounds(params)
     }
 
     fn rasterize_glyph(
@@ -95,15 +112,19 @@ impl PlatformTextSystem for TwoFamilies {
         params: &RenderGlyphParams,
         bounds: Bounds<DevicePixels>,
     ) -> gpui::Result<(Size<DevicePixels>, Vec<u8>)> {
-        self.0.rasterize_glyph(params, bounds)
+        self.noop.rasterize_glyph(params, bounds)
     }
 
     fn layout_line(&self, text: &str, font_size: Pixels, runs: &[FontRun]) -> LineLayout {
-        self.0.layout_line(text, font_size, runs)
+        if let Some(run) = runs.first() {
+            let shaped = (text.to_owned(), run.font_id);
+            self.shaped.lock().unwrap().push(shaped);
+        }
+        self.noop.layout_line(text, font_size, runs)
     }
 
     fn recommended_rendering_mode(&self, font_id: FontId, font_size: Pixels) -> TextRenderingMode {
-        self.0.recommended_rendering_mode(font_id, font_size)
+        self.noop.recommended_rendering_mode(font_id, font_size)
     }
 }
 
@@ -142,7 +163,7 @@ struct DrawnPane {
 
 impl DrawnPane {
     fn new(ghostty_config: &str, font: (Option<&str>, f64)) -> DrawnPane {
-        let text_system = Arc::new(TwoFamilies(NoopTextSystem::new()));
+        let text_system = Arc::new(TwoFamilies::new());
         Self::drawn_by(text_system, ghostty_config, font)
     }
 
@@ -187,7 +208,9 @@ impl DrawnPane {
 
     fn family(&mut self) -> String {
         self.window
-            .update(&mut self.cx, |pane, _, _| pane.font.family.to_string())
+            .update(&mut self.cx, |pane, _, _| {
+                pane.fonts.faces.regular.family.to_string()
+            })
             .unwrap()
     }
 }

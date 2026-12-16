@@ -9,9 +9,9 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
-    App, BorderStyle, Bounds, DispatchPhase, ElementInputHandler, Entity, Font, Hitbox,
-    HitboxBehavior, Hsla, MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba, TransformationMatrix,
-    Window, canvas, fill, outline, point, prelude::*, px, size,
+    App, BorderStyle, Bounds, DispatchPhase, ElementInputHandler, Entity, Hitbox, HitboxBehavior,
+    Hsla, MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba, TransformationMatrix, Window, canvas,
+    fill, outline, point, prelude::*, px, size,
 };
 use libghostty_vt::color::Rgb;
 use libghostty_vt::render::ImageLayer;
@@ -33,12 +33,9 @@ use crate::terminal::grid_geometry::{
 use crate::terminal::line_metrics::LineMetrics;
 use crate::terminal::links::underline;
 use crate::terminal::pointer_style::link_look;
-use crate::terminal::row_layout::{CursorLines, CursorRect, background_spans, cursor_rect};
-use crate::terminal::row_lines::single_underline_top;
+use crate::terminal::row_layout::{CursorPlace, CursorRect, background_spans, cursor_rect};
 use crate::terminal::screen::show_highlights;
-
-/// Ghostty's bar, underline and hollow cursors are one device pixel thick.
-const CURSOR_THICKNESS: i32 = 1;
+use crate::terminal::terminal_font::TerminalFonts;
 
 pub(super) fn hsla(color: Rgb) -> Hsla {
     Rgba {
@@ -54,7 +51,9 @@ pub(super) fn hsla(color: Rgb) -> Hsla {
 struct PaintState {
     frame: Frame,
     layout: PaneLayout,
-    font: Font,
+    fonts: Rc<TerminalFonts>,
+    /// Whether a ligature comes apart under the cursor.
+    breaks_at_cursor: bool,
     /// The font's own advance, which shaping spaces glyphs by.
     advance: f32,
     faint_opacity: f32,
@@ -153,7 +152,7 @@ pub(super) fn laid_out(
     let font_size = px(pane.font_size());
     let scale = window.scale_factor();
     let text_system = window.text_system();
-    let font_id = text_system.resolve_font(&pane.font);
+    let font_id = text_system.resolve_font(&pane.fonts.faces.regular);
     let advance = match text_system.em_advance(font_id, font_size) {
         Ok(advance) => f32::from(advance),
         Err(error) => {
@@ -168,7 +167,7 @@ pub(super) fn laid_out(
         ascent: ascent * scale,
         descent: descent * scale,
     };
-    let cell = CellMetrics::new(face, scale);
+    let cell = CellMetrics::new(face, &pane.settings.adjustments, scale);
     let insets = GridInsets {
         left: pane.settings.padding_x.start,
         right: pane.settings.padding_x.end,
@@ -206,13 +205,14 @@ fn prepaint(
         let font_size = px(pane.font_size());
         let scale = window.scale_factor();
         let text_system = window.text_system();
-        let font_id = text_system.resolve_font(&pane.font);
+        let font_id = text_system.resolve_font(&pane.fonts.faces.regular);
         let x_height = f32::from(text_system.x_height(font_id, font_size));
         let lines = LineMetrics::new(
-            font_lines(&pane.font.family, cx),
+            font_lines(&pane.fonts.faces.regular, cx),
             f32::from(font_size) * scale,
             x_height * scale,
             cell,
+            &pane.settings.adjustments,
         );
         pane.fit(layout, size, cx);
         let sprites = pane.sprites_at(lines.sprites(cell));
@@ -232,7 +232,8 @@ fn prepaint(
         Some(PaintState {
             frame,
             layout,
-            font: pane.font.clone(),
+            fonts: pane.fonts.clone(),
+            breaks_at_cursor: pane.settings.font.breaks_at_cursor,
             advance,
             faint_opacity: pane.settings.faint_opacity,
             is_focused,
@@ -263,27 +264,14 @@ fn paint(state: &PaintState, window: &mut Window, cx: &mut App) {
         }
     });
     paint_images(state, ImageLayer::BelowText, grid_origin, window);
-    let cursor_lines = CursorLines {
-        thickness: cell.points(CURSOR_THICKNESS),
-        underline_top: cell.points(single_underline_top(
-            state.lines,
-            cell.height_pixels() as i32,
-        )),
-    };
+    let cursor_place = CursorPlace::new(state.lines, cell);
     let cursor = state.frame.cursor.map(|cursor| {
-        let rect = cursor_rect(
-            &cursor,
-            cell.width,
-            cell.height,
-            cursor_lines,
-            state.is_focused,
-        );
+        let rect = cursor_rect(&cursor, cell, cursor_place, state.is_focused);
         (cursor, rect)
     });
     let is_lock = cursor.is_some_and(|(cursor, _)| cursor.shape == FrameCursorShape::Lock);
-    let filled_block = cursor.filter(|(_, rect)| {
-        !is_lock && !rect.is_hollow && rect.height == cell.height && rect.width >= cell.width
-    });
+    let filled_block =
+        cursor.filter(|(cursor, rect)| cursor.shape == FrameCursorShape::Block && !rect.is_hollow);
     if let Some((cursor, rect)) = filled_block {
         window.paint_quad(fill(cursor_bounds(grid_origin, rect), hsla(cursor.color)));
     }
@@ -312,7 +300,7 @@ fn paint(state: &PaintState, window: &mut Window, cx: &mut App) {
                 hsla(cursor.color),
                 BorderStyle::Solid,
             )
-            .border_widths(px(cursor_lines.thickness)),
+            .border_widths(px(cursor_place.thickness)),
         );
     }
     if let Some((cursor, rect)) = cursor

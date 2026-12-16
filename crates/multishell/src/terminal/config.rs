@@ -3,16 +3,17 @@
 
 mod allow_list;
 mod bold_color;
-mod cell_adjustment;
 mod clipboard_access;
 mod config_files;
 mod config_line;
 mod copy_on_select;
 mod cursor_shape;
+mod font_settings;
 mod key_trigger;
 mod keybind_action;
 mod keybind_set;
 mod keybinds;
+mod metric_adjustments;
 mod middle_click_action;
 mod mouse_shift_capture;
 mod padding;
@@ -29,9 +30,15 @@ pub(crate) use bold_color::BoldColor;
 pub(crate) use clipboard_access::ClipboardAccess;
 #[cfg(test)]
 pub(crate) use copy_on_select::CopyOnSelect;
+#[cfg(test)]
+pub(crate) use font_settings::CodePointFont;
+pub(crate) use font_settings::{ByFace, FaceStyle, FontSettings};
 pub(crate) use keybind_action::{FileUse, KeybindAction, WrittenFile, WrittenPart};
 pub(crate) use keybind_set::{Binding, Keybind, KeybindSet};
 pub(crate) use keybinds::Keybinds;
+#[cfg(test)]
+pub(crate) use metric_adjustments::MetricAdjustment;
+pub(crate) use metric_adjustments::{MetricAdjustments, adjusted};
 pub(crate) use middle_click_action::MiddleClickAction;
 pub(crate) use mouse_shift_capture::MouseShiftCapture;
 pub(crate) use right_click_action::RightClickAction;

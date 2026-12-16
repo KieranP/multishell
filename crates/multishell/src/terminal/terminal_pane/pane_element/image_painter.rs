@@ -84,6 +84,7 @@ mod tests {
     use image::{Frame, RgbaImage};
 
     use super::*;
+    use crate::terminal::config::MetricAdjustments;
     use crate::terminal::frame::ImageSource;
     use crate::terminal::grid_geometry::FaceMetrics;
 
@@ -94,7 +95,7 @@ mod tests {
             ascent: 26.0,
             descent: 6.0,
         };
-        let cell = CellMetrics::new(face, 2.0);
+        let cell = CellMetrics::new(face, &MetricAdjustments::default(), 2.0);
         let image = PlacedImage {
             layer: ImageLayer::AboveText,
             column: 3,

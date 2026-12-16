@@ -251,8 +251,9 @@ capture.sh does.
       without acting on:
   - [ ] Background images and opacity, padding balance and colour, and alpha
         blending.
-  - [ ] Bold and italic families, styles, variations, code point maps, thicken
-        and the `adjust-` keys. Written in `step-3`, not yet built or tested.
+  - [x] Bold and italic families, named styles, code point maps,
+        `font-shaping-break` and the `adjust-` keys. Variations, synthetic
+        styles and thicken wait for a GPUI call; engine-and-config.md says which.
   - [ ] `cursor-opacity`, `cell-foreground` and the like as colours,
         `palette-generate`, `selection-clear-on-copy`, `key-remap`, `link` and
         `search-` keys.

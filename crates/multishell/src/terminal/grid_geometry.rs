@@ -3,6 +3,7 @@
 
 use multishell_daemon::TerminalSize;
 
+use super::config::{MetricAdjustments, adjusted};
 use super::screen::GridPoint;
 
 /// The font's own measurements at the pane's font size, in device pixels.
@@ -14,27 +15,57 @@ pub(crate) struct FaceMetrics {
     pub(crate) descent: f32,
 }
 
+/// The cell the font alone asks for, within the one drawn, in device pixels
+/// from that one's top.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FontCell {
+    pub(crate) top: i32,
+    pub(crate) height: i32,
+    pub(crate) baseline: i32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CellMetrics {
     pub(crate) width: f32,
     pub(crate) height: f32,
     /// From the cell's top to the baseline text sits on.
     pub(crate) baseline: f32,
+    /// From a cell's left to where its glyph starts, centring it.
+    pub(crate) glyph_inset: f32,
+    pub(crate) font_cell: FontCell,
     scale: f32,
 }
 
 impl CellMetrics {
     /// Ghostty's rounding: width and height to the nearest device pixel, and
     /// the face centred in the cell with its baseline on a whole pixel.
-    pub(crate) fn new(face: FaceMetrics, scale: f32) -> Self {
+    pub(crate) fn new(face: FaceMetrics, adjustments: &MetricAdjustments, scale: f32) -> Self {
         let face_height = face.ascent + face.descent;
-        let width = face.advance.round().max(1.0);
-        let height = face_height.round().max(1.0);
-        let baseline_from_bottom = (face.descent - (height - face_height) / 2.0).round();
+        let font_width = face.advance.round().max(1.0) as i32;
+        let font_height = face_height.round().max(1.0) as i32;
+        let rounded_away = (font_height as f32 - face_height) / 2.0;
+        let font_baseline = (face.descent - rounded_away).round();
+
+        let width = adjusted(font_width, adjustments.cell_width, 1);
+        let height = adjusted(font_height, adjustments.cell_height, 1);
+        let sits_high = font_baseline - face.descent - rounded_away > 0.0;
+        let above = half_rounded(height - font_height, sits_high);
+        let below = height - font_height - above;
+        let baseline_from_bottom = adjusted(
+            (font_baseline as i32 + below).max(0),
+            adjustments.font_baseline,
+            0,
+        );
         Self {
-            width: width / scale,
-            height: height / scale,
-            baseline: (height - baseline_from_bottom) / scale,
+            width: width as f32 / scale,
+            height: height as f32 / scale,
+            baseline: (height - baseline_from_bottom) as f32 / scale,
+            glyph_inset: glyph_inset(width as f32 - face.advance) / scale,
+            font_cell: FontCell {
+                top: above,
+                height: font_height,
+                baseline: above + font_height - font_baseline as i32,
+            },
             scale,
         }
     }
@@ -47,14 +78,23 @@ impl CellMetrics {
         (self.height * self.scale).round() as u32
     }
 
-    pub(crate) fn baseline_pixels(&self) -> u32 {
-        (self.baseline * self.scale).round() as u32
-    }
-
     /// `pixels` device pixels, in points.
     pub(crate) fn points(&self, pixels: i32) -> f32 {
         pixels as f32 / self.scale
     }
+}
+
+/// An odd pixel goes on the side a face that does not sit centred needs it.
+fn half_rounded(pixels: i32, rounds_up: bool) -> i32 {
+    let half = pixels as f32 / 2.0;
+    (if rounds_up { half.ceil() } else { half.floor() }) as i32
+}
+
+/// A cell narrower than its glyph, as `spare` below nothing makes it, moves
+/// the glyph by part of a pixel alone, as in Ghostty.
+fn glyph_inset(spare: f32) -> f32 {
+    let half = spare / 2.0;
+    if half < 0.0 { half.fract() } else { half }
 }
 
 /// The space between the pane's edges and its grid, in points.
@@ -135,6 +175,7 @@ pub(crate) fn cell_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terminal::config::MetricAdjustment;
 
     const JETBRAINS_MONO_13_AT_2X: FaceMetrics = FaceMetrics {
         advance: 15.6,
@@ -142,8 +183,12 @@ mod tests {
         descent: 7.8,
     };
 
+    fn adjusted_cell(adjustments: &MetricAdjustments) -> CellMetrics {
+        CellMetrics::new(JETBRAINS_MONO_13_AT_2X, adjustments, 2.0)
+    }
+
     fn cell() -> CellMetrics {
-        CellMetrics::new(JETBRAINS_MONO_13_AT_2X, 2.0)
+        adjusted_cell(&MetricAdjustments::default())
     }
 
     const INSETS: GridInsets = GridInsets {
@@ -158,6 +203,51 @@ mod tests {
         let cell = cell();
         assert_eq!((cell.width, cell.height), (8.0, 17.0));
         assert_eq!(cell.baseline, 13.0);
+    }
+
+    #[test]
+    fn a_taller_cell_centres_its_text_and_a_wider_one_its_glyph() {
+        let taller = adjusted_cell(&MetricAdjustments {
+            cell_height: Some(MetricAdjustment::Pixels(7)),
+            ..MetricAdjustments::default()
+        });
+        assert_eq!((taller.height_pixels(), taller.baseline), (41, 15.0));
+        assert_eq!(
+            taller.font_cell,
+            FontCell {
+                top: 4,
+                height: 34,
+                baseline: 30,
+            }
+        );
+        let wider = adjusted_cell(&MetricAdjustments {
+            cell_width: Some(MetricAdjustment::Percent(50.0)),
+            ..MetricAdjustments::default()
+        });
+        assert_eq!(wider.width_pixels(), 24);
+        assert!((wider.glyph_inset * 2.0 - 4.2).abs() < 0.001);
+    }
+
+    #[test]
+    fn a_shorter_or_narrower_cell_cuts_text_evenly_and_keeps_a_glyph_at_its_left() {
+        let smaller = adjusted_cell(&MetricAdjustments {
+            cell_height: Some(MetricAdjustment::Pixels(-4)),
+            cell_width: Some(MetricAdjustment::Pixels(-5)),
+            ..MetricAdjustments::default()
+        });
+        assert_eq!((smaller.height_pixels(), smaller.baseline), (30, 12.0));
+        assert_eq!(smaller.font_cell.top, -2);
+        assert!((smaller.glyph_inset * 2.0 + 0.3).abs() < 0.001);
+    }
+
+    #[test]
+    fn moving_the_baseline_leaves_where_lines_are_measured_from() {
+        let raised = adjusted_cell(&MetricAdjustments {
+            font_baseline: Some(MetricAdjustment::Pixels(2)),
+            ..MetricAdjustments::default()
+        });
+        assert_eq!(raised.baseline, 12.0);
+        assert_eq!(raised.font_cell, cell().font_cell);
     }
 
     #[test]
