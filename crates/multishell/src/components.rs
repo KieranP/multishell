@@ -33,6 +33,7 @@ pub(crate) mod split_divider;
 pub(crate) mod state_dot;
 pub(crate) mod system_colors;
 pub(crate) mod text_field;
+pub(crate) mod text_highlight;
 pub(crate) mod title_bar;
 pub(crate) mod tooltip;
 

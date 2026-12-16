@@ -1,15 +1,21 @@
-//! A small checkbox, which over several items can be neither on nor off.
+//! A checkbox drawn as AppKit's is, which over several items can be neither on
+//! nor off. Its sizes and colours were measured from AppKit's own.
 
-use gpui::{Div, ElementId, Hsla, Role, SharedString, Stateful, Toggled, div, prelude::*, px, svg};
+use gpui::{
+    Div, ElementId, Hsla, Role, SharedString, Stateful, Toggled, black, div, prelude::*, px, svg,
+    white,
+};
 
+use crate::components::system_colors::system_blue;
 use crate::icons::Icon;
 
-const SIDE: f32 = 12.0;
-const CORNER_RADIUS: f32 = 3.0;
-const BORDER_WIDTH: f32 = 1.0;
-const CHECKMARK_SIDE: f32 = 9.0;
+const SIDE: f32 = 16.0;
+const CORNER_RADIUS: f32 = 5.0;
 const DASH_WIDTH: f32 = 6.0;
-const DASH_HEIGHT: f32 = 1.5;
+const DASH_HEIGHT: f32 = 2.0;
+const UNCHECKED_FILL_OPACITY: f32 = 0.1;
+const INACTIVE_FILL_OPACITY: f32 = 0.14;
+const INACTIVE_MARK_OPACITY: f32 = 0.85;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CheckBoxState {
@@ -19,12 +25,30 @@ pub(crate) enum CheckBoxState {
     Mixed,
 }
 
+/// What the box's look follows besides its state.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct CheckBoxColors {
-    pub(crate) fill: Hsla,
-    pub(crate) border: Hsla,
-    pub(crate) checked_fill: Hsla,
-    pub(crate) mark: Hsla,
+pub(crate) struct CheckBoxGround {
+    pub(crate) is_dark: bool,
+    pub(crate) is_window_active: bool,
+}
+
+struct CheckBoxColors {
+    fill: Hsla,
+    mark: Hsla,
+}
+
+/// Blue only in the window with the keyboard, as AppKit draws one.
+fn check_box_colors(state: CheckBoxState, ground: CheckBoxGround) -> CheckBoxColors {
+    let ink = if ground.is_dark { white() } else { black() };
+    let (fill, mark) = match (state, ground.is_window_active) {
+        (CheckBoxState::Unchecked, _) => (ink.opacity(UNCHECKED_FILL_OPACITY), ink),
+        (_, true) => (system_blue(ground.is_dark), white()),
+        (_, false) => (
+            ink.opacity(INACTIVE_FILL_OPACITY),
+            ink.opacity(INACTIVE_MARK_OPACITY),
+        ),
+    };
+    CheckBoxColors { fill, mark }
 }
 
 /// At the end of a square of `target_side`, all of which takes the click. The
@@ -34,14 +58,15 @@ pub(crate) fn check_box(
     label: impl Into<SharedString>,
     state: CheckBoxState,
     target_side: f32,
-    colors: CheckBoxColors,
+    ground: CheckBoxGround,
 ) -> Stateful<Div> {
+    let colors = check_box_colors(state, ground);
     let mark = match state {
         CheckBoxState::Unchecked => None,
         CheckBoxState::Checked => Some(
             svg()
-                .path(Icon::Checkmark.path())
-                .size(px(CHECKMARK_SIDE))
+                .path(Icon::CheckBoxTick.path())
+                .size(px(SIDE))
                 .text_color(colors.mark)
                 .into_any_element(),
         ),
@@ -49,12 +74,10 @@ pub(crate) fn check_box(
             div()
                 .w(px(DASH_WIDTH))
                 .h(px(DASH_HEIGHT))
-                .rounded_full()
                 .bg(colors.mark)
                 .into_any_element(),
         ),
     };
-    let is_filled = mark.is_some();
     let drawn = div()
         .flex_none()
         .flex()
@@ -62,12 +85,7 @@ pub(crate) fn check_box(
         .justify_center()
         .size(px(SIDE))
         .rounded(px(CORNER_RADIUS))
-        .when(is_filled, |it| it.bg(colors.checked_fill))
-        .when(!is_filled, |it| {
-            it.bg(colors.fill)
-                .border(px(BORDER_WIDTH))
-                .border_color(colors.border)
-        })
+        .bg(colors.fill)
         .children(mark);
     div()
         .id(id)
@@ -84,4 +102,43 @@ pub(crate) fn check_box(
         .justify_end()
         .size(px(target_side))
         .child(drawn)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ACTIVE_DARK: CheckBoxGround = CheckBoxGround {
+        is_dark: true,
+        is_window_active: true,
+    };
+
+    #[test]
+    fn a_checked_or_mixed_box_is_blue_only_in_the_active_window() {
+        for state in [CheckBoxState::Checked, CheckBoxState::Mixed] {
+            let colors = check_box_colors(state, ACTIVE_DARK);
+            assert_eq!(colors.fill, system_blue(true));
+            assert_eq!(colors.mark, white());
+            let inactive = CheckBoxGround {
+                is_window_active: false,
+                ..ACTIVE_DARK
+            };
+            assert_eq!(
+                check_box_colors(state, inactive).fill,
+                white().opacity(0.14)
+            );
+        }
+    }
+
+    #[test]
+    fn an_unchecked_box_looks_the_same_in_either_window_and_darkens_a_light_theme() {
+        for is_window_active in [true, false] {
+            let light = CheckBoxGround {
+                is_dark: false,
+                is_window_active,
+            };
+            let colors = check_box_colors(CheckBoxState::Unchecked, light);
+            assert_eq!(colors.fill, black().opacity(0.1));
+        }
+    }
 }

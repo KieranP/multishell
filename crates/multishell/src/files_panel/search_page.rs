@@ -28,6 +28,7 @@ use crate::components::progress_spinner::named_progress_spinner;
 use crate::components::screen_reader::ScreenReaderText;
 use crate::components::scroll_bar::MeasuredList;
 use crate::components::text_field::{TextField, TextFieldColors};
+use crate::components::text_highlight::colored_letters;
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_ROW_SIDE_INSET};
@@ -502,8 +503,7 @@ fn marked_line(runs: &[HitRun], tint: Hsla, match_text: Hsla) -> StyledText {
                 start..text.len(),
                 HighlightStyle {
                     background_color: Some(tint),
-                    color: Some(match_text),
-                    ..HighlightStyle::default()
+                    ..colored_letters(match_text)
                 },
             ));
         }

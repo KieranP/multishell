@@ -99,6 +99,7 @@ pub(super) fn ci_page(
             choices: choices_of(id, cx),
             theme,
             metrics,
+            is_window_active: window.is_window_active(),
         },
         theme,
         metrics,

@@ -23,6 +23,7 @@ use super::row_gaps::Slot;
 use super::text_selection::{TextPoint, selected_on_row};
 use crate::components::screen_reader::{ScreenReaderText, announcement};
 use crate::components::scroll_bar::{ScrollExtent, Scrollable, scroll_bar};
+use crate::components::text_highlight::colored_letters;
 use crate::spoken::file_line;
 use crate::theme::{FileColorKey, InterfaceColorKey, InterfaceSection, Theme};
 
@@ -500,14 +501,10 @@ pub(super) fn side_by_side(
         .children(cells)
 }
 
-/// A role's colour as a highlight of the row's text, a comment italic. GPUI lays a
-/// highlight's colour over the text's and keeps the text's alpha, so the alpha comes back as a fade.
 fn role_style(role: Role, color: Hsla) -> HighlightStyle {
     HighlightStyle {
-        color: Some(color.alpha(1.0)),
-        fade_out: (color.a < 1.0).then_some(1.0 - color.a),
         font_style: (role == Role::Comment).then_some(FontStyle::Italic),
-        ..HighlightStyle::default()
+        ..colored_letters(color)
     }
 }
 

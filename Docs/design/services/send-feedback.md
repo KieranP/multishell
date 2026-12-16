@@ -37,6 +37,9 @@ issue.
   checked.** "Check all" and "Uncheck all" were mocked and replaced (owner's
   choice, 2026-11-19). It answers bot reviewers that leave thirty threads. It
   speaks of the unsent items alone, and goes once all are sent.
+- **A checkbox is the system's blue, not the theme's accent**, and grey where
+  the window has no keyboard, as AppKit drew the Swift app's. On Multishell Dark
+  the accent is a grey that reads as disabled.
 - **A row's checkbox sits beside the row's button, not in it**, so a click on it
   opens no page and a screen reader meets both.
 - **A collapsed step says "1 to send"**, since Send carries its checked items

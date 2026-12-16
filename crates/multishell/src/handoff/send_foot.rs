@@ -201,10 +201,8 @@ impl SendFoot {
             name,
             Some(look.mark_of(picked, look.text)),
             PopUpButtonColors {
-                background: look.fill,
-                border: look.border,
+                fill: look.fill,
                 text: look.text,
-                chevron: look.secondary,
             },
         )
         .debug_selector(|| "send-foot-picker".to_owned())

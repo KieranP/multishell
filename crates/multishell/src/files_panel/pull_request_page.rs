@@ -2,8 +2,8 @@
 //! or why there is none. See Docs/design/services/marks-and-pages.md.
 
 use gpui::{
-    AnyElement, Context, Div, FontWeight, HighlightStyle, Stateful, StyledText, Window, div,
-    prelude::*, px, relative,
+    AnyElement, Context, Div, FontWeight, Stateful, StyledText, Window, div, prelude::*, px,
+    relative,
 };
 use multishell_core::model::settings::ServiceIntegration;
 use multishell_core::model::worktree::Worktree;
@@ -20,6 +20,7 @@ use super::service_page::{
 use super::{FilesPanel, LIST_BOTTOM_INSET};
 use crate::components::empty_page::empty_page;
 use crate::components::screen_reader::{ScreenReaderText, read_text};
+use crate::components::text_highlight::colored_letters;
 use crate::handoff::worktree_choices::choices_of;
 use crate::icons::Icon;
 use crate::metrics::{Metrics, TEXT_LINE_HEIGHT};
@@ -85,6 +86,7 @@ pub(super) fn pull_request_page(
             choices: choices_of(id, cx),
             theme,
             metrics,
+            is_window_active: window.is_window_active(),
         },
         theme,
         metrics,
@@ -134,7 +136,7 @@ fn summary(
         number = pull_request.number.to_string()
     );
     let title = format!("{} {number}", pull_request.title);
-    let faint = HighlightStyle::color(color(InterfaceColorKey::TextTertiary));
+    let faint = colored_letters(color(InterfaceColorKey::TextTertiary));
     let number_at = title.len() - number.len()..title.len();
     let branches = t!(
         "panel-branch-into-base",

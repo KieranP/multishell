@@ -38,6 +38,7 @@ icons! {
     Branch = "branch.svg",
     ChangedDocument = "changed-document.svg",
     Checkerboard = "checkerboard.svg",
+    CheckBoxTick = "check-box-tick.svg",
     Checkmark = "checkmark.svg",
     ChevronDown = "chevron-down.svg",
     ChevronRight = "chevron-right.svg",

@@ -5,7 +5,7 @@ use gpui::{Div, Role, SharedString, Stateful, div, prelude::*, px, svg};
 use multishell_core::model::worktree::WorktreeId;
 use multishell_daemon::CiRunStatus;
 
-use crate::components::check_box::{CheckBoxColors, CheckBoxState, check_box};
+use crate::components::check_box::{CheckBoxGround, CheckBoxState, check_box};
 use crate::components::tooltip::WithTooltip;
 use crate::handoff::choices::{ItemChoices, ItemState, SendableItem};
 use crate::handoff::worktree_choices::change_choices;
@@ -26,6 +26,7 @@ pub(super) struct HandoffSlots<'a> {
     pub(super) choices: ItemChoices,
     pub(super) theme: &'a Theme,
     pub(super) metrics: Metrics,
+    pub(super) is_window_active: bool,
 }
 
 impl HandoffSlots<'_> {
@@ -90,18 +91,12 @@ impl HandoffSlots<'_> {
         label: String,
         state: CheckBoxState,
     ) -> Stateful<Div> {
-        let color = |key| {
-            self.theme
-                .interface_color(key, InterfaceSection::FilesPanel)
-        };
-        let colors = CheckBoxColors {
-            fill: color(InterfaceColorKey::Fill),
-            border: color(InterfaceColorKey::TextTertiary),
-            checked_fill: color(InterfaceColorKey::Accent),
-            mark: color(InterfaceColorKey::Background),
+        let ground = CheckBoxGround {
+            is_dark: self.theme.is_dark(),
+            is_window_active: self.is_window_active,
         };
         let side = self.metrics.handoff_slot_width();
-        check_box(id, label, state, side, colors)
+        check_box(id, label, state, side, ground)
             .debug_selector(move || format!("{} {}", id.0, id.1))
     }
 
