@@ -3,8 +3,10 @@
 use gpui::{App, Bounds, Context, Window, px, size};
 use multishell_daemon::control::{ControlRefusal, ControlReply, ResizablePanel};
 
+use super::main_window_state::MainWindowState;
 use super::{main_window, no_window};
 use crate::panel_widths::PanelEdge;
+use crate::platform::place_window;
 use crate::screenshot;
 use crate::window_frame::fitted_to_screen;
 use crate::workspace::Workspace;
@@ -14,12 +16,15 @@ pub(super) fn resize_window(width: f64, height: f64, cx: &mut App) -> ControlRep
         if window.is_fullscreen() {
             return ControlReply::refused(ControlRefusal::WindowInFullScreen {});
         }
+        if let Some(refusal) = MainWindowState::of(window, cx).refusal_to_size() {
+            return ControlReply::refused(refusal);
+        }
         let asked = size(px(width as f32), px(height as f32));
-        let fitted = window.display(cx).map_or(asked, |screen| {
-            let at_its_corner = Bounds::new(window.bounds().origin, asked);
-            fitted_to_screen(at_its_corner, screen.visible_bounds()).size
+        let at_its_corner = Bounds::new(window.bounds().origin, asked);
+        let fitted = window.display(cx).map_or(at_its_corner, |screen| {
+            fitted_to_screen(at_its_corner, screen.visible_bounds())
         });
-        window.resize(fitted);
+        place_window(window, fitted, cx);
         ControlReply::done()
     })
 }
@@ -40,7 +45,7 @@ pub(super) fn bring_forward(cx: &mut App) -> ControlReply {
 
 /// An unattended macOS window is never shown, and these would show it over
 /// the user's work.
-fn is_window_kept_hidden() -> bool {
+pub(super) fn is_window_kept_hidden() -> bool {
     screenshot::is_unattended_run() && !screenshot::SHOWS_WINDOW_FOR_SHOT
 }
 
@@ -48,7 +53,10 @@ pub(super) fn set_full_screen(is_on: bool, cx: &mut App) -> ControlReply {
     if is_window_kept_hidden() {
         return no_window();
     }
-    in_main_window(cx, |_, window, _| {
+    in_main_window(cx, |_, window, cx| {
+        if let Some(refusal) = MainWindowState::of(window, cx).refusal_to_size() {
+            return ControlReply::refused(refusal);
+        }
         if window.is_fullscreen() != is_on {
             window.toggle_fullscreen();
         }
@@ -85,9 +93,13 @@ fn in_main_window(
 mod tests {
     use std::path::Path;
 
-    use gpui::{Pixels, Size, TestAppContext, VisualTestContext, WindowHandle};
+    use gpui::{
+        Pixels, Size, TestAppContext, VisualTestContext, WindowBounds, WindowHandle, WindowOptions,
+        point, prelude::*,
+    };
 
     use super::*;
+    use crate::platform::places_asked_for_test;
     use crate::window_requests::MainWindow;
     use crate::workspace::tests::{store_with_one_project, window_over};
     use crate::workspace_state::change;
@@ -127,6 +139,33 @@ mod tests {
             assert_eq!(reply, ControlReply::done());
             assert_eq!(window_size(window, &mut cx), taken, "{asked:?}");
         }
+    }
+
+    #[test]
+    fn a_window_grown_past_its_screens_edge_is_slid_back_onto_it() {
+        let (cx, _maximized) = main_window_sized(1200.0);
+        let near_the_corner = Bounds::new(point(px(1000.0), px(300.0)), size(px(800.0), px(600.0)));
+        cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(near_the_corner)),
+                ..WindowOptions::default()
+            };
+            let opening = cx.open_window(options, |window, cx| {
+                cx.new(|cx| Workspace::new(window, cx))
+            });
+            cx.spawn(async move |cx| {
+                let window = opening.await.unwrap();
+                cx.update(|cx| cx.set_global(MainWindow(window)));
+            })
+            .detach();
+        });
+        cx.run_until_parked();
+
+        let reply = cx.update(|cx| resize_window(1500.0, 900.0, cx));
+
+        assert_eq!(reply, ControlReply::done());
+        let slid_back = Bounds::new(point(px(420.0), px(180.0)), size(px(1500.0), px(900.0)));
+        assert_eq!(cx.read(places_asked_for_test), [slid_back]);
     }
 
     #[test]

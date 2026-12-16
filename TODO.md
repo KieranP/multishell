@@ -104,7 +104,7 @@ To run once:
 - The host socket path must fit `sun_path`, so a home over about 55 bytes cannot
   serve; two apps of one build on one host share its daemon.
 - Keys typed while a host is away go nowhere, as remote-hosts.md binds.
-- GPUI cannot tell a minimized window; GNOME takes Ctrl+Alt+arrows.
+- A minimized window reads as covered on Linux; GNOME takes Ctrl+Alt+arrows.
 - Auto Rename's nothing-to-name check lacks branch tips in the app, so "at the
   base's tip" is refused by the daemon, not before the run.
 - Git config and ignore files draw as plain text, as no grammar crate for them
@@ -939,7 +939,10 @@ capture.sh does.
         and what All changes counts.
   - [x] The helper's overview and help texts, `ui dismiss` refusing options, and
         `ui hide` with no view worded as Swift's.
-  - [ ] `ui menu` on a missing folder answered with the alert's words, not by
+  - [x] Requests refused over a minimized or covered window, `info` saying which
+        is minimized and listing Settings, and `window size` sliding the window
+        back onto its screen.
+  - [x] `ui menu` on a missing folder answered with the alert's words, not by
         raising it.
   - [x] A fourth read of the areas the first three did not reach.
   - [ ] What launch selects, when the panel and git are read, ports kept from a

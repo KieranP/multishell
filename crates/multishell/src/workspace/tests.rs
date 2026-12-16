@@ -1449,6 +1449,43 @@ fn a_terminal_editor_opens_no_tab_where_the_worktrees_folder_went_missing() {
 }
 
 #[test]
+fn no_editor_opens_a_worktree_whose_folder_went_missing() {
+    let editors: [(&str, &[&str], &'static [&'static str]); 3] = [
+        ("zed", &[], &["dev.zed.Zed"]),
+        ("vscode", &["vscode"], &[]),
+        ("sublime", &[], &[]),
+    ];
+    for (editor, on_path, applications) in editors {
+        let (_folder, mut cx) = window_with_editor(Some(editor), on_path, applications);
+        cx.update(|cx| crate::worktrees::lose_folder_for_test(FEATURE, cx));
+
+        open_the_feature_in_the_editor(&mut cx);
+
+        let (title, _message) = cx.pending_prompt().unwrap_or_else(|| panic!("{editor}"));
+        assert_eq!(title, "Worktree directory is missing", "{editor}");
+        cx.update(|cx| {
+            assert_eq!(editor_runs_for_test(cx), [], "{editor}");
+            assert_eq!(application_opens_for_test(cx), [], "{editor}");
+        });
+    }
+}
+
+#[test]
+fn a_file_goes_to_an_application_but_to_no_editors_command_where_the_folder_went_missing() {
+    let (_folder, mut cx) = window_with_editor(Some("zed"), &[], &["dev.zed.Zed"]);
+    cx.update(|cx| crate::worktrees::lose_folder_for_test(FEATURE, cx));
+    open_a_file_of_the_feature(None, &mut cx);
+    assert!(!cx.has_pending_prompt());
+    assert_eq!(cx.update(|cx| application_opens_for_test(cx).len()), 1);
+
+    let (_folder, mut cx) = window_with_editor(Some("vscode"), &["vscode"], &[]);
+    cx.update(|cx| crate::worktrees::lose_folder_for_test(FEATURE, cx));
+    open_a_file_of_the_feature(None, &mut cx);
+    assert!(cx.has_pending_prompt());
+    assert_eq!(cx.update(|cx| editor_runs_for_test(cx)), []);
+}
+
+#[test]
 fn a_terminal_editors_file_is_a_tab_of_its_worktree_brought_into_view() {
     let (_folder, mut cx) = window_with_editor(Some("helix"), &["helix"], &[]);
 

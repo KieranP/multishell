@@ -37,8 +37,8 @@ mod window;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use gpui::{
-    App, AppContext, Bounds, DisplayId, Global, TitlebarOptions, WindowBounds, WindowHandle,
-    WindowOptions, point, px, size,
+    AnyWindowHandle, App, AppContext, Bounds, DisplayId, Global, TitlebarOptions, WindowBounds,
+    WindowHandle, WindowOptions, point, px, size,
 };
 use multishell_daemon::control::{ControlRefusal, ControlReply, ControlSettingsPage};
 use multishell_daemon::{Client, WindowAsk};
@@ -80,6 +80,10 @@ impl Global for SettingsWindow {}
 
 fn open_window(cx: &App) -> Option<WindowHandle<SettingsView>> {
     cx.try_global::<SettingsWindow>().map(|it| it.0)
+}
+
+pub(crate) fn window_handle(cx: &App) -> Option<AnyWindowHandle> {
+    open_window(cx).map(WindowHandle::into)
 }
 
 #[cfg(test)]

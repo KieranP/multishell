@@ -5,6 +5,7 @@ use gpui::App;
 use multishell_daemon::control::{ControlRefusal, ControlReply, control_id};
 use multishell_daemon::{Client, TextSearchQuery, WindowAsk};
 
+use super::main_window_state::refusal_to_read_in_main_window;
 use super::{json_reply, main_window, no_window};
 use crate::files_panel::{
     FilesPanel, ListedPage, PanelPage, SearchFailure, files_listing, saved_page, search_listing,
@@ -12,9 +13,12 @@ use crate::files_panel::{
 use crate::workspace::worktree_in_view;
 use crate::workspace_state::saved_workspace;
 
-/// The page the helper reads rows from: refused with no worktree in view,
-/// then where the panel is shut or open on a page that lists no files.
-fn listed_page(cx: &App) -> Result<PanelPage, ControlRefusal> {
+/// The page the helper reads rows from: refused with the window off screen, then
+/// with no worktree in view, then where the panel is shut or lists no files.
+fn listed_page(cx: &mut App) -> Result<PanelPage, ControlRefusal> {
+    if let Some(refusal) = refusal_to_read_in_main_window(cx) {
+        return Err(refusal);
+    }
     if worktree_in_view(cx).is_none() {
         return Err(ControlRefusal::NothingInView {});
     }

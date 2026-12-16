@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use gpui::TestAppContext;
+use gpui::{TestAppContext, WindowVisibility};
 use multishell_core::model::settings::ChangeScope;
 use multishell_daemon::control::control_id;
 
@@ -167,6 +167,26 @@ fn a_comment_on_a_link_goes_on_the_file_it_links_to() {
     assert!(adding.add(on_the_link).is_ok());
 
     assert_eq!(adding.comments(), [quoted(&["one"], "Why?")]);
+}
+
+#[test]
+fn a_comment_is_refused_while_the_window_showing_its_tab_is_covered() {
+    let mut adding = file_tab_in_front();
+    let window = adding.scratch.cx.update(|cx| main_window(cx).unwrap());
+    let show = |adding: &mut Adding, visibility| {
+        let cx = &adding.scratch.cx;
+        cx.simulate_window_visibility_change(window.into(), visibility);
+        cx.run_until_parked();
+    };
+
+    show(&mut adding, WindowVisibility::Hidden);
+    let refused = adding.add(order(DiffSide::OnDisk, [1, 1], "Why?"));
+    show(&mut adding, WindowVisibility::Visible);
+    let added = adding.add(order(DiffSide::OnDisk, [1, 1], "Why?"));
+
+    assert_eq!(refused, Err(ControlRefusal::WindowCovered {}));
+    assert_eq!(added, Ok(adding.scratch.repository.clone()));
+    assert_eq!(adding.comments().len(), 1);
 }
 
 #[test]

@@ -310,6 +310,9 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
             "the width takes {} to {} points",
             *minimum as i64, *maximum as i64
         ),
+        ControlRefusal::WindowCovered {} => {
+            "the main window is covered or on another Space; bring it forward".to_owned()
+        }
         ControlRefusal::WindowInFullScreen {} => {
             "the main window is in full screen; `multishell window full-screen off` takes it out"
                 .to_owned()
@@ -653,6 +656,14 @@ mod tests {
         };
         assert!(
             wording(&no_setting).starts_with("no setting bogus; `multishell config global list`")
+        );
+    }
+
+    #[test]
+    fn a_covered_window_says_to_bring_it_forward() {
+        assert_eq!(
+            wording(&ControlRefusal::WindowCovered {}),
+            "the main window is covered or on another Space; bring it forward"
         );
     }
 

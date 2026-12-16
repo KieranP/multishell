@@ -227,15 +227,16 @@ fn file_launch(
 }
 
 /// Nothing while the worktree is being created or removed, its folder being
-/// half made or about to go.
+/// half made or about to go. No editor is started on a missing one.
 pub(crate) fn open_worktree_in_editor(worktree: &WorktreeId, cx: &mut App) {
     let target = EditorTarget::Worktree(worktree);
     let Some(launch) = with_editor_facts(cx, |facts| editor_launch(target, facts)) else {
         return;
     };
     match launch {
+        Err(problem @ EditorProblem::NoneChosen) => alert(&problem, cx),
+        _ if stage_of(worktree, cx).is_some() || !require_folder(worktree, cx) => {}
         Err(problem) => alert(&problem, cx),
-        Ok(_) if stage_of(worktree, cx).is_some() => {}
         Ok(launch) => open(launch, target, worktree, cx),
     }
 }
@@ -256,6 +257,7 @@ pub(crate) fn open_file_in_editor(
     match launch {
         None => {}
         Some(Err(problem)) => alert(&problem, cx),
+        Some(Ok(launch)) if launch.starts_a_shell() && !require_folder(worktree, cx) => {}
         Some(Ok(launch)) => open(
             launch,
             EditorTarget::File { path: file, place },
@@ -307,10 +309,8 @@ fn open(launch: EditorLaunch, target: EditorTarget<'_>, worktree: &WorktreeId, c
             })
         }
         EditorLaunch::Tab { title, command } => {
-            if require_folder(worktree, cx) {
-                change(cx, |store| store.open_titled_tab(worktree, &title, command));
-                show_worktree(worktree, cx);
-            }
+            change(cx, |store| store.open_titled_tab(worktree, &title, command));
+            show_worktree(worktree, cx);
             return;
         }
     };

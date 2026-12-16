@@ -119,14 +119,17 @@ filter`, `worktrees` `list`, `add`, `remove`, `update`, `show`, `rename`,
 - **`projects add --host HOST`** and the `host` field of `projects list` are
   new: Swift had no remote hosts. `daemon` is new too; the app runs it on a host
   over ssh (Docs/design/remote-hosts.md), and a user never needs to.
-- **`info` lists one window**, `main`, and never says it is minimized: GPUI has
-  no query for that, so `window size` and `full-screen` cannot refuse
-  `windowMinimized`, nor `tabs step`, `review add` and the Files panel's list
-  `windowMinimized` or `windowCovered`. Their help promises neither, where
-  Swift's did.
-- **`window size` moves no window**: GPUI only sizes one, so a window grown past
-  its screen's edge runs off it, where Swift slid it back on. The size is still
-  held to 720 by 420 and to the screen.
+- **`info` lists the main and Settings windows alone.** Swift listed every
+  window AppKit had, the About panel too.
+- **On Linux a minimized window reads as covered**: X11 and Wayland tell the app
+  only that its window is not shown. `tabs step`, `tabs find`, `review add` and
+  the `files` requests that act on the list then refuse `windowCovered`, `window
+  size` and `full-screen` are taken, and `info` says `isMinimized` false.
+- **An unattended macOS run's window counts as on a screen**, though it is never
+  shown, so a script can still step a file tab or list files in it.
+- **`window size` moves no window on Linux**, where Wayland lets no app place its
+  own: one grown past its screen's edge runs off it. On macOS it is slid back on,
+  as Swift's was.
 - **`window full-screen` answers `noWindow` in an unattended macOS run**, whose
   window is never shown: full screen would put it over the user's work.
 - **Each build links its own helper for the hooks.** A release's hook lines run
