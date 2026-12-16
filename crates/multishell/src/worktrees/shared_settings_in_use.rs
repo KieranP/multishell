@@ -61,7 +61,7 @@ impl Scratch {
         self.finish(exporting)
     }
 
-    fn set_own_hook(&mut self, hook: &str) {
+    pub(super) fn set_own_hook(&mut self, hook: &str) {
         let project = self.repository.clone();
         self.cx.update(|cx| {
             let workspace = saved_workspace(cx).unwrap();
@@ -103,7 +103,7 @@ impl Scratch {
         let creating = self
             .cx
             .update(|cx| create_worktree(order, |_, _| {}, std::future::pending(), cx));
-        let made = self.finish(creating).unwrap();
+        let made = self.finish(creating).unwrap().id;
         self.until(|cx| {
             cx.update(|cx| stage_of(&made, cx).is_none_or(|stage| stage.failure.is_some()))
         });
@@ -313,7 +313,7 @@ fn a_create_tells_its_sheet_the_folder_the_file_gives_now_not_the_one_last_read(
         };
         create_worktree(order, claimed, std::future::pending(), cx)
     });
-    let made = scratch.finish(creating).unwrap();
+    let made = scratch.finish(creating).unwrap().id;
 
     assert_eq!(made, scratch.root.join("repo-worktrees/squad-feat"));
     assert_eq!(claimed.try_recv(), Ok((made, true)));

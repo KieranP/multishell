@@ -7,6 +7,7 @@ use crate::alert_words::AlertWords;
 use crate::presentations::PresentationKind;
 use crate::prompts::{Prompt, raise};
 use crate::words::t;
+use crate::workspace::{Workspace, workspace_window};
 
 /// Alerts raised while a request is answered, newest last; `None` the rest of
 /// the time, when each goes up in a window.
@@ -15,14 +16,17 @@ struct AlertsHeldForRequest(Option<Vec<AlertWords>>);
 
 impl Global for AlertsHeldForRequest {}
 
-/// What `act` returns, or its newest alert, none of them shown. One it raises
-/// later, once something it started has ended, goes up as a click's would.
+/// What `act` returns, or its newest alert, none shown; one raised later goes up
+/// as a click's. Its panes are made now, as that finds an agent not installed.
 pub(crate) fn outcome_or_newest_alert<T>(
     act: impl FnOnce(&mut App) -> T,
     cx: &mut App,
 ) -> Result<T, AlertWords> {
     cx.default_global::<AlertsHeldForRequest>().0 = Some(Vec::new());
     let outcome = act(cx);
+    if let Some(window) = workspace_window(cx) {
+        let _closed = window.update(cx, Workspace::open_panes_now);
+    }
     let held = cx.global_mut::<AlertsHeldForRequest>().0.take();
     match held.and_then(|mut alerts| alerts.pop()) {
         Some(newest) => Err(newest),

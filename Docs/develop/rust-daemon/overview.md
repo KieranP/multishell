@@ -233,8 +233,9 @@ Docs/design/agents/ says what a user sees.
   tick.
 - **Detection and Auto Rename run on the worktree's host**, in its login shell's
   environment, captured once per daemon with `HISTFILE=` empty and an 8 s bound.
-  A run keeps 1 MiB of each stream and stops reading 250 ms after the agent
-  exits, so a child left holding its output holds no reader. The prompt is one
+  A run keeps 1 MiB of each stream and drops what comes more than 250 ms after
+  the agent exits. A child left holding the pipes still has them read until it
+  ends, or it would die of SIGPIPE at its next line. The prompt is one
   argument, which Linux caps at 128 KiB: the diff is cut at Swift's 20,000 bytes
   and each commit subject at 300.
 

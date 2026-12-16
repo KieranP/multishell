@@ -951,6 +951,11 @@ capture.sh does.
   - [x] `ui switcher` on a command row, and it, `ui menu`, `actions run` or a
         request that selects a worktree or opens or moves a tab or pane finding
         an agent not installed, answered with the alert's words.
+  - [x] A create answered with what its first tab or port block alerted, and
+        that tab starting its agent though the worktree is out of view.
+  - [x] A server a hook leaves running, a hook or command that exits 0 as its
+        time runs out, and agents, editors and shells looked for on a PATH
+        whose mount has stalled.
   - [x] A login shell or git found late, a `$SHELL` since removed, Gemini's
         system settings on Linux, and the helper's output to a reader that goes.
   - [ ] What was left out because it needed `unsafe`, allowed since 2026-12-16

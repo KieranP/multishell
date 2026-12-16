@@ -1621,6 +1621,16 @@ pub(crate) fn workspace_window(cx: &App) -> Option<WindowHandle<Workspace>> {
         .find_map(|window| window.downcast::<Workspace>())
 }
 
+/// A worktree not opened since launch has no area, and its tabs start no shells
+/// until it is shown; this starts them though nothing shows it.
+pub(crate) fn start_shells_of(worktree: &WorktreeId, cx: &mut App) {
+    if let Some(window) = workspace_window(cx) {
+        let _window_closed = window.update(cx, |workspace, _, cx| {
+            workspace.tab_area_of(worktree, cx);
+        });
+    }
+}
+
 /// Alerts raised before the workspace window opened, oldest first.
 #[derive(Default)]
 struct AlertsBeforeWindow(Vec<AlertWords>);

@@ -108,8 +108,9 @@ pub(crate) async fn run_hook(
     let message = failure_message(&output.standard_output, &output.standard_error);
     match ending {
         Ending::Stopped => Err(HookFailure::Stopped),
+        // A hang-up's death is never 0, so one timed out was already on its way out.
+        Ending::ByItself | Ending::TimedOut { .. } if exit == SessionExit::Code(0) => Ok(()),
         Ending::TimedOut { after } => Err(HookFailure::TimedOut { message, after }),
-        Ending::ByItself if exit == SessionExit::Code(0) => Ok(()),
         Ending::ByItself => Err(HookFailure::Failed { message, exit }),
     }
 }
@@ -340,6 +341,60 @@ mod tests {
                 message: "started".to_owned(),
                 after: Duration::from_millis(300),
             })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_hook_exiting_0_as_its_timeout_fires_is_done_and_one_stopped_then_is_stopped() {
+        let scratch = scratch_dir("hook");
+        let script = "trap 'exit 0' HUP\n: > ready\nwhile :; do sleep 0.05 || :; done";
+        let mut run = hook(script, scratch.path());
+        run.timeout = Some(Duration::from_secs(1));
+
+        assert_eq!(run_hook(&run, Path::new(SH), never_stopped()).await, Ok(()));
+
+        let ready = scratch.path().join("ready");
+        std::fs::remove_file(&ready).unwrap();
+        run.timeout = None;
+        let (stop, stopped) = oneshot::channel();
+        let running = tokio::spawn(async move { run_hook(&run, Path::new(SH), stopped).await });
+        while !ready.exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        stop.send(()).unwrap();
+        assert_eq!(running.await.unwrap(), Err(HookFailure::Stopped));
+    }
+
+    #[tokio::test]
+    async fn a_server_a_hook_leaves_running_writes_on_past_a_full_pipe_once_the_hook_has_ended() {
+        const PAST_A_FULL_PIPE: usize = 200_000;
+        let scratch = scratch_dir("hook");
+        let script = format!(
+            "(until [ -e go ]; do sleep 0.05; done\n\
+             head -c {PAST_A_FULL_PIPE} /dev/zero && : > wrote\n: > finished) &"
+        );
+        let run = hook(&script, scratch.path());
+        let login = Path::new(SH);
+
+        let ended = tokio::time::timeout(
+            Duration::from_secs(10),
+            run_hook(&run, login, never_stopped()),
+        )
+        .await;
+        assert_eq!(ended, Ok(Ok(())));
+        std::fs::write(scratch.path().join("go"), "").unwrap();
+        let finished = scratch.path().join("finished");
+        let waited = tokio::time::timeout(Duration::from_secs(10), async {
+            while !finished.exists() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+
+        assert_eq!(waited, Ok(()), "the server never finished");
+        assert!(
+            scratch.path().join("wrote").exists(),
+            "the server was killed writing"
         );
     }
 

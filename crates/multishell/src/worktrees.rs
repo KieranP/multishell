@@ -60,7 +60,9 @@ pub(crate) use base_update::{
     base_update_step, can_update, send_conflicts_to_new_agent_tab, step_words, stop_help,
     stop_text, updatable_base, update_on_request, update_stop,
 };
-pub(crate) use creation::{CreationFailure, NewWorktree, create_worktree, planned_worktree};
+pub(crate) use creation::{
+    CreatedWorktree, CreationFailure, NewWorktree, create_worktree, planned_worktree,
+};
 #[cfg(test)]
 pub(crate) use folder_check::{answer_folder_checks_for_test, lose_folder_for_test};
 pub(crate) use folder_check::{folder_refusal, require_folder};

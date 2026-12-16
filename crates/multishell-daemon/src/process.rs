@@ -14,6 +14,7 @@ use process_wrap::tokio::{ChildWrapper, CommandWrap, ProcessSession};
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, waitid};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::signal::unix::{SignalKind, signal};
+use tokio::sync::oneshot;
 
 use crate::inherited_shell_state::inherited_shell_state;
 use crate::protocol::SessionExit;
@@ -58,7 +59,7 @@ pub(crate) fn login_shell(shell_variable: Option<&OsStr>) -> PathBuf {
 }
 
 /// How long a program's output may keep coming after it exits: past this, a
-/// background job it started holds the pipe, and what came is what it wrote.
+/// background job it started holds the pipe, and what it says is dropped.
 const OUTPUT_GRACE_AFTER_EXIT: Duration = Duration::from_millis(250);
 
 /// A started program, reaped once `wait_for_exit` has its exit. Dropped
@@ -177,11 +178,15 @@ impl CapturedProgram {
     }
 
     /// What it wrote, once it has exited.
-    pub(crate) async fn output(mut self, exit: SessionExit) -> ProgramOutput {
+    pub(crate) async fn output(self, exit: SessionExit) -> ProgramOutput {
+        let (standard_output, standard_error) = tokio::join!(
+            self.standard_output.collected(),
+            self.standard_error.collected()
+        );
         ProgramOutput {
             exit,
-            standard_output: self.standard_output.collected().await,
-            standard_error: self.standard_error.collected().await,
+            standard_output,
+            standard_error,
         }
     }
 }
@@ -206,14 +211,8 @@ impl StreamedProgram {
     }
 
     /// What it wrote to its standard error, once it has exited.
-    pub(crate) async fn standard_error(mut self) -> Vec<u8> {
+    pub(crate) async fn standard_error(self) -> Vec<u8> {
         self.standard_error.collected().await
-    }
-}
-
-impl Drop for StreamedProgram {
-    fn drop(&mut self) {
-        self.standard_error.reading.abort();
     }
 }
 
@@ -250,7 +249,7 @@ impl PipedProgram {
     }
 
     /// What it wrote to its standard error, once it has exited.
-    pub(crate) async fn standard_error(mut self) -> Vec<u8> {
+    pub(crate) async fn standard_error(self) -> Vec<u8> {
         self.standard_error.collected().await
     }
 }
@@ -315,11 +314,12 @@ fn spawn_detached(
     })
 }
 
-/// One pipe read on a task until it closes or is collected; a child left
-/// holding the pipe then writes to no one.
+/// One pipe read on a task until it closes, what comes once collected or dropped
+/// thrown away: closed early, it kills with SIGPIPE a server left running.
 struct PipeReader {
     bytes: Arc<Mutex<Vec<u8>>>,
-    reading: tokio::task::JoinHandle<()>,
+    program_exited: oneshot::Sender<()>,
+    all_taken: oneshot::Receiver<()>,
 }
 
 impl PipeReader {
@@ -339,27 +339,36 @@ impl PipeReader {
         bytes: Arc<Mutex<Vec<u8>>>,
         take: impl FnMut(&[u8]) + Send + 'static,
     ) -> PipeReader {
-        let reading = tokio::spawn(async move {
-            if let Some(reader) = reader {
-                read_into(reader, take).await;
+        let (program_exited, exit_heard) = oneshot::channel();
+        let (say_all_taken, all_taken) = oneshot::channel();
+        tokio::spawn(async move {
+            let Some(mut reader) = reader else {
+                return;
+            };
+            let taking_ends = async {
+                if exit_heard.await.is_ok() {
+                    tokio::time::sleep(OUTPUT_GRACE_AFTER_EXIT).await;
+                }
+            };
+            tokio::select! {
+                () = read_into(&mut reader, take) => return,
+                () = taking_ends => {}
             }
+            let _ = say_all_taken.send(());
+            read_into(reader, |_| {}).await;
         });
-        PipeReader { bytes, reading }
+        PipeReader {
+            bytes,
+            program_exited,
+            all_taken,
+        }
     }
 
-    async fn collected(&mut self) -> Vec<u8> {
-        let _ = tokio::time::timeout(OUTPUT_GRACE_AFTER_EXIT, &mut self.reading).await;
-        self.reading.abort();
+    async fn collected(self) -> Vec<u8> {
+        let _ = self.program_exited.send(());
+        // An error is the pipe closed, so all was taken.
+        let _ = self.all_taken.await;
         std::mem::take(&mut *self.bytes.lock().unwrap_or_else(PoisonError::into_inner))
-    }
-}
-
-/// A run ended by its bound or a stop is let go of uncollected. A piped
-/// program is not: ssh reads on and writes its errors after the caller lets go.
-impl Drop for CapturedProgram {
-    fn drop(&mut self) {
-        self.standard_output.reading.abort();
-        self.standard_error.reading.abort();
     }
 }
 
