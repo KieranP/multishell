@@ -8,8 +8,9 @@ use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_core::shared::layout::ProjectPlacement;
 use multishell_daemon::control::{
     ControlRefusal, ControlReply, ControlRequest, FindBarAction, NewTabOrder, ResizablePanel,
-    wire_uuid,
+    WorktreeUpdateOrder, wire_uuid,
 };
+use multishell_daemon::worktrees::UpdateMethod;
 use support::{Listener, run};
 use uuid::Uuid;
 
@@ -31,7 +32,15 @@ fn asked(line: &[&str], reply: ControlReply) -> (support::Run, Vec<ControlReques
 fn each_command_asks_for_what_its_words_say() {
     let id = Uuid::new_v4();
     let id_text = id.to_string();
-    let lines: [(&[&str], ControlRequest); 44] = [
+    let update = |method, force, allows_rewriting_pushed_branch| ControlRequest::UpdateWorktree {
+        order: WorktreeUpdateOrder {
+            worktree_id: "w-89abcdef".to_owned(),
+            method,
+            force,
+            allows_rewriting_pushed_branch,
+        },
+    };
+    let lines: [(&[&str], ControlRequest); 47] = [
         (&["info"], ControlRequest::Info {}),
         (&["projects", "list"], ControlRequest::ListProjects {}),
         (
@@ -240,6 +249,24 @@ fn each_command_asks_for_what_its_words_say() {
             ControlRequest::ClearWorktreeState {
                 id: "w-89abcdef".to_owned(),
             },
+        ),
+        (
+            &["worktrees", "update", "w-89abcdef", "--merge"],
+            update(UpdateMethod::Merge, false, false),
+        ),
+        (
+            &["worktrees", "update", "w-89abcdef", "--merge", "--force"],
+            update(UpdateMethod::Merge, true, false),
+        ),
+        (
+            &[
+                "worktrees",
+                "update",
+                "w-89abcdef",
+                "--rebase",
+                "--rewrite-pushed",
+            ],
+            update(UpdateMethod::Rebase, false, true),
         ),
         (
             &["tabs", "open-all-changes", "w-89abcdef"],
@@ -510,7 +537,12 @@ fn a_control_command_goes_to_its_own_builds_socket_not_the_panes() {
 #[test]
 fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
     let tab = Uuid::new_v4().to_string();
-    let lines: [&[&str]; 56] = [
+    let lines: [&[&str]; 61] = [
+        &["worktrees", "update", "w-89abcdef"],
+        &["worktrees", "update", "w-89abcdef", "--merge", "--rebase"],
+        &["worktrees", "update", "w-89abcdef", "--merge", "--now"],
+        &["worktrees", "update", "feature", "--merge"],
+        &["worktrees", "update", "--merge"],
         &["projects", "remove"],
         &["projects", "remove", "widgets"],
         &["projects", "expand", "p-89abcdef", "--force"],
@@ -572,6 +604,18 @@ fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
         let (output, requests) = asked(line, ControlReply::done());
         assert_eq!(output.status, 2, "{line:?}: {}", output.standard_error);
         assert!(requests.is_empty(), "{line:?}");
+    }
+}
+
+#[test]
+fn an_update_naming_neither_or_both_methods_says_to_take_one() {
+    for methods in [&[][..], &["--merge", "--rebase"]] {
+        let line = [&["worktrees", "update", "w-89abcdef"], methods].concat();
+        let said = run(&line, &[]).standard_error;
+        assert!(
+            said.contains("worktrees update takes one of --merge or --rebase"),
+            "{said}"
+        );
     }
 }
 

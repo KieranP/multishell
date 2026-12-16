@@ -15,7 +15,7 @@ pub enum UpdateMethod {
 }
 
 impl UpdateMethod {
-    pub(crate) fn subcommand(self) -> &'static str {
+    pub fn subcommand(self) -> &'static str {
         match self {
             UpdateMethod::Merge => "merge",
             UpdateMethod::Rebase => "rebase",

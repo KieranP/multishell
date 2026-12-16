@@ -799,7 +799,8 @@ capture.sh does.
         today.
         With both, the row's tooltip takes Swift's words for a stop on conflicts:
         "The worktree's menu sends them to an agent or aborts."
-- [ ] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
+        `worktrees update` then prints the `pane` it opened, and its usage says so.
+- [x] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
       and `--rewrite-pushed`, and stops in `worktrees show`.
 
 </details>
