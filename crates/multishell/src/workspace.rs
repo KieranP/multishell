@@ -152,7 +152,8 @@ struct FilesPanelResize;
 
 impl Workspace {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
-        let sidebar = cx.new(Sidebar::new);
+        let panes = cx.new(|_| OpenPanes::default());
+        let sidebar = cx.new(|cx| Sidebar::new(panes.clone(), cx));
         let sidebar_events = cx.subscribe_in(
             &sidebar,
             window,
@@ -169,13 +170,15 @@ impl Workspace {
                 SidebarEvent::ClearWorktreeState(worktree) => {
                     workspace.clear_worktree_state(worktree, cx);
                 }
+                SidebarEvent::SendConflicts(recipient) => {
+                    workspace.send_conflicts(recipient.clone(), window, cx);
+                }
                 SidebarEvent::ReturnKeyboard => {
                     workspace.focused_worktree = None;
                     workspace.focus_selected(window, cx);
                 }
             },
         );
-        let panes = cx.new(|_| OpenPanes::default());
         cx.observe(&panes, |workspace, _, cx| {
             workspace.refresh_board(cx);
             cx.notify();

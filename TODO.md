@@ -777,8 +777,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 20. Updating from the base and fetching</summary>
+<details>
+<summary>[x] 20. Updating from the base and fetching</summary>
 
 - [x] 20a. Project Fetch: a timed `git fetch` with a spinner, its alerts, and a
       re-read; `projects fetch`.
@@ -793,20 +793,16 @@ capture.sh does.
   - [x] Refusals by name: uncommitted changes listed, a merge, rebase,
         cherry-pick, revert or `git am` stopped there, the branch moved, the
         base changed or gone, the index locked, and no remote.
-- [ ] 20c. An update stopped on conflicts:
+- [x] 20c. An update stopped on conflicts:
   - [x] The daemon's side: the stop on the worktree's status, its paths, branch
         and mark read on request, and an abort of that one stop.
   - [x] The row's "Rebasing · 2 conflicts" in place of its counts, a warning
         glyph where cramped.
   - [x] Abort, asking where an agent is working.
-  - [ ] Waits for 13d: Send Conflicts To an agent here or a New Agent Tab, its
-        pane then shown, and an alert where the paste fails.
-  - [ ] Waits for 13d: the setting that sends conflicts to the preferred agent in
-        a new tab by itself, global and per project, which saves but does nothing
-        today.
-        With both, the row's tooltip takes Swift's words for a stop on conflicts:
-        "The worktree's menu sends them to an agent or aborts."
-        `worktrees update` then prints the `pane` it opened, and its usage says so.
+  - [x] Send Conflicts To an agent here or a New Agent Tab, its pane then shown,
+        and an alert where the paste fails.
+  - [x] The setting that sends conflicts to the preferred agent in a new tab by
+        itself, global and per project, and the `pane` `worktrees update` prints.
 - [x] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
       and `--rewrite-pushed`, and stops in `worktrees show`.
 

@@ -11,15 +11,17 @@ pub(crate) mod send_foot;
 #[cfg(test)]
 pub(crate) mod tests;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use gpui::{Context, Task, Window};
+use gpui::{AsyncApp, Context, Task, Window};
+use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::agents::agent;
 
 use self::note_place::{NoteError, NotePlace};
 use self::recipients::{HandoffRecipient, handoff_recipients};
 use crate::alert_words::{AlertWords, note_not_written};
 use crate::terminal::{FileMentions, file_path_text};
+use crate::words::t;
 use crate::workspace::{Workspace, worktree_in_view};
 use crate::workspace_state::change;
 
@@ -39,6 +41,44 @@ pub(crate) enum HandoffFailure {
     NotPasted,
     /// Why the file could not be written, for whoever sent it to say.
     NotWritten(AlertWords),
+}
+
+/// A note for an agent whose tab is not open yet, its first task naming it.
+pub(crate) struct WrittenNote {
+    place: NotePlace,
+    file: PathBuf,
+    /// The file as that agent's prompt names one.
+    pub(crate) mention: String,
+}
+
+impl WrittenNote {
+    pub(crate) async fn write(
+        worktree: &WorktreeId,
+        agent_id: &str,
+        file_name: String,
+        document: String,
+        cx: &mut AsyncApp,
+    ) -> Result<WrittenNote, AlertWords> {
+        let place = cx.update(|cx| NotePlace::of(worktree, cx));
+        let place = place.map_err(|error| note_not_written(&error))?;
+        let file = place.write(file_name, document).await;
+        let file = file.map_err(|error| note_not_written(&error))?;
+        Ok(WrittenNote {
+            mention: mention(&file, agent_id, str::to_owned)
+                .unwrap_or_else(|| file.display().to_string()),
+            place,
+            file,
+        })
+    }
+
+    /// For a tab that did not open.
+    pub(crate) fn discard(&self) {
+        self.place.discard(&self.file);
+    }
+}
+
+pub(crate) fn not_pasted_words(agent_name: &str) -> String {
+    t!("handoff-not-pasted", agent = agent_name)
 }
 
 impl Workspace {

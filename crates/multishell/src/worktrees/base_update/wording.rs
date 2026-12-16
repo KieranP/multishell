@@ -38,11 +38,13 @@ pub(crate) fn stop_text(stop: UpdateStop) -> String {
 
 /// That text's tooltip.
 pub(crate) fn stop_help(stop: UpdateStop) -> String {
-    let command = stop.method.continue_command();
     if stop.conflicts == 0 {
-        t!("base-update-unfinished-help", command = command)
+        t!(
+            "base-update-unfinished-help",
+            command = stop.method.continue_command()
+        )
     } else {
-        t!("base-update-unfinished-conflicts-help", command = command)
+        t!("base-update-unfinished-conflicts-help")
     }
 }
 
@@ -243,8 +245,7 @@ mod tests {
         assert_eq!(stop_text(stop(UpdateMethod::Merge, 0)), "Merging");
         assert_eq!(
             stop_help(stop(UpdateMethod::Rebase, 2)),
-            "Stopped on conflicts. Resolve them and finish it with git rebase --continue, or \
-             abort it from the worktree's menu."
+            "Stopped on conflicts. The worktree's menu sends them to an agent or aborts."
         );
         assert_eq!(
             stop_help(stop(UpdateMethod::Merge, 0)),

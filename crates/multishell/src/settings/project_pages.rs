@@ -648,7 +648,7 @@ impl ProjectPage<'_> {
             cx,
         );
         let has_agent = has_agent(self.workspace, settings);
-        let global_sends = self.workspace.sends_conflicts_to_preferred_agent;
+        let global_sends = self.workspace.sends_conflicts_to_preferred_agent_globally();
         let conflicts = self.override_row(
             OverrideRow {
                 id: "project-send-conflicts",
@@ -1081,7 +1081,7 @@ impl ProjectPage<'_> {
         let has_agent = agent_id.is_some();
         let auto_start_tab = Inherited::new(
             self.file_in_force.auto_starts_agent,
-            self.workspace.auto_starts_agent,
+            self.workspace.auto_starts_agent_globally(),
         );
         let tab = self.bool_row(
             "project-auto-start-tab",
@@ -1098,7 +1098,7 @@ impl ProjectPage<'_> {
         );
         let auto_start_create = Inherited::new(
             self.file_in_force.auto_starts_agent_on_create,
-            self.workspace.auto_starts_agent_on_create,
+            self.workspace.auto_starts_agent_on_create_globally(),
         );
         let create = self.bool_row(
             "project-auto-start-create",

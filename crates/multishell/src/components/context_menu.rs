@@ -1,14 +1,17 @@
 //! A menu a right click or a menu button opens, as GPUI draws none: a column
 //! of items over everything, gone on a click outside it or on an item.
 
+mod submenu;
+
 use std::rc::Rc;
 
 use gpui::{
-    AccessibleAction, Anchor, AnyElement, App, ClickEvent, Context, FontWeight, Hsla, MouseButton,
-    Pixels, Point, Role, SharedString, Toggled, Window, anchored, deferred, div, prelude::*, px,
-    svg,
+    AccessibleAction, Anchor, AnyElement, App, ClickEvent, Context, Div, FontWeight, Hsla,
+    MouseButton, Pixels, Point, Role, SharedString, Stateful, Toggled, Window, anchored, deferred,
+    div, prelude::*, px, svg,
 };
 
+use self::submenu::{PanelBounds, SubmenuRow};
 use super::screen_reader::ScreenReaderText;
 use crate::icons::Icon;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -58,6 +61,12 @@ pub(crate) enum ContextMenuItem {
     Separator,
     /// Names the items under it and takes no click.
     Heading(SharedString),
+    /// Opens `items` beside its row while the pointer is on either.
+    Submenu {
+        label: SharedString,
+        items: Vec<ContextMenuItem>,
+        is_disabled: bool,
+    },
 }
 
 impl ContextMenuItem {
@@ -76,25 +85,46 @@ impl ContextMenuItem {
         }
     }
 
+    pub(crate) fn submenu(
+        label: impl Into<SharedString>,
+        items: Vec<ContextMenuItem>,
+    ) -> ContextMenuItem {
+        ContextMenuItem::Submenu {
+            label: label.into(),
+            items,
+            is_disabled: false,
+        }
+    }
+
     /// Shown, as AppKit shows an item whose action does not apply, but inert.
     pub(crate) fn disabled(mut self, is_disabled: bool) -> ContextMenuItem {
-        if let ContextMenuItem::Action { on_click, .. } = &mut self
-            && is_disabled
-        {
-            *on_click = None;
+        match &mut self {
+            ContextMenuItem::Action { on_click, .. } if is_disabled => *on_click = None,
+            ContextMenuItem::Submenu {
+                is_disabled: is_row_disabled,
+                ..
+            } => *is_row_disabled = is_disabled,
+            _ => {}
         }
         self
     }
 
     /// Closes the menu of the view it is drawn in before it acts on another.
     pub(crate) fn closing(mut self, close: MenuClose) -> ContextMenuItem {
-        if let ContextMenuItem::Action { on_click, .. } = &mut self
-            && let Some(act) = on_click.take()
-        {
-            *on_click = Some(Box::new(move |event, window, cx| {
-                close(window, cx);
-                act(event, window, cx);
-            }));
+        match &mut self {
+            ContextMenuItem::Action { on_click, .. } => {
+                if let Some(act) = on_click.take() {
+                    *on_click = Some(Box::new(move |event, window, cx| {
+                        close(window, cx);
+                        act(event, window, cx);
+                    }));
+                }
+            }
+            ContextMenuItem::Submenu { items, .. } => {
+                let closing = std::mem::take(items).into_iter();
+                *items = closing.map(|item| item.closing(close.clone())).collect();
+            }
+            ContextMenuItem::Separator | ContextMenuItem::Heading(_) => {}
         }
         self
     }
@@ -146,8 +176,25 @@ impl ContextMenuItem {
 impl ContextMenuItem {
     pub(crate) fn label_for_test(&self) -> Option<&str> {
         match self {
-            ContextMenuItem::Action { label, .. } | ContextMenuItem::Heading(label) => Some(label),
+            ContextMenuItem::Action { label, .. }
+            | ContextMenuItem::Heading(label)
+            | ContextMenuItem::Submenu { label, .. } => Some(label),
             ContextMenuItem::Separator => None,
+        }
+    }
+
+    pub(crate) fn submenu_items_for_test(&self) -> Option<&[ContextMenuItem]> {
+        match self {
+            ContextMenuItem::Submenu { items, .. } => Some(items),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_disabled_for_test(&self) -> bool {
+        match self {
+            ContextMenuItem::Action { on_click, .. } => on_click.is_none(),
+            ContextMenuItem::Submenu { is_disabled, .. } => *is_disabled,
+            ContextMenuItem::Separator | ContextMenuItem::Heading(_) => false,
         }
     }
 
@@ -281,10 +328,65 @@ fn menu_of_height(
     max_height: Option<f32>,
 ) -> AnyElement {
     let dismiss = Rc::new(dismiss);
+    let open_panel = PanelBounds::default();
+    let panel_pressed = open_panel.clone();
+    let rows = menu_rows("context-menu-item", items, colors, font_size, &open_panel);
+    let menu = menu_card("context-menu", rows, colors)
+        .when_some(max_height, |menu, height| {
+            menu.max_h(px(height)).overflow_y_scroll()
+        })
+        .on_mouse_down_out(move |event, window, cx| {
+            // A submenu's panel is the menu's own, though it is drawn outside it.
+            if panel_pressed.holds(event.position) {
+                return;
+            }
+            let dismiss = dismiss.clone();
+            window.defer(cx, move |window, cx| dismiss(window, cx));
+        });
+    let anchored = match placement {
+        MenuPlacement::At(position) => anchored().position(position),
+        MenuPlacement::InPlace => anchored(),
+        MenuPlacement::Above => anchored().anchor(Anchor::BottomLeft),
+    };
+    deferred(
+        anchored
+            .snap_to_window_with_margin(px(WINDOW_MARGIN))
+            .child(menu),
+    )
+    .with_priority(1)
+    .into_any_element()
+}
+
+fn menu_card(id: &'static str, rows: Vec<AnyElement>, colors: ContextMenuColors) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(Role::Menu)
+        .occlude()
+        .min_w(px(MENU_MIN_WIDTH))
+        .p(px(MENU_PADDING))
+        .flex()
+        .flex_col()
+        .rounded(px(MENU_CORNER_RADIUS))
+        .border_1()
+        .border_color(colors.border)
+        .bg(colors.background)
+        .shadow_md()
+        .children(rows)
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+}
+
+/// `name` tells a submenu's rows from those of the menu around it.
+fn menu_rows(
+    name: &'static str,
+    items: Vec<ContextMenuItem>,
+    colors: ContextMenuColors,
+    font_size: f32,
+    open_panel: &PanelBounds,
+) -> Vec<AnyElement> {
     let has_marks = items
         .iter()
         .any(|item| matches!(item, ContextMenuItem::Action { mark: Some(_), .. }));
-    let rows = items
+    items
         .into_iter()
         .enumerate()
         .map(|(index, item)| match item {
@@ -319,9 +421,7 @@ fn menu_of_height(
                 keys,
                 on_click,
             } => {
-                let row = div()
-                    .id(("context-menu-item", index))
-                    .debug_selector(move || format!("context-menu-item {index}"))
+                let row = item_row(name, index, colors, font_size)
                     .map(|row| match is_checked {
                         Some(is_checked) => row
                             .role(Role::MenuItemCheckBox)
@@ -329,25 +429,7 @@ fn menu_of_height(
                         None => row.role(Role::MenuItem),
                     })
                     .aria_label(label.clone())
-                    .flex()
-                    .items_center()
-                    .gap(px(MARK_GAP))
-                    .h(px(ITEM_HEIGHT))
-                    .px(px(ITEM_SIDE_INSET))
-                    .rounded(px(ITEM_CORNER_RADIUS))
-                    .text_size(px(font_size))
-                    .text_color(colors.text)
-                    .when(has_marks, |row| {
-                        row.child(
-                            div()
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .size(px(MARK_SIDE))
-                                .children(mark),
-                        )
-                    })
+                    .when(has_marks, |row| row.child(mark_square(mark)))
                     .children(icon)
                     .child(label)
                     .children(detail.map(|it| div().opacity(DETAIL_TEXT_OPACITY).child(it)))
@@ -369,41 +451,52 @@ fn menu_of_height(
                         .into_any_element(),
                 }
             }
-        });
-    let menu = div()
-        .id("context-menu")
-        .role(Role::Menu)
-        .when_some(max_height, |menu, height| {
-            menu.max_h(px(height)).overflow_y_scroll()
+            ContextMenuItem::Submenu {
+                label,
+                items,
+                is_disabled,
+            } => SubmenuRow {
+                row: item_row(name, index, colors, font_size)
+                    .when(has_marks, |row| row.child(mark_square(None))),
+                label,
+                items,
+                is_disabled,
+                colors,
+                font_size,
+                open_panel: open_panel.clone(),
+            }
+            .into_any_element(),
         })
-        .occlude()
-        .min_w(px(MENU_MIN_WIDTH))
-        .p(px(MENU_PADDING))
+        .collect()
+}
+
+fn item_row(
+    name: &'static str,
+    index: usize,
+    colors: ContextMenuColors,
+    font_size: f32,
+) -> Stateful<Div> {
+    div()
+        .id((name, index))
+        .debug_selector(move || format!("{name} {index}"))
         .flex()
-        .flex_col()
-        .rounded(px(MENU_CORNER_RADIUS))
-        .border_1()
-        .border_color(colors.border)
-        .bg(colors.background)
-        .shadow_md()
-        .children(rows)
-        .on_mouse_down_out(move |_, window, cx| {
-            let dismiss = dismiss.clone();
-            window.defer(cx, move |window, cx| dismiss(window, cx));
-        })
-        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
-    let anchored = match placement {
-        MenuPlacement::At(position) => anchored().position(position),
-        MenuPlacement::InPlace => anchored(),
-        MenuPlacement::Above => anchored().anchor(Anchor::BottomLeft),
-    };
-    deferred(
-        anchored
-            .snap_to_window_with_margin(px(WINDOW_MARGIN))
-            .child(menu),
-    )
-    .with_priority(1)
-    .into_any_element()
+        .items_center()
+        .gap(px(MARK_GAP))
+        .h(px(ITEM_HEIGHT))
+        .px(px(ITEM_SIDE_INSET))
+        .rounded(px(ITEM_CORNER_RADIUS))
+        .text_size(px(font_size))
+        .text_color(colors.text)
+}
+
+fn mark_square(mark: Option<AnyElement>) -> Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(MARK_SIDE))
+        .children(mark)
 }
 
 #[cfg(test)]
@@ -412,18 +505,22 @@ mod tests {
 
     use super::*;
 
+    fn menu_colors() -> ContextMenuColors {
+        ContextMenuColors {
+            background: hsla(0., 0., 0., 1.),
+            border: hsla(0., 0., 0.5, 1.),
+            text: hsla(0., 0., 1., 1.),
+            highlight: hsla(0.6, 0.5, 0.5, 1.),
+        }
+    }
+
     struct TwoRows {
         menu: Option<usize>,
     }
 
     impl Render for TwoRows {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let colors = ContextMenuColors {
-                background: hsla(0., 0., 0., 1.),
-                border: hsla(0., 0., 0.5, 1.),
-                text: hsla(0., 0., 1., 1.),
-                highlight: hsla(0.6, 0.5, 0.5, 1.),
-            };
+            let colors = menu_colors();
             let row = |index: usize, cx: &mut Context<Self>| {
                 div()
                     .id(("row", index))
@@ -474,6 +571,134 @@ mod tests {
         cx.run_until_parked();
 
         assert_eq!(view.read_with(cx, |view, _| view.menu), Some(1));
+    }
+
+    const ROW: &str = "context-menu-item 1";
+    const INNER: &str = "submenu-item 0";
+
+    struct WithSubmenu {
+        left: f32,
+        is_open: bool,
+        picked: usize,
+    }
+
+    impl Render for WithSubmenu {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let colors = menu_colors();
+            let pick = cx.listener(|view: &mut WithSubmenu, _: &ClickEvent, _, _| view.picked += 1);
+            let close: MenuClose = {
+                let view = cx.entity();
+                Rc::new(move |_, cx| {
+                    view.update(cx, |view, cx| {
+                        view.is_open = false;
+                        cx.notify();
+                    });
+                })
+            };
+            let items = vec![
+                ContextMenuItem::new("First", |_, _, _| {}),
+                ContextMenuItem::submenu("More", vec![ContextMenuItem::new("Inner", pick)]),
+            ];
+            let items = items
+                .into_iter()
+                .map(|item| item.closing(close.clone()))
+                .collect();
+            let menu = self.is_open.then(|| {
+                context_menu(
+                    MenuPlacement::At(point(px(self.left), px(40.0))),
+                    items,
+                    colors,
+                    13.0,
+                    move |window, cx| close(window, cx),
+                )
+            });
+            div().size_full().children(menu)
+        }
+    }
+
+    fn with_submenu(
+        left: f32,
+        test: impl FnOnce(gpui::Entity<WithSubmenu>, &mut gpui::VisualTestContext),
+    ) {
+        let mut cx = TestAppContext::single();
+        let (view, cx) = cx.add_window_view(|_, _| WithSubmenu {
+            left,
+            is_open: true,
+            picked: 0,
+        });
+        cx.run_until_parked();
+        test(view, cx);
+    }
+
+    fn point_at(selector: &'static str, cx: &mut gpui::VisualTestContext) {
+        let place = cx.debug_bounds(selector).unwrap().center();
+        cx.simulate_mouse_move(place, None, Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    #[test]
+    fn a_submenu_opens_beside_its_row_and_closes_once_the_pointer_has_left_both() {
+        with_submenu(100.0, |_, cx| {
+            assert_eq!(cx.debug_bounds(INNER), None);
+
+            point_at(ROW, cx);
+            let (row, inner) = (
+                cx.debug_bounds(ROW).unwrap(),
+                cx.debug_bounds(INNER).unwrap(),
+            );
+            assert!(inner.left() > row.right(), "{inner:?} {row:?}");
+            assert_eq!(inner.top(), row.top() + px(1.0));
+
+            point_at("context-menu-item 0", cx);
+            point_at(INNER, cx);
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds(INNER).is_some());
+
+            point_at("context-menu-item 0", cx);
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            cx.run_until_parked();
+            assert_eq!(cx.debug_bounds(INNER), None);
+            assert!(cx.debug_bounds(ROW).is_some());
+        });
+    }
+
+    #[test]
+    fn a_press_in_a_submenu_keeps_the_menu_up_for_its_click_which_then_closes_it() {
+        with_submenu(100.0, |view, cx| {
+            point_at(ROW, cx);
+            let inner = cx.debug_bounds(INNER).unwrap().center();
+
+            cx.simulate_mouse_down(inner, MouseButton::Left, Modifiers::none());
+            cx.run_until_parked();
+            assert!(view.read_with(cx, |view, _| view.is_open));
+            cx.simulate_mouse_up(inner, MouseButton::Left, Modifiers::none());
+            cx.run_until_parked();
+
+            let after = view.read_with(cx, |view, _| (view.is_open, view.picked));
+            assert_eq!(after, (false, 1));
+            assert_eq!(cx.debug_bounds(INNER), None);
+        });
+    }
+
+    #[test]
+    fn a_submenu_with_no_room_on_the_right_opens_on_the_left_of_its_row() {
+        let mut cx = TestAppContext::single();
+        let width = {
+            let (_, cx) = cx.add_window_view(|_, _| TwoRows { menu: None });
+            cx.update(|window, _| f32::from(window.viewport_size().width))
+        };
+        with_submenu(width - 180.0, |_, cx| {
+            point_at(ROW, cx);
+
+            let (row, inner) = (
+                cx.debug_bounds(ROW).unwrap(),
+                cx.debug_bounds(INNER).unwrap(),
+            );
+            assert!(inner.right() < row.left(), "{inner:?} {row:?}");
+        });
     }
 
     #[test]
