@@ -9,6 +9,7 @@ use gpui::{
     Task, Window, div, prelude::*, px,
 };
 use multishell_core::model::worktree::WorktreeId;
+use multishell_daemon::CiRunStatus;
 
 use super::handoff_state::{HandoffState, miss_on, pick_recipient, picked_recipient};
 use super::recipients::{HandoffRecipient, ListedRecipient, handoff_recipients};
@@ -23,6 +24,7 @@ use crate::components::screen_reader::read_text;
 use crate::components::tooltip::WithTooltip;
 use crate::files_panel::PanelPage;
 use crate::metrics::{HAIRLINE_THICKNESS, PANEL_FOOTER_HEIGHT, PANEL_SIDE_INSET};
+use crate::services::ci_run_glyph;
 use crate::tabs::OpenPanes;
 use crate::text_width::{TextFace, line_width_in};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -34,6 +36,10 @@ const MISS_TOP_INSET: f32 = 10.0;
 /// What the page has for its foot.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SendOffer {
+    /// The page lists nothing Send could carry, so it has no foot.
+    Nothing,
+    /// What a Send under way is doing before its paste.
+    Reading(String),
     /// What its last Send did, while there is nothing more to send.
     Sent(String),
     /// What Send would carry, in words; `None` turns Send off.
@@ -55,6 +61,7 @@ pub(crate) struct SendFoot {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum FootContent {
+    Reading(String),
     Sent(String),
     NoAgent,
     Ready {
@@ -98,6 +105,8 @@ impl SendFoot {
     pub(super) fn content(&self, cx: &App) -> Option<FootContent> {
         let worktree = self.worktree.as_ref()?;
         let to_send = match (self.offer_in)(worktree, cx) {
+            SendOffer::Nothing => return None,
+            SendOffer::Reading(reading) => return Some(FootContent::Reading(reading)),
             SendOffer::Sent(summary) => return Some(FootContent::Sent(summary)),
             SendOffer::ToSend(to_send) => to_send,
         };
@@ -239,6 +248,7 @@ struct FootLook {
     ui_font_family: SharedString,
     text_size: f32,
     mark_size: f32,
+    reading_size: f32,
     background: Hsla,
     fill: Hsla,
     border: Hsla,
@@ -256,6 +266,7 @@ impl FootLook {
             ui_font_family: appearance.ui_font_family.clone(),
             text_size: appearance.metrics.secondary(),
             mark_size: appearance.metrics.pane_glyph_size(),
+            reading_size: appearance.metrics.service_page_row_glyph_size(),
             background: color(InterfaceColorKey::Background),
             fill: color(InterfaceColorKey::Fill),
             border: color(InterfaceColorKey::Border),
@@ -313,7 +324,17 @@ impl Render for SendFoot {
         if !matches!(content, Some(FootContent::Ready { .. })) {
             self.open_menu = None;
         }
-        let row = content.map(|content| match content {
+        let Some(content) = content else {
+            return div().id("send-foot");
+        };
+        let row = match content {
+            FootContent::Reading(reading) => {
+                let glyph = ci_run_glyph(CiRunStatus::Running, look.theme, look.reading_size);
+                row()
+                    .child(div().flex_none().child(glyph))
+                    .child(said(reading, &look))
+                    .child(send_button(true, &look))
+            }
             FootContent::Sent(summary) => row().child(said(summary, &look)),
             FootContent::NoAgent => row()
                 .child(said(t!("handoff-no-agent"), &look))
@@ -323,7 +344,7 @@ impl Render for SendFoot {
                 recipients,
                 to_send,
             } => self.ready_row(&picked, &recipients, to_send, &look, window, cx),
-        });
+        };
         div()
             .id("send-foot")
             .flex_none()
@@ -334,7 +355,7 @@ impl Render for SendFoot {
             .border_color(look.border)
             .text_size(px(look.text_size))
             .children(miss)
-            .children(row)
+            .child(row)
     }
 }
 

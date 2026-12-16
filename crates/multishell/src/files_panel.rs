@@ -9,6 +9,7 @@ mod file_rows;
 mod file_tree;
 mod fitted_width;
 mod footer_text;
+mod handoff_slot;
 mod listings;
 mod merge_form;
 mod merge_path_rows;
@@ -51,6 +52,7 @@ use crate::appearance::Appearance;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::files::LineMatch;
 use crate::git_state::{self, GitState};
+use crate::handoff::handoff_state::HandoffState;
 use crate::handoff::recipients::HandoffRecipient;
 use crate::handoff::send_foot::{SendAsked, SendFoot};
 use crate::hosts::Hosts;
@@ -121,6 +123,8 @@ pub(crate) enum FilesPanelEvent {
     },
     /// The Review page's Send.
     SendReview(HandoffRecipient),
+    /// The pull request page's.
+    SendPullRequestFeedback(HandoffRecipient),
 }
 
 pub(crate) struct FilesPanel {
@@ -141,6 +145,7 @@ pub(crate) struct FilesPanel {
     collapsed_lists: CollapsedLists,
     ci_page: CiPageState,
     merge_fields: MergeFields,
+    feedback_foot: Entity<SendFoot>,
     review_scroll: ScrollHandle,
     review_rows: Entity<ReviewRows>,
     review_foot: Entity<SendFoot>,
@@ -182,11 +187,20 @@ impl FilesPanel {
         let paths_field = field(t!("search-page-paths"), cx);
         let panel = cx.weak_entity();
         let review_rows = cx.new(|_| ReviewRows::new(panel));
-        let review_foot = cx.new(|cx| SendFoot::new(PanelPage::Review, review_offer, panes, cx));
+        let mut foot = |page, offer_in| {
+            let panes = panes.clone();
+            cx.new(|cx| SendFoot::new(page, offer_in, panes, cx))
+        };
+        let review_foot = foot(PanelPage::Review, review_offer);
+        let feedback_foot = foot(PanelPage::PullRequest, services::feedback_offer);
         let subscriptions = vec![
             cx.subscribe(&review_foot, |_, _, SendAsked(recipient), cx| {
                 cx.emit(FilesPanelEvent::SendReview(recipient.clone()));
             }),
+            cx.subscribe(&feedback_foot, |_, _, SendAsked(recipient), cx| {
+                cx.emit(FilesPanelEvent::SendPullRequestFeedback(recipient.clone()));
+            }),
+            cx.observe_global::<HandoffState>(|_, cx| cx.notify()),
             cx.subscribe(&filter_field, |panel, field, event, cx| match event {
                 TextFieldEvent::Changed(_) => panel.follow_filter_field(cx),
                 TextFieldEvent::Cancel => field.update(cx, TextField::clear),
@@ -230,6 +244,7 @@ impl FilesPanel {
             collapsed_lists: CollapsedLists::default(),
             ci_page: CiPageState::default(),
             merge_fields: MergeFields::new(window, cx),
+            feedback_foot,
             review_scroll: ScrollHandle::new(),
             review_rows,
             review_foot,
@@ -1310,7 +1325,8 @@ mod tests {
                     FilesPanelEvent::ShowComment { comment, .. } => {
                         comments_shown.borrow_mut().push(*comment);
                     }
-                    FilesPanelEvent::SendReview(_) => {}
+                    FilesPanelEvent::SendReview(_)
+                    | FilesPanelEvent::SendPullRequestFeedback(_) => {}
                 })
             })
         };

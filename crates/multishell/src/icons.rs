@@ -67,6 +67,7 @@ icons! {
     MinusCircle = "minus-circle.svg",
     OrbitArc = "orbit-arc.svg",
     OrbitTrack = "orbit-track.svg",
+    PaperPlane = "paper-plane.svg",
     Pencil = "pencil.svg",
     Play = "play.svg",
     Plus = "plus.svg",

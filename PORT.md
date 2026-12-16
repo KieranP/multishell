@@ -60,8 +60,8 @@ starting an item, check that none of them holds it:
 
 | Worktree         | Holds                                                        |
 | ---------------- | ------------------------------------------------------------ |
-| `steps-5-to-11`  | 14g on the pull request page, in progress                    |
-| `ci-page`        | 14g on the CI page, waiting for the boxes                    |
+| `steps-5-to-11`  | `pr send`, in progress                                       |
+| `ci-page`        | 14g on the CI page, then `ci send`, in progress              |
 | `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
 | `rendered-pages` | paused, nothing uncommitted; next, drawing 12h               |
 | `step-12`        | paused with 18c half made; then 18d to 18f                   |

@@ -11,7 +11,7 @@ use crate::spoken::nodes_for_test::SpokenNodes;
 use crate::workspace_state::{change, saved_workspace};
 
 impl Sending {
-    fn visual(&self) -> VisualTestContext {
+    pub(crate) fn visual(&self) -> VisualTestContext {
         let visual = VisualTestContext::from_window(self.window.into(), &self.cx);
         visual.run_until_parked();
         visual
@@ -31,11 +31,11 @@ impl Sending {
         self.cx.update(|cx| foot.read(cx).content(cx)).unwrap()
     }
 
-    fn is_drawn(&self, selector: &'static str) -> bool {
+    pub(crate) fn is_drawn(&self, selector: &'static str) -> bool {
         self.visual().debug_bounds(selector).is_some()
     }
 
-    fn click(&self, selector: &'static str) {
+    pub(crate) fn click(&self, selector: &'static str) {
         let mut visual = self.visual();
         let target = visual.debug_bounds(selector).unwrap().center();
         visual.simulate_mouse_down(target, MouseButton::Left, Modifiers::none());
@@ -43,7 +43,7 @@ impl Sending {
         visual.run_until_parked();
     }
 
-    fn until(&mut self, is_so: impl Fn(&mut Sending) -> bool) {
+    pub(crate) fn until(&mut self, is_so: impl Fn(&mut Sending) -> bool) {
         let happened = poll_until(Duration::from_secs(10), || {
             self.cx.run_until_parked();
             is_so(self)

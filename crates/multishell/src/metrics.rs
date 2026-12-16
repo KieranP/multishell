@@ -117,6 +117,11 @@ impl Metrics {
         self.small() - 1.0
     }
 
+    /// The trailing column of a services page's checkboxes and sent marks.
+    pub(crate) fn handoff_slot_width(self) -> f32 {
+        self.badge() + 6.0
+    }
+
     /// A sidebar row with one line of text.
     pub(crate) fn row_height(self) -> f32 {
         (self.body_size * 2.15).round()

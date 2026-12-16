@@ -562,14 +562,14 @@ capture.sh does.
   - [x] Empty pages: no runs, not pushed, no CI configuration, not hosted, no
         branch, turned off, not read yet.
 - [ ] 14g. Send feedback to an agent, with 13d's picker and footer:
-  - [ ] A box per item and one per step, with a mixed state; failing required
-        checks, threads and failed jobs start checked.
-  - [ ] "N to send" on a collapsed list, and a sent mark that a click takes
-        back.
+  - [x] On the pull request page, a box per item and one per step, with a mixed
+        state; failing required checks and threads start checked. "N to send" on
+        a collapsed list, a sent mark that a click takes back, and Send.
+  - [ ] The same on the CI page, where failed jobs start checked.
   - [x] The text of a note with failing checks, the last 80 lines of their logs
         and unresolved review threads, and the reads behind it. No Send yet.
   - [ ] The same for failed CI jobs with their report.
-  - [ ] A warning where the failure ran on another commit, and "Reading what to
+  - [x] A warning where the failure ran on another commit, and "Reading what to
         send" while logs are read.
 - [ ] 14h. The helper's commands. The `pullRequest` and `ci` fields of
       `worktrees show` came with 14a.
