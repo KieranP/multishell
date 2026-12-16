@@ -19,6 +19,7 @@ mod git_state;
 mod helper_hand_over;
 mod hosts;
 mod icons;
+mod menus;
 mod metrics;
 mod notifications;
 mod panel_widths;

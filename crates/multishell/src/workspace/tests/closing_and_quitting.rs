@@ -1,7 +1,7 @@
 use gpui::VisualTestContext;
 
 use super::*;
-use crate::app::Quit;
+use crate::menus::{MenuCommand, RunMenuCommand};
 use crate::platform::quits_for_test;
 use crate::window_requests::MainWindow;
 
@@ -21,12 +21,7 @@ fn one_shell_open(host: Option<&str>) -> Open {
     let (cx, window) = window_over(store);
     cx.update(|cx| {
         cx.set_global(MainWindow(window));
-        crate::app::bind_keys_in(
-            crate::tabs::KEY_CONTEXT,
-            crate::tabs::shortcuts(gpui::OperatingSystem::Mac),
-            cx,
-        );
-        cx.on_action(|_: &Quit, cx| request_quit(cx));
+        crate::menus::init(gpui::OperatingSystem::Mac, cx);
     });
     let mut open = Open {
         _folder: folder,
@@ -72,7 +67,9 @@ impl Open {
     }
 
     fn ask_to_quit(&mut self) {
-        self.cx.dispatch_action(Quit);
+        self.cx.dispatch_action(RunMenuCommand {
+            command: MenuCommand::Quit,
+        });
         self.cx.run_until_parked();
     }
 

@@ -172,6 +172,7 @@ impl AgentState {
             stored.agent_reported_by_hooks = Some(ReportedAgent::reported(
                 agent_id,
                 pid,
+                report.working_directory.as_deref(),
                 stored.agent_reported_by_hooks.as_ref(),
             ));
             if stored.program_records.is_holding() {

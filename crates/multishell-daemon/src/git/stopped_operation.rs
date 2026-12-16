@@ -3,8 +3,35 @@
 
 use std::path::{Path, PathBuf};
 
-use super::UpdateMethod;
-use crate::git::{lines, record_directory_from_git_file, run};
+use serde::{Deserialize, Serialize};
+
+use super::{LOCAL_PREFIX, lines, record_directory_from_git_file, run};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateMethod {
+    Merge,
+    Rebase,
+}
+
+impl UpdateMethod {
+    pub(crate) fn subcommand(self) -> &'static str {
+        match self {
+            UpdateMethod::Merge => "merge",
+            UpdateMethod::Rebase => "rebase",
+        }
+    }
+
+    /// As a person would type it.
+    pub fn command(self) -> String {
+        format!("git {}", self.subcommand())
+    }
+
+    /// Finishes one stopped on conflicts.
+    pub fn continue_command(self) -> String {
+        format!("{} --continue", self.command())
+    }
+}
 
 const REBASE_STATES: [&str; 2] = ["rebase-merge", "rebase-apply"];
 
@@ -42,6 +69,58 @@ impl GitDirectory {
         }
         self.has("MERGE_HEAD").then_some(UpdateMethod::Merge)
     }
+
+    /// The commit a rebase began from and the one it moves onto, or the commit
+    /// a merge takes in. A `rebase -r` writes MERGE_HEAD at each merge step.
+    fn mark_of(&self, method: UpdateMethod) -> String {
+        let lines: Vec<String> = match method {
+            UpdateMethod::Merge => self.first_line("MERGE_HEAD").into_iter().collect(),
+            UpdateMethod::Rebase => self
+                .rebase_commits()
+                .into_iter()
+                .flatten()
+                .flatten()
+                .collect(),
+        };
+        lines.join(" ")
+    }
+
+    /// `orig-head` and `onto` of each state a rebase may keep.
+    fn rebase_commits(&self) -> [[Option<String>; 2]; 2] {
+        REBASE_STATES.map(|state| {
+            ["orig-head", "onto"].map(|name| self.first_line(&format!("{state}/{name}")))
+        })
+    }
+
+    /// A rebase begun detached writes the words "detached HEAD" there.
+    fn rebased_branch(&self) -> Option<String> {
+        let reference = REBASE_STATES
+            .iter()
+            .find_map(|state| self.first_line(&format!("{state}/head-name")))?;
+        reference.strip_prefix(LOCAL_PREFIX).map(str::to_owned)
+    }
+}
+
+/// Which merge or rebase is stopped in a checkout, and on what branch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct UpdateStop {
+    pub(crate) method: UpdateMethod,
+    /// What tells it from a later one of its kind.
+    pub(crate) mark: String,
+    pub(crate) rebased_branch: Option<String>,
+}
+
+pub(crate) async fn update_stop(checkout: &Path) -> Option<UpdateStop> {
+    read_git_directory(checkout, |directory| {
+        let method = directory.unfinished_update()?;
+        Some(UpdateStop {
+            method,
+            mark: directory.mark_of(method),
+            rebased_branch: directory.rebased_branch(),
+        })
+    })
+    .await
+    .flatten()
 }
 
 async fn read_git_directory<Read: Send + 'static>(
@@ -56,14 +135,14 @@ async fn read_git_directory<Read: Send + 'static>(
 }
 
 /// The merge or rebase stopped partway in the checkout, whoever started it.
-pub(super) async fn unfinished_update(checkout: &Path) -> Option<UpdateMethod> {
+pub(crate) async fn unfinished_update(checkout: &Path) -> Option<UpdateMethod> {
     read_git_directory(checkout, GitDirectory::unfinished_update)
         .await
         .flatten()
 }
 
 /// A pick list outlives its CHERRY_PICK_HEAD once a stop is committed by hand.
-pub(super) async fn is_picking_commits(git: &Path, checkout: &Path) -> bool {
+pub(crate) async fn is_picking_commits(git: &Path, checkout: &Path) -> bool {
     let has_a_list = read_git_directory(checkout, |directory| {
         directory.has("sequencer/todo") || directory.is_applying_patches()
     });
@@ -80,7 +159,7 @@ pub(super) async fn is_picking_commits(git: &Path, checkout: &Path) -> bool {
 
 /// Whether the stop there is of an update of `method` from `head` onto `tip`,
 /// not one somebody else began just before.
-pub(super) async fn is_stop_from(
+pub(crate) async fn is_stop_from(
     git: &Path,
     checkout: &Path,
     method: UpdateMethod,
@@ -94,12 +173,7 @@ pub(super) async fn is_stop_from(
                 && pseudo_ref(git, checkout, "ORIG_HEAD").await.as_deref() == Some(head)
         }
         UpdateMethod::Rebase => {
-            let commits = read_git_directory(checkout, |directory| {
-                REBASE_STATES.map(|state| {
-                    ["orig-head", "onto"]
-                        .map(|name| directory.first_line(&format!("{state}/{name}")))
-                })
-            });
+            let commits = read_git_directory(checkout, GitDirectory::rebase_commits);
             let asked = [Some(head), Some(tip)];
             commits.await.is_some_and(|states| {
                 states

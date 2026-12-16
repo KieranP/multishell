@@ -1,8 +1,8 @@
+mod dropped_files;
 mod find;
 mod helper_input;
 
 use std::borrow::Cow;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{
@@ -15,6 +15,7 @@ use multishell_daemon::{DaemonSetup, LaunchCommand, LinkOpening, connect_in_proc
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
+use super::keyboard::InputSource;
 use super::*;
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
 use crate::platform::{beeps_for_test, default_application_opens_for_test, opened_urls_for_test};
@@ -139,7 +140,9 @@ impl DrawnPane {
 
     fn press(&mut self, action: KeybindAction) {
         self.window
-            .update(&mut self.cx, |pane, _, cx| pane.run_keybind(action, cx))
+            .update(&mut self.cx, |pane, _, cx| {
+                pane.run_keybind(action, InputSource::User, cx)
+            })
             .unwrap();
         self.cx.run_until_parked();
     }

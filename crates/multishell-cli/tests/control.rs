@@ -31,7 +31,7 @@ fn asked(line: &[&str], reply: ControlReply) -> (support::Run, Vec<ControlReques
 fn each_command_asks_for_what_its_words_say() {
     let id = Uuid::new_v4();
     let id_text = id.to_string();
-    let lines: [(&[&str], ControlRequest); 43] = [
+    let lines: [(&[&str], ControlRequest); 44] = [
         (&["info"], ControlRequest::Info {}),
         (&["projects", "list"], ControlRequest::ListProjects {}),
         (
@@ -130,6 +130,7 @@ fn each_command_asks_for_what_its_words_say() {
             },
         ),
         (&["sidebar", "list"], ControlRequest::ListSidebar {}),
+        (&["ui", "menu"], ControlRequest::ListMenuItems {}),
         (
             &["ui", "filter", "feat"],
             ControlRequest::FilterSidebar {

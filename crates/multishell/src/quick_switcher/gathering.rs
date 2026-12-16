@@ -18,8 +18,8 @@ use super::rows::{SwitcherRow, SwitcherRowKind, SwitcherTarget, branch_span, pat
 use super::sections::{FileRows, RowSource};
 use crate::agent_launch::agent_display_name;
 use crate::agents::{agent_at_prompt, began_for};
-use crate::app::MenuCommand;
 use crate::git_state;
+use crate::menus::ListedMenuItem;
 use crate::projects;
 use crate::shared_settings::project_in_force;
 use crate::sidebar::{icon_tint_slot, project_glyph};
@@ -37,7 +37,7 @@ pub(crate) struct AppRows<'a> {
     pub(crate) panes: &'a OpenPanes,
     pub(crate) worktree_tabs: &'a HashMap<WorktreeId, WorktreeTabs>,
     pub(crate) worktree_in_view: Option<&'a WorktreeId>,
-    pub(crate) commands: &'a [MenuCommand],
+    pub(crate) commands: &'a [ListedMenuItem],
     pub(crate) files: Option<&'a SwitcherFiles>,
     order: Vec<(&'a Project, &'a Worktree)>,
     cx: &'a App,
@@ -48,7 +48,7 @@ impl<'a> AppRows<'a> {
         workspace: &'a SavedWorkspace,
         panes: &'a OpenPanes,
         worktree_tabs: &'a HashMap<WorktreeId, WorktreeTabs>,
-        commands: &'a [MenuCommand],
+        commands: &'a [ListedMenuItem],
         files: Option<&'a SwitcherFiles>,
         cx: &'a App,
     ) -> AppRows<'a> {
@@ -232,10 +232,10 @@ impl RowSource for AppRows<'_> {
         self.commands
             .iter()
             .map(|command| {
-                let (title, menus) = command
+                let menus = command
                     .path
                     .split_last()
-                    .map_or(("", &[][..]), |(last, menus)| (last.as_str(), menus));
+                    .map_or(&[][..], |(_, menus)| menus);
                 let application = t!("switcher-application-menu");
                 let menus: Vec<&str> = match menus.split_first() {
                     Some((_, below)) if command.is_in_app_menu => {
@@ -248,7 +248,7 @@ impl RowSource for AppRows<'_> {
                 let mut row = SwitcherRow::new(
                     SwitcherTarget::Command(command.path.clone()),
                     SwitcherRowKind::Command,
-                    title.to_owned(),
+                    command.switcher_title(),
                     path(&menus),
                 );
                 row.shortcut = command.shortcut.clone();

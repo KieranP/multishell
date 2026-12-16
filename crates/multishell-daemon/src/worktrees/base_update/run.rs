@@ -2,10 +2,10 @@
 
 use std::path::Path;
 
-use super::stopped_operation::{is_stop_from, unfinished_update};
-use super::{BaseUpdate, BaseUpdateOutcome, UpdateMethod};
+use super::{BaseUpdate, BaseUpdateOutcome};
 use crate::git::{
-    GitRefusal, LOCAL_PREFIX, REMOTE_PREFIX, fetch, lines, output_of, run_with_variables,
+    GitRefusal, LOCAL_PREFIX, REMOTE_PREFIX, UpdateMethod, fetch, is_stop_from, lines, output_of,
+    run_with_variables, unfinished_update,
 };
 use crate::protocol::RequestFailure;
 
@@ -133,7 +133,10 @@ async fn is_own_stop(git: &Path, update: &BaseUpdate, start: Option<(String, Str
 }
 
 /// Each once: git lists a path at every stage it has. `ls-files` writes no index.
-async fn conflicted_paths(git: &Path, worktree: &Path) -> Result<Vec<String>, GitRefusal> {
+pub(super) async fn conflicted_paths(
+    git: &Path,
+    worktree: &Path,
+) -> Result<Vec<String>, GitRefusal> {
     let listed = output_of(git, worktree, &["ls-files", "--unmerged", "-z"]).await?;
     let mut paths: Vec<String> = String::from_utf8_lossy(&listed.standard_output)
         .split('\0')
@@ -145,7 +148,7 @@ async fn conflicted_paths(git: &Path, worktree: &Path) -> Result<Vec<String>, Gi
 }
 
 /// By the lock file's name, as git's sentence around it may be translated.
-fn locked_or_refused(refusal: GitRefusal) -> RequestFailure {
+pub(super) fn locked_or_refused(refusal: GitRefusal) -> RequestFailure {
     if refusal.0.contains("index.lock") {
         RequestFailure::IndexLocked(refusal.0)
     } else {
@@ -153,18 +156,18 @@ fn locked_or_refused(refusal: GitRefusal) -> RequestFailure {
     }
 }
 
-fn git_failure(refusal: GitRefusal) -> RequestFailure {
+pub(super) fn git_failure(refusal: GitRefusal) -> RequestFailure {
     RequestFailure::Git(refusal.0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::tests::{
-        Behind, commit_file, conflicting, feature_behind_origin, set_identity, try_git, update,
+        Behind, commit_file, conflicting, feature_behind_origin, set_identity, update,
     };
     use super::*;
     use crate::git::record_directory_from_git_file;
-    use crate::git::test_repository::{git_for_tests, git_in, logging_git, repository};
+    use crate::git::test_repository::{git_for_tests, git_in, logging_git, repository, try_git};
 
     const METHODS: [UpdateMethod; 2] = [UpdateMethod::Merge, UpdateMethod::Rebase];
 

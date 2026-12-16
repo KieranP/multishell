@@ -19,6 +19,14 @@ use crate::terminal::input::{
 };
 use crate::terminal::terminal_font::stepped_font_size;
 
+/// Whose key or click it is: only the user's own paste is worded for an
+/// agent's prompt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum InputSource {
+    User,
+    Helper,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct KeyboardState {
     /// The key let through to the input handler, whose text comes back
@@ -39,7 +47,7 @@ impl TerminalPane {
         let Some(input) = key_input(&event.keystroke) else {
             return;
         };
-        if self.run_bound_key(&input, cx) {
+        if self.run_bound_key(&input, InputSource::User, cx) {
             cx.stop_propagation();
             return;
         }
@@ -53,11 +61,16 @@ impl TerminalPane {
     }
 
     /// Whether a keybind took the key, leaving nothing to type.
-    pub(super) fn run_bound_key(&mut self, input: &KeyInput, cx: &mut Context<Self>) -> bool {
+    pub(super) fn run_bound_key(
+        &mut self,
+        input: &KeyInput,
+        source: InputSource,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(binding) = self.settings.keybinds.binding_for_key(input).cloned() else {
             return false;
         };
-        let performed = self.run_keybind(binding.action.clone(), cx);
+        let performed = self.run_keybind(binding.action.clone(), source, cx);
         !binding.lets_key_through(performed)
     }
 
@@ -104,10 +117,15 @@ impl TerminalPane {
 
     /// Whether the action could act, which decides where a `performable:`
     /// binding's key goes.
-    pub(super) fn run_keybind(&mut self, action: KeybindAction, cx: &mut Context<Self>) -> bool {
+    pub(super) fn run_keybind(
+        &mut self,
+        action: KeybindAction,
+        source: InputSource,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let performed = match action {
             KeybindAction::PasteFromClipboard => {
-                let text = cx.read_from_clipboard().and_then(|item| item.text());
+                let text = self.clipboard_text(source, cx);
                 self.paste(text, cx)
             }
             KeybindAction::PasteFromSelection => self.paste(selection_clipboard::read(cx), cx),

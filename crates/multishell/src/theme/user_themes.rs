@@ -292,6 +292,24 @@ mod tests {
     }
 
     #[test]
+    fn a_users_theme_is_listed_in_the_theme_menu() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("mine.json"), MINIMAL).unwrap();
+        let (_state, store) = crate::workspace::tests::store_with_one_project();
+        let (cx, window) = crate::workspace::tests::window_over(store);
+        cx.update(|cx| {
+            cx.set_global(crate::window_requests::MainWindow(window));
+            reload_from(folder.path().to_owned(), cx);
+        });
+        cx.run_until_parked();
+
+        let listed = cx.read(crate::menus::menu_items_now);
+
+        let path = ["View", "Theme", "Mine"];
+        assert!(listed.iter().any(|item| item.path == path));
+    }
+
+    #[test]
     fn a_theme_saved_in_the_watched_folder_is_listed_without_a_reload() {
         let scratch = tempfile::tempdir().unwrap();
         let folder = scratch.path().canonicalize().unwrap().join("themes");

@@ -291,6 +291,8 @@ async fn answer(
         | RequestBody::CheckBaseUpdate(_)
         | RequestBody::FetchBase { .. }
         | RequestBody::UpdateFromBase(_)
+        | RequestBody::ReadUnfinishedUpdate { .. }
+        | RequestBody::AbortUpdate(_)
         | RequestBody::BlockingBranch { .. }
         | RequestBody::NewWorktreeBranches { .. }
         | RequestBody::RemovalFacts { .. }

@@ -4,6 +4,7 @@
 
 use std::ops::{Range, RangeInclusive};
 
+use multishell_core::model::review_comment::DiffSide;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::diff_rows::{DiffRow, RowKind};
@@ -43,6 +44,15 @@ impl SelectedColumn {
 
     pub(crate) fn is_split(self) -> bool {
         self != SelectedColumn::Unified
+    }
+
+    /// The side a split's column shows; Unified shows both.
+    pub(crate) fn side(self) -> Option<DiffSide> {
+        match self {
+            SelectedColumn::Unified => None,
+            SelectedColumn::Committed => Some(DiffSide::Committed),
+            SelectedColumn::OnDisk => Some(DiffSide::OnDisk),
+        }
     }
 }
 
@@ -116,6 +126,11 @@ impl TextSelection {
         self.range.is_empty()
     }
 
+    /// The rows it reaches into, a caret's one row among them.
+    pub(crate) fn touched_rows(&self, row_count: usize) -> Option<RangeInclusive<usize>> {
+        touched_rows(&self.range, row_count)
+    }
+
     /// The row a change step counts from; `None` for a caret at the very top,
     /// which has not gone past a change on the first row.
     pub(crate) fn row_to_step_from(&self) -> Option<usize> {
@@ -168,7 +183,7 @@ impl TextSelection {
     /// Where the selection lands after a re-read: on the same run of rows, the
     /// copy nearest where they were, or nowhere once one of them has gone.
     pub(crate) fn carried(&self, previous: &[DiffRow], rows: &[DiffRow]) -> Option<TextSelection> {
-        let touched = touched_rows(&self.range, previous.len())?;
+        let touched = self.touched_rows(previous.len())?;
         let first = *touched.start();
         let selected = previous.get(touched)?;
         let is_same = |start: usize| {

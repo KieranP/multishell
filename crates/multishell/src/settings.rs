@@ -18,7 +18,7 @@ mod location;
 mod project_pages;
 #[cfg(test)]
 mod shared_settings_on_pages;
-mod shortcuts;
+pub(crate) mod shortcuts;
 mod sidebar;
 mod trust_card;
 mod window;
@@ -74,6 +74,11 @@ impl Global for SettingsWindow {}
 
 fn open_window(cx: &App) -> Option<WindowHandle<SettingsView>> {
     cx.try_global::<SettingsWindow>().map(|it| it.0)
+}
+
+/// Whether it has the keyboard.
+pub(crate) fn is_in_front(cx: &App) -> bool {
+    open_window(cx).is_some_and(|handle| cx.active_window() == Some(handle.into()))
 }
 
 /// A page opened while its project's host was away asks it now.

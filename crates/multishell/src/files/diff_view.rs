@@ -6,19 +6,22 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Axis, Context, Entity, FontStyle, FontWeight, HighlightStyle, Hsla,
+    AnyElement, App, Axis, Context, Div, Entity, FontStyle, FontWeight, HighlightStyle, Hsla,
     IntoElement, MouseButton, ScrollEvent, SharedString, StyledText, Window, canvas, div,
     prelude::*, px, uniform_list,
 };
+use multishell_core::model::review_comment::DiffSide;
 use multishell_highlight::Role;
 
 use super::diff_rows::{DiffRow, FileRows, RowKind};
 use super::file_tab::FileTab;
 use super::file_tab_selection::follow_drags;
 use super::find_matches::FindMatch;
+use super::review::{GutterMark, GutterMarkColors, gutter_mark, plus_width};
+use super::row_gaps::Slot;
 use super::text_selection::{TextPoint, selected_on_row};
 use crate::components::scroll_bar::{ScrollExtent, Scrollable, scroll_bar};
-use crate::theme::{FileColorKey, Theme};
+use crate::theme::{FileColorKey, InterfaceColorKey, InterfaceSection, Theme};
 
 /// Natural rows are 15 to 18 pt by script; a fixed one a little taller than
 /// the font's own keeps Devanagari's marks inside it.
@@ -42,35 +45,21 @@ pub(crate) fn row_height(font_size: f32) -> f32 {
     (font_size * LINE_SPACING_FACTOR).round()
 }
 
-/// Which side's numbers a column shows: a split's left is the committed side's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Numbering {
-    Committed,
-    OnDisk,
-}
-
-fn number(row: &DiffRow, numbering: Numbering) -> Option<u32> {
-    match numbering {
-        Numbering::Committed => row.old_number,
-        Numbering::OnDisk => row.new_number,
-    }
-}
-
 /// The gutter follows the widest number, five digits having collided with
-/// the sign at a fixed width. Its first column is left for review's +.
+/// the sign at a fixed width. Its first column is review's +.
 pub(crate) fn gutter_width(
     rows: &[DiffRow],
-    numbering: Numbering,
+    numbering: DiffSide,
     digit_width: f32,
     row_height: f32,
 ) -> f32 {
     let largest = rows
         .iter()
-        .filter_map(|row| number(row, numbering))
+        .filter_map(|row| row.number_on(numbering))
         .max()
         .unwrap_or(1);
     let digits = largest.to_string().len() as f32;
-    row_height + digits * digit_width + SIGN_WIDTH + BAR_WIDTH + GUTTER_TRAILING
+    plus_width(row_height) + digits * digit_width + SIGN_WIDTH + BAR_WIDTH + GUTTER_TRAILING
 }
 
 /// A stretch of a row's text with one colour and one tint behind it.
@@ -135,6 +124,7 @@ pub(crate) struct RowColors {
     find_match: Hsla,
     selection: Hsla,
     stepped_border: Hsla,
+    comment_mark: Hsla,
     roles: RoleColors,
 }
 
@@ -200,6 +190,8 @@ impl RowColors {
             selection: color(FileColorKey::SelectionBackground),
             // No theme key: every theme's text reads against both tints.
             stepped_border: text.opacity(0.55),
+            comment_mark: theme
+                .interface_color(InterfaceColorKey::Waiting, InterfaceSection::States),
             roles: RoleColors {
                 attribute: color(FileColorKey::Attribute),
                 comment: color(FileColorKey::Comment),
@@ -234,7 +226,9 @@ impl RowColors {
 #[derive(Clone)]
 pub(crate) struct Column {
     pub(crate) rows: Arc<Vec<DiffRow>>,
-    pub(crate) numbering: Numbering,
+    /// Whose numbers it shows: a split's left is the committed side's.
+    pub(crate) numbering: DiffSide,
+    pub(crate) gutter_mark: GutterMark,
     pub(crate) gutter_width: f32,
     pub(crate) marks_staging: bool,
     /// Find's matches by row, `None` for a column find does not search.
@@ -270,12 +264,23 @@ impl FileTab {
             .map(|column| column.rows.len())
             .max()
             .unwrap_or(0);
+        let gaps = self.cards.gaps.clone();
+        let slot_count = count + gaps.slot_count();
         let for_rows = (columns.clone(), look.clone());
-        let mut list = uniform_list("file-rows", count, move |range, _, _| {
+        let mut list = uniform_list("file-rows", slot_count, move |range, _, _| {
             let (columns, look) = &for_rows;
             range
-                .map(|index| row(index, columns, look).into_any_element())
+                .map(|slot| match gaps.at(slot) {
+                    Slot::Row(index) => row(index, columns, look).into_any_element(),
+                    Slot::Gap { .. } => {
+                        across(columns.iter().map(|_| None), look).into_any_element()
+                    }
+                })
                 .collect::<Vec<_>>()
+        })
+        .map(|list| match self.cards_over_rows(cx) {
+            Some(cards) => list.with_decoration(cards),
+            None => list,
         })
         .track_scroll(&self.list)
         .size_full()
@@ -314,6 +319,12 @@ impl FileTab {
             .cursor_text()
             .on_mouse_down(MouseButton::Left, cx.listener(FileTab::press_rows))
             .on_mouse_down(MouseButton::Right, cx.listener(FileTab::press_for_menu))
+            .on_mouse_move(cx.listener(FileTab::hover_gutter))
+            .on_hover(cx.listener(|view, is_hovered: &bool, _, cx| {
+                if !is_hovered {
+                    view.set_hovered_gutter(None, cx);
+                }
+            }))
             .child(list)
             .child(
                 canvas(
@@ -391,36 +402,11 @@ pub(super) fn row(index: usize, columns: &[Column], look: &RowsLook) -> impl Int
             stepped.end.saturating_sub(1) == index,
         )
     });
-    let mut row = div()
-        .flex()
-        .flex_row()
-        .w_full()
-        .h(px(look.row_height))
-        .font_family(look.font_family.clone())
-        .text_size(px(look.font_size))
-        .line_height(px(look.row_height));
-    let count = columns.len();
-    for (position, column) in columns.iter().enumerate() {
-        let cell = column
-            .rows
-            .get(index)
-            .map(|line| cell(index, line, column, look))
-            .map(IntoElement::into_any_element);
-        row = row.child(
-            div()
-                .relative()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .overflow_hidden()
-                .children(cell)
-                .when(position + 1 < count, |cell| {
-                    cell.border_r(px(SPLIT_DIVIDER_WIDTH))
-                        .border_color(look.colors.divider)
-                }),
-        );
-    }
-    row.when(is_stepped, |row| {
+    let cells = columns.iter().map(|column| {
+        let line = column.rows.get(index)?;
+        Some(cell(index, line, column, look).into_any_element())
+    });
+    across(cells, look).when(is_stepped, |row| {
         let (is_top, is_bottom) = stepped_edges.unwrap_or_default();
         row.child(
             div()
@@ -437,6 +423,33 @@ pub(super) fn row(index: usize, columns: &[Column], look: &RowsLook) -> impl Int
         )
         .relative()
     })
+}
+
+/// One slot of the list, each column's cell in it or left blank.
+fn across(cells: impl ExactSizeIterator<Item = Option<AnyElement>>, look: &RowsLook) -> Div {
+    let count = cells.len();
+    let cells = cells.enumerate().map(|(position, cell)| {
+        div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_hidden()
+            .children(cell)
+            .when(position + 1 < count, |cell| {
+                cell.border_r(px(SPLIT_DIVIDER_WIDTH))
+                    .border_color(look.colors.divider)
+            })
+    });
+    div()
+        .flex()
+        .flex_row()
+        .w_full()
+        .h(px(look.row_height))
+        .font_family(look.font_family.clone())
+        .text_size(px(look.font_size))
+        .line_height(px(look.row_height))
+        .children(cells)
 }
 
 /// A role's colour as a highlight of the row's text, a comment italic. GPUI lays a
@@ -507,7 +520,7 @@ fn cell(index: usize, line: &DiffRow, column: &Column, look: &RowsLook) -> impl 
         .flex()
         .flex_row()
         .size_full()
-        .child(gutter(line, column, look))
+        .child(gutter(index, line, column, look))
         .child(
             div()
                 .flex_1()
@@ -537,7 +550,7 @@ fn cell(index: usize, line: &DiffRow, column: &Column, look: &RowsLook) -> impl 
 
 /// The number, then the sign and bar of a change: a staged one hollow and
 /// an unstaged one filled, as Zed draws them, the sign saying it beside the colour.
-fn gutter(line: &DiffRow, column: &Column, look: &RowsLook) -> impl IntoElement {
+fn gutter(index: usize, line: &DiffRow, column: &Column, look: &RowsLook) -> impl IntoElement {
     let colors = look.colors;
     let mark = match line.kind {
         RowKind::Added => Some((colors.added, "+")),
@@ -552,13 +565,27 @@ fn gutter(line: &DiffRow, column: &Column, look: &RowsLook) -> impl IntoElement 
         .items_center()
         .w(px(column.gutter_width))
         .h_full()
+        .relative()
         .bg(colors.background)
+        .children(gutter_mark(
+            &column.gutter_mark,
+            index,
+            look.row_height,
+            GutterMarkColors {
+                mark: colors.comment_mark,
+                plus: colors.background,
+                dragged: colors.selection,
+            },
+        ))
         .child(
             div()
                 .flex_1()
                 .text_right()
                 .text_color(colors.line_number)
-                .children(number(line, column.numbering).map(|number| number.to_string())),
+                .children(
+                    line.number_on(column.numbering)
+                        .map(|number| number.to_string()),
+                ),
         )
         .child(div().flex_none().w(px(GUTTER_TRAILING / 2.0)))
         .child(
@@ -600,6 +627,7 @@ pub(crate) fn columns(
             gutter_width: gutter_width(&lines, numbering, digit_width, row_height),
             rows: lines,
             numbering,
+            gutter_mark: GutterMark::default(),
             marks_staging: rows.marks_staging,
             matches,
             selected_match: selected_match.clone(),
@@ -608,10 +636,10 @@ pub(crate) fn columns(
     };
     match (&rows.split, shows_split) {
         (Some(split), true) => vec![
-            column(&split.committed, Numbering::Committed, None),
-            column(&split.on_disk, Numbering::OnDisk, matches),
+            column(&split.committed, DiffSide::Committed, None),
+            column(&split.on_disk, DiffSide::OnDisk, matches),
         ],
-        _ => vec![column(&rows.unified, Numbering::OnDisk, matches)],
+        _ => vec![column(&rows.unified, DiffSide::OnDisk, matches)],
     }
 }
 
@@ -684,8 +712,8 @@ mod tests {
         };
         let rows = [row(Some(9), Some(12_345))];
 
-        let committed = gutter_width(&rows, Numbering::Committed, 7.0, 17.0);
-        let on_disk = gutter_width(&rows, Numbering::OnDisk, 7.0, 17.0);
+        let committed = gutter_width(&rows, DiffSide::Committed, 7.0, 17.0);
+        let on_disk = gutter_width(&rows, DiffSide::OnDisk, 7.0, 17.0);
 
         assert_eq!(on_disk - committed, 4.0 * 7.0);
     }

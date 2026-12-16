@@ -21,7 +21,8 @@ use crate::shell_detection::HostShells;
 use crate::worktrees::{
     BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome,
     BranchRemoval, CheckedBaseUpdate, FilePlacing, FilesNotPlaced, HookFailure, HookRun,
-    RemovalFacts, RemovalRefusal, WorktreeAddition, WorktreeRemoval,
+    RemovalFacts, RemovalRefusal, UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome,
+    WorktreeAddition, WorktreeRemoval,
 };
 
 /// A session on one daemon, never reused while it runs; each daemon counts
@@ -294,6 +295,12 @@ pub(crate) enum RequestBody {
         base_ref: String,
     },
     UpdateFromBase(BaseUpdate),
+    /// The merge or rebase stopped there, with the paths it left unmerged.
+    ReadUnfinishedUpdate {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+    },
+    AbortUpdate(UpdateAbort),
     RemovalFacts {
         #[serde(with = "crate::protocol::wire_path")]
         folder: PathBuf,
@@ -444,6 +451,8 @@ pub(crate) enum ReplyBody {
     Worktrees(Vec<ListedWorktree>),
     BaseUpdateChecked(Result<CheckedBaseUpdate, BaseUpdateRefusal>),
     BaseUpdateRan(BaseUpdateOutcome),
+    UnfinishedUpdate(Option<UnfinishedUpdate>),
+    UpdateAbortRan(UpdateAbortOutcome),
     RemovalFacts(RemovalFacts),
     BlockingBranch(Option<String>),
     NewWorktreeBranches(NewWorktreeBranches),
@@ -550,6 +559,13 @@ pub enum Event {
     GitState(GitStateEvent),
     /// A change of a session's dot worth a banner, sent once as it lands.
     SessionNews { session: SessionId, news: StateNews },
+    /// Where the agent at the session's prompt now says it runs; `None` once
+    /// it has left. Apart from the summary, so a move redraws nothing.
+    AgentDirectoryMoved {
+        session: SessionId,
+        #[serde(with = "crate::protocol::wire_path::option")]
+        directory: Option<PathBuf>,
+    },
     /// The state a report naming only a directory left on the deepest
     /// watched worktree holding it; `None` once nothing stands there.
     WorktreeChanged {

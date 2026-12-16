@@ -59,6 +59,9 @@ pub(crate) const KEY_CONTEXT: &str = "TextField";
 /// field, such as the quick switcher's, keeps.
 pub(crate) const MULTI_LINE_KEY_CONTEXT: &str = "MultiLineTextField";
 const MULTI_LINE_KEY_CONTEXTS: &str = "TextField MultiLineTextField";
+/// A multi-line field in which Return breaks the line.
+pub(crate) const DRAFT_KEY_CONTEXT: &str = "DraftTextField";
+const DRAFT_KEY_CONTEXTS: &str = "TextField MultiLineTextField DraftTextField";
 const CARET_WIDTH: f32 = 1.0;
 /// Word left and right, selecting each way, and deleting each way.
 const MAC_WORD_KEYS: [&str; 6] = [
@@ -129,6 +132,16 @@ pub(crate) fn multi_line_shortcuts() -> Vec<Shortcut> {
     ]
 }
 
+/// Bound after `field_shortcuts` of a find bar, whose Shift+Return this takes
+/// in a file tab.
+pub(crate) fn draft_shortcuts() -> Vec<Shortcut> {
+    vec![
+        ("enter", Box::new(InsertLineBreak)),
+        ("shift-enter", Box::new(InsertLineBreak)),
+        ("secondary-enter", Box::new(Commit)),
+    ]
+}
+
 /// What happened to the field's text, for its owner to act on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TextFieldEvent {
@@ -157,6 +170,7 @@ pub(crate) struct TextField {
     is_selecting_with_pointer: bool,
     /// The lines a multi-line field is tall at least and at most; `None` on one line.
     line_limits: Option<RangeInclusive<usize>>,
+    breaks_lines_on_return: bool,
     /// Across on one line, down on several.
     scroll: Point<Pixels>,
     /// An edit moved the caret, so the next paint scrolls it into sight.
@@ -191,6 +205,7 @@ impl TextField {
             is_read_only: false,
             is_selecting_with_pointer: false,
             line_limits: None,
+            breaks_lines_on_return: false,
             scroll: Point::default(),
             reveals_caret: true,
             had_keyboard: false,
@@ -216,6 +231,12 @@ impl TextField {
     pub(crate) fn multi_line(mut self, lines: RangeInclusive<usize>) -> TextField {
         self.line_limits = Some(lines);
         self.edited = self.edited.clone().keeping_line_breaks();
+        self
+    }
+
+    /// Return breaks the line and Command+Return commits, as for a comment.
+    pub(crate) fn breaking_lines_on_return(mut self) -> TextField {
+        self.breaks_lines_on_return = true;
         self
     }
 
@@ -435,6 +456,7 @@ impl Focusable for TextField {
 impl Render for TextField {
     fn render(&mut self, _: &mut Window, cx: &mut Context<TextField>) -> impl IntoElement {
         let key_context = match self.line_limits {
+            Some(_) if self.breaks_lines_on_return => DRAFT_KEY_CONTEXTS,
             Some(_) => MULTI_LINE_KEY_CONTEXTS,
             None => KEY_CONTEXT,
         };

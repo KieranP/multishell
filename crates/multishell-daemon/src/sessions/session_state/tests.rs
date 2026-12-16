@@ -105,6 +105,29 @@ fn an_agent_whose_process_goes_leaves_the_prompt_for_the_tabs_own() {
 }
 
 #[test]
+fn the_agent_at_the_prompt_is_in_the_directory_it_last_reported_until_it_goes() {
+    let hook = |agent: &str, directory: Option<&str>| SessionStateReport {
+        agent_id: Some(agent.to_owned()),
+        working_directory: directory.map(str::to_owned),
+        ..for_pane(ReportedState::Idle, Some(4242))
+    };
+    let mut keeper = StateKeeper::new(Some("claude".to_owned()));
+    assert_eq!(keeper.agent_directory(), None);
+
+    keeper.take(hook("claude", Some("/repos/demo/app")));
+    keeper.take(hook("claude", None));
+    assert_eq!(keeper.agent_directory(), Some(Path::new("/repos/demo/app")));
+
+    keeper.take(hook("codex", None));
+    assert_eq!(keeper.agent_directory(), None, "another agent's");
+
+    keeper.take(hook("codex", Some("/repos/demo")));
+    keeper.sweep_gone_pids(at(2.0), |pid| pid == 4242);
+    assert_eq!(keeper.agent().as_deref(), Some("claude"));
+    assert_eq!(keeper.agent_directory(), None);
+}
+
+#[test]
 fn a_killed_workers_row_goes_once_its_linger_is_over() {
     let mut keeper = StateKeeper::new(None);
     let launch = SessionStateReport {
