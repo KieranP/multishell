@@ -48,9 +48,9 @@ To run once:
 <summary><b>Before the port is called done</b></summary>
 
 - The full test suites once more. On Linux, all 5,573 tests passed on 2026-12-17
-  at abe53670, and lint and 1,070 tests near the changes at 12609936. 3n's fonts
-  came after that. On macOS the whole suite last ran after 17f; each merge since
-  has run only the tests near it.
+  at abe53670; since then lint and the tests near each change have, 1,070 at
+  12609936 and 497 at 164111e2. On macOS the whole suite last ran after 17f;
+  each merge since has run only the tests near it.
 - Four tests that failed once on 2026-12-17 and passed when run again, with no
   cause found for any:
   - `a_newer_run_takes_the_place_of_the_one_before_at_once` timed out once in 15
@@ -110,7 +110,7 @@ To run once:
         the others.
   - The daemon's own screen stays in the daemon: a host with no display runs it,
     so it can link nothing that draws.
-  - `multishell-rendered-page` stays a crate: it alone may reach the network.
+  - `multishell-webview` stays a crate: it alone may reach the network.
 
 </details>
 

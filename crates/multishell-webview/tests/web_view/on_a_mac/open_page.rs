@@ -7,7 +7,7 @@ use std::task::{Context, Waker};
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
-use multishell_rendered_page::{ImageRequest, PageEvent, PageView, TypedImage};
+use multishell_webview::{ImageRequest, PageEvent, PageView, TypedImage};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, Message, msg_send};

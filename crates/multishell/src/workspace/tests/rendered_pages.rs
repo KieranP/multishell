@@ -3,7 +3,7 @@ use std::rc::Rc;
 use gpui::{Modifiers, MouseButton, VisualTestContext};
 use multishell_core::model::settings::FileTabRendering;
 use multishell_core::model::tabs::GroupId;
-use multishell_rendered_page::{PageEvent, PageLink};
+use multishell_webview::{PageEvent, PageLink};
 
 use super::*;
 use crate::platform::web_page::{FakePage, web_pages_for_test};

@@ -37,8 +37,8 @@ Flag code that strays from these; never propose changing them.
 - `Fake*` test doubles.
 - "Daemon" is the process that owns the terminals, "helper" the `multishell`
   command, "host" the machine a daemon runs on.
-- Code that reaches the network lives in `multishell-rendered-page` alone. The
-  rest goes through `gh`, `circleci`, `git` and `ssh`.
+- Code that reaches the network lives in `multishell-webview` alone. The rest
+  goes through `gh`, `circleci`, `git` and `ssh`.
 
 ## Do not report
 

@@ -17,10 +17,10 @@ which crate and module a piece of code goes in, and why.
   disk. It links the daemon for the wire types and to run it on a remote host.
 - **`multishell` is everything a person sees.** A value a view decides with,
   such as which rows a board shows, is in this crate too, beside its view.
-- **`multishell-highlight` and `multishell-rendered-page` stand apart** so an
-  edit to the app rebuilds neither the grammars nor the page renderer.
-- **`multishell-rendered-page` alone may fetch from the network itself.** Any
-  other read of a service goes through that service's own tool.
+- **`multishell-highlight` and `multishell-webview` stand apart** so an edit to
+  the app rebuilds neither the grammars nor the rendered page's code.
+- **`multishell-webview` alone may fetch from the network itself.** Any other
+  read of a service goes through that service's own tool.
 - **`multishell-packaging` and `multishell-test-support` never ship.** The first
   collects the licences and tests the build scripts, the second holds what the
   suites share.

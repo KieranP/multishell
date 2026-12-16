@@ -7,7 +7,7 @@ use std::ptr::NonNull;
 use std::rc::Rc;
 
 use gpui::{App, FocusHandle, Focusable, Hsla, IntoElement, NativeView, Rgba, Window};
-use multishell_rendered_page::{ImageRequest, PageEvent, PageView};
+use multishell_webview::{ImageRequest, PageEvent, PageView};
 
 use super::picture::{PagePlace, PictureAsk};
 use crate::app::log_error;

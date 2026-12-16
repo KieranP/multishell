@@ -8,7 +8,7 @@ use multishell_core::model::tabs::TabId;
 use multishell_core::model::worktree::Worktree;
 use multishell_core::store::{StateFile, WorkspaceStore};
 use multishell_daemon::{DiffLine, LineKind};
-use multishell_rendered_page::TypedImage;
+use multishell_webview::TypedImage;
 
 use super::super::diff_rows::FileRows;
 use super::page_file::keep_pages_in;

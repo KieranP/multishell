@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{AnyElement, Context, prelude::*};
-use multishell_rendered_page::{INLINE_IMAGES_LIMIT, InlineImage, PageImage};
+use multishell_webview::{INLINE_IMAGES_LIMIT, InlineImage, PageImage};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout_at};
 

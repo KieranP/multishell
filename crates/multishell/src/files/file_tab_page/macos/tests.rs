@@ -4,7 +4,7 @@ use std::time::Duration;
 use gpui::{Focusable, Modifiers, TestAppContext, VisualTestContext};
 use multishell_core::model::settings::FileTabRendering;
 use multishell_daemon::LineKind;
-use multishell_rendered_page::{PageEvent, PageLink};
+use multishell_webview::{PageEvent, PageLink};
 
 use super::super::tests::{choose, edited_rows, rows, tab_showing};
 use super::*;

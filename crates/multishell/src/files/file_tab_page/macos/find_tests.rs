@@ -4,7 +4,7 @@ use gpui::{TestAppContext, VisualTestContext};
 use multishell_core::model::settings::FileTabRendering;
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::LineKind;
-use multishell_rendered_page::PageEvent;
+use multishell_webview::PageEvent;
 
 use super::super::tests::{choose, rows, tab_showing};
 use super::tests::{edited_text, put_up, tell, the_page};

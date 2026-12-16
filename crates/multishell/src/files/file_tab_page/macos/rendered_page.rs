@@ -10,7 +10,7 @@ use gpui::{
     div, prelude::*,
 };
 use multishell_core::model::worktree::WorktreeId;
-use multishell_rendered_page::{ImageRequest, PageEvent, PageLink};
+use multishell_webview::{ImageRequest, PageEvent, PageLink};
 use tokio::sync::mpsc;
 
 use super::PageMemory;

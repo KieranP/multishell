@@ -27,8 +27,9 @@ Docs/develop/rust-daemon/overview.md says how the app and the daemon divide.
 - `crates/multishell-cli`: the `multishell` binary, the helper's requests and
   `multishell daemon` for a remote host.
 - `crates/multishell-highlight`: tree-sitter highlighting and its grammars.
-- `crates/multishell-rendered-page`: a Markdown or SVG file as an HTML page, and
-  the fetching of its remote images. No GPUI.
+- `crates/multishell-webview`: a Markdown or SVG file as an HTML page, the
+  fetching of its remote images, and the web view that draws it on a Mac. No
+  GPUI.
 
 - **The daemon and the helper never link GPUI**: hooks run the helper on every
   agent event, and a remote host may have no display.
@@ -74,7 +75,7 @@ Docs/develop/rust-daemon/overview.md says how the app and the daemon divide.
     for a mark in Instruments. `signpost` writes kdebug codes, which carry no
     words; `apple-log` is safe, but builds a Swift package inside ours and few
     use it; the objc2 crates bind only the reading side of the log.
-  - `multishell-rendered-page`'s `web_view.rs`, `web_view/delegate.rs` and
+  - `multishell-webview`'s `web_view.rs`, `web_view/delegate.rs` and
     `web_view/image_tasks.rs`: a page in a `WKWebView` and its image requests,
     every call of objc2-web-kit being `unsafe`. `wry` is safe, but gives its
     script no world of its own, a page no base address and a navigation no word

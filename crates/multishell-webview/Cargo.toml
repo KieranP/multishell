@@ -1,7 +1,7 @@
 [package]
-name = "multishell-rendered-page"
+name = "multishell-webview"
 version = "0.1.0"
-description = "A Markdown or SVG file as an HTML page for a file tab's Rendered side, and the fetching of its remote images."
+description = "A Markdown or SVG file as an HTML page for a file tab's Rendered side, the fetching of its remote images, and the web view that draws it on macOS."
 edition.workspace = true
 license.workspace = true
 publish.workspace = true

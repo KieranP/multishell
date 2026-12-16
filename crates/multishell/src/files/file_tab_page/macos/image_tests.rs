@@ -4,7 +4,7 @@ use std::sync::Arc;
 use multishell_core::model::settings::FileTabRendering;
 use multishell_core::model::tabs::TabId;
 use multishell_daemon::LineKind;
-use multishell_rendered_page::{PageImage, TypedImage};
+use multishell_webview::{PageImage, TypedImage};
 
 use super::super::tests::rows;
 use super::*;

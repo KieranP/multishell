@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use gpui::{App, Hsla, Rgba};
 #[cfg(any(target_os = "linux", test))]
-use multishell_rendered_page::BrowserPage;
-use multishell_rendered_page::{CodeFace, PageColor, PageColors, PageStyle};
+use multishell_webview::BrowserPage;
+use multishell_webview::{CodeFace, PageColor, PageColors, PageStyle};
 #[cfg(target_os = "macos")]
-use multishell_rendered_page::{markdown_page, svg_page};
+use multishell_webview::{markdown_page, svg_page};
 
 use super::diff_rows::{DiffRow, FileRows, RowKind};
 use super::diff_view::RowColors;

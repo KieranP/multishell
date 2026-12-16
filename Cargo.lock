@@ -3674,8 +3674,8 @@ dependencies = [
  "multishell-core",
  "multishell-daemon",
  "multishell-highlight",
- "multishell-rendered-page",
  "multishell-test-support",
+ "multishell-webview",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -3822,7 +3822,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "multishell-rendered-page"
+name = "multishell-test-support"
+version = "0.1.0"
+dependencies = [
+ "process-wrap",
+ "rustix",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "multishell-webview"
 version = "0.1.0"
 dependencies = [
  "base64",
@@ -3846,16 +3856,6 @@ dependencies = [
  "tokio-rustls",
  "unicode-properties",
  "url",
-]
-
-[[package]]
-name = "multishell-test-support"
-version = "0.1.0"
-dependencies = [
- "process-wrap",
- "rustix",
- "tempfile",
- "tokio",
 ]
 
 [[package]]

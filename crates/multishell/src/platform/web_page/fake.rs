@@ -3,7 +3,7 @@ use std::ops::Range;
 use std::rc::{Rc, Weak};
 
 use gpui::{App, FocusHandle, Global, Hsla, IntoElement, Window, div, prelude::*};
-use multishell_rendered_page::{ImageRequest, PageEvent, PageImage, TypedImage};
+use multishell_webview::{ImageRequest, PageEvent, PageImage, TypedImage};
 use tokio::sync::oneshot;
 
 use super::picture::{PagePlace, PictureAsk};

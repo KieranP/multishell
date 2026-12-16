@@ -5,7 +5,7 @@ use std::sync::Arc;
 use gpui::{App, Global};
 use multishell_core::model::worktree::WorktreeId;
 use multishell_daemon::Client;
-use multishell_rendered_page::{PageImage, RemoteImages, TypedImage};
+use multishell_webview::{PageImage, RemoteImages, TypedImage};
 use tokio::runtime::Handle;
 #[cfg(target_os = "macos")]
 use tokio::task::JoinSet;

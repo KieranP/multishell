@@ -3,7 +3,7 @@ mod open_page;
 use std::future::{pending, ready};
 use std::time::Duration;
 
-use multishell_rendered_page::{
+use multishell_webview::{
     CodeFace, PageColor, PageColors, PageEvent, PageImage, PageLink, PageStyle, PageView,
     TypedImage, markdown_page, page_address,
 };
