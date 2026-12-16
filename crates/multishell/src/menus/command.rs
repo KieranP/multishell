@@ -5,14 +5,30 @@ use multishell_core::model::settings::ShortcutCommand;
 
 use crate::app::{shortcut_label, window_keys};
 use crate::settings::shortcuts::{command_title, keystroke_text};
-use crate::theme::theme_or_default;
+use crate::theme::Theme;
 use crate::words::t;
+
+/// A theme as the Theme menu lists it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ListedTheme {
+    pub(crate) id: &'static str,
+    pub(crate) name: &'static str,
+}
+
+impl ListedTheme {
+    pub(super) fn of(theme: &'static Theme) -> ListedTheme {
+        ListedTheme {
+            id: theme.id(),
+            name: theme.name(),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MenuCommand {
     /// One Settings > Shortcuts lists, so its words and Mac keys are Core's.
     Shortcut(ShortcutCommand),
-    ChooseTheme(&'static str),
+    ChooseTheme(ListedTheme),
     FullScreen,
     HiddenFiles,
     HideApp,
@@ -29,7 +45,7 @@ impl MenuCommand {
         use MenuCommand::*;
         match self {
             Shortcut(command) => command_title(command),
-            ChooseTheme(id) => theme_or_default(id).name().to_owned(),
+            ChooseTheme(theme) => theme.name.to_owned(),
             FullScreen => t!("menu-full-screen"),
             HiddenFiles => t!("menu-show-hidden-files"),
             HideApp => t!("menu-hide"),

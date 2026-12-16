@@ -3,9 +3,10 @@
 
 use gpui::{App, ClipboardItem, Context, Entity, Focusable, Subscription, Window, prelude::*};
 use multishell_core::model::worktree::WorktreeId;
+use multishell_daemon::worktrees::UpdateMethod;
 
 use super::{Sidebar, SidebarEvent, field_colors, show_worktree};
-use crate::agent_launch::{open_agent_tab, preferred_agent};
+use crate::agent_launch::{open_preferred_agent_tab, preferred_agent};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{ContextMenuItem, ViewAction};
 use crate::components::text_field::{TextField, TextFieldEvent};
@@ -27,18 +28,32 @@ pub(super) struct WorktreeNaming {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WorktreeMenuEntry {
     Rename,
-    AutoRename { is_enabled: bool },
+    AutoRename {
+        is_enabled: bool,
+    },
     UseBranchName,
     Hide,
     Show,
-    OpenInEditor { is_enabled: bool },
+    OpenInEditor {
+        is_enabled: bool,
+    },
     RevealInFileBrowser,
     CopyPath,
     CopyBranch,
-    NewShellTab { is_enabled: bool },
-    NewAgentTab { is_enabled: bool },
+    UpdateFromBase {
+        method: UpdateMethod,
+        is_enabled: bool,
+    },
+    NewShellTab {
+        is_enabled: bool,
+    },
+    NewAgentTab {
+        is_enabled: bool,
+    },
     ClearStatus,
-    Remove { is_enabled: bool },
+    Remove {
+        is_enabled: bool,
+    },
     Separator,
 }
 
@@ -50,6 +65,8 @@ struct WorktreeMenuFacts {
     is_hideable: bool,
     is_hidden: bool,
     is_on_this_machine: bool,
+    has_updatable_base: bool,
+    can_update_now: bool,
     is_busy: bool,
     has_agent: bool,
     has_state: bool,
@@ -79,6 +96,14 @@ fn worktree_menu_entries(facts: WorktreeMenuFacts) -> Vec<WorktreeMenuEntry> {
         entries.push(RevealInFileBrowser);
     }
     entries.extend([CopyPath, CopyBranch, Separator]);
+    if facts.has_updatable_base {
+        let is_enabled = facts.can_update_now;
+        entries.extend(
+            [UpdateMethod::Merge, UpdateMethod::Rebase]
+                .map(|method| UpdateFromBase { method, is_enabled }),
+        );
+        entries.push(Separator);
+    }
     entries.push(NewShellTab {
         is_enabled: !facts.is_busy,
     });
@@ -108,12 +133,15 @@ impl Sidebar {
         let workspace = saved_workspace(cx)?;
         let worktree = workspace.worktree(id)?;
         let tabs = self.worktree_tabs.get(id).copied().unwrap_or_default();
+        let base = worktrees::updatable_base(worktree, cx).map(|base| base.short_name.as_str());
         let facts = WorktreeMenuFacts {
             can_auto_rename: worktrees::can_auto_rename(id, cx),
             has_custom_name: workspace.custom_worktree_names.contains_key(id),
             is_hideable: worktree.is_hideable(),
             is_hidden: workspace.hidden_worktree_ids.contains(id),
             is_on_this_machine: crate::hosts::host_of_project(&worktree.project_id, cx).is_none(),
+            has_updatable_base: base.is_some(),
+            can_update_now: worktrees::can_update(id, cx),
             is_busy: worktrees::stage_of(id, cx).is_some(),
             has_agent: preferred_agent(id, cx).is_some(),
             has_state: tabs.state.is_some(),
@@ -124,7 +152,10 @@ impl Sidebar {
         let live_terminals = tabs.terminal_count;
         let items = worktree_menu_entries(facts)
             .into_iter()
-            .map(|entry| self.worktree_menu_item(entry, id, &branch, live_terminals, cx))
+            .map(|entry| {
+                let base = base.unwrap_or_default();
+                self.worktree_menu_item(entry, id, &branch, base, live_terminals, cx)
+            })
             .collect();
         Some(items)
     }
@@ -134,6 +165,7 @@ impl Sidebar {
         entry: WorktreeMenuEntry,
         id: &WorktreeId,
         branch: &str,
+        base: &str,
         live_terminals: usize,
         cx: &Context<Sidebar>,
     ) -> ContextMenuItem {
@@ -201,6 +233,16 @@ impl Sidebar {
                     }),
                 )
             }
+            WorktreeMenuEntry::UpdateFromBase { method, is_enabled } => item(
+                match method {
+                    UpdateMethod::Merge => t!("action-merge-from-base", base = base),
+                    UpdateMethod::Rebase => t!("action-rebase-onto-base", base = base),
+                },
+                Box::new(move |_, window, cx| {
+                    worktrees::ask_to_update(&id, method, window.window_handle(), cx);
+                }),
+            )
+            .disabled(!is_enabled),
             WorktreeMenuEntry::NewShellTab { is_enabled } => item(
                 t!("menu-new-shell-tab"),
                 Box::new(move |_, _, cx| open_shell_tab(&id, cx)),
@@ -209,11 +251,8 @@ impl Sidebar {
             WorktreeMenuEntry::NewAgentTab { is_enabled } => item(
                 t!("menu-new-agent-tab"),
                 Box::new(move |_, _, cx| {
-                    let Some(agent) = preferred_agent(&id, cx) else {
-                        return;
-                    };
                     if show_worktree(&id, cx) {
-                        open_agent_tab(&id, None, &agent, None, cx);
+                        open_preferred_agent_tab(&id, cx);
                     }
                 }),
             )
@@ -381,6 +420,33 @@ mod tests {
                 Remove { is_enabled: true },
             ]
         );
+    }
+
+    #[test]
+    fn a_worktree_off_its_base_offers_both_updates_under_the_copies_greyed_while_one_runs() {
+        for can_update_now in [true, false] {
+            let facts = WorktreeMenuFacts {
+                has_updatable_base: true,
+                can_update_now,
+                ..WorktreeMenuFacts::default()
+            };
+
+            let entries = worktree_menu_entries(facts);
+
+            let update = |method| UpdateFromBase {
+                method,
+                is_enabled: can_update_now,
+            };
+            let expected = [
+                CopyBranch,
+                Separator,
+                update(UpdateMethod::Merge),
+                update(UpdateMethod::Rebase),
+                Separator,
+                NewShellTab { is_enabled: true },
+            ];
+            assert!(entries.ends_with(&expected), "{entries:?}");
+        }
     }
 
     #[test]

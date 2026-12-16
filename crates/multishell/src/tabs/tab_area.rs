@@ -1072,6 +1072,51 @@ mod tests {
         }
     }
 
+    fn file_tab_view(id: TabId, visual: &mut gpui::VisualTestContext) -> Entity<FileTab> {
+        visual.update(|window, cx| {
+            let workspace = window
+                .root::<crate::workspace::Workspace>()
+                .flatten()
+                .unwrap();
+            let area = workspace.read(cx).tab_areas().next().unwrap().1.clone();
+            area.read(cx).file_tab(id).unwrap().clone()
+        })
+    }
+
+    #[test]
+    fn closing_a_file_tab_asks_first_over_a_comment_being_written() {
+        let (_folder, mut visual, terminal, in_front) = window_with_a_tab_in_front(open_file);
+        let view = file_tab_view(in_front, &mut visual);
+        crate::files::open_composer_for_test(&view, &mut visual);
+        visual.simulate_input("Guard it.");
+
+        visual.simulate_keystrokes("cmd-w");
+        let (title, message) = visual.pending_prompt().unwrap();
+        assert_eq!(title, "Close this tab?");
+        assert!(message.contains("review comment"), "{message}");
+        visual.simulate_prompt_answer("Cancel");
+        visual.run_until_parked();
+        assert_eq!(strips(&mut visual), [vec![terminal, in_front]]);
+
+        visual.simulate_keystrokes("cmd-w");
+        visual.simulate_prompt_answer("Close Tab");
+        visual.run_until_parked();
+        assert_eq!(strips(&mut visual), [vec![terminal]]);
+    }
+
+    #[test]
+    fn closing_a_file_tab_over_an_empty_composer_asks_nothing() {
+        let (_folder, mut visual, terminal, in_front) = window_with_a_tab_in_front(open_file);
+        let view = file_tab_view(in_front, &mut visual);
+        crate::files::open_composer_for_test(&view, &mut visual);
+
+        visual.simulate_keystrokes("cmd-w");
+        visual.run_until_parked();
+
+        assert!(!visual.has_pending_prompt());
+        assert_eq!(strips(&mut visual), [vec![terminal]]);
+    }
+
     #[test]
     fn close_pane_on_a_split_terminal_tab_leaves_its_other_pane() {
         let (_folder, mut visual, terminal, split) = window_with_a_tab_in_front(|store| {

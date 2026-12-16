@@ -1,12 +1,13 @@
 //! Closing a pane or a tab by hand, asked about first where a working agent
-//! would end with it.
+//! would end with it, or a review comment being written would be lost.
 
-use gpui::{Context, Window};
+use gpui::{App, Context, Window};
 use multishell_core::model::tabs::TabId;
 use multishell_core::shared::id::SessionId;
 
 use super::tab_area::TabArea;
 use crate::alerts::confirm;
+use crate::files::HostsReviewCards;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
 
@@ -54,10 +55,13 @@ impl TabArea {
                 .map(|tab| tab.session_ids())
                 .unwrap_or_default(),
         };
-        if !self.panes.read(cx).is_agent_working_in(&sessions, cx) {
+        let message = if self.panes.read(cx).is_agent_working_in(&sessions, cx) {
+            t!("dialog-agent-still-working")
+        } else if matches!(closing, Closing::Tab(id) if self.holds_review_draft(id, cx)) {
+            t!("close-review-draft-message")
+        } else {
             return self.close_unasked(closing, cx);
-        }
-        let message = t!("dialog-agent-still-working");
+        };
         let answer = confirm(&closing.title(), &message, &closing.action(), window, cx);
         self.close_question = Some(cx.spawn(async move |area, cx| {
             let closes = answer.await;
@@ -68,6 +72,11 @@ impl TabArea {
                 }
             });
         }));
+    }
+
+    fn holds_review_draft(&self, id: TabId, cx: &App) -> bool {
+        self.file_tab(id)
+            .is_some_and(|view| view.read(cx).holds_unsaved_text(cx))
     }
 
     fn close_unasked(&mut self, closing: Closing, cx: &mut Context<TabArea>) {

@@ -32,6 +32,9 @@ pub(crate) struct ChangeTargets {
     /// Each worktree's changed paths within it; an empty path is the whole
     /// worktree, as a dropped batch reports it.
     pub(crate) file_changes_by_worktree: HashMap<PathBuf, Vec<PathBuf>>,
+    /// The folders, within each worktree, of repositories embedded in it whose
+    /// own git moved, and with it what every file in them is diffed against.
+    pub(crate) embedded_repositories_with_git_changes: HashMap<PathBuf, HashSet<PathBuf>>,
     /// Worktrees one of whose `.gitignore` files changed.
     pub(crate) worktrees_with_ignore_rule_changes: HashSet<PathBuf>,
 }
@@ -85,6 +88,13 @@ impl ChangeTargets {
                 let within: PathBuf = inside.iter().skip(dot_git + 1).collect();
                 if is_git_scratch(&within) {
                     continue;
+                }
+                if git_entry(&within).is_none_or(|it| GIT_ENTRIES_THAT_MOVE_ROWS.contains(&it)) {
+                    targets
+                        .embedded_repositories_with_git_changes
+                        .entry(folder.to_path_buf())
+                        .or_default()
+                        .insert(inside.iter().take(dot_git).collect());
                 }
             }
             if inside.file_name() == Some(OsStr::new(".gitignore")) {
@@ -302,6 +312,24 @@ mod tests {
             worktrees_of(&targets(&["/repos/demo/sub/.git"])),
             only(PROJECT)
         );
+    }
+
+    #[test]
+    fn git_moving_in_an_embedded_repository_is_that_repositorys_folder_and_its_objects_are_not() {
+        let embedded = |changed: &str| {
+            let mut found = targets(&[changed]);
+            found
+                .embedded_repositories_with_git_changes
+                .remove(Path::new(PROJECT))
+        };
+
+        for moved in ["", "/index", "/refs/heads"] {
+            let changed = format!("/repos/demo/libs/sub/.git{moved}");
+            assert_eq!(embedded(&changed), Some(only("libs/sub")), "{changed}");
+        }
+        for still in ["sub/.git/objects/ab", "sub/.git/index.lock", "sub/a.txt"] {
+            assert_eq!(embedded(&format!("/repos/demo/{still}")), None, "{still}");
+        }
     }
 
     #[test]

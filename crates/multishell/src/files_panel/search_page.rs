@@ -8,7 +8,9 @@ use gpui::{
     SharedString, Stateful, StyledText, Window, div, list, prelude::*, px, svg,
 };
 
-use super::file_rows::{CHEVRON_COLUMN_WIDTH, FOOTER_SELECTOR, ROW_ITEM_GAP, row_glyph};
+use super::file_rows::{
+    CHEVRON_COLUMN_WIDTH, FOOTER_SELECTOR, ROW_ITEM_GAP, row_glyph, with_scroll_bar,
+};
 use super::search_rows::{
     HitId, HitRun, SearchPlaceholder, SearchRow, search_placeholder, search_rows, search_summary,
     widest_line_number,
@@ -20,6 +22,7 @@ use super::{
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::field_well::{FieldWell, FieldWellColors, field_well};
 use crate::components::panel_footer::panel_footer;
+use crate::components::scroll_bar::MeasuredList;
 use crate::components::state_dot::{StateDotKind, state_dot};
 use crate::components::text_field::{TextField, TextFieldColors};
 use crate::components::tooltip::WithTooltip;
@@ -162,7 +165,7 @@ pub(super) fn search_page(
             panel.follow_search_rows(kinds);
             let rows = Rc::new(rows);
             let list_entity = entity.clone();
-            list(panel.search_list.clone(), move |index, _, _| {
+            let rows_list = list(panel.search_list.clone(), move |index, _, _| {
                 let Some(row) = rows.get(index).cloned() else {
                     return div().into_any_element();
                 };
@@ -181,7 +184,18 @@ pub(super) fn search_page(
             .flex_1()
             .min_h_0()
             .px(px(LIST_SIDE_INSET))
-            .pb(px(LIST_BOTTOM_INSET))
+            .pb(px(LIST_BOTTOM_INSET));
+            with_scroll_bar(
+                rows_list,
+                MeasuredList {
+                    list: panel.search_list.clone(),
+                    row_height: search_row_height(true, metrics),
+                },
+                SEARCH_SCROLL_BAR,
+                theme,
+                window,
+                cx,
+            )
             .into_any_element()
         }
     };
@@ -219,6 +233,7 @@ pub(super) fn search_page(
         .into_any_element()
 }
 
+pub(super) const SEARCH_SCROLL_BAR: &str = "search-scroll-bar";
 pub(super) const FAILURE_SELECTOR: &str = "search-failure";
 
 /// Why the search failed, to select and copy; each failure starts unselected.

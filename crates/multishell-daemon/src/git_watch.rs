@@ -26,7 +26,8 @@ use crate::git::{
 };
 use crate::protocol::{Event, Frame};
 use change_routing::ChangeTargets;
-use folder_watcher::{FolderWatcher, WatcherBatch, reported_paths};
+use folder_watcher::reported_paths;
+pub use folder_watcher::{FolderWatcher, WatcherBatch};
 use ignore_verdicts::SharedIgnoreVerdicts;
 use merge_read_log::{MERGE_READ_BUDGET, MergeReadKey, MergeReadLog};
 pub use order::{DefaultBranchName, GitStateEvent, GitWatchOrder, WatchedProject, WatchedWorktree};
@@ -996,9 +997,13 @@ impl GitWatch {
             let paths = if targets.projects_with_git_changes.contains(&row.project) {
                 None
             } else if let Some(paths) = targets.file_changes_by_worktree.get(&row.real_folder) {
+                let embedded = targets
+                    .embedded_repositories_with_git_changes
+                    .get(&row.real_folder);
                 Some(
                     paths
                         .iter()
+                        .chain(embedded.into_iter().flatten())
                         .map(|path| path.to_string_lossy().into_owned())
                         .collect(),
                 )

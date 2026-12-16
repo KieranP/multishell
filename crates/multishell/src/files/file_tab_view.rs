@@ -16,6 +16,7 @@ use super::diff_view::{RowColors, RowsLook, columns, furthest_offset_x, row_heig
 use super::file_tab::{FileTab, Shown, shows_split};
 use super::file_tab_menus::FileTabMenu;
 use super::image_copies::ImageCopy;
+use super::text_selection::SelectedColumn;
 use super::{KEY_CONTEXT, file_font};
 use crate::appearance::Appearance;
 use crate::components::segmented_control::{Segment, SegmentedControlColors, segmented_control};
@@ -98,6 +99,8 @@ impl FileTab {
         let Shown::Text(rows) = &self.shown else {
             return div().into_any_element();
         };
+        let rows = &rows.clone();
+        self.settle_cards(rows, window, cx);
         let theme = cx.global::<Appearance>().theme;
         let (family, size) = file_font(cx);
         let height = row_height(size);
@@ -117,6 +120,10 @@ impl FileTab {
         {
             column.selected = Some(selection.range.clone());
         }
+        for (index, column) in columns.iter_mut().enumerate() {
+            let side = SelectedColumn::at(index, split);
+            column.gutter_mark = self.gutter.mark_in(side);
+        }
         let stepped = self.stepped_rows(cx);
         let widest_text = widest_chars(&columns) as f32 * digit_width;
         // A re-read or a saved scroll can leave the offset past a narrower file's text.
@@ -131,7 +138,7 @@ impl FileTab {
             offset_x: self.offset_x,
             stepped,
         };
-        self.rows_view(columns, look, widest_text, cx)
+        self.rows_view(columns, look, widest_text, window, cx)
     }
 
     fn find_overlay(&self, cx: &mut Context<FileTab>) -> Option<impl IntoElement + use<>> {
@@ -428,6 +435,7 @@ impl Render for FileTab {
             Shown::Nothing => Some(div().into_any_element()),
         };
         let body = body.unwrap_or_else(|| self.text_body(window, cx));
+        self.take_keyboard_from_undrawn_composer(window, cx);
         let overlay = self.find_overlay(cx);
         let menu = self.open_bar_menu(content.offered, theme, metrics, cx);
         let text_menu = self.open_text_menu(theme, metrics, cx);

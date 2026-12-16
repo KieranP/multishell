@@ -290,7 +290,7 @@ mod tests {
         let mut cx = TestAppContext::single();
         cx.update(|cx| {
             cx.set_global(Appearance {
-                theme: known_theme("dracula").unwrap(),
+                theme: known_theme("dracula", cx).unwrap(),
                 metrics: Metrics::new(DEFAULT_UI_FONT_SIZE),
                 ui_font_family: ui_font_family(cx),
             })
@@ -299,17 +299,18 @@ mod tests {
 
         let drawn_in = cx.update(|window, _| sheet_theme(window));
 
-        let light = known_theme("multishell.light").unwrap();
+        let light = cx.read(|cx| known_theme("multishell.light", cx)).unwrap();
         assert!(std::ptr::eq(drawn_in, light));
     }
 
     #[test]
     fn a_dark_system_draws_a_sheet_in_the_dark_base_theme() {
-        let dark = known_theme("multishell.dark").unwrap();
+        let cx = TestAppContext::single();
+        let dark = cx.read(|cx| known_theme("multishell.dark", cx)).unwrap();
         for appearance in [WindowAppearance::Dark, WindowAppearance::VibrantDark] {
             assert!(std::ptr::eq(theme_for(appearance), dark), "{appearance:?}");
         }
-        let light = known_theme("multishell.light").unwrap();
+        let light = cx.read(|cx| known_theme("multishell.light", cx)).unwrap();
         assert!(std::ptr::eq(
             theme_for(WindowAppearance::VibrantLight),
             light

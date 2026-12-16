@@ -44,6 +44,7 @@ mod menu_requests;
 mod pane_description;
 mod pane_find_requests;
 mod pane_requests;
+mod pane_terminal_requests;
 mod project_requests;
 mod project_settings_requests;
 mod state_clearing_requests;
@@ -103,6 +104,19 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         ControlRequest::FindInPane { id, action } => {
             return pane_find_requests::find_in_pane(id, &action, ask, client, cx);
         }
+        ControlRequest::TypeIntoPane {
+            id,
+            text,
+            pressing_return,
+        } => pane_terminal_requests::type_into_pane(id, &text, pressing_return, cx),
+        ControlRequest::PasteIntoPane { id, text } => {
+            pane_terminal_requests::paste_into_pane(id, &text, cx)
+        }
+        ControlRequest::PressKeys { id, keys } => pane_terminal_requests::press_keys(id, &keys, cx),
+        ControlRequest::ReadPane {
+            id,
+            including_scrollback,
+        } => pane_terminal_requests::read_pane(id, including_scrollback, cx),
         ControlRequest::ClearPaneState { id } => {
             return state_clearing_requests::clear_pane_state(id, ask, client, cx);
         }
@@ -698,6 +712,7 @@ fn removal_refusal(failure: RemovalFailure, id: String) -> ControlRefusal {
         RemovalFailure::NoWorktree => ControlRefusal::NoWorktree { id },
         RemovalFailure::NotRemovable => ControlRefusal::WorktreeNotRemovable { id },
         RemovalFailure::NotReady => ControlRefusal::WorktreeNotReady { id },
+        RemovalFailure::UpdateUnderWay => ControlRefusal::UpdateUnderWay { id },
         RemovalFailure::CommitsOnNoBranch(count) => ControlRefusal::CommitsOnNoBranch {
             id,
             count: count.and_then(|count| i64::try_from(count).ok()),
@@ -855,9 +870,13 @@ fn show_view(
     }
 }
 
-/// Saves the theme and draws the chrome and every pane in it.
 pub(crate) fn apply_theme(theme: &'static crate::theme::Theme, cx: &mut App) {
     change(cx, |store| store.set_theme_id(theme.id()));
+    draw_in_theme(theme, cx);
+}
+
+/// The chrome and every pane.
+pub(crate) fn draw_in_theme(theme: &'static crate::theme::Theme, cx: &mut App) {
     cx.global_mut::<Appearance>().theme = theme;
     if let Some(handle) = main_window(cx) {
         let _closed = handle.update(cx, |workspace, _, cx| {

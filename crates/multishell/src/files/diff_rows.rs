@@ -5,6 +5,7 @@
 use std::ops::Range;
 
 use gpui::SharedString;
+use multishell_core::model::review_comment::DiffSide;
 use multishell_daemon::{DiffLine, LineKind};
 use multishell_highlight::Role;
 
@@ -59,6 +60,28 @@ impl DiffRow {
             spans: Vec::new(),
             source: None,
         }
+    }
+
+    /// Whether the line is in that side's text.
+    pub(crate) fn is_on(&self, side: DiffSide) -> bool {
+        match self.kind {
+            RowKind::Context => true,
+            RowKind::Added => side == DiffSide::OnDisk,
+            RowKind::Removed => side == DiffSide::Committed,
+            RowKind::Padding => false,
+        }
+    }
+
+    pub(crate) fn number_on(&self, side: DiffSide) -> Option<u32> {
+        match side {
+            DiffSide::Committed => self.old_number,
+            DiffSide::OnDisk => self.new_number,
+        }
+    }
+
+    /// The whole line as the file holds it.
+    pub(crate) fn line(&self) -> &str {
+        self.source.as_deref().unwrap_or(&self.text)
     }
 
     /// Where byte `offset` of the line as the file holds it is drawn.
@@ -327,4 +350,4 @@ fn split_rows(unified: &[DiffRow]) -> SplitRows {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

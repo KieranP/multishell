@@ -3,9 +3,10 @@
 use gpui::App;
 use multishell_core::model::settings::ShortcutCommand;
 
-use super::command::MenuCommand;
+use super::command::{ListedTheme, MenuCommand};
 use crate::appearance::Appearance;
 use crate::files_panel::PanelPage;
+use crate::theme::every_theme;
 use crate::workspace::{Workspace, worktree_in_view};
 use crate::workspace_state::saved_workspace;
 
@@ -19,7 +20,10 @@ pub(crate) struct MenuFacts {
     pub(crate) shows_hidden_files: bool,
     pub(crate) shown_page: Option<PanelPage>,
     pub(crate) tab: Option<TabInView>,
+    /// The id of the one drawn in.
     pub(crate) theme: Option<&'static str>,
+    /// The user's among them.
+    pub(crate) themes: Vec<ListedTheme>,
 }
 
 /// The focused group's shown tab, and what stands beside it.
@@ -53,6 +57,7 @@ impl MenuFacts {
                 .tab_area_in_view(cx)
                 .and_then(|area| area.read(cx).tab_in_view(cx)),
             theme: cx.try_global::<Appearance>().map(|it| it.theme.id()),
+            themes: every_theme(cx).into_iter().map(ListedTheme::of).collect(),
         }
     }
 }
@@ -92,7 +97,7 @@ pub(super) fn can_act(command: MenuCommand, facts: &MenuFacts) -> bool {
 
 pub(super) fn is_checked(command: MenuCommand, facts: &MenuFacts) -> bool {
     let page = match command {
-        MenuCommand::ChooseTheme(id) => return facts.theme == Some(id),
+        MenuCommand::ChooseTheme(theme) => return facts.theme == Some(theme.id),
         MenuCommand::HiddenFiles => return facts.shows_hidden_files,
         MenuCommand::Shortcut(ShortcutCommand::FilesPane) => PanelPage::Files,
         MenuCommand::Shortcut(ShortcutCommand::ChangesPane) => PanelPage::Changes,

@@ -3,8 +3,9 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use super::*;
-use crate::git::test_repository::{git_in, repository};
-use crate::git::{MergeEvidence, StatusCounting, git_on_path};
+use crate::git::test_repository::{git_in, repository, try_git};
+use crate::git::{MergeEvidence, StatusCounting, UpdateMethod, git_on_path};
+use crate::worktrees::{UpdateAbort, UpdateAbortOutcome};
 use crate::{Client, DaemonSetup, connect_in_process};
 
 /// Long enough for FSEvents' latency, the settle and git on a busy machine.
@@ -105,6 +106,16 @@ fn linked_worktree(top: &Path, branch: &str) -> PathBuf {
     folder
 }
 
+fn worktree_clashing_with_main(top: &Path) -> PathBuf {
+    let tree = linked_worktree(top, "work");
+    for (folder, text) in [(top, "from main\n"), (&tree, "from work\n")] {
+        std::fs::write(folder.join("clash.txt"), text).unwrap();
+        git_in(folder, &["add", "clash.txt"]);
+        git_in(folder, &["commit", "-q", "-m", "clash"]);
+    }
+    tree
+}
+
 #[tokio::test]
 async fn a_watched_worktree_reports_its_status_branches_and_presence_at_once() {
     let (_scratch, top) = repository();
@@ -172,6 +183,32 @@ async fn an_edit_leaving_the_counts_alone_still_names_the_file_it_touched() {
             {
                 Some(())
             }
+            _ => None,
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_commit_in_an_embedded_repository_names_its_folder_as_changed() {
+    let (_scratch, top) = repository();
+    let embedded = top.join("libs/embedded");
+    std::fs::create_dir_all(&embedded).unwrap();
+    git_in(&embedded, &["init", "-q"]);
+    std::fs::write(embedded.join("a.txt"), "x\n").unwrap();
+    git_in(&embedded, &["add", "a.txt"]);
+    let mut watch = watching(order_of(&top, vec![worktree(&top, "main", true)], true)).await;
+    watch.status_where(&top, |_| true).await;
+
+    git_in(&embedded, &["commit", "-q", "-m", "a"]);
+
+    watch
+        .until(|event| match event {
+            GitStateEvent::FilesChanged {
+                paths: Some(paths), ..
+            } => paths
+                .iter()
+                .any(|path| path == "libs/embedded")
+                .then_some(()),
             _ => None,
         })
         .await;
@@ -380,6 +417,52 @@ async fn a_forced_read_answers_even_behind_another_window() {
             .unwrap(),
         None
     );
+}
+
+#[tokio::test]
+async fn a_merge_stopped_and_aborted_by_hand_is_reported_each_time() {
+    let (_scratch, top) = repository();
+    let tree = worktree_clashing_with_main(&top);
+    let worktrees = vec![worktree(&top, "main", true), worktree(&tree, "work", false)];
+    let mut watch = watching(order_of(&top, worktrees, true)).await;
+    watch
+        .status_where(&tree, |status| status.unfinished_update.is_none())
+        .await;
+
+    try_git(&tree, &["merge", "main"]);
+    let stopped = watch
+        .status_where(&tree, |status| status.unfinished_update.is_some())
+        .await;
+    try_git(&tree, &["merge", "--abort"]);
+    watch
+        .status_where(&tree, |status| status.unfinished_update.is_none())
+        .await;
+
+    assert_eq!(stopped.unfinished_update, Some(UpdateMethod::Merge));
+    assert_eq!(stopped.conflicted, 1);
+}
+
+#[tokio::test]
+async fn a_stop_is_read_and_aborted_over_the_connection() {
+    let (_scratch, top) = repository();
+    let tree = worktree_clashing_with_main(&top);
+    try_git(&tree, &["rebase", "main"]);
+    let client = connect_in_process(DaemonSetup::default()).await.unwrap();
+
+    let stop = client.read_unfinished_update(tree.clone()).await.unwrap();
+    let stop = stop.unwrap();
+    assert_eq!(stop.conflicted_paths, ["clash.txt"]);
+    let abort = UpdateAbort {
+        worktree: tree.clone(),
+        method: stop.method,
+        mark: stop.mark,
+    };
+
+    assert_eq!(
+        client.abort_update(abort).await.unwrap(),
+        UpdateAbortOutcome::Aborted
+    );
+    assert_eq!(client.read_unfinished_update(tree).await.unwrap(), None);
 }
 
 #[tokio::test]

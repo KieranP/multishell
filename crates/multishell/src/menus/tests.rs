@@ -6,6 +6,7 @@ use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::layout::SplitAxis;
 use multishell_core::store::WorkspaceStore;
 
+use super::command::ListedTheme;
 use super::facts::can_act;
 use super::*;
 use crate::files_panel::PanelPage;
@@ -21,6 +22,28 @@ fn path(words: &[&str]) -> Vec<String> {
 
 fn paths(items: &[ListedMenuItem]) -> Vec<String> {
     items.iter().map(|item| item.path.join(" > ")).collect()
+}
+
+const THEMES: [ListedTheme; 3] = [
+    ListedTheme {
+        id: "multishell.dark",
+        name: "Multishell Dark",
+    },
+    ListedTheme {
+        id: "nord",
+        name: "Nord",
+    },
+    ListedTheme {
+        id: "mine",
+        name: "Mine",
+    },
+];
+
+fn facts_with_themes() -> MenuFacts {
+    MenuFacts {
+        themes: THEMES.to_vec(),
+        ..MenuFacts::default()
+    }
 }
 
 fn facts_with(tab: TabInView) -> MenuFacts {
@@ -41,7 +64,7 @@ fn acting(facts: &MenuFacts) -> HashSet<ShortcutCommand> {
 
 #[test]
 fn the_bar_lists_swifts_menus_in_its_order() {
-    let listed = paths(&listed_items(&MenuFacts::default(), OperatingSystem::Mac));
+    let listed = paths(&listed_items(&facts_with_themes(), OperatingSystem::Mac));
     let but_themes: Vec<&str> = listed
         .iter()
         .map(String::as_str)
@@ -222,7 +245,7 @@ fn the_page_shown_the_hidden_files_and_the_theme_chosen_are_ticked() {
         shown_page: Some(PanelPage::Changes),
         shows_hidden_files: true,
         theme: Some("nord"),
-        ..MenuFacts::default()
+        ..facts_with_themes()
     };
     let ticked: Vec<String> = listed_items(&facts, OperatingSystem::Mac)
         .into_iter()
@@ -269,7 +292,7 @@ fn every_default_is_the_same_keys_once_spelled_for_gpui_and_read_back() {
 
 #[test]
 fn the_switcher_leaves_out_editing_finding_themes_its_own_two_and_what_every_app_has() {
-    let items = listed_items(&MenuFacts::default(), OperatingSystem::Mac);
+    let items = listed_items(&facts_with_themes(), OperatingSystem::Mac);
     let titles: Vec<String> = items
         .iter()
         .filter(|item| item.is_for_switcher())

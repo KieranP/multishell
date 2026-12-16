@@ -1,13 +1,16 @@
 //! One pane: a daemon session, the libghostty screen fed from it, and the
 //! keys, mouse and wheel that reach it. `pane_element` paints it.
 
+mod dropped_files;
 mod find;
+mod helper_input;
 mod keyboard;
 mod pane_element;
 mod pointer;
 #[cfg(test)]
 mod tests;
 
+use std::path::PathBuf;
 use std::time::Instant;
 
 use gpui::{
@@ -30,6 +33,7 @@ use super::screen::Screen;
 use super::terminal_colors::TerminalColors;
 use super::terminal_font::{ChosenFont, terminal_font};
 use super::{LoadedSettings, ShellHome, queue_settings_reread};
+use crate::alert_words::{AlertWords, terminal_not_started, too_many_open_files};
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::text_field;
@@ -50,7 +54,7 @@ const SHELL_FEATURES_VARIABLE: &str = "GHOSTTY_SHELL_FEATURES";
 
 pub(crate) enum TerminalPaneEvent {
     /// Its host could not start its program, in the host's words.
-    CouldNotStart(String),
+    CouldNotStart(AlertWords),
     /// The program ended; Swift closes the pane then, and so does this.
     Exited,
     /// Its title, directory or state moved, to the summary it carries: a
@@ -97,6 +101,9 @@ pub(crate) struct TerminalPane {
     blink_timer: Option<Task<()>>,
     is_starting: bool,
     summary: SessionSummary,
+    /// Where the agent at the prompt says it runs, which its mentions are
+    /// relative to.
+    agent_directory: Option<PathBuf>,
     /// It has the keyboard in a window being looked at, as the daemon was last told.
     is_seen: bool,
     _subscriptions: [Subscription; 5],
@@ -173,6 +180,7 @@ impl TerminalPane {
             blink_timer: None,
             is_starting: false,
             summary: SessionSummary::default(),
+            agent_directory: None,
             is_seen: false,
             _subscriptions: subscriptions,
         }
@@ -357,9 +365,9 @@ impl TerminalPane {
                     }
                     Err(error) => {
                         log_error("opening a terminal session", &error);
-                        if let Some(reason) = reason_not_started(error) {
+                        if let Some(words) = words_not_started(&error) {
                             let _pane_gone = this.update(cx, |_, cx| {
-                                cx.emit(TerminalPaneEvent::CouldNotStart(reason));
+                                cx.emit(TerminalPaneEvent::CouldNotStart(words));
                             });
                         }
                         return;
@@ -415,6 +423,9 @@ impl TerminalPane {
     }
 
     fn apply(&mut self, updates: Vec<SessionUpdate>, cx: &mut Context<Self>) {
+        let changes_nothing_drawn = updates
+            .iter()
+            .all(|update| matches!(update, SessionUpdate::AgentDirectoryMoved(_)));
         for update in updates {
             match update {
                 SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) => {
@@ -431,8 +442,12 @@ impl TerminalPane {
                     cx.emit(TerminalPaneEvent::Changed(Box::new(summary)));
                 }
                 SessionUpdate::News(news) => cx.emit(TerminalPaneEvent::News(news)),
+                SessionUpdate::AgentDirectoryMoved(directory) => self.agent_directory = directory,
                 SessionUpdate::Exited(_) => cx.emit(TerminalPaneEvent::Exited),
             }
+        }
+        if changes_nothing_drawn {
+            return;
         }
         self.search_on(cx);
         cx.notify();
@@ -446,7 +461,11 @@ impl TerminalPane {
 
     #[cfg(test)]
     pub(crate) fn toggle_mouse_reporting_for_test(&mut self, cx: &mut Context<Self>) {
-        self.run_keybind(KeybindAction::ToggleMouseReporting, cx);
+        self.run_keybind(
+            KeybindAction::ToggleMouseReporting,
+            keyboard::InputSource::User,
+            cx,
+        );
     }
 
     #[cfg(test)]
@@ -533,9 +552,14 @@ impl TerminalPane {
 
 /// `None` where the host is quitting or the connection failed, which is no
 /// reason to close the pane.
-fn reason_not_started(error: ClientError) -> Option<String> {
+fn words_not_started(error: &ClientError) -> Option<AlertWords> {
     match error {
-        ClientError::Refused(RequestFailure::LaunchFailed(reason)) => Some(reason),
+        ClientError::Refused(RequestFailure::LaunchFailed(reason)) => {
+            Some(terminal_not_started(reason))
+        }
+        ClientError::Refused(RequestFailure::TooManyOpenFiles { errno }) => {
+            Some(too_many_open_files(*errno))
+        }
         _ => None,
     }
 }
@@ -604,7 +628,10 @@ async fn follow_session(
     };
     let size = attachment.size;
     if this
-        .update(cx, |pane, cx| pane.open_screen(size, cx))
+        .update(cx, |pane, cx| {
+            pane.agent_directory = None;
+            pane.open_screen(size, cx);
+        })
         .is_err()
     {
         let _closed_or_gone = client.close_session(session).await;
@@ -632,6 +659,7 @@ async fn follow_session(
 impl Render for TerminalPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let find_bar = self.find_bar(cx);
+        let file_drop_target = self.file_drop_target(cx);
         let terminal = div()
             .id("terminal-pane")
             .debug_selector(|| PANE_SELECTOR.to_owned())
@@ -655,13 +683,21 @@ impl Render for TerminalPane {
             .on_mouse_move(cx.listener(Self::hover))
             .on_scroll(cx.listener(Self::scroll_wheel))
             .on_action(cx.listener(|pane, _: &text_field::Copy, _, cx| {
-                pane.run_keybind(KeybindAction::CopyToClipboard, cx);
+                pane.run_keybind(
+                    KeybindAction::CopyToClipboard,
+                    keyboard::InputSource::User,
+                    cx,
+                );
             }))
             .on_action(cx.listener(|pane, _: &text_field::Paste, _, cx| {
-                pane.run_keybind(KeybindAction::PasteFromClipboard, cx);
+                pane.run_keybind(
+                    KeybindAction::PasteFromClipboard,
+                    keyboard::InputSource::User,
+                    cx,
+                );
             }))
             .on_action(cx.listener(|pane, _: &text_field::SelectAll, _, cx| {
-                pane.run_keybind(KeybindAction::SelectAll, cx);
+                pane.run_keybind(KeybindAction::SelectAll, keyboard::InputSource::User, cx);
             }))
             .child(pane_element::grid(cx.entity()));
         // Beside the terminal, not in it, or the keys typed in the bar reach the shell.
@@ -678,6 +714,7 @@ impl Render for TerminalPane {
             }))
             .on_action(cx.listener(|pane, _: &CloseFind, window, cx| pane.close_find(window, cx)))
             .child(terminal)
+            .children(file_drop_target)
             .children(find_bar)
     }
 }

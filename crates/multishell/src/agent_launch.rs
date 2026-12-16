@@ -14,12 +14,15 @@ use multishell_core::model::tabs::{GroupId, TerminalTab};
 use multishell_core::shared::agents::{AGENTS, CUSTOM_ID, agent};
 use multishell_core::shared::id::SessionId;
 use multishell_core::shared::layout::SplitAxis;
-use multishell_daemon::HostAgents;
 use multishell_daemon::control::ControlRefusal;
+use multishell_daemon::{HostAgents, SessionSummary};
 
+use crate::agents::agent_at_prompt;
+use crate::alert_words::no_agent_chosen;
 use crate::alerts::show_alert;
 use crate::window_requests::MainWindow;
 use crate::words::t;
+use crate::workspace::alert;
 use crate::workspace_state::{change, saved_workspace};
 use command::{StartFacts, agent_start};
 pub(crate) use default_tab::{FirstTab, expect_first_tab, open_default_tab, open_held_back_tab};
@@ -107,6 +110,17 @@ pub(crate) fn preferred_agent(worktree: &Path, cx: &App) -> Option<String> {
     workspace.effective_agent_id(project).map(str::to_owned)
 }
 
+/// The menu offers it only where an agent was preferred as it opened, and the
+/// setting may have changed since.
+pub(crate) fn open_preferred_agent_tab(worktree: &Path, cx: &mut App) {
+    match preferred_agent(worktree, cx) {
+        Some(agent) => {
+            open_agent_tab(worktree, None, &agent, None, cx);
+        }
+        None => alert(&no_agent_chosen(), cx),
+    }
+}
+
 pub(crate) fn agent_display_name(id: &str) -> String {
     if id == CUSTOM_ID {
         return t!("option-custom-command");
@@ -173,24 +187,6 @@ pub(crate) fn open_agent_tab(
     .flatten()?;
     note_opened(tab.focused_session_id, task, cx);
     Some(tab)
-}
-
-/// New Agent Tab: the agent the worktree's project prefers, or an alert
-/// saying where one is chosen.
-pub(crate) fn open_preferred_agent_tab(worktree: &Path, cx: &mut App) {
-    match preferred_agent(worktree, cx) {
-        Some(agent) => {
-            open_agent_tab(worktree, None, &agent, None, cx);
-        }
-        // The command runs while its window is being updated.
-        None => cx.defer(|cx| {
-            crate::workspace::alert_in_main_window(
-                &t!("error-no-agent-title"),
-                &t!("error-no-agent-message"),
-                cx,
-            );
-        }),
-    }
 }
 
 pub(crate) fn split_agent_pane(
@@ -271,6 +267,24 @@ pub(crate) fn is_agent_working_in(sessions: &[SessionId], cx: &App) -> bool {
         return false;
     };
     workspace.panes().read(cx).is_agent_working_in(sessions, cx)
+}
+
+/// The first agent still working in the worktree, by name.
+pub(crate) fn working_agent_in(worktree: &Path, cx: &App) -> Option<String> {
+    saved_workspace(cx)?
+        .sessions_in(worktree)
+        .find_map(|session| {
+            let summary = working_summary(session.id, cx)?;
+            let agent = agent_at_prompt(Some(summary), Some(session));
+            Some(agent.map_or_else(|| t!("base-update-an-agent"), agent_display_name))
+        })
+}
+
+/// `None` inside an update of the main window, which is then not there to read.
+fn working_summary(session: SessionId, cx: &App) -> Option<&SessionSummary> {
+    let workspace = cx.try_global::<MainWindow>()?.0.read(cx).ok()?;
+    let summary = workspace.panes().read(cx).summary(session, cx)?;
+    summary.is_agent_working.then_some(summary)
 }
 
 #[cfg(test)]

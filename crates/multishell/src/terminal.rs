@@ -3,6 +3,7 @@
 
 mod config;
 mod cursor_blink;
+mod file_path_text;
 mod frame;
 mod grid_geometry;
 mod input;

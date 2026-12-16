@@ -21,7 +21,8 @@ use crate::shell_detection::HostShells;
 use crate::worktrees::{
     BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome,
     BranchRemoval, CheckedBaseUpdate, FilePlacing, FilesNotPlaced, HookFailure, HookRun,
-    RemovalFacts, WorktreeAddition, WorktreeRemoval,
+    RemovalFacts, RemovalRefusal, UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome,
+    WorktreeAddition, WorktreeRemoval,
 };
 
 /// A session on one daemon, never reused while it runs; each daemon counts
@@ -294,6 +295,12 @@ pub(crate) enum RequestBody {
         base_ref: String,
     },
     UpdateFromBase(BaseUpdate),
+    /// The merge or rebase stopped there, with the paths it left unmerged.
+    ReadUnfinishedUpdate {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+    },
+    AbortUpdate(UpdateAbort),
     RemovalFacts {
         #[serde(with = "crate::protocol::wire_path")]
         folder: PathBuf,
@@ -405,6 +412,12 @@ pub(crate) enum RequestBody {
         path: String,
         order: FileReadOrder,
     },
+    /// Whether a hidden file tab's file is gone, cheaper than its whole read.
+    IsFileGone {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        path: String,
+    },
     /// Each agent's hook file on the host and whether ours are in it.
     ReadAgentHooks,
     /// Answered with every agent's file as the change left it.
@@ -438,6 +451,8 @@ pub(crate) enum ReplyBody {
     Worktrees(Vec<ListedWorktree>),
     BaseUpdateChecked(Result<CheckedBaseUpdate, BaseUpdateRefusal>),
     BaseUpdateRan(BaseUpdateOutcome),
+    UnfinishedUpdate(Option<UnfinishedUpdate>),
+    UpdateAbortRan(UpdateAbortOutcome),
     RemovalFacts(RemovalFacts),
     BlockingBranch(Option<String>),
     NewWorktreeBranches(NewWorktreeBranches),
@@ -460,6 +475,7 @@ pub(crate) enum ReplyBody {
     FileOpening(FileOpening),
     LinkOpening(LinkOpening),
     FileRead(Box<FileRead>),
+    IsFileGone(bool),
     AgentHooks(Vec<AgentHookFile>),
     Done,
 }
@@ -472,6 +488,9 @@ pub enum RequestFailure {
     NoSuchSession(SessionId),
     #[error("the session could not start: {0}")]
     LaunchFailed(String),
+    /// The session could not start for want of a file descriptor, by its errno.
+    #[error("too many files are open")]
+    TooManyOpenFiles { errno: i32 },
     #[error("the daemon is shutting down")]
     ShuttingDown,
     /// git refused, in its own words.
@@ -488,6 +507,8 @@ pub enum RequestFailure {
     /// Another git held the index before an update began, in git's words.
     #[error("{0}")]
     IndexLocked(String),
+    #[error(transparent)]
+    NotRemoved(RemovalRefusal),
     #[error(transparent)]
     Hook(HookFailure),
     #[error(transparent)]
@@ -538,6 +559,13 @@ pub enum Event {
     GitState(GitStateEvent),
     /// A change of a session's dot worth a banner, sent once as it lands.
     SessionNews { session: SessionId, news: StateNews },
+    /// Where the agent at the session's prompt now says it runs; `None` once
+    /// it has left. Apart from the summary, so a move redraws nothing.
+    AgentDirectoryMoved {
+        session: SessionId,
+        #[serde(with = "crate::protocol::wire_path::option")]
+        directory: Option<PathBuf>,
+    },
     /// The state a report naming only a directory left on the deepest
     /// watched worktree holding it; `None` once nothing stands there.
     WorktreeChanged {

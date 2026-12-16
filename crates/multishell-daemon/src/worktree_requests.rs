@@ -15,8 +15,9 @@ use crate::git::{self, GitRefusal, git_executable, list_worktrees};
 use crate::git_watch::SharedSettingsReading;
 use crate::protocol::{ReplyBody, RequestBody, RequestFailure};
 use crate::worktrees::{
-    AddFailure, add_worktree, check_base_update, fetch_base, hook_shell, place_files,
-    removal_facts, remove_branch, remove_worktree, run_hook, update_from_base,
+    AddFailure, abort_update, add_worktree, check_base_update, fetch_base, hook_shell, place_files,
+    read_unfinished_update, removal_facts, remove_branch, remove_worktree, run_hook,
+    update_from_base,
 };
 use multishell_core::store::write_shared_settings_text;
 
@@ -60,7 +61,10 @@ pub(crate) fn answer_later(
     let answering: Answering = match body {
         RequestBody::FolderKind { directory } => {
             let directory = directory.clone();
-            Box::pin(async move { Ok(ReplyBody::FolderKind(git::folder_kind(&directory).await)) })
+            Box::pin(async move {
+                let kind = git::folder_kind(&git().await?, &directory).await;
+                Ok(ReplyBody::FolderKind(kind))
+            })
         }
         RequestBody::HasFolder { folder } => {
             let folder = folder.clone();
@@ -150,6 +154,22 @@ pub(crate) fn answer_later(
                     .map(ReplyBody::BaseUpdateRan)
             })
         }
+        RequestBody::ReadUnfinishedUpdate { worktree } => {
+            let worktree = worktree.clone();
+            Box::pin(async move {
+                read_unfinished_update(&git().await?, &worktree)
+                    .await
+                    .map(ReplyBody::UnfinishedUpdate)
+            })
+        }
+        RequestBody::AbortUpdate(abort) => {
+            let abort = abort.clone();
+            Box::pin(async move {
+                abort_update(&git().await?, &abort)
+                    .await
+                    .map(ReplyBody::UpdateAbortRan)
+            })
+        }
         RequestBody::RemovalFacts {
             folder,
             is_detached,
@@ -167,7 +187,7 @@ pub(crate) fn answer_later(
                 remove_worktree(&git().await?, &removal)
                     .await
                     .map(|()| ReplyBody::Done)
-                    .map_err(refused)
+                    .map_err(RequestFailure::NotRemoved)
             })
         }
         RequestBody::RemoveBranch(removal) => {

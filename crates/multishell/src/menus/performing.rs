@@ -40,7 +40,7 @@ pub(crate) fn perform(command: MenuCommand, cx: &mut App) {
     }
     match command {
         MenuCommand::Shortcut(command) => perform_shortcut(command, cx),
-        MenuCommand::ChooseTheme(id) => apply_theme(theme_or_default(id), cx),
+        MenuCommand::ChooseTheme(theme) => apply_theme(theme_or_default(theme.id, cx), cx),
         MenuCommand::FullScreen => in_front_window(cx, |window, _| window.toggle_fullscreen()),
         MenuCommand::HiddenFiles => {
             change(cx, |store| {

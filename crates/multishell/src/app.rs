@@ -22,15 +22,16 @@ use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
 use crate::notifications;
 use crate::platform;
 use crate::quick_switcher;
+use crate::review_comments;
 use crate::screenshot;
 use crate::settings;
 use crate::shared_settings;
 use crate::terminal;
 use crate::terminal::unsafe_paste_sheet;
-use crate::theme::{Theme, default_theme, theme_or_default};
+use crate::theme::{self, Theme, default_theme, theme_or_default};
 use crate::window_frame::{self, MINIMUM_WINDOW_SIZE};
 use crate::window_requests::MainWindow;
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, show_alerts_before_window};
 use crate::workspace_state::{self, saved_workspace};
 use crate::worktrees;
 
@@ -58,7 +59,7 @@ pub fn run() {
     application.run(|cx: &mut App| {
         notifications::init(cx);
         workspace_state::load(cx);
-        notifications::withdraw_last_runs(cx);
+        theme::watch_user_themes(cx);
         let (theme, ui_font_size) = saved_appearance(cx);
         cx.set_global(Appearance {
             theme,
@@ -69,6 +70,10 @@ pub fn run() {
         if let Err(error) = Hosts::start(cx) {
             log_error("starting this machine's terminal daemon", &error);
         }
+        // Once the socket is known to be ours: a second copy would take the running one's.
+        if !workspace_state::yields_to_running_copy(cx) {
+            notifications::withdraw_last_runs(cx);
+        }
         let screenshot_path = screenshot::requested_path();
         let is_unattended = screenshot_path.is_some() || screenshot::is_unattended_run();
         // No window of an unattended run comes to the front, and its git
@@ -76,10 +81,12 @@ pub fn run() {
         git_state::start(is_unattended, cx);
         platform::follow_reduce_motion(cx);
         worktrees::refresh_every_project(cx);
+        worktrees::tell_if_git_is_missing(cx);
         let os = cx.platform_info().os;
         bind_keys(os, cx);
         menus::init(os, cx);
         open_workspace_window(cx, screenshot_path, is_unattended);
+        review_comments::start(cx);
         if !is_unattended {
             cx.activate(true);
         }
@@ -96,7 +103,7 @@ fn saved_appearance(cx: &App) -> (&'static Theme, f32) {
     saved_workspace(cx).map_or((default_theme(), DEFAULT_UI_FONT_SIZE), |workspace| {
         let appearance = &workspace.appearance;
         (
-            theme_or_default(&appearance.theme_id),
+            theme_or_default(&appearance.theme_id, cx),
             appearance.ui_font_size as f32,
         )
     })
@@ -163,6 +170,11 @@ fn bind_keys(os: OperatingSystem, cx: &mut App) {
     bind_keys_in(
         text_field::MULTI_LINE_KEY_CONTEXT,
         text_field::multi_line_shortcuts(),
+        cx,
+    );
+    bind_keys_in(
+        text_field::DRAFT_KEY_CONTEXT,
+        text_field::draft_shortcuts(),
         cx,
     );
     bind_keys_in(quick_switcher::KEY_CONTEXT, quick_switcher::shortcuts(), cx);
@@ -284,7 +296,10 @@ fn open_workspace_window(cx: &mut App, screenshot_path: Option<PathBuf>, is_unat
         })
     });
     cx.spawn(async move |cx| match opened.await {
-        Ok(handle) => cx.update(|cx| cx.set_global(MainWindow(handle))),
+        Ok(handle) => cx.update(|cx| {
+            cx.set_global(MainWindow(handle));
+            show_alerts_before_window(cx);
+        }),
         Err(error) => log_error("opening the window", &error),
     })
     .detach();
@@ -318,6 +333,7 @@ mod tests {
                 .chain(find::field_shortcuts())
                 .chain(text_field::shortcuts())
                 .chain(text_field::multi_line_shortcuts())
+                .chain(text_field::draft_shortcuts())
                 .chain(files_panel::search_shortcuts())
                 .chain(quick_switcher::shortcuts())
                 .chain(quick_switcher::field_shortcuts())

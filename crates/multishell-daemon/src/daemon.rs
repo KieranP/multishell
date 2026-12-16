@@ -39,8 +39,8 @@ pub(crate) struct Daemon {
 
 impl Daemon {
     /// From inside a tokio runtime, which serves the socket. A socket that
-    /// will not start is reported and left out: the terminals work without it.
-    pub(crate) fn start(setup: &DaemonSetup) -> io::Result<Daemon> {
+    /// will not start is returned and left out: the terminals work without it.
+    pub(crate) fn start(setup: &DaemonSetup) -> io::Result<(Daemon, Option<SocketFailure>)> {
         if setup.finds_git_through_login_shell {
             crate::git::find_git_through_login_shell();
         }
@@ -55,20 +55,26 @@ impl Daemon {
             setup.integration_folder.as_deref(),
         )?;
         let window_requests = WindowRequests::default();
-        let helper_socket = setup.socket.clone().and_then(|path| {
-            serve_helper_socket(path, &sessions, &window_requests)
-                .inspect_err(|error| {
-                    eprintln!("multishell: serving the helper's socket: {error}");
-                })
-                .ok()
-        });
-        Ok(Daemon {
+        let served = setup
+            .socket
+            .clone()
+            .map(|path| serve_helper_socket(path, &sessions, &window_requests))
+            .transpose();
+        let (helper_socket, socket_failure) = match served {
+            Ok(server) => (server, None),
+            Err(failure) => {
+                eprintln!("multishell: serving the helper's socket: {failure}");
+                (None, Some(failure))
+            }
+        };
+        let daemon = Daemon {
             sessions,
             window_requests,
             operations: RunningOperations::default(),
             helper_socket: Arc::new(Mutex::new(helper_socket)),
             has_shut_down: Arc::default(),
-        })
+        };
+        Ok((daemon, socket_failure))
     }
 
     /// Where the sessions' hooks report, while it is served.

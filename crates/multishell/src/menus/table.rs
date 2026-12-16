@@ -8,7 +8,6 @@ use super::facts::{MenuFacts, can_act, is_checked};
 use crate::app::{APP_NAME, shortcut_label};
 use crate::settings::SettingsSection;
 use crate::settings::shortcuts::groups_of;
-use crate::theme::every_theme;
 use crate::words::t;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -152,9 +151,10 @@ pub(super) fn menu_bar(facts: &MenuFacts, os: OperatingSystem) -> Vec<MenuTable>
     if os != OperatingSystem::Mac {
         view_groups.push(vec![item(MenuCommand::FullScreen)]);
     }
-    let themes = every_theme()
-        .into_iter()
-        .map(|theme| item(MenuCommand::ChooseTheme(theme.id())))
+    let themes = facts
+        .themes
+        .iter()
+        .map(|theme| item(MenuCommand::ChooseTheme(*theme)))
         .collect();
     view_groups.push(vec![MenuEntry::Submenu(menu(
         t!("menu-theme"),

@@ -31,8 +31,8 @@ use crate::service_tools::ServiceToolStatus;
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
     BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome,
-    BranchRemoval, CheckedBaseUpdate, FilePlacing, HookRun, RemovalFacts, WorktreeAddition,
-    WorktreeRemoval,
+    BranchRemoval, CheckedBaseUpdate, FilePlacing, HookRun, RemovalFacts, UnfinishedUpdate,
+    UpdateAbort, UpdateAbortOutcome, WorktreeAddition, WorktreeRemoval,
 };
 
 /// Updates buffered for one session before the connection waits for the app.
@@ -69,6 +69,9 @@ pub enum SessionUpdate {
     Changed(SessionSummary),
     /// A change of the dot worth a banner, as it landed; never in a snapshot.
     News(StateNews),
+    /// Where the agent at the prompt says it runs, told on attaching where it
+    /// has; `None` once it has left.
+    AgentDirectoryMoved(Option<PathBuf>),
     Exited(SessionExit),
 }
 
@@ -378,6 +381,29 @@ impl Client {
     ) -> Result<BaseUpdateOutcome, ClientError> {
         match self.request(RequestBody::UpdateFromBase(update)).await? {
             ReplyBody::BaseUpdateRan(outcome) => Ok(outcome),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// Asked before an abort, and before the conflicts are handed to an agent.
+    pub async fn read_unfinished_update(
+        &self,
+        worktree: PathBuf,
+    ) -> Result<Option<UnfinishedUpdate>, ClientError> {
+        let body = RequestBody::ReadUnfinishedUpdate { worktree };
+        match self.request(body).await? {
+            ReplyBody::UnfinishedUpdate(stop) => Ok(stop),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// `RequestFailure::IndexLocked` where another git held the index.
+    pub async fn abort_update(
+        &self,
+        abort: UpdateAbort,
+    ) -> Result<UpdateAbortOutcome, ClientError> {
+        match self.request(RequestBody::AbortUpdate(abort)).await? {
+            ReplyBody::UpdateAbortRan(outcome) => Ok(outcome),
             _ => Err(ClientError::UnexpectedReply),
         }
     }
@@ -836,6 +862,21 @@ impl Client {
         }
     }
 
+    /// Whether a file tab's file is gone from disk, as its read would say.
+    pub fn is_file_gone(
+        &self,
+        worktree: PathBuf,
+        path: String,
+    ) -> impl Future<Output = Result<bool, ClientError>> + use<> {
+        let reply = self.request(RequestBody::IsFileGone { worktree, path });
+        async move {
+            match reply.await? {
+                ReplyBody::IsFileGone(is_gone) => Ok(is_gone),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
     /// Sent as it is called; the helper may have gone, which is no failure.
     pub fn answer_window_request(&self, ask: WindowAsk, reply: ControlReply) {
         self.routes.withdrawals().remove(&ask);
@@ -976,6 +1017,9 @@ impl Routes {
             }
             Frame::Event(Event::SessionNews { session, news }) => {
                 (session, SessionUpdate::News(news))
+            }
+            Frame::Event(Event::AgentDirectoryMoved { session, directory }) => {
+                (session, SessionUpdate::AgentDirectoryMoved(directory))
             }
             Frame::Event(Event::WorktreeChanged {
                 worktree,

@@ -81,8 +81,7 @@ pub(crate) fn require_folder(id: &Path, cx: &mut App) -> bool {
             t!("error-worktree-unanswered-message", path = path),
         ),
     };
-    // The caller may be updating the main window, which cannot be entered twice.
-    cx.defer(move |cx| alert_in_main_window(&title, &message, cx));
+    alert_in_main_window(&title, &message, cx);
     false
 }
 

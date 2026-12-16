@@ -13,10 +13,12 @@ use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::layout::ProjectPlacement;
 use multishell_daemon::control::control_id;
-use multishell_daemon::{Client, ClientError, FolderKind};
+use multishell_daemon::{Client, ClientError, FolderKind, RequestFailure};
 use serde_json::{Value, json};
 
+use crate::alert_words::{AlertWords, git_not_found};
 use crate::hosts::{HostState, Hosts};
+use crate::review_comments::release_review_files;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
@@ -87,6 +89,8 @@ pub(crate) enum ProjectNotAdded {
     /// said why, or its connection dropped mid-add.
     HostAway(Option<String>),
     NotARepository,
+    /// The host has no git to ask.
+    NoGit,
     /// The path is a project on another host already; `None` is this machine.
     OnAnotherHost(Option<HostName>),
 }
@@ -125,6 +129,7 @@ async fn add_through(
     let kind = match client.folder_kind(folder).await {
         Ok(kind) => kind,
         Err(ClientError::Disconnected) => return Err(ProjectNotAdded::HostAway(None)),
+        Err(ClientError::Refused(RequestFailure::NoGit)) => return Err(ProjectNotAdded::NoGit),
         Err(_) => return Err(ProjectNotAdded::NotARepository),
     };
     let FolderKind::Repository { main_worktree } = kind else {
@@ -167,6 +172,10 @@ pub(crate) fn not_added_alert(
     host: Option<&str>,
 ) -> (String, String) {
     match (refusal, host) {
+        (ProjectNotAdded::NoGit, host) => {
+            let AlertWords { title, message } = git_not_found(host);
+            (title, message)
+        }
         (ProjectNotAdded::HostAway(reason), Some(host)) => (
             t!("error-host-unreachable-title", host = host),
             reason
@@ -199,7 +208,8 @@ pub(crate) fn not_added_alert(
 /// Its worktrees, tabs and shells go with it; nothing on disk is touched.
 pub(crate) fn remove_project(id: &ProjectId, cx: &mut App) {
     worktrees::stop_in_project(id, cx);
-    change(cx, |store| store.remove_project(id));
+    let closed = change(cx, |store| store.remove_project(id)).unwrap_or_default();
+    release_review_files(&closed, cx);
     forget_missing(id, cx);
 }
 

@@ -20,14 +20,15 @@ use multishell_daemon::{
 use uuid::Uuid;
 
 use super::hooks::{HookStage, HookWorktree, first_creation_stage, hook_outcome, run_stage_hook};
-use super::refresh_project;
 use super::stages::{self, Stage, StageFailure};
+use super::{display_name, refresh_project};
 use crate::agent_launch::{self, FirstTab};
+use crate::alert_words::{AlertWords, no_port_block, worktree_not_added};
 use crate::git_state::default_branch_of;
 use crate::hosts::Hosts;
 use crate::shared_settings::{ProjectJustRead, ProjectNotRead, read_project_now};
 use crate::words::t;
-use crate::workspace::alert_in_main_window;
+use crate::workspace::{alert, alert_in_main_window};
 use crate::workspace_state::{change, saved_workspace};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -192,7 +193,13 @@ impl Creation {
                 change(cx, |store| store.select_worktree(Some(&id)));
                 stages::show_creation(None, cx);
             }
-            saved_workspace(cx).and_then(|workspace| workspace.port_of(&id))
+            let workspace = saved_workspace(cx)?;
+            let port = workspace.port_of(&id);
+            if port.is_none() {
+                let name = display_name(workspace, workspace.worktree(&id)?);
+                alert(&no_port_block(&name), cx);
+            }
+            port
         });
         let worktree = HookWorktree {
             folder: id.clone(),
@@ -288,10 +295,9 @@ impl Creation {
                 return Err(CreationFailure::Stopped);
             }
             Err(error) => {
-                return Err(CreationFailure::Refused {
-                    title: t!("error-worktree-not-created"),
-                    message: error.to_string(),
-                });
+                let host = now.in_force.host.as_deref();
+                let AlertWords { title, message } = worktree_not_added(&error, host);
+                return Err(CreationFailure::Refused { title, message });
             }
         }
         cx.update(|cx| refresh_project(project_id.clone(), cx))

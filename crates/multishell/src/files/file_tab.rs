@@ -26,12 +26,14 @@ use super::diff_rows::{DiffRow, FileRows, as_drawn};
 use super::diff_view::row_height;
 use super::file_changes::{FilesChanged, file_changes};
 use super::file_font;
+use super::file_tab_cards::ShownCards;
 use super::file_tab_menus::FileTabMenu;
 use super::file_tab_scroll::{DrawnLayout, note_file_tab_view};
 use super::file_tab_selection::SelectionPointer;
 use super::find_matches::{FindState, LineMatch};
 use super::image_copies::{ImageCopy, decoded_copies, last_copy_on_disk};
 use super::notice::Notice;
+use super::review::{GutterPointer, ReviewComposer, follow_comments};
 use super::scroll_place::rows_in_view;
 use super::text_keys::Caret;
 use super::text_menu::TextMenu;
@@ -41,6 +43,7 @@ use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::find::{FindBarReport, new_find_field, taken_once};
 use crate::git_state::{self, GitState};
 use crate::hosts::Hosts;
+use crate::review_comments::ReviewComments;
 use crate::workspace::worktree_in_view;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
 
@@ -96,6 +99,8 @@ pub(crate) struct FileTab {
     read_key: Option<ReadKey>,
     reading: Option<Task<()>>,
     is_read_owed: bool,
+    /// Whether a hidden tab's file is still there, for its strike and dot.
+    looking: Option<Task<()>>,
     last_read_cost: Duration,
     last_read_end: Option<Instant>,
     /// What the bar lays itself out in.
@@ -116,6 +121,9 @@ pub(crate) struct FileTab {
     hidden_change: Option<ChangeAnchor>,
     pub(super) selection: Option<TextSelection>,
     pub(super) pointer: SelectionPointer,
+    pub(super) gutter: GutterPointer,
+    pub(super) cards: ShownCards,
+    pub(super) composer: Option<ReviewComposer>,
     /// Where the last Shift and arrow left the selection's caret.
     pub(super) last_caret: Option<Caret>,
     pub(super) text_menu: Option<TextMenu>,
@@ -140,10 +148,12 @@ impl FileTab {
             cx.subscribe(&hub, |view, _, change: &FilesChanged, cx| {
                 if change.touches(&view.worktree, &view.path) {
                     view.read_soon(cx);
+                    view.look_for_hidden_file(cx);
                 }
             }),
             cx.observe_global::<WorkspaceState>(FileTab::follow_key),
             cx.observe_global::<GitState>(FileTab::follow_key),
+            cx.observe_global::<ReviewComments>(|_, cx| cx.notify()),
         ];
         FileTab {
             id,
@@ -156,6 +166,7 @@ impl FileTab {
             read_key: None,
             reading: None,
             is_read_owed: true,
+            looking: None,
             last_read_cost: Duration::ZERO,
             last_read_end: None,
             width: 0.0,
@@ -170,6 +181,9 @@ impl FileTab {
             hidden_change: None,
             selection: None,
             pointer: SelectionPointer::default(),
+            gutter: GutterPointer::default(),
+            cards: ShownCards::default(),
+            composer: None,
             last_caret: None,
             text_menu: None,
             taken_find_text: None,
@@ -197,10 +211,17 @@ impl FileTab {
         self.bar_menu = None;
         self.text_menu = None;
         if is_in_front {
+            self.looking = None;
             if self.is_read_owed {
                 self.read_now(cx);
             }
-        } else if !self.is_file_gone {
+            return;
+        }
+        // The read let go of below may have been about to find its file gone.
+        if self.reading.is_some() {
+            self.look_for_hidden_file(cx);
+        }
+        if !self.is_file_gone {
             self.keep_place();
             self.hidden_change = self.stepped_change().or_else(|| self.hidden_change.take());
             self.stepped = None;
@@ -209,6 +230,74 @@ impl FileTab {
             self.reading = None;
             self.is_read_owed = true;
         }
+    }
+
+    /// A hidden tab reads nothing, but its title follows its file both ways.
+    fn look_for_hidden_file(&mut self, cx: &mut Context<FileTab>) {
+        if self.is_in_front {
+            return;
+        }
+        let Some(client) = client_of(&self.worktree, cx) else {
+            return;
+        };
+        let looking = client.is_file_gone(self.worktree.clone(), self.path.clone());
+        self.looking = Some(cx.spawn(async move |view, cx| match looking.await {
+            Ok(is_gone) => {
+                let _gone = view.update(cx, |view, cx| view.hear_hidden_file(is_gone, cx));
+            }
+            Err(error) => log_error("looking for a hidden tab's file", &error),
+        }));
+    }
+
+    fn hear_hidden_file(&mut self, is_gone: bool, cx: &mut Context<FileTab>) {
+        if self.is_in_front || self.is_file_gone == is_gone {
+            return;
+        }
+        if !is_gone {
+            return self.read_hidden_file(cx);
+        }
+        self.is_file_gone = true;
+        self.is_read_owed = true;
+        self.change = Some(ChangeKind::Deleted);
+        cx.notify();
+    }
+
+    /// Whether a gone file is back, which only git tells from a case-only
+    /// rename on a disk that ignores case, and the dot it then has.
+    fn read_hidden_file(&mut self, cx: &mut Context<FileTab>) {
+        let (Some(order), Some(client)) = (
+            read_order(&self.worktree, cx),
+            client_of(&self.worktree, cx),
+        ) else {
+            return;
+        };
+        let reading = client.read_file(self.worktree.clone(), self.path.clone(), order);
+        self.looking = Some(cx.spawn(async move |view, cx| match reading.await {
+            Ok(read) => {
+                let _gone = view.update(cx, |view, cx| {
+                    view.hear_hidden_read(read.is_file_gone, read.change, cx);
+                });
+            }
+            Err(error) => log_error("reading a hidden tab's file", &error),
+        }));
+    }
+
+    fn hear_hidden_read(
+        &mut self,
+        is_gone: bool,
+        change: Option<ChangeKind>,
+        cx: &mut Context<FileTab>,
+    ) {
+        if self.is_in_front || is_gone {
+            return;
+        }
+        self.is_file_gone = false;
+        self.is_read_owed = true;
+        self.change = change;
+        // The rows kept are the deleted file's, not those of what came back.
+        self.shown = Shown::Nothing;
+        self.drop_selection();
+        cx.notify();
     }
 
     /// A Search page's hit: its line brought into view and its match selected.
@@ -351,12 +440,46 @@ impl FileTab {
             _ => None,
         };
         self.carry_selection(previous.as_deref());
+        self.follow_changed_rows(previous.as_deref(), cx);
         self.restore_place(cx);
         if !self.find.text.is_empty() {
             let text = self.find.text.clone();
             self.search(&text, false, cx);
         }
         self.apply_go_to(cx);
+    }
+
+    /// Comments and the composer stay on the lines they quote, a gone file's on
+    /// those they were written on. A drag down the gutter ends.
+    fn follow_changed_rows(&mut self, previous: Option<&FileRows>, cx: &mut Context<FileTab>) {
+        let Shown::Text(rows) = &self.shown else {
+            return;
+        };
+        if previous == Some(rows) {
+            return;
+        }
+        // Both name rows of the text before this one.
+        self.gutter = GutterPointer::default();
+        if self.is_file_gone {
+            return;
+        }
+        let scope = self.scope_of_read(cx);
+        follow_comments(&self.worktree, &self.path, &rows.unified, scope, cx);
+        if let Some(composer) = &mut self.composer {
+            composer.follow_lines(&self.path, &rows.unified, scope);
+        }
+    }
+
+    /// What the rows were read against: Branch falls back to Modified where
+    /// the project has no base.
+    pub(super) fn scope_of_read(&self, cx: &App) -> ChangeScope {
+        match self.read_key.clone().or_else(|| self.read_key(cx)) {
+            Some(ReadKey {
+                since: ChangesSince::BranchedFrom(_),
+                ..
+            }) => ChangeScope::Branch,
+            _ => ChangeScope::Modified,
+        }
     }
 
     /// The rows Unified or Split shows, the find and the arrows working on
@@ -400,7 +523,7 @@ impl FileTab {
 
     pub(super) fn reveal_row(&self, row: usize) {
         self.list.scroll_to_item_strict_with_offset(
-            row,
+            self.cards.gaps.slot_of(row),
             gpui::ScrollStrategy::Top,
             CONTEXT_ROWS_ABOVE_A_CHANGE,
         );
@@ -449,11 +572,13 @@ impl FileTab {
 
     pub(super) fn rows_in_view(&self, cx: &App) -> Range<usize> {
         let handle = &self.list.0.borrow().base_handle;
-        rows_in_view(
+        let slots = rows_in_view(
             f32::from(handle.offset().y),
             f32::from(handle.bounds().size.height),
             row_height(file_font(cx).1),
-        )
+        );
+        let gaps = &self.cards.gaps;
+        gaps.rows_before(slots.start)..gaps.rows_before(slots.end)
     }
 
     /// The rows of the change last stepped to, which the view boxes.
@@ -724,8 +849,11 @@ pub(crate) fn byte_size(bytes: u64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
+    use super::super::diff_rows::tests::patched_rows;
+    use super::super::diff_view::SCROLL_BAR;
     use super::*;
+    use crate::components::scroll_bar::{Scrollable, drag_thumb_for_test};
 
     #[test]
     fn a_size_reads_in_thousands_with_one_place_past_a_kilobyte_under_ten() {
@@ -888,7 +1016,9 @@ mod tests {
         assert_eq!(selected, Some(2));
     }
 
-    fn shown_tab(cx: &mut gpui::TestAppContext) -> (Entity<FileTab>, &mut gpui::VisualTestContext) {
+    pub(in crate::files) fn shown_tab(
+        cx: &mut gpui::TestAppContext,
+    ) -> (Entity<FileTab>, &mut gpui::VisualTestContext) {
         cx.update(appearance);
         cx.update(|cx| {
             crate::app::bind_keys_in(
@@ -913,7 +1043,10 @@ mod tests {
         (view, cx)
     }
 
-    fn is_tab_focused(view: &Entity<FileTab>, cx: &mut gpui::VisualTestContext) -> bool {
+    pub(in crate::files) fn is_tab_focused(
+        view: &Entity<FileTab>,
+        cx: &mut gpui::VisualTestContext,
+    ) -> bool {
         cx.update(|window, cx| view.read(cx).focus_handle.is_focused(window))
     }
 
@@ -975,18 +1108,22 @@ mod tests {
         assert_eq!(refusal, Some(BarRefusal::ShowsNotice));
     }
 
-    /// The middle of `row`'s gutter, in the window.
-    fn in_gutter(view: &Entity<FileTab>, row: usize, cx: &mut gpui::VisualTestContext) -> Point {
+    /// Over `row`'s line number, in the window.
+    pub(in crate::files) fn in_gutter(
+        view: &Entity<FileTab>,
+        row: usize,
+        cx: &mut gpui::VisualTestContext,
+    ) -> Point {
         let bounds = view.read_with(cx, |view, _| view.list.0.borrow().base_handle.bounds());
         let height = super::super::diff_view::row_height(12.0);
         let top = super::super::diff_view::VERTICAL_INSET + height * row as f32 + height / 2.0;
         gpui::point(
-            bounds.origin.x + gpui::px(2.0),
+            bounds.origin.x + gpui::px(height + 2.0),
             bounds.origin.y + gpui::px(top),
         )
     }
 
-    type Point = gpui::Point<gpui::Pixels>;
+    pub(in crate::files) type Point = gpui::Point<gpui::Pixels>;
 
     fn clipboard_text(cx: &mut gpui::VisualTestContext) -> Option<String> {
         cx.read_from_clipboard().and_then(|item| item.text())
@@ -1071,8 +1208,8 @@ mod tests {
         cx.simulate_mouse_down(on_other, right, gpui::Modifiers::none());
         cx.simulate_mouse_up(on_other, right, gpui::Modifiers::none());
         assert_eq!(view.read_with(cx, |view, _| view.text_menu), Some(on_other));
-        let first_item = on_other + gpui::point(gpui::px(20.0), gpui::px(14.0));
-        cx.simulate_click(first_item, gpui::Modifiers::none());
+        let copy = cx.debug_bounds("context-menu-item 2").unwrap().center();
+        cx.simulate_click(copy, gpui::Modifiers::none());
 
         assert_eq!(clipboard_text(cx).as_deref(), Some("other"));
         assert_eq!(view.read_with(cx, |view, _| view.text_menu), None);
@@ -1118,33 +1255,8 @@ mod tests {
         assert_eq!(view.read_with(cx, |view, _| view.find.selected), Some(1));
     }
 
-    fn patched_rows(lines: &[&str]) -> FileRows {
-        let (mut old, mut new) = (0, 0);
-        let lines: Vec<_> = lines
-            .iter()
-            .map(|line| {
-                use multishell_daemon::LineKind::{Added, Context, Removed};
-                let (mark, text) = line.split_at(1);
-                let kind = match mark {
-                    "-" => Removed,
-                    "+" => Added,
-                    _ => Context,
-                };
-                old += u32::from(kind != Added);
-                new += u32::from(kind != Removed);
-                multishell_daemon::DiffLine::new(
-                    kind,
-                    (kind != Added).then_some(old),
-                    (kind != Removed).then_some(new),
-                    text,
-                )
-            })
-            .collect();
-        FileRows::build(&lines, false, false, &mut |_, _| Vec::new())
-    }
-
     /// Two hundred lines, those at `added` each a change of its own.
-    fn long_tab<'a>(
+    pub(in crate::files) fn long_tab<'a>(
         added: &[usize],
         cx: &'a mut gpui::TestAppContext,
     ) -> (Entity<FileTab>, &'a mut gpui::VisualTestContext) {
@@ -1162,7 +1274,11 @@ mod tests {
         (view, cx)
     }
 
-    fn show_rows(view: &Entity<FileTab>, lines: &[&str], cx: &mut gpui::VisualTestContext) {
+    pub(in crate::files) fn show_rows(
+        view: &Entity<FileTab>,
+        lines: &[&str],
+        cx: &mut gpui::VisualTestContext,
+    ) {
         view.update(cx, |view, cx| {
             view.land(Built::Text(patched_rows(lines)), false, cx);
             cx.notify();
@@ -1282,6 +1398,73 @@ mod tests {
         assert_eq!(step(&view, CycleDirection::Next, cx), Some(5));
     }
 
+    #[gpui::test]
+    fn a_hidden_tab_is_struck_as_its_file_goes_and_not_once_it_is_back(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        view.update(cx, |view, cx| {
+            view.set_in_front(true, cx);
+            view.set_in_front(false, cx);
+        });
+
+        view.update(cx, |view, cx| view.hear_hidden_file(true, cx));
+        view.read_with(cx, |view, _| {
+            assert!(view.is_file_gone() && view.is_read_owed);
+            assert_eq!(view.change(), Some(ChangeKind::Deleted));
+        });
+
+        view.update(cx, |view, cx| view.hear_hidden_read(false, None, cx));
+        view.read_with(cx, |view, _| {
+            assert!(!view.is_file_gone() && view.is_read_owed);
+            assert_eq!(view.change(), None);
+        });
+    }
+
+    #[gpui::test]
+    fn a_gone_files_kept_rows_go_once_a_read_behind_another_tab_finds_it_back(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        view.update(cx, |view, cx| view.set_in_front(true, cx));
+        show_rows(&view, &[" a", "+b"], cx);
+        view.update(cx, |view, cx| {
+            view.land(Built::Text(patched_rows(&["-a"])), true, cx);
+            view.set_in_front(false, cx);
+            view.hear_hidden_file(true, cx);
+        });
+        assert!(view.read_with(cx, |view, _| view.is_file_gone()));
+
+        view.update(cx, |view, cx| {
+            view.hear_hidden_file(false, cx);
+            view.hear_hidden_read(true, Some(ChangeKind::Deleted), cx);
+        });
+        view.read_with(cx, |view, _| {
+            assert!(view.is_file_gone());
+            assert!(matches!(view.shown, Shown::Text(_)));
+        });
+
+        view.update(cx, |view, cx| view.hear_hidden_read(false, None, cx));
+
+        view.read_with(cx, |view, _| {
+            assert!(!view.is_file_gone());
+            assert!(matches!(view.shown, Shown::Nothing));
+        });
+    }
+
+    #[gpui::test]
+    fn an_answer_on_a_hidden_file_heard_once_its_tab_is_shown_is_left_to_its_read(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        view.update(cx, |view, cx| {
+            view.set_in_front(true, cx);
+            view.hear_hidden_file(true, cx);
+        });
+
+        assert!(!view.read_with(cx, |view, _| view.is_file_gone()));
+    }
+
     fn match_at(line: usize, text: &str, column: usize) -> GoTo {
         let found = Some(LineMatch {
             text: text.to_owned(),
@@ -1334,6 +1517,34 @@ mod tests {
             assert_eq!(chosen(&view, cx), Some(expected), "{steps}");
             show_rows(&view, &[" total", " b"], cx);
         }
+    }
+
+    /// A read that finds the file gone, `lines` being its committed text.
+    pub(in crate::files) fn show_deleted(
+        view: &Entity<FileTab>,
+        lines: &[&str],
+        cx: &mut gpui::VisualTestContext,
+    ) {
+        view.update(cx, |view, cx| {
+            view.land(Built::Text(patched_rows(lines)), true, cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+    }
+
+    /// As a read against the base branch leaves the tab.
+    pub(in crate::files) fn read_under_branch(
+        view: &Entity<FileTab>,
+        cx: &mut gpui::VisualTestContext,
+    ) {
+        view.update(cx, |view, cx| {
+            view.read_key = Some(ReadKey {
+                since: ChangesSince::BranchedFrom("main".to_owned()),
+                algorithm: DiffAlgorithm::default(),
+            });
+            cx.notify();
+        });
+        cx.run_until_parked();
     }
 
     fn bind_the_find_field(cx: &mut gpui::VisualTestContext) {
@@ -1413,17 +1624,38 @@ mod tests {
         assert!(view.read_with(cx, |view, _| view.selection.is_none()));
     }
 
-    fn list_top(view: &Entity<FileTab>, cx: &mut gpui::VisualTestContext) -> f32 {
+    pub(in crate::files) fn list_top(
+        view: &Entity<FileTab>,
+        cx: &mut gpui::VisualTestContext,
+    ) -> f32 {
         view.read_with(cx, |view, _| {
             f32::from(view.list.0.borrow().base_handle.offset().y)
         })
     }
 
-    fn scroll_list(view: &Entity<FileTab>, y: f32, cx: &mut gpui::VisualTestContext) {
+    pub(in crate::files) fn scroll_list(
+        view: &Entity<FileTab>,
+        y: f32,
+        cx: &mut gpui::VisualTestContext,
+    ) {
         view.read_with(cx, |view, _| {
             let handle = view.list.0.borrow().base_handle.clone();
             handle.set_offset(gpui::point(gpui::px(0.0), gpui::px(y)));
         });
+    }
+
+    #[gpui::test]
+    fn dragging_the_scroll_bar_to_the_bottom_ends_at_the_last_row_and_selects_nothing(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = long_tab(&[2], cx);
+
+        drag_thumb_for_test(SCROLL_BAR, 5000.0, cx);
+
+        let furthest = view.read_with(cx, |view, cx| view.list.extent(cx).furthest);
+        assert!(furthest > 100.0);
+        assert_eq!(list_top(&view, cx), -furthest);
+        assert!(view.read_with(cx, |view, _| view.selection.is_none()));
     }
 
     #[gpui::test]

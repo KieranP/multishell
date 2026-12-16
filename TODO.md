@@ -177,9 +177,11 @@ capture.sh does.
 - [x] 3h. Find in a terminal's scrollback: a find bar per pane, match counts,
       next and previous, Cmd+F over a selection; `panes find`.
 - [ ] 3i. Files and images dropped or pasted on a pane:
-  - [ ] Quoted paths, or mentions when an agent holds it, a name with a control
+  - [x] Quoted paths, or mentions when an agent holds it, a name with a control
         character left out.
-  - [ ] Promised files, and a border on the pane under the drag.
+  - [x] A border on the pane under the drag. Promised files are left out: GPUI
+        0.3.0 registers its window only for file names, so a drag of promises
+        never reaches the app.
   - [ ] A pasted image saved to the drops folder, which launch sweeps of files a
         week old.
 - [ ] 3j. The rest of what Ghostty does with input:
@@ -198,9 +200,9 @@ capture.sh does.
   - [x] The helper's folder first on `PATH`, kept there by
         `MULTISHELL_LEADING_PATH`, so `multishell` runs in a pane.
   - [x] `MULTISHELL_TAB_ID` and `MULTISHELL_APP_PID`.
-- [ ] 3l. The helper's panes commands:
+- [x] 3l. The helper's panes commands:
   - [x] `panes show`.
-  - [ ] `panes type`, `paste`, `key`, `read` and `wait`.
+  - [x] `panes type`, `paste`, `key`, `read` and `wait`.
 - [ ] 3m. The rest of what Ghostty draws:
   - [ ] Images in a pane, by the Kitty graphics protocol.
   - [ ] Curly, double, dotted and dashed underlines, and overlines.
@@ -419,12 +421,12 @@ capture.sh does.
       an image's or a capped file's notice.
 - [x] 12q. The tab's change dot for images, binary, too large, unreadable and
       empty new files.
-- [ ] 12r. A hidden tab's title struck, or not, as its file is deleted or comes
+- [x] 12r. A hidden tab's title struck, or not, as its file is deleted or comes
       back.
-- [ ] 12s. A beep when a click cannot open a file or a switcher row's place.
-- [ ] 12t. Scrollbars in the file lists, search results, file tabs and All
+- [x] 12s. A beep when a click cannot open a file or a switcher row's place.
+- [x] 12t. Scrollbars in the file lists, search results, file tabs and All
       changes; none is drawn in code, so check on screen.
-- [ ] 12u. A file in an embedded repository or submodule read against that
+- [x] 12u. A file in an embedded repository or submodule read against that
       repository, and read again as its git moves.
 
 </details>
@@ -432,21 +434,23 @@ capture.sh does.
 <details open>
 <summary>[ ] 13. Review</summary>
 
-- [ ] 13a. Core: the comment model, kept in one review file per worktree:
-  - [ ] An unreadable file set aside with an alert, and one for a failed save.
-  - [ ] Sent comments dropped after a week; the file deleted with its worktree
+- [x] 13a. Core: the comment model, kept in one review file per worktree:
+  - [x] An unreadable file set aside with an alert, and one for a failed save.
+  - [x] Sent comments dropped after a week; the file deleted with its worktree
         and kept when only its project leaves the sidebar.
-- [ ] 13b. Comments on lines in file, diff and All changes tabs:
-  - [ ] The composer, from the gutter's + or a drag down it, or Comment on
+- [ ] 13b. Comments on lines in file, diff and All changes tabs. Ticked, an item
+      is in file and diff tabs; All changes has none of them yet:
+  - [x] The composer, from the gutter's + or a drag down it, or Comment on
         Lines… in the text menu: Cmd+Return adds, Escape cancels, Save when
         editing.
-  - [ ] A draft kept while its tab is hidden or its layout changes; a second
+  - [x] A draft kept while its tab is hidden or its layout changes; a second
         composer refused over unsaved text; closing the tab asking first.
-  - [ ] Cards with Edit, Delete and Dismiss, anchored by quoted text, in their
+  - [x] Cards with Edit, Delete and Dismiss, anchored by quoted text, in their
         To send, Lines changed, Sent and Outdated states, a stale one quoting
         the lines it was written on.
-  - [ ] A removed line's comment shown only under the scope it was written in.
-  - [ ] All changes' folds held open two lines around a comment.
+  - [x] A removed line's comment shown only under the scope it was written in.
+  - [ ] All of it in All changes, its folds held open two lines around a
+        comment.
 - [ ] 13c. The Review page and the counts:
   - [ ] Counts on tab titles, Files and Changes rows and All changes headers; a
         dot on the Review glyph while comments wait.
@@ -619,7 +623,7 @@ capture.sh does.
   - [x] Removing a project returning to All Projects, not closing the window.
   - [x] The window opening on the workspace window's screen, and the search
         finding Theme files.
-- [ ] 16l. The user themes folder watched and redrawn live, with a button to
+- [x] 16l. The user themes folder watched and redrawn live, with a button to
       reload it, an alert for a theme file that will not read, and the example
       themes written.
 - [x] 16m. The Default shell setting, custom path and project override starting
@@ -633,8 +637,7 @@ capture.sh does.
 - [x] 17a. A generic alert; the quit prompt while any terminal on this machine is
       live, which `multishell quit` skips; the close prompt for a working agent;
       closing the window quits.
-- [ ] 17a, rest. The close prompt for an unsent review comment, once step 13's
-      comments are in.
+- [x] 17a, rest. The close prompt for an unsent review comment.
 - [x] 17b. The unsafe-paste confirmation.
 - [ ] 17c. Swift's full menu bar:
   - [x] Multishell: Services, Hide, Hide Others and Show All.
@@ -664,16 +667,18 @@ capture.sh does.
   - [ ] One question at a time, a click for a second beeping; a question raised
         from Settings shown in that window; one about a worktree closing when
         the worktree goes.
-  - [ ] State file alerts: unreadable and moved aside, unreadable and left, a
+  - [x] State file alerts: unreadable and moved aside, unreadable and left, a
         link whose target is away at launch or goes later, and saves failing.
-  - [ ] Launch alerts: git not found, and another Multishell holding the socket
+  - [x] Launch alerts: git not found, and another Multishell holding the socket
         or no socket at all.
-  - [x] No agent chosen for New Agent Tab.
-  - [ ] Too many open files for another terminal.
-  - [ ] Worktree alerts: no port block left, and a repository with no commits.
-  - [ ] Removal refusals in Swift's words and from the catalogue, saying what to
+  - [ ] A second copy bringing the running one forward and quitting, where it
+        now alerts and saves nothing.
+  - [x] Terminal alerts: too many open files, and no agent chosen for New Agent
+        Tab.
+  - [x] Worktree alerts: no port block left, and a repository with no commits.
+  - [x] Removal refusals in Swift's words and from the catalogue, saying what to
         do next, where the daemon's own short English shows.
-  - [ ] A page the browser could not open.
+  - [x] A page the browser could not open, told on macOS alone.
 - [ ] 17e. The detail header's worktree menu and Actions play button, the board
       card's worktree actions, and a long branch name shortened from its prefix
       in the header and under a custom name.
@@ -771,24 +776,28 @@ capture.sh does.
 
 - [x] 20a. Project Fetch: a timed `git fetch` with a spinner, its alerts, and a
       re-read; `projects fetch`.
-- [ ] 20b. Merge from Base and Rebase onto Base:
+- [x] 20b. Merge from Base and Rebase onto Base:
   - [x] The daemon's side: the checks behind each refusal but a working agent,
         the base's remote fetched, and the merge or rebase itself.
-  - [ ] From the row, header and card menus, the base's remote fetched first.
-  - [ ] The row's spinner, its tooltip naming the step.
-  - [ ] A question when an agent works, or a rebase would rewrite a pushed
+  - [x] From the row's menu, the base's remote fetched first. The header's and
+        card's menus take both items with 17e.
+  - [x] The row's spinner, its tooltip naming the step.
+  - [x] A question when an agent works, or a rebase would rewrite a pushed
         branch.
-  - [ ] Refusals by name: uncommitted changes listed, a merge, rebase,
+  - [x] Refusals by name: uncommitted changes listed, a merge, rebase,
         cherry-pick, revert or `git am` stopped there, the branch moved, the
         base changed or gone, the index locked, and no remote.
 - [ ] 20c. An update stopped on conflicts:
+  - [x] The daemon's side: the stop on the worktree's status, its paths, branch
+        and mark read on request, and an abort of that one stop.
   - [ ] The row's "Rebasing · 2 conflicts" in place of its counts, a warning
         glyph where cramped.
   - [ ] Abort, asking where an agent is working.
-  - [ ] Send Conflicts To an agent here or a New Agent Tab, its pane then shown,
-        and an alert where the paste fails.
-  - [ ] The setting that sends conflicts to the preferred agent in a new tab by
-        itself, global and per project, which saves but does nothing today.
+  - [ ] Waits for 13d: Send Conflicts To an agent here or a New Agent Tab, its
+        pane then shown, and an alert where the paste fails.
+  - [ ] Waits for 13d: the setting that sends conflicts to the preferred agent in
+        a new tab by itself, global and per project, which saves but does nothing
+        today.
 - [ ] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
       and `--rewrite-pushed`, and stops in `worktrees show`.
 

@@ -4,6 +4,7 @@
 
 mod agent_launch;
 mod agents;
+mod alert_words;
 mod alerts;
 mod app;
 mod appearance;
@@ -26,6 +27,7 @@ mod platform;
 mod projects;
 mod quick_switcher;
 mod quitting;
+mod review_comments;
 #[cfg(test)]
 mod scratch_project;
 mod screenshot;
