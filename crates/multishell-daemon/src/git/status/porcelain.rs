@@ -1,11 +1,14 @@
-//! `git status --porcelain=v1 -z --branch`: `## <branch>...`, then `XY <path>`
-//! records, a path unquoted and able to hold a newline.
+//! `git status --porcelain=v2 -z --branch`: `# branch.<what> <value>` headers,
+//! then a record a path, the path last, unquoted and able to hold a newline.
 
 use super::WorktreeStatus;
 
-/// How git says a branch has no commits yet; the second is its wording before
-/// 2.19. English in `--porcelain` whatever the locale, checked on 2.55.
-const UNBORN_PREFIXES: [&str; 2] = ["No commits yet on ", "Initial commit on "];
+/// `1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>`.
+const FIELDS_BEFORE_A_CHANGED_PATH: usize = 8;
+/// `u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>`.
+const FIELDS_BEFORE_AN_UNMERGED_PATH: usize = 10;
+const UNBORN_COMMIT: &str = "(initial)";
+const DETACHED_HEAD: &str = "(detached)";
 
 /// One path: the index's letter, the working tree's and the path.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,9 +51,9 @@ impl StatusEntry {
 pub(crate) fn parse(output: &[u8]) -> (WorktreeStatus, Vec<StatusEntry>) {
     let mut status = WorktreeStatus::default();
     let mut entries = Vec::new();
-    for record in output.split(|byte| *byte == 0).filter(|it| !it.is_empty()) {
-        if let Some(header) = record.strip_prefix(b"## ") {
-            read_branch_line(&String::from_utf8_lossy(header), &mut status);
+    for record in records(output) {
+        if let Some(header) = record.strip_prefix(b"# ") {
+            read_header(&String::from_utf8_lossy(header), &mut status);
             continue;
         }
         let Some(entry) = entry(record) else { continue };
@@ -68,60 +71,66 @@ pub(crate) fn parse(output: &[u8]) -> (WorktreeStatus, Vec<StatusEntry>) {
     (status, entries)
 }
 
+/// `HEAD`'s commit and each path's record; the other headers name the branch
+/// and how it stands with its upstream, which moves no file.
+pub(crate) fn file_records(output: &[u8]) -> impl Iterator<Item = &[u8]> {
+    records(output)
+        .filter(|record| !record.starts_with(b"# ") || record.starts_with(b"# branch.oid "))
+}
+
+fn records(output: &[u8]) -> impl Iterator<Item = &[u8]> {
+    output.split(|byte| *byte == 0).filter(|it| !it.is_empty())
+}
+
 /// Sliced by byte: a path starting with a combining mark stays its own.
 fn entry(record: &[u8]) -> Option<StatusEntry> {
-    if record.len() <= 3 || record[2] != b' ' {
-        return None;
+    let fields_before_path = match record.first()? {
+        b'1' => FIELDS_BEFORE_A_CHANGED_PATH,
+        b'u' => FIELDS_BEFORE_AN_UNMERGED_PATH,
+        b'?' => return entry_of(*b"??", record.strip_prefix(b"? ")?),
+        _ => return None,
+    };
+    let mut fields = record.splitn(fields_before_path + 1, |byte| *byte == b' ');
+    let letters = fields.nth(1)?;
+    let path = fields.nth(fields_before_path - 2)?;
+    let letter = |letter: u8| if letter == b'.' { b' ' } else { letter };
+    match *letters {
+        [index_state, work_tree_state] => {
+            entry_of([letter(index_state), letter(work_tree_state)], path)
+        }
+        _ => None,
     }
-    let (index_state, work_tree_state) = (record[0], record[1]);
-    if !index_state.is_ascii() || !work_tree_state.is_ascii() || &record[..2] == b"!!" {
-        return None;
-    }
-    Some(StatusEntry {
+}
+
+fn entry_of([index_state, work_tree_state]: [u8; 2], path: &[u8]) -> Option<StatusEntry> {
+    let are_letters = index_state.is_ascii() && work_tree_state.is_ascii();
+    (are_letters && !path.is_empty()).then(|| StatusEntry {
         index_state,
         work_tree_state,
-        path: String::from_utf8_lossy(&record[3..]).into_owned(),
+        path: String::from_utf8_lossy(path).into_owned(),
     })
 }
 
-/// `main...origin/main [ahead 1]`, `main`, `HEAD (no branch)`,
-/// `No commits yet on main`, `No commits yet on main...origin/main`.
-fn read_branch_line(line: &str, status: &mut WorktreeStatus) {
-    let header = line.split('[').next().unwrap_or_default().trim();
-    if !header.starts_with("HEAD (") {
-        // The upstream goes first: a clone of an empty repository has one from
-        // clone time, and reads `No commits yet on main...origin/main`.
-        let mut name = header;
-        if let Some((branch, upstream)) = header.split_once("...") {
-            status.upstream = Some(upstream.to_owned());
-            name = branch;
-        }
-        if let Some(branch) = UNBORN_PREFIXES
-            .iter()
-            .find_map(|prefix| name.strip_prefix(prefix))
-        {
-            name = branch;
-            status.is_unborn = true;
-        }
-        status.branch = (!name.is_empty()).then(|| name.to_owned());
-    }
-    let (Some(open), Some(close)) = (line.rfind('['), line.rfind(']')) else {
+/// `branch.ab` is left out where the upstream is gone.
+fn read_header(header: &str, status: &mut WorktreeStatus) {
+    let Some((name, value)) = header.split_once(' ') else {
         return;
     };
-    if open > close {
-        return;
-    }
-    for part in line[open + 1..close].split(',') {
-        let words: Vec<&str> = part.split_whitespace().collect();
-        let [word, count] = words.as_slice() else {
-            continue;
-        };
-        let Ok(count) = count.parse() else { continue };
-        match *word {
-            "ahead" => status.ahead = count,
-            "behind" => status.behind = count,
-            _ => {}
+    match name {
+        "branch.oid" => status.is_unborn = value == UNBORN_COMMIT,
+        "branch.head" => status.branch = (value != DETACHED_HEAD).then(|| value.to_owned()),
+        "branch.upstream" => status.upstream = Some(value.to_owned()),
+        "branch.ab" => {
+            for count in value.split(' ') {
+                let (side, count) = match (count.strip_prefix('+'), count.strip_prefix('-')) {
+                    (Some(count), _) => (&mut status.ahead, count),
+                    (None, Some(count)) => (&mut status.behind, count),
+                    (None, None) => continue,
+                };
+                *side = count.parse().unwrap_or(0);
+            }
         }
+        _ => {}
     }
 }
 
@@ -129,24 +138,41 @@ fn read_branch_line(line: &str, status: &mut WorktreeStatus) {
 mod tests {
     use super::*;
 
-    fn zero_terminated(text: &str) -> Vec<u8> {
-        text.replace('\n', "\0").into_bytes()
+    const ID: &str = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
+
+    fn changed(letters: &str, path: &str) -> String {
+        format!("1 {letters} N... 100644 100644 100644 {ID} {ID} {path}\0")
     }
 
-    fn status_of(text: &str) -> WorktreeStatus {
-        parse(&zero_terminated(text)).0
+    fn unmerged(letters: &str, path: &str) -> String {
+        format!("u {letters} N... 100644 100644 100644 100644 {ID} {ID} {ID} {path}\0")
+    }
+
+    fn header(lines: &[&str]) -> String {
+        lines.iter().map(|it| format!("# branch.{it}\0")).collect()
+    }
+
+    fn status_of(output: &str) -> WorktreeStatus {
+        parse(output.as_bytes()).0
     }
 
     #[test]
     fn each_kind_of_change_is_counted_once() {
         let status = status_of(
-            "## main...origin/main [ahead 2, behind 1]\n M Sources/App.swift\n\
-             M  Sources/Model.swift\nMM Sources/Both.swift\nA  New.swift\n?? scratch.txt\n\
-             !! .build/\nUU conflict.swift\nR  old.swift -> new.swift\n",
+            &[
+                header(&["oid abc", "head main", "upstream origin/main", "ab +2 -1"]),
+                changed(".M", "Sources/App.swift"),
+                changed("M.", "Sources/Model.swift"),
+                changed("MM", "Sources/Both.swift"),
+                changed("A.", "New.swift"),
+                unmerged("UU", "conflict.swift"),
+                "? scratch.txt\0! .build/\0".to_owned(),
+            ]
+            .concat(),
         );
-        assert_eq!(status.changed_files, 7);
+        assert_eq!(status.changed_files, 6);
         assert_eq!(status.unstaged, 2);
-        assert_eq!(status.staged, 4);
+        assert_eq!(status.staged, 3);
         assert_eq!(status.untracked, 1);
         assert_eq!(status.conflicted, 1);
         assert_eq!((status.ahead, status.behind), (2, 1));
@@ -155,52 +181,40 @@ mod tests {
 
     #[test]
     fn a_clean_tree_on_its_upstream_is_clean_and_in_sync() {
-        assert!(status_of("## main...origin/main\n").is_clean_and_in_sync());
-    }
-
-    #[test]
-    fn a_branch_starting_with_a_combining_mark_is_read_as_the_branch_not_a_change() {
-        let clean = status_of("## \u{301}feat\n");
-        assert_eq!(clean.branch.as_deref(), Some("\u{301}feat"));
-        assert!(!clean.is_dirty());
-        let unborn = status_of("## No commits yet on \u{301}feat\n");
-        assert!(unborn.is_unborn);
-        assert_eq!(unborn.branch.as_deref(), Some("\u{301}feat"));
-    }
-
-    #[test]
-    fn an_upstream_starting_with_a_combining_mark_is_split_from_the_branch() {
-        let status = status_of("## feature...\u{301}base [ahead 1]\n");
-        assert_eq!(status.branch.as_deref(), Some("feature"));
-        assert_eq!(status.upstream.as_deref(), Some("\u{301}base"));
-        assert_eq!(status.ahead, 1);
+        let level = ["oid abc", "head main", "upstream origin/main", "ab +0 -0"];
+        assert!(status_of(&header(&level)).is_clean_and_in_sync());
     }
 
     #[test]
     fn ahead_only_is_not_dirty_but_not_in_sync() {
-        let status = status_of("## feat...origin/feat [ahead 3]\n");
+        let ahead = ["oid abc", "head feat", "upstream origin/feat", "ab +3 -0"];
+        let status = status_of(&header(&ahead));
         assert!(!status.is_dirty());
         assert!(!status.is_clean_and_in_sync());
     }
 
     #[test]
-    fn a_header_with_no_upstream_still_reads_the_changes_under_it() {
-        assert_eq!(status_of("## HEAD (no branch)\n?? a\n").untracked, 1);
-        assert!(status_of("## No commits yet on main\n").is_unborn);
-    }
-
-    #[test]
-    fn a_deleted_upstream_is_not_a_count() {
-        let status = status_of("## feat...origin/feat [gone]\n M a\n");
+    fn a_deleted_upstream_is_named_and_is_not_a_count() {
+        let gone = header(&["oid abc", "head feat", "upstream origin/feat"]);
+        let status = status_of(&(gone + &changed(".M", "a")));
         assert_eq!(status.branch.as_deref(), Some("feat"));
+        assert_eq!(status.upstream.as_deref(), Some("origin/feat"));
         assert_eq!((status.ahead, status.behind), (0, 0));
         assert_eq!(status.changed_files, 1);
     }
 
     #[test]
-    fn a_detached_head_still_counts_changes() {
-        let status = status_of("## HEAD (no branch)\nA  a\n?? b\n");
-        assert_eq!(status.branch, None);
+    fn counts_git_was_told_not_to_make_are_none() {
+        let uncounted = ["oid abc", "head main", "upstream origin/main", "ab +? -?"];
+        let status = status_of(&header(&uncounted));
+        assert_eq!((status.ahead, status.behind), (0, 0));
+    }
+
+    #[test]
+    fn a_detached_head_names_no_branch_and_still_counts_changes() {
+        let detached = header(&["oid abc", "head (detached)"]);
+        let status = status_of(&(detached + &changed("A.", "a") + "? b\0"));
+        assert_eq!((status.branch, status.upstream), (None, None));
         assert_eq!(
             (status.staged, status.untracked, status.changed_files),
             (1, 1, 2)
@@ -208,83 +222,83 @@ mod tests {
     }
 
     #[test]
-    fn odd_lines_never_crash_the_parser() {
-        let awkward = [
-            "## ",
-            "##",
-            "#",
-            "M",
-            " ",
-            "",
-            "## [",
-            "## ]",
-            "## a...b [ahead x]",
-            "## a [ahead]",
-            "?? 名前.txt",
-            "\u{1F600}\u{1F600} smile",
-            "R  a -> b -> c",
-            "## HEAD (",
-            "## a ] [",
-        ];
-        for line in awkward {
-            let status = parse(format!("{line}\0").as_bytes()).0;
-            assert_eq!((status.ahead, status.behind), (0, 0), "{line}");
-        }
-        assert_eq!(parse(awkward.join("\0").as_bytes()).0.untracked, 1);
+    fn a_branch_with_no_commit_yet_is_named_with_the_upstream_a_clone_gave_it() {
+        let status = status_of(&header(&[
+            "oid (initial)",
+            "head main",
+            "upstream origin/main",
+        ]));
+        assert!(status.is_unborn);
+        assert_eq!(status.branch.as_deref(), Some("main"));
+        assert_eq!(status.upstream.as_deref(), Some("origin/main"));
+        assert!(!status_of(&header(&["oid abc", "head main"])).is_unborn);
     }
 
     #[test]
-    fn the_branch_name_is_extracted_from_every_header_shape() {
-        let branch = |text| status_of(text).branch;
-        assert_eq!(
-            branch("## main...origin/main [ahead 2]\n").as_deref(),
-            Some("main")
-        );
-        assert_eq!(branch("## feat/tabs\n").as_deref(), Some("feat/tabs"));
-        assert_eq!(branch("## HEAD (no branch)\n"), None);
-        assert_eq!(
-            branch("## No commits yet on trunk\n").as_deref(),
-            Some("trunk")
-        );
-    }
-
-    #[test]
-    fn an_unborn_branch_with_an_upstream_is_named_without_it() {
-        let branch = |text| status_of(text).branch;
-        assert_eq!(
-            branch("## No commits yet on main...origin/main [gone]\n").as_deref(),
-            Some("main")
-        );
-        assert_eq!(
-            branch("## Initial commit on main...origin/main\n").as_deref(),
-            Some("main")
-        );
-    }
-
-    #[test]
-    fn a_path_keeps_its_newline_and_a_leading_combining_mark() {
-        let (_, entries) = parse("## main\0 M odd\nname.txt\0?? \u{301}accent.txt\0".as_bytes());
+    fn a_path_keeps_its_spaces_newline_and_a_leading_combining_mark() {
+        let output = [
+            changed(".M", "odd\nname  of it.txt"),
+            unmerged("AA", "both added.txt"),
+            "? \u{301}accent.txt\0".to_owned(),
+        ]
+        .concat();
+        let (_, entries) = parse(output.as_bytes());
         let paths: Vec<&str> = entries.iter().map(|it| it.path.as_str()).collect();
-        assert_eq!(paths, ["odd\nname.txt", "\u{301}accent.txt"]);
+        assert_eq!(
+            paths,
+            [
+                "odd\nname  of it.txt",
+                "both added.txt",
+                "\u{301}accent.txt"
+            ]
+        );
         let untracked: Vec<bool> = entries.iter().map(StatusEntry::is_untracked).collect();
-        assert_eq!(untracked, [false, true]);
+        assert_eq!(untracked, [false, false, true]);
     }
 
     #[test]
-    fn the_branch_line_names_its_upstream_or_none() {
-        assert_eq!(
-            status_of("## main...origin/main [behind 1]\n")
-                .upstream
-                .as_deref(),
-            Some("origin/main")
-        );
-        assert_eq!(status_of("## main\n").upstream, None);
-        assert_eq!(
-            status_of("## No commits yet on main...origin/main\n")
-                .upstream
-                .as_deref(),
-            Some("origin/main")
-        );
+    fn odd_records_never_crash_the_parser() {
+        let awkward = [
+            "# ",
+            "#",
+            "# branch.ab",
+            "# branch.ab x",
+            "# branch.ab +x -y",
+            "# stash 3",
+            "1",
+            "1 .M",
+            "1 .M N... 100644 100644 100644 a b ",
+            "1 M N... 100644 100644 100644 a b path",
+            "u UU path",
+            "2 R. N... 100644 100644 100644 a b R100 new",
+            "?",
+            "? ",
+            "\u{1F600}\u{1F600} smile",
+            " ",
+        ];
+        for record in awkward {
+            let status = status_of(&format!("{record}\0"));
+            assert_eq!(status, WorktreeStatus::default(), "{record}");
+        }
+        let all = awkward.join("\0") + "\0? \u{540d}\u{524d}.txt";
+        assert_eq!(status_of(&all).untracked, 1);
+    }
+
+    #[test]
+    fn the_records_of_the_files_leave_out_the_branch_and_its_upstream() {
+        let files = changed(".M", "a") + "? b\0";
+        let output = |headers: &[&str]| header(headers) + &files;
+        let level = output(&["oid abc", "head main", "upstream origin/main", "ab +0 -0"]);
+        let behind = output(&["oid abc", "head feat", "upstream origin/feat", "ab +0 -3"]);
+        let moved = output(&["oid def", "head main", "upstream origin/main", "ab +0 -0"]);
+        let of = |output: &str| -> Vec<Vec<u8>> {
+            let records = file_records(output.as_bytes());
+            records.map(<[u8]>::to_vec).collect()
+        };
+
+        assert_eq!(of(&level).len(), 3);
+        assert_eq!(of(&level), of(&behind));
+        assert_ne!(of(&level), of(&moved));
     }
 
     #[test]

@@ -9,7 +9,7 @@ use multishell_core::model::settings::ChangeScope;
 use multishell_daemon::ChangeKind;
 
 use super::file_tree::{FileTreeRow, RowEmphasis};
-use super::footer_text::{FooterText, ListingRead, footer_text};
+use super::footer_text::{FooterText, footer_text};
 use super::pane_toggle::PanelPage;
 use super::row_menu::RowMenuTarget;
 use super::{FilesPanel, LIST_BOTTOM_INSET, LIST_SIDE_INSET, field_area};
@@ -231,10 +231,11 @@ fn scope_switch(theme: &Theme, metrics: Metrics, cx: &Context<FilesPanel>) -> St
 
 pub(super) const FOOTER_SELECTOR: &str = "files-panel-footer";
 
-fn panel_footer_text(panel: &FilesPanel, page: PanelPage, cx: &Context<FilesPanel>) -> FooterText {
-    let Some(state) = panel.shown_state() else {
-        return FooterText::default();
-    };
+pub(super) fn panel_footer_text(
+    panel: &FilesPanel,
+    page: PanelPage,
+    cx: &Context<FilesPanel>,
+) -> FooterText {
     let workspace = saved_workspace(cx);
     let scope = match page {
         PanelPage::Changes => workspace.map(|it| it.change_scope).unwrap_or_default(),
@@ -245,13 +246,8 @@ fn panel_footer_text(panel: &FilesPanel, page: PanelPage, cx: &Context<FilesPane
         .as_ref()
         .and_then(|worktree| workspace?.worktree(worktree))
         .and_then(|worktree| git_state::default_branch_of(&worktree.project_id, cx))
-        .map(|base| base.short_name.as_str());
-    let read = match &state.listing {
-        _ if state.listing_failed => ListingRead::Failed,
-        Some((listing, changes)) => ListingRead::Read(listing, changes),
-        None => ListingRead::Unread,
-    };
-    footer_text(read, scope, base)
+        .map_or("", |base| base.short_name.as_str());
+    footer_text(panel.listing_read(page, cx), scope, base)
 }
 
 fn footer_band(footer: FooterText, theme: &Theme, metrics: Metrics) -> Stateful<Div> {

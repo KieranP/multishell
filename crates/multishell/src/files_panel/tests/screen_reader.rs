@@ -13,14 +13,13 @@ fn spoken_on(page: PanelPage, panel: &mut PanelWindow) -> SpokenNodes {
 fn list(changes: Vec<FileChange>, panel: &mut PanelWindow) {
     panel.update(|panel, cx| {
         let (_, state) = panel.shown_state_mut().unwrap();
-        let shown = FileTreeChanges::new(&changes);
         let tracked = changes.iter().map(|it| it.path.clone()).collect();
         let listing = FileListing {
             tracked,
             changes,
             ..FileListing::default()
         };
-        state.listing = Some((listing, shown));
+        state.listing = Some(LandedListing::new(listing, ChangesSince::Head));
         state.built_rows = None;
         cx.notify();
     });

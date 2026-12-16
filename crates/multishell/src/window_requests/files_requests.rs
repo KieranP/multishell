@@ -58,7 +58,7 @@ fn with_listing(
                 page,
                 scope,
                 filter: panel.filter(),
-                is_reading: panel.is_reading(),
+                is_reading: panel.is_reading(page, cx),
                 shown_file: panel.shown_file(),
             };
             Ok(files_listing(listed, &rows))

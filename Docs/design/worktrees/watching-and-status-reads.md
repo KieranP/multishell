@@ -5,13 +5,15 @@ that write nothing. Newest at the bottom.
 
 - **The host's daemon watches and reads; the app only says what to watch.** It
   sends the projects of that host, their worktrees, which rows are wanted, the
-  counting setting and whether a window is in front, again whenever one
-  changes. The daemon answers with events: a row's status, a project's default
-  branch and last commits, its merge verdicts, its folder going or coming back,
-  and its worktree list changing. So a remote host (step 8) reads its own
-  worktrees, and only counts cross the wire.
-- **A status event is sent only when the status changed**, so a burst of
-  writes that leaves the counts alone redraws nothing.
+  counting setting, whether a window is in front, Settings included, and whether
+  the one on screen shows a worktree's files, again whenever one changes. The
+  daemon answers with events: a row's status, a project's default branch and
+  last commits, its merge verdicts, its folder going or coming back, and its
+  worktree list changing. So a remote host (step 8) reads its own worktrees, and
+  only counts cross the wire.
+- **A status event is sent only when the status changed**, or the marks the
+  Files panel lists by (files/panel.md), which the app keeps apart, so a burst
+  of writes that leaves the counts alone redraws nothing.
 - **A run with no window in front, a screenshot or a scripted run, reads as
   frontmost**, or its rows would wait for the sixty-second round.
 - **Each project's parent folder is watched one level deep**, so a project's
@@ -211,8 +213,11 @@ that write nothing. Newest at the bottom.
   `!/gen/` goes wrong the other way, reading ignored.
 - **The Files panel's worktree is read on its events while the window shows**,
   front or not, so coming back never shows a stale list (files/panel.md). A
-  worktree whose All changes tab is shown is read the same way. Other rows keep
-  the frontmost-only reads.
+  worktree whose All changes tab is shown is read the same way, and so is the
+  Search page's, its search following the same reads. Coming on screen behind
+  another app reads it at once. Other rows keep the frontmost-only reads.
+- **A new project's branches and a newly chosen default branch are looked for at
+  once, whatever is in front**: what asked is the user, not a file.
 - **Adding a project, or Refresh on one, reads its badges and branches at
   once.** Its rows' files were written before the watcher armed, so no event
   brings them, and the round is a minute off: an added project showed no badge

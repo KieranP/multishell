@@ -243,14 +243,15 @@ async fn a_change_only_under_an_ignored_folder_reads_no_status() {
     git_in(&top, &["commit", "-q", "-m", "ignore"]);
     std::fs::create_dir_all(top.join("node_modules/pkg")).unwrap();
     let mut watch = watching(order_of(&top, vec![worktree(&top, "main", true)], true)).await;
-    watch
+    let clean = watch
         .status_where(&top, |status| status.is_clean_and_in_sync())
         .await;
 
     std::fs::write(top.join("node_modules/pkg/index.js"), "x\n").unwrap();
     let ignored_read = watch
         .sees_within(Duration::from_secs(2), |event| {
-            matches!(event, GitStateEvent::Status { .. })
+            matches!(event, GitStateEvent::Status { status, .. }
+                if status.marks.listing != clean.marks.listing)
         })
         .await;
     std::fs::write(top.join("seen.txt"), "x\n").unwrap();
@@ -278,6 +279,82 @@ async fn a_watch_behind_another_window_reads_no_status_until_it_comes_to_the_fro
     assert!(!read_behind);
     watch
         .status_where(&top, |status| status.untracked == 1)
+        .await;
+}
+
+#[tokio::test]
+async fn behind_another_app_the_worktree_whose_files_the_window_shows_is_read_and_no_other() {
+    let (_scratch, top) = repository();
+    let tree = linked_worktree(&top, "work");
+    let worktrees = vec![worktree(&top, "main", true), worktree(&tree, "work", false)];
+    let panel = |is_read_behind| {
+        Some(WatchedPanel {
+            worktree: tree.clone(),
+            page: None,
+            opened_runs: Vec::new(),
+            is_read_behind,
+        })
+    };
+    let behind = |is_read_behind| GitWatchOrder {
+        panel: panel(is_read_behind),
+        ..order_of(&top, worktrees.clone(), false)
+    };
+    let mut watch = watching(behind(false)).await;
+    let is_any_status = |event: &GitStateEvent| matches!(event, GitStateEvent::Status { .. });
+    let wait = Duration::from_secs(2);
+    assert!(!watch.sees_within(wait, is_any_status).await);
+
+    watch.client.watch_git(behind(true));
+    watch
+        .status_where(&tree, WorktreeStatus::is_clean_and_in_sync)
+        .await;
+    std::fs::write(top.join("new.txt"), "a\n").unwrap();
+    assert!(!watch.sees_within(wait, is_any_status).await);
+    std::fs::write(tree.join("new.txt"), "a\n").unwrap();
+
+    watch
+        .status_where(&tree, |status| status.untracked == 1)
+        .await;
+}
+
+#[tokio::test]
+async fn a_new_file_renamed_is_reported_though_every_count_stands() {
+    let (_scratch, top) = repository();
+    std::fs::write(top.join("notes.txt"), "a\n").unwrap();
+    let mut watch = watching(order_of(&top, vec![worktree(&top, "main", true)], true)).await;
+    let named_notes = watch
+        .status_where(&top, |status| status.untracked == 1)
+        .await;
+
+    std::fs::rename(top.join("notes.txt"), top.join("ideas.txt")).unwrap();
+
+    let renamed = watch
+        .status_where(&top, |it| it.marks.listing != named_notes.marks.listing)
+        .await;
+    assert_eq!(renamed.untracked, 1);
+}
+
+#[tokio::test]
+async fn a_default_branch_chosen_behind_another_app_is_looked_for_at_once() {
+    let (_scratch, top) = repository();
+    git_in(&top, &["branch", "develop"]);
+    let mut order = order_of(&top, vec![worktree(&top, "main", true)], false);
+    let mut watch = watching(order.clone()).await;
+    watch
+        .until(|event| matches!(event, GitStateEvent::ProjectPresence { .. }).then_some(()))
+        .await;
+
+    order.projects[0].default_branch_override = Some("develop".to_owned());
+    watch.client.watch_git(order);
+
+    watch
+        .until(|event| match event {
+            GitStateEvent::Branches {
+                default_branch: Some(found),
+                ..
+            } => (found.short_name == "develop").then_some(()),
+            _ => None,
+        })
         .await;
 }
 

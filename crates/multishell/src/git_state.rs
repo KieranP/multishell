@@ -12,11 +12,12 @@ use std::time::{Duration, SystemTime};
 use gpui::{App, Global, Task};
 use multishell_core::model::project::{HostName, Project, ProjectId};
 use multishell_core::model::settings::{ServiceIntegration, WorktreeSettings};
+use multishell_core::model::tabs::TabRef;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_core::shared::files_panel::ServicePage;
 use multishell_daemon::{
-    Client, DefaultBranchName, GitStateEvent, GitWatchOrder, MergeEvidence, MergeState,
+    Client, DefaultBranchName, FileMarks, GitStateEvent, GitWatchOrder, MergeEvidence, MergeState,
     StatusCounting, WatchedPanel, WatchedProject, WatchedWorktree, WorktreeStatus,
 };
 
@@ -29,6 +30,7 @@ pub(crate) use badge::{
 use crate::agents;
 use crate::detail_cover::ShownCover;
 use crate::files;
+use crate::files_panel::{PanelPage, saved_page};
 use crate::hosts::Hosts;
 use crate::projects::{self, MissingProjects};
 use crate::services::{self, OpenedCiRuns};
@@ -49,6 +51,8 @@ pub(crate) struct GitState {
     last_commits: HashMap<ProjectId, HashMap<String, i64>>,
     merges: HashMap<ProjectId, HashMap<String, MergeState>>,
     is_frontmost: bool,
+    /// The workspace window is on screen, another app's in front of it or not.
+    is_window_visible: bool,
     /// A shot or a script driving the helper reads as a window in front.
     is_always_frontmost: bool,
     /// The last order each host's daemon was sent, `None` naming this machine.
@@ -61,6 +65,13 @@ pub(crate) struct GitState {
 }
 
 impl Global for GitState {}
+
+/// Of each worktree git has read. Apart from `GitState`, whose every change
+/// builds the board again: these move on each save of a changed file.
+#[derive(Default)]
+pub(crate) struct FileMarksRead(HashMap<PathBuf, FileMarks>);
+
+impl Global for FileMarksRead {}
 
 impl GitState {
     fn reads_as_frontmost(&self) -> bool {
@@ -114,12 +125,15 @@ pub(crate) fn host_connected(host: &str, client: &Client, cx: &mut App) {
     send_order(cx);
 }
 
-/// Whether a window of the app is the one in front.
-pub(crate) fn set_frontmost(is_frontmost: bool, cx: &mut App) {
+/// Whether a window of the app, Settings too, is the one in front, and whether
+/// the workspace window is on screen.
+pub(crate) fn set_window_looks(is_frontmost: bool, is_window_visible: bool, cx: &mut App) {
     if let Some(state) = cx.try_global::<GitState>()
-        && state.is_frontmost != is_frontmost
+        && (state.is_frontmost, state.is_window_visible) != (is_frontmost, is_window_visible)
     {
-        cx.global_mut::<GitState>().is_frontmost = is_frontmost;
+        let state = cx.global_mut::<GitState>();
+        state.is_frontmost = is_frontmost;
+        state.is_window_visible = is_window_visible;
         send_order(cx);
     }
 }
@@ -158,9 +172,9 @@ fn take_event(event: GitStateEvent, cx: &mut App) {
         // end asks again.
         GitStateEvent::Status { worktree, .. } if is_being_written(&worktree, cx) => return,
         GitStateEvent::Status { worktree, status } => {
-            cx.global_mut::<GitState>()
-                .statuses
-                .insert(worktree, status);
+            if !keep_status(worktree, status, cx) {
+                return;
+            }
         }
         GitStateEvent::Branches {
             project,
@@ -205,6 +219,21 @@ fn take_event(event: GitStateEvent, cx: &mut App) {
         }
     }
     cx.refresh_windows();
+}
+
+/// Whether the status moved, its marks aside, so the window draws it again.
+fn keep_status(worktree: PathBuf, mut status: WorktreeStatus, cx: &mut App) -> bool {
+    let marks = std::mem::take(&mut status.marks);
+    if file_marks_of(&worktree, cx) != Some(marks) {
+        let read = cx.default_global::<FileMarksRead>();
+        read.0.insert(worktree.clone(), marks);
+    }
+    let is_moved = status_of(&worktree, cx) != Some(&status);
+    if is_moved {
+        let state = cx.global_mut::<GitState>();
+        state.statuses.insert(worktree, status);
+    }
+    is_moved
 }
 
 fn follow_workspace(cx: &mut App) {
@@ -264,6 +293,13 @@ fn forget_gone(cx: &mut App) {
         .iter()
         .map(|it| it.id().clone())
         .collect();
+    let is_any_gone = cx
+        .try_global::<FileMarksRead>()
+        .is_some_and(|read| read.0.keys().any(|it| !worktrees.contains(it)));
+    if is_any_gone {
+        let read = cx.global_mut::<FileMarksRead>();
+        read.0.retain(|worktree, _| worktrees.contains(worktree));
+    }
     let state = cx.global_mut::<GitState>();
     state
         .statuses
@@ -285,6 +321,10 @@ fn send_order(cx: &mut App) {
         return;
     };
     let is_frontmost = state.reads_as_frontmost();
+    let in_view = worktree_in_view(cx);
+    let page = workspace.shows_files_panel.then(|| saved_page(cx));
+    let is_read_behind =
+        state.is_window_visible && in_view.is_some_and(|it| shows_files_of(workspace, it, page));
     let orders: Vec<(Option<HostName>, Client, GitWatchOrder)> =
         ordered_hosts(workspace, state.sent.keys())
             .into_iter()
@@ -303,7 +343,8 @@ fn send_order(cx: &mut App) {
                 );
                 hold_back_written(&mut order, |folder| is_being_written(folder, cx));
                 let opened_runs = services::opened_ci_runs(cx);
-                order.panel = watched_panel(workspace, &order, worktree_in_view(cx), opened_runs);
+                order.panel =
+                    watched_panel(workspace, &order, in_view, is_read_behind, opened_runs);
                 (state.sent.get(&host) != Some(&order)).then_some((host, client, order))
             })
             .collect();
@@ -326,6 +367,7 @@ fn watched_panel(
     workspace: &SavedWorkspace,
     order: &GitWatchOrder,
     in_view: Option<&WorktreeId>,
+    is_read_behind: bool,
     opened_runs: Vec<String>,
 ) -> Option<WatchedPanel> {
     let mut watched = order.projects.iter().flat_map(|it| &it.worktrees);
@@ -334,7 +376,19 @@ fn watched_panel(
         worktree: worktree.clone(),
         page: shown_page(workspace),
         opened_runs,
+        is_read_behind,
     })
+}
+
+/// Whether the panel, open on `page`, or an All changes tab shows `worktree`'s files.
+fn shows_files_of(
+    workspace: &SavedWorkspace,
+    worktree: &WorktreeId,
+    page: Option<PanelPage>,
+) -> bool {
+    let is_all_changes = |tab: &TabRef| matches!(tab, TabRef::AllChanges(_));
+    page.is_some_and(PanelPage::follows_files)
+        || workspace.shown_tabs(worktree).iter().any(is_all_changes)
 }
 
 /// This machine, each host a project names, and each one sent an order before,
@@ -441,6 +495,11 @@ pub(crate) fn status_of<'a>(worktree: &Path, cx: &'a App) -> Option<&'a Worktree
     cx.try_global::<GitState>()?.statuses.get(worktree)
 }
 
+/// What moves as its files do, `None` until git has answered.
+pub(crate) fn file_marks_of(worktree: &Path, cx: &App) -> Option<FileMarks> {
+    cx.try_global::<FileMarksRead>()?.0.get(worktree).copied()
+}
+
 /// The project's default branch as git's scan resolved it, the setting
 /// included; `None` until the first scan, when main and master stand in.
 pub(crate) fn trunk_of<'a>(project: &Path, cx: &'a App) -> Option<&'a str> {
@@ -535,10 +594,7 @@ pub(crate) async fn read_status_now(
         if is_being_written(&worktree, cx) {
             return false;
         }
-        if cx.has_global::<GitState>() {
-            cx.global_mut::<GitState>()
-                .statuses
-                .insert(worktree, status);
+        if cx.has_global::<GitState>() && keep_status(worktree, status, cx) {
             cx.refresh_windows();
         }
         true
@@ -551,8 +607,15 @@ pub(crate) fn set_frontmost_for_test(is_frontmost: bool, cx: &mut App) {
 }
 
 #[cfg(test)]
+pub(crate) fn order_for_test(cx: &App) -> &GitWatchOrder {
+    &cx.global::<GitState>().sent[&None]
+}
+
+#[cfg(test)]
 pub(crate) fn hear_status_for_test(worktree: PathBuf, status: WorktreeStatus, cx: &mut App) {
-    cx.default_global::<GitState>();
+    if !cx.has_global::<GitState>() {
+        cx.set_global(GitState::default());
+    }
     take_event(GitStateEvent::Status { worktree, status }, cx);
 }
 
@@ -780,7 +843,7 @@ mod tests {
                 files_panel_mode,
                 ..SavedWorkspace::default()
             };
-            watched_panel(&workspace, &order, Some(&folder), Vec::new())
+            watched_panel(&workspace, &order, Some(&folder), true, Vec::new())
                 .unwrap()
                 .page
         };
@@ -795,6 +858,66 @@ mod tests {
         );
         assert_eq!(page(true, FilesPanelMode::Files), None);
         assert_eq!(page(false, FilesPanelMode::CiRuns), None);
+    }
+
+    #[test]
+    fn a_status_whose_counts_stand_redraws_nothing_but_tells_the_panel_its_files_moved() {
+        let worktree = PathBuf::from("/code/widgets");
+        let marked = |listing| WorktreeStatus {
+            untracked: 1,
+            marks: FileMarks {
+                listing,
+                contents: 0,
+            },
+            ..WorktreeStatus::default()
+        };
+        let cx = gpui::TestAppContext::single();
+        let told = std::rc::Rc::new(std::cell::Cell::new(0));
+        cx.update(|cx| {
+            hear_status_for_test(worktree.clone(), marked(1), cx);
+            let told = told.clone();
+            cx.observe_global::<GitState>(move |_| told.set(told.get() + 1))
+                .detach();
+        });
+
+        cx.update(|cx| hear_status_for_test(worktree.clone(), marked(2), cx));
+
+        let marks = cx.update(|cx| file_marks_of(&worktree, cx));
+        assert_eq!(marks.map(|it| it.listing), Some(2));
+        assert_eq!(told.get(), 0);
+    }
+
+    #[test]
+    fn a_worktrees_files_are_shown_by_a_page_that_follows_them_or_an_all_changes_tab_in_front() {
+        use multishell_core::store::{StateFile, WorkspaceStore};
+        let kept = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(kept.path().join("state.json")));
+        let folder = PathBuf::from("/code/widgets");
+        store.add_project(&folder, None);
+        let worktree = Worktree::new(&folder, folder.clone(), "abc".to_owned());
+        store.replace_worktrees(vec![worktree], &folder, &Default::default());
+
+        for (page, shows_files) in [
+            (Some(PanelPage::Files), true),
+            (Some(PanelPage::Changes), true),
+            (Some(PanelPage::Search), true),
+            (Some(PanelPage::Review), false),
+            (Some(PanelPage::PullRequest), false),
+            (Some(PanelPage::CiRuns), false),
+            (None, false),
+        ] {
+            let workspace = store.workspace();
+            assert_eq!(
+                shows_files_of(workspace, &folder, page),
+                shows_files,
+                "{page:?}"
+            );
+        }
+        store.open_all_changes_tab(&folder).unwrap();
+        assert!(shows_files_of(store.workspace(), &folder, None));
+        store.open_file_tab("a.txt", &folder).unwrap();
+        assert!(!shows_files_of(store.workspace(), &folder, None));
     }
 
     #[test]

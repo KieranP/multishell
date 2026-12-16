@@ -32,28 +32,24 @@ impl FooterText {
 /// Where the listing read stands.
 pub(crate) enum ListingRead<'a> {
     Unread,
+    /// Under Branch in a project with no base branch, so nothing is read.
+    NoBase,
     /// The branch's changes could not be read.
     Failed,
     Read(&'a FileListing, &'a FileTreeChanges),
 }
 
-/// `base` is the base branch's short name, `None` where none is known.
-pub(crate) fn footer_text(
-    read: ListingRead<'_>,
-    scope: ChangeScope,
-    base: Option<&str>,
-) -> FooterText {
+/// `base` is the base branch's short name, which only Branch says.
+pub(crate) fn footer_text(read: ListingRead<'_>, scope: ChangeScope, base: &str) -> FooterText {
     let on_branch = scope == ChangeScope::Branch;
     let said = |changes: String| FooterText {
         changes,
         ..FooterText::default()
     };
-    if on_branch && base.is_none() {
-        return said(t!("files-panel-no-base-branch"));
-    }
-    let base = base.unwrap_or_default().to_owned();
+    let base = base.to_owned();
     let (listing, changes) = match read {
         ListingRead::Unread => return FooterText::default(),
+        ListingRead::NoBase => return said(t!("files-panel-no-base-branch")),
         ListingRead::Failed if on_branch => {
             return said(t!("files-panel-changes-unreadable", base = base));
         }
@@ -119,7 +115,7 @@ mod tests {
         }
     }
 
-    fn footer(listing: &FileListing, scope: ChangeScope, base: Option<&str>) -> FooterText {
+    fn footer(listing: &FileListing, scope: ChangeScope, base: &str) -> FooterText {
         let changes = FileTreeChanges::new(&listing.changes);
         footer_text(ListingRead::Read(listing, &changes), scope, base)
     }
@@ -129,7 +125,7 @@ mod tests {
         let mut capped = listing(vec![], ListedComparison::Head);
         capped.is_tracked_capped = true;
 
-        let text = footer(&capped, ChangeScope::Modified, None);
+        let text = footer(&capped, ChangeScope::Modified, "");
 
         assert_eq!(text.changes, "No changed files");
         assert_eq!(
@@ -143,7 +139,7 @@ mod tests {
         let mut capped = listing(vec![added(3)], ListedComparison::Head);
         capped.is_tracked_capped = true;
 
-        let text = footer(&capped, ChangeScope::Modified, None);
+        let text = footer(&capped, ChangeScope::Modified, "");
 
         assert_eq!(
             text.whole(),
@@ -159,7 +155,7 @@ mod tests {
         listing.untracked_count = 3;
         listing.is_tracked_capped = true;
 
-        let text = footer(&listing, ChangeScope::Modified, None);
+        let text = footer(&listing, ChangeScope::Modified, "");
 
         assert_eq!(
             text.omissions.as_deref(),
@@ -172,7 +168,7 @@ mod tests {
         let text = footer(
             &listing(vec![added(3)], ListedComparison::Head),
             ChangeScope::Modified,
-            None,
+            "",
         );
 
         assert_eq!(text.changes, "1 changed file ·");
@@ -187,13 +183,9 @@ mod tests {
         let with_one = footer(
             &listing(vec![added(3)], shared.clone()),
             ChangeScope::Branch,
-            Some("origin/main"),
+            "origin/main",
         );
-        let with_none = footer(
-            &listing(vec![], shared),
-            ChangeScope::Branch,
-            Some("origin/main"),
-        );
+        let with_none = footer(&listing(vec![], shared), ChangeScope::Branch, "origin/main");
 
         assert_eq!(with_one.changes, "1 changed file ·");
         assert_eq!(with_none.changes, "No changes since origin/main");
@@ -203,18 +195,10 @@ mod tests {
     fn branch_with_no_base_or_no_shared_history_says_which_and_unread_says_nothing() {
         let unshared = listing(vec![], ListedComparison::Branch { merge_base: None });
 
-        let no_base = footer(&unshared, ChangeScope::Branch, None);
-        let no_history = footer(&unshared, ChangeScope::Branch, Some("origin/main"));
-        let unread = footer_text(
-            ListingRead::Unread,
-            ChangeScope::Branch,
-            Some("origin/main"),
-        );
-        let failed = footer_text(
-            ListingRead::Failed,
-            ChangeScope::Branch,
-            Some("origin/main"),
-        );
+        let no_base = footer_text(ListingRead::NoBase, ChangeScope::Branch, "");
+        let no_history = footer(&unshared, ChangeScope::Branch, "origin/main");
+        let unread = footer_text(ListingRead::Unread, ChangeScope::Branch, "origin/main");
+        let failed = footer_text(ListingRead::Failed, ChangeScope::Branch, "origin/main");
 
         assert_eq!(no_base.changes, "No base branch to compare with");
         assert_eq!(no_history.changes, "No history shared with origin/main");

@@ -314,7 +314,6 @@ fn open_workspace_window(cx: &mut App, screenshot_path: Option<PathBuf>, is_unat
         }
         cx.new(|cx| {
             cx.observe_window_activation(window, |_, window, cx| {
-                git_state::set_frontmost(window.is_window_active(), cx);
                 if window.is_window_active() {
                     platform::follow_reduce_motion(cx);
                     clipboard::look(cx);

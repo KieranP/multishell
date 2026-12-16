@@ -173,6 +173,12 @@ struct Row {
     ignore: SharedIgnoreVerdicts,
 }
 
+impl Row {
+    fn is_wanted(&self) -> bool {
+        self.order.is_wanted && !self.order.is_bare
+    }
+}
+
 /// What a merge verdict was reached on; it stands until one of these moves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct MergeBasis {
@@ -402,7 +408,11 @@ impl GitWatch {
             let Some(watch) = self.projects.get_mut(&project.folder) else {
                 continue;
             };
-            if watch.order != *project {
+            let is_moved = match order.is_frontmost {
+                true => watch.order != *project,
+                false => watch.order.default_branch_override != project.default_branch_override,
+            };
+            if is_moved {
                 rescanned.insert(project.folder.clone());
             }
             watch.order = project.clone();
@@ -458,11 +468,20 @@ impl GitWatch {
             // The global excludes file may have changed while behind, raising no event.
             self.forget_ignore_answers();
         }
+        let was_read_behind = self.order.worktree_read_behind().map(Path::to_path_buf);
         self.order = order;
         self.arm_watcher().await;
         if counting_changed || came_to_front {
             self.read_everything();
             return;
+        }
+        let read_behind = self.order.worktree_read_behind().map(Path::to_path_buf);
+        if !self.order.is_frontmost
+            && read_behind != was_read_behind
+            && let Some(folder) = read_behind
+            && self.rows.get(&folder).is_some_and(Row::is_wanted)
+        {
+            newly_wanted.push(folder);
         }
         // A new or newly shown row's files were written before the watcher
         // saw them, so no event brings them.
@@ -556,14 +575,14 @@ impl GitWatch {
     fn wanted_rows(&self) -> impl Iterator<Item = PathBuf> + '_ {
         self.rows
             .iter()
-            .filter(|(_, row)| row.order.is_wanted && !row.order.is_bare)
+            .filter(|(_, row)| row.is_wanted())
             .map(|(folder, _)| folder.clone())
     }
 
-    /// Frontmost only. A burst is never pushed back by the next change, and
-    /// no read comes sooner than the pace allows.
+    /// Behind another app, only for the worktree whose files are on screen. A
+    /// burst is never pushed back by the next change, nor a read sooner than the pace.
     fn ask_for_read(&mut self, folder: &Path, pending: Pending, settles: bool) {
-        if !self.order.is_frontmost {
+        if !self.order.is_frontmost && self.order.worktree_read_behind() != Some(folder) {
             return;
         }
         let Some(row) = self.rows.get_mut(folder) else {
@@ -584,9 +603,6 @@ impl GitWatch {
     }
 
     fn ask_for_scan(&mut self, project: &Path, settles: bool) {
-        if !self.order.is_frontmost {
-            return;
-        }
         let Some(watch) = self.projects.get_mut(project) else {
             return;
         };
@@ -1059,8 +1075,10 @@ impl GitWatch {
                 row.ignore.with(|verdicts| verdicts.forget_all());
             }
         }
-        for project in &targets.projects_with_git_changes {
-            self.ask_for_scan(project, true);
+        if self.order.is_frontmost {
+            for project in &targets.projects_with_git_changes {
+                self.ask_for_scan(project, true);
+            }
         }
         self.report_files_changed(&targets);
         let wanted: Vec<PathBuf> = self.wanted_rows().collect();

@@ -11,9 +11,9 @@ use std::path::Path;
 use multishell_core::model::settings::GitStatusIndicator;
 use serde::{Deserialize, Serialize};
 
+use super::merge_base::merge_base;
 use super::status::{StatusCounting, untracked_files};
-use super::{GitRefusal, lines, output_of, run};
-use crate::protocol::SessionExit;
+use super::{GitRefusal, output_of};
 use changes::changes_against;
 
 pub use changes::{ChangeKind, FileChange};
@@ -195,7 +195,7 @@ async fn ignored_entries(git: &Path, folder: &Path) -> Vec<String> {
 }
 
 /// The commit to count from, `None` being `HEAD`, and what the footer says of
-/// it. No commit yet, or none shared, is a verdict; any other failure is not.
+/// it.
 async fn changes_base(
     git: &Path,
     folder: &Path,
@@ -204,28 +204,6 @@ async fn changes_base(
     let ChangesSince::BranchedFrom(base) = since else {
         return Ok((None, ListedComparison::Head));
     };
-    let no_shared_history = Ok((None, ListedComparison::Branch { merge_base: None }));
-    let has_commit = ["rev-parse", "--verify", "--quiet", "HEAD"];
-    let has_commit = run(git, folder, &has_commit)
-        .await
-        .map_err(|error| GitRefusal::unstarted(&error))?;
-    if !has_commit.succeeded() {
-        return no_shared_history;
-    }
-    let arguments = ["merge-base", "HEAD", base.as_str()];
-    let output = run(git, folder, &arguments)
-        .await
-        .map_err(|error| GitRefusal::unstarted(&error))?;
-    let merge_base = lines(&output.standard_output).into_iter().next();
-    match (output.exit, merge_base) {
-        (SessionExit::Code(0), Some(merge_base)) => Ok((
-            Some(merge_base.clone()),
-            ListedComparison::Branch {
-                merge_base: Some(merge_base),
-            },
-        )),
-        // git's "no merge base" is a quiet exit 1.
-        (SessionExit::Code(1), None) if output.standard_error.is_empty() => no_shared_history,
-        _ => Err(GitRefusal::of(&output, &arguments)),
-    }
+    let merge_base = merge_base(git, folder, base).await?;
+    Ok((merge_base.clone(), ListedComparison::Branch { merge_base }))
 }

@@ -254,6 +254,35 @@ async fn a_branch_sharing_no_history_with_its_base_counts_from_head_and_says_so(
 }
 
 #[tokio::test]
+async fn a_merge_base_past_a_shallow_clones_cut_fails_the_listing_and_is_no_verdict() {
+    let (scratch, top) = repository();
+    git_in(&top, &["checkout", "-q", "-b", "feature"]);
+    commit(&top, "feature.txt", "one\n");
+    git_in(&top, &["checkout", "-q", "main"]);
+    commit(&top, "main.txt", "one\n");
+    let clone = scratch.path().join("shallow");
+    let origin = format!("file://{}", top.display());
+    let cut = ["clone", "-q", "--depth", "1", "--no-single-branch"];
+    let cut = [
+        &cut[..],
+        &["-b", "feature", &origin, clone.to_str().unwrap()],
+    ]
+    .concat();
+    git_in(&top, &cut);
+    let since = ChangesSince::BranchedFrom("refs/remotes/origin/main".to_owned());
+
+    let read = list_files(&git_for_tests(), &clone, &order(since.clone())).await;
+
+    assert!(read.is_err(), "{:?}", read.map(|it| it.comparison));
+    git_in(&clone, &["fetch", "-q", "--unshallow"]);
+    let whole = listing(&clone, since).await;
+    assert_eq!(
+        changes_by_path(&whole),
+        [("feature.txt", ChangeKind::Added, counted(1, 0))]
+    );
+}
+
+#[tokio::test]
 async fn a_base_git_cannot_read_fails_the_listing_so_the_last_is_kept() {
     let (_scratch, top) = repository();
 

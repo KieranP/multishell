@@ -5,8 +5,8 @@
 use std::path::Path;
 
 use super::branch_scan::LOCAL_PREFIX;
+use super::merge_base::merge_base;
 use super::{DefaultBranch, GitRefusal, lines, output_of, run};
-use crate::protocol::SessionExit;
 
 const SUBJECT_LIMIT: usize = 50;
 /// About 5,000 tokens of diff, a small part of any listed model's window.
@@ -115,7 +115,7 @@ async fn rename_start(
     worktree: &Path,
     base: &DefaultBranch,
 ) -> Result<Option<(String, bool)>, GitRefusal> {
-    if let Some(merge_base) = merge_base(git, worktree, base).await? {
+    if let Some(merge_base) = merge_base(git, worktree, &base.full_name).await? {
         return Ok(Some((merge_base, true)));
     }
     if head_commit(git, worktree).await.is_some() {
@@ -130,38 +130,6 @@ async fn rename_start(
                 .to_owned()
         });
     Ok(empty_tree.map(|tree| (tree, false)))
-}
-
-/// `None` where git finds no common ancestor in a full clone, or `HEAD` is
-/// unborn; a shallow clone may lack the ancestor past its cut, no verdict.
-async fn merge_base(
-    git: &Path,
-    worktree: &Path,
-    base: &DefaultBranch,
-) -> Result<Option<String>, GitRefusal> {
-    let arguments = ["merge-base", "HEAD", &base.full_name];
-    let output = run(git, worktree, &arguments)
-        .await
-        .map_err(|error| GitRefusal::unstarted(&error))?;
-    if output.succeeded() {
-        let found = String::from_utf8_lossy(&output.standard_output)
-            .trim()
-            .to_owned();
-        return Ok(Some(found));
-    }
-    let refusal = GitRefusal::of(&output, &arguments);
-    if output.exit == SessionExit::Code(1) {
-        let shallow = output_of(git, worktree, &["rev-parse", "--is-shallow-repository"]).await;
-        let is_full = shallow.is_ok_and(|output| {
-            String::from_utf8_lossy(&output.standard_output).starts_with("false")
-        });
-        return if is_full { Ok(None) } else { Err(refusal) };
-    }
-    let head = run(git, worktree, &["rev-parse", "--verify", "--quiet", "HEAD"]).await;
-    match head {
-        Ok(output) if output.exit == SessionExit::Code(1) => Ok(None),
-        _ => Err(refusal),
-    }
 }
 
 async fn head_commit(git: &Path, worktree: &Path) -> Option<String> {
