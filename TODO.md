@@ -40,8 +40,9 @@ To run once:
 
 - The full test suites. They last ran after 17f, on both platforms; each merge
   since has run only the tests near it.
-- Lint and tests on Linux for everything merged since 14e. Up to there lint and
-  the tests near each change passed on 2026-12-17.
+- Lint and tests on Linux for everything merged since the pull request page's
+  Send (14g). Up to there lint and the tests near each change passed on
+  2026-12-17.
 - A code review and cleanup pass over the whole branch. It starts with
   `portable_name`, which the core and daemon crates each hold a copy of.
 - The parked code deleted: `.build/wip/` and `.build/reference/`. The steps that
