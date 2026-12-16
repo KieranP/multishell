@@ -1,6 +1,6 @@
 #!/bin/bash
-# The parts of a bundle build, sourced by make-app.sh under `set -euo pipefail`
-# and by crates/multishell-packaging/tests/bundling.rs.
+# The parts of an app build, sourced by make-app.sh under `set -euo pipefail`
+# and by the tests in crates/multishell-packaging/tests.
 
 COPYRIGHT_HOLDER="Kieran Pilkington"
 COPYRIGHT_YEARS="2026"
@@ -12,16 +12,25 @@ die() {
     exit 1
 }
 
-# Runs `script` again under `lockf -k lock`, once: `marker` names the variable
-# the re-run sees set. Two builds at once would share the bundle they assemble.
+# Runs `script` again holding `lock`, once: `marker` names the variable the
+# re-run sees set. Two builds at once would share the folder they assemble.
 rerun_holding_lock() {
     local lock="$1" marker="$2" script="$3"
     shift 3
-    if [ -n "${!marker-}" ] || ! command -v lockf >/dev/null; then return 0; fi
+    [ -z "${!marker-}" ] || return 0
+    # macOS has lockf and Linux flock, whose -o keeps the lock from a child left running.
+    local -a holding trying
+    if command -v lockf >/dev/null; then
+        holding=(lockf -k) trying=(lockf -k -s -t 0)
+    elif command -v flock >/dev/null; then
+        holding=(flock -o) trying=(flock -n)
+    else
+        return 0
+    fi
     mkdir -p "$(dirname "$lock")"
-    lockf -k -s -t 0 "$lock" true || echo "waiting for another $(basename "$script") in this tree" >&2
+    "${trying[@]}" "$lock" true || echo "waiting for another $(basename "$script") in this tree" >&2
     export "$marker=1"
-    exec lockf -k "$lock" "$script" "$@"
+    exec "${holding[@]}" "$lock" "$script" "$@"
 }
 
 # Three integers, the only form the key takes: a `vX.Y.Z` tag on HEAD, else
@@ -71,11 +80,30 @@ bundle_variant() {
 # A debug bundle never goes by the installed app's: macOS keys permissions,
 # notifications and what `open -b` starts to it.
 bundle_identifier() {
-    local config="$1" variant="$2"
     printf %s "$BUNDLE_IDENTIFIER"
+    debug_suffix "$@"
+}
+
+# What a debug build's identifier adds to the installed app's.
+debug_suffix() {
+    local config="$1" variant="$2"
     [ "$config" != "release" ] || return 0
     printf .debug
-    [ -z "$variant" ] || printf .%s "$(printf %s "$variant" | tr -c 'A-Za-z0-9-' '-')"
+    [ -z "$variant" ] || printf .%s "$(portable_variant "$variant")"
+}
+
+portable_variant() {
+    printf %s "$1" | tr -c 'A-Za-z0-9-' '-'
+}
+
+# Each compiled-in dependency's licence travels with the binary;
+# THIRD-PARTY-NOTICES.md says which text covers what.
+copy_licences() {
+    local root="$1" crates="$2" folder="$3"
+    mkdir -p "$folder"
+    cp "$root/LICENSE" "$root/THIRD-PARTY-NOTICES.md" "$folder/"
+    cp -R "$root/Licenses" "$folder/Licenses"
+    cp "$crates" "$folder/Licenses/crates.txt"
 }
 
 # AGPL section 5 wants the notice on the work it covers, beside the LICENSE and
@@ -162,13 +190,13 @@ sign() {
 }
 
 # Beside the old one first, so a copy that fails leaves what was installed.
-install_bundle() {
-    local app="$1" directory="$2" name staged
-    name="$(basename "$app")"
+install_folder() {
+    local folder="$1" directory="$2" name staged
+    name="$(basename "$folder")"
     staged="$directory/.$name.installing"
     [ -d "$directory" ] || die "error: there is no folder $directory to install into"
     rm -rf "$staged"
-    if ! cp -R "$app" "$staged"; then
+    if ! cp -R "$folder" "$staged"; then
         rm -rf "$staged"
         die "error: could not copy $name into $directory"
     fi

@@ -15,8 +15,8 @@ branch with no pull request goes untested.
   one run reports both. Zig's version is read from the Containerfile.
 - **Rust is the newest stable**, as the Linux image has, so a new release's
   clippy can fail a change that did nothing wrong.
-- **macOS then builds the release bundle and checks its seal**, and Linux the
-  release binaries. Tests and lint build only debug, and code for a release
+- **Both then run `make release`**, macOS checking the bundle's seal and Linux
+  the desktop entry. Tests and lint build only debug, and code for a release
   alone would otherwise never be compiled. The bundle is signed ad hoc: the
   workflow has no secrets and imports no certificate. Nothing is uploaded.
 - **A cache holds the built dependencies, libghostty among them**, keyed by the

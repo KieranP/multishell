@@ -72,8 +72,6 @@ Waiting for a later step:
 - PR and CI pages (14): a saved panel mode naming one shows Files.
 - 25 of Swift's project icon names draw a bundled glyph, the rest the folder, as
   SF Symbols cannot be bundled.
-- A Linux dock shows the badge only once packaging (19) installs
-  `multishell.desktop`.
 - The helper's commands not in this build exit 2; each is listed under the step
   that adds it.
 - Builds for other systems sit beside the app until packaging (19).
@@ -758,7 +756,7 @@ capture.sh does.
         and with the entitlements.
   - [ ] Hear 10h's banner sound in the signed app, in front and behind, and
         click the banner: none has been posted yet.
-- [ ] 19c. The Linux binary and `multishell.desktop`.
+- [x] 19c. The Linux binary and `multishell.desktop`.
 - [ ] 19d. `multishell` builds for each OS and architecture a remote host may
       run.
 - [ ] 19e. The app installing those builds over ssh.

@@ -12,7 +12,15 @@ endif
 # Where this file is, whatever folder make was started in. Through the shell, as
 # make's own functions cut a path at its spaces.
 ROOT := $(shell cd "$$(dirname "$$(echo '$(MAKEFILE_LIST)' | sed 's/^ //')")" && pwd)
+
+SYSTEM := $(shell uname -s)
+ifeq ($(SYSTEM),Darwin)
 INSTALL_DIR ?= /Applications
+INSTALLED_INTO = $(INSTALL_DIR)
+else
+PREFIX ?= $(HOME)/.local
+INSTALLED_INTO = $(PREFIX)
+endif
 
 .PHONY: build run app release install signing-identity clean test lint format
 
@@ -24,8 +32,8 @@ run:
 	cargo build -p multishell-cli
 	cargo run -p multishell --bin Multishell
 
-# Multishell.app under target/bundle/debug, with a bundle id, state files and
-# socket of its own worktree's.
+# The app under target/bundle/debug, with an id, state files and socket of its
+# own worktree's.
 app:
 	"$(ROOT)/Scripts/make-app.sh" debug
 
@@ -33,7 +41,7 @@ release:
 	"$(ROOT)/Scripts/make-app.sh" release
 
 install:
-	"$(ROOT)/Scripts/make-app.sh" release "$(INSTALL_DIR)"
+	"$(ROOT)/Scripts/make-app.sh" release "$(INSTALLED_INTO)"
 
 # Once per Mac: the certificate that keeps the app's privacy permissions across
 # builds; Docs/design/signing.md.
