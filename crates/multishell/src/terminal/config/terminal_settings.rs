@@ -7,13 +7,13 @@ use multishell_daemon::{ColorReports, DEFAULT_IMAGE_STORAGE_LIMIT, TerminalRules
 
 use super::allow_list;
 use super::bold_color::BoldColor;
-use super::cell_adjustment::CellAdjustment;
 use super::clipboard_access::ClipboardAccess;
 use super::config_files;
-use super::config_line;
 use super::copy_on_select::CopyOnSelect;
 use super::cursor_shape::CursorShape;
+use super::font_settings::FontSettings;
 use super::keybinds::Keybinds;
+use super::metric_adjustments::MetricAdjustments;
 use super::middle_click_action::MiddleClickAction;
 use super::mouse_shift_capture::MouseShiftCapture;
 use super::padding::Padding;
@@ -43,11 +43,8 @@ pub(crate) struct TerminalSettings {
     pub(crate) minimum_contrast: f32,
     pub(crate) padding_x: Padding,
     pub(crate) padding_y: Padding,
-    pub(crate) adjust_cell_width: Option<CellAdjustment>,
-    pub(crate) adjust_cell_height: Option<CellAdjustment>,
-    /// The first is the face; later ones fill in characters it lacks.
-    pub(crate) font_families: Vec<String>,
-    pub(crate) font_features: Vec<(String, u32)>,
+    pub(crate) font: FontSettings,
+    pub(crate) adjustments: MetricAdjustments,
     pub(crate) scrollback_bytes: Option<usize>,
     pub(crate) scrollback_lines: Option<usize>,
     pub(crate) image_storage_limit: u32,
@@ -112,10 +109,8 @@ impl Default for TerminalSettings {
             minimum_contrast: 1.0,
             padding_x: Padding::even(8.0),
             padding_y: Padding::even(6.0),
-            adjust_cell_width: None,
-            adjust_cell_height: None,
-            font_families: Vec::new(),
-            font_features: Vec::new(),
+            font: FontSettings::default(),
+            adjustments: MetricAdjustments::default(),
             scrollback_bytes: Some(DEFAULT_SCROLLBACK_BYTES),
             scrollback_lines: None,
             image_storage_limit: DEFAULT_IMAGE_STORAGE_LIMIT,
@@ -215,23 +210,8 @@ impl TerminalSettings {
             "minimum-contrast" => set!(minimum_contrast, contrast_ratio(value)?),
             "window-padding-x" => set!(padding_x, Padding::parse(value)?),
             "window-padding-y" => set!(padding_y, Padding::parse(value)?),
-            "adjust-cell-width" => set!(adjust_cell_width, Some(CellAdjustment::parse(value)?)),
-            "adjust-cell-height" => set!(adjust_cell_height, Some(CellAdjustment::parse(value)?)),
-            "font-family" => {
-                let family = config_line::unquoted(value);
-                if family.is_empty() {
-                    self.font_families.clear();
-                } else {
-                    self.font_families.push(family.to_owned());
-                }
-            }
-            "font-feature" => {
-                if empty {
-                    self.font_features.clear();
-                } else {
-                    self.font_features.extend(font_features(value));
-                }
-            }
+            _ if key.starts_with("font-") => self.font.apply(key, value)?,
+            _ if key.starts_with("adjust-") => self.adjustments.apply(key, value)?,
             "scrollback-limit" | "scrollback-limit-bytes" => set!(scrollback_bytes, limit(value)?),
             "scrollback-limit-lines" => set!(scrollback_lines, limit(value)?),
             "image-storage-limit" => set!(image_storage_limit, value.parse().ok()?),
@@ -354,50 +334,6 @@ fn option_as_alt(value: &str) -> Option<OptionAsAlt> {
         "right" => Some(OptionAsAlt::Right),
         _ => None,
     }
-}
-
-/// `calt`, `-calt`, `+calt`, `calt=0` or `ss01=2`.
-/// A comma list, as Ghostty reads it; a setting it cannot read costs only itself.
-fn font_features(value: &str) -> Vec<(String, u32)> {
-    value
-        .split(',')
-        .map(str::trim)
-        .filter(|item| !item.is_empty())
-        .filter_map(font_feature)
-        .collect()
-}
-
-/// `feat`, `+feat`, `feat on` and `feat=1` turn a feature on; `-feat`,
-/// `feat off` and `feat=0` off; `feat=2` or `feat 2` set it. Quotes are allowed.
-fn font_feature(item: &str) -> Option<(String, u32)> {
-    let (is_off, rest) = match item.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, item.strip_prefix('+').unwrap_or(item)),
-    };
-    let rest = rest.trim_start();
-    let (tag, after) = match rest.chars().next() {
-        Some(quote @ ('"' | '\'')) => {
-            let inner = &rest[1..];
-            let end = inner.find(quote)?;
-            (&inner[..end], &inner[end + 1..])
-        }
-        _ => {
-            let end = rest
-                .find(|it: char| it == '=' || it.is_whitespace())
-                .unwrap_or(rest.len());
-            (&rest[..end], &rest[end..])
-        }
-    };
-    let after = after.trim();
-    let after = after.strip_prefix('=').map_or(after, str::trim_start);
-    let setting = match (is_off, after) {
-        (true, "") => 0,
-        (true, _) => return None,
-        (false, "" | "on") => 1,
-        (false, "off") => 0,
-        (false, number) => number.parse().ok()?,
-    };
-    (tag.len() == 4 && tag.is_ascii()).then(|| (tag.to_owned(), setting))
 }
 
 #[cfg(test)]
@@ -552,59 +488,6 @@ mod tests {
         );
         let both = settings(&[("mouse-scroll-multiplier", "5")]);
         assert_eq!(both.mouse_scroll_multiplier.precision, 5.0);
-    }
-
-    #[test]
-    fn each_font_family_line_adds_a_fallback_and_an_empty_one_starts_over() {
-        let read = settings(&[
-            ("font-family", "Old Mono"),
-            ("font-family", "\"\""),
-            ("font-family", "\"Fira Code\""),
-            ("font-family", "Symbols"),
-        ]);
-        assert_eq!(read.font_families, ["Fira Code", "Symbols"]);
-    }
-
-    #[test]
-    fn font_features_are_read_in_each_of_ghosttys_forms() {
-        let read = settings(&[
-            ("font-feature", "-calt"),
-            ("font-feature", "ss01"),
-            ("font-feature", "cv01=2"),
-            ("font-feature", "toolong"),
-        ]);
-        assert_eq!(
-            read.font_features,
-            [
-                ("calt".to_owned(), 0),
-                ("ss01".to_owned(), 1),
-                ("cv01".to_owned(), 2)
-            ]
-        );
-    }
-
-    #[test]
-    fn a_comma_list_of_font_features_sets_each_as_ghostty_reads_it() {
-        let read = settings(&[
-            ("font-feature", "-calt, -liga, -dlig"),
-            (
-                "font-feature",
-                "\"ss02\" on, 'zero' off, cv03 = 3, cv04 4, +ss05",
-            ),
-        ]);
-        assert_eq!(
-            read.font_features,
-            [
-                ("calt".to_owned(), 0),
-                ("liga".to_owned(), 0),
-                ("dlig".to_owned(), 0),
-                ("ss02".to_owned(), 1),
-                ("zero".to_owned(), 0),
-                ("cv03".to_owned(), 3),
-                ("cv04".to_owned(), 4),
-                ("ss05".to_owned(), 1),
-            ]
-        );
     }
 
     #[test]

@@ -1,8 +1,8 @@
 //! Paints a frame's characters and the lines through them.
 
 use gpui::{
-    App, Bounds, Font, FontStyle, FontWeight, Hsla, Pixels, Point, TextRun, TransformationMatrix,
-    Window, fill, point, px, size,
+    App, Bounds, Font, Hsla, Pixels, Point, TextRun, TransformationMatrix, Window, fill, point, px,
+    size,
 };
 use libghostty_vt::color::Rgb;
 use libghostty_vt::style::Underline;
@@ -74,27 +74,32 @@ impl GridPainter<'_> {
     fn paint_characters(&mut self, row_index: u16, row: &FrameRow, window: &mut Window, cx: &App) {
         let state = self.state;
         let block = self.block_in(row_index);
-        let color = |column: u16, look: &FrameCell| {
-            let color = match block {
-                Some(cursor) if cursor.column == column => cursor.text_color,
-                _ => look.foreground,
-            };
-            tinted(color, look.faint, state.faint_opacity)
+        let inks = |look: &FrameCell| SpanInks {
+            color: tinted(look.foreground, look.faint, state.faint_opacity),
+            contrasting: block.map(|cursor| {
+                let color = tinted(cursor.text_color, look.faint, state.faint_opacity);
+                (cursor.column, color)
+            }),
         };
         let cursor_column = self
             .cursor_cell
-            .filter(|(row, _)| *row == row_index)
+            .filter(|(row, _)| *row == row_index && state.breaks_at_cursor)
             .map(|(_, column)| column);
         let row_top = px(f32::from(row_index) * state.layout.cell.height);
         let row_origin = self.grid_origin + point(px(0.0), row_top);
-        for span in text_spans(row, cursor_column) {
+        for span in text_spans(row, cursor_column, |text| {
+            mapped_font(state, text, window).is_some()
+        }) {
             let look = &row.cells[span.cell];
-            let color = color(span.column, look);
-            paint_span(state, &span, look, color, row_origin, window);
+            let font = mapped_font(state, &span.text, window)
+                .unwrap_or_else(|| state.fonts.faces.of(look.bold, look.italic));
+            paint_span(state, &span, font, inks(look), row_origin, window);
         }
-        for (index, character) in sprite_cells(row) {
+        let drawn_here: Vec<(usize, char)> =
+            sprite_cells(row, |text| mapped_font(state, text, window).is_some()).collect();
+        for (index, character) in drawn_here {
             let column = index as u16;
-            let color = color(column, &row.cells[index]);
+            let color = inks(&row.cells[index]).at(column);
             let kind = SpriteKind::Character(character);
             self.paint_sprite(kind, (row_index, column), color, window, cx);
         }
@@ -189,21 +194,48 @@ fn tinted(color: Rgb, is_faint: bool, faint_opacity: f32) -> Hsla {
     color
 }
 
+/// The font the user maps `text` to, where it has its first character.
+fn mapped_font<'a>(state: &'a PaintState, text: &str, window: &Window) -> Option<&'a Font> {
+    let font = state.fonts.mapped(text)?;
+    let text_system = window.text_system();
+    let font_id = text_system.resolve_font(font);
+    let character = text.chars().next()?;
+    text_system
+        .advance(font_id, state.font_size, character)
+        .is_ok()
+        .then_some(font)
+}
+
+/// A span's colour, and the cursor's column with the colour of what is in it.
+#[derive(Clone, Copy)]
+struct SpanInks {
+    color: Hsla,
+    contrasting: Option<(u16, Hsla)>,
+}
+
+impl SpanInks {
+    fn at(self, column: u16) -> Hsla {
+        self.contrasting
+            .filter(|(cursor_column, _)| *cursor_column == column)
+            .map_or(self.color, |(_, color)| color)
+    }
+}
+
 /// Each glyph goes to its character's cell, as in Ghostty; GPUI's line
 /// painting spaces by the font's advance, drifting off whole-pixel cells.
 fn paint_span(
     state: &PaintState,
     span: &TextSpan,
-    look: &FrameCell,
-    color: Hsla,
+    font: &Font,
+    inks: SpanInks,
     row_origin: Point<Pixels>,
     window: &mut Window,
 ) {
     let cell = state.layout.cell;
     let run = TextRun {
         len: span.text.len(),
-        font: styled_font(&state.font, look),
-        color,
+        font: font.clone(),
+        color: inks.color,
         background_color: None,
         underline: None,
         strikethrough: None,
@@ -216,38 +248,24 @@ fn paint_span(
     let baseline_y = cell.baseline;
     for shaped_run in &layout.runs {
         for glyph in shaped_run.glyphs.iter() {
-            let cells_in = f32::from(glyph_cell(span, glyph.index));
+            let cell_in_span = glyph_cell(span, glyph.index);
+            let cells_in = f32::from(cell_in_span);
             let offset = f32::from(glyph.position.x) - cells_in * state.advance;
             let origin = row_origin
                 + point(
-                    px(span_x + cells_in * cell.width + offset),
+                    px(span_x + cells_in * cell.width + cell.glyph_inset + offset),
                     px(baseline_y) + glyph.position.y,
                 );
             let painted = if glyph.is_emoji {
                 window.paint_emoji(origin, shaped_run.font_id, glyph.id, font_size)
             } else {
+                let color = inks.at(span.column + cell_in_span);
                 window.paint_glyph(origin, shaped_run.font_id, glyph.id, font_size, color)
             };
             if let Err(error) = painted {
                 log_error("painting terminal text", &error);
             }
         }
-    }
-}
-
-fn styled_font(font: &Font, look: &FrameCell) -> Font {
-    Font {
-        weight: if look.bold {
-            FontWeight::BOLD
-        } else {
-            FontWeight::NORMAL
-        },
-        style: if look.italic {
-            FontStyle::Italic
-        } else {
-            FontStyle::Normal
-        },
-        ..font.clone()
     }
 }
 

@@ -51,7 +51,7 @@ starting an item, check that none of them holds it:
 
 | Worktree         | Holds                                                        |
 | ---------------- | ------------------------------------------------------------ |
-| `step-3`         | paused: 3n's fonts, written and not yet built; next, 3m      |
+| `step-3`         | 3n's fonts merged; 3m's reattach under way                   |
 | `rendered-pages` | merged, nothing uncommitted                                  |
 | `step-12`        | merged, nothing uncommitted                                  |
 | `parity`         | nothing uncommitted, free                                    |

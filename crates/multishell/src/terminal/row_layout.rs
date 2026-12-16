@@ -6,6 +6,9 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::cell_sprites::is_sprite;
 use super::frame::{CellWidth, FrameCursor, FrameCursorShape, FrameRow};
+use super::grid_geometry::CellMetrics;
+use super::line_metrics::LineMetrics;
+use super::row_lines::single_underline_top;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct BackgroundSpan {
@@ -45,19 +48,25 @@ pub(crate) fn background_spans(row: &FrameRow) -> Vec<BackgroundSpan> {
     spans
 }
 
-/// The cell at `alone_at` is a span of its own, so a block cursor over it
-/// can draw it in the cursor's text colour.
-pub(crate) fn text_spans(row: &FrameRow, alone_at: Option<u16>) -> Vec<TextSpan> {
+/// The cell at `alone_at` is a span of its own, so a ligature comes apart
+/// under the cursor. So is each character `is_mapped` gives another font.
+pub(crate) fn text_spans(
+    row: &FrameRow,
+    alone_at: Option<u16>,
+    is_mapped: impl Fn(&str) -> bool,
+) -> Vec<TextSpan> {
     let mut spans: Vec<TextSpan> = Vec::new();
     let mut is_open = false;
     for (index, cell) in row.cells.iter().enumerate() {
         let text = row.cell_text(cell);
         let is_blank = text.is_empty() || text == " ";
-        if cell.width == CellWidth::Spacer || is_blank || sprite_character(text).is_some() {
+        let is_mapped = !is_blank && is_mapped(text);
+        let is_sprite = !is_mapped && sprite_character(text).is_some();
+        if cell.width == CellWidth::Spacer || is_blank || is_sprite {
             is_open = false;
             continue;
         }
-        let is_alone = alone_at == Some(index as u16);
+        let is_alone = is_mapped || alone_at == Some(index as u16);
         let is_grid_safe = !is_alone && cell.width == CellWidth::Narrow && is_single_ascii(text);
         match spans.last_mut() {
             Some(last) if is_open && is_grid_safe && row.cells[last.cell].has_same_look(cell) => {
@@ -75,16 +84,20 @@ pub(crate) fn text_spans(row: &FrameRow, alone_at: Option<u16>) -> Vec<TextSpan>
 }
 
 /// The index of each cell whose character this app draws, and the character.
-pub(crate) fn sprite_cells(row: &FrameRow) -> impl Iterator<Item = (usize, char)> {
+pub(crate) fn sprite_cells(
+    row: &FrameRow,
+    is_mapped: impl Fn(&str) -> bool,
+) -> impl Iterator<Item = (usize, char)> {
     let cells = if row.text.is_ascii() {
         &[]
     } else {
         row.cells.as_slice()
     };
-    cells
-        .iter()
-        .enumerate()
-        .filter_map(|(index, cell)| Some((index, sprite_character(row.cell_text(cell))?)))
+    cells.iter().enumerate().filter_map(move |(index, cell)| {
+        let text = row.cell_text(cell);
+        let character = sprite_character(text)?;
+        (!is_mapped(text)).then_some((index, character))
+    })
 }
 
 /// `text` as one character this app draws. One joined by a mark is left to
@@ -123,31 +136,48 @@ pub(crate) struct CursorRect {
     pub(crate) is_hollow: bool,
 }
 
-/// In points. Ghostty draws a bar over the edge between two cells, not inside
-/// the second, and an underline where the font has its own.
+/// How a cursor sits in its cell, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct CursorLines {
+pub(crate) struct CursorPlace {
+    pub(crate) top: f32,
+    pub(crate) height: f32,
     pub(crate) thickness: f32,
+    /// How far a bar starts before the cell, over the edge between two.
+    pub(crate) bar_overhang: f32,
     pub(crate) underline_top: f32,
+}
+
+impl CursorPlace {
+    /// Ghostty draws an underline cursor where the font has its own.
+    pub(crate) fn new(lines: LineMetrics, cell: CellMetrics) -> CursorPlace {
+        let cell_height = cell.height_pixels() as i32;
+        let spare = cell_height - lines.cursor_height;
+        CursorPlace {
+            top: cell.points(spare - spare / 2),
+            height: cell.points(lines.cursor_height),
+            thickness: cell.points(lines.cursor_thickness),
+            bar_overhang: cell.points((lines.cursor_thickness + 1) / 2),
+            underline_top: cell.points(single_underline_top(lines, cell_height)),
+        }
+    }
 }
 
 /// An unfocused pane shows a hollow block whatever the shape but the lock, as
 /// Ghostty does.
 pub(crate) fn cursor_rect(
     cursor: &FrameCursor,
-    cell_width: f32,
-    cell_height: f32,
-    lines: CursorLines,
+    cell: CellMetrics,
+    place: CursorPlace,
     is_focused: bool,
 ) -> CursorRect {
     let cells = if cursor.is_wide { 2.0 } else { 1.0 };
-    let x = f32::from(cursor.column) * cell_width;
-    let y = f32::from(cursor.row) * cell_height;
+    let x = f32::from(cursor.column) * cell.width;
+    let y = f32::from(cursor.row) * cell.height;
     let block = CursorRect {
         x,
-        y,
-        width: cell_width * cells,
-        height: cell_height,
+        y: y + place.top,
+        width: cell.width * cells,
+        height: place.height,
         is_hollow: false,
     };
     if !is_focused && cursor.shape != FrameCursorShape::Lock {
@@ -163,13 +193,13 @@ pub(crate) fn cursor_rect(
             ..block
         },
         FrameCursorShape::Bar => CursorRect {
-            x: x - lines.thickness,
-            width: lines.thickness,
+            x: x - place.bar_overhang,
+            width: place.thickness,
             ..block
         },
         FrameCursorShape::Underline => CursorRect {
-            y: y + lines.underline_top,
-            height: lines.thickness,
+            y: y + place.underline_top,
+            height: place.thickness,
             ..block
         },
     }
@@ -180,7 +210,9 @@ mod tests {
     use libghostty_vt::style::Underline;
 
     use super::*;
+    use crate::terminal::config::MetricAdjustments;
     use crate::terminal::frame::FrameCell;
+    use crate::terminal::grid_geometry::FaceMetrics;
 
     const RED: Rgb = Rgb { r: 255, g: 0, b: 0 };
     const WHITE: Rgb = Rgb {
@@ -216,6 +248,10 @@ mod tests {
         (text, CellWidth::Narrow, None, false)
     }
 
+    fn is_none_mapped(_: &str) -> bool {
+        false
+    }
+
     #[test]
     fn neighbouring_cells_of_one_background_paint_as_one_span() {
         let row = row(&[
@@ -242,7 +278,7 @@ mod tests {
             narrow(""),
             narrow("y"),
         ]);
-        let spans = text_spans(&row, None);
+        let spans = text_spans(&row, None, is_none_mapped);
         let placed: Vec<_> = spans
             .iter()
             .map(|span| (span.column, span.text.as_str()))
@@ -259,7 +295,7 @@ mod tests {
             narrow("é"),
             narrow("b"),
         ]);
-        let placed: Vec<_> = text_spans(&row, None)
+        let placed: Vec<_> = text_spans(&row, None, is_none_mapped)
             .iter()
             .map(|span| (span.column, span.text.clone()))
             .collect();
@@ -284,27 +320,55 @@ mod tests {
             narrow("█"),
             narrow("│\u{301}"),
         ]);
-        let spans = text_spans(&row, None);
+        let spans = text_spans(&row, None, is_none_mapped);
         let placed: Vec<_> = spans
             .iter()
             .map(|span| (span.column, span.text.as_str()))
             .collect();
 
         assert_eq!(placed, [(0, "a"), (2, "b"), (3, "é"), (5, "│\u{301}")]);
-        assert_eq!(sprite_cells(&row).collect::<Vec<_>>(), [(1, '─'), (4, '█')]);
+        assert_eq!(
+            sprite_cells(&row, is_none_mapped).collect::<Vec<_>>(),
+            [(1, '─'), (4, '█')]
+        );
+    }
+
+    #[test]
+    fn a_character_mapped_to_another_font_is_a_span_of_its_own_and_not_drawn_by_the_app() {
+        let row = row(&[
+            narrow("a"),
+            narrow("0"),
+            narrow("b"),
+            narrow("─"),
+            narrow("█"),
+        ]);
+        let is_mapped = |text: &str| ["0", "─"].contains(&text);
+        let placed: Vec<_> = text_spans(&row, None, is_mapped)
+            .into_iter()
+            .map(|span| (span.column, span.text))
+            .collect();
+
+        assert_eq!(
+            placed,
+            [(0, "a"), (1, "0"), (2, "b"), (3, "─")].map(|(column, text)| (column, text.into()))
+        );
+        assert_eq!(
+            sprite_cells(&row, is_mapped).collect::<Vec<_>>(),
+            [(4, '█')]
+        );
     }
 
     #[test]
     fn each_glyph_of_an_ascii_span_goes_to_its_own_cell() {
         let row = row(&[narrow("l"), narrow("s")]);
-        let span = &text_spans(&row, None)[0];
+        let span = &text_spans(&row, None, is_none_mapped)[0];
         assert_eq!((glyph_cell(span, 0), glyph_cell(span, 1)), (0, 1));
     }
 
     #[test]
     fn a_combining_mark_or_a_cluster_of_many_bytes_stays_in_its_one_cell() {
         let row = row(&[narrow("e\u{301}"), narrow("क्षि")]);
-        let spans = text_spans(&row, None);
+        let spans = text_spans(&row, None, is_none_mapped);
         assert_eq!(glyph_cell(&spans[0], 1), 0);
         assert_eq!(glyph_cell(&spans[1], 9), 0);
     }
@@ -312,7 +376,7 @@ mod tests {
     #[test]
     fn the_cell_under_the_cursor_is_a_span_of_its_own() {
         let row = row(&[narrow("a"), narrow("b"), narrow("c")]);
-        let placed: Vec<_> = text_spans(&row, Some(1))
+        let placed: Vec<_> = text_spans(&row, Some(1), is_none_mapped)
             .iter()
             .map(|span| (span.column, span.text.clone()))
             .collect();
@@ -338,43 +402,57 @@ mod tests {
         }
     }
 
-    const LINES: CursorLines = CursorLines {
-        thickness: 0.5,
-        underline_top: 15.0,
+    const LINES: LineMetrics = LineMetrics {
+        underline_position: 30,
+        underline_thickness: 2,
+        strikethrough_position: 18,
+        strikethrough_thickness: 2,
+        overline_position: 0,
+        overline_thickness: 2,
+        box_thickness: 2,
+        cursor_thickness: 1,
+        cursor_height: 34,
     };
+
+    fn placed(cursor: FrameCursor, lines: LineMetrics, is_focused: bool) -> CursorRect {
+        let face = FaceMetrics {
+            advance: 16.0,
+            ascent: 26.0,
+            descent: 8.0,
+        };
+        let cell = CellMetrics::new(face, &MetricAdjustments::default(), 2.0);
+        cursor_rect(&cursor, cell, CursorPlace::new(lines, cell), is_focused)
+    }
 
     #[test]
     fn a_focused_bar_straddles_the_cells_edge_and_an_underline_sits_where_the_fonts_does() {
-        let bar = cursor_rect(
-            &cursor(FrameCursorShape::Bar, false),
-            8.0,
-            17.0,
-            LINES,
-            true,
-        );
+        let bar = placed(cursor(FrameCursorShape::Bar, false), LINES, true);
         assert_eq!(
             (bar.x, bar.y, bar.width, bar.height),
             (15.5, 17.0, 0.5, 17.0)
         );
-        let under = cursor_rect(
-            &cursor(FrameCursorShape::Underline, false),
-            8.0,
-            17.0,
-            LINES,
-            true,
-        );
+        let under = placed(cursor(FrameCursorShape::Underline, false), LINES, true);
         assert_eq!((under.y, under.height), (32.0, 0.5));
     }
 
     #[test]
+    fn a_thicker_bar_is_half_before_its_cell_and_a_shorter_or_taller_one_stays_centred() {
+        let bar = |cursor_thickness, cursor_height| {
+            let lines = LineMetrics {
+                cursor_thickness,
+                cursor_height,
+                ..LINES
+            };
+            let rect = placed(cursor(FrameCursorShape::Bar, false), lines, true);
+            (rect.x, rect.y, rect.width, rect.height)
+        };
+        assert_eq!(bar(4, 24), (15.0, 19.5, 2.0, 12.0));
+        assert_eq!(bar(1, 40), (15.5, 15.5, 0.5, 20.0));
+    }
+
+    #[test]
     fn an_unfocused_cursor_is_a_hollow_block_two_cells_wide_on_a_wide_character() {
-        let rect = cursor_rect(
-            &cursor(FrameCursorShape::Bar, true),
-            8.0,
-            17.0,
-            LINES,
-            false,
-        );
+        let rect = placed(cursor(FrameCursorShape::Bar, true), LINES, false);
         assert!(rect.is_hollow);
         assert_eq!((rect.width, rect.height), (16.0, 17.0));
     }

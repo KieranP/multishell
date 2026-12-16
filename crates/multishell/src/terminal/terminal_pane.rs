@@ -20,9 +20,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, AsyncApp, Bounds, Context, EventEmitter, FocusHandle, Focusable, Font, IntoElement,
-    MouseButton, NavigationDirection, Pixels, Point, Render, Size, Subscription, Task, WeakEntity,
-    Window, div, prelude::*, px,
+    App, AsyncApp, Bounds, Context, EventEmitter, FocusHandle, Focusable, IntoElement, MouseButton,
+    NavigationDirection, Pixels, Point, Render, Size, Subscription, Task, WeakEntity, Window, div,
+    prelude::*, px,
 };
 use libghostty_vt::terminal::ScrollViewport;
 use multishell_core::shared::cycle_direction::CycleDirection;
@@ -38,10 +38,11 @@ use super::cell_sprites::{CellSprites, SpriteMetrics};
 use super::config::{KeybindAction, TerminalSettings};
 use super::cursor_blink::CursorBlink;
 use super::grid_geometry::{CellMetrics, GridInsets, SurfaceSize, cell_at};
+use super::named_faces::{KnownNamedFaces, named_face};
 use super::screen::Screen;
 use super::secure_entry;
 use super::terminal_colors::TerminalColors;
-use super::terminal_font::{ChosenFont, terminal_font};
+use super::terminal_font::{ChosenFont, TerminalFonts, terminal_fonts};
 use super::{LoadedSettings, ShellHome, queue_settings_reread};
 use crate::alert_words::{AlertWords, terminal_not_started, too_many_open_files};
 use crate::app::log_error;
@@ -130,7 +131,7 @@ pub(crate) struct TerminalPane {
     settings: TerminalSettings,
     colors: TerminalColors,
     chosen_font: ChosenFont,
-    font: Font,
+    fonts: Rc<TerminalFonts>,
     /// Kept between paints, and replaced as the cell's size changes.
     sprites: Option<Rc<RefCell<CellSprites>>>,
     /// What Ghostty's font size keybinds set, which as in Ghostty a change
@@ -158,7 +159,7 @@ pub(crate) struct TerminalPane {
     agent_directory: Option<PathBuf>,
     /// It has the keyboard in a window being looked at, as the daemon was last told.
     is_seen: bool,
-    _subscriptions: [Subscription; 7],
+    _subscriptions: [Subscription; 8],
 }
 
 /// Long enough for a pane in view to be laid out first.
@@ -207,7 +208,7 @@ impl TerminalPane {
         let settings = cx.global::<LoadedSettings>().settings.clone();
         let colors = TerminalColors::new(cx.global::<Appearance>().theme, &settings);
         let chosen_font = ChosenFont::saved(cx);
-        let font = drawn_font(&chosen_font, &settings, window);
+        let fonts = drawn_fonts(&chosen_font, &settings, window, cx);
         let focus_handle = cx.focus_handle();
         let pane = cx.entity_id();
         let subscriptions = [
@@ -227,6 +228,7 @@ impl TerminalPane {
             }),
             cx.observe_global_in::<LoadedSettings>(window, Self::take_settings),
             cx.observe_global_in::<WorkspaceState>(window, Self::follow_chosen_font),
+            cx.observe_global_in::<KnownNamedFaces>(window, Self::follow_named_faces),
             cx.on_release(move |_, cx| {
                 pointer::give_up_pointer_hiding(pane, cx);
                 secure_entry::follow(pane, false, cx);
@@ -247,7 +249,7 @@ impl TerminalPane {
             settings,
             colors,
             chosen_font,
-            font,
+            fonts,
             sprites: None,
             font_size_by_key: None,
             focus_handle,
@@ -324,7 +326,7 @@ impl TerminalPane {
     fn take_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = cx.global::<LoadedSettings>().settings.clone();
         self.colors = TerminalColors::new(cx.global::<Appearance>().theme, &settings);
-        self.font = drawn_font(&self.chosen_font, &settings, window);
+        self.fonts = drawn_fonts(&self.chosen_font, &settings, window, cx);
         if let Some(screen) = &mut self.screen
             && let Err(error) = screen.set_settings(&settings, &self.colors)
         {
@@ -347,9 +349,18 @@ impl TerminalPane {
         if chosen == self.chosen_font {
             return;
         }
-        self.font = drawn_font(&chosen, &self.settings, window);
+        self.fonts = drawn_fonts(&chosen, &self.settings, window, cx);
         self.chosen_font = chosen;
         cx.notify();
+    }
+
+    /// A face the user's file names was found among those installed.
+    fn follow_named_faces(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let fonts = drawn_fonts(&self.chosen_font, &self.settings, window, cx);
+        if fonts != self.fonts {
+            self.fonts = fonts;
+            cx.notify();
+        }
     }
 
     fn font_size(&self) -> f32 {
@@ -803,8 +814,19 @@ fn words_not_started(error: &ClientError) -> Option<AlertWords> {
     }
 }
 
-fn drawn_font(chosen: &ChosenFont, settings: &TerminalSettings, window: &Window) -> Font {
-    terminal_font(chosen, settings, &window.text_system().all_font_names())
+fn drawn_fonts(
+    chosen: &ChosenFont,
+    settings: &TerminalSettings,
+    window: &Window,
+    cx: &mut App,
+) -> Rc<TerminalFonts> {
+    let installed = window.text_system().all_font_names();
+    Rc::new(terminal_fonts(
+        chosen,
+        &settings.font,
+        &installed,
+        |family, name| named_face(family, name, cx),
+    ))
 }
 
 /// The request goes as it is made; only a failure is awaited, to be logged.

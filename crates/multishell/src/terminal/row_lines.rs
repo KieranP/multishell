@@ -119,7 +119,10 @@ pub(crate) fn straight_lines(
             ]
         }
         LineKind::Underline(_) => [None, None],
-        LineKind::Overline => [Some((0, thickness)), None],
+        LineKind::Overline => [
+            Some((lines.overline_position, lines.overline_thickness)),
+            None,
+        ],
         LineKind::Strikethrough => [
             Some((lines.strikethrough_position, lines.strikethrough_thickness)),
             None,
@@ -138,6 +141,11 @@ mod tests {
         underline_thickness: 2,
         strikethrough_position: 18,
         strikethrough_thickness: 1,
+        overline_position: 0,
+        overline_thickness: 2,
+        box_thickness: 2,
+        cursor_thickness: 1,
+        cursor_height: 34,
     };
 
     fn row_of(output: &str) -> FrameRow {

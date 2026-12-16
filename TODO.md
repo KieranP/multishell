@@ -82,7 +82,7 @@ To run once:
         them are kept while it is away.
   - [ ] Pushing a branch and asking git what came after a merge stay on the
         host.
-- [ ] Three crates taken out of the app's, which is 167,000 lines with its tests
+- [ ] Crates taken out of the app's, which is 167,000 lines with its tests
       and compiles whole at any edit (owner's yes, 2026-12-17). Time a rebuild
       after a one-line edit first and again after each.
   - [ ] The shared controls: `components` with `theme`, 10,700 lines, so the
@@ -98,6 +98,14 @@ To run once:
         painters, 21,800 lines. The app keeps what ties a pane to its session,
         host, tab, alerts and menus, and passes in colours and sizes. After step
         3 and the two above, which it uses.
+  - [ ] `multishell-git` out of the daemon's crate: the 8,000 lines that run git
+        and read its answers, which the daemon then uses (owner's yes,
+        2026-12-17). The wire protocol carries git's types, so git may not use
+        it back: `SessionExit` and `wire_path` move below both, and turning a
+        git failure into a `RequestFailure` moves to the protocol. Running a
+        program (`process`, `bounded_run`, `executable`, 950 lines) goes in a
+        crate under git and the daemon, which both need it. It waits for none of
+        the others.
   - The daemon's own screen stays in the daemon: a host with no display runs it,
     so it can link nothing that draws.
   - `multishell-rendered-page` stays a crate: it alone may reach the network.
@@ -259,8 +267,9 @@ capture.sh does.
       without acting on:
   - [ ] Background images and opacity, padding balance and colour, and alpha
         blending.
-  - [ ] Bold and italic families, styles, variations, code point maps, thicken
-        and the `adjust-` keys. Written in `step-3`, not yet built or tested.
+  - [x] Bold and italic families, named styles, code point maps,
+        `font-shaping-break` and the `adjust-` keys. Variations, synthetic
+        styles and thicken wait for a GPUI call; engine-and-config.md says which.
   - [ ] `cursor-opacity`, `cell-foreground` and the like as colours,
         `palette-generate`, `selection-clear-on-copy`, `key-remap`, `link` and
         `search-` keys.

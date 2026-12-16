@@ -1,13 +1,14 @@
-//! The pane's font: the family picked in Settings, else the user's Ghostty
-//! `font-family`. Where that is not installed it is JetBrains Mono, which
-//! Ghostty ships and this app embeds the same way.
+//! The pane's fonts: Settings' family, else the Ghostty file's, else JetBrains Mono, which
+//! Ghostty ships and this app embeds too.
 
 use std::borrow::Cow;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use gpui::{App, Font, FontFallbacks, FontFeatures, FontStyle, FontWeight, SharedString};
 
-use super::config::TerminalSettings;
+use super::config::{ByFace, FaceStyle, FontSettings};
+use super::named_faces::NamedFace;
 use crate::workspace_state::saved_workspace;
 
 /// Bundled, so the sidebar's branch names have a monospaced face on every machine.
@@ -73,40 +74,144 @@ pub(crate) fn load_embedded_faces(cx: &App) -> gpui::Result<()> {
     )
 }
 
+/// Every font file on this machine and the embedded ones, which takes long
+/// enough to read to be done off the main thread.
+pub(super) fn installed_faces() -> fontdb::Database {
+    let mut faces = fontdb::Database::new();
+    faces.load_system_fonts();
+    for embedded in EMBEDDED_FACES {
+        faces.load_font_data(embedded.to_vec());
+    }
+    faces
+}
+
+/// The fonts a pane draws with, made once so that painting only picks one.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TerminalFonts {
+    pub(crate) faces: ByFace<Font>,
+    /// In the user's order, where a later line wins. `None` for characters
+    /// given a font that is not installed, which stay with the rest.
+    code_point_fonts: Vec<(RangeInclusive<u32>, Option<Font>)>,
+}
+
+impl TerminalFonts {
+    /// The font the user's `font-codepoint-map` gives the character `text`
+    /// starts with.
+    pub(crate) fn mapped(&self, text: &str) -> Option<&Font> {
+        if self.code_point_fonts.is_empty() {
+            return None;
+        }
+        let code_point = u32::from(text.chars().next()?);
+        self.code_point_fonts
+            .iter()
+            .rev()
+            .find(|(code_points, _)| code_points.contains(&code_point))?
+            .1
+            .as_ref()
+    }
+}
+
 /// The first configured family that is installed draws; the others it has
 /// fill in characters it lacks. A chosen family stands in for all of them.
-pub(crate) fn terminal_font(
+/// `face_named` finds a family's face by the name a style gives.
+pub(crate) fn terminal_fonts(
     chosen: &ChosenFont,
-    settings: &TerminalSettings,
+    settings: &FontSettings,
     installed: &[String],
-) -> Font {
-    let families = chosen
-        .family
-        .as_ref()
-        .map_or(settings.font_families.as_slice(), std::slice::from_ref);
-    let available: Vec<&String> = families
-        .iter()
-        .filter(|family| installed.contains(family))
-        .collect();
-    let (family, fallbacks) = match available.split_first() {
-        Some((first, rest)) => (
-            first.as_str(),
-            rest.iter().map(|family| family.to_string()).collect(),
-        ),
-        None => (EMBEDDED_FAMILY, Vec::new()),
+    mut face_named: impl FnMut(&str, &str) -> Option<NamedFace>,
+) -> TerminalFonts {
+    let features = FontFeatures(Arc::new(settings.features.clone()));
+    let font = |families: &[&String], weight, style| Font {
+        family: families
+            .first()
+            .map_or(SharedString::from(EMBEDDED_FAMILY), |family| {
+                SharedString::from((*family).clone())
+            }),
+        features: features.clone(),
+        fallbacks: families
+            .get(1..)
+            .filter(|rest| !rest.is_empty())
+            .map(|rest| FontFallbacks::from_fonts(rest.iter().map(|it| (*it).clone()).collect())),
+        weight,
+        style,
     };
-    Font {
-        family: SharedString::from(family.to_owned()),
-        features: FontFeatures(Arc::new(settings.font_features.clone())),
-        fallbacks: (!fallbacks.is_empty()).then(|| FontFallbacks::from_fonts(fallbacks)),
-        weight: FontWeight::NORMAL,
-        style: FontStyle::Normal,
+    let available = |families: &'_ [String]| -> Vec<String> {
+        families
+            .iter()
+            .filter(|family| installed.contains(family))
+            .cloned()
+            .collect()
+    };
+    let regular_families = available(
+        chosen
+            .family
+            .as_ref()
+            .map_or(settings.families.regular.as_slice(), std::slice::from_ref),
+    );
+    let mut face = |own: &[String], face_style: &FaceStyle, weight, style| {
+        let own = match chosen.family {
+            Some(_) => Vec::new(),
+            None => available(own),
+        };
+        let families: Vec<&String> = own.iter().chain(&regular_families).collect();
+        let (weight, style) = match (face_style, families.first()) {
+            (FaceStyle::Named(name), Some(family)) => face_named(family, name)
+                .map_or((FontWeight::NORMAL, FontStyle::Normal), |it| {
+                    (it.weight, it.style)
+                }),
+            _ => (weight, style),
+        };
+        font(&families, weight, style)
+    };
+    let (families, styles) = (&settings.families, &settings.styles);
+    let regular = face(&[], &styles.regular, FontWeight::NORMAL, FontStyle::Normal);
+    let mut styled = |own: &[String], face_style: &FaceStyle, weight, style| match face_style {
+        FaceStyle::Disabled => regular.clone(),
+        _ => face(own, face_style, weight, style),
+    };
+    let bold = styled(
+        &families.bold,
+        &styles.bold,
+        FontWeight::BOLD,
+        FontStyle::Normal,
+    );
+    let italic = styled(
+        &families.italic,
+        &styles.italic,
+        FontWeight::NORMAL,
+        FontStyle::Italic,
+    );
+    let bold_italic = styled(
+        &families.bold_italic,
+        &styles.bold_italic,
+        FontWeight::BOLD,
+        FontStyle::Italic,
+    );
+    let code_point_fonts = settings
+        .code_point_fonts
+        .iter()
+        .map(|it| {
+            let font = installed
+                .contains(&it.family)
+                .then(|| font(&[&it.family], FontWeight::NORMAL, FontStyle::Normal));
+            (it.code_points.clone(), font)
+        })
+        .collect();
+    TerminalFonts {
+        faces: ByFace {
+            regular,
+            bold,
+            italic,
+            bold_italic,
+        },
+        code_point_fonts,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terminal::config::CodePointFont;
 
     fn names(names: &[&str]) -> Vec<String> {
         names.iter().map(|name| (*name).to_owned()).collect()
@@ -119,16 +224,132 @@ mod tests {
         }
     }
 
-    fn configured(families: &[&str]) -> TerminalSettings {
-        TerminalSettings {
-            font_families: names(families),
-            ..TerminalSettings::default()
+    fn configured(families: &[&str]) -> FontSettings {
+        FontSettings {
+            families: ByFace {
+                regular: names(families),
+                ..ByFace::default()
+            },
+            ..FontSettings::default()
         }
+    }
+
+    fn no_face(_: &str, _: &str) -> Option<NamedFace> {
+        None
+    }
+
+    fn regular_font(chosen: &ChosenFont, settings: &FontSettings, installed: &[String]) -> Font {
+        terminal_fonts(chosen, settings, installed, no_face)
+            .faces
+            .regular
+    }
+
+    fn fallbacks(font: &Font) -> Vec<String> {
+        font.fallbacks
+            .as_ref()
+            .map(|fallbacks| fallbacks.fallback_list().to_vec())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_styles_own_family_draws_it_with_the_regular_ones_behind_and_one_not_installed_does_not() {
+        let mut settings = configured(&["Menlo", "Symbols"]);
+        settings.families.bold = names(&["Monaco"]);
+        settings.families.italic = names(&["Missing Mono"]);
+        let installed = names(&["Menlo", "Monaco", "Symbols"]);
+
+        let faces = terminal_fonts(&chosen(None), &settings, &installed, no_face).faces;
+
+        assert_eq!(faces.bold.family.as_ref(), "Monaco");
+        assert_eq!(fallbacks(&faces.bold), ["Menlo", "Symbols"]);
+        assert_eq!(faces.bold.weight, FontWeight::BOLD);
+        assert_eq!(faces.italic.family.as_ref(), "Menlo");
+        assert_eq!(faces.italic.style, FontStyle::Italic);
+        assert_eq!(faces.bold_italic.family.as_ref(), "Menlo");
+    }
+
+    #[test]
+    fn a_family_chosen_in_settings_draws_every_style() {
+        let mut settings = configured(&["Menlo"]);
+        settings.families.bold = names(&["Monaco"]);
+        let installed = names(&["Menlo", "Monaco", "Courier"]);
+
+        let picked = chosen(Some("Courier"));
+        let faces = terminal_fonts(&picked, &settings, &installed, no_face).faces;
+
+        assert_eq!(faces.bold.family.as_ref(), "Courier");
+        assert_eq!(fallbacks(&faces.bold), [""; 0]);
+    }
+
+    #[test]
+    fn a_style_turned_off_is_the_regular_face_and_a_named_one_the_face_of_that_name() {
+        let mut settings = configured(&["Menlo"]);
+        settings.styles = ByFace {
+            regular: FaceStyle::Named("Light".to_owned()),
+            bold: FaceStyle::Named("Heavy".to_owned()),
+            italic: FaceStyle::Disabled,
+            bold_italic: FaceStyle::Named("Wobbly".to_owned()),
+        };
+        let weigh = |family: &str, name: &str| {
+            assert_eq!(family, "Menlo");
+            let weight = match name {
+                "Light" => FontWeight::LIGHT,
+                "Heavy" => FontWeight::BLACK,
+                _ => return None,
+            };
+            Some(NamedFace {
+                weight,
+                style: FontStyle::Normal,
+            })
+        };
+
+        let faces = terminal_fonts(&chosen(None), &settings, &names(&["Menlo"]), weigh).faces;
+
+        assert_eq!(faces.regular.weight, FontWeight::LIGHT);
+        assert_eq!(faces.bold.weight, FontWeight::BLACK);
+        assert_eq!(faces.italic, faces.regular);
+        assert_eq!(faces.bold_italic.weight, FontWeight::NORMAL);
+    }
+
+    #[test]
+    fn a_named_face_is_not_looked_for_in_the_font_this_app_falls_back_to() {
+        let mut settings = configured(&["Missing Mono"]);
+        settings.styles.bold = FaceStyle::Named("Heavy".to_owned());
+        let unasked = |_: &str, _: &str| panic!("looked for a face");
+
+        let faces = terminal_fonts(&chosen(None), &settings, &names(&["Menlo"]), unasked).faces;
+
+        assert_eq!(faces.bold.family.as_ref(), EMBEDDED_FAMILY);
+        assert_eq!(faces.bold.weight, FontWeight::BOLD);
+    }
+
+    #[test]
+    fn the_last_line_to_map_a_character_wins_even_where_its_font_is_not_installed() {
+        let map = |code_points, family: &str| CodePointFont {
+            code_points,
+            family: family.to_owned(),
+        };
+        let settings = FontSettings {
+            code_point_fonts: vec![
+                map(0x30..=0x39, "Monaco"),
+                map(0x35..=0x35, "Symbols"),
+                map(0x36..=0x36, "Missing Mono"),
+            ],
+            ..FontSettings::default()
+        };
+        let installed = names(&["Monaco", "Symbols"]);
+
+        let fonts = terminal_fonts(&chosen(None), &settings, &installed, no_face);
+
+        let family = |text| fonts.mapped(text).map(|font| font.family.to_string());
+        assert_eq!(family("0\u{301}").as_deref(), Some("Monaco"));
+        assert_eq!(family("5").as_deref(), Some("Symbols"));
+        assert_eq!((family("6"), family("a")), (None, None));
     }
 
     #[test]
     fn the_first_installed_family_draws_and_the_rest_fall_back() {
-        let font = terminal_font(
+        let font = regular_font(
             &chosen(None),
             &configured(&["Missing Mono", "Menlo", "Symbols"]),
             &names(&["Menlo", "Symbols", "Arial"]),
@@ -146,8 +367,8 @@ mod tests {
         let installed = names(&["Menlo", "Monaco"]);
         let file = configured(&["Menlo"]);
 
-        let picked = terminal_font(&chosen(Some("Monaco")), &file, &installed);
-        let picked_and_gone = terminal_font(&chosen(Some("Gone Mono")), &file, &installed);
+        let picked = regular_font(&chosen(Some("Monaco")), &file, &installed);
+        let picked_and_gone = regular_font(&chosen(Some("Gone Mono")), &file, &installed);
 
         assert_eq!(picked.family.as_ref(), "Monaco");
         assert!(picked.fallbacks.is_none());
@@ -166,17 +387,17 @@ mod tests {
     #[test]
     fn the_users_font_features_shape_the_panes_text() {
         let features = vec![("calt".to_owned(), 0), ("ss01".to_owned(), 1)];
-        let settings = TerminalSettings {
-            font_features: features.clone(),
-            ..TerminalSettings::default()
+        let settings = FontSettings {
+            features: features.clone(),
+            ..FontSettings::default()
         };
-        let font = terminal_font(&chosen(Some("Menlo")), &settings, &names(&["Menlo"]));
+        let font = regular_font(&chosen(Some("Menlo")), &settings, &names(&["Menlo"]));
         assert_eq!(font.features.tag_value_list(), features);
     }
 
     #[test]
     fn with_no_family_installed_the_embedded_one_draws() {
-        let font = terminal_font(
+        let font = regular_font(
             &chosen(None),
             &configured(&["Missing Mono"]),
             &names(&["Menlo"]),

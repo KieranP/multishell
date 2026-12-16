@@ -111,11 +111,18 @@ impl DaemonSession {
         let mut echoed = String::new();
         let read = async {
             let mut attachment = self.client.attach(self.id).await.unwrap();
-            while echoed.matches(end).count() < times {
-                if let SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) =
-                    attachment.updates.recv().await.unwrap()
-                {
-                    echoed.push_str(&String::from_utf8_lossy(&bytes));
+            let mut has_snapshot = false;
+            while !has_snapshot || echoed.matches(end).count() < times {
+                match attachment.updates.recv().await.unwrap() {
+                    // Output on its way to an earlier attachment can come first, and is in it.
+                    SessionUpdate::Snapshot(bytes) => {
+                        has_snapshot = true;
+                        echoed = String::from_utf8_lossy(&bytes).into_owned();
+                    }
+                    SessionUpdate::Output(bytes) => {
+                        echoed.push_str(&String::from_utf8_lossy(&bytes));
+                    }
+                    _ => {}
                 }
             }
         };

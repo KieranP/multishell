@@ -16,6 +16,7 @@ mod input;
 mod line_metrics;
 mod link_clicks;
 mod links;
+mod named_faces;
 mod pasted_images;
 mod path_links;
 mod pointer_routing;
