@@ -1562,3 +1562,84 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - close_tab:other, close_tab:right, new_split:left and new_split:up do nothing here; Docs/design/terminals/keybinds.md says why
 
 </details>
+
+<details>
+<summary>9d7637f4 Spoken labels for Settings and the sheets (17h, part 3)</summary>
+
+- Settings reads its headings, rows, values, captions and controls, dimmed ones as disabled, and sliders step for a reader
+- Sheets and Linux's drawn alerts are dialogs named by their title, their fields by their rows
+- An action on its Settings page moves up and down without the pointer
+- Fixed: the (i) bubbles and Agent hooks' Show took only a mouse press
+- Not yet heard in VoiceOver or Orca
+
+</details>
+
+<details>
+<summary>41fce7b1 Conflicts sent to an agent (20c)</summary>
+
+- Send Conflicts To in a worktree's menus: an agent there, its pane then shown, or a new agent tab
+- The setting that sends an update's conflicts to the preferred agent in a new tab out of view
+- `worktrees update` prints the pane it opened, and is refused in the alert's words where none opened
+- Drawn menus have submenus
+- Fixed: a global agent switch stayed on for a project with its own agent while All Projects named none
+- Not yet seen on screen, nor run with a real agent
+
+</details>
+
+<details>
+<summary>fbda3ac0 Every project icon Swift offered (16)</summary>
+
+- All 387 icon names have a Phosphor drawing of their own, in place of 25 hand-drawn ones
+- The icon is picked from Swift's grid: 14 groups under pinned headers, a bar that jumps to one, and the arrow keys
+- Tint swatches have Swift's outline, checked disc for no tint, and ring
+- New Project's keys in its tooltip and in the New Worktree sheet with no projects
+- The grid stays inside the window, where Swift's could leave it, so it covers its own field
+
+</details>
+
+<details>
+<summary>b65c0db2 Pull requests and CI runs read on each host (14a)</summary>
+
+- The host's daemon runs its own gh and circleci, every two minutes, or each minute while a shown run is under way, only for projects in view with the app in front
+- Branches are matched to pull requests and runs by the name they are published under
+- A failed read keeps the last answer, with its age and the reason
+- `worktrees show` prints pullRequest and ci
+- The Integrations page says a repository is not on the service or has no configuration
+- Tools are looked for again each minute, where Swift looked only at launch
+- Protocol 39
+
+</details>
+
+<details>
+<summary>0a8959d0 Spoken labels for the dashboard, the switcher and the Review page (17h)</summary>
+
+- Dashboard columns and cards say their state, place, what the pane runs and its message
+- A quick switcher row is said as an arrow reaches it, and typing says nothing
+- The worker chip says each worker with its task, parent and failure
+- A comment on the Review page has an undrawn Delete or Dismiss
+- The play button says Working while an action runs, and a menu item its detail and keys
+
+</details>
+
+<details>
+<summary>54e69c2c A helper for each system a remote host may run (19d)</summary>
+
+- `make helpers` builds static musl helpers for Linux on x86_64 and aarch64, 10.8 and 9.1 MB, and one for Apple silicon
+- The bundle and the Linux layout carry those built, and a release names those left out
+- A build named for the host's system is installed there before the app's own helper
+- The licence notices list musl
+
+</details>
+
+<details>
+<summary>b082e684 Menus, the New Worktree sheet and removals as Swift's (22e)</summary>
+
+- An open menu and its submenus take the keyboard: arrows, letters, Return, Space and Escape, and a screen reader hears each item a key lights.
+- The New Worktree sheet answers Return, Escape and Tab with no field focused, takes no input while it creates, and closes with its project.
+- A failed hook says what it printed, then its exit status or the timeout it ran past. The daemon's protocol is version 40.
+- A create where a removal is still running is refused in words of its own.
+- Adding a project or refreshing its list selects nothing.
+- A removal starts at once where the settings leave nothing to ask, and Force Deletion takes Return beside a Cancel.
+- Only a project's own row opens its menu or starts its drag.
+
+</details>

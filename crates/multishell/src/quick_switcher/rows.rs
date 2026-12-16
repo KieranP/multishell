@@ -13,7 +13,7 @@ use multishell_daemon::{SessionState, WorktreeStatus};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::folding::character_count;
-use crate::icons::Icon;
+use crate::project_glyphs::ProjectGlyph;
 use crate::sidebar::split_branch_name;
 
 /// Between a path's steps, which matching takes as a break between words.
@@ -49,7 +49,7 @@ pub(crate) enum SwitcherRowKind {
     File,
     FileTab,
     Project {
-        glyph: Icon,
+        glyph: ProjectGlyph,
         tint: Option<usize>,
         is_missing: bool,
     },
@@ -88,8 +88,8 @@ pub(crate) struct SwitcherRow {
     pub(crate) location: String,
     /// The title's characters the typed text matched, which the row bolds.
     pub(crate) title_offsets: BTreeSet<usize>,
-    /// Which pane of a split, counted from one.
-    pub(crate) position: Option<usize>,
+    /// Which pane of a split, counted from one, and of how many.
+    pub(crate) position: Option<(usize, usize)>,
     /// Where the title names a worktree's branch, in characters, so its
     /// forms can shorten it.
     pub(crate) branch_span: Option<Range<usize>>,

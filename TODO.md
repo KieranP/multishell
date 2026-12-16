@@ -70,11 +70,8 @@ These land in the app only as a step uses them, and are deleted when empty.
 Waiting for a later step:
 
 - PR and CI pages (14): a saved panel mode naming one shows Files.
-- 25 of Swift's project icon names draw a bundled glyph, the rest the folder, as
-  SF Symbols cannot be bundled.
 - The helper's commands not in this build exit 2; each is listed under the step
   that adds it.
-- Builds for other systems sit beside the app until packaging (19).
 
 Left, with a reason:
 
@@ -113,7 +110,7 @@ Left, with a reason:
 Only the owner can check, on screen: live typing, key repeat, IME candidates,
 cursor blink, trackpad speed, VoiceOver and Orca labels, the waiting pulse,
 drags, sheets, menus and dialogs, the New Worktree sheet's agent toggle, the
-sort menu, the filter field, the Hidden section, the hand-drawn project glyphs,
+sort menu, the filter field, the Hidden section, the project icon palette,
 and the project name's weight against SF Pro Medium.
 
 </details>
@@ -246,7 +243,7 @@ capture.sh does.
 - [x] 5b. Typed settings.
 - [x] 5c. Add, remove and reorder projects in the sidebar; missing ones dimmed.
 - [x] 5d. The projects filter, sort menu and removal prompt.
-- [x] 5e. Project icons and tints for 25 of Swift's symbol names.
+- [x] 5e. Project icons and tints.
 - [x] 5f. `projects add` and `projects list`.
 - [x] 5g. The no-selection placeholder, with New Project when there is no
       project; the project menu's Refresh and Reveal in Finder.
@@ -475,17 +472,18 @@ capture.sh does.
 <details open>
 <summary>[ ] 14. Services</summary>
 
-- [ ] 14a. Reads, on the host's daemon:
-  - [ ] `gh` and `circleci` found and run in the login environment, with their
+- [x] 14a. Reads, on the host's daemon:
+  - [x] `gh` and `circleci` found and run in the login environment, with their
         version and sign-in checks.
-  - [ ] Branches matched to pull requests by their published upstream.
-  - [ ] The schedule: every two minutes, every minute while a run or check is
+  - [x] Branches matched to pull requests by their published upstream.
+  - [x] The schedule: every two minutes, every minute while a run or check is
         under way, only for projects in view and while the app is in front, and
         again on a push or a return to the front after 30 seconds.
-  - [ ] The last answer kept when a read fails, and said to be old: "Not updated
-        since" or "Not read yet", with the reason.
-  - [ ] An integration switched in Settings acting at once: off drops the
+  - [x] The last answer kept when a read fails, with its age and the reason.
+  - [x] An integration switched in Settings acting at once: off drops the
         project's marks and pages, on reads straight away.
+  - [x] The Integrations page saying a repository is not on the service or has
+        no configuration.
 - [ ] 14b. Marks on worktree rows:
   - [ ] The pull request glyph: open, draft, merged or closed, green only where
         it would merge now, red for changes requested, and a corner dot for
@@ -494,6 +492,8 @@ capture.sh does.
         its ring still under Reduce Motion.
   - [ ] A click opening the panel on that page; a tooltip with the title, state,
         CI outcome and a commit that is not the local tip.
+  - [ ] "Not updated since", "Not read yet" and "is not logged in" in the
+        tooltip.
   - [ ] The merged badge giving way to a shown pull request, and the order a
         crowded row drops its marks in.
   - [ ] Spoken labels, and the spoken actions Show Pull Request and Show CI
@@ -527,7 +527,8 @@ capture.sh does.
   - [ ] Merge When Ready and Cancel Auto-Merge, the accepted state, the form
         closing when the head moves, and alerts for each refusal.
 - [ ] 14e. A merged pull request as proof for the merged badge, its tooltip and
-      worktree removal.
+      worktree removal; one outgrown by later commits, and `isOutgrown` in
+      `worktrees show`.
 - [ ] 14f. The CI page, through CircleCI:
   - [ ] Its tab in the panel's header, only while a new enough `circleci` is
         installed.
@@ -548,8 +549,8 @@ capture.sh does.
   - [ ] A warning where the failure ran on another commit, and "Reading what to
         send" while logs are read.
 - [ ] 14h. The helper's `pr send`, `ci send`, `ui show pull-request` and `ci`,
-      the `pullRequest` and `ci` fields of `worktrees show`, and
-      `debug services stand-in` and `clear` for the fixtures.
+      and `debug services stand-in` and `clear` for the fixtures. The
+      `pullRequest` and `ci` fields of `worktrees show` came with 14a.
 
 </details>
 
@@ -692,22 +693,23 @@ capture.sh does.
         show; with no editor chosen, in the system's text editor.
   - [x] File links in panes, through the same opening.
 - [x] 17g. Undo and redo in text fields.
-- [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
+- [x] 17h. Spoken labels and actions, on VoiceOver and Orca:
   - [x] A group's position, the drop bands, file and All changes tabs.
   - [x] The worktree header, menus, text fields and placeholders.
   - [x] The find bar's match count.
   - [x] Files, Changes and Search rows, the diff's lines, a step to a change said
         in place of the Changes rotor, and the review cards in file tabs.
-  - [ ] The Review page's rows, with what takes each off the list, and its foot.
-  - [ ] Dashboard cards, with what each pane is, and columns, and each worker
+  - [x] The Review page's rows, with what takes each off the list, and its foot.
+  - [x] Dashboard cards, with what each pane is, and columns, and each worker
         behind the worker chip.
-  - [ ] The quick switcher's name, headings and rows, each row said as the
+  - [x] The quick switcher's name, headings and rows, each row said as the
         arrows reach it.
-  - [ ] Settings: the scope picker, sidebar rows, table headings, pop-up values,
-        icons and tints.
+  - [x] Settings: the scope picker, sidebar rows, table headings, pop-up values,
+        icons and tints, and the sheets' words and fields.
   - [x] Actions on rows: Rename, Show Modified Files and Clear Auto Rename
         Failure on a worktree, Rename on a tab.
-  - [ ] Move Up and Down on an action, and the play button and its badge.
+  - [x] Move Up and Down on an action.
+  - [x] The play button, its menu and its badge.
 
 </details>
 
@@ -764,7 +766,7 @@ capture.sh does.
   - [ ] Hear 10h's banner sound in the signed app, in front and behind, and
         click the banner: none has been posted yet.
 - [x] 19c. The Linux binary and `multishell.desktop`.
-- [ ] 19d. `multishell` builds for each OS and architecture a remote host may
+- [x] 19d. `multishell` builds for each OS and architecture a remote host may
       run.
 - [ ] 19e. The app installing those builds over ssh.
 - [x] 19f. Launch: a second launch brings the running app forward; the app hands
@@ -777,8 +779,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 20. Updating from the base and fetching</summary>
+<details>
+<summary>[x] 20. Updating from the base and fetching</summary>
 
 - [x] 20a. Project Fetch: a timed `git fetch` with a spinner, its alerts, and a
       re-read; `projects fetch`.
@@ -793,20 +795,16 @@ capture.sh does.
   - [x] Refusals by name: uncommitted changes listed, a merge, rebase,
         cherry-pick, revert or `git am` stopped there, the branch moved, the
         base changed or gone, the index locked, and no remote.
-- [ ] 20c. An update stopped on conflicts:
+- [x] 20c. An update stopped on conflicts:
   - [x] The daemon's side: the stop on the worktree's status, its paths, branch
         and mark read on request, and an abort of that one stop.
   - [x] The row's "Rebasing · 2 conflicts" in place of its counts, a warning
         glyph where cramped.
   - [x] Abort, asking where an agent is working.
-  - [ ] Waits for 13d: Send Conflicts To an agent here or a New Agent Tab, its
-        pane then shown, and an alert where the paste fails.
-  - [ ] Waits for 13d: the setting that sends conflicts to the preferred agent in
-        a new tab by itself, global and per project, which saves but does nothing
-        today.
-        With both, the row's tooltip takes Swift's words for a stop on conflicts:
-        "The worktree's menu sends them to an agent or aborts."
-        `worktrees update` then prints the `pane` it opened, and its usage says so.
+  - [x] Send Conflicts To an agent here or a New Agent Tab, its pane then shown,
+        and an alert where the paste fails.
+  - [x] The setting that sends conflicts to the preferred agent in a new tab by
+        itself, global and per project, and the `pane` `worktrees update` prints.
 - [x] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
       and `--rewrite-pushed`, and stops in `worktrees show`.
 
@@ -846,6 +844,14 @@ capture.sh does.
       only its shots: every view, menu item, setting, alert, key and helper
       command; each Docs/design rule; and each Swift test's behaviour. What is
       missing is built, or recorded with the reason it cannot be.
+  - [x] Menus and the New Worktree sheet under the keyboard, how a failed hook
+        ended, and what a project's row answers to.
+  - [ ] Creates and removals that can lose work or run a hook out of place.
+  - [ ] The sidebar's and dialogs' look and wording.
+  - [ ] Tabs, panes, the header, the board, the switcher and notifications.
+  - [ ] The Files panel and file tabs.
+  - [ ] The helper's help texts and refusals.
+  - [ ] The areas the first three reads did not reach.
 - [ ] 22f. Speed and memory against the Swift release build on the same scratch
       state: launch, idle CPU, heavy terminal output and scrolling, a large
       diff, a large repository's panel and search, and many panes.
@@ -857,7 +863,9 @@ capture.sh does.
 
 - [ ] 23a. README.md and COMPAT.md for the Rust app.
 - [ ] 23b. REVIEW.md's Swift names replaced by the Rust ones.
-- [ ] 23c. THIRD-PARTY-NOTICES.md listing the crates and grammars shipped.
+- [ ] 23c. THIRD-PARTY-NOTICES.md listing the crates and grammars shipped, and
+      Phosphor Icons (MIT), whose licence text is in
+      `crates/multishell/resources/icons/projects/LICENSE`.
 - [ ] 23d. Docs/design and Docs/develop with no Swift left.
 
 </details>

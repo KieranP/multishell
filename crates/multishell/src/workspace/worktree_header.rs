@@ -11,6 +11,7 @@ use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
 use crate::metrics::{HEADER_HEIGHT, Metrics, PANEL_SIDE_INSET};
 use crate::path_fit::{PathFit, path_fit, truncated_path_floor};
+use crate::project_glyphs::ProjectGlyph;
 use crate::sidebar::{
     BranchNameForm, DIMMED_PROJECT_ICON_OPACITY, branch_name_form, branch_name_text, project_icon,
 };
@@ -33,7 +34,7 @@ pub(super) struct HeaderText {
     pub(super) branch_beside_custom_name: Option<String>,
     pub(super) path: String,
     pub(super) is_project_missing: bool,
-    pub(super) icon_glyph: Icon,
+    pub(super) icon_glyph: ProjectGlyph,
     pub(super) icon_tint: Option<usize>,
 }
 

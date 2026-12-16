@@ -1,5 +1,6 @@
 //! Prints the licence texts of the crates compiled into the app and its helper
-//! on this machine's platform; Docs/develop/dependencies.md.
+//! on this machine's platform, and into the helper for each Rust target named
+//! as an argument; Docs/develop/dependencies.md.
 
 mod linked_crates;
 mod texts;
@@ -26,7 +27,8 @@ pub(crate) enum LicenceError {
 }
 
 fn main() -> ExitCode {
-    match every_linked_crates_texts() {
+    let helper_targets: Vec<String> = std::env::args().skip(1).collect();
+    match every_linked_crates_texts(&helper_targets) {
         Ok(texts) => {
             print!("{texts}");
             ExitCode::SUCCESS
@@ -38,8 +40,8 @@ fn main() -> ExitCode {
     }
 }
 
-fn every_linked_crates_texts() -> Result<String, LicenceError> {
-    let (workspace, crates) = linked_crates()?;
+fn every_linked_crates_texts(helper_targets: &[String]) -> Result<String, LicenceError> {
+    let (workspace, crates) = linked_crates(helper_targets)?;
     licence_texts(&crates, &workspace.join("Licenses"))
 }
 
@@ -49,7 +51,7 @@ mod tests {
 
     #[test]
     fn every_crate_the_app_and_its_helper_link_has_a_text() {
-        let texts = every_linked_crates_texts().unwrap();
+        let texts = every_linked_crates_texts(&[]).unwrap();
 
         for linked in ["gpui 0.", "libghostty-vt 0.", "tree-sitter-json 0."] {
             assert!(texts.contains(&format!("\n{linked}")), "{linked}");

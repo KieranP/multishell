@@ -76,7 +76,7 @@ impl AskedAbort {
         let stop = read?;
         let worktree = &self.target.worktree;
         if let Some(agent) = cx.update(|cx| (self.working_agent_in)(worktree, cx)) {
-            let name = cx.update(|cx| self.worktree_name(stop.rebased_branch, cx));
+            let name = cx.update(|cx| self.target.name(stop.rebased_branch, cx));
             let question = wording::abort_question(self.method, &name, &agent);
             let action = wording::abort_label(self.method);
             let abort = Confirmation::AbortUpdate(worktree.clone());
@@ -126,21 +126,10 @@ impl AskedAbort {
             UpdateAbortOutcome::Aborted => Ok(()),
             UpdateAbortOutcome::NothingStopped => Err(NotAborted::NotStopped),
             UpdateAbortOutcome::AnotherStopped { rebased_branch } => {
-                let name = cx.update(|cx| self.worktree_name(rebased_branch, cx));
+                let name = cx.update(|cx| self.target.name(rebased_branch, cx));
                 Err(NotAborted::AnotherStopped { name })
             }
         }
-    }
-
-    /// A stopped rebase detaches the worktree, so its branch is named for it.
-    fn worktree_name(&self, rebased_branch: Option<String>, cx: &App) -> String {
-        let id = &self.target.worktree;
-        let workspace = saved_workspace(cx);
-        workspace
-            .and_then(|it| it.custom_worktree_names.get(id).cloned())
-            .or(rebased_branch)
-            .or_else(|| Some(workspace?.worktree(id)?.name()))
-            .unwrap_or_default()
     }
 
     fn tell(&self, not_aborted: NotAborted, cx: &mut AsyncApp) {

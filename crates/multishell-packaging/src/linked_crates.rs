@@ -9,8 +9,10 @@ use serde::Deserialize;
 
 use crate::LicenceError;
 
-/// The packages whose binaries a bundle holds.
-const SHIPPED: [&str; 2] = ["multishell", "multishell-cli"];
+/// The packages whose binaries a bundle holds for its own platform.
+const APP_AND_HELPER: [&str; 2] = ["multishell", "multishell-cli"];
+/// What it holds for a remote host's.
+const HELPER: [&str; 1] = ["multishell-cli"];
 
 #[derive(Deserialize)]
 struct Metadata {
@@ -86,9 +88,20 @@ impl Package {
     }
 }
 
-/// The workspace's folder, and the crates by name.
-pub(crate) fn linked_crates() -> Result<(PathBuf, Vec<Package>), LicenceError> {
-    let platform = host_platform()?;
+/// The workspace's folder, and the crates by name: the app's and its helper's
+/// here, and the helper's built for each of `helper_targets`.
+pub(crate) fn linked_crates(
+    helper_targets: &[String],
+) -> Result<(PathBuf, Vec<Package>), LicenceError> {
+    let metadata = metadata_for(&host_platform()?)?;
+    let mut linked = linked_from(&metadata, &APP_AND_HELPER);
+    for target in helper_targets {
+        linked.extend(linked_from(&metadata_for(target)?, &HELPER));
+    }
+    Ok((metadata.workspace_root, each_once_by_name(linked)))
+}
+
+fn metadata_for(platform: &str) -> Result<Metadata, LicenceError> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
     let metadata = output_of(
         "cargo metadata",
@@ -104,11 +117,16 @@ pub(crate) fn linked_crates() -> Result<(PathBuf, Vec<Package>), LicenceError> {
             .arg("--manifest-path")
             .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")),
     )?;
-    let metadata: Metadata = serde_json::from_str(&metadata)?;
-    Ok((metadata.workspace_root.clone(), linked_from(metadata)))
+    Ok(serde_json::from_str(&metadata)?)
 }
 
-fn linked_from(metadata: Metadata) -> Vec<Package> {
+fn each_once_by_name(mut crates: Vec<Package>) -> Vec<Package> {
+    crates.sort_by(|a, b| (&a.name, &a.version, &a.id).cmp(&(&b.name, &b.version, &b.id)));
+    crates.dedup_by(|a, b| a.id == b.id);
+    crates
+}
+
+fn linked_from(metadata: &Metadata, shipped: &[&str]) -> Vec<Package> {
     let packages: HashMap<&str, &Package> = metadata
         .packages
         .iter()
@@ -123,7 +141,7 @@ fn linked_from(metadata: Metadata) -> Vec<Package> {
     let mut waiting: Vec<&str> = metadata
         .packages
         .iter()
-        .filter(|it| it.source.is_none() && SHIPPED.contains(&it.name.as_str()))
+        .filter(|it| it.source.is_none() && shipped.contains(&it.name.as_str()))
         .map(|it| it.id.as_str())
         .collect();
     let mut seen = HashSet::new();
@@ -146,7 +164,6 @@ fn linked_from(metadata: Metadata) -> Vec<Package> {
             .filter(|it| it.dep_kinds.iter().any(|it| it.kind.is_none()));
         waiting.extend(compiled_in.map(|it| it.pkg.as_str()));
     }
-    linked.sort_by(|a, b| (&a.name, &a.version).cmp(&(&b.name, &b.version)));
     linked
 }
 
@@ -209,13 +226,25 @@ pub(crate) mod tests {
             { "id": "macro", "deps": [{ "pkg": "syntax", "dep_kinds": [{ "kind": null }] }] },
         ]});
 
-        let linked = linked_from(Metadata {
+        let metadata = Metadata {
             packages,
             resolve: serde_json::from_value(resolve).unwrap(),
             workspace_root: PathBuf::new(),
-        });
+        };
+        let linked = each_once_by_name(linked_from(&metadata, &APP_AND_HELPER));
 
-        let names: Vec<&str> = linked.iter().map(|it| it.name.as_str()).collect();
-        assert_eq!(names, ["deep", "linked"]);
+        assert_eq!(names(&linked), ["deep", "linked"]);
+        assert_eq!(names(&linked_from(&metadata, &HELPER)), [""; 0]);
+    }
+
+    #[test]
+    fn a_crate_both_the_app_and_a_hosts_helper_link_is_listed_once() {
+        let crates = ["b", "a", "b"].map(|name| package(name, Path::new("/")));
+
+        assert_eq!(names(&each_once_by_name(crates.to_vec())), ["a", "b"]);
+    }
+
+    fn names(crates: &[Package]) -> Vec<&str> {
+        crates.iter().map(|it| it.name.as_str()).collect()
     }
 }

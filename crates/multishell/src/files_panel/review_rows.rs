@@ -14,16 +14,18 @@ use super::pane_toggle::PanelPage;
 use super::row_menu::RowMenuTarget;
 use super::{FileOpening, FilesPanel, FilesPanelEvent, LIST_SIDE_INSET};
 use crate::appearance::Appearance;
+use crate::components::screen_reader::undrawn_button;
 use crate::components::tooltip::WithTooltip;
 use crate::files::shown_scope;
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics, PANEL_SIDE_INSET};
-use crate::review_comments::chip::{ReviewChip, chip_pill};
+use crate::review_comments::chip::{ReviewChip, chip_pill, remove_title};
 use crate::review_comments::line_label::line_label;
 use crate::review_comments::review_groups::{
     ReviewGroup, offers_clear_sent, review_groups, scope_note,
 };
-use crate::review_comments::{clear_sent_comments, comments_in, selected_comment};
+use crate::review_comments::{clear_sent_comments, comments_in, remove_comment, selected_comment};
+use crate::spoken;
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
@@ -88,6 +90,7 @@ fn review_list(
         selected: selected_comment(worktree, cx),
         theme,
         metrics,
+        is_screen_reader_on: window.is_a11y_active(),
     };
     let clear = offers_clear.then(|| clear_sent_button(worktree.clone(), theme, metrics));
     let list = div()
@@ -119,6 +122,7 @@ struct RowLook {
     selected: Option<ReviewCommentId>,
     theme: &'static Theme,
     metrics: Metrics,
+    is_screen_reader_on: bool,
 }
 
 fn clear_sent_button(worktree: WorktreeId, theme: &Theme, metrics: Metrics) -> Div {
@@ -134,6 +138,7 @@ fn clear_sent_button(worktree: WorktreeId, theme: &Theme, metrics: Metrics) -> D
                 .id("review-clear-sent")
                 .debug_selector(|| "review-clear-sent".to_owned())
                 .role(Role::Button)
+                .aria_label(t!("review-clear-sent"))
                 .text_size(px(metrics.caption()))
                 .text_color(color(InterfaceColorKey::TextSecondary))
                 .hover(|button| button.text_color(lit))
@@ -170,8 +175,8 @@ fn file_row(
     let name = group.path.rsplit('/').next().unwrap_or(&group.path);
     let count = group.count_text();
     let spoken = match &count {
-        Some(count) => format!("{}, {count}", group.path),
-        None => group.path.clone(),
+        Some(count) => format!("{name}, {count}"),
+        None => name.to_owned(),
     };
     let opening = FileOpening {
         worktree: worktree.clone(),
@@ -186,6 +191,7 @@ fn file_row(
         .debug_selector(move || selector)
         .role(Role::Button)
         .aria_label(SharedString::from(spoken))
+        .aria_description(group.path.clone())
         .with_tooltip(group.path.clone())
         .flex_none()
         .flex()
@@ -232,7 +238,17 @@ fn comment_row(
     let is_selected = look.selected == Some(id);
     let chip = ReviewChip::of(comment);
     let lines = line_label(comment.side, comment.lines());
-    let card = t!("review-card", lines = lines.as_str(), state = chip.title());
+    let note = scope_note(comment, look.shown_scope);
+    let spoken = look.is_screen_reader_on.then(|| {
+        let state = chip.title();
+        spoken::review_comment(&lines, note.clone(), state, comment.text(), is_selected)
+    });
+    let remove = look.is_screen_reader_on.then(|| {
+        let worktree = worktree.clone();
+        undrawn_button("remove-comment", remove_title(comment), move |_, _, cx| {
+            remove_comment(&worktree, id, cx);
+        })
+    });
     let text_height = metrics.secondary() * COMMENT_LINE_HEIGHT * COMMENT_TEXT_LINES as f32;
     let selector = format!("review-row {id}");
     let worktree = worktree.clone();
@@ -252,7 +268,7 @@ fn comment_row(
                 .text_color(color(InterfaceColorKey::TextSecondary))
                 .child(lines),
         )
-        .children(scope_note(comment, look.shown_scope).map(|note| {
+        .children(note.map(|note| {
             div()
                 .flex_none()
                 .text_color(tertiary)
@@ -264,8 +280,9 @@ fn comment_row(
         .id(SharedString::from(selector.clone()))
         .debug_selector(move || selector)
         .role(Role::Button)
-        .aria_label(SharedString::from(format!("{card}, {}", comment.text())))
+        .when_some(spoken, |row, spoken| row.aria_label(spoken))
         .aria_selected(is_selected)
+        .relative()
         .flex_none()
         .flex()
         .flex_col()
@@ -289,6 +306,7 @@ fn comment_row(
                 .text_color(color(InterfaceColorKey::Text))
                 .child(SharedString::from(row_text(comment.text()))),
         )
+        .children(remove)
         .on_click(cx.listener(move |_, _, _, cx| {
             cx.emit(FilesPanelEvent::ShowComment {
                 worktree: worktree.clone(),

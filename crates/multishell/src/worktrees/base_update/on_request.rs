@@ -3,20 +3,24 @@
 
 use gpui::{App, AsyncApp};
 use multishell_daemon::control::{ControlRefusal, WorktreeUpdateOrder};
-use multishell_daemon::worktrees::{BaseUpdateOutcome, BaseUpdateRefusal};
+use multishell_daemon::worktrees::BaseUpdateRefusal;
 use multishell_daemon::{ClientError, RequestFailure};
 
 use super::wording::{self, Alert};
-use super::{AskedUpdate, BaseUpdateStep, Consent, NotUpdated, Question, Target};
+use super::{
+    AskedUpdate, BaseUpdateStep, ConflictTab, Consent, EndedUpdate, NotUpdated, Question, Target,
+};
+use crate::alert_words::AlertWords;
 use crate::workspace_state::saved_workspace;
 use crate::worktrees::{base_update_step, stage_of, worktree_with_control_id};
 
-/// `is_withdrawn` is asked after the fetch and before git writes.
+/// `is_withdrawn` is asked after the fetch and before git writes. Conflicts the
+/// project sends on that opened no tab are refused in that alert's words.
 pub(crate) async fn update_on_request(
     order: &WorktreeUpdateOrder,
     is_withdrawn: &dyn Fn() -> bool,
     cx: &mut AsyncApp,
-) -> Result<BaseUpdateOutcome, ControlRefusal> {
+) -> Result<EndedUpdate, ControlRefusal> {
     let id = &order.worktree_id;
     let no_worktree = || ControlRefusal::NoWorktree { id: id.clone() };
     let target = relisted_if_detached(id, cx).await.ok_or_else(no_worktree)?;
@@ -34,7 +38,11 @@ pub(crate) async fn update_on_request(
         rewriting_pushed_branch: order.allows_rewriting_pushed_branch,
     };
     match asked.update_within(consent, is_withdrawn, cx).await {
-        Ok(outcome) => Ok(outcome),
+        Ok(EndedUpdate {
+            conflict_tab: ConflictTab::NotOpened(AlertWords { title, message }),
+            ..
+        }) => Err(alert((title, message))),
+        Ok(ended) => Ok(ended),
         Err(_) if !cx.update(|cx| target.is_listed(cx)) => Err(no_worktree()),
         Err(not_updated) => {
             Err(cx.update(|cx| asked.control_refusal(&not_updated, consent, id, cx)))
@@ -87,7 +95,7 @@ impl AskedUpdate {
         consent: Consent,
         is_withdrawn: &dyn Fn() -> bool,
         cx: &mut AsyncApp,
-    ) -> Result<BaseUpdateOutcome, NotUpdated> {
+    ) -> Result<EndedUpdate, NotUpdated> {
         let (base_ref, question) = self.check_first(cx).await?;
         if question.exceeds(consent) {
             return Err(NotUpdated::Asks(question));
@@ -160,7 +168,7 @@ mod tests {
     use std::path::Path;
 
     use multishell_daemon::control::control_id;
-    use multishell_daemon::worktrees::UpdateMethod;
+    use multishell_daemon::worktrees::{BaseUpdateOutcome, UpdateMethod};
 
     use super::super::tests::{Behind, behind};
     use super::*;
@@ -190,7 +198,7 @@ mod tests {
         });
         let answer = behind.scratch.finish(updating);
         assert!(!behind.scratch.cx.has_pending_prompt());
-        answer
+        answer.map(|ended| ended.outcome)
     }
 
     fn update(
@@ -255,6 +263,28 @@ mod tests {
         assert_eq!(
             refused,
             Err(ControlRefusal::UnfinishedUpdate { id, method })
+        );
+    }
+
+    #[test]
+    fn a_stop_whose_conflict_tab_did_not_open_is_refused_in_that_alerts_words() {
+        let mut behind = behind("from main\n");
+        behind.scratch.cx.update(|cx| {
+            crate::workspace_state::change(cx, |store| {
+                store.set_preferred_agent(Some("codex"));
+                store.set_sends_conflicts_to_preferred_agent(true);
+            });
+        });
+
+        let refused = update(&mut behind, UpdateMethod::Merge);
+
+        assert!(
+            matches!(
+                &refused,
+                Err(ControlRefusal::Alert { message, .. })
+                    if message.contains("this account has no home directory")
+            ),
+            "{refused:?}"
         );
     }
 

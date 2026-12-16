@@ -20,16 +20,16 @@ use crate::workspace_state::{saved_workspace, set_store_for_test};
 const REPOSITORY: &str = "/repos/acme";
 const HOOKS: &str = r#"{ "postCreateHook": "npm ci", "preDeleteHook": "exit 1" }"#;
 
-struct Page<'a> {
+pub(super) struct Page<'a> {
     _folder: &'a TempDir,
-    cx: &'a mut VisualTestContext,
+    pub(super) cx: &'a mut VisualTestContext,
 }
 
-fn project() -> PathBuf {
+pub(super) fn project() -> PathBuf {
     PathBuf::from(REPOSITORY)
 }
 
-fn scratch() -> (TempDir, TestAppContext) {
+pub(super) fn scratch() -> (TempDir, TestAppContext) {
     let folder = tempfile::tempdir().unwrap();
     let (mut store, _) =
         WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
@@ -46,7 +46,7 @@ fn scratch() -> (TempDir, TestAppContext) {
     (folder, cx)
 }
 
-fn page<'a>(
+pub(super) fn page<'a>(
     (folder, cx): &'a mut (TempDir, TestAppContext),
     section: SettingsSection,
     file: &str,
@@ -82,7 +82,7 @@ impl Page<'_> {
         self.cx.run_until_parked();
     }
 
-    fn click(&mut self, selector: &'static str) {
+    pub(super) fn click(&mut self, selector: &'static str) {
         let bounds = self.cx.debug_bounds(selector).unwrap();
         self.cx.simulate_click(bounds.center(), Modifiers::none());
         self.cx.run_until_parked();
@@ -214,6 +214,21 @@ fn no_tint_picked_over_the_files_tint_stands_over_it() {
     page.click("project-tint-none");
 
     assert_eq!(page.own().icon_tint(), Some(-1));
+}
+
+#[test]
+fn the_folder_picked_over_the_files_icon_stands_over_it() {
+    let mut scratch = scratch();
+    let mut page = page(
+        &mut scratch,
+        SettingsSection::General,
+        r#"{ "iconGlyph": "folder.fill" }"#,
+    );
+
+    page.click("project-icon-field");
+    page.click("icon-palette-folder");
+
+    assert_eq!(page.own().icon_glyph.as_deref(), Some("folder"));
 }
 
 #[test]

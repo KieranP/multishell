@@ -20,9 +20,10 @@ use crate::agent_launch::agent_display_name;
 use crate::agents::{agent_at_prompt, began_for};
 use crate::git_state;
 use crate::menus::ListedMenuItem;
+use crate::project_glyphs::project_glyph;
 use crate::projects;
 use crate::shared_settings::project_in_force;
-use crate::sidebar::{icon_tint_slot, project_glyph};
+use crate::sidebar::icon_tint_slot;
 use crate::tabs::{OpenPanes, numbered_panes, pane_title};
 use crate::words::t;
 use crate::workspace::abbreviated_path;
@@ -113,7 +114,9 @@ impl<'a> AppRows<'a> {
         agents_only: bool,
     ) -> Vec<SwitcherRow> {
         let mut rows = Vec::new();
-        for (pane, number) in numbered_panes(tab) {
+        let numbered = numbered_panes(tab);
+        let pane_count = numbered.len();
+        for (pane, number) in numbered {
             let Some(session) = self.workspace.session(pane) else {
                 continue;
             };
@@ -140,7 +143,7 @@ impl<'a> AppRows<'a> {
                 path(&[place, &last_step]),
                 location,
             );
-            row.position = number;
+            row.position = number.map(|number| (number, pane_count));
             row.branch_span = Some(span.clone());
             row.state = summary.and_then(|summary| summary.state);
             row.since = summary.and_then(|summary| began_for(pane, summary.detail.age, self.cx));

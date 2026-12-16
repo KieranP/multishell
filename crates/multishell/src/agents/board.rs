@@ -102,6 +102,8 @@ pub(crate) struct BoardCard {
     pub(crate) workers: Vec<WorkerSummary>,
     /// Which pane of a split tab; `None` for a tab of one pane.
     pub(crate) number: Option<usize>,
+    /// How many its tab holds.
+    pub(crate) pane_count: usize,
     pub(crate) status: Option<WorktreeStatus>,
 }
 
@@ -256,6 +258,7 @@ pub(crate) fn sample_card(agent: Option<&str>, state: Option<SessionState>) -> B
         runtime: None,
         workers: Vec::new(),
         number: None,
+        pane_count: 1,
         status: None,
     }
 }

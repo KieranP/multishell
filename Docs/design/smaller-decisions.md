@@ -16,7 +16,9 @@
   items, letters find one, Return and Space choose, Escape closes. GPUI draws no
   native menu. It takes them ahead of the view that has the keyboard, which
   keeps it, so a pane's program hears of no focus lost and Copy still finds its
-  view. Cost: a screen reader is not told which item the arrows are on.
+  view. So a screen reader is told of each item a key lights.
+- **A submenu the pointer opened leaves the keys to the menu around it** until
+  the pointer or Right goes in. Left and Escape close the submenu alone.
 - **A pop-up's list opens on its chosen item, any other menu on none.**
 - **A confirmation that removes something is an `NSAlert`, not a SwiftUI
   dialog.** `.defaultAction` answers Return and repaints the button as the blue

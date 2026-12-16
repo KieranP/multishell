@@ -18,6 +18,7 @@ use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_ROW_BUTTON_WIDTH, SIDEBAR_ROW_SIDE_INSET,
     STATE_DOT_DIAMETER,
 };
+use crate::project_glyphs::ProjectGlyph;
 use crate::spoken::state_name;
 use crate::tabs::{dot_color_key, dot_kind};
 use crate::text_width::{TextFace, TextWidth};
@@ -94,46 +95,6 @@ pub(crate) fn icon_tint_slot(setting: Option<i64>) -> Option<usize> {
     (slot < ANSI_SLOT_COUNT).then_some(slot)
 }
 
-/// The SF Symbol names Swift's picker offered that have a drawing here, each
-/// hand-drawn after it, as Apple's licence keeps the symbols to its platforms.
-pub(crate) const DRAWN_PROJECT_GLYPHS: [(&str, Icon); 25] = [
-    ("arrow.triangle.branch", Icon::Branch),
-    ("arrow.triangle.merge", Icon::Merge),
-    ("bell", Icon::ProjectBell),
-    ("bolt", Icon::ProjectBolt),
-    ("book", Icon::ProjectBook),
-    ("cloud", Icon::ProjectCloud),
-    ("cube", Icon::ProjectCube),
-    ("doc", Icon::ProjectDoc),
-    ("exclamationmark.triangle", Icon::Warning),
-    ("flag", Icon::ProjectFlag),
-    ("folder", Icon::Folder),
-    ("folder.badge.plus", Icon::FolderPlus),
-    ("globe", Icon::Globe),
-    ("heart", Icon::ProjectHeart),
-    ("heart.fill", Icon::ProjectHeartFill),
-    ("house", Icon::ProjectHouse),
-    ("lock", Icon::Lock),
-    ("lock.fill", Icon::Lock),
-    ("magnifyingglass", Icon::MagnifyingGlass),
-    ("server.rack", Icon::ProjectServer),
-    ("shippingbox", Icon::ProjectCube),
-    ("square.grid.2x2", Icon::Grid),
-    ("star", Icon::ProjectStar),
-    ("star.fill", Icon::ProjectStarFill),
-    ("tag", Icon::ProjectTag),
-];
-
-/// A project's glyph: the drawing for its symbol name, else the folder, as
-/// for no glyph, an emoji or a name with no drawing.
-pub(crate) fn project_glyph(glyph: Option<&str>) -> Icon {
-    let name = glyph.map(str::trim).unwrap_or_default();
-    DRAWN_PROJECT_GLYPHS
-        .iter()
-        .find(|(symbol, _)| *symbol == name)
-        .map_or(Icon::Folder, |(_, icon)| *icon)
-}
-
 /// The worktree rows carry the dots while they show; the project's row
 /// stands in for them only once they are collapsed away.
 pub(crate) fn collapsed_state(
@@ -188,7 +149,7 @@ pub(crate) struct ToggleFacts {
     pub(crate) is_expanded: bool,
     pub(crate) folder: String,
     pub(crate) is_missing: bool,
-    pub(crate) glyph: Icon,
+    pub(crate) glyph: ProjectGlyph,
     pub(crate) tint: Option<usize>,
     pub(crate) slot: ProjectRowSlot,
 }
@@ -305,7 +266,7 @@ pub(crate) fn toggle_area(
 /// The glyph, in the theme's project colour for `tint`, else as an untinted
 /// project's is in `section`; a missing project's under a question mark.
 pub(crate) fn project_icon(
-    glyph: Icon,
+    glyph: ProjectGlyph,
     opacity: f32,
     shows_missing_badge: bool,
     tint: Option<usize>,
@@ -316,7 +277,7 @@ pub(crate) fn project_icon(
     let color = |key| theme.interface_color(key, section);
     let slot = px(metrics.project_icon_slot());
     let folder = svg()
-        .path(glyph.path())
+        .path(glyph.path)
         .size(px(metrics.pane_glyph_size()))
         .text_color(tint.map_or_else(
             || color(InterfaceColorKey::TextSecondary),
@@ -487,15 +448,6 @@ mod tests {
         assert_eq!(icon_tint_slot(Some(-1)), None);
         assert_eq!(icon_tint_slot(Some(16)), None);
         assert_eq!(icon_tint_slot(None), None);
-    }
-
-    #[test]
-    fn a_project_glyph_draws_its_symbol_and_anything_without_a_drawing_is_the_folder() {
-        assert_eq!(project_glyph(Some(" star.fill ")), Icon::ProjectStarFill);
-        assert_eq!(project_glyph(Some("server.rack")), Icon::ProjectServer);
-        assert_eq!(project_glyph(Some("tortoise")), Icon::Folder);
-        assert_eq!(project_glyph(Some("🚀")), Icon::Folder);
-        assert_eq!(project_glyph(None), Icon::Folder);
     }
 
     #[test]

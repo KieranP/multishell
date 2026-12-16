@@ -19,7 +19,7 @@ use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
 use crate::app::log_error;
-use crate::helper_hand_over::own_helper;
+use crate::helper_hand_over::{own_folder_of_host_builds, own_helper};
 use crate::workspace_state::{WorkspaceState, saved_workspace, yield_to_running_copy};
 use crate::{
     agent_launch, agents, alert_words, editor_detection, git_state, settings, window_requests,
@@ -119,14 +119,11 @@ impl Hosts {
             }
         })
         .detach();
-        let app_folder = std::env::current_exe()
-            .ok()
-            .and_then(|app| Some(app.parent()?.to_path_buf()));
         cx.set_global(Hosts {
             runtime,
             local,
             remotes: HashMap::new(),
-            builds: BuildShelf::new(own_helper(), app_folder.filter(|folder| folder.is_dir())),
+            builds: BuildShelf::new(own_helper(), own_folder_of_host_builds()),
             pane_end,
             adding: HashMap::new(),
         });

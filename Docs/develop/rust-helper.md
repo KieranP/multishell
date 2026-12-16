@@ -69,8 +69,6 @@ even where it names such a command, since each lands with a later step.
 - **`worktrees show` names no `unfinishedUpdate` while the app's own merge or
   rebase runs**, as the row does: git's files then read as a stop, and a script
   polling Swift's could take a running rebase for a stopped one.
-- **`worktrees update` opens no conflict tab and prints no `pane`** until an
-  agent can be sent conflicts (13d).
 - **A clear-status answers once the daemon has taken the dots away**, or after a
   second. Swift kept the states in the app, so its listing was right at once.
 - **`tabs list` and `tabs show` start no shells.** A tab in a worktree not opened
