@@ -6,8 +6,8 @@
   warnings.
 - **`make test TESTS="name other_name"` runs the tests whose names contain one
   of them.** A name that matches nothing still passes, so read the count.
-- **A failing test binary stops the run**, and the crates after it are not
-  tested. Check that each crate you touched was reached.
+- **A failing test binary does not stop the run.** Cargo lists the failed
+  binaries at the end, so one run shows every failure.
 - **A change to the daemon, the shells or `platform` runs on Linux too**,
   through `Scripts/linux-run.sh make test` (rust-port.md).
 

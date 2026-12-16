@@ -61,7 +61,7 @@ clean:
 # TESTS="name other_name" runs only the tests whose names contain one of them.
 test:
 	cargo test --workspace --no-run
-	Scripts/without-login-shell.sh $(SANDBOX) cargo test --workspace --offline -- $(TESTS)
+	Scripts/without-login-shell.sh $(SANDBOX) cargo test --workspace --offline --no-fail-fast -- $(TESTS)
 
 lint:
 	cargo fmt --all --check

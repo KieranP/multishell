@@ -10,6 +10,7 @@ use multishell_core::store::WorkspaceStore;
 use super::command::ListedTheme;
 use super::facts::can_act;
 use super::*;
+#[cfg(target_os = "macos")]
 use crate::clipboard;
 use crate::files_panel::PanelPage;
 use crate::settings::shortcuts::combination_of;
@@ -596,6 +597,7 @@ fn the_macs_bar_ends_in_a_help_menu_for_appkit_to_fill() {
     );
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn paste_is_greyed_with_its_keys_until_the_clipboard_holds_something_it_takes() {
     let mut opened = opened(open_terminal);
@@ -629,6 +631,7 @@ fn paste_is_greyed_with_its_keys_until_the_clipboard_holds_something_it_takes() 
     assert!(!bar_greys_paste(&mut opened));
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn the_paste_keys_paste_what_another_app_copied_while_the_item_is_still_greyed() {
     let mut opened = opened(open_terminal);
