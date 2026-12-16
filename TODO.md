@@ -23,7 +23,9 @@ To look at on screen, as no test can show it:
 - Drags, sheets, menus, submenus, dialogs, scroll bars and the waiting pulse.
 - A rendered page on a Mac: no white flash as it opens or the theme changes, a
   menu and a sheet over it, a divider and a tab dragged across it, pinch zoom,
-  Space, arrows, Cmd+C, and Cmd+W with the page holding the keyboard.
+  Space, arrows, Cmd+C, and Cmd+W with the page holding the keyboard. Say if a
+  page ever stays blank: in one screenshot run of three its cover was still up
+  four seconds after it opened, in all four page shots, for no cause found.
 - A rendered page on Linux, opened from its button in Firefox and Chrome, one of
   them a snap.
 - VoiceOver and Orca, starting with Rename and Show Modified Files on a worktree

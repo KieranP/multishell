@@ -3,7 +3,7 @@ use std::io::Cursor;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui::{TestAppContext, VisualTestContext, px};
+use gpui::{TestAppContext, VisualTestContext};
 use image::{ImageFormat, RgbaImage};
 use multishell_core::model::settings::FileTabRendering;
 
@@ -15,14 +15,11 @@ use crate::screenshot::when_capturable;
 fn shots_asked(cx: &mut VisualTestContext) -> Rc<Cell<usize>> {
     let shots = Rc::new(Cell::new(0));
     let taken = shots.clone();
+    let page = cx.debug_bounds("rendered-page");
     cx.update(|window, cx| {
         when_capturable(window, cx, move |window, cx| {
             let pictures = take_page_pictures(window, cx);
-            assert!(
-                pictures
-                    .iter()
-                    .all(|(bounds, _)| bounds.size.width > px(0.0))
-            );
+            assert!(pictures.iter().all(|(place, _)| Some(*place) == page));
             taken.set(1 + pictures.len());
         });
     });

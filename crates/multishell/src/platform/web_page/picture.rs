@@ -58,7 +58,7 @@ impl PagePlace {
             .relative()
             .size_full()
             .child(page)
-            .child(notes_bounds.absolute().size_full())
+            .child(notes_bounds.absolute().inset_0())
     }
 
     async fn read_picture(self: Rc<Self>, came: oneshot::Receiver<Vec<u8>>) {
