@@ -5,13 +5,15 @@
 mod support;
 
 use multishell_core::shared::cycle_direction::CycleDirection;
+use multishell_core::shared::files_panel::ServicePage;
 use multishell_core::shared::layout::ProjectPlacement;
 use multishell_daemon::control::{
     ControlRefusal, ControlReply, ControlRequest, FindBarAction, NewTabOrder, ResizablePanel,
     WorktreeUpdateOrder, wire_uuid,
 };
 use multishell_daemon::worktrees::UpdateMethod;
-use support::{Listener, run};
+use multishell_test_support::scratch::scratch_dir;
+use support::{Listener, run, run_with_input};
 use uuid::Uuid;
 
 const CONTROL_SOCKET: &str = "MULTISHELL_CONTROL_SOCKET";
@@ -46,7 +48,7 @@ fn each_command_asks_for_what_its_words_say() {
         restart,
         force,
     };
-    let lines: [(&[&str], ControlRequest); 56] = [
+    let lines: [(&[&str], ControlRequest); 59] = [
         (
             &["actions", "list", "w-89abcdef"],
             ControlRequest::ListActions {
@@ -373,6 +375,24 @@ fn each_command_asks_for_what_its_words_say() {
                 action: FindBarAction::Close {},
             },
         ),
+        (
+            &["ui", "show", "pull-request"],
+            ControlRequest::ShowServicePage {
+                page: ServicePage::PullRequest,
+                worktree: None,
+            },
+        ),
+        (
+            &["ui", "show", "ci", "w-89abcdef"],
+            ControlRequest::ShowServicePage {
+                page: ServicePage::CiRuns,
+                worktree: Some("w-89abcdef".to_owned()),
+            },
+        ),
+        (
+            &["debug", "services", "clear"],
+            ControlRequest::StandInServices { json: None },
+        ),
     ];
     for (line, request) in lines {
         let (output, requests) = asked(line, ControlReply::done());
@@ -536,6 +556,93 @@ fn a_request_too_long_for_the_app_is_said_so_and_not_sent() {
 }
 
 #[test]
+fn a_stand_in_is_sent_as_its_text_from_a_file_or_from_standard_input() {
+    let json = "{\n  \"ciRuns\": []\n}\n";
+    let folder = scratch_dir("stand-in-file");
+    let file = folder.path().join("services.json");
+    std::fs::write(&file, json).unwrap();
+    for source in [file.to_str().unwrap(), "-"] {
+        let app = Listener::new(Some(ControlReply::done()));
+        let socket = app.path_text();
+
+        let output = run_with_input(
+            &["debug", "services", "stand-in", source],
+            &[(CONTROL_SOCKET, &socket)],
+            json,
+        );
+
+        assert!(output.succeeded(), "{source}: {}", output.standard_error);
+        let lines = app.lines_up_to_a_barrier();
+        assert_eq!(lines.len(), 1, "{source}");
+        assert_eq!(
+            ControlRequest::parse(&lines[0]).expect("a request"),
+            ControlRequest::StandInServices {
+                json: Some(json.to_owned()),
+            },
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_stand_in_that_is_missing_not_text_or_too_long_is_said_so_and_not_sent() {
+    let folder = scratch_dir("stand-in-file");
+    let file = |name: &str, bytes: &[u8]| {
+        let path = folder.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path.to_str().unwrap().to_owned()
+    };
+    let missing = folder.path().join("missing").to_str().unwrap().to_owned();
+    let sources = [
+        (missing, 1, "reading "),
+        (
+            file("bytes", &[0xff, 0xfe]),
+            2,
+            "the stand-in is not UTF-8 text",
+        ),
+        (
+            file("long", "a".repeat(64 * 1024).as_bytes()),
+            1,
+            "a stand-in goes whole, so give it fewer pull requests and runs",
+        ),
+    ];
+    for (source, status, said) in sources {
+        let line = ["debug", "services", "stand-in", source.as_str()];
+        let (output, requests) = asked(&line, ControlReply::done());
+        assert_eq!(output.status, status, "{source}: {}", output.standard_error);
+        assert!(
+            output.standard_error.contains(said),
+            "{}",
+            output.standard_error
+        );
+        assert!(requests.is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn a_services_page_is_by_default_that_of_the_calling_panes_worktree() {
+    let pane = Uuid::new_v4().to_string();
+    let described = r#"{"worktree":"w-89abcdef"}"#.to_owned();
+    let app = Listener::answering(vec![ControlReply::output(described), ControlReply::done()]);
+    let socket = app.path_text();
+
+    let output = run(
+        &["ui", "show", "ci"],
+        &[(CONTROL_SOCKET, &socket), ("MULTISHELL_PANE_ID", &pane)],
+    );
+
+    assert!(output.succeeded(), "{}", output.standard_error);
+    let lines = app.lines_up_to_a_barrier();
+    assert_eq!(
+        ControlRequest::parse(lines.last().unwrap()).expect("a request"),
+        ControlRequest::ShowServicePage {
+            page: ServicePage::CiRuns,
+            worktree: Some("w-89abcdef".to_owned()),
+        }
+    );
+}
+
+#[test]
 fn an_app_that_answers_nothing_is_taken_for_an_older_one() {
     let app = Listener::new(None);
     let socket = app.path_text();
@@ -585,7 +692,7 @@ fn a_control_command_goes_to_its_own_builds_socket_not_the_panes() {
 #[test]
 fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
     let tab = Uuid::new_v4().to_string();
-    let lines: [&[&str]; 78] = [
+    let lines: [&[&str]; 87] = [
         &["actions"],
         &["actions", "list"],
         &["actions", "list", "w-89abcdef", "--all"],
@@ -664,6 +771,15 @@ fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
         &["debug", "samples", "--last", "0"],
         &["debug", "samples", "--follow"],
         &["debug", "memory", "now"],
+        &["debug", "services"],
+        &["debug", "services", "stand-in"],
+        &["debug", "services", "stand-in", "--file"],
+        &["debug", "services", "clear", "now"],
+        &["ui", "show"],
+        &["ui", "show", "ci", "main"],
+        &["ui", "show", "ci", "w-89abcdef", "w-01234567"],
+        &["ui", "show", "pull-request", "--page", "general"],
+        &["ui", "hide", "ci"],
     ];
     for line in lines {
         let (output, requests) = asked(line, ControlReply::done());

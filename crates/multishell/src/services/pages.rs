@@ -71,7 +71,11 @@ pub(super) fn trunk_or_usual(project: &Path, cx: &App) -> String {
     trunk_of(project, cx).unwrap_or(USUAL_TRUNK).to_owned()
 }
 
+/// Nothing while a stand-in answers: what it names is on no site.
 pub(crate) fn open_pull_request(worktree: &WorktreeId, cx: &mut App) {
+    if Hosts::are_services_stood_in_for(cx) {
+        return;
+    }
     let shown = saved_workspace(cx)
         .and_then(|workspace| workspace.worktree(worktree))
         .and_then(|worktree| of_worktree(worktree, cx)?.pull_request.as_ref());
@@ -111,6 +115,7 @@ fn open_ci_page(worktree: Worktree, page: ServiceWebPage, cx: &mut App) {
     .detach();
 }
 
+/// Nothing while a stand-in answers, as `open_pull_request`.
 pub(super) async fn find_and_open(
     client: Option<Client>,
     worktree: &Path,
@@ -118,6 +123,9 @@ pub(super) async fn find_and_open(
     integration: ServiceIntegration,
     cx: &mut AsyncApp,
 ) {
+    if cx.update(|cx| Hosts::are_services_stood_in_for(cx)) {
+        return;
+    }
     let found = match client {
         Some(client) => find_page(&client, worktree, page, cx).await,
         None => Err(ClientError::Disconnected),

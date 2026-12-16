@@ -1,15 +1,15 @@
 use super::*;
-use crate::services::{PullRequestWrite, PullRequestWriteEnd, write_to_pull_request};
+use crate::services::{PullRequestWrite, PullRequestWriteEnd, ToolSource, write_to_pull_request};
 
 const PAGE: &str = "https://github.com/octocat/app/pull/7";
 
 impl Project {
     fn cancel_auto_merge(&self) -> impl Future<Output = PullRequestWriteEnd> + Send + use<> {
         let (writes, top) = (self.writes.clone(), self.top.clone());
-        let environment = self.environment.clone();
+        let tools = ToolSource::LoginShell(self.environment.clone());
         async move {
             let write = PullRequestWrite::CancelAutoMerge;
-            write_to_pull_request(&writes, &top, PAGE, &write, environment).await
+            write_to_pull_request(&writes, &top, PAGE, &write, tools).await
         }
     }
 

@@ -21,6 +21,29 @@ pub enum CiRunStatus {
     Unknown,
 }
 
+impl CiRunStatus {
+    pub(crate) const ALL: [CiRunStatus; 6] = [
+        CiRunStatus::Passed,
+        CiRunStatus::Failed,
+        CiRunStatus::Running,
+        CiRunStatus::OnHold,
+        CiRunStatus::Cancelled,
+        CiRunStatus::Unknown,
+    ];
+
+    /// As `worktrees show` prints it.
+    pub fn word(self) -> &'static str {
+        match self {
+            CiRunStatus::Passed => "passed",
+            CiRunStatus::Failed => "failed",
+            CiRunStatus::Running => "running",
+            CiRunStatus::OnHold => "on-hold",
+            CiRunStatus::Cancelled => "cancelled",
+            CiRunStatus::Unknown => "unknown",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CiRun {
     pub id: String,

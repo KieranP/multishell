@@ -203,11 +203,19 @@ fn dirty_bytes_by_tag() -> HashMap<u32, u64> {
 
 #[cfg(test)]
 mod tests {
+    use multishell_test_support::rerun::is_rerun_holding;
+
     use super::*;
 
+    // In a process of its own, as a test beside it frees megabytes meanwhile.
     #[test]
     fn the_heap_grows_by_what_is_written_into_an_allocation() {
         const WRITTEN: usize = 64 << 20;
+        let test =
+            "resource_usage::macos::tests::the_heap_grows_by_what_is_written_into_an_allocation";
+        if !is_rerun_holding(&[], test) {
+            return;
+        }
         let before = footprint_parts().heap.unwrap();
         let held = std::hint::black_box(vec![7_u8; WRITTEN]);
 

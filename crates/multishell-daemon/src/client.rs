@@ -31,7 +31,8 @@ use crate::protocol::{
 };
 use crate::service_tools::ServiceToolStatus;
 use crate::services::{
-    MergeOptions, PullRequestWrite, PullRequestWriteEnd, ServiceReadFailure, ServiceWebPage,
+    MergeOptions, PullRequestWrite, PullRequestWriteEnd, ServiceReadFailure, ServiceStandIn,
+    ServiceWebPage,
 };
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
@@ -807,6 +808,15 @@ impl Client {
                 _ => Err(ClientError::UnexpectedReply),
             }
         }
+    }
+
+    /// Sent as it is called, so before any request made after it.
+    pub fn stand_in_services(
+        &self,
+        stand_in: Option<ServiceStandIn>,
+    ) -> impl Future<Output = Result<(), ClientError>> + use<> {
+        let reply = self.request(RequestBody::StandInServices(stand_in.map(Box::new)));
+        async move { reply.await.map(|_| ()) }
     }
 
     /// Each tool asked of its service, so for a page opening and never a poll.

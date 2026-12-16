@@ -78,6 +78,18 @@ What a user sees is in Docs/design/services/.
   after a daemon restart or a lost connection the next read counts past every
   earlier write.
 
+## The debug stand-in
+
+- **`StandInServices` sets what answers for one connection**, `None` handing back
+  to the tools, and goes with the connection. The reply follows the events of
+  the reads it caused.
+- **`InstalledTool` is a program or the stand-in**, and every call of either tool
+  ends in its `run`, so one a later step adds cannot start a process either. The
+  stand-in answers `circleci`'s calls as that tool prints them. GitHub's readers
+  ask it for typed values, their queries being too many shapes to print.
+- **`HostsStandIn` is the app's copy for hosts that connect later.** A host is
+  listed as connected under its lock, so none is missed between the two.
+
 ## Two tasks
 
 `git_watch` owns `services::watch`, hands it each order, each finished branch

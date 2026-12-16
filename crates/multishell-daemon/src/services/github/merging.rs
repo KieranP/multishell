@@ -38,6 +38,7 @@ const NEVER_STARTED: [ErrorKind; 3] = [
 ];
 /// Failures before `gh` had a connection to send anything over.
 const NEVER_CONNECTED_PHRASES: [&str; 2] = ["dial tcp", "tls handshake"];
+const NO_REPOSITORY_TO_MERGE_IN: &str = "a stand-in pull request has no repository to merge in";
 /// GitHub's own words for giving up partway, its timeout among the reasons.
 const GAVE_UP_PHRASE: &str = "something went wrong while executing your query";
 
@@ -47,6 +48,10 @@ pub(in crate::services) async fn merge_options(
     page: &str,
     number: u64,
 ) -> Result<MergeOptions, ServiceReadFailure> {
+    if gh.stand_in().is_some() {
+        let reason = NO_REPOSITORY_TO_MERGE_IN.to_owned();
+        return Err(ServiceReadFailure::Said(reason));
+    }
     let json = ask_of_pull_request(gh, directory, page, number, OPTIONS_QUERY, None).await?;
     options_in(&json).ok_or(ServiceReadFailure::UnreadableAnswer)
 }
@@ -58,7 +63,8 @@ pub(in crate::services) enum WriteAnswer {
     Unanswered,
 }
 
-/// Run once: whatever comes of it, nothing here sends it again.
+/// Run once: whatever comes of it, nothing here sends it again. A stand-in
+/// takes it and changes nothing, its pull requests moving only as its list says.
 pub(in crate::services) async fn write(
     gh: &InstalledTool,
     directory: &Path,
@@ -66,6 +72,9 @@ pub(in crate::services) async fn write(
     write: &PullRequestWrite,
     bound: Duration,
 ) -> WriteAnswer {
+    if gh.stand_in().is_some() {
+        return WriteAnswer::Accepted;
+    }
     if address_of(page).is_none() {
         let failure = ServiceReadFailure::PageNamesNoRepository(page.to_owned());
         return WriteAnswer::Refused(failure);

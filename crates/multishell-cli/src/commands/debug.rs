@@ -1,10 +1,11 @@
 //! `debug tools`, the View menu's item; `debug samples` and `debug memory`, what they
 //! measured; `debug screenshot`, drawn by the app and written
-//! here, so the app never writes a path a request names; `debug notifications`; and
-//! `debug report`, a state as a hook sends it.
+//! here, so the app never writes a path a request names; `debug notifications`;
+//! `debug report`, a state as a hook sends it; and `debug services`, answers in
+//! place of `gh` and `circleci`.
 
 use std::fs::OpenOptions;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -18,7 +19,7 @@ use super::{DEBUG, not_in_this_build};
 use crate::Environment;
 use crate::arguments::{absolute_path, positionals, tab_or_pane_id};
 use crate::command_options::CommandOptions;
-use crate::control::{ask, output, refused};
+use crate::control::{ask, ask_without_timeout, output, refused};
 use crate::json_output::print_json;
 use crate::reports::state_list;
 use crate::usage_error::{Failure, Outcome, UsageError};
@@ -27,7 +28,7 @@ use crate::usage_error::{Failure, Outcome, UsageError};
 /// write gives up.
 const MOST_NAME_ATTEMPTS: u32 = 100;
 /// The Swift helper's other `debug` subcommands.
-const LATER_SUBCOMMANDS: [&str; 5] = ["git", "info", "log", "mark", "services"];
+const LATER_SUBCOMMANDS: [&str; 4] = ["git", "info", "log", "mark"];
 /// And the options of its `debug samples`.
 const LATER_SAMPLES_OPTIONS: [&str; 3] = ["--follow", "--count", "--summary"];
 
@@ -45,6 +46,10 @@ pub(super) fn run_debug(arguments: &[String], environment: &Environment) -> Outc
         ),
         Some((subcommand, rest)) if subcommand == "samples" => {
             ask(&samples_request(rest)?, environment)
+        }
+        // Answered once the projects in view are read through it, however long.
+        Some((subcommand, rest)) if subcommand == "services" => {
+            ask_without_timeout(&services_request(rest)?, environment)
         }
         Some((subcommand, [])) if subcommand == "memory" => {
             ask(&ControlRequest::DebugMemory {}, environment)
@@ -75,6 +80,34 @@ fn samples_request(arguments: &[String]) -> Result<ControlRequest, UsageError> {
     Ok(ControlRequest::DebugSamples {
         last: options.count("last")?.unwrap_or(1),
     })
+}
+
+/// The stand-in goes as text, the app reading it, so its fields stay the app's.
+fn services_request(arguments: &[String]) -> Result<ControlRequest, Failure> {
+    let json = match arguments {
+        [subcommand, source] if subcommand == "stand-in" => Some(stand_in_text(source)?),
+        [subcommand] if subcommand == "clear" => None,
+        _ => {
+            let needs = "debug services needs: stand-in FILE, stand-in - or clear";
+            return Err(UsageError::new(needs, DEBUG).into());
+        }
+    };
+    Ok(ControlRequest::StandInServices { json })
+}
+
+fn stand_in_text(source: &str) -> Result<String, Failure> {
+    if source != "-" && source.starts_with('-') {
+        let takes = "debug services stand-in takes a FILE, or - for standard input";
+        return Err(UsageError::new(takes, DEBUG).into());
+    }
+    let mut bytes = Vec::new();
+    let read = match source {
+        "-" => io::stdin().read_to_end(&mut bytes).map(|_| bytes),
+        path => std::fs::read(absolute_path(path)),
+    };
+    let bytes = read.map_err(|error| Failure::Said(format!("reading {source}: {error}")))?;
+    String::from_utf8(bytes)
+        .map_err(|_| UsageError::new("the stand-in is not UTF-8 text", DEBUG).into())
 }
 
 /// Through the app's own handling of a hook's report, so the dot, banner

@@ -97,6 +97,14 @@ pub(crate) fn host_connected(host: &str, cx: &mut App) {
     }
 }
 
+/// A stand-in set or cleared answers for both tools on the Integrations page too.
+pub(crate) fn service_tools_changed(cx: &mut App) {
+    if open_window(cx).is_some() {
+        let location = current_location(cx);
+        host_tools::service_tools_changed(&location, cx);
+    }
+}
+
 /// Where the window is, or where it would open.
 fn current_location(cx: &App) -> SettingsLocation {
     open_window(cx)

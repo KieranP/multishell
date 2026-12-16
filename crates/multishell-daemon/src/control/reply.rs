@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::request::ControlSettingsPage;
 use super::wire_uuid;
 use crate::git::UpdateMethod;
+use multishell_core::shared::files_panel::ServicePage;
 use multishell_core::shared::json::socket_line;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -170,6 +171,12 @@ pub enum ControlRefusal {
     NoReviewTab {
         path: String,
     },
+    /// The worktree's row draws no such glyph, so there is no page to open.
+    NoServicePage {
+        #[serde(rename = "_0")]
+        page: ServicePage,
+        id: String,
+    },
     /// The tab's pane tree has no split at that path.
     NoSplit {
         #[serde(with = "wire_uuid")]
@@ -253,6 +260,10 @@ pub enum ControlRefusal {
     ScreenshotFailed {},
     /// The search was cleared or replaced before git answered.
     SearchCancelled {},
+    /// The JSON holds a key or value no stand-in has.
+    ServiceStandInUnreadable {
+        reason: String,
+    },
     /// The view has not drawn since its last step, so it would count from before it.
     StepNotYetTaken {
         #[serde(with = "wire_uuid")]
@@ -392,6 +403,19 @@ mod tests {
             (
                 ControlReply::refused(ControlRefusal::NoWindow {}),
                 r#"{"refusal":{"noWindow":{}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::NoServicePage {
+                    page: ServicePage::CiRuns,
+                    id: "w-89abcdef".to_owned(),
+                }),
+                r#"{"refusal":{"noServicePage":{"_0":"ci","id":"w-89abcdef"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::ServiceStandInUnreadable {
+                    reason: "not JSON".to_owned(),
+                }),
+                r#"{"refusal":{"serviceStandInUnreadable":{"reason":"not JSON"}}}"#,
             ),
             (
                 ControlReply::refused(ControlRefusal::InvalidValue {

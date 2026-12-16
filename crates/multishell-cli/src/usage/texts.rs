@@ -69,6 +69,18 @@ usage: multishell debug screenshot [FILE] [--pane PANE_ID | --settings]
     Write the main window, one pane on screen, or the settings window to
     FILE as a PNG, or with no FILE to a new one under /tmp, and print its
     path.
+usage: multishell debug services stand-in FILE
+usage: multishell debug services stand-in -
+    Answer every pull request and CI read from FILE's JSON, or standard
+    input's, in place of gh and circleci, until `debug services clear` or
+    the app quits, and return once the projects in view are read through
+    it. The JSON holds \"pullRequests\" and \"ciRuns\", keyed as `worktrees
+    show` prints them; Docs/design/services/debug-stand-in.md gives the
+    whole shape. A worktree matches as with the tools: its branch pushed
+    to a remote whose URL names the pull request's headRepository. A
+    request holds 64 KB, the JSON's quotes and newlines escaped.
+usage: multishell debug services clear
+    Hand back to gh and circleci, and read the projects in view again.
 ";
 
 pub(crate) const BOARD: &str = "\
@@ -92,6 +104,11 @@ usage: multishell ui show project-settings [PROJECT_ID] [--page PAGE]
     shortcuts-terminal, and worktrees and agents open their first part.
     A project has general, worktrees, hooks-create, hooks-delete,
     hooks-environment, terminal, agents, actions and integrations.
+usage: multishell ui show pull-request|ci [WORKTREE_ID]
+    Open the Files panel on the worktree's pull request or CI page, as a
+    click on its row's glyph does: by default the page of the pane this
+    runs in, else of the worktree in view.
+    Refused where the row draws no such glyph.
 usage: multishell ui hide board|all-terminals|settings|project-settings
     Close what `ui show` opened.
 usage: multishell ui filter [TEXT]

@@ -9,12 +9,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::sync::watch;
 
-use super::blocking;
 use super::github::merging::{self, WriteAnswer};
-use super::installed_tools::InstalledTools;
+use super::installed_tools::ToolSource;
 use super::pull_request_merge::{MergeOptions, PullRequestWrite, PullRequestWriteEnd, WriteNumber};
 use super::readings::ServiceReadFailure;
-use crate::login_environment::LoginEnvironment;
 
 /// One killed after GitHub took it would read as no answer.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -145,11 +143,14 @@ pub(crate) async fn read_merge_options(
     project: &Path,
     page: &str,
     number: u64,
-    environment: Arc<LoginEnvironment>,
+    tools: ToolSource,
 ) -> Result<MergeOptions, ServiceReadFailure> {
-    let tools = blocking(|| InstalledTools::find(environment)).await?;
-    let gh = tools.gh().ok_or(ServiceReadFailure::NotRun)?;
-    merging::merge_options(gh, project, page, number).await
+    let gh = tools
+        .tools()
+        .await?
+        .gh()
+        .ok_or(ServiceReadFailure::NotRun)?;
+    merging::merge_options(&gh, project, page, number).await
 }
 
 pub(crate) async fn write_to_pull_request(
@@ -157,9 +158,9 @@ pub(crate) async fn write_to_pull_request(
     project: &Path,
     page: &str,
     write: &PullRequestWrite,
-    environment: Arc<LoginEnvironment>,
+    tools: ToolSource,
 ) -> PullRequestWriteEnd {
-    write_within(WRITE_TIMEOUT, writes, project, page, write, environment).await
+    write_within(WRITE_TIMEOUT, writes, project, page, write, tools).await
 }
 
 async fn write_within(
@@ -168,14 +169,14 @@ async fn write_within(
     project: &Path,
     page: &str,
     write: &PullRequestWrite,
-    environment: Arc<LoginEnvironment>,
+    tools: ToolSource,
 ) -> PullRequestWriteEnd {
     let Some(mut under_way) = writes.begin(project, page) else {
         return PullRequestWriteEnd::AlreadyUnderWay;
     };
-    let answer = match blocking(|| InstalledTools::find(environment)).await {
+    let answer = match tools.tools().await {
         Ok(tools) => match tools.gh() {
-            Some(gh) => merging::write(gh, project, page, write, bound).await,
+            Some(gh) => merging::write(&gh, project, page, write, bound).await,
             None => WriteAnswer::Refused(ServiceReadFailure::NotRun),
         },
         Err(failure) => WriteAnswer::Refused(failure),

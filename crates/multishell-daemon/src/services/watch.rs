@@ -4,13 +4,15 @@
 
 mod ci_page_reads;
 mod page_reads;
+mod standing_in;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use tokio::sync::{Semaphore, mpsc};
+use multishell_core::shared::files_panel::ServicePage;
+use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::time::{Instant, MissedTickBehavior};
 
 use super::branch_matching::{ServiceAnswers, match_branches, merged_head_questions};
@@ -24,12 +26,14 @@ use super::project_read::ProjectRead;
 use super::pull_request_merge::WriteNumber;
 use super::pull_request_writes::PullRequestWrites;
 use super::readings::ProjectServices;
+use super::stand_in::ServiceStandIn;
 use crate::git::{BranchUpstream, ChangesPastHead, PublishedBranches, has_changes_past_head};
 use crate::git_watch::{GitStateEvent, GitWatchOrder, WatchedPanel, WatchedProject};
 use crate::login_environment::LoginEnvironment;
 use crate::protocol::{Event, Frame};
 use ci_page_reads::CiPageRead;
 use page_reads::{PagePart, PageRead};
+use standing_in::ToolChange;
 
 /// Projects the pace reads at once.
 const READ_WIDTH: usize = 4;
@@ -64,6 +68,8 @@ pub(crate) struct ServiceWatchSetup {
     pub(crate) environment: Option<Arc<LoginEnvironment>>,
     pub(crate) pace: ServicePace,
     pub(crate) writes: PullRequestWrites,
+    /// What the connection's app asked for before it ordered a watch.
+    pub(crate) stand_in: Option<Arc<ServiceStandIn>>,
 }
 
 impl Default for ServiceWatchSetup {
@@ -72,6 +78,7 @@ impl Default for ServiceWatchSetup {
             environment: None,
             pace: ServicePace::STANDARD,
             writes: PullRequestWrites::default(),
+            stand_in: None,
         }
     }
 }
@@ -98,6 +105,10 @@ enum Command {
         branches: Option<ScannedBranches>,
     },
     Fetched(PathBuf),
+    StandIn {
+        stand_in: Option<Arc<ServiceStandIn>>,
+        reply: oneshot::Sender<()>,
+    },
 }
 
 /// The git watch's side of the services' own; dropped, the watch ends.
@@ -111,6 +122,8 @@ impl ServiceWatchHandle {
     ) -> ServiceWatchHandle {
         let (commands, received) = mpsc::unbounded_channel();
         let (finished, finished_work) = mpsc::unbounded_channel();
+        let mut tools = InstalledTools::default();
+        tools.stand_in(setup.stand_in);
         let watch = ServiceWatch {
             git,
             environment: setup.environment,
@@ -125,8 +138,10 @@ impl ServiceWatchHandle {
             panel_settles_at: None,
             page_reads: HashMap::new(),
             ci_page_reads: HashMap::new(),
-            tools: InstalledTools::default(),
+            tools,
             is_finding_tools: false,
+            tool_change: None,
+            askers_to_answer: Vec::new(),
             finished,
             read_slots: Arc::new(Semaphore::new(READ_WIDTH)),
             ticks: 0,
@@ -147,6 +162,16 @@ impl ServiceWatchHandle {
     pub(crate) fn fetched(&self, project: PathBuf) {
         let _watch_ended = self.0.send(Command::Fetched(project));
     }
+
+    /// A stand-in for both tools, or the tools back; `reply` comes once what is
+    /// in view was read again and its events sent, whether the app is in front or not.
+    pub(crate) fn stand_in(
+        &self,
+        stand_in: Option<Arc<ServiceStandIn>>,
+        reply: oneshot::Sender<()>,
+    ) {
+        let _watch_ended = self.0.send(Command::StandIn { stand_in, reply });
+    }
 }
 
 #[derive(Default)]
@@ -165,6 +190,8 @@ struct ProjectWatch {
     merged_heads: MergedHeads,
     /// Moves as its tools or integrations do, which what was asked before predates.
     generation: u64,
+    /// That of the last read to end in the generation it began in, failed or not.
+    answered_generation: Option<u64>,
     /// `None` where it is due however recent the last read.
     asked_at: Option<SystemTime>,
     is_reading: bool,
@@ -283,6 +310,9 @@ struct ServiceWatch {
     ci_page_reads: HashMap<PathBuf, CiPageRead>,
     tools: InstalledTools,
     is_finding_tools: bool,
+    tool_change: Option<ToolChange>,
+    /// Answered once the outbox is sent, so an asker has heard what moved.
+    askers_to_answer: Vec<oneshot::Sender<()>>,
     finished: mpsc::UnboundedSender<Finished>,
     read_slots: Arc<Semaphore>,
     ticks: u64,
@@ -312,17 +342,22 @@ impl ServiceWatch {
                             watch.was_fetched = true;
                         }
                     }
+                    Some(Command::StandIn { stand_in, reply }) => self.stand_in(stand_in, reply),
                 },
                 Some(done) = finished.recv() => self.finish(done),
                 Ok(()) = write_ends.changed() => self.read_after_writes(),
                 _ = ticks.tick() => self.tick(),
                 () = sleep_until(wake), if wake.is_some() => self.read_settled(),
             }
+            self.end_tool_change_once_read();
             for event in std::mem::take(&mut self.outbox) {
                 let sending = self.frames.send(Frame::Event(Event::GitState(event)));
                 if sending.await.is_err() {
                     return;
                 }
+            }
+            for asker in self.askers_to_answer.drain(..) {
+                let _asker_gone = asker.send(());
             }
         }
     }
@@ -472,13 +507,21 @@ impl ServiceWatch {
                 worktree,
                 generation,
                 part,
-            } => self.take_page_part(&project, &worktree, generation, part),
+            } => {
+                if matches!(part, PagePart::Ended) {
+                    self.note_page_read(&project, &worktree, ServicePage::PullRequest, generation);
+                }
+                self.take_page_part(&project, &worktree, generation, part);
+            }
             Finished::CiPage {
                 project,
                 worktree,
                 generation,
                 newest_run,
-            } => self.take_ci_page(&project, &worktree, generation, newest_run),
+            } => {
+                self.note_page_read(&project, &worktree, ServicePage::CiRuns, generation);
+                self.take_ci_page(&project, &worktree, generation, newest_run);
+            }
         }
     }
 
@@ -598,7 +641,7 @@ impl ServiceWatch {
             true => pace.min(self.pace.under_way),
             false => pace,
         };
-        self.is_frontmost
+        self.may_read()
             && watch.is_in_view()
             && watch.is_due(pace)
             && self.read(folder, true, ReadPlace::InTurn)
@@ -607,6 +650,7 @@ impl ServiceWatch {
     /// Whether a read began; behind another app it is left due, and during a
     /// read it follows that one.
     fn read(&mut self, folder: &Path, reads_pull_requests: bool, place: ReadPlace) -> bool {
+        let may_read = self.may_read();
         let Some(watch) = self.projects.get_mut(folder) else {
             return false;
         };
@@ -616,7 +660,7 @@ impl ServiceWatch {
         if tools.is_empty() || !watch.has_scanned {
             return false;
         }
-        if !self.is_frontmost {
+        if !may_read {
             watch.asked_at = None;
             return false;
         }
@@ -672,6 +716,9 @@ impl ServiceWatch {
         };
         watch.is_reading = false;
         let mut reads_again = watch.reads_again.take();
+        if watch.generation == generation {
+            watch.answered_generation = Some(generation);
+        }
         match answers {
             None => watch.asked_at = None,
             // Asked of tools or integrations it no longer has.

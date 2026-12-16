@@ -22,7 +22,15 @@ pub(crate) fn worktree_option(
     if let Some(named) = options.get("worktree") {
         return Ok(Some(worktree_id(named, topic)?));
     }
-    match sending_to.or_else(|| calling_pane(environment)) {
+    match sending_to {
+        Some(pane) => worktree_of_pane(pane, environment),
+        None => calling_worktree(environment),
+    }
+}
+
+/// That of the pane this runs in, `None` outside one.
+pub(crate) fn calling_worktree(environment: &Environment) -> Result<Option<String>, Failure> {
+    match calling_pane(environment) {
         Some(pane) => worktree_of_pane(pane, environment),
         None => Ok(None),
     }

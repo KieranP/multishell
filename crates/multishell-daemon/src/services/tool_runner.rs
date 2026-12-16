@@ -11,6 +11,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use super::readings::ServiceReadFailure;
+use super::stand_in::ServiceStandIn;
 use crate::bounded_run::{BoundedEnd, run_bounded};
 use crate::git::REPOSITORY_LOCATING_VARIABLES;
 use crate::login_environment::{LoginEnvironment, daemon_variable_names};
@@ -75,7 +76,7 @@ pub(crate) async fn run_tool(
 
 /// A service's tool as found on the login shell's PATH.
 #[derive(Clone)]
-pub(super) struct InstalledTool {
+pub(super) struct ToolProgram {
     pub(super) executable: PathBuf,
     pub(super) environment: Arc<LoginEnvironment>,
     pub(super) quiet: &'static [(&'static str, &'static str)],
@@ -83,7 +84,22 @@ pub(super) struct InstalledTool {
     pub(super) failure_in: fn(&str) -> ServiceReadFailure,
 }
 
+/// A service's tool, or what `debug services stand-in` answers for it. Every
+/// call goes through `run`, so a tool stood in for never starts.
+#[derive(Clone)]
+pub(super) enum InstalledTool {
+    Program(ToolProgram),
+    StandIn(Arc<ServiceStandIn>),
+}
+
 impl InstalledTool {
+    pub(super) fn stand_in(&self) -> Option<&ServiceStandIn> {
+        match self {
+            InstalledTool::Program(_) => None,
+            InstalledTool::StandIn(stand_in) => Some(stand_in),
+        }
+    }
+
     /// What it printed where it exited 0.
     pub(super) async fn read(
         &self,
@@ -117,15 +133,20 @@ impl InstalledTool {
         directory: &Path,
         bound: Duration,
     ) -> io::Result<BoundedEnd> {
-        run_tool(
-            &self.executable,
-            arguments,
-            directory,
-            self.quiet,
-            &self.environment,
-            bound,
-        )
-        .await
+        match self {
+            InstalledTool::Program(program) => {
+                run_tool(
+                    &program.executable,
+                    arguments,
+                    directory,
+                    program.quiet,
+                    &program.environment,
+                    bound,
+                )
+                .await
+            }
+            InstalledTool::StandIn(stand_in) => stand_in.answer_circleci(arguments),
+        }
     }
 
     fn failure_of(&self, output: &ProgramOutput) -> ServiceReadFailure {
@@ -134,7 +155,10 @@ impl InstalledTool {
             .map(|stream| String::from_utf8_lossy(stream).trim().to_owned())
             .find(|text| !text.is_empty());
         match (said, &output.exit) {
-            (Some(said), _) => (self.failure_in)(&said),
+            (Some(said), _) => match self {
+                InstalledTool::Program(program) => (program.failure_in)(&said),
+                InstalledTool::StandIn(_) => ServiceReadFailure::Said(first_line(&said)),
+            },
             (None, SessionExit::Code(code)) => ServiceReadFailure::Exited(*code),
             (None, SessionExit::Signal(signal)) => ServiceReadFailure::Exited(*signal),
         }

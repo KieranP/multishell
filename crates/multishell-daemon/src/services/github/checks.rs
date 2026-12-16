@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::process::ProgramOutput;
 use crate::services::ci_run::CiRunStatus;
+use crate::services::pull_request::PullRequest;
 use crate::services::pull_request_checks::PullRequestCheck;
 use crate::services::readings::ServiceReadFailure;
 use crate::services::tool_runner::InstalledTool;
@@ -23,9 +24,12 @@ type CheckKey = (Option<String>, String);
 pub(in crate::services) async fn checks(
     gh: &InstalledTool,
     worktree: &Path,
-    number: u64,
+    pull_request: &PullRequest,
 ) -> Result<Vec<PullRequestCheck>, ServiceReadFailure> {
-    let number = number.to_string();
+    if let Some(stand_in) = gh.stand_in() {
+        return Ok(stand_in.checks_of(pull_request));
+    }
+    let number = pull_request.number.to_string();
     let every = ["pr", "checks", &number, "--json", FIELDS];
     let only_required = ["pr", "checks", &number, "--required", "--json", FIELDS];
     let (every, required) = tokio::join!(
@@ -43,14 +47,18 @@ pub(in crate::services) async fn checks(
 pub(in crate::services) async fn head_commit(
     gh: &InstalledTool,
     worktree: &Path,
-    number: u64,
+    pull_request: &PullRequest,
 ) -> Result<String, ServiceReadFailure> {
+    if gh.stand_in().is_some() {
+        return Ok(pull_request.head_commit.clone());
+    }
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Answer {
         head_ref_oid: String,
     }
-    let asked = ["pr", "view", &number.to_string(), "--json", "headRefOid"];
+    let number = pull_request.number.to_string();
+    let asked = ["pr", "view", &number, "--json", "headRefOid"];
     let json = gh.read(&asked, worktree).await?;
     serde_json::from_slice::<Answer>(&json)
         .map(|it| it.head_ref_oid)

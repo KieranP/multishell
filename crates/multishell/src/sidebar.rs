@@ -785,8 +785,9 @@ impl Sidebar {
     }
 
     fn show_page_of(&mut self, id: &WorktreeId, page: FilesPanelMode, cx: &mut Context<Sidebar>) {
-        self.show_worktree_row(id, cx);
-        show_panel_page(page, cx);
+        if show_panel_page_of(id, page, cx) {
+            cx.emit(SidebarEvent::ReturnKeyboard);
+        }
     }
 
     /// The Projects label, with the sort menu in the + column, beside the
@@ -1440,6 +1441,19 @@ pub(crate) fn show_worktree(worktree: &WorktreeId, cx: &mut App) -> bool {
     }
     select_in_view(worktree, cx);
     true
+}
+
+/// `false`, the panel left as it was, where the worktree's folder is refused.
+pub(crate) fn show_panel_page_of(
+    worktree: &WorktreeId,
+    page: FilesPanelMode,
+    cx: &mut App,
+) -> bool {
+    let is_in_view = show_worktree(worktree, cx);
+    if is_in_view {
+        show_panel_page(page, cx);
+    }
+    is_in_view
 }
 
 /// The same for a worktree whose folder was just asked about.

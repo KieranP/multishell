@@ -19,7 +19,8 @@ use crate::git::{
 use crate::git_watch::{GitStateEvent, GitWatchOrder, SharedSettingsReading};
 use crate::service_tools::ServiceToolStatus;
 use crate::services::{
-    MergeOptions, PullRequestWrite, PullRequestWriteEnd, ServiceReadFailure, ServiceWebPage,
+    MergeOptions, PullRequestWrite, PullRequestWriteEnd, ServiceReadFailure, ServiceStandIn,
+    ServiceWebPage,
 };
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
@@ -460,6 +461,10 @@ pub(crate) enum RequestBody {
     FindShells,
     /// For the app's debug tools, which ask once a second while they are on.
     ReadDebugCounts,
+    /// Answers for `gh` and `circleci` on this connection until the next one or
+    /// its end, `None` handing back to the tools; answered once the projects in
+    /// view are read again and their events sent.
+    StandInServices(Option<Box<ServiceStandIn>>),
     /// What `gh` and `circleci` say of their version and login there.
     ReadServiceTools,
     /// The address of a page on a service's site, which the app opens: a

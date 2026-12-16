@@ -26,7 +26,10 @@ pub(super) struct ProjectRead {
 impl ProjectRead {
     /// `None` where the project's folder is not there.
     pub(super) async fn run(self) -> Option<ServiceAnswers> {
-        let is_configured = self.find_configuration().await?;
+        let circleci = self.tools.circleci.as_ref();
+        // A stand-in's runs are of every repository, a scratch one with no file too.
+        let is_stood_in_for = circleci.is_some_and(|it| it.stand_in().is_some());
+        let is_configured = self.find_configuration().await? || is_stood_in_for;
         let remotes = remotes(&self.git, &self.project).await;
         let ServiceAnswers {
             pull_requests: previous_pull_requests,

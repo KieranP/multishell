@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use multishell_daemon::{
-    BuildShelf, Client, HostStatus, LaunchCommand, RemoteHost, SessionLaunch, SessionUpdate,
-    TerminalRules, TerminalSize,
+    BuildShelf, Client, HostStatus, HostsStandIn, LaunchCommand, RemoteHost, SessionLaunch,
+    SessionUpdate, TerminalRules, TerminalSize,
 };
 use multishell_test_support::scratch::write_script;
 use tempfile::TempDir;
@@ -53,6 +53,7 @@ exec env HOME='{home}' HISTFILE= /bin/sh -c "exec $*""#,
             destination: "build-box".to_owned(),
             ssh: self.ssh.clone(),
             builds,
+            stand_in: HostsStandIn::default(),
         }
     }
 

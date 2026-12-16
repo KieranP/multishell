@@ -12,8 +12,9 @@ use gpui::{App, Global, Task};
 use multishell_core::model::project::HostName;
 use multishell_daemon::helper_socket::SocketFailureKind;
 use multishell_daemon::{
-    BuildShelf, Client, ClientError, DaemonSetup, HostLink, HostStatus, InProcessDaemon,
-    RemoteHost, SessionId, StatePaths, keep_connected, ssh_on_path, start_in_process,
+    BuildShelf, Client, ClientError, DaemonSetup, HostLink, HostStatus, HostsStandIn,
+    InProcessDaemon, RemoteHost, ServiceStandIn, SessionId, StatePaths, keep_connected,
+    ssh_on_path, start_in_process,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
@@ -43,6 +44,7 @@ pub(crate) struct Hosts {
     pane_end: PaneEnd,
     /// Adds under way on each host, which keep it though no project names it.
     adding: HashMap<HostName, usize>,
+    stand_in: HostsStandIn,
 }
 
 /// What a pane's session needs of its host as the pane goes, taken when it
@@ -126,6 +128,7 @@ impl Hosts {
             builds: BuildShelf::new(own_helper(), own_folder_of_host_builds()),
             pane_end,
             adding: HashMap::new(),
+            stand_in: HostsStandIn::default(),
         });
         follow_named_hosts(cx);
         cx.observe_global::<WorkspaceState>(follow_named_hosts)
@@ -148,6 +151,7 @@ impl Hosts {
             builds: BuildShelf::new(None, None),
             pane_end: PaneEnd::default(),
             adding: HashMap::new(),
+            stand_in: HostsStandIn::default(),
         });
     }
 
@@ -158,10 +162,37 @@ impl Hosts {
         let Some(host) = host else {
             return Some(hosts.local.clone());
         };
-        match &*hosts.remotes.get(host)?.status.borrow() {
-            HostStatus::Connected(client) if !client.is_closed() => Some(client.clone()),
-            _ => None,
+        connected_client(hosts.remotes.get(host)?)
+    }
+
+    /// `debug services stand-in` and `clear`, for this machine's daemon and every
+    /// remote host's, as each runs its own tools. Ended once each has read what is
+    /// in view again, or gone.
+    pub(crate) fn stand_in_services(
+        stand_in: Option<ServiceStandIn>,
+        cx: &App,
+    ) -> impl Future<Output = ()> + use<> {
+        let sent = cx.try_global::<Hosts>().map(|hosts| {
+            let remotes = || hosts.remotes.values().filter_map(connected_client);
+            let connected = || {
+                std::iter::once(hosts.local.clone())
+                    .chain(remotes())
+                    .collect()
+            };
+            hosts.stand_in.replace(stand_in, &connected)
+        });
+        async move {
+            for answer in sent.into_iter().flatten() {
+                if let Err(error) = answer.await {
+                    log_error("changing what answers for a host's gh and circleci", &error);
+                }
+            }
         }
+    }
+
+    pub(crate) fn are_services_stood_in_for(cx: &App) -> bool {
+        cx.try_global::<Hosts>()
+            .is_some_and(|hosts| hosts.stand_in.is_set())
     }
 
     /// The daemon of the host the project at `project` is on.
@@ -269,6 +300,7 @@ impl Hosts {
             destination: host.to_owned(),
             ssh: ssh_on_path().unwrap_or_else(|| PathBuf::from(SYSTEM_SSH)),
             builds: hosts.builds.clone(),
+            stand_in: hosts.stand_in.clone(),
         };
         let link = {
             let _entered = hosts.runtime.enter();
@@ -279,6 +311,13 @@ impl Hosts {
             .remotes
             .insert(host.to_owned(), link);
         follow_status(host.to_owned(), status, cx);
+    }
+}
+
+fn connected_client(link: &HostLink) -> Option<Client> {
+    match &*link.status.borrow() {
+        HostStatus::Connected(client) if !client.is_closed() => Some(client.clone()),
+        _ => None,
     }
 }
 

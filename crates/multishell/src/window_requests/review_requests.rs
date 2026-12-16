@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::file_tab_requests::{FileTabView, bar_refusal, reach_file_tab, refusal_to_show_reached};
-use super::{json_reply, known_worktree, main_window};
+use super::{json_reply, main_window, named_or_in_view};
 use crate::files::{FileTab, HostsReviewCards, UncommentableLines, comment_on_lines};
 use crate::files_panel::PanelPage;
 use crate::handoff::HandoffFailure;
@@ -25,7 +25,7 @@ use crate::review_comments::{
     pending_count,
 };
 use crate::tabs::OpenPanes;
-use crate::workspace::{path_of_tab_showing, worktree_in_view};
+use crate::workspace::path_of_tab_showing;
 use crate::workspace_state::saved_workspace;
 
 pub(super) fn list_comments(worktree: Option<&str>, cx: &App) -> ControlReply {
@@ -71,15 +71,6 @@ pub(super) fn send_review(
         client.answer_window_request(ask, reply);
     })
     .detach();
-}
-
-fn named_or_in_view(id: Option<&str>, cx: &App) -> Result<WorktreeId, ControlRefusal> {
-    match id {
-        Some(id) => known_worktree(id, cx),
-        None => worktree_in_view(cx)
-            .cloned()
-            .ok_or(ControlRefusal::NothingInView {}),
-    }
 }
 
 /// Quoted from the file's own tab, as a comment written there is, and never

@@ -41,8 +41,9 @@ done. What is open:
   the fetching of its remote images are in; nothing draws it yet.
 - **14. Services**: reads, row marks, Create Pull Request and the pull request
   page with its checks, review threads and merging are in, and the CI page with
-  its latest run and what its failed jobs reported. Earlier runs, sending
-  feedback to an agent and their helper commands are not.
+  its latest run and what its failed jobs reported. The helper shows both pages
+  and can stand in for `gh` and `circleci`. Earlier runs and sending feedback to
+  an agent, from the app or the helper, are not.
 - **16. Settings**: sizes, fonts and alignment.
 - **18. Debug tools**: the switch and the sampler are in. The logs, Debug Info,
   quick stats and the helper's `debug` commands are not.
@@ -51,7 +52,7 @@ done. What is open:
   whole Swift app four times, and its findings are being fixed.
 
 Step 14 comes first, as the owner asked on 2026-12-17: the rest of 14f, then
-14g, with the parts of 14h that need neither beside them. Everything else is paused until it is done.
+14g with what is left of 14h. Everything else is paused until it is done.
 
 Work in progress is in worktrees under `.claude/worktrees/` of the main
 checkout, each on a `port-*` branch, with its uncommitted changes there. Before
@@ -59,8 +60,8 @@ starting an item, check that none of them holds it:
 
 | Worktree         | Holds                                                        |
 | ---------------- | ------------------------------------------------------------ |
-| `steps-5-to-11`  | 14h's `ui show` pages and debug stand-ins, in progress       |
-| `ci-page`        | 14f's earlier runs, in progress; then 14g                    |
+| `steps-5-to-11`  | nothing uncommitted; next, 14g                               |
+| `ci-page`        | 14f's earlier runs, in progress                              |
 | `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
 | `rendered-pages` | paused, nothing uncommitted; next, drawing 12h               |
 | `step-12`        | paused with 18c half made; then 18d to 18f                   |

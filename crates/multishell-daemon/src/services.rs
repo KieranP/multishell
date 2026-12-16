@@ -19,6 +19,7 @@ mod pull_request_writes;
 mod readings;
 mod remote_repository;
 mod review_threads;
+mod stand_in;
 mod tool_runner;
 mod watch;
 mod web_page;
@@ -31,6 +32,7 @@ use crate::git::GitRemote;
 
 pub use ci_failure_report::{CiFailureExcerpt, CiFailureReport};
 pub use ci_run::{CiJob, CiRun, CiRunDetails, CiRunStatus, CiWorkflow};
+pub(crate) use installed_tools::ToolSource;
 pub use pull_request::{PullRequest, PullRequestBlocker, PullRequestReview, PullRequestState};
 pub use pull_request_checks::{MergeBlocker, PullRequestCheck, PullRequestChecks, merge_blockers};
 pub use pull_request_merge::{
@@ -46,6 +48,8 @@ pub use readings::{
 };
 pub use remote_repository::RemoteRepository;
 pub use review_threads::{ReviewThread, ReviewThreads};
+pub(crate) use stand_in::STAND_IN_VERSION;
+pub use stand_in::{ServiceStandIn, ServiceStandInUnreadable};
 pub(crate) use tool_runner::{READ_TIMEOUT, ToolAnswer, first_line, run_tool};
 pub(crate) use watch::{
     ScannedBranches, ServiceWatchHandle, ServiceWatchSetup, environment_finding_no_tool,

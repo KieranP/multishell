@@ -11,6 +11,7 @@ use super::wire_uuid;
 use crate::git::{TextSearchQuery, UpdateMethod};
 use multishell_core::model::review_comment::DiffSide;
 use multishell_core::shared::cycle_direction::CycleDirection;
+use multishell_core::shared::files_panel::ServicePage;
 use multishell_core::shared::json::socket_line;
 use multishell_core::shared::layout::{ProjectPlacement, SplitAxis, TabPlacement};
 
@@ -329,6 +330,20 @@ pub enum ControlRequest {
     HideView {
         #[serde(rename = "_0")]
         view: ControlView,
+    },
+    /// The worktree's page in the Files panel, as a click on its row's glyph;
+    /// none named is the one in view.
+    ShowServicePage {
+        #[serde(rename = "_0")]
+        page: ServicePage,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<String>,
+    },
+    /// Answers for `gh` and `circleci` until the app quits, as the text of their
+    /// JSON; none hands back to the tools.
+    StandInServices {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        json: Option<String>,
     },
     /// The Files panel's rows as drawn, on its Files or Changes page.
     ListFiles {},
@@ -925,6 +940,30 @@ mod tests {
                     view: ControlView::AllTerminals,
                 },
                 r#"{"request":{"hideView":{"_0":"all-terminals"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::ShowServicePage {
+                    page: ServicePage::CiRuns,
+                    worktree: Some("w-89abcdef".to_owned()),
+                },
+                r#"{"request":{"showServicePage":{"_0":"ci","worktree":"w-89abcdef"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::ShowServicePage {
+                    page: ServicePage::PullRequest,
+                    worktree: None,
+                },
+                r#"{"request":{"showServicePage":{"_0":"pull-request"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::StandInServices {
+                    json: Some("{}".to_owned()),
+                },
+                r#"{"request":{"standInServices":{"json":"{}"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::StandInServices { json: None },
+                r#"{"request":{"standInServices":{}},"v":1}"#,
             ),
             (
                 ControlRequest::AutoRenameWorktree {
