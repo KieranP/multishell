@@ -5,10 +5,13 @@
 pub(crate) mod nodes_for_test;
 
 use multishell_core::shared::layout::TabPlacement;
-use multishell_daemon::{ChangeKind, LineKind, SessionState};
+use multishell_daemon::{ChangeKind, LineKind, SessionState, WorkerSummary};
 
-use crate::agents::BoardLane;
+use crate::agents::{
+    BoardLane, PaneMark, nested_workers, occurrence_text, worker_count_text, worker_name,
+};
 use crate::components::find_bar::MatchCount;
+use crate::quick_switcher::PATH_STEP;
 use crate::words::t;
 
 /// A state's name, in a tooltip and when spoken; no state reads as idle.
@@ -373,9 +376,7 @@ pub(crate) fn pane(pane: SpokenPane<'_>) -> String {
         Some(_) => pane.title.to_owned(),
     }];
     parts.extend(spoken_agent(pane.agent_name, pane.title));
-    if let Some((number, count)) = pane.position {
-        parts.push(t!("spoken-pane-position", number = number, count = count));
-    }
+    parts.extend(pane.position.map(pane_position));
     if pane.is_focused {
         parts.push(t!("spoken-selected"));
     }
@@ -383,16 +384,146 @@ pub(crate) fn pane(pane: SpokenPane<'_>) -> String {
         parts.push(state_name(pane.state));
     }
     parts.extend(pane.workers);
-    parts.extend(
-        pane.elapsed
-            .map(|elapsed| t!("spoken-elapsed", elapsed = elapsed)),
-    );
+    parts.extend(pane.elapsed.map(time_in_state));
+    parts.join(", ")
+}
+
+/// Which pane of a split, and of how many.
+fn pane_position((number, count): (usize, usize)) -> String {
+    t!("spoken-pane-position", number = number, count = count)
+}
+
+fn time_in_state(elapsed: String) -> String {
+    t!("spoken-elapsed", elapsed = elapsed)
+}
+
+pub(crate) struct SpokenCard<'a> {
+    pub(crate) state: Option<SessionState>,
+    pub(crate) project_name: &'a str,
+    pub(crate) worktree_name: &'a str,
+    pub(crate) git_summary: Option<String>,
+    pub(crate) title: &'a str,
+    pub(crate) mark: PaneMark<'a>,
+    /// The agent at its prompt, else its shell.
+    pub(crate) program_name: String,
+    /// Which pane of a split, and of how many.
+    pub(crate) position: Option<(usize, usize)>,
+    pub(crate) workers: Option<String>,
+    pub(crate) elapsed: Option<String>,
+    pub(crate) message: Option<String>,
+}
+
+/// A card on the Agents Dashboard: its state and place before its title, as
+/// those are what tell one card from the next.
+pub(crate) fn board_card(card: SpokenCard<'_>) -> String {
+    let mut parts = vec![
+        state_name(card.state),
+        t!(
+            "spoken-named",
+            first = card.project_name,
+            second = card.worktree_name
+        ),
+    ];
+    parts.extend(card.git_summary);
+    parts.push(card.title.to_owned());
+    let kind = match card.mark {
+        PaneMark::Agent(_) => t!("spoken-agent"),
+        PaneMark::Action => t!("spoken-action"),
+        PaneMark::Shell => t!("spoken-shell"),
+    };
+    parts.push(t!("spoken-named", first = card.program_name, second = kind));
+    parts.extend(card.position.map(pane_position));
+    parts.extend(card.workers);
+    parts.extend(card.elapsed.map(time_in_state));
+    parts.extend(card.message);
+    parts.join(", ")
+}
+
+/// The worker chip: how many, then each with its task, parent and failure. No
+/// times, as each would need a clock to stay true.
+pub(crate) fn workers(workers: &[WorkerSummary]) -> String {
+    let mut parts = vec![worker_count_text(workers)];
+    parts.extend(nested_workers(workers).into_iter().map(|placed| {
+        let worker = placed.worker;
+        let mut said = worker_name(worker);
+        if let Some(occurrences) = occurrence_text(worker) {
+            said = format!("{said} {occurrences}");
+        }
+        if let Some(description) = worker.description.as_deref() {
+            said = t!(
+                "spoken-worker-described",
+                worker = said,
+                description = description
+            );
+        }
+        let parent = worker.parent.as_deref().filter(|_| placed.depth > 0);
+        if let Some(parent) = workers.iter().find(|it| Some(&*it.id) == parent) {
+            let parent = worker_name(parent);
+            said = t!("spoken-worker-under", worker = said, parent = parent);
+        }
+        if worker.has_failed {
+            said = t!("spoken-worker-failed", worker = said);
+        }
+        said
+    }));
+    parts.join(", ")
+}
+
+pub(crate) struct SpokenSwitcherRow<'a> {
+    pub(crate) title: &'a str,
+    pub(crate) location: &'a str,
+    /// Which pane of a split, and of how many.
+    pub(crate) position: Option<(usize, usize)>,
+    pub(crate) state: Option<SessionState>,
+    pub(crate) elapsed: Option<String>,
+    pub(crate) is_checked: bool,
+    pub(crate) shortcut: Option<&'a str>,
+}
+
+/// A quick switcher row, each step of its path an item of the list rather than
+/// the mark between them read aloud.
+pub(crate) fn switcher_row(row: SpokenSwitcherRow<'_>) -> String {
+    let mut parts: Vec<String> = [row.title, row.location]
+        .into_iter()
+        .flat_map(|path| path.split(PATH_STEP))
+        .map(str::trim)
+        .filter(|step| !step.is_empty())
+        .map(str::to_owned)
+        .collect();
+    parts.extend(row.position.map(pane_position));
+    if row.state.is_some() {
+        parts.push(state_name(row.state));
+    }
+    parts.extend(row.elapsed.map(time_in_state));
+    if row.is_checked {
+        parts.push(t!("spoken-checked"));
+    }
+    parts.extend(row.shortcut.map(str::to_owned));
+    parts.join(", ")
+}
+
+/// A comment on the Review page, whole where its row cuts it.
+pub(crate) fn review_comment(
+    lines: &str,
+    scope_note: Option<String>,
+    state: String,
+    text: &str,
+    is_selected: bool,
+) -> String {
+    let mut parts = vec![lines.to_owned()];
+    parts.extend(scope_note);
+    parts.push(state);
+    parts.push(text.to_owned());
+    if is_selected {
+        parts.push(t!("spoken-selected"));
+    }
     parts.join(", ")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agents::sample_worker;
 
     #[test]
     fn a_shown_split_agent_tab_says_its_title_agent_selection_split_and_state() {
@@ -586,5 +717,102 @@ mod tests {
             elapsed: Some("4m".to_owned()),
         });
         assert_eq!(said, "zsh, pane 2 of 3, Working, for 4m");
+    }
+
+    #[test]
+    fn a_card_says_its_state_and_place_then_its_title_what_it_holds_and_its_message() {
+        let card = |mark, program_name: &str| SpokenCard {
+            state: Some(SessionState::Waiting),
+            project_name: "widgets",
+            worktree_name: "main",
+            git_summary: Some("+4 −2".to_owned()),
+            title: "Fix the build",
+            mark,
+            program_name: program_name.to_owned(),
+            position: Some((1, 2)),
+            workers: Some("1 subagent".to_owned()),
+            elapsed: Some("4m".to_owned()),
+            message: Some("Needs Bash".to_owned()),
+        };
+        assert_eq!(
+            board_card(card(PaneMark::Agent("claude"), "Claude Code")),
+            "Waiting on you, widgets, main, +4 −2, Fix the build, Claude Code, agent, \
+             pane 1 of 2, 1 subagent, for 4m, Needs Bash"
+        );
+        assert!(board_card(card(PaneMark::Action, "zsh")).contains("zsh, action"));
+    }
+
+    #[test]
+    fn an_idle_shells_card_says_nothing_of_what_it_does_not_have() {
+        let said = board_card(SpokenCard {
+            state: None,
+            project_name: "widgets",
+            worktree_name: "main",
+            git_summary: None,
+            title: "Shell",
+            mark: PaneMark::Shell,
+            program_name: "zsh".to_owned(),
+            position: None,
+            workers: None,
+            elapsed: None,
+            message: None,
+        });
+        assert_eq!(said, "Nothing running, widgets, main, Shell, zsh, shell");
+    }
+
+    #[test]
+    fn the_worker_chip_says_each_worker_with_its_task_its_parent_and_its_failure() {
+        let reviewer = WorkerSummary {
+            name: Some("Reviewer".to_owned()),
+            description: Some("Read the diff".to_owned()),
+            ..sample_worker("review")
+        };
+        let angles = WorkerSummary {
+            kind: Some("Explore".to_owned()),
+            parent: Some("review".to_owned()),
+            occurrences: 3,
+            ..sample_worker("angles")
+        };
+        let failed = WorkerSummary {
+            parent: Some("gone".to_owned()),
+            has_failed: true,
+            ..sample_worker("failed")
+        };
+        assert_eq!(
+            workers(&[reviewer, angles, failed]),
+            "4 subagents, 1 failed, Reviewer: Read the diff, \
+             Explore ×3 under Reviewer, subagent failed"
+        );
+    }
+
+    #[test]
+    fn a_switcher_row_says_each_step_of_its_path_then_its_pane_state_and_wait() {
+        let said = switcher_row(SpokenSwitcherRow {
+            title: "demo › feat/search › Claude Code",
+            location: "Fix the build",
+            position: Some((2, 3)),
+            state: Some(SessionState::Running),
+            elapsed: Some("12m".to_owned()),
+            is_checked: false,
+            shortcut: None,
+        });
+        assert_eq!(
+            said,
+            "demo, feat/search, Claude Code, Fix the build, pane 2 of 3, Working, for 12m"
+        );
+    }
+
+    #[test]
+    fn a_command_row_says_its_menus_whether_it_is_checked_and_its_keys() {
+        let said = switcher_row(SpokenSwitcherRow {
+            title: "Show Hidden Files",
+            location: "View › Files Panel",
+            position: None,
+            state: None,
+            elapsed: None,
+            is_checked: true,
+            shortcut: Some("⇧⌘."),
+        });
+        assert_eq!(said, "Show Hidden Files, View, Files Panel, checked, ⇧⌘.");
     }
 }

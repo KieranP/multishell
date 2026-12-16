@@ -319,6 +319,11 @@ fn menu_of_height(
                 keys,
                 on_click,
             } => {
+                let spoken: Vec<&str> = [Some(&label), detail.as_ref(), keys.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .map(SharedString::as_ref)
+                    .collect();
                 let row = div()
                     .id(("context-menu-item", index))
                     .debug_selector(move || format!("context-menu-item {index}"))
@@ -328,7 +333,7 @@ fn menu_of_height(
                             .aria_toggled(Toggled::from(is_checked)),
                         None => row.role(Role::MenuItem),
                     })
-                    .aria_label(label.clone())
+                    .aria_label(spoken.join(", "))
                     .flex()
                     .items_center()
                     .gap(px(MARK_GAP))

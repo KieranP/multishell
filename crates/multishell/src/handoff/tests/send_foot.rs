@@ -7,6 +7,7 @@ use crate::handoff::handoff_state::{
 };
 use crate::handoff::send_foot::{FootContent, SendFoot};
 use crate::review_comments::clear_sent_comments;
+use crate::spoken::nodes_for_test::SpokenNodes;
 use crate::workspace_state::{change, saved_workspace};
 
 impl Sending {
@@ -340,4 +341,28 @@ fn a_picker_whose_last_agent_left_while_open_is_shut_when_one_comes_back() {
 
     assert!(sending.is_drawn("send-foot-picker"));
     assert!(!sending.is_drawn("context-menu-item 0"));
+}
+
+#[test]
+fn the_foot_reads_what_it_sends_to_whom_and_why_it_sent_nothing() {
+    let mut sending = one_comment_for("claude");
+    let read = |sending: &Sending, text: &str| {
+        let spoken = SpokenNodes::of(&mut sending.visual());
+        spoken.values("Label").contains(&text)
+    };
+    let spoken = SpokenNodes::of(&mut sending.visual());
+    let picker = spoken.labelled("Agent to send to");
+    assert_eq!(picker[0].value, "Claude Code");
+    assert_eq!(spoken.labelled("Send, 1 comment to send").len(), 1);
+
+    let recipient = sending.recipient();
+    sending.cx.update(|cx| {
+        let page = PanelPage::Review;
+        note_miss(&HandoffFailure::NotPasted, &recipient, page, cx);
+    });
+    let miss = "Nothing was sent to Claude Code: its pane took no paste.";
+    assert!(read(&sending, miss));
+
+    sending.run_agent(None);
+    assert!(read(&sending, "No agent in this worktree"));
 }
