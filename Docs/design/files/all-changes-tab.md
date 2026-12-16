@@ -57,7 +57,11 @@ where it falls short of the Swift build, Costs says so.
 - **The header names the file, its folder dimmed, its change letter and
   counts**, a deleted file's name struck through, and ends in a button that
   opens the file by the Files panel's rule: text or an image in its own tab, a
-  PDF in its default app on this machine, a link leading out refused.
+  PDF in its default app on this machine, a link leading out refused. In a
+  narrow tab the folder is cut at its start before the name loses a letter.
+- **The change letter's square is the fill again over the header's own**, and
+  the selection's colour where a theme's fill is opaque, as an opaque fill drawn
+  twice reads as none. The header's two buttons light in the same colour.
 - **The bar's step buttons go across files**: every change of every file is a
   stop, ordered by where it starts in the list, and a file still to be read is a
   stop at its header (owner's pick): it is then read, and the next step goes

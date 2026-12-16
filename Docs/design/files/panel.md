@@ -13,7 +13,8 @@ What the panel lists and why each went the way it did. Newest at the bottom.
 - **What git ignores is listed with the rest, in the same read**, capped at
   50,000 entries with no footer saying so past it. A write there moves no
   status, so an install or a build writing constantly reads nothing again; an
-  opened ignored folder is read from disk once more with each listing. The Swift
+  ignored folder is read from disk each time it opens, the rows it last had
+  shown meanwhile, and once more with each listing while open. The Swift
   app read it apart, paced to ten times its last cost, which the Rust app has no
   second read to need.
 - **The index, not `ls-files --cached --others`.** The second walks the tree

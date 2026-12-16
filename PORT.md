@@ -34,9 +34,9 @@ machines, reached over ssh through a daemon, with the whole app working on them
 
 Steps 1 to 12, 15 and 16 are built on this branch, ending at c79eee85, where the
 first slice of each of 12i to 12l and 16h to 16k was merged on 2026-12-12. Blitz
-rendered tabs (12h) are left out for now by the owner. An audit against the
-Swift app on 2026-12-11 reopened earlier steps with the features they lacked;
-TODO.md lists every open sub-step.
+rendered tabs (12h) started on 2026-12-16. An audit against the Swift app on
+2026-12-11 reopened earlier steps with the features they lacked; TODO.md lists
+every open sub-step.
 
 The rest of steps 2, 3, 5, 6, 10, 11, 12 and 16 is being built in worktrees under
 `.claude/worktrees/` of the main checkout, on branches named `port-step-*` and
@@ -124,8 +124,7 @@ shape the work:
   and behaviour so any feature can reuse them (`text_field`, not `name_field`).
   Not gpui-kit's `gpui-base`: it needs `gpui-pre`, whose types do not mix with
   crates.io `gpui`. Revisit if it moves to the `gpui` crate.
-- **Blitz for rendered tabs** on both platforms, left out for now by the owner
-  on 2026-12-11 to save tokens; added later as 12h.
+- **Blitz for rendered tabs** on both platforms, as step 12h.
 - **Swift's sizes and look**: metrics from UIMetrics in `metrics.rs`, the Swift
   theme files embedded unchanged, Fluent for words.
 - **Screenshots in every build**: `multishell-cli debug screenshot <path>`

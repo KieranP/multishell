@@ -372,9 +372,9 @@ capture.sh does.
 - [x] 12e. Find in a tab, taking the find text a search passes.
 - [x] 12f. Image tabs, Before and After, capped at 3,072 pixels.
 - [x] 12g. The All changes tab.
-- [ ] 12h. Rendered tabs through Blitz. Left out by the owner on 2026-12-11;
-      Markdown and SVG open as Source meanwhile. The probe's findings are in
-      Docs/develop/rust-port.md. Swift's covers:
+- [ ] 12h. Rendered tabs through Blitz, started on 2026-12-16 at the owner's
+      word. Markdown and SVG open as Source until it lands. The probe's findings
+      are in Docs/develop/rust-port.md. Swift's covers:
   - [ ] One Source and Rendered switch for every Markdown and SVG tab, saved
         with the settings; none on a notice or a deleted file.
   - [ ] GitHub-flavoured Markdown: highlighted code, GitHub's heading ids,
@@ -858,9 +858,18 @@ capture.sh does.
   - [x] Where the keyboard goes after a click, split, close or rename, a program
         failing at its start, and the switcher behind another app.
   - [ ] Tabs, panes, the header, the board, the switcher and notifications.
-  - [ ] The Files panel and file tabs.
+  - [x] How far a file's text scrolls sideways, Escape in the panel's fields, an
+        ignored folder opened again, and a file header's buttons.
+  - [ ] The Files panel's and file tabs' look.
+  - [ ] A deleted or unreadable file's tab keeping its last text, a match past the
+        right edge, and an image whose name is not its format.
   - [ ] The helper's help texts and refusals.
-  - [ ] The areas the first three reads did not reach.
+  - [x] A fourth read of the areas the first three did not reach.
+  - [ ] What launch selects, when the panel and git are read, ports kept from a
+        hook still running, nested projects, and Branch with no base or a shallow
+        clone.
+  - [ ] A login shell or git found late, a `$SHELL` since removed, Gemini's system
+        settings on Linux, and the helper's output to a reader that goes.
 - [ ] 22f. Speed and memory against the Swift release build on the same scratch
       state: launch, idle CPU, heavy terminal output and scrolling, a large
       diff, a large repository's panel and search, and many panes.

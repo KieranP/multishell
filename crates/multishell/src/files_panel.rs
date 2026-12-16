@@ -172,24 +172,26 @@ impl FilesPanel {
             cx.subscribe(&review_foot, |_, _, SendAsked(recipient), cx| {
                 cx.emit(FilesPanelEvent::SendReview(recipient.clone()));
             }),
-            cx.subscribe(&filter_field, |panel, _, event, cx| {
-                if let TextFieldEvent::Changed(_) = event {
-                    panel.follow_filter_field(cx);
-                }
+            cx.subscribe(&filter_field, |panel, field, event, cx| match event {
+                TextFieldEvent::Changed(_) => panel.follow_filter_field(cx),
+                TextFieldEvent::Cancel => field.update(cx, TextField::clear),
+                TextFieldEvent::Commit(_) => {}
             }),
-            cx.subscribe(&search_field, |panel, _, event, cx| match event {
+            cx.subscribe(&search_field, |panel, field, event, cx| match event {
                 TextFieldEvent::Changed(text) => {
                     let text = text.clone();
                     panel.edit_query(|query| query.text = text, cx);
                 }
                 TextFieldEvent::Commit(_) => panel.open_chosen_hit(cx),
-                TextFieldEvent::Cancel => {}
+                TextFieldEvent::Cancel => field.update(cx, TextField::clear),
             }),
-            cx.subscribe(&paths_field, |panel, _, event, cx| {
-                if let TextFieldEvent::Changed(text) = event {
+            cx.subscribe(&paths_field, |panel, field, event, cx| match event {
+                TextFieldEvent::Changed(text) => {
                     let text = text.clone();
                     panel.edit_query(|query| query.paths = text, cx);
                 }
+                TextFieldEvent::Cancel => field.update(cx, TextField::clear),
+                TextFieldEvent::Commit(_) => {}
             }),
             cx.observe_global::<WorkspaceState>(FilesPanel::settle),
             cx.observe_global::<GitState>(FilesPanel::settle),
@@ -586,7 +588,7 @@ impl FilesPanel {
     }
 
     /// Opens or shuts a folder row as its chevron does; an ignored folder is
-    /// read from disk as it first opens.
+    /// read from disk each time it opens, its last rows shown meanwhile.
     fn toggle_folder(&mut self, row: &FileTreeRow, page: PanelPage, cx: &mut Context<FilesPanel>) {
         let Some((worktree, state)) = self.shown_state_mut() else {
             return;
@@ -603,8 +605,9 @@ impl FilesPanel {
                 if !state.expanded.remove(&path) {
                     state.expanded.insert(path.clone());
                     if row.is_repository {
-                        self.read_repository(worktree, path, cx);
-                    } else if row.is_ignored && !state.read_folders.contains_key(&path) {
+                        self.read_repository(worktree.clone(), path.clone(), cx);
+                    }
+                    if row.is_ignored {
                         self.read_folder(worktree, path, cx);
                     }
                 }
@@ -1209,6 +1212,23 @@ mod tests {
         _opening: Subscription,
     }
 
+    fn open_panel(cx: &mut TestAppContext) -> gpui::WindowHandle<FilesPanel> {
+        let panes = cx.update(|cx| {
+            cx.set_global(Appearance {
+                theme: crate::theme::default_theme(),
+                metrics: Metrics::new(crate::metrics::DEFAULT_UI_FONT_SIZE),
+                ui_font_family: crate::appearance::ui_font_family(cx),
+            });
+            cx.default_global::<BoardCover>();
+            cx.default_global::<WorktreeStages>();
+            cx.default_global::<GitState>();
+            cx.new(|_| OpenPanes::default())
+        });
+        let window = cx.add_window(|window, cx| FilesPanel::new(panes, window, cx));
+        cx.run_until_parked();
+        window
+    }
+
     pub(super) fn panel_window() -> PanelWindow {
         let folder = tempfile::tempdir().unwrap();
         let (mut store, _) =
@@ -1226,18 +1246,8 @@ mod tests {
         let mut cx = TestAppContext::single();
         cx.update(|cx| {
             crate::workspace_state::set_store_for_test(store, cx);
-            cx.set_global(Appearance {
-                theme: crate::theme::default_theme(),
-                metrics: Metrics::new(crate::metrics::DEFAULT_UI_FONT_SIZE),
-                ui_font_family: crate::appearance::ui_font_family(cx),
-            });
-            cx.default_global::<BoardCover>();
-            cx.default_global::<WorktreeStages>();
-            cx.default_global::<GitState>();
         });
-        let panes = cx.update(|cx| cx.new(|_| OpenPanes::default()));
-        let window = cx.add_window(|window, cx| FilesPanel::new(panes, window, cx));
-        cx.run_until_parked();
+        let window = open_panel(&mut cx);
         let opened = Rc::new(std::cell::RefCell::new(Vec::new()));
         let comments_shown = Rc::new(std::cell::RefCell::new(Vec::new()));
         let opening = {
@@ -1516,6 +1526,89 @@ mod tests {
 
         let filter = panel.update(|panel, cx| panel.filter_field.read(cx).text().to_owned());
         assert_eq!(filter, "");
+    }
+
+    type FieldOf = fn(&FilesPanel) -> &Entity<TextField>;
+
+    #[test]
+    fn escape_empties_each_of_the_panels_fields_and_what_it_asks_for() {
+        let fields: [(PanelPage, FieldOf); 3] = [
+            (PanelPage::Files, |panel| &panel.filter_field),
+            (PanelPage::Search, |panel| &panel.search_field),
+            (PanelPage::Search, |panel| &panel.paths_field),
+        ];
+        for (page, field) in fields {
+            let mut panel = panel_window();
+            panel.cx.update(|cx| {
+                let shortcuts = crate::components::text_field::shortcuts();
+                crate::app::bind_keys_in(crate::components::text_field::KEY_CONTEXT, shortcuts, cx);
+                set_page(page, cx);
+            });
+            let asked = |panel: &mut PanelWindow| {
+                panel.update(|panel, cx| {
+                    let state = panel.shown_state().unwrap();
+                    let query = &state.search.query;
+                    let asked = [&state.filter, &query.text, &query.paths].map(String::clone);
+                    (field(panel).read(cx).text().to_owned(), asked.concat())
+                })
+            };
+            let mut visual = gpui::VisualTestContext::from_window(panel.window.into(), &panel.cx);
+            panel
+                .window
+                .update(&mut visual, |panel, window, cx| {
+                    window.focus(&field(panel).focus_handle(cx), cx);
+                })
+                .unwrap();
+            visual.run_until_parked();
+            visual.simulate_input("main");
+            assert_eq!(asked(&mut panel), ("main".to_owned(), "main".to_owned()));
+
+            visual.simulate_keystrokes("escape");
+
+            assert_eq!(asked(&mut panel), (String::new(), String::new()));
+        }
+    }
+
+    #[test]
+    fn an_ignored_folder_opened_again_shows_what_was_written_in_it_since() {
+        let mut scratch = crate::scratch_project::scratch();
+        let repository = scratch.repository.clone();
+        let build = repository.join("build");
+        std::fs::write(repository.join(".gitignore"), "build/\n").unwrap();
+        std::fs::create_dir(&build).unwrap();
+        std::fs::write(build.join("first.txt"), "").unwrap();
+        scratch.cx.update(|cx| {
+            change(cx, |store| {
+                store.select_worktree(Some(&repository));
+                store.set_shows_files_panel(true);
+                store.set_files_panel_mode(PanelPage::Files.mode());
+                store.set_shows_ignored_files(true);
+            });
+        });
+        let window = open_panel(&mut scratch.cx);
+        let is_listed = |path: &'static str| {
+            move |cx: &mut TestAppContext| {
+                let rows = window.update(cx, |panel, _, cx| panel.rows(PanelPage::Files, cx));
+                rows.unwrap().iter().any(|row| row.path == path)
+            }
+        };
+        let toggle = |scratch: &mut crate::scratch_project::Scratch, is_expanded| {
+            let toggled = window.update(&mut scratch.cx, |panel, _, cx| {
+                panel.set_folder_expanded("build", is_expanded, cx)
+            });
+            assert!(toggled.unwrap());
+        };
+        scratch.until(is_listed("build"));
+        toggle(&mut scratch, true);
+        scratch.until(is_listed("build/first.txt"));
+        toggle(&mut scratch, false);
+        std::fs::write(build.join("second.txt"), "").unwrap();
+
+        toggle(&mut scratch, true);
+        let shows_the_last_read = is_listed("build/first.txt")(&mut scratch.cx);
+
+        assert!(shows_the_last_read);
+        scratch.until(is_listed("build/second.txt"));
     }
 
     #[test]

@@ -1705,3 +1705,12 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - An ignored test measures what each helper build costs as a host's daemon; musl's allocator is left open until it runs on an idle machine
 
 </details>
+
+<details>
+<summary>ff134f03 The Files panel and file tabs under the pointer and keys (22e)</summary>
+
+- A file's text scrolls sideways in its tab's own width until its widest line, measured as drawn, ends inside its column; a trackpad gesture moves the text or the rows, never both
+- Escape empties the panel's filter, search and paths fields, and an ignored folder is read from disk each time it opens
+- A file header in All changes cuts the folder before the name, and its buttons are 24 point squares that light under the pointer
+
+</details>

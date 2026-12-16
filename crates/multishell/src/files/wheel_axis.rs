@@ -1,29 +1,44 @@
-//! One wheel gesture's axis in the All changes tab, kept from its first moving
+//! One wheel gesture's axis over a file's rows, kept from its first moving
 //! event through its momentum; see Docs/design/files/all-changes-tab.md.
 
 use std::time::{Duration, Instant};
 
-use gpui::TouchPhase;
+use gpui::{ScrollDelta, ScrollEvent, TouchPhase, px};
 
 /// Linux reports no gesture's start, so a pause this long starts a new one.
 const GESTURE_PAUSE: Duration = Duration::from_millis(200);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum WheelAxis {
+enum WheelAxis {
     Vertical,
     Sideways,
 }
 
 #[derive(Default)]
-pub(crate) struct WheelAxisLock {
+pub(super) struct WheelAxisLock {
     locked: Option<WheelAxis>,
     last_event: Option<Instant>,
 }
 
 impl WheelAxisLock {
+    /// How far an event moves the text sideways, `None` where its gesture
+    /// moves the rows instead.
+    pub(super) fn sideways_movement(
+        &mut self,
+        event: &ScrollEvent,
+        row_height: f32,
+        at: Instant,
+    ) -> Option<f32> {
+        let delta = event.delta.pixel_delta(px(row_height));
+        let (sideways, down) = (f32::from(delta.x), f32::from(delta.y));
+        let is_precise = matches!(event.delta, ScrollDelta::Pixels(_));
+        let axis = self.axis(sideways, down, event.touch_phase, is_precise, at);
+        (axis == WheelAxis::Sideways).then_some(sideways)
+    }
+
     /// The axis an event moves. A trackpad's gesture keeps the axis its first
     /// moving event leaned to; a mouse wheel's notches each lean their own way.
-    pub(crate) fn axis(
+    fn axis(
         &mut self,
         sideways: f32,
         down: f32,
@@ -54,8 +69,29 @@ impl WheelAxisLock {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
+    use gpui::{Pixels, Point, VisualTestContext, point};
+
     use super::*;
+
+    /// One trackpad gesture at `position`, each move as far sideways and down.
+    pub(in crate::files) fn swipe(
+        position: Point<Pixels>,
+        moves: &[(f32, f32)],
+        cx: &mut VisualTestContext,
+    ) {
+        let start = (TouchPhase::Started, (0.0, 0.0));
+        let moving = moves.iter().map(|delta| (TouchPhase::Moved, *delta));
+        for (touch_phase, (sideways, down)) in std::iter::once(start).chain(moving) {
+            cx.simulate_event(ScrollEvent {
+                position,
+                delta: ScrollDelta::Pixels(point(px(sideways), px(down))),
+                touch_phase,
+                ..ScrollEvent::default()
+            });
+        }
+        cx.run_until_parked();
+    }
 
     fn frames(start: Instant) -> impl Iterator<Item = Instant> {
         (0..).map(move |frame| start + Duration::from_millis(16 * frame))

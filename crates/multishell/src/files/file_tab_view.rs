@@ -12,10 +12,11 @@ use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
 
 use super::diff_rows::LineCounts;
-use super::diff_view::{RowColors, RowsLook, columns, furthest_offset_x, row_height, widest_chars};
+use super::diff_view::{RowColors, RowsLook, row_height};
 use super::file_tab::{FileTab, Shown, shows_split};
 use super::file_tab_menus::FileTabMenu;
 use super::image_copies::ImageCopy;
+use super::sideways_scroll::{ColumnsLook, MeasuredColumns};
 use super::text_selection::SelectedColumn;
 use super::{KEY_CONTEXT, file_font};
 use crate::appearance::Appearance;
@@ -106,18 +107,25 @@ impl FileTab {
         self.settle_cards(rows, window, cx);
         let theme = cx.global::<Appearance>().theme;
         let (family, size) = file_font(cx);
-        let height = row_height(size);
-        let digit_width = measured_width(window, &family, size, "0");
         let split = shows_split(rows, cx);
-        let matches = (!self.find.matches.is_empty()).then(|| Arc::new(self.find.matches.clone()));
-        let mut columns = columns(
-            rows,
-            split,
-            digit_width,
-            height,
-            matches,
-            self.find.selected_match().cloned(),
-        );
+        let columns_look = ColumnsLook {
+            font_family: family.clone(),
+            font_size: size,
+            is_split: split,
+        };
+        self.measured_columns
+            .take_if(|kept| !kept.are_of(rows, &columns_look));
+        let measured = self
+            .measured_columns
+            .get_or_insert_with(|| MeasuredColumns::new(rows, columns_look, window));
+        let mut columns = measured.columns.clone();
+        let furthest_offset_x = measured.furthest_offset_x(self.width);
+        if let Some(searched) = columns.last_mut()
+            && !self.find.matches.is_empty()
+        {
+            searched.matches = Some(Arc::new(self.find.matches.clone()));
+            searched.selected_match = self.find.selected_match().cloned();
+        }
         if let Some(selection) = self.shown_selection(cx)
             && let Some(column) = columns.get_mut(selection.column.index())
         {
@@ -128,21 +136,18 @@ impl FileTab {
             column.gutter_mark = self.gutter.mark_in(side);
         }
         let stepped = self.stepped_rows(cx);
-        let widest_text = widest_chars(&columns) as f32 * digit_width;
         // A re-read or a saved scroll can leave the offset past a narrower file's text.
-        let viewport_width = f32::from(window.viewport_size().width);
-        let furthest = furthest_offset_x(widest_text, viewport_width, columns.len() as f32);
-        self.offset_x = self.offset_x.clamp(0.0, furthest);
+        self.offset_x = self.offset_x.clamp(0.0, furthest_offset_x);
         let look = RowsLook {
             colors: RowColors::of(theme),
             font_family: family,
             font_size: size,
-            row_height: height,
+            row_height: row_height(size),
             offset_x: self.offset_x,
             stepped,
             is_screen_reader_on: window.is_a11y_active(),
         };
-        self.rows_view(columns, look, widest_text, window, cx)
+        self.rows_view(columns, look, furthest_offset_x, window, cx)
     }
 
     fn find_overlay(&self, cx: &mut Context<FileTab>) -> Option<impl IntoElement + use<>> {
