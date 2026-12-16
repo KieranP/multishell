@@ -1,33 +1,18 @@
 //! What `circleci version` and `circleci auth me` say, as one status.
 
 use multishell_core::model::settings::ServiceIntegration;
-use serde::Deserialize;
 
-use super::{ServiceTool, ServiceToolStatus, ToolAnswer, first_line};
+use super::{ServiceTool, ServiceToolStatus};
+use crate::services::circleci::{FIRST_MAJOR_WITH_RUNS, QUIET_VARIABLES, failure_in, version_in};
+use crate::services::{ServiceReadFailure, ToolAnswer, first_line};
 
 pub(super) const TOOL: ServiceTool = ServiceTool {
     integration: ServiceIntegration::CircleCi,
     version_arguments: &["version"],
     login_arguments: &["auth", "me"],
-    quiet: &[
-        ("NO_COLOR", "1"),
-        ("CIRCLECI_CLI_SKIP_UPDATE_CHECK", "true"),
-    ],
+    quiet: QUIET_VARIABLES,
     status,
 };
-
-/// The run commands came with 1.0; the 0.1 CLI before it has none of them.
-const FIRST_MAJOR_WITH_RUNS: u64 = 1;
-const LOGGED_OUT_CODES: [&str; 3] = ["auth.", "unauthorized", "unauthenticated"];
-/// Its logged-out wording has not been seen, so plain text is matched too.
-const LOGGED_OUT_PHRASES: [&str; 3] = ["auth login", "not authenticated", "unauthorized"];
-
-/// The error 1.11 prints as JSON.
-#[derive(Deserialize)]
-struct PrintedError {
-    code: Option<String>,
-    message: Option<String>,
-}
 
 fn status(version_output: &str, login: &ToolAnswer) -> ServiceToolStatus {
     let Some((version, major)) = version_in(version_output) else {
@@ -50,35 +35,12 @@ fn status(version_output: &str, login: &ToolAnswer) -> ServiceToolStatus {
     }
 }
 
-/// `circleci 1.11.0 (cee106974671)`; the 0.1 CLI printed the bare number.
-fn version_in(output: &str) -> Option<(String, u64)> {
-    let version = output
-        .split_whitespace()
-        .find(|word| word.starts_with(|it: char| it.is_ascii_digit()))?;
-    let major = version.split('.').next()?.parse().ok()?;
-    Some((version.to_owned(), major))
-}
-
 fn login_failure(said: &str) -> ServiceToolStatus {
-    let (is_logged_out, reason) = match serde_json::from_str::<PrintedError>(said.trim()) {
-        Ok(error) => {
-            let code = error.code.unwrap_or_default().to_lowercase();
-            let is_logged_out = LOGGED_OUT_CODES.iter().any(|it| code.starts_with(it));
-            (
-                is_logged_out,
-                error.message.unwrap_or_else(|| said.to_owned()),
-            )
-        }
-        Err(_) => {
-            let folded = said.to_lowercase();
-            let is_logged_out = LOGGED_OUT_PHRASES.iter().any(|it| folded.contains(it));
-            (is_logged_out, said.to_owned())
-        }
-    };
-    match is_logged_out {
-        true => ServiceToolStatus::LoggedOut,
-        false => ServiceToolStatus::Unreadable {
-            said: first_line(&reason),
+    match failure_in(said) {
+        ServiceReadFailure::LoggedOut => ServiceToolStatus::LoggedOut,
+        ServiceReadFailure::Said(said) => ServiceToolStatus::Unreadable { said },
+        _ => ServiceToolStatus::Unreadable {
+            said: first_line(said),
         },
     }
 }

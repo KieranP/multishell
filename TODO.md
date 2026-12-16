@@ -477,17 +477,18 @@ capture.sh does.
 <details open>
 <summary>[ ] 14. Services</summary>
 
-- [ ] 14a. Reads, on the host's daemon:
-  - [ ] `gh` and `circleci` found and run in the login environment, with their
+- [x] 14a. Reads, on the host's daemon:
+  - [x] `gh` and `circleci` found and run in the login environment, with their
         version and sign-in checks.
-  - [ ] Branches matched to pull requests by their published upstream.
-  - [ ] The schedule: every two minutes, every minute while a run or check is
+  - [x] Branches matched to pull requests by their published upstream.
+  - [x] The schedule: every two minutes, every minute while a run or check is
         under way, only for projects in view and while the app is in front, and
         again on a push or a return to the front after 30 seconds.
-  - [ ] The last answer kept when a read fails, and said to be old: "Not updated
-        since" or "Not read yet", with the reason.
-  - [ ] An integration switched in Settings acting at once: off drops the
+  - [x] The last answer kept when a read fails, with its age and the reason.
+  - [x] An integration switched in Settings acting at once: off drops the
         project's marks and pages, on reads straight away.
+  - [x] The Integrations page saying a repository is not on the service or has
+        no configuration.
 - [ ] 14b. Marks on worktree rows:
   - [ ] The pull request glyph: open, draft, merged or closed, green only where
         it would merge now, red for changes requested, and a corner dot for
@@ -496,6 +497,8 @@ capture.sh does.
         its ring still under Reduce Motion.
   - [ ] A click opening the panel on that page; a tooltip with the title, state,
         CI outcome and a commit that is not the local tip.
+  - [ ] "Not updated since", "Not read yet" and "is not logged in" in the
+        tooltip.
   - [ ] The merged badge giving way to a shown pull request, and the order a
         crowded row drops its marks in.
   - [ ] Spoken labels, and the spoken actions Show Pull Request and Show CI
@@ -529,7 +532,8 @@ capture.sh does.
   - [ ] Merge When Ready and Cancel Auto-Merge, the accepted state, the form
         closing when the head moves, and alerts for each refusal.
 - [ ] 14e. A merged pull request as proof for the merged badge, its tooltip and
-      worktree removal.
+      worktree removal; one outgrown by later commits, and `isOutgrown` in
+      `worktrees show`.
 - [ ] 14f. The CI page, through CircleCI:
   - [ ] Its tab in the panel's header, only while a new enough `circleci` is
         installed.
@@ -550,8 +554,8 @@ capture.sh does.
   - [ ] A warning where the failure ran on another commit, and "Reading what to
         send" while logs are read.
 - [ ] 14h. The helper's `pr send`, `ci send`, `ui show pull-request` and `ci`,
-      the `pullRequest` and `ci` fields of `worktrees show`, and
-      `debug services stand-in` and `clear` for the fixtures.
+      and `debug services stand-in` and `clear` for the fixtures. The
+      `pullRequest` and `ci` fields of `worktrees show` came with 14a.
 
 </details>
 

@@ -38,6 +38,7 @@ mod review_comments;
 #[cfg(test)]
 mod scratch_project;
 mod screenshot;
+mod services;
 mod settings;
 mod shared_settings;
 mod side_columns;
