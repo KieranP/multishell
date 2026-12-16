@@ -2,19 +2,21 @@
 //! act now and its tick. macOS draws it; the key bindings, the tooltips, the
 //! quick switcher and `ui menu` read it too. See Docs/design/shortcuts.md.
 
+mod about;
 mod command;
 mod facts;
 mod performing;
 mod table;
 
-use gpui::{Action, App, Global, Menu, MenuItem, OperatingSystem, OsAction, SystemMenuType};
-use multishell_core::model::settings::ShortcutCommand;
+use gpui::{Action, App, Global, Menu, MenuItem, OsAction, SystemMenuType};
+use multishell_core::model::settings::{ShortcutCommand, ShortcutOverrides, ShortcutPlatform};
 
-use crate::app::{bind_keys_everywhere, bind_keys_in};
+use crate::app::{OwnedShortcut, bind_keys};
 use crate::components::text_field;
-use crate::tabs::{ShowTab, show_tab_shortcuts};
+use crate::settings::shortcuts::keystroke_text;
+use crate::tabs::ShowTab;
 use crate::workspace::Workspace;
-pub(crate) use command::{MenuCommand, command_keys, command_keys_label};
+pub(crate) use command::{MenuCommand, keys_in_parentheses, shortcuts_in_force};
 pub(crate) use facts::{FindState, MenuFacts, TabInView};
 use performing::show_tab_at;
 pub(crate) use performing::{menu_items_now, perform};
@@ -37,17 +39,14 @@ struct GreyedMenuItem {
 }
 
 /// No view has it: a greyed item is bound so that its menu draws its keys.
-const GREYED_KEY_CONTEXT: &str = "GreyedMenuItem";
+pub(crate) const GREYED_KEY_CONTEXT: &str = "GreyedMenuItem";
 
 /// What the menu bar was last drawn from.
-struct DrawnMenuBar {
-    os: OperatingSystem,
-    facts: MenuFacts,
-}
+struct DrawnMenuBar(MenuFacts);
 
 impl Global for DrawnMenuBar {}
 
-pub(crate) fn init(os: OperatingSystem, cx: &mut App) {
+pub(crate) fn init(cx: &mut App) {
     // A key is dispatched while its window is being updated.
     cx.on_action(|run: &RunMenuCommand, cx| {
         let command = run.command;
@@ -59,44 +58,56 @@ pub(crate) fn init(os: OperatingSystem, cx: &mut App) {
         let position = show.position;
         cx.defer(move |cx| show_tab_at(position, cx));
     });
-    bind_keys_everywhere(shortcuts(os), cx);
-    bind_keys_everywhere(show_tab_shortcuts(), cx);
-    bind_keys_in(GREYED_KEY_CONTEXT, greyed_shortcuts(os), cx);
-    draw(os, MenuFacts::default(), cx);
+    let facts = MenuFacts::without_window(cx);
+    bind_keys(&facts.shortcuts, cx);
+    draw(facts, cx);
 }
 
-/// Draws the bar again where what its items say has changed.
+/// Draws the bar again where what its items say has changed, and binds every
+/// key again where the user changed one.
 pub(crate) fn follow(workspace: &Workspace, cx: &mut App) {
-    let Some(drawn) = cx.try_global::<DrawnMenuBar>() else {
+    let Some(DrawnMenuBar(drawn)) = cx.try_global::<DrawnMenuBar>() else {
         return;
     };
-    let os = drawn.os;
     let facts = MenuFacts::of(workspace, cx);
-    if facts != drawn.facts {
-        cx.defer(move |cx| draw(os, facts, cx));
+    if facts == *drawn {
+        return;
     }
+    let has_other_keys = facts.shortcuts != drawn.shortcuts;
+    cx.defer(move |cx| {
+        if has_other_keys {
+            bind_keys(&facts.shortcuts, cx);
+        }
+        draw(facts, cx);
+    });
 }
 
-fn draw(os: OperatingSystem, facts: MenuFacts, cx: &mut App) {
-    cx.set_menus(menu_bar(&facts, os).into_iter().map(drawn_menu));
-    cx.set_global(DrawnMenuBar { os, facts });
+/// After the keys are bound, as macOS reads an item's from its action's.
+fn draw(facts: MenuFacts, cx: &mut App) {
+    cx.set_menus(menu_bar(&facts).into_iter().map(drawn_menu));
+    cx.set_global(DrawnMenuBar(facts));
 }
 
 /// The keys the table gives a command, but the clipboard's four, which each
 /// view binds for itself: over every view they would take a pane's own.
-fn commands_with_keys(os: OperatingSystem) -> Vec<(String, MenuCommand)> {
-    listed_items(&MenuFacts::default(), os)
+fn commands_with_keys(shortcuts: &ShortcutOverrides) -> Vec<(String, MenuCommand)> {
+    let facts = MenuFacts {
+        shortcuts: shortcuts.clone(),
+        ..MenuFacts::default()
+    };
+    let is_mac = shortcuts.platform() == ShortcutPlatform::Mac;
+    listed_items(&facts)
         .into_iter()
         .map(|item| item.command)
         // macOS adds the item itself, which AppKit's own key alone would run.
-        .chain((os == OperatingSystem::Mac).then_some(MenuCommand::FullScreen))
+        .chain(is_mac.then_some(MenuCommand::FullScreen))
         .filter(|command| !command.is_clipboard())
-        .filter_map(|command| Some((command.keys(os)?, command)))
+        .filter_map(|command| Some((keystroke_text(command.keys(shortcuts)?), command)))
         .collect()
 }
 
-pub(crate) fn shortcuts(os: OperatingSystem) -> Vec<(String, Box<dyn Action>)> {
-    commands_with_keys(os)
+pub(crate) fn shortcuts(shortcuts: &ShortcutOverrides) -> Vec<OwnedShortcut> {
+    commands_with_keys(shortcuts)
         .into_iter()
         .map(|(keys, command)| {
             (
@@ -107,8 +118,8 @@ pub(crate) fn shortcuts(os: OperatingSystem) -> Vec<(String, Box<dyn Action>)> {
         .collect()
 }
 
-fn greyed_shortcuts(os: OperatingSystem) -> Vec<(String, Box<dyn Action>)> {
-    commands_with_keys(os)
+pub(crate) fn greyed_shortcuts(shortcuts: &ShortcutOverrides) -> Vec<OwnedShortcut> {
+    commands_with_keys(shortcuts)
         .into_iter()
         .map(|(keys, command)| {
             (

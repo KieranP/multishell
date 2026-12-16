@@ -1,0 +1,46 @@
+//! Multishell > About: the version and the commit the build was made from, so
+//! a bug report says which tree was run.
+
+use gpui::{App, Window};
+
+use crate::alerts::tell;
+use crate::app::APP_NAME;
+use crate::words::t;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// From build.rs; `None` in a build made without git.
+const COMMIT: Option<&str> = option_env!("MULTISHELL_COMMIT");
+
+pub(super) fn show(window: &mut Window, cx: &mut App) {
+    drop(tell(APP_NAME, &text(VERSION, COMMIT), window, cx));
+}
+
+fn text(version: &str, commit: Option<&str>) -> String {
+    let version = match commit {
+        Some(commit) => t!(
+            "about-version-and-commit",
+            version = version,
+            commit = commit
+        ),
+        None => t!("about-version", version = version),
+    };
+    let licence = t!("about-licence");
+    format!("{version}\n{licence}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_commit_stands_beside_the_version_where_the_build_knew_it() {
+        assert_eq!(
+            text("1.2.0", Some("a1b2c3d")),
+            "Version 1.2.0 (a1b2c3d)\nLicensed under the GNU AGPL v3."
+        );
+        assert_eq!(
+            text("1.2.0", None),
+            "Version 1.2.0\nLicensed under the GNU AGPL v3."
+        );
+    }
+}

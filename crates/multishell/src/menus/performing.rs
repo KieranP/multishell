@@ -3,6 +3,7 @@
 use gpui::{Action, AnyWindowHandle, App, Window};
 use multishell_core::model::settings::ShortcutCommand;
 
+use super::about;
 use super::command::MenuCommand;
 use super::facts::MenuFacts;
 use super::table::{ListedMenuItem, listed_items};
@@ -20,14 +21,14 @@ use crate::workspace_state::change;
 
 /// Not from inside an update of the main window, which it reads.
 pub(crate) fn menu_items_now(cx: &App) -> Vec<ListedMenuItem> {
-    listed_items(&facts_now(cx), cx.platform_info().os)
+    listed_items(&facts_now(cx))
 }
 
 fn facts_now(cx: &App) -> MenuFacts {
     workspace_window(cx)
         .and_then(|handle| handle.read(cx).ok())
         .map(|workspace| MenuFacts::of(workspace, cx))
-        .unwrap_or_default()
+        .unwrap_or_else(|| MenuFacts::without_window(cx))
 }
 
 /// Does nothing where the item is greyed, as its keys are not.
@@ -39,6 +40,7 @@ pub(crate) fn perform(command: MenuCommand, cx: &mut App) {
         return;
     }
     match command {
+        MenuCommand::About => in_front_window(cx, about::show),
         MenuCommand::Shortcut(command) => perform_shortcut(command, cx),
         MenuCommand::ChooseTheme(theme) => apply_theme(theme_or_default(theme.id, cx), cx),
         MenuCommand::FullScreen => in_front_window(cx, |window, _| window.toggle_fullscreen()),

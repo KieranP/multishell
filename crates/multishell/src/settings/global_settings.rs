@@ -542,6 +542,7 @@ fn shortcut_setting(command: ShortcutCommand) -> GlobalSetting {
 #[cfg(test)]
 mod tests {
     use gpui::TestAppContext;
+    use multishell_core::model::settings::{ShortcutOverrides, ShortcutPlatform};
     use multishell_core::store::StateFile;
 
     use super::*;
@@ -552,8 +553,9 @@ mod tests {
 
     fn context() -> (tempfile::TempDir, TestAppContext) {
         let folder = tempfile::tempdir().unwrap();
-        let (store, _) =
+        let (mut store, _) =
             WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        store.set_shortcut_overrides(ShortcutOverrides::on(ShortcutPlatform::Mac));
         let cx = TestAppContext::single();
         cx.update(|cx| {
             set_store_for_test(store, cx);

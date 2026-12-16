@@ -1,11 +1,10 @@
 //! The menus' items in order, each with whether it can act and its tick.
 
-use gpui::OperatingSystem;
-use multishell_core::model::settings::ShortcutCommand;
+use multishell_core::model::settings::{ShortcutCommand, ShortcutOverrides, ShortcutPlatform};
 
 use super::command::MenuCommand;
 use super::facts::{MenuFacts, can_act, is_checked};
-use crate::app::{APP_NAME, shortcut_label};
+use crate::app::APP_NAME;
 use crate::settings::SettingsSection;
 use crate::settings::shortcuts::groups_of;
 use crate::words::t;
@@ -63,7 +62,10 @@ impl ListedMenuItem {
                             | QuickSwitcherCommands
                     )
             }
-            MenuCommand::HiddenFiles | MenuCommand::Quit | MenuCommand::Settings => true,
+            MenuCommand::About
+            | MenuCommand::HiddenFiles
+            | MenuCommand::Quit
+            | MenuCommand::Settings => true,
             MenuCommand::ChooseTheme(_)
             | MenuCommand::FullScreen
             | MenuCommand::HideApp
@@ -90,7 +92,8 @@ fn is_awaited(command: ShortcutCommand) -> bool {
     matches!(command, Redo | ReviewPane | Undo)
 }
 
-pub(super) fn menu_bar(facts: &MenuFacts, os: OperatingSystem) -> Vec<MenuTable> {
+pub(super) fn menu_bar(facts: &MenuFacts) -> Vec<MenuTable> {
+    let is_mac = facts.shortcuts.platform() == ShortcutPlatform::Mac;
     let item = |command: MenuCommand| {
         MenuEntry::Item(TableItem {
             title: command.title(),
@@ -116,8 +119,11 @@ pub(super) fn menu_bar(facts: &MenuFacts, os: OperatingSystem) -> Vec<MenuTable>
         entries: divided(groups),
     };
 
-    let mut app_groups = vec![vec![item(MenuCommand::Settings)]];
-    if os == OperatingSystem::Mac {
+    let mut app_groups = vec![
+        vec![item(MenuCommand::About)],
+        vec![item(MenuCommand::Settings)],
+    ];
+    if is_mac {
         app_groups.push(vec![MenuEntry::Services(t!("menu-services"))]);
         app_groups.push(vec![
             item(MenuCommand::HideApp),
@@ -148,7 +154,7 @@ pub(super) fn menu_bar(facts: &MenuFacts, os: OperatingSystem) -> Vec<MenuTable>
         view_groups.push(group);
     }
     // On macOS AppKit adds the item to View as the menu opens.
-    if os != OperatingSystem::Mac {
+    if !is_mac {
         view_groups.push(vec![item(MenuCommand::FullScreen)]);
     }
     let themes = facts
@@ -189,10 +195,10 @@ fn divided(groups: Vec<Vec<MenuEntry>>) -> Vec<MenuEntry> {
 }
 
 /// Every item of every menu in order, a submenu's where it stands.
-pub(crate) fn listed_items(facts: &MenuFacts, os: OperatingSystem) -> Vec<ListedMenuItem> {
+pub(crate) fn listed_items(facts: &MenuFacts) -> Vec<ListedMenuItem> {
     let mut listed = Vec::new();
-    for (index, menu) in menu_bar(facts, os).into_iter().enumerate() {
-        list_menu(menu, Vec::new(), index == 0, os, &mut listed);
+    for (index, menu) in menu_bar(facts).into_iter().enumerate() {
+        list_menu(menu, Vec::new(), index == 0, &facts.shortcuts, &mut listed);
     }
     listed
 }
@@ -201,7 +207,7 @@ fn list_menu(
     menu: MenuTable,
     mut path: Vec<String>,
     is_in_app_menu: bool,
-    os: OperatingSystem,
+    shortcuts: &ShortcutOverrides,
     listed: &mut Vec<ListedMenuItem>,
 ) {
     path.push(menu.title);
@@ -210,12 +216,17 @@ fn list_menu(
             MenuEntry::Item(item) => listed.push(ListedMenuItem {
                 path: path.iter().cloned().chain([item.title]).collect(),
                 command: item.command,
-                shortcut: item.command.keys(os).map(|keys| shortcut_label(&keys, os)),
+                shortcut: item
+                    .command
+                    .keys(shortcuts)
+                    .map(|keys| keys.label(shortcuts.platform())),
                 can_act: item.can_act,
                 is_checked: item.is_checked,
                 is_in_app_menu,
             }),
-            MenuEntry::Submenu(menu) => list_menu(menu, path.clone(), is_in_app_menu, os, listed),
+            MenuEntry::Submenu(menu) => {
+                list_menu(menu, path.clone(), is_in_app_menu, shortcuts, listed)
+            }
             MenuEntry::Divider | MenuEntry::Services(_) => {}
         }
     }

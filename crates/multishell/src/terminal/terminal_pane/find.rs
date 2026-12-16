@@ -3,20 +3,15 @@
 
 use std::time::Duration;
 
-use gpui::{
-    Action, Context, Entity, Focusable, IntoElement, OperatingSystem, Subscription, Task, Window,
-};
-use multishell_core::model::settings::ShortcutCommand;
+use gpui::{Context, Entity, Focusable, IntoElement, Subscription, Task, Window};
 use multishell_core::shared::cycle_direction::CycleDirection;
 
 use super::TerminalPane;
 use crate::app::log_error;
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::find::{
-    CloseFind, FindBarReport, FindNext, FindPrevious, OpenFind, find_field_colors, find_overlay,
-    match_count_label, new_find_field, taken_once,
+    FindBarReport, find_field_colors, find_overlay, match_count_label, new_find_field, taken_once,
 };
-use crate::menus::command_keys;
 
 /// Around the pane and its find bar, so a find key acts on the pane that
 /// holds the keyboard either way.
@@ -48,21 +43,6 @@ impl Default for PaneFind {
             _field_events: Vec::new(),
         }
     }
-}
-
-/// The menus' own keys for them. Off macOS Close Find has none: Escape in the
-/// field closes it.
-pub(crate) fn find_shortcuts(os: OperatingSystem) -> Vec<(String, Box<dyn Action>)> {
-    let finds: [(ShortcutCommand, Box<dyn Action>); 4] = [
-        (ShortcutCommand::Find, Box::new(OpenFind)),
-        (ShortcutCommand::FindNext, Box::new(FindNext)),
-        (ShortcutCommand::FindPrevious, Box::new(FindPrevious)),
-        (ShortcutCommand::CloseFind, Box::new(CloseFind)),
-    ];
-    finds
-        .into_iter()
-        .filter_map(|(command, action)| Some((command_keys(command, os)?, action)))
-        .collect()
 }
 
 /// The engine matches within a line, so only a selection on one can be found.

@@ -641,8 +641,7 @@ capture.sh does.
 - [x] 17b. The unsafe-paste confirmation.
 - [ ] 17c. Swift's full menu bar:
   - [x] Multishell: Services, Hide, Hide Others and Show All.
-  - [ ] Multishell: About with the version and commit, which the build does not
-        know yet.
+  - [x] Multishell: About with the version and the commit the build records.
   - [x] File: New Project, New Worktree, New Tab, New Shell Tab, New Agent Tab,
         Open in Editor, Close Pane and Close Tab.
   - [x] Edit: Cut, Copy, Paste, Select All, and Find's four items.
@@ -660,7 +659,7 @@ capture.sh does.
         is.
   - [x] Default keys for New Worktree, New Project, New Shell Tab, New Agent Tab
         and Open in Editor.
-  - [ ] Shortcut overrides from Settings applied to menus, tooltips and keys.
+  - [x] Shortcut overrides from Settings applied to menus, tooltips and keys.
   - [x] `ui menu` with no path listing every item, and refusing a greyed one.
 - [ ] 17d. The remaining dialogs and name fields:
   - [ ] `ui dismiss` for each, and `info` listing each with an alert's words.

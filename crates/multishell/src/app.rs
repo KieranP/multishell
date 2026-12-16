@@ -3,10 +3,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    Action, App, KeyBinding, KeyBindingContextPredicate, Keystroke, OperatingSystem,
-    TitlebarOptions, WindowBounds, WindowOptions, point, prelude::*, px,
+    Action, App, KeyBinding, KeyBindingContextPredicate, TitlebarOptions, WindowBounds,
+    WindowOptions, point, prelude::*, px,
 };
 
+use multishell_core::model::settings::{ShortcutOverrides, ShortcutPlatform};
 use multishell_daemon::StatePaths;
 
 use crate::appearance::{Appearance, chosen_ui_font_family};
@@ -26,6 +27,7 @@ use crate::review_comments;
 use crate::screenshot;
 use crate::settings;
 use crate::shared_settings;
+use crate::tabs;
 use crate::terminal;
 use crate::terminal::unsafe_paste_sheet;
 use crate::theme::{self, Theme, default_theme, theme_or_default};
@@ -82,9 +84,7 @@ pub fn run() {
         platform::follow_reduce_motion(cx);
         worktrees::refresh_every_project(cx);
         worktrees::tell_if_git_is_missing(cx);
-        let os = cx.platform_info().os;
-        bind_keys(os, cx);
-        menus::init(os, cx);
+        menus::init(cx);
         open_workspace_window(cx, screenshot_path, is_unattended);
         review_comments::start(cx);
         if !is_unattended {
@@ -112,50 +112,32 @@ fn saved_appearance(cx: &App) -> (&'static Theme, f32) {
 /// Picks `mac` on macOS and `other` elsewhere. Off macOS a window command adds
 /// Shift, as Ghostty's do, since Ctrl+letter belongs to readline and the tty.
 pub(crate) fn window_keys(
-    os: OperatingSystem,
+    platform: ShortcutPlatform,
     mac: &'static str,
     other: &'static str,
 ) -> &'static str {
-    if os == OperatingSystem::Mac {
-        mac
-    } else {
-        other
+    match platform {
+        ShortcutPlatform::Linux => other,
+        ShortcutPlatform::Mac => mac,
     }
 }
 
-/// Keys as GPUI spells them (`cmd-shift-d`), as a menu or tooltip names
-/// them: `⇧⌘D` in Apple's modifier order on macOS, `Ctrl+Alt+D` elsewhere.
-pub(crate) fn shortcut_label(keys: &str, os: OperatingSystem) -> String {
-    if os == OperatingSystem::Mac {
-        return Keystroke::parse_with_os(keys, os)
-            .ok()
-            .and_then(|keystroke| settings::shortcuts::combination_of(&keystroke))
-            .map(|keys| keys.glyphs())
-            .unwrap_or_default();
-    }
-    let mut parts: Vec<&str> = keys.split('-').collect();
-    let key = parts.pop().unwrap_or_default();
-    let key = match key.chars().count() {
-        1 => key.to_uppercase(),
-        _ => capitalized(key),
-    };
-    let mut words: Vec<String> = parts.into_iter().map(capitalized).collect();
-    words.push(key);
-    words.join("+")
-}
-
-fn capitalized(word: &str) -> String {
-    let mut chars = word.chars();
-    chars
-        .next()
-        .map(|first| first.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
-}
-
-fn bind_keys(os: OperatingSystem, cx: &mut App) {
-    bind_keys_in(files::KEY_CONTEXT, files::shortcuts(os), cx);
+/// Binds every key afresh, as the user's changes leave them. GPUI gives one
+/// bound both everywhere and in the focused view to the later: the view's own
+/// come last, so a field or a file tab keeps its keys, and a menu command's
+/// come after the tabs' numbers, so one given a number has it.
+pub(crate) fn bind_keys(shortcuts: &ShortcutOverrides, cx: &mut App) {
+    cx.clear_key_bindings();
+    bind_keys_where(None, tabs::show_tab_shortcuts(), cx);
+    bind_keys_where(None, menus::shortcuts(shortcuts), cx);
+    bind_keys_in(
+        menus::GREYED_KEY_CONTEXT,
+        menus::greyed_shortcuts(shortcuts),
+        cx,
+    );
+    bind_keys_in(files::KEY_CONTEXT, files::shortcuts(shortcuts), cx);
     bind_keys_in(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
-    bind_keys_in(terminal::FIND_KEY_CONTEXT, terminal::find_shortcuts(os), cx);
+    bind_keys_in(terminal::FIND_KEY_CONTEXT, find::shortcuts(shortcuts), cx);
     bind_keys_in(
         terminal::FIND_FIELD_KEY_CONTEXT,
         find::field_shortcuts(),
@@ -193,19 +175,13 @@ fn bind_keys(os: OperatingSystem, cx: &mut App) {
         unsafe_paste_sheet::shortcuts(),
         cx,
     );
-    settings::bind_keys(os, cx);
+    settings::bind_keys(cx);
 }
 
 /// Keys as GPUI spells them and the action they run.
 pub(crate) type Shortcut = (&'static str, Box<dyn Action>);
-
-/// Binds each shortcut whatever has the keyboard.
-pub(crate) fn bind_keys_everywhere<K: AsRef<str>>(
-    shortcuts: Vec<(K, Box<dyn Action>)>,
-    cx: &mut App,
-) {
-    bind_keys_where(None, shortcuts, cx);
-}
+/// One the user may have changed.
+pub(crate) type OwnedShortcut = (String, Box<dyn Action>);
 
 /// Binds each shortcut where the focused view's key context matches
 /// `context`, `TextField` or `QuickSwitcher > TextField`.
@@ -220,6 +196,7 @@ pub(crate) fn bind_keys_in<K: AsRef<str>>(
     }
 }
 
+/// Everywhere for no `predicate`.
 fn bind_keys_where<K: AsRef<str>>(
     predicate: Option<Rc<KeyBindingContextPredicate>>,
     shortcuts: Vec<(K, Box<dyn Action>)>,
@@ -311,25 +288,21 @@ pub(crate) fn log_error(doing: &str, error: &dyn std::fmt::Display) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::tabs;
+    use gpui::{Keystroke, OperatingSystem};
 
-    #[test]
-    fn a_shortcut_is_named_in_apples_modifier_order_on_macos_and_in_words_elsewhere() {
-        assert_eq!(shortcut_label("cmd-shift-d", OperatingSystem::Mac), "⇧⌘D");
-        assert_eq!(shortcut_label("ctrl-alt-left", OperatingSystem::Mac), "⌃⌥←");
-        assert_eq!(
-            shortcut_label("ctrl-alt-d", OperatingSystem::Linux),
-            "Ctrl+Alt+D"
-        );
-    }
+    use super::*;
+
+    const SYSTEMS: [(ShortcutPlatform, OperatingSystem); 2] = [
+        (ShortcutPlatform::Mac, OperatingSystem::Mac),
+        (ShortcutPlatform::Linux, OperatingSystem::Linux),
+    ];
 
     #[test]
     fn every_shortcut_parses_on_macos_and_linux() {
-        for os in [OperatingSystem::Mac, OperatingSystem::Linux] {
+        for (platform, os) in SYSTEMS {
+            let defaults = ShortcutOverrides::on(platform);
             let shortcuts = tabs::show_tab_shortcuts()
                 .into_iter()
-                .chain(files::shortcuts(os))
                 .chain(find::field_shortcuts())
                 .chain(text_field::shortcuts())
                 .chain(text_field::multi_line_shortcuts())
@@ -340,8 +313,8 @@ mod tests {
                 .chain(shared_settings::shortcuts())
                 .chain(unsafe_paste_sheet::shortcuts())
                 .map(|(keys, _)| keys.to_owned())
-                .chain(terminal::find_shortcuts(os).into_iter().map(|it| it.0))
-                .chain(menus::shortcuts(os).into_iter().map(|it| it.0));
+                .chain(files::shortcuts(&defaults).into_iter().map(|it| it.0))
+                .chain(menus::shortcuts(&defaults).into_iter().map(|it| it.0));
             for keys in shortcuts {
                 assert!(
                     Keystroke::parse_with_os(&keys, os).is_ok(),
@@ -353,11 +326,12 @@ mod tests {
 
     #[test]
     fn no_two_window_shortcuts_share_keys() {
-        for os in [OperatingSystem::Mac, OperatingSystem::Linux] {
+        for (platform, os) in SYSTEMS {
+            let defaults = ShortcutOverrides::on(platform);
             let mut keys: Vec<String> = tabs::show_tab_shortcuts()
                 .into_iter()
                 .map(|(keys, _)| keys.to_owned())
-                .chain(menus::shortcuts(os).into_iter().map(|it| it.0))
+                .chain(menus::shortcuts(&defaults).into_iter().map(|it| it.0))
                 .collect();
             let count = keys.len();
             keys.sort_unstable();
@@ -368,11 +342,11 @@ mod tests {
 
     #[test]
     fn no_window_shortcut_on_linux_takes_a_control_letter_from_the_shell() {
-        let linux = OperatingSystem::Linux;
+        let linux = ShortcutOverrides::on(ShortcutPlatform::Linux);
         let tab_keys = tabs::show_tab_shortcuts()
             .into_iter()
             .map(|(keys, _)| keys.to_owned());
-        let menu_keys = menus::shortcuts(linux).into_iter().map(|(keys, _)| keys);
+        let menu_keys = menus::shortcuts(&linux).into_iter().map(|(keys, _)| keys);
         for keys in tab_keys.chain(menu_keys) {
             let keystroke = Keystroke::parse_with_os(&keys, OperatingSystem::Linux).unwrap();
             let modifiers = keystroke.modifiers;

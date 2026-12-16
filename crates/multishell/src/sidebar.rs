@@ -48,7 +48,7 @@ use crate::files_panel::show_modified_files;
 use crate::git_state::{self, merged_summary, row_badge_fit, shows_merged_badge, status_summary};
 use crate::hosts::{HostState, Hosts};
 use crate::icons::Icon;
-use crate::menus::command_keys_label;
+use crate::menus::{keys_in_parentheses, shortcuts_in_force};
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HEADER_GLYPH_BUTTON_GAP, HEADER_HEIGHT, Metrics, PANEL_SIDE_INSET,
     SECTION_HEADER_HEIGHT, SIDEBAR_LIST_SIDE_INSET, SIDEBAR_LIST_TOP_GAP, SIDEBAR_ROW_BUTTON_WIDTH,
@@ -468,11 +468,7 @@ impl Sidebar {
 
     fn header(&self, theme: &Theme, cx: &Context<Sidebar>) -> impl IntoElement + use<> {
         let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
-        let os = cx.platform_info().os;
-        let keys = format!(
-            " ({})",
-            command_keys_label(ShortcutCommand::FilterProjects, os)
-        );
+        let keys = keys_in_parentheses(ShortcutCommand::FilterProjects, &shortcuts_in_force(cx));
         let filter_projects_help = t!("sidebar-filter-projects", keys = keys);
         let button = |id: &'static str, icon: Icon, is_lit: bool| {
             let glyph = if is_lit {
