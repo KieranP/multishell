@@ -269,3 +269,41 @@ fn the_buttons_of_a_worktree_with_no_tab_are_named() {
     let buttons = spoken.labels("Button");
     assert!(buttons.contains(&"New Shell Tab"), "{buttons:?}");
 }
+
+#[test]
+fn a_row_says_its_pull_request_and_run_and_offers_the_page_of_each_it_has() {
+    use multishell_daemon::{BranchServices, CiRunStatus, PullRequestState};
+
+    use crate::services::samples;
+
+    let mut opened = opened(|_| {});
+    let mut spoken_with = |services: BranchServices| {
+        opened
+            .cx
+            .update(|_, cx| hear_feature_services(services, cx));
+        SpokenNodes::of(&mut opened.cx)
+    };
+
+    let both = spoken_with(BranchServices {
+        pull_request: Some(samples::pull_request(44, PullRequestState::Draft)),
+        ci_run: Some(samples::ci_run("abc1234", CiRunStatus::Passed)),
+        ..BranchServices::default()
+    });
+    let run_alone = spoken_with(BranchServices {
+        ci_run: Some(samples::ci_run("abc1234", CiRunStatus::Passed)),
+        ..BranchServices::default()
+    });
+
+    let buttons = both.labels("Button");
+    assert!(
+        buttons
+            .iter()
+            .any(|it| it.ends_with("pull request 44, Draft, CircleCI passed")),
+        "{buttons:?}"
+    );
+    assert!(buttons.contains(&"pull request 44, Draft"));
+    assert_eq!(both.labelled("Show Pull Request").len(), 1);
+    assert_eq!(both.labelled("Show CI Runs")[0].actions, ["Click"]);
+    assert_eq!(run_alone.labelled("Show Pull Request").len(), 0);
+    assert_eq!(run_alone.labelled("Show CI Runs").len(), 1);
+}

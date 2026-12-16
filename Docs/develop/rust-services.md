@@ -15,7 +15,12 @@ What a user sees is in Docs/design/services/.
   It goes out when it changes, the age of an old answer aside.
 - **The daemon sends no words**: a failure is a case, and only what the tool
   itself said travels as text.
-- **An answer's age travels, not its time**, as two hosts' clocks differ.
+- **An answer's age travels, not its time**, as two hosts' clocks differ. The app
+  keeps when it heard each one, so "Not updated since" stays right between events.
+- **`FindWebPage` answers with a page's address and opens nothing**, as a
+  browser on the host may be nobody's desktop. `circleci` has no flag to print
+  one, so it runs with scripts named `open` and `xdg-open` first on its PATH,
+  which print what they are given. `gh` would take `GH_BROWSER` instead.
 
 ## Two tasks
 

@@ -3375,6 +3375,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "jiff",
  "libghostty-vt",
  "mac-usernotifications",
  "multishell-core",

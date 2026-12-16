@@ -1,13 +1,20 @@
 //! What each project's pull request host and CI service last said, as the
 //! daemon of its host reads them. See Docs/design/services/reads.md.
 
+mod marks;
+mod pages;
+mod wording;
+
 use std::collections::HashMap;
 use std::path::Path;
+use std::time::SystemTime;
 
 use gpui::{App, Global};
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::settings::ServiceIntegration;
 use multishell_core::model::worktree::Worktree;
+#[cfg(test)]
+use multishell_daemon::ServiceReading;
 use multishell_daemon::{
     BranchServices, CiRun, CiRunStatus, ProjectServices, PullRequest, PullRequestBlocker,
     PullRequestReview, PullRequestState, ServiceStanding,
@@ -16,13 +23,27 @@ use serde_json::{Value, json};
 
 use crate::words::t;
 
+pub(crate) use marks::{PullRequestMark, ServiceMarks, ci_run_color};
+pub(crate) use pages::{open_ci_run, open_pull_request, openable_pull_request};
+pub(crate) use wording::ServiceWords;
+
 #[derive(Default)]
-struct Services(HashMap<ProjectId, ProjectServices>);
+struct Services(HashMap<ProjectId, HeardServices>);
+
+struct HeardServices {
+    services: ProjectServices,
+    /// A failed read tells its last answer's age as of then.
+    heard_at: SystemTime,
+}
 
 impl Global for Services {}
 
 pub(crate) fn hear(project: ProjectId, services: ProjectServices, cx: &mut App) {
-    cx.default_global::<Services>().0.insert(project, services);
+    let heard = HeardServices {
+        services,
+        heard_at: SystemTime::now(),
+    };
+    cx.default_global::<Services>().0.insert(project, heard);
 }
 
 pub(crate) fn forget_projects_but(is_listed: impl Fn(&ProjectId) -> bool, cx: &mut App) {
@@ -31,13 +52,30 @@ pub(crate) fn forget_projects_but(is_listed: impl Fn(&ProjectId) -> bool, cx: &m
         .retain(|project, _| is_listed(project));
 }
 
+fn heard_of_project<'a>(project: &Path, cx: &'a App) -> Option<&'a ProjectServices> {
+    Some(&cx.try_global::<Services>()?.0.get(project)?.services)
+}
+
 /// `None` until its project's first scan, and for a detached one.
 pub(crate) fn of_worktree<'a>(worktree: &Worktree, cx: &'a App) -> Option<&'a BranchServices> {
-    cx.try_global::<Services>()?
-        .0
-        .get(&worktree.project_id)?
+    heard_of_project(&worktree.project_id, cx)?
         .branches
         .get(worktree.branch.as_ref()?)
+}
+
+pub(crate) fn marks_of(worktree: &Worktree, cx: &App) -> ServiceMarks {
+    of_worktree(worktree, cx)
+        .map(ServiceMarks::of)
+        .unwrap_or_default()
+}
+
+pub(crate) fn words_of(worktree: &Worktree, cx: &App) -> Option<ServiceWords> {
+    let heard_at = cx
+        .try_global::<Services>()?
+        .0
+        .get(&worktree.project_id)?
+        .heard_at;
+    ServiceWords::of(of_worktree(worktree, cx)?, heard_at, SystemTime::now())
 }
 
 /// Why nothing is read of the project, for its Integrations page; `None`
@@ -47,7 +85,7 @@ pub(crate) fn repository_fit_caption(
     integration: ServiceIntegration,
     cx: &App,
 ) -> Option<String> {
-    let services = cx.try_global::<Services>()?.0.get(project)?;
+    let services = heard_of_project(project, cx)?;
     let reading = [services.pull_requests, services.ci_runs]
         .into_iter()
         .flatten()
@@ -62,7 +100,7 @@ pub(crate) fn repository_fit_caption(
     }
 }
 
-fn service_name(integration: ServiceIntegration) -> &'static str {
+pub(crate) fn service_name(integration: ServiceIntegration) -> &'static str {
     match integration {
         ServiceIntegration::CircleCi => "CircleCI",
         ServiceIntegration::GitHub => "GitHub",
@@ -118,10 +156,70 @@ pub(crate) fn ci_run_record(run: &CiRun) -> Value {
 }
 
 #[cfg(test)]
+pub(crate) fn hear_branch_for_test(worktree: &Worktree, branch: BranchServices, cx: &mut App) {
+    let reading = |integration| ServiceReading {
+        integration,
+        has_answered: true,
+        standing: ServiceStanding::Read,
+    };
+    let services = ProjectServices {
+        pull_requests: Some(reading(ServiceIntegration::GitHub)),
+        ci_runs: Some(reading(ServiceIntegration::CircleCi)),
+        branches: worktree
+            .branch
+            .clone()
+            .map(|it| (it, branch))
+            .into_iter()
+            .collect(),
+    };
+    hear(worktree.project_id.clone(), services, cx);
+}
+
+#[cfg(test)]
+pub(crate) mod samples {
+    use multishell_daemon::RemoteRepository;
+
+    use super::*;
+
+    pub(crate) fn pull_request(number: u64, state: PullRequestState) -> PullRequest {
+        PullRequest {
+            number,
+            title: "Read runs".to_owned(),
+            url: format!("https://github.com/octocat/app/pull/{number}"),
+            state,
+            review: PullRequestReview::NotRequired,
+            blocker: None,
+            has_conflict_answer: true,
+            auto_merges_when_ready: false,
+            is_ready_to_merge: false,
+            head_branch: "feat".to_owned(),
+            head_commit: "abc1234".to_owned(),
+            head_repository: RemoteRepository {
+                owner: "octocat".to_owned(),
+                name: "app".to_owned(),
+            },
+            base_branch: "main".to_owned(),
+            updated_at: 0,
+        }
+    }
+
+    pub(crate) fn ci_run(commit: &str, status: CiRunStatus) -> CiRun {
+        CiRun {
+            id: "r1".to_owned(),
+            branch: "feat".to_owned(),
+            commit: commit.to_owned(),
+            subject: None,
+            status,
+            is_finished: false,
+            created_at: None,
+            repository: None,
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::path::PathBuf;
-
-    use multishell_daemon::{RemoteRepository, ServiceReading};
 
     use super::*;
 
@@ -189,36 +287,12 @@ mod tests {
 
     #[test]
     fn a_pull_request_and_a_run_are_described_in_the_helpers_words() {
-        let repository = RemoteRepository {
-            owner: "octocat".to_owned(),
-            name: "app".to_owned(),
-        };
         let pull_request = PullRequest {
-            number: 7,
-            title: "Read runs".to_owned(),
-            url: "https://github.com/octocat/app/pull/7".to_owned(),
-            state: PullRequestState::Draft,
             review: PullRequestReview::ChangesRequested,
             blocker: Some(PullRequestBlocker::BehindBase),
-            has_conflict_answer: true,
-            auto_merges_when_ready: false,
-            is_ready_to_merge: false,
-            head_branch: "feat".to_owned(),
-            head_commit: "abc".to_owned(),
-            head_repository: repository,
-            base_branch: "main".to_owned(),
-            updated_at: 0,
+            ..samples::pull_request(7, PullRequestState::Draft)
         };
-        let run = CiRun {
-            id: "r1".to_owned(),
-            branch: "feat".to_owned(),
-            commit: "abc1234".to_owned(),
-            subject: None,
-            status: CiRunStatus::OnHold,
-            is_finished: false,
-            created_at: None,
-            repository: None,
-        };
+        let run = samples::ci_run("abc1234", CiRunStatus::OnHold);
 
         assert_eq!(
             pull_request_record(&pull_request),

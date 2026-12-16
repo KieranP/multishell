@@ -485,21 +485,22 @@ capture.sh does.
         project's marks and pages, on reads straight away.
   - [x] The Integrations page saying a repository is not on the service or has
         no configuration.
-- [ ] 14b. Marks on worktree rows:
-  - [ ] The pull request glyph: open, draft, merged or closed, green only where
+- [x] 14b. Marks on worktree rows:
+  - [x] The pull request glyph: open, draft, merged or closed, green only where
         it would merge now, red for changes requested, and a corner dot for
         conflicts or auto-merge.
-  - [ ] The CI glyph: passed, failed, running, on hold, cancelled or unknown,
+  - [x] The CI glyph: passed, failed, running, on hold, cancelled or unknown,
         its ring still under Reduce Motion.
-  - [ ] A click opening the panel on that page; a tooltip with the title, state,
-        CI outcome and a commit that is not the local tip.
-  - [ ] "Not updated since", "Not read yet" and "is not logged in" in the
+  - [x] A click opening the panel on that page, which shows Files until 14d and
+        14f draw the pages; a tooltip with the title, state, CI outcome and a
+        commit that is not the local tip.
+  - [x] "Not updated since", "Not read yet" and "is not logged in" in the
         tooltip.
-  - [ ] The merged badge giving way to a shown pull request, and the order a
+  - [x] The merged badge giving way to a shown pull request, and the order a
         crowded row drops its marks in.
-  - [ ] Spoken labels, and the spoken actions Show Pull Request and Show CI
+  - [x] Spoken labels, and the spoken actions Show Pull Request and Show CI
         Runs.
-  - [ ] The worktree menu's Open Pull Request and CI items.
+  - [x] The worktree menu's Open Pull Request and CI items.
 - [ ] 14c. Create Pull Request:
   - [ ] The question before a push, for a new branch, for commits the remote
         lacks and for a remote branch this one does not track.

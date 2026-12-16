@@ -15,6 +15,7 @@ use crate::appearance::Appearance;
 use crate::git_state::row_badge_fit;
 use crate::hosts::Hosts;
 use crate::metrics::{Metrics, SIDEBAR_LIST_SIDE_INSET};
+use crate::services::{ServiceMarks, marks_of};
 use crate::text_width::{TextFace, TextWidth, line_width_in};
 use crate::theme::Theme;
 use crate::workspace_state::saved_workspace;
@@ -82,8 +83,13 @@ impl Sidebar {
                     .map(|(_, stage)| {
                         let activities =
                             row_activities(Some(stage_title(stage)), None, None, None).len();
-                        let badges =
-                            whole_badges_width(&RowGitState::default(), 0, activities, measure);
+                        let badges = whole_badges_width(
+                            &RowGitState::default(),
+                            ServiceMarks::default(),
+                            0,
+                            activities,
+                            measure,
+                        );
                         worktree_row_width(&stage.branch, None, badges, metrics, width_of)
                     }),
             );
@@ -119,6 +125,7 @@ impl Sidebar {
         );
         let badges = whole_badges_width(
             &row_git_state(worktree, cx),
+            marks_of(worktree, cx),
             tabs.terminal_count,
             activities.len(),
             measure,
@@ -146,6 +153,7 @@ impl Sidebar {
 
 fn whole_badges_width(
     git: &RowGitState,
+    services: ServiceMarks,
     terminal_count: usize,
     activity_count: usize,
     measure: Measure,
@@ -153,19 +161,32 @@ fn whole_badges_width(
     let Measure {
         metrics, width_of, ..
     } = measure;
-    let at_fit = |fit| badges_width(git, terminal_count, activity_count, fit, metrics, width_of);
+    let at_fit = |fit| {
+        badges_width(
+            git,
+            services,
+            terminal_count,
+            activity_count,
+            fit,
+            metrics,
+            width_of,
+        )
+    };
     row_badge_fit(f32::INFINITY, at_fit).1
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::{Path, PathBuf};
     use std::time::Instant;
 
     use gpui::{
         AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Render, Styled,
-        VisualTestContext, div,
+        TestAppContext, VisualTestContext, div,
     };
-    use multishell_daemon::{SessionState, WorktreeStatus};
+    use multishell_daemon::{
+        BranchServices, CiRunStatus, PullRequest, PullRequestState, SessionState, WorktreeStatus,
+    };
     use uuid::Uuid;
 
     use super::super::agents_row::agents_row;
@@ -179,6 +200,7 @@ mod tests {
     use super::*;
     use crate::agents::{BoardLane, sample_worker};
     use crate::project_glyphs::FOLDER;
+    use crate::services::{ServiceWords, samples, words_of};
     use crate::tabs::PaneRow;
     use crate::workspace::tests::{store_with_one_project, window_over};
 
@@ -237,6 +259,24 @@ mod tests {
         (f32::from(drawn.size.width), measured)
     }
 
+    fn service_look(
+        worktree: &Worktree,
+        has_pull_request: bool,
+    ) -> (ServiceMarks, Option<ServiceWords>) {
+        let services = BranchServices {
+            pull_request: has_pull_request.then(|| PullRequest {
+                auto_merges_when_ready: true,
+                ..samples::pull_request(44, PullRequestState::Open)
+            }),
+            ci_run: Some(samples::ci_run("abc1234", CiRunStatus::Running)),
+            ..BranchServices::default()
+        };
+        TestAppContext::single().update(|cx| {
+            crate::services::hear_branch_for_test(worktree, services, cx);
+            (marks_of(worktree, cx), words_of(worktree, cx))
+        })
+    }
+
     fn assert_measured_as_laid_out((laid_out, measured): (f32, f32)) {
         assert!(
             (laid_out - measured).abs() < 1.0,
@@ -245,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn a_worktree_row_is_measured_as_it_is_laid_out_with_its_lock_counts_and_activity() {
+    fn a_worktree_row_is_measured_as_it_is_laid_out_with_its_lock_counts_glyphs_and_activity() {
         let branch = "feature/a-long-branch";
         let counted = RowGitState {
             is_locked: true,
@@ -265,14 +305,26 @@ mod tests {
             }),
             ..counted.clone()
         };
-        for (git, custom_name) in [
-            (&counted, None),
-            (&counted, Some("A name the user gave it")),
-            (&counted, Some("Short")),
-            (&stopped, None),
+        let worktree = {
+            let mut worktree =
+                Worktree::new(Path::new("/w/feat"), PathBuf::from("/w"), "abc".to_owned());
+            worktree.branch = Some("feat".to_owned());
+            worktree
+        };
+        let (both, run_alone, neither) = (
+            service_look(&worktree, true),
+            service_look(&worktree, false),
+            (ServiceMarks::default(), None),
+        );
+        for (git, custom_name, (services, service_words)) in [
+            (&counted, None, &neither),
+            (&counted, Some("A name the user gave it"), &both),
+            (&counted, Some("Short"), &run_alone),
+            (&stopped, None, &both),
         ] {
+            let services = *services;
             let look = {
-                let git = git.clone();
+                let (git, service_words) = (git.clone(), service_words.clone());
                 move || WorktreeRowLook {
                     name: branch_name_form(branch, ROOMY, &|_| 0.0),
                     custom_name: custom_name.map(str::to_owned),
@@ -293,6 +345,8 @@ mod tests {
                     tab_count: 12,
                     is_selected: false,
                     git: git.clone(),
+                    services,
+                    service_words: service_words.clone(),
                     fit: row_badge_fit(ROOMY, |_| 0.0).0,
                 }
             };
@@ -300,11 +354,12 @@ mod tests {
             assert_measured_as_laid_out(laid_out_and_measured(
                 move |measure, _| {
                     let Measure { theme, metrics, .. } = measure;
-                    worktree_row("row", look(), |_| {}, |_, _, _| {}, theme, metrics)
+                    let ignored = |_, _: &mut Window, _: &mut App| {};
+                    worktree_row("row", look(), |_| {}, |_, _, _| {}, ignored, theme, metrics)
                         .into_any_element()
                 },
                 move |measure| {
-                    let badges = whole_badges_width(&git, 12, 1, measure);
+                    let badges = whole_badges_width(&git, services, 12, 1, measure);
                     let Measure {
                         metrics, width_of, ..
                     } = measure;

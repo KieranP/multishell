@@ -6,6 +6,7 @@ use crate::editor_launch::run_editor;
 use crate::login_environment::LoginEnvironment;
 use crate::protocol::{ReplyBody, RequestBody};
 use crate::service_tools::service_tools;
+use crate::services::find_web_page;
 use crate::shell_detection::{host_shells, listed_shells};
 use crate::worktree_requests::{Answering, git};
 
@@ -37,6 +38,15 @@ pub(crate) fn answer_later(body: &RequestBody) -> Option<Answering> {
                 service_tools(environment, has_git).await,
             ))
         })),
+        RequestBody::FindWebPage { folder, page } => {
+            let (folder, page) = (folder.clone(), page.clone());
+            Some(Box::pin(async move {
+                let environment = LoginEnvironment::of_this_host().await;
+                Ok(ReplyBody::WebPage(
+                    find_web_page(&page, &folder, environment).await,
+                ))
+            }))
+        }
         _ => None,
     }
 }

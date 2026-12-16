@@ -15,6 +15,7 @@ mod readings;
 mod remote_repository;
 mod tool_runner;
 mod watch;
+mod web_page;
 
 use std::time::{Duration, SystemTime};
 
@@ -29,6 +30,8 @@ pub use readings::{
 pub use remote_repository::RemoteRepository;
 pub(crate) use tool_runner::{ToolAnswer, first_line, run_tool};
 pub(crate) use watch::{ScannedBranches, ServiceWatchHandle, ServiceWatchSetup};
+pub use web_page::ServiceWebPage;
+pub(crate) use web_page::find_web_page;
 
 /// How long a refusal stands with the remotes unchanged: an Enterprise host is
 /// not ours until `gh auth login` names it, and a GitLab mirror never resolves.

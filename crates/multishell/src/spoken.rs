@@ -315,6 +315,8 @@ pub(crate) struct SpokenWorktree<'a> {
     pub(crate) is_locked: bool,
     pub(crate) merged: Option<String>,
     pub(crate) git_summary: Option<String>,
+    /// Its pull request and CI run.
+    pub(crate) services: Option<String>,
     pub(crate) terminal_count: usize,
 }
 
@@ -349,6 +351,7 @@ pub(crate) fn worktree(row: SpokenWorktree<'_>) -> String {
     }
     parts.extend(row.merged);
     parts.extend(row.git_summary);
+    parts.extend(row.services);
     if row.terminal_count > 0 {
         parts.push(t!("count-terminals", count = row.terminal_count));
     }
@@ -565,12 +568,14 @@ mod tests {
             is_locked: true,
             merged: None,
             git_summary: Some("+3 −1".to_owned()),
+            services: Some("pull request 44, Draft".to_owned()),
             terminal_count: 2,
         });
         assert_eq!(
             said,
             "Search, linked worktree, branch kp/search, selected, Nothing running, \
-             failed: The post-create hook failed, locked, +3 −1, 2 terminals"
+             failed: The post-create hook failed, locked, +3 −1, \
+             pull request 44, Draft, 2 terminals"
         );
     }
 

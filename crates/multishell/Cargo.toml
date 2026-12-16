@@ -20,6 +20,7 @@ fontdb = "0.24"
 gpui = "0.3.0"
 gpui_platform = "0.3.0"
 image = { version = "0.25", default-features = false, features = ["png", "tiff"] }
+jiff.workspace = true
 libghostty-vt.workspace = true
 multishell-core = { path = "../multishell-core" }
 multishell-daemon = { path = "../multishell-daemon" }
@@ -41,11 +42,11 @@ uuid.workspace = true
 gpui_platform = { version = "0.3.0", features = ["font-kit", "test-support"] }
 # Banners with a sound, which GPUI's play without, and their permission.
 mac-usernotifications = { version = "0.3", default-features = false }
-# The Dock icon's badge, Reduce Motion, number grouping, every copied image and
+# The Dock icon's badge, Reduce Motion, number grouping and a clock's, every copied image and
 # which Shift or Option key moved, none of which GPUI reads.
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibility", "NSApplication", "NSControl", "NSDockTile", "NSEvent", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSTextField", "NSView", "NSWindow", "NSWorkspace"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSEnumerator", "NSLocale", "NSString", "NSURL"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDate", "NSDateFormatter", "NSEnumerator", "NSFormatter", "NSLocale", "NSString", "NSURL"] }
 
 # Without a display backend, gpui_platform_linux runs headless and opens no window.
 [target.'cfg(target_os = "linux")'.dependencies]

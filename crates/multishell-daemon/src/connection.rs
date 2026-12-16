@@ -317,6 +317,7 @@ async fn answer(
         | RequestBody::RunEditor(_)
         | RequestBody::FindShells
         | RequestBody::ReadServiceTools
+        | RequestBody::FindWebPage { .. }
         | RequestBody::AutoRename { .. }
         | RequestBody::ListFiles { .. }
         | RequestBody::ReadFolder { .. }

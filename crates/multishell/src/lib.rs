@@ -21,6 +21,7 @@ mod handoff;
 mod helper_hand_over;
 mod hosts;
 mod icons;
+mod local_time;
 mod menus;
 mod metrics;
 mod notifications;

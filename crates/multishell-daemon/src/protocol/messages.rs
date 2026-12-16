@@ -17,6 +17,7 @@ use crate::git::{
 };
 use crate::git_watch::{GitStateEvent, GitWatchOrder, SharedSettingsReading};
 use crate::service_tools::ServiceToolStatus;
+use crate::services::{ServiceReadFailure, ServiceWebPage};
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
     BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome,
@@ -415,6 +416,13 @@ pub(crate) enum RequestBody {
     FindShells,
     /// What `gh` and `circleci` say of their version and login there.
     ReadServiceTools,
+    /// The address of a page on a service's site, which the app opens: a
+    /// browser on this host may be nobody's desktop.
+    FindWebPage {
+        #[serde(with = "crate::protocol::wire_path")]
+        folder: PathBuf,
+        page: ServiceWebPage,
+    },
     /// `operation` names the run for a `StopOperation`, which removing the
     /// worktree or quitting sends.
     AutoRename {
@@ -514,6 +522,7 @@ pub(crate) enum ReplyBody {
     EditorRan(Result<(), EditorRunFailure>),
     Shells(HostShells),
     ServiceTools(Vec<(ServiceIntegration, ServiceToolStatus)>),
+    WebPage(Result<String, ServiceReadFailure>),
     Renamed(RenameOutcome),
     /// The entries a file list skipped for naming somewhere else.
     FilesPlaced {

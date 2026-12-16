@@ -84,6 +84,10 @@ impl InstalledTools {
         is_other
     }
 
+    pub(super) fn circleci(&self) -> Option<&InstalledTool> {
+        self.circleci.as_ref().map(|(tool, _)| tool)
+    }
+
     pub(super) fn unchecked_circleci(&self) -> Option<(InstalledTool, RealExecutable)> {
         self.circleci
             .clone()

@@ -81,7 +81,7 @@ pub use service_tools::ServiceToolStatus;
 pub use services::{
     BranchServices, CiRun, CiRunStatus, ProjectServices, PullRequest, PullRequestBlocker,
     PullRequestReview, PullRequestState, RemoteRepository, ServiceReadFailure, ServiceReadProblem,
-    ServiceReadSource, ServiceReading, ServiceStanding,
+    ServiceReadSource, ServiceReading, ServiceStanding, ServiceWebPage,
 };
 pub use shell_detection::HostShells;
 pub use state_paths::StatePaths;

@@ -924,6 +924,69 @@ fn clicking_a_rows_git_badge_selects_it_and_opens_the_panel_on_its_modified_file
     });
 }
 
+/// The fixture's worktrees have a detached head, and services are a branch's.
+fn hear_feature_services(services: multishell_daemon::BranchServices, cx: &mut App) {
+    let mut worktrees = saved_workspace(cx).unwrap().worktrees.clone();
+    let feature = worktrees
+        .iter_mut()
+        .find(|it| it.id() == Path::new(FEATURE))
+        .unwrap();
+    feature.branch = Some("feature".to_owned());
+    crate::services::hear_branch_for_test(feature, services, cx);
+    change(cx, |store| {
+        store.replace_worktrees(worktrees, Path::new(REPOSITORY), &BTreeSet::new());
+    });
+    cx.refresh_windows();
+}
+
+#[test]
+fn clicking_a_rows_pull_request_or_ci_run_glyph_selects_it_and_opens_the_panel_on_that_page() {
+    use multishell_core::shared::files_panel::FilesPanelMode;
+    use multishell_daemon::{BranchServices, CiRunStatus, PullRequestState};
+
+    use crate::services::samples;
+
+    let (_folder, mut store) = store_with_one_project();
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    store.set_shows_files_panel(false);
+    let (mut cx, window) = window_over(store);
+    window
+        .update(&mut cx, |_, window, _| window.activate_window())
+        .unwrap();
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+    for (glyph, page) in [
+        (
+            "pull-request worktree-/repos/feature",
+            FilesPanelMode::PullRequest,
+        ),
+        ("ci-run worktree-/repos/feature", FilesPanelMode::CiRuns),
+    ] {
+        visual.update(|_, cx| {
+            change(cx, |store| {
+                store.select_worktree(Some(Path::new(REPOSITORY)))
+            });
+            let services = BranchServices {
+                pull_request: Some(samples::pull_request(44, PullRequestState::Closed)),
+                ci_run: Some(samples::ci_run("abc1234", CiRunStatus::Failed)),
+                ..BranchServices::default()
+            };
+            hear_feature_services(services, cx);
+        });
+        visual.run_until_parked();
+        let bounds = visual.debug_bounds(glyph).unwrap();
+
+        visual.simulate_click(bounds.center(), gpui::Modifiers::none());
+        visual.run_until_parked();
+
+        visual.update(|_, cx| {
+            let workspace = saved_workspace(cx).unwrap();
+            assert_eq!(workspace.selected_worktree_id, Some(PathBuf::from(FEATURE)));
+            assert!(workspace.shows_files_panel);
+            assert_eq!(workspace.files_panel_mode, page);
+        });
+    }
+}
+
 #[test]
 fn a_stop_is_drawn_on_its_row_with_nothing_changed_there_but_not_while_the_app_rebases_it() {
     use multishell_daemon::worktrees::UpdateMethod;

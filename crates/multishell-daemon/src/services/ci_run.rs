@@ -41,7 +41,8 @@ impl CiRun {
         !self.is_finished && self.status != CiRunStatus::OnHold
     }
 
-    pub(super) fn ran(&self, commit: &str) -> bool {
+    /// Whether it ran `commit`, either of the two perhaps shortened.
+    pub fn ran(&self, commit: &str) -> bool {
         let (shorter, longer) = match commit.len() < self.commit.len() {
             true => (commit, self.commit.as_str()),
             false => (self.commit.as_str(), commit),
