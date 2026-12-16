@@ -68,7 +68,8 @@ cramped names. Newest at the bottom, above "Reviewed and left as is".
   the sidebar shows the repo's name, not the folder picked.
 - **One actions menu serves the detail header, the sidebar and a board card**,
   the last under a heading naming the worktree, since the card carries a Clear
-  Status of its own and two unlabelled ones would read alike.
+  Status of its own and two unlabelled ones would read alike. Its Rename opens
+  the field on the sidebar's row, expanding the project or section hiding it.
 - **The sidebar filter is tucked behind a glass in the header.** Standing open
   it cost a row of height in every session to a control reached in few of them.
 - **Names are folded per keystroke, not kept folded**: a folded copy searched

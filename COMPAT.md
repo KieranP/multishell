@@ -14,18 +14,14 @@ do.
 | Architecture    | Apple silicon; no Intel         |
 | Other platforms | None                            |
 | Build           | Xcode 26 or newer               |
-| libghostty      | Ghostty's Zig, Metal toolchain  |
+| Build tools     | Rust, Zig 0.17, Metal toolchain |
 | git             | 2.39 or newer                   |
 | Release         | Source only, no notarised build |
 | Language        | English                         |
 
-`make build` builds for the machine it runs on, `arch=$(uname -m)` in
-`Scripts/build-lib.sh`, and libghostty for it alone,
-`-Dxcframework-target=native` in `Scripts/build-ghostty.sh`, so the binary is
+`make release` builds for the machine it runs on, so the binary is
 single-architecture rather than universal. Intel Macs are not supported, and the
-app has never been built on one. Only Xcode 27 has been built with, the floor of
-26 resting on `xcodebuild` behaving there as it does in 27; see
-[#23](https://github.com/KieranP/multishell/issues/23).
+app has never been built on one. Only Xcode 27 has been built with.
 
 git 2.39 is required, not advised: Rebase onto Base passes `--no-update-refs`,
 and no git read keeps a fallback for an older version. The Command Line Tools

@@ -122,6 +122,10 @@ panel's Review page (issue #6). Newest at the bottom.
 - **Cards show in the All changes tab too** (files/all-changes-tab.md). The
   composer carries its file's path, that tab holding several, and the tables a
   composer and its draft live in are keyed by the tab hosting cards.
+- **A click on a Review row shows its card, outlined, in the tab at hand**: All
+  changes where that is in front and has the file's rows, else the file's own
+  tab. A file not read yet is brought near and the card shown once it is; a card
+  its scope hides is let go, or a later scope switch would scroll the tab.
 - **Review's foot and picker are shared with the PR and CI pages**, through one
   handoff type so all three send alike (#34); see
   [services/send-feedback.md](../services/send-feedback.md).

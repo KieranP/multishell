@@ -3,13 +3,14 @@
 
 use multishell_core::shared::files_panel::FilesPanelMode;
 
-/// The page the panel draws for a saved mode. Review and the services' pages
-/// are not drawn yet, so their mode shows the Files page.
+/// The page the panel draws for a saved mode. The services' pages are not
+/// drawn yet, so their mode shows the Files page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PanelPage {
     Files,
     Changes,
     Search,
+    Review,
 }
 
 impl PanelPage {
@@ -17,10 +18,10 @@ impl PanelPage {
         match mode {
             FilesPanelMode::Changes => PanelPage::Changes,
             FilesPanelMode::Search => PanelPage::Search,
-            FilesPanelMode::Files
-            | FilesPanelMode::Review
-            | FilesPanelMode::CiRuns
-            | FilesPanelMode::PullRequest => PanelPage::Files,
+            FilesPanelMode::Review => PanelPage::Review,
+            FilesPanelMode::Files | FilesPanelMode::CiRuns | FilesPanelMode::PullRequest => {
+                PanelPage::Files
+            }
         }
     }
 
@@ -29,6 +30,15 @@ impl PanelPage {
             PanelPage::Files => FilesPanelMode::Files,
             PanelPage::Changes => FilesPanelMode::Changes,
             PanelPage::Search => FilesPanelMode::Search,
+            PanelPage::Review => FilesPanelMode::Review,
+        }
+    }
+
+    /// Whether its rows are the worktree's files, read from git's listing.
+    pub(crate) fn lists_files(self) -> bool {
+        match self {
+            PanelPage::Files | PanelPage::Changes => true,
+            PanelPage::Search | PanelPage::Review => false,
         }
     }
 }
@@ -85,10 +95,19 @@ mod tests {
 
     #[test]
     fn a_page_not_drawn_yet_shows_the_files_page() {
-        assert_eq!(PanelPage::of(FilesPanelMode::Review), PanelPage::Files);
-        assert_eq!(
-            PanelPage::of(FilesPanelMode::Changes).mode(),
-            FilesPanelMode::Changes
-        );
+        assert_eq!(PanelPage::of(FilesPanelMode::CiRuns), PanelPage::Files);
+        assert_eq!(PanelPage::of(FilesPanelMode::PullRequest), PanelPage::Files);
+    }
+
+    #[test]
+    fn a_drawn_page_is_saved_as_the_mode_that_shows_it() {
+        for page in [
+            PanelPage::Files,
+            PanelPage::Changes,
+            PanelPage::Search,
+            PanelPage::Review,
+        ] {
+            assert_eq!(PanelPage::of(page.mode()), page);
+        }
     }
 }

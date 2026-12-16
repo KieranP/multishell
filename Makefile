@@ -9,7 +9,12 @@ ifneq ($(SANDBOX_EXEC),)
 SANDBOX = $(SANDBOX_EXEC) -D REPO="$(CURDIR)" -D HOME="$(HOME)" -f Scripts/test-sandbox.sb
 endif
 
-.PHONY: build run test lint format
+# Where this file is, whatever folder make was started in. Through the shell, as
+# make's own functions cut a path at its spaces.
+ROOT := $(shell cd "$$(dirname "$$(echo '$(MAKEFILE_LIST)' | sed 's/^ //')")" && pwd)
+INSTALL_DIR ?= /Applications
+
+.PHONY: build run app release install signing-identity clean test lint format
 
 build:
 	cargo build --workspace
@@ -18,6 +23,27 @@ build:
 run:
 	cargo build -p multishell-cli
 	cargo run -p multishell --bin Multishell
+
+# Multishell.app under target/bundle/debug, with a bundle id, state files and
+# socket of its own worktree's.
+app:
+	"$(ROOT)/Scripts/make-app.sh" debug
+
+release:
+	"$(ROOT)/Scripts/make-app.sh" release
+
+install:
+	"$(ROOT)/Scripts/make-app.sh" release "$(INSTALL_DIR)"
+
+# Once per Mac: the certificate that keeps the app's privacy permissions across
+# builds; Docs/design/signing.md.
+signing-identity:
+	"$(ROOT)/Scripts/make-signing-identity.sh"
+
+# Not by --target-dir: cargo then wants its tag there, which it leaves only in a
+# folder it made itself, and make-app.sh's lock may have made this one.
+clean:
+	env -u CARGO_TARGET_DIR cargo clean --manifest-path "$(ROOT)/Cargo.toml"
 
 # TESTS="name other_name" runs only the tests whose names contain one of them.
 test:

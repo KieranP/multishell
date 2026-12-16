@@ -2,11 +2,13 @@ mod closing_and_quitting;
 mod no_selection;
 mod trust_question;
 mod unsafe_paste;
+mod worktree_menu;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use gpui::{TestAppContext, WindowHandle};
+use multishell_core::model::review_comment::{DiffSide, ReviewComment};
 use multishell_core::model::settings::ChangeScope;
 use multishell_core::model::tabs::FileTab;
 use multishell_core::model::worktree::Worktree;
@@ -1947,6 +1949,40 @@ fn alerts_raised_before_the_window_opens_are_shown_one_after_another() {
 }
 
 #[test]
+fn an_alert_goes_over_settings_while_it_is_in_front_and_over_the_workspace_once_it_is_not() {
+    let (_folder, store) = store_with_one_project();
+    let (mut cx, workspace) = window_over(store);
+    cx.update(|cx| {
+        cx.set_global(crate::window_requests::MainWindow(workspace));
+        crate::settings::show(None, cx);
+    });
+    cx.run_until_parked();
+    let settings = cx
+        .windows()
+        .into_iter()
+        .find(|window| *window != AnyWindowHandle::from(workspace))
+        .unwrap();
+    let in_front_of = |window: AnyWindowHandle, cx: &mut TestAppContext| {
+        window
+            .update(cx, |_, window, _| window.activate_window())
+            .unwrap();
+        cx.run_until_parked();
+        cx.read(window_in_front)
+    };
+
+    assert_eq!(in_front_of(settings, &mut cx), Some(settings));
+    assert_eq!(
+        in_front_of(workspace.into(), &mut cx),
+        Some(workspace.into())
+    );
+
+    in_front_of(settings, &mut cx);
+    cx.update(crate::settings::close);
+    cx.run_until_parked();
+    assert_eq!(cx.read(window_in_front), Some(workspace.into()));
+}
+
+#[test]
 fn an_alert_from_a_handler_that_holds_the_window_is_shown() {
     let (_folder, store) = store_with_one_project();
     let (mut cx, window) = window_over(store);
@@ -2147,4 +2183,88 @@ fn a_folder_that_does_not_answer_in_a_second_is_refused_and_not_asked_again_unti
 
     assert_eq!(asked.get(), 2);
     assert_eq!(selected_worktree_of(&mut cx), Some(PathBuf::from(FEATURE)));
+}
+
+fn comment_on(path: &str) -> ReviewComment {
+    ReviewComment::new(
+        path.to_owned(),
+        DiffSide::OnDisk,
+        ChangeScope::Modified,
+        1..=1,
+        vec!["a".to_owned()],
+        "Guard it.".to_owned(),
+    )
+}
+
+#[test]
+fn a_review_row_shows_its_card_in_all_changes_where_that_is_in_front_and_else_in_its_files_tab() {
+    let (folder, mut store) = store_with_one_project();
+    let repository = PathBuf::from(REPOSITORY);
+    store.select_worktree(Some(&repository));
+    let all_changes = store.open_all_changes_tab(&repository).unwrap().id;
+    let (mut cx, window) = window_over(store);
+    cx.run_until_parked();
+    let view = window
+        .update(&mut cx, |workspace, _, cx| {
+            let area = workspace.tab_areas.get(&repository).unwrap().read(cx);
+            area.all_changes_tab(all_changes).unwrap().clone()
+        })
+        .unwrap();
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+    crate::files::open_all_changes_composer_for_test(&view, &mut visual);
+    let (listed, unlisted) = (comment_on("f000.rs"), comment_on("gone.rs"));
+    let (listed_id, unlisted_id) = (listed.id, unlisted.id);
+    cx.update(|cx| {
+        crate::review_comments::set_comments_for_test(folder.path().join("reviews"), cx);
+        crate::review_comments::change_comments(&repository, cx, |it| {
+            it.extend([listed, unlisted]);
+        });
+    });
+    let show = |comment, cx: &mut TestAppContext| {
+        window
+            .update(cx, |workspace, _, cx| {
+                workspace.show_review_comment(&repository, comment, cx);
+                let selected = crate::review_comments::selected_comment(&repository, cx);
+                assert_eq!(selected, Some(comment));
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let saved = saved_workspace(cx).unwrap();
+            let shown = saved.focused_group(&repository).unwrap().shown_tab_id;
+            let file = saved.file_tabs.iter().find(|tab| Some(tab.id) == shown);
+            file.map(|tab| tab.path.clone())
+        })
+    };
+
+    assert_eq!(show(listed_id, &mut cx), None);
+    assert_eq!(show(unlisted_id, &mut cx).as_deref(), Some("gone.rs"));
+    assert_eq!(show(listed_id, &mut cx).as_deref(), Some("f000.rs"));
+}
+
+#[test]
+fn a_tabs_title_counts_the_comments_to_send_on_what_it_shows() {
+    let (folder, mut store) = store_with_one_project();
+    let repository = PathBuf::from(REPOSITORY);
+    store.select_worktree(Some(&repository));
+    store.open_all_changes_tab(&repository).unwrap();
+    store.open_file_tab("a.rs", &repository).unwrap();
+    let (cx, window) = window_over(store);
+    cx.update(|cx| {
+        crate::review_comments::set_comments_for_test(folder.path().join("reviews"), cx);
+        crate::review_comments::change_comments(&repository, cx, |it| {
+            it.extend([comment_on("a.rs"), comment_on("b.rs"), comment_on("b.rs")]);
+        });
+    });
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+    visual.run_until_parked();
+
+    for (tab, count) in [
+        ("tab a.rs", "review-count 1"),
+        ("tab All Changes", "review-count 3"),
+    ] {
+        let tab = visual.debug_bounds(tab).unwrap();
+        let count = visual.debug_bounds(count).unwrap();
+        assert!(tab.contains(&count.center()));
+    }
 }

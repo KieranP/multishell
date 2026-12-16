@@ -27,6 +27,7 @@ mod panel_widths;
 mod path_fit;
 mod platform;
 mod projects;
+mod questions;
 mod quick_switcher;
 mod quitting;
 mod review_comments;

@@ -1343,3 +1343,66 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - The cursor is a lock at a password prompt. Secure keyboard entry on macOS is still open.
 
 </details>
+
+<details>
+<summary>71cef597 The macOS app bundle (19a)</summary>
+
+- `make app` and `make release` build Multishell.app, and `make install` puts the release one in `INSTALL_DIR`.
+- A debug bundle has its worktree's name, bundle id, state file and socket.
+- Each bundle carries the licences of the crates it links, and a crate published without a text fails `make test`.
+- About names the bundle's version and commit.
+- `make clean` removes a build folder cargo did not create, which it refused.
+
+</details>
+
+<details>
+<summary>0ffd6030 The worktree menu in the header and on cards (17e, 15f)</summary>
+
+- The detail header and board cards have the worktree's menu, the same one as its sidebar row.
+- Rename from either opens the field on the sidebar's row, expanding the project or section that hides it.
+- A long branch name in the header, or under a custom name, gives up its prefix before its leaf, and the header's names have tooltips.
+- A test holds the quick switcher to listing no greyed command.
+
+</details>
+
+<details>
+<summary>bb8ef785 One question at a time (17d)</summary>
+
+- One question stands at a time in the whole app: a click for a second beeps, whichever window it is in.
+- A question closes, answered no, as the worktree, project, tab, pane or window it is about goes.
+- Linux draws its own alerts, which take Return and Escape.
+- An alert a click in Settings can cause is shown over Settings while it is in front.
+
+</details>
+
+<details>
+<summary>b2d351bf Signing the app bundle (19b)</summary>
+
+- Bundles are signed with this Mac's own certificate where there is one, else ad hoc, under the hardened runtime and with the entitlements.
+- `MULTISHELL_SIGN_IDENTITY` names another certificate, and `-` signs ad hoc without reading the keychain.
+- The six crates only Linux links have their licence texts.
+
+</details>
+
+<details>
+<summary>98c4cba9 The Review page and comment counts (13c)</summary>
+
+- The Files panel has a Review page listing the worktree's comments by file, with their lines, state and scope.
+- A click on a comment shows its card, outlined, in All changes where that is in front, else in the file's own tab.
+- Tab titles, Files and Changes rows and All changes headers count the comments to send, and the Review glyph has a dot while any wait.
+- A comment's menu has Delete or Dismiss, and the page has Clear sent.
+- View > Review Pane opens it: Cmd+Shift+R on macOS, Ctrl+Alt+R on Linux.
+
+</details>
+
+<details>
+<summary>d9fd1d3f Key releases, focus reports and mouse settings (3j)</summary>
+
+- A program using the Kitty keyboard protocol hears key releases, repeats, lone modifiers and Caps Lock, and one that asks hears the pane gain and lose the keyboard.
+- `macos-option-as-alt = left` and `right` tell the two Option keys apart.
+- A pane shows the pointer its program names, a text one until then, and a right click selects the word under it or does what `right-click-action` says.
+- `mouse-hide-while-typing` and `focus-follows-mouse` are followed; the keyboard never leaves a text field for a pane under the pointer.
+- Dragging with Option held selects a rectangle; on Linux it takes Ctrl+Alt.
+- Fixed: moving the keyboard back to an earlier pane hid the pointer while typing.
+
+</details>

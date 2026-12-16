@@ -1,7 +1,8 @@
 //! The desktop where GPUI does not reach it: number grouping, Reduce Motion, the
 //! file browser, banners with a sound and their permission, the Dock badge,
 //! Linux's selection clipboard, copied images, the command line tool's link, the
-//! applications installed, opened by their id, and a title bar's double click.
+//! applications installed, opened by their id, a title bar's double click, and
+//! taking an alert down.
 
 use std::path::Path;
 use std::process::Command;
@@ -11,6 +12,7 @@ use gpui::{App, Task};
 
 use crate::words::t;
 
+mod alert_dismissal;
 mod banners;
 pub(crate) mod command_line_tool;
 pub(crate) mod copied_images;
@@ -23,6 +25,7 @@ mod settings_portal;
 mod text_editor;
 mod title_bar_double_click;
 
+pub(crate) use alert_dismissal::dismiss_alert;
 pub(crate) use banners::{Banner, dismiss_banner, init_banners, show_banner};
 pub(crate) use dock_badge::show_badge;
 pub(crate) use modifier_side::{KeySide, moved_modifier_side};

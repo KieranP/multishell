@@ -13,14 +13,14 @@ use crate::workspace::worktree_in_view;
 use crate::workspace_state::saved_workspace;
 
 /// The page the helper reads rows from: refused with no worktree in view,
-/// then where the panel is shut or open on Search.
+/// then where the panel is shut or open on Search or Review.
 fn listed_page(cx: &App) -> Result<PanelPage, ControlRefusal> {
     if worktree_in_view(cx).is_none() {
         return Err(ControlRefusal::NothingInView {});
     }
     let workspace = saved_workspace(cx).ok_or(ControlRefusal::NothingInView {})?;
     let page = PanelPage::of(workspace.files_panel_mode);
-    if !workspace.shows_files_panel || page == PanelPage::Search {
+    if !workspace.shows_files_panel || !page.lists_files() {
         return Err(ControlRefusal::FilesPanelListsNoFiles {});
     }
     Ok(page)

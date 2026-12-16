@@ -6,8 +6,8 @@ use std::time::Duration;
 use gpui::{
     App, Axis, Bounds, Context, CursorStyle, DispatchPhase, Entity, Hitbox, HitboxBehavior, Hsla,
     IntoElement, ListOffset, ListState, MouseButton, MouseDownEvent, MouseExitEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, Task, UniformListScrollHandle, Window, canvas,
-    div, fill, point, prelude::*, px, size,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollHandle, Task, UniformListScrollHandle,
+    Window, canvas, div, fill, point, prelude::*, px, size,
 };
 
 /// The strip along the edge the thumb runs in.
@@ -39,18 +39,27 @@ pub(crate) trait Scrollable: Clone + 'static {
     fn estimate_length(&self) {}
 }
 
-impl Scrollable for UniformListScrollHandle {
+impl Scrollable for ScrollHandle {
     fn extent(&self, _: &App) -> ScrollExtent {
-        let handle = &self.0.borrow().base_handle;
         ScrollExtent {
-            offset: -f32::from(handle.offset().y),
-            furthest: f32::from(handle.max_offset().y),
+            offset: -f32::from(self.offset().y),
+            furthest: f32::from(self.max_offset().y),
         }
     }
 
     fn scroll_to(&self, offset: f32, _: &mut App) {
-        let handle = &self.0.borrow().base_handle;
-        handle.set_offset(point(handle.offset().x, px(-offset)));
+        self.set_offset(point(self.offset().x, px(-offset)));
+    }
+}
+
+impl Scrollable for UniformListScrollHandle {
+    fn extent(&self, cx: &App) -> ScrollExtent {
+        self.0.borrow().base_handle.extent(cx)
+    }
+
+    fn scroll_to(&self, offset: f32, cx: &mut App) {
+        let handle = self.0.borrow().base_handle.clone();
+        Scrollable::scroll_to(&handle, offset, cx);
     }
 }
 
