@@ -27,8 +27,8 @@ Docs/develop/rust-daemon/overview.md says how the app and the daemon divide.
 - `crates/multishell-cli`: the `multishell` binary, the helper's requests and
   `multishell daemon` for a remote host.
 - `crates/multishell-highlight`: tree-sitter highlighting and its grammars.
-- `crates/multishell-rendered-page`: a Markdown or SVG file's page as HTML and
-  the fetching of its remote images, with nothing of what lays it out.
+- `crates/multishell-rendered-page`: a Markdown or SVG file's page, from its text
+  to pixels, and the fetching of its remote images. No GPUI.
 
 - **The daemon and the helper never link GPUI**: hooks run the helper on every
   agent event, and a remote host may have no display.
@@ -165,12 +165,12 @@ Docs/develop/rust-daemon/overview.md says how the app and the daemon divide.
   (GitHub's `display: block` tables break it), `align` floats, a pre-pass for
   `<picture>` and `srcset`, alt text for failed images. Percentage cell widths
   and several find ranges behind text need a Blitz patch. Cost: a beta with API
-  churn and about 300 crates. A second probe (2026-12-11) built it beside gpui
-  0.3.0 with `anyrender_vello_cpu`, which pulls no wgpu (vello's GPU path wants
-  wgpu 30 against gpui's 31), and handed its pixels to GPUI as a `RenderImage`
-  with no unsafe of ours. A page taller than the GPU's largest texture draws
-  nothing, so a long page paints in bands. Linux builds need python3, which
-  stylo's build script runs.
+  churn and 70 more crates in the lockfile, stylo's under MPL-2.0. A second
+  probe (2026-12-11) built it beside gpui 0.3.0 with `anyrender_vello_cpu`,
+  which pulls no wgpu (vello's GPU path wants wgpu 30 against gpui's 31), and
+  handed its pixels to GPUI as a `RenderImage` with no unsafe of ours. A page
+  taller than the GPU's largest texture draws nothing, so a long page paints in
+  bands. Linux builds need python3, which stylo's build script runs.
 - **Highlighting offsets are UTF-8 bytes**, as GPUI's are.
 - **Every grammar is a Cargo dependency**, a crates.io release or a git rev, so
   the unsafe that loads its C is that crate's. Its binding must take
