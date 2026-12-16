@@ -460,12 +460,12 @@ capture.sh does.
   - [x] Rows grouped by file, with their lines, state and (Branch) or
         (Modified); a click opening the tab at the card, outlined.
   - [x] The row menu's Delete or Dismiss, Clear sent, and the empty page.
-- [ ] 13d. Send handoff to an agent, shared with the pull request and CI pages:
+- [x] 13d. Send handoff to an agent, shared with the pull request and CI pages:
   - [x] A Markdown file in the drops folder and a mention pasted into the chosen
         agent's pane, which takes the keyboard; Return is left to the user.
-  - [ ] One agent picker for the three pages, each agent with its tab and state,
+  - [x] One agent picker for the three pages, each agent with its tab and state,
         starting on the agent last focused.
-  - [ ] The footer: what was sent and to whom, no agent here, the pane closed,
+  - [x] The footer: what was sent and to whom, no agent here, the pane closed,
         or the paste refused.
 - [ ] 13e. The helper's `review add`, `list`, `clear` and `send`, with
       `--removed`, `--sent`, `--to` and `--worktree`.
@@ -693,16 +693,19 @@ capture.sh does.
   - [x] File links in panes, through the same opening.
 - [x] 17g. Undo and redo in text fields.
 - [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
-  - [ ] A group's position, the drop bands, file and All changes tabs, and the
-        find bar's match count.
+  - [x] A group's position, the drop bands, file and All changes tabs.
+  - [x] The worktree header, menus, text fields and placeholders.
+  - [ ] The find bar's match count.
   - [ ] Files, Changes and Search rows, and the diff's lines and Changes rotor.
-  - [ ] Dashboard cards and columns, and each worker behind the worker chip.
+  - [ ] Dashboard cards, with what each pane is, and columns, and each worker
+        behind the worker chip.
   - [ ] The quick switcher's name, headings and rows, each row said as the
         arrows reach it.
   - [ ] Settings: the scope picker, sidebar rows, table headings, pop-up values,
         icons and tints.
-  - [ ] Actions on rows: Rename, Show Modified Files and Clear Auto Rename
-        Failure on a worktree, Rename on a tab, Move Up and Down on an action.
+  - [x] Actions on rows: Rename, Show Modified Files and Clear Auto Rename
+        Failure on a worktree, Rename on a tab.
+  - [ ] Move Up and Down on an action, and the play button and its badge.
 
 </details>
 

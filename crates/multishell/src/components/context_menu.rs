@@ -4,10 +4,12 @@
 use std::rc::Rc;
 
 use gpui::{
-    AccessibleAction, AnyElement, App, ClickEvent, Context, FontWeight, Hsla, MouseButton, Pixels,
-    Point, SharedString, Window, anchored, deferred, div, prelude::*, px, svg,
+    AccessibleAction, Anchor, AnyElement, App, ClickEvent, Context, FontWeight, Hsla, MouseButton,
+    Pixels, Point, Role, SharedString, Toggled, Window, anchored, deferred, div, prelude::*, px,
+    svg,
 };
 
+use super::screen_reader::ScreenReaderText;
 use crate::icons::Icon;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 
@@ -42,6 +44,8 @@ pub(crate) enum ContextMenuItem {
     Action {
         label: SharedString,
         mark: Option<AnyElement>,
+        /// `None` for an item of a menu that chooses nothing.
+        is_checked: Option<bool>,
         /// Drawn between the mark and the label, as an AppKit item's image.
         icon: Option<AnyElement>,
         /// Dimmed after the label.
@@ -64,6 +68,7 @@ impl ContextMenuItem {
         ContextMenuItem::Action {
             label: label.into(),
             mark: None,
+            is_checked: None,
             icon: None,
             detail: None,
             keys: None,
@@ -98,6 +103,18 @@ impl ContextMenuItem {
     pub(crate) fn with_mark(mut self, element: AnyElement) -> ContextMenuItem {
         if let ContextMenuItem::Action { mark, .. } = &mut self {
             *mark = Some(element);
+        }
+        self
+    }
+
+    /// A menu's chosen item is ticked; one not chosen keeps the tick's room.
+    pub(crate) fn with_check(mut self, is_chosen: bool, size: f32, color: Hsla) -> ContextMenuItem {
+        if let ContextMenuItem::Action {
+            mark, is_checked, ..
+        } = &mut self
+        {
+            *mark = Some(check_mark(is_chosen, size, color));
+            *is_checked = Some(is_chosen);
         }
         self
     }
@@ -174,10 +191,11 @@ impl ContextMenuColors {
 pub(crate) enum MenuPlacement {
     At(Point<Pixels>),
     InPlace,
+    /// As `InPlace`, its foot there: over a menu button at a window's foot.
+    Above,
 }
 
-/// The mark of a menu's chosen item; one not chosen keeps the mark's room empty.
-pub(crate) fn check_mark(is_checked: bool, size: f32, color: Hsla) -> AnyElement {
+fn check_mark(is_checked: bool, size: f32, color: Hsla) -> AnyElement {
     if !is_checked {
         return div().into_any_element();
     }
@@ -279,6 +297,8 @@ fn menu_of_height(
                 .child(div().w_full().h(px(1.0)).bg(colors.border))
                 .into_any_element(),
             ContextMenuItem::Heading(label) => div()
+                .id(("context-menu-heading", index))
+                .reads_as(label.clone())
                 .flex_none()
                 .flex()
                 .items_center()
@@ -293,6 +313,7 @@ fn menu_of_height(
             ContextMenuItem::Action {
                 label,
                 mark,
+                is_checked,
                 icon,
                 detail,
                 keys,
@@ -301,6 +322,13 @@ fn menu_of_height(
                 let row = div()
                     .id(("context-menu-item", index))
                     .debug_selector(move || format!("context-menu-item {index}"))
+                    .map(|row| match is_checked {
+                        Some(is_checked) => row
+                            .role(Role::MenuItemCheckBox)
+                            .aria_toggled(Toggled::from(is_checked)),
+                        None => row.role(Role::MenuItem),
+                    })
+                    .aria_label(label.clone())
                     .flex()
                     .items_center()
                     .gap(px(MARK_GAP))
@@ -335,12 +363,16 @@ fn menu_of_height(
                         .hover(|row| row.bg(colors.highlight))
                         .on_click(move |event, window, cx| on_click(event, window, cx))
                         .into_any_element(),
-                    None => row.opacity(DISABLED_TEXT_OPACITY).into_any_element(),
+                    None => row
+                        .opacity(DISABLED_TEXT_OPACITY)
+                        .a11y_synthetic_children(|row| row.parent_node().set_disabled())
+                        .into_any_element(),
                 }
             }
         });
     let menu = div()
         .id("context-menu")
+        .role(Role::Menu)
         .when_some(max_height, |menu, height| {
             menu.max_h(px(height)).overflow_y_scroll()
         })
@@ -363,6 +395,7 @@ fn menu_of_height(
     let anchored = match placement {
         MenuPlacement::At(position) => anchored().position(position),
         MenuPlacement::InPlace => anchored(),
+        MenuPlacement::Above => anchored().anchor(Anchor::BottomLeft),
     };
     deferred(
         anchored

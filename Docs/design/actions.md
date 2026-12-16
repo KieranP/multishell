@@ -6,8 +6,8 @@ bottom.
 
 The Rust app has the Actions page and runs an action from the play menu, the
 Terminal menu, the quick switcher and its keys. It has no `actions` commands
-yet. GPUI 0.3 has no named accessibility actions, so VoiceOver gets no Move Up
-and Move Down on a row until it does.
+yet. A screen reader gets no Move Up and Move Down on a row yet;
+appearance/screen-reader.md says how a row offers one.
 
 - **Per project only.** A command such as `bin/rails db:migrate` means nothing
   outside its repository, so there is no global list.

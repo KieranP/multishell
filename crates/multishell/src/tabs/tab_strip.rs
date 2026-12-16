@@ -24,6 +24,7 @@ use crate::appearance::Appearance;
 use crate::components::context_menu::MenuButton;
 use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
 use crate::components::empty_drag_preview::EmptyDragPreview;
+use crate::components::screen_reader::undrawn_button;
 use crate::components::state_dot::state_dot;
 use crate::components::tooltip::WithTooltip;
 use crate::files::change_color_key;
@@ -35,7 +36,7 @@ use crate::metrics::{
 };
 use crate::review_comments::count_badge::{review_count_badge, spoken_with_pending};
 use crate::review_comments::{pending_count, pending_count_on};
-use crate::spoken::{SpokenTab, state_name, terminal_tab};
+use crate::spoken::{SpokenTab, all_changes_tab, file_tab, state_name, terminal_tab};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
@@ -119,9 +120,11 @@ impl TabArea {
         agent_at_prompt(self.panes.read(cx).summary(pane, cx), session).map(str::to_owned)
     }
 
+    /// `spoken_position` says which group's strip it is, where there are several.
     pub(super) fn strip(
         &mut self,
         group: &GroupView,
+        spoken_position: Option<String>,
         width: f32,
         cx: &mut Context<TabArea>,
     ) -> impl IntoElement + use<> {
@@ -165,6 +168,8 @@ impl TabArea {
                 Arc::new(ElementId::Uuid(group_id.uuid())),
                 "tabs".into(),
             ))
+            .role(Role::TabList)
+            .when_some(spoken_position, |row, position| row.aria_label(position))
             .flex()
             .flex_row()
             .h_full()
@@ -410,6 +415,15 @@ impl TabArea {
         let insertion_color =
             theme.interface_color(InterfaceColorKey::Selection, InterfaceSection::TabBar);
         let strip = strip.to_vec();
+        let rename_button = terminal.clone().map(|terminal| {
+            undrawn_button(
+                "rename",
+                t!("action-rename-spoken"),
+                cx.listener(move |area, _: &(), window, cx| {
+                    area.begin_renaming(&terminal, is_shown, window, cx);
+                }),
+            )
+        });
         let ring = color(InterfaceColorKey::Background);
         let wash = is_washed(is_shown, is_hovered)
             .then(|| theme.interface_color(InterfaceColorKey::Fill, InterfaceSection::TabBar));
@@ -456,7 +470,13 @@ impl TabArea {
                     wash,
                 )
                 .into_any_element();
-                (glyph, spoken_with_pending(&tab_title, pending_comments))
+                let spoken = match tab {
+                    StripTab::File { .. } => file_tab(&tab_title, is_shown, change),
+                    StripTab::AllChanges { .. } | StripTab::Terminal(_) => {
+                        all_changes_tab(&tab_title, is_shown)
+                    }
+                };
+                (glyph, spoken_with_pending(&spoken, pending_comments))
             }
         };
 
@@ -563,20 +583,21 @@ impl TabArea {
             // While renaming, a click or drag in the field places the caret or
             // selects; showing the tab would take the keyboard and commit.
             .when(renaming.is_none(), |tab| {
-                tab.on_click(cx.listener(move |area, event: &ClickEvent, window, cx| {
-                    if let (2, Some(terminal)) = (event.click_count(), terminal.as_ref()) {
-                        area.begin_renaming(terminal, is_shown, window, cx);
-                    } else {
-                        area.show_tab(id, cx);
-                    }
-                }))
-                .on_drag(DraggedTab(id), {
-                    let area = cx.entity();
-                    move |_, _, _, cx| {
-                        area.update(cx, |area, _| area.begin_tab_drag(id, &strip));
-                        cx.new(|_| EmptyDragPreview)
-                    }
-                })
+                tab.children(rename_button)
+                    .on_click(cx.listener(move |area, event: &ClickEvent, window, cx| {
+                        if let (2, Some(terminal)) = (event.click_count(), terminal.as_ref()) {
+                            area.begin_renaming(terminal, is_shown, window, cx);
+                        } else {
+                            area.show_tab(id, cx);
+                        }
+                    }))
+                    .on_drag(DraggedTab(id), {
+                        let area = cx.entity();
+                        move |_, _, _, cx| {
+                            area.update(cx, |area, _| area.begin_tab_drag(id, &strip));
+                            cx.new(|_| EmptyDragPreview)
+                        }
+                    })
             })
     }
 

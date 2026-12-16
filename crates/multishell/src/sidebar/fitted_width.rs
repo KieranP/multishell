@@ -287,6 +287,8 @@ mod tests {
                     ),
                     merged_tooltip: None,
                     spoken: String::new(),
+                    spoken_hint: None,
+                    spoken_value: None,
                     tab_count: 12,
                     is_selected: false,
                     git: git.clone(),

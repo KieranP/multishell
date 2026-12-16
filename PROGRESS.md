@@ -1475,3 +1475,32 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Tabs, sidebar pane rows, board cards and switcher rows show the play symbol for an action's pane, and an agent's own mark once one is at its prompt
 
 </details>
+
+<details>
+<summary>81d74977 Spoken labels for the sidebar, tabs and header (17h, part 1)</summary>
+
+- A screen reader reads the header, menus, text fields, placeholders, file tabs, each tab group's position and where a dragged tab would land
+- A worktree row offers Rename, Show Modified Files and Clear Auto Rename Failure, and a terminal tab Rename, as buttons inside it
+- Not yet heard in VoiceOver or Orca
+
+</details>
+
+<details>
+<summary>4531a112 Sending a review from the Review page (13d, part 2)</summary>
+
+- The page's foot picks an agent, each listed with its tab and state, starting on the one last focused, and sends it every comment waiting
+- The foot says what was sent and to whom, that there is no agent here, that the pane closed or that it took no paste
+- An agent's state change redraws the foot and none of the page's rows
+- Not yet tried on a real remote host
+
+</details>
+
+<details>
+<summary>636e4a32 Restarting an action (21b)</summary>
+
+- Picking an action whose tab is still in use asks before it stops what runs there
+- The question goes once its tab or action does, and asks again under a renamed action's new name
+- An action's open tabs follow its new name, and a removed action's are let go
+- `info` and `ui dismiss` know the question as `action-restart`
+
+</details>

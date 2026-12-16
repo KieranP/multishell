@@ -14,6 +14,7 @@ use multishell_daemon::{SessionState, SessionSummary};
 use crate::agent_launch::{self, PaneStart};
 use crate::agents;
 use crate::alert_words::AlertWords;
+use crate::handoff::handoff_state::note_pane_focused;
 use crate::project_actions;
 use crate::terminal::{RunFirst, ShellHome, TerminalPane, TerminalPaneEvent};
 use crate::theme::Theme;
@@ -177,6 +178,7 @@ impl OpenPanes {
                 }
                 TerminalPaneEvent::Focused => {
                     change_if_changed(cx, |store| store.focus_session(id));
+                    note_pane_focused(id, cx);
                 }
                 TerminalPaneEvent::Changed(summary) => {
                     if let Some(conversation) = &summary.conversation {

@@ -11,7 +11,7 @@ use super::location::{SettingsLocation, SettingsPage, SettingsScope, SettingsSec
 use super::shortcuts::changed_count;
 use super::window::{MARK_SIZE, SIDEBAR_KEY_CONTEXT, SettingsView, menu_of};
 use crate::components::context_menu::{
-    ContextMenuItem, MenuButton, MenuPlacement, check_mark, context_menu, dismissing,
+    ContextMenuItem, MenuButton, MenuPlacement, context_menu, dismissing,
 };
 use crate::icons::Icon;
 use crate::menus::shortcuts_in_force;
@@ -265,7 +265,7 @@ fn scope_item(
             view.set_scope(option.clone(), cx);
         }),
     )
-    .with_mark(check_mark(is_shown, MARK_SIZE, colors.text))
+    .with_check(is_shown, MARK_SIZE, colors.text)
 }
 
 /// A page's row, and its parts' while one is open, a Shortcuts part's with

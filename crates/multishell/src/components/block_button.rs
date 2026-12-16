@@ -1,7 +1,7 @@
 //! A text button on a block of colour with a hairline edge, an optional glyph
 //! before its label; the detail area's placeholders and stages use it.
 
-use gpui::{AnyElement, Div, ElementId, Hsla, SharedString, Stateful, div, prelude::*, px};
+use gpui::{AnyElement, Div, ElementId, Hsla, Role, SharedString, Stateful, div, prelude::*, px};
 
 use crate::metrics::HAIRLINE_THICKNESS;
 
@@ -31,9 +31,12 @@ pub(crate) fn block_button(
 ) -> Stateful<Div> {
     let id = id.into();
     let selector = id.to_string();
+    let label = label.into();
     div()
         .id(ElementId::from(id.clone()))
         .debug_selector(move || selector)
+        .role(Role::Button)
+        .aria_label(label.clone())
         .group(id)
         .flex_none()
         .flex()
@@ -51,5 +54,5 @@ pub(crate) fn block_button(
         .text_color(colors.text)
         .hover(|button| button.text_color(colors.hovered_text))
         .children(glyph)
-        .child(label.into())
+        .child(label)
 }

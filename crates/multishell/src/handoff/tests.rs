@@ -1,3 +1,5 @@
+mod send_foot;
+
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -11,6 +13,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::drops_directory::DropsDirectory;
+use crate::files_panel::PanelPage;
 use crate::review_comments::{change_comments, comments_in, set_comments_for_test};
 use crate::terminal::daemon_session_for_test::DaemonSession;
 use crate::workspace::tests::{store_with_one_project, window_over};
@@ -41,6 +44,8 @@ fn one_comment_for(agent: &str) -> Sending {
     let (folder, mut store) = store_with_one_project();
     let repository = PathBuf::from(REPOSITORY);
     let tab = store.open_tab(&repository, None, None).unwrap();
+    store.set_files_panel_mode(PanelPage::Review.mode());
+    store.set_shows_files_panel(true);
     store.select_worktree(Some(&repository));
     let (mut cx, window) = window_over(store);
     cx.executor().allow_parking();
@@ -91,7 +96,10 @@ impl Sending {
         let pane = self.pane;
         self.window
             .update(&mut self.cx, |workspace, _, cx| {
-                workspace.handoff_recipient(pane, &REPOSITORY.into(), cx)
+                let panes = workspace.panes().read(cx);
+                let listed = handoff_recipients(&REPOSITORY.into(), panes, cx);
+                let mut recipients = listed.into_iter().map(|it| it.recipient);
+                recipients.find(|it| it.pane == pane)
             })
             .unwrap()
             .unwrap()

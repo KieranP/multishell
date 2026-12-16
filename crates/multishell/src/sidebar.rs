@@ -41,6 +41,7 @@ use crate::components::field_well::{FieldWell, FieldWellColors, field_well};
 use crate::components::glyph_button::{GlyphButtonColors, glyph_button};
 use crate::components::panel_footer::panel_footer;
 use crate::components::row_insertion::insertion_line;
+use crate::components::screen_reader::{ScreenReaderText, undrawn_button};
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::components::title_bar::TitleBarElement;
 use crate::components::tooltip::WithTooltip;
@@ -764,6 +765,11 @@ impl Sidebar {
         Some(items)
     }
 
+    fn show_modified_files_of(&mut self, id: &WorktreeId, cx: &mut Context<Sidebar>) {
+        self.show_worktree_row(id, cx);
+        show_modified_files(id, cx);
+    }
+
     /// The Projects label, with the sort menu in the + column, beside the
     /// rows it orders.
     fn projects_section_header(
@@ -798,6 +804,8 @@ impl Sidebar {
             .px(px(SIDEBAR_ROW_SIDE_INSET))
             .child(
                 div()
+                    .id("projects-label")
+                    .reads_as(t!("sidebar-projects"))
                     .text_size(px(metrics.caption()))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(color(InterfaceColorKey::TextTertiary))
@@ -818,6 +826,7 @@ impl Sidebar {
                     .hover(|button| button.bg(color(InterfaceColorKey::Fill)))
                     .role(Role::Button)
                     .aria_label(t!("sidebar-sort-worktrees"))
+                    .aria_expanded(menu.is_some())
                     .with_tooltip(t!("sidebar-sort-worktrees"))
                     .on_menu_press(cx.listener(|sidebar, _, _, cx| {
                         sidebar.sort_menu = match sidebar.sort_menu {
@@ -995,12 +1004,18 @@ impl Sidebar {
                 git_summary: git.summary(),
                 terminal_count: tabs.terminal_count,
             });
+            let spoken_hint = match auto_rename {
+                Some(worktrees::AutoRenameState::Failed(reason)) => Some(reason.clone()),
+                Some(worktrees::AutoRenameState::Running) | None => None,
+            };
+            let spoken_value = worktrees::base_update_step(&id, cx).map(worktrees::step_words);
             let name_field = self
                 .naming
                 .as_ref()
                 .filter(|naming| naming.worktree == id)
                 .map(|naming| naming.field.clone());
-            let is_under_name = custom_name.is_some() || name_field.is_some();
+            let is_being_named = name_field.is_some();
+            let is_under_name = custom_name.is_some() || is_being_named;
             let name = branch_form(&branch, is_under_name, badges_width);
             let look = WorktreeRowLook {
                 name,
@@ -1012,13 +1027,29 @@ impl Sidebar {
                 activities,
                 merged_tooltip,
                 spoken,
+                spoken_hint,
+                spoken_value,
                 tab_count: tabs.terminal_count,
                 is_selected,
                 git,
                 fit,
             };
             let (select, menu_id, cleared) = (id.clone(), id.clone(), id.clone());
-            let modified = id.clone();
+            let (modified, asked_modified, renamed) = (id.clone(), id.clone(), id.clone());
+            let rename_button = undrawn_button(
+                "rename",
+                t!("action-rename-spoken"),
+                cx.listener(move |sidebar, _: &(), window, cx| {
+                    sidebar.begin_naming(&renamed, window, cx);
+                }),
+            );
+            let modified_files_button = undrawn_button(
+                "show-modified-files",
+                t!("action-show-modified-files"),
+                cx.listener(move |sidebar, _: &(), _, cx| {
+                    sidebar.show_modified_files_of(&asked_modified, cx);
+                }),
+            );
             let selector = format!("worktree-row {}", id.display());
             rows.push(
                 worktree_row(
@@ -1029,12 +1060,13 @@ impl Sidebar {
                         cx.refresh_windows();
                     },
                     cx.listener(move |sidebar, _, _, cx| {
-                        sidebar.show_worktree_row(&modified, cx);
-                        show_modified_files(&modified, cx);
+                        sidebar.show_modified_files_of(&modified, cx);
                     }),
                     theme,
                     metrics,
                 )
+                .when(!is_being_named, |row| row.child(rename_button))
+                .child(modified_files_button)
                 .debug_selector(move || selector)
                 .on_click(cx.listener(move |sidebar, _, _, cx| {
                     worktrees::clear_auto_rename_failure(&select, cx);
@@ -1128,6 +1160,8 @@ impl Sidebar {
                 activities,
                 merged_tooltip: None,
                 spoken,
+                spoken_hint: None,
+                spoken_value: None,
                 tab_count: 0,
                 is_selected: !agents::is_board_shown(cx)
                     && showing_creation.as_ref() == Some(&folder),
@@ -1210,6 +1244,8 @@ impl Render for Sidebar {
         let message = empty_message(!workspace.projects.is_empty(), entries.len());
         let empty_message = message.map(|message| {
             div()
+                .id("empty-list-message")
+                .reads_as(message.clone())
                 .absolute()
                 .inset_0()
                 .flex()
@@ -1257,6 +1293,8 @@ impl Render for Sidebar {
             color(InterfaceColorKey::TextTertiary),
             metrics,
         )
+        .id("sidebar-counts")
+        .reads_as(counts.clone())
         .child(SharedString::from(counts));
         let menu = self.menu(theme, metrics, cx);
         div()
