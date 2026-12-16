@@ -60,10 +60,14 @@ pub(crate) const INLINE_STATE_DOT_DIAMETER: f32 = 6.0;
 /// GPUI's default of 1.618 drew each board card a line taller than Swift's.
 pub(crate) const TEXT_LINE_HEIGHT: f32 = 1.2;
 
-/// Whole points, as SwiftUI gives a line, for stacks of lines whose rounding
-/// would otherwise add up.
+/// Whole points, as measured of SwiftUI's lines, for stacks of lines whose
+/// rounding would otherwise add up. SF sets its larger sizes tighter.
 pub(crate) fn text_line_height(text_size: f32) -> f32 {
-    (text_size * TEXT_LINE_HEIGHT).ceil()
+    if text_size < 16.0 {
+        (text_size * TEXT_LINE_HEIGHT).floor() + 1.0
+    } else {
+        (text_size * 1.165).ceil()
+    }
 }
 
 /// The chrome's sizes at one UI font size.
@@ -316,6 +320,14 @@ impl Metrics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_is_as_tall_as_swiftui_makes_it() {
+        let heights = (8..=20).map(|size| text_line_height(size as f32));
+        assert!(heights.eq([
+            10.0, 11.0, 13.0, 14.0, 15.0, 16.0, 17.0, 19.0, 19.0, 20.0, 21.0, 23.0, 24.0
+        ]));
+    }
 
     /// Settings > Appearance's slider, 10 to 18 pt.
     fn every_ui_font_size() -> impl Iterator<Item = Metrics> {

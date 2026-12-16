@@ -1,7 +1,7 @@
 //! A debug table as drawn, at its full height: in columns, or each row's figures
 //! under its name where the panel is too narrow for them.
 
-use gpui::{App, Div, FontWeight, Hsla, SharedString, Window, div, prelude::*, px};
+use gpui::{App, Div, FontWeight, Hsla, Role, SharedString, Stateful, Window, div, prelude::*, px};
 
 use super::chart::series_color;
 use super::table_rows::{
@@ -10,6 +10,7 @@ use super::table_rows::{
 use super::table_sort::{SortColumn, TableSort};
 use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
+use crate::components::screen_reader::{ScreenReaderText, heading_text, read_text};
 use crate::icons::Icon;
 use crate::metrics::{COLUMN_CORNER_RADIUS, HAIRLINE_THICKNESS, Metrics, text_line_height};
 use crate::text_width::tabular_digits;
@@ -73,7 +74,7 @@ pub(super) fn table_block<C: SortColumn + 'static>(
     look: TableLook,
     on_sort: impl Fn(TableSort<C>, &mut Window, &mut App) + Clone + 'static,
     on_toggle: impl Fn(OpenableRow, &mut Window, &mut App) + Clone + 'static,
-) -> Div {
+) -> Stateful<Div> {
     let shows_columns = look.shows_columns(table.columns_width_in_ems);
     let is_empty = table.rows.is_empty();
     let headings = (shows_columns && !is_empty).then(|| {
@@ -93,10 +94,11 @@ pub(super) fn table_block<C: SortColumn + 'static>(
             .text_size(px(look.metrics.secondary()))
             .line_height(px(text_line_height(look.metrics.secondary())))
             .text_color(look.color(InterfaceColorKey::TextTertiary))
-            .child(text)
+            .child(read_text("empty", text))
     });
-    let rows = table.rows.into_iter().map(|row| {
+    let rows = table.rows.into_iter().enumerate().map(|(index, row)| {
         drawn_row(
+            index,
             row,
             shows_columns,
             table.has_chevrons,
@@ -105,6 +107,7 @@ pub(super) fn table_block<C: SortColumn + 'static>(
         )
     });
     div()
+        .id(table.id)
         .debug_selector(move || table.id.to_owned())
         .flex_none()
         .flex()
@@ -131,19 +134,17 @@ fn title(title: String, caption: String, look: TableLook) -> Div {
         .pt(px(TITLE_TOP_PADDING))
         .pb(px(TITLE_BOTTOM_PADDING))
         .child(
-            div()
+            heading_text("title", title)
                 .flex_none()
                 .text_size(px(look.metrics.secondary()))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(look.color(InterfaceColorKey::Text))
-                .child(title),
+                .text_color(look.color(InterfaceColorKey::Text)),
         )
         .child(
-            div()
+            read_text("caption", caption)
                 .min_w_0()
                 .text_size(px(look.metrics.caption()))
-                .text_color(look.color(InterfaceColorKey::TextTertiary))
-                .child(caption),
+                .text_color(look.color(InterfaceColorKey::TextTertiary)),
         )
 }
 
@@ -188,6 +189,8 @@ fn headings<C: SortColumn + 'static>(
         let button = div()
             .id((id, index))
             .debug_selector(move || selector)
+            .role(Role::Button)
+            .aria_label(sort.spoken_heading(&title, column))
             .min_w_0()
             .flex()
             .flex_row()
@@ -253,6 +256,7 @@ fn ruled(look: TableLook) -> Div {
 }
 
 fn drawn_row(
+    index: usize,
     row: TableRow,
     shows_columns: bool,
     has_chevrons: bool,
@@ -345,7 +349,10 @@ fn drawn_row(
         .hover(move |frame| frame.bg(hover_fill))
         .child(content);
     match row.disclosure {
-        Disclosure::NotExpandable => frame.into_any_element(),
+        Disclosure::NotExpandable => frame
+            .id(("row", index))
+            .reads_as(row.spoken)
+            .into_any_element(),
         Disclosure::Collapsed(key) | Disclosure::Expanded(key) => {
             // By what it is, not its place, as a sample can reorder it mid-click.
             let name = SharedString::from(format!("{key:?}"));
@@ -353,6 +360,9 @@ fn drawn_row(
             frame
                 .id(name)
                 .debug_selector(move || selector.to_string())
+                .role(Role::Button)
+                .aria_label(row.spoken)
+                .aria_expanded(matches!(row.disclosure, Disclosure::Expanded(_)))
                 .on_click(move |_, window, cx| on_toggle(key, window, cx))
                 .into_any_element()
         }

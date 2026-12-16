@@ -68,8 +68,13 @@ where sluggishness comes from, in every build. Newest at the bottom.
 - **State Reports, not Worker Reports**: every report on the socket counts,
   shell prompts and agent hooks as well as workers. Each is timed where its
   host's daemon settles the state, the window hearing only what changed.
-- **The quick stats read the model in their own body**, so the sample landing
-  each second redraws three cells, not the sidebar.
+- **The quick stats are a view beside the sidebar, not inside it.** GPUI draws a
+  view again with anything inside it, so each second would redraw every row.
+  The window keeps the sidebar's last drawing until the window's own view, a
+  list the sidebar is handed, or the sidebar itself changes. What the sidebar
+  reads from elsewhere must therefore notify it or refresh the window. With a
+  screen reader on the sidebar is drawn each second too, as GPUI leaves a kept
+  drawing out of what the reader is given.
 - **Pause holds the panel, not the sampling**, so a slow second can be read
   while the sidebar keeps counting, and resuming shows the seconds paused over.
   Memory Breakdown holds with it, its tabs as they were.

@@ -48,6 +48,8 @@ VoiceOver on macOS and Orca on Linux, both through GPUI's AccessKit tree.
   the same text.
 - **A held header and the file's own are read as one.** The file's own speaks
   while any of it is in the list, as its buttons always work.
+- **A Debug Info row says its figures with their columns' names**, and where an
+  indented one belongs, since the indent and the arrow are only drawn.
 - **Files, Changes and Search rows are buttons, not an outline.** An outline row
   needs a tree around it that holds every row, and the lists hold only those
   in view. A folder says it is one and whether it is expanded.

@@ -14,9 +14,9 @@ use std::ops::RangeInclusive;
 use std::path::Path;
 
 use gpui::{
-    AnyElement, AnyView, AnyWindowHandle, App, ClickEvent, Context, CursorStyle, DragMoveEvent,
-    Entity, Focusable, Global, ModifiersChangedEvent, MouseButton, MouseDownEvent, Pixels,
-    Subscription, Window, WindowHandle, div, hsla, prelude::*, px,
+    AnyElement, AnyView, AnyWindowHandle, App, ClickEvent, Context, CursorStyle, Div,
+    DragMoveEvent, Entity, Focusable, Global, ModifiersChangedEvent, MouseButton, MouseDownEvent,
+    Pixels, StyleRefinement, Subscription, Window, WindowHandle, div, hsla, prelude::*, px,
 };
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::settings::ShortcutCommand;
@@ -33,8 +33,8 @@ use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::components::title_bar::TitleBarElement;
-use crate::debug_info::DebugInfoView;
-use crate::debug_tools::{DebugToolsSwitch, note_window_draw};
+use crate::debug_info::{DebugInfoView, SidebarQuickStats};
+use crate::debug_tools::{DebugToolsSwitch, are_debug_tools_on, note_window_draw};
 use crate::detail_cover::{
     DetailCover, ShownCover, is_detail_covered, shown_cover, uncover_detail,
 };
@@ -111,6 +111,7 @@ impl Shown {
 /// tab area, and the Files panel, each panel's edge draggable.
 pub(crate) struct Workspace {
     sidebar: Entity<Sidebar>,
+    quick_stats: Entity<SidebarQuickStats>,
     /// Each worktree's tab area, made when it is first selected or asked for,
     /// which starts its shells, and dropped when it leaves the store.
     tab_areas: HashMap<WorktreeId, Entity<TabArea>>,
@@ -270,8 +271,12 @@ impl Workspace {
             request_quit(cx);
             false
         });
+        // The sidebar keeps its last drawing, and reads what this view was told of.
+        cx.observe_self(|workspace, cx| workspace.sidebar.update(cx, |_, cx| cx.notify()))
+            .detach();
         Workspace {
             sidebar,
+            quick_stats: cx.new(SidebarQuickStats::new),
             tab_areas: HashMap::new(),
             panes,
             board,
@@ -1051,6 +1056,40 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The sidebar over the quick stats. It keeps its last drawing while nothing in
+    /// it changed, so a sample each second draws the quick stats alone.
+    fn sidebar_column(
+        &self,
+        has_new_rows: bool,
+        width: f32,
+        window: &Window,
+        cx: &Context<Workspace>,
+    ) -> Div {
+        let theme = cx.global::<Appearance>().theme;
+        let sidebar = self.sidebar.clone();
+        // GPUI leaves a cached view's nodes out of the tree a screen reader is read.
+        let sidebar = if has_new_rows || window.is_a11y_active() {
+            div().flex_1().min_h_0().child(sidebar).into_any_element()
+        } else {
+            let filling = StyleRefinement::default().w_full().flex_1().min_h_0();
+            sidebar.cached(filling).into_any_element()
+        };
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(width))
+            .h_full()
+            .bg(theme.interface_color(
+                InterfaceColorKey::Background,
+                InterfaceSection::ProjectsPanel,
+            ))
+            .child(sidebar)
+            .when(are_debug_tools_on(cx), |column| {
+                column.child(self.quick_stats.clone())
+            })
+    }
+
     #[cfg(test)]
     pub(crate) fn debug_info_for_test(&self) -> Option<Entity<DebugInfoView>> {
         self.debug_info.clone()
@@ -1071,7 +1110,7 @@ impl Workspace {
         notifications::show_badge_count(board.count(BoardLane::Waiting), cx);
         let counts = board.sidebar_counts();
         self.sidebar
-            .update(cx, |sidebar, _| sidebar.set_board_counts(counts));
+            .update(cx, |sidebar, cx| sidebar.set_board_counts(counts, cx));
         self.board.update(cx, |view, cx| {
             view.set_board(board, shows_all_terminals);
             cx.notify();
@@ -1313,10 +1352,11 @@ impl Render for Workspace {
             let tabs = worktree_tabs.clone();
             switcher.update(cx, |switcher, _| switcher.set_worktree_tabs(tabs));
         }
-        self.sidebar.update(cx, |sidebar, _| {
+        let has_new_rows = self.sidebar.update(cx, |sidebar, _| {
             sidebar.set_width(sidebar_width);
-            sidebar.set_worktree_tabs(worktree_tabs, selected_rows);
+            sidebar.set_worktree_tabs(worktree_tabs, selected_rows)
         });
+        let sidebar_column = self.sidebar_column(has_new_rows, sidebar_width, window, cx);
         let cover = shown_cover(cx).map(|cover| self.drawn_cover(cover));
         let body = if cover.is_some() {
             None
@@ -1456,7 +1496,7 @@ impl Render for Workspace {
                     workspace.drag_edge(event.event.position.x, panel_range.clone(), cx);
                 },
             ))
-            .child(self.sidebar.clone())
+            .child(sidebar_column)
             .child(edge)
             .child(detail)
             .children(panel_edge)

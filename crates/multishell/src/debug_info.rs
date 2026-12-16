@@ -10,7 +10,9 @@ mod memory_rows;
 mod metric;
 mod metric_text;
 mod process_tree;
+mod quick_stats;
 mod range;
+mod sidebar_quick_stats;
 mod smoothness;
 mod table;
 mod table_rows;
@@ -42,6 +44,8 @@ use crate::local_time::clock_text_with_seconds;
 use crate::metrics::Metrics;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
+pub(crate) use sidebar_quick_stats::SidebarQuickStats;
+
 use chart::TileChart;
 use metric::DebugMetric;
 use range::DebugRange;

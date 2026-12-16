@@ -4,6 +4,8 @@ use std::cmp::Ordering;
 
 use multishell_core::shared::finder_order::finder_order;
 
+use crate::words::t;
+
 /// A column a header sorts the rows by.
 pub(super) trait SortColumn: Copy + PartialEq {
     /// Text reads A to Z first, a figure largest first: the end worth reading.
@@ -48,6 +50,19 @@ impl<C: SortColumn> TableSort<C> {
             };
         }
         TableSort::by(column)
+    }
+
+    /// A heading to a screen reader, saying which way where it is the sorted one.
+    pub(super) fn spoken_heading(self, title: &str, column: C) -> String {
+        if column != self.column {
+            return title.to_owned();
+        }
+        let direction = if self.is_ascending {
+            t!("spoken-sorted-ascending")
+        } else {
+            t!("spoken-sorted-descending")
+        };
+        t!("spoken-named", first = title, second = direction)
     }
 
     /// A row with no reading goes last either way.
@@ -122,6 +137,16 @@ pub(super) mod tests {
         assert!(!by_size.is_ascending);
         assert!(by_size.selecting(Column::Size).is_ascending);
         assert!(by_size.selecting(Column::Name).is_ascending);
+    }
+
+    #[test]
+    fn a_heading_says_which_way_its_table_is_sorted_only_where_it_is_sorted_by_it() {
+        let by_size = TableSort::by(Column::Size);
+        let heading = |sort: TableSort<Column>| sort.spoken_heading("Size", Column::Size);
+        assert_eq!(heading(by_size), "Size, sorted descending");
+        let turned = by_size.selecting(Column::Size);
+        assert_eq!(heading(turned), "Size, sorted ascending");
+        assert_eq!(heading(by_size.selecting(Column::Name)), "Size");
     }
 
     #[test]

@@ -51,7 +51,7 @@ use crate::workspace_state::saved_workspace;
 
 pub(crate) use auto_rename::{
     AutoRenameState, auto_rename, auto_rename_state, can_auto_rename, clear_auto_rename_failure,
-    forget_auto_renames_but, set_name_field_open,
+    forget_auto_renames_but, redraw_with_auto_renames, set_name_field_open,
 };
 #[cfg(test)]
 pub(crate) use base_update::ConflictTab;

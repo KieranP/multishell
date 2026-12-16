@@ -761,7 +761,7 @@ capture.sh does.
       panes; the app's own memory by part, file tabs included.
 - [x] 18c. The log of git, `gh` and `circleci` runs on each host's daemon, the
       app's work tallies, marks, and the app log.
-- [ ] 18d. Debug Info, over the panes:
+- [x] 18d. Debug Info, over the panes:
   - [x] The stall summary, the 1, 5 and 15 minute ranges, and Pause.
   - [x] Twelve tiles in Swift's order: Frame Rate, CPU, Memory, Memory Pressure,
         Wakeups, Disk, State Reports, CLI Activity, File Events, Threads, Open
@@ -777,8 +777,8 @@ capture.sh does.
         and where the slowest ran.
   - [x] Sorting by any column header, the caption naming the sort; empty tables
         said; columns stacked and tiles in one column where narrow.
-  - [ ] Spoken labels for tiles, rows, headers and quick stats.
-- [ ] 18e. Quick stats at the sidebar's foot: CPU, memory and disk a second,
+  - [x] Spoken labels for tiles, rows, headers and quick stats.
+- [x] 18e. Quick stats at the sidebar's foot: CPU, memory and disk a second,
       each with its last minute drawn, a click opening Debug Info.
 - [ ] 18f. The helper's `samples --follow`, `--count` and `--summary`,
       and `log --follow`. `info`, `samples --last`, `memory`, `git`, `mark` and

@@ -18,7 +18,7 @@ impl DebugRange {
     ];
 
     /// One sample a second.
-    pub(super) fn sample_count(self) -> usize {
+    pub(super) const fn sample_count(self) -> usize {
         match self {
             DebugRange::OneMinute => 60,
             DebugRange::FiveMinutes => 300,

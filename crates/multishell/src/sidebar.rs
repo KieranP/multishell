@@ -126,7 +126,10 @@ pub(crate) struct Sidebar {
     board_counts: Vec<(BoardLane, usize)>,
     /// The workspace's own, for the agents a menu can send conflicts to.
     panes: Entity<OpenPanes>,
+    #[cfg(test)]
+    pub(crate) draw_count: usize,
     _clock: Task<()>,
+    _auto_renames: Subscription,
 }
 
 /// The sort glyph's menu, open.
@@ -206,7 +209,10 @@ impl Sidebar {
             selected_rows: Vec::new(),
             board_counts: Vec::new(),
             panes,
+            #[cfg(test)]
+            draw_count: 0,
             _clock: agents::redraw_every(agents::ELAPSED_TICK, cx),
+            _auto_renames: worktrees::redraw_with_auto_renames(cx),
         }
     }
 
@@ -214,17 +220,28 @@ impl Sidebar {
         self.width = width;
     }
 
+    /// Whether they differ from those it last drew.
     pub(crate) fn set_worktree_tabs(
         &mut self,
         worktree_tabs: HashMap<WorktreeId, WorktreeTabs>,
         selected_rows: Vec<PaneRow>,
-    ) {
+    ) -> bool {
+        let has_changed =
+            self.worktree_tabs != worktree_tabs || self.selected_rows != selected_rows;
         self.worktree_tabs = worktree_tabs;
         self.selected_rows = selected_rows;
+        has_changed
     }
 
-    pub(crate) fn set_board_counts(&mut self, counts: Vec<(BoardLane, usize)>) {
-        self.board_counts = counts;
+    pub(crate) fn set_board_counts(
+        &mut self,
+        counts: Vec<(BoardLane, usize)>,
+        cx: &mut Context<Sidebar>,
+    ) {
+        if self.board_counts != counts {
+            self.board_counts = counts;
+            cx.notify();
+        }
     }
 
     #[cfg(test)]
@@ -1243,6 +1260,10 @@ enum RowPart {
 
 impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        {
+            self.draw_count += 1;
+        }
         let appearance = cx.global::<Appearance>();
         let (theme, metrics) = (appearance.theme, appearance.metrics);
         let width_of = line_width_in(window, appearance.ui_font_family.clone());

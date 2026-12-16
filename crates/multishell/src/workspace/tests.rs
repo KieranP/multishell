@@ -6,6 +6,7 @@ mod no_selection;
 mod notifications;
 mod pane_keyboard;
 mod presentations;
+mod quick_stats;
 mod screen_reader;
 mod splits_and_drags;
 mod switcher_files;

@@ -12,6 +12,7 @@ use crate::debug_tools::tests::{
     land_samples, read_by_a_fake, sample, tally_of, thread_cpu_by_name,
 };
 use crate::detail_cover::shown_cover;
+use crate::spoken::nodes_for_test::SpokenNodes;
 use crate::window_requests::MainWindow;
 use crate::workspace::Workspace;
 use crate::workspace::tests::{store_with_one_project, window_over};
@@ -254,4 +255,27 @@ fn a_narrow_panel_stacks_a_tables_rows_and_drops_its_headings() {
     panel.cx.run_until_parked();
     assert!(panel.cx.debug_bounds("cli-activity").is_some());
     assert!(panel.cx.debug_bounds("cli-activity Runs").is_none());
+}
+
+#[test]
+fn a_screen_reader_is_given_each_tile_heading_and_row_whole() {
+    let mut panel = Panel::opened_after(3);
+
+    let spoken = SpokenNodes::of(&mut panel.cx);
+    let memory = spoken.labelled("Memory");
+    assert_eq!(memory.len(), 1);
+    assert_eq!(memory[0].role, "Label");
+    assert!(
+        memory[0].value.starts_with("0.98 KB"),
+        "{}",
+        memory[0].value
+    );
+    assert!(spoken.labels("Heading").contains(&"CPU Breakdown"));
+    assert_eq!(spoken.labelled("Total, sorted descending").len(), 3);
+    let row = "Other threads, 1 thread, mean 0% CPU, 3 ms CPU time, collapsed";
+    assert_eq!(spoken.labelled(row)[0].role, "Button");
+    let command = "git slow, 27 ms total, 3 runs · mean 9 ms · slowest 9 ms in demo";
+    let values = spoken.values("Label");
+    let command_row = values.iter().find(|it| it.starts_with("git slow"));
+    assert!(command_row.unwrap().starts_with(command), "{command_row:?}");
 }

@@ -50,10 +50,20 @@ pub(super) struct MemoryRow {
 #[derive(Clone, Debug, PartialEq)]
 struct NestedMemory {
     name: String,
-    is_process: bool,
+    kind: NestedKind,
     indent_level: usize,
     self_memory: u64,
     total_memory: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NestedKind {
+    Terminal,
+    AppPart,
+    Process {
+        depth: usize,
+        runs_in_terminal: bool,
+    },
 }
 
 impl SortColumn for MemoryColumn {
@@ -116,7 +126,7 @@ pub(super) fn memory_rows(table: &MemoryTable, sort: TableSort<MemoryColumn>) ->
             process_count: Some(processes.len()),
             self_memory: Some(memory_at_top(&processes)),
             total_memory: Some(memory_of_all(&processes)),
-            nested: nested_processes(processes, 0),
+            nested: nested_processes(processes, false),
         });
     }
     sort.sort(&mut rows);
@@ -129,7 +139,7 @@ fn tab_row(tab: &TabMemory) -> MemoryRow {
     let total_memory = tab.total_memory();
     let terminal = tab.terminal_memory.map(|memory| NestedMemory {
         name: t!("debug-terminal-row"),
-        is_process: false,
+        kind: NestedKind::Terminal,
         indent_level: 0,
         self_memory: memory,
         total_memory: total_memory.unwrap_or(memory),
@@ -146,11 +156,10 @@ fn tab_row(tab: &TabMemory) -> MemoryRow {
         },
         total_memory,
         nested: {
-            // The shells run in the terminal, so they go under it.
-            let level_of_shells = usize::from(terminal.is_some());
+            let runs_in_terminal = terminal.is_some();
             terminal
                 .into_iter()
-                .chain(nested_processes(processes, level_of_shells))
+                .chain(nested_processes(processes, runs_in_terminal))
                 .collect()
         },
     }
@@ -169,13 +178,17 @@ fn memory_of_all(processes: &[ProcessRow]) -> u64 {
     processes.iter().map(|process| process.self_memory).sum()
 }
 
-fn nested_processes(processes: Vec<ProcessRow>, level_of_top: usize) -> Vec<NestedMemory> {
+/// Under the row of the terminal they run in, where there is one.
+fn nested_processes(processes: Vec<ProcessRow>, runs_in_terminal: bool) -> Vec<NestedMemory> {
     processes
         .into_iter()
         .map(|process| NestedMemory {
             name: process.name,
-            is_process: true,
-            indent_level: level_of_top + process.depth,
+            kind: NestedKind::Process {
+                depth: process.depth,
+                runs_in_terminal,
+            },
+            indent_level: usize::from(runs_in_terminal) + process.depth,
             self_memory: process.self_memory,
             total_memory: process.total_memory,
         })
@@ -207,7 +220,7 @@ fn app_parts(table: &MemoryTable) -> Vec<NestedMemory> {
             };
             NestedMemory {
                 name,
-                is_process: false,
+                kind: NestedKind::AppPart,
                 indent_level,
                 self_memory: memory,
                 total_memory: memory + under,
@@ -221,14 +234,16 @@ impl MemoryRow {
         let key = OpenableRow::Memory(self.source);
         let total = memory_or_dash(self.total_memory);
         let bar = self.total_memory.unwrap_or(0) as f64 / heaviest as f64;
+        let disclosure = if self.nested.is_empty() {
+            Disclosure::NotExpandable
+        } else {
+            Disclosure::of(key, expanded.contains(&key))
+        };
         TableRow {
             name: RowName::Plain(self.title.clone()),
+            spoken: self.spoken(&total, disclosure),
             level: RowLevel::Top,
-            disclosure: if self.nested.is_empty() {
-                Disclosure::NotExpandable
-            } else {
-                Disclosure::of(key, expanded.contains(&key))
-            },
+            disclosure,
             cells: vec![
                 Cell::Words(self.subtitle.clone()),
                 Cell::Figure(
@@ -243,6 +258,20 @@ impl MemoryRow {
             headline: vec![Cell::Bar(bar), Cell::Figure(total, ColumnWidth::Memory)],
             captions: self.stacked_caption().into_iter().collect(),
         }
+    }
+
+    fn spoken(&self, total: &str, disclosure: Disclosure) -> String {
+        let parts = [
+            Some(self.title.clone()),
+            (!self.subtitle.is_empty()).then(|| self.subtitle.clone()),
+            self.process_count
+                .map(|count| t!("debug-process-count", count = count)),
+            self.self_memory
+                .map(|memory| t!("spoken-self-memory", memory = figure_text::memory(memory))),
+            Some(t!("spoken-total", figure = total)),
+            disclosure.spoken(),
+        ];
+        parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
     }
 
     fn stacked_caption(&self) -> Option<String> {
@@ -269,6 +298,12 @@ impl NestedMemory {
     fn drawn(&self) -> TableRow {
         let own = figure_text::memory(self.self_memory);
         let total = figure_text::memory(self.total_memory);
+        let spoken = [
+            Some(self.name.clone()),
+            self.spoken_place(),
+            Some(t!("spoken-self-memory", memory = own.clone())),
+            Some(t!("spoken-total", figure = total.clone())),
+        ];
         let summary = if self.total_memory == self.self_memory {
             total.clone()
         } else {
@@ -282,8 +317,9 @@ impl NestedMemory {
             name: RowName::Nested {
                 name: self.name.clone(),
                 indent_level: self.indent_level,
-                is_monospaced: self.is_process,
+                is_monospaced: matches!(self.kind, NestedKind::Process { .. }),
             },
+            spoken: spoken.into_iter().flatten().collect::<Vec<_>>().join(", "),
             level: RowLevel::NestedClose,
             disclosure: Disclosure::NotExpandable,
             cells: vec![
@@ -298,14 +334,35 @@ impl NestedMemory {
     }
 }
 
+impl NestedMemory {
+    /// What its indent and arrow show.
+    fn spoken_place(&self) -> Option<String> {
+        match self.kind {
+            NestedKind::AppPart if self.indent_level > 0 => Some(t!("spoken-part-of-row-above")),
+            NestedKind::Process { depth, .. } if depth > 0 => {
+                Some(t!("spoken-tree-depth", depth = depth))
+            }
+            NestedKind::Process {
+                runs_in_terminal: true,
+                ..
+            } => Some(t!("spoken-runs-in-terminal")),
+            _ => None,
+        }
+    }
+}
+
 fn memory_or_dash(memory: Option<u64>) -> String {
     memory.map_or_else(no_value, figure_text::memory)
 }
 
 fn total_row(total_memory: Option<u64>) -> TableRow {
-    let total = Cell::Figure(memory_or_dash(total_memory), ColumnWidth::Memory);
+    let name = t!("debug-total-row");
+    let total = memory_or_dash(total_memory);
+    let spoken_total = t!("spoken-total", figure = total.clone());
+    let total = Cell::Figure(total, ColumnWidth::Memory);
     TableRow {
-        name: RowName::Plain(t!("debug-total-row")),
+        spoken: t!("spoken-named", first = name.clone(), second = spoken_total),
+        name: RowName::Plain(name),
         level: RowLevel::Total,
         disclosure: Disclosure::NotExpandable,
         cells: vec![
@@ -468,6 +525,21 @@ mod tests {
             "By total memory; Self and Total count RAM and GPU memory together"
         );
         assert!(table.rows[0].cells.contains(&Cell::Bar(1.0)));
+        let spoken: Vec<_> = table.rows.iter().map(|row| row.spoken.as_str()).collect();
+        assert_eq!(
+            [0, 1, 3, 5, 6, 7, 8, 10, 12].map(|row| spoken[row]),
+            [
+                "Multishell, 1 process, 800 bytes self, 800 bytes total, expanded",
+                "GPU, 300 bytes self, 300 bytes total",
+                "File tabs, 2 open, estimated, part of the row above, 50 bytes self, 50 bytes total",
+                "Claude, demo / main, 2 processes, 105 bytes self, 175 bytes total, expanded",
+                "Terminal, 100 bytes self, 175 bytes total",
+                "p1, runs in the terminal above, 5 bytes self, 75 bytes total",
+                "p2, started by the process above, 1 deep, 70 bytes self, 70 bytes total",
+                "p9, 20 bytes self, 20 bytes total",
+                "Total, app and child processes, 0.98 KB total",
+            ]
+        );
     }
 
     #[test]
@@ -485,6 +557,15 @@ mod tests {
         let unknown = "new: demo / main|\u{2013}|\u{2013}|\u{2013}";
         assert!(lines.contains(&unknown.to_owned()));
         assert_eq!(table.rows[0].disclosure, Disclosure::NotExpandable);
+        let spoken = |name: &str| {
+            let row = table.rows.iter().find(|row| row.name_for_test() == name);
+            row.unwrap().spoken.clone()
+        };
+        assert_eq!(
+            spoken("away"),
+            "away, demo / main, 30 bytes self, 30 bytes total, expanded"
+        );
+        assert_eq!(spoken("new"), "new, demo / main, \u{2013} total");
     }
 
     #[test]
