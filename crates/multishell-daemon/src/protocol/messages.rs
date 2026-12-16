@@ -21,8 +21,8 @@ use crate::services::{ServiceReadFailure, ServiceWebPage};
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
     BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome,
-    BranchRemoval, CheckedBaseUpdate, FilePlacing, FilesNotPlaced, HookFailure, HookRun,
-    RemovalFacts, RemovalRefusal, UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome,
+    BranchRemoval, CheckedBaseUpdate, FilePlacing, FilesNotPlaced, FoundAtPath, HookFailure,
+    HookRun, RemovalFacts, RemovalRefusal, UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome,
     WorktreeAddition, WorktreeRemoval,
 };
 
@@ -353,6 +353,13 @@ pub(crate) enum RequestBody {
         folder: PathBuf,
         is_detached: bool,
     },
+    /// What stands at the path, or why it cannot go, before a hook runs.
+    JudgeRemoval {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+        #[serde(with = "crate::protocol::wire_path")]
+        folder: PathBuf,
+    },
     RemoveWorktree(WorktreeRemoval),
     RemoveBranch(BranchRemoval),
     /// `operation` names the run for a `StopOperation`.
@@ -513,6 +520,7 @@ pub(crate) enum ReplyBody {
     UnfinishedUpdate(Option<UnfinishedUpdate>),
     UpdateAbortRan(UpdateAbortOutcome),
     RemovalFacts(RemovalFacts),
+    FoundAtPath(FoundAtPath),
     BlockingBranch(Option<String>),
     NewWorktreeBranches(NewWorktreeBranches),
     BranchRemoved(BranchOutcome),

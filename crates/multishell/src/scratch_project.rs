@@ -25,6 +25,12 @@ pub(crate) fn git(directory: &Path, arguments: &[&str]) {
     assert!(output.status.success(), "{output:?}");
 }
 
+pub(crate) fn read_git(directory: &Path, arguments: &[&str]) -> String {
+    let output = run_git(directory, arguments);
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
 /// `git` where it may exit non-zero, as one stopping on a conflict does.
 pub(crate) fn try_git(directory: &Path, arguments: &[&str]) {
     let _stopped = run_git(directory, arguments);

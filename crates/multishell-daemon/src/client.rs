@@ -33,8 +33,8 @@ use crate::services::{ServiceReadFailure, ServiceWebPage};
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
     BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome,
-    BranchRemoval, CheckedBaseUpdate, FilePlacing, HookRun, RemovalFacts, UnfinishedUpdate,
-    UpdateAbort, UpdateAbortOutcome, WorktreeAddition, WorktreeRemoval,
+    BranchRemoval, CheckedBaseUpdate, FilePlacing, FoundAtPath, HookRun, RemovalFacts,
+    UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome, WorktreeAddition, WorktreeRemoval,
 };
 
 /// Updates buffered for one session before the connection waits for the app.
@@ -437,9 +437,27 @@ impl Client {
         }
     }
 
-    pub async fn remove_worktree(&self, removal: WorktreeRemoval) -> Result<(), ClientError> {
+    /// Asked before the pre-delete hook runs; `RequestFailure::NotRemoved` where
+    /// the removal would be refused.
+    pub async fn judge_removal(
+        &self,
+        project: PathBuf,
+        folder: PathBuf,
+    ) -> Result<FoundAtPath, ClientError> {
+        let body = RequestBody::JudgeRemoval { project, folder };
+        match self.request(body).await? {
+            ReplyBody::FoundAtPath(found) => Ok(found),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// What it found at the path as it went.
+    pub async fn remove_worktree(
+        &self,
+        removal: WorktreeRemoval,
+    ) -> Result<FoundAtPath, ClientError> {
         match self.request(RequestBody::RemoveWorktree(removal)).await? {
-            ReplyBody::Done => Ok(()),
+            ReplyBody::FoundAtPath(found) => Ok(found),
             _ => Err(ClientError::UnexpectedReply),
         }
     }

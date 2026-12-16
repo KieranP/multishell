@@ -28,7 +28,8 @@ The command line's requests on the reports' socket. Newest at the bottom.
   same model call, so a setting written from the command line repaints and
   refreshes as the Settings window's does. An alert the action raises comes back
   as the refusal and is taken down, so it does not stand in the app after the
-  command line has had its words.
+  command line has had its words. A missing folder's alert is never raised for a
+  request in the Rust app, which answers with its words.
 - **An alert is the request's only where it was made in the request's own
   task**: one waiting on git or a hook has the app going on around it, and a
   guess from what was on screen after took a click's alert for its reason and

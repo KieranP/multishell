@@ -7,6 +7,8 @@ mod alerts_in_use;
 mod auto_rename;
 mod base_update;
 mod creation;
+#[cfg(test)]
+mod creation_in_use;
 mod folder_check;
 mod hooks;
 mod list_reads;
@@ -15,6 +17,8 @@ mod new_worktree_sheet;
 mod refresh;
 mod removal;
 mod removal_dialog;
+#[cfg(test)]
+mod removal_in_use;
 mod selection;
 #[cfg(test)]
 mod shared_settings_in_use;
@@ -57,9 +61,9 @@ pub(crate) use base_update::{
     stop_text, updatable_base, update_on_request, update_stop,
 };
 pub(crate) use creation::{CreationFailure, NewWorktree, create_worktree, planned_worktree};
-pub(crate) use folder_check::require_folder;
 #[cfg(test)]
 pub(crate) use folder_check::{answer_folder_checks_for_test, lose_folder_for_test};
+pub(crate) use folder_check::{folder_refusal, require_folder};
 pub(crate) use new_worktree_draft::project_picker_labels;
 pub(crate) use new_worktree_sheet::{
     KEY_CONTEXT as SHEET_KEY_CONTEXT, NewWorktreeSheet, NewWorktreeSheetEvent,

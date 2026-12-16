@@ -66,13 +66,25 @@ pub(crate) async fn list_worktrees(
     })
 }
 
-/// Whether git lists `path`, on `branch` where one is given. `None` where its
-/// answer proves nothing: unreadable, empty or another repository's.
+/// Whether git lists `path`, on `branch` where one is given; `None` as `listed_where`.
 pub(crate) async fn listed_on(
     git: &Path,
     project: &Path,
     path: &Path,
     branch: Option<&str>,
+) -> Option<bool> {
+    let wanted = branch.map(str::to_owned);
+    let is_wanted = move |branch: Option<&str>| wanted.is_none() || branch == wanted.as_deref();
+    listed_where(git, project, path, is_wanted).await
+}
+
+/// Whether git lists `path` on a branch, or detached, that `is_wanted`. `None` where
+/// its answer proves nothing: unreadable, empty or another repository's.
+pub(crate) async fn listed_where(
+    git: &Path,
+    project: &Path,
+    path: &Path,
+    is_wanted: impl Fn(Option<&str>) -> bool + Send + 'static,
 ) -> Option<bool> {
     let output = output_of(git, project, &LIST_ARGUMENTS).await.ok()?;
     let parsed = parse_listing(&output.standard_output);
@@ -80,7 +92,6 @@ pub(crate) async fn listed_on(
         return None;
     }
     let (project, path) = (project.to_path_buf(), path.to_path_buf());
-    let branch = branch.map(str::to_owned);
     tokio::task::spawn_blocking(move || {
         let listed = checkout_in_place_of_git_directory(parsed, &project);
         if !names_its_own_path(&listed, &project) {
@@ -88,10 +99,7 @@ pub(crate) async fn listed_on(
         }
         let wanted = comparable(&path);
         Some(listed.iter().any(|worktree| {
-            comparable(&worktree.folder) == wanted
-                && branch
-                    .as_deref()
-                    .is_none_or(|branch| worktree.branch.as_deref() == Some(branch))
+            comparable(&worktree.folder) == wanted && is_wanted(worktree.branch.as_deref())
         }))
     })
     .await

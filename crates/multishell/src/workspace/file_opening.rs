@@ -201,7 +201,7 @@ fn open_in_worktrees_tab(file: &ClickedFile, cx: &mut App) -> bool {
     let opened = window.update(cx, |workspace, window, cx| {
         let selected = saved_workspace(cx).and_then(|it| it.selected_worktree_id.as_ref());
         if selected != Some(&worktree) {
-            workspace.show_worktree(&worktree, cx);
+            workspace.show_worktree(&worktree, cx).alert_if_refused(cx);
         }
         workspace.show_file_tab(&worktree, &path, go_to, window, cx);
     });

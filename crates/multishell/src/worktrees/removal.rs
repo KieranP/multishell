@@ -5,8 +5,10 @@
 use gpui::{App, AsyncApp, Task};
 use multishell_core::model::project::Project;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
-use multishell_daemon::worktrees::{BranchOutcome, BranchRemoval, HookFailure, WorktreeRemoval};
-use multishell_daemon::{BranchDeletion, Client};
+use multishell_daemon::worktrees::{
+    BranchOutcome, BranchRemoval, FoundAtPath, HookFailure, WorktreeRemoval,
+};
+use multishell_daemon::{BranchDeletion, Client, ClientError};
 
 use super::base_update::{base_update_step, can_update};
 use super::hooks::{
@@ -138,30 +140,13 @@ impl Removal {
             branch: self.worktree.name(),
             port,
         };
-        let pre_delete = run_stage_hook(
-            HookStage::PreDelete,
-            self.project.id(),
-            &hooked,
-            folder,
-            &self.client,
-            cx,
-        )
-        .await;
-        match pre_delete {
-            Ok(()) => {}
-            Err(HookFailure::Stopped) => return Err(RemovalFailure::NotRemoved),
-            Err(failure) => {
-                let said = hook_report(&failure);
-                let did_finish = !matches!(failure, HookFailure::TimedOut { .. });
-                cx.update(|cx| {
-                    let failure = StageFailure::PreDeleteHook {
-                        did_finish,
-                        said: said.clone(),
-                    };
-                    stages::fail(folder, failure, cx);
-                });
-                return Err(RemovalFailure::Vetoed(said));
-            }
+        let project_folder = self.project.folder().to_path_buf();
+        let judging = self
+            .client
+            .judge_removal(project_folder.clone(), folder.clone());
+        let judged = judging.await.map_err(|error| self.refused(&error, cx))?;
+        if judged != FoundAtPath::AnotherDirectory {
+            self.run_pre_delete_hook(&hooked, cx).await?;
         }
         if cx.update(|cx| stages::is_stopped(folder, cx)) {
             return Err(RemovalFailure::NotRemoved);
@@ -171,31 +156,21 @@ impl Removal {
             stages::advance(folder, Stage::RemovingWorktree { moves_to_trash }, None, cx);
         });
         let removal = WorktreeRemoval {
-            project: self.project.folder().to_path_buf(),
+            project: project_folder,
             folder: folder.clone(),
             moves_to_trash,
+            is_judged: judged == FoundAtPath::Checkout,
         };
-        if let Err(error) = self.client.remove_worktree(removal).await {
-            let words = worktree_not_removed(&error, self.project.host.as_deref());
-            cx.update(|cx| {
-                stages::fail(folder, StageFailure::NotRemoved(words.clone()), cx);
-            });
-            return Err(RemovalFailure::Refused {
-                title: words.title,
-                message: words.message,
-            });
-        }
+        let removing = self.client.remove_worktree(removal).await;
+        let removed = removing.map_err(|error| self.refused(&error, cx))?;
         let mut notices = Vec::new();
         // The branch goes only after the hook ran, which may have pushed it.
-        let post_delete = run_stage_hook(
-            HookStage::PostDelete,
-            self.project.id(),
-            &hooked,
-            folder,
-            &self.client,
-            cx,
-        )
-        .await;
+        let post_delete = match removed {
+            FoundAtPath::AnotherDirectory => Ok(()),
+            FoundAtPath::Checkout | FoundAtPath::Nothing => {
+                self.run_hook(HookStage::PostDelete, &hooked, cx).await
+            }
+        };
         if post_delete.is_ok() {
             notices.extend(self.remove_branch(cx).await);
         }
@@ -205,6 +180,59 @@ impl Removal {
             .and(self.worktree.branch.as_deref());
         notices.extend(post_delete_notice(&post_delete, branch_to_delete));
         Ok(notices)
+    }
+
+    async fn run_hook(
+        &self,
+        stage: HookStage,
+        hooked: &HookWorktree,
+        cx: &mut AsyncApp,
+    ) -> Result<(), HookFailure> {
+        let stage_key = self.worktree.id();
+        run_stage_hook(
+            stage,
+            self.project.id(),
+            hooked,
+            stage_key,
+            &self.client,
+            cx,
+        )
+        .await
+    }
+
+    async fn run_pre_delete_hook(
+        &self,
+        hooked: &HookWorktree,
+        cx: &mut AsyncApp,
+    ) -> Result<(), RemovalFailure> {
+        let failure = match self.run_hook(HookStage::PreDelete, hooked, cx).await {
+            Ok(()) => return Ok(()),
+            Err(HookFailure::Stopped) => return Err(RemovalFailure::NotRemoved),
+            Err(failure) => failure,
+        };
+        let said = hook_report(&failure);
+        let did_finish = !matches!(failure, HookFailure::TimedOut { .. });
+        cx.update(|cx| {
+            let failure = StageFailure::PreDeleteHook {
+                did_finish,
+                said: said.clone(),
+            };
+            stages::fail(self.worktree.id(), failure, cx);
+        });
+        Err(RemovalFailure::Vetoed(said))
+    }
+
+    /// Shown on the worktree's pane too.
+    fn refused(&self, error: &ClientError, cx: &mut AsyncApp) -> RemovalFailure {
+        let words = worktree_not_removed(error, self.project.host.as_deref());
+        cx.update(|cx| {
+            let failure = StageFailure::NotRemoved(words.clone());
+            stages::fail(self.worktree.id(), failure, cx);
+        });
+        RemovalFailure::Refused {
+            title: words.title,
+            message: words.message,
+        }
     }
 
     /// Last, so a post-delete hook that pushes the branch still finds it.

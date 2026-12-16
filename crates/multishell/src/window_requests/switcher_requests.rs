@@ -6,7 +6,7 @@ use multishell_core::model::tabs::TabId;
 use multishell_daemon::control::{ControlRefusal, ControlReply, QuickSwitcherOrder, control_id};
 use multishell_daemon::{Client, WindowAsk};
 
-use super::{json_reply, main_window, no_window};
+use super::{alert_answer, json_reply, main_window, no_window, not_ready};
 use crate::files_panel::FileOpening;
 use crate::quick_switcher::{SwitcherChoice, SwitcherScope, switcher_listing};
 use crate::workspace::open_file_tab_for_helper;
@@ -129,9 +129,8 @@ fn answer_to(choice: SwitcherChoice, cx: &mut App) -> Answer {
             id: control_id::project(&id.display().to_string()),
         },
         SwitcherChoice::RowGone => ControlRefusal::SwitcherRowGone {},
-        SwitcherChoice::WorktreeNotReady(id) => ControlRefusal::WorktreeNotReady {
-            id: control_id::worktree(&id.display().to_string()),
-        },
+        SwitcherChoice::WorktreeNotReady(id) => not_ready(&id),
+        SwitcherChoice::FolderRefused(words) => alert_answer(words),
     };
     Answer::Now(ControlReply::refused(refusal))
 }

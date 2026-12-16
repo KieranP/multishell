@@ -69,6 +69,7 @@ impl Opened {
             local: local.iter().map(|it| (*it).to_owned()).collect(),
             remote: Vec::new(),
             suggested_base: "main".to_owned(),
+            default_branch: Some("main".to_owned()),
         };
         self.sheet(|sheet| {
             let project = sheet.draft.project().unwrap().clone();

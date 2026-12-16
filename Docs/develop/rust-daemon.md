@@ -77,19 +77,21 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
 
 ## Worktrees
 
-- **Requests**: `ListWorktrees`, `BlockingBranch`, `AddWorktree`,
-  `RemoveWorktree`, `RemoveBranch`, `RemovalFacts`, `RunHook` and
-  `StopOperation`. All but the last run off the connection's read loop, so a
-  slow git or a hook never holds up a pty.
+- **Requests**: `ListWorktrees`, `NewWorktreeBranches`, `BlockingBranch`,
+  `AddWorktree`, `JudgeRemoval`, `RemoveWorktree`, `RemoveBranch`,
+  `RemovalFacts`, `RunHook` and `StopOperation`. All but the last run off the
+  connection's read loop, so a slow git or a hook never holds up a pty.
+- **`JudgeRemoval` goes before the pre-delete hook**: refused over work held
+  there, or told another directory took the path, where no hook runs.
 - **The branch goes last, in its own request.** Swift deleted it after the
   post-delete hook; one removal request would have run it before. `RemoveBranch`
   keeps a branch the project's checkout is on and the one origin names as its
   default, and a detached checkout keeps none. A refusal carries the branch's
   tip; Force Deletion forces only while it is still there.
-- **A refused or stopped add puts back what it made**: the folders it created
-  and a branch it made, unless git lists the worktree. A stopped one also
-  force-removes the worktree git had begun. A worktree listed before git ran is
-  never taken as this add's, so adding one twice is refused.
+- **A refused or stopped add deletes a branch it made**, unless git lists the
+  worktree. A stopped one also force-removes the worktree git had begun, and the
+  folders it made that are empty. A worktree listed before git ran, or on
+  another branch, is never taken as this add's, so adding one twice is refused.
 - **Hooks** run through the host's login shell, as Swift's did, with
   `MULTISHELL_PROJECT_PATH`, `_PROJECT_NAME`, `_WORKTREE_PATH`, `_BRANCH` and
   `_PORT` (unset before a worktree has a block). A timeout hangs up on the

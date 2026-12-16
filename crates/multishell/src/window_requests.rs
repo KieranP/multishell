@@ -22,6 +22,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use uuid::Uuid;
 
 use crate::agent_launch::{self, FirstTab};
+use crate::alert_words::AlertWords;
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::git_state;
@@ -489,7 +490,7 @@ fn shown_reply(shown: Shown, gone: ControlRefusal) -> ControlReply {
     match shown {
         Shown::InView => ControlReply::done(),
         Shown::Gone => ControlReply::refused(gone),
-        Shown::FolderRefused(worktree) => ControlReply::refused(not_ready(&worktree)),
+        Shown::FolderRefused(words) => ControlReply::refused(alert_answer(words)),
     }
 }
 
@@ -497,6 +498,11 @@ fn not_ready(worktree: &Path) -> ControlRefusal {
     ControlRefusal::WorktreeNotReady {
         id: control_id::worktree(&worktree.display().to_string()),
     }
+}
+
+/// What a click would raise an alert over, answered in its words and none raised.
+fn alert_answer(AlertWords { title, message }: AlertWords) -> ControlRefusal {
+    ControlRefusal::Alert { title, message }
 }
 
 fn select_tab(id: Uuid, cx: &mut App) -> ControlReply {
@@ -540,10 +546,13 @@ fn ready_worktree(id: &str, cx: &mut App) -> Result<PathBuf, ControlRefusal> {
         .and_then(|workspace| worktrees::worktree_with_control_id(workspace, id))
         .map(|worktree| worktree.id().clone())
         .ok_or_else(|| ControlRefusal::NoWorktree { id: id.to_owned() })?;
-    if worktrees::stage_of(&worktree, cx).is_some() || !worktrees::require_folder(&worktree, cx) {
+    if worktrees::stage_of(&worktree, cx).is_some() {
         return Err(ControlRefusal::WorktreeNotReady { id: id.to_owned() });
     }
-    Ok(worktree)
+    match worktrees::folder_refusal(&worktree, cx) {
+        Some(words) => Err(alert_answer(words)),
+        None => Ok(worktree),
+    }
 }
 
 fn worktree_tabs(cx: &App) -> HashMap<PathBuf, WorktreeTabs> {
@@ -979,24 +988,62 @@ mod tests {
     use crate::worktrees::ConflictTab;
 
     #[test]
-    fn the_helper_is_refused_a_worktree_or_a_new_tab_there_where_its_folder_is_missing() {
-        let (_folder, store) = crate::workspace::tests::store_with_one_project();
+    fn a_missing_folders_alert_is_the_helpers_answer_and_none_goes_up_in_the_window() {
+        use multishell_core::shared::layout::SplitAxis;
+        use multishell_daemon::control::SplitPaneOrder;
+
+        let (_folder, mut store) = crate::workspace::tests::store_with_one_project();
+        let (repository, feature) = (Path::new("/repos/demo"), Path::new("/repos/feature"));
+        let here = store.open_tab(repository, None, None).unwrap().id.uuid();
+        let there = store.open_tab(feature, None, None).unwrap().clone();
+        let (there, pane) = (there.id.uuid(), there.focused_session_id.uuid());
+        store.select_worktree(Some(repository));
         let (cx, window) = crate::workspace::tests::window_over(store);
         let id = control_id::worktree("/repos/feature");
-        let order = NewTabOrder {
+        let new_tab_there = NewTabOrder {
             worktree_id: id.clone(),
             agent_id: None,
             task: None,
             command: None,
         };
+        let split_there = SplitPaneOrder {
+            axis: SplitAxis::Horizontal,
+            tab_id: Some(there),
+            pane_id: None,
+            agent_id: None,
+            task: None,
+            command: None,
+        };
 
-        cx.update(|cx| {
+        let replies = cx.update(|cx| {
             cx.set_global(MainWindow(window));
             worktrees::lose_folder_for_test("/repos/feature", cx);
-            let refusal = Some(ControlRefusal::WorktreeNotReady { id: id.clone() });
-            assert_eq!(select_worktree(&id, cx).refusal, refusal);
-            assert_eq!(new_tab(&order, cx).refusal, refusal);
-            assert!(saved_workspace(cx).unwrap().sessions.is_empty());
+            [
+                ("worktrees select", select_worktree(&id, cx)),
+                ("tabs open", new_tab(&new_tab_there, cx)),
+                ("tabs select", select_tab(there, cx)),
+                (
+                    "tabs move",
+                    pane_requests::move_tab_to_worktree(here, &id, cx),
+                ),
+                ("panes select", pane_requests::select_pane(pane, cx)),
+                ("panes split", pane_requests::split_pane(&split_there, cx)),
+            ]
+        });
+        cx.run_until_parked();
+
+        for (command, reply) in replies {
+            let Some(ControlRefusal::Alert { title, message }) = reply.refusal else {
+                panic!("{command}: {reply:?}");
+            };
+            assert_eq!(title, "Worktree directory is missing", "{command}");
+            assert!(message.contains("/repos/feature"), "{command}: {message}");
+        }
+        assert!(!cx.has_pending_prompt());
+        cx.update(|cx| {
+            let workspace = saved_workspace(cx).unwrap();
+            assert_eq!(workspace.sessions.len(), 2);
+            assert_eq!(workspace.selected_worktree_id.as_deref(), Some(repository));
         });
     }
 

@@ -7,6 +7,7 @@ use multishell_core::model::worktree::{Worktree, WorktreeId};
 
 use super::recent::recent_worktrees;
 use super::rows::SwitcherTarget;
+use crate::alert_words::AlertWords;
 use crate::files_panel::{FileOpening, PanelPage};
 use crate::menus::{MenuFacts, listed_items, menu_item_at, perform};
 use crate::workspace::{Shown, Workspace};
@@ -25,8 +26,10 @@ pub(crate) enum SwitcherChoice {
     ProjectWithNoWorktree(ProjectId),
     /// The row led to a worktree, tab or pane gone since it was listed.
     RowGone,
-    /// Being created or removed, showing a failed stage, or its folder refused.
+    /// Being created or removed, or showing a failed stage.
     WorktreeNotReady(WorktreeId),
+    /// Its worktree's folder is missing or not answering, which the caller says.
+    FolderRefused(AlertWords),
 }
 
 impl SwitcherChoice {
@@ -40,7 +43,8 @@ impl SwitcherChoice {
             | SwitcherChoice::RowGone => true,
             SwitcherChoice::Done
             | SwitcherChoice::OpeningFile(_)
-            | SwitcherChoice::WorktreeNotReady(_) => false,
+            | SwitcherChoice::WorktreeNotReady(_)
+            | SwitcherChoice::FolderRefused(_) => false,
         }
     }
 }
@@ -97,7 +101,7 @@ fn go_to(
     match shown {
         Shown::InView => SwitcherChoice::Done,
         Shown::Gone => SwitcherChoice::RowGone,
-        Shown::FolderRefused(worktree) => SwitcherChoice::WorktreeNotReady(worktree),
+        Shown::FolderRefused(words) => SwitcherChoice::FolderRefused(words),
     }
 }
 

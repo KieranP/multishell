@@ -81,7 +81,8 @@ the bottom.
   guard took for another branch. A failed read deletes no branch, as it once let
   the delete through.
 - **A worktree holding another worktree, or a populated submodule with work, is
-  refused.** The Trash took the inner worktree's uncommitted files, and the
+  refused**, before its pre-delete hook runs and not after: a hook that drops a
+  database had run for a worktree that stayed. The Trash took the inner worktree's uncommitted files, and the
   record took the submodule's repository, kept under it, with its unpushed
   commits. Work is a change, an untracked file, or a commit on none of the
   submodule's remotes, a stash's included, at any depth. A shallow clone's
@@ -130,10 +131,11 @@ the bottom.
 - **Removing a project stops its creates**, a command line's too: left running,
   the add landed a worktree nothing in the app lists.
 - **A stopped add takes back only a worktree git listed nowhere at that path
-  before.** An unforced remove still forgets a registered worktree whose
-  directory is away, so a stop landing on git's refusal of such a path took the
-  user's record with it. Cost: an empty directory the user made there goes with
-  the worktree, git filling an empty directory.
+  before**, and none there on another branch, which is another create's that
+  got to the path first. An unforced remove still forgets a registered worktree
+  whose directory is away, so a stop landing on git's refusal of such a path
+  took the user's record with it. Cost: an empty directory the user made there
+  goes with the worktree, git filling an empty directory.
 - **That question ignores case**, as git matches a path it is given under
   `core.ignorecase`, macOS's default: undoing `away` forgot the record of an
   `Away` whose directory was away.

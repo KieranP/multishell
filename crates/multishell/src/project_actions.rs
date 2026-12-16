@@ -16,14 +16,15 @@ use multishell_daemon::{ActionRun, SessionState, SessionSummary};
 
 use crate::agent_launch::is_agent_working_in;
 use crate::agents::agent_at_prompt;
+use crate::alert_words::AlertWords;
 use crate::questions::{Confirmation, confirm};
 use crate::shared_settings::settings_in_file;
 use crate::sidebar::show_worktree;
 use crate::tabs::OpenPanes;
 use crate::words::t;
-use crate::workspace::workspace_window;
+use crate::workspace::{alert_in_main_window, workspace_window};
 use crate::workspace_state::{change, saved_workspace};
-use crate::worktrees::{display_name, is_being_written, require_folder, stage_of};
+use crate::worktrees::{display_name, folder_refusal, is_being_written, stage_of};
 pub(crate) use editing::{remove_action, rename_action};
 use offered::actions_in_force;
 pub(crate) use offered::{OfferedAction, OfferedActions};
@@ -75,7 +76,7 @@ fn is_busy(worktree: &WorktreeId, cx: &App) -> bool {
 /// The user's pick, asked about where something still runs in the action's tab.
 /// Not from inside an update of the main window.
 pub(crate) fn run_action(name: &str, worktree: &WorktreeId, cx: &mut App) {
-    let Some(start) = start_ready(name, worktree, cx) else {
+    let Some(start) = start_or_alert(name, worktree, cx) else {
         return;
     };
     match last_session(name, worktree, cx) {
@@ -91,11 +92,13 @@ pub(crate) struct RunConsent {
     pub(crate) over_working_agent: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum RunRefusal {
     NotFound,
     NotTrusted,
     WorktreeNotReady,
+    /// Its folder is missing or not answering.
+    FolderRefused(AlertWords),
     TabOccupied,
     AgentWorking,
 }
@@ -121,7 +124,7 @@ pub(crate) fn run_in_background(
             RunRefusal::NotFound
         });
     }
-    let start = start_ready(name, worktree, cx).ok_or(RunRefusal::WorktreeNotReady)?;
+    let start = start_ready(name, worktree, cx)?;
     let replacing = last_session(name, worktree, cx);
     if let Some(session) = replacing.filter(|session| is_occupied(*session, cx)) {
         if !consent.restart {
@@ -135,13 +138,27 @@ pub(crate) fn run_in_background(
     Ok(())
 }
 
-/// `None` too where the worktree's folder is gone, which the user is told.
-fn start_ready(name: &str, worktree: &WorktreeId, cx: &mut App) -> Option<ActionStart> {
+fn start_ready(name: &str, worktree: &WorktreeId, cx: &mut App) -> Result<ActionStart, RunRefusal> {
     if is_busy(worktree, cx) {
-        return None;
+        return Err(RunRefusal::WorktreeNotReady);
     }
-    let start = start_in_force(name, worktree, cx)?;
-    require_folder(worktree, cx).then_some(start)
+    let start = start_in_force(name, worktree, cx).ok_or(RunRefusal::WorktreeNotReady)?;
+    match folder_refusal(worktree, cx) {
+        Some(words) => Err(RunRefusal::FolderRefused(words)),
+        None => Ok(start),
+    }
+}
+
+/// The user's, told where the worktree's folder is refused.
+fn start_or_alert(name: &str, worktree: &WorktreeId, cx: &mut App) -> Option<ActionStart> {
+    match start_ready(name, worktree, cx) {
+        Ok(start) => Some(start),
+        Err(RunRefusal::FolderRefused(words)) => {
+            alert_in_main_window(&words.title, &words.message, cx);
+            None
+        }
+        Err(_) => None,
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -235,7 +252,7 @@ fn restart(session: SessionId, cx: &mut App) {
     else {
         return;
     };
-    let Some(start) = start_ready(&name, &worktree, cx) else {
+    let Some(start) = start_or_alert(&name, &worktree, cx) else {
         return;
     };
     start_in_tab(
