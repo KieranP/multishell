@@ -2,11 +2,13 @@
 //! its directory and title, and later its reports. Never written into a user's
 //! own files. See Docs/design/terminals/shell-integration.md.
 
+mod action_tab;
 mod ghostty_files;
 mod launch;
 #[cfg(test)]
 mod script_tests;
 mod scripts;
+mod sh_script;
 
 use std::collections::HashMap;
 use std::fs;
@@ -16,10 +18,12 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
+pub(crate) use action_tab::{ActionTab, action_then_shell};
 use ghostty_files::{
     GHOSTTY_TERM, RESOURCE_FILES, RESOURCES_FOLDER, TERMINFO_FILES, TERMINFO_FOLDER,
 };
 pub(crate) use launch::{ShellStart, command_line_invocation, command_then_shell, shell_start};
+pub(crate) use sh_script::{DirectoryInSh, EVAL_SCRIPT_COMMAND, SCRIPT_VARIABLE};
 
 const PRIVATE_FOLDER_MODE: u32 = 0o700;
 const ZSH_FOLDER: &str = "zsh";
@@ -30,6 +34,7 @@ const FISH_INIT: &str = "fish/init.fish";
 /// can enter; written at each start, so a new build's scripts take over.
 pub(crate) struct IntegrationFiles {
     root: IntegrationFolder,
+    helper: String,
 }
 
 /// A temporary folder goes with the daemon, which suits a test. A named one
@@ -81,7 +86,14 @@ impl IntegrationFiles {
         if let Err(error) = remove_all_but(&files, root.path()) {
             eprintln!("multishell: removing an older build's shell integration: {error}");
         }
-        Ok(IntegrationFiles { root })
+        Ok(IntegrationFiles {
+            root,
+            helper: helper.to_owned(),
+        })
+    }
+
+    pub(crate) fn helper(&self) -> Option<&str> {
+        Some(self.helper.as_str()).filter(|it| !it.is_empty())
     }
 
     /// What a zsh session's `ZDOTDIR` names.

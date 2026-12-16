@@ -237,7 +237,7 @@ impl SplitPanes {
             let opened = (0..2).map(|_| {
                 cx.new(|cx| {
                     let home = ShellHome::default();
-                    TerminalPane::new(Uuid::new_v4(), home, None, None, window, cx)
+                    TerminalPane::new(Uuid::new_v4(), home, RunFirst::Nothing, None, window, cx)
                 })
             });
             TwoPanes(opened.collect())

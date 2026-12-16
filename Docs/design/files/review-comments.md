@@ -29,6 +29,8 @@ panel's Review page (issue #6). Newest at the bottom.
   drops directory and pastes a mention of it into the agent's prompt: Claude
   Code folds a long paste to a placeholder. Code in the file is indented, not
   fenced, so a quoted line holding a fence cannot end the block.
+- **A comment edited while its file is being written stays waiting**: the agent
+  was told its earlier text.
 - **The mention lands where the cursor is and Return is the user's**, as a
   drop's does, so a half-typed prompt keeps its text. Clearing the line was
   rejected. A working agent can still be picked: the paste waits in its input

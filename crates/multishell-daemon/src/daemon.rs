@@ -26,6 +26,9 @@ pub struct DaemonSetup {
     /// Where the files a session's shell and programs read go, kept after the
     /// daemon; `None` makes a temporary folder.
     pub integration_folder: Option<PathBuf>,
+    /// Where notes for this host's agents go; `None` where the app writes
+    /// them itself, on its own machine.
+    pub drops_directory: Option<PathBuf>,
     /// git as a terminal on the host finds it, through the login shell's
     /// PATH; off, the daemon's own PATH, as a test wants.
     pub finds_git_through_login_shell: bool,
@@ -36,6 +39,7 @@ pub(crate) struct Daemon {
     pub(crate) sessions: Sessions,
     pub(crate) window_requests: WindowRequests,
     pub(crate) operations: RunningOperations,
+    pub(crate) drops_directory: Option<PathBuf>,
     helper_socket: Arc<Mutex<Option<UnixSocketServer>>>,
     has_shut_down: Arc<AtomicBool>,
 }
@@ -83,6 +87,7 @@ impl Daemon {
             sessions,
             window_requests,
             operations: RunningOperations::default(),
+            drops_directory: setup.drops_directory.clone(),
             helper_socket: Arc::new(Mutex::new(helper_socket)),
             has_shut_down: Arc::default(),
         };

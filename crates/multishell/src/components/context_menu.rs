@@ -24,6 +24,8 @@ const MENU_MIN_WIDTH: f32 = 160.0;
 /// AppKit draws an item it cannot act on at about this share of its text.
 const DISABLED_TEXT_OPACITY: f32 = 0.35;
 const HEADING_TEXT_OPACITY: f32 = 0.6;
+const DETAIL_TEXT_OPACITY: f32 = 0.6;
+const KEYS_GAP: f32 = 18.0;
 const HEADING_SIZE_BELOW_ITEMS: f32 = 2.0;
 /// Kept off the window's edges, as a menu near one opens back toward the middle.
 const WINDOW_MARGIN: f32 = 8.0;
@@ -42,6 +44,10 @@ pub(crate) enum ContextMenuItem {
         mark: Option<AnyElement>,
         /// Drawn between the mark and the label, as an AppKit item's image.
         icon: Option<AnyElement>,
+        /// Dimmed after the label.
+        detail: Option<SharedString>,
+        /// At the row's end, as a menu bar draws an item's keys.
+        keys: Option<SharedString>,
         /// `None` draws the item dimmed and leaves it inert.
         on_click: Option<ClickHandler>,
     },
@@ -59,6 +65,8 @@ impl ContextMenuItem {
             label: label.into(),
             mark: None,
             icon: None,
+            detail: None,
+            keys: None,
             on_click: Some(Box::new(on_click)),
         }
     }
@@ -98,6 +106,20 @@ impl ContextMenuItem {
     pub(crate) fn with_icon(mut self, element: AnyElement) -> ContextMenuItem {
         if let ContextMenuItem::Action { icon, .. } = &mut self {
             *icon = Some(element);
+        }
+        self
+    }
+
+    pub(crate) fn with_detail(mut self, text: impl Into<SharedString>) -> ContextMenuItem {
+        if let ContextMenuItem::Action { detail, .. } = &mut self {
+            *detail = Some(text.into());
+        }
+        self
+    }
+
+    pub(crate) fn with_keys(mut self, text: impl Into<SharedString>) -> ContextMenuItem {
+        if let ContextMenuItem::Action { keys, .. } = &mut self {
+            *keys = Some(text.into());
         }
         self
     }
@@ -272,6 +294,8 @@ fn menu_of_height(
                 label,
                 mark,
                 icon,
+                detail,
+                keys,
                 on_click,
             } => {
                 let row = div()
@@ -297,7 +321,15 @@ fn menu_of_height(
                         )
                     })
                     .children(icon)
-                    .child(label);
+                    .child(label)
+                    .children(detail.map(|it| div().opacity(DETAIL_TEXT_OPACITY).child(it)))
+                    .children(keys.map(|it| {
+                        div()
+                            .ml_auto()
+                            .pl(px(KEYS_GAP))
+                            .opacity(DETAIL_TEXT_OPACITY)
+                            .child(it)
+                    }));
                 match on_click {
                     Some(on_click) => row
                         .hover(|row| row.bg(colors.highlight))

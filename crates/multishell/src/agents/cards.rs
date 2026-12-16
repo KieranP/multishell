@@ -60,7 +60,7 @@ pub(crate) fn board_cards(panes: &OpenPanes, cx: &App) -> Vec<BoardCard> {
                     worktree: worktree.id().clone(),
                     agent: agent_at_prompt(summary, session).map(str::to_owned),
                     is_action: session.is_some_and(|session| session.action_name.is_some()),
-                    title: pane_title(tab, session.map(|it| it.title.as_str()), summary),
+                    title: pane_title(tab, session, summary),
                     project_name: project_name.clone(),
                     worktree_name: worktree_name.clone(),
                     has_custom_name,

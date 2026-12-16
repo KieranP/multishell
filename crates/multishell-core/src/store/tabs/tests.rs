@@ -892,3 +892,25 @@ fn the_next_tab_wraps_within_its_own_group() {
     assert_eq!(next(&store, a.id, CycleDirection::Previous), Some(b.id));
     assert_eq!(next(&store, c.id, CycleDirection::Next), None, "alone");
 }
+
+#[test]
+fn an_action_run_again_takes_the_pane_it_had_with_a_session_of_its_own() {
+    let (mut store, worktree) = demo_store();
+    let ran_in = store.open_action_tab(&worktree, "Start Server").unwrap();
+    let first = ran_in.focused_session_id;
+    let shell = store
+        .split_pane(first, SplitAxis::Vertical, None, true)
+        .unwrap();
+    open(&mut store, &worktree);
+
+    let second = store.replace_action_session(first).unwrap();
+
+    let found = store.workspace().session(second).unwrap();
+    assert_eq!(found.action_name.as_deref(), Some("Start Server"));
+    assert_eq!(found.title, "Start Server");
+    assert_eq!(store.workspace().session(first), None);
+    assert_eq!(tab(&store, ran_in.id).session_ids(), [second, shell]);
+    assert_eq!(tab(&store, ran_in.id).focused_session_id, second);
+    assert_eq!(active_tab(&store, &worktree), Some(ran_in.id));
+    check_invariants(store.workspace(), "an action run again");
+}

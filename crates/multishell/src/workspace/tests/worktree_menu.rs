@@ -51,7 +51,7 @@ impl Opened {
     fn renaming(&mut self) -> Option<PathBuf> {
         self.window
             .read_with(&self.cx, |workspace, cx| {
-                workspace.sidebar.read(cx).renaming_for_test().cloned()
+                workspace.sidebar.read(cx).worktree_being_named().cloned()
             })
             .unwrap()
     }

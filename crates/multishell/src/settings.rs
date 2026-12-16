@@ -169,12 +169,17 @@ pub(crate) fn show_from_menu(cx: &mut App) {
 
 /// A project's menu item: its General page, the search cleared.
 pub(crate) fn show_project(project: &std::path::Path, cx: &mut App) {
+    show_project_page(project, SettingsSection::General, cx);
+}
+
+/// The play menu's Edit Actions… and Review and Trust….
+pub(crate) fn show_project_actions(project: &std::path::Path, cx: &mut App) {
+    show_project_page(project, SettingsSection::Actions, cx);
+}
+
+fn show_project_page(project: &std::path::Path, section: SettingsSection, cx: &mut App) {
     let scope = SettingsScope::Project(project.to_path_buf());
-    let location = SettingsLocation {
-        scope,
-        section: SettingsSection::General,
-    };
-    show(Some(location), cx);
+    show(Some(SettingsLocation { scope, section }), cx);
 }
 
 pub(crate) fn close(cx: &mut App) {

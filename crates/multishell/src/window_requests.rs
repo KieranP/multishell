@@ -26,6 +26,7 @@ use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::git_state;
 use crate::hosts::Hosts;
+use crate::presentations::{Presentation, dismiss_topmost, presented};
 use crate::projects;
 use crate::screenshot::{when_capturable, window_png};
 use crate::settings;
@@ -238,7 +239,7 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         ControlRequest::QuickSwitcher { order } => {
             return switcher_requests::quick_switcher(order, ask, client, cx);
         }
-        ControlRequest::DismissPresentation {} => switcher_requests::dismiss_presentation(cx),
+        ControlRequest::DismissPresentation {} => dismiss_presentation(cx),
     };
     client.answer_window_request(ask, reply);
 }
@@ -274,8 +275,16 @@ fn info(cx: &mut App) -> ControlReply {
         socket: path_text(paths.as_ref().map(StatePaths::socket_file)),
         state_file: path_text(paths.as_ref().map(StatePaths::state_file)),
         window,
+        presented: presented(cx),
     };
     json_reply(&app_info(&facts))
+}
+
+fn dismiss_presentation(cx: &mut App) -> ControlReply {
+    match dismiss_topmost(cx) {
+        Some(dismissed) => json_reply(&dismissed.json()),
+        None => ControlReply::refused(ControlRefusal::NothingPresented {}),
+    }
 }
 
 struct AppFacts {
@@ -283,6 +292,7 @@ struct AppFacts {
     socket: String,
     state_file: String,
     window: Option<WindowFacts>,
+    presented: Vec<Presentation>,
 }
 
 struct WindowFacts {
@@ -293,8 +303,7 @@ struct WindowFacts {
     title: String,
 }
 
-/// As the Swift app's `info` printed it. GPUI says nothing of a minimized
-/// window, and no alert or sheet exists yet to be presented.
+/// As the Swift app's `info` printed it. GPUI says nothing of a minimized window.
 fn app_info(facts: &AppFacts) -> Value {
     let windows: Vec<Value> = facts
         .window
@@ -311,10 +320,11 @@ fn app_info(facts: &AppFacts) -> Value {
             })
         })
         .collect();
+    let presented: Vec<Value> = facts.presented.iter().map(Presentation::json).collect();
     json!({
         "areDebugToolsEnabled": false,
         "pid": facts.pid,
-        "presented": [],
+        "presented": presented,
         "socket": facts.socket,
         "stateFile": facts.state_file,
         "windows": windows,
@@ -1077,6 +1087,7 @@ mod tests {
                 is_key: true,
                 title: "Multishell".to_owned(),
             }),
+            presented: Vec::new(),
         };
 
         let text = pretty_json(&app_info(&facts)).unwrap();

@@ -122,7 +122,7 @@ impl<'a> AppRows<'a> {
             if agents_only && agent.is_none() {
                 continue;
             }
-            let title = pane_title(tab, Some(session.title.as_str()), summary);
+            let title = pane_title(tab, Some(session), summary);
             let (kind, last_step, location) = match agent {
                 Some(agent) => (
                     SwitcherRowKind::Agent(agent.to_owned()),

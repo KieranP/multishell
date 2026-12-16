@@ -23,7 +23,7 @@ use super::stages::stage_of;
 use crate::agent_launch::working_agent_in;
 use crate::git_state::{default_branch_of, read_status_now, status_of};
 use crate::hosts::Hosts;
-use crate::questions::{Subject, confirm};
+use crate::questions::{Confirmation, confirm};
 use crate::shared_settings::project_in_force;
 use crate::workspace::alert_in_main_window;
 use crate::workspace_state::saved_workspace;
@@ -217,15 +217,14 @@ impl Target {
 }
 
 async fn is_confirmed(
-    worktree: &WorktreeId,
+    confirmation: Confirmation,
     (title, message): Alert,
     action: &str,
     window: AnyWindowHandle,
     cx: &mut AsyncApp,
 ) -> bool {
-    let subject = Subject::Worktree(worktree.clone());
     let answer = window.update(cx, |_, window, cx| {
-        confirm(subject, &title, &message, action, window, cx)
+        confirm(confirmation, &title, &message, action, window, cx)
     });
     match answer {
         Ok(answer) => answer.await,
@@ -380,7 +379,8 @@ impl AskedUpdate {
             wording::question_message(self.method, question),
         );
         let action = wording::action_label(self.method);
-        is_confirmed(&self.target.worktree, words, &action, window, cx)
+        let update = Confirmation::UpdateWorktree(self.target.worktree.clone());
+        is_confirmed(update, words, &action, window, cx)
             .await
             .then_some(())
             .ok_or(NotUpdated::Declined)

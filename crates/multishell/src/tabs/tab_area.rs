@@ -258,9 +258,7 @@ impl TabArea {
     }
 
     fn pane_title(&self, tab: &TerminalTab, pane: SessionId, cx: &App) -> String {
-        let saved = saved_workspace(cx)
-            .and_then(|workspace| workspace.session(pane))
-            .map(|session| session.title.as_str());
+        let saved = saved_workspace(cx).and_then(|workspace| workspace.session(pane));
         pane_title(tab, saved, self.panes.read(cx).summary(pane, cx))
     }
 
@@ -585,6 +583,17 @@ impl TabArea {
         }
         change(cx, |store| store.set_custom_title(id, title));
         cx.notify();
+    }
+
+    pub(crate) fn is_renaming_a_tab(&self) -> bool {
+        self.rename.is_some()
+    }
+
+    /// The name field's Escape, where one is open.
+    pub(crate) fn cancel_renaming(&mut self, window: &mut Window, cx: &mut Context<TabArea>) {
+        if let Some(id) = self.rename.as_ref().map(|rename| rename.tab) {
+            self.end_renaming(id, &TextFieldEvent::Cancel, window, cx);
+        }
     }
 
     /// Ignored once the edit has ended, so the blur an Escape causes does not

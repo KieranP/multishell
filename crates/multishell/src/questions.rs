@@ -1,41 +1,61 @@
 //! The one question that may stand at a time, whichever window asked it: a
 //! second beeps, and one whose subject or window goes is answered no.
 
-use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
-use gpui::{App, Global, PromptButton, PromptLevel, Subscription, Window, WindowId};
+use gpui::{App, Global, PromptButton, PromptLevel, Subscription, Window};
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::tabs::TabId;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::id::SessionId;
 use tokio::sync::oneshot;
 
-use crate::platform::{beep, dismiss_alert};
+use crate::alert_words::AlertWords;
+use crate::platform::beep;
+use crate::presentations::PresentationKind;
+use crate::prompts::{self, Prompt, PromptId, raise};
 use crate::words::t;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
 
-/// What a question is about. It is taken down as that leaves the workspace.
+/// What a yes would do, and to what. The question is taken down as that leaves
+/// the workspace.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Subject {
-    App,
-    Project(ProjectId),
-    Worktree(WorktreeId),
-    Pane(SessionId),
-    Tab(TabId),
+pub(crate) enum Confirmation {
+    Quit,
+    ClosePane(SessionId),
+    CloseTab(TabId),
+    RemoveProject(ProjectId),
+    RemoveWorktree(WorktreeId),
+    UpdateWorktree(WorktreeId),
+    AbortUpdate(WorktreeId),
 }
 
-impl Subject {
-    fn is_listed(&self, cx: &App) -> bool {
+impl Confirmation {
+    fn kind(&self) -> PresentationKind {
+        match self {
+            Confirmation::Quit => PresentationKind::QuitConfirmation,
+            Confirmation::ClosePane(_) | Confirmation::CloseTab(_) => {
+                PresentationKind::CloseConfirmation
+            }
+            Confirmation::RemoveProject(_) => PresentationKind::ProjectRemoval,
+            Confirmation::RemoveWorktree(_) => PresentationKind::WorktreeRemoval,
+            Confirmation::UpdateWorktree(_) => PresentationKind::BaseUpdate,
+            Confirmation::AbortUpdate(_) => PresentationKind::UpdateAbort,
+        }
+    }
+
+    fn is_moot(&self, cx: &App) -> bool {
         let Some(workspace) = saved_workspace(cx) else {
-            return true;
+            return false;
         };
         match self {
-            Subject::App => true,
-            Subject::Project(id) => workspace.project(id).is_some(),
-            Subject::Worktree(id) => workspace.worktree(id).is_some(),
-            Subject::Pane(id) => workspace.session(*id).is_some(),
-            Subject::Tab(id) => workspace.tab_ref(*id).is_some(),
+            Confirmation::Quit => false,
+            Confirmation::ClosePane(id) => workspace.session(*id).is_none(),
+            Confirmation::CloseTab(id) => workspace.tab_ref(*id).is_none(),
+            Confirmation::RemoveProject(id) => workspace.project(id).is_none(),
+            Confirmation::RemoveWorktree(id)
+            | Confirmation::UpdateWorktree(id)
+            | Confirmation::AbortUpdate(id) => workspace.worktree(id).is_none(),
         }
     }
 }
@@ -45,15 +65,15 @@ pub(crate) struct QuestionHold(
     #[expect(dead_code, reason = "dropping it is its use")] Rc<Standing>,
 );
 
-struct Standing {
-    subject: Subject,
-    window: WindowId,
-    withdraw: RefCell<Option<oneshot::Sender<()>>>,
+/// A sheet takes itself down as its subject goes, so nothing is kept of one.
+enum Standing {
+    Sheet,
+    Prompt(Confirmation, PromptId),
 }
 
 struct Questions {
     standing: Weak<Standing>,
-    _watches: [Subscription; 2],
+    _subject_watch: Subscription,
 }
 
 impl Global for Questions {}
@@ -66,57 +86,43 @@ fn standing(cx: &App) -> Option<Rc<Standing>> {
     cx.try_global::<Questions>()?.standing.upgrade()
 }
 
-/// `None` with a beep while another question stands. A sheet takes itself down
-/// as its subject goes, so it is never withdrawn from here.
-pub(crate) fn hold_for_sheet(window: &Window, cx: &mut App) -> Option<QuestionHold> {
-    hold(Subject::App, None, window, cx)
-}
-
-fn hold(
-    subject: Subject,
-    withdraw: Option<oneshot::Sender<()>>,
-    window: &Window,
-    cx: &mut App,
-) -> Option<QuestionHold> {
+/// `None` with a beep while another question stands.
+pub(crate) fn hold_for_sheet(cx: &mut App) -> Option<QuestionHold> {
     if is_question_standing(cx) {
         beep(cx);
         return None;
     }
-    let held = Rc::new(Standing {
-        subject,
-        window: window.window_handle().window_id(),
-        withdraw: RefCell::new(withdraw),
-    });
+    Some(hold(Standing::Sheet, cx))
+}
+
+fn hold(question: Standing, cx: &mut App) -> QuestionHold {
+    let held = Rc::new(question);
     let standing = Rc::downgrade(&held);
     if cx.has_global::<Questions>() {
         cx.global_mut::<Questions>().standing = standing;
     } else {
-        let _watches = [
-            cx.observe_global::<WorkspaceState>(|cx| {
-                withdraw_where(|question, cx| !question.subject.is_listed(cx), cx);
-            }),
-            cx.on_window_closed(|cx, closed| {
-                withdraw_where(|question, _| question.window == closed, cx);
-            }),
-        ];
-        cx.set_global(Questions { standing, _watches });
+        let _subject_watch = cx.observe_global::<WorkspaceState>(withdraw_if_moot);
+        cx.set_global(Questions {
+            standing,
+            _subject_watch,
+        });
     }
-    Some(QuestionHold(held))
+    QuestionHold(held)
 }
 
-fn withdraw_where(is_moot: impl FnOnce(&Standing, &App) -> bool, cx: &App) {
+fn withdraw_if_moot(cx: &mut App) {
     if let Some(question) = standing(cx)
-        && is_moot(&question, cx)
-        && let Some(withdraw) = question.withdraw.take()
+        && let Standing::Prompt(confirmation, id) = &*question
+        && confirmation.is_moot(cx)
     {
-        let _answered_meanwhile = withdraw.send(());
+        prompts::withdraw(*id, cx);
     }
 }
 
 /// `action` takes Return and Cancel takes Escape, whatever language they are in.
 /// `false` too where it was withdrawn, or beeped at.
 pub(crate) fn confirm(
-    subject: Subject,
+    confirmation: Confirmation,
     title: &str,
     message: &str,
     action: &str,
@@ -124,14 +130,14 @@ pub(crate) fn confirm(
     cx: &mut App,
 ) -> impl Future<Output = bool> + use<> {
     let action = PromptButton::new(action.to_owned());
-    let answer = choose(subject, title, message, vec![action], window, cx);
+    let answer = choose(confirmation, title, message, vec![action], window, cx);
     async move { answer.await == Some(0) }
 }
 
 /// The index of the action chosen, or `None` for the Cancel put after them,
 /// a question withdrawn, or one beeped at.
 pub(crate) fn choose(
-    subject: Subject,
+    confirmation: Confirmation,
     title: &str,
     message: &str,
     actions: Vec<PromptButton>,
@@ -139,22 +145,26 @@ pub(crate) fn choose(
     cx: &mut App,
 ) -> impl Future<Output = Option<usize>> + use<> {
     let (answered, answer) = oneshot::channel();
-    let (withdraw, withdrawn) = oneshot::channel();
-    if let Some(held) = hold(subject, Some(withdraw), window, cx) {
+    if is_question_standing(cx) {
+        beep(cx);
+    } else {
         let cancel = actions.len();
         let mut buttons = actions;
         buttons.push(PromptButton::cancel(t!("action-cancel")));
-        let prompt = window.prompt(PromptLevel::Warning, title, Some(message), &buttons, cx);
-        let title = title.to_owned();
-        // Detached: an asker that goes first would leave the question up for good.
-        cx.spawn(async move |cx| {
-            let chosen = tokio::select! {
-                chosen = prompt => chosen.ok().filter(|chosen| *chosen != cancel),
-                _ = withdrawn => {
-                    dismiss_alert(&title, cancel, cx);
-                    None
-                }
-            };
+        let question = Prompt {
+            kind: confirmation.kind(),
+            level: PromptLevel::Warning,
+            words: AlertWords {
+                title: title.to_owned(),
+                message: message.to_owned(),
+            },
+            buttons,
+        };
+        let (id, chosen) = raise(question, window, cx);
+        let held = hold(Standing::Prompt(confirmation, id), cx);
+        // Detached: the question stands until answered, though its asker goes first.
+        cx.spawn(async move |_| {
+            let chosen = chosen.await.filter(|chosen| *chosen != cancel);
             drop(held);
             let _asker_gone = answered.send(chosen);
         })
@@ -165,12 +175,14 @@ pub(crate) fn choose(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::path::{Path, PathBuf};
 
     use gpui::{Empty, TestAppContext, WindowHandle};
     use tempfile::TempDir;
 
     use super::*;
+    use crate::alerts::show_alert;
     use crate::components::drawn_alert;
     use crate::platform::beeps_for_test;
     use crate::workspace::tests::{store_with_one_project, window_over};
@@ -204,11 +216,11 @@ mod tests {
     }
 
     impl Asking {
-        fn ask(&mut self, title: &'static str, subject: Subject) {
+        fn ask(&mut self, title: &'static str, confirmation: Confirmation) {
             let answers = self.answers.clone();
             self.window
                 .update(&mut self.cx, |_, window, cx| {
-                    let answer = confirm(subject, title, "Why.", "Go Ahead", window, cx);
+                    let answer = confirm(confirmation, title, "Why.", "Go Ahead", window, cx);
                     cx.spawn(async move |_, _| {
                         let is_confirmed = answer.await;
                         answers.borrow_mut().push((title, is_confirmed));
@@ -216,6 +228,20 @@ mod tests {
                     .detach();
                 })
                 .unwrap();
+            self.cx.run_until_parked();
+        }
+
+        fn tell(&mut self, title: &str) {
+            self.window
+                .update(&mut self.cx, |_, window, cx| {
+                    drop(show_alert(title, "What happened.", window, cx));
+                })
+                .unwrap();
+            self.cx.run_until_parked();
+        }
+
+        fn answer_drawn(&mut self, title: &str, answer: usize) {
+            self.cx.update(|cx| drawn_alert::answer(title, answer, cx));
             self.cx.run_until_parked();
         }
 
@@ -238,8 +264,8 @@ mod tests {
     fn a_second_question_beeps_and_is_answered_no_while_the_first_waits_for_its_own_answer() {
         let mut asking = asking();
 
-        asking.ask("First?", Subject::App);
-        asking.ask("Second?", Subject::App);
+        asking.ask("First?", Confirmation::Quit);
+        asking.ask("Second?", Confirmation::Quit);
         assert_eq!(asking.cx.read(beeps_for_test), 1);
         assert_eq!(asking.answers(), [("Second?", false)]);
         assert_eq!(asking.cx.pending_prompt().unwrap().0, "First?");
@@ -249,7 +275,7 @@ mod tests {
         assert_eq!(asking.answers(), [("Second?", false), ("First?", true)]);
         assert!(!asking.is_standing());
 
-        asking.ask("Third?", Subject::App);
+        asking.ask("Third?", Confirmation::Quit);
         assert_eq!(asking.cx.pending_prompt().unwrap().0, "Third?");
         assert_eq!(asking.cx.read(beeps_for_test), 1);
     }
@@ -259,15 +285,15 @@ mod tests {
         let mut subjects = asking();
         let (tab, pane) = (subjects.tab, subjects.pane);
         for subject in [
-            Subject::Project(PathBuf::from(REPOSITORY)),
-            Subject::Worktree(PathBuf::from(FEATURE)),
-            Subject::Pane(pane),
-            Subject::Tab(tab),
+            Confirmation::RemoveProject(PathBuf::from(REPOSITORY)),
+            Confirmation::RemoveWorktree(PathBuf::from(FEATURE)),
+            Confirmation::ClosePane(pane),
+            Confirmation::CloseTab(tab),
         ] {
             let mut asking = asking();
             let subject = match subject {
-                Subject::Pane(_) => Subject::Pane(asking.pane),
-                Subject::Tab(_) => Subject::Tab(asking.tab),
+                Confirmation::ClosePane(_) => Confirmation::ClosePane(asking.pane),
+                Confirmation::CloseTab(_) => Confirmation::CloseTab(asking.tab),
                 other => other,
             };
             asking.cx.update(drawn_alert::init);
@@ -287,7 +313,7 @@ mod tests {
             assert!(!asking.is_drawn(), "{subject:?}");
             assert!(!asking.is_standing(), "{subject:?}");
         }
-        subjects.ask("Still?", Subject::App);
+        subjects.ask("Still?", Confirmation::Quit);
         subjects.cx.update(|cx| {
             crate::projects::remove_project(&PathBuf::from(REPOSITORY), cx);
         });
@@ -298,7 +324,7 @@ mod tests {
     #[test]
     fn a_question_goes_with_the_window_it_was_asked_over() {
         let mut asking = asking();
-        asking.ask("Sure?", Subject::App);
+        asking.ask("Sure?", Confirmation::Quit);
 
         asking
             .window
@@ -308,5 +334,23 @@ mod tests {
 
         assert_eq!(asking.answers(), [("Sure?", false)]);
         assert!(!asking.is_standing());
+    }
+
+    #[test]
+    fn an_alert_raised_under_a_question_waits_behind_it_and_leaves_it_unanswered() {
+        let mut asking = asking();
+        asking.cx.update(drawn_alert::init);
+        asking.ask("Sure?", Confirmation::Quit);
+
+        asking.tell("Not Fetched");
+        assert_eq!(asking.answers(), []);
+        assert!(asking.is_standing());
+
+        asking.answer_drawn("Sure?", 0);
+        assert_eq!(asking.answers(), [("Sure?", true)]);
+        assert!(asking.is_drawn());
+
+        asking.answer_drawn("Not Fetched", 0);
+        assert!(!asking.is_drawn());
     }
 }
