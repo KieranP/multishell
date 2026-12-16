@@ -10,7 +10,7 @@ use super::stages::{self, Stage, StageFailure, WorktreeStage};
 use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::placeholder::placeholder;
 use crate::components::progress_spinner::progress_spinner;
-use crate::components::system_button::{SystemButtonStyle, system_button};
+use crate::components::system_button::{SystemButtonSize, SystemButtonStyle, system_button};
 use crate::components::text_field::{TextField, TextFieldColors};
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
@@ -116,16 +116,17 @@ pub(crate) fn stage_view(
     };
     let key = folder.to_path_buf();
     let button = if stage.failure.is_some() {
-        let prominent = SystemButtonStyle::Prominent;
+        let (size, prominent) = (SystemButtonSize::Regular, SystemButtonStyle::Prominent);
         let label = t!("action-dismiss");
         Some(
-            system_button("dismiss-stage", label, None, prominent, theme, window)
+            system_button("dismiss-stage", label, None, size, prominent, theme, window)
                 .on_click(move |_, _, cx| stages::dismiss(&key, cx)),
         )
     } else {
         cancel_help(stage).map(|help| {
-            let (label, plain) = (t!("action-cancel"), SystemButtonStyle::Plain);
-            system_button("cancel-stage", label, None, plain, theme, window)
+            let (size, plain) = (SystemButtonSize::Regular, SystemButtonStyle::Plain);
+            let label = t!("action-cancel");
+            system_button("cancel-stage", label, None, size, plain, theme, window)
                 .with_tooltip(help)
                 .on_click(move |_, _, cx| stages::cancel(&key, cx))
         })

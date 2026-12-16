@@ -27,8 +27,8 @@ pub(super) const SHORTEST_SPACER: f32 = 8.0;
 pub(super) const TRAILING_GAP: f32 = 6.0;
 pub(super) const FOOTER_HINT_GAP: f32 = 14.0;
 pub(super) const SCOPE_GAP: f32 = 4.0;
-/// How far the search glyph passes its place on each side, to be SF Symbols' size.
-pub(super) const SEARCH_GLYPH_OVERHANG: f32 = 1.35;
+/// How far a glyph passes its place on each side, to be SF Symbols' size.
+pub(super) const GLYPH_OVERHANG: f32 = 1.35;
 pub(super) const SCOPE_PADDING: (f32, f32) = (9.0, 3.0);
 pub(super) const SCOPE_BAR_PADDING: (f32, f32) = (10.0, 6.0);
 pub(super) const EMPTY_TEXT_PADDING: f32 = 14.0;

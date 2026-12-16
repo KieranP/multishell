@@ -6,7 +6,7 @@ use gpui::{Context, IntoElement, Window, prelude::*, px};
 use super::Workspace;
 use crate::appearance::Appearance;
 use crate::components::placeholder::{placeholder, placeholder_symbol};
-use crate::components::system_button::{SystemButtonStyle, system_button};
+use crate::components::system_button::{SystemButtonSize, SystemButtonStyle, system_button};
 use crate::icons::Icon;
 use crate::metrics::PLACEHOLDER_FOOTER_GAP;
 use crate::words::t;
@@ -28,6 +28,7 @@ pub(super) fn render(window: &Window, cx: &mut Context<Workspace>) -> impl IntoE
         "placeholder-new-project",
         t!("menu-new-project"),
         Some(Icon::Plus),
+        SystemButtonSize::Regular,
         SystemButtonStyle::Prominent,
         theme,
         window,

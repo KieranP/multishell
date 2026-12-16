@@ -6,23 +6,55 @@ use gpui::{
     white,
 };
 
+use super::screen_reader::DisabledControl;
 use super::system_colors::system_blue;
 use crate::icons::Icon;
 use crate::theme::Theme;
 
-const HEIGHT: f32 = 24.0;
-const SIDE_PADDING: f32 = 12.0;
-const CORNER_RADIUS: f32 = 6.0;
-const TEXT_SIZE: f32 = 13.0;
 const GLYPH_GAP: f32 = 8.0;
 const FILL_OPACITY: f32 = 0.08;
 const TEXT_OPACITY: f32 = 0.85;
+const DISABLED_FILL_OPACITY: f32 = 0.04;
+const DISABLED_TEXT_OPACITY: f32 = 0.25;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SystemButtonSize {
+    Regular,
+    Small,
+}
+
+struct SystemButtonFace {
+    height: f32,
+    side_padding: f32,
+    text_size: f32,
+}
+
+impl SystemButtonSize {
+    fn face(self) -> SystemButtonFace {
+        match self {
+            SystemButtonSize::Regular => SystemButtonFace {
+                height: 24.0,
+                side_padding: 12.0,
+                text_size: 13.0,
+            },
+            SystemButtonSize::Small => SystemButtonFace {
+                height: 20.0,
+                side_padding: 10.0,
+                text_size: 11.0,
+            },
+        }
+    }
+}
+
+const CORNER_RADIUS: f32 = 6.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SystemButtonStyle {
     Plain,
     /// The answer a view expects.
     Prominent,
+    /// Greyed, its caller giving it no click.
+    Disabled,
 }
 
 #[derive(Debug, PartialEq)]
@@ -44,9 +76,13 @@ fn system_button_colors(
         };
     }
     let ink = if is_dark { white() } else { black() };
+    let (fill, text) = match style {
+        SystemButtonStyle::Disabled => (DISABLED_FILL_OPACITY, DISABLED_TEXT_OPACITY),
+        SystemButtonStyle::Plain | SystemButtonStyle::Prominent => (FILL_OPACITY, TEXT_OPACITY),
+    };
     SystemButtonColors {
-        fill: ink.opacity(FILL_OPACITY),
-        text: ink.opacity(TEXT_OPACITY),
+        fill: ink.opacity(fill),
+        text: ink.opacity(text),
     }
 }
 
@@ -55,17 +91,19 @@ pub(crate) fn system_button(
     id: &'static str,
     label: impl Into<SharedString>,
     glyph: Option<Icon>,
+    size: SystemButtonSize,
     style: SystemButtonStyle,
     theme: &Theme,
     window: &Window,
 ) -> Stateful<Div> {
     let label = label.into();
+    let face = size.face();
     let colors = system_button_colors(style, theme.is_dark(), window.is_window_active());
     let glyph = glyph.map(|icon| {
         svg()
             .flex_none()
             .path(icon.path())
-            .size(px(TEXT_SIZE))
+            .size(px(face.text_size))
             .text_color(colors.text)
     });
     div()
@@ -78,13 +116,16 @@ pub(crate) fn system_button(
         .flex_row()
         .items_center()
         .gap(px(GLYPH_GAP))
-        .h(px(HEIGHT))
-        .px(px(SIDE_PADDING))
+        .h(px(face.height))
+        .px(px(face.side_padding))
         .rounded(px(CORNER_RADIUS))
         .whitespace_nowrap()
         .bg(colors.fill)
-        .text_size(px(TEXT_SIZE))
+        .text_size(px(face.text_size))
         .text_color(colors.text)
+        .when(style == SystemButtonStyle::Disabled, |button| {
+            button.reads_as_disabled()
+        })
         .children(glyph)
         .child(label)
 }
@@ -106,6 +147,7 @@ mod tests {
             assert_ne!(plain.fill, prominent.fill);
             assert_eq!(colors(SystemButtonStyle::Prominent, false), plain);
             assert_eq!(colors(SystemButtonStyle::Plain, false), plain);
+            assert!(colors(SystemButtonStyle::Disabled, true).text.a < plain.text.a);
         }
     }
 }

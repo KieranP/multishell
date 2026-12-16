@@ -47,6 +47,10 @@ use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
 
+/// Clear space SF Symbols leaves beside the New Tab plus and its chevron.
+const PLUS_SIDE_SPACE: f32 = 1.0;
+const CHEVRON_SIDE_SPACE: f32 = 1.0;
+const DISABLED_SPLIT_OPACITY: f32 = 0.5;
 const NEW_TAB_BUTTON_GROUP: &str = "new-tab-button";
 const CLOSE_BUTTON_GROUP: &str = "close-tab-button";
 
@@ -860,8 +864,8 @@ impl TabArea {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(MENU_CHEVRON_GAP))
-                    .pl(px(metrics.strip_glyph_inset()))
+                    .gap(px(MENU_CHEVRON_GAP + CHEVRON_SIDE_SPACE))
+                    .pl(px(metrics.strip_glyph_inset() + PLUS_SIDE_SPACE))
                     .child(hover_glyph(Icon::Plus, metrics.glyph(), resting, lit))
                     .child(hover_glyph(
                         Icon::MenuChevron,
@@ -885,7 +889,7 @@ impl TabArea {
             // A file or All changes tab in front has no pane to split.
             let is_lit = is_hovered && shown.is_some();
             let tint = match (shown, is_lit) {
-                (None, _) => color(InterfaceColorKey::TextTertiary),
+                (None, _) => resting.opacity(DISABLED_SPLIT_OPACITY),
                 (Some(_), true) => lit,
                 (Some(_), false) => resting,
             };

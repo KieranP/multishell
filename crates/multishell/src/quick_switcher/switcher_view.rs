@@ -17,9 +17,9 @@ use tokio::sync::oneshot;
 use super::files::SwitcherFiles;
 use super::gathering::AppRows;
 use super::layout::{
-    EMPTY_TEXT_PADDING, FOOTER_HINT_GAP, LIST_PADDING, PANEL_BORDER_WIDTH, PANEL_BOTTOM_GAP,
-    PANEL_CORNER_RADIUS, PANEL_SIDE_GAP, PANEL_WIDTH, ROW_GAP, ROW_INSET, SCOPE_BAR_PADDING,
-    SCOPE_GAP, SCOPE_PADDING, SEARCH_GLYPH_OVERHANG, SIDE_INSET, WELL_CORNER_RADIUS, WELL_MARGIN,
+    EMPTY_TEXT_PADDING, FOOTER_HINT_GAP, GLYPH_OVERHANG, LIST_PADDING, PANEL_BORDER_WIDTH,
+    PANEL_BOTTOM_GAP, PANEL_CORNER_RADIUS, PANEL_SIDE_GAP, PANEL_WIDTH, ROW_GAP, ROW_INSET,
+    SCOPE_BAR_PADDING, SCOPE_GAP, SCOPE_PADDING, SIDE_INSET, WELL_CORNER_RADIUS, WELL_MARGIN,
     field_height, field_text_size, list_height, top_inset,
 };
 use super::query::SwitcherQuery;
@@ -507,8 +507,8 @@ impl Render for QuickSwitcher {
                 svg()
                     .path(Icon::MagnifyingGlass.path())
                     .flex_none()
-                    .size(px(metrics.glyph() + 2.0 * SEARCH_GLYPH_OVERHANG))
-                    .m(px(-SEARCH_GLYPH_OVERHANG))
+                    .size(px(metrics.glyph() + 2.0 * GLYPH_OVERHANG))
+                    .m(px(-GLYPH_OVERHANG))
                     .text_color(color(InterfaceColorKey::FieldTextSecondary)),
             )
             .child(

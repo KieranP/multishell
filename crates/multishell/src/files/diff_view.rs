@@ -8,7 +8,7 @@ use std::sync::Arc;
 use gpui::{
     AnyElement, App, Axis, Context, Div, Entity, FontStyle, FontWeight, HighlightStyle, Hsla,
     IntoElement, MouseButton, ScrollEvent, SharedString, StyledText, Window, canvas, div,
-    prelude::*, px, uniform_list,
+    prelude::*, px, relative, transparent_black, uniform_list,
 };
 use multishell_core::model::review_comment::DiffSide;
 use multishell_daemon::LineKind;
@@ -254,7 +254,7 @@ impl FileTab {
     pub(crate) fn rows_view(
         &self,
         columns: Vec<Column>,
-        look: RowsLook,
+        mut look: RowsLook,
         furthest_offset_x: f32,
         window: &mut Window,
         cx: &mut Context<FileTab>,
@@ -264,6 +264,9 @@ impl FileTab {
             .map(|column| column.rows.len())
             .max()
             .unwrap_or(0);
+        // One line down the whole tab: a see-through one would darken over the rows'.
+        let divider = std::mem::replace(&mut look.colors.divider, transparent_black());
+        let is_split = columns.len() > 1;
         let gaps = self.cards.gaps.clone();
         let slot_count = count + gaps.slot_count();
         let for_rows = (columns.clone(), look.clone());
@@ -326,6 +329,7 @@ impl FileTab {
                     view.leave_gutter(cx);
                 }
             }))
+            .when(is_split, |area| area.child(divider_behind_rows(divider)))
             .child(list)
             .child(
                 canvas(
@@ -499,6 +503,18 @@ pub(super) fn step_announcement(
 /// One slot of the list, each column's cell in it or left blank.
 fn across(cells: impl ExactSizeIterator<Item = Option<AnyElement>>, look: &RowsLook) -> Div {
     side_by_side(cells, look).h(px(look.row_height))
+}
+
+/// A split's divider from the tab's top to its bottom, however few its rows.
+fn divider_behind_rows(color: Hsla) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left_0()
+        .w(relative(0.5))
+        .border_r(px(SPLIT_DIVIDER_WIDTH))
+        .border_color(color)
 }
 
 /// Each column's content, as tall as the tallest, a split's divider between.

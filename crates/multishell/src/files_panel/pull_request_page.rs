@@ -14,13 +14,14 @@ use super::handoff_slot::HandoffSlots;
 use super::merge_form::merge_form;
 use super::merge_path_rows::PathDrawing;
 use super::service_page::{
-    ButtonPress, CARD_LINE_GAP, PAGE_GLYPH_GAP, corner_link, link_clearance, page_button,
-    page_card, page_note,
+    ButtonPress, CARD_LINE_GAP, PAGE_GLYPH_GAP, corner_link, link_clearance, page_card, page_note,
+    service_button,
 };
 use super::{FilesPanel, LIST_BOTTOM_INSET};
 use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::empty_page::empty_page;
 use crate::components::screen_reader::{ScreenReaderText, read_text};
+use crate::components::system_button::SystemButtonSize;
 use crate::components::text_highlight::colored_letters;
 use crate::handoff::worktree_choices::choices_of;
 use crate::icons::Icon;
@@ -58,7 +59,7 @@ pub(super) fn pull_request_page(
     foot.update(cx, |foot, _| foot.place(id, width));
     let page = services::pull_request_page(&worktree, cx);
     if let Some((title, detail)) = page.empty_words() {
-        let create = create_button(&worktree, theme, metrics, cx);
+        let create = create_button(&worktree, SystemButtonSize::Regular, theme, window, cx);
         return empty_page(
             Icon::PullRequestOpen,
             title,
@@ -91,7 +92,7 @@ pub(super) fn pull_request_page(
         theme,
         metrics,
     };
-    let path_rows = drawing.rows(cx);
+    let path_rows = drawing.rows(window, cx);
     let notes = services::pull_request_notes(&path, &worktree, cx)
         .into_iter()
         .enumerate()
@@ -203,8 +204,9 @@ fn summary(
 /// Where a new one can be made of the branch, off while one is being made.
 pub(super) fn create_button(
     worktree: &Worktree,
+    size: SystemButtonSize,
     theme: &Theme,
-    metrics: Metrics,
+    window: &Window,
     cx: &Context<FilesPanel>,
 ) -> Option<Stateful<Div>> {
     let Some(PullRequestOffer::Create { is_under_way }) =
@@ -218,14 +220,22 @@ pub(super) fn create_button(
     });
     let label = t!("action-create-pull-request");
     let press = (!is_under_way).then_some(create);
-    Some(page_button(CREATE_BUTTON, label, press, theme, metrics))
+    Some(service_button(
+        CREATE_BUTTON,
+        label,
+        size,
+        press,
+        theme,
+        window,
+    ))
 }
 
 /// The worktree menu's own item, here and greyed where it is there.
 pub(super) fn remove_button(
     worktree: &Worktree,
+    size: SystemButtonSize,
     theme: &Theme,
-    metrics: Metrics,
+    window: &Window,
     cx: &Context<FilesPanel>,
 ) -> Option<Stateful<Div>> {
     if !worktree.is_removable() {
@@ -238,7 +248,14 @@ pub(super) fn remove_button(
     });
     let label = t!("menu-remove-worktree");
     let press = worktrees::can_remove(worktree, cx).then_some(remove);
-    Some(page_button(REMOVE_BUTTON, label, press, theme, metrics))
+    Some(service_button(
+        REMOVE_BUTTON,
+        label,
+        size,
+        press,
+        theme,
+        window,
+    ))
 }
 
 #[cfg(test)]

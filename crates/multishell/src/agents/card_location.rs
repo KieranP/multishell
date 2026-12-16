@@ -1,17 +1,17 @@
 //! A board card's first line: its dot and mark, project › worktree, and git's
 //! counts at its right edge, shared out as SwiftUI shared Swift's.
 
-use gpui::{Div, FontWeight, SharedString, div, prelude::*, px, svg};
+use gpui::{Div, FontWeight, SharedString, div, prelude::*, px};
 use multishell_daemon::WorktreeStatus;
 
 use super::board::BoardCard;
 use super::board_view::BoardLook;
 use super::mark::{PaneMark, pane_mark};
 use crate::appearance::MONOSPACED_FAMILY;
+use crate::components::breadcrumb_chevron::{breadcrumb_chevron, breadcrumb_chevron_width};
 use crate::components::state_dot::state_dot;
 use crate::components::tooltip::WithTooltip;
 use crate::git_state::{GitBadge, GitBadgeForm, status_summary};
-use crate::icons::Icon;
 use crate::metrics::{INLINE_STATE_DOT_DIAMETER, text_line_height};
 use crate::sidebar::{BranchNameForm, branch_name_text, fitted_name, git_counts, git_counts_width};
 use crate::tabs::{dot_color_key, dot_kind};
@@ -59,7 +59,7 @@ fn location_fit(card: &BoardCard, line_width: f32, look: BoardLook<'_>) -> Locat
     let branch_width = |text: &str| width_of(text, TextFace::Monospaced, size);
     let mut beside_names = vec![
         metrics.card_pane_glyph_size(),
-        metrics.card_breadcrumb_chevron_size(),
+        breadcrumb_chevron_width(metrics.card_breadcrumb_chevron_size()),
     ];
     if card.dot_state().is_some() {
         beside_names.push(INLINE_STATE_DOT_DIAMETER * theme.state_dot_scale());
@@ -127,11 +127,10 @@ pub(super) fn location_line(card: &BoardCard, line_width: f32, look: BoardLook<'
         .when_some(cut_project_width, |name, width| name.w(px(width)))
         .text_color(color(InterfaceColorKey::TextSecondary))
         .child(SharedString::from(card.project_name.clone()));
-    let chevron = svg()
-        .flex_none()
-        .path(Icon::ChevronRight.path())
-        .size(px(metrics.card_breadcrumb_chevron_size()))
-        .text_color(color(InterfaceColorKey::TextTertiary));
+    let chevron = breadcrumb_chevron(
+        metrics.card_breadcrumb_chevron_size(),
+        color(InterfaceColorKey::TextTertiary),
+    );
     let highlight = color(InterfaceColorKey::Highlight);
     let worktree = if card.has_custom_name {
         div()

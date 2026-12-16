@@ -883,6 +883,9 @@ capture.sh does.
         place, and the Settings window's controls.
   - [x] All changes' file boxes, unchanged lines it showed twice, review cards'
         gaps, and Settings' sliders, Same buttons and glyphs.
+  - [x] Split, arrow, document and folder glyphs, the header's chevron, a split
+        file's divider to the bottom, search matches' bands, and the small and
+        greyed system button.
   - [ ] Every view looked at again once those are in: the switcher's spacing,
         the board, the panel's pages, All changes, the dialogs and both themes.
 - [ ] 22c. Linux shots against the macOS ones.

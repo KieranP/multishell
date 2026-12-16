@@ -2,7 +2,8 @@
 //! and review threads they list, and its end. See Docs/design/services/merge-path.md.
 
 use gpui::{
-    Context, Div, ElementId, FontWeight, Hsla, Role, SharedString, Stateful, div, prelude::*, px,
+    Context, Div, ElementId, FontWeight, Hsla, Role, SharedString, Stateful, Window, div,
+    prelude::*, px,
 };
 use multishell_core::model::settings::ServiceIntegration;
 use multishell_core::model::worktree::Worktree;
@@ -12,11 +13,12 @@ use super::FilesPanel;
 use super::handoff_slot::HandoffSlots;
 use super::pull_request_page::{create_button, remove_button};
 use super::review_rows::{COMMENT_ITEM_GAP, COMMENT_LINE_GAP, comment_excerpt};
-use super::service_page::{ButtonPress, PAGE_GLYPH_GAP, PAGE_SIDE_INSET, page_button};
+use super::service_page::{ButtonPress, PAGE_GLYPH_GAP, PAGE_SIDE_INSET, service_button};
 use crate::appearance::MONOSPACED_FAMILY;
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::middle_cut_text::middle_cut_text;
 use crate::components::screen_reader::ScreenReaderText;
+use crate::components::system_button::SystemButtonSize;
 use crate::components::tooltip::WithTooltip;
 use crate::handoff::worktree_choices::to_send_text;
 use crate::metrics::{Metrics, TEXT_LINE_HEIGHT};
@@ -106,7 +108,7 @@ pub(super) struct PathDrawing<'a> {
 }
 
 impl PathDrawing<'_> {
-    pub(super) fn rows(&self, cx: &Context<FilesPanel>) -> Div {
+    pub(super) fn rows(&self, window: &Window, cx: &Context<FilesPanel>) -> Div {
         let steps = self.path.steps.iter().enumerate();
         div()
             .flex_none()
@@ -115,7 +117,7 @@ impl PathDrawing<'_> {
             .pt(px(PATH_TOP_GAP))
             .px(px(PAGE_SIDE_INSET))
             .children(steps.map(|(index, step)| self.step_row(index, *step, cx)))
-            .child(self.end_row(cx))
+            .child(self.end_row(window, cx))
     }
 
     fn color(&self, key: InterfaceColorKey) -> Hsla {
@@ -414,9 +416,11 @@ impl PathDrawing<'_> {
 
     /// The merge to come with what it offers, or what became of the pull request
     /// with what follows.
-    fn end_row(&self, cx: &Context<FilesPanel>) -> Div {
+    fn end_row(&self, window: &Window, cx: &Context<FilesPanel>) -> Div {
         let (theme, metrics) = (self.theme, self.metrics);
-        let merge_button = |label, press| page_button(MERGE_BUTTON, label, press, theme, metrics);
+        let size = SystemButtonSize::Small;
+        let merge_button =
+            |label, press| service_button(MERGE_BUTTON, label, size, press, theme, window);
         let button = match self.path.end {
             MergePathEnd::Offers(action) => {
                 let id = self.worktree.id().clone();
@@ -433,10 +437,10 @@ impl PathDrawing<'_> {
             }
             MergePathEnd::Sent(_) => None,
             MergePathEnd::Merged { is_outgrown: false } => {
-                remove_button(self.worktree, theme, metrics, cx)
+                remove_button(self.worktree, size, theme, window, cx)
             }
             MergePathEnd::Closed | MergePathEnd::Merged { is_outgrown: true } => {
-                create_button(self.worktree, theme, metrics, cx)
+                create_button(self.worktree, size, theme, window, cx)
             }
         };
         let mark = PullRequestMark::at_end(self.path.end, InterfaceSection::FilesPanel);

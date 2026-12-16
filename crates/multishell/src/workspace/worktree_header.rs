@@ -4,12 +4,12 @@
 
 use std::path::Path;
 
-use gpui::{AnyElement, FontWeight, SharedString, div, prelude::*, px, svg};
+use gpui::{AnyElement, FontWeight, SharedString, div, prelude::*, px};
 
 use crate::appearance::{MEDIUM_WEIGHT, MONOSPACED_FAMILY};
+use crate::components::breadcrumb_chevron::{breadcrumb_chevron, breadcrumb_chevron_width};
 use crate::components::screen_reader::ScreenReaderText;
 use crate::components::tooltip::WithTooltip;
-use crate::icons::Icon;
 use crate::metrics::{HEADER_HEIGHT, Metrics, PANEL_SIDE_INSET};
 use crate::path_fit::{PathFit, path_fit, truncated_path_floor};
 use crate::project_glyphs::ProjectGlyph;
@@ -96,7 +96,7 @@ pub(super) fn worktree_header(
     let before_name = 2.0 * PANEL_SIDE_INSET
         + metrics.project_icon_slot()
         + project_width
-        + metrics.small()
+        + breadcrumb_chevron_width(metrics.small())
         + ITEM_GAP * 5.0
         + TRAILING_SPACE;
     let name_room = (width - before_name).max(0.0);
@@ -174,13 +174,10 @@ pub(super) fn worktree_header(
                 .text_color(color(InterfaceColorKey::Text))
                 .child(SharedString::from(text.project_name)),
         )
-        .child(
-            svg()
-                .flex_none()
-                .path(Icon::ChevronRight.path())
-                .size(px(metrics.small()))
-                .text_color(color(InterfaceColorKey::TextTertiary)),
-        )
+        .child(breadcrumb_chevron(
+            metrics.small(),
+            color(InterfaceColorKey::TextTertiary),
+        ))
         .child(
             name.id("detail-header-name")
                 .reads_as(text.worktree_name.clone())

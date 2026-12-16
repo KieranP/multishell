@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, Context, Div, ElementId, FontWeight, HighlightStyle, Hsla, MouseButton, Role,
-    SharedString, Stateful, StyledText, Toggled, Window, div, list, prelude::*, px,
+    SharedString, Stateful, StyledText, Toggled, Window, div, list, prelude::*, px, relative,
 };
 
 use super::file_rows::{
@@ -32,7 +32,9 @@ use crate::components::text_field::{TextField, TextFieldColors};
 use crate::components::text_highlight::colored_letters;
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
-use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_ROW_SIDE_INSET};
+use crate::metrics::{
+    GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_ROW_SIDE_INSET, TEXT_LINE_HEIGHT,
+};
 use crate::spoken::{search_file, search_hit};
 use crate::text_width::{TextFace, line_width_in};
 use crate::theme::{FileColorKey, InterfaceColorKey, InterfaceSection, Theme};
@@ -469,6 +471,7 @@ fn search_row(
                         .overflow_hidden()
                         .text_ellipsis()
                         .text_size(px(metrics.caption()))
+                        .line_height(relative(TEXT_LINE_HEIGHT))
                         .text_color(text_color)
                         .child(marked),
                 )

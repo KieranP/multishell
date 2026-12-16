@@ -5,6 +5,7 @@ use gpui::{App, Div, Role, SharedString, Stateful, Window, div, prelude::*, px, 
 
 use crate::components::filled_button::{FilledButtonColors, filled_button};
 use crate::components::screen_reader::read_text;
+use crate::components::system_button::{SystemButtonSize, SystemButtonStyle, system_button};
 use crate::components::tooltip::WithTooltip;
 use crate::icons::Icon;
 use crate::metrics::{COLUMN_CORNER_RADIUS, HAIRLINE_THICKNESS, Metrics, SIDEBAR_LIST_SIDE_INSET};
@@ -101,6 +102,24 @@ pub(super) fn page_note(
             InterfaceColorKey::TextTertiary,
             InterfaceSection::FilesPanel,
         ))
+}
+
+/// The system's own, as Swift left these; greyed where `press` is `None`.
+pub(super) fn service_button(
+    id: &'static str,
+    label: impl Into<SharedString>,
+    size: SystemButtonSize,
+    press: Option<ButtonPress>,
+    theme: &Theme,
+    window: &Window,
+) -> Stateful<Div> {
+    let style = match press {
+        Some(_) => SystemButtonStyle::Plain,
+        None => SystemButtonStyle::Disabled,
+    };
+    system_button(id, label, None, size, style, theme, window).when_some(press, |button, press| {
+        button.on_click(move |_, window, cx| press(window, cx))
+    })
 }
 
 /// Greyed where `press` is `None`.

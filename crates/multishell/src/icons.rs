@@ -123,7 +123,7 @@ icons! {
 /// The terminal glyph is wider than tall, as Apple's `apple.terminal` is.
 pub(crate) const TERMINAL_ASPECT_RATIO: f32 = 1.25;
 /// The split glyphs' rectangle, a little wider than tall.
-pub(crate) const SPLIT_ASPECT_RATIO: f32 = 1.125;
+pub(crate) const SPLIT_ASPECT_RATIO: f32 = 1.25;
 
 /// Every icon above and every project glyph, by the path each names.
 pub(crate) struct Icons;

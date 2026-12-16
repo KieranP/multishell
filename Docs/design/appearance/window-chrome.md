@@ -237,3 +237,11 @@ the regular one, so `MEDIUM_WEIGHT` asks for 510 on macOS.
 GPUI's own cut in the middle of a line gives the front two thirds of the room.
 `middle_cut_text` gives both ends the same, as the Mac does, so a file's name
 keeps its extension.
+
+Two things AppKit did to text are left out, as GPUI has neither. It spaced the
+letters of small capital headings such as "LATEST RUN" 0.4 pt apart. It also
+wrapped a paragraph earlier so as not to leave one short word on its last line.
+
+GPUI draws an icon at exactly the size it is given, where SF Symbols draws past
+its point size and may keep clear space beside it. A size or margin that differs
+from the text's beside it was measured against the Swift app on screen.

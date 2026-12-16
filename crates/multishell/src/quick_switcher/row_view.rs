@@ -12,7 +12,7 @@ use gpui::{
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::layout::{
-    ROW_GAP, ROW_INSET, SHORTEST_SPACER, TRAILING_GAP, fitting_form, glyph_column,
+    GLYPH_OVERHANG, ROW_GAP, ROW_INSET, SHORTEST_SPACER, TRAILING_GAP, fitting_form, glyph_column,
 };
 use super::rows::{SwitcherRow, SwitcherRowKind};
 use crate::agents::{
@@ -211,7 +211,8 @@ fn glyph(row: &SwitcherRow, wash: Option<Hsla>, theme: &Theme, metrics: Metrics)
     let symbol = |icon: Icon| {
         svg()
             .path(icon.path())
-            .size(px(metrics.glyph()))
+            .size(px(metrics.glyph() + 2.0 * GLYPH_OVERHANG))
+            .m(px(-GLYPH_OVERHANG))
             .text_color(color(InterfaceColorKey::TextSecondary))
             .into_any_element()
     };
