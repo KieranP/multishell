@@ -15,8 +15,10 @@ use super::word_diff::{RunSide, changed_parts_by_line};
 
 /// A 1 MiB file can be one line; past this a line is cut for drawing.
 pub(crate) const LINE_CHARACTER_LIMIT: usize = 10_000;
-/// Columns a tab advances to, as GPUI draws a tab as one narrow glyph.
-const TAB_WIDTH: usize = 4;
+/// The spaces a tab at a stop is drawn as, GPUI drawing a tab as one narrow
+/// glyph; past a stop it is drawn as those left to the next. Swift's stops stood
+/// 28 pt apart, 3.9 columns at the default size.
+const TAB_SPACES: &str = "    ";
 const CUT_MARK: &str = "…";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,7 +36,8 @@ impl RowKind {
     }
 }
 
-/// One drawn row. Ranges are bytes of `text`, which has its tabs expanded.
+/// One drawn row. Ranges are bytes of `text`, which has its tabs expanded and
+/// a picture for each character that would break it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DiffRow {
     pub(crate) kind: RowKind,
@@ -45,7 +48,7 @@ pub(crate) struct DiffRow {
     pub(crate) changed_parts: Vec<Range<usize>>,
     pub(crate) spans: Vec<(Range<usize>, Role)>,
     /// The line as the file holds it, kept only where `text` differs from it:
-    /// its tabs drawn as spaces, or the line cut.
+    /// its tabs drawn as spaces, a break as its picture, or the line cut.
     pub(crate) source: Option<String>,
 }
 
@@ -91,6 +94,20 @@ impl DiffRow {
             Some(source) => CutLine::new(source).drawn_offset(offset),
             None => offset,
         }
+    }
+
+    /// What `search` finds in the line as the file holds it, as far as it is
+    /// drawn, placed on the drawn text: a tab is found by a tab.
+    pub(crate) fn drawn_ranges(
+        &self,
+        search: impl Fn(&str) -> Vec<Range<usize>>,
+    ) -> Vec<Range<usize>> {
+        let Some(source) = &self.source else {
+            return search(&self.text);
+        };
+        let cut = CutLine::new(source);
+        let found = search(cut.text);
+        found.iter().map(|range| cut.drawn_range(range)).collect()
     }
 
     /// A stretch of the drawn text as the file holds it, so a copy takes its
@@ -145,35 +162,71 @@ impl FileRows {
     }
 }
 
-/// A line cut to the limit, with where its tabs were, so a range found in
-/// it can be moved onto the drawn text.
-pub(crate) struct CutLine {
-    pub(crate) text: String,
-    tabs: Vec<usize>,
-    is_cut: bool,
+/// A line cut to the limit, with each character its row draws as other text, so
+/// a range found in it can be moved onto the drawn text.
+pub(crate) struct CutLine<'line> {
+    pub(crate) text: &'line str,
+    redrawn: Vec<Redrawn>,
     whole_length: usize,
 }
 
-impl CutLine {
-    pub(crate) fn new(whole: &str) -> CutLine {
-        let end = whole
-            .char_indices()
-            .nth(LINE_CHARACTER_LIMIT)
-            .map_or(whole.len(), |(offset, _)| offset);
-        let text = whole.get(..end).unwrap_or(whole).to_owned();
-        let tabs = text.match_indices('\t').map(|(offset, _)| offset).collect();
+struct Redrawn {
+    source: Range<usize>,
+    drawn_start: usize,
+    drawn_as: &'static str,
+}
+
+impl Redrawn {
+    fn drawn_end(&self) -> usize {
+        self.drawn_start + self.drawn_as.len()
+    }
+}
+
+/// A character that would break its line, as a picture; git splits lines at
+/// `\n` alone, so these sit inside one row.
+fn break_picture(character: char) -> Option<&'static str> {
+    Some(match character {
+        '\r' => "␍",
+        '\u{b}' => "␋",
+        '\u{c}' => "␌",
+        '\u{85}' => "␤",
+        '\u{2028}' => "⏎",
+        '\u{2029}' => "¶",
+        _ => return None,
+    })
+}
+
+impl<'line> CutLine<'line> {
+    pub(crate) fn new(whole: &'line str) -> CutLine<'line> {
+        let end = if whole.len() <= LINE_CHARACTER_LIMIT {
+            None
+        } else {
+            whole.char_indices().nth(LINE_CHARACTER_LIMIT)
+        };
+        let text = end
+            .and_then(|(offset, _)| whole.get(..offset))
+            .unwrap_or(whole);
         CutLine {
-            is_cut: end < whole.len(),
             text,
-            tabs,
+            redrawn: redrawn_characters(text),
             whole_length: whole.len(),
         }
     }
 
-    /// Each tab is `TAB_WIDTH` spaces drawn.
+    fn is_cut(&self) -> bool {
+        self.text.len() < self.whole_length
+    }
+
+    fn is_drawn_as_it_is(&self) -> bool {
+        !self.is_cut() && self.redrawn.is_empty()
+    }
+
     pub(crate) fn drawn_offset(&self, offset: usize) -> usize {
-        let tabs_before = self.tabs.partition_point(|tab| *tab < offset);
-        offset + tabs_before * (TAB_WIDTH - 1)
+        let passed = self.redrawn.partition_point(|it| it.source.end <= offset);
+        match self.redrawn.get(..passed).and_then(<[Redrawn]>::last) {
+            Some(last) => last.drawn_end() + offset - last.source.end,
+            None => offset,
+        }
     }
 
     pub(crate) fn drawn_range(&self, range: &Range<usize>) -> Range<usize> {
@@ -183,22 +236,19 @@ impl CutLine {
     /// `drawn_offset` undone: a place among a tab's spaces goes to the nearer
     /// side of the tab, and one past the cut to the end of the whole line.
     fn source_offset(&self, drawn: usize) -> usize {
-        let mut widened = 0;
-        for tab in &self.tabs {
-            let tab_start = tab + widened;
-            if drawn <= tab_start {
-                break;
-            }
-            if drawn < tab_start + TAB_WIDTH {
-                return if (drawn - tab_start) * 2 < TAB_WIDTH {
-                    *tab
+        let reached = self.redrawn.partition_point(|it| it.drawn_start < drawn);
+        let offset = match self.redrawn.get(..reached).and_then(<[Redrawn]>::last) {
+            None => drawn,
+            Some(last) if drawn < last.drawn_end() => {
+                let is_nearer_the_start = (drawn - last.drawn_start) * 2 < last.drawn_as.len();
+                return if is_nearer_the_start {
+                    last.source.start
                 } else {
-                    tab + 1
+                    last.source.end
                 };
             }
-            widened += TAB_WIDTH - 1;
-        }
-        let offset = drawn - widened;
+            Some(last) => last.source.end + drawn - last.drawn_end(),
+        };
         if offset > self.text.len() {
             self.whole_length
         } else {
@@ -207,17 +257,45 @@ impl CutLine {
     }
 
     fn drawn_text(&self) -> String {
-        let mut drawn = self.text.replace('\t', &" ".repeat(TAB_WIDTH));
-        if self.is_cut {
+        let mut drawn = String::with_capacity(self.text.len());
+        let mut copied = 0;
+        for it in &self.redrawn {
+            drawn.push_str(self.text.get(copied..it.source.start).unwrap_or_default());
+            drawn.push_str(it.drawn_as);
+            copied = it.source.end;
+        }
+        drawn.push_str(self.text.get(copied..).unwrap_or_default());
+        if self.is_cut() {
             drawn.push_str(CUT_MARK);
         }
         drawn
     }
 }
 
-/// A piece of a line as its row draws it, for find, which reads the rows.
-pub(crate) fn as_drawn(text: &str) -> String {
-    CutLine::new(text).drawn_text()
+fn redrawn_characters(text: &str) -> Vec<Redrawn> {
+    let mut redrawn: Vec<Redrawn> = Vec::new();
+    let mut column = 0;
+    for (offset, character) in text.char_indices() {
+        let drawn_as = match character {
+            '\t' => TAB_SPACES.get(column % TAB_SPACES.len()..),
+            _ => break_picture(character),
+        };
+        let Some(drawn_as) = drawn_as else {
+            column += 1;
+            continue;
+        };
+        let drawn_start = match redrawn.last() {
+            Some(last) => last.drawn_end() + offset - last.source.end,
+            None => offset,
+        };
+        redrawn.push(Redrawn {
+            source: offset..offset + character.len_utf8(),
+            drawn_start,
+            drawn_as,
+        });
+        column += drawn_as.chars().count();
+    }
+    redrawn
 }
 
 fn row_kind(kind: LineKind) -> RowKind {
@@ -229,12 +307,7 @@ fn row_kind(kind: LineKind) -> RowKind {
 }
 
 impl FileRows {
-    pub(crate) fn build(
-        lines: &[DiffLine],
-        marks_staging: bool,
-        has_mode_change: bool,
-        highlight: &mut SideHighlighter<'_>,
-    ) -> Self {
+    pub(crate) fn build(lines: &[DiffLine], marks_staging: bool, has_mode_change: bool) -> Self {
         let cut: Vec<CutLine> = lines.iter().map(|line| CutLine::new(&line.text)).collect();
         let sides: Vec<(RunSide, &str)> = lines
             .iter()
@@ -245,11 +318,11 @@ impl FileRows {
                     LineKind::Added => RunSide::Added,
                     LineKind::Context => RunSide::Other,
                 };
-                (side, cut.text.as_str())
+                (side, cut.text)
             })
             .collect();
         let parts = changed_parts_by_line(&sides);
-        let mut unified: Vec<DiffRow> = lines
+        let unified: Vec<DiffRow> = lines
             .iter()
             .zip(&cut)
             .enumerate()
@@ -264,10 +337,9 @@ impl FileRows {
                     .map(|parts| parts.iter().map(|part| cut.drawn_range(part)).collect())
                     .unwrap_or_default(),
                 spans: Vec::new(),
-                source: (cut.is_cut || !cut.tabs.is_empty()).then(|| line.text.clone()),
+                source: (!cut.is_drawn_as_it_is()).then(|| line.text.clone()),
             })
             .collect();
-        highlight_rows(lines, &mut unified, highlight);
         let counts = LineCounts {
             added: unified
                 .iter()
@@ -286,6 +358,17 @@ impl FileRows {
             has_mode_change,
             marks_staging,
         }
+    }
+
+    /// These rows in the colours of `lines`, which they were built from.
+    pub(crate) fn coloured(
+        mut self,
+        lines: &[DiffLine],
+        highlight: &mut SideHighlighter<'_>,
+    ) -> FileRows {
+        highlight_rows(lines, &mut self.unified, highlight);
+        self.split = self.split.map(|_| split_rows(&self.unified));
+        self
     }
 
     /// Only where there is something to put side by side, so a new or

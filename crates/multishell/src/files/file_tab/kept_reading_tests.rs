@@ -22,9 +22,13 @@ fn land_read(
         is_file_gone,
         change: None,
     };
-    let built = built(read, path, &svg);
     view.update(cx, |view, cx| {
+        let shows_text = matches!(view.shown, Shown::Text(_));
+        let (built, lines_to_colour) = built(read, path, &svg, shows_text);
         view.land(built, is_file_gone, cx);
+        if let Some(lines) = lines_to_colour {
+            view.colour_rows(lines, cx);
+        }
         cx.notify();
     });
     cx.run_until_parked();
@@ -254,19 +258,79 @@ fn a_shebang_changed_on_disk_names_the_language_over_the_committed_one_listed_fi
         DiffLine::new(LineKind::Added, None, Some(2), "echo hi"),
     ];
 
-    let rows = highlighted_rows(&lines, false, false, "deploy");
-    let deleted = highlighted_rows(
-        &[DiffLine::new(
-            LineKind::Removed,
-            Some(1),
-            None,
-            "#!/bin/bash",
-        )],
-        false,
-        false,
-        "deploy",
-    );
+    let removed = DiffLine::new(LineKind::Removed, Some(1), None, "#!/bin/bash");
+
+    let coloured = |lines: Vec<DiffLine>| read_rows(lines, false, false, "deploy", true).0;
+    let rows = coloured(lines.to_vec());
+    let deleted = coloured(vec![removed]);
 
     assert!(!rows.unified[1].spans.is_empty());
     assert!(!deleted.unified[0].spans.is_empty());
+}
+
+fn rust_text(text: &str) -> FileContent {
+    let line = DiffLine::new(LineKind::Context, Some(1), Some(1), text);
+    FileContent::Text {
+        lines: vec![line],
+        marks_staging: false,
+        has_mode_change: false,
+    }
+}
+
+fn coloured_ranges(view: &FileTab) -> Option<usize> {
+    match &view.shown {
+        Shown::Text(rows) => Some(rows.unified.iter().map(|row| row.spans.len()).sum()),
+        _ => None,
+    }
+}
+
+#[gpui::test]
+fn a_first_read_shows_its_text_before_its_colours_and_a_later_one_comes_with_them(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = shown_tab(cx);
+    let svg = cx.update(|_, cx| cx.svg_renderer());
+    let read = |text: &str| FileRead {
+        content: rust_text(text),
+        is_file_gone: false,
+        change: None,
+    };
+
+    view.update(cx, |view, cx| {
+        view.shown = Shown::Nothing;
+        let (first, lines) = built(read("fn first() {}"), "a.rs", &svg, false);
+        view.land(first, false, cx);
+        assert_eq!(coloured_ranges(view), Some(0));
+        view.colour_rows(lines.unwrap(), cx);
+    });
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |view, _| coloured_ranges(view)) > Some(0));
+
+    view.update(cx, |view, cx| {
+        let (later, lines) = built(read("fn later() {}"), "a.rs", &svg, true);
+        view.land(later, false, cx);
+        assert!(coloured_ranges(view) > Some(0));
+        assert!(lines.is_none());
+    });
+}
+
+#[gpui::test]
+fn colours_of_a_text_no_longer_shown_are_dropped(cx: &mut TestAppContext) {
+    let (view, cx) = shown_tab(cx);
+    let svg = cx.update(|_, cx| cx.svg_renderer());
+    let read = FileRead {
+        content: rust_text("fn first() {}"),
+        is_file_gone: false,
+        change: None,
+    };
+
+    view.update(cx, |view, cx| {
+        let (first, lines) = built(read, "a.rs", &svg, false);
+        view.land(first, false, cx);
+        view.colour_rows(lines.unwrap(), cx);
+        view.land(Built::Notice(Notice::binary(3)), false, cx);
+    });
+    cx.run_until_parked();
+
+    assert_eq!(drawn(&view, cx), [Notice::binary(3).text]);
 }

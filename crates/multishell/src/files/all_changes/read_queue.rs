@@ -19,6 +19,10 @@ impl ReadQueue {
         }
     }
 
+    pub(crate) fn holds(&self, path: &str) -> bool {
+        self.queued.contains(path)
+    }
+
     pub(crate) fn retain(&mut self, keep: impl Fn(&str) -> bool) {
         self.order.retain(|path| keep(path));
         self.queued.retain(|path| keep(path));

@@ -1,14 +1,7 @@
-use multishell_highlight::Span;
-
 use super::*;
 
 fn built(lines: &[DiffLine]) -> FileRows {
-    FileRows::build(
-        lines,
-        true,
-        false,
-        &mut |_: &str, _: Option<&[Range<usize>]>| Vec::<Span>::new(),
-    )
+    FileRows::build(lines, true, false)
 }
 
 fn line(kind: LineKind, old: Option<u32>, new: Option<u32>, text: &str) -> DiffLine {
@@ -38,7 +31,7 @@ pub(crate) fn patched_rows(lines: &[&str]) -> FileRows {
             )
         })
         .collect();
-    FileRows::build(&lines, false, false, &mut |_, _| Vec::new())
+    FileRows::build(&lines, false, false)
 }
 
 fn texts(rows: &[DiffRow]) -> Vec<&str> {
@@ -113,12 +106,38 @@ fn an_unchanged_file_has_no_split_and_no_counts() {
 }
 
 #[test]
-fn a_tab_is_drawn_as_spaces_and_ranges_move_with_it() {
+fn a_tab_is_drawn_as_spaces_to_the_next_stop_and_ranges_move_with_it() {
     let cut = CutLine::new("\tlet\tx");
 
-    assert_eq!(cut.drawn_text(), "    let    x");
+    assert_eq!(cut.drawn_text(), "    let x");
     assert_eq!(cut.drawn_range(&(1..4)), 4..7);
-    assert_eq!(cut.drawn_offset(5), 11);
+    assert_eq!(cut.drawn_offset(5), 8);
+}
+
+#[test]
+fn a_tab_in_mid_line_reaches_the_next_stop_so_what_follows_lines_up() {
+    let rows = patched_rows(&[" a\t= 1", " abc\t= 2", " abcd\t= 3", " é\t= 4"]);
+
+    assert_eq!(
+        texts(&rows.unified),
+        ["a   = 1", "abc = 2", "abcd    = 3", "é   = 4"]
+    );
+}
+
+#[test]
+fn a_break_inside_a_line_is_drawn_as_its_picture_and_copied_as_it_was() {
+    let line = "a\rb\u{b}\u{c}\u{85}c\u{2028}\u{2029}d";
+    let rows = patched_rows(&[&format!(" {line}")]);
+    let row = &rows.unified[0];
+
+    assert_eq!(row.text.as_ref(), "a␍b␋␌␤c⏎¶d");
+    assert_eq!(row.source_text(0..row.text.len()), line);
+    let b = row.text.find('b').unwrap();
+    assert_eq!(row.source_text(b..b + 1), "b");
+    assert_eq!(
+        row.drawn_offset(line.find('d').unwrap()),
+        row.text.len() - 1
+    );
 }
 
 #[test]
@@ -171,13 +190,13 @@ fn a_changed_word_is_marked_on_both_of_its_lines() {
 #[test]
 fn a_drawn_stretch_reads_back_with_its_tabs_and_a_place_among_a_tabs_spaces_takes_the_nearer_side()
 {
-    let rows = built(&[line(LineKind::Context, Some(1), Some(1), "\tlet\tx")]);
+    let rows = built(&[line(LineKind::Context, Some(1), Some(1), "\tlets\tx")]);
     let row = &rows.unified[0];
 
-    assert_eq!(row.source_text(0..row.text.len()), "\tlet\tx");
-    assert_eq!(row.source_text(4..7), "let");
-    assert_eq!(row.source_text(1..8), "\tlet");
-    assert_eq!(row.source_text(3..10), "let\t");
+    assert_eq!(row.source_text(0..row.text.len()), "\tlets\tx");
+    assert_eq!(row.source_text(4..8), "lets");
+    assert_eq!(row.source_text(1..9), "\tlets");
+    assert_eq!(row.source_text(3..11), "lets\t");
 }
 
 #[test]

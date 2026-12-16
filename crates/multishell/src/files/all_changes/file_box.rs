@@ -6,7 +6,8 @@ use gpui::{
 };
 
 pub(in crate::files) const BOX_MARGIN: f32 = 12.0;
-const BOX_GAP: f32 = 10.0;
+/// Above the first file's box, and between one and the next.
+pub(in crate::files) const BOX_GAP: f32 = 10.0;
 const BOX_CORNER_RADIUS: f32 = 6.0;
 pub(in crate::files) const BOX_BOTTOM_HEIGHT: f32 = BOX_GAP;
 

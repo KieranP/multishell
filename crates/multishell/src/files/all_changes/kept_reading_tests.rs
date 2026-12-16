@@ -1,4 +1,5 @@
 use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext, point};
+use multishell_daemon::LineKind;
 
 use super::super::all_changes_view::rows_across;
 use super::super::diff_rows::tests::patched_rows;
@@ -24,7 +25,7 @@ fn land_read(
         is_file_gone,
         change: None,
     };
-    let content = content_of(read, &path(0));
+    let (content, _) = content_of(read, &path(0), true);
     view.update(cx, |view, cx| {
         view.land_read(&path(0), content, is_file_gone, cx);
     });
@@ -41,6 +42,32 @@ fn drawn(view: &Entity<AllChangesTab>, cx: &mut VisualTestContext) -> Vec<String
         Content::Notice(notice) => vec![notice.text.clone()],
         Content::Unread => Vec::new(),
     })
+}
+
+#[gpui::test]
+fn a_file_first_read_shows_its_text_before_its_colours(cx: &mut TestAppContext) {
+    let (view, cx) = tab_of(vec![Content::Unread], cx);
+    let line = DiffLine::new(LineKind::Context, Some(1), Some(1), "fn first() {}");
+    let read = FileRead {
+        content: FileContent::Text {
+            lines: vec![line],
+            marks_staging: false,
+            has_mode_change: false,
+        },
+        is_file_gone: false,
+        change: None,
+    };
+    let coloured_ranges = |view: &AllChangesTab| view.file_rows(0).unwrap().unified[0].spans.len();
+
+    view.update(cx, |view, cx| {
+        let (content, lines) = content_of(read, "a.rs", false);
+        view.land_read(&path(0), content, false, cx);
+        assert_eq!(coloured_ranges(view), 0);
+        view.colour_rows(path(0), lines.unwrap(), cx);
+    });
+    cx.run_until_parked();
+
+    assert!(view.read_with(cx, |view, _| coloured_ranges(view)) > 0);
 }
 
 #[gpui::test]

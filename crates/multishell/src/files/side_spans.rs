@@ -123,10 +123,6 @@ mod tests {
 
     use crate::files::diff_rows::FileRows;
 
-    fn no_colours(_: &str, _: Option<&[Range<usize>]>) -> Vec<Span> {
-        Vec::new()
-    }
-
     fn line(kind: LineKind, text: &str) -> DiffLine {
         DiffLine::new(kind, None, None, text)
     }
@@ -145,7 +141,7 @@ mod tests {
     #[test]
     fn an_unchanged_file_is_parsed_once_as_it_stands_on_disk() {
         let lines = vec![line(LineKind::Context, "ax"), line(LineKind::Context, "x")];
-        let mut rows = FileRows::build(&lines, true, false, &mut no_colours).unified;
+        let mut rows = FileRows::build(&lines, true, false).unified;
         let mut asked = Vec::new();
 
         highlight_rows(&lines, &mut rows, &mut marking_x(&mut asked));
@@ -162,7 +158,7 @@ mod tests {
             line(LineKind::Removed, "xx"),
             line(LineKind::Added, "ax"),
         ];
-        let mut rows = FileRows::build(&lines, true, false, &mut no_colours).unified;
+        let mut rows = FileRows::build(&lines, true, false).unified;
         let mut asked = Vec::new();
 
         highlight_rows(&lines, &mut rows, &mut marking_x(&mut asked));
@@ -179,7 +175,7 @@ mod tests {
     #[test]
     fn a_colour_crossing_lines_is_split_onto_each_row() {
         let lines = vec![line(LineKind::Context, "ab"), line(LineKind::Context, "cd")];
-        let mut rows = FileRows::build(&lines, true, false, &mut no_colours).unified;
+        let mut rows = FileRows::build(&lines, true, false).unified;
 
         highlight_rows(
             &lines,
@@ -194,7 +190,7 @@ mod tests {
     #[test]
     fn a_colour_after_a_tab_moves_with_the_drawn_spaces() {
         let lines = vec![line(LineKind::Context, "\tx")];
-        let mut rows = FileRows::build(&lines, true, false, &mut no_colours).unified;
+        let mut rows = FileRows::build(&lines, true, false).unified;
         let mut asked = Vec::new();
 
         highlight_rows(&lines, &mut rows, &mut marking_x(&mut asked));
@@ -214,7 +210,9 @@ mod tests {
             highlighter.highlight(text, multishell_highlight::Language::Rust)
         };
 
-        let rows = FileRows::build(&lines, true, false, &mut highlight).unified;
+        let rows = FileRows::build(&lines, true, false)
+            .coloured(&lines, &mut highlight)
+            .unified;
 
         assert_eq!(rows[0].spans, [(0..17, Role::Comment)]);
     }

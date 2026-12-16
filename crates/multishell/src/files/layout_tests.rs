@@ -144,10 +144,10 @@ fn all_changes_of(
 fn an_all_changes_header_is_a_bars_height_and_groups_a_long_count(cx: &mut TestAppContext) {
     let (_, cx) = shown_tab(cx);
     let _folder = list_the_worktree(cx);
-    let rows = Content::Rows(Arc::new(patched_rows(&CHANGED)));
-    let (view, cx) = all_changes_of(vec![(rows, (MANY_LINES, 0))], cx);
+    let unread = Content::Notice(Notice::missing());
+    let (view, cx) = all_changes_of(vec![(unread, (MANY_LINES, 0))], cx);
 
-    let header = view.read_with(cx, |view, _| view.list.bounds_for_item(0).unwrap());
+    let header = view.read_with(cx, |view, _| view.list.bounds_for_item(1).unwrap());
 
     assert_near(header.size.height, BAR_HEIGHT);
     let counts = bounds_of("all-changes-counts 0", cx);

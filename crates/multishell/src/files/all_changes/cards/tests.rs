@@ -398,7 +398,7 @@ fn many_lines() -> Content {
 fn the_row_at_the_top_stays_there_as_a_card_above_comes_and_goes(cx: &mut TestAppContext) {
     let (view, cx) = tab_of(vec![many_lines()], cx);
     let _folder = list_the_worktree(cx);
-    held_after_scrolling_to(51, &view, cx);
+    held_after_scrolling_to(52, &view, cx);
     let top = Item::Row { file: 0, row: 50 };
     assert_eq!(item_at_top(&view, cx), Some(top.clone()));
 
@@ -415,7 +415,7 @@ fn a_card_removed_from_the_top_leaves_the_row_under_it_there(cx: &mut TestAppCon
     let (view, cx) = tab_of(vec![many_lines()], cx);
     let _folder = list_the_worktree(cx);
     let id = add_comment(0, 50, "line 50", cx);
-    held_after_scrolling_to(51, &view, cx);
+    held_after_scrolling_to(52, &view, cx);
     let cards = Item::Cards {
         file: 0,
         after_row: 49,
@@ -602,14 +602,16 @@ fn a_revealed_comment_the_scope_hides_is_let_go_and_never_scrolled_to_later(
 }
 
 #[gpui::test]
-fn a_card_never_laid_out_is_given_up_after_a_few_frames(cx: &mut TestAppContext) {
+fn a_composer_never_laid_out_is_given_up_after_a_few_frames(cx: &mut TestAppContext) {
     let (view, cx) = tab_of(vec![many_lines()], cx);
     let _folder = list_the_worktree(cx);
-    let id = add_comment(0, 150, "line 150", cx);
+    held_after_scrolling_to(150, &view, cx);
+    press_plus(&view, 0, 155, cx);
 
     view.update(cx, |view, cx| {
-        view.reveal_card(CardKey::Comment(id), &path(0));
-        for _ in 0..=FRAMES_TO_REVEAL_A_CARD {
+        view.list.reset(view.items.len());
+        view.reveal_card(CardKey::Composer, &path(0));
+        for _ in 0..=FRAMES_TO_SETTLE {
             assert!(view.revealed_card.is_some());
             view.show_revealed_card(cx);
         }
@@ -665,4 +667,20 @@ fn a_changes_row_clicked_while_a_comment_waits_for_its_file_wins_over_it(cx: &mu
     land_rows(1, many_lines(), &view, cx);
 
     assert_eq!(item_at_top(&view, cx), Some(Item::Header { file: 0 }));
+}
+
+#[gpui::test]
+fn the_stepped_changes_box_runs_past_a_card_inside_it(cx: &mut TestAppContext) {
+    let (view, cx) = tab_of(vec![added_rows(&["a", "b", "c"])], cx);
+    let _folder = list_the_worktree(cx);
+    add_comment(0, 2, "b", cx);
+
+    view.update(cx, |view, cx| view.step_change(CycleDirection::Next, cx));
+    cx.run_until_parked();
+
+    let past_cards = cx.debug_bounds("stepped-box-past-cards").unwrap();
+    let above = cx.debug_bounds("stepped-box 1").unwrap();
+    let below = cx.debug_bounds("stepped-box 2").unwrap();
+    assert_eq!(past_cards.top(), above.bottom());
+    assert_eq!(past_cards.bottom(), below.top());
 }

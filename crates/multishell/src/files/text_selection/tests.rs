@@ -1,5 +1,4 @@
 use multishell_daemon::{DiffLine, LineKind};
-use multishell_highlight::Span;
 
 use super::*;
 use crate::files::diff_rows::FileRows;
@@ -9,12 +8,7 @@ fn built(lines: &[(LineKind, &str)]) -> FileRows {
         .iter()
         .map(|(kind, text)| DiffLine::new(*kind, None, None, text))
         .collect();
-    FileRows::build(
-        &lines,
-        true,
-        false,
-        &mut |_: &str, _: Option<&[Range<usize>]>| Vec::<Span>::new(),
-    )
+    FileRows::build(&lines, true, false)
 }
 
 fn context(texts: &[&str]) -> Vec<DiffRow> {

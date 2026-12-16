@@ -172,7 +172,7 @@ mod tests {
                 DiffLine::new(kind, old_number, new_number, text)
             })
             .collect();
-        FileRows::build(&lines, false, false, &mut |_, _| Vec::new()).unified
+        FileRows::build(&lines, false, false).unified
     }
 
     fn carried(from: &[&str], place: usize, to: &[&str]) -> Option<usize> {

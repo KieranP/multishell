@@ -10,16 +10,13 @@ use multishell_core::model::worktree::WorktreeId;
 use super::super::all_changes_view::HEADER_HEIGHT;
 use super::super::change_steps::CONTEXT_ROWS_ABOVE_A_CHANGE;
 use super::super::diff_rows::FileRows;
-use super::super::diff_view::{RowsLook, side_by_side};
+use super::super::diff_view::{RowsLook, is_gap_within, side_by_side, stepped_box_past_cards};
 use super::super::review::{
     CARD_MARGIN, CARD_SIDE_MARGIN, CardKey, HostsReviewCards, PlacedCard, ReviewComposer, card,
     follow_comments, scope_read_against, scroll_showing, take_keyboard_from_composer,
 };
-use super::{AllChangesTab, Content, Item};
-
-/// Scrolling to a card lays it out in the next frame; one still not laid out
-/// after this many is given up, or the tab would draw for ever.
-const FRAMES_TO_REVEAL_A_CARD: u8 = 3;
+use super::placement::{FRAMES_TO_SETTLE, Place};
+use super::{AllChangesTab, Content, Item, ItemKey};
 
 /// A card to come into view once its file's rows place it.
 pub(super) struct RevealedCard {
@@ -71,6 +68,17 @@ impl AllChangesTab {
         })
     }
 
+    /// The first row a card quotes, or the fold hiding it.
+    fn first_quoted_item(&self, card: CardKey) -> Option<usize> {
+        let (file, quoting) = self.cards.iter().enumerate().find_map(|(file, cards)| {
+            let quoting = cards.iter().find(|it| it.placement.card == card)?;
+            Some((file, quoting))
+        })?;
+        let path = &self.files.get(file)?.change.path;
+        let (item, _) = self.item_of(path, &ItemKey::Row(quoting.placement.first_row))?;
+        Some(item)
+    }
+
     /// Whether `path` is listed with rows held, or about to be, for a card to
     /// go under.
     pub(crate) fn shows_rows_of(&self, path: &str) -> bool {
@@ -98,25 +106,35 @@ impl AllChangesTab {
                     .collect()
             })
             .unwrap_or_default();
-        let columns: Vec<Option<AnyElement>> = (0..if is_split { 2 } else { 1 })
+        let is_boxed = self.stepped_box().is_some_and(|(stepped_file, rows)| {
+            stepped_file == file && is_gap_within(&rows, after_row)
+        });
+        let columns: Vec<Vec<AnyElement>> = (0..if is_split { 2 } else { 1 })
             .map(|column| {
                 let cards: Vec<AnyElement> = self
                     .cards
-                    .get(file)?
-                    .iter()
+                    .get(file)
+                    .into_iter()
+                    .flatten()
                     .filter(|it| it.column == column && it.placement.after_row == after_row)
                     .filter_map(|it| card(self, it.placement.card, cx))
                     .map(IntoElement::into_any_element)
                     .collect();
+                let gutter = *gutters.get(column).unwrap_or(&0.0);
                 let stack = div()
                     .flex()
                     .flex_col()
                     .gap(px(CARD_MARGIN))
-                    .pl(px(gutters.get(column).unwrap_or(&0.0) + CARD_SIDE_MARGIN))
+                    .pl(px(gutter + CARD_SIDE_MARGIN))
                     .pr(px(CARD_SIDE_MARGIN))
                     .py(px(CARD_MARGIN))
                     .children(cards);
-                Some(stack.into_any_element())
+                // Beside the stack, so that they reach the foot of a taller other column.
+                let sides = is_boxed.then(|| stepped_box_past_cards(gutter, look.colors));
+                sides
+                    .into_iter()
+                    .chain([stack.into_any_element()])
+                    .collect()
             })
             .collect();
         side_by_side(columns.into_iter(), look)
@@ -146,7 +164,8 @@ impl AllChangesTab {
         }
     }
 
-    /// After a layout, as a card's height is known only then.
+    /// After a layout, as a composer's height is known only then. A comment is
+    /// gone to by the lines it quotes, a composer only as far as shows it.
     pub(in crate::files) fn show_revealed_card(&mut self, cx: &mut Context<AllChangesTab>) {
         let Some(mut revealed) = self.revealed_card.take() else {
             return;
@@ -157,6 +176,12 @@ impl AllChangesTab {
             }
             return;
         };
+        if let CardKey::Comment(_) = revealed.card
+            && let Some(quoted) = self.first_quoted_item(revealed.card)
+        {
+            self.go_to_item(quoted, Place::UnderContextRows, cx);
+            return cx.notify();
+        }
         let view = self.list.viewport_bounds();
         match self.list.bounds_for_item(item) {
             None if revealed.frames_left == 0 => return,
@@ -244,7 +269,7 @@ impl HostsReviewCards for AllChangesTab {
         self.revealed_card = Some(RevealedCard {
             card,
             path: path.to_owned(),
-            frames_left: FRAMES_TO_REVEAL_A_CARD,
+            frames_left: FRAMES_TO_SETTLE,
         });
         self.collapsed.remove(path);
         if self.awaits_rows_of(path)

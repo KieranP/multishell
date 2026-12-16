@@ -285,7 +285,7 @@ mod tests {
             .iter()
             .map(|text| DiffLine::new(LineKind::Context, None, None, text))
             .collect();
-        FileRows::build(&lines, false, false, &mut |_, _| Vec::new()).unified
+        FileRows::build(&lines, false, false).unified
     }
 
     fn at(row: usize, offset: usize) -> TextPoint {

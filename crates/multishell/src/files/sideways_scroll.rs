@@ -242,7 +242,7 @@ mod tests {
         let lines: Vec<DiffLine> = (1..=count)
             .map(|line| DiffLine::new(LineKind::Context, Some(line), Some(line), text))
             .collect();
-        FileRows::build(&lines, false, false, &mut |_, _| Vec::new())
+        FileRows::build(&lines, false, false)
     }
 
     fn narrow_tab_of<'a>(

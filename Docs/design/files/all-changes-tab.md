@@ -36,9 +36,9 @@ where it falls short of the Swift build, Costs says so.
   Reading emptied the tab on a commit.
 - **A hidden tab lets go of its rows and lists again when shown**, as a file tab
   is.
-- **The tab holds at most 200,000 rows across its files**; past that a file
-  shows its header alone. Swift measured 13 MB of rows for 82,895 lines over
-  1,993 files.
+- **Once the tab holds 200,000 rows across its files, a file read shows its
+  header alone**, so one file past that by itself still shows. Swift measured
+  13 MB of rows for 82,895 lines over 1,993 files.
 - **A list of files, each a box with a margin either side**, drawn by GPUI's
   variable-height list, so a header, its rows and its folds lay out alike and
   only what is on screen is drawn.
@@ -50,6 +50,9 @@ where it falls short of the Swift build, Costs says so.
 - **A header's chevron collapses its file, for the run only**, by tab and path;
   the owner did not need it kept across launches. The bar's menu collapses every
   file, or expands them all once every one is collapsed (owner's ask).
+- **A header counts its file's rows once they are read**, and the Changes list's
+  figures before that and while a change waits to be read again. The bar's
+  totals add up the same.
 - **The header of the file at the top is held over its rows** once its own has
   scrolled past (owner's report), keeping the box's rounded top. The next file's
   header pushes it up, and while pushed it takes no clicks: it reaches under the
@@ -65,7 +68,12 @@ where it falls short of the Swift build, Costs says so.
 - **The bar's step buttons go across files**: every change of every file is a
   stop, ordered by where it starts in the list, and a file still to be read is a
   stop at its header (owner's pick): it is then read, and the next step goes
-  into its changes. A step counts from where a file tab's does.
+  into its changes. A step counts from where a file tab's does. With no change
+  to step to the bar has no arrows.
+- **A step, or a click on a Review row, leaves three rows above its line**,
+  under the held header, and a find match lands a third of the way down, as in
+  Swift. A card's height is known only once it is drawn, so the list is moved
+  again after the frame that draws one.
 - **The stepped change is boxed, as in a file tab**, and the box stays on its
   change as files above it are read and as its own is read again. It goes as a
   file tab's does, and on a collapse, a fold opened or a layout switch. A hide

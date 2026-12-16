@@ -14,7 +14,9 @@ use gpui::{
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::ChangeKind;
 
-use super::all_changes::file_box::{BOX_BOTTOM_HEIGHT, BOX_MARGIN, box_bottom, boxed, header_face};
+use super::all_changes::file_box::{
+    BOX_BOTTOM_HEIGHT, BOX_GAP, BOX_MARGIN, box_bottom, boxed, header_face,
+};
 use super::all_changes::{AllChangesTab, ChangedFile, Content, Item};
 use super::bar_menu::{menu_button, open_menu};
 use super::diff_rows::LineCounts;
@@ -92,6 +94,7 @@ fn notice_height(metrics: Metrics) -> f32 {
 /// How tall an item is drawn. Cards are estimated, their text's length deciding.
 pub(super) fn item_height(item: &Item, row_height: f32, metrics: Metrics) -> f32 {
     match item {
+        Item::TopGap => BOX_GAP,
         Item::Header { .. } => HEADER_HEIGHT,
         Item::Row { .. } => row_height,
         Item::Cards { .. } => ROWS_IN_A_CARDS_ESTIMATE * row_height,
@@ -152,6 +155,8 @@ struct ItemsLook {
     metrics: Metrics,
     columns: Arc<Vec<Vec<Column>>>,
     stepped_box: Option<(usize, std::ops::Range<usize>)>,
+    /// Each file's, as its header shows them.
+    line_counts: Vec<Option<(usize, usize)>>,
 }
 
 /// `docs/` and `format.md`: the folder dimmed before the bold name.
@@ -279,7 +284,7 @@ impl AllChangesTab {
                 bar.child(bar_line_counts(counts, theme, metrics))
             })
             .child(div().flex_1().min_w(px(8.0)))
-            .when(!self.files.is_empty(), |bar| {
+            .when(self.has_change_to_step_to(), |bar| {
                 bar.child(step_buttons(step_ends, theme, move |direction, cx| {
                     entity.update(cx, |view, cx| view.step_change(direction, cx));
                 }))
@@ -438,6 +443,11 @@ impl Render for AllChangesTab {
                 metrics,
                 columns,
                 stepped_box: self.stepped_box(),
+                line_counts: self
+                    .files
+                    .iter()
+                    .map(|file| self.line_counts(file))
+                    .collect(),
             });
             stepped_line = look
                 .stepped_box
@@ -491,6 +501,7 @@ impl Render for AllChangesTab {
                         let files = laid_out.take();
                         entity.update(cx, |view, cx| {
                             view.note_laid_out(&files, cx);
+                            view.settle_place(cx);
                             view.show_revealed_card(cx);
                             if view.sticky_header(HEADER_HEIGHT) != drawn_sticky {
                                 cx.notify();
@@ -698,6 +709,7 @@ fn item_element(
 ) -> AnyElement {
     let colors = look.colors;
     match item {
+        Item::TopGap => div().h(px(BOX_GAP)).into_any_element(),
         Item::Header { file: index } => {
             header(*index, file, is_collapsed, true, true, look, entity)
         }
@@ -823,7 +835,8 @@ fn header(
         ChangeKind::Deleted => colors.removed,
         ChangeKind::Modified => colors.changed,
     };
-    let counts = change.lines.filter(|(added, removed)| added + removed > 0);
+    let lines = look.line_counts.get(index).copied().flatten();
+    let counts = lines.filter(|(added, removed)| added + removed > 0);
     let counts = counts.map(|(added, removed)| {
         line_counts(added, removed, false, look.theme, metrics.caption())
             .debug_selector(|| format!("all-changes-counts {index}"))
@@ -846,7 +859,7 @@ fn header(
         holds_changes: false,
         is_selected: false,
         change: Some(change.kind),
-        lines: change.lines,
+        lines,
     });
     div()
         .px(px(BOX_MARGIN))

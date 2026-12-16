@@ -215,7 +215,7 @@ mod tests {
             line(LineKind::Removed, Some(1), None),
             line(LineKind::Added, None, Some(1)),
         ];
-        FileRows::build(&lines, true, true, &mut |_, _| Vec::new())
+        FileRows::build(&lines, true, true)
     }
 
     fn tab_as_wide_as(

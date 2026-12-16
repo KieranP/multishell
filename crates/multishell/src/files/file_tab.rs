@@ -30,7 +30,7 @@ use super::change_steps::{
     BarRefusal, CONTEXT_ROWS_ABOVE_A_CHANGE, StepOrigin, changes, refusal_past_the_ends, step,
     step_origin,
 };
-use super::diff_rows::{DiffRow, FileRows, as_drawn};
+use super::diff_rows::{DiffRow, FileRows};
 use super::diff_view::row_height;
 use super::file_changes::{FilesChanged, file_changes};
 use super::file_font;
@@ -377,7 +377,7 @@ impl FileTab {
     pub(crate) fn go_to(&mut self, go_to: GoTo, window: &mut Window, cx: &mut Context<FileTab>) {
         self.forget_place();
         if let Some(found) = &go_to.found {
-            self.show_find_text(&as_drawn(&found.text), window, cx);
+            self.show_find_text(&found.text, window, cx);
             // The worktree may have left view while the host answered.
             if worktree_in_view(cx) == Some(&self.worktree) {
                 self.open_find(window, cx);
@@ -471,6 +471,7 @@ impl FileTab {
         let reading = client.read_file(self.worktree.clone(), self.path.clone(), order);
         let path = self.path.clone();
         let svg = cx.svg_renderer();
+        let shows_text = matches!(self.shown, Shown::Text(_));
         let started = Instant::now();
         self.reading = Some(cx.spawn(async move |view, cx| {
             let read = reading.await;
@@ -478,7 +479,7 @@ impl FileTab {
                 Ok(read) => {
                     let (is_file_gone, change) = (read.is_file_gone, read.change);
                     let built = cx
-                        .background_spawn(async move { built(read, &path, &svg) })
+                        .background_spawn(async move { built(read, &path, &svg, shows_text) })
                         .await;
                     Ok((built, is_file_gone, change))
                 }
@@ -489,9 +490,14 @@ impl FileTab {
                 view.last_read_cost = started.elapsed();
                 view.last_read_end = Some(Instant::now());
                 match built {
-                    Ok((built, is_file_gone, change)) if view.read_key.as_ref() == Some(&key) => {
+                    Ok(((built, lines_to_colour), is_file_gone, change))
+                        if view.read_key.as_ref() == Some(&key) =>
+                    {
                         view.note_change(change, &built, is_file_gone);
                         view.land(built, is_file_gone, cx);
+                        if let Some(lines) = lines_to_colour {
+                            view.colour_rows(lines, cx);
+                        }
                         if let Some(landed) = landed {
                             let _given_up = landed.send(());
                         }
@@ -545,6 +551,27 @@ impl FileTab {
             self.search(&text, false, cx);
         }
         self.apply_go_to(cx);
+    }
+
+    /// The rows shown, coloured once `lines` are parsed, unless others have
+    /// landed by then.
+    fn colour_rows(&self, lines: Vec<DiffLine>, cx: &Context<FileTab>) {
+        let Shown::Text(rows) = &self.shown else {
+            return;
+        };
+        let (rows, path) = (rows.clone(), self.path.clone());
+        let to_colour = rows.as_ref().clone();
+        let colouring = cx.background_spawn(async move { coloured_rows(to_colour, &lines, &path) });
+        cx.spawn(async move |view, cx| {
+            let coloured = colouring.await;
+            let _gone = view.update(cx, |view, cx| {
+                if matches!(&view.shown, Shown::Text(shown) if Arc::ptr_eq(shown, &rows)) {
+                    view.shown = Shown::Text(Arc::new(coloured));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// Comments and the composer stay on the lines they quote, a gone file's on
@@ -837,8 +864,7 @@ impl FileTab {
 
     fn search(&mut self, text: &str, is_new_text: bool, cx: &mut Context<FileTab>) {
         let rows = self.searched_rows(cx).unwrap_or_default();
-        self.find
-            .search(text, rows.iter().map(|row| row.text.as_ref()), is_new_text);
+        self.find.search(text, &rows, is_new_text);
         if is_new_text {
             self.show_found_match(cx);
         }
@@ -894,42 +920,69 @@ pub(super) fn client_of(worktree: &WorktreeId, cx: &App) -> Option<multishell_da
     Hosts::of_project(project, cx)
 }
 
-/// A text file's rows, coloured by the language its path names. Blocking.
-pub(super) fn highlighted_rows(
-    lines: &[DiffLine],
-    marks_staging: bool,
-    has_mode_change: bool,
-    path: &str,
-) -> FileRows {
+fn language_of(lines: &[DiffLine], path: &str) -> Option<Language> {
     // The file on disk's own, which a diff lists after the committed one it replaced.
     let first_line = lines
         .iter()
         .find(|line| line.new_number == Some(1))
         .or_else(|| lines.iter().find(|line| line.old_number == Some(1)))
         .map(|line| line.text.as_str());
-    let language = Language::for_path(path, first_line);
-    let mut highlighter = Highlighter::new();
-    let mut highlight = |text: &str, kept: Option<&[std::ops::Range<usize>]>| match (language, kept)
-    {
-        (Some(language), Some(kept)) => highlighter.highlight_within(text, language, kept),
-        (Some(language), None) => highlighter.highlight(text, language),
-        (None, _) => Vec::new(),
-    };
-    FileRows::build(lines, marks_staging, has_mode_change, &mut highlight)
+    Language::for_path(path, first_line)
 }
 
-fn built(read: FileRead, path: &str, svg: &SvgRenderer) -> Built {
-    match read.content {
+/// A read text's rows, and the lines to colour them from where that is still
+/// to do: a first read shows at once, as a parse takes up to 0.4 s. A read over
+/// rows shown waits for its colours, or they would go out at each save. Blocking.
+pub(super) fn read_rows(
+    lines: Vec<DiffLine>,
+    marks_staging: bool,
+    has_mode_change: bool,
+    path: &str,
+    waits_for_colours: bool,
+) -> (FileRows, Option<Vec<DiffLine>>) {
+    let rows = FileRows::build(&lines, marks_staging, has_mode_change);
+    if language_of(&lines, path).is_none() {
+        (rows, None)
+    } else if waits_for_colours {
+        (coloured_rows(rows, &lines, path), None)
+    } else {
+        (rows, Some(lines))
+    }
+}
+
+/// `rows` coloured by the language their file's path names. Blocking.
+pub(super) fn coloured_rows(rows: FileRows, lines: &[DiffLine], path: &str) -> FileRows {
+    let Some(language) = language_of(lines, path) else {
+        return rows;
+    };
+    let mut highlighter = Highlighter::new();
+    rows.coloured(lines, &mut |text, kept| match kept {
+        Some(kept) => highlighter.highlight_within(text, language, kept),
+        None => highlighter.highlight(text, language),
+    })
+}
+
+fn built(
+    read: FileRead,
+    path: &str,
+    svg: &SvgRenderer,
+    waits_for_colours: bool,
+) -> (Built, Option<Vec<DiffLine>>) {
+    let built = match read.content {
         FileContent::Text {
             lines,
             marks_staging,
             has_mode_change,
-        } => Built::Text(highlighted_rows(
-            &lines,
-            marks_staging,
-            has_mode_change,
-            path,
-        )),
+        } => {
+            let (rows, lines_to_colour) = read_rows(
+                lines,
+                marks_staging,
+                has_mode_change,
+                path,
+                waits_for_colours,
+            );
+            return (Built::Text(rows), lines_to_colour);
+        }
         FileContent::Image { on_disk, committed } => {
             let is_committed_copy_unread = committed == CommittedImage::Unreadable;
             match decoded_copies(on_disk, committed, svg) {
@@ -945,27 +998,35 @@ fn built(read: FileRead, path: &str, svg: &SvgRenderer) -> Built {
         FileContent::Missing => Built::Notice(Notice::missing()),
         FileContent::TooLarge { bytes } => Built::Notice(Notice::too_large(bytes)),
         FileContent::Unreadable => Built::Unreadable,
-    }
+    };
+    (built, None)
 }
 
-/// A size as a file browser gives it, in thousands: `12 KB`, `1.4 MB`.
+/// A size as the Finder gives it, in thousands: whole kilobytes, then a place
+/// more for megabytes and two for what is larger, no zero ending one.
 pub(crate) fn byte_size(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
     if bytes < 1000 {
-        return format!("{bytes} bytes");
+        let unit = if bytes == 1 { "byte" } else { "bytes" };
+        return format!("{bytes} {unit}");
     }
-    let mut size = bytes as f64 / 1000.0;
-    let mut unit = 0;
-    while size >= 1000.0 && unit + 1 < UNITS.len() {
-        size /= 1000.0;
-        unit += 1;
-    }
-    let name = UNITS.get(unit).copied().unwrap_or("TB");
-    if size < 10.0 && unit > 0 {
-        format!("{size:.1} {name}")
-    } else {
-        format!("{size:.0} {name}")
-    }
+    let kilobytes = || rounded_size(bytes, 1_000, 1).map(|size| format!("{size} KB"));
+    let megabytes = || rounded_size(bytes, 1_000_000, 10).map(|size| format!("{size} MB"));
+    let gigabytes = || rounded_size(bytes, 1_000_000_000, 100).map(|size| format!("{size} GB"));
+    kilobytes()
+        .or_else(megabytes)
+        .or_else(gigabytes)
+        .unwrap_or_else(|| {
+            let terabytes = (bytes as f64 / 1e10).round() / 100.0;
+            format!("{terabytes} TB")
+        })
+}
+
+/// `bytes` in `unit`s to the nearest of `parts` of one; `None` where that comes
+/// to a thousand, the next unit's size.
+fn rounded_size(bytes: u64, unit: u64, parts: u64) -> Option<f64> {
+    let part = unit / parts;
+    let rounded = (bytes + part / 2) / part;
+    (rounded < 1000 * parts).then(|| rounded as f64 / parts as f64)
 }
 
 #[cfg(test)]
@@ -978,11 +1039,25 @@ pub(super) mod tests {
     use crate::components::scroll_bar::{Scrollable, drag_thumb_for_test};
 
     #[test]
-    fn a_size_reads_in_thousands_with_one_place_past_a_kilobyte_under_ten() {
-        assert_eq!(byte_size(512), "512 bytes");
-        assert_eq!(byte_size(12_300), "12 KB");
-        assert_eq!(byte_size(1_400_000), "1.4 MB");
-        assert_eq!(byte_size(2_000), "2 KB");
+    fn a_size_reads_as_the_finder_gives_it() {
+        let cases = [
+            (1, "1 byte"),
+            (512, "512 bytes"),
+            (1_499, "1 KB"),
+            (1_500, "2 KB"),
+            (12_300, "12 KB"),
+            (999_500, "1 MB"),
+            (1_050_000, "1.1 MB"),
+            (1_400_000, "1.4 MB"),
+            (12_300_000, "12.3 MB"),
+            (99_950_000, "100 MB"),
+            (999_950_000, "1 GB"),
+            (1_234_567_890, "1.23 GB"),
+            (1_500_000_000_000, "1.5 TB"),
+        ];
+        for (bytes, expected) in cases {
+            assert_eq!(byte_size(bytes), expected);
+        }
     }
 
     fn appearance(cx: &mut App) {
@@ -1007,7 +1082,7 @@ pub(super) mod tests {
                 )
             })
             .collect();
-        FileRows::build(&lines, false, false, &mut |_, _| Vec::new())
+        FileRows::build(&lines, false, false)
     }
 
     fn line_three_with_points() -> GoTo {
@@ -1030,7 +1105,6 @@ pub(super) mod tests {
             )],
             false,
             false,
-            &mut |_, _| Vec::new(),
         )
     }
 
@@ -1312,7 +1386,7 @@ pub(super) mod tests {
                 multishell_daemon::DiffLine::new(kind, Some(line), Some(line), "text")
             })
             .collect();
-        let rows = FileRows::build(&lines, false, false, &mut |_, _| Vec::new());
+        let rows = FileRows::build(&lines, false, false);
         view.update(cx, |view, cx| {
             view.shown = Shown::Text(Arc::new(rows));
             cx.notify();
@@ -1438,6 +1512,25 @@ pub(super) mod tests {
         view.update(cx, |view, cx| view.step_change(direction, cx));
         cx.run_until_parked();
         boxed_row(view, cx)
+    }
+
+    #[gpui::test]
+    fn the_stepped_changes_box_stands_in_the_text_clear_of_the_gutter(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = long_tab(&[1, 2], cx);
+        step(&view, CycleDirection::Next, cx);
+
+        let edge = cx.debug_bounds("stepped-box 1").unwrap();
+        let column = cx.debug_bounds("diff-column 0").unwrap();
+        let gutter = view.read_with(cx, |view, _| {
+            view.measured_columns.as_ref().unwrap().columns[0].gutter_width
+        });
+
+        assert!(edge.left() > column.left() + gpui::px(gutter));
+        assert!(edge.right() < column.right());
+        assert!(cx.debug_bounds("stepped-box 2").is_some());
+        assert!(cx.debug_bounds("stepped-box 3").is_none());
     }
 
     pub(super) fn boxed_row(
@@ -1897,7 +1990,7 @@ pub(super) mod tests {
         lines.push(DiffLine::new(LineKind::Removed, Some(101), None, "old"));
         lines.push(DiffLine::new(LineKind::Added, None, Some(101), "new"));
         lines.extend((102..=200).map(context));
-        FileRows::build(&lines, false, false, &mut |_, _| Vec::new())
+        FileRows::build(&lines, false, false)
     }
 
     #[gpui::test]
