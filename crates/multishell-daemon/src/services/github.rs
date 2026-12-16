@@ -66,6 +66,9 @@ pub(super) async fn pull_requests(
     gh: &InstalledTool,
     project: &Path,
 ) -> Result<Vec<PullRequest>, ServiceReadFailure> {
+    if let Some(stand_in) = gh.stand_in() {
+        return Ok(stand_in.pull_requests());
+    }
     list(gh, project, &["--limit", LIST_LIMIT]).await
 }
 
@@ -75,6 +78,11 @@ pub(super) async fn pull_requests_headed_by(
     project: &Path,
     branch: &str,
 ) -> Result<Vec<PullRequest>, ServiceReadFailure> {
+    if let Some(stand_in) = gh.stand_in() {
+        let mut pull_requests = stand_in.pull_requests();
+        pull_requests.retain(|it| it.head_branch == branch);
+        return Ok(pull_requests);
+    }
     list(
         gh,
         project,
@@ -103,6 +111,9 @@ pub(super) async fn repository_named_by(
     project: &Path,
     remote_url: &str,
 ) -> Result<RemoteRepository, ServiceReadFailure> {
+    if gh.stand_in().is_some() {
+        return RemoteRepository::from_remote_url(remote_url).ok_or(ServiceReadFailure::NotHosted);
+    }
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Answer {

@@ -22,11 +22,10 @@ use gpui::{App, Global};
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::settings::ServiceIntegration;
 use multishell_core::model::worktree::Worktree;
+use multishell_daemon::{BranchServices, CiRun, ProjectServices, PullRequest, ServiceStanding};
 #[cfg(test)]
-use multishell_daemon::ServiceReading;
 use multishell_daemon::{
-    BranchServices, CiRun, CiRunStatus, ProjectServices, PullRequest, PullRequestBlocker,
-    PullRequestReview, PullRequestState, ServiceStanding,
+    CiRunStatus, PullRequestBlocker, PullRequestReview, PullRequestState, ServiceReading,
 };
 use serde_json::{Value, json};
 
@@ -154,27 +153,13 @@ pub(crate) fn pull_request_record(pull_request: &PullRequest, is_outgrown: bool)
         "integration": ServiceIntegration::GitHub,
         "isOutgrown": is_outgrown,
         "number": pull_request.number,
-        "review": match pull_request.review {
-            PullRequestReview::Approved => "approved",
-            PullRequestReview::ChangesRequested => "changes-requested",
-            PullRequestReview::Required => "required",
-            PullRequestReview::NotRequired => "not-required",
-        },
-        "state": match pull_request.state {
-            PullRequestState::Open => "open",
-            PullRequestState::Draft => "draft",
-            PullRequestState::Closed => "closed",
-            PullRequestState::Merged => "merged",
-        },
+        "review": pull_request.review.word(),
+        "state": pull_request.state.word(),
         "title": pull_request.title,
         "url": pull_request.url,
     });
     if let Some(blocker) = pull_request.blocker {
-        record["blocker"] = json!(match blocker {
-            PullRequestBlocker::Conflicts => "conflicts",
-            PullRequestBlocker::BehindBase => "behind-base",
-            PullRequestBlocker::Blocked => "blocked",
-        });
+        record["blocker"] = json!(blocker.word());
     }
     record
 }
@@ -185,14 +170,7 @@ pub(crate) fn ci_run_record(run: &CiRun) -> Value {
         "branch": run.branch,
         "commit": run.commit,
         "integration": ServiceIntegration::CircleCi,
-        "status": match run.status {
-            CiRunStatus::Passed => "passed",
-            CiRunStatus::Failed => "failed",
-            CiRunStatus::Running => "running",
-            CiRunStatus::OnHold => "on-hold",
-            CiRunStatus::Cancelled => "cancelled",
-            CiRunStatus::Unknown => "unknown",
-        },
+        "status": run.status.word(),
     })
 }
 

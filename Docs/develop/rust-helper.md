@@ -53,20 +53,20 @@ global` `list`, `get` and `set`, `config project` `list`, `get` and `set`,
 filter`, `worktrees` `list`, `add`, `remove`, `update`, `show`, `rename`,
 `auto-rename`, `select`, `hide`, `unhide`, `clear-status` and `resize-groups`,
 `actions` `list` and `run`, `board list`, `ui show` and `ui hide` (`board`,
-`all-terminals`, `settings` and `project-settings`, with `--page`), `ui menu`,
-`ui switcher`, `ui dismiss`, `files` `list`, `filter`, `expand`, `collapse` and
-`search`, `review` `list`, `add`, `send` and `clear`, `debug tools`, `debug
-samples` with `--last` alone, `debug memory`, `debug report` and `debug
-notifications`, and the hooks' `agent-hook`, `install-agent-hooks` and
-`remove-agent-hooks`. Any other command or subcommand the Swift helper knew
-exits 2 with "X is not in this build of Multishell yet", a usage error, so a
-script sees the same code as for a typo. A refusal's hint keeps Swift's words
-even where it names such a command, since each lands with a later step.
+`all-terminals`, `settings` and `project-settings`, with `--page`), `ui show`
+`pull-request` and `ci`, `ui menu`, `ui switcher`, `ui dismiss`, `files` `list`,
+`filter`, `expand`, `collapse` and `search`, `review` `list`, `add`, `send` and
+`clear`, `debug tools`, `debug samples` with `--last` alone, `debug memory`,
+`debug report`, `debug notifications` and `debug services`, and the hooks'
+`agent-hook`, `install-agent-hooks` and `remove-agent-hooks`. Any other command
+or subcommand the Swift helper knew exits 2 with "X is not in this build of
+Multishell yet", a usage error, so a script sees the same code as for a typo. A
+refusal's hint keeps Swift's words even where it names such a command, since each
+lands with a later step.
 
 ## Differences from Swift, and why
 
-- **`worktrees show` carries no pull request or CI run** until those are read,
-  and `state` comes only from the tabs.
+- **`worktrees show` takes `state` only from the tabs.**
 - **`worktrees show` names no `unfinishedUpdate` while the app's own merge or
   rebase runs**, as the row does: git's files then read as a stop, and a script
   polling Swift's could take a running rebase for a stopped one.

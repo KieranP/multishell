@@ -570,9 +570,11 @@ capture.sh does.
         threads, and failed jobs with their report.
   - [ ] A warning where the failure ran on another commit, and "Reading what to
         send" while logs are read.
-- [ ] 14h. The helper's `pr send`, `ci send`, `ui show pull-request` and `ci`,
-      and `debug services stand-in` and `clear` for the fixtures. The
-      `pullRequest` and `ci` fields of `worktrees show` came with 14a.
+- [ ] 14h. The helper's commands. The `pullRequest` and `ci` fields of
+      `worktrees show` came with 14a.
+  - [x] `ui show pull-request` and `ci`.
+  - [x] `debug services stand-in` and `clear` for the fixtures, on every host.
+  - [ ] `pr send` and `ci send`, with 14g.
 
 </details>
 

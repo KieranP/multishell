@@ -10,6 +10,7 @@ use base64::engine::general_purpose::STANDARD;
 use gpui::{App, Bounds, Global, Pixels, WindowHandle};
 use multishell_core::model::project::HostName;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
+use multishell_core::model::worktree::WorktreeId;
 use multishell_daemon::control::{
     ControlRefusal, ControlReply, ControlRequest, ControlView, NewTabOrder, NewWorktreeOrder,
     ProjectReference, WorktreeRemovalOrder, WorktreeUpdateOrder, control_id, pretty_json,
@@ -36,7 +37,7 @@ use crate::services;
 use crate::settings;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::tabs::PanePlace;
-use crate::workspace::{Shown, Workspace};
+use crate::workspace::{Shown, Workspace, worktree_in_view};
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees::{
     self, CreationFailure, EndedUpdate, NewWorktree, RemovalFailure, RemovalOrder, WorktreeTabs,
@@ -57,6 +58,7 @@ mod pane_terminal_requests;
 mod project_requests;
 mod project_settings_requests;
 mod review_requests;
+mod service_requests;
 mod state_clearing_requests;
 mod switcher_requests;
 mod tab_descriptions;
@@ -246,6 +248,12 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         }
         ControlRequest::ShowView { view, project } => show_view(view, project.as_deref(), true, cx),
         ControlRequest::HideView { view } => show_view(view, None, false, cx),
+        ControlRequest::ShowServicePage { page, worktree } => {
+            service_requests::show_page(page, worktree.as_deref(), cx)
+        }
+        ControlRequest::StandInServices { json } => {
+            return service_requests::stand_in(json.as_deref(), ask, client, cx);
+        }
         ControlRequest::ShowSettingsPage {
             page,
             is_in_project,
@@ -883,6 +891,15 @@ fn known_worktree(id: &str, cx: &App) -> Result<PathBuf, ControlRefusal> {
         .and_then(|workspace| worktrees::worktree_with_control_id(workspace, id))
         .map(|worktree| worktree.id().clone())
         .ok_or_else(|| ControlRefusal::NoWorktree { id: id.to_owned() })
+}
+
+fn named_or_in_view(id: Option<&str>, cx: &App) -> Result<WorktreeId, ControlRefusal> {
+    match id {
+        Some(id) => known_worktree(id, cx),
+        None => worktree_in_view(cx)
+            .cloned()
+            .ok_or(ControlRefusal::NothingInView {}),
+    }
 }
 
 fn rename_worktree(id: &str, name: Option<&str>, cx: &mut App) -> ControlReply {

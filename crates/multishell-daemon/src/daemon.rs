@@ -13,7 +13,9 @@ use crate::helper_socket::{
     SocketFailure, SocketFailureKind, SocketReplyChannel, UnixSocketServer,
 };
 use crate::login_environment::LoginEnvironment;
-use crate::services::{PullRequestWrites, ServiceWatchSetup, environment_finding_no_tool};
+use crate::services::{
+    PullRequestWrites, ServiceStandIn, ServiceWatchSetup, ToolSource, environment_finding_no_tool,
+};
 use crate::sessions::Sessions;
 use crate::window_requests::WindowRequests;
 use crate::worktree_requests::RunningOperations;
@@ -103,7 +105,10 @@ impl Daemon {
         Ok((daemon, socket_failure))
     }
 
-    pub(crate) fn service_watch_setup(&self) -> ServiceWatchSetup {
+    pub(crate) fn service_watch_setup(
+        &self,
+        stand_in: Option<Arc<ServiceStandIn>>,
+    ) -> ServiceWatchSetup {
         let environment = match self.finds_tools_through_login_shell {
             true => None,
             false => Some(Arc::new(environment_finding_no_tool())),
@@ -111,16 +116,21 @@ impl Daemon {
         ServiceWatchSetup {
             environment,
             writes: self.pull_request_writes.clone(),
+            stand_in,
             ..ServiceWatchSetup::default()
         }
     }
 
-    /// Where the services' tools are found, none of them where a test asks for none.
-    pub(crate) async fn service_environment(&self) -> Arc<LoginEnvironment> {
-        Arc::new(match self.finds_tools_through_login_shell {
+    /// Where a connection's request finds the services' tools, none of them
+    /// where a test asks for none.
+    pub(crate) async fn service_tools(&self, stand_in: Option<Arc<ServiceStandIn>>) -> ToolSource {
+        if let Some(stand_in) = stand_in {
+            return ToolSource::StandIn(stand_in);
+        }
+        ToolSource::LoginShell(Arc::new(match self.finds_tools_through_login_shell {
             true => LoginEnvironment::of_this_host().await.clone(),
             false => environment_finding_no_tool(),
-        })
+        }))
     }
 
     /// Where the sessions' hooks report, while it is served.

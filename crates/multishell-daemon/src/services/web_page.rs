@@ -10,9 +10,9 @@ use serde::{Deserialize, Serialize};
 use tempfile::TempDir;
 
 use super::blocking;
-use super::installed_tools::InstalledTools;
+use super::installed_tools::{InstalledTools, ToolSource};
 use super::readings::ServiceReadFailure;
-use super::tool_runner::InstalledTool;
+use super::tool_runner::{InstalledTool, ToolProgram};
 use crate::login_environment::LoginEnvironment;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,14 +44,13 @@ const PRINTING_BROWSER: (&str, &str) = ("GH_BROWSER", "echo");
 const PRINT_ADDRESS_SCRIPT: &str = "#!/bin/sh\nprintf '%s\\n' \"$1\"\n";
 const ADDRESS_STARTS: [&str; 2] = ["https://", "http://"];
 
-/// The address of `page` for the checkout at `folder`.
+/// The address of `page` for the checkout at `folder`; a stand-in has no page.
 pub(crate) async fn find_web_page(
     page: &ServiceWebPage,
     folder: &Path,
-    environment: &LoginEnvironment,
+    tools: ToolSource,
 ) -> Result<String, ServiceReadFailure> {
-    let environment = Arc::new(environment.clone());
-    let tools = blocking(|| InstalledTools::find(environment)).await?;
+    let tools = tools.tools().await?;
     let said = match page {
         ServiceWebPage::CiRun { branch } => {
             opened_by_circleci(&tools, &["run", "open", "--branch", branch], folder).await?
@@ -70,7 +69,7 @@ pub(crate) async fn find_web_page(
                 None => head.clone(),
             };
             let asked = ["pr", "create", "--web", "--head", &head, "--base", base];
-            with_variable(gh, PRINTING_BROWSER)
+            with_variable(&program(gh)?, PRINTING_BROWSER)
                 .read(&asked, folder)
                 .await?
         }
@@ -84,22 +83,29 @@ async fn opened_by_circleci(
     asked: &[&str],
     folder: &Path,
 ) -> Result<Vec<u8>, ServiceReadFailure> {
-    let circleci = tools.circleci().ok_or(ServiceReadFailure::NotRun)?;
+    let circleci = program(tools.circleci().ok_or(ServiceReadFailure::NotRun)?)?;
     let printing = blocking(PrintingOpeners::new)
         .await?
         .map_err(|_| ServiceReadFailure::NotRun)?;
-    printing.used_by(circleci).read(asked, folder).await
+    printing.used_by(&circleci).read(asked, folder).await
 }
 
-fn with_variable(tool: &InstalledTool, (name, value): (&str, &str)) -> InstalledTool {
+fn program(tool: InstalledTool) -> Result<ToolProgram, ServiceReadFailure> {
+    match tool {
+        InstalledTool::Program(program) => Ok(program),
+        InstalledTool::StandIn(_) => Err(ServiceReadFailure::NotRun),
+    }
+}
+
+fn with_variable(tool: &ToolProgram, (name, value): (&str, &str)) -> InstalledTool {
     let mut environment = LoginEnvironment::clone(&tool.environment);
     environment
         .variables
         .insert(name.to_owned(), value.to_owned());
-    InstalledTool {
+    InstalledTool::Program(ToolProgram {
         environment: Arc::new(environment),
         ..tool.clone()
-    }
+    })
 }
 
 fn address_in(said: &str) -> Option<String> {
@@ -127,7 +133,7 @@ impl PrintingOpeners {
     }
 
     /// `tool` finding these before the programs they stand in for.
-    fn used_by(&self, tool: &InstalledTool) -> InstalledTool {
+    fn used_by(&self, tool: &ToolProgram) -> InstalledTool {
         let own = tool.environment.path().unwrap_or_default();
         let path = format!("{}:{own}", self.0.path().display());
         with_variable(tool, ("PATH", &path))
@@ -196,7 +202,8 @@ $GH_BROWSER "https://github.com/me/widgets/compare/$7...$5?in=$(basename "$PWD")
             )]),
             fallback_reason: None,
         };
-        find_web_page(&page, &folder, &environment).await
+        let tools = ToolSource::LoginShell(Arc::new(environment));
+        find_web_page(&page, &folder, tools).await
     }
 
     #[tokio::test]

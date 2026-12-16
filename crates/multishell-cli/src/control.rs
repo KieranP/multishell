@@ -57,14 +57,23 @@ pub(crate) fn reply_within(
         .map_err(|error| Failure::Said(format!("the request would not encode: {error}")))?;
     if line.len() > MAX_LINE_LEN {
         return Err(Failure::Said(format!(
-            "the request is too long: {} bytes, and Multishell reads {} KB at most; \
-             send long text in parts",
+            "the request is too long: {} bytes, and Multishell reads {} KB at most; {}",
             line.len(),
-            MAX_LINE_LEN / 1024
+            MAX_LINE_LEN / 1024,
+            how_to_send_less(request_to_send)
         )));
     }
     let socket = control_socket(environment)?;
     Ok(request(&line, &socket, timeout).map(|answer| ControlReply::parse(&answer)))
+}
+
+fn how_to_send_less(request: &ControlRequest) -> &'static str {
+    match request {
+        ControlRequest::StandInServices { .. } => {
+            "a stand-in goes whole, so give it fewer pull requests and runs"
+        }
+        _ => "send long text in parts",
+    }
 }
 
 /// What the app answered: its output, `None` for a plain done. A refusal, or

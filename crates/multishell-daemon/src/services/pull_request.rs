@@ -13,6 +13,23 @@ pub enum PullRequestState {
 }
 
 impl PullRequestState {
+    pub(crate) const ALL: [PullRequestState; 4] = [
+        PullRequestState::Open,
+        PullRequestState::Draft,
+        PullRequestState::Merged,
+        PullRequestState::Closed,
+    ];
+
+    /// As `worktrees show` prints it.
+    pub fn word(self) -> &'static str {
+        match self {
+            PullRequestState::Open => "open",
+            PullRequestState::Draft => "draft",
+            PullRequestState::Merged => "merged",
+            PullRequestState::Closed => "closed",
+        }
+    }
+
     /// Merged and closed ones stop moving by themselves.
     pub fn is_settled(self) -> bool {
         matches!(self, PullRequestState::Merged | PullRequestState::Closed)
@@ -27,6 +44,25 @@ pub enum PullRequestReview {
     NotRequired,
 }
 
+impl PullRequestReview {
+    pub(crate) const ALL: [PullRequestReview; 4] = [
+        PullRequestReview::Approved,
+        PullRequestReview::ChangesRequested,
+        PullRequestReview::Required,
+        PullRequestReview::NotRequired,
+    ];
+
+    /// As `worktrees show` prints it.
+    pub fn word(self) -> &'static str {
+        match self {
+            PullRequestReview::Approved => "approved",
+            PullRequestReview::ChangesRequested => "changes-requested",
+            PullRequestReview::Required => "required",
+            PullRequestReview::NotRequired => "not-required",
+        }
+    }
+}
+
 /// What keeps the host from merging it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PullRequestBlocker {
@@ -34,6 +70,23 @@ pub enum PullRequestBlocker {
     BehindBase,
     /// A rule of the base branch: a review or a check it requires.
     Blocked,
+}
+
+impl PullRequestBlocker {
+    pub(crate) const ALL: [PullRequestBlocker; 3] = [
+        PullRequestBlocker::Conflicts,
+        PullRequestBlocker::BehindBase,
+        PullRequestBlocker::Blocked,
+    ];
+
+    /// As `worktrees show` prints it.
+    pub fn word(self) -> &'static str {
+        match self {
+            PullRequestBlocker::Conflicts => "conflicts",
+            PullRequestBlocker::BehindBase => "behind-base",
+            PullRequestBlocker::Blocked => "blocked",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

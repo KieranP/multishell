@@ -1,6 +1,7 @@
 mod ci_page_reads;
 mod page_reads;
 mod reads_after_writes;
+mod standing_in;
 
 use multishell_core::model::settings::ServiceIntegration;
 use multishell_test_support::scratch::write_script;
@@ -111,6 +112,7 @@ impl Project {
             environment: Some(environment.clone()),
             pace,
             writes: writes.clone(),
+            stand_in: None,
         };
         let order = GitWatchOrder {
             projects: vec![WatchedProject {

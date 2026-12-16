@@ -39,6 +39,12 @@ pub(super) fn host_connected(host: &str, shown: &SettingsLocation, cx: &mut App)
     }
 }
 
+pub(super) fn service_tools_changed(shown: &SettingsLocation, cx: &mut App) {
+    if shown.section == SettingsSection::Integrations {
+        page_opened(shown, cx);
+    }
+}
+
 fn host_of(scope: &SettingsScope, cx: &App) -> Option<HostName> {
     let SettingsScope::Project(id) = scope else {
         return None;

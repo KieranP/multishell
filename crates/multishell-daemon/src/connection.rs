@@ -3,6 +3,7 @@
 
 mod stall_limit;
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -19,6 +20,7 @@ use crate::protocol::{
     Frame, FrameError, HandshakeError, Hello, ReplyBody, ReplyMessage, RequestBody, RequestFailure,
     RequestId, RequestMessage, read_frame, write_frame,
 };
+use crate::services::ServiceStandIn;
 use crate::sessions::SessionCommand;
 use crate::tool_requests;
 use crate::worktree_requests;
@@ -140,10 +142,20 @@ async fn answer_frames(
 ) -> Result<(), ConnectionError> {
     // Dropped as the connection ends, which ends the watch.
     let mut git_watch = None;
+    // Gone with the connection too, so a relaunch of the app clears it.
+    let mut stand_in = None;
     while let Some(frame) = read_frame(reader).await? {
         match frame {
             Frame::Request(request) => {
-                answer(request, daemon, connection, outgoing, &mut git_watch).await;
+                answer(
+                    request,
+                    daemon,
+                    connection,
+                    outgoing,
+                    &mut git_watch,
+                    &mut stand_in,
+                )
+                .await;
             }
             Frame::Input { session, bytes } => {
                 let _closed_meanwhile = daemon.sessions.send(session, SessionCommand::Input(bytes));
@@ -164,6 +176,7 @@ async fn answer(
     connection: ConnectionId,
     outgoing: &mpsc::Sender<Frame>,
     git_watch: &mut Option<GitWatchHandle>,
+    stand_in: &mut Option<Arc<ServiceStandIn>>,
 ) {
     let body = request.body;
     let sessions = &daemon.sessions;
@@ -257,7 +270,7 @@ async fn answer(
                 .get_or_insert_with(|| {
                     GitWatchHandle::start(
                         outgoing.clone(),
-                        daemon.service_watch_setup(),
+                        daemon.service_watch_setup(stand_in.clone()),
                         daemon.debug_counters.clone(),
                     )
                 })
@@ -296,6 +309,20 @@ async fn answer(
             }
             None => Ok(ReplyBody::Done),
         },
+        RequestBody::StandInServices(asked) => {
+            *stand_in = asked.map(|it| Arc::new(*it));
+            let reading = git_watch
+                .as_ref()
+                .map(|it| it.stand_in_services(stand_in.clone()));
+            let answering = async move {
+                if let Some(reading) = reading {
+                    let _watch_ended = reading.await;
+                }
+                Ok(ReplyBody::Done)
+            };
+            reply_once_answered(request.id, answering, outgoing);
+            return;
+        }
         RequestBody::ReadDebugCounts => {
             let sessions = sessions.clone();
             let counters = daemon.debug_counters.clone();
@@ -361,7 +388,14 @@ async fn answer(
                     note_fetch();
                 }
             };
-            reply_later(request.id, &later, daemon, outgoing, once_done);
+            reply_later(
+                request.id,
+                &later,
+                daemon,
+                stand_in.as_ref(),
+                outgoing,
+                once_done,
+            );
             return;
         }
     };
@@ -376,13 +410,14 @@ fn reply_later(
     id: RequestId,
     body: &RequestBody,
     daemon: &Daemon,
+    stand_in: Option<&Arc<ServiceStandIn>>,
     outgoing: &mpsc::Sender<Frame>,
     once_done: impl FnOnce() + Send + 'static,
 ) {
     let operations = &daemon.operations;
     let answering = worktree_requests::answer_later(body, operations)
         .or_else(|| agent_requests::answer_later(body, operations))
-        .or_else(|| tool_requests::answer_later(body, daemon))
+        .or_else(|| tool_requests::answer_later(body, daemon, stand_in))
         .or_else(|| file_requests::answer_later(body, operations));
     let answering = async move {
         let result = match answering {
@@ -452,6 +487,7 @@ mod tests {
             RequestId(9),
             &RequestBody::ShutDown,
             &daemon,
+            None,
             &outgoing,
             || {},
         );

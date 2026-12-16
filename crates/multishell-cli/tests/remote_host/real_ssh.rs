@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::Instant;
 
-use multishell_daemon::{BuildShelf, RemoteHost, keep_connected};
+use multishell_daemon::{BuildShelf, HostsStandIn, RemoteHost, keep_connected};
 
 use crate::fake_host::*;
 
@@ -30,6 +30,7 @@ fn host(builds: BuildShelf) -> RemoteHost {
         destination: "linux-box".to_owned(),
         ssh: given("MULTISHELL_CHECK_SSH"),
         builds,
+        stand_in: HostsStandIn::default(),
     }
 }
 

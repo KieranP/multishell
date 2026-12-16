@@ -80,8 +80,8 @@ pub use protocol::{
     WorkerSummary,
 };
 pub use remote_host::{
-    BuildShelf, HostLink, HostStatus, HostSystem, RemoteFailure, RemoteHost, keep_connected,
-    ssh_on_path,
+    BuildShelf, HostLink, HostStatus, HostSystem, HostsStandIn, RemoteFailure, RemoteHost,
+    keep_connected, ssh_on_path,
 };
 pub use running_copy::{BroughtForward, bring_running_copy_forward};
 pub use service_tools::ServiceToolStatus;
@@ -91,8 +91,8 @@ pub use services::{
     ProjectServices, PullRequest, PullRequestBlocker, PullRequestCheck, PullRequestChecks,
     PullRequestMerge, PullRequestPageReading, PullRequestReview, PullRequestState,
     PullRequestWrite, PullRequestWriteEnd, RemoteRepository, ReviewThread, ReviewThreads,
-    ServiceReadFailure, ServiceReadProblem, ServiceReadSource, ServiceReading, ServiceStanding,
-    ServiceWebPage, WriteNumber, merge_blockers,
+    ServiceReadFailure, ServiceReadProblem, ServiceReadSource, ServiceReading, ServiceStandIn,
+    ServiceStandInUnreadable, ServiceStanding, ServiceWebPage, WriteNumber, merge_blockers,
 };
 pub use sessions::{SESSIONS_THREAD_NAME, held_memory};
 pub use shell_detection::HostShells;

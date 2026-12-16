@@ -3,6 +3,7 @@
 //! drops. Docs/design/remote-hosts.md says what a user sees.
 
 mod build_shelf;
+mod hosts_stand_in;
 mod ssh_commands;
 
 use std::ffi::OsString;
@@ -17,6 +18,7 @@ use tokio::sync::{oneshot, watch};
 
 pub(crate) use build_shelf::is_build_id;
 pub use build_shelf::{BuildShelf, HostSystem};
+pub use hosts_stand_in::HostsStandIn;
 pub(crate) use ssh_commands::INSTALL_FOLDER;
 
 use crate::client::Client;
@@ -42,6 +44,8 @@ pub struct RemoteHost {
     pub destination: String,
     pub ssh: PathBuf,
     pub builds: BuildShelf,
+    /// Sent to the host's daemon before anyone else can ask anything of it.
+    pub stand_in: HostsStandIn,
 }
 
 /// Where a host's connection stands; each change replaces the last.
@@ -105,7 +109,9 @@ pub fn keep_connected(host: RemoteHost) -> HostLink {
             match connected {
                 Ok(connection) => {
                     wait = FIRST_RETRY;
-                    status.send_replace(HostStatus::Connected(connection.client.clone()));
+                    host.stand_in.send_first(&connection.client, || {
+                        status.send_replace(HostStatus::Connected(connection.client.clone()));
+                    });
                     let is_wanted = tokio::select! {
                         () = connection.client.closed() => true,
                         _ = &mut unwanted => false,

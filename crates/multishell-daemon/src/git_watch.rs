@@ -26,7 +26,7 @@ use crate::git::{
     git_executable, merge_read_slots, read_merges, read_status, scan_refs,
 };
 use crate::protocol::{Event, Frame};
-use crate::services::{ScannedBranches, ServiceWatchHandle, ServiceWatchSetup};
+use crate::services::{ScannedBranches, ServiceStandIn, ServiceWatchHandle, ServiceWatchSetup};
 use change_routing::ChangeTargets;
 use folder_watcher::reported_paths;
 pub use folder_watcher::{FolderWatcher, WatcherBatch};
@@ -69,6 +69,10 @@ enum Command {
         reply: oneshot::Sender<()>,
     },
     Fetched(PathBuf),
+    StandInServices {
+        stand_in: Option<Arc<ServiceStandIn>>,
+        reply: oneshot::Sender<()>,
+    },
 }
 
 impl GitWatchHandle {
@@ -110,6 +114,16 @@ impl GitWatchHandle {
     pub(crate) fn read_branches(&self, project: PathBuf) -> oneshot::Receiver<()> {
         let (reply, answer) = oneshot::channel();
         let _watch_ended = self.0.send(Command::ReadBranches { project, reply });
+        answer
+    }
+
+    /// After the orders before it; dropped where this host has no git.
+    pub(crate) fn stand_in_services(
+        &self,
+        stand_in: Option<Arc<ServiceStandIn>>,
+    ) -> oneshot::Receiver<()> {
+        let (reply, answer) = oneshot::channel();
+        let _watch_ended = self.0.send(Command::StandInServices { stand_in, reply });
         answer
     }
 
@@ -297,6 +311,11 @@ impl GitWatch {
                     Some(Command::Fetched(project)) => {
                         if let Some(services) = &self.services {
                             services.fetched(project);
+                        }
+                    }
+                    Some(Command::StandInServices { stand_in, reply }) => {
+                        if let Some(services) = &self.services {
+                            services.stand_in(stand_in, reply);
                         }
                     }
                 },

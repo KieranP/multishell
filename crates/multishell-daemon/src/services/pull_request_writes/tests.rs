@@ -3,7 +3,8 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::*;
-use crate::services::{MergeMessage, MergeMethod, PullRequestMerge};
+use crate::login_environment::LoginEnvironment;
+use crate::services::{MergeMessage, MergeMethod, PullRequestMerge, ServiceStandIn};
 
 const PAGE: &str = "https://github.com/octocat/app/pull/7";
 const HEAD: &str = "b315c8c4fa48dea06f0c9f19388c0bd949879949";
@@ -32,20 +33,20 @@ impl Host {
         }
     }
 
-    fn environment(&self) -> Arc<LoginEnvironment> {
-        Arc::new(LoginEnvironment {
+    fn tools(&self) -> ToolSource {
+        ToolSource::LoginShell(Arc::new(LoginEnvironment {
             shell: PathBuf::from("/bin/sh"),
             variables: HashMap::from([(
                 "PATH".to_owned(),
                 self.scratch.path().display().to_string(),
             )]),
             fallback_reason: None,
-        })
+        }))
     }
 
     async fn send_within(&self, bound: Duration, write: &PullRequestWrite) -> PullRequestWriteEnd {
-        let (project, environment) = (self.scratch.path(), self.environment());
-        write_within(bound, &self.writes, project, PAGE, write, environment).await
+        let (project, tools) = (self.scratch.path(), self.tools());
+        write_within(bound, &self.writes, project, PAGE, write, tools).await
     }
 
     async fn send(&self, write: &PullRequestWrite) -> PullRequestWriteEnd {
@@ -57,7 +58,7 @@ impl Host {
     }
 
     async fn options(&self, page: &str) -> Result<MergeOptions, ServiceReadFailure> {
-        read_merge_options(self.scratch.path(), page, 7, self.environment()).await
+        read_merge_options(self.scratch.path(), page, 7, self.tools()).await
     }
 
     async fn options_where(&self, repository: &Value) -> Result<MergeOptions, ServiceReadFailure> {
@@ -131,11 +132,11 @@ async fn a_merge_of_no_head_or_no_pull_request_is_never_sent() {
         ..merge(MergeMethod::Merge, None)
     };
     let cancel = PullRequestWrite::CancelAutoMerge;
-    let (project, environment) = (host.scratch.path(), host.environment());
+    let (project, tools) = (host.scratch.path(), host.tools());
 
     let headless = host.send(&PullRequestWrite::Merge(of_any_head)).await;
     let of_an_option =
-        write_to_pull_request(&host.writes, project, "--admin", &cancel, environment).await;
+        write_to_pull_request(&host.writes, project, "--admin", &cancel, tools).await;
 
     assert_eq!(
         headless,
@@ -143,6 +144,24 @@ async fn a_merge_of_no_head_or_no_pull_request_is_never_sent() {
     );
     let no_page = ServiceReadFailure::PageNamesNoRepository("--admin".to_owned());
     assert_eq!(of_an_option, PullRequestWriteEnd::Refused(no_page));
+    assert_eq!(host.calls(), "");
+}
+
+#[tokio::test]
+async fn a_stand_in_takes_every_write_and_no_gh_hears_of_it() {
+    let host = Host::answering("");
+    let stand_in = ServiceStandIn::parse("{}").unwrap();
+    let tools = || ToolSource::StandIn(Arc::new(stand_in.clone()));
+    let project = host.scratch.path();
+
+    for write in [squash(), PullRequestWrite::CancelAutoMerge] {
+        let end = write_to_pull_request(&host.writes, project, PAGE, &write, tools()).await;
+        assert!(matches!(end, PullRequestWriteEnd::Accepted(_)), "{end:?}");
+    }
+    let options = read_merge_options(project, PAGE, 7, tools()).await;
+
+    let reason = "a stand-in pull request has no repository to merge in".to_owned();
+    assert_eq!(options, Err(ServiceReadFailure::Said(reason)));
     assert_eq!(host.calls(), "");
 }
 

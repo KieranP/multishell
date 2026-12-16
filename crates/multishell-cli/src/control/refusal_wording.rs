@@ -1,6 +1,7 @@
 //! Each refusal in the words the helper exits with, as the Swift helper said them.
 
 use multishell_core::shared::agents::startable_ids;
+use multishell_core::shared::files_panel::ServicePage;
 use multishell_daemon::control::ControlRefusal;
 use multishell_daemon::control::wire_uuid::text;
 use multishell_daemon::worktrees::LISTED_CHANGES;
@@ -113,6 +114,16 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::NoGroups { id } => format!(
             "worktree {id} has no tabs, so no groups; `multishell tabs open {id}` opens one"
         ),
+        ControlRefusal::NoServicePage { page, id } => format!(
+            "worktree {id} has no {} to show",
+            match page {
+                ServicePage::CiRuns => "CI run",
+                ServicePage::PullRequest => "pull request",
+            }
+        ),
+        ControlRefusal::ServiceStandInUnreadable { reason } => {
+            format!("the stand-in was not read: {reason}")
+        }
         ControlRefusal::NoSplit { id, path } => format!(
             "tab {} has no split at [{}]; `multishell tabs show {}` prints its layout",
             text(*id),
@@ -517,6 +528,26 @@ mod tests {
                 ControlRefusal::NoRemovedLines { path: path() },
                 "those lines of a.swift hold no removed line; leave out --removed to comment on \
                  the file on disk",
+            ),
+            (
+                ControlRefusal::NoServicePage {
+                    page: ServicePage::CiRuns,
+                    id: id(),
+                },
+                "worktree w-89abcdef has no CI run to show",
+            ),
+            (
+                ControlRefusal::NoServicePage {
+                    page: ServicePage::PullRequest,
+                    id: id(),
+                },
+                "worktree w-89abcdef has no pull request to show",
+            ),
+            (
+                ControlRefusal::ServiceStandInUnreadable {
+                    reason: "at ciRuns.0: expected an object".to_owned(),
+                },
+                "the stand-in was not read: at ciRuns.0: expected an object",
             ),
             (
                 ControlRefusal::NoRecipient { id: id() },

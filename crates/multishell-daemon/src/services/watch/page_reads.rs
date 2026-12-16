@@ -172,7 +172,7 @@ impl ServiceWatch {
             };
             let checks = async {
                 if let Some(so_far) = checks_so_far {
-                    tell(read_checks(&gh, &worktree, so_far).await);
+                    tell(read_checks(&gh, &worktree, &pull_request, so_far).await);
                 }
             };
             let threads = async {
@@ -196,7 +196,7 @@ impl ServiceWatch {
         &self,
         page: ServicePage,
     ) -> Option<(&Path, &ProjectWatch, &WatchedWorktree)> {
-        if !self.is_frontmost || self.panel_settles_at.is_some() {
+        if !self.may_read() || self.panel_settles_at.is_some() {
             return None;
         }
         let panel = self.panel.as_ref().filter(|it| it.page == Some(page))?;
@@ -296,12 +296,13 @@ struct ShownPage {
 async fn read_checks(
     gh: &InstalledTool,
     worktree: &Path,
+    pull_request: &PullRequest,
     mut reading: PullRequestChecks,
 ) -> PagePart {
-    let number = reading.pull_request;
     let read = async {
-        let checks = checks::checks(gh, worktree, number).await?;
-        Ok((checks, checks::head_commit(gh, worktree, number).await?))
+        let checks = checks::checks(gh, worktree, pull_request).await?;
+        let head = checks::head_commit(gh, worktree, pull_request).await?;
+        Ok((checks, head))
     };
     let mut has_head_moved = false;
     match read.await {

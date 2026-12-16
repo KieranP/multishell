@@ -33,6 +33,9 @@ pub(in crate::services) async fn unresolved_threads(
     worktree: &Path,
     pull_request: &PullRequest,
 ) -> Result<Vec<ReviewThread>, ServiceReadFailure> {
+    if let Some(stand_in) = gh.stand_in() {
+        return Ok(stand_in.threads_of(pull_request));
+    }
     let mut threads = Vec::new();
     let mut next: Option<String> = None;
     for _ in 0..PAGE_LIMIT {

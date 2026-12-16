@@ -143,7 +143,7 @@ const OVERVIEW_GROUPS: [HelpGroup; 7] = [
             },
             HelpEntry {
                 name: DEBUG,
-                summary: "Screenshots, banners, a pane's state as a hook reports it",
+                summary: "Screenshots, banners, a pane's state, service stand-ins",
             },
         ],
     },

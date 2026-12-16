@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::bounded_run::BoundedEnd;
 use crate::executable::find_executable;
 use crate::login_environment::LoginEnvironment;
-use crate::services::{READ_TIMEOUT, ToolAnswer, run_tool};
+use crate::services::{READ_TIMEOUT, STAND_IN_VERSION, ToolAnswer, run_tool};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ServiceToolStatus {
@@ -49,6 +49,18 @@ struct ServiceTool {
 }
 
 const SERVICE_TOOLS: [ServiceTool; 2] = [github::TOOL, circleci::TOOL];
+
+/// What each says while `debug services stand-in` answers for it.
+pub(crate) fn stood_in_for() -> Vec<(ServiceIntegration, ServiceToolStatus)> {
+    let ready = |tool: &ServiceTool| {
+        let status = ServiceToolStatus::Ready {
+            version: STAND_IN_VERSION.to_owned(),
+            account: None,
+        };
+        (tool.integration, status)
+    };
+    SERVICE_TOOLS.iter().map(ready).collect()
+}
 
 /// Every tool asked at once, as each waits on its own service.
 pub(crate) async fn service_tools(
