@@ -8,6 +8,7 @@ mod presentations;
 mod screen_reader;
 mod splits_and_drags;
 mod switcher_files;
+mod switcher_panel;
 mod tab_drags;
 mod tab_renames;
 mod tab_strip_drawing;

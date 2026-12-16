@@ -16,13 +16,20 @@ Newest at the bottom, above "Reviewed and left as is".
 - **Tab and Shift+Tab step the scope, wrapping; Up and Down step the row,
   stopping at the ends.** They are bound in the field's own context, so the
   field never sees Tab, and Backspace in an empty field goes back to All, which
-  undoes a `>` typed by mistake, though the `>` itself is gone.
+  undoes a `>` typed by mistake, though the `>` itself is gone. So does each key
+  that deletes a word or the line backward. On a Mac Ctrl+N and Ctrl+P step the
+  row as well, as AppKit has them in every field.
+- **Text an input method is still composing filters nothing** until it is kept,
+  or the list would jump through matches for letters nobody means to type.
+- **Typing is not undone.** Cmd+Z in a box that lives for a few keys does
+  nothing, as it did in the Swift app.
 - **The pointer moving over a row selects it**, so only one row is ever lit. A
   row moving under a still pointer as the text changes does not, since the move
   event fires only for a pointer that moved.
 - **It sits below the tab strip**, so it covers neither the window's title nor
   its tabs: 600 wide, 24 from each side and the bottom, twelve rows tall at
-  most.
+  most. A longer list draws the app's own scroll bar (appearance/window-chrome.md),
+  and in a short window the list alone gives way.
 - **Its prompt names the scope**, and changes as the scope does.
 - **It wears the find bar's look under a `ui.quick_switcher` section of its
   own.** Cost: a user's theme written before the section draws the switcher in

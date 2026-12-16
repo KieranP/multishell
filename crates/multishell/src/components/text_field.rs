@@ -42,6 +42,10 @@ actions!(
         DeleteWordForward,
         MoveToStart,
         MoveToEnd,
+        MoveToParagraphStart,
+        MoveToParagraphEnd,
+        DeleteToParagraphStart,
+        DeleteToParagraphEnd,
         SelectAll,
         Copy,
         Cut,
@@ -110,6 +114,7 @@ pub(crate) fn shortcuts() -> Vec<Shortcut> {
     let word_keys = if cfg!(target_os = "macos") {
         shortcuts.push(("cmd-left", Box::new(MoveToStart)));
         shortcuts.push(("cmd-right", Box::new(MoveToEnd)));
+        shortcuts.extend(appkit_editing_shortcuts());
         MAC_WORD_KEYS
     } else {
         WORD_KEYS
@@ -126,16 +131,35 @@ pub(crate) fn shortcuts() -> Vec<Shortcut> {
     shortcuts
 }
 
+/// What AppKit's own key bindings give every Mac text field.
+fn appkit_editing_shortcuts() -> Vec<Shortcut> {
+    vec![
+        ("ctrl-a", Box::new(MoveToParagraphStart)),
+        ("ctrl-e", Box::new(MoveToParagraphEnd)),
+        ("ctrl-b", Box::new(MoveLeft)),
+        ("ctrl-f", Box::new(MoveRight)),
+        ("ctrl-h", Box::new(DeleteBackward)),
+        ("ctrl-d", Box::new(DeleteForward)),
+        ("ctrl-k", Box::new(DeleteToParagraphEnd)),
+        ("cmd-backspace", Box::new(DeleteToParagraphStart)),
+    ]
+}
+
 /// Option+Return breaks the line, as in an AppKit field, while Return still
 /// commits.
 pub(crate) fn multi_line_shortcuts() -> Vec<Shortcut> {
-    vec![
+    let mut shortcuts: Vec<Shortcut> = vec![
         ("alt-enter", Box::new(InsertLineBreak)),
         ("up", Box::new(MoveUp)),
         ("down", Box::new(MoveDown)),
         ("shift-up", Box::new(SelectUp)),
         ("shift-down", Box::new(SelectDown)),
-    ]
+    ];
+    if cfg!(target_os = "macos") {
+        shortcuts.push(("ctrl-p", Box::new(MoveUp)));
+        shortcuts.push(("ctrl-n", Box::new(MoveDown)));
+    }
+    shortcuts
 }
 
 /// Bound after `field_shortcuts` of a find bar, whose Shift+Return this takes
@@ -168,6 +192,7 @@ pub(crate) struct TextField {
     focus_handle: FocusHandle,
     edited: EditedText,
     history: EditHistory,
+    keeps_history: bool,
     placeholder: SharedString,
     /// What a screen reader calls it, blank where its placeholder says that.
     spoken_name: SharedString,
@@ -210,6 +235,7 @@ impl TextField {
             focus_handle,
             edited: EditedText::new(""),
             history: EditHistory::default(),
+            keeps_history: true,
             placeholder: SharedString::default(),
             spoken_name: SharedString::default(),
             colors,
@@ -297,6 +323,12 @@ impl TextField {
         self
     }
 
+    /// Undo and Redo do nothing in it.
+    pub(crate) fn without_undo(mut self) -> TextField {
+        self.keeps_history = false;
+        self
+    }
+
     /// Puts the text through `rewrite` at each edit, once an input method is
     /// done composing.
     pub(crate) fn rewriting_text(mut self, rewrite: fn(&str) -> String) -> TextField {
@@ -334,6 +366,11 @@ impl TextField {
 
     pub(crate) fn text(&self) -> &str {
         self.edited.text()
+    }
+
+    /// An input method's text is in it and may yet be changed or dropped.
+    pub(crate) fn is_composing(&self) -> bool {
+        self.edited.marked().is_some()
     }
 
     /// Empties the field, reporting the change as an edit would.
@@ -378,7 +415,9 @@ impl TextField {
             self.edited = before;
             return;
         }
-        self.history.record(&before, &self.edited);
+        if self.keeps_history {
+            self.history.record(&before, &self.edited);
+        }
         self.edited_from(&before, cx);
     }
 
@@ -605,6 +644,18 @@ impl Render for TextField {
             .on_action(
                 cx.listener(|field, _: &MoveToEnd, _, cx| field.edit(EditedText::move_to_end, cx)),
             )
+            .on_action(cx.listener(|field, _: &MoveToParagraphStart, _, cx| {
+                field.edit(EditedText::move_to_paragraph_start, cx)
+            }))
+            .on_action(cx.listener(|field, _: &MoveToParagraphEnd, _, cx| {
+                field.edit(EditedText::move_to_paragraph_end, cx)
+            }))
+            .on_action(cx.listener(|field, _: &DeleteToParagraphStart, _, cx| {
+                field.edit(EditedText::delete_to_paragraph_start, cx)
+            }))
+            .on_action(cx.listener(|field, _: &DeleteToParagraphEnd, _, cx| {
+                field.edit(EditedText::delete_to_paragraph_end, cx)
+            }))
             .on_action(
                 cx.listener(|field, _: &SelectAll, _, cx| field.edit(EditedText::select_all, cx)),
             )
@@ -940,6 +991,39 @@ mod tests {
 
     fn height_of(field: &Entity<TextField>, cx: &mut gpui::VisualTestContext) -> Pixels {
         field.read_with(cx, |field, _| field.last_bounds.expect("drawn").size.height)
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn controls_editing_keys_move_and_delete_within_the_carets_paragraph() {
+        for (key, caret, text, caret_after) in [
+            ("ctrl-a", 5, "ab\ncdef\ng", 3),
+            ("ctrl-e", 4, "ab\ncdef\ng", 7),
+            ("ctrl-b", 5, "ab\ncdef\ng", 4),
+            ("ctrl-f", 5, "ab\ncdef\ng", 6),
+            ("ctrl-d", 5, "ab\ncdf\ng", 5),
+            ("ctrl-h", 5, "ab\ncef\ng", 4),
+            ("ctrl-k", 5, "ab\ncd\ng", 5),
+            ("ctrl-k", 7, "ab\ncdefg", 7),
+            ("cmd-backspace", 5, "ab\nef\ng", 3),
+            ("cmd-backspace", 3, "abcdef\ng", 2),
+            ("ctrl-p", 4, "ab\ncdef\ng", 1),
+            ("ctrl-n", 1, "ab\ncdef\ng", 4),
+        ] {
+            let mut cx = TestAppContext::single();
+            let (field, cx) = narrow_field(&mut cx, |field| field.multi_line(3..=8));
+            field.update(cx, |field, cx| field.set_text("ab\ncdef\ng", cx));
+            cx.run_until_parked();
+            field.update(cx, |field, cx| {
+                field.edit(|edited| edited.place_caret(caret), cx)
+            });
+            cx.run_until_parked();
+
+            cx.simulate_keystrokes(key);
+
+            assert_eq!(text_of(&field, cx), text, "{key} at {caret}");
+            assert_eq!(caret_of(&field, cx), caret_after, "{key} at {caret}");
+        }
     }
 
     #[test]

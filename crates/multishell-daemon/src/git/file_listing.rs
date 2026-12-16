@@ -27,7 +27,9 @@ pub const UNTRACKED_PATH_LIMIT: usize = 50_000;
 /// What git ignores is listed up to this many entries, with no footer past it.
 pub const IGNORED_ENTRY_LIMIT: usize = 50_000;
 /// `ls-files -s`'s mode for a submodule's commit.
-const GITLINK_MODE: &str = "160000";
+const GITLINK_MODE: &[u8] = b"160000";
+/// `ls-files -t`'s tag for a path a sparse checkout leaves off disk.
+const SKIP_WORKTREE_TAG: &[u8] = b"S";
 
 /// What the changes are counted from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +70,9 @@ pub struct FileListing {
     pub is_tracked_capped: bool,
     /// Tracked paths that are another repository's commit.
     pub submodules: Vec<String>,
+    /// Tracked paths a sparse checkout leaves off disk.
+    #[serde(default)]
+    pub not_checked_out: Vec<String>,
     /// The first `UNTRACKED_PATH_LIMIT` new files.
     pub untracked: Vec<String>,
     pub untracked_count: usize,
@@ -84,7 +89,7 @@ pub(crate) async fn list_files(
     folder: &Path,
     order: &FileListingOrder,
 ) -> Result<FileListing, GitRefusal> {
-    let (tracked, submodules, is_tracked_capped) = tracked_paths(git, folder).await?;
+    let index = tracked_paths(git, folder).await?;
     let (untracked_count, untracked) =
         match untracked_files(git, folder, UNTRACKED_PATH_LIMIT).await {
             Some((count, paths)) => (count, paths),
@@ -113,9 +118,10 @@ pub(crate) async fn list_files(
     )
     .await;
     Ok(FileListing {
-        tracked,
-        is_tracked_capped,
-        submodules,
+        tracked: index.paths,
+        is_tracked_capped: index.is_capped,
+        submodules: index.submodules,
+        not_checked_out: index.not_checked_out,
         untracked,
         untracked_count,
         ignored,
@@ -124,36 +130,45 @@ pub(crate) async fn list_files(
     })
 }
 
-/// The index's paths, the submodules among them, and whether it held more.
-async fn tracked_paths(
-    git: &Path,
-    folder: &Path,
-) -> Result<(Vec<String>, Vec<String>, bool), GitRefusal> {
-    let arguments = ["--no-optional-locks", "ls-files", "-s", "-z"];
+/// The index's paths, those of them that are submodules or off disk, and
+/// whether it held more.
+#[derive(Default)]
+struct TrackedPaths {
+    paths: Vec<String>,
+    submodules: Vec<String>,
+    not_checked_out: Vec<String>,
+    is_capped: bool,
+}
+
+async fn tracked_paths(git: &Path, folder: &Path) -> Result<TrackedPaths, GitRefusal> {
+    let arguments = ["--no-optional-locks", "ls-files", "-t", "-s", "-z"];
     let output = output_of(git, folder, &arguments).await?;
-    let mut paths = Vec::new();
-    let mut submodules = Vec::new();
-    let mut is_capped = false;
+    let mut tracked = TrackedPaths::default();
     for record in output.standard_output.split(|byte| *byte == 0) {
         let Some(tab) = record.iter().position(|byte| *byte == b'\t') else {
             continue;
         };
-        let (stage, path) = (&record[..tab], &record[tab + 1..]);
+        let (entry, path) = (&record[..tab], &record[tab + 1..]);
+        let mut fields = entry.split(|byte| *byte == b' ');
+        let (tag, mode) = (fields.next(), fields.next());
         let path = String::from_utf8_lossy(path).into_owned();
         // An unmerged path is listed once per stage.
-        if paths.last() == Some(&path) {
+        if tracked.paths.last() == Some(&path) {
             continue;
         }
-        if paths.len() == TRACKED_PATH_LIMIT {
-            is_capped = true;
+        if tracked.paths.len() == TRACKED_PATH_LIMIT {
+            tracked.is_capped = true;
             break;
         }
-        if stage.starts_with(GITLINK_MODE.as_bytes()) {
-            submodules.push(path.clone());
+        if mode == Some(GITLINK_MODE) {
+            tracked.submodules.push(path.clone());
         }
-        paths.push(path);
+        if tag == Some(SKIP_WORKTREE_TAG) {
+            tracked.not_checked_out.push(path.clone());
+        }
+        tracked.paths.push(path);
     }
-    Ok((paths, submodules, is_capped))
+    Ok(tracked)
 }
 
 /// What git ignores, a folder it ignores whole as one entry.

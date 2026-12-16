@@ -166,6 +166,35 @@ impl EditedText {
         self.place_caret(self.text.len());
     }
 
+    /// A paragraph runs between line breaks, however many lines it wraps to.
+    pub(crate) fn move_to_paragraph_start(&mut self) {
+        self.place_caret(self.paragraph_start(self.selection.start));
+    }
+
+    pub(crate) fn move_to_paragraph_end(&mut self) {
+        self.place_caret(self.paragraph_end(self.selection.end));
+    }
+
+    /// Deletes the selection, else back to the paragraph's start, else the break
+    /// before it.
+    pub(crate) fn delete_to_paragraph_start(&mut self) {
+        let start = self.paragraph_start(self.caret());
+        if self.selection.is_empty() && start < self.caret() {
+            self.select_to(start);
+        }
+        self.delete_backward();
+    }
+
+    /// Deletes the selection, else on to the paragraph's end, else the break
+    /// after it.
+    pub(crate) fn delete_to_paragraph_end(&mut self) {
+        let end = self.paragraph_end(self.caret());
+        if self.selection.is_empty() && end > self.caret() {
+            self.select_to(end);
+        }
+        self.delete_forward();
+    }
+
     pub(crate) fn select_all(&mut self) {
         self.selection = 0..self.text.len();
         self.is_reversed = false;
@@ -337,6 +366,15 @@ impl EditedText {
             .map(|(start, word)| (start + word.len(), word))
             .find(|(end, word)| *end > offset && is_word(word))
             .map_or(self.text.len(), |(end, _)| end)
+    }
+
+    fn paragraph_start(&self, offset: usize) -> usize {
+        self.text[..offset].rfind('\n').map_or(0, |at| at + 1)
+    }
+
+    fn paragraph_end(&self, offset: usize) -> usize {
+        let rest = &self.text[offset..];
+        rest.find('\n').map_or(self.text.len(), |at| offset + at)
     }
 
     fn next_boundary(&self, offset: usize) -> usize {

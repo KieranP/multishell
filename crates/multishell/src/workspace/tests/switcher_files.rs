@@ -1,4 +1,5 @@
 use super::*;
+use crate::quick_switcher::SwitcherScope;
 use crate::scratch_project::{Scratch, scratch};
 
 struct Choosing {
@@ -107,4 +108,48 @@ fn a_board_raised_after_a_file_is_chosen_stays_up_as_the_file_opens() {
 
     assert!(choosing.is_board_shown());
     assert!(choosing.is_project_expanded());
+}
+
+#[test]
+fn hidden_files_shown_or_hidden_while_the_switcher_is_up_join_and_leave_its_list() {
+    let mut scratch = scratch();
+    let repository = scratch.repository.clone();
+    std::fs::write(repository.join(".gitignore"), "*.log\n").unwrap();
+    std::fs::write(repository.join("run.log"), "").unwrap();
+    std::fs::write(repository.join("run.txt"), "").unwrap();
+    let show_hidden = |scratch: &mut Scratch, is_shown| {
+        scratch.cx.update(|cx| {
+            change(cx, |store| store.set_shows_ignored_files(is_shown));
+        });
+    };
+    show_hidden(&mut scratch, false);
+    let window = show_window_in(&mut scratch.cx);
+    scratch.cx.update(|cx| {
+        change(cx, |store| store.select_worktree(Some(&repository)));
+    });
+    window
+        .update(&mut scratch.cx, |workspace, window, cx| {
+            workspace.show_quick_switcher(Some(SwitcherScope::Files), window, cx);
+            let switcher = workspace.quick_switcher().unwrap().clone();
+            switcher.update(cx, |switcher, cx| switcher.type_text("run", cx));
+        })
+        .unwrap();
+    let lists = |cx: &mut TestAppContext| {
+        window
+            .update(cx, |workspace, _, cx| {
+                let switcher = workspace.quick_switcher().unwrap().clone();
+                let results = switcher.update(cx, |switcher, cx| switcher.results(cx));
+                let rows = results.sections.into_iter().flat_map(|it| it.rows);
+                rows.map(|row| row.title).collect::<Vec<_>>()
+            })
+            .unwrap()
+    };
+    scratch.until(|cx| lists(cx) == ["run.txt"]);
+
+    show_hidden(&mut scratch, true);
+    assert_eq!(lists(&mut scratch.cx), ["run.txt"]);
+    scratch.until(|cx| lists(cx) == ["run.txt", "run.log"]);
+
+    show_hidden(&mut scratch, false);
+    scratch.until(|cx| lists(cx) == ["run.txt"]);
 }

@@ -8,6 +8,7 @@ pub(super) const PANEL_WIDTH: f32 = 600.0;
 pub(super) const PANEL_SIDE_GAP: f32 = 24.0;
 /// Below the panel, which a short window shrinks the list to keep.
 pub(super) const PANEL_BOTTOM_GAP: f32 = 24.0;
+pub(super) const PANEL_BORDER_WIDTH: f32 = 1.0;
 pub(super) const PANEL_CORNER_RADIUS: f32 = 10.0;
 pub(super) const WELL_CORNER_RADIUS: f32 = PANEL_CORNER_RADIUS - 3.0;
 /// Around the field's well inside the panel.
@@ -20,6 +21,8 @@ pub(super) const SIDE_INSET: f32 = 12.0;
 pub(super) const LIST_PADDING: f32 = 6.0;
 /// Between a row's glyph, badge, title, location and trailing part.
 pub(super) const ROW_GAP: f32 = 8.0;
+/// What stays clear before a row's trailing part, besides the gaps round it.
+pub(super) const SHORTEST_SPACER: f32 = 8.0;
 /// Between a state's name and its wait, and a command's tick and keys.
 pub(super) const TRAILING_GAP: f32 = 6.0;
 pub(super) const FOOTER_HINT_GAP: f32 = 14.0;

@@ -60,12 +60,12 @@ impl Keyed {
         self.run(ShortcutCommand::FilterProjects);
     }
 
-    fn open_switcher(&mut self) {
+    pub(super) fn open_switcher(&mut self) {
         self.run(ShortcutCommand::QuickSwitcher);
         assert!(self.switcher_text().is_some());
     }
 
-    fn run(&mut self, command: ShortcutCommand) {
+    pub(super) fn run(&mut self, command: ShortcutCommand) {
         self.window
             .update(&mut self.cx, |workspace, window, cx| {
                 workspace.run_menu_command(command, window, cx);
@@ -82,7 +82,7 @@ impl Keyed {
         text.unwrap()
     }
 
-    fn switcher_text(&mut self) -> Option<String> {
+    pub(super) fn switcher_text(&mut self) -> Option<String> {
         let text = self.window.read_with(&self.cx, |workspace, cx| {
             let switcher = workspace.quick_switcher()?;
             Some(switcher.read(cx).text().to_owned())

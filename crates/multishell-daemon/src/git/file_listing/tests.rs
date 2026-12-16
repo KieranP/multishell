@@ -73,6 +73,21 @@ async fn the_index_new_files_and_what_git_ignores_are_listed_an_ignored_folder_a
 }
 
 #[tokio::test]
+async fn files_a_sparse_checkout_leaves_off_disk_are_listed_and_named_as_such() {
+    let (_scratch, top) = repository();
+    commit(&top, "far/a.txt", "a\n");
+    commit(&top, "near/b.txt", "b\n");
+    git_in(&top, &["sparse-checkout", "set", "near"]);
+    assert!(!top.join("far/a.txt").exists());
+
+    let listing = listing(&top, ChangesSince::Head).await;
+
+    assert_eq!(listing.tracked, ["far/a.txt", "near/b.txt"]);
+    assert_eq!(listing.not_checked_out, ["far/a.txt"]);
+    assert!(listing.changes.is_empty());
+}
+
+#[tokio::test]
 async fn ignored_entries_are_not_read_with_hidden_files_off() {
     let (_scratch, top) = repository();
     commit(&top, ".gitignore", "target/\n");

@@ -199,6 +199,7 @@ pub(crate) fn file_tree_rows(inputs: &TreeInputs<'_>) -> Vec<FileTreeRow> {
         root.insert(entry);
     }
     let holding = inputs.changes.folders_holding_changes();
+    let off_disk = OffDiskPaths::of(inputs);
     let mut rows = Vec::new();
     // Children last-first, so the first sorted comes off the stack first.
     let mut stack: Vec<(&Node, usize)> = sorted(&root.children)
@@ -214,7 +215,15 @@ pub(crate) fn file_tree_rows(inputs: &TreeInputs<'_>) -> Vec<FileTreeRow> {
         let is_expanded = node.is_folder
             && (!node.is_repository || inputs.page == FilesPage::Files)
             && inputs.is_expanded(&node.path);
-        rows.push(row(node, name, depth, is_expanded, &holding, &marks));
+        rows.push(row(
+            node,
+            name,
+            depth,
+            is_expanded,
+            &holding,
+            &marks,
+            &off_disk,
+        ));
         if is_expanded {
             stack.extend(
                 sorted(&node.children)
@@ -263,6 +272,7 @@ fn row(
     is_expanded: bool,
     holding: &BTreeSet<String>,
     marks: &FileTreeChanges,
+    off_disk: &OffDiskPaths<'_>,
 ) -> FileTreeRow {
     let change = (!node.is_folder || node.is_repository)
         .then(|| marks.get(&node.path))
@@ -282,8 +292,47 @@ fn row(
             && !is_expanded
             && holding.contains(&node.path),
         is_ignored: node.is_ignored,
-        is_openable: !node.path.contains(char::REPLACEMENT_CHARACTER),
+        is_openable: is_openable(&node.path, off_disk),
     }
+}
+
+/// The files a sparse checkout leaves off disk, the worktree's and each opened
+/// repository's under its folder.
+struct OffDiskPaths<'a> {
+    by_folder: Vec<(&'a str, HashSet<&'a str>)>,
+}
+
+impl<'a> OffDiskPaths<'a> {
+    fn of(inputs: &TreeInputs<'a>) -> OffDiskPaths<'a> {
+        let mut by_folder = vec![("", inputs.listing)];
+        let opened = opened_repositories(inputs);
+        by_folder.extend(opened.into_iter().map(|(it, read)| (it.as_str(), read)));
+        let off_disk = |listing: &'a FileListing| listing.not_checked_out.iter();
+        OffDiskPaths {
+            by_folder: by_folder
+                .into_iter()
+                .map(|(folder, listing)| (folder, off_disk(listing).map(String::as_str).collect()))
+                .filter(|(_, paths): &(_, HashSet<&str>)| !paths.is_empty())
+                .collect(),
+        }
+    }
+
+    fn contains(&self, path: &str) -> bool {
+        self.by_folder.iter().any(|(folder, paths)| {
+            let inside = match folder.is_empty() {
+                true => Some(path),
+                false => path
+                    .strip_prefix(folder)
+                    .and_then(|rest| rest.strip_prefix('/')),
+            };
+            inside.is_some_and(|path| paths.contains(path))
+        })
+    }
+}
+
+/// A name that is not UTF-8 reads with U+FFFD and names no file.
+fn is_openable(path: &str, off_disk: &OffDiskPaths<'_>) -> bool {
+    !path.contains(char::REPLACEMENT_CHARACTER) && !off_disk.contains(path)
 }
 
 fn counted(lines: FileLines) -> Option<(usize, usize)> {
@@ -414,6 +463,7 @@ fn filtered_rows(
     matching.sort_by(|a, b| a.path.cmp(&b.path).then(a.is_folder.cmp(&b.is_folder)));
     matching.dedup_by(|a, b| a.path == b.path && a.is_folder == b.is_folder);
     let mut rows = Vec::new();
+    let off_disk = OffDiskPaths::of(inputs);
     for entry in matching {
         let (parent_folder, name) = match entry.path.rfind('/') {
             Some(slash) => (
@@ -437,7 +487,7 @@ fn filtered_rows(
             lines: change.and_then(|it| counted(it.lines)),
             shows_change_dot: false,
             is_ignored: entry.is_ignored,
-            is_openable: !entry.path.contains(char::REPLACEMENT_CHARACTER),
+            is_openable: is_openable(&entry.path, &off_disk),
         });
     }
     rows

@@ -95,6 +95,9 @@ the bottom.
   given a tab's number, ⌘1 say, has it and that tab has none.
 - **A text field's and a file tab's keys are not in Settings**, nor the finds'
   Return and Escape, so no change can leave a field unable to edit or close.
+  On a Mac a field has AppKit's own too, bound by hand as GPUI passes none on:
+  ⌃A, E, B, F, H, D and K, ⌘⌫, and ⌃N and P where it has lines. Cost: ⌘⌫ and
+  ⌘← reach the paragraph's and the text's start, not the wrapped line's.
 - **The engine is told to unbind every command's default and override but the
   clipboard four's.** Unbinding a freed default too keeps a freed ⌘F from
   reaching Ghostty's own search bar, which an embedding never shows. The whole
@@ -235,8 +238,8 @@ the bottom.
   - A ⌘ combination that is Ghostty's own pane action, ⌘K's clear or ⌘='s zoom,
     is unbound without a warning: AppCore names no engine, so it cannot know
     which keys one binds.
-  - ⌃ and a letter is allowed with the pane warning, though text fields lose
-    their emacs key too: the issue allows it, naming "⌃R … history search".
+  - ⌃ and a letter is allowed with the pane warning, though a text field keeps
+    its own emacs key: the issue allows it, naming "⌃R … history search".
   - Unproven: that holding keys just recorded, ⌘W say, lets the key's repeat
     reach the menu once the recorder has gone. Holding a key cannot be driven
     here, and the fix, committing on the key's release, would go untested.

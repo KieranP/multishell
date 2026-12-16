@@ -1,5 +1,7 @@
 //! The menus' items in order, each with whether it can act and its tick.
 
+use std::collections::HashSet;
+
 use multishell_core::model::settings::{ShortcutCommand, ShortcutOverrides, ShortcutPlatform};
 
 use super::command::MenuCommand;
@@ -235,19 +237,30 @@ fn list_menu(
     }
 }
 
+/// What the quick switcher offers. `menu_item_at` finds the first item at a path,
+/// so a later one is left out, even where the first is greyed.
+pub(crate) fn choosable_items(items: Vec<ListedMenuItem>) -> Vec<ListedMenuItem> {
+    let mut taken = HashSet::new();
+    items
+        .into_iter()
+        .filter(|item| taken.insert(without_ellipses(&item.path)))
+        .filter(|item| item.can_act && item.is_for_switcher())
+        .collect()
+}
+
 /// The first item at `path`, each title with or without its ellipsis.
 pub(crate) fn menu_item_at<'a>(
     path: &[String],
     items: &'a [ListedMenuItem],
 ) -> Option<&'a ListedMenuItem> {
-    let without_ellipsis = |title: &str| title.trim_end_matches('…').to_owned();
-    let asked: Vec<String> = path.iter().map(|title| without_ellipsis(title)).collect();
-    items.iter().find(|item| {
-        item.path.len() == asked.len()
-            && item
-                .path
-                .iter()
-                .zip(&asked)
-                .all(|(title, asked)| without_ellipsis(title) == *asked)
-    })
+    let asked = without_ellipses(path);
+    items
+        .iter()
+        .find(|item| without_ellipses(&item.path) == asked)
+}
+
+fn without_ellipses(path: &[String]) -> Vec<String> {
+    path.iter()
+        .map(|title| title.trim_end_matches('…').to_owned())
+        .collect()
 }

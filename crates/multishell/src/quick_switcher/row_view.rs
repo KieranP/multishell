@@ -11,14 +11,17 @@ use gpui::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::layout::{ROW_GAP, ROW_INSET, TRAILING_GAP, fitting_form, glyph_column};
+use super::layout::{
+    ROW_GAP, ROW_INSET, SHORTEST_SPACER, TRAILING_GAP, fitting_form, glyph_column,
+};
 use super::rows::{SwitcherRow, SwitcherRowKind};
 use crate::agents::{
     PaneMark, pane_mark, position_badge, position_badge_width, short_elapsed_since,
 };
 use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
 use crate::components::state_dot::{StateDotKind, state_dot};
-use crate::git_state::{GitBadge, GitBadgeForm};
+use crate::components::tooltip::WithTooltip;
+use crate::git_state::{GitBadge, GitBadgeForm, status_summary};
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics, STATE_DOT_DIAMETER};
 use crate::sidebar::{git_counts, git_counts_width, project_icon};
@@ -83,14 +86,18 @@ pub(super) fn switcher_row(id: usize, row: &SwitcherRow, look: &RowLook<'_>) -> 
             position_badge_width(number, metrics, look.width_of) + ROW_GAP,
         )
     });
-    let spacer = if trailing_width > 0.0 { ROW_GAP } else { 0.0 };
+    let end = match trailing {
+        Some(_) => ROW_GAP + trailing_width,
+        None => 0.0,
+    };
     let room = look.width
         - 2.0 * ROW_INSET
         - glyph_column(metrics)
         - ROW_GAP
         - badge.as_ref().map_or(0.0, |(_, width)| *width)
-        - spacer
-        - trailing_width;
+        - ROW_GAP
+        - SHORTEST_SPACER
+        - end;
     let forms = row.title_forms();
     let widths: Vec<f32> = forms
         .iter()
@@ -135,6 +142,7 @@ pub(super) fn switcher_row(id: usize, row: &SwitcherRow, look: &RowLook<'_>) -> 
     });
     div()
         .id(("switcher-row", id))
+        .debug_selector(move || format!("switcher-row {id}"))
         .flex()
         .flex_row()
         .items_center()
@@ -154,8 +162,18 @@ pub(super) fn switcher_row(id: usize, row: &SwitcherRow, look: &RowLook<'_>) -> 
         .children(badge.map(|(badge, _)| badge))
         .children(title)
         .children(location)
-        .child(div().flex_1())
-        .children(trailing)
+        .child(
+            div()
+                .debug_selector(move || format!("switcher-row-spacer {id}"))
+                .flex_1()
+                .min_w(px(SHORTEST_SPACER)),
+        )
+        .children(trailing.map(|trailing| {
+            div()
+                .debug_selector(move || format!("switcher-row-end {id}"))
+                .flex_none()
+                .child(trailing)
+        }))
 }
 
 /// What a screen reader says for `row`, as of `now`.
@@ -220,18 +238,21 @@ fn glyph(row: &SwitcherRow, wash: Option<Hsla>, theme: &Theme, metrics: Metrics)
             theme,
             metrics,
         ),
-        SwitcherRowKind::Worktree => match row.state {
-            None => state_dot(
-                StateDotKind::Ring,
-                color(InterfaceColorKey::TextTertiary),
-                STATE_DOT_DIAMETER,
-            ),
-            Some(state) => state_dot(
-                dot_kind(state),
-                theme.interface_color(dot_color_key(state), InterfaceSection::States),
-                STATE_DOT_DIAMETER,
-            ),
-        },
+        SwitcherRowKind::Worktree => {
+            let diameter = STATE_DOT_DIAMETER * theme.state_dot_scale();
+            match row.state {
+                None => state_dot(
+                    StateDotKind::Ring,
+                    color(InterfaceColorKey::TextTertiary),
+                    diameter,
+                ),
+                Some(state) => state_dot(
+                    dot_kind(state),
+                    theme.interface_color(dot_color_key(state), InterfaceSection::States),
+                    diameter,
+                ),
+            }
+        }
     }
 }
 
@@ -312,11 +333,11 @@ fn trailing(row: &SwitcherRow, look: &RowLook<'_>) -> (Option<AnyElement>, f32) 
             (Some(element.into_any_element()), width)
         }
         SwitcherRowKind::Worktree => {
-            let Some(badge) = row
+            let badged = row
                 .status
                 .as_ref()
-                .and_then(|status| GitBadge::of(status, GitBadgeForm::Full))
-            else {
+                .and_then(|status| Some((GitBadge::of(status, GitBadgeForm::Full)?, status)));
+            let Some((badge, status)) = badged else {
                 return (None, 0.0);
             };
             let width = git_counts_width(&badge, metrics, width_of);
@@ -326,7 +347,11 @@ fn trailing(row: &SwitcherRow, look: &RowLook<'_>) -> (Option<AnyElement>, f32) 
                 theme,
                 metrics,
             );
-            (Some(counts), width)
+            let counts = div()
+                .id("git-counts")
+                .child(counts)
+                .with_tooltip(status_summary(status));
+            (Some(counts.into_any_element()), width)
         }
         SwitcherRowKind::Command => {
             let tick = row.is_checked.then(|| {
