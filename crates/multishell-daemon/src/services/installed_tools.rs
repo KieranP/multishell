@@ -84,6 +84,10 @@ impl InstalledTools {
         is_other
     }
 
+    pub(super) fn gh(&self) -> Option<&InstalledTool> {
+        self.gh.as_ref()
+    }
+
     pub(super) fn circleci(&self) -> Option<&InstalledTool> {
         self.circleci.as_ref().map(|(tool, _)| tool)
     }

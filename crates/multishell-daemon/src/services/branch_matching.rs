@@ -15,7 +15,7 @@ use super::readings::{
     ServiceReading, ServiceStanding,
 };
 use super::remote_repository::pushed_repositories;
-use crate::git::BranchUpstream;
+use crate::git::{BranchUpstream, GitRemote};
 
 /// What the services last said of one project.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -59,8 +59,26 @@ pub(super) fn match_branches(
             has_answered: it.answered_at.is_some(),
             standing: standing(it.is_configured, it.failure.as_ref()),
         }),
+        pushed_owners: answers
+            .pull_requests
+            .as_ref()
+            .map(pushed_owners)
+            .unwrap_or_default(),
         branches,
     }
+}
+
+fn pushed_owners(reading: &PullRequestReading) -> HashMap<String, String> {
+    let owner = |remote: &GitRemote| {
+        pushed_repositories(
+            &remote.name,
+            &reading.remotes,
+            &reading.current_repositories,
+        )
+        .pop()
+        .map(|it| (remote.name.clone(), it.owner))
+    };
+    reading.remotes.iter().filter_map(owner).collect()
 }
 
 fn standing(is_configured: bool, failure: Option<&ServiceReadFailure>) -> ServiceStanding {
@@ -154,7 +172,6 @@ fn read_problem(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::GitRemote;
     use crate::services::{CiRunStatus, PullRequestReview, PullRequestState, RemoteRepository};
 
     fn repository(owner: &str) -> RemoteRepository {
@@ -257,5 +274,33 @@ mod tests {
         assert!(shown(Some(repository("OCTOCAT"))));
         assert!(shown(None));
         assert!(!shown(Some(repository("fork"))));
+    }
+
+    #[test]
+    fn each_remote_is_told_with_the_owner_its_pushes_land_under_today() {
+        let mut reading = PullRequestReading::showing(Vec::new(), remotes());
+        reading.remotes.push(GitRemote {
+            name: "folder".to_owned(),
+            url: "/repos/app.git".to_owned(),
+            push_url: None,
+        });
+        reading
+            .current_repositories
+            .insert("git@github.com:fork/app.git".to_owned(), repository("acme"));
+        let answers = ServiceAnswers {
+            pull_requests: Some(reading),
+            ci_runs: None,
+        };
+
+        let services = match_branches(
+            &answers,
+            &HashMap::new(),
+            &HashMap::new(),
+            SystemTime::now(),
+        );
+
+        let owners = [("octocat", "octocat"), ("fork", "acme")]
+            .map(|(remote, owner)| (remote.to_owned(), owner.to_owned()));
+        assert_eq!(services.pushed_owners, HashMap::from(owners));
     }
 }

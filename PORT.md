@@ -39,7 +39,7 @@ done. What is open:
   secure keyboard entry.
 - **12. File tabs**: rendered Markdown and SVG tabs (12h), started on
   2026-12-16.
-- **14. Services**: reads and row marks are in. Create Pull Request, the pull
+- **14. Services**: reads, row marks and Create Pull Request are in. The pull
   request and CI pages, sending feedback to an agent and their helper commands
   are not.
 - **16. Settings**: sizes, fonts and alignment.
@@ -57,7 +57,7 @@ starting an item, check that none of them holds it:
 | ---------------- | -------------------------------------------------------- |
 | `step-3`         | 3m, 3n                                                   |
 | `rendered-pages` | 12h                                                      |
-| `steps-5-to-11`  | 14c to 14f, 14h                                          |
+| `steps-5-to-11`  | 14d to 14f, 14h                                          |
 | `step-12`        | 18c to 18f, then 14g                                     |
 | `parity`         | 16n, and the sweep's board and notification findings     |
 | `parity-2`       | 22e: creates and removals, then the sidebar and dialogs  |

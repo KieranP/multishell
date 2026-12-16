@@ -140,13 +140,7 @@ mod tests {
 
     use super::*;
     use crate::git::branch_scan::branch_refs;
-    use crate::git::test_repository::{git_for_tests, git_in, repository};
-
-    fn with_remote(top: &Path, name: &str) {
-        let folder = top.with_file_name(name);
-        git_in(top, &["init", "-q", "--bare", folder.to_str().unwrap()]);
-        git_in(top, &["remote", "add", name, folder.to_str().unwrap()]);
-    }
+    use crate::git::test_repository::{add_remote, git_for_tests, git_in, repository};
 
     async fn published(top: &Path, branch: &str) -> PublishedBranches {
         let refs = branch_refs(&git_for_tests(), top).await.unwrap();
@@ -164,7 +158,7 @@ mod tests {
     #[tokio::test]
     async fn a_branch_beside_a_remote_branch_of_its_name_falls_back_on_what_it_follows() {
         let (_scratch, top) = repository();
-        with_remote(&top, "origin");
+        add_remote(&top, "origin");
         git_in(&top, &["push", "-q", "-u", "origin", "main"]);
         git_in(&top, &["push", "-q", "origin", "main:feat", "main:alone"]);
         git_in(&top, &["branch", "-q", "--track", "feat", "origin/main"]);
@@ -187,7 +181,7 @@ mod tests {
     #[tokio::test]
     async fn a_branch_tracking_its_own_name_has_nothing_to_fall_back_on_though_it_is_gone() {
         let (_scratch, top) = repository();
-        with_remote(&top, "origin");
+        add_remote(&top, "origin");
         git_in(&top, &["branch", "-q", "feat"]);
         git_in(&top, &["push", "-q", "-u", "origin", "feat"]);
 
@@ -204,8 +198,8 @@ mod tests {
     #[tokio::test]
     async fn a_branch_pushing_to_a_fork_of_its_name_falls_back_on_the_branch_it_tracks() {
         let (_scratch, top) = repository();
-        with_remote(&top, "origin");
-        with_remote(&top, "fork");
+        add_remote(&top, "origin");
+        add_remote(&top, "fork");
         git_in(&top, &["branch", "-q", "feat"]);
         git_in(&top, &["push", "-q", "-u", "origin", "feat"]);
         git_in(&top, &["push", "-q", "fork", "feat"]);

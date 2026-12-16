@@ -10,9 +10,13 @@ from its page through `gh`.
 - **Create Pull Request is GitHub Desktop's**: push after asking, then open the
   host's new pull request page. Pushing, merging and turning auto-merge off are
   the app's only writes to a remote; the first two ask every time, and the third
-  takes back only a merge not yet made. SwiftUI may clear the dialog's binding,
-  which answers No, before it runs Push, so a Push that follows still pushes,
-  but never answers a different question.
+  takes back only a merge not yet made. The page opens from what was pushed even
+  where the scan after the push fails.
+- **The question says which of three things the remote lacks**: the branch, some
+  of its commits, or only this branch's tracking of one it already has by that
+  name, which must not be called new.
+- **What git could not say is an alert, never taken for none**: remotes it did
+  not list, or commits it did not count, push and open nothing.
 - **The push sets the upstream unless it goes to a `pushRemote` or
   `remote.pushDefault` other than the remote the branch follows**, a fork's
   triangular setup: `-u` would turn its `git pull` to the fork. With no push

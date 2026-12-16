@@ -15,9 +15,9 @@ use crate::git::{self, GitRefusal, git_executable, list_worktrees};
 use crate::git_watch::SharedSettingsReading;
 use crate::protocol::{ReplyBody, RequestBody, RequestFailure};
 use crate::worktrees::{
-    AddFailure, abort_update, add_worktree, check_base_update, fetch_base, hook_shell, place_files,
-    read_unfinished_update, removal_facts, remove_branch, remove_worktree, run_hook,
-    update_from_base,
+    AddFailure, abort_update, add_worktree, check_base_update, check_branch_push, fetch_base,
+    hook_shell, place_files, read_unfinished_update, removal_facts, remove_branch, remove_worktree,
+    run_hook, update_from_base,
 };
 use multishell_core::store::write_shared_settings_text;
 
@@ -108,6 +108,23 @@ pub(crate) fn answer_later(
             let project = project.clone();
             Box::pin(async move {
                 git::fetch(&git().await?, &project, None).await?;
+                Ok(ReplyBody::Done)
+            })
+        }
+        RequestBody::CheckBranchPush(check) => {
+            let check = check.clone();
+            Box::pin(async move {
+                Ok(ReplyBody::BranchPushChecked(
+                    check_branch_push(&git().await?, &check).await,
+                ))
+            })
+        }
+        RequestBody::PushBranch(push) => {
+            let push = push.clone();
+            Box::pin(async move {
+                let (git, folder) = (git().await?, push.worktree);
+                let (branch, remote) = (&push.branch, &push.remote);
+                git::push_branch(&git, &folder, branch, remote, &push.remote_branch).await?;
                 Ok(ReplyBody::Done)
             })
         }

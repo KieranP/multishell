@@ -33,9 +33,10 @@ use crate::service_tools::ServiceToolStatus;
 use crate::services::{ServiceReadFailure, ServiceWebPage};
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
-    BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome,
-    BranchRemoval, CheckedBaseUpdate, FilePlacing, HookRun, RemovalFacts, UnfinishedUpdate,
-    UpdateAbort, UpdateAbortOutcome, WorktreeAddition, WorktreeRemoval,
+    BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome, BranchPush,
+    BranchPushCheck, BranchPushRefusal, BranchRemoval, CheckedBaseUpdate, CheckedBranchPush,
+    FilePlacing, HookRun, RemovalFacts, UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome,
+    WorktreeAddition, WorktreeRemoval,
 };
 
 /// Updates buffered for one session before the connection waits for the app.
@@ -331,10 +332,28 @@ impl Client {
         }
     }
 
-    /// The project's default remote fetched, `RequestFailure::FetchTimedOut`
+    /// The project's default remote fetched, `RequestFailure::RemoteTimedOut`
     /// where it never answered.
     pub async fn fetch(&self, project: PathBuf) -> Result<(), ClientError> {
         match self.request(RequestBody::Fetch { project }).await? {
+            ReplyBody::Done => Ok(()),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    pub async fn check_branch_push(
+        &self,
+        check: BranchPushCheck,
+    ) -> Result<Result<CheckedBranchPush, BranchPushRefusal>, ClientError> {
+        match self.request(RequestBody::CheckBranchPush(check)).await? {
+            ReplyBody::BranchPushChecked(checked) => Ok(checked),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// `RequestFailure::RemoteTimedOut` where it never answered.
+    pub async fn push_branch(&self, push: BranchPush) -> Result<(), ClientError> {
+        match self.request(RequestBody::PushBranch(push)).await? {
             ReplyBody::Done => Ok(()),
             _ => Err(ClientError::UnexpectedReply),
         }

@@ -1,30 +1,11 @@
-//! Fetching from a remote: the one thing asked of git that waits on a
-//! network, so it takes no password and is given up on.
+//! Fetching from a remote, the branches it deleted pruned.
 
 use std::path::Path;
 use std::time::Duration;
 
-use super::executable::login_variables;
-use super::{GitRefusal, git_arguments_and_removals, git_environment, git_launch};
-use crate::bounded_run::{BoundedEnd, run_bounded};
-use crate::protocol::RequestFailure;
+use super::network_run::{NetworkFailure, succeed_on_network};
 
 const FETCH_BOUND: Duration = Duration::from_secs(120);
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum FetchFailure {
-    Refused(GitRefusal),
-    TimedOut,
-}
-
-impl From<FetchFailure> for RequestFailure {
-    fn from(failure: FetchFailure) -> RequestFailure {
-        match failure {
-            FetchFailure::Refused(refusal) => RequestFailure::Git(refusal.0),
-            FetchFailure::TimedOut => RequestFailure::FetchTimedOut,
-        }
-    }
-}
 
 /// `git fetch --prune` in `directory`, from `remote` or else the one git
 /// takes by default.
@@ -32,7 +13,7 @@ pub(crate) async fn fetch(
     git: &Path,
     directory: &Path,
     remote: Option<&str>,
-) -> Result<(), FetchFailure> {
+) -> Result<(), NetworkFailure> {
     fetch_within(FETCH_BOUND, git, directory, remote).await
 }
 
@@ -41,29 +22,18 @@ async fn fetch_within(
     git: &Path,
     directory: &Path,
     remote: Option<&str>,
-) -> Result<(), FetchFailure> {
+) -> Result<(), NetworkFailure> {
     let mut asked = vec!["fetch", "--prune", "--quiet"];
     // A config can name a remote `--upload-pack=…`, which runs what it names.
     asked.extend(remote.into_iter().flat_map(|name| ["--", name]));
-    let (arguments, removed) = git_arguments_and_removals(&asked);
-    let removed: Vec<&str> = removed.iter().map(String::as_str).collect();
-    let mut environment = git_environment(login_variables());
-    environment.push(("GIT_TERMINAL_PROMPT".to_owned(), "0".to_owned()));
-    let launch = git_launch(git, directory, &arguments, &environment, &removed);
-    match run_bounded(&launch, bound, None).await {
-        Ok(BoundedEnd::Exited(output)) if output.succeeded() => Ok(()),
-        Ok(BoundedEnd::Exited(output)) => {
-            Err(FetchFailure::Refused(GitRefusal::of(&output, &asked)))
-        }
-        Ok(BoundedEnd::TimedOut | BoundedEnd::Stopped) => Err(FetchFailure::TimedOut),
-        Err(error) => Err(FetchFailure::Refused(GitRefusal::unstarted(&error))),
-    }
+    succeed_on_network(bound, git, directory, &asked).await
 }
 
 #[cfg(test)]
 mod tests {
     use multishell_test_support::scratch::{scratch_dir, write_script};
 
+    use super::super::GitRefusal;
     use super::super::test_repository::{git_for_tests, git_in, repository};
     use super::*;
 
@@ -119,7 +89,7 @@ mod tests {
         let failure = fetch(&git_for_tests(), &top, None).await.unwrap_err();
 
         assert!(
-            matches!(&failure, FetchFailure::Refused(GitRefusal(words))
+            matches!(&failure, NetworkFailure::Refused(GitRefusal(words))
                 if words.contains("/no/such/repository")),
             "{failure:?}"
         );
@@ -144,7 +114,7 @@ mod tests {
 
         let failure = fetch_within(Duration::from_millis(200), &git, scratch.path(), None).await;
 
-        assert_eq!(failure, Err(FetchFailure::TimedOut));
+        assert_eq!(failure, Err(NetworkFailure::TimedOut));
     }
 
     #[tokio::test]

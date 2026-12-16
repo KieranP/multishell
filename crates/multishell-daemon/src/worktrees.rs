@@ -3,6 +3,7 @@
 
 mod addition;
 mod base_update;
+mod branch_push;
 mod branch_removal;
 mod disposal;
 mod file_lists;
@@ -24,6 +25,10 @@ pub use base_update::{
 };
 pub(crate) use base_update::{
     abort_update, check_base_update, fetch_base, read_unfinished_update, update_from_base,
+};
+pub(crate) use branch_push::check_branch_push;
+pub use branch_push::{
+    BranchPush, BranchPushCheck, BranchPushRefusal, CheckedBranchPush, PushReason,
 };
 pub(crate) use branch_removal::remove_branch;
 pub use branch_removal::{BranchOutcome, BranchRemoval};
