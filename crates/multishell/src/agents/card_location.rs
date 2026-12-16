@@ -12,7 +12,7 @@ use crate::components::state_dot::state_dot;
 use crate::components::tooltip::WithTooltip;
 use crate::git_state::{GitBadge, GitBadgeForm, status_summary};
 use crate::icons::Icon;
-use crate::metrics::INLINE_STATE_DOT_DIAMETER;
+use crate::metrics::{INLINE_STATE_DOT_DIAMETER, text_line_height};
 use crate::sidebar::{BranchNameForm, branch_name_text, fitted_name, git_counts, git_counts_width};
 use crate::tabs::{dot_color_key, dot_kind};
 use crate::text_width::TextFace;
@@ -154,6 +154,7 @@ pub(super) fn location_line(card: &BoardCard, line_width: f32, look: BoardLook<'
         .items_center()
         .gap(px(ITEM_GAP))
         .text_size(px(metrics.badge()))
+        .line_height(px(text_line_height(metrics.badge())))
         .when_some(card.dot_state(), |line, state| {
             line.child(state_dot(
                 dot_kind(state),

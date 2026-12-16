@@ -38,6 +38,7 @@ use crate::detail_cover::ShownCover;
 use crate::git_state::status_summary;
 use crate::metrics::{
     COLUMN_CORNER_RADIUS, HAIRLINE_THICKNESS, Metrics, STATE_DOT_DIAMETER, TEXT_LINE_HEIGHT,
+    text_line_height,
 };
 use crate::sidebar::Sidebar;
 use crate::spoken::{self, SpokenCard};
@@ -307,6 +308,7 @@ impl AgentBoardView {
                     .min_w_0()
                     .truncate()
                     .text_size(px(metrics.secondary()))
+                    .line_height(px(text_line_height(metrics.secondary())))
                     .text_color(color(InterfaceColorKey::Text))
                     .child(SharedString::from(card.title.clone())),
             )
@@ -334,15 +336,24 @@ impl AgentBoardView {
             div()
                 .flex()
                 .flex_row()
+                .relative()
                 .rounded(px(MESSAGE_CORNER_RADIUS))
                 .bg(color(InterfaceColorKey::Fill))
-                .border_l(px(MESSAGE_BAR_WIDTH))
-                .border_color(color(InterfaceColorKey::Border))
                 .pl(px(MESSAGE_LEFT_PADDING))
                 .pr(px(MESSAGE_PADDING))
                 .py(px(MESSAGE_PADDING))
                 .text_size(px(metrics.badge()))
+                .line_height(px(text_line_height(metrics.badge())))
                 .text_color(color(InterfaceColorKey::TextSecondary))
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .h_full()
+                        .w(px(MESSAGE_BAR_WIDTH))
+                        .bg(color(InterfaceColorKey::Border)),
+                )
                 .child(
                     div()
                         .min_w_0()

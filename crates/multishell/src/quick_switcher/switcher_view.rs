@@ -19,8 +19,8 @@ use super::gathering::AppRows;
 use super::layout::{
     EMPTY_TEXT_PADDING, FOOTER_HINT_GAP, LIST_PADDING, PANEL_BORDER_WIDTH, PANEL_BOTTOM_GAP,
     PANEL_CORNER_RADIUS, PANEL_SIDE_GAP, PANEL_WIDTH, ROW_GAP, ROW_INSET, SCOPE_BAR_PADDING,
-    SCOPE_GAP, SCOPE_PADDING, SIDE_INSET, WELL_CORNER_RADIUS, WELL_MARGIN, field_height,
-    field_text_size, list_height, top_inset,
+    SCOPE_GAP, SCOPE_PADDING, SEARCH_GLYPH_OVERHANG, SIDE_INSET, WELL_CORNER_RADIUS, WELL_MARGIN,
+    field_height, field_text_size, list_height, top_inset,
 };
 use super::query::SwitcherQuery;
 use super::results::{EmptyReason, ScrollTarget, SwitcherResults, SwitcherState};
@@ -39,6 +39,7 @@ use crate::icons::Icon;
 use crate::menus::{ListedMenuItem, choosable_items};
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, SECTION_HEADER_HEIGHT, SIDEBAR_ROW_SPACING,
+    text_line_height,
 };
 use crate::spoken::{self, state_name};
 use crate::tabs::OpenPanes;
@@ -506,7 +507,8 @@ impl Render for QuickSwitcher {
                 svg()
                     .path(Icon::MagnifyingGlass.path())
                     .flex_none()
-                    .size(px(metrics.glyph()))
+                    .size(px(metrics.glyph() + 2.0 * SEARCH_GLYPH_OVERHANG))
+                    .m(px(-SEARCH_GLYPH_OVERHANG))
                     .text_color(color(InterfaceColorKey::FieldTextSecondary)),
             )
             .child(
@@ -546,6 +548,7 @@ impl Render for QuickSwitcher {
             .px(px(SCOPE_BAR_PADDING.0))
             .py(px(SCOPE_BAR_PADDING.1))
             .text_size(px(metrics.caption()))
+            .line_height(px(text_line_height(metrics.caption())))
             .children(scopes);
 
         let hairline = || {
@@ -564,7 +567,7 @@ impl Render for QuickSwitcher {
             None => {
                 let look = RowLook {
                     is_selected: false,
-                    width: panel_width - 2.0 * (PANEL_BORDER_WIDTH + LIST_PADDING),
+                    width: panel_width - 2.0 * LIST_PADDING,
                     now: Instant::now(),
                     theme,
                     metrics,
@@ -583,6 +586,7 @@ impl Render for QuickSwitcher {
                             .flex()
                             .items_end()
                             .text_size(px(metrics.caption()))
+                            .line_height(px(text_line_height(metrics.caption())))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(color(InterfaceColorKey::TextTertiary))
                             .into_any_element(),
@@ -667,8 +671,16 @@ impl Render for QuickSwitcher {
             .child(div().flex_1())
             .child(SharedString::from(close_hint));
 
+        // Drawn over the panel, so it takes no room from the rows.
+        let border = div()
+            .absolute()
+            .inset_0()
+            .rounded(px(PANEL_CORNER_RADIUS))
+            .border(px(PANEL_BORDER_WIDTH))
+            .border_color(color(InterfaceColorKey::Border));
         let panel = div()
             .id("quick-switcher-panel")
+            .relative()
             .role(Role::Group)
             .aria_label(t!("switcher-name"))
             .w(px(panel_width))
@@ -677,15 +689,14 @@ impl Render for QuickSwitcher {
             .overflow_hidden()
             .rounded(px(PANEL_CORNER_RADIUS))
             .bg(color(InterfaceColorKey::Background))
-            .border(px(PANEL_BORDER_WIDTH))
-            .border_color(color(InterfaceColorKey::Border))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(field)
             .child(scope_bar)
             .child(hairline())
             .child(list)
             .child(hairline())
-            .child(footer);
+            .child(footer)
+            .child(border);
 
         let announcing = self
             .announced

@@ -1436,6 +1436,8 @@ impl Render for Workspace {
             .flex()
             .flex_row()
             .size_full()
+            // Under the columns' edges, whose colour may be see-through.
+            .bg(theme.interface_color(InterfaceColorKey::Background, InterfaceSection::Detail))
             .font_family(ui_font_family)
             .on_modifiers_changed(cx.listener(
                 |workspace, event: &ModifiersChangedEvent, window, cx| {
