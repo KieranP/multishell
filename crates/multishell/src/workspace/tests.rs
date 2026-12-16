@@ -1,5 +1,6 @@
 mod closing_and_quitting;
 mod no_selection;
+mod presentations;
 mod trust_question;
 mod unsafe_paste;
 mod worktree_menu;
@@ -407,7 +408,9 @@ fn clicking_into_the_rename_field_of_an_unselected_worktree_keeps_it_open() {
 
     visual.simulate_click(field.center(), gpui::Modifiers::none());
 
-    let renaming = sidebar.read_with(&visual, |sidebar, _| sidebar.renaming_for_test().cloned());
+    let renaming = sidebar.read_with(&visual, |sidebar, _| {
+        sidebar.worktree_being_named().cloned()
+    });
     assert_eq!(renaming, Some(feature));
     let selected = visual.update(|_, cx| saved_workspace(cx).unwrap().selected_worktree_id.clone());
     assert_eq!(selected, Some(PathBuf::from(REPOSITORY)));
@@ -703,7 +706,7 @@ fn hiding_a_projects_first_worktree_collapses_its_hidden_section_and_ends_that_r
         .unwrap();
     let rename_and_rows = |cx: &TestAppContext| {
         sidebar.read_with(cx, |sidebar, cx| {
-            let renamed = sidebar.renaming_for_test().cloned();
+            let renamed = sidebar.worktree_being_named().cloned();
             (renamed, sidebar.listed_for_test(cx))
         })
     };

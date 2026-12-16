@@ -47,6 +47,9 @@
 - **A question goes with what it is about**: its worktree, project, tab or pane,
   or its window. GPUI cannot take an alert down, so on macOS AppKit ends the
   sheet that shows the question's title, and Linux draws its own alerts.
+- **A window shows one alert or question at a time and the rest wait behind it.**
+  AppKit queues sheets so; drawn on Linux, a second replaced the first, and a
+  fetch that failed under a question answered it no.
 - **An alert a click in Settings can cause goes over Settings while it is in
   front**; one about a worktree stays on the workspace window.
 - **The quit question counts this machine's terminals only**; a host's outlive

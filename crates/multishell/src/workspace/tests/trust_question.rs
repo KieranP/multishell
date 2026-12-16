@@ -4,7 +4,7 @@ use multishell_core::shared::hex_digest::sha256_hex;
 use multishell_daemon::SharedSettingsReading;
 
 use super::*;
-use crate::questions::{Subject, confirm};
+use crate::questions::{Confirmation, confirm};
 use crate::shared_settings::hear_reading;
 
 const OTHER: &str = "/repos/other";
@@ -104,7 +104,7 @@ impl Asking {
     fn ask_something_else(&mut self) {
         self.cx.update(|window, cx| {
             drop(confirm(
-                Subject::App,
+                Confirmation::Quit,
                 "Sure?",
                 "Why.",
                 "Go Ahead",
@@ -140,7 +140,7 @@ impl Asking {
         self.cx.run_until_parked();
     }
 
-    fn sheet_kind(&mut self) -> Option<&'static str> {
+    fn sheet_kind(&mut self) -> Option<PresentationKind> {
         self.window
             .update(&mut self.cx, |workspace, _, _| {
                 workspace.sheet.as_ref().map(|sheet| sheet.kind)
@@ -383,7 +383,7 @@ fn the_question_never_takes_down_another_sheet() {
 
     app.turn_to(FEATURE);
     app.hear(confined_by_nothing(DOWNLOADS));
-    assert_eq!(app.sheet_kind(), Some("new-worktree"));
+    assert_eq!(app.sheet_kind(), Some(PresentationKind::NewWorktree));
     app.window
         .update(&mut app.cx, |workspace, window, cx| {
             workspace.close_sheet(window, cx);
@@ -482,7 +482,7 @@ fn a_dismissed_question_is_named_by_its_kind_and_stores_nothing() {
         })
         .unwrap();
 
-    assert_eq!(dismissed, Some("shared-settings-trust"));
+    assert_eq!(dismissed, Some(PresentationKind::SharedSettingsTrust));
     assert_eq!(app.decisions(), []);
 }
 

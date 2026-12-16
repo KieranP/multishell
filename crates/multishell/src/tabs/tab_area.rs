@@ -584,6 +584,17 @@ impl TabArea {
         cx.notify();
     }
 
+    pub(crate) fn is_renaming_a_tab(&self) -> bool {
+        self.rename.is_some()
+    }
+
+    /// The name field's Escape, where one is open.
+    pub(crate) fn cancel_renaming(&mut self, window: &mut Window, cx: &mut Context<TabArea>) {
+        if let Some(id) = self.rename.as_ref().map(|rename| rename.tab) {
+            self.end_renaming(id, &TextFieldEvent::Cancel, window, cx);
+        }
+    }
+
     /// Ignored once the edit has ended, so the blur an Escape causes does not
     /// commit what the Escape threw away.
     fn end_renaming(
