@@ -8,10 +8,11 @@ VoiceOver on macOS and Orca on Linux, both through GPUI's AccessKit tree.
 - **What Swift gave a row as a named action is an undrawn button inside it.**
   GPUI 0.3 has no named accessibility actions, and the app does not patch GPUI
   for them. So a worktree holds Rename and Show Modified Files, a terminal tab
-  Rename, and an action on its Settings page Move Up and Move Down, found by
-  moving into the row. Cost: they are stops among a row's children, where an
-  action was behind the actions menu. Move Up stays on the first action, dimmed,
-  as a button that went as it was pressed would take the reader's place with it.
+  Rename, an action on its Settings page Move Up and Move Down, and a comment on
+  the Review page Delete or Dismiss, found by moving into the row. Cost: they
+  are stops among a row's children, where an action was behind the actions menu.
+  Move Up stays on the first action, dimmed, as a button that went as it was
+  pressed would take the reader's place with it.
 - **An undrawn button is one point wide.** AccessKit answers what is under the
   pointer with the last child there, so one covering its row would be named
   wherever the pointer rested on it. The keyboard cannot reach one, as each
@@ -22,6 +23,14 @@ VoiceOver on macOS and Orca on Linux, both through GPUI's AccessKit tree.
   worktree's only group would say "1 of 1" before every tab.
 - **A text field says its row's name, and its prompt as an example.** A prompt
   such as `feat/tabs` or None says nothing of what the field is for.
+- **The quick switcher says a row only as an arrow reaches it.** The keyboard
+  stays in the field, so nothing else would. Typing says nothing, as each key
+  moves the selection to the first match and would be talked over. An arrow at
+  either end says its row again, and a wait ticking on says nothing.
+- **The play button's value is "Working" while an action runs.** Swift's badge
+  said nothing there. A menu item says its run and keys after its name.
+- **A worker chip says each worker and no times**, as each would need a clock
+  to stay true.
 - **Set keys are their button's value.** The button's name is what a press does,
   which alone, as in Swift, leaves the keys unsaid.
 - **The icon field's value is the icon drawn**, and that icon's cell in the grid
@@ -42,5 +51,6 @@ VoiceOver on macOS and Orca on Linux, both through GPUI's AccessKit tree.
   needs a tree around it that holds every row, and the lists hold only those
   in view. A folder says it is one and whether it is expanded.
 - **Not given, as GPUI 0.3 has no way to**: a rotor of one's own, an action that
-  opens a row's context menu, the caret and selection in a text field, and a
-  terminal's text. A worktree's menu is also behind its header's button.
+  opens a row's or a card's context menu, the caret and selection in a text
+  field, and a terminal's text. A worktree's menu is also behind its header's
+  button.

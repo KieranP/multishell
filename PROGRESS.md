@@ -1611,6 +1611,17 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 </details>
 
 <details>
+<summary>0a8959d0 Spoken labels for the dashboard, the switcher and the Review page (17h)</summary>
+
+- Dashboard columns and cards say their state, place, what the pane runs and its message
+- A quick switcher row is said as an arrow reaches it, and typing says nothing
+- The worker chip says each worker with its task, parent and failure
+- A comment on the Review page has an undrawn Delete or Dismiss
+- The play button says Working while an action runs, and a menu item its detail and keys
+
+</details>
+
+<details>
 <summary>54e69c2c A helper for each system a remote host may run (19d)</summary>
 
 - `make helpers` builds static musl helpers for Linux on x86_64 and aarch64, 10.8 and 9.1 MB, and one for Apple silicon

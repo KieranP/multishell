@@ -28,7 +28,9 @@ pub(crate) use pane_position::{position_badge, position_badge_width};
 pub(crate) use worker_chip::{chip_width, worker_chip};
 #[cfg(test)]
 pub(crate) use workers::sample_worker;
-pub(crate) use workers::{out_count, worker_count_text};
+pub(crate) use workers::{
+    nested as nested_workers, occurrence_text, out_count, worker_count_text, worker_name,
+};
 
 #[cfg(test)]
 pub(crate) use activity::take_worktree_event_for_test;
