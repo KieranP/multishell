@@ -192,6 +192,28 @@ pub(crate) fn revealed_paths_for_test(cx: &App) -> Vec<std::path::PathBuf> {
         .unwrap_or_default()
 }
 
+/// Ends the app. A test only counts it.
+pub(crate) fn quit(cx: &mut App) {
+    #[cfg(test)]
+    {
+        cx.default_global::<Quits>().0 += 1;
+    }
+    #[cfg(not(test))]
+    cx.quit();
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct Quits(usize);
+
+#[cfg(test)]
+impl gpui::Global for Quits {}
+
+#[cfg(test)]
+pub(crate) fn quits_for_test(cx: &App) -> usize {
+    cx.try_global::<Quits>().map_or(0, |quits| quits.0)
+}
+
 /// The system's alert sound. A test only counts it. Deferred, as a click asks
 /// for it while its own window is being updated.
 pub(crate) fn beep(cx: &mut App) {

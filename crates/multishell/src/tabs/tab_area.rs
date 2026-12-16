@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use gpui::{
     Action, App, Bounds, Context, Entity, FocusHandle, Focusable, IntoElement, OperatingSystem,
-    Pixels, Render, ScrollHandle, Subscription, Window, actions, div, prelude::*,
+    Pixels, Render, ScrollHandle, Subscription, Task, Window, actions, div, prelude::*,
 };
 use multishell_core::model::tabs::{FileTabScroll, GroupId, TabId, TabRef, TerminalTab};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
@@ -18,6 +18,7 @@ use multishell_core::shared::layout::{SplitAxis, TabPlacement};
 use multishell_daemon::{SessionState, WorkerSummary};
 use uuid::Uuid;
 
+use super::closing::Closing;
 use super::navigation::{
     TabPosition, neighbouring_group, neighbouring_pane, numbered_panes, tab_at,
 };
@@ -139,6 +140,8 @@ pub(crate) struct TabArea {
     keyboard_holder: Option<KeyboardHolder>,
     file_tabs: HashMap<TabId, Entity<FileTab>>,
     all_changes_tabs: HashMap<TabId, Entity<AllChangesTab>>,
+    /// Standing over the window; dropped with the area, it closes nothing.
+    pub(super) close_question: Option<Task<()>>,
     _follows_store: Subscription,
 }
 
@@ -288,6 +291,7 @@ impl TabArea {
             keyboard_holder: None,
             file_tabs: HashMap::new(),
             all_changes_tabs: HashMap::new(),
+            close_question: None,
             _follows_store: cx.observe_global::<WorkspaceState>(TabArea::settle_file_tabs),
         }
     }
@@ -362,8 +366,7 @@ impl TabArea {
         }
     }
 
-    pub(super) fn close_tab(&mut self, id: TabId, cx: &mut Context<TabArea>) {
-        change(cx, |store| store.close_tab(id));
+    pub(super) fn forget_closed_tab(&mut self, id: TabId) {
         if self.rename.as_ref().is_some_and(|rename| rename.tab == id) {
             self.rename = None;
         }
@@ -393,20 +396,20 @@ impl TabArea {
     }
 
     /// A file or All changes tab has no panes, so it closes whole.
-    fn close_active_pane(&mut self, cx: &mut Context<TabArea>) {
+    fn close_active_pane(&mut self, window: &mut Window, cx: &mut Context<TabArea>) {
         match self.tab_in_front(cx) {
             Some(TabRef::Terminal(tab)) => {
                 let pane = tab.focused_session_id;
-                change(cx, |store| store.close_session(pane));
+                self.request_close(Closing::Pane(pane), window, cx);
             }
-            Some(TabRef::File(_) | TabRef::AllChanges(_)) => self.close_active_tab(cx),
+            Some(TabRef::File(_) | TabRef::AllChanges(_)) => self.close_active_tab(window, cx),
             None => {}
         }
     }
 
-    fn close_active_tab(&mut self, cx: &mut Context<TabArea>) {
+    fn close_active_tab(&mut self, window: &mut Window, cx: &mut Context<TabArea>) {
         if let Some(id) = self.tab_in_front(cx).map(|tab| tab.id()) {
-            self.close_tab(id, cx);
+            self.close_tab(id, window, cx);
         }
     }
 
@@ -850,8 +853,12 @@ impl Render for TabArea {
                     crate::agent_launch::open_default_tab(&area.worktree.clone(), None, cx);
                 }
             }))
-            .on_action(cx.listener(|area, _: &CloseTab, _, cx| area.close_active_tab(cx)))
-            .on_action(cx.listener(|area, _: &ClosePane, _, cx| area.close_active_pane(cx)))
+            .on_action(
+                cx.listener(|area, _: &CloseTab, window, cx| area.close_active_tab(window, cx)),
+            )
+            .on_action(
+                cx.listener(|area, _: &ClosePane, window, cx| area.close_active_pane(window, cx)),
+            )
             .on_action(cx.listener(|area, _: &SplitRight, _, cx| {
                 area.split_active(SplitAxis::Horizontal, cx);
             }))

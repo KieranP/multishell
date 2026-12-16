@@ -19,8 +19,8 @@ use std::collections::HashMap;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, DragMoveEvent, Entity, EventEmitter, Focusable,
-    FontWeight, IntoElement, MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point,
-    PromptLevel, Render, Role, SharedString, Subscription, Task, Window, div, prelude::*, px, svg,
+    FontWeight, IntoElement, MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point, Render,
+    Role, SharedString, Subscription, Task, Window, div, prelude::*, px, svg,
 };
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
@@ -30,6 +30,7 @@ use multishell_daemon::SessionState;
 use uuid::Uuid;
 
 use crate::agents::{self, BoardLane};
+use crate::alerts::{confirm, show_alert};
 use crate::app::{filter_projects_keys, log_error, shortcut_label};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
@@ -51,6 +52,7 @@ use crate::metrics::{
     SECTION_HEADER_HEIGHT, SIDEBAR_LIST_SIDE_INSET, SIDEBAR_LIST_TOP_GAP, SIDEBAR_ROW_BUTTON_WIDTH,
     SIDEBAR_ROW_SIDE_INSET, SIDEBAR_ROW_SPACING,
 };
+use crate::platform;
 use crate::projects;
 use crate::shared_settings::project_in_force;
 use crate::shared_settings::turned_to_selected_worktree;
@@ -358,7 +360,7 @@ impl Sidebar {
 
     /// The folder picker, then the repository holding the folder picked; a
     /// folder in none is said so in an alert, as Swift's New Project did.
-    fn new_project(&mut self, window: &mut Window, cx: &mut Context<Sidebar>) {
+    pub(crate) fn new_project(&mut self, window: &mut Window, cx: &mut Context<Sidebar>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -385,14 +387,7 @@ impl Sidebar {
             let _closed = cx.update(|window, cx| {
                 let path = folder.display().to_string();
                 let (title, message) = projects::not_added_alert(&refusal, &path, None);
-                let ok = t!("action-ok");
-                drop(window.prompt(
-                    PromptLevel::Critical,
-                    &title,
-                    Some(&message),
-                    &[ok.as_str()],
-                    cx,
-                ));
+                drop(show_alert(&title, &message, window, cx));
             });
         })
         .detach();
@@ -415,17 +410,15 @@ impl Sidebar {
                     .sum()
             })
             .unwrap_or(0);
-        let remove = t!("project-removal-remove");
-        let cancel = t!("action-cancel");
-        let answer = window.prompt(
-            PromptLevel::Warning,
+        let answer = confirm(
             &t!("project-removal-title", name = project.name()),
-            Some(&projects::removal_message(live_terminals)),
-            &[remove.as_str(), cancel.as_str()],
+            &projects::removal_message(live_terminals),
+            &t!("project-removal-remove"),
+            window,
             cx,
         );
         cx.spawn(async move |_, cx| {
-            if answer.await == Ok(0) {
+            if answer.await {
                 cx.update(|cx| projects::remove_project(&id, cx));
             }
         })
@@ -707,6 +700,25 @@ impl Sidebar {
                 cx.notify();
             }),
         );
+        let refreshed = id.clone();
+        let refresh = ContextMenuItem::new(
+            t!("action-refresh"),
+            cx.listener(move |sidebar, _, _, cx| {
+                sidebar.menu = None;
+                worktrees::refresh_project_on_request(refreshed.clone(), cx).detach();
+                cx.notify();
+            }),
+        );
+        let revealed = id.clone();
+        let reveal = ContextMenuItem::new(
+            platform::reveal_in_file_browser_label(),
+            cx.listener(move |sidebar, _, _, cx| {
+                sidebar.menu = None;
+                platform::reveal_in_file_browser(&revealed, cx);
+                cx.notify();
+            }),
+        );
+        let is_here = project.host.is_none();
         let settings_of = id.clone();
         let project_settings = ContextMenuItem::new(
             t!("action-project-settings"),
@@ -724,13 +736,15 @@ impl Sidebar {
                 cx.notify();
             }),
         );
-        Some(vec![
+        let mut items = vec![
             new_worktree,
+            refresh,
             ContextMenuItem::Separator,
             project_settings,
-            ContextMenuItem::Separator,
-            remove,
-        ])
+        ];
+        items.extend(is_here.then_some(reveal));
+        items.extend([ContextMenuItem::Separator, remove]);
+        Some(items)
     }
 
     /// The Projects label, with the sort menu in the + column, beside the
@@ -1266,12 +1280,10 @@ fn stage_title(stage: &WorktreeStage) -> (String, bool) {
 
 /// Why the host could not be reached, in ssh's or its own words.
 fn say_unreachable(host: &str, reason: &str, window: &mut Window, cx: &mut App) {
-    let ok = t!("action-ok");
-    drop(window.prompt(
-        PromptLevel::Warning,
+    drop(show_alert(
         &t!("error-host-unreachable-title", host = host),
-        Some(reason),
-        &[ok.as_str()],
+        reason,
+        window,
         cx,
     ));
 }
@@ -1305,5 +1317,68 @@ fn field_colors(theme: &Theme) -> TextFieldColors {
         text: color(InterfaceColorKey::Text),
         placeholder: color(InterfaceColorKey::TextTertiary),
         selection: color(InterfaceColorKey::SelectionBackground),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use gpui::{TestAppContext, VisualTestContext};
+
+    use super::*;
+    use crate::workspace::tests::{store_with_a_project_on, window_over};
+
+    const PROJECT: &str = "/repos/demo";
+
+    fn project_menu(
+        host: Option<&str>,
+    ) -> (
+        tempfile::TempDir,
+        TestAppContext,
+        VisualTestContext,
+        Vec<ContextMenuItem>,
+    ) {
+        let (folder, store) = store_with_a_project_on(host);
+        let (cx, window) = window_over(store);
+        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        let items = window
+            .update(&mut visual, |workspace, _, cx| {
+                workspace.sidebar().update(cx, |sidebar, cx| {
+                    sidebar.project_menu_items(&PathBuf::from(PROJECT), cx)
+                })
+            })
+            .unwrap()
+            .unwrap();
+        (folder, cx, visual, items)
+    }
+
+    fn labels(items: &[ContextMenuItem]) -> Vec<Option<&str>> {
+        items.iter().map(ContextMenuItem::label_for_test).collect()
+    }
+
+    #[test]
+    fn a_projects_menu_refreshes_and_reveals_it_where_this_machine_has_its_folder() {
+        let reveal = platform::reveal_in_file_browser_label();
+        let (_folder, _cx, mut visual, items) = project_menu(None);
+        assert_eq!(
+            labels(&items),
+            [
+                Some("New Worktree…"),
+                Some("Refresh"),
+                None,
+                Some("Project Settings…"),
+                Some(reveal.as_str()),
+                None,
+                Some("Remove Project…"),
+            ]
+        );
+        visual.update(|window, cx| items[4].click_for_test(window, cx));
+        let revealed = visual.update(|_, cx| platform::revealed_paths_for_test(cx));
+        assert_eq!(revealed, [PathBuf::from(PROJECT)]);
+
+        let (_folder, _cx, _visual, remote) = project_menu(Some("build-box"));
+        assert!(labels(&remote).contains(&Some("Refresh")));
+        assert!(!labels(&remote).contains(&Some(reveal.as_str())));
     }
 }

@@ -240,7 +240,7 @@ capture.sh does.
 - [x] 5d. The projects filter, sort menu and removal prompt.
 - [x] 5e. Project icons and tints for 25 of Swift's symbol names.
 - [x] 5f. `projects add` and `projects list`.
-- [ ] 5g. The no-selection placeholder, with New Project when there is no
+- [x] 5g. The no-selection placeholder, with New Project when there is no
       project; the project menu's Refresh and Reveal in Finder.
 - [x] 5h. The helper's `projects remove`, `move`, `expand`, `collapse`,
       `expand-hidden`, `collapse-hidden` and `refresh`, `sidebar list` and
@@ -627,10 +627,12 @@ capture.sh does.
 <details open>
 <summary>[ ] 17. Dialogs, alerts and menus</summary>
 
-- [ ] 17a. A generic alert; the quit prompt while any terminal is live, unless
-      Settings turns it off; the close prompt for a working agent or an unsent
-      review comment; closing the window quits.
-- [ ] 17b. The unsafe-paste confirmation.
+- [x] 17a. A generic alert; the quit prompt while any terminal on this machine is
+      live, which `multishell quit` skips; the close prompt for a working agent;
+      closing the window quits.
+- [ ] 17a, rest. The close prompt for an unsent review comment, once step 13's
+      comments are in.
+- [x] 17b. The unsafe-paste confirmation.
 - [ ] 17c. Swift's full menu bar:
   - [ ] Multishell: About with the version and commit, Services, Hide, Hide
         Others and Show All.

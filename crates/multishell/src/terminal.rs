@@ -15,6 +15,7 @@ mod screen;
 mod terminal_colors;
 mod terminal_font;
 mod terminal_pane;
+pub(crate) mod unsafe_paste_sheet;
 mod wheel_scroll;
 
 use std::path::PathBuf;

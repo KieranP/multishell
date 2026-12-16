@@ -5,8 +5,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Context, DragMoveEvent, PromptLevel, SharedString, Window, div, prelude::*,
-    px, svg,
+    AnyElement, App, Context, DragMoveEvent, SharedString, Window, div, prelude::*, px, svg,
 };
 use multishell_core::integrations::shells::LOGIN_SHELL_ID;
 use multishell_core::model::project::{Project, ProjectId};
@@ -35,6 +34,7 @@ use super::location::SettingsSection;
 use super::trust_card::trust_card;
 use super::window::{SettingsView, write_store};
 use crate::agent_launch::{agent_display_name, known_agents};
+use crate::alerts::{confirm, show_alert};
 use crate::components::row_insertion::insertion_line;
 use crate::components::tooltip::WithTooltip;
 use crate::hosts::Hosts;
@@ -1585,18 +1585,16 @@ fn export(project: &ProjectId, window: &mut Window, cx: &mut App) {
         .spawn(cx, async move |cx| {
             let outcome = match client {
                 Some(client) => shared_settings::export(project, client, cx).await,
-                None => Err(t!("error-host-not-connected")),
+                None => Err(t!("error-export-host-not-connected")),
             };
             let Err(problem) = outcome else {
                 return;
             };
             let _closed = cx.update(|window, cx| {
-                let ok = t!("action-ok");
-                drop(window.prompt(
-                    PromptLevel::Critical,
+                drop(show_alert(
                     &t!("error-unreadable-shared-settings-title"),
-                    Some(&problem),
-                    &[ok.as_str()],
+                    &problem,
+                    window,
                     cx,
                 ));
             });
@@ -1616,18 +1614,16 @@ fn confirm_removal(id: &ProjectId, name: &str, window: &mut Window, cx: &mut App
                 .count()
         })
         .unwrap_or(0);
-    let remove = t!("project-removal-remove");
-    let cancel = t!("action-cancel");
-    let answer = window.prompt(
-        PromptLevel::Warning,
+    let answer = confirm(
         &t!("project-removal-title", name = name.to_owned()),
-        Some(&crate::projects::removal_message(closed_terminals)),
-        &[remove.as_str(), cancel.as_str()],
+        &crate::projects::removal_message(closed_terminals),
+        &t!("project-removal-remove"),
+        window,
         cx,
     );
     let id = id.clone();
     cx.spawn(async move |cx| {
-        if answer.await == Ok(0) {
+        if answer.await {
             cx.update(|cx| {
                 crate::projects::remove_project(&id, cx);
                 super::close(cx);

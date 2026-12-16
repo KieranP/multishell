@@ -1,0 +1,84 @@
+//! Closing a pane or a tab by hand, asked about first where a working agent
+//! would end with it.
+
+use gpui::{Context, Window};
+use multishell_core::model::tabs::TabId;
+use multishell_core::shared::id::SessionId;
+
+use super::tab_area::TabArea;
+use crate::alerts::confirm;
+use crate::words::t;
+use crate::workspace_state::{change, saved_workspace};
+
+#[derive(Clone, Copy)]
+pub(super) enum Closing {
+    Pane(SessionId),
+    Tab(TabId),
+}
+
+impl Closing {
+    fn title(self) -> String {
+        match self {
+            Closing::Pane(_) => t!("close-pane-title"),
+            Closing::Tab(_) => t!("close-tab-title"),
+        }
+    }
+
+    fn action(self) -> String {
+        match self {
+            Closing::Pane(_) => t!("menu-close-pane"),
+            Closing::Tab(_) => t!("menu-close-tab"),
+        }
+    }
+}
+
+impl TabArea {
+    pub(super) fn close_tab(&mut self, id: TabId, window: &mut Window, cx: &mut Context<TabArea>) {
+        self.request_close(Closing::Tab(id), window, cx);
+    }
+
+    /// A close asked for while another's question stands does nothing.
+    pub(super) fn request_close(
+        &mut self,
+        closing: Closing,
+        window: &mut Window,
+        cx: &mut Context<TabArea>,
+    ) {
+        if self.close_question.is_some() {
+            return;
+        }
+        let sessions = match closing {
+            Closing::Pane(pane) => vec![pane],
+            Closing::Tab(id) => saved_workspace(cx)
+                .and_then(|workspace| workspace.tab(id))
+                .map(|tab| tab.session_ids())
+                .unwrap_or_default(),
+        };
+        if !self.panes.read(cx).is_agent_working_in(&sessions, cx) {
+            return self.close_unasked(closing, cx);
+        }
+        let message = t!("dialog-agent-still-working");
+        let answer = confirm(&closing.title(), &message, &closing.action(), window, cx);
+        self.close_question = Some(cx.spawn(async move |area, cx| {
+            let closes = answer.await;
+            let _area_gone = area.update(cx, |area, cx| {
+                area.close_question = None;
+                if closes {
+                    area.close_unasked(closing, cx);
+                }
+            });
+        }));
+    }
+
+    fn close_unasked(&mut self, closing: Closing, cx: &mut Context<TabArea>) {
+        match closing {
+            Closing::Pane(pane) => {
+                change(cx, |store| store.close_session(pane));
+            }
+            Closing::Tab(id) => {
+                change(cx, |store| store.close_tab(id));
+                self.forget_closed_tab(id);
+            }
+        }
+    }
+}
