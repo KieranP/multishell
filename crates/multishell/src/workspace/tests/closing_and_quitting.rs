@@ -6,16 +6,16 @@ use crate::menus::{MenuCommand, RunMenuCommand};
 use crate::platform::{beeps_for_test, quits_for_test};
 use crate::window_requests::MainWindow;
 
-struct Open {
+pub(super) struct Open {
     _folder: TempDir,
-    cx: VisualTestContext,
+    pub(super) cx: VisualTestContext,
     window: WindowHandle<Workspace>,
     tab: TabId,
-    pane: SessionId,
+    pub(super) pane: SessionId,
 }
 
 /// One terminal, its shell running, on this machine or on `host`.
-fn one_shell_open(host: Option<&str>) -> Open {
+pub(super) fn one_shell_open(host: Option<&str>) -> Open {
     let (folder, mut store) = store_with_a_project_on(host);
     let tab = store.open_tab(Path::new(REPOSITORY), None, None).unwrap();
     store.select_worktree(Some(Path::new(REPOSITORY)));
@@ -46,7 +46,7 @@ fn one_shell_open(host: Option<&str>) -> Open {
 }
 
 impl Open {
-    fn set_agent_working(&mut self, is_agent_working: bool) {
+    pub(super) fn set_agent_working(&mut self, is_agent_working: bool) {
         let summary = SessionSummary {
             is_agent_working,
             ..SessionSummary::default()
@@ -63,7 +63,7 @@ impl Open {
         self.cx.run_until_parked();
     }
 
-    fn press(&mut self, keys: &str) {
+    pub(super) fn press(&mut self, keys: &str) {
         self.cx.simulate_keystrokes(keys);
         self.cx.run_until_parked();
     }
@@ -75,12 +75,12 @@ impl Open {
         self.cx.run_until_parked();
     }
 
-    fn answer(&mut self, button: &str) {
+    pub(super) fn answer(&mut self, button: &str) {
         self.cx.simulate_prompt_answer(button);
         self.cx.run_until_parked();
     }
 
-    fn question(&self) -> Option<(String, String)> {
+    pub(super) fn question(&self) -> Option<(String, String)> {
         self.cx.pending_prompt()
     }
 
@@ -88,11 +88,11 @@ impl Open {
         self.cx.update(|_, cx| beeps_for_test(cx))
     }
 
-    fn quits(&mut self) -> usize {
+    pub(super) fn quits(&mut self) -> usize {
         self.cx.update(|_, cx| quits_for_test(cx))
     }
 
-    fn is_tab_open(&mut self) -> bool {
+    pub(super) fn is_tab_open(&mut self) -> bool {
         let tab = self.tab;
         self.cx
             .update(|_, cx| saved_workspace(cx).unwrap().tab(tab).is_some())

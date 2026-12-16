@@ -26,7 +26,8 @@ leaves Ghostty's rules. Newest at the bottom.
 - **Cost: nothing shows a sequence begun or a table active.** Ghostty's app
   draws a small overlay for both, and this one has no such place on a pane yet.
 - **An `all:` binding opens one find bar**, in the pane it was pressed in. Only
-  one pane can have the keyboard.
+  one pane can have the keyboard. It acts once on tabs, splits and the window
+  too, where `all:close_surface` in Ghostty closes every pane.
 - **Text a binding sends scrolls to the bottom**, as typing does.
 - **`copy_to_clipboard:html` and `:mixed` copy plain text.** GPUI's clipboard
   holds text and images and has no place for HTML. `:vt` copies the colours as
@@ -40,6 +41,25 @@ leaves Ghostty's rules. Newest at the bottom.
   agent's mention, where Ghostty types it bare: the app's folder on macOS has a
   space in its name. They are on this machine even for a pane on another host,
   so the path pasted there names nothing.
+- **An action on tabs, splits or the window runs the menu item that does the
+  same**, so closing asks over a working agent, quitting asks over an open
+  shell, and `new_tab` opens what Cmd+T does, an agent where auto-start is on.
+  Only the pane the keyboard is in, or would be, can ask for one: a key the
+  command line presses in a pane behind it does nothing to the window.
+- **Moving a tab along its strip, stepping to the pane on one side, resizing and
+  equalizing panes have no menu item.** They save what a drag would, so a pane
+  never gets narrower than a drag can make it. Ghostty's pixels are points here.
+- **`goto_split:next` and `previous` go in reading order**, as Focus Next Pane
+  does, where Ghostty goes in the order the panes were made. A step to one side
+  never wraps, so `performable:ctrl+h=goto_split:left` reaches the program at
+  the tab's edge.
+- **`goto_tab` past the last tab shows the last**, as in Ghostty. This app's own
+  Cmd+8 does nothing there.
+- **`open_config` opens Settings**, and `reload_config` reads the Ghostty file
+  again, as coming back to the app does.
+- **Ghostty's default keys for these are not bound.** This app has keys of its
+  own for most, which Settings lists, and one it does not list would be a
+  surprise. A user's own `keybind` line is no surprise.
 
 ## Ghostty actions with nothing to do here
 
@@ -61,5 +81,7 @@ key. A name Ghostty does not have is refused.
 - **`toggle_secure_input`** waits on secure keyboard entry
   (engine-and-config.md).
 - **`crash`** exists to test Ghostty's own crash reports.
-- **Not done yet**: the ones for this app's tabs, splits and window, such as
-  `new_tab`, `goto_split`, `close_surface` and `toggle_fullscreen`.
+- **`close_tab:other` and `close_tab:right`**: no item here closes several tabs,
+  so none asks about several at once.
+- **`new_split:left` and `:up`**: a split here always opens right or below.
+- **`toggle_visibility` on Linux**, where GPUI cannot hide an app.

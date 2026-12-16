@@ -4,6 +4,7 @@ mod presentations;
 mod screen_reader;
 mod trust_question;
 mod unsafe_paste;
+mod window_keybinds;
 mod worktree_menu;
 
 use std::collections::BTreeSet;

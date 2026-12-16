@@ -1,11 +1,13 @@
 //! A worktree's tabs of every kind and the groups they sit in, as the state
 //! file holds them; see Docs/design/tabs-and-groups/groups-and-dragging.md.
 
+mod pane_directions;
 mod pane_tree;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use pane_directions::{DividerPlace, PaneDirection};
 pub use pane_tree::PaneNode;
 
 use super::worktree::WorktreeId;
