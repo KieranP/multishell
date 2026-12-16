@@ -16,7 +16,7 @@ use multishell_daemon::{
     InProcessDaemon, RemoteHost, ServiceStandIn, SessionId, StatePaths, keep_connected,
     ssh_on_path, start_in_process,
 };
-use tokio::runtime::{Handle, Runtime};
+use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
 use crate::app::log_error;
@@ -153,11 +153,6 @@ impl Hosts {
             adding: HashMap::new(),
             stand_in: HostsStandIn::default(),
         });
-    }
-
-    /// For what needs a tokio runtime of its own accord, as a fetch over the network does.
-    pub(crate) fn runtime(cx: &App) -> Option<Handle> {
-        Some(cx.try_global::<Hosts>()?.runtime.handle().clone())
     }
 
     /// `None` for this machine when its daemon did not start, which `start`

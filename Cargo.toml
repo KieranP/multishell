@@ -28,25 +28,6 @@ tokio = { version = "1.54", features = ["fs", "io-util", "macros", "net", "proce
 unicode-segmentation = "1"
 uuid = { version = "1", features = ["v4"] }
 
-# Else a page of a Markdown or SVG tab takes 0.3 s or more to paint in a debug build.
-[profile.dev.package.anyrender_vello_cpu]
-opt-level = 3
-
-[profile.dev.package.fearless_simd]
-opt-level = 3
-
-[profile.dev.package.glifo]
-opt-level = 3
-
-[profile.dev.package.multishell-rendered-page]
-opt-level = 2
-
-[profile.dev.package.vello_common]
-opt-level = 3
-
-[profile.dev.package.vello_cpu]
-opt-level = 3
-
 # The builds for remote hosts, each copied over ssh once per app version:
 # Docs/develop/build/helper-builds.md has the sizes.
 [profile.helper]

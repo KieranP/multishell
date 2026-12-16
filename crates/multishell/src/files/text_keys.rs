@@ -1,7 +1,7 @@
 //! Keys that scroll a file's text, and Shift with them growing the selection
 //! from its caret. No caret is drawn; see Docs/design/files/file-tabs.md.
 
-use gpui::{Action, App, Context, ScrollHandle, Window, point, px};
+use gpui::{Action, App, Context, Window, point, px};
 use multishell_core::model::settings::ShortcutPlatform;
 use multishell_core::shared::cycle_direction::CycleDirection;
 use unicode_segmentation::UnicodeSegmentation;
@@ -197,23 +197,6 @@ pub(super) fn rows_per_page(view_height: f32, row_height: f32) -> usize {
         .max(1)
 }
 
-pub(super) fn scroll_by(handle: &ScrollHandle, distance: f32, direction: CycleDirection) {
-    scroll_down(
-        handle,
-        match direction {
-            CycleDirection::Next => distance,
-            CycleDirection::Previous => -distance,
-        },
-    );
-}
-
-/// Up for a negative distance, stopping at either end.
-fn scroll_down(handle: &ScrollHandle, distance: f32) {
-    let (offset, furthest) = (handle.offset(), handle.max_offset());
-    let y = (f32::from(offset.y) - distance).clamp(-f32::from(furthest.y), 0.0);
-    handle.set_offset(point(offset.x, px(y)));
-}
-
 impl FileTab {
     fn page_rows(&self, cx: &App) -> usize {
         let height = self.list.0.borrow().base_handle.bounds().size.height;
@@ -222,7 +205,10 @@ impl FileTab {
 
     /// Down for a positive distance, stopping at either end.
     pub(super) fn scroll_rows_by(&self, distance: f32) {
-        scroll_down(&self.list.0.borrow().base_handle, distance);
+        let handle = self.list.0.borrow().base_handle.clone();
+        let (offset, furthest) = (handle.offset(), handle.max_offset());
+        let y = (f32::from(offset.y) - distance).clamp(-f32::from(furthest.y), 0.0);
+        handle.set_offset(point(offset.x, px(y)));
     }
 
     pub(super) fn scroll_text(
@@ -234,10 +220,8 @@ impl FileTab {
         if !self.focus_handle.is_focused(window) {
             return cx.propagate();
         }
-        if let Some(page) = &self.page {
-            return page
-                .view
-                .update(cx, |page, cx| page.scroll_by_key(action, cx));
+        if self.shows_page(cx) {
+            return;
         }
         let height = row_height(file_font(cx).1);
         let distance = match action.stride {
@@ -245,11 +229,10 @@ impl FileTab {
             Stride::Page => height * self.page_rows(cx) as f32,
             Stride::Whole => f32::INFINITY,
         };
-        scroll_by(
-            &self.list.0.borrow().base_handle,
-            distance,
-            action.direction,
-        );
+        self.scroll_rows_by(match action.direction {
+            CycleDirection::Next => distance,
+            CycleDirection::Previous => -distance,
+        });
         cx.notify();
     }
 
@@ -266,7 +249,7 @@ impl FileTab {
         let Shown::Text(rows) = &self.shown else {
             return;
         };
-        if self.page.is_some() {
+        if self.shows_page(cx) {
             return;
         }
         let selection = self.shown_selection(cx).cloned().unwrap_or_else(|| {

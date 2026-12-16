@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::Arc;
 
-use gpui::{Modifiers, TestAppContext, VisualTestContext, px, size};
+use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use multishell_core::model::tabs::TabId;
 use multishell_core::model::worktree::Worktree;
 use multishell_core::shared::cycle_direction::CycleDirection;
@@ -10,7 +11,9 @@ use multishell_daemon::{DiffLine, LineKind};
 use tempfile::TempDir;
 
 use super::super::change_steps::BarRefusal;
+use super::super::diff_rows::FileRows;
 use super::super::notice::Notice;
+use super::super::page_source::text_on_disk;
 use super::*;
 use crate::appearance::ui_font_family;
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
@@ -84,10 +87,6 @@ fn click(selector: &'static str, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn page_of(tab: &Entity<FileTab>, cx: &mut VisualTestContext) -> Option<Entity<RenderedPage>> {
-    tab.read_with(cx, |tab, _| tab.page.as_ref().map(|page| page.view.clone()))
-}
-
 #[test]
 fn a_pages_text_is_the_files_own_without_what_was_removed() {
     assert_eq!(&*text_on_disk(&edited_rows()), "# New\npoints");
@@ -119,16 +118,16 @@ fn the_switch_shows_the_page_and_keeps_the_choice_with_the_settings(cx: &mut Tes
     let chosen = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| saved_workspace(cx).unwrap().file_tab_rendering)
     };
-    assert_eq!(cx.debug_bounds("rendered-page"), None);
+    let shows_page = |cx: &mut VisualTestContext| tab.read_with(cx, |tab, cx| tab.shows_page(cx));
+    assert!(!shows_page(cx));
 
     click("segment Rendered", cx);
     assert_eq!(chosen(cx), FileTabRendering::Rendered);
-    assert!(cx.debug_bounds("rendered-page").is_some());
+    assert!(shows_page(cx));
 
     click("segment Source", cx);
     assert_eq!(chosen(cx), FileTabRendering::Source);
-    assert_eq!(cx.debug_bounds("rendered-page"), None);
-    assert!(page_of(&tab, cx).is_none());
+    assert!(!shows_page(cx));
 }
 
 #[gpui::test]
@@ -180,31 +179,4 @@ fn a_page_has_no_rows_to_step_through_find_in_or_select(cx: &mut TestAppContext)
     choose(FileTabRendering::Source, cx);
     let found = tab.read_with(cx, |tab, cx| tab.find_bar_report(cx));
     assert_eq!(found.unwrap().text, "points");
-}
-
-#[gpui::test]
-fn rows_marked_afresh_over_the_same_text_keep_the_page_and_a_hidden_tab_drops_it(
-    cx: &mut TestAppContext,
-) {
-    let shown = Shown::Text(Arc::new(edited_rows()));
-    let (_folder, tab, cx) = tab_showing("README.md", shown, cx);
-    choose(FileTabRendering::Rendered, cx);
-    let page = page_of(&tab, cx).unwrap();
-    let text = page.read_with(cx, |page, _| page.text());
-
-    tab.update(cx, |tab, cx| {
-        let committed = rows(&[(LineKind::Context, "# New"), (LineKind::Context, "points")]);
-        tab.shown = Shown::Text(Arc::new(committed));
-        cx.notify();
-    });
-    cx.run_until_parked();
-    let same = page_of(&tab, cx).unwrap();
-    assert_eq!(same, page);
-    assert_eq!(same.read_with(cx, |page, _| page.text()), text);
-
-    tab.update(cx, |tab, cx| {
-        tab.set_in_front(true, cx);
-        tab.set_in_front(false, cx);
-    });
-    assert!(page_of(&tab, cx).is_none());
 }

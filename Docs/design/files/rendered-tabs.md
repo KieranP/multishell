@@ -1,9 +1,10 @@
 # Rendered tabs
 
 Why a Markdown or SVG tab's Rendered page went the way it did. Newest at the
-bottom. The Rust build is getting its page in steps (12h in TODO.md). Entries
-that name cmark, WebKit or a content policy describe the Swift build until the
-step that replaces them lands; what each says a user sees binds both.
+bottom. The Rust build has the page's HTML, its addresses, the fetching of its
+images and the switch, and draws no page yet (12h in TODO.md): its Rendered side
+says so. Entries on WebKit, links, find and the scroll describe the Swift build
+until the Mac's view lands; what each says a user sees binds it.
 
 - **A Markdown or SVG tab gets a Source | Rendered switch beside Unified |
   Split**, as GitHub has Code | Preview. Source is the tab as it was. One choice
@@ -28,9 +29,10 @@ step that replaces them lands; what each says a user sees binds both.
   re-renders on the tab's own re-reads and paces, and a gone file's page is its
   last text. A re-read reloads the page at the scroll it had; one that only
   marks the same text afresh, staged or against another base, does not. A read
-  that starts or ends a tab's page starts it over as the switch does. Building,
-  laying out and painting the page counts as highlighting the rows would, so the
-  next read waits ten times it as well; the wait for its images does not.
+  that starts or ends a tab's page starts it over as the switch does. Building
+  the page counts as highlighting the rows would, so the next read waits ten
+  times it as well (round 21); WebKit's own load, in its own process, is not
+  counted.
 - **comrak parses it, the Rust port of the cmark-gfm GitHub uses**, with
   GitHub's extensions: tables, strikethrough, autolinks, task lists, footnotes
   and the tag filter, which escapes `<script>`, `<style>`, `<iframe>`,
@@ -42,13 +44,6 @@ step that replaces them lands; what each says a user sees binds both.
   its tag filter extension, which lacks the last three tags. The pass cuts the
   page at its tags by the HTML standard's rule, so it sees the tags the page's
   parser will, and a tag whose quote never closes is dropped by both.
-- **A `<picture>` or `srcset` is settled on one image as the page is built**,
-  Blitz drawing neither. A source applies by its type and by the theme's
-  appearance; a condition on the width never applies, as no width is known yet,
-  and the picture falls back to its `<img>`. An image with a written width or
-  height takes the sharpest candidate. One without takes the natural size's,
-  since a `2x` file would draw at twice its size: it is softer than WebKit's on
-  a Retina display.
 - **A fenced block is coloured by the file tabs' highlighter** in the language
   its fence names, each block parsed alone, one class per role that the page's
   style colours from the theme. A PHP block without `<?` is read after an
@@ -103,9 +98,10 @@ step that replaces them lands; what each says a user sees binds both.
   from where a link led, since a `.png` link may lead to an SVG.
 - **A link opens by the clicked-link rule**: a worktree file in a tab, a `http`
   or `https` page in the default browser, a fragment on the page's own address
-  scrolled to by WebKit, anything else a beep. Every other navigation, a meta
-  refresh, a form, a dropped file or Reload, is cancelled. A force click shows
-  no preview, which would load the link outside the page's policy.
+  scrolled to by WebKit, anything else, `mailto:` among it, a beep. A link for a
+  new window leaves the page even for a fragment of it. Every other navigation,
+  a meta refresh, a form, a dropped file or Reload, is cancelled. A force click
+  shows no preview, which would load the link outside the page's policy.
 - **Nothing is kept on disk**: one in-memory website data store for every page.
 - **Find searches the page's text in the model**, as for rows: the page reports
   its text nodes joined in document order once loaded, the model counts matches
@@ -121,57 +117,13 @@ step that replaces them lands; what each says a user sees binds both.
 - **The scroll is kept in the model as the page's offset**, sent 100 ms after a
   scroll settles, so a hidden tab shown again and a re-read reopen where it was
   read. Runtime only: a relaunch opens at the top.
-- **Blitz lays each page out and paints it on a thread of the page's own**
-  (12h), which parses, lays out, decodes images and paints while the window only
-  asks and waits. It paints any part of the page, as a page taller than the
-  GPU's largest texture has to be shown in bands. A 42 KB README (21,000 points
-  tall, 900 wide at 2x) is laid out in 57 ms in a release build and a window 800
-  points tall of it painted in 3 to 5 ms. Its document takes 30 MB and the bands
-  kept for a window that size about 25 MB, held again in the window's atlas.
-- **A debug build optimises the painter and the page's crate**, which brings that
-  window from 0.3 to 0.4 s down to 13 to 26 ms. It adds about 6 s to a clean
-  build and 3 s to each build that changes the page's crate. Layout stays at
-  0.3 s: stylo is left unoptimised, as no paint waits for it.
-- **A tab holds the page as bands 512 device pixels tall**, those in view and one
-  above and below them, as a 42 KB README is 300 MB of pixels at 2x. A band
-  that leaves is dropped from the window's texture atlas too, which never lets go
-  of an image by itself.
-- **The last page stays up until the next is painted**, then gives way to it
-  whole, so a save, a theme or a new width never shows a blank. A page opened
-  over nothing is held back up to 150 ms for images that come at once, and one
-  opened over the last up to a second, or each save would shift its text as they
-  came. What comes later lays the page out again.
-- **A tab keeps 8 MB of the remote images it fetched**, as each save opens its
-  page anew and would fetch every badge again.
+- **The system draws the page in the Rust build too** (owner's pick, 2026-12-17):
+  WKWebView on macOS, and the default browser on Linux, where no system view
+  fits in the window. Blitz, a Rust HTML engine, had been built as far as a drawn
+  page and went; develop/rust-port.md says why.
 - **A page's worktree image is asked for by a request of its own.** The one a
   tab reads its file with answers a link with the path it holds and an SVG with
   its lines, and runs git for the committed copy.
-- **A page nests 512 levels deep**, as Chrome's do. What is nested deeper is
-  moved up to the last level in the order it was written: styling, layout and
-  painting all recurse, and a README of ten thousand `<div>` would otherwise end
-  the app. The page's thread has a stack for that depth in a debug build. Cost:
-  html5ever looks back through every open tag at each new one, so such a page
-  still keeps its thread busy for seconds.
-- **The page's addresses take the content policy's place.** Blitz asks us for
-  everything a page loads, and only a worktree image, a remote one under
-  `multishell-remote:` and an inline `data:` one are answered; any other address
-  is refused as it is asked for. Blitz has no script engine, its stylesheet and
-  frame tags are the ones the filter escapes, and its SVG reader opens no file.
-- **An image longer than 65,535 pixels on a side is not drawn**: the renderer
-  panics at one.
-- **An image that does not come is drawn as its alt text**, Blitz drawing
-  nothing. It takes the text's size, not the one written for the image, and has
-  no broken-image icon as WebKit's did.
-- **Our style and a pass over the parsed page make up for what Blitz leaves
-  out**: an image's `align` floats it, a centred table is centred and not its
-  text, a closed `<details>` hides its bare text too, and a table's cells are
-  padded a pixel less, as Blitz adds each cell's border to the one it shares.
-- **A GIF shows its first frame**, where WebKit played it.
-- **Inline code is padded by a no-break space before and after it**, which
-  copying and Find never see, as Blitz gives an inline element no padding. Its
-  background has square corners for the same reason.
-- **The system's code font is registered from its files under a name of ours**:
-  both say they are upright, so by its own name a page was drawn in either.
 - **An SVG is drawn as an `<img>` of its own text**, from a `data:` address. An
   SVG as an image runs no script and fetches nothing it names, whatever it
   holds. Its `<?xml?>` declaration is made to name UTF-8, the text the tab

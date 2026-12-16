@@ -148,7 +148,7 @@ impl FileTab {
     }
 
     fn find_overlay(&self, cx: &mut Context<FileTab>) -> Option<impl IntoElement + use<>> {
-        if self.page.is_some() {
+        if self.shows_page(cx) {
             return None;
         }
         let field = self.find_field.clone()?;

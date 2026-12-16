@@ -1,4 +1,4 @@
-//! What a rendered page is drawn from: the file's text, how it is read, and the theme's
+//! What a tab's Rendered page is made from: the file's text, how it is read, and the theme's
 //! colours and the file font it is drawn in.
 
 use std::sync::Arc;
@@ -6,21 +6,22 @@ use std::sync::Arc;
 use gpui::{App, Hsla, Rgba};
 use multishell_rendered_page::{PageColor, PageColors, PageStyle, markdown_page, svg_page};
 
-use super::super::diff_view::RowColors;
-use super::super::file_font;
+use super::diff_rows::{DiffRow, FileRows, RowKind};
+use super::diff_view::RowColors;
+use super::file_font;
 use crate::appearance::{Appearance, MONOSPACED_FAMILY};
 use crate::terminal::EMBEDDED_FAMILY;
 use crate::theme::{FileColorKey, InterfaceColorKey, InterfaceSection, Theme};
 
 /// What a file's name says its Rendered side is drawn as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::files) enum RenderedFileKind {
+pub(super) enum RenderedFileKind {
     Markdown,
     Svg,
 }
 
 impl RenderedFileKind {
-    pub(in crate::files) fn of(path: &str) -> Option<RenderedFileKind> {
+    pub(super) fn of(path: &str) -> Option<RenderedFileKind> {
         let name = path.rsplit('/').next().unwrap_or(path);
         let (_, extension) = name.rsplit_once('.')?;
         match extension.to_ascii_lowercase().as_str() {
@@ -32,10 +33,10 @@ impl RenderedFileKind {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(in crate::files) struct PageSource {
-    pub(in crate::files) kind: RenderedFileKind,
-    pub(in crate::files) text: Arc<str>,
-    pub(in crate::files) style: PageStyle,
+pub(super) struct PageSource {
+    pub(super) kind: RenderedFileKind,
+    pub(super) text: Arc<str>,
+    pub(super) style: PageStyle,
 }
 
 impl PageSource {
@@ -48,12 +49,25 @@ impl PageSource {
     }
 }
 
-pub(in crate::files) fn page_style(cx: &App) -> PageStyle {
+pub(super) fn is_on_disk(row: &DiffRow) -> bool {
+    row.kind != RowKind::Removed
+}
+
+pub(super) fn text_on_disk(rows: &FileRows) -> Arc<str> {
+    let lines: Vec<&str> = rows
+        .unified
+        .iter()
+        .filter(|row| is_on_disk(row))
+        .map(DiffRow::line)
+        .collect();
+    lines.join("\n").into()
+}
+
+pub(super) fn page_style(cx: &App) -> PageStyle {
     let theme = cx.global::<Appearance>().theme;
     let (family, size) = file_font(cx);
     let rows = RowColors::of(theme);
     PageStyle::new(
-        theme.is_dark(),
         page_colors(theme),
         |role| page_color(rows.role(role)),
         page_code_family(&family),
@@ -68,14 +82,16 @@ fn page_colors(theme: &Theme) -> PageColors {
         code_background: file(FileColorKey::PaddingBackground),
         divider: file(FileColorKey::Divider),
         faint_text: file(FileColorKey::LineNumber),
+        find_match: file(FileColorKey::FindMatch),
         link: page_color(
             theme.interface_color(InterfaceColorKey::Accent, InterfaceSection::Header),
         ),
+        selection_background: file(FileColorKey::SelectionBackground),
         text: file(FileColorKey::Text),
     }
 }
 
-/// `None` for the system's own, which the page knows by another name than GPUI does.
+/// `None` for the system's own, which a stylesheet names otherwise than GPUI does.
 fn page_code_family(family: &str) -> Option<&str> {
     (family != MONOSPACED_FAMILY || family == EMBEDDED_FAMILY).then_some(family)
 }

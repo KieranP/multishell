@@ -3,11 +3,13 @@ use crate::remote_images::REMOTE_IMAGE_PREFIX;
 
 const WEB_PREFIX: &str = "https://";
 
-/// `tag` with each `src` and `href` read as GitHub reads it.
+/// `tag` with each `src`, `srcset` and `href` read as GitHub reads it.
 pub(super) fn rewritten(tag: &Tag<'_>) -> String {
     tag.with_values(|name, value| {
         if name.eq_ignore_ascii_case("src") {
             of_image(value)
+        } else if name.eq_ignore_ascii_case("srcset") {
+            Some(of_candidates(value))
         } else if name.eq_ignore_ascii_case("href") {
             over_https(value)
         } else {
@@ -16,8 +18,17 @@ pub(super) fn rewritten(tag: &Tag<'_>) -> String {
     })
 }
 
+/// One address for each candidate, before its width or density.
+fn of_candidates(srcset: &str) -> String {
+    let candidates: Vec<String> = srcset
+        .split(',')
+        .map(|candidate| of_image(candidate).unwrap_or_else(|| candidate.to_owned()))
+        .collect();
+    candidates.join(",")
+}
+
 /// A remote image's address named apart, `None` for any other as it stands.
-pub(super) fn of_image(written: &str) -> Option<String> {
+fn of_image(written: &str) -> Option<String> {
     let overridden = over_https(written);
     let address = overridden.as_deref().unwrap_or(written);
     let (spaces, address) = leading_spaces(address);
@@ -75,7 +86,7 @@ mod tests {
                     <a data-href=\"//x\">d</a><a href=\"https://x.example/\">x</a>\
                     <img alt=\"https://x.example/a.png\" data-src=\"https://x\">";
 
-        assert_eq!(for_page(html, true), html);
+        assert_eq!(for_page(html), html);
     }
 
     #[test]
@@ -83,16 +94,13 @@ mod tests {
         let html = "<pre>Load it with &lt;script src=\"//cdn.example.com/a.js\"&gt; or set \
                     href=//x.example or &lt;img src=\"https://x.example/a.png\"&gt;</pre>";
 
-        assert_eq!(for_page(html, true), html);
+        assert_eq!(for_page(html), html);
     }
 
     #[test]
     fn an_address_or_comma_inside_an_images_query_is_left_as_written() {
         assert_eq!(
-            for_page(
-                "<img src=\"https://x.example/a?u=https://y.example/b,//z.example\">",
-                true
-            ),
+            for_page("<img src=\"https://x.example/a?u=https://y.example/b,//z.example\">"),
             "<img src=\"multishell-remote://x.example/a?u=https://y.example/b,//z.example\">"
         );
     }

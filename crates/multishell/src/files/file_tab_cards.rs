@@ -200,7 +200,7 @@ impl FileTab {
 
     pub(super) fn take_keyboard_from_undrawn_composer(&self, window: &mut Window, cx: &mut App) {
         let is_drawn = match &self.shown {
-            Shown::Text(_) if self.page.is_some() => false,
+            Shown::Text(_) if self.shows_page(cx) => false,
             Shown::Text(_) if self.cards.measured_width > 0.0 => {
                 let mut cards = self.cards.laid.iter();
                 cards.any(|it| it.card == CardKey::Composer)

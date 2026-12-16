@@ -23,7 +23,11 @@ mod image_copies;
 #[cfg(test)]
 mod layout_tests;
 mod notice;
-mod rendered_page;
+#[expect(
+    dead_code,
+    reason = "waits for the Mac's web view and the Linux browser page"
+)]
+mod page_source;
 mod review;
 mod row_gaps;
 #[cfg(test)]

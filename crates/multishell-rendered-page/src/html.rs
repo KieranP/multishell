@@ -1,65 +1,21 @@
 mod addresses;
-mod sources;
 mod tag_filter;
 mod tags;
 
-use sources::{Candidate, OpenPicture};
-use tags::{Markup, Tag};
+use tags::Markup;
 
-/// A rendered body made ready to lay out: the tags GitHub filters escaped, each `<picture>` and
-/// `srcset` settled on one image, and every address read as GitHub reads it.
-pub(crate) fn for_page(body: &str, is_dark: bool) -> String {
+/// A rendered body made ready for its page: the tags GitHub filters escaped, and every address
+/// read as GitHub reads it.
+pub(crate) fn for_page(body: &str) -> String {
     let body = tag_filter::escaping_filtered(body);
     let mut html = String::with_capacity(body.len());
-    let mut picture: Option<OpenPicture> = None;
     for markup in tags::split(&body) {
         match markup {
-            Markup::Text(text) => html.push_str(text),
-            Markup::ClosingTag { text, name } => {
-                if name.eq_ignore_ascii_case("picture") {
-                    picture = None;
-                }
-                html.push_str(text);
-            }
-            Markup::OpeningTag(tag) if tag.is_named("picture") => {
-                picture = Some(OpenPicture::default());
-                html.push_str(tag.text);
-            }
-            Markup::OpeningTag(tag) if tag.is_named("source") => match &mut picture {
-                Some(picture) => picture.offer(&tag, is_dark),
-                None => html.push_str(&addresses::rewritten(&tag)),
-            },
-            Markup::OpeningTag(tag) if tag.is_named("img") => {
-                let offered = picture.take().and_then(|picture| picture.candidates);
-                html.push_str(&image(&tag, offered));
-            }
             Markup::OpeningTag(tag) => html.push_str(&addresses::rewritten(&tag)),
+            Markup::Other(text) => html.push_str(text),
         }
     }
     html
-}
-
-/// The image drawn from `offered`, its picture's candidates, else from its own `srcset`.
-fn image(tag: &Tag<'_>, offered: Option<Vec<Candidate<'_>>>) -> String {
-    let candidates = offered.unwrap_or_else(|| sources::own_candidates(tag));
-    let is_sized = ["height", "width"]
-        .iter()
-        .any(|name| tag.value(name).is_some());
-    let Some(chosen) = sources::best(&candidates, is_sized) else {
-        return addresses::rewritten(tag);
-    };
-    let source = addresses::of_image(chosen).unwrap_or_else(|| chosen.to_owned());
-    let mut html = format!("<img src=\"{}\"", source.replace('"', "&quot;"));
-    for attribute in &tag.attributes {
-        if !["sizes", "src", "srcset"]
-            .iter()
-            .any(|name| attribute.name.eq_ignore_ascii_case(name))
-        {
-            html.push(' ');
-            html.push_str(&tag.text[attribute.written.clone()]);
-        }
-    }
-    html + ">"
 }
 
 /// Safe as element text and as a quoted attribute's value.
@@ -84,7 +40,7 @@ mod tests {
     use crate::markdown::to_html;
 
     fn page(markdown: &str) -> String {
-        for_page(&to_html(markdown), true)
+        for_page(&to_html(markdown))
     }
 
     #[test]
@@ -151,70 +107,18 @@ mod tests {
         assert!(!html.contains("\"//"));
     }
 
-    const PICTURE: &str = "<picture>\
-        <source media=\"(prefers-color-scheme: dark)\" srcset=\"https://h/dark.png\">\
-        <source media=\"(prefers-color-scheme: light)\" srcset='light.png 1x, light@2x.png 2x'>\
-        <img alt=\"Logo\" src=\"plain.png\"></picture>";
-
     #[test]
-    fn a_picture_draws_its_first_source_for_the_themes_appearance() {
-        assert_eq!(
-            for_page(PICTURE, true),
-            "<picture><img src=\"multishell-remote://h/dark.png\" alt=\"Logo\"></picture>"
-        );
-        assert_eq!(
-            for_page(PICTURE, false),
-            "<picture><img src=\"light.png\" alt=\"Logo\"></picture>"
-        );
-    }
-
-    #[test]
-    fn a_picture_whose_sources_do_not_apply_draws_its_own_image() {
-        let html = "<picture><source type=\"image/avif\" srcset=\"a.avif\">\
-                    <source media=\"(min-width: 600px)\" srcset=\"wide.png\">\
-                    <source media=\"print\" srcset=\"\"><img src=\"a.png\"></picture>";
+    fn each_candidate_of_a_srcset_is_named_as_an_image_is_and_keeps_its_descriptor() {
+        let html = "<picture><source media=\"(prefers-color-scheme: dark)\" \
+                    srcset=\"https://h/dark.png, //h/dark@2x.png 2x,dark@3x.png 3x\">\
+                    <img srcset='https://h/a.png 100w' src=\"a.png\"></picture>";
 
         assert_eq!(
-            for_page(html, true),
-            "<picture><img src=\"a.png\"></picture>"
-        );
-    }
-
-    #[test]
-    fn a_closed_pictures_source_is_not_taken_by_a_later_image() {
-        let html = "<picture><source srcset=\"a.png\"></picture><img src=\"b.png\">";
-
-        assert_eq!(
-            for_page(html, true),
-            "<picture></picture><img src=\"b.png\">"
-        );
-    }
-
-    #[test]
-    fn a_picture_written_among_markdown_is_settled_across_its_lines() {
-        let html =
-            page("A <picture>\n<source srcset=\"a.png\">\n<img src=\"b.png\">\n</picture> z");
-
-        assert_eq!(
-            html,
-            "<p>A <picture>  <img src=\"a.png\"> </picture> z</p>\n"
-        );
-    }
-
-    #[test]
-    fn an_image_of_a_written_size_takes_its_sharpest_candidate_and_another_its_natural_one() {
-        let sized = r#"<img srcset="a.png, a@2x.png 2x" src="a.png" width="80">"#;
-        let natural = r#"<img srcset="a@2x.png 2x" src="a.png">"#;
-
-        assert_eq!(for_page(sized, true), r#"<img src="a@2x.png" width="80">"#);
-        assert_eq!(for_page(natural, true), r#"<img src="a.png">"#);
-    }
-
-    #[test]
-    fn a_quote_inside_a_candidate_does_not_end_the_source_written_for_it() {
-        assert_eq!(
-            for_page(r#"<img srcset='a"onload=".png'>"#, true),
-            r#"<img src="a&quot;onload=&quot;.png">"#
+            for_page(html),
+            "<picture><source media=\"(prefers-color-scheme: dark)\" \
+             srcset=\"multishell-remote://h/dark.png, multishell-remote://h/dark@2x.png 2x,\
+             dark@3x.png 3x\">\
+             <img srcset='multishell-remote://h/a.png 100w' src=\"a.png\"></picture>"
         );
     }
 }

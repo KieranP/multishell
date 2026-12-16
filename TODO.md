@@ -392,32 +392,29 @@ capture.sh does.
 - [x] 12e. Find in a tab, taking the find text a search passes.
 - [x] 12f. Image tabs, Before and After, capped at 3,072 pixels.
 - [x] 12g. The All changes tab.
-- [ ] 12h. Rendered tabs through Blitz, asked for by the owner on 2026-12-16;
-      the probe's findings are in Docs/develop/rust-port.md. Swift's covers:
-  - [x] The page's HTML and style, built and tested in
-        `multishell-rendered-page`.
-  - [x] The public-address-only HTTPS client for remote images, there too.
-  - [x] The page laid out with Blitz and painted in parts on a thread of its own,
-        with `align`, alt text, `<details>` and 2x images, there too.
-  - [x] A file tab's view that shows the painted parts and scrolls, reading
-        worktree images through the daemon.
-  - [ ] A click on a `<details>` summary, which opens and closes it.
-  - [x] The app's bundled code font on a page.
+- [ ] 12h. Rendered tabs, drawn by the system (owner's pick, 2026-12-17):
+      WKWebView on macOS, the default browser on Linux. Blitz was built as far
+      as a drawn page and taken out; Docs/develop/rust-port.md says why. No page
+      is drawn yet. Swift's covers:
+  - [x] The page's HTML, built and tested: GitHub-flavoured Markdown with
+        highlighted code, heading ids, footnotes, task lists and the tag filter.
+  - [x] Blitz and its crates taken out, and Swift's page style and content
+        policy put back.
+  - [x] The link rule and the public-address-only HTTPS client, built and tested
+        with no view to use them yet.
   - [x] One Source and Rendered switch for every Markdown and SVG tab, saved
         with the settings; none on a notice or a deleted file.
-  - [x] GitHub-flavoured Markdown: highlighted code, GitHub's heading ids,
-        footnotes, task lists and the tag filter, with no page scripts.
-  - [x] SVG as an image; worktree, inline `data:` and remote images, the last
-        through a public-address-only HTTPS client.
-  - [x] The theme's colours and the file font.
-  - [ ] Pinch zoom.
-  - [ ] Links by the pane's rule, with a beep for a refused one.
-  - [ ] Find, selection and Copy on a page.
-  - [ ] The scroll kept until quit; a re-read keeps it already.
-  - [ ] A wide code block or table scrolled sideways, and Space paging down.
-  - [ ] A page's text for a screen reader.
+  - [ ] macOS: the page in a web view that follows its pane, with menus,
+        popovers and dialogs still above it, and no page scripts.
+  - [ ] macOS: worktree images through the daemon, inline `data:` images, and
+        remote ones from public addresses alone.
+  - [ ] macOS: the theme's colours and the file font, and pinch zoom.
+  - [ ] macOS: links by the pane's rule, with a beep for a refused one.
+  - [ ] macOS: find, and the scroll kept until quit and across a re-read.
   - [x] The arrows, counts and Unified and Split switch off on a page, and
         `tabs step` refused there.
+  - [ ] Linux: the page opened in the default browser, with its images, for a
+        file on this machine or on a remote host.
 - [x] 12i. File tabs:
   - [x] Selection and copy.
   - [x] A saved scroll.

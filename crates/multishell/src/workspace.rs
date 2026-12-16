@@ -27,7 +27,7 @@ use multishell_daemon::SessionState;
 use uuid::Uuid;
 
 use crate::agents::{self, AgentBoard, AgentBoardEvent, AgentBoardView, BoardLane, board_cards};
-use crate::alert_words::AlertWords;
+use crate::alert_words::{AlertWords, link_not_opened};
 use crate::alerts::show_alert;
 use crate::app::log_error;
 use crate::appearance::Appearance;
@@ -48,7 +48,7 @@ use crate::notifications;
 use crate::panel_widths::{
     PanelEdge, dragged_width, fitted_width, save_width, saved_width, widths_file,
 };
-use crate::platform::beep;
+use crate::platform::{beep, open_url};
 use crate::presentations::PresentationKind;
 use crate::project_glyphs::project_glyph;
 use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
@@ -1627,6 +1627,13 @@ pub(crate) fn alert_in_main_window(title: &str, message: &str, cx: &mut App) {
 /// An alert over the window in front, whose click may have caused it.
 pub(crate) fn alert(words: &AlertWords, cx: &mut App) {
     raise_over(window_in_front, words, cx);
+}
+
+/// In the app the desktop opens it with, or an alert where none did.
+pub(crate) fn open_link(url: &str, cx: &mut App) {
+    if !open_url(url, cx) {
+        alert(&link_not_opened(url), cx);
+    }
 }
 
 fn raise_over(window: fn(&App) -> Option<AnyWindowHandle>, words: &AlertWords, cx: &mut App) {

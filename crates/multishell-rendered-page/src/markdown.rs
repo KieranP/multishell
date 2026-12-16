@@ -29,7 +29,6 @@ fn options() -> Options<'static> {
     options.extension.tasklist = true;
     options.render.attributes = true;
     options.render.gfm_quirks = true;
-    options.render.tasklist_classes = true;
     options.render.r#unsafe = true;
     options
 }
@@ -95,7 +94,7 @@ mod tests {
             "<table>",
             "<th>Header</th>",
             "<code>Retry-After</code>",
-            "<li class=\"task-list-item\"><input type=\"checkbox\"",
+            "<li><input type=\"checkbox\"",
             "checked=\"\" disabled=\"\"",
             "<del>gone</del>",
             "<a href=\"https://example.com\">https://example.com</a>",

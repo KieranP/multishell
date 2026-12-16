@@ -10,10 +10,9 @@ use multishell_daemon::{ClientError, LinkOpening};
 
 use super::links::{LinkDestination, LinkTarget, destination};
 use super::terminal_pane::TerminalPane;
-use crate::alert_words::link_not_opened;
 use crate::app::log_error;
-use crate::platform::{beep, open_in_default_application, open_url};
-use crate::workspace::{ClickedFile, alert, open_clicked_file};
+use crate::platform::{beep, open_in_default_application};
+use crate::workspace::{ClickedFile, open_clicked_file, open_link};
 
 /// Where a click was made, and where its path is looked for.
 pub(super) struct ClickedPane {
@@ -51,9 +50,7 @@ pub(super) fn follow_click(target: &LinkTarget, clicked: ClickedPane, cx: &mut A
     };
     match destination(target) {
         Some(LinkDestination::WebOrMail(url)) => {
-            if !open_url(url.as_str(), cx) {
-                alert(&link_not_opened(url.as_str()), cx);
-            }
+            open_link(url.as_str(), cx);
         }
         Some(LinkDestination::OnHost(link)) => {
             let link = HostLink {

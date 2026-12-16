@@ -37,8 +37,9 @@ done. What is open:
 
 - **3. Terminals**: the main screen, scrollback and images kept across a
   reattach, and the Ghostty settings not acted on yet.
-- **12. File tabs**: rendered Markdown and SVG tabs (12h). A tab shows and
-  scrolls its page; links, find, selection, zoom and `<details>` are left.
+- **12. File tabs**: rendered Markdown and SVG tabs (12h), in a web view on
+  macOS and the default browser on Linux. The page's HTML and the switch are in;
+  nothing draws the page yet.
 - **18. Debug tools**: Debug Info and the sidebar's quick stats are in;
   `debug samples` and `log` following along are not.
 - **19. Packaging**: the banner's sound and click in the signed app.
@@ -55,7 +56,7 @@ starting an item, check that none of them holds it:
 | Worktree         | Holds                                                        |
 | ---------------- | ------------------------------------------------------------ |
 | `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
-| `rendered-pages` | 12h's links, find, selection, zoom and `<details>`, next     |
+| `rendered-pages` | 12h: Blitz taken out; next, pages in the browser on Linux    |
 | `step-12`        | 18f, in progress                                             |
 | `parity`         | nothing uncommitted, free                                    |
 | `parity-2`       | paused, nothing uncommitted; next, 22e's wording and dialogs |
@@ -145,7 +146,8 @@ shape the work:
   and behaviour so any feature can reuse them (`text_field`, not `name_field`).
   Not gpui-kit's `gpui-base`: it needs `gpui-pre`, whose types do not mix with
   crates.io `gpui`. Revisit if it moves to the `gpui` crate.
-- **Blitz for rendered tabs** on both platforms, as step 12h.
+- **The system draws rendered pages** (12h): WKWebView on macOS, the default
+  browser on Linux. No HTML engine is bundled.
 - **Swift's sizes and look**: metrics from UIMetrics in `metrics.rs`, the Swift
   theme files embedded unchanged, Fluent for words.
 - **Screenshots in every build**: `multishell-cli debug screenshot <path>`

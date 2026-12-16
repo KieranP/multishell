@@ -911,7 +911,7 @@ impl TabArea {
         let files = self.file_tabs.values();
         let all_changes = self.all_changes_tabs.values();
         files
-            .map(|tab| tab.read(cx).content_memory(cx))
+            .map(|tab| tab.read(cx).content_memory())
             .chain(all_changes.map(|tab| tab.read(cx).content_memory()))
             .sum()
     }
