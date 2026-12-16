@@ -59,11 +59,6 @@ pub(super) fn list_height(metrics: Metrics, sections: usize, rows: usize) -> f32
     content.min(metrics.row_height() * VISIBLE_ROWS)
 }
 
-/// Below this a location says too little to be worth drawing.
-pub(super) fn location_floor(metrics: Metrics) -> f32 {
-    metrics.caption() * 3.0
-}
-
 /// The first of a title's forms, widest first, that fits `room`; else the
 /// last, which truncates.
 pub(super) fn fitting_form(widths: &[f32], room: f32) -> usize {

@@ -87,8 +87,8 @@ use project_row::{
 };
 use worktree_menu::WorktreeNaming;
 use worktree_row::{
-    RowGitState, WorktreeRowLook, badge_room, badges_width, name_room, row_activities,
-    row_branch_form, worktree_row,
+    RowGitState, WorktreeRowLook, badge_room, badges_width, drop_target_mark, name_room,
+    row_activities, row_branch_form, worktree_row,
 };
 
 pub(crate) use project_row::{DIMMED_PROJECT_ICON_OPACITY, icon_tint_slot, project_icon};
@@ -110,8 +110,6 @@ const SORT_GLYPH_OPACITY: f32 = 0.7;
 /// SF Symbols' arrow.up.arrow.down at the badge size is this much wider than
 /// the badge size, measured on the Swift baseline.
 const SORT_GLYPH_SCALE: f32 = 1.4;
-/// Round the row a dragged tab would move to.
-const DROP_BORDER_WIDTH: f32 = 2.0;
 
 pub(crate) struct Sidebar {
     width: f32,
@@ -972,9 +970,7 @@ impl Sidebar {
             row_branch_form(branch, is_under_name, room, metrics, width_of)
         };
         let lit = lit_worktree(cx);
-        let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
-        let drop_wash = color(InterfaceColorKey::SelectionBackground);
-        let drop_border = color(InterfaceColorKey::Selection);
+        let mark_drop_target = drop_target_mark(theme, metrics);
         let showing_creation = shown_creation(cx).map(|it| it.to_path_buf());
         let mut rows = Vec::new();
         for worktree in self.in_drawn_order(workspace, project, listed, cx) {
@@ -1113,19 +1109,17 @@ impl Sidebar {
                 .on_click(cx.listener(move |sidebar, _, _, cx| {
                     sidebar.show_worktree_row(&select, cx);
                 }))
-                .can_drop({
+                // `can_drop` ends a refused drag with no redraw, and the tab area
+                // puts the tab back on one.
+                .drag_over({
                     let id = id.clone();
-                    move |dragged, _, cx| {
-                        dragged
-                            .downcast_ref::<DraggedTab>()
-                            .is_some_and(|dragged| takes_dragged_tab(dragged, &id, cx))
+                    move |row, dragged: &DraggedTab, _, cx| {
+                        if takes_dragged_tab(dragged, &id, cx) {
+                            mark_drop_target(row)
+                        } else {
+                            row
+                        }
                     }
-                })
-                .drag_over::<DraggedTab>(move |row, _, _, _| {
-                    row.bg(drop_wash)
-                        .border(px(DROP_BORDER_WIDTH))
-                        .border_color(drop_border)
-                        .border_dashed()
                 })
                 .on_drop({
                     let id = id.clone();

@@ -10,6 +10,7 @@ mod open_panes;
 mod split_drag;
 mod split_math;
 mod strip_layout;
+mod strip_motion;
 mod tab_area;
 mod tab_drag;
 mod tab_menus;

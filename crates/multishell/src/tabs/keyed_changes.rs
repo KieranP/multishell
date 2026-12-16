@@ -27,7 +27,7 @@ impl TabArea {
             (to != from).then(|| (tab.id(), placement, strip[to].id()))
         });
         if let Some((tab, placement, anchor)) = moved {
-            self.shuffle(tab, placement, anchor, cx);
+            change_if_changed(cx, |store| store.move_tab(tab, placement, anchor));
         }
     }
 

@@ -27,7 +27,7 @@ fn bind(keybinds: &[&str], cx: &mut VisualTestContext) {
 }
 
 pub(super) struct Keyed {
-    _folder: TempDir,
+    pub(super) folder: TempDir,
     pub(super) cx: VisualTestContext,
     pub(super) window: WindowHandle<Workspace>,
 }
@@ -46,11 +46,7 @@ impl Keyed {
         let mut cx = VisualTestContext::from_window(window.into(), &cx);
         cx.update(|window, _| window.activate_window());
         cx.run_until_parked();
-        Keyed {
-            _folder: folder,
-            cx,
-            window,
-        }
+        Keyed { folder, cx, window }
     }
 
     pub(super) fn over_tabs(count: usize) -> Keyed {
@@ -70,7 +66,7 @@ impl Keyed {
         })
     }
 
-    fn press(&mut self, action: &str) {
+    pub(super) fn press(&mut self, action: &str) {
         bind(&[&format!("ctrl+b={action}")], &mut self.cx);
         self.cx.simulate_keystrokes(KEY);
         self.cx.run_until_parked();

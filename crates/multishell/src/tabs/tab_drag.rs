@@ -72,6 +72,26 @@ impl TabHome {
     }
 }
 
+/// The strip once `moving` is beside `anchor`, as `WorkspaceStore::move_tab` leaves
+/// it; `None` where nothing moves, which a drag would otherwise save on every event.
+pub(crate) fn shuffled_order(
+    strip: &[TabId],
+    moving: TabId,
+    placement: TabPlacement,
+    anchor: TabId,
+) -> Option<Vec<TabId>> {
+    let mut shuffled = strip.to_vec();
+    let from = shuffled.iter().position(|it| *it == moving)?;
+    shuffled.remove(from);
+    let beside = shuffled.iter().position(|it| *it == anchor)?;
+    let slot = match placement {
+        TabPlacement::Before => beside,
+        TabPlacement::After => beside + 1,
+    };
+    shuffled.insert(slot, moving);
+    (shuffled != strip).then_some(shuffled)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum TabLook {
     Resting,
@@ -93,7 +113,7 @@ impl TabLook {
 pub(crate) struct TabDragState {
     pub(crate) tab: Option<TabId>,
     pub(crate) home: TabHome,
-    /// The tab under the pointer in another group's strip, for its line.
+    /// The tab under the pointer in any strip, for its line in another group's.
     pub(crate) insertion: Option<Insertion>,
     /// The group whose body the pointer is over, which draws its bands.
     pub(crate) hovered_group: Option<GroupId>,
@@ -254,6 +274,37 @@ mod tests {
         );
         assert_eq!(drag.insertion_placement(under, true), None);
         assert_eq!(drag.insertion_placement(other, false), None);
+    }
+
+    #[test]
+    fn passing_a_neighbour_reorders_the_strip() {
+        let [a, b, c] = tabs();
+        let order = [a, b, c];
+        for (moving, placement, anchor, after) in [
+            (a, TabPlacement::After, b, [b, a, c]),
+            (c, TabPlacement::Before, a, [c, a, b]),
+            (b, TabPlacement::After, c, [a, c, b]),
+        ] {
+            let shuffled = shuffled_order(&order, moving, placement, anchor);
+            assert_eq!(shuffled, Some(after.to_vec()));
+        }
+    }
+
+    #[test]
+    fn a_tab_already_there_over_itself_or_from_another_strip_moves_nothing() {
+        let [a, b, c, gone] = tabs();
+        for (moving, placement, anchor) in [
+            (a, TabPlacement::Before, b),
+            (b, TabPlacement::After, a),
+            (c, TabPlacement::After, b),
+            (a, TabPlacement::Before, a),
+            (a, TabPlacement::After, a),
+            (gone, TabPlacement::After, a),
+            (a, TabPlacement::After, gone),
+        ] {
+            assert_eq!(shuffled_order(&[a, b, c], moving, placement, anchor), None);
+        }
+        assert_eq!(shuffled_order(&[], a, TabPlacement::After, b), None);
     }
 
     #[test]

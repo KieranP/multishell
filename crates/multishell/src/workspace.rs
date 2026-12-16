@@ -15,8 +15,8 @@ use std::path::Path;
 
 use gpui::{
     AnyElement, AnyView, AnyWindowHandle, App, ClickEvent, Context, CursorStyle, DragMoveEvent,
-    Entity, Focusable, Global, ModifiersChangedEvent, MouseButton, MouseDownEvent, Subscription,
-    Window, WindowHandle, div, hsla, prelude::*, px,
+    Entity, Focusable, Global, ModifiersChangedEvent, MouseButton, MouseDownEvent, Pixels,
+    Subscription, Window, WindowHandle, div, hsla, prelude::*, px,
 };
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::settings::ShortcutCommand;
@@ -135,9 +135,8 @@ pub(crate) struct Workspace {
     _drag_escapes: Subscription,
     /// Not clamped: a window narrowed and widened again gets it back.
     sidebar_width: f32,
-    sidebar_drag: Option<EdgeDrag>,
     files_panel_width: f32,
-    files_panel_drag: Option<EdgeDrag>,
+    edge_drag: Option<EdgeDrag>,
 }
 
 /// A form or a question over the whole window.
@@ -151,8 +150,10 @@ struct Sheet {
 
 /// Where a panel's edge was taken hold of.
 struct EdgeDrag {
+    edge: PanelEdge,
     start_width: f32,
     start_x: f32,
+    has_moved: bool,
 }
 
 /// What dragging the sidebar's edge carries.
@@ -279,14 +280,13 @@ impl Workspace {
             _files_panel_events: files_panel_events,
             _settling: [saved_changes, stage_changes, cover_changes, file_changes],
             _drag_escapes: drag_escapes,
-            sidebar_width: widths_file()
+            sidebar_width: widths_file(cx)
                 .and_then(|file| saved_width(&file, PanelEdge::Sidebar))
                 .unwrap_or(INITIAL_SIDEBAR_WIDTH),
-            sidebar_drag: None,
-            files_panel_width: widths_file()
+            files_panel_width: widths_file(cx)
                 .and_then(|file| saved_width(&file, PanelEdge::FilesPanel))
                 .unwrap_or(INITIAL_PANEL_WIDTH),
-            files_panel_drag: None,
+            edge_drag: None,
         }
     }
 
@@ -912,16 +912,16 @@ impl Workspace {
                 self.files_panel_width = fitted_width(rows, range);
             }
         }
-        self.save_panel_width(edge);
+        self.save_panel_width(edge, cx);
         cx.notify();
     }
 
-    fn save_panel_width(&self, edge: PanelEdge) {
+    fn save_panel_width(&self, edge: PanelEdge, cx: &App) {
         let width = match edge {
             PanelEdge::Sidebar => self.sidebar_width,
             PanelEdge::FilesPanel => self.files_panel_width,
         };
-        let saving = widths_file().map(|file| save_width(&file, edge, width));
+        let saving = widths_file(cx).map(|file| save_width(&file, edge, width));
         if let Some(Err(error)) = saving {
             log_error("saving a panel's width", &error);
         }
@@ -943,7 +943,7 @@ impl Workspace {
             PanelEdge::Sidebar => self.sidebar_width = width as f32,
             PanelEdge::FilesPanel => self.files_panel_width = width as f32,
         }
-        self.save_panel_width(edge);
+        self.save_panel_width(edge, cx);
         cx.notify();
         Ok(())
     }
@@ -1159,18 +1159,40 @@ impl Workspace {
         }
     }
 
-    fn take_hold_of_edge(&mut self, event: &MouseDownEvent, sidebar_width: f32) {
-        self.sidebar_drag = Some(EdgeDrag {
-            start_width: sidebar_width,
+    fn take_hold_of_edge(&mut self, edge: PanelEdge, width: f32, event: &MouseDownEvent) {
+        self.edge_drag = Some(EdgeDrag {
+            edge,
+            start_width: width,
             start_x: f32::from(event.position.x),
+            has_moved: false,
         });
     }
 
-    fn take_hold_of_panel_edge(&mut self, event: &MouseDownEvent, panel_width: f32) {
-        self.files_panel_drag = Some(EdgeDrag {
-            start_width: panel_width,
-            start_x: f32::from(event.position.x),
-        });
+    fn drag_edge(&mut self, x: Pixels, range: RangeInclusive<f32>, cx: &mut Context<Workspace>) {
+        let Some(drag) = &mut self.edge_drag else {
+            return;
+        };
+        drag.has_moved = true;
+        let translation = f32::from(x) - drag.start_x;
+        let start = drag.start_width;
+        match drag.edge {
+            PanelEdge::Sidebar => self.sidebar_width = dragged_width(start, translation, range),
+            PanelEdge::FilesPanel => {
+                self.files_panel_width = dragged_width(start, -translation, range);
+            }
+        }
+        cx.notify();
+    }
+
+    /// A release outside the window drops nothing, so the end of a drag is
+    /// seen by there being none.
+    fn settle_edge_drag(&mut self, cx: &App) {
+        if cx.has_active_drag() {
+            return;
+        }
+        if let Some(drag) = self.edge_drag.take_if(|drag| drag.has_moved) {
+            self.save_panel_width(drag.edge, cx);
+        }
     }
 }
 
@@ -1178,6 +1200,7 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         note_window_draw(cx);
         self.update_seen_worktree(window, cx);
+        self.settle_edge_drag(cx);
         menus::follow(self, cx);
         if self.header_menu.as_ref() != worktree_in_view(cx) {
             self.header_menu = None;
@@ -1265,7 +1288,7 @@ impl Render for Workspace {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |workspace, event: &MouseDownEvent, _, _| {
-                    workspace.take_hold_of_edge(event, sidebar_width);
+                    workspace.take_hold_of_edge(PanelEdge::Sidebar, sidebar_width, event);
                 }),
             )
             .on_click(cx.listener({
@@ -1318,7 +1341,7 @@ impl Render for Workspace {
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |workspace, event: &MouseDownEvent, _, _| {
-                        workspace.take_hold_of_panel_edge(event, panel_width);
+                        workspace.take_hold_of_edge(PanelEdge::FilesPanel, panel_width, event);
                     }),
                 )
                 .on_click(cx.listener({
@@ -1353,34 +1376,14 @@ impl Render for Workspace {
             ))
             .on_drag_move(cx.listener(
                 move |workspace, event: &DragMoveEvent<SidebarResize>, _, cx| {
-                    let Some(drag) = &workspace.sidebar_drag else {
-                        return;
-                    };
-                    let translation = f32::from(event.event.position.x) - drag.start_x;
-                    workspace.sidebar_width =
-                        dragged_width(drag.start_width, translation, range.clone());
-                    cx.notify();
+                    workspace.drag_edge(event.event.position.x, range.clone(), cx);
                 },
             ))
             .on_drag_move(cx.listener(
                 move |workspace, event: &DragMoveEvent<FilesPanelResize>, _, cx| {
-                    let Some(drag) = &workspace.files_panel_drag else {
-                        return;
-                    };
-                    let translation = f32::from(event.event.position.x) - drag.start_x;
-                    workspace.files_panel_width =
-                        dragged_width(drag.start_width, -translation, panel_range.clone());
-                    cx.notify();
+                    workspace.drag_edge(event.event.position.x, panel_range.clone(), cx);
                 },
             ))
-            .on_drop(cx.listener(|workspace, _: &FilesPanelResize, _, _| {
-                workspace.files_panel_drag = None;
-                workspace.save_panel_width(PanelEdge::FilesPanel);
-            }))
-            .on_drop(cx.listener(|workspace, _: &SidebarResize, _, _| {
-                workspace.sidebar_drag = None;
-                workspace.save_panel_width(PanelEdge::Sidebar);
-            }))
             .child(self.sidebar.clone())
             .child(edge)
             .child(detail)

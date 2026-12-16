@@ -90,14 +90,14 @@ impl Keyed {
         text.unwrap()
     }
 
-    fn begin_renaming(&mut self, tab: &str) {
+    pub(super) fn begin_renaming(&mut self, tab: &str) {
         let at = self.center(tab);
         double_click(at, &mut self.cx);
         self.cx.run_until_parked();
         assert!(!self.has_keyboard_in_focused_pane());
     }
 
-    fn name_of_active_tab(&mut self) -> Option<String> {
+    pub(super) fn name_of_active_tab(&mut self) -> Option<String> {
         self.tab().custom_title
     }
 }

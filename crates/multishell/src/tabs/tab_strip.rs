@@ -2,10 +2,12 @@
 //! Tab and the splits. See Docs/design/tabs-and-groups/tab-strip.md.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, DragMoveEvent, ElementId, FontWeight, Hsla, IntoElement,
-    MouseButton, MouseDownEvent, Role, ScrollHandle, SharedString, div, point, prelude::*, px, svg,
+    AnyElement, App, ClickEvent, Context, Div, DragMoveEvent, ElementId, FontWeight, Hsla,
+    IntoElement, MouseButton, MouseDownEvent, Role, ScrollHandle, SharedString, Svg, div,
+    prelude::*, px, svg,
 };
 
 use multishell_core::model::settings::{ShortcutCommand, ShortcutOverrides};
@@ -24,6 +26,7 @@ use crate::appearance::Appearance;
 use crate::components::context_menu::MenuButton;
 use crate::components::corner_badge::{CornerBadgeLayout, with_corner_badge};
 use crate::components::empty_drag_preview::EmptyDragPreview;
+use crate::components::row_insertion::upright_insertion_line;
 use crate::components::screen_reader::undrawn_button;
 use crate::components::state_dot::state_dot;
 use crate::components::tooltip::WithTooltip;
@@ -34,17 +37,18 @@ use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, MENU_CHEVRON_GAP, Metrics, TAB_ITEM_GAP,
     TAB_SIDE_INSET,
 };
-use crate::review_comments::count_badge::{review_count_badge, spoken_with_pending};
+use crate::review_comments::count_badge::{
+    review_count_badge, review_count_badge_width, spoken_with_pending,
+};
 use crate::review_comments::{pending_count, pending_count_on};
 use crate::spoken::{SpokenTab, all_changes_tab, file_tab, state_name, terminal_tab};
+use crate::text_width::{TextFace, TextWidth, truncated_line_floor};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
 
 const NEW_TAB_BUTTON_GROUP: &str = "new-tab-button";
 const CLOSE_BUTTON_GROUP: &str = "close-tab-button";
-/// The line a strip draws where a tab from another group would land.
-const INSERTION_LINE_WIDTH: f32 = 2.0;
 
 /// Every group's shown tab draws its X, and any tab under the pointer.
 fn shows_close_button(is_shown: bool, is_hovered: bool) -> bool {
@@ -61,6 +65,12 @@ fn is_washed(is_shown: bool, is_hovered: bool) -> bool {
 /// group's shown tab.
 fn is_text_lit(is_shown: bool, is_in_focused_group: bool) -> bool {
     is_shown && is_in_focused_group
+}
+
+/// A file's or All changes' title is drawn whole, or cut to no less than
+/// `floor`, as a badge beside it may leave it only a letter or two.
+fn is_title_drawn(width: f32, room: f32, floor: f32) -> bool {
+    width <= room || room >= floor
 }
 
 /// The keys act on the focused group, so only its buttons name them.
@@ -109,7 +119,8 @@ struct TabFace {
     is_shown: bool,
     is_in_focused_group: bool,
     look: TabLook,
-    insertion: Option<TabPlacement>,
+    /// How far right of its place it is drawn.
+    displacement: f32,
 }
 
 impl TabArea {
@@ -126,12 +137,14 @@ impl TabArea {
         group: &GroupView,
         spoken_position: Option<String>,
         width: f32,
+        width_of: TextWidth,
+        now: Instant,
         cx: &mut Context<TabArea>,
     ) -> impl IntoElement + use<> {
         let appearance = cx.global::<Appearance>();
         let (theme, metrics) = (appearance.theme, appearance.metrics);
         let fit = fit(width, group.tabs.len(), metrics);
-        let scroll = self.reveal_shown_tab(group, fit);
+        let scroll = self.reveal_shown_tab(group, fit, now, cx);
         let travelled = travelled(&scroll, fit);
         let overflow = Overflow::new(travelled, fit.viewport, fit.layout.content_width(fit.count));
         let strip_ids = group.tab_ids();
@@ -151,15 +164,23 @@ impl TabArea {
                         .tab_drag
                         .as_ref()
                         .map_or(TabLook::Resting, |drag| drag.look(tab.id(), is_shuffling)),
-                    insertion: self
-                        .tab_drag
-                        .as_ref()
-                        .and_then(|drag| drag.insertion_placement(tab.id(), is_shuffling)),
+                    displacement: self.slides.displacement(tab.id(), now),
                 };
-                self.tab(tab, &strip_ids, face, fit, theme, metrics, cx)
+                self.tab(tab, &strip_ids, face, fit, theme, metrics, width_of, cx)
                     .into_any_element()
             })
             .collect();
+        let insertion_line = self.tab_drag.as_ref().and_then(|drag| {
+            let mut tabs = group.tabs.iter().enumerate();
+            let boundary = tabs.find_map(|(index, tab)| {
+                let placement = drag.insertion_placement(tab.id(), is_shuffling)?;
+                Some(index + usize::from(placement == TabPlacement::After))
+            })?;
+            let color =
+                theme.interface_color(InterfaceColorKey::Selection, InterfaceSection::TabBar);
+            let x = fit.layout.content_width(boundary);
+            Some(upright_insertion_line(x, color))
+        });
         let group_id = group.id;
         let moving_ids = strip_ids.clone();
         let moving_scroll = scroll.clone();
@@ -174,6 +195,7 @@ impl TabArea {
             .flex_row()
             .h_full()
             .children(tabs)
+            .children(insertion_line)
             .on_drag_move(
                 cx.listener(move |area, event: &DragMoveEvent<DraggedTab>, _, cx| {
                     area.drag_moved(event, &moving_ids, &moving_scroll, fit, cx);
@@ -209,7 +231,7 @@ impl TabArea {
                     strip
                         .child(self.arrow(
                             StripEnd::Leading,
-                            &scroll,
+                            group_id,
                             overflow,
                             fit,
                             theme,
@@ -221,11 +243,16 @@ impl TabArea {
                                 .flex_none()
                                 .overflow_x_scroll()
                                 .track_scroll(&scroll)
-                                .on_scroll(cx.listener(|_, _, _, cx| cx.notify())),
+                                .on_scroll(cx.listener(move |area, _, _, cx| {
+                                    if let Some(strip) = area.strips.get_mut(&group_id) {
+                                        strip.glide = None;
+                                    }
+                                    cx.notify();
+                                })),
                         )
                         .child(self.arrow(
                             StripEnd::Trailing,
-                            &scroll,
+                            group_id,
                             overflow,
                             fit,
                             theme,
@@ -262,33 +289,51 @@ impl TabArea {
                     })),
             )
             .child(hairline().top_0())
-            .on_drop(cx.listener(move |area, _: &DraggedTab, window, cx| {
+            .on_drop(cx.listener(move |area, dragged: &DraggedTab, window, cx| {
+                let DraggedTab(dragged) = dragged;
                 let insertion = area
                     .tab_drag
                     .as_ref()
                     .and_then(|drag| drag.insertion)
                     .filter(|insertion| strip_ids.contains(&insertion.tab));
-                let drop = insertion.map_or(TabDrop::Strip(group_id), |insertion| {
-                    TabDrop::Tab(insertion.tab, insertion.placement)
-                });
+                let drop = match insertion {
+                    _ if strip_ids.contains(dragged) => TabDrop::OwnStrip,
+                    Some(insertion) => TabDrop::Tab(insertion.tab, insertion.placement),
+                    None => TabDrop::Strip(group_id),
+                };
                 area.drop_tab(drop, window, cx);
             }))
     }
 
-    /// A tab newly shown, from the keyboard or just opened, is scrolled to the
-    /// middle of a strip too full to show it.
-    fn reveal_shown_tab(&mut self, group: &GroupView, fit: StripFit) -> ScrollHandle {
+    /// A tab newly shown, from the keyboard or just opened, glides to the middle of a
+    /// strip too full to show it; a strip only now too full has it there at once.
+    fn reveal_shown_tab(
+        &mut self,
+        group: &GroupView,
+        fit: StripFit,
+        now: Instant,
+        cx: &App,
+    ) -> ScrollHandle {
         let scroll = self.strips.entry(group.id).or_default();
-        if scroll.revealed != group.shown {
-            scroll.revealed = group.shown;
-            let index = group
-                .shown
-                .and_then(|id| group.tabs.iter().position(|tab| tab.id() == id));
-            if let (true, Some(index)) = (fit.layout.scrolls, index) {
-                let offset = fit.layout.offset_centring(index, fit.viewport, fit.count);
-                scroll.handle.set_offset(point(px(-offset), px(0.0)));
-            }
+        if !fit.layout.scrolls {
+            (scroll.revealed, scroll.glide) = (None, None);
+            return scroll.handle.clone();
         }
+        let index = group
+            .tabs
+            .iter()
+            .position(|tab| group.shown == Some(tab.id()));
+        if let Some(index) = index.filter(|_| scroll.revealed != group.shown) {
+            let offset = fit.layout.offset_centring(index, fit.viewport, fit.count);
+            if scroll.revealed.is_some() && !cx.reduce_motion() {
+                scroll.glide_to(offset, now);
+            } else {
+                scroll.glide = None;
+                scroll.set_offset(offset);
+            }
+            scroll.revealed = group.shown;
+        }
+        scroll.follow_glide(now);
         scroll.handle.clone()
     }
 
@@ -325,9 +370,13 @@ impl TabArea {
             return;
         };
         let anchor = strip[index];
-        if strip.contains(&dragged) {
-            self.shuffle(dragged, placement, anchor, cx);
-            return;
+        if strip.contains(&dragged)
+            && let Some((before, after)) = self.shuffle(dragged, placement, anchor, cx)
+            && !cx.reduce_motion()
+        {
+            let now = cx.background_executor().now();
+            self.slides
+                .shuffled(&before, &after, fit.layout.tab_width, now);
         }
         let insertion = Some(Insertion {
             tab: anchor,
@@ -350,6 +399,7 @@ impl TabArea {
         fit: StripFit,
         theme: &Theme,
         metrics: Metrics,
+        width_of: TextWidth,
         cx: &mut Context<TabArea>,
     ) -> impl IntoElement + use<> {
         let id = tab.id();
@@ -359,10 +409,10 @@ impl TabArea {
         };
         let is_shown = face.is_shown;
         let is_hovered = self.hovered == Some(id);
-        let section = if is_shown {
-            InterfaceSection::TerminalTab
-        } else {
-            InterfaceSection::TabBar
+        let section = match (is_shown, &terminal) {
+            (true, Some(_)) => InterfaceSection::TerminalTab,
+            (true, None) => InterfaceSection::FileTab,
+            (false, _) => InterfaceSection::TabBar,
         };
         let color = |key| theme.interface_color(key, section);
         let text_color = if is_text_lit(is_shown, face.is_in_focused_group) {
@@ -404,19 +454,35 @@ impl TabArea {
             StripTab::Terminal(_) => 0,
         };
 
-        let title: AnyElement = match renaming.clone() {
-            Some(field) => div().flex_1().min_w_0().child(field).into_any_element(),
-            None => div()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis_middle()
-                .when(is_struck, |title| title.line_through())
-                .child(SharedString::from(tab_title.clone()))
-                .into_any_element(),
+        let weight = if is_shown {
+            FontWeight::MEDIUM
+        } else {
+            FontWeight::NORMAL
         };
-        let insertion_color =
-            theme.interface_color(InterfaceColorKey::Selection, InterfaceSection::TabBar);
+        let draws_title = terminal.is_some() || {
+            let badge = match pending_comments {
+                0 => 0.0,
+                pending => TAB_ITEM_GAP + review_count_badge_width(pending, metrics, width_of),
+            };
+            let room = fit.layout.tab_width - metrics.tab_fixed_parts_width() - badge;
+            let size = metrics.secondary();
+            let width = width_of(&tab_title, TextFace::Interface(weight), size);
+            is_title_drawn(width, room, truncated_line_floor(size))
+        };
+        let title: Option<AnyElement> = match renaming.clone() {
+            Some(field) => Some(div().flex_1().min_w_0().child(field).into_any_element()),
+            None => draws_title.then(|| {
+                div()
+                    .debug_selector(|| format!("tab-title {tab_title}"))
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis_middle()
+                    .when(is_struck, |title| title.line_through())
+                    .child(SharedString::from(tab_title.clone()))
+                    .into_any_element()
+            }),
+        };
         let strip = strip.to_vec();
         let rename_button = terminal.clone().map(|terminal| {
             undrawn_button(
@@ -451,7 +517,7 @@ impl TabArea {
             }
             None => {
                 let icon = match tab {
-                    StripTab::AllChanges { .. } => Icon::ChangedDocument,
+                    StripTab::AllChanges { .. } => Icon::PlusMinus,
                     StripTab::File { .. } | StripTab::Terminal(_) => Icon::Document,
                 };
                 let side = metrics.pane_glyph_size();
@@ -491,16 +557,14 @@ impl TabArea {
             .aria_selected(is_shown)
             .when_some(path, |tab, path| tab.with_tooltip(path))
             .relative()
+            .left(px(face.displacement))
             .flex_none()
             .w(px(fit.layout.tab_width))
             .h_full()
             .overflow_hidden()
             .opacity(face.look.opacity())
             .when(is_shown, |tab| {
-                tab.bg(theme
-                    .interface_color(InterfaceColorKey::Background, InterfaceSection::TerminalTab))
-                    .child(side().left_0())
-                    .child(side().right_0())
+                tab.bg(ring).child(side().left_0()).child(side().right_0())
             })
             .when(is_washed(is_shown, is_hovered), |tab| {
                 // Short of the strip's bottom hairline, which runs under every tab
@@ -516,18 +580,6 @@ impl TabArea {
                             .interface_color(InterfaceColorKey::Fill, InterfaceSection::TabBar)),
                 )
             })
-            .when_some(face.insertion, |tab, placement| {
-                let line = div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .w(px(INSERTION_LINE_WIDTH))
-                    .bg(insertion_color);
-                tab.child(match placement {
-                    TabPlacement::Before => line.left_0(),
-                    TabPlacement::After => line.right_0(),
-                })
-            })
             .child(
                 div()
                     .relative()
@@ -538,10 +590,10 @@ impl TabArea {
                     .gap(px(TAB_ITEM_GAP))
                     .px(px(TAB_SIDE_INSET))
                     .text_size(px(metrics.secondary()))
-                    .when(is_shown, |face| face.font_weight(FontWeight::MEDIUM))
+                    .font_weight(weight)
                     .text_color(text_color)
                     .child(glyph)
-                    .child(title)
+                    .children(title)
                     .children(review_count_badge(pending_comments, theme, metrics))
                     .child(div().flex_1().min_w_0())
                     .when(renaming.is_none(), |face| {
@@ -611,7 +663,7 @@ impl TabArea {
     fn arrow(
         &self,
         end: StripEnd,
-        scroll: &ScrollHandle,
+        group: GroupId,
         overflow: Overflow,
         fit: StripFit,
         theme: &Theme,
@@ -650,27 +702,26 @@ impl TabArea {
                 StripEnd::Leading => t!("tab-scroll-left"),
                 StripEnd::Trailing => t!("tab-scroll-right"),
             })
-            .on_click({
-                let scroll = scroll.clone();
-                cx.listener(move |_, _, _, cx| step(end, &scroll, fit, cx))
-            })
+            .on_click(cx.listener(move |area, _, _, cx| area.step(group, end, fit, cx)))
     }
-}
 
-/// Scrolls by the tab that end clips, else the next one past it.
-fn step(end: StripEnd, scroll: &ScrollHandle, fit: StripFit, cx: &mut Context<TabArea>) {
-    let travelled = travelled(scroll, fit);
-    let Some(index) = fit
-        .layout
-        .step_target(end, travelled, fit.viewport, fit.count)
-    else {
-        return;
-    };
-    let offset = fit
-        .layout
-        .offset_revealing(index, end, fit.viewport, fit.count);
-    scroll.set_offset(point(px(-offset), px(0.0)));
-    cx.notify();
+    /// Scrolls by the tab that end clips, else the next one past it.
+    fn step(&mut self, group: GroupId, end: StripEnd, fit: StripFit, cx: &mut Context<TabArea>) {
+        let Some(strip) = self.strips.get_mut(&group) else {
+            return;
+        };
+        let layout = fit.layout;
+        let Some(index) = layout.step_target(end, strip.offset(), fit.viewport, fit.count) else {
+            return;
+        };
+        let offset = layout.offset_revealing(index, end, fit.viewport, fit.count);
+        if cx.reduce_motion() {
+            strip.set_offset(offset);
+        } else {
+            strip.glide_to(offset, cx.background_executor().now());
+        }
+        cx.notify();
+    }
 }
 
 /// How far the tabs have scrolled. A strip that fits does not track its
@@ -779,7 +830,6 @@ impl TabArea {
         let color = |key| theme.interface_color(key, InterfaceSection::TabBar);
         let resting = color(InterfaceColorKey::TextSecondary);
         let lit = color(InterfaceColorKey::Text);
-        let inset = px(metrics.strip_button_hover_inset());
         let is_menu_open = self.menu == Some(OpenTabMenu::NewTab(group));
         let shortcuts = shortcuts_in_force(cx);
         let new_tab = div()
@@ -794,13 +844,7 @@ impl TabArea {
             .w(px(metrics.new_tab_button_width()))
             .h_full()
             .child(
-                div()
-                    .absolute()
-                    .top(inset)
-                    .bottom(inset)
-                    .left(inset)
-                    .right(inset)
-                    .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
+                hover_square(metrics)
                     .when(is_menu_open, |square| {
                         square.bg(color(InterfaceColorKey::Fill))
                     })
@@ -835,30 +879,48 @@ impl TabArea {
             .on_menu_press(cx.listener(move |area, _, _, cx| {
                 area.toggle_menu(OpenTabMenu::NewTab(group), cx);
             }));
-        // A file or All changes tab in front has no pane to split.
-        let split_tint = match shown {
-            Some(_) => resting,
-            None => color(InterfaceColorKey::TextTertiary),
-        };
         let split = |icon, axis: SplitAxis, name: &'static str, label: String| {
+            let is_hovered = self.hovered_split == Some((group, axis));
+            // A file or All changes tab in front has no pane to split.
+            let is_lit = is_hovered && shown.is_some();
+            let tint = match (shown, is_lit) {
+                (None, _) => color(InterfaceColorKey::TextTertiary),
+                (Some(_), true) => lit,
+                (Some(_), false) => resting,
+            };
             div()
                 .id(ElementId::NamedChild(
                     Arc::new(ElementId::Uuid(group.uuid())),
                     name.into(),
                 ))
                 .debug_selector(move || format!("{name} {group}"))
+                .relative()
                 .flex_none()
                 .flex()
                 .items_center()
                 .justify_center()
                 .w(px(metrics.split_button_width()))
                 .h_full()
-                .child(glyph(icon, metrics.glyph(), SPLIT_ASPECT_RATIO, split_tint))
+                .when(is_lit, |button| {
+                    button.child(hover_square(metrics).bg(color(InterfaceColorKey::Fill)))
+                })
+                .child(glyph(icon, metrics.glyph(), SPLIT_ASPECT_RATIO, tint).relative())
                 .role(Role::Button)
                 .aria_label(label)
                 .with_tooltip(split_help(axis, is_focused_group, &shortcuts))
+                .on_hover(cx.listener(move |area, is_hovered: &bool, _, cx| {
+                    let button = Some((group, axis));
+                    if *is_hovered {
+                        area.hovered_split = button;
+                    } else if area.hovered_split == button {
+                        area.hovered_split = None;
+                    }
+                    cx.notify();
+                }))
                 .when_some(shown, |button, tab| {
                     button.on_click(cx.listener(move |area, _, window, cx| {
+                        // An alert over the window would hide the pointer leaving.
+                        area.hovered_split = None;
                         area.split_tab(tab, axis, cx);
                         area.take_keyboard(window, cx);
                     }))
@@ -886,6 +948,18 @@ impl TabArea {
                     ))
             })
     }
+}
+
+/// The square a strip button lights under the pointer, filled by its caller.
+fn hover_square(metrics: Metrics) -> Div {
+    let inset = px(metrics.strip_button_hover_inset());
+    div()
+        .absolute()
+        .top(inset)
+        .bottom(inset)
+        .left(inset)
+        .right(inset)
+        .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
 }
 
 /// What a tab's glyph sits on, which its badge is ringed in.
@@ -960,7 +1034,7 @@ fn state_glyph(
 }
 
 /// A glyph `size` tall, `aspect_ratio` times as wide.
-fn glyph(icon: Icon, size: f32, aspect_ratio: f32, color: Hsla) -> impl IntoElement {
+fn glyph(icon: Icon, size: f32, aspect_ratio: f32, color: Hsla) -> Svg {
     svg()
         .path(icon.path())
         .flex_none()
@@ -1002,6 +1076,14 @@ mod tests {
         assert!(is_text_lit(true, true));
         assert!(!is_text_lit(true, false));
         assert!(!is_text_lit(false, true));
+    }
+
+    #[test]
+    fn a_files_title_is_drawn_whole_or_cut_to_its_floor_and_else_not_at_all() {
+        assert!(is_title_drawn(20.0, 20.0, 36.0));
+        assert!(is_title_drawn(90.0, 36.0, 36.0));
+        assert!(!is_title_drawn(90.0, 35.0, 36.0));
+        assert!(!is_title_drawn(20.0, 19.0, 36.0));
     }
 
     #[test]

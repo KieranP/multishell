@@ -893,7 +893,10 @@ capture.sh does.
         text sizes and prominent Dismiss.
   - [x] Where the keyboard goes after a click, split, close or rename, a program
         failing at its start, and the switcher behind another app.
-  - [ ] Tabs, panes, the header, the board, the switcher and notifications.
+  - [x] How tabs, strips, dividers and panel edges move, and what a dragged tab
+        lights.
+  - [ ] What is left of panes and the switcher.
+  - [ ] The stage pane, the header, the board and notifications.
   - [x] How far a file's text scrolls sideways, Escape in the panel's fields, an
         ignored folder opened again, and a file header's buttons.
   - [x] The Files panel's and file tabs' look.

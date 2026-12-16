@@ -69,11 +69,6 @@ pub(crate) fn can_halve(length: f64, minimum: f64, divider: f64) -> bool {
     [length, minimum, divider].iter().all(|it| it.is_finite()) && length - divider >= minimum * 2.0
 }
 
-/// Where the divider after `index` sits along a split of `sizes`, from its start.
-pub(crate) fn divider_middle(sizes: &[f64], index: usize, divider: f64) -> f64 {
-    sizes[..=index].iter().sum::<f64>() + index as f64 * divider + divider / 2.0
-}
-
 /// The sides' lengths along `axis` as drawn, summed so the dividers between
 /// them are left out; `None` where a pane is not drawn now.
 pub(crate) fn drawn_length(
@@ -230,11 +225,5 @@ mod tests {
         assert_eq!(sizes(&[2.0, 2.0, 2.0], 600.0), [200.0, 200.0, 200.0]);
         assert_eq!(sizes(&[0.0, 0.0], 600.0), [300.0, 300.0]);
         assert!(sizes(&[], 600.0).is_empty());
-    }
-
-    #[test]
-    fn a_divider_sits_after_the_panes_and_dividers_before_it() {
-        assert_eq!(divider_middle(&[100.0, 200.0, 300.0], 0, 6.0), 103.0);
-        assert_eq!(divider_middle(&[100.0, 200.0, 300.0], 1, 6.0), 309.0);
     }
 }
