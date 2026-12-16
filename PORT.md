@@ -37,8 +37,8 @@ done. What is open:
 
 - **3. Terminals**: the main screen, scrollback and images kept across a
   reattach, and the Ghostty settings not acted on yet.
-- **12. File tabs**: rendered Markdown and SVG tabs (12h). The page's HTML and
-  the fetching of its remote images are in; nothing draws it yet.
+- **12. File tabs**: rendered Markdown and SVG tabs (12h). The page is laid out
+  and painted by `multishell-rendered-page`; no tab shows it yet.
 - **18. Debug tools**: Debug Info and the sidebar's quick stats are in;
   `debug samples` and `log` following along are not.
 - **19. Packaging**: the banner's sound and click in the signed app.
@@ -55,11 +55,11 @@ starting an item, check that none of them holds it:
 | Worktree         | Holds                                                        |
 | ---------------- | ------------------------------------------------------------ |
 | `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
-| `rendered-pages` | drawing 12h, in progress                                     |
+| `rendered-pages` | 12h's view and Source or Rendered switch, in progress        |
 | `step-12`        | 18f, in progress                                             |
 | `parity`         | nothing uncommitted, free                                    |
 | `parity-2`       | paused, nothing uncommitted; next, 22e's wording and dialogs |
-| `files-parity`   | 22e's last file tab differences, in progress                 |
+| `files-parity`   | 22e's Files panel and git reading differences, in progress   |
 | `step-2`         | nothing uncommitted, free                                    |
 | `step-16`        | paused, nothing uncommitted; next, 22e's helper and shell    |
 | `linux-check`    | a checkout of `rust` for Linux runs, never edited            |

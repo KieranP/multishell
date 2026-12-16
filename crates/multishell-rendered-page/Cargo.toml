@@ -1,19 +1,30 @@
 [package]
 name = "multishell-rendered-page"
 version = "0.1.0"
-description = "A Markdown or SVG file's page as HTML and the remote images it draws, for a file tab's Rendered side."
+description = "A Markdown or SVG file's page, from its text to pixels, and the remote images it draws, for a file tab's Rendered side."
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+anyrender = { version = "0.16", default-features = false }
+anyrender_vello_cpu = { version = "0.20", default-features = false }
 base64.workspace = true
+# Features are listed for what they leave out: devtools, fonts a page names and file inputs.
+blitz-dom = { version = "=0.3.0-beta.7", default-features = false, features = ["floats", "svg", "system-fonts", "text-transform-icu"] }
+blitz-html = { version = "=0.3.0-beta.7", default-features = false }
+blitz-paint = { version = "=0.3.0-beta.7", default-features = false, features = ["svg"] }
+blitz-traits = { version = "=0.3.0-beta.7", default-features = false }
 comrak = { version = "1.4", default-features = false, features = ["attributes"] }
+data-url = "0.3"
 http-body-util = "0.1.5"
 hyper = { version = "1.13", features = ["client", "http1"] }
 hyper-util = { version = "0.1.22", features = ["tokio"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 multishell-highlight = { path = "../multishell-highlight" }
+parley = { version = "0.14", default-features = false, features = ["std"] }
+percent-encoding = "2.3"
 regex.workspace = true
 rustls-native-certs = "0.8.5"
 thiserror.workspace = true
@@ -24,6 +35,7 @@ url = "2.5"
 
 [dev-dependencies]
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs"] }
+tempfile.workspace = true
 
 [lints]
 workspace = true

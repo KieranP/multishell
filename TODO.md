@@ -396,8 +396,14 @@ capture.sh does.
       Markdown and SVG open as Source until the page draws. The probe's findings
       are in Docs/develop/rust-port.md. Swift's covers:
   - [x] The page's HTML and style, built and tested in
-        `multishell-rendered-page`; nothing draws it yet.
+        `multishell-rendered-page`; no tab shows it yet.
   - [x] The public-address-only HTTPS client for remote images, there too.
+  - [x] The page laid out with Blitz and painted in parts on a thread of its own,
+        with `align`, alt text, `<details>` and 2x images, there too.
+  - [ ] A file tab's view that shows the painted parts and scrolls, reading
+        worktree images through the daemon.
+  - [ ] A click on a `<details>` summary, which opens and closes it.
+  - [ ] The app's bundled code font on a page.
   - [ ] One Source and Rendered switch for every Markdown and SVG tab, saved
         with the settings; none on a notice or a deleted file.
   - [ ] GitHub-flavoured Markdown: highlighted code, GitHub's heading ids,

@@ -1,5 +1,7 @@
 use multishell_highlight::Role;
 
+use crate::drawn_page::SYSTEM_CODE_FAMILY;
+
 /// Prose a little larger than code, as GitHub sets its 16 pt text over 13.6 pt code.
 const PROSE_OVER_CODE: f32 = 2.0;
 
@@ -88,6 +90,26 @@ pub(crate) fn role_class(role: Role) -> Option<&'static str> {
     })
 }
 
+/// Blitz finds a font for a letter the page's own lacks by its script, and an arrow or a symbol
+/// has none.
+const SYMBOL_FAMILIES: &str =
+    "\"Apple Symbols\", \"Noto Sans Symbols\", \"Noto Sans Symbols 2\", \"DejaVu Sans\"";
+
+/// What browsers do with an `align` attribute and Blitz does not: it ignores an image's, matches
+/// the rest in lower case alone and centres a centred table's text in place of the table.
+const ALIGN_RULES: &str = "\
+:is(div, h1, h2, h3, h4, h5, h6, p, td, th, tr)[align=center i] { text-align: -moz-center; }
+:is(div, h1, h2, h3, h4, h5, h6, p, td, th, tr)[align=justify i] { text-align: justify; }
+:is(div, h1, h2, h3, h4, h5, h6, p, td, th, tr)[align=left i] { text-align: -moz-left; }
+:is(div, h1, h2, h3, h4, h5, h6, p, td, th, tr)[align=right i] { text-align: -moz-right; }
+:is(img, table)[align=left i] { float: left; }
+:is(img, table)[align=right i] { float: right; }
+img:is([align=center i], [align=middle i]) { vertical-align: middle; }
+img[align=top i] { vertical-align: top; }
+table[align] { text-align: inherit; }
+table[align=center i] { margin-left: auto; margin-right: auto; }
+";
+
 fn css(
     colors: &PageColors,
     role_color: impl Fn(Role) -> PageColor,
@@ -113,7 +135,7 @@ fn css(
 html {{ background: {background}; }}
 body {{
   margin: 0; color: {text};
-  font: {prose_size}px/1.6 system-ui, sans-serif;
+  font: {prose_size}px/1.6 system-ui, {SYMBOL_FAMILIES}, sans-serif;
 }}
 article {{ max-width: 980px; margin: 0 auto; padding: 24px 32px 48px; box-sizing: border-box; }}
 article > :first-child {{ margin-top: 0; }}
@@ -131,14 +153,18 @@ p, ul, ol, blockquote, table, pre, details {{ margin: 0 0 16px; }}
 ul, ol {{ padding-left: 2em; }}
 li + li {{ margin-top: 0.25em; }}
 li.task-list-item {{ list-style: none; }}
-li > input[type=checkbox] {{ margin: 0 0.3em 0.25em -1.4em; vertical-align: middle; }}
-code, pre {{ font-family: {code_family}ui-monospace, monospace; font-size: {code_size}px; }}
-code {{ padding: 0.2em 0.4em; border-radius: 6px; background: {code_background}; }}
+li > input[type=checkbox] {{ margin: 0 0.3em 0.25em -1.4em; vertical-align: middle; box-sizing: border-box; }}
+code, pre {{ font-family: {code_family}\"{SYSTEM_CODE_FAMILY}\", monospace, {SYMBOL_FAMILIES}; font-size: {code_size}px; }}
+kbd, samp, tt {{ font-family: {code_family}\"{SYSTEM_CODE_FAMILY}\", monospace; }}
+code {{ background: {code_background}; }}
+:not(pre) > code::before, :not(pre) > code::after {{
+  content: \"\\a0\"; letter-spacing: -0.2em; background: {code_background};
+}}
 pre.code {{
   padding: 16px; border-radius: 6px; overflow: auto; line-height: 1.45;
   background: {code_background};
 }}
-pre code {{ padding: 0; background: none; }}
+pre code {{ background: none; }}
 blockquote {{
   margin-left: 0; padding: 0 1em; color: {faint_text};
   border-left: 0.25em solid {divider};
@@ -150,7 +176,7 @@ img {{ max-width: 100%; }}
 hr {{ height: 0.25em; margin: 24px 0; border: 0; background: {divider}; }}
 body.svg article {{ max-width: none; height: 100vh; text-align: center; }}
 body.svg img {{ max-height: 100%; vertical-align: top; }}
-{role_rules}"
+{ALIGN_RULES}{role_rules}"
     )
 }
 
@@ -237,14 +263,16 @@ mod tests {
         let own = style(true, Some("JetBrains Mono"));
         let system = style(true, None);
 
-        assert!(own.css().contains(
-            "font-family: \"JetBrains Mono\", ui-monospace, monospace; font-size: 12.5px;"
-        ));
+        assert!(
+            own.css().contains(
+                "font-family: \"JetBrains Mono\", \"Multishell System Code\", monospace, "
+            )
+        );
         assert!(own.css().contains("font: 14.5px/1.6 "));
         assert!(
             system
                 .css()
-                .contains("font-family: ui-monospace, monospace;")
+                .contains("font-family: \"Multishell System Code\", monospace, ")
         );
     }
 
