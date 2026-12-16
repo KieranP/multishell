@@ -35,15 +35,19 @@ machines, reached over ssh through a daemon, with the whole app working on them
 As of 2026-12-17, steps 1, 2, 4 to 17, 20 and 21 of TODO.md's 23 are
 done. What is open:
 
-- **3. Terminals**: the main screen, scrollback and images kept across a
-  reattach, and the Ghostty settings not acted on yet.
+- **3. Terminals**. Being worked on in this order: the main screen and
+  scrollback kept across a reattach, then images, both 3m; then 3n's colours,
+  keys, links and search; then its background images and opacity.
 - **19. Packaging**: the banner's sound and click in the signed app.
 - **22. Final comparison**. The parity sweep (22e) has read the whole Swift app
-  four times, and its findings are being fixed. Heavy terminal output
-  is as fast as Swift's, for 1.4 times its CPU. An idle shell still costs more
-  (22f).
+  four times, and its findings are being fixed. Every Swift shot has now been
+  compared with ours; the dialogs, which have none, and Linux are left. Heavy
+  terminal output is as fast as Swift's, for 1.4 times its CPU. An idle shell
+  still costs more (22f).
 - **Last checks**: the whole test suite on both systems, since each merge has
   run only its own tests, then the final review and clean-up.
+- **After all of that**, TODO.md's "After everything else": `gh` and `circleci`
+  run on this machine for remote projects, and the crates to split out.
 
 Work in progress is in worktrees under `.claude/worktrees/` of the main
 checkout, each on a `port-*` branch, with its uncommitted changes there. Before
@@ -51,7 +55,7 @@ starting an item, check that none of them holds it:
 
 | Worktree         | Holds                                                        |
 | ---------------- | ------------------------------------------------------------ |
-| `step-3`         | 3n's fonts merged; 3m's reattach under way                   |
+| `step-3`         | 3m's reattach, being written; 3n's fonts are merged          |
 | `rendered-pages` | merged, nothing uncommitted                                  |
 | `step-12`        | merged, nothing uncommitted                                  |
 | `parity`         | nothing uncommitted, free                                    |

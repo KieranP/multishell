@@ -48,9 +48,9 @@ To run once:
 <summary><b>Before the port is called done</b></summary>
 
 - The full test suites once more. On Linux, all 5,573 tests passed on 2026-12-17
-  at abe53670, and lint and 1,753 tests near the changes at 5f091fcf. On macOS
-  the whole suite last ran after 17f; each merge since has run only the tests
-  near it.
+  at abe53670, and lint and 1,070 tests near the changes at 12609936. 3n's fonts
+  came after that. On macOS the whole suite last ran after 17f; each merge since
+  has run only the tests near it.
 - Four tests that failed once on 2026-12-17 and passed when run again, with no
   cause found for any:
   - `a_newer_run_takes_the_place_of_the_one_before_at_once` timed out once in 15
@@ -260,7 +260,8 @@ capture.sh does.
         local pane.
   - [ ] A reattach keeping the main screen and scrollback under a full-screen
         program, lost today: send libghostty's binary snapshot for every pane,
-        pixels dropped, and compressed for a remote host.
+        pixels dropped, and compressed for a remote host. Output that comes
+        before the snapshot is dropped, as it is in it. Under way in `step-3`.
   - [ ] Images kept across a reattach: the snapshot lists its pictures, and the
         app fills them from its old screen or asks for the pixels in pieces.
   - [x] Curly, double, dotted and dashed underlines, and overlines.
@@ -941,7 +942,7 @@ capture.sh does.
         buttons, push buttons and switches at Swift's sizes.
   - [x] Every view in the Swift set laid over ours again: every Settings page
         and every main window view, most in both themes.
-  - [ ] The rendered Markdown and SVG tabs against theirs, once 12h shows them.
+  - [x] The rendered Markdown and SVG tabs against theirs, in both themes.
   - [ ] The dialogs, of which the Swift set has no shot.
 - [ ] 22c. Linux shots against the macOS ones.
 - [ ] 22d. Each difference fixed or recorded.
