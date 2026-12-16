@@ -2,7 +2,7 @@
 
 use gpui::{Div, FontWeight, SharedString, div, prelude::*, px, svg};
 
-use crate::components::screen_reader::ScreenReaderText;
+use super::screen_reader::ScreenReaderText;
 use crate::icons::Icon;
 use crate::metrics::Metrics;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -10,14 +10,16 @@ use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 const ITEM_GAP: f32 = 10.0;
 const PADDING: f32 = 24.0;
 
-pub(super) fn empty_page(
+/// Filling a column; `section` is the area it sits in.
+pub(crate) fn empty_page(
     icon: Icon,
     title: String,
     detail: Option<String>,
+    section: InterfaceSection,
     theme: &Theme,
     metrics: Metrics,
 ) -> Div {
-    let color = |key| theme.interface_color(key, InterfaceSection::FilesPanel);
+    let color = |key| theme.interface_color(key, section);
     div()
         .flex_1()
         .min_h_0()
@@ -30,6 +32,7 @@ pub(super) fn empty_page(
         .text_center()
         .child(
             svg()
+                .debug_selector(|| "empty-page-glyph".to_owned())
                 .path(icon.path())
                 .size(px(metrics.body_size() * 2.0))
                 .text_color(color(InterfaceColorKey::TextTertiary)),

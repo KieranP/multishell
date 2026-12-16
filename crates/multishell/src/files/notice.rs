@@ -6,7 +6,9 @@ use multishell_core::model::worktree::WorktreeId;
 
 use super::file_tab::byte_size;
 use crate::components::block_button::{BlockButtonColors, block_button};
+use crate::components::filled_button::{FilledButtonColors, filled_button};
 use crate::editor_launch::open_file_in_editor;
+use crate::metrics::Metrics;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 use crate::workspace::open_file_in_tab;
@@ -70,20 +72,26 @@ impl NoticeAction {
         self == NoticeAction::Tab || is_on_this_machine
     }
 
-    /// `path` is relative to `worktree`.
-    pub(super) fn button(
+    pub(super) fn label(self) -> String {
+        match self {
+            NoticeAction::Tab => t!("all-changes-open-file"),
+            NoticeAction::Editor => t!("action-open-in-editor"),
+        }
+    }
+
+    /// `button` made to open `path`, relative to `worktree`.
+    pub(super) fn opened_by(
         self,
-        id: impl Into<SharedString>,
+        button: Stateful<Div>,
         worktree: &WorktreeId,
         path: &str,
-        theme: &Theme,
     ) -> Stateful<Div> {
         let (worktree, path) = (worktree.clone(), path.to_owned());
-        let (label, selector) = match self {
-            NoticeAction::Tab => (t!("all-changes-open-file"), OPEN_FILE_SELECTOR),
-            NoticeAction::Editor => (t!("action-open-in-editor"), OPEN_IN_EDITOR_SELECTOR),
+        let selector = match self {
+            NoticeAction::Tab => OPEN_FILE_SELECTOR,
+            NoticeAction::Editor => OPEN_IN_EDITOR_SELECTOR,
         };
-        page_button(id, label, theme)
+        button
             .debug_selector(|| selector.to_owned())
             .on_click(move |_, _, cx| match self {
                 NoticeAction::Tab => open_file_in_tab(&worktree, &path, cx),
@@ -94,12 +102,8 @@ impl NoticeAction {
     }
 }
 
-/// A button under or beside what a tab says in place of rows.
-pub(super) fn page_button(
-    id: impl Into<SharedString>,
-    label: String,
-    theme: &Theme,
-) -> Stateful<Div> {
+/// The button under what a file tab says in place of its rows.
+pub(super) fn file_tab_button(id: &'static str, label: String, theme: &Theme) -> Stateful<Div> {
     let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
     let colors = BlockButtonColors {
         background: color(InterfaceColorKey::BlockBackground),
@@ -107,7 +111,22 @@ pub(super) fn page_button(
         text: color(InterfaceColorKey::TextSecondary),
         hovered_text: color(InterfaceColorKey::Text),
     };
-    block_button(id, label, None, colors).flex_none()
+    block_button(id, label, None, colors)
+}
+
+/// A button beside or under what All changes says in place of rows.
+pub(super) fn all_changes_button(
+    id: impl Into<SharedString>,
+    label: String,
+    theme: &Theme,
+    metrics: Metrics,
+) -> Stateful<Div> {
+    let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
+    let colors = FilledButtonColors {
+        fill: color(InterfaceColorKey::Fill),
+        text: color(InterfaceColorKey::Text),
+    };
+    filled_button(id, label, colors, metrics.secondary(), false)
 }
 
 #[cfg(test)]
@@ -130,7 +149,7 @@ mod tests {
     use crate::appearance::{Appearance, ui_font_family};
     use crate::files_panel::ListedChange;
     use crate::git_state::hear_default_branch_for_test;
-    use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
+    use crate::metrics::DEFAULT_UI_FONT_SIZE;
     use crate::platform::text_editor_opens_for_test;
     use crate::theme::default_theme;
     use crate::workspace_state::{saved_workspace, set_store_for_test};
@@ -208,6 +227,14 @@ mod tests {
             assert_eq!(notice.action, Some(NoticeAction::Editor), "{}", notice.text);
         }
         assert_eq!(Notice::missing().action, None);
+    }
+
+    #[test]
+    fn a_binary_files_notice_names_the_button_that_opens_it() {
+        assert_eq!(
+            Notice::binary(3).text,
+            "Binary file, 3 bytes. Open in Editor to view it."
+        );
     }
 
     #[gpui::test]

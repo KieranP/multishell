@@ -13,9 +13,6 @@ use crate::metrics::{HAIRLINE_THICKNESS, HEADER_HEIGHT, PANEL_SIDE_INSET};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 
-/// Swift's tabs sat this far in from the panel's leading edge.
-const TABS_LEADING_INSET: f32 = 8.0;
-
 pub(crate) const PANEL_TOGGLE_SELECTOR: &str = "files-panel-toggle";
 
 pub(super) fn panel_header(
@@ -74,8 +71,7 @@ pub(super) fn panel_header(
         .items_center()
         .justify_between()
         .h(px(HEADER_HEIGHT))
-        .pl(px(TABS_LEADING_INSET))
-        .pr(px(PANEL_SIDE_INSET))
+        .px(px(PANEL_SIDE_INSET))
         .bg(color(InterfaceColorKey::Background))
         .border_b(px(HAIRLINE_THICKNESS))
         .border_color(color(InterfaceColorKey::Border))

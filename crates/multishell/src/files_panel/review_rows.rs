@@ -12,7 +12,7 @@ use multishell_core::model::worktree::WorktreeId;
 use super::file_rows::{row_glyph, with_scroll_bar};
 use super::pane_toggle::PanelPage;
 use super::row_menu::RowMenuTarget;
-use super::{FileOpening, FilesPanel, FilesPanelEvent, LIST_SIDE_INSET};
+use super::{FileOpening, FilesPanel, FilesPanelEvent};
 use crate::appearance::Appearance;
 use crate::components::screen_reader::undrawn_button;
 use crate::components::tooltip::WithTooltip;
@@ -32,7 +32,6 @@ use crate::words::t;
 
 const GROUP_GAP: f32 = 8.0;
 const LIST_VERTICAL_INSET: f32 = 4.0;
-const ROW_SIDE_INSET: f32 = PANEL_SIDE_INSET - LIST_SIDE_INSET;
 const FILE_GLYPH_GAP: f32 = 6.0;
 const COMMENT_VERTICAL_PADDING: f32 = 6.0;
 const COMMENT_LINE_GAP: f32 = 3.0;
@@ -102,7 +101,6 @@ fn review_list(
         .flex()
         .flex_col()
         .gap(px(GROUP_GAP))
-        .px(px(LIST_SIDE_INSET))
         .py(px(LIST_VERTICAL_INSET))
         .children(clear)
         .children(
@@ -127,12 +125,11 @@ struct RowLook {
 
 fn clear_sent_button(worktree: WorktreeId, theme: &Theme, metrics: Metrics) -> Div {
     let color = |key| theme.interface_color(key, InterfaceSection::FilesPanel);
-    let lit = color(InterfaceColorKey::Text);
     div()
         .flex_none()
         .flex()
         .justify_end()
-        .px(px(ROW_SIDE_INSET))
+        .px(px(PANEL_SIDE_INSET))
         .child(
             div()
                 .id("review-clear-sent")
@@ -141,7 +138,6 @@ fn clear_sent_button(worktree: WorktreeId, theme: &Theme, metrics: Metrics) -> D
                 .aria_label(t!("review-clear-sent"))
                 .text_size(px(metrics.caption()))
                 .text_color(color(InterfaceColorKey::TextSecondary))
-                .hover(|button| button.text_color(lit))
                 .child(t!("review-clear-sent"))
                 .on_click(move |_, _, cx| clear_sent_comments(&worktree, cx)),
         )
@@ -199,7 +195,7 @@ fn file_row(
         .items_center()
         .gap(px(FILE_GLYPH_GAP))
         .h(px(metrics.pane_row_height()))
-        .px(px(ROW_SIDE_INSET))
+        .px(px(PANEL_SIDE_INSET))
         .whitespace_nowrap()
         .child(row_glyph(Icon::Document, tertiary, metrics))
         .child(
@@ -288,8 +284,8 @@ fn comment_row(
         .flex_col()
         .gap(px(COMMENT_LINE_GAP))
         .py(px(COMMENT_VERTICAL_PADDING))
-        .pl(px(ROW_SIDE_INSET + metrics.glyph() + FILE_GLYPH_GAP))
-        .pr(px(ROW_SIDE_INSET))
+        .pl(px(PANEL_SIDE_INSET + metrics.glyph() + FILE_GLYPH_GAP))
+        .pr(px(PANEL_SIDE_INSET))
         .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
         .when(is_selected, |row| {
             row.bg(color(InterfaceColorKey::SelectionBackground))

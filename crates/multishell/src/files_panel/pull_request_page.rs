@@ -9,13 +9,13 @@ use multishell_core::model::settings::ServiceIntegration;
 use multishell_core::model::worktree::Worktree;
 use multishell_daemon::PullRequest;
 
-use super::empty_page::empty_page;
 use super::file_rows::with_scroll_bar;
 use super::service_page::{
     ButtonPress, CARD_LINE_GAP, PAGE_GLYPH_GAP, PAGE_SIDE_INSET, corner_link, link_clearance,
     page_button, page_card, page_note,
 };
 use super::{FilesPanel, LIST_BOTTOM_INSET};
+use crate::components::empty_page::empty_page;
 use crate::components::screen_reader::{ScreenReaderText, read_text};
 use crate::icons::Icon;
 use crate::metrics::{Metrics, TEXT_LINE_HEIGHT};
@@ -54,9 +54,16 @@ pub(super) fn pull_request_page(
     let page = services::pull_request_page(&worktree, cx);
     if let Some((title, detail)) = page.empty_words() {
         let create = create_button(&worktree, theme, metrics, cx);
-        return empty_page(Icon::PullRequestOpen, title, detail, theme, metrics)
-            .children(create.map(|it| it.mt(px(EMPTY_PAGE_BUTTON_GAP))))
-            .into_any_element();
+        return empty_page(
+            Icon::PullRequestOpen,
+            title,
+            detail,
+            InterfaceSection::FilesPanel,
+            theme,
+            metrics,
+        )
+        .children(create.map(|it| it.mt(px(EMPTY_PAGE_BUTTON_GAP))))
+        .into_any_element();
     }
     let PullRequestPage::PullRequest { shown, is_outgrown } = page else {
         return div().flex_1().into_any_element();

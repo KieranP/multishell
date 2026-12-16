@@ -1,7 +1,6 @@
 //! The panel beside the tab area: the worktree in view's files, its changes,
 //! and a search of its text. See Docs/design/files/panel.md.
 
-mod empty_page;
 mod file_rows;
 mod file_tree;
 mod fitted_width;
@@ -1183,6 +1182,7 @@ impl Render for FilesPanel {
 
 #[cfg(test)]
 mod tests {
+    mod layout;
     mod screen_reader;
 
     use std::collections::BTreeSet;

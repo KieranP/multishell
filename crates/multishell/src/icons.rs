@@ -48,7 +48,7 @@ icons! {
     Document = "document.svg",
     DocumentMagnifyingGlass = "document-magnifying-glass.svg",
     EllipsisCircle = "ellipsis-circle.svg",
-    ExternalLink = "services/external-link.svg",
+    ExternalLink = "external-link.svg",
     FileTree = "file-tree.svg",
     Folder = "folder.svg",
     FolderPlus = "folder-plus.svg",
@@ -112,6 +112,7 @@ icons! {
     WaitingRing = "waiting-ring.svg",
     Warning = "warning.svg",
     XCircle = "x-circle.svg",
+    XCircleFill = "x-circle-fill.svg",
 }
 
 /// The terminal glyph is wider than tall, as Apple's `apple.terminal` is.

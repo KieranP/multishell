@@ -41,6 +41,7 @@ use crate::components::text_field::{
 };
 use crate::hosts::Hosts;
 use crate::menus::{keys_in_parentheses, shortcuts_in_force};
+use crate::metrics::HAIRLINE_THICKNESS;
 use crate::project_glyphs::project_glyph;
 use crate::shared_settings::project_in_force;
 use crate::terminal::MONOSPACED_FAMILY;
@@ -766,13 +767,15 @@ impl Render for NewWorktreeSheet {
             ],
             CONTROL_TEXT_SIZE,
             SegmentedControlColors {
-                background: color(InterfaceColorKey::FieldBackground),
-                border: color(InterfaceColorKey::FieldBorder),
+                fill: color(InterfaceColorKey::FieldBackground),
                 chosen_background: color(InterfaceColorKey::SelectionBackground),
                 text: color(InterfaceColorKey::TextSecondary),
                 chosen_text: color(InterfaceColorKey::Text),
             },
-        );
+            true,
+        )
+        .border(px(HAIRLINE_THICKNESS))
+        .border_color(color(InterfaceColorKey::FieldBorder));
         let no_commits = self.draft.shows_no_commits_note().then(|| {
             Self::note(
                 t!("sheet-no-commits"),

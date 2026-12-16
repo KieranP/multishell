@@ -4,11 +4,11 @@
 use gpui::{AnyElement, Context, StyleRefinement, Window, div, prelude::*};
 
 use super::FilesPanel;
-use super::empty_page::empty_page;
+use crate::components::empty_page::empty_page;
 use crate::icons::Icon;
 use crate::metrics::Metrics;
 use crate::review_comments::comments_in;
-use crate::theme::Theme;
+use crate::theme::{InterfaceSection, Theme};
 use crate::words::t;
 
 pub(super) fn review_page(
@@ -29,7 +29,9 @@ pub(super) fn review_page(
     let rows = panel.review_rows.clone();
     let body = if comments_in(worktree, cx).is_empty() {
         let (title, hint) = (t!("review-empty"), t!("review-empty-hint"));
-        empty_page(Icon::SpeechBubble, title, Some(hint), theme, metrics).into_any_element()
+        let section = InterfaceSection::FilesPanel;
+        let glyph = Icon::SpeechBubble;
+        empty_page(glyph, title, Some(hint), section, theme, metrics).into_any_element()
     } else if window.is_a11y_active() {
         // GPUI leaves a cached view's nodes out of the tree a screen reader is read.
         div().flex_1().min_h_0().child(rows).into_any_element()
@@ -198,6 +200,19 @@ mod tests {
             assert_eq!(removes.len(), 1, "{remove}");
             assert_eq!(removes[0].actions, ["Click"]);
         }
+    }
+
+    #[test]
+    fn a_comments_row_spans_the_panel_so_its_highlight_does() {
+        let only = comment("a.rs", 1, "Waiting");
+        let row = format!("review-row {}", only.id);
+        let (panel, mut cx) = page_listing(vec![only]);
+        let width = panel.window.read_with(&panel.cx, |it, _| it.width).unwrap();
+
+        let drawn = bounds_of(&row, &mut cx).unwrap();
+
+        let (left, drawn_width) = (f32::from(drawn.left()), f32::from(drawn.size.width));
+        assert_eq!((left, drawn_width), (0.0, width));
     }
 
     #[test]

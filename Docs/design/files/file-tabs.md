@@ -54,7 +54,8 @@ The Rust build's choices are marked where they part from the Swift build's.
 - **A rename is a file gone and a file added**, renames being off everywhere. A
   case-only rename too, though the disk ignores case and opens the new spelling
   for the old: where git calls the path deleted and the disk spells it
-  otherwise, it is gone.
+  otherwise, it is gone. Cost: the old name's tab keeps its last text, as a
+  deleted file's does, where Swift showed git's copy removed.
 - **The tab shows the file on disk against `HEAD` under Modified, whatever the
   indicator says**, staged changes drawn hollow in the gutter and unstaged
   filled, as Zed does. Neither Zed nor VS Code has a staged-only view. Cost:
@@ -164,7 +165,8 @@ The Rust build's choices are marked where they part from the Swift build's.
   from the selection, whichever is in view, else from the first row in view, so
   a scroll by hand then a step lands below what was read, not back at the top.
 - **Steps stop at either end and the arrow with nowhere to go greys out**, the
-  user's choice over wrapping as find does. The two arrows sit in one pill.
+  user's choice over wrapping as find does. The two arrows sit in one well, as
+  the switches' segments do.
 - **The change a step lands on is boxed** until a click, key or find selects
   outside it, so with several in view the box shows which one the next step
   counts from. The box is the file's text colour softened, not a theme key,

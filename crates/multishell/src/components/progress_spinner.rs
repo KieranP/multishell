@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, IntoElement, Styled, TimedTransformation, Transformation, black, px, svg, white,
+    AnyElement, Div, Role, SharedString, Stateful, TimedTransformation, Transformation, black, div,
+    prelude::*, px, svg, white,
 };
 
 use crate::icons::Icon;
@@ -24,4 +25,18 @@ pub(crate) fn progress_spinner(theme: &Theme, side: f32) -> AnyElement {
             Transformation::default(),
         ))
         .into_any_element()
+}
+
+/// Named for a screen reader where nothing round it says what is under way.
+pub(crate) fn named_progress_spinner(
+    id: &'static str,
+    label: impl Into<SharedString>,
+    theme: &Theme,
+    side: f32,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(Role::ProgressIndicator)
+        .aria_label(label)
+        .child(progress_spinner(theme, side))
 }

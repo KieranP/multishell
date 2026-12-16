@@ -41,7 +41,7 @@ use crate::components::context_menu::{
 };
 use crate::components::field_well::{FieldWell, FieldWellColors, field_well};
 use crate::components::glyph_button::{GlyphButtonColors, glyph_button};
-use crate::components::panel_footer::panel_footer;
+use crate::components::panel_footer::{panel_footer, truncated_footer_text};
 use crate::components::row_insertion::insertion_line;
 use crate::components::screen_reader::{ScreenReaderText, undrawn_button};
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
@@ -909,6 +909,7 @@ impl Sidebar {
                 .listing
                 .is_filtering()
                 .then(|| t!("sidebar-clear-filter").into()),
+            clear_takes_keyboard: true,
             accessories: Vec::new(),
             text_size: metrics.secondary(),
         };
@@ -1347,7 +1348,7 @@ impl Render for Sidebar {
         )
         .id("sidebar-counts")
         .reads_as(counts.clone())
-        .child(SharedString::from(counts));
+        .child(truncated_footer_text(counts));
         let menu = self.menu(theme, metrics, cx);
         div()
             .flex()
