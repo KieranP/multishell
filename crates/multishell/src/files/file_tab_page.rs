@@ -46,6 +46,10 @@ impl FileTab {
         self.drop_selection();
         self.forget_what_rows_were_asked_to_show();
         self.take_keyboard_from_undrawn_find(window, cx);
+        #[cfg(all(test, target_os = "macos"))]
+        if super::browser_page::are_pages_opened_in_browser_for_test(cx) {
+            return Some(self.draw_browser_notice(cx));
+        }
         Some(self.draw_page(window, cx))
     }
 

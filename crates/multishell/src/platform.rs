@@ -11,8 +11,12 @@ use crate::words::t;
 
 mod about_panel;
 mod banners;
+#[cfg(any(target_os = "linux", test))]
+mod browser;
 pub(crate) mod command_line_tool;
 pub(crate) mod copied_images;
+#[cfg(any(target_os = "linux", test))]
+mod desktop_entry;
 mod dock_badge;
 #[cfg(target_os = "macos")]
 mod help_menu;
@@ -38,6 +42,10 @@ pub(crate) mod web_page;
 
 pub(crate) use about_panel::show_about_panel;
 pub(crate) use banners::{Banner, dismiss_banner, init_banners, show_banner};
+#[cfg(any(target_os = "linux", test))]
+pub(crate) use browser::open_in_browser;
+#[cfg(test)]
+pub(crate) use browser::{browser_opens_for_test, refuse_browser_for_test};
 pub(crate) use dock_badge::show_badge;
 #[cfg(target_os = "macos")]
 pub(crate) use help_menu::name_help_menu;

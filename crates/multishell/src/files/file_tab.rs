@@ -24,6 +24,8 @@ use multishell_daemon::{
 use multishell_highlight::{Highlighter, Language};
 use tokio::sync::oneshot;
 
+#[cfg(any(target_os = "linux", test))]
+use super::browser_page::TabBrowserPage;
 use super::change_anchor::ChangeAnchor;
 use super::change_steps::{
     BarRefusal, CONTEXT_ROWS_ABOVE_A_CHANGE, StepOrigin, changes, refusal_past_the_ends, step,
@@ -197,6 +199,8 @@ pub(crate) struct FileTab {
     /// The selection Cmd+F last put in the field.
     taken_find_text: Option<String>,
     pub(super) go_to: Option<GoTo>,
+    #[cfg(any(target_os = "linux", test))]
+    pub(super) browser_page: TabBrowserPage,
     pub(super) focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -259,6 +263,8 @@ impl FileTab {
             text_menu: None,
             taken_find_text: None,
             go_to: None,
+            #[cfg(any(target_os = "linux", test))]
+            browser_page: TabBrowserPage::default(),
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
         }

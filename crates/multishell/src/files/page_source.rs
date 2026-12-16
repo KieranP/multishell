@@ -4,9 +4,11 @@
 use std::sync::Arc;
 
 use gpui::{App, Hsla, Rgba};
-use multishell_rendered_page::{
-    CodeFace, PageColor, PageColors, PageStyle, markdown_page, svg_page,
-};
+#[cfg(any(target_os = "linux", test))]
+use multishell_rendered_page::BrowserPage;
+use multishell_rendered_page::{CodeFace, PageColor, PageColors, PageStyle};
+#[cfg(target_os = "macos")]
+use multishell_rendered_page::{markdown_page, svg_page};
 
 use super::diff_rows::{DiffRow, FileRows, RowKind};
 use super::diff_view::RowColors;
@@ -43,10 +45,20 @@ pub(super) struct PageSource {
 
 impl PageSource {
     /// Blocking: a Markdown file is parsed and its code blocks coloured here.
+    #[cfg(target_os = "macos")]
     pub(super) fn html(&self) -> String {
         match self.kind {
             RenderedFileKind::Markdown => markdown_page(&self.text, &self.style),
             RenderedFileKind::Svg => svg_page(&self.text, &self.style),
+        }
+    }
+
+    /// The page of the file at `path`, from the worktree's root. Blocking: the same is done here.
+    #[cfg(any(target_os = "linux", test))]
+    pub(super) fn browser_page(self, path: String) -> BrowserPage {
+        match self.kind {
+            RenderedFileKind::Markdown => BrowserPage::of_markdown(&self.text, path, self.style),
+            RenderedFileKind::Svg => BrowserPage::of_svg(&self.text, path, self.style),
         }
     }
 }

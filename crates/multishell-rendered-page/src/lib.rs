@@ -3,6 +3,7 @@
 //! Docs/design/files/rendered-tabs.md.
 
 mod html;
+mod inline_image;
 mod markdown;
 mod page;
 mod page_address;
@@ -13,7 +14,9 @@ mod style;
 mod web_view;
 mod xml_declaration;
 
-pub use page::{markdown_page, svg_page};
+pub use html::for_browser::PageImage;
+pub use inline_image::{INLINE_IMAGES_LIMIT, InlineImage};
+pub use page::{BrowserPage, markdown_page, svg_page};
 pub use page_address::{page_address, worktree_path};
 pub use page_link::PageLink;
 pub use remote_images::{RemoteImage, RemoteImageRefused, RemoteImages};

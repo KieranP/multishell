@@ -1,5 +1,7 @@
 use std::ops::Range;
 
+use super::escaped;
+
 pub(super) enum Markup<'html> {
     OpeningTag(Tag<'html>),
     /// Text, closing tags and comments, as written.
@@ -8,6 +10,7 @@ pub(super) enum Markup<'html> {
 
 pub(super) struct Tag<'html> {
     text: &'html str,
+    name: &'html str,
     attributes: Vec<Attribute<'html>>,
 }
 
@@ -15,6 +18,16 @@ struct Attribute<'html> {
     name: &'html str,
     /// Where its value is in the tag's text, without the quotes.
     value: Option<Range<usize>>,
+    /// From its name to its value's closing quote.
+    written: Range<usize>,
+}
+
+/// What an attribute becomes.
+pub(super) enum Attributed {
+    AsWritten,
+    /// Escaped and quoted as it is written out.
+    Valued(String),
+    Dropped,
 }
 
 impl<'html> Tag<'html> {
@@ -23,16 +36,54 @@ impl<'html> Tag<'html> {
         &self,
         rewrite: impl Fn(&str, &'html str) -> Option<String>,
     ) -> String {
+        self.with_ranges(|attribute, value| {
+            let range = attribute.value.clone()?;
+            Some((range, rewrite(attribute.name, value)?))
+        })
+    }
+
+    /// The tag as written, but for each attribute with a value that `decide` changes.
+    pub(super) fn with_attributes(
+        &self,
+        mut decide: impl FnMut(&str, &'html str) -> Attributed,
+    ) -> String {
+        self.with_ranges(|attribute, value| {
+            let written = match decide(attribute.name, value) {
+                Attributed::AsWritten => return None,
+                Attributed::Valued(value) => {
+                    format!("{}=\"{}\"", attribute.name, escaped(&value))
+                }
+                Attributed::Dropped => String::new(),
+            };
+            Some((attribute.written.clone(), written))
+        })
+    }
+
+    pub(super) fn is_named(&self, name: &str) -> bool {
+        self.name.eq_ignore_ascii_case(name)
+    }
+
+    /// The value as written of the first attribute called `name`, the one a browser reads.
+    pub(super) fn value(&self, name: &str) -> Option<&'html str> {
+        let named = |attribute: &&Attribute<'_>| attribute.name.eq_ignore_ascii_case(name);
+        let attribute = self.attributes.iter().find(named)?;
+        Some(&self.text[attribute.value.clone()?])
+    }
+
+    fn with_ranges(
+        &self,
+        mut replaced: impl FnMut(&Attribute<'html>, &'html str) -> Option<(Range<usize>, String)>,
+    ) -> String {
         let mut html = String::with_capacity(self.text.len());
         let mut copied = 0;
         for attribute in &self.attributes {
             let Some(value) = attribute.value.clone() else {
                 continue;
             };
-            if let Some(rewritten) = rewrite(attribute.name, &self.text[value.clone()]) {
-                html.push_str(&self.text[copied..value.start]);
-                html.push_str(&rewritten);
-                copied = value.end;
+            if let Some((range, text)) = replaced(attribute, &self.text[value]) {
+                html.push_str(&self.text[copied..range.start]);
+                html.push_str(&text);
+                copied = range.end;
             }
         }
         html + &self.text[copied..]
@@ -101,6 +152,7 @@ fn tag(html: &str, start: usize, name_start: usize) -> Option<(Tag<'_>, usize)> 
             .map(|offset| from + offset)
     };
     let name_end = next(name_start, |byte| ends_unquoted(byte) || byte == b'/')?;
+    let name = &html[name_start..name_end];
     let mut attributes = Vec::new();
     let mut position = name_end;
     loop {
@@ -138,11 +190,13 @@ fn tag(html: &str, start: usize, name_start: usize) -> Option<(Tag<'_>, usize)> 
         attributes.push(Attribute {
             name: &html[name_start..name_end],
             value,
+            written: name_start - start..position - start,
         });
     }
     let end = position + 1;
     let tag = Tag {
         text: &html[start..end],
+        name,
         attributes,
     };
     Some((tag, end))

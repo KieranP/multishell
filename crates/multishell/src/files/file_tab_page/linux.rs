@@ -3,9 +3,6 @@
 use gpui::{AnyElement, App, Context, Window};
 
 use super::super::file_tab::FileTab;
-use super::super::file_tab_view::notice;
-use crate::appearance::Appearance;
-use crate::words::t;
 
 pub(in crate::files) enum TabPage {}
 
@@ -25,8 +22,6 @@ impl TabPage {
 
 impl FileTab {
     pub(super) fn draw_page(&mut self, _: &mut Window, cx: &mut Context<FileTab>) -> AnyElement {
-        let appearance = cx.global::<Appearance>();
-        let text = t!("file-page-not-drawn-notice");
-        notice(&text, None, appearance.theme, appearance.metrics)
+        self.draw_browser_notice(cx)
     }
 }

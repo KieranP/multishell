@@ -152,8 +152,8 @@ body {{
 }}
 article {{ max-width: 980px; margin: 0 auto; padding: 24px 32px 48px; box-sizing: border-box; }}
 article > :first-child {{ margin-top: 0; }}
-a {{ color: {link}; text-decoration: none; }}
-a:hover {{ text-decoration: underline; }}
+a[href] {{ color: {link}; text-decoration: none; }}
+a[href]:hover {{ text-decoration: underline; }}
 h1, h2, h3, h4, h5, h6 {{ margin: 24px 0 16px; font-weight: 600; line-height: 1.25; }}
 h1, h2 {{ padding-bottom: 0.3em; border-bottom: 1px solid {divider}; }}
 h1 {{ font-size: 2em; }}
@@ -265,7 +265,7 @@ mod tests {
             "html { background: #010101ff; }",
             "background: #02020280;",
             "border-left: 0.25em solid #030303ff;",
-            "a { color: #050505ff;",
+            "a[href] { color: #050505ff;",
             "margin: 0; color: #060606ff;",
             ".hl-keyword { color: #aaaaaaff; }",
             ".hl-type { color: #070707ff; }",
@@ -287,6 +287,35 @@ mod tests {
         assert!(own.css().contains("font: 14.5px/1.6 "));
         let system_family = "font-family: ui-monospace, monospace; ";
         assert!(system.css().contains(system_family));
+    }
+
+    #[test]
+    fn a_font_no_page_can_find_is_in_it_under_the_name_code_is_drawn_in() {
+        const FACES: [CodeFace; 2] = [
+            CodeFace {
+                is_bold: false,
+                is_italic: false,
+                truetype: b"one",
+            },
+            CodeFace {
+                is_bold: true,
+                is_italic: true,
+                truetype: b"two",
+            },
+        ];
+        let faced = |family| PageStyle {
+            faces: family,
+            ..style(Some("Own Mono"))
+        };
+
+        assert_eq!(
+            faced(Some(("Own Mono".to_owned(), &FACES))).font_faces(),
+            "@font-face { font-family: \"Own Mono\"; font-weight: normal; font-style: normal; \
+             src: url(data:font/ttf;base64,b25l) format(\"truetype\"); }\n\
+             @font-face { font-family: \"Own Mono\"; font-weight: bold; font-style: italic; \
+             src: url(data:font/ttf;base64,dHdv) format(\"truetype\"); }\n"
+        );
+        assert_eq!(faced(None).font_faces(), "");
     }
 
     #[test]

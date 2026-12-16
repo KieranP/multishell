@@ -4,6 +4,8 @@
 mod all_changes;
 mod all_changes_view;
 mod bar_menu;
+#[cfg(any(target_os = "linux", test))]
+mod browser_page;
 mod change_anchor;
 mod change_steps;
 mod diff_rows;
@@ -23,10 +25,6 @@ mod image_copies;
 #[cfg(test)]
 mod layout_tests;
 mod notice;
-#[cfg_attr(
-    target_os = "linux",
-    expect(dead_code, reason = "waits for the page opened in the browser")
-)]
 mod page_source;
 mod review;
 mod row_gaps;
@@ -48,6 +46,8 @@ use multishell_daemon::ChangeKind;
 #[cfg(test)]
 pub(crate) use all_changes::cards::tests::open_composer_for_test as open_all_changes_composer_for_test;
 pub(crate) use all_changes::{AllChangesTab, LitFileMoved};
+#[cfg(target_os = "linux")]
+pub(crate) use browser_page::keep_browser_pages;
 pub(crate) use change_steps::BarRefusal;
 pub(crate) use file_changes::{FilesChanged, hear_files_changed};
 pub(crate) use file_tab::{FileTab, GoTo, shown_scope};

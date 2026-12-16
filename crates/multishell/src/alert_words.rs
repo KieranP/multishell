@@ -168,6 +168,11 @@ pub(crate) fn link_not_opened(link: &str) -> AlertWords {
     )
 }
 
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn page_not_opened(reason: &str) -> AlertWords {
+    AlertWords::new(t!("error-page-not-opened-title"), reason.to_owned())
+}
+
 pub(crate) fn worktree_not_added(error: &ClientError, host: Option<&str>) -> AlertWords {
     match error {
         ClientError::Refused(RequestFailure::NoGit) => git_not_found(host),
