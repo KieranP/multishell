@@ -23,9 +23,19 @@ crate.
   machine those 7 ms would save about 1 ms of copying. The text was 0.89 MB. The
   snapshot takes 1.1 ms to make and 3.5 ms to read, and the text took 3.4 and
   3.1.
-- **The scrollback that comes back is what the daemon kept**, libghostty's
-  default of one page: 243 rows of those 10,000. That snapshot is 52 KB, 8.6 KB
-  compressed, and takes 0.03 ms to make and 0.11 ms to read.
+- **All of the user's `scrollback-limit` comes back**, or
+  `scrollback-limit-lines` (owner's call, 2026-12-17). The app sends both to the
+  daemon with each session and again as the file changes, the daemon reading no
+  settings. With two apps on one session, the last to send decides, and a lower
+  limit drops the older lines at once.
+- **The daemon keeps 200 MB a session at most**, even for `unlimited`: past that
+  a snapshot could pass the app's own limits below and be refused whole. 200 MB
+  is about 115,000 lines of 200 columns. The app keeps more while it runs.
+- **The daemon compresses a session's history a second after output**, in short
+  steps on the sessions' thread. 10,000 lines of 200 columns took 17.6 MB and
+  then 1.3 MB; the default limit's 50 MB, 28,800 lines, took 1.7 MB. The test
+  lines were much alike, so real ones save less. More output does not put a step
+  off, as an agent's spinner never stops.
 - **The connection compresses it, not the sessions' thread**, where every other
   session would wait. The frames behind it on that connection wait for it.
 - **A host is not trusted with it.** Each record has a checksum, so one cut or
@@ -34,9 +44,9 @@ crate.
   which makes a resize write outside the page where it is not the terminal's.
   The app checks both first, and refuses more than 1 GB for all pages. A
   snapshot that expands past 256 MB is refused as well.
-- **A pane whose snapshot is refused says so in a line**, draws what comes after,
-  and asks the program to draw again by making the terminal a row shorter and
-  back. A shell that is quiet would otherwise leave it empty.
+- **A pane whose snapshot is refused says so in a line**, draws what comes
+  after, and asks the program to draw again by making the terminal a row shorter
+  and back. A shell that is quiet would otherwise leave it empty.
 - **The snapshot starts the screen over.** Attaching twice on one connection can
   bring output for the first attach ahead of the second's snapshot, which has
   that output in it too.

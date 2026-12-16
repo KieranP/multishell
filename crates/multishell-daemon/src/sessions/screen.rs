@@ -17,11 +17,12 @@ use libghostty_vt::effect::{
 use libghostty_vt::error::Error;
 use libghostty_vt::mode::Mode;
 use libghostty_vt::report::{ColorScheme, SizeReportSize};
+use libghostty_vt::terminal::{CompressionMode, CompressionResult};
 
 use super::agent_states::{BlockedReason, ProgramState, ProgramStatus};
 use crate::control::bounded_message;
 use crate::protocol::{ClipboardRequest, ColorReports, SessionColors, TerminalRules, TerminalSize};
-use crate::terminal_snapshot;
+use crate::terminal_snapshot::{self, MOST_SCROLLBACK_BYTES};
 
 pub(super) use clearing::{FORM_FEED, RESET};
 
@@ -263,6 +264,12 @@ impl Screen {
         held_memory(&self.terminal)
     }
 
+    /// One short step of it, as every session shares this thread; whether any is left.
+    pub(super) fn compress_some_history(&mut self) -> bool {
+        let step = self.terminal.compress(CompressionMode::Incremental);
+        matches!(step, Ok(CompressionResult::Pending))
+    }
+
     /// Parses the program's output; returns what it asked to be answered.
     pub(super) fn write(&mut self, bytes: &[u8]) -> Vec<u8> {
         self.terminal.vt_write(bytes);
@@ -315,6 +322,8 @@ impl Screen {
 
     pub(super) fn set_rules(&mut self, rules: &TerminalRules) -> Result<(), Error> {
         self.terminal
+            .set_scrollback_max_bytes(Some(rules.scrollback_bytes.min(MOST_SCROLLBACK_BYTES)))?
+            .set_scrollback_max_lines(rules.scrollback_lines)?
             .set_kitty_image_storage_limit(Some(rules.image_storage_limit.into()))?;
         // Only as it changes, since setting the default drops a program's own choice.
         if rules.joins_graphemes != self.joins_graphemes {
@@ -496,6 +505,66 @@ mod tests {
         let mut screen = Screen::new(size(20, 4)).unwrap();
         let replies = screen.write(b"\x1b[6n\x1b]52;c;?\x07\x1b[5n");
         assert_eq!(replies, b"\x1b[1;1R\x1b[0n");
+    }
+
+    fn rows_kept(screen: &Screen) -> usize {
+        screen.terminal.scrollback_rows().unwrap()
+    }
+
+    fn with_history(rules: &TerminalRules) -> Screen {
+        let mut screen = Screen::new(size(80, 24)).unwrap();
+        screen.set_rules(rules).unwrap();
+        for line in 0..5000 {
+            screen.write(format!("line {line}\r\n").as_bytes());
+        }
+        screen
+    }
+
+    #[test]
+    fn the_history_kept_is_the_users_limit_and_follows_it_as_it_changes() {
+        let mut screen = with_history(&TerminalRules::default());
+        assert_eq!(rows_kept(&screen), 5000 - 23);
+
+        let fewer = TerminalRules {
+            scrollback_lines: Some(1000),
+            ..TerminalRules::default()
+        };
+        screen.set_rules(&fewer).unwrap();
+        assert!((1..2000).contains(&rows_kept(&screen)));
+
+        let none = TerminalRules {
+            scrollback_bytes: 0,
+            ..TerminalRules::default()
+        };
+        screen.set_rules(&none).unwrap();
+        assert_eq!(rows_kept(&screen), 0);
+    }
+
+    #[test]
+    fn no_limit_keeps_what_a_reattach_can_still_bring_back() {
+        let unlimited = TerminalRules {
+            scrollback_bytes: usize::MAX,
+            ..TerminalRules::default()
+        };
+        let screen = with_history(&unlimited);
+        assert_eq!(rows_kept(&screen), 5000 - 23);
+        assert_eq!(
+            screen.terminal.scrollback_max_bytes().unwrap(),
+            Some(MOST_SCROLLBACK_BYTES)
+        );
+    }
+
+    #[test]
+    fn a_compressed_history_holds_less_and_reads_the_same() {
+        let mut screen = with_history(&TerminalRules::default());
+        let before = screen.memory().unwrap();
+        let snapshot = screen.snapshot().unwrap();
+
+        while screen.compress_some_history() {}
+
+        assert!(screen.memory().unwrap() < before / 3);
+        assert_eq!(screen.snapshot().unwrap(), snapshot);
+        assert!(screen.memory().unwrap() < before / 3);
     }
 
     /// One red pixel, asking to be told how it went.

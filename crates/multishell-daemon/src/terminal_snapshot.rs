@@ -31,6 +31,8 @@ const COMPRESSION_LEVEL: u32 = 3;
 const LONGEST_UNFINISHED_SEQUENCE: usize = 65 * 1024 * 1024;
 const LONGEST_SNAPSHOT: u64 = 256 * 1024 * 1024;
 const MOST_MEMORY_CLAIMED: u64 = 1024 * 1024 * 1024;
+/// A snapshot of more could pass the two limits above, and the app would refuse it whole.
+pub(crate) const MOST_SCROLLBACK_BYTES: usize = 200_000_000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SnapshotError {
@@ -346,6 +348,22 @@ mod tests {
         assert!(whole.len() > pixels.len());
         assert!(snapshot.len() + pixels.len() <= whole.len());
         assert!(lines(&restored(&snapshot).unwrap()).contains("after"));
+    }
+
+    #[test]
+    fn a_snapshot_of_a_color_for_every_cell_takes_no_more_than_its_terminal_does() {
+        let mut terminal = Terminal::new(200, 50).unwrap();
+        allow_snapshots_of(&mut terminal).unwrap();
+        terminal.set_scrollback_max_bytes(Some(4_000_000)).unwrap();
+        for cell in 0..200_000_u32 {
+            let [_, red, green, blue] = cell.to_be_bytes();
+            let text = format!("\x1b[38;2;{red};{green};{blue};48;2;{blue};{red};{green}m\u{e9}");
+            terminal.vt_write(text.as_bytes());
+        }
+        let held = terminal.memory_usage().unwrap().primary.resident_bytes;
+        let snapshot = taken_of(&mut terminal).unwrap();
+        assert!((snapshot.len() as u64) < held);
+        assert!(restored(&snapshot).is_ok());
     }
 
     #[test]

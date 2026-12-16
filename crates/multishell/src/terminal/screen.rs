@@ -100,7 +100,7 @@ impl Screen {
         terminal
             .set_default_cursor_style(Some(settings.cursor_shape.vt_style()))?
             .set_default_cursor_blink(settings.cursor_blinks)?
-            .set_scrollback_max_bytes(settings.scrollback_bytes)?
+            .set_scrollback_max_bytes(Some(settings.scrollback_bytes))?
             .set_scrollback_max_lines(settings.scrollback_lines)?
             .set_kitty_image_storage_limit(Some(settings.image_storage_limit.into()))?;
         terminal.resize(size.columns, size.rows, size.cell_width, size.cell_height)?;
@@ -160,7 +160,7 @@ impl Screen {
         self.terminal
             .set_default_cursor_style(Some(settings.cursor_shape.vt_style()))?
             .set_default_cursor_blink(settings.cursor_blinks)?
-            .set_scrollback_max_bytes(settings.scrollback_bytes)?
+            .set_scrollback_max_bytes(Some(settings.scrollback_bytes))?
             .set_scrollback_max_lines(settings.scrollback_lines)?
             .set_kitty_image_storage_limit(Some(settings.image_storage_limit.into()))?;
         if settings.joins_graphemes != self.settings.joins_graphemes {
@@ -359,6 +359,20 @@ pub(super) mod tests {
         assert_eq!(again.text(true).unwrap().trim_end(), "full screen");
         again.write(b"\x1b[?1049l");
         assert_eq!(again.text(true).unwrap().trim_end(), "1\n2\n3\n4\n5\n6");
+    }
+
+    #[test]
+    fn an_unlimited_scrollback_keeps_the_first_of_many_pages() {
+        let settings = TerminalSettings {
+            scrollback_bytes: usize::MAX,
+            ..TerminalSettings::default()
+        };
+        let mut screen = screen_of(80, 24, &settings);
+        screen.write(b"the top\r\n");
+        for line in 1..=5000 {
+            screen.write(format!("{line}\r\n").as_bytes());
+        }
+        assert!(screen.text(true).unwrap().starts_with("the top\n"));
     }
 
     #[test]

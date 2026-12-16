@@ -79,10 +79,10 @@ pub use printable_text::printable;
 pub use process_log::{LoggedLine, lines_logged_since, log_error};
 pub use program_images::accept_program_pngs;
 pub use protocol::{
-    ActionRun, ClipboardRequest, ColorReports, DEFAULT_IMAGE_STORAGE_LIMIT, FrameError,
-    HandshakeError, LaunchCommand, RequestFailure, SessionColors, SessionExit, SessionId,
-    SessionLaunch, SessionState, SessionSummary, StateDetail, StateNews, TerminalRules,
-    TerminalSize, WindowAsk, WorkerSummary,
+    ActionRun, ClipboardRequest, ColorReports, DEFAULT_IMAGE_STORAGE_LIMIT,
+    DEFAULT_SCROLLBACK_BYTES, FrameError, HandshakeError, LaunchCommand, RequestFailure,
+    SessionColors, SessionExit, SessionId, SessionLaunch, SessionState, SessionSummary,
+    StateDetail, StateNews, TerminalRules, TerminalSize, WindowAsk, WorkerSummary,
 };
 pub use remote_host::{
     BuildShelf, HostLink, HostStatus, HostSystem, HostsStandIn, RemoteFailure, RemoteHost,

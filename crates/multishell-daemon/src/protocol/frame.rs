@@ -324,6 +324,8 @@ mod tests {
                         reads_named_images: true,
                         joins_graphemes: false,
                         color_reports: ColorReports::EightBit,
+                        scrollback_bytes: usize::MAX,
+                        scrollback_lines: Some(9),
                     },
                 }),
             }),

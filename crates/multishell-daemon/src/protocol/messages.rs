@@ -96,6 +96,9 @@ pub struct SessionLaunch {
 /// Ghostty's own default, for the images of one of a terminal's two screens.
 pub const DEFAULT_IMAGE_STORAGE_LIMIT: u32 = 320_000_000;
 
+/// Ghostty's own default.
+pub const DEFAULT_SCROLLBACK_BYTES: usize = 50_000_000;
+
 /// What of the user's Ghostty settings the daemon's terminal answers programs
 /// by, sent by the app as the daemon reads no settings of its own.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +113,10 @@ pub struct TerminalRules {
     /// The app's copy of the screen goes by the same, or the two would differ.
     pub joins_graphemes: bool,
     pub color_reports: ColorReports,
+    /// What a reattach can bring back; `usize::MAX` is no limit, 0 no scrollback.
+    pub scrollback_bytes: usize,
+    /// `None` is no limit.
+    pub scrollback_lines: Option<usize>,
 }
 
 /// How a program asking for the terminal's colours (OSC 4, 10, 11 and 12) is
@@ -131,6 +138,8 @@ impl Default for TerminalRules {
             reads_named_images: false,
             joins_graphemes: true,
             color_reports: ColorReports::default(),
+            scrollback_bytes: DEFAULT_SCROLLBACK_BYTES,
+            scrollback_lines: None,
         }
     }
 }

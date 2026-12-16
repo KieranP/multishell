@@ -11,8 +11,9 @@ pub(crate) use frame::{Frame, read_frame, write_frame};
 pub use handshake::HandshakeError;
 pub(crate) use handshake::Hello;
 pub use messages::{
-    ActionRun, ClipboardRequest, ColorReports, DEFAULT_IMAGE_STORAGE_LIMIT, Event, LaunchCommand,
-    RequestFailure, SessionColors, SessionExit, SessionId, SessionLaunch, SessionState,
-    SessionSummary, StateDetail, StateNews, TerminalRules, TerminalSize, WindowAsk, WorkerSummary,
+    ActionRun, ClipboardRequest, ColorReports, DEFAULT_IMAGE_STORAGE_LIMIT,
+    DEFAULT_SCROLLBACK_BYTES, Event, LaunchCommand, RequestFailure, SessionColors, SessionExit,
+    SessionId, SessionLaunch, SessionState, SessionSummary, StateDetail, StateNews, TerminalRules,
+    TerminalSize, WindowAsk, WorkerSummary,
 };
 pub(crate) use messages::{ReplyBody, ReplyMessage, RequestBody, RequestId, RequestMessage};

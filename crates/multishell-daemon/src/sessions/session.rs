@@ -12,6 +12,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::net::unix::pipe;
 use tokio::sync::mpsc;
 
+use super::history_compression::HistoryCompression;
 use super::named_images::{NamedImages, OutputPiece};
 use super::password_prompt::PasswordPrompt;
 use super::screen::{ClipboardQuestion, FORM_FEED, RESET, Screen, ScreenEvent};
@@ -71,6 +72,7 @@ pub(super) struct Session {
     output: Option<SessionOutput>,
     screen: Screen,
     named_images: NamedImages,
+    history_compression: HistoryCompression,
     subscribers: Vec<Subscriber>,
     /// Keys, pastes and the screen's answers not yet taken by the pty.
     pending_input: VecDeque<u8>,
@@ -178,6 +180,7 @@ impl Session {
             output: Some(output),
             screen,
             named_images,
+            history_compression: HistoryCompression::default(),
             subscribers: Vec::new(),
             pending_input: VecDeque::new(),
             is_closing: false,
@@ -248,6 +251,10 @@ impl Session {
                 () = state_wakes::sleep_until(self.wakes.next()) => self.wake().await,
                 () = state_wakes::sleep_until(self.password_prompt.next_check()) => {
                     self.check_password_prompt().await;
+                }
+                () = state_wakes::sleep_until(self.history_compression.next_step()) => {
+                    let has_more = self.screen.compress_some_history();
+                    self.history_compression.plan_after_step(has_more, Instant::now());
                 }
                 ended = &mut exit => break ended.unwrap_or_else(|error| Err(error.into())),
             }
@@ -355,6 +362,7 @@ impl Session {
             SessionCommand::Input(bytes) => self.queue_input(bytes),
             SessionCommand::Resize(size) => {
                 let _unchanged = self.screen.resize(size);
+                self.history_compression.plan_after_output(Instant::now());
                 if self.exit.is_none() {
                     let _unchanged = pty::resize(self.controller.as_fd(), size);
                 }
@@ -436,6 +444,7 @@ impl Session {
     /// already shows what its tab's title or dot says.
     async fn pass_on(&mut self, bytes: Vec<u8>) {
         let answers = self.screen.write(&bytes);
+        self.history_compression.plan_after_output(Instant::now());
         self.queue_input(answers);
         if let Some(question) = self.screen.take_clipboard_question()
             && !self.is_closing

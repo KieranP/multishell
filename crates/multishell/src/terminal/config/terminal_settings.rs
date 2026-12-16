@@ -3,7 +3,9 @@ use std::time::Duration;
 
 use libghostty_vt::color::{Palette, Rgb};
 use libghostty_vt::key::OptionAsAlt;
-use multishell_daemon::{ColorReports, DEFAULT_IMAGE_STORAGE_LIMIT, TerminalRules};
+use multishell_daemon::{
+    ColorReports, DEFAULT_IMAGE_STORAGE_LIMIT, DEFAULT_SCROLLBACK_BYTES, TerminalRules,
+};
 
 use super::allow_list;
 use super::bold_color::BoldColor;
@@ -45,7 +47,8 @@ pub(crate) struct TerminalSettings {
     pub(crate) padding_y: Padding,
     pub(crate) font: FontSettings,
     pub(crate) adjustments: MetricAdjustments,
-    pub(crate) scrollback_bytes: Option<usize>,
+    /// `usize::MAX` is no limit, as libghostty has it: its `None` is a default of one page.
+    pub(crate) scrollback_bytes: usize,
     pub(crate) scrollback_lines: Option<usize>,
     pub(crate) image_storage_limit: u32,
     /// `grapheme-width-method`: a joined emoji takes the cells Unicode gives
@@ -86,7 +89,6 @@ pub(crate) struct TerminalSettings {
 }
 
 const DEFAULT_ABNORMAL_EXIT_RUNTIME: Duration = Duration::from_millis(250);
-const DEFAULT_SCROLLBACK_BYTES: usize = 50_000_000;
 
 impl Default for TerminalSettings {
     /// Ghostty's defaults, except where this app picks its own: a blinking
@@ -111,7 +113,7 @@ impl Default for TerminalSettings {
             padding_y: Padding::even(6.0),
             font: FontSettings::default(),
             adjustments: MetricAdjustments::default(),
-            scrollback_bytes: Some(DEFAULT_SCROLLBACK_BYTES),
+            scrollback_bytes: DEFAULT_SCROLLBACK_BYTES,
             scrollback_lines: None,
             image_storage_limit: DEFAULT_IMAGE_STORAGE_LIMIT,
             joins_graphemes: true,
@@ -175,6 +177,8 @@ impl TerminalSettings {
             reads_named_images: is_on_this_machine,
             joins_graphemes: self.joins_graphemes,
             color_reports: self.color_reports,
+            scrollback_bytes: self.scrollback_bytes,
+            scrollback_lines: self.scrollback_lines,
         }
     }
 
@@ -212,7 +216,9 @@ impl TerminalSettings {
             "window-padding-y" => set!(padding_y, Padding::parse(value)?),
             _ if key.starts_with("font-") => self.font.apply(key, value)?,
             _ if key.starts_with("adjust-") => self.adjustments.apply(key, value)?,
-            "scrollback-limit" | "scrollback-limit-bytes" => set!(scrollback_bytes, limit(value)?),
+            "scrollback-limit" | "scrollback-limit-bytes" => {
+                set!(scrollback_bytes, limit(value)?.unwrap_or(usize::MAX))
+            }
             "scrollback-limit-lines" => set!(scrollback_lines, limit(value)?),
             "image-storage-limit" => set!(image_storage_limit, value.parse().ok()?),
             "grapheme-width-method" => set!(
@@ -456,6 +462,17 @@ mod tests {
     }
 
     #[test]
+    fn the_daemon_is_told_to_keep_as_much_scrollback_as_the_pane_does() {
+        let told = settings(&[
+            ("scrollback-limit", "1000000"),
+            ("scrollback-limit-lines", "300"),
+        ])
+        .told_to_programs(true);
+        assert_eq!(told.scrollback_bytes, 1_000_000);
+        assert_eq!(told.scrollback_lines, Some(300));
+    }
+
+    #[test]
     fn palette_entries_set_one_colour_each() {
         let read = settings(&[("palette", "1=#ff0000"), ("palette", "0x10=blue")]);
         assert_eq!(read.palette[1], Some(Rgb { r: 255, g: 0, b: 0 }));
@@ -494,11 +511,11 @@ mod tests {
     fn the_older_scrollback_limit_name_still_sets_the_byte_limit() {
         assert_eq!(
             settings(&[("scrollback-limit", "1000")]).scrollback_bytes,
-            Some(1000)
+            1000
         );
         assert_eq!(
             settings(&[("scrollback-limit-bytes", "unlimited")]).scrollback_bytes,
-            None
+            usize::MAX
         );
     }
 }

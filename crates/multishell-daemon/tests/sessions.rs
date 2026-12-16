@@ -390,6 +390,17 @@ async fn an_attach_after_output_starts_with_a_snapshot_holding_it() {
 }
 
 #[tokio::test]
+async fn a_reattach_brings_back_a_history_of_many_pages() {
+    let (client, session, _home) = opened("echo the top; seq 5000; echo the end; read x").await;
+    let mut first = client.attach(session).await.unwrap();
+    output_until(&mut first, "the end").await;
+
+    let mut again = client.attach(session).await.unwrap();
+
+    assert!(next_snapshot_text(&mut again).await.contains("the top"));
+}
+
+#[tokio::test]
 async fn a_closed_session_hangs_up_its_program_and_goes() {
     let (client, session, home) =
         opened("trap 'touch hung-up; exit 0' HUP; printf ready.; while :; do sleep 1; done").await;
@@ -683,6 +694,29 @@ async fn a_program_is_told_the_colours_it_was_launched_in_then_those_set_since()
 
     assert!(launched_in.contains("1111/1111/1111"), "{launched_in}");
     assert!(set_since.contains("eeee/eeee/eeee"), "{set_since}");
+}
+
+#[tokio::test]
+async fn a_long_history_is_compressed_while_its_program_goes_on_printing() {
+    const HISTORY_UNCOMPRESSED: u64 = 20_000 * 80 * 8;
+    let (client, session, _home) =
+        opened("seq 20000; echo the end; while :; do printf .; sleep 0.1; done").await;
+    let mut attachment = client.attach(session).await.unwrap();
+    output_until(&mut attachment, "the end").await;
+    tokio::spawn(async move { while attachment.updates.recv().await.is_some() {} });
+
+    let compressed = timeout(PATIENCE, async {
+        loop {
+            let counts = client.read_debug_counts().await.unwrap();
+            let held = counts.sessions[0].terminal_memory.unwrap();
+            if held < HISTORY_UNCOMPRESSED / 4 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    });
+
+    assert!(compressed.await.is_ok());
 }
 
 #[tokio::test]
