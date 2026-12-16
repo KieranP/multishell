@@ -7,22 +7,20 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{AnyElement, App, Context, Global, prelude::*};
-use multishell_core::model::worktree::WorktreeId;
-use multishell_daemon::Client;
-use multishell_rendered_page::{INLINE_IMAGES_LIMIT, InlineImage, PageImage, RemoteImages};
-use tokio::runtime::Handle;
+use gpui::{AnyElement, Context, prelude::*};
+use multishell_rendered_page::{INLINE_IMAGES_LIMIT, InlineImage, PageImage};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout_at};
 
-use super::file_tab::{FileTab, Shown, client_of};
+use super::file_tab::{FileTab, Shown};
 use super::file_tab_view::notice;
 use super::notice::file_tab_button;
+use super::page_images::ImageSources;
 use super::page_source::{PageSource, RenderedFileKind, page_style, text_on_disk};
 use crate::alert_words::page_not_opened;
 use crate::app::log_error;
 use crate::appearance::Appearance;
-use crate::hosts::{Hosts, is_on_this_machine};
+use crate::hosts::is_on_this_machine;
 use crate::platform::open_in_browser;
 use crate::words::t;
 use crate::workspace::alert;
@@ -41,12 +39,6 @@ pub(super) struct TabBrowserPage {
     file: Option<Arc<PageFile>>,
     is_opening: bool,
 }
-
-/// One for the run, as its limits are on all it fetches.
-#[derive(Default)]
-struct PageRemoteImages(Arc<RemoteImages>);
-
-impl Global for PageRemoteImages {}
 
 impl FileTab {
     /// With no button while a page is on its way.
@@ -94,7 +86,7 @@ impl FileTab {
                 (page, named)
             };
             let (page, named) = cx.background_spawn(build).await;
-            let images = images.read_all(named).await;
+            let images = read_all(images, named).await;
             // A tab closed meanwhile has no page to open.
             if tab.upgrade().is_none() {
                 return;
@@ -119,50 +111,22 @@ impl FileTab {
     }
 }
 
-/// Where a page's images are read from: its worktree's host, and the web.
-#[derive(Clone)]
-struct ImageSources {
-    worktree: WorktreeId,
-    client: Option<Client>,
-    remote: Arc<RemoteImages>,
-    runtime: Option<Handle>,
-}
-
-impl ImageSources {
-    fn of(worktree: &WorktreeId, cx: &mut App) -> ImageSources {
-        ImageSources {
-            worktree: worktree.clone(),
-            client: client_of(worktree, cx),
-            remote: cx.default_global::<PageRemoteImages>().0.clone(),
-            runtime: Hosts::runtime(cx),
-        }
-    }
-
-    async fn read_all(self, images: Vec<PageImage>) -> HashMap<PageImage, InlineImage> {
-        let Some(runtime) = self.runtime.clone() else {
-            return HashMap::new();
-        };
-        let read = move |image| self.clone().read(image);
-        let reading = runtime.spawn(gathered(images, read, IMAGE_PATIENCE));
-        reading.await.unwrap_or_else(|error| {
-            log_error("reading a page's images", &error);
-            HashMap::new()
-        })
-    }
-
-    /// `None` for an image that is not there, is refused or did not come.
-    async fn read(self, image: PageImage) -> Option<InlineImage> {
-        match image {
-            PageImage::Worktree(path) => {
-                let bytes = self.client?.read_page_image(self.worktree, path).await;
-                Some(InlineImage::of_worktree_file(&bytes.ok()??.0))
-            }
-            PageImage::Remote(address) => {
-                let image = self.remote.fetch(&address).await.ok()?;
-                Some(InlineImage::of_remote(&image))
-            }
-        }
-    }
+async fn read_all(
+    sources: ImageSources,
+    images: Vec<PageImage>,
+) -> HashMap<PageImage, InlineImage> {
+    let Some(runtime) = sources.runtime.clone() else {
+        return HashMap::new();
+    };
+    let read = move |image| {
+        let read = sources.clone().read(image);
+        async move { Some(InlineImage::of(&read.await?)) }
+    };
+    let reading = runtime.spawn(gathered(images, read, IMAGE_PATIENCE));
+    reading.await.unwrap_or_else(|error| {
+        log_error("reading a page's images", &error);
+        HashMap::new()
+    })
 }
 
 /// What came of `images` within `patience` and the room a page has for them. The worktree's are
@@ -205,4 +169,4 @@ where
 #[cfg(test)]
 mod tests;
 #[cfg(all(test, target_os = "macos"))]
-pub(super) use tests::are_pages_opened_in_browser_for_test;
+pub(super) use tests::{are_pages_opened_in_browser_for_test, open_pages_in_browser_for_test};

@@ -12,7 +12,7 @@ use crate::components::text_field::{Copy, SelectAll};
 use crate::platform::web_page::{FakePage, PageRequest, web_pages_for_test};
 use crate::platform::{beeps_for_test, opened_urls_for_test};
 
-fn edited_text() -> Shown {
+pub(super) fn edited_text() -> Shown {
     Shown::Text(Arc::new(edited_rows()))
 }
 
@@ -26,17 +26,17 @@ fn pages(cx: &mut VisualTestContext) -> Vec<Rc<FakePage>> {
     cx.update(|_, cx| web_pages_for_test(cx))
 }
 
-fn the_page(cx: &mut VisualTestContext) -> Rc<FakePage> {
+pub(super) fn the_page(cx: &mut VisualTestContext) -> Rc<FakePage> {
     let [page] = pages(cx).try_into().ok().unwrap();
     page
 }
 
-fn tell(event: PageEvent, page: &FakePage, cx: &mut VisualTestContext) {
+pub(super) fn tell(event: PageEvent, page: &FakePage, cx: &mut VisualTestContext) {
     page.tell(event);
     cx.run_until_parked();
 }
 
-fn put_up(shown: Shown, tab: &Entity<FileTab>, cx: &mut VisualTestContext) {
+pub(super) fn put_up(shown: Shown, tab: &Entity<FileTab>, cx: &mut VisualTestContext) {
     tab.update(cx, |tab, cx| {
         tab.shown = shown;
         cx.notify();
@@ -117,6 +117,30 @@ fn a_page_is_let_go_of_on_the_source_side_by_a_hidden_tab_and_over_a_notice(
         tab.set_in_front(false, cx);
     });
     assert!(pages(cx).is_empty());
+}
+
+#[gpui::test]
+fn a_page_comes_back_where_it_was_left_from_its_source_and_from_hiding(cx: &mut TestAppContext) {
+    let (_folder, tab, cx) = tab_showing("README.md", edited_text(), cx);
+    choose(FileTabRendering::Rendered, cx);
+    tell(PageEvent::Scrolled(120.0), &the_page(cx), cx);
+
+    for is_hidden in [false, true] {
+        if is_hidden {
+            tab.update(cx, |tab, cx| {
+                tab.set_in_front(true, cx);
+                tab.set_in_front(false, cx);
+            });
+            put_up(edited_text(), &tab, cx);
+        } else {
+            choose(FileTabRendering::Source, cx);
+            choose(FileTabRendering::Rendered, cx);
+        }
+        let page = the_page(cx);
+        page.take_asked();
+        tell(PageEvent::Loaded, &page, cx);
+        assert_eq!(page.take_asked(), [PageRequest::ScrollTo(120.0)]);
+    }
 }
 
 #[gpui::test]

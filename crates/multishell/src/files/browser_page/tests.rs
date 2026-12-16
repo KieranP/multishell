@@ -2,12 +2,13 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
-use gpui::{Entity, Modifiers, VisualTestContext, px, size};
+use gpui::{App, Entity, Global, Modifiers, VisualTestContext, px, size};
 use multishell_core::model::settings::FileTabRendering;
 use multishell_core::model::tabs::TabId;
 use multishell_core::model::worktree::Worktree;
 use multishell_core::store::{StateFile, WorkspaceStore};
 use multishell_daemon::{DiffLine, LineKind};
+use multishell_rendered_page::TypedImage;
 
 use super::super::diff_rows::FileRows;
 use super::page_file::keep_pages_in;
@@ -32,6 +33,10 @@ pub(in crate::files) fn are_pages_opened_in_browser_for_test(cx: &App) -> bool {
     cx.has_global::<PagesOpenInBrowser>()
 }
 
+pub(in crate::files) fn open_pages_in_browser_for_test(cx: &mut App) {
+    cx.set_global(PagesOpenInBrowser);
+}
+
 fn project() -> (Scratch, PathBuf) {
     let scratch = scratch();
     fs::create_dir(scratch.repository.join("docs")).unwrap();
@@ -43,7 +48,7 @@ fn project() -> (Scratch, PathBuf) {
             metrics: Metrics::new(DEFAULT_UI_FONT_SIZE),
             ui_font_family: ui_font_family(cx),
         });
-        cx.set_global(PagesOpenInBrowser);
+        open_pages_in_browser_for_test(cx);
         keep_pages_in(pages.clone(), cx);
     });
     (scratch, pages)
@@ -103,7 +108,7 @@ fn only_a_press_opens_a_page_and_it_carries_its_images_and_links_to_its_worktree
 
     assert_eq!(page.parent(), Some(pages.as_path()));
     let html = fs::read_to_string(&page).unwrap();
-    let logo = InlineImage::of_worktree_file(b"<svg/>");
+    let logo = inline_image(b"<svg/>".to_vec());
     assert!(html.contains(logo.address()));
     let link = url::Url::from_file_path(guide).unwrap();
     assert!(html.contains(&format!("<a href=\"{link}\">guide</a>")));
@@ -162,6 +167,10 @@ fn a_browser_that_does_not_open_is_told_of_and_the_button_comes_back() {
     assert!(cx.debug_bounds(OPEN_IN_BROWSER_SELECTOR).is_some());
 }
 
+fn inline_image(bytes: Vec<u8>) -> InlineImage {
+    InlineImage::of(&TypedImage::of_worktree_file(bytes))
+}
+
 fn worktree_image(path: &str) -> PageImage {
     PageImage::Worktree(path.to_owned())
 }
@@ -175,7 +184,7 @@ async fn an_image_that_never_comes_is_given_up_on_and_the_rest_are_kept() {
         if matches!(image, PageImage::Remote(_)) {
             std::future::pending::<()>().await;
         }
-        Some(InlineImage::of_worktree_file(b"a"))
+        Some(inline_image(b"a".to_vec()))
     };
 
     let came = gathered(images, read, Duration::from_millis(200)).await;
@@ -189,12 +198,7 @@ async fn an_image_that_never_comes_is_given_up_on_and_the_rest_are_kept() {
 #[tokio::test]
 async fn no_more_images_are_held_than_a_page_has_room_for() {
     let images = (0..5).map(|index| worktree_image(&index.to_string()));
-    let read = |_| async {
-        Some(InlineImage::of_worktree_file(&vec![
-            0;
-            INLINE_IMAGES_LIMIT / 4
-        ]))
-    };
+    let read = |_| async { Some(inline_image(vec![0; INLINE_IMAGES_LIMIT / 4])) };
 
     let came = gathered(images.collect(), read, Duration::from_secs(60)).await;
 

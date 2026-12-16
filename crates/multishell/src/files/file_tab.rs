@@ -5,6 +5,8 @@
 mod kept_reading_tests;
 
 use std::ops::Range;
+#[cfg(target_os = "macos")]
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -37,6 +39,8 @@ use super::file_changes::{FilesChanged, file_changes};
 use super::file_font;
 use super::file_tab_cards::ShownCards;
 use super::file_tab_menus::FileTabMenu;
+#[cfg(target_os = "macos")]
+use super::file_tab_page::PageMemory;
 use super::file_tab_page::TabPage;
 use super::file_tab_scroll::{DrawnLayout, note_file_tab_view};
 use super::file_tab_selection::SelectionPointer;
@@ -53,6 +57,7 @@ use super::text_menu::TextMenu;
 use super::text_selection::TextSelection;
 use super::wheel_axis::WheelAxisLock;
 use crate::app::log_error;
+use crate::components::find_bar::MatchCount;
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::find::{FindBarReport, new_find_field, taken_once};
 use crate::git_state::{self, GitState};
@@ -173,6 +178,10 @@ pub(crate) struct FileTab {
     pub(super) width: f32,
     pub(super) bar_menu: Option<FileTabMenu>,
     pub(super) find: FindState,
+    /// The find's matches are places in the page's text, all in a row of its own.
+    pub(super) finds_in_page: bool,
+    #[cfg(target_os = "macos")]
+    pub(super) page_memory: Rc<PageMemory>,
     pub(super) find_field: Option<Entity<TextField>>,
     pub(super) list: UniformListScrollHandle,
     /// How far a split's two columns are scrolled sideways, together.
@@ -244,6 +253,9 @@ impl FileTab {
             width: 0.0,
             bar_menu: None,
             find: FindState::default(),
+            finds_in_page: false,
+            #[cfg(target_os = "macos")]
+            page_memory: Rc::default(),
             find_field: None,
             list: UniformListScrollHandle::new(),
             offset_x: 0.0,
@@ -386,7 +398,7 @@ impl FileTab {
 
     /// A Search page's hit: its line brought into view and its match selected.
     pub(crate) fn go_to(&mut self, go_to: GoTo, window: &mut Window, cx: &mut Context<FileTab>) {
-        if self.shows_page(cx) {
+        if self.shows_page_in_browser(cx) {
             return;
         }
         self.forget_place();
@@ -560,10 +572,7 @@ impl FileTab {
         self.carry_selection(previous.as_deref());
         self.follow_changed_rows(previous.as_deref(), cx);
         self.restore_place(cx);
-        if !self.find.text.is_empty() {
-            let text = self.find.text.clone();
-            self.search(&text, false, cx);
-        }
+        self.search_again(false, cx);
         self.apply_go_to(cx);
     }
 
@@ -642,6 +651,11 @@ impl FileTab {
     /// Waits for a read on its way, the rows shown being older than the search.
     fn apply_go_to(&mut self, cx: &mut Context<FileTab>) {
         if self.reading.is_some() {
+            return;
+        }
+        // A page's lines are not the file's, so its find selects its first match.
+        if self.shows_page(cx) {
+            self.go_to = None;
             return;
         }
         let Some(rows) = self.searched_rows(cx) else {
@@ -774,7 +788,8 @@ impl FileTab {
         direction: CycleDirection,
         cx: &App,
     ) -> Option<BarRefusal> {
-        if let Some(refusal) = self.refusal_to_find(cx) {
+        let on_a_page = || self.shows_page(cx).then_some(BarRefusal::ShowsRenderedPage);
+        if let Some(refusal) = self.refusal_to_act_on_rows().or_else(on_a_page) {
             return Some(refusal);
         }
         if let Shown::Text(rows) = &self.shown
@@ -798,15 +813,17 @@ impl FileTab {
         }
     }
 
-    /// A page draws no rows to find in or step through, though it is drawn from them.
     pub(crate) fn refusal_to_find(&self, cx: &App) -> Option<BarRefusal> {
-        let on_a_page = || self.shows_page(cx).then_some(BarRefusal::ShowsRenderedPage);
-        self.refusal_to_act_on_rows().or_else(on_a_page)
+        let in_browser = || {
+            self.shows_page_in_browser(cx)
+                .then_some(BarRefusal::ShowsRenderedPage)
+        };
+        self.refusal_to_act_on_rows().or_else(in_browser)
     }
 
-    /// Not over an image or a page, nor before the file is read.
+    /// Not over an image or a browser's page, nor before the file is read.
     pub(crate) fn takes_find(&self, cx: &App) -> bool {
-        matches!(self.shown, Shown::Text(_) | Shown::Notice(_)) && !self.shows_page(cx)
+        matches!(self.shown, Shown::Text(_) | Shown::Notice(_)) && !self.shows_page_in_browser(cx)
     }
 
     /// The find text while the bar is up.
@@ -814,16 +831,26 @@ impl FileTab {
         self.find_field.as_ref().map(|_| self.find.text.as_str())
     }
 
-    /// No bar is drawn over an image, a notice or a page, though a find kept there
-    /// comes back with the rows.
+    /// No bar is drawn over an image, a notice or a browser's page, though a find kept
+    /// there comes back with the rows.
     pub(crate) fn find_bar_report(&self, cx: &App) -> Option<FindBarReport> {
         self.find_field.as_ref()?;
         match &self.shown {
             Shown::Image(_) | Shown::Notice(_) => None,
-            Shown::Text(_) if self.shows_page(cx) => None,
-            Shown::Text(_) => Some(self.find.report(true)),
+            Shown::Text(_) if self.shows_page_in_browser(cx) => None,
+            Shown::Text(_) => Some(self.find.report(self.holds_searched_text(cx))),
             Shown::Nothing => Some(self.find.report(false)),
         }
+    }
+
+    /// A page has none until it tells it.
+    fn holds_searched_text(&self, cx: &App) -> bool {
+        let is_page = self.finds_in_page || self.shows_page(cx);
+        !is_page || self.searched_page_text(cx).is_some()
+    }
+
+    pub(super) fn find_count(&self, cx: &App) -> Option<MatchCount> {
+        self.find.count().filter(|_| self.holds_searched_text(cx))
     }
 
     /// As text typed into the bar, which opens if down; the keyboard stays
@@ -918,9 +945,21 @@ impl FileTab {
         field.is_some_and(|field| field.focus_handle(cx).is_focused(window))
     }
 
+    pub(super) fn search_again(&mut self, is_new_text: bool, cx: &mut Context<FileTab>) {
+        if !self.find.text.is_empty() {
+            let text = self.find.text.clone();
+            self.search(&text, is_new_text, cx);
+        }
+    }
+
     fn search(&mut self, text: &str, is_new_text: bool, cx: &mut Context<FileTab>) {
-        let rows = self.searched_rows(cx).unwrap_or_default();
-        self.find.search(text, &rows, is_new_text);
+        let is_new_text = self.turn_find_to_shown_side(cx) || is_new_text;
+        if self.finds_in_page {
+            self.search_page(text, is_new_text, cx);
+        } else {
+            let rows = self.searched_rows(cx).unwrap_or_default();
+            self.find.search(text, &rows, is_new_text);
+        }
         if is_new_text {
             self.show_found_match(cx);
         }

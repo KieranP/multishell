@@ -3,7 +3,7 @@ use url::Url;
 
 /// A worktree file's page has this for its address, so a path it names resolves from its own
 /// folder and `/` from the worktree's root, never past it.
-const WORKTREE_ROOT: &str = "multishell-file://worktree/";
+pub(crate) const WORKTREE_ROOT: &str = "multishell-file://worktree/";
 
 /// The address of the page of the file at `path`, from the worktree's root.
 pub fn page_address(path: &str) -> String {

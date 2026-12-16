@@ -70,9 +70,10 @@ filter`, `worktrees` `list`, `add`, `remove`, `update`, `show`, `rename`,
   its shell runs on the host it started on.
 - **`actions run` counts a tab on a host whose shell is not attached yet as in
   use**, since that shell outlived the app and may be busy.
-- **`tabs find` is refused with `fileTabShowsRenderedPage`** until a page can be
-  searched (12h), as `tabs step` is for good. Closing a find left from the rows
-  still works.
+- **`tabs step` is refused over a page with `fileTabShowsRenderedPage`**, and on
+  Linux `tabs find` too, its page being in a browser. Closing a find left from
+  the rows still works there. On macOS a find counts nothing until the page has
+  loaded: its `total` is then missing from the reply.
 - **Alerts and questions are listed in the order they come up**, the one on
   screen first. `branch-publish` is named and never up until that question
   lands.

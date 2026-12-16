@@ -422,6 +422,9 @@ impl FileTab {
     /// Find's chosen match comes into view and becomes the selection, so Copy
     /// takes what find chose, as Swift's text view did.
     pub(super) fn show_found_match(&mut self, cx: &App) {
+        if self.finds_in_page {
+            return self.scroll_page_to_found_match();
+        }
         let (Shown::Text(rows), Some(found)) = (&self.shown, self.find.selected_match()) else {
             return;
         };
