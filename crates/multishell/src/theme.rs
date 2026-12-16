@@ -245,6 +245,17 @@ impl Theme {
         self.interface_rgb(key, section).into()
     }
 
+    /// What sits a shade off an area's fill: the fill again where translucent, else
+    /// the selection, as an opaque fill drawn twice reads as none.
+    pub(crate) fn chip_on_fill(&self, section: InterfaceSection) -> Hsla {
+        let fill = self.interface_color(InterfaceColorKey::Fill, section);
+        if fill.a < 1.0 {
+            fill
+        } else {
+            self.interface_color(InterfaceColorKey::SelectionBackground, section)
+        }
+    }
+
     pub(crate) fn file_color(&self, key: FileColorKey) -> Hsla {
         resolved(
             self.file_colors.get(&key),
@@ -352,6 +363,16 @@ mod tests {
             None => theme.terminal_colors.remove(&key),
         };
         theme
+    }
+
+    #[test]
+    fn a_chip_shows_on_a_file_tabs_fill_in_every_built_in_theme() {
+        for theme in gpui::TestAppContext::single().read(every_theme) {
+            let section = InterfaceSection::FileTab;
+            let fill = theme.interface_color(InterfaceColorKey::Fill, section);
+            let is_lost = fill.a >= 1.0 && theme.chip_on_fill(section) == fill;
+            assert!(!is_lost, "{}", theme.id());
+        }
     }
 
     #[test]

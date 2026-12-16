@@ -12,18 +12,23 @@ service's own command-line tool, for a scripted run.
 - **A stand-in fills GitHub's and CircleCI's slots whatever is installed**, so a
   project's toggles still apply, and a scratch repository needs no CI config
   file.
+- **Every host answers from it**, the app's own and each a remote project is on,
+  as each runs its own `gh` and `circleci`. One that connects later is sent it
+  before anything else can be asked there, so no merge reaches a real tool.
+- **No tool runs and no page opens while it answers.** A merge and Cancel
+  auto-merge are accepted and change nothing, the merge form says there is no
+  repository to merge in, and both tools are ready on the Integrations page.
 - **Standing in or clearing drops what either side read**, and a read under way
   is waited out and its answer dropped, so a stand-in answer never shows beside
-  a tool's. Clearing never searches the app's own PATH, which a test runner's
-  real `gh` is on.
+  a tool's. Clearing hands back to the tools last found, none where none was.
 - **A stand-in is JSON keyed as the domain types name their fields, raw values
   as `worktrees show` prints them**: `pullRequests`, each with `number`,
   `title`, `state`, `headBranch`, `headCommit` and `headRepository` (a remote
   URL or `owner/name`), and optionally `url` (its GitHub page by default),
   `review`, `blocker`, `isReadyToMerge`, `autoMergesWhenReady`, `baseBranch`,
   `updatedAt`, `checks` (`name`, `status`, `workflow`, `isRequired`, `link`,
-  `log`, the text a failed log read answers) and `threads` (`id`, `path`,
-  `line`, `originalLine`, `isOutdated`, `diffHunk`, `comments` of `id`,
+  `log`, the text sending the check to an agent would read) and `threads` (`id`,
+  `path`, `line`, `originalLine`, `isOutdated`, `diffHunk`, `comments` of `id`,
   `author`, `body`, `url`), a thread with no comments refused as the host never
   answers one; and `ciRuns`, each with `id`, `branch`, `commit` and `status`,
   and optionally `subject`, `isFinished`, `createdAt`, `repository` (where it
@@ -39,16 +44,18 @@ service's own command-line tool, for a scripted run.
 - **`debug services stand-in` works with the debug tools off**, as
   `debug report` does: both set what the app shows for a scripted run, the
   socket is the user's own at mode 0600, and a relaunch clears it.
-- **A stand-in's dates may carry fractional seconds**: `.iso8601` reads them.
-- **The stand-in's waits live in the shared reads**: `refreshServices` and
-  `readPanelServices` say whether their read was kept, and the read logs resume
-  waiters. A request answering before the stand-in shows sent scripts to poll.
-- **A stand-in recomputes each project's services in turn**: a debug command, at
-  a sidebar's few dozen rows.
+- **A merged pull request in a stand-in counts as proof its branch landed**, as
+  a real one does, so the removal dialog leads with removing the worktree. It
+  still asks, and the branch's tip must be the pull request's `headCommit`.
+- **A stand-in's dates may carry fractional seconds.**
+- **The reply waits on the watch's own reads**, each project in view and the
+  page shown. A request answering before the stand-in shows sent scripts to poll.
+- **A run's `isFinished` gives way to a `status` it contradicts**: `running` or
+  `on-hold` is never finished. The runs go through the reader of `circleci`'s own
+  answers, so the pages meet nothing the tool could not say.
 - **A stand-in's recent runs are every project's**, as it cannot tell which
   repository a directory is. Runs of two repositories on one branch name can
   show on the wrong row; a stand-in gives each its own branch names, or the
   history page, filtered by repository, shows each its own.
-- **A stand-in may read a shown project twice.** The read it outwaits schedules
-  its own re-read. Its answers are instant, and the extra cost is a `git remote`
-  and a past-head check per project, on a debug command.
+- **A stand-in may read a shown project twice**, as a read it outwaits is
+  followed by another. Its answers are instant, and it is a debug command.

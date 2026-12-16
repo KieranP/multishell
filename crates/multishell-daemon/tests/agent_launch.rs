@@ -9,7 +9,7 @@ use std::time::Duration;
 use multishell_core::shared::agents::{Resumption, agent, agent_command, custom_command_line};
 use multishell_core::shared::worktree_placeholder::PlaceholderValues;
 use multishell_daemon::{
-    DaemonSetup, SessionLaunch, SessionUpdate, TerminalSize, connect_in_process,
+    DaemonSetup, SessionLaunch, SessionUpdate, TerminalRules, TerminalSize, connect_in_process,
 };
 use multishell_test_support::scratch::{scratch_dir, write_script};
 use multishell_test_support::shells::{fish, installed, is_installed};
@@ -81,6 +81,7 @@ fn launch(
         environment,
         agent: Some("claude".to_owned()),
         colors: None,
+        rules: TerminalRules::default(),
     }
 }
 

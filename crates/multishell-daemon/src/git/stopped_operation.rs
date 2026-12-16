@@ -140,6 +140,17 @@ async fn read_git_directory<Read: Send + 'static>(
         .flatten()
 }
 
+/// The lock another git holds on the checkout's index.
+pub(crate) async fn held_index_lock(checkout: &Path) -> Option<PathBuf> {
+    read_git_directory(checkout, |directory| {
+        directory
+            .has("index.lock")
+            .then(|| directory.0.join("index.lock"))
+    })
+    .await
+    .flatten()
+}
+
 /// The merge or rebase stopped partway in the checkout, whoever started it.
 pub(crate) async fn unfinished_update(checkout: &Path) -> Option<UpdateMethod> {
     read_git_directory(checkout, GitDirectory::unfinished_update)

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/multishell", "crates/multishell-cli", "crates/multishell-core", "crates/multishell-daemon", "crates/multishell-highlight", "crates/multishell-packaging", "crates/multishell-test-support"]
+members = ["crates/multishell", "crates/multishell-cli", "crates/multishell-core", "crates/multishell-daemon", "crates/multishell-highlight", "crates/multishell-packaging", "crates/multishell-rendered-page", "crates/multishell-test-support"]
 
 [workspace.package]
 edition = "2024"
@@ -13,13 +13,13 @@ base64 = "0.23"
 jiff = "0.2"
 libc = "0.2.191"
 # Main at this rev builds Ghostty's vt-1.0.2 (573c4a21) from source with Zig 0.17.
-libghostty-vt = { git = "https://github.com/uzaaft/libghostty-rs", rev = "89a9fb1ff115026ec3c0c52953f9fe8ba520b96c" }
+libghostty-vt = { git = "https://github.com/uzaaft/libghostty-rs", rev = "89a9fb1ff115026ec3c0c52953f9fe8ba520b96c", features = ["png"] }
 # std's setsid is unstable: process-wrap gives a program a session of its own,
 # pty-process gives a session's program its pty as controlling terminal.
 process-wrap = { version = "11.1", default-features = false, features = ["process-session", "std", "tokio1"] }
 pty-process = { version = "0.5.4", features = ["async"] }
 regex = "1.13"
-rustix = { version = "1.1", features = ["event", "fs", "net", "param", "process", "pty", "system", "termios"] }
+rustix = { version = "1.1", features = ["event", "fs", "net", "param", "process", "pty", "shm", "system", "termios"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
@@ -27,6 +27,14 @@ thiserror = "2"
 tokio = { version = "1.54", features = ["fs", "io-util", "macros", "net", "process", "rt", "rt-multi-thread", "signal", "sync", "time"] }
 unicode-segmentation = "1"
 uuid = { version = "1", features = ["v4"] }
+
+# The builds for remote hosts, each copied over ssh once per app version:
+# Docs/develop/build/helper-builds.md has the sizes.
+[profile.helper]
+inherits = "release"
+codegen-units = 1
+lto = "fat"
+strip = true
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -14,12 +14,12 @@ use multishell_daemon::worktrees::{
     FilePlacement, FilePlacing, FilesNotPlaced, HookFailure, PlacingFailure, StartPoint,
     WorktreeAddition,
 };
-use multishell_daemon::{
-    Client, ClientError, DefaultBranchName, RequestFailure, is_valid_branch_name,
-};
+use multishell_daemon::{Client, ClientError, RequestFailure, is_valid_branch_name};
 use uuid::Uuid;
 
-use super::hooks::{HookStage, HookWorktree, first_creation_stage, hook_outcome, run_stage_hook};
+use super::hooks::{
+    HookStage, HookWorktree, first_creation_stage, hook_outcome, hook_report, run_stage_hook,
+};
 use super::stages::{self, Stage, StageFailure};
 use super::{display_name, refresh_project};
 use crate::agent_launch::{self, FirstTab};
@@ -37,7 +37,7 @@ pub(crate) struct NewWorktree {
     /// As typed: the project's branch prefix goes in front of a new branch.
     pub(crate) branch: String,
     pub(crate) creates_branch: bool,
-    /// `None` starts a new branch at the default branch.
+    /// `None` starts a new branch where the sheet would first suggest.
     pub(crate) start_point: Option<String>,
     pub(crate) selects: bool,
     pub(crate) first_tab: FirstTab,
@@ -151,6 +151,15 @@ impl Creation {
             order.creates_branch,
             client.home(),
         );
+        if stages::is_removal_running_at(&folder, cx) {
+            return Err(CreationFailure::Refused {
+                title: t!("error-removal-still-running-title"),
+                message: t!(
+                    "error-removal-still-running",
+                    path = folder.display().to_string()
+                ),
+            });
+        }
         if !is_valid_branch_name(&branch) {
             return Err(CreationFailure::InvalidBranchName(branch));
         }
@@ -231,6 +240,10 @@ impl Creation {
                 });
             }
         }
+        let start_point = match self.order.creates_branch {
+            true => Some(self.start_point(cx).await?),
+            false => None,
+        };
         if cx.update(|cx| stages::is_stopped(&self.folder, cx)) {
             return Err(CreationFailure::Stopped);
         }
@@ -254,7 +267,7 @@ impl Creation {
             Err(failure) => {
                 return Err(CreationFailure::Refused {
                     title: t!("error-pre-create-hook", outcome = hook_outcome(&failure)),
-                    message: failure.to_string(),
+                    message: hook_report(&failure),
                 });
             }
         }
@@ -275,18 +288,10 @@ impl Creation {
         }
         let operation = Uuid::new_v4();
         cx.update(|cx| stages::advance(&self.folder, Stage::AddingWorktree, Some(operation), cx));
-        let start_point = cx.update(|cx| {
-            start_point(
-                self.order.start_point.as_deref(),
-                default_branch_of(&project_id, cx),
-                now.in_force.settings.default_branch.as_deref(),
-            )
-        });
         let addition = WorktreeAddition {
             project: now.in_force.folder().to_path_buf(),
             folder: self.folder.clone(),
             branch: self.branch.clone(),
-            creates_branch: self.order.creates_branch,
             start_point,
         };
         match self.client.add_worktree(operation, addition).await {
@@ -294,11 +299,7 @@ impl Creation {
             Err(ClientError::Refused(RequestFailure::Stopped)) => {
                 return Err(CreationFailure::Stopped);
             }
-            Err(error) => {
-                let host = now.in_force.host.as_deref();
-                let AlertWords { title, message } = worktree_not_added(&error, host);
-                return Err(CreationFailure::Refused { title, message });
-            }
+            Err(error) => return Err(self.not_added(&error)),
         }
         cx.update(|cx| refresh_project(project_id.clone(), cx))
             .await;
@@ -318,23 +319,40 @@ impl Creation {
         cx.update(|cx| stages::rekey(&self.folder, &id, cx));
         Ok(id)
     }
+
+    /// Asks git only where nothing was picked, or before the first branch scan.
+    async fn start_point(&self, cx: &mut AsyncApp) -> Result<StartPoint, CreationFailure> {
+        let picked = self.order.start_point.clone();
+        let scanned = cx.update(|cx| {
+            default_branch_of(&self.order.project, cx).map(|branch| branch.short_name.clone())
+        });
+        if let (Some(picked), Some(scanned)) = (&picked, &scanned) {
+            return Ok(start_point(picked.clone(), Some(scanned)));
+        }
+        let project = &self.project.in_force;
+        let override_name = project.settings.default_branch.clone();
+        let reading = self
+            .client
+            .new_worktree_branches(project.folder().to_path_buf(), override_name);
+        let read = reading.await.map_err(|error| self.not_added(&error))?;
+        let name = picked.unwrap_or(read.suggested_base);
+        Ok(start_point(name, read.default_branch.as_deref()))
+    }
+
+    fn not_added(&self, error: &ClientError) -> CreationFailure {
+        let host = self.project.in_force.host.as_deref();
+        let AlertWords { title, message } = worktree_not_added(error, host);
+        CreationFailure::Refused { title, message }
+    }
 }
 
-/// The trunk picked by name starts as the default branch, the only start git may
-/// track; see Docs/design/services/branch-matching.md.
-fn start_point(
-    picked: Option<&str>,
-    trunk: Option<&DefaultBranchName>,
-    override_name: Option<&str>,
-) -> StartPoint {
-    match picked {
-        Some(name) if trunk.is_none_or(|trunk| name != trunk.short_name) => {
-            StartPoint::Named(name.to_owned())
-        }
-        // A pick stands for itself: the setting may have changed since.
-        _ => StartPoint::DefaultBranch {
-            override_name: picked.or(override_name).map(str::to_owned),
-        },
+/// The default branch is the only start git may track; see
+/// Docs/design/services/branch-matching.md.
+fn start_point(name: String, default_branch: Option<&str>) -> StartPoint {
+    if default_branch == Some(name.as_str()) {
+        StartPoint::DefaultBranch(name)
+    } else {
+        StartPoint::Named(name)
     }
 }
 
@@ -509,7 +527,7 @@ async fn run_post_create_hook(
             id,
             StageFailure::PostCreateHook {
                 did_finish: !matches!(failure, HookFailure::TimedOut { .. }),
-                said: failure.to_string(),
+                said: hook_report(&failure),
             },
             cx,
         ),
@@ -578,24 +596,19 @@ mod tests {
     }
 
     #[test]
-    fn the_trunks_remote_branch_picked_by_name_is_the_start_whatever_the_setting_says_since() {
-        let trunk = DefaultBranchName {
-            short_name: "origin/main".to_owned(),
-            name_without_remote: "main".to_owned(),
-        };
-        let start = |picked| start_point(picked, Some(&trunk), Some("develop"));
-        let default_branch = |name: &str| StartPoint::DefaultBranch {
-            override_name: Some(name.to_owned()),
-        };
+    fn only_the_default_branch_by_the_name_it_is_measured_by_starts_a_branch_that_may_track_it() {
+        let start = |name: &str| start_point(name.to_owned(), Some("origin/main"));
 
-        assert_eq!(start(None), default_branch("develop"));
-        assert_eq!(start(Some("origin/main")), default_branch("origin/main"));
+        assert_eq!(
+            start("origin/main"),
+            StartPoint::DefaultBranch("origin/main".to_owned())
+        );
         for other in ["main", "origin/release", "upstream/main"] {
-            assert_eq!(start(Some(other)), StartPoint::Named(other.to_owned()));
+            assert_eq!(start(other), StartPoint::Named(other.to_owned()));
         }
         assert_eq!(
-            start_point(Some("origin/main"), None, None),
-            StartPoint::Named("origin/main".to_owned())
+            start_point("HEAD".to_owned(), None),
+            StartPoint::Named("HEAD".to_owned())
         );
     }
 

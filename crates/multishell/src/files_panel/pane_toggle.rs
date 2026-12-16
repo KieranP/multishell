@@ -3,22 +3,33 @@
 
 use multishell_core::shared::files_panel::FilesPanelMode;
 
-/// The page the panel draws for a saved mode. The services' pages are not
-/// drawn yet, so their mode shows the Files page.
+/// The page the panel draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum PanelPage {
     Files,
     Changes,
     Search,
     Review,
+    PullRequest,
+    CiRuns,
+}
+
+/// The services' pages something on the project's host can fill.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct OfferedPages {
+    pub(super) pull_request: bool,
+    pub(super) ci_runs: bool,
 }
 
 impl PanelPage {
-    pub(crate) fn of(mode: FilesPanelMode) -> PanelPage {
+    /// Files for a services' page not offered.
+    pub(super) fn of(mode: FilesPanelMode, offered: OfferedPages) -> PanelPage {
         match mode {
             FilesPanelMode::Changes => PanelPage::Changes,
             FilesPanelMode::Search => PanelPage::Search,
             FilesPanelMode::Review => PanelPage::Review,
+            FilesPanelMode::PullRequest if offered.pull_request => PanelPage::PullRequest,
+            FilesPanelMode::CiRuns if offered.ci_runs => PanelPage::CiRuns,
             FilesPanelMode::Files | FilesPanelMode::CiRuns | FilesPanelMode::PullRequest => {
                 PanelPage::Files
             }
@@ -31,6 +42,8 @@ impl PanelPage {
             PanelPage::Changes => FilesPanelMode::Changes,
             PanelPage::Search => FilesPanelMode::Search,
             PanelPage::Review => FilesPanelMode::Review,
+            PanelPage::PullRequest => FilesPanelMode::PullRequest,
+            PanelPage::CiRuns => FilesPanelMode::CiRuns,
         }
     }
 
@@ -38,7 +51,9 @@ impl PanelPage {
     pub(crate) fn lists_files(self) -> bool {
         match self {
             PanelPage::Files | PanelPage::Changes => true,
-            PanelPage::Search | PanelPage::Review => false,
+            PanelPage::Search | PanelPage::Review | PanelPage::PullRequest | PanelPage::CiRuns => {
+                false
+            }
         }
     }
 }
@@ -94,20 +109,38 @@ mod tests {
     }
 
     #[test]
-    fn a_page_not_drawn_yet_shows_the_files_page() {
-        assert_eq!(PanelPage::of(FilesPanelMode::CiRuns), PanelPage::Files);
-        assert_eq!(PanelPage::of(FilesPanelMode::PullRequest), PanelPage::Files);
+    fn a_services_page_shows_files_where_its_own_tool_is_gone() {
+        let shown = |pull_request, ci_runs| {
+            let offered = OfferedPages {
+                pull_request,
+                ci_runs,
+            };
+            [FilesPanelMode::PullRequest, FilesPanelMode::CiRuns]
+                .map(|mode| PanelPage::of(mode, offered))
+        };
+
+        assert_eq!(
+            shown(true, false),
+            [PanelPage::PullRequest, PanelPage::Files]
+        );
+        assert_eq!(shown(false, true), [PanelPage::Files, PanelPage::CiRuns]);
     }
 
     #[test]
     fn a_drawn_page_is_saved_as_the_mode_that_shows_it() {
+        let offered = OfferedPages {
+            pull_request: true,
+            ci_runs: true,
+        };
         for page in [
             PanelPage::Files,
             PanelPage::Changes,
             PanelPage::Search,
             PanelPage::Review,
+            PanelPage::PullRequest,
+            PanelPage::CiRuns,
         ] {
-            assert_eq!(PanelPage::of(page.mode()), page);
+            assert_eq!(PanelPage::of(page.mode(), offered), page);
         }
     }
 }

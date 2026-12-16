@@ -74,6 +74,15 @@ fn shown_text(field: &TextField, window: &Window) -> (SharedString, Vec<TextRun>
     (shown, runs, font_size)
 }
 
+/// What lines wrap at in a field `width` wide. One that ends at the right edge
+/// leaves the caret room there.
+fn wrap_width_of(field_width: Pixels, is_aligned_right: bool) -> Pixels {
+    match is_aligned_right {
+        true => field_width - px(CARET_WIDTH),
+        false => field_width,
+    }
+}
+
 impl Element for FieldText {
     type RequestLayoutState = ();
     type PrepaintState = FieldPaint;
@@ -102,12 +111,17 @@ impl Element for FieldText {
             style.size.height = line_height.into();
             return (window.request_layout(style, [], cx), ());
         };
+        if field.fills_height {
+            style.size.height = relative(1.).into();
+            return (window.request_layout(style, [], cx), ());
+        }
         let (shown, runs, font_size) = shown_text(field, window);
+        let is_aligned_right = field.is_aligned_right;
         let measure = move |known: gpui::Size<Option<Pixels>>,
                             available: gpui::Size<AvailableSpace>,
                             window: &mut Window,
                             _: &mut App| {
-            let wrap_width = known.width.or(match available.width {
+            let field_width = known.width.or(match available.width {
                 AvailableSpace::Definite(width) => Some(width),
                 _ => None,
             });
@@ -116,14 +130,14 @@ impl Element for FieldText {
                 &runs,
                 font_size,
                 line_height,
-                wrap_width,
+                field_width.map(|width| wrap_width_of(width, is_aligned_right)),
                 window,
             );
             let lines = layout
                 .visual_line_count()
                 .clamp(*limits.start(), *limits.end());
             size(
-                wrap_width.unwrap_or(layout.width()),
+                field_width.unwrap_or(layout.width()),
                 line_height * lines as f32,
             )
         };
@@ -147,8 +161,10 @@ impl Element for FieldText {
         let is_multi_line = field.line_limits.is_some();
         let (shown, runs, font_size) = shown_text(field, window);
         let line_height = window.line_height();
-        let wrap_width = is_multi_line.then_some(bounds.size.width);
-        let layout = FieldLayout::shape(shown, &runs, font_size, line_height, wrap_width, window);
+        let wrap_width =
+            is_multi_line.then(|| wrap_width_of(bounds.size.width, field.is_aligned_right));
+        let layout = FieldLayout::shape(shown, &runs, font_size, line_height, wrap_width, window)
+            .aligned_right(field.is_aligned_right);
         let selection = field.edited.selection();
         let caret_at = layout.position_of(field.edited.caret());
         let follow = |scroll: Pixels, shown: Pixels, length: Pixels, view: Pixels, content| {

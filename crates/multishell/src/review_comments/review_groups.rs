@@ -24,7 +24,7 @@ impl ReviewGroup {
         let pending = self.comments.iter().filter(|it| it.is_pending()).count();
         Some(match pending {
             0 => t!("review-comment-count", count = count),
-            pending => t!("review-to-send-count", count = pending),
+            pending => t!("handoff-to-send-count", count = pending),
         })
     }
 }

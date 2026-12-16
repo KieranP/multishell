@@ -2,14 +2,17 @@
 //! libghostty screen with the user's Ghostty configuration.
 
 mod active_keybinds;
+mod cell_sprites;
 mod config;
 mod cursor_blink;
 #[cfg(test)]
 pub(crate) mod daemon_session_for_test;
 mod file_path_text;
+mod font_lines;
 mod frame;
 mod grid_geometry;
 mod input;
+mod line_metrics;
 mod link_clicks;
 mod links;
 mod pasted_images;
@@ -18,7 +21,9 @@ mod pointer_routing;
 mod pointer_style;
 mod prompt_marks;
 mod row_layout;
+mod row_lines;
 mod screen;
+mod secure_entry;
 mod terminal_colors;
 mod terminal_font;
 mod terminal_pane;
@@ -69,6 +74,7 @@ pub(crate) fn init(cx: &mut App) {
     }
     let xdg_config_home = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
     load_settings(home_directory(), xdg_config_home, cx);
+    secure_entry::give_up_at_quit(cx);
 }
 
 /// As `init`, with the settings read from `home` rather than the account's.
@@ -78,6 +84,7 @@ pub(crate) fn init_for_test(home: &std::path::Path, cx: &mut App) {
         log_error("loading the terminal font", &error);
     }
     load_settings(home.to_path_buf(), None, cx);
+    secure_entry::give_up_at_quit(cx);
 }
 
 /// The key a pane pastes at by default on this platform.

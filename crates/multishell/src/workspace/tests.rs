@@ -1,7 +1,12 @@
 mod closing_and_quitting;
+mod covered_panes;
+mod early_exits;
 mod no_selection;
+mod pane_keyboard;
 mod presentations;
 mod screen_reader;
+mod splits_and_drags;
+mod switcher_files;
 mod trust_question;
 mod unsafe_paste;
 mod window_keybinds;
@@ -89,9 +94,13 @@ fn open_window_over(store: WorkspaceStore, cx: &mut TestAppContext) -> WindowHan
 
 /// Over the store `cx` already has.
 pub(crate) fn show_window_in(cx: &mut TestAppContext) -> WindowHandle<Workspace> {
-    let terminal_home = tempfile::tempdir().unwrap();
+    show_window_with_home(tempfile::tempdir().unwrap().path(), cx)
+}
+
+/// Its terminals read Ghostty's configuration under `home`.
+fn show_window_with_home(home: &Path, cx: &mut TestAppContext) -> WindowHandle<Workspace> {
     cx.update(|cx| {
-        crate::terminal::init_for_test(terminal_home.path(), cx);
+        crate::terminal::init_for_test(home, cx);
         cx.set_global(Appearance {
             theme: default_theme(),
             metrics: Metrics::new(DEFAULT_UI_FONT_SIZE),
@@ -113,7 +122,7 @@ fn showing_a_pane_in_a_collapsed_project_expands_it() {
 
     window
         .update(&mut cx, |workspace, _, cx| {
-            workspace.show_pane(pane.uuid(), cx)
+            workspace.show_pane(pane.uuid(), cx).alert_if_refused(cx);
         })
         .unwrap();
 
@@ -185,18 +194,6 @@ fn a_worktrees_reported_state_goes_with_the_worktree() {
 
     let state = cx.update(|cx| agents::worktree_state(Path::new(FEATURE), cx));
     assert_eq!(state, None);
-}
-
-#[test]
-fn only_the_selected_worktree_of_a_window_looked_at_with_no_board_over_it_is_seen() {
-    let selected = PathBuf::from(REPOSITORY);
-    assert_eq!(
-        looked_at_worktree(Some(&selected), true, false),
-        Some(&selected)
-    );
-    assert_eq!(looked_at_worktree(Some(&selected), false, false), None);
-    assert_eq!(looked_at_worktree(Some(&selected), true, true), None);
-    assert_eq!(looked_at_worktree(None, true, false), None);
 }
 
 #[test]
@@ -732,7 +729,7 @@ fn showing_a_pane_in_a_hidden_worktree_opens_the_hidden_section() {
 
     window
         .update(&mut cx, |workspace, _, cx| {
-            workspace.show_pane(pane.uuid(), cx)
+            workspace.show_pane(pane.uuid(), cx).alert_if_refused(cx);
         })
         .unwrap();
 
@@ -804,7 +801,7 @@ fn typing_in_the_filter_narrows_the_rows_and_showing_a_pane_it_left_out_clears_i
     assert_eq!(listed, [PathBuf::from(REPOSITORY)]);
     window
         .update(&mut visual, |workspace, _, cx| {
-            workspace.show_pane(pane.uuid(), cx)
+            workspace.show_pane(pane.uuid(), cx).alert_if_refused(cx);
         })
         .unwrap();
     let text = sidebar.read_with(&visual, |sidebar, _| {
@@ -916,12 +913,72 @@ fn clicking_a_rows_git_badge_selects_it_and_opens_the_panel_on_its_modified_file
         let workspace = saved_workspace(cx).unwrap();
         assert_eq!(workspace.selected_worktree_id, Some(PathBuf::from(FEATURE)));
         assert!(workspace.shows_files_panel);
-        assert_eq!(
-            PanelPage::of(workspace.files_panel_mode),
-            PanelPage::Changes
-        );
+        assert_eq!(workspace.files_panel_mode, PanelPage::Changes.mode());
         assert_eq!(workspace.change_scope, ChangeScope::Modified);
     });
+}
+
+/// The fixture's worktrees have a detached head, and services are a branch's.
+fn hear_feature_services(services: multishell_daemon::BranchServices, cx: &mut App) {
+    let mut worktrees = saved_workspace(cx).unwrap().worktrees.clone();
+    let feature = worktrees
+        .iter_mut()
+        .find(|it| it.id() == Path::new(FEATURE))
+        .unwrap();
+    feature.branch = Some("feature".to_owned());
+    crate::services::hear_branch_for_test(feature, services, cx);
+    change(cx, |store| {
+        store.replace_worktrees(worktrees, Path::new(REPOSITORY), &BTreeSet::new());
+    });
+    cx.refresh_windows();
+}
+
+#[test]
+fn clicking_a_rows_pull_request_or_ci_run_glyph_selects_it_and_opens_the_panel_on_that_page() {
+    use multishell_core::shared::files_panel::FilesPanelMode;
+    use multishell_daemon::{BranchServices, CiRunStatus, PullRequestState};
+
+    use crate::services::samples;
+
+    let (_folder, mut store) = store_with_one_project();
+    store.select_worktree(Some(Path::new(REPOSITORY)));
+    store.set_shows_files_panel(false);
+    let (mut cx, window) = window_over(store);
+    window
+        .update(&mut cx, |_, window, _| window.activate_window())
+        .unwrap();
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &cx);
+    for (glyph, page) in [
+        (
+            "pull-request worktree-/repos/feature",
+            FilesPanelMode::PullRequest,
+        ),
+        ("ci-run worktree-/repos/feature", FilesPanelMode::CiRuns),
+    ] {
+        visual.update(|_, cx| {
+            change(cx, |store| {
+                store.select_worktree(Some(Path::new(REPOSITORY)))
+            });
+            let services = BranchServices {
+                pull_request: Some(samples::pull_request(44, PullRequestState::Closed)),
+                ci_run: Some(samples::ci_run("abc1234", CiRunStatus::Failed)),
+                ..BranchServices::default()
+            };
+            hear_feature_services(services, cx);
+        });
+        visual.run_until_parked();
+        let bounds = visual.debug_bounds(glyph).unwrap();
+
+        visual.simulate_click(bounds.center(), gpui::Modifiers::none());
+        visual.run_until_parked();
+
+        visual.update(|_, cx| {
+            let workspace = saved_workspace(cx).unwrap();
+            assert_eq!(workspace.selected_worktree_id, Some(PathBuf::from(FEATURE)));
+            assert!(workspace.shows_files_panel);
+            assert_eq!(workspace.files_panel_mode, page);
+        });
+    }
 }
 
 #[test]
@@ -1880,13 +1937,26 @@ fn a_click_in_a_file_or_past_a_strips_last_tab_focuses_that_group() {
         }
         cx.update(|cx| change(cx, |store| store.open_all_changes_tab(repository)));
     }
-    let holds_keyboard = window
-        .update(&mut cx, |workspace, window, cx| {
-            let area = workspace.tab_areas.get(repository).unwrap();
-            area.focus_handle(cx).contains_focused(window, cx)
-        })
-        .unwrap();
-    assert!(holds_keyboard);
+    let pane = pane_tab.focused_session_id;
+    for (target, is_in_pane) in [
+        (format!("strip-end {panes}"), true),
+        (format!("group-body {files}"), false),
+    ] {
+        let bounds = visual.debug_bounds(target.clone().leak()).unwrap();
+        visual.simulate_click(bounds.center(), gpui::Modifiers::none());
+        visual.run_until_parked();
+        let (pane_has_it, area_has_it) = window
+            .update(&mut cx, |workspace, window, cx| {
+                let pane = workspace.panes().read(cx).pane(pane).unwrap();
+                let pane_has_it = pane.focus_handle(cx).is_focused(window);
+                let area = workspace.tab_areas.get(repository).unwrap();
+                let area_has_it = area.focus_handle(cx).contains_focused(window, cx);
+                (pane_has_it, area_has_it)
+            })
+            .unwrap();
+        assert_eq!(pane_has_it, is_in_pane, "{target}");
+        assert!(area_has_it, "{target}");
+    }
 }
 
 fn clicked_file_on_the_box(path: &str, line: Option<usize>) -> ClickedFile {
@@ -2148,29 +2218,28 @@ fn every_way_to_a_worktree_whose_folder_is_missing_is_refused_with_an_alert() {
         (
             "notification",
             Box::new(move |workspace, _, cx| {
-                workspace.show_worktree(&notified, cx);
+                workspace.show_worktree(&notified, cx).alert_if_refused(cx);
             }),
         ),
         (
             "tab",
             Box::new(move |workspace, _, cx| {
-                workspace.show_tab(tab, cx);
+                workspace.show_tab(tab, cx).alert_if_refused(cx);
             }),
         ),
         (
             "pane",
             Box::new(move |workspace, _, cx| {
-                workspace.show_pane(pane, cx);
+                workspace.show_pane(pane, cx).alert_if_refused(cx);
             }),
         ),
         (
             "switcher",
             Box::new(move |workspace, window, cx| {
                 let target = quick_switcher::SwitcherTarget::Worktree(switched.clone());
-                assert_eq!(
-                    workspace.choose_switcher_row(target, window, cx),
-                    SwitcherChoice::WorktreeNotReady(switched.clone())
-                );
+                workspace.show_quick_switcher(None, window, cx);
+                let switcher = workspace.quick_switcher().unwrap().clone();
+                switcher.update(cx, |_, cx| cx.emit(QuickSwitcherEvent::Chose(target)));
             }),
         ),
     ];

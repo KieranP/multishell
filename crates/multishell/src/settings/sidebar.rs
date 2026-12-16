@@ -2,6 +2,7 @@
 //! split page lists its parts beneath it while one is open.
 
 use gpui::{AnyElement, Context, FontWeight, Hsla, Role, SharedString, div, prelude::*, px, svg};
+use multishell_core::model::project::Project;
 use multishell_core::model::settings::ShortcutOverrides;
 
 use super::colors::SettingsColors;
@@ -16,8 +17,9 @@ use crate::components::context_menu::{
 use crate::components::screen_reader::read_text;
 use crate::icons::Icon;
 use crate::menus::shortcuts_in_force;
+use crate::project_glyphs::project_glyph;
 use crate::shared_settings::project_in_force;
-use crate::sidebar::{icon_tint_slot, project_glyph};
+use crate::sidebar::icon_tint_slot;
 use crate::spoken;
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
@@ -46,6 +48,12 @@ const SCOPE_GLYPH_SIDE: f32 = 16.0;
 const SCOPE_CHEVRON_SIZE: f32 = 10.0;
 const SEARCH_SIDE_INSET: f32 = 9.0;
 const SEARCH_VERTICAL_INSET: f32 = 6.0;
+const NO_RESULTS_GLYPH_SIZE: f32 = 39.0;
+const NO_RESULTS_GLYPH_CLEARANCE: f32 = 23.0;
+const NO_RESULTS_TEXT_SIZE: f32 = 15.0;
+const NO_RESULTS_LINE_HEIGHT: f32 = 20.0;
+const NO_RESULTS_TEXT_SPACING: f32 = 5.0;
+const NO_RESULTS_SIDE_INSET: f32 = 16.0;
 const SCOPE_MENU_ID: &str = "settings-scope";
 
 /// The pages the search leaves listed in the scope shown.
@@ -66,7 +74,6 @@ pub(super) fn sidebar(
         .iter()
         .flat_map(|page| page_rows(*page, &location, &overrides, colors, cx))
         .collect();
-    let is_empty = rows.is_empty();
     div()
         .id("settings-sidebar")
         .key_context(SIDEBAR_KEY_CONTEXT)
@@ -81,25 +88,53 @@ pub(super) fn sidebar(
         .bg(colors.sidebar)
         .child(search_field(view, colors))
         .child(scope_picker(view, &location.scope, colors, cx))
-        .child(
+        .child(if rows.is_empty() {
+            no_results(view.search_text(), colors)
+        } else {
             div()
                 .flex()
                 .flex_col()
                 .gap(px(1.0))
                 .children(rows)
-                .when(is_empty, |list| {
-                    list.child(
-                        read_text(
-                            "settings-no-results",
-                            t!("settings-no-results", query = view.search_text()),
-                        )
-                        .pt(px(24.0))
-                        .flex()
-                        .justify_center()
-                        .text_size(px(CONTROL_FONT_SIZE))
-                        .text_color(colors.secondary_text),
-                    )
-                }),
+                .into_any_element()
+        })
+        .into_any_element()
+}
+
+/// Sized and coloured as SwiftUI draws its empty search.
+fn no_results(query: &str, colors: SettingsColors) -> AnyElement {
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .px(px(NO_RESULTS_SIDE_INSET))
+        .text_center()
+        .text_size(px(NO_RESULTS_TEXT_SIZE))
+        .line_height(px(NO_RESULTS_LINE_HEIGHT))
+        .text_color(colors.secondary_text)
+        .child(
+            svg()
+                .flex_none()
+                .path(Icon::MagnifyingGlass.path())
+                .size(px(NO_RESULTS_GLYPH_SIZE))
+                .mb(px(NO_RESULTS_GLYPH_CLEARANCE))
+                .text_color(colors.faint_text),
+        )
+        .child(
+            read_text(
+                "settings-no-results",
+                t!("settings-no-results", query = query),
+            )
+            .w_full()
+            .font_weight(FontWeight::BOLD),
+        )
+        .child(
+            read_text("settings-no-results-help", t!("settings-no-results-help"))
+                .w_full()
+                .pt(px(NO_RESULTS_TEXT_SPACING)),
         )
         .into_any_element()
 }
@@ -127,7 +162,13 @@ fn search_field(view: &SettingsView, colors: SettingsColors) -> AnyElement {
 }
 
 /// A white glyph centred on a coloured rounded square.
-fn tile(icon: Icon, color: Hsla, side: f32, radius: f32, glyph_side: f32) -> AnyElement {
+fn tile(
+    glyph_path: &'static str,
+    color: Hsla,
+    side: f32,
+    radius: f32,
+    glyph_side: f32,
+) -> AnyElement {
     div()
         .flex_none()
         .flex()
@@ -138,7 +179,7 @@ fn tile(icon: Icon, color: Hsla, side: f32, radius: f32, glyph_side: f32) -> Any
         .bg(color)
         .child(
             svg()
-                .path(icon.path())
+                .path(glyph_path)
                 .size(px(glyph_side))
                 .text_color(gpui::white()),
         )
@@ -153,19 +194,12 @@ fn scope_picker(
     cx: &Context<SettingsView>,
 ) -> AnyElement {
     let workspace = saved_workspace(cx);
-    let labels = workspace
-        .map(|it| project_picker_labels(&it.projects, std::env::home_dir().as_deref()))
-        .unwrap_or_default();
     let project = match scope {
         SettingsScope::Project(id) => workspace.and_then(|it| it.project(id)),
         SettingsScope::AllProjects => None,
     };
     let name = match (scope, project) {
-        (SettingsScope::Project(id), project) => labels
-            .get(id)
-            .cloned()
-            .or_else(|| project.map(|it| it.name()))
-            .unwrap_or_default(),
+        (SettingsScope::Project(_), project) => project.map(Project::name).unwrap_or_default(),
         (SettingsScope::AllProjects, _) => t!("settings-all-projects"),
     };
     let general = tile_color(SettingsPage::General);
@@ -176,7 +210,7 @@ fn scope_picker(
             let tint = icon_tint_slot(settings.icon_tint())
                 .map_or(general, |slot| theme.project_icon_rgb(slot).into());
             tile(
-                project_glyph(settings.icon_glyph.as_deref()),
+                project_glyph(settings.icon_glyph.as_deref()).path,
                 tint,
                 SCOPE_TILE_SIDE,
                 WELL_RADIUS,
@@ -184,7 +218,7 @@ fn scope_picker(
             )
         }
         None => tile(
-            Icon::SettingsGeneral,
+            Icon::SettingsGeneral.path(),
             general,
             SCOPE_TILE_SIDE,
             WELL_RADIUS,
@@ -192,6 +226,9 @@ fn scope_picker(
         ),
     };
     let menu = view.is_menu_open(SCOPE_MENU_ID).then(|| {
+        let labels = workspace
+            .map(|it| project_picker_labels(&it.projects, std::env::home_dir().as_deref()))
+            .unwrap_or_default();
         let mut items = vec![scope_item(
             t!("settings-all-projects"),
             SettingsScope::AllProjects,
@@ -213,7 +250,7 @@ fn scope_picker(
         }
         let dismiss = dismissing(SharedString::from(SCOPE_MENU_ID), menu_of, cx);
         div().absolute().top_full().left_0().child(context_menu(
-            MenuPlacement::InPlace,
+            MenuPlacement::PopUp,
             items,
             colors.menu(),
             PAGE_FONT_SIZE,
@@ -373,7 +410,7 @@ fn row(
         .on_click(cx.listener(move |view, _, _, cx| view.show(target.clone(), cx)))
         .children(page.map(|page| {
             tile(
-                glyph(page),
+                glyph(page).path(),
                 tile_color(page),
                 PAGE_TILE_SIDE,
                 PAGE_TILE_RADIUS,

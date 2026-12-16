@@ -18,12 +18,17 @@ use crate::git::{
 };
 use crate::git_watch::{GitStateEvent, GitWatchOrder, SharedSettingsReading};
 use crate::service_tools::ServiceToolStatus;
+use crate::services::{
+    CheckLog, MergeOptions, PullRequest, PullRequestCheck, PullRequestPageParts,
+    PullRequestPageReading, PullRequestWrite, PullRequestWriteEnd, ServiceReadFailure,
+    ServiceStandIn, ServiceWebPage,
+};
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
-    BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome,
-    BranchRemoval, CheckedBaseUpdate, FilePlacing, FilesNotPlaced, HookFailure, HookRun,
-    RemovalFacts, RemovalRefusal, UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome,
-    WorktreeAddition, WorktreeRemoval,
+    BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome, BranchPush,
+    BranchPushCheck, BranchPushRefusal, BranchRemoval, CheckedBaseUpdate, CheckedBranchPush,
+    FilePlacing, FilesNotPlaced, FoundAtPath, HookFailure, HookRun, RemovalFacts, RemovalRefusal,
+    UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome, WorktreeAddition, WorktreeRemoval,
 };
 
 /// A session on one daemon, never reused while it runs; each daemon counts
@@ -83,6 +88,32 @@ pub struct SessionLaunch {
     pub agent: Option<String>,
     #[serde(default)]
     pub colors: Option<SessionColors>,
+    #[serde(default)]
+    pub rules: TerminalRules,
+}
+
+/// Ghostty's own default, for the images of one of a terminal's two screens.
+pub const DEFAULT_IMAGE_STORAGE_LIMIT: u32 = 320_000_000;
+
+/// What of the user's Ghostty settings the daemon's terminal answers programs
+/// by, sent by the app as the daemon reads no settings of its own.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalRules {
+    /// In bytes of decoded pixels; 0 turns images off.
+    pub image_storage_limit: u32,
+    /// Whether an image may be named by a file or shared memory: only where
+    /// the app's machine is this one, as the names are its user's to give.
+    #[serde(default)]
+    pub reads_named_images: bool,
+}
+
+impl Default for TerminalRules {
+    fn default() -> TerminalRules {
+        TerminalRules {
+            image_storage_limit: DEFAULT_IMAGE_STORAGE_LIMIT,
+            reads_named_images: false,
+        }
+    }
 }
 
 /// What a program that asks for the terminal's colours is told: those the
@@ -261,6 +292,11 @@ pub(crate) enum RequestBody {
         session: SessionId,
         colors: SessionColors,
     },
+    /// The user's Ghostty settings were read again.
+    SetRules {
+        session: SessionId,
+        rules: TerminalRules,
+    },
     /// The user's own clear of the session's state.
     ClearState {
         session: SessionId,
@@ -348,10 +384,20 @@ pub(crate) enum RequestBody {
         worktree: PathBuf,
     },
     AbortUpdate(UpdateAbort),
+    /// What a new pull request needs pushed first, the remote asked too.
+    CheckBranchPush(BranchPushCheck),
+    PushBranch(BranchPush),
     RemovalFacts {
         #[serde(with = "crate::protocol::wire_path")]
         folder: PathBuf,
         is_detached: bool,
+    },
+    /// What stands at the path, or why it cannot go, before a hook runs.
+    JudgeRemoval {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+        #[serde(with = "crate::protocol::wire_path")]
+        folder: PathBuf,
     },
     RemoveWorktree(WorktreeRemoval),
     RemoveBranch(BranchRemoval),
@@ -418,8 +464,47 @@ pub(crate) enum RequestBody {
     ReadDebugCounts,
     /// The tools went off, so what `ReadDebugCounts` started recording stops.
     EndDebugCounts,
+    /// Answers for `gh` and `circleci` on this connection until the next one or
+    /// its end, `None` handing back to the tools; answered once the projects in
+    /// view are read again and their events sent.
+    StandInServices(Option<Box<ServiceStandIn>>),
     /// What `gh` and `circleci` say of their version and login there.
     ReadServiceTools,
+    /// The address of a page on a service's site, which the app opens: a
+    /// browser on this host may be nobody's desktop.
+    FindWebPage {
+        #[serde(with = "crate::protocol::wire_path")]
+        folder: PathBuf,
+        page: ServiceWebPage,
+    },
+    /// How the pull request at `page` may be merged, and what would be written.
+    ReadMergeOptions {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+        page: String,
+        number: u64,
+    },
+    /// What its page lists, read once now wherever the panel is.
+    ReadPullRequestPage {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        pull_request: Box<PullRequest>,
+        parts: PullRequestPageParts,
+    },
+    /// The end of each check's log, of the pull request at `page`.
+    ReadCheckLogs {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        page: String,
+        checks: Vec<PullRequestCheck>,
+    },
+    /// Never sent again by itself: a merge cannot be undone.
+    WriteToPullRequest {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+        page: String,
+        write: PullRequestWrite,
+    },
     /// `operation` names the run for a `StopOperation`, which removing the
     /// worktree or quitting sends.
     AutoRename {
@@ -509,7 +594,9 @@ pub(crate) enum ReplyBody {
     BaseUpdateRan(BaseUpdateOutcome),
     UnfinishedUpdate(Option<UnfinishedUpdate>),
     UpdateAbortRan(UpdateAbortOutcome),
+    BranchPushChecked(Result<CheckedBranchPush, BranchPushRefusal>),
     RemovalFacts(RemovalFacts),
+    FoundAtPath(FoundAtPath),
     BlockingBranch(Option<String>),
     NewWorktreeBranches(NewWorktreeBranches),
     BranchRemoved(BranchOutcome),
@@ -520,6 +607,13 @@ pub(crate) enum ReplyBody {
     Shells(HostShells),
     DebugCounts(DebugCounts),
     ServiceTools(Vec<(ServiceIntegration, ServiceToolStatus)>),
+    WebPage(Result<String, ServiceReadFailure>),
+    MergeOptions(Result<MergeOptions, ServiceReadFailure>),
+    /// `None` for a part not asked for.
+    PullRequestPage(Box<PullRequestPageReading>),
+    /// In the order asked.
+    CheckLogs(Vec<CheckLog>),
+    PullRequestWriteEnded(PullRequestWriteEnd),
     Renamed(RenameOutcome),
     /// The entries a file list skipped for naming somewhere else.
     FilesPlaced {
@@ -561,7 +655,7 @@ pub enum RequestFailure {
     NoGit,
     /// The remote never answered, or waited on a password.
     #[error("the remote did not answer in time")]
-    FetchTimedOut,
+    RemoteTimedOut,
     /// No remote git lists holds the base, named short, so it would be stale.
     #[error("no remote lists {0}")]
     BaseRemoteMissing(String),

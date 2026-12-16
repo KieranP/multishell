@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use multishell_daemon::control::{ReportedState, SessionStateReport};
 use multishell_daemon::{
-    Attachment, Client, DaemonSetup, SessionId, SessionLaunch, SessionUpdate, TerminalSize,
-    connect_in_process,
+    Attachment, Client, DaemonSetup, SessionId, SessionLaunch, SessionUpdate, TerminalRules,
+    TerminalSize, connect_in_process,
 };
 use multishell_test_support::scratch::{scratch_dir, write_script};
 use multishell_test_support::shells;
@@ -70,6 +70,7 @@ fn launch(shell: &str, home: &Path, pane: Uuid, socket: &Path) -> SessionLaunch 
         ],
         agent: None,
         colors: None,
+        rules: TerminalRules::default(),
     }
 }
 

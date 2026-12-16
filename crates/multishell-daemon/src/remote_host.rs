@@ -3,6 +3,7 @@
 //! drops. Docs/design/remote-hosts.md says what a user sees.
 
 mod build_shelf;
+mod hosts_stand_in;
 mod ssh_commands;
 
 use std::ffi::OsString;
@@ -17,6 +18,7 @@ use tokio::sync::{oneshot, watch};
 
 pub(crate) use build_shelf::is_build_id;
 pub use build_shelf::{BuildShelf, HostSystem};
+pub use hosts_stand_in::HostsStandIn;
 pub(crate) use ssh_commands::INSTALL_FOLDER;
 
 use crate::client::Client;
@@ -26,7 +28,7 @@ use crate::process::{
     Child, Launch, PipedProgram, ProgramOutput, hang_up, run_to_end, wait_for_exit,
 };
 use build_shelf::Build;
-use ssh_commands::{install_command, parse_probe, probe_command, relay_command, ssh_arguments};
+use ssh_commands::{install_arguments, parse_probe, probe_command, relay_command, ssh_arguments};
 
 /// The wait after a failed try, doubling to the last.
 const FIRST_RETRY: Duration = Duration::from_secs(1);
@@ -42,6 +44,8 @@ pub struct RemoteHost {
     pub destination: String,
     pub ssh: PathBuf,
     pub builds: BuildShelf,
+    /// Sent to the host's daemon before anyone else can ask anything of it.
+    pub stand_in: HostsStandIn,
 }
 
 /// Where a host's connection stands; each change replaces the last.
@@ -105,7 +109,9 @@ pub fn keep_connected(host: RemoteHost) -> HostLink {
             match connected {
                 Ok(connection) => {
                     wait = FIRST_RETRY;
-                    status.send_replace(HostStatus::Connected(connection.client.clone()));
+                    host.stand_in.send_first(&connection.client, || {
+                        status.send_replace(HostStatus::Connected(connection.client.clone()));
+                    });
                     let is_wanted = tokio::select! {
                         () = connection.client.closed() => true,
                         _ = &mut unwanted => false,
@@ -209,7 +215,7 @@ fn said_by(output: &ProgramOutput) -> String {
 }
 
 async fn install(host: &RemoteHost, build: &Build) -> Result<(), RemoteFailure> {
-    let arguments = ssh_arguments(&host.destination, &install_command(&build.id, build.length));
+    let arguments = install_arguments(&host.destination, &build.id, build.length);
     let (program, pipes, ssh) = PipedProgram::start(&ssh_launch(host, &arguments))
         .map_err(RemoteFailure::SshDidNotStart)?;
     let file = build.file.clone();

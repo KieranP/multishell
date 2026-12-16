@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::{Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use multishell_core::model::settings::{ProjectAction, ProjectSettings};
 use multishell_core::shared::hex_digest::sha256_hex;
 use multishell_core::store::{StateFile, WorkspaceStore};
@@ -56,12 +56,20 @@ pub(super) fn page<'a>(
         section,
     };
     cx.update(|cx| hear_reading(project(), reading(file), cx));
-    let (_, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
-    cx.run_until_parked();
+    let (_, cx) = open(cx, location);
     Page {
         _folder: folder,
         cx,
     }
+}
+
+pub(super) fn open(
+    cx: &mut TestAppContext,
+    location: SettingsLocation,
+) -> (Entity<SettingsView>, &mut VisualTestContext) {
+    let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
+    cx.run_until_parked();
+    (view, cx)
 }
 
 fn reading(text: &str) -> SharedSettingsReading {
@@ -214,6 +222,21 @@ fn no_tint_picked_over_the_files_tint_stands_over_it() {
     page.click("project-tint-none");
 
     assert_eq!(page.own().icon_tint(), Some(-1));
+}
+
+#[test]
+fn the_folder_picked_over_the_files_icon_stands_over_it() {
+    let mut scratch = scratch();
+    let mut page = page(
+        &mut scratch,
+        SettingsSection::General,
+        r#"{ "iconGlyph": "folder.fill" }"#,
+    );
+
+    page.click("project-icon-field");
+    page.click("icon-palette-folder");
+
+    assert_eq!(page.own().icon_glyph.as_deref(), Some("folder"));
 }
 
 #[test]

@@ -147,32 +147,43 @@ fn line_count_text(count: usize, separator: &str) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RowBadgeFit {
     pub(crate) shows_count: bool,
+    /// The pull request's and the CI run's glyphs.
+    pub(crate) shows_services: bool,
     /// `None` drops the lock, the merged glyph and the counts.
     pub(crate) git: Option<GitBadgeForm>,
 }
 
-/// Widest first: the terminal count goes whole, then the counts narrow,
-/// then all git state goes. The name truncates before any of it.
-const ROW_BADGE_FITS: [RowBadgeFit; 5] = [
-    RowBadgeFit {
-        shows_count: true,
-        git: Some(GitBadgeForm::Full),
-    },
+const EVERY_BADGE: RowBadgeFit = RowBadgeFit {
+    shows_count: true,
+    shows_services: true,
+    git: Some(GitBadgeForm::Full),
+};
+const GIT_ALONE: RowBadgeFit = RowBadgeFit {
+    shows_count: false,
+    shows_services: false,
+    git: Some(GitBadgeForm::Full),
+};
+
+/// Widest first: the terminal count goes whole, then the services' glyphs,
+/// then the counts narrow, then all git state goes. The name truncates before any of it.
+const ROW_BADGE_FITS: [RowBadgeFit; 6] = [
+    EVERY_BADGE,
     RowBadgeFit {
         shows_count: false,
-        git: Some(GitBadgeForm::Full),
+        ..EVERY_BADGE
     },
+    GIT_ALONE,
     RowBadgeFit {
-        shows_count: false,
         git: Some(GitBadgeForm::WithoutFiles),
+        ..GIT_ALONE
     },
     RowBadgeFit {
-        shows_count: false,
         git: Some(GitBadgeForm::Essentials),
+        ..GIT_ALONE
     },
     RowBadgeFit {
-        shows_count: false,
         git: None,
+        ..GIT_ALONE
     },
 ];
 
@@ -230,6 +241,11 @@ pub(crate) fn merged_summary(state: Option<&MergeState>) -> Option<String> {
     let summary = match evidence {
         MergeEvidence::Ancestor => t!("merged-into", into = into.clone()),
         MergeEvidence::PatchEquivalent => t!("merged-into-rebased", into = into.clone()),
+        MergeEvidence::PullRequest { number } => t!(
+            "merged-into-pull-request",
+            into = into.clone(),
+            number = number.to_string()
+        ),
         MergeEvidence::UpstreamGone => t!("merged-upstream-gone"),
     };
     Some(if is_certainly_merged(state) {
@@ -249,13 +265,13 @@ pub(crate) fn removal_note(state: Option<&MergeState>, branch: &str) -> Option<S
             "merged-removal-note-upstream-gone",
             branch = branch.to_owned()
         ),
-        MergeEvidence::Ancestor | MergeEvidence::PatchEquivalent => {
-            t!(
-                "merged-removal-note",
-                branch = branch.to_owned(),
-                into = into.clone()
-            )
-        }
+        MergeEvidence::Ancestor
+        | MergeEvidence::PatchEquivalent
+        | MergeEvidence::PullRequest { .. } => t!(
+            "merged-removal-note",
+            branch = branch.to_owned(),
+            into = into.clone()
+        ),
     })
 }
 
@@ -355,6 +371,11 @@ mod tests {
             merged_summary(Some(&merged(MergeEvidence::UpstreamGone))).as_deref(),
             Some("Its upstream branch is gone from the remote")
         );
+        let by_pull_request = merged(MergeEvidence::PullRequest { number: 12345 });
+        assert_eq!(
+            merged_summary(Some(&by_pull_request)).as_deref(),
+            Some("Merged into origin/main by pull request #12345 · safe to remove")
+        );
         assert_eq!(merged_summary(Some(&MergeState::Unmerged)), None);
     }
 
@@ -375,7 +396,7 @@ mod tests {
     }
 
     #[test]
-    fn a_crowded_row_drops_its_count_then_narrows_its_counts_then_drops_them() {
+    fn a_crowded_row_drops_its_count_then_its_services_then_narrows_and_drops_its_counts() {
         let width = |fit: RowBadgeFit| {
             let git = match fit.git {
                 Some(GitBadgeForm::Full) => 60.0,
@@ -383,16 +404,20 @@ mod tests {
                 Some(GitBadgeForm::Essentials) => 30.0,
                 None => 0.0,
             };
-            git + if fit.shows_count { 20.0 } else { 0.0 }
+            let services = if fit.shows_services { 25.0 } else { 0.0 };
+            git + services + if fit.shows_count { 20.0 } else { 0.0 }
         };
         let fit = |room| row_badge_fit(room, width).0;
-        assert_eq!(row_badge_fit(80.0, width), (ROW_BADGE_FITS[0], 80.0));
-        assert_eq!(row_badge_fit(10.0, width), (ROW_BADGE_FITS[4], 0.0));
-        assert_eq!(fit(80.0), ROW_BADGE_FITS[0]);
-        assert_eq!(fit(79.0), ROW_BADGE_FITS[1]);
+        assert_eq!(row_badge_fit(105.0, width), (ROW_BADGE_FITS[0], 105.0));
+        assert_eq!(row_badge_fit(10.0, width), (ROW_BADGE_FITS[5], 0.0));
+        assert_eq!(fit(104.0), ROW_BADGE_FITS[1]);
+        assert!(fit(85.0).shows_services && !fit(85.0).shows_count);
+        assert_eq!(fit(84.0), ROW_BADGE_FITS[2]);
+        assert_eq!(fit(60.0).git, Some(GitBadgeForm::Full));
         assert_eq!(fit(45.0).git, Some(GitBadgeForm::WithoutFiles));
         assert_eq!(fit(30.0).git, Some(GitBadgeForm::Essentials));
-        assert_eq!(fit(10.0), ROW_BADGE_FITS[4]);
+        assert!(!fit(45.0).shows_services);
+        assert_eq!(fit(10.0), ROW_BADGE_FITS[5]);
     }
 
     #[test]
@@ -413,7 +438,7 @@ mod tests {
     #[test]
     fn work_the_worktree_alone_holds_hides_the_merged_glyph() {
         let merged = MergeState::Merged {
-            evidence: MergeEvidence::Ancestor,
+            evidence: MergeEvidence::PullRequest { number: 9 },
             into: "main".to_owned(),
         };
         let pushed_ahead = WorktreeStatus {

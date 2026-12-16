@@ -23,7 +23,7 @@ mod switcher_view;
 pub(crate) use choice::{SwitcherChoice, choose};
 pub(crate) use listing::switcher_listing;
 pub(crate) use recent::note_selected;
-pub(crate) use rows::SwitcherTarget;
+pub(crate) use rows::{PATH_STEP, SwitcherTarget};
 #[cfg(test)]
 pub(crate) use rows::{SwitcherRow, SwitcherRowKind};
 pub(crate) use scope::SwitcherScope;

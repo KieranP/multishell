@@ -26,15 +26,21 @@ use crate::git_watch::{GitStateEvent, GitWatchOrder, SharedSettingsReading};
 use crate::protocol::{
     ClipboardRequest, Event, Frame, FrameError, HandshakeError, Hello, ReplyBody, RequestBody,
     RequestFailure, RequestId, RequestMessage, SessionColors, SessionExit, SessionId,
-    SessionLaunch, SessionState, SessionSummary, StateDetail, StateNews, TerminalSize, WindowAsk,
-    read_frame, write_frame,
+    SessionLaunch, SessionState, SessionSummary, StateDetail, StateNews, TerminalRules,
+    TerminalSize, WindowAsk, read_frame, write_frame,
 };
 use crate::service_tools::ServiceToolStatus;
+use crate::services::{
+    CheckLog, MergeOptions, PullRequest, PullRequestCheck, PullRequestPageParts,
+    PullRequestPageReading, PullRequestWrite, PullRequestWriteEnd, ServiceReadFailure,
+    ServiceStandIn, ServiceWebPage,
+};
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
-    BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome,
-    BranchRemoval, CheckedBaseUpdate, FilePlacing, HookRun, RemovalFacts, UnfinishedUpdate,
-    UpdateAbort, UpdateAbortOutcome, WorktreeAddition, WorktreeRemoval,
+    BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome, BranchPush,
+    BranchPushCheck, BranchPushRefusal, BranchRemoval, CheckedBaseUpdate, CheckedBranchPush,
+    FilePlacing, FoundAtPath, HookRun, RemovalFacts, UnfinishedUpdate, UpdateAbort,
+    UpdateAbortOutcome, WorktreeAddition, WorktreeRemoval,
 };
 
 /// Updates buffered for one session before the connection waits for the app.
@@ -330,10 +336,28 @@ impl Client {
         }
     }
 
-    /// The project's default remote fetched, `RequestFailure::FetchTimedOut`
+    /// The project's default remote fetched, `RequestFailure::RemoteTimedOut`
     /// where it never answered.
     pub async fn fetch(&self, project: PathBuf) -> Result<(), ClientError> {
         match self.request(RequestBody::Fetch { project }).await? {
+            ReplyBody::Done => Ok(()),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    pub async fn check_branch_push(
+        &self,
+        check: BranchPushCheck,
+    ) -> Result<Result<CheckedBranchPush, BranchPushRefusal>, ClientError> {
+        match self.request(RequestBody::CheckBranchPush(check)).await? {
+            ReplyBody::BranchPushChecked(checked) => Ok(checked),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// `RequestFailure::RemoteTimedOut` where it never answered.
+    pub async fn push_branch(&self, push: BranchPush) -> Result<(), ClientError> {
+        match self.request(RequestBody::PushBranch(push)).await? {
             ReplyBody::Done => Ok(()),
             _ => Err(ClientError::UnexpectedReply),
         }
@@ -437,9 +461,27 @@ impl Client {
         }
     }
 
-    pub async fn remove_worktree(&self, removal: WorktreeRemoval) -> Result<(), ClientError> {
+    /// Asked before the pre-delete hook runs; `RequestFailure::NotRemoved` where
+    /// the removal would be refused.
+    pub async fn judge_removal(
+        &self,
+        project: PathBuf,
+        folder: PathBuf,
+    ) -> Result<FoundAtPath, ClientError> {
+        let body = RequestBody::JudgeRemoval { project, folder };
+        match self.request(body).await? {
+            ReplyBody::FoundAtPath(found) => Ok(found),
+            _ => Err(ClientError::UnexpectedReply),
+        }
+    }
+
+    /// What it found at the path as it went.
+    pub async fn remove_worktree(
+        &self,
+        removal: WorktreeRemoval,
+    ) -> Result<FoundAtPath, ClientError> {
         match self.request(RequestBody::RemoveWorktree(removal)).await? {
-            ReplyBody::Done => Ok(()),
+            ReplyBody::FoundAtPath(found) => Ok(found),
             _ => Err(ClientError::UnexpectedReply),
         }
     }
@@ -549,6 +591,16 @@ impl Client {
         colors: SessionColors,
     ) -> impl Future<Output = Result<(), ClientError>> + use<> {
         let reply = self.request(RequestBody::SetColors { session, colors });
+        async move { reply.await.map(|_| ()) }
+    }
+
+    /// The user's Ghostty settings were read again.
+    pub fn set_rules(
+        &self,
+        session: SessionId,
+        rules: TerminalRules,
+    ) -> impl Future<Output = Result<(), ClientError>> + use<> {
+        let reply = self.request(RequestBody::SetRules { session, rules });
         async move { reply.await.map(|_| ()) }
     }
 
@@ -764,6 +816,15 @@ impl Client {
         }
     }
 
+    /// Sent as it is called, so before any request made after it.
+    pub fn stand_in_services(
+        &self,
+        stand_in: Option<ServiceStandIn>,
+    ) -> impl Future<Output = Result<(), ClientError>> + use<> {
+        let reply = self.request(RequestBody::StandInServices(stand_in.map(Box::new)));
+        async move { reply.await.map(|_| ()) }
+    }
+
     /// Each tool asked of its service, so for a page opening and never a poll.
     pub fn read_service_tools(
         &self,
@@ -773,6 +834,108 @@ impl Client {
         async move {
             match reply.await? {
                 ReplyBody::ServiceTools(tools) => Ok(tools),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// The address of `page` for the checkout at `folder`, as the host's tool
+    /// finds it.
+    pub fn find_web_page(
+        &self,
+        folder: PathBuf,
+        page: ServiceWebPage,
+    ) -> impl Future<Output = Result<Result<String, ServiceReadFailure>, ClientError>> + use<> {
+        let reply = self.request(RequestBody::FindWebPage { folder, page });
+        async move {
+            match reply.await? {
+                ReplyBody::WebPage(found) => Ok(found),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    pub fn read_merge_options(
+        &self,
+        project: PathBuf,
+        page: String,
+        number: u64,
+    ) -> impl Future<Output = Result<Result<MergeOptions, ServiceReadFailure>, ClientError>> + use<>
+    {
+        let reply = self.request(RequestBody::ReadMergeOptions {
+            project,
+            page,
+            number,
+        });
+        async move {
+            match reply.await? {
+                ReplyBody::MergeOptions(options) => Ok(options),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// The parts asked for of what its page lists, each with its answer or why not.
+    pub fn read_pull_request_page(
+        &self,
+        worktree: PathBuf,
+        pull_request: PullRequest,
+        parts: PullRequestPageParts,
+    ) -> impl Future<Output = Result<PullRequestPageReading, ClientError>> + use<> {
+        let reply = self.request(RequestBody::ReadPullRequestPage {
+            worktree,
+            pull_request: Box::new(pull_request),
+            parts,
+        });
+        async move {
+            match reply.await? {
+                ReplyBody::PullRequestPage(reading)
+                    if reading.checks.is_some() == parts.checks
+                        && reading.threads.is_some() == parts.threads =>
+                {
+                    Ok(*reading)
+                }
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// One log for each of `checks`, in their order.
+    pub fn read_check_logs(
+        &self,
+        worktree: PathBuf,
+        page: String,
+        checks: Vec<PullRequestCheck>,
+    ) -> impl Future<Output = Result<Vec<CheckLog>, ClientError>> + use<> {
+        let asked = checks.len();
+        let reply = self.request(RequestBody::ReadCheckLogs {
+            worktree,
+            page,
+            checks,
+        });
+        async move {
+            match reply.await? {
+                ReplyBody::CheckLogs(logs) if logs.len() == asked => Ok(logs),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// Goes on there if the connection is lost, so an error is no refusal.
+    pub fn write_to_pull_request(
+        &self,
+        project: PathBuf,
+        page: String,
+        write: PullRequestWrite,
+    ) -> impl Future<Output = Result<PullRequestWriteEnd, ClientError>> + use<> {
+        let reply = self.request(RequestBody::WriteToPullRequest {
+            project,
+            page,
+            write,
+        });
+        async move {
+            match reply.await? {
+                ReplyBody::PullRequestWriteEnded(end) => Ok(end),
                 _ => Err(ClientError::UnexpectedReply),
             }
         }

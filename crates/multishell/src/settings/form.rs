@@ -216,7 +216,7 @@ pub(crate) fn label_with_info(
 }
 
 const COLUMN_SPACING: f32 = 12.0;
-const GLOBAL_COLUMN_WIDTH: f32 = 140.0;
+pub(super) const GLOBAL_COLUMN_WIDTH: f32 = 140.0;
 const OVERRIDE_COLUMN_WIDTH: f32 = 210.0;
 const OVERRIDE_CELL_SPACING: f32 = 6.0;
 

@@ -48,8 +48,8 @@ where it falls short of the Swift build, Costs says so.
   by the file on disk's line numbers, so a re-read keeps them, and opening one
   of the two folds a comment left leaves the other shut.
 - **A header's chevron collapses its file, for the run only**, by tab and path;
-  the owner did not need it kept across launches. The bar's menu collapses
-  every file, or expands them all once every one is collapsed (owner's ask).
+  the owner did not need it kept across launches. The bar's menu collapses every
+  file, or expands them all once every one is collapsed (owner's ask).
 - **The header of the file at the top is held over its rows** once its own has
   scrolled past (owner's report), keeping the box's rounded top. The next file's
   header pushes it up, and while pushed it takes no clicks: it reaches under the
@@ -57,21 +57,25 @@ where it falls short of the Swift build, Costs says so.
 - **The header names the file, its folder dimmed, its change letter and
   counts**, a deleted file's name struck through, and ends in a button that
   opens the file by the Files panel's rule: text or an image in its own tab, a
-  PDF in its default app on this machine, a link leading out refused.
+  PDF in its default app on this machine, a link leading out refused. In a
+  narrow tab the folder is cut at its start before the name loses a letter.
+- **The change letter's square is the fill again over the header's own**, and
+  the selection's colour where a theme's fill is opaque, as an opaque fill drawn
+  twice reads as none. The header's two buttons light in the same colour.
 - **The bar's step buttons go across files**: every change of every file is a
   stop, ordered by where it starts in the list, and a file still to be read is a
   stop at its header (owner's pick): it is then read, and the next step goes
   into its changes. A step counts from where a file tab's does.
 - **The stepped change is boxed, as in a file tab**, and the box stays on its
   change as files above it are read and as its own is read again. It goes as a
-  file tab's does, and on a collapse, a fold opened or a layout switch. A hide or
-  another scope drops every file's rows, so there it returns with its file's.
+  file tab's does, and on a collapse, a fold opened or a layout switch. A hide
+  or another scope drops every file's rows, so there it returns with its file's.
 - **The bar carries the title, the file count, the totals, the step buttons and
   the Modified | Branch and Unified | Split switches**, the switches shared with
   file tabs, and ends in a menu as a file tab's bar does (owner's choice in
-  Swift): a chevron pair there read as a close button beside the tab's own.
-  The menu's glyph is an ellipsis in a circle, drawn for the icon set as
-  Swift's `ellipsis.circle`.
+  Swift): a chevron pair there read as a close button beside the tab's own. The
+  menu's glyph is an ellipsis in a circle, drawn for the icon set as Swift's
+  `ellipsis.circle`.
 - **In Split a file all added or all removed shows full width** (owner's pick).
 - **A switch between Unified and Split keeps the line at the top**, by the file
   tab's rule (files/file-tabs.md): back in Unified a row Split pairs takes its
@@ -93,18 +97,18 @@ where it falls short of the Swift build, Costs says so.
   in its file tab, where Swift searched its blank side.
 - **The chosen match stays on its file's line as the list is built again**: a
   file read above it moved it by item number onto another file's match.
-- **The keys scroll the whole list**, as a file tab's do its text; with Shift they
-  stop at the ends of the file selected in, over the rows shown.
+- **The keys scroll the whole list**, as a file tab's do its text; with Shift
+  they stop at the ends of the file selected in, over the rows shown.
 - **A selection stays within one file**, each file being its own text; copy
   across files was not wanted (owner). It is made and copied as in a file tab,
   and find's chosen match becomes it. A drag past its file holds at the file's
   first or last line shown, and Copy leaves out the lines a fold hides, as the
-  list does not show them.
+  list does not show them. Held past the side, it scrolls that file's text.
 - **Select All takes the file selected in, else the file at the list's top**: in
   Swift it took the file whose text view had the keyboard.
 - **Review cards show under their lines, each file's against its own rows**
-  (files/review-comments.md). A card is an item of the list, whose items are
-  any height, so it needs none of the blank rows a file tab opens.
+  (files/review-comments.md). A card is an item of the list, whose items are any
+  height, so it needs none of the blank rows a file tab opens.
 - **A comment holds its lines and two either side out of a fold**, as does the
   composer: folded, a comment on an unchanged line could not be found.
 - **A drag down the gutter stops at a fold and at its file's end**, and so does
@@ -114,19 +118,22 @@ where it falls short of the Swift build, Costs says so.
   tab where the card will not be drawn, and the card returns with the file's
   rows. Off the list, the draft does not stop a + on another file, which
   replaces it: the reader cannot reach it to finish it.
-- **With nothing to show, the tab says why**: Reading before the first list, no
-  uncommitted changes with a hint to try Branch under Modified, no changes since
-  the base under Branch, and only nested repositories changed. Under Modified a
-  Show Branch button makes the switch where the project has a base.
-- **A failed Branch read says so in place of Reading**, in the Changes footer's
-  words, while that base is still the one asked for. Files another scope or
-  base listed go, not being the changes since it; a failed read again of the
-  same base keeps the files it listed.
+- **With nothing to show, the tab says why**: a spinner before the first list,
+  no uncommitted changes with a hint to try Branch under Modified, no changes
+  since the base under Branch, and only nested repositories changed. Under
+  Modified a Show Branch button makes the switch where the project has a base.
+- **A failed Branch read says so in place of the spinner**, in the Changes
+  footer's words, while that base is still the one asked for. Files another
+  scope or base listed go, not being the changes since it; a failed read again
+  of the same base keeps the files it listed.
 - **An image, an empty, binary, too large, missing or unreadable file shows its
   notice** in its box, as its file tab would. An image's and one past the row
-  cap carry Open File, as the file's own tab shows them.
-- **Fold rows wear the Projects panel's selection colours**, the theme having no
-  fold key of its own.
+  cap carry Open File, as the file's own tab shows them. An image is never read:
+  its notice needs only its name, and its copies can be 32 MiB each.
+- **A deleted file keeps its last text, and a read git could not answer the rows
+  before it**, by the file tab's rules (files/file-tabs.md).
+- **Fold rows wear the waiting blue**, over a faint band of it, the theme having
+  no fold key of its own.
 
 ## Costs
 
@@ -136,12 +143,9 @@ Left out of the Rust build for now, each drawn or kept by the Swift build:
   [screen-reader.md](../appearance/screen-reader.md);
 - find in files away from the screen: only files near it are read, so a find
   counts a file's matches once the list nears it, where Swift read every file;
-- the fold row's chevron;
 - a saved scroll;
-- the header's open glyph is the document one, the icon set having no
-  open-externally glyph;
-- Debug Info leaves the tab out, and the helper has no `tabs find` yet, for
-  this tab or a file tab.
+- Debug Info leaves the tab out, and the helper has no `tabs find` yet, for this
+  tab or a file tab.
 
 ## Reviewed and left as is
 

@@ -10,20 +10,19 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
 use crate::git::{
-    BranchDeletion, GitRefusal, default_branch, delete_branch, has_local_branch, listed_on, run,
+    BranchDeletion, GitRefusal, delete_branch, has_local_branch, listed_on, listed_where, run,
     run_unless_stopped, start_point_ref,
 };
 
 /// Past the second the index was written in, which git trusts no stat data from.
 const INDEX_SETTLING_MARGIN: Duration = Duration::from_millis(10);
 
-/// Where a new branch starts.
+/// Where a new branch starts, named short: `main`, `origin/main`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StartPoint {
-    /// The project's default branch, with its setting's override; HEAD where the
-    /// repository has none. The new branch tracks it where git's config says to.
-    DefaultBranch { override_name: Option<String> },
+    /// The new branch tracks the default one where git's config says to.
+    DefaultBranch(String),
     /// Never tracked; see Docs/design/services/branch-matching.md.
     Named(String),
 }
@@ -35,9 +34,8 @@ pub struct WorktreeAddition {
     #[serde(with = "crate::protocol::wire_path")]
     pub folder: PathBuf,
     pub branch: String,
-    /// False checks out `branch`, which already exists.
-    pub creates_branch: bool,
-    pub start_point: StartPoint,
+    /// `None` checks out `branch`, which already exists.
+    pub start_point: Option<StartPoint>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,8 +53,8 @@ pub(crate) async fn add_worktree(
     let project = &addition.project;
     let made_from = highest_missing_ancestor(&addition.folder);
     let was_listed = listed_on(git, project, &addition.folder, None).await == Some(true);
-    let branch_is_new =
-        addition.creates_branch && !has_local_branch(git, project, &addition.branch).await;
+    let branch_is_new = addition.start_point.is_some()
+        && has_local_branch(git, project, &addition.branch).await == Some(false);
     let mut arguments: Vec<OsString> = Vec::new();
     if !run(git, project, &["config", "--get", "checkout.workers"])
         .await
@@ -65,21 +63,19 @@ pub(crate) async fn add_worktree(
         arguments.extend(["-c".into(), "checkout.workers=0".into()]);
     }
     arguments.extend(["worktree".into(), "add".into()]);
-    let checked_out = if addition.creates_branch {
-        arguments.extend(["-b".into(), addition.branch.clone().into()]);
-        match &addition.start_point {
-            StartPoint::Named(name) => {
-                arguments.push("--no-track".into());
-                start_point_ref(git, project, name).await
-            }
-            StartPoint::DefaultBranch { override_name } => {
-                default_branch(git, project, override_name.as_deref())
-                    .await
-                    .unwrap_or_else(|| "HEAD".to_owned())
-            }
+    let checked_out = match &addition.start_point {
+        None => addition.branch.clone(),
+        Some(start_point) => {
+            arguments.extend(["-b".into(), addition.branch.clone().into()]);
+            let name = match start_point {
+                StartPoint::DefaultBranch(name) => name,
+                StartPoint::Named(name) => {
+                    arguments.push("--no-track".into());
+                    name
+                }
+            };
+            start_point_ref(git, project, name).await
         }
-    } else {
-        addition.branch.clone()
     };
     arguments.extend([
         "--".into(),
@@ -111,7 +107,7 @@ pub(crate) async fn add_worktree(
             }
         }
     }
-    put_back(git, addition, made.from.as_deref(), branch_is_new, listed).await;
+    delete_new_branch(git, addition, &made, listed).await;
     Err(AddFailure::Refused(GitRefusal::of(&output, &arguments)))
 }
 
@@ -128,22 +124,24 @@ struct MadeByAdd {
 async fn take_back(git: &Path, addition: &WorktreeAddition, made: &MadeByAdd) {
     let project = &addition.project;
     if !made.was_listed {
-        take_back_worktree(git, project, &addition.folder).await;
+        take_back_worktree(git, addition).await;
     }
     let listed = listed_on(git, project, &addition.folder, Some(&addition.branch)).await;
-    put_back(
-        git,
-        addition,
-        made.from.as_deref(),
-        made.branch_is_new,
-        listed,
-    )
-    .await;
+    delete_new_branch(git, addition, made, listed).await;
+    if let Some(outermost) = made.from.clone() {
+        let folder = addition.folder.clone();
+        let removing = move || remove_empty_directories(&folder, &outermost);
+        let _ = tokio::task::spawn_blocking(removing).await;
+    }
 }
 
 /// git locks a worktree while it adds it, so a stopped one needs both forces.
-async fn take_back_worktree(git: &Path, project: &Path, folder: &Path) {
-    if listed_on(git, project, folder, None).await == Some(true) {
+/// One there on another branch is another create's, which beat this add to the path.
+async fn take_back_worktree(git: &Path, addition: &WorktreeAddition) {
+    let (project, folder) = (&addition.project, &addition.folder);
+    let own = addition.branch.clone();
+    let is_this_adds = move |branch: Option<&str>| branch.is_none_or(|branch| branch == own);
+    if listed_where(git, project, folder, is_this_adds).await == Some(true) {
         let arguments = ["worktree", "remove", "--force", "--force", "--"]
             .map(OsStr::new)
             .into_iter()
@@ -152,29 +150,28 @@ async fn take_back_worktree(git: &Path, project: &Path, folder: &Path) {
     }
 }
 
-/// The directory an add made, and a branch it made, where git does not list them.
-async fn put_back(
+/// git makes the branch before it checks the path, and keeps it on refusing.
+async fn delete_new_branch(
     git: &Path,
     addition: &WorktreeAddition,
-    made_from: Option<&Path>,
-    branch_is_new: bool,
+    made: &MadeByAdd,
     listed: Option<bool>,
 ) {
-    let anywhere = listed_on(git, &addition.project, &addition.folder, None).await;
-    if anywhere == Some(false)
-        && let Some(made) = made_from
-    {
-        let made = made.to_path_buf();
-        let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(made)).await;
+    if made.branch_is_new && listed == Some(false) {
+        let forced = BranchDeletion::Forced;
+        let _ = delete_branch(git, &addition.project, &addition.branch, forced).await;
     }
-    if branch_is_new && listed == Some(false) {
-        let _ = delete_branch(
-            git,
-            &addition.project,
-            &addition.branch,
-            BranchDeletion::Forced,
-        )
-        .await;
+}
+
+/// Each directory from `folder` up to `outermost` holding nothing, another
+/// create having perhaps checked out beside this one since.
+fn remove_empty_directories(folder: &Path, outermost: &Path) {
+    for directory in folder.ancestors() {
+        let is_gone =
+            std::fs::remove_dir(directory).is_ok() || directory.symlink_metadata().is_err();
+        if !is_gone || directory == outermost {
+            return;
+        }
     }
 }
 
@@ -222,10 +219,7 @@ mod tests {
             project: project.to_path_buf(),
             folder: folder.to_path_buf(),
             branch: branch.to_owned(),
-            creates_branch: true,
-            start_point: StartPoint::DefaultBranch {
-                override_name: None,
-            },
+            start_point: Some(StartPoint::DefaultBranch("main".to_owned())),
         }
     }
 
@@ -286,7 +280,7 @@ mod tests {
         );
         let folder = top.with_file_name("feat");
         let mut addition = addition(&top, &folder, "feat");
-        addition.start_point = start_point;
+        addition.start_point = Some(start_point);
 
         add(&git, &addition).await.unwrap();
 
@@ -298,20 +292,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_branch_started_at_the_default_branchs_remote_copy_tracks_it() {
-        let default_branch = StartPoint::DefaultBranch {
-            override_name: None,
-        };
-        let overridden = StartPoint::DefaultBranch {
-            override_name: Some("origin/release".to_owned()),
-        };
+        let default_branch = StartPoint::DefaultBranch("origin/main".to_owned());
 
         assert_eq!(
             upstream_of_a_branch_started_at(default_branch).await,
             "refs/remotes/origin/main"
-        );
-        assert_eq!(
-            upstream_of_a_branch_started_at(overridden).await,
-            "refs/remotes/origin/release"
         );
     }
 
@@ -328,7 +313,7 @@ mod tests {
         git_in(&top, &["branch", "kept"]);
         let folder = scratch.path().canonicalize().unwrap().join("kept");
         let mut existing = addition(&top, &folder, "kept");
-        existing.creates_branch = false;
+        existing.start_point = None;
 
         add(&git_for_tests(), &existing).await.unwrap();
 
@@ -347,14 +332,14 @@ mod tests {
             .unwrap()
             .join("deep/trees/bad");
         let mut bad = addition(&top, &folder, "bad");
-        bad.start_point = StartPoint::Named("no-such-start".to_owned());
+        bad.start_point = Some(StartPoint::Named("no-such-start".to_owned()));
         let git = git_for_tests();
 
         let refusal = add(&git, &bad).await.unwrap_err();
 
         assert!(refusal.0.contains("no-such-start"), "{refusal}");
         assert!(!scratch.path().join("deep").exists());
-        assert!(!has_local_branch(&git, &top, "bad").await);
+        assert_eq!(has_local_branch(&git, &top, "bad").await, Some(false));
     }
 
     #[tokio::test]
@@ -365,11 +350,16 @@ mod tests {
         git_in(&top, &["init", "-q"]);
         let folder = scratch.path().canonicalize().unwrap().join("feat");
 
-        let refusal = add(&git_for_tests(), &addition(&top, &folder, "feat"))
-            .await
-            .unwrap_err();
+        let mut unborn = addition(&top, &folder, "feat");
+        unborn.start_point = Some(StartPoint::Named("HEAD".to_owned()));
 
-        assert!(refusal.0.contains("invalid reference: HEAD"), "{refusal}");
+        let refusal = add(&git_for_tests(), &unborn).await.unwrap_err();
+
+        let wordings = ["invalid reference: HEAD", "not a valid object name: 'HEAD'"];
+        assert!(
+            wordings.iter().any(|words| refusal.0.contains(words)),
+            "{refusal}"
+        );
     }
 
     #[tokio::test]
@@ -384,8 +374,27 @@ mod tests {
             .unwrap_err();
 
         assert!(refusal.0.contains("already exists"), "{refusal}");
-        assert!(has_local_branch(&git, &top, "taken").await);
+        assert_eq!(has_local_branch(&git, &top, "taken").await, Some(true));
         assert!(!folder.exists());
+    }
+
+    #[tokio::test]
+    async fn a_branch_git_could_not_say_was_there_is_kept_by_a_refused_add() {
+        let (scratch, top) = repository();
+        git_in(&top, &["branch", "taken"]);
+        let body = "case \"$*\" in *'rev-parse --verify'*) exit 128;; esac\nexec \"$GIT\" \"$@\"";
+        let git = logging_git(scratch.path(), body);
+
+        let refused = add(&git, &addition(&top, &top.with_file_name("taken"), "taken")).await;
+
+        assert!(refused.is_err(), "{refused:?}");
+        assert_eq!(
+            git_in(
+                &top,
+                &["branch", "--format=%(refname:short)", "--list", "taken"]
+            ),
+            "taken"
+        );
     }
 
     #[tokio::test]
@@ -433,8 +442,88 @@ mod tests {
 
         assert_eq!(added.unwrap().unwrap(), Err(AddFailure::Stopped));
         assert_eq!(listed_on(&git, &top, &folder, None).await, Some(false));
-        assert!(!has_local_branch(&git, &top, "feat").await);
+        assert_eq!(has_local_branch(&git, &top, "feat").await, Some(false));
         assert!(!scratch.path().join("slow").exists());
+    }
+
+    /// A git whose `worktree add` first runs `before`, another create's work.
+    fn git_overtaken_by(scratch: &Path, before: &str, then: &str) -> PathBuf {
+        let body = format!(
+            "case \"$*\" in *'worktree add'*) {before}; {then};; esac\nexec \"$GIT\" \"$@\""
+        );
+        logging_git(scratch, &body)
+    }
+
+    #[tokio::test]
+    async fn a_refused_add_leaves_the_worktree_another_made_in_the_folder_both_found_missing() {
+        let (scratch, top) = repository();
+        let trees = scratch.path().canonicalize().unwrap().join("trees");
+        let other = trees.join("other");
+        let before = format!("\"$GIT\" worktree add -q -b other '{}'", other.display());
+        let git = git_overtaken_by(scratch.path(), &before, "exit 1");
+
+        let refused = add(&git, &addition(&top, &trees.join("feat"), "feat")).await;
+
+        assert!(refused.is_err(), "{refused:?}");
+        assert!(other.join(".git").exists());
+    }
+
+    async fn stop_once_there(git: &Path, addition: &WorktreeAddition, made: &Path) {
+        let (stop, stopped) = oneshot::channel();
+        let adding = {
+            let (git, addition) = (git.to_path_buf(), addition.clone());
+            tokio::spawn(async move { add_worktree(&git, &addition, stopped).await })
+        };
+        let is_made = async {
+            while !made.exists() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), is_made)
+            .await
+            .unwrap();
+        stop.send(()).unwrap();
+        let added = tokio::time::timeout(Duration::from_secs(10), adding).await;
+        assert_eq!(added.unwrap().unwrap(), Err(AddFailure::Stopped));
+    }
+
+    #[tokio::test]
+    async fn a_stopped_add_leaves_the_worktree_another_made_in_the_folder_both_found_missing() {
+        let (scratch, top) = repository();
+        let root = scratch.path().canonicalize().unwrap();
+        let (trees, ready) = (root.join("trees"), root.join("ready"));
+        let other = trees.join("other");
+        let before = format!(
+            "\"$GIT\" worktree add -q -b other '{}'; touch '{}'",
+            other.display(),
+            ready.display()
+        );
+        let git = git_overtaken_by(scratch.path(), &before, "exec sleep 30");
+
+        stop_once_there(&git, &addition(&top, &trees.join("feat"), "feat"), &ready).await;
+
+        assert!(other.join(".git").exists());
+    }
+
+    #[tokio::test]
+    async fn a_stopped_add_leaves_the_worktree_another_made_at_its_own_path_on_another_branch() {
+        let (scratch, top) = repository();
+        let root = scratch.path().canonicalize().unwrap();
+        let (folder, ready) = (root.join("trees/feat-x"), root.join("ready"));
+        let before = format!(
+            "\"$GIT\" worktree add -q -b feat-x '{0}'; echo work > '{0}/notes.txt'; touch '{1}'",
+            folder.display(),
+            ready.display()
+        );
+        let git = git_overtaken_by(scratch.path(), &before, "exec sleep 30");
+
+        stop_once_there(&git, &addition(&top, &folder, "feat/x"), &ready).await;
+
+        assert!(folder.join("notes.txt").exists());
+        assert_eq!(
+            listed_on(&git_for_tests(), &top, &folder, Some("feat-x")).await,
+            Some(true)
+        );
     }
 
     #[tokio::test]
@@ -478,7 +567,7 @@ mod tests {
 
         assert_eq!(added.unwrap().unwrap(), Err(AddFailure::Stopped));
         assert_eq!(listed_on(&git, &top, &folder, None).await, Some(false));
-        assert!(!has_local_branch(&git, &top, "feat").await);
+        assert_eq!(has_local_branch(&git, &top, "feat").await, Some(false));
         assert!(!folder.exists());
     }
 }

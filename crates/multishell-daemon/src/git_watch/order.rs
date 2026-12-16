@@ -3,10 +3,13 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use multishell_core::model::settings::ServiceIntegration;
+use multishell_core::shared::files_panel::ServicePage;
 use serde::{Deserialize, Serialize};
 
 use super::shared_settings::SharedSettingsReading;
 use crate::git::{MergeState, StatusCounting, WorktreeStatus};
+use crate::services::{CiPageReading, ProjectServices, PullRequestPageReading};
 
 /// Every project and worktree the app shows from this host; each order
 /// replaces the last.
@@ -16,6 +19,19 @@ pub struct GitWatchOrder {
     pub counting: StatusCounting,
     /// Status is read only while a window of the app is in front.
     pub is_frontmost: bool,
+    /// `None` where the panel is on no worktree of this host.
+    pub panel: Option<WatchedPanel>,
+}
+
+/// The worktree the files panel is on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchedPanel {
+    #[serde(with = "crate::protocol::wire_path")]
+    pub worktree: PathBuf,
+    /// The services' page the panel is open on, whose reads are its own.
+    pub page: Option<ServicePage>,
+    /// The ids of the CI page's earlier runs open on their workflows.
+    pub opened_runs: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,6 +40,8 @@ pub struct WatchedProject {
     pub folder: PathBuf,
     /// The project's own setting, which detection never overrides.
     pub default_branch_override: Option<String>,
+    /// Those turned on in the project's own settings.
+    pub integrations: Vec<ServiceIntegration>,
     pub worktrees: Vec<WatchedWorktree>,
 }
 
@@ -37,6 +55,12 @@ pub struct WatchedWorktree {
     pub is_bare: bool,
     /// On screen or selected: only these are read on a change or a round.
     pub is_wanted: bool,
+    /// The sidebar draws its row, or it is selected: what its services are
+    /// read for.
+    pub is_in_view: bool,
+    /// Where the app makes worktrees, whose branches do not follow by choice
+    /// the one they were cut from.
+    pub is_in_worktree_folder: bool,
 }
 
 /// The default branch a project's merges are measured against.
@@ -89,6 +113,25 @@ pub enum GitStateEvent {
         #[serde(with = "crate::protocol::wire_path")]
         project: PathBuf,
         reading: SharedSettingsReading,
+    },
+    /// Sent once a project's first scan is in, then on each change bar how old
+    /// an answer is.
+    Services {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+        services: ProjectServices,
+    },
+    /// What the panel's pull request page read of a worktree.
+    PullRequestPage {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        reading: PullRequestPageReading,
+    },
+    /// What the panel's CI page read of a worktree.
+    CiPage {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        reading: CiPageReading,
     },
     /// git's worktree records moved, or a worktree's branch is not the one
     /// the order names: the app lists the project's worktrees again.

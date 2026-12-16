@@ -300,14 +300,51 @@ async fn an_image_with_a_changed_copy_brings_both_and_an_unchanged_one_only_its_
         panic!("not an image");
     };
     assert_eq!(on_disk.unwrap().0, b"\x89PNG\r\n\x1a\nsecond\0");
-    assert_eq!(committed.unwrap().0, b"\x89PNG\r\n\x1a\nfirst\0");
+    let first = ImageBytes(b"\x89PNG\r\n\x1a\nfirst\0".to_vec());
+    assert_eq!(committed, CommittedImage::Bytes(first));
     assert!(matches!(
         same.content,
         FileContent::Image {
-            committed: None,
+            committed: CommittedImage::SameAsOnDisk,
             ..
         }
     ));
+}
+
+fn git_refusing(refused: &str, folder: &Path) -> std::path::PathBuf {
+    let script = folder.join("git");
+    let git = git_for_tests();
+    let lines = format!(
+        "#!/bin/sh\ncase \"$*\" in *\"{refused}\"*) exit 2;; esac\nexec \"{}\" \"$@\"\n",
+        git.display()
+    );
+    std::fs::write(&script, lines).unwrap();
+    let runnable = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(&script, runnable).unwrap();
+    script
+}
+
+#[tokio::test]
+async fn an_image_whose_committed_copy_git_could_not_read_says_so_beside_the_file() {
+    let (_scratch, top) = repository();
+    write(&top, "logo.png", b"\x89PNG\r\n\x1a\nfirst\0");
+    git_in(&top, &["add", "logo.png"]);
+    git_in(&top, &["commit", "-q", "-m", "logo"]);
+    let edited = b"\x89PNG\r\n\x1a\nsecond\0";
+    write(&top, "logo.png", edited);
+
+    for refused in ["cat-file blob", "cat-file -s"] {
+        let folder = tempfile::tempdir().unwrap();
+        let git = git_refusing(refused, folder.path());
+
+        let read = read_file(&git, &top, "logo.png", &head()).await;
+
+        let expected = FileContent::Image {
+            on_disk: Some(ImageBytes(edited.to_vec())),
+            committed: CommittedImage::Unreadable,
+        };
+        assert_eq!(read.content, expected, "{refused}");
+    }
 }
 
 #[tokio::test]
@@ -316,6 +353,23 @@ async fn an_image_name_holding_text_reads_as_text() {
     write(&top, "note.png", b"just text\n");
 
     assert_eq!(texts(&read(&top, "note.png", &head()).await), ["just text"]);
+}
+
+#[tokio::test]
+async fn a_deleted_image_whose_committed_copy_is_text_shows_that_text_removed() {
+    let (_scratch, top) = repository();
+    commit(
+        &top,
+        &[("logo.png", "version 1\noid sha256:0\n")],
+        "pointer",
+    );
+    std::fs::remove_file(top.join("logo.png")).unwrap();
+
+    let read = read(&top, "logo.png", &head()).await;
+
+    assert!(read.is_file_gone);
+    assert_eq!(texts(&read), ["version 1", "oid sha256:0"]);
+    assert_eq!(kinds(&read), [Removed, Removed]);
 }
 
 #[tokio::test]
@@ -424,6 +478,10 @@ async fn a_file_the_disk_refuses_still_says_it_changed() {
     write(&top, "a.txt", b"one\ntwo\n");
     let closed = std::os::unix::fs::PermissionsExt::from_mode(0o000);
     std::fs::set_permissions(top.join("a.txt"), closed).unwrap();
+    let is_root = std::fs::read(top.join("a.txt")).is_ok();
+    if is_root {
+        return;
+    }
 
     let refused = read(&top, "a.txt", &head()).await;
 

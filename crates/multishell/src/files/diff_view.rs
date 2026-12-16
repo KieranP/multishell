@@ -23,6 +23,7 @@ use super::row_gaps::Slot;
 use super::text_selection::{TextPoint, selected_on_row};
 use crate::components::screen_reader::{ScreenReaderText, announcement};
 use crate::components::scroll_bar::{ScrollExtent, Scrollable, scroll_bar};
+use crate::components::text_highlight::colored_letters;
 use crate::spoken::file_line;
 use crate::theme::{FileColorKey, InterfaceColorKey, InterfaceSection, Theme};
 
@@ -34,15 +35,7 @@ pub(crate) const VERTICAL_INSET: f32 = 6.0;
 const SIGN_WIDTH: f32 = 12.0;
 const BAR_WIDTH: f32 = 3.0;
 const GUTTER_TRAILING: f32 = 6.0;
-const TEXT_TRAILING: f32 = 24.0;
-const SPLIT_DIVIDER_WIDTH: f32 = 1.0;
-
-/// How far the text scrolls sideways: until the widest line's end reaches
-/// half a column across.
-pub(crate) fn furthest_offset_x(widest_text: f32, viewport_width: f32, column_count: f32) -> f32 {
-    let width = viewport_width / column_count.max(1.0);
-    (widest_text + TEXT_TRAILING - width / 2.0).max(0.0)
-}
+pub(super) const SPLIT_DIVIDER_WIDTH: f32 = 1.0;
 
 pub(crate) fn row_height(font_size: f32) -> f32 {
     (font_size * LINE_SPACING_FACTOR).round()
@@ -260,7 +253,7 @@ impl FileTab {
         &self,
         columns: Vec<Column>,
         look: RowsLook,
-        widest_text: f32,
+        furthest_offset_x: f32,
         window: &mut Window,
         cx: &mut Context<FileTab>,
     ) -> AnyElement {
@@ -297,12 +290,10 @@ impl FileTab {
             .as_ref()
             .filter(|_| look.is_screen_reader_on)
             .and_then(|stepped| step_announcement(&columns, stepped.start));
-        let column_count = columns.len().max(1) as f32;
         let view = cx.entity();
-        let viewport_width = f32::from(window.viewport_size().width);
         let sideways = SidewaysText {
             view: view.clone(),
-            furthest: furthest_offset_x(widest_text, viewport_width, column_count),
+            furthest: furthest_offset_x,
         };
         let thumb = look.colors.scroll_thumb();
         let upright_bar = scroll_bar(
@@ -344,26 +335,37 @@ impl FileTab {
                 .absolute()
                 .size_full(),
             )
+            // Over the rows, so it hears a gesture before their list scrolls by it.
+            .child(div().absolute().inset_0().on_scroll(cx.listener(
+                move |view, event: &ScrollEvent, _, cx| {
+                    view.wheel(event, look.row_height, furthest_offset_x, cx);
+                },
+            )))
             .children(stepped_line)
             .child(upright_bar)
             .child(sideways_bar)
-            .on_scroll(
-                cx.listener(move |view, event: &ScrollEvent, window: &mut Window, cx| {
-                    let delta = event.delta.pixel_delta(px(look.row_height));
-                    let shift = f32::from(delta.x);
-                    if shift == 0.0 {
-                        return;
-                    }
-                    let viewport_width = f32::from(window.viewport_size().width);
-                    let furthest = furthest_offset_x(widest_text, viewport_width, column_count);
-                    let offset = (view.offset_x - shift).clamp(0.0, furthest);
-                    if offset != view.offset_x {
-                        view.offset_x = offset;
-                        cx.notify();
-                    }
-                }),
-            )
             .into_any_element()
+    }
+
+    /// A sideways gesture moves the text and is kept from the rows' list, which
+    /// would take its stray vertical movement.
+    fn wheel(
+        &mut self,
+        event: &ScrollEvent,
+        row_height: f32,
+        furthest_offset_x: f32,
+        cx: &mut Context<FileTab>,
+    ) {
+        let now = cx.background_executor().now();
+        let Some(sideways) = self.wheel_axis.sideways_movement(event, row_height, now) else {
+            return;
+        };
+        cx.stop_propagation();
+        let offset = (self.offset_x - sideways).clamp(0.0, furthest_offset_x);
+        if offset != self.offset_x {
+            self.offset_x = offset;
+            cx.notify();
+        }
     }
 }
 
@@ -391,15 +393,6 @@ impl Scrollable for SidewaysText {
             cx.notify();
         });
     }
-}
-
-/// The most characters any row of `columns` holds.
-pub(crate) fn widest_chars(columns: &[Column]) -> usize {
-    columns
-        .iter()
-        .filter_map(|column| column.rows.iter().map(|row| row.text.chars().count()).max())
-        .max()
-        .unwrap_or(0)
 }
 
 pub(super) fn row(index: usize, columns: &[Column], look: &RowsLook) -> impl IntoElement {
@@ -508,14 +501,10 @@ pub(super) fn side_by_side(
         .children(cells)
 }
 
-/// A role's colour as a highlight of the row's text, a comment italic. GPUI lays a
-/// highlight's colour over the text's and keeps the text's alpha, so the alpha comes back as a fade.
 fn role_style(role: Role, color: Hsla) -> HighlightStyle {
     HighlightStyle {
-        color: Some(color.alpha(1.0)),
-        fade_out: (color.a < 1.0).then_some(1.0 - color.a),
         font_style: (role == Role::Comment).then_some(FontStyle::Italic),
-        ..HighlightStyle::default()
+        ..colored_letters(color)
     }
 }
 
@@ -668,16 +657,15 @@ fn gutter(index: usize, line: &DiffRow, column: &Column, look: &RowsLook) -> imp
         .child(div().flex_none().w(px(GUTTER_TRAILING / 2.0)))
 }
 
-/// The columns a file's rows draw in: one for Unified, two for Split.
-pub(crate) fn columns(
+/// The columns a file's rows draw in: one for Unified, two for Split, the last
+/// the one find searches.
+pub(super) fn columns(
     rows: &FileRows,
     shows_split: bool,
     digit_width: f32,
     row_height: f32,
-    matches: Option<Arc<Vec<FindMatch>>>,
-    selected_match: Option<FindMatch>,
 ) -> Vec<Column> {
-    let column = |lines: &Vec<DiffRow>, numbering, matches| {
+    let column = |lines: &Vec<DiffRow>, numbering| {
         let lines = Arc::new(lines.clone());
         Column {
             gutter_width: gutter_width(&lines, numbering, digit_width, row_height),
@@ -685,17 +673,17 @@ pub(crate) fn columns(
             numbering,
             gutter_mark: GutterMark::default(),
             marks_staging: rows.marks_staging,
-            matches,
-            selected_match: selected_match.clone(),
+            matches: None,
+            selected_match: None,
             selected: None,
         }
     };
     match (&rows.split, shows_split) {
         (Some(split), true) => vec![
-            column(&split.committed, DiffSide::Committed, None),
-            column(&split.on_disk, DiffSide::OnDisk, matches),
+            column(&split.committed, DiffSide::Committed),
+            column(&split.on_disk, DiffSide::OnDisk),
         ],
-        _ => vec![column(&rows.unified, DiffSide::OnDisk, matches)],
+        _ => vec![column(&rows.unified, DiffSide::OnDisk)],
     }
 }
 

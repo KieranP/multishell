@@ -126,7 +126,8 @@ fn each_question_is_listed_by_its_kind_and_a_dismissal_answers_it_no() {
             "worktree-removal",
         ),
         (Confirmation::UpdateWorktree(feature.clone()), "base-update"),
-        (Confirmation::AbortUpdate(feature), "update-abort"),
+        (Confirmation::AbortUpdate(feature.clone()), "update-abort"),
+        (Confirmation::PushBranch(feature), "branch-publish"),
     ];
     for (asked, (confirmation, kind)) in questions.into_iter().enumerate() {
         app.ask(confirmation);

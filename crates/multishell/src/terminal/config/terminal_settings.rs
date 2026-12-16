@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use libghostty_vt::color::{Palette, Rgb};
 use libghostty_vt::key::OptionAsAlt;
+use multishell_daemon::{DEFAULT_IMAGE_STORAGE_LIMIT, TerminalRules};
 
 use super::allow_list;
 use super::bold_color::BoldColor;
@@ -77,10 +78,12 @@ pub(crate) struct TerminalSettings {
     pub(crate) term: Option<String>,
     pub(crate) shell_integration_features: ShellIntegrationFeatures,
     pub(crate) keybinds: Keybinds,
+    /// A program failing within this of its start has its pane say so.
+    pub(crate) abnormal_exit_runtime: Duration,
 }
 
+const DEFAULT_ABNORMAL_EXIT_RUNTIME: Duration = Duration::from_millis(250);
 const DEFAULT_SCROLLBACK_BYTES: usize = 50_000_000;
-const DEFAULT_IMAGE_STORAGE_LIMIT: u32 = 320_000_000;
 
 impl Default for TerminalSettings {
     /// Ghostty's defaults, except where this app picks its own: a blinking
@@ -140,6 +143,7 @@ impl Default for TerminalSettings {
             term: None,
             shell_integration_features: ShellIntegrationFeatures::default(),
             keybinds: Keybinds::default(),
+            abnormal_exit_runtime: DEFAULT_ABNORMAL_EXIT_RUNTIME,
         }
     }
 }
@@ -158,6 +162,14 @@ impl TerminalSettings {
             result.apply(&setting.key, &setting.value);
         }
         result
+    }
+
+    /// What the daemon's terminal, which answers programs, is to go by.
+    pub(crate) fn told_to_programs(&self, is_on_this_machine: bool) -> TerminalRules {
+        TerminalRules {
+            image_storage_limit: self.image_storage_limit,
+            reads_named_images: is_on_this_machine,
+        }
     }
 
     /// An empty value puts the key back to its default, as in Ghostty.
@@ -262,6 +274,10 @@ impl TerminalSettings {
             "shell-integration-features" => set!(
                 shell_integration_features,
                 ShellIntegrationFeatures::parse(value, self.shell_integration_features)?
+            ),
+            "abnormal-command-exit-runtime" => set!(
+                abnormal_exit_runtime,
+                Duration::from_millis(value.parse::<u32>().ok()?.into())
             ),
             "keybind" => {
                 if empty {

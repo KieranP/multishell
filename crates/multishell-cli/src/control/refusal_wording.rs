@@ -1,6 +1,7 @@
 //! Each refusal in the words the helper exits with, as the Swift helper said them.
 
 use multishell_core::shared::agents::startable_ids;
+use multishell_core::shared::files_panel::ServicePage;
 use multishell_daemon::control::ControlRefusal;
 use multishell_daemon::control::wire_uuid::text;
 use multishell_daemon::worktrees::LISTED_CHANGES;
@@ -113,6 +114,16 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::NoGroups { id } => format!(
             "worktree {id} has no tabs, so no groups; `multishell tabs open {id}` opens one"
         ),
+        ControlRefusal::NoServicePage { page, id } => format!(
+            "worktree {id} has no {} to show",
+            match page {
+                ServicePage::CiRuns => "CI run",
+                ServicePage::PullRequest => "pull request",
+            }
+        ),
+        ControlRefusal::ServiceStandInUnreadable { reason } => {
+            format!("the stand-in was not read: {reason}")
+        }
         ControlRefusal::NoSplit { id, path } => format!(
             "tab {} has no split at [{}]; `multishell tabs show {}` prints its layout",
             text(*id),
@@ -139,6 +150,29 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::NothingToSend { id } => {
             format!("worktree {id} has no review comment waiting to be sent")
         }
+        ControlRefusal::NothingToHandoff {
+            page: ServicePage::CiRuns,
+            id,
+        } => format!(
+            "worktree {id}'s CI page has no failure checked and not sent already; it reads the \
+             newest run's jobs only while shown: `multishell ui show ci {id}`"
+        ),
+        ControlRefusal::NothingToHandoff {
+            page: ServicePage::PullRequest,
+            id,
+        } => format!(
+            "worktree {id}'s pull request has no failing check or unresolved thread checked and \
+             not sent already"
+        ),
+        ControlRefusal::HandoffUnderWay { id } => format!(
+            "worktree {id}'s pull request page has a Send under way; ask again once it has sent"
+        ),
+        ControlRefusal::ChecksNotRead { id, reason } => {
+            format!("worktree {id}'s checks could not be read, so nothing was sent: {reason}")
+        }
+        ControlRefusal::ThreadsNotRead { id, reason } => format!(
+            "worktree {id}'s review threads could not be read, so nothing was sent: {reason}"
+        ),
         ControlRefusal::NothingInView {} => "no worktree's tabs are on screen".to_owned(),
         ControlRefusal::OnlyTabInGroup { id } => {
             format!("tab {} is its group's only tab", text(*id))
@@ -519,6 +553,26 @@ mod tests {
                  the file on disk",
             ),
             (
+                ControlRefusal::NoServicePage {
+                    page: ServicePage::CiRuns,
+                    id: id(),
+                },
+                "worktree w-89abcdef has no CI run to show",
+            ),
+            (
+                ControlRefusal::NoServicePage {
+                    page: ServicePage::PullRequest,
+                    id: id(),
+                },
+                "worktree w-89abcdef has no pull request to show",
+            ),
+            (
+                ControlRefusal::ServiceStandInUnreadable {
+                    reason: "at ciRuns.0: expected an object".to_owned(),
+                },
+                "the stand-in was not read: at ciRuns.0: expected an object",
+            ),
+            (
                 ControlRefusal::NoRecipient { id: id() },
                 "worktree w-89abcdef has no pane with an agent to send to, or not the one named; \
                  `multishell tabs list` names its panes",
@@ -526,6 +580,49 @@ mod tests {
             (
                 ControlRefusal::NothingToSend { id: id() },
                 "worktree w-89abcdef has no review comment waiting to be sent",
+            ),
+        ];
+        for (refusal, words) in worded {
+            assert_eq!(wording(&refusal), words);
+        }
+    }
+
+    #[test]
+    fn a_pages_send_is_refused_in_the_swift_helpers_words() {
+        let id = || "w-89abcdef".to_owned();
+        let nothing_on = |page| ControlRefusal::NothingToHandoff { page, id: id() };
+        let reason = || "gh: not found".to_owned();
+        let worded = [
+            (
+                nothing_on(ServicePage::CiRuns),
+                "worktree w-89abcdef's CI page has no failure checked and not sent already; it \
+                 reads the newest run's jobs only while shown: `multishell ui show ci w-89abcdef`",
+            ),
+            (
+                nothing_on(ServicePage::PullRequest),
+                "worktree w-89abcdef's pull request has no failing check or unresolved thread \
+                 checked and not sent already",
+            ),
+            (
+                ControlRefusal::HandoffUnderWay { id: id() },
+                "worktree w-89abcdef's pull request page has a Send under way; ask again once it \
+                 has sent",
+            ),
+            (
+                ControlRefusal::ChecksNotRead {
+                    id: id(),
+                    reason: reason(),
+                },
+                "worktree w-89abcdef's checks could not be read, so nothing was sent: gh: not \
+                 found",
+            ),
+            (
+                ControlRefusal::ThreadsNotRead {
+                    id: id(),
+                    reason: reason(),
+                },
+                "worktree w-89abcdef's review threads could not be read, so nothing was sent: \
+                 gh: not found",
             ),
         ];
         for (refusal, words) in worded {

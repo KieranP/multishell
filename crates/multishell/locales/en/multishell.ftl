@@ -30,6 +30,11 @@ empty-no-terminals-shell-detail = Open a shell in this worktree.
 empty-select-worktree = Select a worktree
 empty-select-worktree-detail = Pick one in the sidebar and its terminals open here.
 error-agent-not-installed-message = The tab opened as a plain shell. Install { $agent }, or choose another agent in Settings > Agents, then quit and reopen Multishell.
+error-branch-not-pushed = { $branch } was not pushed
+error-no-remote-to-push-to = This repository has no remote to push the branch to, so there is nowhere to open a pull request.
+error-pull-request-not-started = No pull request started for { $branch }
+error-remotes-unknown = git did not list the repository's remotes, so nothing was pushed or opened. Try again once it answers.
+error-unpushed-commits-unknown = git did not say whether the branch has commits the remote lacks, so nothing was pushed or opened. Try again once it answers.
 error-branch-not-deleted = Worktree removed, but branch { $branch } was not deleted
 error-editor-failed-title = { $editor } failed
 error-editor-not-installed-message = Install { $editor }, or choose another editor in Settings > General, then use Refresh.
@@ -44,6 +49,15 @@ error-host-not-connected = Its connection is down. Try again once the host is ba
 error-host-unreachable-title = Cannot reach { $host }
 error-files-skipped-message = An entry is a path inside the repository, placed at the same path in the worktree, and ~ and variables are not expanded. These name somewhere else, so they were skipped and the rest placed:
 error-files-skipped-title = Some listed files were not placed
+hook-exited-with-status = Exited with status { $status }
+hook-printed-nothing = { $ending } and printed nothing.
+hook-said-then-ending = { $said }
+
+    { $ending }.
+hook-stopped-after = { $seconds ->
+    [one] Stopped after { $seconds } second, the hook timeout
+   *[other] Stopped after { $seconds } seconds, the hook timeout
+}
 error-hook-did-not-finish = did not finish
 error-hook-failed = failed
 error-hook-was-stopped = was stopped
@@ -95,6 +109,7 @@ error-no-descriptor-title = A command could not be started
 error-no-descriptor-message = The app has too many files open: { $reason } ({ $errno }). Closing some terminals may free enough.
 error-no-port-block-title = No port block for a worktree
 error-no-port-block-message = A port block would end past { $highest }, so MULTISHELL_PORT is unset in { $worktree }. Lower the starting port or the block size in Settings > Worktrees, or remove a worktree.
+error-service-not-opened = { $service } did not open the page
 error-link-not-opened-title = The link did not open
 error-link-not-opened-message = No application opened { $link }.
 error-theme-unreadable-title = A theme file could not be read
@@ -110,6 +125,8 @@ error-terminal-not-started-message = The terminal could not be started: { $reaso
 error-worktree-busy = It is being created or removed, or shows a failed stage until its Dismiss.
 error-worktree-missing-message = { $path } does not exist. If it was deleted by hand, remove the worktree to let git prune it.
 error-worktree-missing-title = Worktree directory is missing
+error-removal-still-running = { $path } is still being removed. Create it again once that removal has finished.
+error-removal-still-running-title = A removal is still running there
 error-worktree-not-created = Worktree not created
 error-worktree-not-listed = git made { $path } but does not list it.
 error-worktree-not-removed = Worktree not removed
@@ -182,7 +199,7 @@ sheet-creates-from = Creates a linked checkout of { $project }. Location and bra
 sheet-creates-from-chosen = Creates a linked checkout of the chosen project. Location and branch prefix come from project settings.
 sheet-project = Project:
 sheet-choose-project = Choose a project
-sheet-no-projects = No projects yet. Add a repository first.
+sheet-no-projects = No projects yet. Add a repository first{ $keys }.
 sheet-add-project = Add Project
 sheet-adding-on = Connecting to { $host }…
 sheet-host = Host:
@@ -207,7 +224,7 @@ sidebar-clear-filter = Clear filter
 sidebar-filter = Filter
 sidebar-filter-projects = Filter Projects{ $keys }
 sidebar-hidden = Hidden
-sidebar-new-project = New Project
+sidebar-new-project = New Project{ $keys }
 sidebar-new-remote-project = New Remote Project
 sidebar-nothing-matches = Nothing matches
 sidebar-no-projects = No projects yet
@@ -240,6 +257,7 @@ step-cancel-hook-help = Ends the hook now. It runs under the hook timeout in Set
 step-copying-files = Copying files into the worktree…
 step-after-removal-detail = Its terminals close when it is gone.
 step-creation-detail = The first terminal opens here when it finishes.
+step-creating-worktree = Creating the worktree…
 step-deleting-branch = Deleting the branch…
 step-deleting-worktree = Deleting the worktree…
 step-deletion-detail = Its terminals close when it is gone; the directory is deleted.
@@ -272,6 +290,7 @@ worktree-removal-remove = Remove Worktree
 worktree-removal-remove-with-branch = Remove Worktree and Branch
 worktree-removal-title = Remove worktree { $name }?
 board-empty-hint = A pane appears here once an agent reports from it. Agent hooks are installed under Settings › Agents.
+board-lane-count = { $lane }, { $count }
 board-show-all-terminals = Show all terminals
 card-go-to-terminal = Go to Terminal
 label-agents-dashboard = Agents Dashboard
@@ -292,21 +311,100 @@ count-terminals = { $count ->
    *[other] { $count } terminals
 }
 count-waiting-on-you = { $count } waiting on you
+age-days = { $count ->
+    [1] yesterday
+   *[other] { $count } days ago
+}
+age-hours = { $count ->
+    [one] { $count } hour ago
+   *[other] { $count } hours ago
+}
+age-minutes = { $count ->
+    [one] { $count } minute ago
+   *[other] { $count } minutes ago
+}
+age-months = { $count ->
+    [1] last month
+   *[other] { $count } months ago
+}
+age-seconds = { $count ->
+    [0] now
+    [one] { $count } second ago
+   *[other] { $count } seconds ago
+}
+age-weeks = { $count ->
+    [1] last week
+   *[other] { $count } weeks ago
+}
+age-years = { $count ->
+    [1] last year
+   *[other] { $count } years ago
+}
 elapsed-hours = { $hours }h { $minutes }m
 elapsed-minutes = { $minutes }m
 elapsed-minutes-seconds = { $minutes }m { $seconds }s
 elapsed-seconds = { $seconds }s
 elapsed-seconds-precise = { $seconds }s
+handoff-check-text = Failed. Its page: { $link }
+handoff-check-text-no-link = Failed. The host gives it no page.
+handoff-ci-introduction = Failed jobs from this branch's newest run on { $service }. Fix each, or say why it cannot be fixed here.
+handoff-ci-job-text = Failed on { $service }.
+handoff-ci-job-text-with-id = Failed on { $service }, job { $id }.
+handoff-ci-report-cut = The run's report is long, so some of it is left out.
+handoff-ci-report-cut-silent = The run's report is long, and what was kept says nothing of this job.
+handoff-ci-report-not-read = Its report was not read.
+handoff-ci-report-silent = The run's report says nothing of this job.
+handoff-ci-report-unread = Its report was not read yet: the run was still going.
+handoff-ci-run-output-text = What { $service }'s report says of this run that names no listed job.
+handoff-ci-sentence = Fix the CI failures in { $path }
+handoff-earlier-lines-cut = { $count ->
+    [1] 1 earlier line cut.
+   *[other] { $count } earlier lines cut.
+}
+handoff-failure-count = { $count ->
+    [one] { $count } failure
+   *[other] { $count } failures
+}
+handoff-gone-while-reading = { $agent } was gone by the time the logs were read. Nothing was sent.
+handoff-item-count = { $count ->
+    [one] { $count } item
+   *[other] { $count } items
+}
+handoff-job-count = { $count ->
+    [one] { $count } job
+   *[other] { $count } jobs
+}
+handoff-log-empty = Its log printed nothing.
+handoff-log-not-read = Its log could not be read: { $reason }
 handoff-no-agent = No agent in this worktree
 handoff-not-pasted = Nothing was sent to { $agent }: its pane took no paste.
 handoff-pane-gone = The pane picked has closed. Pick another.
+handoff-preparing = Reading what to send
+handoff-pull-request-introduction = Failing checks and unresolved review comments on pull request #{ $number }. Fix each, or say why it should stay as it is.
+handoff-pull-request-sentence = Address the pull request feedback in { $path }
+handoff-ran-on-other-commit = This ran on { $commit }, not the worktree's current commit.
+handoff-reading-logs = { $count ->
+    [one] Reading { $count } log
+   *[other] Reading { $count } logs
+}
 handoff-recipient-at-prompt = at its prompt
 handoff-recipient-item = { $agent } · { $tab } · { $state }
 handoff-recipient-menu = Agent to send to
 handoff-recipient-working-for = working for { $elapsed }
+handoff-run-output = Run output
 handoff-send = Send
+handoff-send-again-hint = Click to send it again
+handoff-send-all-checks = Send every failing check
+handoff-send-all-failures = Send all failures
+handoff-send-all-threads = Send every unresolved comment
+handoff-send-item = Send { $name }
 handoff-send-to = Send to
 handoff-sent-summary = { $items } sent to { $agent }
+handoff-sent-to = Sent to { $agent }
+handoff-thread-comment = { $author }: { $text }
+handoff-thread-link = On the pull request: { $link }
+handoff-thread-outdated = Outdated: the lines it was written on have changed since.
+handoff-to-send-count = { $count } to send
 lane-done = Done
 lane-idle = Idle
 lane-waiting = Waiting on you
@@ -330,10 +428,18 @@ count-worktrees = { $count ->
     [one] { $count } worktree
    *[other] { $count } worktrees
 }
+spoken-action = action
 spoken-agent = agent
 spoken-auto-rename-failed = Auto Rename failed
 spoken-auto-renaming = Auto Rename running
 spoken-branch = branch { $branch }
+spoken-checked = checked
+spoken-ci-cancelled = cancelled
+spoken-ci-failed = failed
+spoken-ci-on-hold = on hold
+spoken-ci-passed = passed
+spoken-ci-running = running
+spoken-ci-unknown = status unknown
 spoken-collapsed = collapsed
 spoken-elapsed = for { $elapsed }
 spoken-fetching = fetching
@@ -370,13 +476,18 @@ spoken-new-tab-group-right = New tab group right
 spoken-not-reachable = not reachable
 spoken-operation-failed = failed: { $title }
 spoken-pane-position = pane { $number } of { $count }
+spoken-pull-request = pull request { $number }, { $state }
 spoken-project = { $name }, project
 spoken-selected = selected
+spoken-shell = shell
 spoken-split = split
 spoken-staged = staged
 spoken-tab = { $title }, tab
 spoken-tab-group = Tab group { $number } of { $count }
 spoken-unstaged = unstaged
+spoken-worker-described = { $worker }: { $description }
+spoken-worker-failed = { $worker } failed
+spoken-worker-under = { $worker } under { $parent }
 state-attention = Waiting on you
 state-done = Done
 state-error = Failed
@@ -416,7 +527,151 @@ kind-linked = Linked worktree
 kind-linked-in-sentence = linked worktree
 kind-main = Main worktree
 kind-main-in-sentence = main worktree
+ci-cancelled = { $service } cancelled
+ci-failed = { $service } failed
+ci-not-the-local-tip = not the local tip
+ci-on-hold = { $service } on hold, waiting on an approval
+ci-other-commit = { $status } on { $commit }, not the local tip
+ci-passed = { $service } passed
+ci-running = { $service } running
+ci-started = Started { $age }
+ci-the-local-tip = the local tip
+ci-unknown = { $service } status unknown
+publish-message-new-branch = A pull request is made from what { $remote } has, and it has no { $branch } yet.
+publish-message-unpushed = { $count ->
+    [one] A pull request is made from what { $remote } has, and { $count } commit is not there yet.
+   *[other] A pull request is made from what { $remote } has, and { $count } commits are not there yet.
+}
+publish-message-untracked-branch = { $remote } already has { $branch }, which this branch does not track. The push adds its commits to it, if they follow on.
+publish-push = Push
+publish-title = Push { $branch } to { $target }?
+error-auto-merge-cancel-unanswered = The request was sent, and auto-merge may be off by now. Multishell reads the pull request again.
+error-auto-merge-not-cancelled = Auto-merge for #{ $number } was not cancelled
+error-auto-merge-not-turned-on = Auto-merge was not turned on for #{ $number }
+error-auto-merge-unanswered = The request was sent, and auto-merge may be on, or the merge made. Multishell reads the pull request again before it offers another.
+error-merge-already-under-way = An earlier merge of this pull request has no answer yet.
+error-merge-unanswered = The merge was sent and may have gone through. Multishell reads the pull request again before it offers another.
+error-pull-request-not-merged = #{ $number } was not merged
+error-write-unanswered-title = { $service } gave no answer about #{ $number }
+merge-form-accepted = { $service } took the merge. Reading #{ $number } again.
+merge-form-accepted-when-ready = { $service } took it: it merges now, or once its checks pass. Reading #{ $number } again.
+merge-form-auto-merge-off = Auto-merge is turned off for this repository on { $service }. Merge once the checks pass.
+merge-form-confirm-merge = Merge
+merge-form-confirm-rebase = Rebase and Merge
+merge-form-confirm-squash = Squash and Merge
+merge-form-confirm-when-ready = Enable Auto-Merge
+merge-form-done = Done
+merge-form-heading = Merge #{ $number } into { $base }
+merge-form-heading-when-ready = Merge #{ $number } when checks pass
+merge-form-lede = { $service } merges it once its required checks pass, or at once if they have, with Multishell closed or not and with anything pushed before then.
+merge-form-message = Commit message
+merge-form-method = Merge method
+merge-form-no-message = Each commit lands on { $base } with its own message, so there is nothing to write here.
+merge-form-page-names-no-repository = The pull request's page, { $page }, names no repository to ask how it may merge.
+merge-form-reading = Asking { $service } how it may be merged
+merge-form-restore-default = Restore Default
+merge-form-role-refused = Your account on { $service } cannot merge into this repository.
+merge-form-subject = Commit subject
+merge-form-unanswered = { $service } did not say whether it took the merge of #{ $number }. Reading it again.
+merge-method-merge = Merge
+merge-method-rebase = Rebase
+merge-method-squash = Squash
+merge-path-auto-merges = Merges into { $base } by itself
+merge-path-auto-merges-hint = Once the steps above clear
+merge-path-checking-conflicts = Checking for conflicts with { $base }
+merge-path-checks = Checks
+merge-path-closed-hint = Open a new one, or reopen it on { $service } where it allows
+merge-path-comments = Comments
+merge-path-draft = Still a draft
+merge-path-draft-hint = Mark it ready for review on { $service }
+merge-path-failing = { $count } failing
+merge-path-merge-base = Merge { $base } into this branch and push
+merge-path-merge-into = Merge into { $base }
+merge-path-merge-when-ready = Merge when ready
+merge-path-merge-when-ready-hint = Merges once the steps above clear, after you confirm
+merge-path-no-conflicts = No conflicts with { $base }
+merge-path-none-required = None required
+merge-path-not-read = Checks not read
+merge-path-not-read-again = Checks not read again: { $reason }
+merge-path-not-run = { $count } not run
+merge-path-optional-failed = { $count } optional failed
+merge-path-outgrown-hint = Open a new pull request for the commits since
+merge-path-read-again = Multishell reads again at the next poll. Last read: { $reason }
+merge-path-reading = Reading the checks
+merge-path-required-passed = { $passed } of { $count } required passed
+merge-path-review-approved = Review approved
+merge-path-review-hint = A person, so this may take a while
+merge-path-rule = A rule on { $base }
+merge-path-rule-hint = { $service } names it on the pull request
+merge-path-running = { $count } running
+merge-path-stale-checks = The checks shown may be out of date. Last read: { $reason }
+merge-path-steps-left = { $count ->
+    [one] { $count } step above to clear first
+   *[other] { $count } steps above to clear first
+}
+merge-path-taken-hint = { $service } took the merge; the list shows it at the next read
+merge-path-unanswered-hint = { $service } did not say whether it took the merge; the list shows it at the next read
+merge-path-unresolved = { $count } unresolved
+merge-path-unresolved-comments = { $count ->
+    [one] { $count } unresolved comment
+   *[other] { $count } unresolved comments
+}
+merge-path-waiting-on-review = Waiting on a review
+merge-path-waits-on-read = Once Multishell can read the checks
+merge-path-waits-on-reading = Once the checks are read
+panel-branch-into-base = { $head } → { $base }
+panel-ci-lines-cut = { $count ->
+    [one] { $count } earlier line is not shown.
+   *[other] { $count } earlier lines are not shown.
+}
+panel-checks-not-read = Checks not read: { $reason }
+panel-ci-not-applicable = A worktree with no branch has no runs
+panel-ci-not-configured = This repository does not use a supported CI.
+panel-ci-off = CI is turned off for this project
+panel-ci-report-after-run = Its report is read once the run ends. Sent now, it goes without it.
+panel-ci-report-cut = The report is long, so some of it is not shown.
+panel-earlier-runs = Earlier runs · { $count }
+panel-latest-run = Latest run
+panel-no-pull-request = No pull request for this branch
+panel-no-pull-request-pushed = This branch is pushed and has no pull request yet.
+panel-no-pull-request-unpushed = The remote has no copy of this branch yet. Create Pull Request asks before it pushes.
+panel-no-runs = No runs of this branch
+panel-not-hosted = This repository is not on a pull request host
+panel-not-pushed = Nothing runs on a branch until it is pushed.
+panel-not-read = Not read yet
+panel-pull-request-not-applicable = A worktree with no branch has no pull request
+panel-pull-request-trunk = The trunk has no pull request
+panel-pull-requests-off = Pull requests are turned off for this project
+panel-required = Required
+panel-thread-no-author = A deleted account
+panel-threads-not-read = Review comments not read: { $reason }
+panel-turned-off-detail = Turn it on in the project's Integrations settings.
+pull-request-approved = Approved
+pull-request-auto-merge = Merges when ready
+pull-request-behind-base = Behind { $base }
+pull-request-blocked = Blocked from merging into { $base }
+pull-request-changes-requested = Changes requested
+pull-request-closed = Closed without merging
+pull-request-conflicts = Conflicts with { $base }
+pull-request-draft = Draft
+pull-request-merged = Merged into { $base }
+pull-request-number-title = #{ $number } { $title }
+pull-request-number = #{ $number }
+pull-request-open = Open
+pull-request-outgrown = #{ $number } was merged before this branch's last commits
+pull-request-ready = Ready to merge
+pull-request-review-required = Review required
+services-exited = { $tool } exited with status { $status }
+services-logged-out = { $service } is not logged in
+services-never-read = Not read yet: { $reason }
+services-not-hosted = This repository is not on { $service }
+services-not-run = { $tool } could not be run
+services-page-names-no-threads = The pull request's page, { $page }, names no repository to read its review comments from.
+services-stale = Not updated since { $when }: { $reason }
+services-timed-out = It did not answer in time.
+services-unreadable-answer = Its answer could not be read.
 merged-into = Merged into { $into }
+merged-into-pull-request = Merged into { $into } by pull request #{ $number }
 merged-into-rebased = Merged into { $into }, rebased
 merged-safe-to-remove = { $summary } · safe to remove
 merged-upstream-gone = Its upstream branch is gone from the remote
@@ -427,17 +682,27 @@ sidebar-kind-and-state = { $kind } · { $state }
 sidebar-locked = Locked worktree
 action-auto-rename = Auto Rename
 action-clear-auto-rename-failure = Clear Auto Rename Failure
+action-cancel-auto-merge = Cancel Auto-Merge
 action-conflicts-recipient = { $tab } · { $agent }
 action-copy-branch = Copy Branch
 action-copy-path = Copy Path
+action-create-pull-request = Create Pull Request…
 action-hide-worktree = Hide Worktree
 action-reveal-in-finder = Reveal in Finder
+action-open-ci = Open in { $service }
+action-open-job = Open { $job } in the browser
+action-open-on = Open on { $service }
+action-open-pull-request = Open Pull Request #{ $number }
+action-show-ci-runs = Show CI Runs
 action-show-modified-files = Show Modified Files
+action-show-pull-request = Show Pull Request
 action-show-worktree = Show Worktree
 action-send-conflicts-to = Send Conflicts To
 action-use-branch-name = Use Branch Name
 action-worktree-actions = Worktree actions
 menu-new-agent-tab = New Agent Tab
+action-merge = Merge…
+action-merge-when-ready = Merge When Ready…
 action-merge-from-base = Merge from { $base }
 action-rebase-onto-base = Rebase onto { $base }
 sidebar-name-prompt = Name
@@ -501,6 +766,8 @@ files-panel-title = Files
 files-panel-files = Files
 files-panel-search = Search
 files-panel-changes = Changes
+files-panel-pull-request = PR
+files-panel-ci = CI
 files-panel-review = Review
 files-panel-which = What the panel shows
 files-panel-toggle = Files Panel
@@ -563,7 +830,7 @@ file-split = Split
 file-image-size = { $width } × { $height } pixels, { $size }
 file-image-before = Before: { $size }
 file-image-after = After: { $size }
-file-binary-notice = Binary file, { $size }. Open it in an editor to view it.
+file-binary-notice = Binary file, { $size }. Open in Editor to view it.
 file-missing-notice = This file is neither on disk nor in the last commit.
 file-too-large-notice = This file is { $size }, too large to show here.
 file-unreadable-notice = git could not say what this file is compared with. It is read again on its next change.
@@ -603,6 +870,7 @@ all-changes-show-branch = Show Branch
 menu-quick-switcher = Quick Switcher…
 menu-quick-switcher-commands = Quick Switcher Commands…
 tab-all-changes = All changes
+switcher-name = Quick Switcher
 switcher-toggle-hidden-files = Toggle Hidden Files
 switcher-application-menu = Application
 switcher-scope-all = All
@@ -759,7 +1027,7 @@ hooks-copied-paths-info = Copied from the repository into the new worktree befor
 hooks-create = Create
 hooks-delete = Delete
 hooks-environment = Environment
-hooks-environment-info = Each script runs as sh with these variables, started by your login shell: your startup files' exports reach it, their functions and aliases do not. The first failing line stops it.
+hooks-environment-info = Each script runs as sh with these variables, started by the project's shell: your startup files' exports reach it, their functions and aliases do not. The first failing line stops it.
 hooks-linked-paths = Link into new worktrees
 hooks-linked-paths-info = Symlinked from the new worktree to the repository's own copy, so node_modules or a build cache is shared. Same paths and patterns as the copy list. A list in { $file } fills a blank one.
 hooks-post-create = Post-create
@@ -770,6 +1038,20 @@ hooks-pre-create = Pre-create
 hooks-pre-create-info = Runs in the repository before git worktree add, with MULTISHELL_WORKTREE_PATH set to the planned path and MULTISHELL_PORT unset. A non-zero exit stops the create; git is never asked.
 hooks-pre-delete = Pre-delete
 hooks-pre-delete-info = Runs in the worktree before git worktree remove, after the confirmation, or in the repository when the directory is already gone. A non-zero exit stops the removal; the worktree stays.
+icon-group-animals = Animals
+icon-group-code = Code
+icon-group-data = Data
+icon-group-devices = Devices
+icon-group-files = Files
+icon-group-infra = Infra
+icon-group-media = Media
+icon-group-nature = Nature
+icon-group-network = Network
+icon-group-symbols = Symbols
+icon-group-time = Time
+icon-group-tools = Tools
+icon-group-travel = Travel
+icon-group-work = Work
 icon-picker-folder = Folder
 indicator-staged = Staged Only
 indicator-staged-unstaged = Staged & Unstaged
@@ -793,6 +1075,8 @@ integrations-not-installed = { $homebrew ->
     [yes] { $tool } is not on your login shell's PATH. Install it with brew install { $tool }.
    *[no] { $tool } is not on its host's login shell's PATH.
 }
+integrations-not-configured = This repository has no { $service } configuration, so no runs are read.
+integrations-not-hosted = This repository is not on { $service }, so nothing is read.
 integrations-ready = { $tool } { $version }, logged in.
 integrations-ready-as = { $tool } { $version }, logged in as { $account }.
 integrations-too-old = { $homebrew ->
@@ -946,7 +1230,8 @@ settings-applies-to-all = Applies to every project
 settings-general = General
 settings-hooks = Hooks
 settings-integrations = Integrations
-settings-no-results = No Results for "{ $query }"
+settings-no-results = No Results for “{ $query }”
+settings-no-results-help = Check the spelling or try a new search.
 settings-notifications = Notifications
 settings-part-crumb = › { $part }
 settings-part-title = { $page } › { $part }
@@ -1042,6 +1327,11 @@ shortcuts-warning = Programs in a pane no longer get { $keys }.
 shortcuts-warning-shell = Programs in a pane no longer get { $keys }, the shell's { $purpose }.
 terminal-default-shell = Default shell
 terminal-default-shell-info = What new tabs run. Project hooks start in it for your startup files, then run as sh. Running terminals keep their shell. zsh, bash and fish get the command-status hooks. Any project can override this.
+terminal-failed-at-start = This terminal's program failed as soon as it started.
+terminal-failed-at-start-close = Press any key to close this terminal.
+terminal-failed-at-start-runtime = Runtime:
+terminal-failed-at-start-signal = Ended by signal:
+terminal-failed-at-start-status = Exit status:
 terminal-open-on-create = When a worktree is created
 terminal-open-on-create-info = On, a worktree gets its first shell as soon as it is created, or once its post-create hook has finished. Off, it is shown empty unless the sheet starts an agent. Any project can override this.
 terminal-open-on-select = When a worktree is selected
@@ -1143,7 +1433,6 @@ review-removed-lines = Removed lines { $first }–{ $last }
 review-save = Save
 review-scope-branch = (Branch)
 review-scope-modified = (Modified)
-review-to-send-count = { $count } to send
 error-unreadable-shared-settings-title = Settings not exported
 error-unreadable-shared-settings-message =
     { $file } is not JSON Multishell can read, so Export left it as it is: rewriting it would lose what it holds. Fix the file, or remove it, and export again.

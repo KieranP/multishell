@@ -2,27 +2,21 @@
 
 use multishell_core::model::settings::ServiceIntegration;
 
-use super::{ServiceTool, ServiceToolStatus, ToolAnswer, first_line};
+use super::{ServiceTool, ServiceToolStatus};
+use crate::services::github::{QUIET_VARIABLES, says_logged_out};
+use crate::services::{ToolAnswer, first_line};
 
 pub(super) const TOOL: ServiceTool = ServiceTool {
     integration: ServiceIntegration::GitHub,
     version_arguments: &["--version"],
     login_arguments: &["auth", "status"],
-    quiet: &[
-        ("CLICOLOR_FORCE", "0"),
-        ("GH_NO_UPDATE_NOTIFIER", "1"),
-        ("GH_NO_EXTENSION_UPDATE_NOTIFIER", "1"),
-        ("GH_PROMPT_DISABLED", "1"),
-        ("GH_SPINNER_DISABLED", "1"),
-        ("NO_COLOR", "1"),
-    ],
+    quiet: QUIET_VARIABLES,
     status,
 };
 
 const FAILURE_MARK: &str = "X ";
 /// The first whose `gh api` takes `--allow-escape-sequences`, which a job's log needs.
 const MINIMUM_VERSION: &str = "2.97.0";
-const LOGGED_OUT_PHRASES: [&str; 3] = ["gh auth login", "not logged in", "authentication required"];
 
 fn status(version_output: &str, login: &ToolAnswer) -> ServiceToolStatus {
     let mut words = version_output.split_whitespace();
@@ -37,8 +31,7 @@ fn status(version_output: &str, login: &ToolAnswer) -> ServiceToolStatus {
     // One host's lapsed login fails the whole status, though the others work. A
     // login is asked first: an older gh still reads all but logs, none without one.
     if account.is_none() && !login.succeeded {
-        let folded = said.to_lowercase();
-        return match LOGGED_OUT_PHRASES.iter().any(|it| folded.contains(it)) {
+        return match says_logged_out(&said) {
             true => ServiceToolStatus::LoggedOut,
             false => ServiceToolStatus::Unreadable {
                 said: failure_reason(&said),

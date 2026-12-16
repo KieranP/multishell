@@ -5,9 +5,9 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
-    IntoElement, MouseButton, MouseDownEvent, Pixels, Point, Render, SharedString, Subscription,
-    Task, Window, div, prelude::*, px, relative, svg,
+    AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
+    IntoElement, MouseButton, MouseDownEvent, Pixels, Point, Render, Role, SharedString, Stateful,
+    Subscription, Task, Window, div, prelude::*, px, relative, svg,
 };
 use multishell_core::shared::id::SessionId;
 use multishell_daemon::SessionState;
@@ -15,20 +15,24 @@ use multishell_daemon::SessionState;
 use super::activity::{BoardCover, is_board_shown};
 use super::board::{AgentBoard, BoardCard, BoardColumn};
 use super::board_layout::{BoardLayout, columns_room};
+use super::cards::shell_name_in;
 use super::clock::{ELAPSED_TICK, redraw_every};
 use super::elapsed::short_elapsed_since;
 use super::mark::{PaneMark, pane_mark};
 use super::pane_position::position_badge;
 use super::worker_chip::worker_chip;
+use super::workers::worker_count_text;
+use crate::agent_launch::agent_display_name;
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
     ContextMenuColors, ContextMenuItem, MenuClose, MenuPlacement, context_menu, dismissing,
 };
 use crate::components::knob_toggle::{KnobToggleColors, knob_toggle};
+use crate::components::screen_reader::{ScreenReaderText, read_text};
 use crate::components::state_dot::{StateDotKind, state_dot};
 use crate::components::title_bar::TitleBarElement;
 use crate::components::tooltip::WithTooltip;
-use crate::git_state::{GitBadge, GitBadgeForm};
+use crate::git_state::{GitBadge, GitBadgeForm, status_summary};
 use crate::icons::Icon;
 use crate::metrics::{
     HAIRLINE_THICKNESS, HEADER_HEIGHT, INLINE_STATE_DOT_DIAMETER, Metrics, PANEL_SIDE_INSET,
@@ -37,6 +41,7 @@ use crate::metrics::{
 use crate::sidebar::{
     BranchNameForm, Sidebar, branch_name_form, branch_name_text, git_counts, git_counts_width,
 };
+use crate::spoken::{self, SpokenCard};
 use crate::tabs::{dot_color_key, dot_kind};
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth, line_width_in};
@@ -108,6 +113,16 @@ fn card_menu_entries(state: Option<SessionState>) -> Vec<CardMenuEntry> {
 
 impl EventEmitter<AgentBoardEvent> for AgentBoardView {}
 
+/// What every column and card is drawn with.
+#[derive(Clone, Copy)]
+struct BoardLook<'a> {
+    now: Instant,
+    theme: &'a Theme,
+    metrics: Metrics,
+    width_of: TextWidth<'a>,
+    is_screen_reader_on: bool,
+}
+
 impl AgentBoardView {
     pub(crate) fn new(
         sidebar: Entity<Sidebar>,
@@ -177,20 +192,18 @@ impl AgentBoardView {
             .px(px(PANEL_SIDE_INSET))
             .bg(color(InterfaceColorKey::Background))
             .child(
-                div()
+                read_text("title", t!("label-agents-dashboard"))
                     .flex_none()
                     .text_size(px(metrics.body_size()))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(color(InterfaceColorKey::Text))
-                    .child(SharedString::from(t!("label-agents-dashboard"))),
+                    .text_color(color(InterfaceColorKey::Text)),
             )
             .child(
-                div()
+                read_text("summary", self.board.summary())
                     .min_w_0()
                     .truncate()
                     .text_size(px(metrics.caption()))
-                    .text_color(color(InterfaceColorKey::TextTertiary))
-                    .child(SharedString::from(self.board.summary())),
+                    .text_color(color(InterfaceColorKey::TextTertiary)),
             )
             .child(div().flex_1().min_w(px(HEADER_GAP)))
             .child(toggle)
@@ -201,10 +214,10 @@ impl AgentBoardView {
         &self,
         column: &BoardColumn,
         width: f32,
-        now: Instant,
-        (theme, metrics, width_of): (&Theme, Metrics, TextWidth),
+        look: BoardLook<'_>,
         cx: &Context<AgentBoardView>,
     ) -> AnyElement {
+        let BoardLook { theme, metrics, .. } = look;
         let color = |key| theme.interface_color(key, InterfaceSection::AgentsColumn);
         let dot_diameter = STATE_DOT_DIAMETER * theme.state_dot_scale();
         let dot = match column.lane.header_state() {
@@ -219,7 +232,10 @@ impl AgentBoardView {
                 dot_diameter,
             ),
         };
+        let (title, count) = (column.lane.title(), column.cards.len());
         let header = div()
+            .id(("board-column-header", column.lane as usize))
+            .reads_as(t!("board-lane-count", lane = title.as_str(), count = count))
             .flex_none()
             .flex()
             .flex_row()
@@ -237,18 +253,21 @@ impl AgentBoardView {
                     .truncate()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(color(InterfaceColorKey::Text))
-                    .child(SharedString::from(column.lane.title())),
+                    .child(SharedString::from(title)),
             )
             .child(div().flex_1())
             .child(
                 div()
                     .flex_none()
                     .text_color(color(InterfaceColorKey::TextTertiary))
-                    .child(SharedString::from(column.cards.len().to_string())),
+                    .child(SharedString::from(count.to_string())),
             );
         let cards = column.cards.iter().map(|card| {
-            let branch = card_branch(card, card_line_width(width), theme, metrics, width_of);
-            self.card(card, branch, now, theme, metrics, cx)
+            let branch = card_branch(card, card_line_width(width), look);
+            self.card(card, branch, look, cx)
+                .when(look.is_screen_reader_on, |drawn| {
+                    drawn.aria_label(spoken_card(card, look.now, cx))
+                })
         });
         div()
             .flex_none()
@@ -283,11 +302,10 @@ impl AgentBoardView {
         &self,
         card: &BoardCard,
         branch: BranchNameForm,
-        now: Instant,
-        theme: &Theme,
-        metrics: Metrics,
+        look: BoardLook<'_>,
         cx: &Context<AgentBoardView>,
-    ) -> AnyElement {
+    ) -> Stateful<Div> {
+        let BoardLook { theme, metrics, .. } = look;
         let color = |key| theme.interface_color(key, InterfaceSection::AgentsCard);
         let state_color = card
             .state
@@ -356,16 +374,19 @@ impl AgentBoardView {
                 &card.workers,
                 cx,
             ))
-            .when_some(short_elapsed_since(card.since, now), |line, elapsed| {
-                line.child(
-                    div()
-                        .flex_none()
-                        .font_family(MONOSPACED_FAMILY)
-                        .text_size(px(metrics.badge()))
-                        .text_color(color(InterfaceColorKey::TextTertiary))
-                        .child(SharedString::from(elapsed)),
-                )
-            });
+            .when_some(
+                short_elapsed_since(card.since, look.now),
+                |line, elapsed| {
+                    line.child(
+                        div()
+                            .flex_none()
+                            .font_family(MONOSPACED_FAMILY)
+                            .text_size(px(metrics.badge()))
+                            .text_color(color(InterfaceColorKey::TextTertiary))
+                            .child(SharedString::from(elapsed)),
+                    )
+                },
+            );
         let message = card.shown_message().map(|message| {
             div()
                 .flex()
@@ -388,6 +409,7 @@ impl AgentBoardView {
         });
         div()
             .id(SharedString::from(format!("board-card-{}", pane.uuid())))
+            .role(Role::Button)
             .flex()
             .flex_col()
             .gap(px(CARD_LINE_GAP))
@@ -416,7 +438,6 @@ impl AgentBoardView {
             .child(location)
             .child(title)
             .children(message)
-            .into_any_element()
     }
 
     fn menu(
@@ -483,6 +504,29 @@ impl AgentBoardView {
     }
 }
 
+fn spoken_card(card: &BoardCard, now: Instant, cx: &App) -> String {
+    let program_name = match card.agent.as_deref() {
+        Some(agent) => agent_display_name(agent),
+        None => shell_name_in(&card.worktree, cx).unwrap_or_default(),
+    };
+    let status = card.status.as_ref();
+    spoken::board_card(SpokenCard {
+        state: card.state,
+        project_name: &card.project_name,
+        worktree_name: &card.worktree_name,
+        git_summary: status
+            .filter(|status| !status.is_clean_and_in_sync())
+            .map(status_summary),
+        title: &card.title,
+        mark: PaneMark::of(card.agent.as_deref(), card.is_action),
+        program_name,
+        position: card.number.map(|number| (number, card.pane_count)),
+        workers: (!card.workers.is_empty()).then(|| worker_count_text(&card.workers)),
+        elapsed: short_elapsed_since(card.since, now),
+        message: card.shown_message(),
+    })
+}
+
 /// A column with no card has nothing under way, so its orbit holds still.
 fn header_dot_kind(state: SessionState, is_animated: bool) -> StateDotKind {
     match dot_kind(state) {
@@ -507,13 +551,13 @@ fn location_branch_room(line_width: f32, beside: &[f32], counts_width: Option<f3
 
 /// The widest form of the card's branch its line fits, `…/leaf` before the
 /// leaf alone, as the sidebar's row gives it up; a custom name is whole.
-fn card_branch(
-    card: &BoardCard,
-    line_width: f32,
-    theme: &Theme,
-    metrics: Metrics,
-    width_of: TextWidth,
-) -> BranchNameForm {
+fn card_branch(card: &BoardCard, line_width: f32, look: BoardLook<'_>) -> BranchNameForm {
+    let BoardLook {
+        theme,
+        metrics,
+        width_of,
+        ..
+    } = look;
     if card.has_custom_name {
         return BranchNameForm::Leaf {
             leaf: card.worktree_name.clone(),
@@ -556,12 +600,16 @@ fn breadcrumb(
             .font_family(MONOSPACED_FAMILY)
             .text_color(color(InterfaceColorKey::Highlight))
             .child(SharedString::from(branch.into_drawn().1))
+            .into_any_element()
     } else {
         branch_name_text(
             branch,
             color(InterfaceColorKey::TextTertiary),
             color(InterfaceColorKey::Highlight),
         )
+        .id("card-branch")
+        .with_tooltip(card.worktree_name.clone())
+        .into_any_element()
     };
     div()
         .min_w_0()
@@ -612,11 +660,18 @@ impl Render for AgentBoardView {
             count,
             metrics.board_column_min_width(),
         );
-        let now = Instant::now();
-        let columns = self.board.columns.iter().map(|column| {
-            let look = (theme, metrics, &width_of as TextWidth);
-            self.column(column, layout.column_width, now, look, cx)
-        });
+        let look = BoardLook {
+            now: Instant::now(),
+            theme,
+            metrics,
+            width_of: &width_of,
+            is_screen_reader_on: window.is_a11y_active(),
+        };
+        let columns = self
+            .board
+            .columns
+            .iter()
+            .map(|column| self.column(column, layout.column_width, look, cx));
         let row = div()
             .id("board-columns")
             .flex_1()
@@ -628,7 +683,7 @@ impl Render for AgentBoardView {
             .when(layout.scrolls, |row| row.overflow_x_scroll())
             .children(columns);
         let hint = self.board.is_empty().then(|| {
-            div()
+            read_text("board-empty-hint", t!("board-empty-hint"))
                 .flex_none()
                 .px(px(EMPTY_HINT_SIDE_PADDING))
                 .py(px(EMPTY_HINT_END_PADDING))
@@ -636,7 +691,6 @@ impl Render for AgentBoardView {
                 .border_color(panel(InterfaceColorKey::Border))
                 .text_size(px(metrics.caption()))
                 .text_color(panel(InterfaceColorKey::TextTertiary))
-                .child(SharedString::from(t!("board-empty-hint")))
         });
         div()
             .track_focus(&self.focus_handle)

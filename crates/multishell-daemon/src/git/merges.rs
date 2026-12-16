@@ -32,6 +32,9 @@ pub enum MergeEvidence {
     PatchEquivalent,
     /// Upstream gone and the base moved on: what a squash merge leaves.
     UpstreamGone,
+    /// The host merged a pull request headed by the branch's tip. The app's own
+    /// finding: the git watch that sends these never asks a host.
+    PullRequest { number: u64 },
 }
 
 /// A branch's verdict; a branch with none is unknown.

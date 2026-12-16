@@ -3,6 +3,7 @@
 
 mod addition;
 mod base_update;
+mod branch_push;
 mod branch_removal;
 mod disposal;
 mod file_lists;
@@ -25,14 +26,18 @@ pub use base_update::{
 pub(crate) use base_update::{
     abort_update, check_base_update, fetch_base, read_unfinished_update, update_from_base,
 };
+pub(crate) use branch_push::check_branch_push;
+pub use branch_push::{
+    BranchPush, BranchPushCheck, BranchPushRefusal, CheckedBranchPush, PushReason,
+};
 pub(crate) use branch_removal::remove_branch;
 pub use branch_removal::{BranchOutcome, BranchRemoval};
 pub(crate) use file_lists::place_files;
 pub use file_lists::{FilePlacement, FilePlacing, FilesNotPlaced, PathNotPlaced, PlacingFailure};
 pub use hook_script::{HookFailure, HookRun};
 pub(crate) use hook_script::{hook_shell, run_hook};
-pub(crate) use removal::remove_worktree;
-pub use removal::{RemovalRefusal, WorktreeRemoval};
+pub use removal::{FoundAtPath, RemovalRefusal, WorktreeRemoval};
+pub(crate) use removal::{judge_removal, remove_worktree};
 
 /// What the removal dialog warns of; `None` where git could not say.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

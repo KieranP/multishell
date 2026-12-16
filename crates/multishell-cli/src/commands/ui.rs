@@ -1,19 +1,19 @@
 //! `ui show` and `ui hide`: what the menu item or a click opens and closes;
-//! `ui filter`, `ui switcher` and `ui dismiss`.
+//! `ui show pull-request` and `ci`, as a row's glyph does; `ui filter`,
+//! `ui switcher` and `ui dismiss`.
 
+use multishell_core::shared::files_panel::ServicePage;
 use multishell_daemon::control::{
     ControlRequest, ControlSettingsPage, ControlView, QuickSwitcherOrder,
 };
 
-use super::{UI, not_in_this_build};
+use super::UI;
 use crate::Environment;
-use crate::arguments::{direction, no_options, positionals, project_id};
+use crate::arguments::{direction, no_options, positionals, project_id, worktree_id};
 use crate::command_options::CommandOptions;
 use crate::control::ask;
 use crate::usage_error::{Outcome, UsageError};
-
-/// What only `ui show` opens beside the views, a worktree's services' pages.
-const LATER_PAGES: [&str; 2] = ["ci", "pull-request"];
+use crate::worktree_option::calling_worktree;
 
 pub(super) fn run_ui(arguments: &[String], environment: &Environment) -> Outcome {
     let Some((subcommand, rest)) = arguments.split_first() else {
@@ -31,14 +31,22 @@ pub(super) fn run_ui(arguments: &[String], environment: &Environment) -> Outcome
             }
         }
         ("dismiss", []) => ControlRequest::DismissPresentation {},
-        ("show", [page, ..]) if LATER_PAGES.contains(&page.as_str()) => {
-            return Err(not_in_this_build(&format!("{UI} {subcommand} {page}")).into());
-        }
-        ("show", [view]) => show_request(view, None, &option_words)?,
-        ("show", [view, project]) => show_request(view, Some(project), &option_words)?,
         ("show", [_, _, _, ..]) => {
             return Err(UsageError::new("ui show takes a VIEW and at most one ID", UI).into());
         }
+        ("show", [view, id @ ..]) => match ServicePage::from_command_name(view) {
+            Some(page) => {
+                no_options(&option_words, UI)?;
+                ControlRequest::ShowServicePage {
+                    page,
+                    worktree: match id.first() {
+                        Some(id) => Some(worktree_id(id, UI)?),
+                        None => calling_worktree(environment)?,
+                    },
+                }
+            }
+            None => show_request(view, id.first(), &option_words)?,
+        },
         ("hide", [view]) => {
             no_options(&option_words, UI)?;
             ControlRequest::HideView {
@@ -102,7 +110,7 @@ fn show_request(
     project: Option<&String>,
     option_words: &[String],
 ) -> Result<ControlRequest, UsageError> {
-    let view = control_view(word, &LATER_PAGES)?;
+    let view = control_view(word, &ServicePage::ALL.map(ServicePage::command_name))?;
     if project.is_some() && view != ControlView::ProjectSettings {
         return Err(UsageError::new(
             "only project-settings takes a PROJECT_ID, and pull-request and ci a WORKTREE_ID",

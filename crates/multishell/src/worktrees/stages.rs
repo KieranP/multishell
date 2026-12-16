@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use gpui::{App, AppContext, Global};
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::worktree::WorktreeId;
+use multishell_core::on_disk::comparable_path;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -304,6 +305,24 @@ pub(crate) fn being_removed(cx: &App) -> BTreeSet<WorktreeId> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Links resolved, as git lists a path by where it leads. A failed removal runs
+/// no more, and its worktree is still there.
+pub(crate) fn is_removal_running_at(folder: &Path, cx: &App) -> bool {
+    let Some(stages) = cx.try_global::<WorktreeStages>() else {
+        return false;
+    };
+    let mut removing = stages
+        .by_folder
+        .iter()
+        .filter(|(_, entry)| !entry.stage.is_creation() && entry.failure.is_none())
+        .peekable();
+    if removing.peek().is_none() {
+        return false;
+    }
+    let folder = comparable_path(folder);
+    removing.any(|(it, _)| comparable_path(it) == folder)
 }
 
 /// Creations not yet in the store, for their project's pending rows.

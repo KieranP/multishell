@@ -28,7 +28,7 @@ impl From<ClientError> for FetchFailure {
     fn from(error: ClientError) -> FetchFailure {
         match error {
             ClientError::Refused(RequestFailure::NoGit) => FetchFailure::NoGit,
-            ClientError::Refused(RequestFailure::FetchTimedOut) => FetchFailure::Failed {
+            ClientError::Refused(RequestFailure::RemoteTimedOut) => FetchFailure::Failed {
                 title: t!("error-fetch-timed-out-title"),
                 message: t!("error-fetch-timed-out-message"),
             },
@@ -165,7 +165,7 @@ mod tests {
 
     #[test]
     fn a_fetch_that_never_answered_is_told_apart_from_one_git_refused() {
-        let timed_out = FetchFailure::from(ClientError::Refused(RequestFailure::FetchTimedOut));
+        let timed_out = FetchFailure::from(ClientError::Refused(RequestFailure::RemoteTimedOut));
         let refused = FetchFailure::from(ClientError::Refused(RequestFailure::Git(
             "fatal: no such remote".to_owned(),
         )));

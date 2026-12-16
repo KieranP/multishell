@@ -29,6 +29,8 @@ pub struct NewWorktreeBranches {
     /// The default branch, local before remote; HEAD's own branch, maybe
     /// other work, only where there is none.
     pub suggested_base: String,
+    /// Named short as the merge badge measures it, a remote's copy first.
+    pub default_branch: Option<String>,
 }
 
 pub(crate) async fn new_worktree_branches(
@@ -54,13 +56,13 @@ pub(crate) async fn new_worktree_branches(
         None => None,
     }
     .and_then(|scan| scan.default_branch);
-    let suggested = trunk.and_then(|trunk| {
+    let suggested = trunk.as_ref().and_then(|trunk| {
         if local.contains(&trunk.name_without_remote) {
-            Some(trunk.name_without_remote)
+            Some(trunk.name_without_remote.clone())
         } else {
             remote
                 .contains(&trunk.short_name)
-                .then_some(trunk.short_name)
+                .then(|| trunk.short_name.clone())
         }
     });
     let suggested_base = match suggested {
@@ -76,18 +78,8 @@ pub(crate) async fn new_worktree_branches(
         local,
         remote,
         suggested_base,
+        default_branch: trunk.map(|trunk| trunk.short_name),
     }
-}
-
-/// The full ref of the project's default branch: the override, else what the
-/// clone recorded as origin's, else main or master, a remote's copy first.
-pub(crate) async fn default_branch(
-    git: &Path,
-    project: &Path,
-    override_name: Option<&str>,
-) -> Option<String> {
-    let scan = scan_branches(git, project, override_name).await?;
-    scan.default_branch.map(|base| base.full_name)
 }
 
 /// The default branch's short name, as a branch of this repository is named.
@@ -126,15 +118,15 @@ pub(crate) async fn branch_tip(git: &Path, project: &Path, branch: &str) -> Opti
     lines(&output.standard_output).into_iter().next()
 }
 
-pub(crate) async fn has_local_branch(git: &Path, project: &Path, branch: &str) -> bool {
+/// `None` where git failed, which says nothing of the branch.
+pub(crate) async fn has_local_branch(git: &Path, project: &Path, branch: &str) -> Option<bool> {
     let reference = format!("{LOCAL_PREFIX}{branch}");
-    run(
-        git,
-        project,
-        &["rev-parse", "--verify", "--quiet", &reference],
-    )
-    .await
-    .is_ok_and(|output| output.succeeded())
+    let arguments = ["rev-parse", "--verify", "--quiet", &reference];
+    match run(git, project, &arguments).await.ok()?.exit {
+        SessionExit::Code(0) => Some(true),
+        SessionExit::Code(1) => Some(false),
+        SessionExit::Code(_) | SessionExit::Signal(_) => None,
+    }
 }
 
 /// A start point named short, as a local branch, else a remote's, else as
@@ -199,21 +191,6 @@ mod tests {
     };
 
     #[tokio::test]
-    async fn a_repository_on_main_has_main_as_its_default_branch() {
-        let (_scratch, top) = repository();
-        assert_eq!(
-            default_branch(&git_for_tests(), &top, None)
-                .await
-                .as_deref(),
-            Some("refs/heads/main")
-        );
-        assert_eq!(
-            default_branch(&git_for_tests(), &top, Some("nope")).await,
-            None
-        );
-    }
-
-    #[tokio::test]
     async fn the_sheet_is_offered_every_branch_and_the_default_one_as_its_base() {
         let (_scratch, top) = repository();
         git_in(&top, &["checkout", "-q", "-b", "side"]);
@@ -233,6 +210,7 @@ mod tests {
         assert_eq!(read.local, ["main", "side"]);
         assert_eq!(read.remote, ["origin/main"]);
         assert_eq!(read.suggested_base, "main");
+        assert_eq!(read.default_branch.as_deref(), Some("origin/main"));
     }
 
     #[tokio::test]
@@ -261,6 +239,7 @@ mod tests {
         assert!(!read.has_commits);
         assert!(read.local.is_empty());
         assert_eq!(read.suggested_base, "HEAD");
+        assert_eq!(read.default_branch, None);
     }
 
     #[tokio::test]
@@ -283,11 +262,11 @@ mod tests {
 
         let refusal = delete_branch(&git, &top, "side", BranchDeletion::Merged).await;
         assert!(refusal.unwrap_err().0.contains("not fully merged"));
-        assert!(has_local_branch(&git, &top, "side").await);
+        assert_eq!(has_local_branch(&git, &top, "side").await, Some(true));
         delete_branch(&git, &top, "side", BranchDeletion::Forced)
             .await
             .unwrap();
-        assert!(!has_local_branch(&git, &top, "side").await);
+        assert_eq!(has_local_branch(&git, &top, "side").await, Some(false));
         assert_eq!(
             current_branch_ref(&git, &top).await,
             Ok(Some("refs/heads/main".to_owned()))

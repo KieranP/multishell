@@ -2,7 +2,7 @@
 //! file browser, banners with a sound and their permission, the Dock badge,
 //! Linux's selection clipboard, copied images, the command line tool's link, the
 //! applications installed, opened by their id, a title bar's double click, and
-//! taking an alert down.
+//! an alert's red buttons and taking down.
 
 use std::path::Path;
 use std::process::Command;
@@ -12,24 +12,28 @@ use gpui::{App, Task};
 
 use crate::words::t;
 
-mod alert_dismissal;
 mod banners;
 pub(crate) mod command_line_tool;
 pub(crate) mod copied_images;
 mod dock_badge;
 mod modifier_side;
 mod notification_permission;
+mod raised_alert;
+#[cfg(target_os = "macos")]
+mod secure_event_input;
+mod secure_keyboard;
 pub(crate) mod selection_clipboard;
 #[cfg(target_os = "linux")]
 mod settings_portal;
 mod text_editor;
 mod title_bar_double_click;
 
-pub(crate) use alert_dismissal::dismiss_alert;
 pub(crate) use banners::{Banner, dismiss_banner, init_banners, show_banner};
 pub(crate) use dock_badge::show_badge;
 pub(crate) use modifier_side::{KeySide, moved_modifier_side};
 pub(crate) use notification_permission::{SystemPermissionDesk, notification_settings_location};
+pub(crate) use raised_alert::{dismiss_alert, redden_alert};
+pub(crate) use secure_keyboard::SecureKeyboard;
 pub(crate) use text_editor::open_in_text_editor;
 #[cfg(test)]
 pub(crate) use text_editor::text_editor_opens_for_test;

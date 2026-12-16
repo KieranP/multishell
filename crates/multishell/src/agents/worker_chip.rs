@@ -1,6 +1,7 @@
 //! A pane's workers as a chip, a count in the colour of what they are doing,
 //! listing them under the pointer. See Docs/design/agents/subagents.md.
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -22,6 +23,7 @@ use crate::icons::Icon;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, INLINE_STATE_DOT_DIAMETER, Metrics,
 };
+use crate::spoken;
 use crate::tabs::{dot_color_key, dot_kind};
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth};
@@ -72,12 +74,16 @@ pub(crate) fn worker_chip(
     let appearance = cx.global::<Appearance>();
     let (theme, metrics) = (appearance.theme, appearance.metrics);
     let color = theme.interface_color(dot_color_key(chip_state(workers)), InterfaceSection::States);
-    let listed = workers.to_vec();
+    let listed: Rc<[WorkerSummary]> = workers.into();
+    let said = listed.clone();
     Some(
         div()
             .id(id)
-            .role(Role::Button)
-            .aria_label(worker_count_text(workers))
+            .role(Role::Label)
+            // Built only while a screen reader is on, as a row draws on every tick.
+            .a11y_synthetic_children(move |node| {
+                node.parent_node().set_value(spoken::workers(&said));
+            })
             .flex_none()
             .flex()
             .flex_row()
@@ -100,7 +106,7 @@ pub(crate) fn worker_chip(
             )
             .child(SharedString::from(chip_count(workers).to_string()))
             .hoverable_tooltip(move |_, cx| {
-                let workers = listed.clone();
+                let workers = listed.to_vec();
                 cx.new(|cx| WorkerList::new(pane, workers, cx)).into()
             })
             .into_any_element(),

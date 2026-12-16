@@ -20,6 +20,7 @@ fontdb = "0.24"
 gpui = "0.3.0"
 gpui_platform = "0.3.0"
 image = { version = "0.25", default-features = false, features = ["png", "tiff"] }
+jiff.workspace = true
 libghostty-vt.workspace = true
 multishell-core = { path = "../multishell-core" }
 multishell-daemon = { path = "../multishell-daemon" }
@@ -30,6 +31,8 @@ serde_json.workspace = true
 sys-locale = "0.3"
 thiserror.workspace = true
 tokio.workspace = true
+# Where a font's underline goes, which GPUI does not say; fontdb links this version already.
+ttf-parser = "0.25"
 unic-langid = "0.9"
 unicode-segmentation = "1"
 url = "2.5"
@@ -41,11 +44,11 @@ uuid.workspace = true
 gpui_platform = { version = "0.3.0", features = ["font-kit", "test-support"] }
 # Banners with a sound, which GPUI's play without, and their permission.
 mac-usernotifications = { version = "0.3", default-features = false }
-# The Dock icon's badge, Reduce Motion, number grouping, every copied image and
+# The Dock icon's badge, Reduce Motion, number grouping and a clock's, every copied image and
 # which Shift or Option key moved, none of which GPUI reads.
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibility", "NSApplication", "NSControl", "NSDockTile", "NSEvent", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSTextField", "NSView", "NSWindow", "NSWorkspace"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSEnumerator", "NSLocale", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAccessibility", "NSApplication", "NSButton", "NSColor", "NSControl", "NSDockTile", "NSEvent", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSTextField", "NSView", "NSWindow", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDate", "NSDateFormatter", "NSEnumerator", "NSFormatter", "NSLocale", "NSString", "NSURL"] }
 
 # Without a display backend, gpui_platform_linux runs headless and opens no window.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -62,6 +65,10 @@ fluent-syntax = "0.12"
 gpui = { version = "0.3.0", features = ["test-support"] }
 multishell-test-support = { path = "../multishell-test-support" }
 tempfile.workspace = true
+
+# The Mac's text and Metal with no window, to time a pane's painting and read its pixels.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui_platform_apple = { version = "0.3.0", features = ["font-kit", "test-support"] }
 
 [lints]
 workspace = true

@@ -1,82 +1,102 @@
 # Rust port: what remains
 
 The goal and what binds it are in Docs/develop/rust-port.md. The app is rebuilt
-in steps. Each step runs on macOS and Linux, passes lint and tests, and is
-compared with the Swift baseline before the next begins. Each commit gets a
-PROGRESS.md section of what it added, changed and fixed.
+in steps, and an open box below is work still to do. A step is finished when it
+runs on macOS and Linux, passes lint and tests, and matches the Swift baseline.
 
 <details open>
 <summary><b>Needs the owner</b></summary>
 
-- The dark baseline: switch System Settings to Dark for one capture run, once
-  the Swift debug build has its own bundle id.
-- Tried by the owner on 2026-12-11: the tabs step works. Still to look at on
-  screen: the traffic lights' place in the header band.
-- Step 5 on screen: New Project's folder picker and its alert, the project
-  menu's Remove Project and its prompt, dragging a project, the chevron.
+To decide:
+
+- Whether CI installs the musl targets, so it builds the Linux helpers that
+  remote hosts take.
+
+To look at on screen, as no test can show it:
+
+- The traffic lights' place in the header band, and whether a double click on an
+  empty part of it zooms the window and straight back.
+- Live typing, key repeat, IME candidates, cursor blink, trackpad speed, left
+  and right Option, and the pointer hiding while typing.
+- Drags, sheets, menus, submenus, dialogs, scroll bars and the waiting pulse.
+- VoiceOver and Orca, starting with Rename and Show Modified Files on a worktree
+  row.
+- The banner's sound and click in the signed app (19b).
+- A `sudo` prompt in a Mac pane, as secure keyboard entry has never been on
+  outside a test.
+- The pull request and CI pages against real `gh` and `circleci` logins, a merge
+  on a scratch repository first. Tests use scripts in their place.
+- The project name's weight against SF Pro Medium.
+
+To run once:
+
+- The dark baseline: System Settings in Dark for one capture run, after the
+  Swift debug build has its own bundle id.
 
 </details>
 
 <details open>
-<summary><b>Building blocks</b></summary>
+<summary><b>Before the port is called done</b></summary>
 
-These land in the app only as a step uses them, and are deleted when empty.
-
-- **Core** joined the workspace at step 5 with what that step uses: the model,
-  the store and the Swift-exact JSON encoder. Files outside its build wait for
-  their step in `.build/wip/multishell-core-pending`, under their crate paths:
-  `model/review*` and `choices`' display names. Its themes and words were
-  dropped; the app has its own. Step 10 took `agents*`, `shared/agents*`,
-  `shared/hooks*` and `integrations*`, and deleted `sessions*`, which nothing
-  needed. Step 16j took `hex_digest.rs`; its parked copy can go.
-- **Process** (`.build/reference/multishell-process`, outside the workspace).
-  Stopped part way; one test is flaky on Linux. The step that takes a piece
-  checks and fixes it. Its `socket` module (copied to the daemon at step 4) and
-  its executable lookup (copied to the daemon's `executable.rs` at step 5) are
-  dead here and can go.
-- **Highlighting** (`.build/wip/multishell-highlight`, 245 tests on both
-  platforms). Step 12 moves it back to `crates/` and the workspace.
-- **Terminal** material is with step 3: `crates/multishell/src/terminal/`
-  (config, keybinds, colours, key map) and `.build/wip/terminal-engine/`.
-- **Swift baseline** (`.build/screenshots/swift/`): 309 light shots, 12 themes
-  by 24 views, settings pages once. Missing: the dark set, the pull-request page
-  after its checks load (capture.sh now waits 8 s), and dialogs, sheets, menus
-  and tooltips, which the helper cannot shoot. The helper calls capture.sh makes
-  are what the Rust helper must answer.
+- The full test suites. They last ran after 17f, on both platforms; each merge
+  since has run only the tests near it.
+- Lint and tests on Linux for everything merged since the pull request page's
+  Send (14g). Up to there lint and the tests near each change passed on
+  2026-12-17.
+- `a_newer_run_takes_the_place_of_the_one_before_at_once` timed out once in 15
+  runs on 2026-12-17. Perhaps it pushes before FSEvents is live; unproven.
+- The linker says the app's debug test binary holds more unwind data than its
+  compact table can index. Check the release build does not say so.
+- Module docs of three lines or more, 150 of them, cut to the two CLAUDE.md
+  allows.
+- A code review and cleanup pass over the whole branch. It starts with
+  `portable_name`, which the core and daemon crates each hold a copy of.
+- The parked code deleted: `.build/wip/` and `.build/reference/`. The steps that
+  would take from them have landed, but for 3m and 18c.
+- The agents' worktrees, caches and `port-*` branches removed, with
+  `settings-16j` and `settings-16k`.
 
 </details>
 
 <details open>
-<summary><b>Open issues to settle as their step lands</b></summary>
+<summary><b>After everything else</b></summary>
 
-- Swift debug builds share `io.multishell.app` with the installed app; give them
-  their own bundle id before any capture rerun. The Rust app must never share
-  the installed app's identity or state either.
+- [ ] A remote project's pull requests and CI read with this machine's `gh` and
+      `circleci`, as the owner asked on 2026-12-17. Today the project's host
+      runs them, so each host needs both installed and signed in, and neither
+      updates while its connection is down.
+  - [ ] Find how each tool is told its repository with no checkout here: `gh`
+        takes `--repo`; `circleci` is not checked.
+  - [ ] The host still sends what only it has: remotes, branches, upstreams,
+        tips, and whether a checkout has a CircleCI configuration. The last of
+        them are kept while it is away.
+  - [ ] Pushing a branch and asking git what came after a merge stay on the
+        host.
+
+</details>
+
+<details open>
+<summary><b>Open issues</b></summary>
+
+- The Swift debug build shares `io.multishell.app` with the installed app; give
+  it its own bundle id before any capture rerun.
+- The Swift baseline (`.build/screenshots/swift/`) has 309 light shots, 12
+  themes by 24 views. It lacks the dark set, the pull request page after its
+  checks load, and dialogs, sheets, menus and tooltips, which the helper cannot
+  shoot.
 - `portable_name` counts chars where Swift counted graphemes, so a worktree name
   with combining marks gets a different debug file name.
-- Five permission tests do nothing in the container, which runs as root.
-- The OpenCode plugin's ~100 node tests need `nodejs` in the container.
-- Ten grammars build from pinned archives, so a cold build needs the network.
-- Docs/design/files/syntax-highlighting.md still names the `(?>` group and
-  UTF-16 offsets; Swift's DiffHighlightingTests port with the diff model.
+- Tests that rely on a refused file mode prove nothing in the container, which
+  runs as root.
+- The OpenCode plugin's tests need `nodejs` in the container.
+- Grammars build from pinned archives, so a cold build needs the network.
 - Linux draws in DejaVu Sans; install the font the shots settle on (Inter or
   another) in the container.
 
 </details>
 
 <details open>
-<summary><b>Left over from finished steps</b></summary>
-
-Waiting for a later step:
-
-- PR and CI pages (14): a saved panel mode naming one shows Files.
-- 25 of Swift's project icon names draw a bundled glyph, the rest the folder, as
-  SF Symbols cannot be bundled.
-- The helper's commands not in this build exit 2; each is listed under the step
-  that adds it.
-- Builds for other systems sit beside the app until packaging (19).
-
-Left, with a reason:
+<summary><b>Left as they are, with a reason</b></summary>
 
 - A worktree at a folder whose path is not UTF-8 is left out of the sidebar, as
   hook and session environments and branch names are text.
@@ -86,9 +106,6 @@ Left, with a reason:
 - GPUI cannot tell a minimized window; GNOME takes Ctrl+Alt+arrows.
 - Auto Rename's nothing-to-name check lacks branch tips in the app, so "at the
   base's tip" is refused by the daemon, not before the run.
-- Right-click word select is not built.
-- GPUI cannot tell the two Option keys apart, for `macos-option-as-alt` left or
-  right, nor give the Mac's double-click speed, taken as 500 ms.
 - Git config and ignore files draw as plain text, as no grammar crate for them
   takes our tree-sitter.
 - File tabs read UTF-8, else Windows-1252, where Swift also guessed Shift-JIS
@@ -109,12 +126,6 @@ Left, with a reason:
   symlinked alias during its pre-create hook while a removal starts on it; the
   read side of a drop during attach has no test; the worktree row's dot is a
   fixed 7 px where Swift scaled it.
-
-Only the owner can check, on screen: live typing, key repeat, IME candidates,
-cursor blink, trackpad speed, VoiceOver and Orca labels, the waiting pulse,
-drags, sheets, menus and dialogs, the New Worktree sheet's agent toggle, the
-sort menu, the filter field, the Hidden section, the hand-drawn project glyphs,
-and the project name's weight against SF Pro Medium.
 
 </details>
 
@@ -182,12 +193,11 @@ capture.sh does.
         never reaches the app.
   - [x] A pasted image saved to the drops folder, which launch sweeps of files a
         week old.
-- [ ] 3j. The rest of what Ghostty does with input:
+- [x] 3j. The rest of what Ghostty does with input:
   - [x] Programs' clipboard reads and writes (OSC 52), light and dark reports,
         and the lock cursor at a password prompt.
-  - [ ] Secure keyboard entry. It needs Carbon's `EnableSecureEventInput` and
-        `DisableSecureEventInput`, so it waits for the owner to allow one
-        `unsafe` file, or for a crate with a safe API.
+  - [x] Secure keyboard entry at a password prompt, and by the
+        `toggle_secure_input` key.
   - [x] Key releases, repeats and lone modifiers for the Kitty keyboard
         protocol, and focus reports (mode 1004).
   - [x] Pointer shapes, hiding while typing, right-click actions, and
@@ -195,8 +205,8 @@ capture.sh does.
   - [x] Option-drag selecting a rectangle.
   - [x] A click at the prompt moving the cursor there, and Shift-click extending
         a selection.
-  - [x] Keybind sequences, chains and key tables, and the actions that act in
-        a pane, such as `adjust_selection` and `write_screen_file`.
+  - [x] Keybind sequences, chains and key tables, and the actions that act in a
+        pane, such as `adjust_selection` and `write_screen_file`.
   - [x] Keybind actions for the app's tabs, splits and window, such as
         `close_surface`, `new_tab` and `goto_split`.
 - [x] 3k. A pane's environment:
@@ -208,9 +218,17 @@ capture.sh does.
   - [x] `panes show`.
   - [x] `panes type`, `paste`, `key`, `read` and `wait`.
 - [ ] 3m. The rest of what Ghostty draws:
-  - [ ] Images in a pane, by the Kitty graphics protocol.
-  - [ ] Curly, double, dotted and dashed underlines, and overlines.
-  - [ ] Box-drawing, block and Powerline characters drawn to fill their cells.
+  - [x] Images a program sends in the command itself, by the Kitty graphics
+        protocol.
+  - [x] Images a program names by file, temporary file or shared memory, in a
+        local pane.
+  - [ ] A reattach keeping the main screen and scrollback under a full-screen
+        program, lost today: send libghostty's binary snapshot for every pane,
+        pixels dropped, and compressed for a remote host.
+  - [ ] Images kept across a reattach: the snapshot lists its pictures, and the
+        app fills them from its old screen or asks for the pixels in pieces.
+  - [x] Curly, double, dotted and dashed underlines, and overlines.
+  - [x] Box-drawing, block and Powerline characters drawn to fill their cells.
 - [ ] 3n. The Ghostty settings Swift passed on and this build drops or reads
       without acting on:
   - [ ] Background images and opacity, padding balance and colour, and alpha
@@ -220,7 +238,8 @@ capture.sh does.
   - [ ] `cursor-opacity`, `cell-foreground` and the like as colours,
         `palette-generate`, `selection-clear-on-copy`, `key-remap`, `link` and
         `search-` keys.
-  - [ ] `term`, `title-report`, `enquiry-response` and `image-storage-limit`.
+  - [ ] `term`, `title-report` and `enquiry-response`.
+  - [x] `image-storage-limit`.
 - [x] 3o. The terminal font and size from Settings > Appearance reaching panes,
       which draw at 13 points.
 - [x] 3p. A terminal that cannot start closing its pane with an alert, where it
@@ -246,7 +265,7 @@ capture.sh does.
 - [x] 5b. Typed settings.
 - [x] 5c. Add, remove and reorder projects in the sidebar; missing ones dimmed.
 - [x] 5d. The projects filter, sort menu and removal prompt.
-- [x] 5e. Project icons and tints for 25 of Swift's symbol names.
+- [x] 5e. Project icons and tints.
 - [x] 5f. `projects add` and `projects list`.
 - [x] 5g. The no-selection placeholder, with New Project when there is no
       project; the project menu's Refresh and Reveal in Finder.
@@ -375,9 +394,12 @@ capture.sh does.
 - [x] 12e. Find in a tab, taking the find text a search passes.
 - [x] 12f. Image tabs, Before and After, capped at 3,072 pixels.
 - [x] 12g. The All changes tab.
-- [ ] 12h. Rendered tabs through Blitz. Left out by the owner on 2026-12-11;
-      Markdown and SVG open as Source meanwhile. The probe's findings are in
-      Docs/develop/rust-port.md. Swift's covers:
+- [ ] 12h. Rendered tabs through Blitz, asked for by the owner on 2026-12-16;
+      Markdown and SVG open as Source until the page draws. The probe's findings
+      are in Docs/develop/rust-port.md. Swift's covers:
+  - [x] The page's HTML and style, built and tested in
+        `multishell-rendered-page`; nothing draws it yet.
+  - [x] The public-address-only HTTPS client for remote images, there too.
   - [ ] One Source and Rendered switch for every Markdown and SVG tab, saved
         with the settings; none on a notice or a deleted file.
   - [ ] GitHub-flavoured Markdown: highlighted code, GitHub's heading ids,
@@ -472,89 +494,101 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 14. Services</summary>
+<details>
+<summary>[x] 14. Services</summary>
 
-- [ ] 14a. Reads, on the host's daemon:
-  - [ ] `gh` and `circleci` found and run in the login environment, with their
+- [x] 14a. Reads, on the host's daemon:
+  - [x] `gh` and `circleci` found and run in the login environment, with their
         version and sign-in checks.
-  - [ ] Branches matched to pull requests by their published upstream.
-  - [ ] The schedule: every two minutes, every minute while a run or check is
+  - [x] Branches matched to pull requests by their published upstream.
+  - [x] The schedule: every two minutes, every minute while a run or check is
         under way, only for projects in view and while the app is in front, and
         again on a push or a return to the front after 30 seconds.
-  - [ ] The last answer kept when a read fails, and said to be old: "Not updated
-        since" or "Not read yet", with the reason.
-  - [ ] An integration switched in Settings acting at once: off drops the
+  - [x] The last answer kept when a read fails, with its age and the reason.
+  - [x] An integration switched in Settings acting at once: off drops the
         project's marks and pages, on reads straight away.
-- [ ] 14b. Marks on worktree rows:
-  - [ ] The pull request glyph: open, draft, merged or closed, green only where
+  - [x] The Integrations page saying a repository is not on the service or has
+        no configuration.
+- [x] 14b. Marks on worktree rows:
+  - [x] The pull request glyph: open, draft, merged or closed, green only where
         it would merge now, red for changes requested, and a corner dot for
         conflicts or auto-merge.
-  - [ ] The CI glyph: passed, failed, running, on hold, cancelled or unknown,
+  - [x] The CI glyph: passed, failed, running, on hold, cancelled or unknown,
         its ring still under Reduce Motion.
-  - [ ] A click opening the panel on that page; a tooltip with the title, state,
-        CI outcome and a commit that is not the local tip.
-  - [ ] The merged badge giving way to a shown pull request, and the order a
+  - [x] A click opening the panel on that page; a tooltip with the title,
+        state, CI outcome and a commit that is not the local tip.
+  - [x] "Not updated since", "Not read yet" and "is not logged in" in the
+        tooltip.
+  - [x] The merged badge giving way to a shown pull request, and the order a
         crowded row drops its marks in.
-  - [ ] Spoken labels, and the spoken actions Show Pull Request and Show CI
+  - [x] Spoken labels, and the spoken actions Show Pull Request and Show CI
         Runs.
-  - [ ] The worktree menu's Open Pull Request and CI items.
-- [ ] 14c. Create Pull Request:
-  - [ ] The question before a push, for a new branch, for commits the remote
+  - [x] The worktree menu's Open Pull Request and CI items.
+- [x] 14c. Create Pull Request, from the worktree's menu; the page's button
+      comes with 14d:
+  - [x] The question before a push, for a new branch, for commits the remote
         lacks and for a remote branch this one does not track.
-  - [ ] The push, then the host's new-PR page; the button off meanwhile.
-  - [ ] Alerts: branch not pushed, no remote, remotes or unpushed commits
+  - [x] The push, then the host's new-PR page; the button off meanwhile.
+  - [x] Alerts: branch not pushed, no remote, remotes or unpushed commits
         unknown, the page not opened.
-- [ ] 14d. The pull request page:
-  - [ ] Its tab in the panel's header, only while `gh` is installed; a saved
+- [x] 14d. The pull request page:
+  - [x] Its tab in the panel's header, only while `gh` is installed; a saved
         page whose tool has gone showing Files.
-  - [ ] The card: number, title, state, branches and a link to the browser.
-  - [ ] Empty pages: no pull request (pushed or not, with Create), the trunk, no
+  - [x] The card: number, title, state, branches and a link to the browser.
+  - [x] Empty pages: no pull request (pushed or not, with Create), the trunk, no
         branch, not hosted, turned off, not read yet.
-  - [ ] Notes for a stale list, stale checks, unread comments, and commits made
-        since the pull request merged.
-  - [ ] The merge path: draft, conflicts, behind base, checks, review and rules,
+  - [x] Notes for a stale list and commits made since the pull request merged.
+  - [x] Notes for stale checks and unread comments.
+  - [x] The merge path: draft, conflicts, behind base, checks, review and rules,
         each with its hint, and Merge off while steps are left.
-  - [ ] Checks with Required tags and "2 of 4" counts, in lists that collapse,
+  - [x] Checks with Required tags and "2 of 4" counts, in lists that collapse,
         each opening in the browser.
-  - [ ] Review threads: author, file and line, Outdated and the comment's first
+  - [x] Review threads: author, file and line, Outdated and the comment's first
         lines, each opening in the browser.
-  - [ ] Its end: Remove Worktree once merged, Create Pull Request once closed or
+  - [x] Its end: Remove Worktree once merged, Create Pull Request once closed or
         outgrown.
-  - [ ] The merge form: the repository's allowed methods, subject and message
+  - [x] The merge form: the repository's allowed methods, subject and message
         from GitHub's own, edits kept per method, Restore Default, rebase's
         note, and no merge rights or auto-merge said.
-  - [ ] Merge When Ready and Cancel Auto-Merge, the accepted state, the form
+  - [x] Merge When Ready and Cancel Auto-Merge, the accepted state, the form
         closing when the head moves, and alerts for each refusal.
-- [ ] 14e. A merged pull request as proof for the merged badge, its tooltip and
-      worktree removal.
-- [ ] 14f. The CI page, through CircleCI:
-  - [ ] Its tab in the panel's header, only while a new enough `circleci` is
+- [x] 14e. A merged pull request as proof for the merged badge, its tooltip and
+      worktree removal. One outgrown by later commits, and `isOutgrown` in
+      `worktrees show`, came with 14d.
+- [x] 14f. The CI page, through CircleCI:
+  - [x] Its tab in the panel's header, only while a new enough `circleci` is
         installed.
-  - [ ] The latest run: status, commit, subject, age, whether it ran on the
+  - [x] The latest run: status, commit, subject, age, whether it ran on the
         local tip, and a link to the browser.
-  - [ ] Workflows and jobs, each job opening in the browser; a failed job's
-        report text, selectable, and Run output for text naming no job.
-  - [ ] Earlier runs, opening to their workflows.
-  - [ ] Empty pages: no runs, not pushed, no CI configuration, not hosted, no
+  - [x] The latest run's workflows and jobs, under a title that collapses them,
+        each job opening in the browser.
+  - [x] A failed job's report text, selectable, and Run output for text naming
+        no job.
+  - [x] Earlier runs, opening to their workflows, the newest of them on the card
+        where the row has none newer.
+  - [x] Empty pages: no runs, not pushed, no CI configuration, not hosted, no
         branch, turned off, not read yet.
-- [ ] 14g. Send feedback to an agent, with 13d's picker and footer:
-  - [ ] A box per item and one per step, with a mixed state; failing required
-        checks, threads and failed jobs start checked.
-  - [ ] "N to send" on a collapsed list, and a sent mark that a click takes
-        back.
-  - [ ] Failing checks with the last 80 lines of their logs, unresolved review
-        threads, and failed jobs with their report.
-  - [ ] A warning where the failure ran on another commit, and "Reading what to
+- [x] 14g. Send feedback to an agent, with 13d's picker and footer:
+  - [x] On the pull request page, a box per item and one per step, with a mixed
+        state; failing required checks and threads start checked. "N to send" on
+        a collapsed list, a sent mark that a click takes back, and Send.
+  - [x] The same on the CI page, where failed jobs start checked.
+  - [x] The text of a note with failing checks, the last 80 lines of their logs
+        and unresolved review threads, and the reads behind it. No Send yet.
+  - [x] The same for failed CI jobs with their report.
+  - [x] A warning where the failure ran on another commit, and "Reading what to
         send" while logs are read.
-- [ ] 14h. The helper's `pr send`, `ci send`, `ui show pull-request` and `ci`,
-      the `pullRequest` and `ci` fields of `worktrees show`, and
-      `debug services stand-in` and `clear` for the fixtures.
+- [x] 14h. The helper's commands. The `pullRequest` and `ci` fields of
+      `worktrees show` came with 14a.
+  - [x] `ui show pull-request` and `ci`.
+  - [x] `debug services stand-in` and `clear` for the fixtures, on every host.
+  - [x] `pr send`, with 14g.
+  - [x] `ci send`, with 14g.
 
 </details>
 
 <details>
-<summary>[x] 15. Quick switcher. Merged from 2a974a8b</summary>
+<summary>[x] 15. Quick switcher</summary>
 
 - [x] 15a. Cmd+P and Shift+Cmd+P, with scopes stepped by Tab.
 - [x] 15b. Matching and ranking, with waiting agents lifted.
@@ -567,7 +601,7 @@ capture.sh does.
 </details>
 
 <details open>
-<summary>[ ] 16. Settings window. Merged from 2906780e</summary>
+<summary>[ ] 16. Settings window</summary>
 
 - [x] 16a. The window, its sidebar, form controls, a slider and saving.
 - [x] 16b. General, Appearance and Terminal pages.
@@ -598,15 +632,15 @@ capture.sh does.
         the host's daemon and re-read as its mtime moves.
   - [x] Settings layering the trusted values under the user's wherever one is
         used; a create and a removal reading the file again as they use it.
-  - [x] Each project page saying where a value comes from, with the trust
-        card that changes an answer and the file's own actions.
+  - [x] Each project page saying where a value comes from, with the trust card
+        that changes an answer and the file's own actions.
   - [x] Export, keeping the file's unknown keys and carrying the answer.
-- [ ] 16k. Settings odds and ends:
+- [x] 16k. Settings odds and ends:
   - [x] Changed-shortcut counts in the sidebar; (i) popovers on click.
   - [x] Asking for notification permission as a toggle turns on, and the
         captions for not asked and refused.
   - [x] Integration tool status.
-  - [ ] Integration repository-fit lines, from step 14's reads.
+  - [x] Integration repository-fit lines, from step 14's reads.
   - [x] The Global column's values as links to the All Projects page that sets
         them.
   - [x] The default branch's "Not detected" and "No branch to measure merges
@@ -630,15 +664,21 @@ capture.sh does.
       themes written.
 - [x] 16m. The Default shell setting, custom path and project override starting
       the shells of new panes, where every pane runs `$SHELL`.
+- [ ] 16n. The differences 22e's sweep found:
+  - [x] The Shortcuts page's questions and recorder keys, the empty search, the
+        scope card's name, and `multishell.json` finding a project's Actions.
+  - [x] Agent pop-ups, the flags field, greyed switches, blank pop-up titles,
+        the Global column and the export's alert.
+  - [ ] Sizes, fonts and alignment, Copy's tick, and the Actions page's rows.
 
 </details>
 
-<details open>
-<summary>[ ] 17. Dialogs, alerts and menus</summary>
+<details>
+<summary>[x] 17. Dialogs, alerts and menus</summary>
 
-- [x] 17a. A generic alert; the quit prompt while any terminal on this machine is
-      live, which `multishell quit` skips; the close prompt for a working agent;
-      closing the window quits.
+- [x] 17a. A generic alert; the quit prompt while any terminal on this machine
+      is live, which `multishell quit` skips; the close prompt for a working
+      agent; closing the window quits.
 - [x] 17a, rest. The close prompt for an unsent review comment.
 - [x] 17b. The unsafe-paste confirmation.
 - [x] 17c. Swift's full menu bar:
@@ -683,32 +723,32 @@ capture.sh does.
       and a long branch name shortened from its prefix in the header and under a
       custom name.
 - [x] 17f. Open in Editor:
-  - [x] A worktree's menu opening it in an installed application, by its
-        bundle id or its own command, with alerts for no editor chosen, one
-        not installed and a command that fails.
-  - [x] Terminal editors in an Editor tab, and a custom command with its
-        alert for none written.
-  - [x] Files, from panel rows, tabs and the notices of files a tab cannot
-        show; with no editor chosen, in the system's text editor.
+  - [x] A worktree's menu opening it in an installed application, by its bundle
+        id or its own command, with alerts for no editor chosen, one not
+        installed and a command that fails.
+  - [x] Terminal editors in an Editor tab, and a custom command with its alert
+        for none written.
+  - [x] Files, from panel rows, tabs and the notices of files a tab cannot show;
+        with no editor chosen, in the system's text editor.
   - [x] File links in panes, through the same opening.
 - [x] 17g. Undo and redo in text fields.
-- [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
+- [x] 17h. Spoken labels and actions, on VoiceOver and Orca:
   - [x] A group's position, the drop bands, file and All changes tabs.
   - [x] The worktree header, menus, text fields and placeholders.
   - [x] The find bar's match count.
-  - [x] Files, Changes and Search rows, the diff's lines, a step to a change said
-        in place of the Changes rotor, and the review cards in file tabs.
-  - [ ] The Review page's rows, with what takes each off the list, and its foot.
-  - [ ] Dashboard cards, with what each pane is, and columns, and each worker
+  - [x] Files, Changes and Search rows, the diff's lines, a step to a change
+        said in place of the Changes rotor, and the review cards in file tabs.
+  - [x] The Review page's rows, with what takes each off the list, and its foot.
+  - [x] Dashboard cards, with what each pane is, and columns, and each worker
         behind the worker chip.
-  - [ ] The quick switcher's name, headings and rows, each row said as the
+  - [x] The quick switcher's name, headings and rows, each row said as the
         arrows reach it.
   - [x] Settings: the scope picker, sidebar rows, table headings, pop-up values,
         icons and tints, and the sheets' words and fields.
   - [x] Actions on rows: Rename, Show Modified Files and Clear Auto Rename
         Failure on a worktree, Rename on a tab.
   - [x] Move Up and Down on an action.
-  - [ ] The play button, its menu and its badge.
+  - [x] The play button, its menu and its badge.
 
 </details>
 
@@ -767,9 +807,9 @@ capture.sh does.
   - [ ] Hear 10h's banner sound in the signed app, in front and behind, and
         click the banner: none has been posted yet.
 - [x] 19c. The Linux binary and `multishell.desktop`.
-- [ ] 19d. `multishell` builds for each OS and architecture a remote host may
+- [x] 19d. `multishell` builds for each OS and architecture a remote host may
       run.
-- [ ] 19e. The app installing those builds over ssh.
+- [x] 19e. The app installing those builds over ssh.
 - [x] 19f. Launch: a second launch brings the running app forward; the app hands
       helper arguments to its helper and writes the `bin` and `cli` links; the
       open-file limit raised; `multishell open`.
@@ -805,7 +845,8 @@ capture.sh does.
   - [x] Send Conflicts To an agent here or a New Agent Tab, its pane then shown,
         and an alert where the paste fails.
   - [x] The setting that sends conflicts to the preferred agent in a new tab by
-        itself, global and per project, and the `pane` `worktrees update` prints.
+        itself, global and per project, and the `pane` `worktrees update`
+        prints.
 - [x] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
       and `--rewrite-pushed`, and stops in `worktrees show`.
 
@@ -845,9 +886,38 @@ capture.sh does.
       only its shots: every view, menu item, setting, alert, key and helper
       command; each Docs/design rule; and each Swift test's behaviour. What is
       missing is built, or recorded with the reason it cannot be.
+  - [x] Menus and the New Worktree sheet under the keyboard, how a failed hook
+        ended, and what a project's row answers to.
+  - [x] Creates and removals that can lose work or run a hook out of place.
+  - [x] The sidebar's look, red alert buttons and the New Worktree sheet.
+  - [ ] The sidebar's and dialogs' wording, and the create and remove pane's
+        text sizes and prominent Dismiss.
+  - [x] Where the keyboard goes after a click, split, close or rename, a program
+        failing at its start, and the switcher behind another app.
+  - [ ] Tabs, panes, the header, the board, the switcher and notifications.
+  - [x] How far a file's text scrolls sideways, Escape in the panel's fields, an
+        ignored folder opened again, and a file header's buttons.
+  - [x] The Files panel's and file tabs' look.
+  - [x] A deleted or unreadable file's tab keeping its last text, a match past
+        the right edge, and an image whose name is not its format.
+  - [ ] The helper's help texts and refusals, and `ui menu` on a missing folder
+        answered with the alert's words, not by raising it.
+  - [x] A fourth read of the areas the first three did not reach.
+  - [ ] What launch selects, when the panel and git are read, ports kept from a
+        hook still running, nested projects, and Branch with no base or a
+        shallow clone.
+  - [ ] A login shell or git found late, a `$SHELL` since removed, Gemini's
+        system settings on Linux, and the helper's output to a reader that goes.
+  - [ ] What was left out because it needed `unsafe`, allowed since 2026-12-16
+        where nothing safe does it. Each is looked at again: a Mac's graphics
+        memory not mapped in and heap in use, promised files, the quit question
+        from the Dock and at log out, the Mac's double-click speed, and the date
+        and number patterns of a Linux locale.
 - [ ] 22f. Speed and memory against the Swift release build on the same scratch
       state: launch, idle CPU, heavy terminal output and scrolling, a large
       diff, a large repository's panel and search, and many panes.
+  - [ ] The static Linux helper against a glibc one on an idle machine, to
+        settle its allocator (develop/build/helper-builds.md).
 
 </details>
 
@@ -856,7 +926,9 @@ capture.sh does.
 
 - [ ] 23a. README.md and COMPAT.md for the Rust app.
 - [ ] 23b. REVIEW.md's Swift names replaced by the Rust ones.
-- [ ] 23c. THIRD-PARTY-NOTICES.md listing the crates and grammars shipped.
+- [ ] 23c. THIRD-PARTY-NOTICES.md listing the crates and grammars shipped, and
+      Phosphor Icons (MIT), whose licence text is in
+      `crates/multishell/resources/icons/projects/LICENSE`.
 - [ ] 23d. Docs/design and Docs/develop with no Swift left.
 
 </details>

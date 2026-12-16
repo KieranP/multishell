@@ -1,8 +1,10 @@
 //! The band along a side panel's foot that says what it lists.
 
-use gpui::{Div, Hsla, div, prelude::*, px};
+use gpui::{Div, Hsla, SharedString, div, prelude::*, px};
 
 use crate::metrics::{HAIRLINE_THICKNESS, Metrics, PANEL_FOOTER_HEIGHT, PANEL_SIDE_INSET};
+
+const ITEM_GAP: f32 = 8.0;
 
 /// Empty; the caller adds what it says.
 pub(crate) fn panel_footer(border: Hsla, text: Hsla, metrics: Metrics) -> Div {
@@ -11,7 +13,7 @@ pub(crate) fn panel_footer(border: Hsla, text: Hsla, metrics: Metrics) -> Div {
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(4.0))
+        .gap(px(ITEM_GAP))
         .h(px(PANEL_FOOTER_HEIGHT))
         .px(px(PANEL_SIDE_INSET))
         .border_t(px(HAIRLINE_THICKNESS))
@@ -20,4 +22,13 @@ pub(crate) fn panel_footer(border: Hsla, text: Hsla, metrics: Metrics) -> Div {
         .text_color(text)
         .overflow_hidden()
         .whitespace_nowrap()
+}
+
+/// A part of the footer's text that gives way where the band is too narrow.
+pub(crate) fn truncated_footer_text(text: impl Into<SharedString>) -> Div {
+    div()
+        .min_w_0()
+        .overflow_hidden()
+        .text_ellipsis()
+        .child(text.into())
 }

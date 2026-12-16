@@ -21,6 +21,7 @@
   `INSTALL_DIR`, `/Applications` unless told otherwise. It copies beside the
   installed app and then swaps the two, so a copy that fails leaves what was
   there.
+- **`make helpers` builds `multishell` for remote hosts** (helper-builds.md).
 - **Builds of one tree run one at a time**, under a lock file in
   `target/bundle/`, held by `lockf` on macOS and `flock` on Linux. Two at once
   would empty each other's folder. The install copy runs under the same lock.

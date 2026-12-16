@@ -19,6 +19,8 @@ mod file_tab_selection;
 mod file_tab_view;
 mod find_matches;
 mod image_copies;
+#[cfg(test)]
+mod layout_tests;
 mod notice;
 mod review;
 mod row_gaps;
@@ -26,9 +28,11 @@ mod row_gaps;
 mod screen_reader_tests;
 mod scroll_place;
 mod side_spans;
+mod sideways_scroll;
 mod text_keys;
 mod text_menu;
 mod text_selection;
+mod wheel_axis;
 mod word_diff;
 
 use gpui::{App, SharedString};

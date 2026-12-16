@@ -5,6 +5,7 @@ use gpui::{Hsla, Rgba, Window, WindowAppearance, hsla, rgb};
 
 use crate::components::context_menu::ContextMenuColors;
 use crate::components::popover::PopoverColors;
+use crate::components::system_colors::system_blue;
 use crate::components::text_field::TextFieldColors;
 
 /// `dark` or `light` draws the window so whatever the system says, which a
@@ -62,7 +63,7 @@ impl SettingsColors {
             text: primary(0.85),
             secondary_text: pick(0x6E6E73, 0x9B9BA1),
             faint_text: pick(0xA4A4AA, 0x616168),
-            accent: pick(0x007AFF, 0x0A84FF),
+            accent: system_blue(is_dark),
             switch_off: primary(if is_dark { 0.22 } else { 0.09 }),
             destructive: pick(0xFF3B30, 0xFF453A),
             warning: pick(0xFF9500, 0xFF9F0A),
@@ -88,6 +89,13 @@ impl SettingsColors {
             background: self.control,
             border: self.outline,
             text: self.text,
+        }
+    }
+
+    pub(crate) fn search_text(&self) -> TextFieldColors {
+        TextFieldColors {
+            placeholder: self.secondary_text,
+            ..self.field_text()
         }
     }
 

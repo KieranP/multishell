@@ -18,15 +18,6 @@ linux_app_name() {
     printf ' (debug%s)' "${variant:+ $(portable_variant "$variant")}"
 }
 
-# Cargo's own choice, as a checkout shared with a container keeps a target per system.
-linux_target_folder() {
-    local root="$1" asked="${CARGO_TARGET_DIR:-target}"
-    case "$asked" in
-        /*) printf %s "$asked" ;;
-        *) printf %s "$root/$asked" ;;
-    esac
-}
-
 # A path as Exec takes one: quoted for its own grammar, then for the file's,
 # where a percent sign starts a field code.
 desktop_exec_word() {

@@ -6,7 +6,8 @@ use multishell_core::model::tabs::TabId;
 use multishell_daemon::control::{ControlRefusal, ControlReply, QuickSwitcherOrder, control_id};
 use multishell_daemon::{Client, WindowAsk};
 
-use super::{json_reply, main_window, no_window};
+use super::{alert_answer, json_reply, main_window, no_window, not_ready};
+use crate::agents::is_board_shown;
 use crate::files_panel::FileOpening;
 use crate::quick_switcher::{SwitcherChoice, SwitcherScope, switcher_listing};
 use crate::workspace::open_file_tab_for_helper;
@@ -90,8 +91,17 @@ pub(super) fn quick_switcher(
         });
         let reply = match answered {
             Answer::Now(reply) => reply,
-            Answer::OnceOpened(file, opening) => {
+            Answer::OnceOpened {
+                file,
+                opening,
+                was_board_shown,
+            } => {
                 let is_opened = opening.await.is_some();
+                if is_opened {
+                    let _closed = handle.update(cx, |workspace, _, cx| {
+                        workspace.uncover_chosen_file(&file.worktree, was_board_shown, cx);
+                    });
+                }
                 cx.update(|cx| {
                     let is_worktree_kept = saved_workspace(cx)
                         .is_some_and(|workspace| workspace.worktree(&file.worktree).is_some());
@@ -107,7 +117,11 @@ pub(super) fn quick_switcher(
 /// A file row is answered once its host has judged the file.
 enum Answer {
     Now(ControlReply),
-    OnceOpened(FileOpening, Task<Option<TabId>>),
+    OnceOpened {
+        file: FileOpening,
+        opening: Task<Option<TabId>>,
+        was_board_shown: bool,
+    },
 }
 
 /// What a click would do nothing over is the request's refusal. A file opens
@@ -117,7 +131,11 @@ fn answer_to(choice: SwitcherChoice, cx: &mut App) -> Answer {
         SwitcherChoice::Done => return Answer::Now(ControlReply::done()),
         SwitcherChoice::OpeningFile(file) => {
             let opening = open_file_tab_for_helper(&file.worktree, &file.path, cx);
-            return Answer::OnceOpened(file, opening);
+            return Answer::OnceOpened {
+                file,
+                opening,
+                was_board_shown: is_board_shown(cx),
+            };
         }
         SwitcherChoice::NoMenuItem(path) => ControlRefusal::NoMenuItem {
             path: path.join(" > "),
@@ -129,9 +147,8 @@ fn answer_to(choice: SwitcherChoice, cx: &mut App) -> Answer {
             id: control_id::project(&id.display().to_string()),
         },
         SwitcherChoice::RowGone => ControlRefusal::SwitcherRowGone {},
-        SwitcherChoice::WorktreeNotReady(id) => ControlRefusal::WorktreeNotReady {
-            id: control_id::worktree(&id.display().to_string()),
-        },
+        SwitcherChoice::WorktreeNotReady(id) => not_ready(&id),
+        SwitcherChoice::FolderRefused(words) => alert_answer(words),
     };
     Answer::Now(ControlReply::refused(refusal))
 }

@@ -87,6 +87,15 @@ impl ServicePage {
             Self::PullRequest => FilesPanelMode::PullRequest,
         }
     }
+
+    /// The word `ui show` names it by, its mode's own.
+    pub fn command_name(self) -> &'static str {
+        self.files_panel_mode().command_name()
+    }
+
+    pub fn from_command_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|it| it.command_name() == name)
+    }
 }
 
 #[cfg(test)]

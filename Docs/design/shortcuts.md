@@ -138,11 +138,12 @@ the bottom.
   it read "Same" while having no keys.
 - **An open question, a row's or Restore Defaults', ends when the overrides
   change**, as Restore Defaults or the command line can change them under it,
-  and when the page goes. Keypad Enter is not recorded: its key equivalent is
-  not Return's, so the menu would not fire on it.
+  and when the page goes. A click elsewhere ends a recording but not a question.
+  Keypad Enter is not recorded, its key equivalent not being Return's, so the
+  menu would not fire on it. Like any key no shortcut can be, it does nothing.
 - **The recorder takes keys typed in its own window only**, the interceptor
-  comparing window ids; a key in another window goes through, or a Delete in a
-  pane cleared the command.
+  comparing window ids; a key in another window ends the recording and goes
+  through, or a Delete in a pane cleared the command.
 - **Focus Next and Previous Pane are ⌘] and ⌘[**, Ghostty's own `goto_split`
   keys and iTerm's, so they take the keys a pane already had for this. They walk
   the tab's panes in reading order and wrap, as the group pair does; a direction

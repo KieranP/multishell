@@ -4,30 +4,36 @@
 
 mod badge;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use gpui::{App, Global, Task};
 use multishell_core::model::project::{HostName, Project, ProjectId};
+use multishell_core::model::settings::{ServiceIntegration, WorktreeSettings};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
+use multishell_core::shared::files_panel::ServicePage;
 use multishell_daemon::{
-    Client, DefaultBranchName, GitStateEvent, GitWatchOrder, MergeState, StatusCounting,
-    WatchedProject, WatchedWorktree, WorktreeStatus,
+    Client, DefaultBranchName, GitStateEvent, GitWatchOrder, MergeEvidence, MergeState,
+    StatusCounting, WatchedPanel, WatchedProject, WatchedWorktree, WorktreeStatus,
 };
 
 pub(crate) use badge::{
     GitBadge, GitBadgeForm, GitBadgePart, RowBadgeFit, is_certainly_merged, line_count_words,
-    merged_summary, removal_note, row_badge_fit, shows_merged_badge, status_summary,
+    merge_badge_applies, merged_summary, removal_note, row_badge_fit, shows_merged_badge,
+    status_summary,
 };
 
 use crate::agents::{self, BoardCover};
 use crate::files;
 use crate::hosts::Hosts;
 use crate::projects::{self, MissingProjects};
+use crate::services::{self, OpenedCiRuns};
 use crate::shared_settings::{self, SharedSettings, project_in_force};
 use crate::sidebar::ListingState;
+use crate::workspace::worktree_in_view;
 use crate::workspace_state::{WorkspaceState, saved_workspace};
 use crate::worktrees::{self, WorktreeStages, is_being_written};
 
@@ -55,6 +61,12 @@ pub(crate) struct GitState {
 
 impl Global for GitState {}
 
+impl GitState {
+    fn reads_as_frontmost(&self) -> bool {
+        self.is_frontmost || self.is_always_frontmost
+    }
+}
+
 /// Hears the local daemon's watch, and sends each host's daemon what to
 /// watch each time the workspace or the window's place in front changes.
 pub(crate) fn start(is_always_frontmost: bool, cx: &mut App) {
@@ -71,6 +83,7 @@ pub(crate) fn start(is_always_frontmost: bool, cx: &mut App) {
     cx.observe_global::<BoardCover>(send_order).detach();
     cx.observe_global::<SharedSettings>(send_order).detach();
     cx.observe_global::<WorktreeStages>(send_order).detach();
+    cx.observe_global::<OpenedCiRuns>(send_order).detach();
     cx.observe_global::<MissingProjects>(relist_while_unsettled)
         .detach();
     follow_workspace(cx);
@@ -108,6 +121,21 @@ pub(crate) fn set_frontmost(is_frontmost: bool, cx: &mut App) {
         cx.global_mut::<GitState>().is_frontmost = is_frontmost;
         send_order(cx);
     }
+}
+
+/// Whether the daemon keeps `page` of the worktree read, as it does the panel's
+/// own while the app is in front.
+pub(crate) fn keeps_page_read(worktree: &WorktreeId, page: ServicePage, cx: &App) -> bool {
+    let is_shown = saved_workspace(cx).is_some_and(|it| shown_page(it) == Some(page));
+    let state = cx.try_global::<GitState>();
+    is_shown
+        && state.is_some_and(GitState::reads_as_frontmost)
+        && worktree_in_view(cx) == Some(worktree)
+}
+
+fn shown_page(workspace: &SavedWorkspace) -> Option<ServicePage> {
+    let page = workspace.files_panel_mode.service_page();
+    page.filter(|_| workspace.shows_files_panel)
 }
 
 fn hear(client: &Client, cx: &mut App) {
@@ -158,6 +186,13 @@ fn take_event(event: GitStateEvent, cx: &mut App) {
         }
         GitStateEvent::SharedSettings { project, reading } => {
             shared_settings::hear_reading(project, reading, cx);
+        }
+        GitStateEvent::Services { project, services } => services::hear(project, services, cx),
+        GitStateEvent::PullRequestPage { worktree, reading } => {
+            services::hear_page(worktree, reading, cx);
+        }
+        GitStateEvent::CiPage { worktree, reading } => {
+            services::hear_ci_page(worktree, reading, cx);
         }
         GitStateEvent::WorktreesChanged { project } => {
             worktrees::refresh_project(project, cx).detach();
@@ -239,6 +274,8 @@ fn forget_gone(cx: &mut App) {
         .last_commits
         .retain(|project, _| projects.contains(project));
     state.merges.retain(|project, _| projects.contains(project));
+    services::forget_projects_but(|project| projects.contains(project), cx);
+    services::forget_pages_but(|worktree| worktrees.contains(worktree), cx);
     shared_settings::forget_projects_but(|project| projects.contains(project), cx);
 }
 
@@ -246,7 +283,7 @@ fn send_order(cx: &mut App) {
     let (Some(state), Some(workspace)) = (cx.try_global::<GitState>(), saved_workspace(cx)) else {
         return;
     };
-    let is_frontmost = state.is_frontmost || state.is_always_frontmost;
+    let is_frontmost = state.reads_as_frontmost();
     let orders: Vec<(Option<HostName>, Client, GitWatchOrder)> =
         ordered_hosts(workspace, state.sent.keys())
             .into_iter()
@@ -258,9 +295,14 @@ fn send_order(cx: &mut App) {
                     is_frontmost,
                     &state.sidebar_listing,
                     agents::is_board_shown(cx),
-                    &|project| project_in_force(project, cx).settings.default_branch,
+                    &|project| {
+                        let in_force = project_in_force(project, cx);
+                        ProjectOrders::of(&in_force, &workspace.worktree_defaults, client.home())
+                    },
                 );
                 hold_back_written(&mut order, |folder| is_being_written(folder, cx));
+                let opened_runs = services::opened_ci_runs(cx);
+                order.panel = watched_panel(workspace, &order, worktree_in_view(cx), opened_runs);
                 (state.sent.get(&host) != Some(&order)).then_some((host, client, order))
             })
             .collect();
@@ -276,6 +318,22 @@ fn hold_back_written(order: &mut GitWatchOrder, is_being_written: impl Fn(&Path)
     for worktree in order.projects.iter_mut().flat_map(|it| &mut it.worktrees) {
         worktree.is_wanted &= !is_being_written(&worktree.folder);
     }
+}
+
+/// The panel's worktree, where it is one of the order's own.
+fn watched_panel(
+    workspace: &SavedWorkspace,
+    order: &GitWatchOrder,
+    in_view: Option<&WorktreeId>,
+    opened_runs: Vec<String>,
+) -> Option<WatchedPanel> {
+    let mut watched = order.projects.iter().flat_map(|it| &it.worktrees);
+    let worktree = in_view.filter(|id| watched.any(|it| it.folder == **id))?;
+    Some(WatchedPanel {
+        worktree: worktree.clone(),
+        page: shown_page(workspace),
+        opened_runs,
+    })
 }
 
 /// This machine, each host a project names, and each one sent an order before,
@@ -297,6 +355,31 @@ fn ordered_hosts<'a>(
     hosts
 }
 
+/// What the daemon is told of a project from its settings in force.
+#[derive(Default)]
+struct ProjectOrders {
+    default_branch_override: Option<String>,
+    /// Where the app makes its worktrees.
+    worktree_folder: Option<PathBuf>,
+}
+
+impl ProjectOrders {
+    fn of(in_force: &Project, defaults: &WorktreeSettings, home: Option<&Path>) -> ProjectOrders {
+        let settings = in_force.settings.effective_worktree_settings(defaults);
+        let folder = settings.worktree_container(&in_force.name(), in_force.folder(), home);
+        ProjectOrders {
+            default_branch_override: in_force.settings.default_branch.clone(),
+            worktree_folder: Some(folder),
+        }
+    }
+
+    fn makes_worktrees_around(&self, worktree: &Path) -> bool {
+        self.worktree_folder
+            .as_ref()
+            .is_some_and(|folder| worktree != folder && worktree.starts_with(folder))
+    }
+}
+
 /// Every project on `host` and its worktrees; a row is wanted where the
 /// sidebar or the board shows it, it is selected, or a checkout there would move it.
 fn watch_order(
@@ -305,7 +388,7 @@ fn watch_order(
     is_frontmost: bool,
     listing: &ListingState,
     is_board_shown: bool,
-    default_branch_override: &dyn Fn(&Project) -> Option<String>,
+    orders_of: &dyn Fn(&Project) -> ProjectOrders,
 ) -> GitWatchOrder {
     let selected = workspace.selected_worktree_id.as_ref();
     let shown: HashSet<&WorktreeId> = listing.shown_rows(workspace).into_iter().collect();
@@ -315,22 +398,30 @@ fn watch_order(
         .projects
         .iter()
         .filter(|project| project.host.as_deref() == host)
-        .map(|project| WatchedProject {
-            folder: project.id().clone(),
-            default_branch_override: default_branch_override(project),
-            worktrees: workspace
-                .worktrees_of(project.id())
-                .map(|worktree| WatchedWorktree {
+        .map(|project| {
+            let orders = orders_of(project);
+            let watched = |worktree: &Worktree| {
+                let is_in_view = selected == Some(worktree.id()) || shown.contains(worktree.id());
+                WatchedWorktree {
                     folder: worktree.id().clone(),
                     branch: worktree.branch.clone(),
                     is_primary: worktree.is_primary,
                     is_bare: worktree.is_bare,
-                    is_wanted: worktree.is_primary
-                        || selected == Some(worktree.id())
-                        || shown.contains(worktree.id())
-                        || is_on_board(worktree.id()),
-                })
-                .collect(),
+                    is_wanted: worktree.is_primary || is_in_view || is_on_board(worktree.id()),
+                    is_in_view,
+                    is_in_worktree_folder: orders.makes_worktrees_around(worktree.folder()),
+                }
+            };
+            WatchedProject {
+                folder: project.id().clone(),
+                // The user's own settings decide, never the repository's file.
+                integrations: ServiceIntegration::ALL
+                    .into_iter()
+                    .filter(|it| project.settings.enables(*it))
+                    .collect(),
+                worktrees: workspace.worktrees_of(project.id()).map(watched).collect(),
+                default_branch_override: orders.default_branch_override,
+            }
         })
         .collect();
     GitWatchOrder {
@@ -340,6 +431,7 @@ fn watch_order(
             algorithm: workspace.diff_algorithm,
         },
         is_frontmost,
+        panel: None,
     }
 }
 
@@ -382,9 +474,28 @@ pub(crate) fn default_branch_search<'a>(project: &Path, cx: &'a App) -> DefaultB
     }
 }
 
-/// Its verdict, for a worktree the badge could ever apply to.
-pub(crate) fn merge_state_of<'a>(worktree: &Worktree, cx: &'a App) -> Option<&'a MergeState> {
-    if !badge::merge_badge_applies(worktree, trunk_of(&worktree.project_id, cx)) {
+/// Its verdict, for a worktree the badge could ever apply to. git's own proof
+/// stands; a merged pull request is proof where git has none.
+pub(crate) fn merge_state_of<'a>(worktree: &Worktree, cx: &'a App) -> Option<Cow<'a, MergeState>> {
+    let by_git = merge_state_by_git(worktree, cx);
+    if is_certainly_merged(by_git) {
+        return by_git.map(Cow::Borrowed);
+    }
+    let landed = services::landed_pull_request(worktree, cx);
+    match landed.zip(default_branch_of(&worktree.project_id, cx)) {
+        // Named as git names it, `origin/main`, not the host's `main`.
+        Some((pull_request, trunk)) => Some(Cow::Owned(MergeState::Merged {
+            evidence: MergeEvidence::PullRequest {
+                number: pull_request.number,
+            },
+            into: trunk.short_name.clone(),
+        })),
+        None => by_git.map(Cow::Borrowed),
+    }
+}
+
+fn merge_state_by_git<'a>(worktree: &Worktree, cx: &'a App) -> Option<&'a MergeState> {
+    if !merge_badge_applies(worktree, trunk_of(&worktree.project_id, cx)) {
         return None;
     }
     cx.try_global::<GitState>()?
@@ -434,9 +545,29 @@ pub(crate) async fn read_status_now(
 }
 
 #[cfg(test)]
+pub(crate) fn set_frontmost_for_test(is_frontmost: bool, cx: &mut App) {
+    cx.default_global::<GitState>().is_frontmost = is_frontmost;
+}
+
+#[cfg(test)]
 pub(crate) fn hear_status_for_test(worktree: PathBuf, status: WorktreeStatus, cx: &mut App) {
     cx.default_global::<GitState>();
     take_event(GitStateEvent::Status { worktree, status }, cx);
+}
+
+#[cfg(test)]
+pub(crate) fn hear_merge_for_test(worktree: &Worktree, state: MergeState, cx: &mut App) {
+    cx.default_global::<GitState>();
+    let event = GitStateEvent::Merges {
+        project: worktree.project_id.clone(),
+        states: worktree
+            .branch
+            .clone()
+            .map(|it| (it, state))
+            .into_iter()
+            .collect(),
+    };
+    take_event(event, cx);
 }
 
 #[cfg(test)]
@@ -512,6 +643,52 @@ mod tests {
     }
 
     #[test]
+    fn a_merged_pull_request_is_proof_where_git_has_none_and_gits_own_proof_stands() {
+        use multishell_daemon::{BranchServices, PullRequestState};
+
+        let project = Project::new(Path::new("/code/widgets"));
+        let feat = worktree("/code/feat", &project, false);
+        let pull_request = services::samples::pull_request(1234, PullRequestState::Merged);
+        let at_its_head = BranchServices {
+            local_tip: Some(pull_request.head_commit.clone()),
+            pull_request: Some(pull_request),
+            ..BranchServices::default()
+        };
+        let moved_on = BranchServices {
+            local_tip: Some("def5678".to_owned()),
+            ..at_its_head.clone()
+        };
+        let trunk = DefaultBranchName {
+            short_name: "origin/main".to_owned(),
+            name_without_remote: "main".to_owned(),
+        };
+        let merged_by = |evidence| MergeState::Merged {
+            evidence,
+            into: "origin/main".to_owned(),
+        };
+        let by_pull_request = merged_by(MergeEvidence::PullRequest { number: 1234 });
+        let squashed = merged_by(MergeEvidence::UpstreamGone);
+        let rebased = merged_by(MergeEvidence::PatchEquivalent);
+        let cx = gpui::TestAppContext::single();
+        cx.update(|cx| {
+            let stands = |cx: &App| merge_state_of(&feat, cx).map(Cow::into_owned);
+            hear_default_branch_for_test(project.id().clone(), Some(trunk), cx);
+            services::hear_branch_for_test(&feat, at_its_head, cx);
+            assert_eq!(stands(cx), Some(by_pull_request.clone()));
+            for unproven in [MergeState::Unmerged, squashed.clone()] {
+                hear_merge_for_test(&feat, unproven, cx);
+                assert_eq!(stands(cx), Some(by_pull_request.clone()));
+            }
+            hear_merge_for_test(&feat, rebased.clone(), cx);
+            assert_eq!(stands(cx), Some(rebased));
+
+            services::hear_branch_for_test(&feat, moved_on, cx);
+            hear_merge_for_test(&feat, squashed.clone(), cx);
+            assert_eq!(stands(cx), Some(squashed));
+        });
+    }
+
+    #[test]
     fn merges_are_measured_against_the_branch_the_repositorys_file_names_once_it_is_read() {
         use multishell_core::store::{StateFile, WorkspaceStore};
         use multishell_daemon::SharedSettingsReading;
@@ -548,6 +725,78 @@ mod tests {
     }
 
     #[test]
+    fn the_panels_daemon_is_told_of_each_earlier_run_as_it_is_opened_and_closed() {
+        use multishell_core::store::{StateFile, WorkspaceStore};
+
+        let folder = tempfile::tempdir().unwrap();
+        let (mut store, _) =
+            WorkspaceStore::restored_from(StateFile::new(folder.path().join("state.json")));
+        let project = folder.path().join("widgets");
+        store.add_project(&project, None);
+        let worktree = Worktree::new(&project, project.clone(), "abc".to_owned());
+        store.replace_worktrees(vec![worktree], &project, &Default::default());
+        store.select_worktree(Some(&project));
+        let cx = gpui::TestAppContext::single();
+        cx.update(|cx| {
+            crate::workspace_state::set_store_for_test(store, cx);
+            Hosts::start_for_test(cx);
+            start(false, cx);
+        });
+        let told_after = |change: &dyn Fn(&mut App)| {
+            cx.update(|cx| change(cx));
+            cx.update(|cx| {
+                let panel = cx.global::<GitState>().sent[&None].panel.clone();
+                panel.unwrap().opened_runs
+            })
+        };
+        let toggle =
+            |run: &'static str| move |cx: &mut App| services::toggle_opened_ci_run(run, cx);
+
+        assert_eq!(told_after(&|_| {}), Vec::<String>::new());
+        assert_eq!(told_after(&toggle("r2")), ["r2"]);
+        assert_eq!(told_after(&toggle("r1")), ["r1", "r2"]);
+        assert_eq!(told_after(&toggle("r2")), ["r1"]);
+        assert_eq!(told_after(&services::close_ci_runs), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_panels_daemon_is_told_which_services_page_shows_and_of_none_while_it_is_shut() {
+        use multishell_core::shared::files_panel::{FilesPanelMode, ServicePage};
+        let folder = PathBuf::from("/code/widgets");
+        let order = GitWatchOrder {
+            projects: vec![WatchedProject {
+                worktrees: vec![WatchedWorktree {
+                    folder: folder.clone(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let page = |shows_files_panel, files_panel_mode| {
+            let workspace = SavedWorkspace {
+                shows_files_panel,
+                files_panel_mode,
+                ..SavedWorkspace::default()
+            };
+            watched_panel(&workspace, &order, Some(&folder), Vec::new())
+                .unwrap()
+                .page
+        };
+
+        assert_eq!(
+            page(true, FilesPanelMode::CiRuns),
+            Some(ServicePage::CiRuns)
+        );
+        assert_eq!(
+            page(true, FilesPanelMode::PullRequest),
+            Some(ServicePage::PullRequest)
+        );
+        assert_eq!(page(true, FilesPanelMode::Files), None);
+        assert_eq!(page(false, FilesPanelMode::CiRuns), None);
+    }
+
+    #[test]
     fn a_collapsed_projects_rows_are_wanted_only_where_primary_or_selected() {
         let mut collapsed = Project::new(Path::new("/code/widgets"));
         collapsed.is_expanded = false;
@@ -570,7 +819,7 @@ mod tests {
             true,
             &ListingState::default(),
             false,
-            &|_| None,
+            &|_| ProjectOrders::default(),
         );
 
         let wanted: Vec<(&Path, bool)> = order
@@ -613,7 +862,10 @@ mod tests {
             String::new(),
         ));
         let wanted = |listing: &ListingState, is_board_shown| -> Vec<bool> {
-            watch_order(&workspace, None, true, listing, is_board_shown, &|_| None).projects[0]
+            watch_order(&workspace, None, true, listing, is_board_shown, &|_| {
+                ProjectOrders::default()
+            })
+            .projects[0]
                 .worktrees
                 .iter()
                 .map(|it| it.is_wanted)
@@ -634,6 +886,47 @@ mod tests {
     }
 
     #[test]
+    fn services_are_read_for_the_rows_drawn_and_only_through_the_integrations_turned_on() {
+        let mut collapsed = Project::new(Path::new("/code/widgets"));
+        collapsed.is_expanded = false;
+        collapsed
+            .settings
+            .set_integration(ServiceIntegration::CircleCi, false);
+        let workspace = SavedWorkspace {
+            worktrees: vec![
+                worktree("/code/widgets", &collapsed, true),
+                worktree("/code/widgets.worktrees/feat", &collapsed, false),
+                worktree("/code/widgets-fix", &collapsed, false),
+            ],
+            selected_worktree_id: Some(PathBuf::from("/code/widgets-fix")),
+            projects: vec![collapsed],
+            ..SavedWorkspace::default()
+        };
+        let defaults = WorktreeSettings {
+            worktree_directory: "../{project}.worktrees".to_owned(),
+            ..WorktreeSettings::default()
+        };
+
+        let order = watch_order(
+            &workspace,
+            None,
+            true,
+            &ListingState::default(),
+            true,
+            &|project| ProjectOrders::of(project, &defaults, None),
+        );
+
+        let project = &order.projects[0];
+        assert_eq!(project.integrations, [ServiceIntegration::GitHub]);
+        let rows: Vec<(bool, bool)> = project
+            .worktrees
+            .iter()
+            .map(|it| (it.is_in_view, it.is_in_worktree_folder))
+            .collect();
+        assert_eq!(rows, [(false, false), (false, true), (true, false)]);
+    }
+
+    #[test]
     fn a_hidden_row_is_not_wanted_though_its_project_is_open() {
         let open = Project::new(Path::new("/code/site"));
         let workspace = SavedWorkspace {
@@ -649,7 +942,7 @@ mod tests {
             true,
             &ListingState::default(),
             false,
-            &|_| None,
+            &|_| ProjectOrders::default(),
         );
 
         assert!(!order.projects[0].worktrees[0].is_wanted);
@@ -678,7 +971,9 @@ mod tests {
         let wanted = |cx: &App| -> Vec<bool> {
             let workspace = saved_workspace(cx).unwrap();
             let listing = ListingState::default();
-            let mut order = watch_order(workspace, None, true, &listing, false, &|_| None);
+            let mut order = watch_order(workspace, None, true, &listing, false, &|_| {
+                ProjectOrders::default()
+            });
             hold_back_written(&mut order, |it| is_being_written(it, cx));
             let rows = &order.projects[0].worktrees;
             [&added, &removed]
@@ -720,7 +1015,7 @@ mod tests {
                 false,
                 &ListingState::default(),
                 false,
-                &|_| None,
+                &|_| ProjectOrders::default(),
             )
             .projects
             .into_iter()

@@ -252,9 +252,9 @@ fn a_column_is_named_by_its_place_and_layout() {
 
 #[test]
 fn a_drag_held_above_the_rows_scrolls_up_below_them_down_and_over_them_not_at_all() {
-    assert_eq!(autoscroll_rows(40.0, 50.0, 400.0), -1);
-    assert_eq!(autoscroll_rows(410.0, 50.0, 400.0), 1);
-    assert_eq!(autoscroll_rows(200.0, 50.0, 400.0), 0);
+    assert_eq!(side_past(40.0, 50.0, 400.0), -1);
+    assert_eq!(side_past(410.0, 50.0, 400.0), 1);
+    assert_eq!(side_past(200.0, 50.0, 400.0), 0);
 }
 
 #[test]

@@ -22,6 +22,18 @@ pub struct WorktreeRemoval {
     #[serde(with = "crate::protocol::wire_path")]
     pub folder: PathBuf,
     pub moves_to_trash: bool,
+    /// `judge_removal` found nothing else in the checkout before the hook ran there.
+    pub is_judged: bool,
+}
+
+/// What stands at a worktree's path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FoundAtPath {
+    Checkout,
+    Nothing,
+    /// Not the worktree's, so only git's record goes and neither delete hook runs.
+    AnotherDirectory,
 }
 
 /// Why a worktree was not removed. The app words each, so the message here is
@@ -72,17 +84,45 @@ impl From<GitRefusal> for RemovalRefusal {
     }
 }
 
-/// Refused with the worktree still there, or its record alone.
+/// Asked before the pre-delete hook, which may drop what a refused removal keeps.
+pub(crate) async fn judge_removal(
+    git: &Path,
+    project: &Path,
+    folder: &Path,
+) -> Result<FoundAtPath, RemovalRefusal> {
+    let found = found_at(git, project, folder).await;
+    if found == FoundAtPath::Checkout {
+        refuse_over_held_work(git, project, folder).await?;
+    }
+    Ok(found)
+}
+
+async fn found_at(git: &Path, project: &Path, folder: &Path) -> FoundAtPath {
+    if !is_present(folder).await {
+        FoundAtPath::Nothing
+    } else if is_checkout(git, project, folder).await {
+        FoundAtPath::Checkout
+    } else {
+        FoundAtPath::AnotherDirectory
+    }
+}
+
+/// Refused with the worktree still there, or its record alone; else what it
+/// found, which a hook may have changed since `judge_removal`.
 pub(crate) async fn remove_worktree(
     git: &Path,
     removal: &WorktreeRemoval,
-) -> Result<(), RemovalRefusal> {
+) -> Result<FoundAtPath, RemovalRefusal> {
     let (project, folder) = (&removal.project, &removal.folder);
-    if is_present(folder).await {
-        if !is_checkout(git, project, folder).await {
-            return remove_stale_record(git, project, folder).await;
+    let found = found_at(git, project, folder).await;
+    if found == FoundAtPath::AnotherDirectory {
+        remove_stale_record(git, project, folder).await?;
+        return Ok(found);
+    }
+    if found == FoundAtPath::Checkout {
+        if !removal.is_judged {
+            refuse_over_held_work(git, project, folder).await?;
         }
-        refuse_over_held_work(git, project, folder).await?;
         dispose_of(folder, removal.moves_to_trash)
             .await
             .map_err(|failure| RemovalRefusal::DirectoryKept {
@@ -98,7 +138,8 @@ pub(crate) async fn remove_worktree(
         .map_err(|refusal| RemovalRefusal::RecordKept {
             folder: folder.clone(),
             said: refusal.0,
-        })
+        })?;
+    Ok(found)
 }
 
 /// One `--force` for a tree git cannot inspect, the second for a lock. Only
@@ -278,6 +319,7 @@ mod tests {
             project: top.to_path_buf(),
             folder: folder.to_path_buf(),
             moves_to_trash: false,
+            is_judged: false,
         }
     }
 
@@ -290,10 +332,10 @@ mod tests {
 
         let outcome = remove_worktree(&git, &removal(&top, &folder)).await;
 
-        assert_eq!(outcome, Ok(()));
+        assert_eq!(outcome, Ok(FoundAtPath::Checkout));
         assert!(!folder.exists());
         assert_eq!(listed_on(&git, &top, &folder, None).await, Some(false));
-        assert!(has_local_branch(&git, &top, "feat").await);
+        assert_eq!(has_local_branch(&git, &top, "feat").await, Some(true));
     }
 
     #[tokio::test]
@@ -303,7 +345,9 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
         let git = git_for_tests();
 
-        assert_eq!(remove_worktree(&git, &removal(&top, &folder)).await, Ok(()));
+        let outcome = remove_worktree(&git, &removal(&top, &folder)).await;
+
+        assert_eq!(outcome, Ok(FoundAtPath::Nothing));
         assert_eq!(listed_on(&git, &top, &folder, None).await, Some(false));
     }
 
@@ -318,7 +362,7 @@ mod tests {
 
         let outcome = remove_worktree(&git, &removal(&top, &folder)).await;
 
-        assert_eq!(outcome, Ok(()));
+        assert_eq!(outcome, Ok(FoundAtPath::AnotherDirectory));
         assert!(folder.join("theirs.txt").exists());
         assert_eq!(listed_on(&git, &top, &folder, None).await, Some(false));
     }
@@ -347,10 +391,14 @@ mod tests {
         git_in(&submodule, &["add", "local.txt"]);
         git_in(&submodule, &["commit", "-q", "-m", "local"]);
 
-        let refusal = remove_worktree(&git_for_tests(), &removal(&top, &folder))
+        let git = git_for_tests();
+
+        let judged = judge_removal(&git, &top, &folder).await.unwrap_err();
+        let refusal = remove_worktree(&git, &removal(&top, &folder))
             .await
             .unwrap_err();
 
+        assert_eq!(judged, refusal);
         assert_eq!(refusal, RemovalRefusal::HoldsSubmoduleWork { folder });
         assert!(submodule.join(".git").exists());
         assert_eq!(git_in(&submodule, &["log", "-1", "--format=%s"]), "local");

@@ -39,10 +39,10 @@ pub(crate) async fn abort_update(
         });
     }
     let arguments = [abort.method.subcommand(), "--abort"];
-    output_of(git, &abort.worktree, &arguments)
-        .await
-        .map_err(locked_or_refused)?;
-    Ok(UpdateAbortOutcome::Aborted)
+    match output_of(git, &abort.worktree, &arguments).await {
+        Ok(_) => Ok(UpdateAbortOutcome::Aborted),
+        Err(refusal) => Err(locked_or_refused(refusal, &abort.worktree).await),
+    }
 }
 
 #[cfg(test)]

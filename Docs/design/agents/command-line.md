@@ -28,7 +28,8 @@ The command line's requests on the reports' socket. Newest at the bottom.
   same model call, so a setting written from the command line repaints and
   refreshes as the Settings window's does. An alert the action raises comes back
   as the refusal and is taken down, so it does not stand in the app after the
-  command line has had its words.
+  command line has had its words. A missing folder's alert is never raised for a
+  request in the Rust app, which answers with its words.
 - **An alert is the request's only where it was made in the request's own
   task**: one waiting on git or a hook has the app going on around it, and a
   guess from what was on screen after took a click's alert for its reason and
@@ -68,8 +69,8 @@ The command line's requests on the reports' socket. Newest at the bottom.
   stops the pre-create hook or git as the sheet's Cancel does. The helper shuts
   its writing half after the request, so EOF says nothing; macOS sets POLLHUP
   only once both halves are shut, so the reply polls for it every 250 ms.
-  `pr send` checks once its reads end, so a Ctrl-C while its logs read pastes
-  nothing into the agent; the reads themselves run on.
+  A Ctrl-C on `pr send` or `ci send` pastes nothing into the agent; the reads
+  `pr send` began run on.
 - **The app answers in data and the helper words it** (translation.md).
 - **Whatever a command prints is JSON**, so a script reads every command one
   way; `--plain` exists only where a person reads text.
@@ -103,9 +104,9 @@ The command line's requests on the reports' socket. Newest at the bottom.
   that long four times a second. Cost: a match that scrolls past a whole screen
   between two looks is missed, as it is for a wait without the flag.
 - **A pane is read as the engine holds it, not as drawn**, with its soft wraps
-  joined, so a pane out of view reads as well as one on screen. The
-  screen read is the live one, not the viewport, so a pane scrolled up still
-  shows what comes in.
+  joined, so a pane out of view reads as well as one on screen. The screen read
+  is the live one, not the viewport, so a pane scrolled up still shows what
+  comes in.
 - **A screenshot is the app drawing itself, not a screen capture**, so it asks
   for no Screen Recording grant. Ghostty presents each frame as an IOSurface on
   the pane's layer, which AppKit's cached window leaves clear, so the surfaces
@@ -261,10 +262,10 @@ The command line's requests on the reports' socket. Newest at the bottom.
   for shares: no option is spelled as a number, so `panes type P -1` types it
   rather than refusing an option that cannot exist.
 - **Control's seven `*Order` types keep their names** (`NewTabOrder`,
-  `SplitPaneOrder`, `WorktreeRemovalOrder` and the rest): they are what the command line orders,
-  beside sequences named `*Order` elsewhere (review of 2026-11-27). The family
-  has held since b8f449ea; a rename reaches about fifty sites and every `order`
-  binding, for a clash the folders already tell apart.
+  `SplitPaneOrder`, `WorktreeRemovalOrder` and the rest): they are what the
+  command line orders, beside sequences named `*Order` elsewhere (review of
+  2026-11-27). The family has held since b8f449ea; a rename reaches about fifty
+  sites and every `order` binding, for a clash the folders already tell apart.
 - **`ui show pull-request|ci` from a pane out of view selects the pane's
   worktree**, pulling the view to it: the CI page reads its run's jobs only
   while shown, and `ci send` after it sends the pane's worktree's failures.

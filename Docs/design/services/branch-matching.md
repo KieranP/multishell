@@ -58,6 +58,8 @@ upstream, and a merged pull request as proof the branch landed.
   squash merge `git branch -d` refuses a branch the pull request shows landed.
   Whether the branch is still at the pull request's head is read once its
   checkout is gone, so a commit made while the dialog was up keeps the branch.
+- **A read that fails later leaves the proof standing**: a merge cannot be
+  undone, and the branch's tip is compared again at the deletion.
 - **Cost of tip equality**: a worktree behind the head it was merged at falls
   back to git's reads too, which a fetch usually settles.
 - **A merge without a pull request is git's to see**, through the merged badge's

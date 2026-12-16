@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use multishell_daemon::{
     ActionRun, Attachment, Client, ClientError, DaemonSetup, LaunchCommand, RequestFailure,
-    SessionColors, SessionExit, SessionId, SessionLaunch, SessionUpdate, TerminalSize,
-    connect_in_process,
+    SessionColors, SessionExit, SessionId, SessionLaunch, SessionUpdate, TerminalRules,
+    TerminalSize, connect_in_process,
 };
 use multishell_test_support::rerun::is_rerun_holding;
 use multishell_test_support::scratch::write_script;
@@ -47,6 +47,7 @@ fn shell_script(home: &TempDir, script: &str) -> SessionLaunch {
         ],
         agent: None,
         colors: None,
+        rules: TerminalRules::default(),
     }
 }
 
@@ -611,4 +612,60 @@ async fn the_debug_counts_name_a_sessions_program_until_it_ends_and_what_its_ter
     ) {}
     let counts = client.read_debug_counts().await.unwrap();
     assert_eq!(counts.sessions[0].pid, None);
+}
+
+#[tokio::test]
+async fn an_image_named_by_a_temporary_file_reaches_a_local_apps_terminal_and_no_remote_ones() {
+    for is_local in [true, false] {
+        let home = tempfile::tempdir().unwrap();
+        let image = home.path().join("tty-graphics-protocol-1");
+        std::fs::write(&image, [0xff, 0, 0]).unwrap();
+        let script = format!(
+            r"read go; path=$(printf %s '{}' | base64 | tr -d '\n'); printf '\033_Ga=T,t=t,f=24,s=1,v=1,q=2;%s\033\\done' $path",
+            image.display()
+        );
+        let mut launch = shell_script(&home, &script);
+        launch.rules.reads_named_images = is_local;
+        let client = connect_in_process(DaemonSetup::default()).await.unwrap();
+        let session = client.open_session(launch).await.unwrap();
+        let mut attachment = client.attach(session).await.unwrap();
+        client.send_input(session, b"go\n".to_vec()).unwrap();
+
+        let (output, _) = output_until(&mut attachment, "done").await;
+
+        let sent_whole = "\x1b_Ga=T,f=24,s=1,v=1,q=2,m=0;/wAA\x1b\\";
+        assert_eq!(output.contains(sent_whole), is_local, "{output:?}");
+        assert_eq!(output.contains("t=t"), !is_local, "{output:?}");
+        assert_eq!(image.exists(), !is_local);
+    }
+}
+
+#[tokio::test]
+async fn half_an_image_command_left_at_the_exit_still_goes_out_and_nothing_empty_does() {
+    for (written, last) in [
+        (r"read go; printf 'all'", "all"),
+        (
+            r"read go; printf 'all\033_Ga=T,t=f;L2'",
+            "all\x1b_Ga=T,t=f;L2",
+        ),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let mut launch = shell_script(&home, written);
+        launch.rules.reads_named_images = true;
+        let client = connect_in_process(DaemonSetup::default()).await.unwrap();
+        let session = client.open_session(launch).await.unwrap();
+        let mut attachment = client.attach(session).await.unwrap();
+        client.send_input(session, b"go\n".to_vec()).unwrap();
+
+        let mut output = Vec::new();
+        while let Some(update) = timeout(PATIENCE, attachment.updates.recv()).await.unwrap() {
+            if let SessionUpdate::Output(bytes) = update {
+                assert!(!bytes.is_empty());
+                output.extend(bytes);
+            }
+        }
+
+        let output = String::from_utf8(output).unwrap();
+        assert!(output.ends_with(last), "{output:?}");
+    }
 }

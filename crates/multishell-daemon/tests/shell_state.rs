@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use multishell_daemon::{
     Attachment, Client, DaemonSetup, SessionId, SessionLaunch, SessionState, SessionSummary,
-    SessionUpdate, TerminalSize, connect_in_process,
+    SessionUpdate, TerminalRules, TerminalSize, connect_in_process,
 };
 use multishell_test_support::scratch::{physical_path, scratch_dir};
 use multishell_test_support::shells;
@@ -62,6 +62,7 @@ fn launch(shell: &Path, home: &Path) -> SessionLaunch {
         ],
         agent: None,
         colors: None,
+        rules: TerminalRules::default(),
     }
 }
 

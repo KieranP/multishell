@@ -39,11 +39,13 @@ pub(super) const DRAFT_LINES: usize = 4;
 const DRAFT_LINE_HEIGHT: f32 = 16.0;
 const DRAFT_PADDING: f32 = 6.0;
 const DRAFT_CORNER_RADIUS: f32 = 5.0;
+const COMPOSER_BUTTON_HEIGHT: f32 = 24.0;
 
 #[derive(Clone, Copy)]
 struct CardColors {
     background: Hsla,
     fill: Hsla,
+    lit_button: Hsla,
     border: Hsla,
     text: Hsla,
     secondary: Hsla,
@@ -57,6 +59,7 @@ impl CardColors {
         CardColors {
             background: color(InterfaceColorKey::Background),
             fill: color(InterfaceColorKey::Fill),
+            lit_button: theme.chip_on_fill(InterfaceSection::FileTab),
             border: color(InterfaceColorKey::Border),
             text: color(InterfaceColorKey::Text),
             secondary: color(InterfaceColorKey::TextSecondary),
@@ -264,8 +267,7 @@ fn card_button(
         .px(px(6.0))
         .py(px(2.0))
         .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
-        // The card is already on the fill.
-        .hover(move |button| button.bg(colors.background))
+        .hover(move |button| button.bg(colors.lit_button))
         .child(
             svg()
                 .path(icon.path())
@@ -295,9 +297,10 @@ fn composer_content<V: HostsReviewCards>(
     let commit = cx.listener(|view: &mut V, _: &ClickEvent, window: &mut Window, cx| {
         view.commit_composer(window, cx);
     });
-    let button = |id, label: String, fill, text, is_disabled| {
+    let button = |id: &'static str, label: String, fill, text, is_disabled| {
         let colors = FilledButtonColors { fill, text };
         filled_button(id, label, colors, metrics.secondary(), is_disabled)
+            .h(px(COMPOSER_BUTTON_HEIGHT))
     };
     div()
         .id("review-composer")

@@ -1,20 +1,28 @@
 //! The panel beside the tab area: the worktree in view's files, its changes,
 //! and a search of its text. See Docs/design/files/panel.md.
 
-mod empty_page;
+mod ci_failure_text;
+mod ci_history_rows;
+mod ci_page;
+mod ci_workflow_rows;
 mod file_rows;
 mod file_tree;
 mod fitted_width;
 mod footer_text;
+mod handoff_slot;
 mod listings;
+mod merge_form;
+mod merge_path_rows;
 mod pane_toggle;
 mod panel_header;
 mod panel_width;
+mod pull_request_page;
 mod review_page;
 mod review_rows;
 mod row_menu;
 mod search_page;
 mod search_rows;
+mod service_page;
 mod worktree_panel;
 
 use std::collections::{HashMap, HashSet};
@@ -29,6 +37,7 @@ use gpui::{
 use multishell_core::model::review_comment::ReviewCommentId;
 use multishell_core::model::settings::ChangeScope;
 use multishell_core::model::worktree::WorktreeId;
+use multishell_core::shared::files_panel::FilesPanelMode;
 use multishell_daemon::{
     ChangeKind, ChangesSince, Client, ClientError, FileListing, FileListingOrder, FolderEntry,
     FolderKind, RequestFailure, SessionExit, StatusCounting, TextSearchFailure, TextSearchQuery,
@@ -43,10 +52,12 @@ use crate::appearance::Appearance;
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::files::LineMatch;
 use crate::git_state::{self, GitState};
+use crate::handoff::handoff_state::HandoffState;
 use crate::handoff::recipients::HandoffRecipient;
 use crate::handoff::send_foot::{SendAsked, SendFoot};
 use crate::hosts::Hosts;
 use crate::review_comments::{ReviewComments, pending_count, pending_counts, review_offer};
+use crate::services::{self, Services};
 use crate::tabs::OpenPanes;
 use crate::text_width::line_width_in;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -55,12 +66,15 @@ use crate::words::t;
 use crate::workspace::worktree_in_view;
 use crate::workspace_state::{WorkspaceState, change, saved_workspace};
 use crate::worktrees::WorktreeStages;
+use ci_page::CiPageState;
 use file_rows::file_row_width;
 use file_tree::{FileTreeChanges, FileTreeRow, FilesPage, TreeInputs, file_tree_rows};
 use fitted_width::fitted_list_width;
 pub(crate) use listings::{ListedPage, files_listing, search_listing};
+use merge_form::MergeFields;
+use merge_path_rows::CollapsedLists;
 pub(crate) use pane_toggle::PanelPage;
-use pane_toggle::pane_toggled;
+use pane_toggle::{OfferedPages, pane_toggled};
 #[cfg(test)]
 pub(crate) use panel_header::PANEL_TOGGLE_SELECTOR;
 pub(crate) use panel_header::files_panel_toggle;
@@ -109,6 +123,10 @@ pub(crate) enum FilesPanelEvent {
     },
     /// The Review page's Send.
     SendReview(HandoffRecipient),
+    /// The pull request page's.
+    SendPullRequestFeedback(HandoffRecipient),
+    /// The CI page's.
+    SendCiFailures(HandoffRecipient),
 }
 
 pub(crate) struct FilesPanel {
@@ -125,6 +143,12 @@ pub(crate) struct FilesPanel {
     search_list: ListState,
     /// Whether each row the list was last told of is a line, not a file.
     search_row_kinds: Vec<bool>,
+    pull_request_scroll: ScrollHandle,
+    collapsed_lists: CollapsedLists,
+    ci_page: CiPageState,
+    ci_foot: Entity<SendFoot>,
+    merge_fields: MergeFields,
+    feedback_foot: Entity<SendFoot>,
     review_scroll: ScrollHandle,
     review_rows: Entity<ReviewRows>,
     review_foot: Entity<SendFoot>,
@@ -166,34 +190,50 @@ impl FilesPanel {
         let paths_field = field(t!("search-page-paths"), cx);
         let panel = cx.weak_entity();
         let review_rows = cx.new(|_| ReviewRows::new(panel));
-        let review_foot = cx.new(|cx| SendFoot::new(PanelPage::Review, review_offer, panes, cx));
+        let mut foot = |page, offer_in| {
+            let panes = panes.clone();
+            cx.new(|cx| SendFoot::new(page, offer_in, panes, cx))
+        };
+        let review_foot = foot(PanelPage::Review, review_offer);
+        let feedback_foot = foot(PanelPage::PullRequest, services::feedback_offer);
+        let ci_foot = foot(PanelPage::CiRuns, services::ci_failures_offer);
         let subscriptions = vec![
             cx.subscribe(&review_foot, |_, _, SendAsked(recipient), cx| {
                 cx.emit(FilesPanelEvent::SendReview(recipient.clone()));
             }),
-            cx.subscribe(&filter_field, |panel, _, event, cx| {
-                if let TextFieldEvent::Changed(_) = event {
-                    panel.follow_filter_field(cx);
-                }
+            cx.subscribe(&feedback_foot, |_, _, SendAsked(recipient), cx| {
+                cx.emit(FilesPanelEvent::SendPullRequestFeedback(recipient.clone()));
             }),
-            cx.subscribe(&search_field, |panel, _, event, cx| match event {
+            cx.subscribe(&ci_foot, |_, _, SendAsked(recipient), cx| {
+                cx.emit(FilesPanelEvent::SendCiFailures(recipient.clone()));
+            }),
+            cx.observe_global::<HandoffState>(|_, cx| cx.notify()),
+            cx.subscribe(&filter_field, |panel, field, event, cx| match event {
+                TextFieldEvent::Changed(_) => panel.follow_filter_field(cx),
+                TextFieldEvent::Cancel => field.update(cx, TextField::clear),
+                TextFieldEvent::Commit(_) => {}
+            }),
+            cx.subscribe(&search_field, |panel, field, event, cx| match event {
                 TextFieldEvent::Changed(text) => {
                     let text = text.clone();
                     panel.edit_query(|query| query.text = text, cx);
                 }
                 TextFieldEvent::Commit(_) => panel.open_chosen_hit(cx),
-                TextFieldEvent::Cancel => {}
+                TextFieldEvent::Cancel => field.update(cx, TextField::clear),
             }),
-            cx.subscribe(&paths_field, |panel, _, event, cx| {
-                if let TextFieldEvent::Changed(text) = event {
+            cx.subscribe(&paths_field, |panel, field, event, cx| match event {
+                TextFieldEvent::Changed(text) => {
                     let text = text.clone();
                     panel.edit_query(|query| query.paths = text, cx);
                 }
+                TextFieldEvent::Cancel => field.update(cx, TextField::clear),
+                TextFieldEvent::Commit(_) => {}
             }),
             cx.observe_global::<WorkspaceState>(FilesPanel::settle),
             cx.observe_global::<GitState>(FilesPanel::settle),
             cx.observe_global::<WorktreeStages>(FilesPanel::settle),
             cx.observe_global::<BoardCover>(FilesPanel::settle),
+            cx.observe_global::<Services>(FilesPanel::settle),
             cx.observe_global::<ReviewComments>(FilesPanel::redraw_with_review_rows),
         ];
         cx.defer_in(window, |panel, _, cx| panel.settle(cx));
@@ -207,6 +247,12 @@ impl FilesPanel {
             list_scroll: UniformListScrollHandle::new(),
             search_list: ListState::new(0, ListAlignment::Top, px(SEARCH_LIST_OVERDRAW)),
             search_row_kinds: Vec::new(),
+            pull_request_scroll: ScrollHandle::new(),
+            collapsed_lists: CollapsedLists::default(),
+            ci_page: CiPageState::default(),
+            ci_foot,
+            merge_fields: MergeFields::new(window, cx),
+            feedback_foot,
             review_scroll: ScrollHandle::new(),
             review_rows,
             review_foot,
@@ -300,9 +346,17 @@ impl FilesPanel {
             self.row_menu = None;
             self.search_list.reset(0);
             self.search_row_kinds.clear();
+            self.pull_request_scroll.set_offset(Point::default());
+            self.ci_page.begin_another_worktree(cx);
             self.review_scroll.set_offset(Point::default());
             self.fill_fields(cx);
         }
+        let shown_page = FilesPanel::shown_page(cx);
+        if shown_page != Some(PanelPage::PullRequest) {
+            self.collapsed_lists = CollapsedLists::default();
+        }
+        self.ci_page
+            .follow(shown_page == Some(PanelPage::CiRuns), cx);
         self.read_if_stale(cx);
         self.search_again_if_stale(cx);
         let colors = field_colors(cx.global::<Appearance>().theme);
@@ -345,9 +399,7 @@ impl FilesPanel {
     /// The page the panel shows, `None` while it is shut.
     fn shown_page(cx: &App) -> Option<PanelPage> {
         let workspace = saved_workspace(cx)?;
-        workspace
-            .shows_files_panel
-            .then(|| PanelPage::of(workspace.files_panel_mode))
+        workspace.shows_files_panel.then(|| saved_page(cx))
     }
 
     /// Reads the shown list where what it was read for has moved.
@@ -585,7 +637,7 @@ impl FilesPanel {
     }
 
     /// Opens or shuts a folder row as its chevron does; an ignored folder is
-    /// read from disk as it first opens.
+    /// read from disk each time it opens, its last rows shown meanwhile.
     fn toggle_folder(&mut self, row: &FileTreeRow, page: PanelPage, cx: &mut Context<FilesPanel>) {
         let Some((worktree, state)) = self.shown_state_mut() else {
             return;
@@ -602,8 +654,9 @@ impl FilesPanel {
                 if !state.expanded.remove(&path) {
                     state.expanded.insert(path.clone());
                     if row.is_repository {
-                        self.read_repository(worktree, path, cx);
-                    } else if row.is_ignored && !state.read_folders.contains_key(&path) {
+                        self.read_repository(worktree.clone(), path.clone(), cx);
+                    }
+                    if row.is_ignored {
                         self.read_folder(worktree, path, cx);
                     }
                 }
@@ -928,22 +981,36 @@ pub(crate) fn search_shortcuts() -> Vec<crate::app::Shortcut> {
     ]
 }
 
+/// The page kept for the panel, whether it shows or not.
+pub(crate) fn saved_page(cx: &App) -> PanelPage {
+    saved_workspace(cx).map_or(PanelPage::Files, |workspace| {
+        PanelPage::of(workspace.files_panel_mode, offered_pages(cx))
+    })
+}
+
+fn offered_pages(cx: &App) -> OfferedPages {
+    let worktree = worktree_in_view(cx).and_then(|id| saved_workspace(cx)?.worktree(id));
+    worktree.map_or_else(OfferedPages::default, |it| OfferedPages {
+        pull_request: services::offers_pull_request_page(&it.project_id, cx),
+        ci_runs: services::offers_ci_page(&it.project_id, cx),
+    })
+}
+
 /// The View menu's pane items, as `pane_toggled` decides; Search's hands its
 /// field the keyboard.
 pub(crate) fn toggle_pane(asked: PanelPage, cx: &mut App) {
     let Some(workspace) = saved_workspace(cx) else {
         return;
     };
-    let shown = PanelPage::of(workspace.files_panel_mode);
     let (shows, page) = pane_toggled(
         workspace.shows_files_panel,
-        shown,
+        saved_page(cx),
         asked,
         worktree_in_view(cx).is_some(),
     );
     change(cx, |store| {
         store.set_shows_files_panel(shows);
-        if page != shown {
+        if shows {
             store.set_files_panel_mode(page.mode());
         }
     });
@@ -984,10 +1051,17 @@ pub(crate) fn show_modified_files(worktree: &WorktreeId, cx: &mut App) {
     });
 }
 
+pub(crate) fn show_panel_page(page: FilesPanelMode, cx: &mut App) {
+    change(cx, |store| {
+        store.set_files_panel_mode(page);
+        store.set_shows_files_panel(true);
+    });
+}
+
 /// A page's glyph in the panel's header.
 fn set_page(page: PanelPage, cx: &mut App) {
-    let shown = saved_workspace(cx).map(|it| PanelPage::of(it.files_panel_mode));
-    if shown != Some(page) {
+    let saved = saved_workspace(cx).map(|it| it.files_panel_mode);
+    if saved != Some(page.mode()) {
         change(cx, |store| store.set_files_panel_mode(page.mode()));
     }
 }
@@ -1116,13 +1190,19 @@ impl Render for FilesPanel {
         let theme = appearance.theme;
         let metrics = appearance.metrics;
         let page = Self::shown_page(cx).unwrap_or(PanelPage::Files);
+        self.follow_merge_form(page, window, cx);
         let body = match page {
             PanelPage::Search => search_page::search_page(self, theme, metrics, window, cx),
             PanelPage::Review => review_page::review_page(self, theme, metrics, window, cx),
+            PanelPage::PullRequest => {
+                pull_request_page::pull_request_page(self, theme, metrics, window, cx)
+            }
+            PanelPage::CiRuns => ci_page::ci_page(self, theme, metrics, window, cx),
             PanelPage::Files | PanelPage::Changes => {
                 file_rows::file_list_page(self, page, theme, metrics, window, cx)
             }
         };
+        let offered = offered_pages(cx);
         let has_pending = self
             .worktree
             .as_ref()
@@ -1138,7 +1218,12 @@ impl Render for FilesPanel {
             .w(px(self.width))
             .h_full()
             .bg(theme.interface_color(InterfaceColorKey::Background, InterfaceSection::FilesPanel))
-            .child(panel_header::panel_header(page, has_pending, theme))
+            .child(panel_header::panel_header(
+                page,
+                has_pending,
+                offered,
+                theme,
+            ))
             .child(body)
             .children(self.row_menu_view(theme, metrics, cx))
     }
@@ -1146,6 +1231,7 @@ impl Render for FilesPanel {
 
 #[cfg(test)]
 mod tests {
+    mod layout;
     mod screen_reader;
 
     use std::collections::BTreeSet;
@@ -1181,16 +1267,13 @@ mod tests {
         cx.update(|cx| {
             let workspace = saved_workspace(cx).unwrap();
             assert!(workspace.shows_files_panel);
-            assert_eq!(
-                PanelPage::of(workspace.files_panel_mode),
-                PanelPage::Changes
-            );
+            assert_eq!(workspace.files_panel_mode, FilesPanelMode::Changes);
             assert_eq!(workspace.change_scope, ChangeScope::Modified);
         });
     }
 
     pub(super) const REPOSITORY: &str = "/repos/demo";
-    const FEATURE: &str = "/repos/feature";
+    pub(super) const FEATURE: &str = "/repos/feature";
 
     pub(super) struct PanelWindow {
         pub(super) cx: TestAppContext,
@@ -1199,6 +1282,23 @@ mod tests {
         pub(super) comments_shown: Rc<std::cell::RefCell<Vec<ReviewCommentId>>>,
         pub(super) folder: tempfile::TempDir,
         _opening: Subscription,
+    }
+
+    fn open_panel(cx: &mut TestAppContext) -> gpui::WindowHandle<FilesPanel> {
+        let panes = cx.update(|cx| {
+            cx.set_global(Appearance {
+                theme: crate::theme::default_theme(),
+                metrics: Metrics::new(crate::metrics::DEFAULT_UI_FONT_SIZE),
+                ui_font_family: crate::appearance::ui_font_family(cx),
+            });
+            cx.default_global::<BoardCover>();
+            cx.default_global::<WorktreeStages>();
+            cx.default_global::<GitState>();
+            cx.new(|_| OpenPanes::default())
+        });
+        let window = cx.add_window(|window, cx| FilesPanel::new(panes, window, cx));
+        cx.run_until_parked();
+        window
     }
 
     pub(super) fn panel_window() -> PanelWindow {
@@ -1218,18 +1318,8 @@ mod tests {
         let mut cx = TestAppContext::single();
         cx.update(|cx| {
             crate::workspace_state::set_store_for_test(store, cx);
-            cx.set_global(Appearance {
-                theme: crate::theme::default_theme(),
-                metrics: Metrics::new(crate::metrics::DEFAULT_UI_FONT_SIZE),
-                ui_font_family: crate::appearance::ui_font_family(cx),
-            });
-            cx.default_global::<BoardCover>();
-            cx.default_global::<WorktreeStages>();
-            cx.default_global::<GitState>();
         });
-        let panes = cx.update(|cx| cx.new(|_| OpenPanes::default()));
-        let window = cx.add_window(|window, cx| FilesPanel::new(panes, window, cx));
-        cx.run_until_parked();
+        let window = open_panel(&mut cx);
         let opened = Rc::new(std::cell::RefCell::new(Vec::new()));
         let comments_shown = Rc::new(std::cell::RefCell::new(Vec::new()));
         let opening = {
@@ -1243,7 +1333,9 @@ mod tests {
                     FilesPanelEvent::ShowComment { comment, .. } => {
                         comments_shown.borrow_mut().push(*comment);
                     }
-                    FilesPanelEvent::SendReview(_) => {}
+                    FilesPanelEvent::SendReview(_)
+                    | FilesPanelEvent::SendPullRequestFeedback(_)
+                    | FilesPanelEvent::SendCiFailures(_) => {}
                 })
             })
         };
@@ -1508,6 +1600,89 @@ mod tests {
 
         let filter = panel.update(|panel, cx| panel.filter_field.read(cx).text().to_owned());
         assert_eq!(filter, "");
+    }
+
+    type FieldOf = fn(&FilesPanel) -> &Entity<TextField>;
+
+    #[test]
+    fn escape_empties_each_of_the_panels_fields_and_what_it_asks_for() {
+        let fields: [(PanelPage, FieldOf); 3] = [
+            (PanelPage::Files, |panel| &panel.filter_field),
+            (PanelPage::Search, |panel| &panel.search_field),
+            (PanelPage::Search, |panel| &panel.paths_field),
+        ];
+        for (page, field) in fields {
+            let mut panel = panel_window();
+            panel.cx.update(|cx| {
+                let shortcuts = crate::components::text_field::shortcuts();
+                crate::app::bind_keys_in(crate::components::text_field::KEY_CONTEXT, shortcuts, cx);
+                set_page(page, cx);
+            });
+            let asked = |panel: &mut PanelWindow| {
+                panel.update(|panel, cx| {
+                    let state = panel.shown_state().unwrap();
+                    let query = &state.search.query;
+                    let asked = [&state.filter, &query.text, &query.paths].map(String::clone);
+                    (field(panel).read(cx).text().to_owned(), asked.concat())
+                })
+            };
+            let mut visual = gpui::VisualTestContext::from_window(panel.window.into(), &panel.cx);
+            panel
+                .window
+                .update(&mut visual, |panel, window, cx| {
+                    window.focus(&field(panel).focus_handle(cx), cx);
+                })
+                .unwrap();
+            visual.run_until_parked();
+            visual.simulate_input("main");
+            assert_eq!(asked(&mut panel), ("main".to_owned(), "main".to_owned()));
+
+            visual.simulate_keystrokes("escape");
+
+            assert_eq!(asked(&mut panel), (String::new(), String::new()));
+        }
+    }
+
+    #[test]
+    fn an_ignored_folder_opened_again_shows_what_was_written_in_it_since() {
+        let mut scratch = crate::scratch_project::scratch();
+        let repository = scratch.repository.clone();
+        let build = repository.join("build");
+        std::fs::write(repository.join(".gitignore"), "build/\n").unwrap();
+        std::fs::create_dir(&build).unwrap();
+        std::fs::write(build.join("first.txt"), "").unwrap();
+        scratch.cx.update(|cx| {
+            change(cx, |store| {
+                store.select_worktree(Some(&repository));
+                store.set_shows_files_panel(true);
+                store.set_files_panel_mode(PanelPage::Files.mode());
+                store.set_shows_ignored_files(true);
+            });
+        });
+        let window = open_panel(&mut scratch.cx);
+        let is_listed = |path: &'static str| {
+            move |cx: &mut TestAppContext| {
+                let rows = window.update(cx, |panel, _, cx| panel.rows(PanelPage::Files, cx));
+                rows.unwrap().iter().any(|row| row.path == path)
+            }
+        };
+        let toggle = |scratch: &mut crate::scratch_project::Scratch, is_expanded| {
+            let toggled = window.update(&mut scratch.cx, |panel, _, cx| {
+                panel.set_folder_expanded("build", is_expanded, cx)
+            });
+            assert!(toggled.unwrap());
+        };
+        scratch.until(is_listed("build"));
+        toggle(&mut scratch, true);
+        scratch.until(is_listed("build/first.txt"));
+        toggle(&mut scratch, false);
+        std::fs::write(build.join("second.txt"), "").unwrap();
+
+        toggle(&mut scratch, true);
+        let shows_the_last_read = is_listed("build/first.txt")(&mut scratch.cx);
+
+        assert!(shows_the_last_read);
+        scratch.until(is_listed("build/second.txt"));
     }
 
     #[test]

@@ -86,6 +86,7 @@ async fn each_state_report_handled_is_counted_and_timed() {
         environment: vec![("HISTFILE".to_owned(), String::new())],
         agent: None,
         colors: None,
+        rules: Default::default(),
     };
     client.open_session(launch).await.unwrap();
     client.read_debug_counts().await.unwrap();

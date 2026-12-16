@@ -7,6 +7,8 @@ mod alerts_in_use;
 mod auto_rename;
 mod base_update;
 mod creation;
+#[cfg(test)]
+mod creation_in_use;
 mod folder_check;
 mod hooks;
 mod list_reads;
@@ -15,6 +17,8 @@ mod new_worktree_sheet;
 mod refresh;
 mod removal;
 mod removal_dialog;
+#[cfg(test)]
+mod removal_in_use;
 mod selection;
 #[cfg(test)]
 mod shared_settings_in_use;
@@ -36,13 +40,14 @@ use multishell_core::shared::utc_time::UtcTime;
 use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
 use multishell_daemon::control::control_id;
 use multishell_daemon::worktrees::UpdateMethod;
-use multishell_daemon::{MergeState, SessionState, WorktreeStatus};
+use multishell_daemon::{BranchServices, MergeState, SessionState, WorktreeStatus};
 use serde_json::{Value, json};
 
 use crate::git_state::status_summary;
+use crate::services;
 use crate::terminal::ShellHome;
 use crate::words::t;
-use crate::workspace_state::{change, saved_workspace};
+use crate::workspace_state::saved_workspace;
 
 pub(crate) use auto_rename::{
     AutoRenameState, auto_rename, auto_rename_state, can_auto_rename, clear_auto_rename_failure,
@@ -56,11 +61,14 @@ pub(crate) use base_update::{
     stop_text, updatable_base, update_on_request, update_stop,
 };
 pub(crate) use creation::{CreationFailure, NewWorktree, create_worktree, planned_worktree};
-pub(crate) use folder_check::require_folder;
 #[cfg(test)]
 pub(crate) use folder_check::{answer_folder_checks_for_test, lose_folder_for_test};
+pub(crate) use folder_check::{folder_refusal, require_folder};
 pub(crate) use new_worktree_draft::project_picker_labels;
-pub(crate) use new_worktree_sheet::{NewWorktreeSheet, NewWorktreeSheetEvent};
+pub(crate) use new_worktree_sheet::{
+    KEY_CONTEXT as SHEET_KEY_CONTEXT, NewWorktreeSheet, NewWorktreeSheetEvent,
+    shortcuts as sheet_shortcuts,
+};
 pub(crate) use refresh::{
     Refreshed, list_again_on_request, read_branches_again, refresh_project,
     refresh_project_on_request, tell_if_git_is_missing, unreadable_title,
@@ -110,20 +118,6 @@ pub(crate) fn refresh_host(host: &str, cx: &mut App) {
     for project in projects {
         refresh_project(project, cx).detach();
     }
-}
-
-pub(crate) fn select_main_worktree(project: &ProjectId, cx: &mut App) {
-    change(cx, |store| {
-        let main = store
-            .workspace()
-            .worktrees_of(project)
-            .find(|it| it.is_primary)
-            .map(|it| it.id().clone());
-        if main.is_some() {
-            store.select_worktree(main.as_deref());
-        }
-    });
-    show_creation(None, cx);
 }
 
 /// What kind of checkout it is, as the dot's tooltip names it; `in_sentence`
@@ -336,6 +330,8 @@ pub(crate) struct GitDescription<'a> {
     pub(crate) last_commit: Option<i64>,
     pub(crate) stop: Option<UpdateStop>,
     pub(crate) base_update_step: Option<BaseUpdateStep>,
+    /// What its row's pull request and run are, `None` before they are known.
+    pub(crate) services: Option<&'a BranchServices>,
 }
 
 /// `worktrees show`'s answer, as the Swift app printed it: the list line, the
@@ -370,6 +366,15 @@ pub(crate) fn worktree_description(
     }
     if let Some(step) = git.base_update_step {
         description["baseUpdateStep"] = json!(base_update_step_word(step));
+    }
+    if let Some(services) = git.services {
+        if let Some(pull_request) = &services.pull_request {
+            let is_outgrown = services.is_pull_request_outgrown;
+            description["pullRequest"] = services::pull_request_record(pull_request, is_outgrown);
+        }
+        if let Some(run) = &services.ci_run {
+            description["ci"] = services::ci_run_record(run);
+        }
     }
     description
 }
@@ -413,7 +418,8 @@ pub(crate) use auto_rename::set_state_for_test as set_auto_rename_state_for_test
 pub(crate) use base_update::set_base_update_step_for_test;
 #[cfg(test)]
 pub(crate) use stages::{
-    Stage, StageFailure, begin as begin_stage_for_test, fail as fail_stage_for_test,
+    Stage, StageFailure, begin as begin_stage_for_test, dismiss as dismiss_stage_for_test,
+    fail as fail_stage_for_test,
 };
 
 #[cfg(test)]
@@ -564,6 +570,7 @@ mod tests {
             last_commit: Some(1_700_000_000),
             stop: None,
             base_update_step: None,
+            services: None,
         };
 
         let described = worktree_description(json!({"id": "w"}), Some(3000), None, &git);
@@ -584,6 +591,7 @@ mod tests {
             last_commit: None,
             stop: None,
             base_update_step: None,
+            services: None,
         };
         let described = worktree_description(json!({}), None, None, &unread);
         assert_eq!(described["merge"], "unknown");
@@ -603,6 +611,7 @@ mod tests {
                 last_commit: None,
                 stop,
                 base_update_step,
+                services: None,
             };
             worktree_description(json!({}), None, None, &git)
         };

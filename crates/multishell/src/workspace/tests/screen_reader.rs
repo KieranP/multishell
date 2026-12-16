@@ -1,9 +1,13 @@
 use std::path::Path;
 
 use gpui::{Modifiers, MouseButton, VisualTestContext, point, px};
-use multishell_core::shared::layout::TabPlacement;
+use multishell_core::shared::cycle_direction::CycleDirection;
+use multishell_core::shared::layout::{SplitAxis, TabPlacement};
+use multishell_daemon::WorkerSummary;
 
 use super::*;
+use crate::agents::sample_worker;
+use crate::quick_switcher::{QuickSwitcher, SwitcherScope};
 use crate::spoken::nodes_for_test::SpokenNodes;
 use crate::worktrees::{AutoRenameState, BaseUpdateStep};
 
@@ -36,6 +40,50 @@ impl Opened {
                 });
             })
             .unwrap();
+    }
+
+    fn show_board(&mut self) -> SpokenNodes {
+        self.cx.update(|_, cx| agents::set_board_shown(true, cx));
+        self.window
+            .update(&mut self.cx, |workspace, _, cx| workspace.refresh_board(cx))
+            .unwrap();
+        SpokenNodes::of(&mut self.cx)
+    }
+
+    fn report(&mut self, summary: SessionSummary) {
+        self.window
+            .update(&mut self.cx, |workspace, _, cx| {
+                let pane = saved_workspace(cx).unwrap().sessions[0].id;
+                let terminal = workspace.panes().read(cx).pane(pane).unwrap().clone();
+                terminal.update(cx, |terminal, cx| {
+                    terminal.apply_for_test(vec![SessionUpdate::Changed(summary)], cx);
+                });
+            })
+            .unwrap();
+        self.cx.run_until_parked();
+    }
+
+    fn open_switcher(&mut self) {
+        self.window
+            .update(&mut self.cx, |workspace, window, cx| {
+                workspace.show_quick_switcher(Some(SwitcherScope::Worktrees), window, cx);
+            })
+            .unwrap();
+    }
+
+    fn in_switcher(&mut self, act: impl FnOnce(&mut QuickSwitcher, &mut Context<QuickSwitcher>)) {
+        self.window
+            .update(&mut self.cx, |workspace, _, cx| {
+                let switcher = workspace.quick_switcher().unwrap().clone();
+                switcher.update(cx, act);
+            })
+            .unwrap();
+    }
+
+    fn says(&mut self, text: &str) -> bool {
+        SpokenNodes::of(&mut self.cx)
+            .values("Label")
+            .contains(&text)
     }
 }
 
@@ -125,6 +173,18 @@ fn a_rename_is_offered_on_every_terminal_tab_and_worktree_and_on_no_file_tab() {
         assert_eq!(rename.role, "Button");
         assert_eq!(rename.actions, ["Click"]);
     }
+}
+
+#[test]
+fn a_projects_row_counts_the_worktrees_listed_under_it_and_not_the_hidden_ones() {
+    let mut opened = opened(|store| store.set_hidden(Path::new(FEATURE), true));
+
+    let spoken = SpokenNodes::of(&mut opened.cx);
+
+    let rows = spoken.labels("Button").into_iter();
+    let projects: Vec<&str> = rows.filter(|label| label.contains(", project,")).collect();
+    assert_eq!(projects.len(), 1);
+    assert!(projects[0].contains("1 worktree"), "{projects:?}");
 }
 
 #[test]
@@ -268,4 +328,144 @@ fn the_buttons_of_a_worktree_with_no_tab_are_named() {
 
     let buttons = spoken.labels("Button");
     assert!(buttons.contains(&"New Shell Tab"), "{buttons:?}");
+}
+
+#[test]
+fn a_row_says_its_pull_request_and_run_and_offers_the_page_of_each_it_has() {
+    use multishell_daemon::{BranchServices, CiRunStatus, PullRequestState};
+
+    use crate::services::samples;
+
+    let mut opened = opened(|_| {});
+    let mut spoken_with = |services: BranchServices| {
+        opened
+            .cx
+            .update(|_, cx| hear_feature_services(services, cx));
+        SpokenNodes::of(&mut opened.cx)
+    };
+
+    let both = spoken_with(BranchServices {
+        pull_request: Some(samples::pull_request(44, PullRequestState::Draft)),
+        ci_run: Some(samples::ci_run("abc1234", CiRunStatus::Passed)),
+        ..BranchServices::default()
+    });
+    let run_alone = spoken_with(BranchServices {
+        ci_run: Some(samples::ci_run("abc1234", CiRunStatus::Passed)),
+        ..BranchServices::default()
+    });
+
+    let buttons = both.labels("Button");
+    assert!(
+        buttons
+            .iter()
+            .any(|it| it.ends_with("pull request 44, Draft, CircleCI passed")),
+        "{buttons:?}"
+    );
+    assert!(buttons.contains(&"pull request 44, Draft"));
+    assert_eq!(both.labelled("Show Pull Request").len(), 1);
+    assert_eq!(both.labelled("Show CI Runs")[0].actions, ["Click"]);
+    assert_eq!(run_alone.labelled("Show Pull Request").len(), 0);
+    assert_eq!(run_alone.labelled("Show CI Runs").len(), 1);
+}
+
+#[test]
+fn a_boards_cards_say_where_they_are_and_what_each_pane_is_under_their_columns_count() {
+    let mut opened = opened(|store| {
+        store.set_shows_all_terminals(true);
+        store.set_preferred_shell(Some("/opt/shells/fish"));
+        let tab = store.open_tab(Path::new(REPOSITORY), None, None).unwrap();
+        store.split_focused_pane(tab.id, SplitAxis::Horizontal);
+    });
+    let failed = WorkerSummary {
+        has_failed: true,
+        ..sample_worker("a")
+    };
+    opened.report(SessionSummary {
+        state: Some(SessionState::Waiting),
+        agent: Some("claude".to_owned()),
+        detail: StateDetail {
+            workers: vec![failed],
+            message: Some("Needs Bash".to_owned()),
+            ..StateDetail::default()
+        },
+        ..SessionSummary::default()
+    });
+
+    let spoken = opened.show_board();
+
+    let cards = spoken.labels("Button");
+    let agent = "Waiting on you, demo, main, Shell, Claude Code, agent, pane 1 of 2, 1 failed";
+    let shell = "Nothing running, demo, main, Shell, fish, shell, pane 2 of 2";
+    assert!(
+        cards
+            .iter()
+            .any(|it| it.starts_with(agent) && it.ends_with("Needs Bash")),
+        "{cards:?}"
+    );
+    assert!(cards.contains(&shell), "{cards:?}");
+    let read = spoken.values("Label");
+    for text in [
+        "Agents Dashboard",
+        "2 terminals · 1 waiting on you",
+        "Waiting on you, 1",
+        "Idle, 1",
+        "1 failed, subagent failed",
+    ] {
+        assert!(read.contains(&text), "{text} in {read:?}");
+    }
+}
+
+#[test]
+fn an_empty_board_reads_how_a_pane_gets_there() {
+    let mut opened = opened(|_| {});
+
+    let spoken = opened.show_board();
+
+    let read = spoken.values("Label");
+    assert!(
+        read.iter().any(|it| it.starts_with("A pane appears here")),
+        "{read:?}"
+    );
+}
+
+#[test]
+fn the_switcher_says_its_name_its_scopes_its_headings_and_its_rows_with_the_one_selected() {
+    let mut opened = opened(|_| {});
+    opened.open_switcher();
+
+    let spoken = SpokenNodes::of(&mut opened.cx);
+
+    assert!(spoken.labels("Group").contains(&"Quick Switcher"));
+    assert_eq!(spoken.labels("Heading"), ["Worktrees"]);
+    let buttons = spoken.labels("Button");
+    for label in ["All", "Worktrees, selected", "demo, feat, selected"] {
+        assert!(buttons.contains(&label), "{label} in {buttons:?}");
+    }
+    assert_eq!(spoken.labelled("demo, main")[0].actions, ["Click"]);
+    let hints = "↑↓  Move, ↩  Open, ⇥  Scope, esc  Close";
+    assert!(spoken.values("Label").contains(&hints));
+}
+
+#[test]
+fn a_row_is_said_as_an_arrow_reaches_it_and_not_once_text_is_typed() {
+    let mut opened = opened(|_| {});
+    opened.open_switcher();
+    assert!(!opened.says("demo, feat"));
+
+    opened.in_switcher(|switcher, cx| switcher.step_selection(CycleDirection::Next, cx));
+    assert!(opened.says("demo, main"));
+
+    opened.in_switcher(|switcher, cx| switcher.type_text("demo", cx));
+    assert!(!opened.says("demo, main"));
+    assert!(!opened.says("demo, feat"));
+}
+
+#[test]
+fn a_switcher_that_lists_nothing_reads_why() {
+    let mut opened = opened(|_| {});
+    opened.open_switcher();
+
+    opened.in_switcher(|switcher, cx| switcher.type_text("nonesuch", cx));
+
+    assert!(opened.says("Nothing matches nonesuch."));
 }

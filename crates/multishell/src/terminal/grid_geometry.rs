@@ -39,12 +39,21 @@ impl CellMetrics {
         }
     }
 
-    fn width_pixels(&self) -> u32 {
+    pub(crate) fn width_pixels(&self) -> u32 {
         (self.width * self.scale).round() as u32
     }
 
-    fn height_pixels(&self) -> u32 {
+    pub(crate) fn height_pixels(&self) -> u32 {
         (self.height * self.scale).round() as u32
+    }
+
+    pub(crate) fn baseline_pixels(&self) -> u32 {
+        (self.baseline * self.scale).round() as u32
+    }
+
+    /// `pixels` device pixels, in points.
+    pub(crate) fn points(&self, pixels: i32) -> f32 {
+        pixels as f32 / self.scale
     }
 }
 

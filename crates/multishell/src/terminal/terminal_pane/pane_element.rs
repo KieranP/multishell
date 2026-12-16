@@ -1,34 +1,42 @@
 //! Lays the grid out, resizing the session to fit, and paints backgrounds,
 //! text, the cursor, then what an input method is composing.
 
+mod grid_painter;
+mod image_painter;
+
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
     App, BorderStyle, Bounds, CursorStyle, DispatchPhase, ElementInputHandler, Entity, Font,
-    FontStyle, FontWeight, Hitbox, HitboxBehavior, Hsla, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, Rgba, TextAlign, TextRun, TransformationMatrix, Window, canvas, fill, outline, point,
-    prelude::*, px, size,
+    Hitbox, HitboxBehavior, Hsla, MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba, TextAlign,
+    TextRun, TransformationMatrix, Window, canvas, fill, outline, point, prelude::*, px, size,
 };
 use libghostty_vt::color::Rgb;
+use libghostty_vt::render::ImageLayer;
 use libghostty_vt::style::Underline;
 
+use self::grid_painter::GridPainter;
+use self::image_painter::paint_images;
 use super::{PaneLayout, TerminalPane};
 use crate::app::log_error;
 use crate::icons::Icon;
+use crate::terminal::cell_sprites::CellSprites;
 use crate::terminal::cursor_blink::shows_cursor;
-use crate::terminal::frame::{Frame, FrameCell, FrameCursorShape};
+use crate::terminal::font_lines::font_lines;
+use crate::terminal::frame::{Frame, FrameCursorShape};
 use crate::terminal::grid_geometry::{
     CellMetrics, FaceMetrics, GridInsets, grid_size, surface_size,
 };
+use crate::terminal::line_metrics::LineMetrics;
 use crate::terminal::links::underline;
-use crate::terminal::row_layout::{
-    CursorRect, TextSpan, background_spans, cursor_rect, glyph_cell, text_spans,
-};
+use crate::terminal::row_layout::{CursorLines, CursorRect, background_spans, cursor_rect};
+use crate::terminal::row_lines::{LineKind, LineSpan, single_underline_top};
 use crate::terminal::screen::show_highlights;
 
-/// Ghostty's bar and underline cursors and its text lines are the font's
-/// underline thickness, one point for the fonts this app draws with.
-const LINE_THICKNESS: f32 = 1.0;
+/// Ghostty's bar, underline and hollow cursors are one device pixel thick.
+const CURSOR_THICKNESS: i32 = 1;
 
 pub(super) fn hsla(color: Rgb) -> Hsla {
     Rgba {
@@ -51,6 +59,8 @@ struct PaintState {
     is_focused: bool,
     font_size: Pixels,
     preedit: Option<Preedit>,
+    lines: LineMetrics,
+    sprites: Rc<RefCell<CellSprites>>,
 }
 
 /// Text an input method is composing, drawn from the cursor's cell.
@@ -156,6 +166,13 @@ fn prepaint(
             },
             scale,
         );
+        let x_height = f32::from(text_system.x_height(font_id, font_size));
+        let lines = LineMetrics::new(
+            font_lines(&pane.font.family, cx),
+            f32::from(font_size) * scale,
+            x_height * scale,
+            cell,
+        );
         let insets = GridInsets {
             left: pane.settings.padding_x.start,
             right: pane.settings.padding_x.end,
@@ -171,8 +188,10 @@ fn prepaint(
             surface: surface_size(width, height, insets, cell),
         };
         pane.fit(layout, grid_size(width, height, insets, cell), cx);
+        let sprites = pane.sprites_at(lines.sprites(cell));
         let is_focused = pane.is_focused(window);
         let is_lit = pane.blink.is_lit(Instant::now());
+        pane.play_images(cx);
         let screen = pane.screen.as_mut()?;
         let highlights = screen.find_highlights();
         let mut frame = screen.frame().clone();
@@ -201,29 +220,45 @@ fn prepaint(
             is_focused,
             font_size,
             preedit,
+            lines,
+            sprites,
         })
     })
 }
 
 fn paint(state: &PaintState, window: &mut Window, cx: &mut App) {
     let cell = state.layout.cell;
-    let grid_origin = state.layout.bounds.origin
-        + point(px(state.layout.insets.left), px(state.layout.insets.top));
+    // On a whole pixel, as a fractional one would round two joined cells apart.
+    let grid_origin = window.pixel_snap_point(
+        state.layout.bounds.origin
+            + point(px(state.layout.insets.left), px(state.layout.insets.top)),
+    );
     let cell_origin =
         |column: f32, row: f32| grid_origin + point(px(column * cell.width), px(row * cell.height));
-    for (row_index, row) in state.frame.rows.iter().enumerate() {
-        for span in background_spans(row) {
-            let origin = cell_origin(f32::from(span.column), row_index as f32);
-            let extent = size(px(f32::from(span.width) * cell.width), px(cell.height));
-            window.paint_quad(fill(Bounds::new(origin, extent), hsla(span.color)));
+    paint_images(state, ImageLayer::BelowBackground, grid_origin, window);
+    window.paint_layer(|window| {
+        for (row_index, row) in state.frame.rows.iter().enumerate() {
+            for span in background_spans(row) {
+                let origin = cell_origin(f32::from(span.column), row_index as f32);
+                let extent = size(px(f32::from(span.width) * cell.width), px(cell.height));
+                window.paint_quad(fill(Bounds::new(origin, extent), hsla(span.color)));
+            }
         }
-    }
+    });
+    paint_images(state, ImageLayer::BelowText, grid_origin, window);
+    let cursor_lines = CursorLines {
+        thickness: cell.points(CURSOR_THICKNESS),
+        underline_top: cell.points(single_underline_top(
+            state.lines,
+            cell.height_pixels() as i32,
+        )),
+    };
     let cursor = state.frame.cursor.map(|cursor| {
         let rect = cursor_rect(
             &cursor,
             cell.width,
             cell.height,
-            LINE_THICKNESS,
+            cursor_lines,
             state.is_focused,
         );
         (cursor, rect)
@@ -232,46 +267,46 @@ fn paint(state: &PaintState, window: &mut Window, cx: &mut App) {
     let filled_block = cursor.filter(|(_, rect)| {
         !is_lock && !rect.is_hollow && rect.height == cell.height && rect.width >= cell.width
     });
+    if let Some((cursor, rect)) = filled_block {
+        window.paint_quad(fill(cursor_bounds(grid_origin, rect), hsla(cursor.color)));
+    }
+    let mut sprites = state.sprites.borrow_mut();
+    let mut painter = GridPainter {
+        state,
+        grid_origin,
+        cursor_cell: cursor.map(|(cursor, _)| (cursor.row, cursor.column)),
+        block: filled_block.map(|(cursor, _)| cursor),
+        sprites: &mut sprites,
+    };
+    painter.paint_rows(window, cx);
     if let Some((cursor, rect)) = cursor
         && !rect.is_hollow
         && !is_lock
+        && filled_block.is_none()
     {
         window.paint_quad(fill(cursor_bounds(grid_origin, rect), hsla(cursor.color)));
-    }
-    for (row_index, row) in state.frame.rows.iter().enumerate() {
-        let cursor_column = cursor
-            .filter(|(cursor, _)| usize::from(cursor.row) == row_index)
-            .map(|(cursor, _)| cursor.column);
-        for span in text_spans(row, cursor_column) {
-            let look = &row.cells[span.cell];
-            let is_under_block = filled_block.is_some_and(|(cursor, _)| {
-                usize::from(cursor.row) == row_index && cursor.column == span.column
-            });
-            let color = match filled_block {
-                Some((cursor, _)) if is_under_block => cursor.text_color,
-                _ => look.foreground,
-            };
-            let row_origin = cell_origin(0.0, row_index as f32);
-            paint_span(state, &span, look, color, row_origin, window);
-        }
     }
     if let Some((cursor, rect)) = cursor
         && rect.is_hollow
     {
-        window.paint_quad(outline(
-            cursor_bounds(grid_origin, rect),
-            hsla(cursor.color),
-            BorderStyle::Solid,
-        ));
+        window.paint_quad(
+            outline(
+                cursor_bounds(grid_origin, rect),
+                hsla(cursor.color),
+                BorderStyle::Solid,
+            )
+            .border_widths(px(cursor_lines.thickness)),
+        );
     }
     if let Some((cursor, rect)) = cursor
         && is_lock
     {
         paint_lock(cursor_bounds(grid_origin, rect), cursor.color, window, cx);
     }
+    paint_images(state, ImageLayer::AboveText, grid_origin, window);
     if let Some(preedit) = &state.preedit {
         let origin = cell_origin(f32::from(preedit.column), f32::from(preedit.row));
-        paint_preedit(state, preedit, origin, window, cx);
+        paint_preedit(&mut painter, preedit, origin, window, cx);
     }
 }
 
@@ -289,12 +324,13 @@ fn paint_lock(cell: Bounds<Pixels>, color: Rgb, window: &mut Window, cx: &App) {
 /// Ghostty draws composing text over the grid in the default foreground,
 /// underlined.
 fn paint_preedit(
-    state: &PaintState,
+    painter: &mut GridPainter,
     preedit: &Preedit,
     origin: Point<Pixels>,
     window: &mut Window,
     cx: &mut App,
 ) {
+    let state = painter.state;
     let cell = state.layout.cell;
     let color = hsla(preedit.foreground);
     let run = TextRun {
@@ -318,103 +354,14 @@ fn paint_preedit(
     if let Err(error) = painted {
         log_error("painting composed text", &error);
     }
-    let below_baseline = cell.height - cell.baseline;
-    let y = cell.baseline + (below_baseline / 2.0).round();
-    paint_line(origin, 0.0, y, width, color, window);
-}
-
-/// Each glyph goes to its character's cell, as in Ghostty; GPUI's line
-/// painting spaces by the font's advance, drifting off whole-pixel cells.
-fn paint_span(
-    state: &PaintState,
-    span: &TextSpan,
-    look: &FrameCell,
-    color: Rgb,
-    row_origin: Point<Pixels>,
-    window: &mut Window,
-) {
-    let cell = state.layout.cell;
-    let mut color = hsla(color);
-    if look.faint {
-        color.a *= state.faint_opacity;
-    }
-    let run = TextRun {
-        len: span.text.len(),
-        font: styled_font(&state.font, look),
-        color,
-        background_color: None,
-        underline: None,
-        strikethrough: None,
+    let underline = LineSpan {
+        column: preedit.column,
+        cells: (width / cell.width).round().max(1.0) as u16,
+        kind: LineKind::Underline(Underline::Single),
+        color: preedit.foreground,
+        is_faint: false,
     };
-    let font_size = state.font_size;
-    let layout = window
-        .text_system()
-        .layout_line(&span.text, font_size, &[run], None);
-    let span_x = f32::from(span.column) * cell.width;
-    let baseline_y = cell.baseline;
-    for shaped_run in &layout.runs {
-        for glyph in shaped_run.glyphs.iter() {
-            let cells_in = f32::from(glyph_cell(span, glyph.index));
-            let offset = f32::from(glyph.position.x) - cells_in * state.advance;
-            let origin = row_origin
-                + point(
-                    px(span_x + cells_in * cell.width + offset),
-                    px(baseline_y) + glyph.position.y,
-                );
-            let painted = if glyph.is_emoji {
-                window.paint_emoji(origin, shaped_run.font_id, glyph.id, font_size)
-            } else {
-                window.paint_glyph(origin, shaped_run.font_id, glyph.id, font_size, color)
-            };
-            if let Err(error) = painted {
-                log_error("painting terminal text", &error);
-            }
-        }
-    }
-    let span_width = f32::from(span.cell_count) * cell.width;
-    let below_baseline = cell.height - cell.baseline;
-    if look.underline != Underline::None {
-        let line_color = look.underline_color.map_or(color, hsla);
-        let y = baseline_y + (below_baseline / 2.0).round();
-        paint_line(row_origin, span_x, y, span_width, line_color, window);
-    }
-    if look.strikethrough {
-        let y = (baseline_y - cell.baseline * 0.3).round();
-        paint_line(row_origin, span_x, y, span_width, color, window);
-    }
-}
-
-fn paint_line(
-    row_origin: Point<Pixels>,
-    x: f32,
-    y: f32,
-    width: f32,
-    color: Hsla,
-    window: &mut Window,
-) {
-    window.paint_quad(fill(
-        Bounds::new(
-            row_origin + point(px(x), px(y)),
-            size(px(width), px(LINE_THICKNESS)),
-        ),
-        color,
-    ));
-}
-
-fn styled_font(font: &Font, look: &FrameCell) -> Font {
-    Font {
-        weight: if look.bold {
-            FontWeight::BOLD
-        } else {
-            FontWeight::NORMAL
-        },
-        style: if look.italic {
-            FontStyle::Italic
-        } else {
-            FontStyle::Normal
-        },
-        ..font.clone()
-    }
+    painter.paint_line(preedit.row, &underline, color, window, cx);
 }
 
 fn cursor_bounds(grid_origin: Point<Pixels>, rect: CursorRect) -> Bounds<Pixels> {

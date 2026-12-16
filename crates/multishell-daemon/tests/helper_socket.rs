@@ -11,7 +11,7 @@ use multishell_daemon::control::{
 use multishell_daemon::helper_socket::{SocketFailure, SocketFailureKind, request, send};
 use multishell_daemon::{
     Attachment, Client, DaemonSetup, LaunchCommand, SessionLaunch, SessionState, SessionUpdate,
-    TerminalSize, connect_in_process, start_in_process,
+    TerminalRules, TerminalSize, connect_in_process, start_in_process,
 };
 use multishell_test_support::scratch::{ScratchSocket, scratch_dir, write_script};
 use tempfile::TempDir;
@@ -46,6 +46,7 @@ fn launch(home: &Path, pane: Uuid, command: Option<LaunchCommand>) -> SessionLau
         ],
         agent: None,
         colors: None,
+        rules: TerminalRules::default(),
     }
 }
 

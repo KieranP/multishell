@@ -177,7 +177,7 @@ pub(super) fn failure_alert(during: BaseUpdateStep, error: &ClientError) -> Aler
             t!("base-update-index-locked-title"),
             format!("{}\n\n{said}", t!("base-update-index-locked")),
         ),
-        ClientError::Refused(RequestFailure::FetchTimedOut) => (
+        ClientError::Refused(RequestFailure::RemoteTimedOut) => (
             t!("error-fetch-timed-out-title"),
             t!("error-fetch-timed-out-message"),
         ),

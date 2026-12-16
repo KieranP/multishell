@@ -24,11 +24,24 @@ const SSH_OPTIONS: [&str; 9] = [
     "ServerAliveCountMax=3",
 ];
 
-/// ssh's arguments to run `command` on `destination`; `--` keeps a
-/// destination from reading as an option.
+/// A build shrinks to under half; a terminal's small messages would gain nothing.
+const COPY_OPTIONS: [&str; 2] = ["-o", "Compression=yes"];
+
+/// ssh's arguments to run `command` on `destination`.
 pub(crate) fn ssh_arguments(destination: &str, command: &str) -> Vec<String> {
+    arguments_with(&[], destination, command)
+}
+
+/// ssh's arguments to copy a build of `length` bytes to `destination`.
+pub(crate) fn install_arguments(destination: &str, id: &str, length: u64) -> Vec<String> {
+    arguments_with(&COPY_OPTIONS, destination, &install_command(id, length))
+}
+
+/// `--` keeps a destination from reading as an option.
+fn arguments_with(options: &[&str], destination: &str, command: &str) -> Vec<String> {
     SSH_OPTIONS
         .iter()
+        .chain(options)
         .map(|option| (*option).to_owned())
         .chain(["--".to_owned(), destination.to_owned(), command.to_owned()])
         .collect()
@@ -76,7 +89,7 @@ pub(crate) fn parse_probe(output: &[u8]) -> Option<Probe> {
 /// once all `length` bytes came, as `cat` ends quietly on a cut connection.
 /// Each copy has its own partial file, `$$` the shell's pid, so two aliases
 /// of one host installing at once never write into one file.
-pub(crate) fn install_command(id: &str, length: u64) -> String {
+fn install_command(id: &str, length: u64) -> String {
     let folder = format!("{INSTALL_FOLDER}/{id}");
     let partial = format!("{folder}/{BUILD_FILE_NAME}.partial.$$");
     format!(
@@ -126,6 +139,24 @@ mod tests {
         assert_eq!(
             arguments[arguments.len() - 3..],
             ["--", "build-box", "true"]
+        );
+    }
+
+    #[test]
+    fn only_the_copy_of_a_build_is_compressed() {
+        let is_compressed = |command: &str| {
+            let arguments = ssh_arguments("build-box", command);
+            arguments.contains(&"Compression=yes".to_owned())
+        };
+
+        assert!(!is_compressed(&probe_command()));
+        assert!(!is_compressed(&relay_command("0123456789abcdef")));
+        let copy = install_arguments("build-box", "0123456789abcdef", 1);
+        assert!(copy.contains(&"Compression=yes".to_owned()));
+        assert!(copy.contains(&"BatchMode=yes".to_owned()));
+        assert_eq!(
+            copy[copy.len() - 3..],
+            ["--", "build-box", &install_command("0123456789abcdef", 1)]
         );
     }
 

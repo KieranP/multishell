@@ -1,7 +1,7 @@
 //! A host's long-lived daemon, `multishell daemon`: it serves app connections
 //! on a socket in its build's folder, so its sessions outlive any one of them,
 //! and `multishell daemon --stdio` relays ssh's pipes to it, starting it if
-//! none runs. Docs/develop/rust-daemon.md.
+//! none runs. Docs/develop/rust-daemon/remote-hosts.md.
 
 use std::fs::OpenOptions;
 use std::io::{self, Read, Write};
@@ -19,6 +19,7 @@ use crate::helper_socket::{SocketFailure, listen_claimed};
 use crate::open_file_limit::raise_open_file_limit;
 use crate::process::{Launch, spawn_unattended};
 use crate::process_log::log_error;
+use crate::program_images::accept_program_pngs;
 use crate::state_paths::StatePaths;
 
 mod unused_builds;
@@ -86,6 +87,7 @@ impl BuildFolder {
 /// Serves until it has been idle for `idle_exit`; refused where another
 /// daemon of this build already serves.
 pub fn serve_host(executable: &Path, idle_exit: Duration) -> Result<(), HostDaemonError> {
+    accept_program_pngs();
     let folder = BuildFolder::of(executable)?;
     raise_open_file_limit();
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -99,7 +101,7 @@ pub fn serve_host(executable: &Path, idle_exit: Duration) -> Result<(), HostDaem
         helper: Some(executable.to_path_buf()),
         integration_folder: Some(folder.integration()),
         drops_directory: paths.as_ref().map(StatePaths::drops_directory),
-        finds_git_through_login_shell: true,
+        finds_tools_through_login_shell: true,
     };
     runtime.block_on(serve_until_idle(&folder, &setup, idle_exit))
 }

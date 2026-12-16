@@ -4,7 +4,8 @@
 use multishell_daemon::control::ControlRequest;
 use serde_json::Value;
 
-use super::{DEBUG, not_in_this_build};
+use super::DEBUG;
+use super::debug::not_in_this_build;
 use crate::Environment;
 use crate::command_options::CommandOptions;
 use crate::control::output;
@@ -31,7 +32,7 @@ struct LogOrder {
 
 fn log_order(arguments: &[String]) -> Result<LogOrder, UsageError> {
     if arguments.iter().any(|word| word == "--follow") {
-        return Err(not_in_this_build(&format!("{DEBUG} log --follow")));
+        return Err(not_in_this_build("log --follow"));
     }
     let options = CommandOptions::parse(arguments, &["since"], &["plain"], DEBUG)?;
     let seconds = seconds_in(options.get("since").unwrap_or(DEFAULT_SPAN))

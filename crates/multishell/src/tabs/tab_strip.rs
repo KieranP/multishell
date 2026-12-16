@@ -256,10 +256,13 @@ impl TabArea {
                     .debug_selector(move || format!("strip-end {group_id}"))
                     .flex_1()
                     .h_full()
-                    .on_click(cx.listener(move |area, _, _, cx| area.focus_group(group_id, cx))),
+                    .on_click(cx.listener(move |area, _, window, cx| {
+                        area.focus_group(group_id, cx);
+                        area.take_keyboard(window, cx);
+                    })),
             )
             .child(hairline().top_0())
-            .on_drop(cx.listener(move |area, _: &DraggedTab, _, cx| {
+            .on_drop(cx.listener(move |area, _: &DraggedTab, window, cx| {
                 let insertion = area
                     .tab_drag
                     .as_ref()
@@ -268,7 +271,7 @@ impl TabArea {
                 let drop = insertion.map_or(TabDrop::Strip(group_id), |insertion| {
                     TabDrop::Tab(insertion.tab, insertion.placement)
                 });
-                area.drop_tab(drop, cx);
+                area.drop_tab(drop, window, cx);
             }))
     }
 
@@ -589,6 +592,7 @@ impl TabArea {
                             area.begin_renaming(terminal, is_shown, window, cx);
                         } else {
                             area.show_tab(id, cx);
+                            area.take_keyboard(window, cx);
                         }
                     }))
                     .on_drag(DraggedTab(id), {
@@ -632,6 +636,7 @@ impl TabArea {
                 StripEnd::Leading => "tab-strip-leading-arrow",
                 StripEnd::Trailing => "tab-strip-trailing-arrow",
             })
+            .debug_selector(move || format!("tab-strip-arrow {end:?}"))
             .flex()
             .items_center()
             .justify_center()
@@ -782,6 +787,7 @@ impl TabArea {
                 Arc::new(ElementId::Uuid(group.uuid())),
                 "new-tab".into(),
             ))
+            .debug_selector(move || format!("new-tab {group}"))
             .group(NEW_TAB_BUTTON_GROUP)
             .relative()
             .flex_none()
@@ -840,6 +846,7 @@ impl TabArea {
                     Arc::new(ElementId::Uuid(group.uuid())),
                     name.into(),
                 ))
+                .debug_selector(move || format!("{name} {group}"))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -851,8 +858,10 @@ impl TabArea {
                 .aria_label(label)
                 .with_tooltip(split_help(axis, is_focused_group, &shortcuts))
                 .when_some(shown, |button, tab| {
-                    button
-                        .on_click(cx.listener(move |area, _, _, cx| area.split_tab(tab, axis, cx)))
+                    button.on_click(cx.listener(move |area, _, window, cx| {
+                        area.split_tab(tab, axis, cx);
+                        area.take_keyboard(window, cx);
+                    }))
                 })
         };
         div()
@@ -929,6 +938,7 @@ fn state_glyph(
     let reach = clear_target_reach(layout);
     div()
         .id(element_id("tab-state", tab.id))
+        .debug_selector(|| "tab-state".to_owned())
         .flex_none()
         .pt(px(reach.top))
         .pl(px(reach.left))

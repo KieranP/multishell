@@ -8,28 +8,30 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Axis, Bounds, Context, Div, Entity, FontWeight, Hsla, IntoElement,
-    MouseButton, Pixels, Render, Role, ScrollEvent, SharedString, Window, canvas, div, list,
-    prelude::*, px, svg,
+    MouseButton, Pixels, Render, Role, ScrollEvent, SharedString, Stateful, Window, canvas, div,
+    list, prelude::*, px, svg,
 };
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::ChangeKind;
 
-use super::all_changes::{AllChangesTab, CachedColumns, ChangedFile, ColumnsKey, Content, Item};
+use super::all_changes::{AllChangesTab, ChangedFile, Content, Item};
 use super::bar_menu::{menu_button, open_menu};
 use super::diff_rows::LineCounts;
-use super::diff_view::{
-    Column, RowColors, RowsLook, columns, row, row_height, step_announcement, widest_chars,
-};
+use super::diff_view::{Column, RowColors, RowsLook, row, row_height, step_announcement};
 use super::file_tab_selection::follow_drags;
 use super::file_tab_view::{
-    BAR_HEIGHT, BAR_LEADING, BAR_SPACING, BAR_TRAILING, bar_switch_colors, count_parts, file_name,
-    layout_switch, line_counts, measured_width, offers_change_scope, scope_switch, step_button,
+    BAR_HEIGHT, BAR_LEADING, BAR_SPACING, BAR_TRAILING, bar_line_counts, change_scope_segments,
+    file_name, layout_segments, layout_switch, offers_change_scope, scope_switch, step_buttons,
 };
-use super::notice::page_button;
+use super::notice::all_changes_button;
+use super::sideways_scroll::{ColumnsLook, MeasuredColumns};
 use super::text_selection::SelectedColumn;
 use super::{KEY_CONTEXT, file_font};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{ContextMenuItem, dismissing};
+use crate::components::empty_page::empty_page;
+use crate::components::line_counts::line_counts;
+use crate::components::progress_spinner::named_progress_spinner;
 use crate::components::screen_reader::ScreenReaderText;
 use crate::components::scroll_bar::{MeasuredList, ScrollExtent, Scrollable, scroll_bar};
 use crate::components::text_field::{Copy, SelectAll};
@@ -56,12 +58,22 @@ const BOX_MARGIN: f32 = 12.0;
 /// Between one file's box and the next.
 const BOX_GAP: f32 = 10.0;
 const BOX_CORNER_RADIUS: f32 = 6.0;
-pub(super) const HEADER_HEIGHT: f32 = 28.0;
+pub(super) const HEADER_HEIGHT: f32 = BAR_HEIGHT;
 const HEADER_SPACING: f32 = 8.0;
+const HEADER_LEADING_INSET: f32 = 2.0;
+const HEADER_TRAILING_INSET: f32 = 6.0;
+const HEADER_BUTTON_SIDE: f32 = 24.0;
 const CHIP_CORNER_RADIUS: f32 = 4.0;
 const HEADER_GLYPH_SIDE: f32 = 12.0;
-const OPEN_GLYPH_SIDE: f32 = 14.0;
-const FOLD_HEIGHT_EXTRA: f32 = 6.0;
+const OPEN_GLYPH_OVER_BODY: f32 = 2.0;
+const FOLD_BAND_OPACITY: f32 = 0.1;
+const FOLD_LINES_GAP: f32 = 10.0;
+const FOLD_TRAILING_INSET: f32 = 10.0;
+const NOTICE_BUTTON_GAP: f32 = 12.0;
+const NOTICE_SIDE_INSET: f32 = 14.0;
+const SHOW_BRANCH_TOP_GAP: f32 = 4.0;
+/// As AppKit's small spinner, which Swift's tab showed.
+const READING_SPINNER_SIDE: f32 = 16.0;
 const BOX_BORDER_WIDTH: f32 = 1.0;
 
 /// Where a file's rows lie across the list: their left edge and width.
@@ -74,15 +86,22 @@ const ROWS_IN_A_CARDS_ESTIMATE: f32 = 6.0;
 pub(super) const SHOW_BRANCH_SELECTOR: &str = "all-changes-show-branch";
 pub(super) const STICKY_HEADER_SELECTOR: &str = "all-changes-sticky-header";
 
-/// How tall an item is drawn, a notice about two rows: its text's font is not
-/// the rows'. Cards are estimated, their text's length deciding.
-pub(super) fn item_height(item: &Item, row_height: f32) -> f32 {
+fn fold_height(metrics: Metrics) -> f32 {
+    (metrics.body_size() * 2.0).round()
+}
+
+fn notice_height(metrics: Metrics) -> f32 {
+    (metrics.body_size() * 3.0).round()
+}
+
+/// How tall an item is drawn. Cards are estimated, their text's length deciding.
+pub(super) fn item_height(item: &Item, row_height: f32, metrics: Metrics) -> f32 {
     match item {
         Item::Header { .. } => HEADER_HEIGHT,
         Item::Row { .. } => row_height,
         Item::Cards { .. } => ROWS_IN_A_CARDS_ESTIMATE * row_height,
-        Item::Fold { .. } => row_height + FOLD_HEIGHT_EXTRA,
-        Item::Notice { .. } => 2.0 * row_height,
+        Item::Fold { .. } => fold_height(metrics),
+        Item::Notice { .. } => notice_height(metrics),
         Item::Bottom { .. } => BOX_CORNER_RADIUS + BOX_GAP,
     }
 }
@@ -108,16 +127,16 @@ impl ItemColors {
     fn of(theme: &Theme) -> ItemColors {
         let file_tab = |key| theme.interface_color(key, InterfaceSection::FileTab);
         let git = |key| theme.interface_color(key, InterfaceSection::Git);
-        let accent = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
+        let waiting = theme.interface_color(InterfaceColorKey::Waiting, InterfaceSection::States);
         ItemColors {
             border: file_tab(InterfaceColorKey::Border),
             header: file_tab(InterfaceColorKey::Fill),
             text: file_tab(InterfaceColorKey::Text),
             text_secondary: file_tab(InterfaceColorKey::TextSecondary),
             text_tertiary: file_tab(InterfaceColorKey::TextTertiary),
-            chip: file_tab(InterfaceColorKey::Fill),
-            fold: accent(InterfaceColorKey::SelectionBackground),
-            fold_text: accent(InterfaceColorKey::Selection),
+            chip: theme.chip_on_fill(InterfaceSection::FileTab),
+            fold: waiting.opacity(FOLD_BAND_OPACITY),
+            fold_text: waiting,
             added: git(InterfaceColorKey::Added),
             removed: git(InterfaceColorKey::Removed),
             changed: git(InterfaceColorKey::Changed),
@@ -159,38 +178,31 @@ fn change_letter(kind: ChangeKind) -> &'static str {
 impl AllChangesTab {
     /// Each file's columns, built again only where its rows, the layout or
     /// the font moved.
-    fn columns(&mut self, digit_width: f32, height: f32) -> Arc<Vec<Vec<Column>>> {
-        let key: ColumnsKey = (digit_width.to_bits(), height.to_bits(), self.shows_split);
+    fn columns(
+        &mut self,
+        font_family: &SharedString,
+        font_size: f32,
+        window: &Window,
+    ) -> Arc<Vec<Vec<Column>>> {
         let mut built = Vec::with_capacity(self.files.len());
         for file in &self.files {
             let Content::Rows(rows) = &file.content else {
                 built.push(Vec::new());
                 continue;
             };
-            let cached = self
-                .column_cache
-                .get(&file.change.path)
-                .filter(|cached| cached.key == key && Arc::ptr_eq(&cached.rows, rows));
-            let columns = match cached {
-                Some(cached) => cached.columns.clone(),
+            let path = &file.change.path;
+            let look = ColumnsLook {
+                font_family: font_family.clone(),
+                font_size,
+                is_split: self.shows_split && rows.offers_split(),
+            };
+            let kept = self.column_cache.get(path);
+            let columns = match kept.filter(|kept| kept.are_of(rows, &look)) {
+                Some(kept) => kept.columns.clone(),
                 None => {
-                    let columns = columns(
-                        rows,
-                        self.shows_split && rows.offers_split(),
-                        digit_width,
-                        height,
-                        None,
-                        None,
-                    );
-                    self.column_cache.insert(
-                        file.change.path.clone(),
-                        CachedColumns {
-                            rows: rows.clone(),
-                            key,
-                            widest_text: widest_chars(&columns) as f32 * digit_width,
-                            columns: columns.clone(),
-                        },
-                    );
+                    let measured = MeasuredColumns::new(rows, look, window);
+                    let columns = measured.columns.clone();
+                    self.column_cache.insert(path.clone(), measured);
                     columns
                 }
             };
@@ -229,15 +241,9 @@ impl AllChangesTab {
     ) -> impl IntoElement + use<> {
         let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
         let (added, removed) = self.counts();
-        let switch_colors = bar_switch_colors(theme);
-        let (can_go_up, can_go_down) = self.step_ends();
+        let counts = LineCounts { added, removed };
+        let step_ends = self.step_ends();
         let entity = cx.entity();
-        let stepper = |direction: CycleDirection| {
-            let entity = entity.clone();
-            move |_: &mut Window, cx: &mut App| {
-                entity.update(cx, |view, cx| view.step_change(direction, cx));
-            }
-        };
         div()
             .flex()
             .flex_row()
@@ -274,34 +280,19 @@ impl AllChangesTab {
                         .child(count),
                 )
             })
-            .child(line_counts(LineCounts { added, removed }, theme, metrics))
+            .when(!counts.is_empty(), |bar| {
+                bar.child(bar_line_counts(counts, theme, metrics))
+            })
             .child(div().flex_1().min_w(px(8.0)))
             .when(!self.files.is_empty(), |bar| {
-                bar.child(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .flex_row()
-                        .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
-                        .bg(switch_colors.background)
-                        .child(step_button(
-                            CycleDirection::Previous,
-                            can_go_up,
-                            theme,
-                            stepper(CycleDirection::Previous),
-                        ))
-                        .child(step_button(
-                            CycleDirection::Next,
-                            can_go_down,
-                            theme,
-                            stepper(CycleDirection::Next),
-                        )),
-                )
+                bar.child(step_buttons(step_ends, theme, move |direction, cx| {
+                    entity.update(cx, |view, cx| view.step_change(direction, cx));
+                }))
             })
             .when(offers_change_scope(&self.worktree, cx), |bar| {
-                bar.child(scope_switch(switch_colors, metrics, cx))
+                bar.child(scope_switch(change_scope_segments(cx), theme, metrics))
             })
-            .child(layout_switch(switch_colors, metrics, cx))
+            .child(layout_switch(layout_segments(cx), theme, metrics))
             .child(menu_button(
                 "all-changes-actions",
                 Icon::EllipsisCircle,
@@ -333,9 +324,9 @@ impl AllChangesTab {
         Some(open_menu(vec![toggle], 0, theme, metrics, dismiss))
     }
 
-    /// Reading while the first list is out, then why there is nothing to show.
+    /// A spinner while the first list is out, then why there is nothing to show.
     fn empty_body(&self, theme: &Theme, metrics: Metrics, cx: &App) -> AnyElement {
-        let color = |key| theme.interface_color(key, InterfaceSection::FileTab);
+        let section = InterfaceSection::FileTab;
         let base = saved_workspace(cx)
             .and_then(|workspace| workspace.worktree(&self.worktree))
             .and_then(|entry| git_state::default_branch_of(&entry.project_id, cx));
@@ -360,43 +351,30 @@ impl AllChangesTab {
         } else if self.has_listed {
             empty_text(&self.worktree, cx)
         } else {
-            (t!("all-changes-reading"), None)
+            let spinner = named_progress_spinner(
+                "all-changes-spinner",
+                t!("all-changes-reading"),
+                theme,
+                READING_SPINNER_SIDE,
+            );
+            return div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(spinner)
+                .into_any_element();
         };
-        div()
+        let glyph = Icon::ChangedDocument;
+        empty_page(glyph, title, detail, section, theme, metrics)
             .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(6.0))
-            .child(
-                div()
-                    .id("empty-changes-title")
-                    .reads_as(title.clone())
-                    .text_size(px(metrics.body_size()))
-                    .text_color(color(InterfaceColorKey::TextSecondary))
-                    .child(title),
-            )
-            .children(detail.map(|detail| {
-                div()
-                    .id("empty-changes-detail")
-                    .reads_as(detail.clone())
-                    .text_size(px(metrics.secondary()))
-                    .text_color(color(InterfaceColorKey::TextTertiary))
-                    .child(detail)
-            }))
             .when(offers_branch, |page| {
-                page.child(
-                    page_button(
-                        "all-changes-show-branch",
-                        t!("all-changes-show-branch"),
-                        theme,
-                    )
-                    .debug_selector(|| SHOW_BRANCH_SELECTOR.to_owned())
+                let label = t!("all-changes-show-branch");
+                let button = all_changes_button(SHOW_BRANCH_SELECTOR, label, theme, metrics)
                     .on_click(|_, _, cx| {
                         change(cx, |store| store.set_change_scope(ChangeScope::Branch));
-                    }),
-                )
+                    });
+                page.child(div().pt(px(SHOW_BRANCH_TOP_GAP)).child(button))
             })
             .into_any_element()
     }
@@ -444,7 +422,9 @@ impl Render for AllChangesTab {
         } else {
             let (family, size) = file_font(cx);
             let height = row_height(size);
-            let digit_width = measured_width(window, &family, size, "0");
+            let columns = self.columns(&family, size, window);
+            let (_, box_width) = rows_across(self.list.viewport_bounds());
+            self.show_text_sideways(box_width, window);
             let look = Arc::new(ItemsLook {
                 theme,
                 worktree: self.worktree.clone(),
@@ -461,7 +441,7 @@ impl Render for AllChangesTab {
                     is_screen_reader_on: window.is_a11y_active(),
                 },
                 metrics,
-                columns: self.columns(digit_width, height),
+                columns,
                 stepped_box: self.stepped_box(),
             });
             stepped_line = look
@@ -470,7 +450,6 @@ impl Render for AllChangesTab {
                 .filter(|_| look.rows.is_screen_reader_on)
                 .and_then(|(file, rows)| step_announcement(look.columns.get(*file)?, rows.start));
             let entity = cx.entity();
-            let (_, box_width) = rows_across(self.list.viewport_bounds());
             let drawn_sticky = self.sticky_header(HEADER_HEIGHT);
             sticky = drawn_sticky.and_then(|held| {
                 let file = self.files.get(held.file)?;
@@ -773,7 +752,8 @@ fn item_element(
                 .filter(|action| action.is_offered(look.is_on_this_machine))
                 .map(|action| {
                     let id = format!("all-changes-notice-{index}");
-                    action.button(id, &look.worktree, &file.change.path, look.theme)
+                    let button = all_changes_button(id, action.label(), look.theme, look.metrics);
+                    action.opened_by(button, &look.worktree, &file.change.path)
                 });
             boxed(
                 colors,
@@ -782,12 +762,12 @@ fn item_element(
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .gap(px(HEADER_SPACING))
-                    .px(px(12.0))
-                    .py(px(10.0))
+                    .gap(px(NOTICE_BUTTON_GAP))
+                    .h(px(notice_height(look.metrics)))
+                    .px(px(NOTICE_SIDE_INSET))
                     .bg(colors.background)
                     .text_size(px(look.metrics.secondary()))
-                    .text_color(colors.text_tertiary)
+                    .text_color(colors.text_secondary)
                     .child(
                         div()
                             .id(("all-changes-notice-text", *index))
@@ -818,6 +798,40 @@ fn item_element(
     }
 }
 
+/// A glyph of a file's header, its square lit under the pointer where it
+/// takes clicks. `id` names the button and its hover group.
+fn header_button(
+    id: String,
+    icon: Icon,
+    glyph_side: f32,
+    takes_clicks: bool,
+    colors: ItemColors,
+) -> Stateful<Div> {
+    let id = SharedString::from(id);
+    div()
+        .id(id.clone())
+        .debug_selector(|| id.to_string())
+        .group(id.clone())
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(HEADER_BUTTON_SIDE))
+        .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
+        .when(takes_clicks, |button| {
+            button.hover(move |button| button.bg(colors.chip))
+        })
+        .child(
+            svg()
+                .path(icon.path())
+                .size(px(glyph_side))
+                .text_color(colors.text_secondary)
+                .when(takes_clicks, |glyph| {
+                    glyph.group_hover(id, move |glyph| glyph.text_color(colors.text))
+                }),
+        )
+}
+
 fn header(
     index: usize,
     file: &ChangedFile,
@@ -836,10 +850,11 @@ fn header(
         ChangeKind::Deleted => colors.removed,
         ChangeKind::Modified => colors.changed,
     };
-    let (added, removed) = change
-        .lines
-        .map(|(added, removed)| count_parts(LineCounts { added, removed }))
-        .unwrap_or_default();
+    let counts = change.lines.filter(|(added, removed)| added + removed > 0);
+    let counts = counts.map(|(added, removed)| {
+        line_counts(added, removed, false, look.theme, metrics.caption())
+            .debug_selector(|| format!("all-changes-counts {index}"))
+    });
     let pending_comments = look.pending_comments.get(&change.path);
     let pending_comments = pending_comments.copied().unwrap_or(0);
     let collapsing = entity.clone();
@@ -875,7 +890,8 @@ fn header(
                 .items_center()
                 .gap(px(HEADER_SPACING))
                 .h(px(HEADER_HEIGHT))
-                .px(px(HEADER_SPACING))
+                .pl(px(HEADER_LEADING_INSET))
+                .pr(px(HEADER_TRAILING_INSET))
                 .border_1()
                 .border_color(colors.border)
                 .rounded_t(px(BOX_CORNER_RADIUS))
@@ -893,33 +909,30 @@ fn header(
                 .text_size(px(metrics.secondary()))
                 .whitespace_nowrap()
                 .child(
-                    div()
-                        .id(("all-changes-collapse", index))
-                        .when(has_spoken_buttons, |chevron| {
-                            chevron
-                                .role(Role::Button)
-                                .aria_label(toggle_label.clone())
-                                .aria_expanded(!is_collapsed)
-                        })
-                        .flex_none()
-                        .child(
-                            svg()
-                                .path(if is_collapsed {
-                                    Icon::ChevronRight.path()
-                                } else {
-                                    Icon::ChevronDown.path()
-                                })
-                                .size(px(HEADER_GLYPH_SIDE))
-                                .text_color(colors.text_secondary),
-                        )
-                        .when(takes_clicks, |chevron| {
-                            chevron
-                                .with_tooltip(toggle_label)
-                                .on_click(move |_, _, cx| {
-                                    collapsing
-                                        .update(cx, |view, cx| view.toggle_collapsed(index, cx));
-                                })
-                        }),
+                    header_button(
+                        format!("all-changes-collapse {index}"),
+                        if is_collapsed {
+                            Icon::ChevronRight
+                        } else {
+                            Icon::ChevronDown
+                        },
+                        HEADER_GLYPH_SIDE,
+                        takes_clicks,
+                        colors,
+                    )
+                    .when(has_spoken_buttons, |chevron| {
+                        chevron
+                            .role(Role::Button)
+                            .aria_label(toggle_label.clone())
+                            .aria_expanded(!is_collapsed)
+                    })
+                    .when(takes_clicks, |chevron| {
+                        chevron
+                            .with_tooltip(toggle_label)
+                            .on_click(move |_, _, cx| {
+                                collapsing.update(cx, |view, cx| view.toggle_collapsed(index, cx));
+                            })
+                    }),
                 )
                 .child(
                     div()
@@ -941,13 +954,21 @@ fn header(
                         .flex_row()
                         .min_w_0()
                         .overflow_hidden()
-                        .children(
-                            folder
-                                .map(|folder| div().text_color(colors.text_tertiary).child(folder)),
-                        )
+                        .children(folder.map(|folder| {
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis_start()
+                                .text_color(colors.text_tertiary)
+                                .child(folder)
+                        }))
                         .child(
                             div()
+                                .debug_selector(|| format!("all-changes-name {index}"))
                                 .flex_none()
+                                .max_w_full()
+                                .overflow_hidden()
+                                .text_ellipsis()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(colors.text)
                                 .when(change.kind == ChangeKind::Deleted, |name| {
@@ -956,40 +977,30 @@ fn header(
                                 .child(name),
                         ),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .gap(px(4.0))
-                        .text_size(px(metrics.caption()))
-                        .children(added.map(|text| div().text_color(colors.added).child(text)))
-                        .children(removed.map(|text| div().text_color(colors.removed).child(text))),
-                )
+                .children(counts)
                 .children(review_count_badge(pending_comments, look.theme, metrics))
                 .child(div().flex_1())
                 .child(
-                    div()
-                        .id(("all-changes-open", index))
-                        .when(has_spoken_buttons, |button| {
-                            button
-                                .role(Role::Button)
-                                .aria_label(t!("all-changes-open-file"))
-                        })
-                        .flex_none()
-                        .child(
-                            svg()
-                                .path(Icon::Document.path())
-                                .size(px(OPEN_GLYPH_SIDE))
-                                .text_color(colors.text_secondary),
+                    header_button(
+                        format!("all-changes-open {index}"),
+                        Icon::ExternalLink,
+                        metrics.body_size() + OPEN_GLYPH_OVER_BODY,
+                        takes_clicks,
+                        colors,
+                    )
+                    .when(has_spoken_buttons, |button| {
+                        button
+                            .role(Role::Button)
+                            .aria_label(t!("all-changes-open-file"))
+                    })
+                    .when(takes_clicks, |button| {
+                        button.with_tooltip(t!("all-changes-open-file")).on_click(
+                            move |_, _, cx| {
+                                let worktree = opening.read(cx).worktree.clone();
+                                open_file_in_tab(&worktree, &path, cx);
+                            },
                         )
-                        .when(takes_clicks, |button| {
-                            button.with_tooltip(t!("all-changes-open-file")).on_click(
-                                move |_, _, cx| {
-                                    let worktree = opening.read(cx).worktree.clone();
-                                    open_file_in_tab(&worktree, &path, cx);
-                                },
-                            )
-                        }),
+                    }),
                 ),
         )
         .into_any_element()
@@ -1007,6 +1018,10 @@ fn fold(
     let lines = file
         .line_number(rows.start, shows_split)
         .zip(file.line_number(rows.end.saturating_sub(1), shows_split));
+    let columns = look.columns.get(index);
+    let gutter_width = columns
+        .and_then(|columns| columns.first())
+        .map_or(0.0, |column| column.gutter_width);
     let opening = entity.clone();
     let shown = t!("all-changes-show-unchanged", count = rows.len());
     let lines = lines.map(|(first, last)| t!("all-changes-fold-lines", first = first, last = last));
@@ -1030,18 +1045,32 @@ fn fold(
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(HEADER_SPACING))
-            .h(px(look.rows.row_height + FOLD_HEIGHT_EXTRA))
-            .pl(px(look
-                .columns
-                .get(index)
-                .and_then(|columns| columns.first())
-                .map_or(0.0, |column| column.gutter_width)))
+            .h(px(fold_height(look.metrics)))
+            .pr(px(FOLD_TRAILING_INSET))
             .bg(colors.fold)
             .text_size(px(look.metrics.secondary()))
+            .whitespace_nowrap()
             .cursor_pointer()
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .justify_center()
+                    .w(px(gutter_width))
+                    .child(
+                        svg()
+                            .path(Icon::UpDownChevron.path())
+                            .size(px(HEADER_GLYPH_SIDE))
+                            .text_color(colors.fold_text),
+                    ),
+            )
             .child(div().text_color(colors.fold_text).child(shown))
-            .children(lines.map(|lines| div().text_color(colors.text_tertiary).child(lines)))
+            .children(lines.map(|lines| {
+                div()
+                    .pl(px(FOLD_LINES_GAP))
+                    .text_color(colors.text_tertiary)
+                    .child(lines)
+            }))
             .on_click(move |_, _, cx| {
                 opening.update(cx, |view, cx| view.open_fold(index, &rows, cx));
             })

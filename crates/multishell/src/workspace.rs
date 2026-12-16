@@ -48,10 +48,12 @@ use crate::panel_widths::{
 };
 use crate::platform::beep;
 use crate::presentations::PresentationKind;
+use crate::project_glyphs::project_glyph;
 use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
 use crate::questions::{QuestionHold, hold_for_sheet, is_question_standing};
 use crate::quick_switcher::{
-    self, QuickSwitcher, QuickSwitcherEvent, SwitcherChoice, SwitcherScope, note_selected,
+    self, QuickSwitcher, QuickSwitcherEvent, SwitcherChoice, SwitcherScope, SwitcherTarget,
+    note_selected,
 };
 use crate::quitting::request_quit;
 use crate::settings;
@@ -59,7 +61,7 @@ use crate::shared_settings::{
     self, SharedSettings, TrustQuestion, TrustSheet, TrustSheetEvent, turned_to_selected_worktree,
 };
 use crate::side_columns::SideColumnWidths;
-use crate::sidebar::{INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, icon_tint_slot, project_glyph};
+use crate::sidebar::{INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, icon_tint_slot};
 use crate::tabs::{OpenPanes, PanePlace, TabArea, TabPosition};
 use crate::terminal::TerminalPane;
 use crate::terminal::unsafe_paste_sheet::{UnsafePasteSheet, UnsafePasteSheetClosed};
@@ -68,7 +70,7 @@ use crate::theme::{InterfaceColorKey, InterfaceSection};
 use crate::workspace_state::{WorkspaceState, change, saved_workspace, yields_to_running_copy};
 use crate::worktrees::{
     NewWorktreeSheet, NewWorktreeSheetEvent, SettledSelection, WorktreeStage, WorktreeStages,
-    WorktreeTabs, display_name, forget_auto_renames_but, require_folder, show_creation,
+    WorktreeTabs, display_name, folder_refusal, forget_auto_renames_but, show_creation,
     shown_creation, stage_of, stage_view, tabs_by_worktree,
 };
 use header_buttons::header_buttons_width;
@@ -87,11 +89,20 @@ const SHEET_BOTTOM_GAP: f32 = 20.0;
 
 /// What asking for a tab, pane or worktree came to.
 #[derive(Debug, PartialEq)]
+#[must_use = "its caller says why a folder was refused, in an alert or to the helper"]
 pub(crate) enum Shown {
     InView,
     Gone,
-    /// Its worktree's folder is missing or not answering, which an alert says.
-    FolderRefused(WorktreeId),
+    /// Its worktree's folder is missing or not answering.
+    FolderRefused(AlertWords),
+}
+
+impl Shown {
+    pub(crate) fn alert_if_refused(self, cx: &mut App) {
+        if let Shown::FolderRefused(words) = self {
+            alert_in_main_window(&words.title, &words.message, cx);
+        }
+    }
 }
 
 /// The window's root: the sidebar, the selected worktree's header over its
@@ -121,6 +132,7 @@ pub(crate) struct Workspace {
     _board_events: Subscription,
     _files_panel_events: Subscription,
     _settling: [Subscription; 4],
+    _drag_escapes: Subscription,
     /// Not clamped: a window narrowed and widened again gets it back.
     sidebar_width: f32,
     sidebar_drag: Option<EdgeDrag>,
@@ -166,7 +178,7 @@ impl Workspace {
                     workspace.open_remote_project_sheet(window, cx);
                 }
                 SidebarEvent::ShowPane(pane) => {
-                    workspace.show_pane(*pane, cx);
+                    workspace.show_pane(*pane, cx).alert_if_refused(cx);
                 }
                 SidebarEvent::ClearWorktreeState(worktree) => {
                     workspace.clear_worktree_state(worktree, cx);
@@ -194,7 +206,7 @@ impl Workspace {
                     workspace.show_all_changes_at(&opening.worktree, &opening.path, cx);
                 }
                 FilesPanelEvent::OpenFile(opening) => {
-                    workspace.open_file(opening.clone(), window, cx);
+                    workspace.open_file(opening.clone(), window, cx).detach();
                 }
                 FilesPanelEvent::ShowComment { worktree, comment } => {
                     workspace.show_review_comment(worktree, *comment, cx);
@@ -202,12 +214,18 @@ impl Workspace {
                 FilesPanelEvent::SendReview(recipient) => {
                     workspace.send_review_from_page(recipient.clone(), window, cx);
                 }
+                FilesPanelEvent::SendPullRequestFeedback(recipient) => {
+                    workspace.send_pull_request_feedback_from_page(recipient.clone(), window, cx);
+                }
+                FilesPanelEvent::SendCiFailures(recipient) => {
+                    workspace.send_ci_failures_from_page(recipient.clone(), window, cx);
+                }
             },
         );
         let board = cx.new(|cx| AgentBoardView::new(sidebar.clone(), cx));
         let board_events = cx.subscribe(&board, |workspace, _, event, cx| match event {
             AgentBoardEvent::ShowPane(pane) => {
-                workspace.show_pane(pane.uuid(), cx);
+                workspace.show_pane(pane.uuid(), cx).alert_if_refused(cx);
             }
             AgentBoardEvent::ClearPaneState(pane) => {
                 if let Some(pane) = workspace.panes.read(cx).pane(*pane) {
@@ -237,6 +255,7 @@ impl Workspace {
         // A window covered by another draws nothing, and its menus still change.
         cx.observe_self(|workspace, cx| menus::follow(workspace, cx))
             .detach();
+        let drag_escapes = Workspace::end_tab_drags_on_escape(window, cx);
         // Left open until the quit, so a Cancel still has its window.
         window.on_window_should_close(cx, |_, cx| {
             request_quit(cx);
@@ -259,6 +278,7 @@ impl Workspace {
             _board_events: board_events,
             _files_panel_events: files_panel_events,
             _settling: [saved_changes, stage_changes, cover_changes, file_changes],
+            _drag_escapes: drag_escapes,
             sidebar_width: widths_file()
                 .and_then(|file| saved_width(&file, PanelEdge::Sidebar))
                 .unwrap_or(INITIAL_SIDEBAR_WIDTH),
@@ -270,17 +290,33 @@ impl Workspace {
         }
     }
 
+    /// Escape while a tab is held puts it back, and never reaches the program.
+    fn end_tab_drags_on_escape(window: &Window, cx: &mut Context<Workspace>) -> Subscription {
+        let own_window = window.window_handle();
+        let workspace = cx.weak_entity();
+        cx.intercept_keystrokes(move |event, window, cx| {
+            let is_escape =
+                event.keystroke.key == "escape" && !event.keystroke.modifiers.modified();
+            if !is_escape || window.window_handle() != own_window {
+                return;
+            }
+            let holds_tab = workspace.read_with(cx, |workspace, cx| {
+                let area = workspace.tab_area_in_view(cx);
+                area.is_some_and(|area| area.read(cx).is_dragging_a_tab(cx))
+            });
+            if holds_tab.unwrap_or(false) {
+                cx.stop_active_drag(window);
+                cx.stop_propagation();
+            }
+        })
+    }
+
     /// Tells a host which of its worktrees is looked at, as it changes, so
     /// the worktree's own Done clears as a pane's does.
     fn update_seen_worktree(&mut self, window: &Window, cx: &App) {
-        let saved = saved_workspace(cx);
-        let looked_at = looked_at_worktree(
-            saved.and_then(|it| it.selected_worktree_id.as_ref()),
-            window.is_window_active(),
-            agents::is_board_shown(cx),
-        )
-        .and_then(|worktree| {
-            let host = saved?.host_of(worktree)?.map(str::to_owned);
+        let in_view = worktree_in_view(cx).filter(|_| window.is_window_active());
+        let looked_at = in_view.and_then(|worktree| {
+            let host = saved_workspace(cx)?.host_of(worktree)?.map(str::to_owned);
             Some((host, worktree.clone()))
         });
         if looked_at == self.seen_worktree {
@@ -350,8 +386,8 @@ impl Workspace {
         let Some(worktree) = worktree else {
             return Shown::Gone;
         };
-        if !require_folder(&worktree, cx) {
-            return Shown::FolderRefused(worktree);
+        if let Some(words) = folder_refusal(&worktree, cx) {
+            return Shown::FolderRefused(words);
         }
         self.tab_area_of(&worktree, cx);
         show_creation(None, cx);
@@ -375,8 +411,8 @@ impl Workspace {
         let Some(worktree) = worktree else {
             return Shown::Gone;
         };
-        if !require_folder(&worktree, cx) {
-            return Shown::FolderRefused(worktree);
+        if let Some(words) = folder_refusal(&worktree, cx) {
+            return Shown::FolderRefused(words);
         }
         self.tab_area_of(&worktree, cx);
         show_creation(None, cx);
@@ -400,8 +436,8 @@ impl Workspace {
         if saved_workspace(cx).is_none_or(|it| it.worktree(worktree).is_none()) {
             return Shown::Gone;
         }
-        if !require_folder(worktree, cx) {
-            return Shown::FolderRefused(worktree.clone());
+        if let Some(words) = folder_refusal(worktree, cx) {
+            return Shown::FolderRefused(words);
         }
         self.tab_area_of(worktree, cx);
         show_creation(None, cx);
@@ -624,13 +660,7 @@ impl Workspace {
                         workspace.dismiss_quick_switcher(cx);
                     }
                     QuickSwitcherEvent::Chose(target) => {
-                        let choice = workspace.choose_switcher_row(target.clone(), window, cx);
-                        if choice.leads_nowhere() {
-                            beep(cx);
-                        }
-                        if let SwitcherChoice::OpeningFile(opening) = choice {
-                            workspace.open_file(opening, window, cx);
-                        }
+                        workspace.act_on_switcher_choice(target.clone(), window, cx);
                     }
                 },
             );
@@ -653,11 +683,41 @@ impl Workspace {
         was_up
     }
 
-    /// A row chosen by Return, a click or a request. A file is left to the
-    /// caller: a click opens a PDF in its app, a request refuses it.
+    fn act_on_switcher_choice(
+        &mut self,
+        target: SwitcherTarget,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let choice = self.choose_switcher_row(target, window, cx);
+        if choice.leads_nowhere() {
+            beep(cx);
+        }
+        let file = match choice {
+            SwitcherChoice::OpeningFile(file) => file,
+            SwitcherChoice::FolderRefused(words) => {
+                return alert_in_main_window(&words.title, &words.message, cx);
+            }
+            _ => return,
+        };
+        let worktree = file.worktree.clone();
+        let was_board_shown = agents::is_board_shown(cx);
+        let opening = self.open_file(file, window, cx);
+        cx.spawn(async move |workspace, cx| {
+            if opening.await {
+                let _closed = workspace.update(cx, |workspace, cx| {
+                    workspace.uncover_chosen_file(&worktree, was_board_shown, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// A row chosen by Return, a click or a request. A file and a refused folder are
+    /// left to the caller: a click opens a PDF in its app, a request refuses it.
     pub(crate) fn choose_switcher_row(
         &mut self,
-        target: quick_switcher::SwitcherTarget,
+        target: SwitcherTarget,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> SwitcherChoice {
@@ -928,8 +988,10 @@ impl Workspace {
         if agents::is_board_shown(cx) {
             window.focus(&self.board.focus_handle(cx), cx);
         } else {
-            self.focused_worktree = None;
-            self.focus_selected(window, cx);
+            if self.board.focus_handle(cx).contains_focused(window, cx) {
+                window.blur(cx);
+            }
+            self.return_keyboard(window, cx);
         }
         notifications::withdraw_in_view(cx);
         cx.notify();
@@ -1008,6 +1070,13 @@ impl Workspace {
             return;
         }
         let selected = saved_workspace(cx).and_then(|it| it.selected_worktree_id.clone());
+        if selected.is_some() && worktree_in_view(cx).is_none() {
+            for area in self.tab_areas.values() {
+                area.update(cx, |area, cx| area.give_up_keyboard(window, cx));
+            }
+            self.focused_worktree = selected;
+            return;
+        }
         if selected == self.focused_worktree {
             return;
         }
@@ -1389,16 +1458,6 @@ fn project_in_view_or_only(cx: &App) -> Option<ProjectId> {
 
 fn is_files_panel_on_screen(cx: &App) -> bool {
     saved_workspace(cx).is_some_and(|it| it.shows_files_panel) && worktree_in_view(cx).is_some()
-}
-
-/// The worktree a person sees: the selected one, in a window they are looking
-/// at, with the board not over it.
-fn looked_at_worktree(
-    selected: Option<&WorktreeId>,
-    is_window_active: bool,
-    is_board_shown: bool,
-) -> Option<&WorktreeId> {
-    selected.filter(|_| is_window_active && !is_board_shown)
 }
 
 /// `None` before the workspace window opens.

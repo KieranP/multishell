@@ -1,6 +1,6 @@
 //! What runs on the machine a worktree lives on: so far, terminal sessions,
 //! what their shells report and the helper's socket, served to the app over
-//! the protocol. Docs/develop/rust-daemon.md.
+//! the protocol. Docs/develop/rust-daemon/overview.md.
 
 mod agent_detection;
 pub mod agent_hooks;
@@ -26,15 +26,18 @@ mod host_daemon;
 mod inherited_shell_state;
 mod login_environment;
 mod open_file_limit;
+mod printable_text;
 mod process;
 mod process_log;
 mod program_command_name;
+mod program_images;
 mod protocol;
 mod pty;
 mod remote_host;
 pub mod resource_usage;
 mod running_copy;
 mod service_tools;
+mod services;
 mod sessions;
 mod shell_detection;
 mod shell_integration;
@@ -55,35 +58,48 @@ pub use daemon::DaemonSetup;
 pub use debug_counts::{DebugCounts, SessionUsage};
 pub use editor_launch::{EditorRun, EditorRunFailure};
 pub use file_reading::{
-    DiffLine, FileContent, FileOpening, FileRead, FileReadOrder, IMAGE_SIZE_LIMIT, ImageBytes,
-    LineKind, LinkOpening, TEXT_SIZE_LIMIT, names_a_kind_links_open, opens_as_image,
+    CommittedImage, DiffLine, FileContent, FileOpening, FileRead, FileReadOrder, IMAGE_SIZE_LIMIT,
+    ImageBytes, LineKind, LinkOpening, TEXT_SIZE_LIMIT, names_a_kind_links_open, opens_as_image,
     opens_in_default_application,
 };
 pub use git::{
-    BranchDeletion, ChangeKind, ChangesSince, FileChange, FileLines, FileListing, FileListingOrder,
-    FolderEntry, FolderKind, ListedComparison, ListedWorktree, MATCH_LIMIT, MergeEvidence,
-    MergeState, NewWorktreeBranches, StatusCounting, TRACKED_PATH_LIMIT, TextSearchFailure,
-    TextSearchFileHits, TextSearchHit, TextSearchQuery, TextSearchResults, WorktreeStatus,
-    is_valid_branch_name,
+    BranchDeletion, BranchUpstream, ChangeKind, ChangesSince, FileChange, FileLines, FileListing,
+    FileListingOrder, FolderEntry, FolderKind, ListedComparison, ListedWorktree, MATCH_LIMIT,
+    MergeEvidence, MergeState, NewWorktreeBranches, StatusCounting, TRACKED_PATH_LIMIT,
+    TextSearchFailure, TextSearchFileHits, TextSearchHit, TextSearchQuery, TextSearchResults,
+    WorktreeStatus, is_valid_branch_name,
 };
 pub use git_watch::{
     DefaultBranchName, FolderWatcher, GitStateEvent, GitWatchOrder, SharedSettingsReading,
-    WatchedProject, WatchedWorktree, WatcherBatch,
+    WatchedPanel, WatchedProject, WatchedWorktree, WatcherBatch,
 };
 pub use host_daemon::{HostDaemonError, IDLE_EXIT, relay_standard_streams, serve_host};
 pub use open_file_limit::raise_open_file_limit;
+pub use printable_text::printable;
 pub use process_log::{LoggedLine, lines_logged_since, log_error};
+pub use program_images::accept_program_pngs;
 pub use protocol::{
-    ActionRun, ClipboardRequest, FrameError, HandshakeError, LaunchCommand, RequestFailure,
-    SessionColors, SessionExit, SessionId, SessionLaunch, SessionState, SessionSummary,
-    StateDetail, StateNews, TerminalSize, WindowAsk, WorkerSummary,
+    ActionRun, ClipboardRequest, DEFAULT_IMAGE_STORAGE_LIMIT, FrameError, HandshakeError,
+    LaunchCommand, RequestFailure, SessionColors, SessionExit, SessionId, SessionLaunch,
+    SessionState, SessionSummary, StateDetail, StateNews, TerminalRules, TerminalSize, WindowAsk,
+    WorkerSummary,
 };
 pub use remote_host::{
-    BuildShelf, HostLink, HostStatus, HostSystem, RemoteFailure, RemoteHost, keep_connected,
-    ssh_on_path,
+    BuildShelf, HostLink, HostStatus, HostSystem, HostsStandIn, RemoteFailure, RemoteHost,
+    keep_connected, ssh_on_path,
 };
 pub use running_copy::{BroughtForward, bring_running_copy_forward};
 pub use service_tools::ServiceToolStatus;
+pub use services::{
+    BranchServices, CheckLog, CiFailureExcerpt, CiFailureReport, CiJob, CiPageReading, CiRun,
+    CiRunDetails, CiRunHistory, CiRunStatus, CiWorkflow, MergeBlocker, MergeMessage, MergeMethod,
+    MergeOptions, ProjectServices, PullRequest, PullRequestBlocker, PullRequestCheck,
+    PullRequestChecks, PullRequestMerge, PullRequestPageParts, PullRequestPageReading,
+    PullRequestReview, PullRequestState, PullRequestWrite, PullRequestWriteEnd, RemoteRepository,
+    ReviewThread, ReviewThreads, ServiceReadFailure, ServiceReadProblem, ServiceReadSource,
+    ServiceReading, ServiceStandIn, ServiceStandInUnreadable, ServiceStanding, ServiceWebPage,
+    ThreadComment, WriteNumber, merge_blockers,
+};
 pub use sessions::{SESSIONS_THREAD_NAME, held_memory};
 pub use shell_detection::HostShells;
 pub use state_paths::StatePaths;

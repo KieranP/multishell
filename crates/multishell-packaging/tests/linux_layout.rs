@@ -287,14 +287,15 @@ fn a_debug_builds_entry_never_goes_by_the_installed_apps_id_or_name() {
 
 #[test]
 fn a_linux_build_goes_where_cargo_is_told_so_a_shared_checkout_keeps_two_apart() {
-    let target = |asked: &str| {
+    let target = |system: &str, asked: &str| {
         said(
-            "CARGO_TARGET_DIR=\"$1\" linux_target_folder /tree",
-            &[asked],
+            "CARGO_TARGET_DIR=\"$2\" target_folder /tree \"$1\"",
+            &[system, asked],
         )
     };
 
-    assert_eq!(target(""), "/tree/target");
-    assert_eq!(target("/src/target/linux"), "/src/target/linux");
-    assert_eq!(target("target/linux"), "/tree/target/linux");
+    assert_eq!(target("Linux", ""), "/tree/target");
+    assert_eq!(target("Linux", "/src/target/linux"), "/src/target/linux");
+    assert_eq!(target("Linux", "target/linux"), "/tree/target/linux");
+    assert_eq!(target("Darwin", "/elsewhere"), "/tree/target");
 }

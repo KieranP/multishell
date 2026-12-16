@@ -11,6 +11,7 @@ use super::wire_uuid;
 use crate::git::{TextSearchQuery, UpdateMethod};
 use multishell_core::model::review_comment::DiffSide;
 use multishell_core::shared::cycle_direction::CycleDirection;
+use multishell_core::shared::files_panel::ServicePage;
 use multishell_core::shared::json::socket_line;
 use multishell_core::shared::layout::{ProjectPlacement, SplitAxis, TabPlacement};
 
@@ -342,6 +343,20 @@ pub enum ControlRequest {
         #[serde(rename = "_0")]
         view: ControlView,
     },
+    /// The worktree's page in the Files panel, as a click on its row's glyph;
+    /// none named is the one in view.
+    ShowServicePage {
+        #[serde(rename = "_0")]
+        page: ServicePage,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<String>,
+    },
+    /// Answers for `gh` and `circleci` until the app quits, as the text of their
+    /// JSON; none hands back to the tools.
+    StandInServices {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        json: Option<String>,
+    },
     /// The Files panel's rows as drawn, on its Files or Changes page.
     ListFiles {},
     FilterFiles {
@@ -368,6 +383,33 @@ pub enum ControlRequest {
     },
     /// To the agent pane named, else the one the Review page's picker shows.
     SendReview {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<String>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "wire_uuid::optional"
+        )]
+        to: Option<Uuid>,
+    },
+    /// The checked items of the kinds included, the pull request page's Send.
+    SendPullRequestFeedback {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<String>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "wire_uuid::optional"
+        )]
+        to: Option<Uuid>,
+        #[serde(rename = "includesChecks")]
+        includes_checks: bool,
+        #[serde(rename = "includesThreads")]
+        includes_threads: bool,
+    },
+    /// The newest run's checked failures, the CI page's Send.
+    #[serde(rename = "sendCIFailures")]
+    SendCiFailures {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         worktree: Option<String>,
         #[serde(
@@ -953,6 +995,30 @@ mod tests {
                 r#"{"request":{"hideView":{"_0":"all-terminals"}},"v":1}"#,
             ),
             (
+                ControlRequest::ShowServicePage {
+                    page: ServicePage::CiRuns,
+                    worktree: Some("w-89abcdef".to_owned()),
+                },
+                r#"{"request":{"showServicePage":{"_0":"ci","worktree":"w-89abcdef"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::ShowServicePage {
+                    page: ServicePage::PullRequest,
+                    worktree: None,
+                },
+                r#"{"request":{"showServicePage":{"_0":"pull-request"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::StandInServices {
+                    json: Some("{}".to_owned()),
+                },
+                r#"{"request":{"standInServices":{"json":"{}"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::StandInServices { json: None },
+                r#"{"request":{"standInServices":{}},"v":1}"#,
+            ),
+            (
                 ControlRequest::AutoRenameWorktree {
                     id: "w-8b1e04aa".to_owned(),
                 },
@@ -1272,6 +1338,38 @@ mod tests {
                     to: Some(id),
                 },
                 r#"{"request":{"sendReview":{"to":"E621E1F8-C36C-495A-93FC-0C247A3E6E5F","worktree":"w-1"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SendPullRequestFeedback {
+                    worktree: None,
+                    to: None,
+                    includes_checks: true,
+                    includes_threads: false,
+                },
+                r#"{"request":{"sendPullRequestFeedback":{"includesChecks":true,"includesThreads":false}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SendPullRequestFeedback {
+                    worktree: Some("w-1".to_owned()),
+                    to: Some(id),
+                    includes_checks: true,
+                    includes_threads: true,
+                },
+                r#"{"request":{"sendPullRequestFeedback":{"includesChecks":true,"includesThreads":true,"to":"E621E1F8-C36C-495A-93FC-0C247A3E6E5F","worktree":"w-1"}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SendCiFailures {
+                    worktree: None,
+                    to: None,
+                },
+                r#"{"request":{"sendCIFailures":{}},"v":1}"#,
+            ),
+            (
+                ControlRequest::SendCiFailures {
+                    worktree: Some("w-1".to_owned()),
+                    to: Some(id),
+                },
+                r#"{"request":{"sendCIFailures":{"to":"E621E1F8-C36C-495A-93FC-0C247A3E6E5F","worktree":"w-1"}},"v":1}"#,
             ),
             (
                 ControlRequest::ClearReviewComments {

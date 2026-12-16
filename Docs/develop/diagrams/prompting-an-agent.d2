@@ -1,0 +1,42 @@
+shape: sequence-diagram
+
+handoff: "App: handoff"
+panes: "App: OpenPanes"
+pane: "App: TerminalPane"
+daemon: "Daemon: session"
+agent: "Claude Code"
+helper: "multishell\nagent-hook"
+
+app_text: "The app sends review comments" {
+  shape: edge-group
+  handoff -> daemon: "WriteNote, for an agent on another host"
+  daemon -> handoff: "NoteWritten {file}"
+  handoff -> pane: "paste_unasked(mention of the note)"
+  pane -> daemon: "Input frame: the mention"
+  daemon -> agent: "pty write, left at the prompt"
+}
+
+typed: "The user types, then presses Return" {
+  shape: edge-group
+  pane -> daemon: "Input frame: encoded keys"
+  daemon -> agent: "pty write"
+}
+
+running: "Claude starts" {
+  shape: edge-group
+  agent -> helper: "UserPromptSubmit hook"
+  helper -> daemon: "SessionStateReport: running"
+  daemon -> pane: "SessionChanged {summary}"
+  pane -> panes: "TerminalPaneEvent::Changed"
+  panes -> panes: "state_of_tab: the dot turns to running"
+}
+
+answer: "Claude answers and stops" {
+  shape: edge-group
+  agent -> daemon: "text, on the pty"
+  daemon -> pane: "Output frame"
+  agent -> helper: "Stop hook"
+  helper -> daemon: "SessionStateReport: done"
+  daemon -> pane: "SessionChanged"
+  pane -> panes: "TerminalPaneEvent::Changed"
+}

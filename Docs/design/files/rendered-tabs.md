@@ -1,9 +1,9 @@
 # Rendered tabs
 
 Why a Markdown or SVG tab's Rendered page went the way it did. Newest at the
-bottom. The Rust build has no Rendered page yet (owner's call, 2026-12-11): a
-Markdown or SVG tab is its Source page, highlighted rows with no switch, and
-the entries below describe the Swift build until it lands.
+bottom. The Rust build is getting its page in steps (12h in TODO.md). Entries
+that name cmark, WebKit or a content policy describe the Swift build until the
+step that replaces them lands; what each says a user sees binds both.
 
 - **A Markdown or SVG tab gets a Source | Rendered switch beside Unified |
   Split**, as GitHub has Code | Preview. Source is the tab as it was. One choice
@@ -32,23 +32,31 @@ the entries below describe the Swift build until it lands.
   the page counts as highlighting the rows would, so the next read waits ten
   times it as well (round 21); WebKit's own load, in its own process, is not
   counted.
-- **cmark-gfm parses it, as GitHub does**, with GitHub's extensions: tables,
-  strikethrough, autolinks, task lists, footnotes and the tag filter, which
-  escapes `<script>`, `<style>`, `<iframe>`, `<textarea>`, `<title>`, `<xmp>`,
-  `<noembed>`, `<noframes>` and `<plaintext>`. `<link>`, `<meta>` and `<base>`
-  are escaped too, as GitHub's sanitizer drops them: a `<link rel=preconnect>`
-  opens a connection no content policy governs. Other raw HTML is kept.
-- **swift-cmark directly, not swift-markdown on top of it**: cmark's own tree is
-  what lets a code block be swapped for highlighted HTML before cmark renders
-  it, and swift-markdown's Swift tree would add a package to go through.
+- **comrak parses it, the Rust port of the cmark-gfm GitHub uses**, with
+  GitHub's extensions: tables, strikethrough, autolinks, task lists, footnotes
+  and the tag filter, which escapes `<script>`, `<style>`, `<iframe>`,
+  `<textarea>`, `<title>`, `<xmp>`, `<noembed>`, `<noframes>` and `<plaintext>`.
+  `<link>`, `<meta>` and `<base>` are escaped too, as GitHub's sanitizer drops
+  them: a `<link rel=preconnect>` opens a connection no content policy governs.
+  Other raw HTML is kept.
+- **The tag filter and the addresses are our own pass over comrak's HTML**, not
+  its tag filter extension, which lacks the last three tags. The pass cuts the
+  page at its tags by the HTML standard's rule, so it sees the tags the page's
+  parser will, and a tag whose quote never closes is dropped by both.
+- **A `<picture>` or `srcset` is settled on one image as the page is built**,
+  Blitz drawing neither. A source applies by its type and by the theme's
+  appearance; a condition on the width never applies, as no width is known yet,
+  and the picture falls back to its `<img>`. An image with a written width or
+  height takes the sharpest candidate. One without takes the natural size's,
+  since a `2x` file would draw at twice its size: it is softer than WebKit's on
+  a Retina display.
 - **A fenced block is coloured by the file tabs' highlighter** in the language
   its fence names, each block parsed alone, one class per role that the page's
   style colours from the theme. A PHP block without `<?` is read after an
   `<?php` of ours, as in Source.
 - **Each heading carries GitHub's id**, github-slugger's rule with `-1`, `-2` on
-  repeats, so a `#heading` link written against GitHub lands here. The id sits
-  on an empty anchor at the heading's start, cmark having no attribute for it,
-  and the page's script is off, so `#user-content-` prefixes are not mapped.
+  repeats, so a `#heading` link written against GitHub lands here. No script
+  runs, so `#user-content-` prefixes are not mapped.
 - **No script of the page's own runs.** `allowsContentJavaScript` is off. The
   app's own script runs in a content world the page cannot reach; WebKit runs it
   whatever that setting says (RenderedPageViewTests).
@@ -63,27 +71,30 @@ the entries below describe the Swift build until it lands.
   against the worktree's scheme. DNS prefetch is off.
 - **A remote image is fetched by the app from a public address alone** (user's
   call, 2026-12-03): an untrusted README could otherwise send a GET to this Mac
-  or its network, which GitHub's image proxy never reaches. WebKit hands the app
-  no `https:` load, and a content rule list matched only the name written, so
-  `https://a@127.0.0.1/` or a public name resolving to a local address got
-  through (round 14). So the page names each `https:` image, a Markdown image or
-  a raw HTML `src` or `srcset`, under the app's `multishell-remote:` scheme. The
-  app resolves its host, connects to the first public address the resolver gives
-  (public by the Ruby ssrf_filter gem's lists, Swift having none), checks TLS
-  against the host's name, and asks with no cookie or referrer. A redirect is
-  followed five times at most, `https:` only, each one resolved and checked
-  again. Only a 200 with an `image/` type is drawn, and a reply read past 32
-  MiB, its head and chunk framing counted, is refused. A `.local` host is never
-  looked up: no answer could be public, and asking can raise macOS's Local
-  Network prompt (round 22). The content policy refuses anything else naming
-  `https:`, a CSS background say; raw HTML that names `multishell-remote:`
-  itself, in a style or a `poster`, is fetched as an image is, from a public
-  address alone. Lookups run four at a time on a queue of their own: a stalled
-  resolver held a thread per image, and file reads queued behind them (round
-  15). Connections run six at a time, as a browser opens to one host: each holds
-  its reply whole, and a page of forty images held forty open (round 19). Cost:
-  a hand-written HTTP/1.1 exchange, one connection per image, and a host whose
-  first public address is unreachable from here is not tried at another.
+  or its network, which GitHub's image proxy never reaches. So the page names
+  each `https:` image, a Markdown image or a raw HTML one, under a
+  `multishell-remote:` scheme, and nothing it names over `https:` itself, a CSS
+  background say, is fetched. HTML that writes that scheme itself is fetched as
+  an image is. The app resolves its host, connects to the first public address
+  the resolver gives (public by the Ruby ssrf_filter gem's lists,
+  Rust's own `is_global` being unstable), checks TLS against the host's name,
+  and asks with no cookie or referrer. A redirect is followed five times at
+  most, `https:` only, each one resolved and checked again. Only a 200 with an
+  `image/` type is drawn, and one past 32 MiB is refused. A `.local` host is
+  never looked up: no answer could be public, and asking can raise macOS's Local
+  Network prompt (round 22). Lookups run four at a time: a stalled resolver held
+  a thread per image, and file reads queued behind them (round 15). Connections
+  run six at a time, as a browser opens to one host: each holds its reply whole,
+  and a page of forty images held forty open (round 19). Cost: one connection
+  per image, and a host whose first public address is unreachable from here is
+  not tried at another.
+- **hyper speaks HTTP over a connection we open**, not a whole client such as
+  reqwest: the address checked is then the one connected to, and a client's
+  resolver hook never sees a host written as an address.
+- **rustls checks a certificate against the system's trusted roots**, not the
+  system's own checker, which may fetch an issuer or a revocation list from any
+  address an untrusted certificate names. Cost: a revoked certificate is taken.
+  Its aws-lc-rs provider is used, as rustls deprecates its ring one.
 - **A worktree image comes through the app's own `multishell-file:` scheme**,
   the page's address being the file's own there, so relative paths resolve from
   its folder and `/` from the worktree's root, as GitHub resolves them. WebKit
@@ -168,18 +179,15 @@ the entries below describe the Swift build until it lands.
 - **A page's late report landing on a hidden tab** (round 15): disproven. A
   let-go tab offers no Rendered switch, so the model drops the report
   (AppModelRenderedPageTests).
-- **A whole reply refused for a TLS close without `close_notify`** (round 17):
-  unproven. Any receive error refuses the reply, so a cut body is never drawn;
-  img.shields.io, raw.githubusercontent.com, upload.wikimedia.org and
+- **A reply refused for a TLS close without `close_notify`** (round 17): kept.
+  It happens only to one that gives no length or chunks, whose body may then be
+  cut; img.shields.io, raw.githubusercontent.com, upload.wikimedia.org and
   avatars.githubusercontent.com all closed cleanly.
 - **A worktree image's `stopped` id left after a late stop** (round 17):
   unproven. It needs WebKit to stop a task it has finished, which no run has
   shown.
 - **Open Link from a link's context menu doing nothing** (round 17): unproven.
   It rests on WebKit sending that load as `.other`, which no run has shown.
-- **A whole reply refused when its server keeps the connection open** (round
-  18): unproven. The app asks with `Connection: close`, which RFC 9112 bids the
-  server honour, and no host found ignores it.
 - **A link's `ping` sending a request to this Mac** (round 19): disproven. A
   clicked `<a ping>` aimed at a loopback server sent nothing in three seconds,
   while a plain WebKit view pinged it at once.
@@ -188,13 +196,8 @@ the entries below describe the Swift build until it lands.
   footprint after twenty saves of an image-heavy README has not been measured.
 - **A connection slot kept by a fetch cancelled as it got one** (round 20):
   disproven. A request whose task is cancelled before it connects ends at once
-  and gives its slot back (PublicHTTPSClientTests).
+  and gives its slot back (tested in `remote_images`).
 - **A gzip reply to a request for `identity` drawn as an image** (round 20):
   left. Refused or handed on, it draws nothing either way.
 - **192.88.99.0/24 missing from the IPv4 list** (round 20): disproven.
   ssrf_filter's list as of 2026-12-03 has no such block.
-- **A chunked reply joined into a second copy** (round 21): kept. A body sent
-  with its length is a slice of the reply; a chunked one is joined, holding up
-  to twice the 32 MiB cap until the exchange returns, six at most at once.
-- **The test server's `start()` after `stop()` never returning** (round 21):
-  unproven. No test restarts a server.

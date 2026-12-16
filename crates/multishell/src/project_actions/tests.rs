@@ -16,6 +16,7 @@ use crate::menus::{self, MenuFacts, listed_items};
 use crate::presentations::presented;
 use crate::quick_switcher::{SwitcherRow, SwitcherRowKind};
 use crate::shared_settings::hear_reading;
+use crate::spoken::nodes_for_test::SpokenNodes;
 use crate::terminal::RunFirst;
 use crate::workspace::Workspace;
 use crate::workspace::tests::{store_with_one_project, window_over};
@@ -416,6 +417,7 @@ fn an_untrusted_files_action_starts_from_nowhere_until_the_user_trusts_it() {
     });
     opened.click(crate::workspace::PLAY_BUTTON);
     opened.click("context-menu-item 1");
+    opened.cx.simulate_keystrokes("escape");
     assert!(opened.tabs().is_empty());
     assert!(opened.menu_paths().is_empty());
     assert!(!opened.switcher_lists("Serve"));
@@ -435,6 +437,36 @@ fn the_play_menu_runs_the_action_clicked() {
     opened.click("context-menu-item 1");
     assert_eq!(opened.run_first(), RunFirst::Action("npm run dev".into()));
     assert!(opened.cx.debug_bounds("context-menu-item 1").is_none());
+}
+
+#[test]
+fn the_play_button_says_one_is_running_and_its_menu_each_actions_run_and_keys() {
+    let mut opened = opened_with(&[("Test", "make test"), ("Serve", "npm run dev")]);
+    let keys = KeyCombination::from_spelling("ctrl+alt+s").unwrap();
+    opened.change_settings(|settings| settings.action_shortcuts.set(Some(keys), "Serve"));
+    let button = |opened: &mut Opened| {
+        let spoken = SpokenNodes::of(&mut opened.cx);
+        spoken.labelled("Run an Action")[0].clone()
+    };
+    assert_eq!(button(&mut opened).value, "");
+
+    opened.run("Serve");
+    assert_eq!(button(&mut opened).value, "Working");
+    assert_eq!(button(&mut opened).actions, ["Click"]);
+
+    opened.click(crate::workspace::PLAY_BUTTON);
+    let spoken = SpokenNodes::of(&mut opened.cx);
+    let items = spoken.labels("MenuItem");
+    let [edit, serve, test] = items[..] else {
+        panic!("{items:?}");
+    };
+    assert_eq!([edit, test], ["Edit Actions…", "Test"]);
+    assert!(serve.starts_with("Serve, running "), "{serve}");
+    let platform = opened
+        .cx
+        .update(|_, cx| crate::menus::shortcuts_in_force(cx).platform());
+    let keys = keys.label(platform);
+    assert!(serve.ends_with(&format!("s, {keys}")), "{serve}");
 }
 
 #[test]

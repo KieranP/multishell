@@ -9,8 +9,8 @@ use multishell_daemon::control::{ReportedState, SessionStateReport};
 use multishell_daemon::helper_socket::send;
 use multishell_daemon::{
     Attachment, Client, DaemonSetup, GitWatchOrder, LaunchCommand, SessionLaunch, SessionState,
-    SessionSummary, SessionUpdate, StateNews, TerminalSize, WatchedProject, WatchedWorktree,
-    WorktreeStateEvent, connect_in_process,
+    SessionSummary, SessionUpdate, StateNews, TerminalRules, TerminalSize, WatchedProject,
+    WatchedWorktree, WorktreeStateEvent, connect_in_process,
 };
 use multishell_test_support::scratch::{ScratchSocket, scratch_dir};
 use tokio::time::timeout;
@@ -42,6 +42,7 @@ fn launch(home: &Path, pane: Uuid, script: &str, agent: Option<&str>) -> Session
         ],
         agent: agent.map(str::to_owned),
         colors: None,
+        rules: TerminalRules::default(),
     }
 }
 

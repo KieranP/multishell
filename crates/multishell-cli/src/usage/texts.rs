@@ -82,6 +82,18 @@ usage: multishell debug screenshot [FILE] [--pane PANE_ID | --settings]
     Write the main window, one pane on screen, or the settings window to
     FILE as a PNG, or with no FILE to a new one under /tmp, and print its
     path.
+usage: multishell debug services stand-in FILE
+usage: multishell debug services stand-in -
+    Answer every pull request and CI read from FILE's JSON, or standard
+    input's, in place of gh and circleci, until `debug services clear` or
+    the app quits, and return once the projects in view are read through
+    it. The JSON holds \"pullRequests\" and \"ciRuns\", keyed as `worktrees
+    show` prints them; Docs/design/services/debug-stand-in.md gives the
+    whole shape. A worktree matches as with the tools: its branch pushed
+    to a remote whose URL names the pull request's headRepository. A
+    request holds 64 KB, the JSON's quotes and newlines escaped.
+usage: multishell debug services clear
+    Hand back to gh and circleci, and read the projects in view again.
 ";
 
 pub(crate) const BOARD: &str = "\
@@ -105,6 +117,11 @@ usage: multishell ui show project-settings [PROJECT_ID] [--page PAGE]
     shortcuts-terminal, and worktrees and agents open their first part.
     A project has general, worktrees, hooks-create, hooks-delete,
     hooks-environment, terminal, agents, actions and integrations.
+usage: multishell ui show pull-request|ci [WORKTREE_ID]
+    Open the Files panel on the worktree's pull request or CI page, as a
+    click on its row's glyph does: by default the page of the pane this
+    runs in, else of the worktree in view.
+    Refused where the row draws no such glyph.
 usage: multishell ui hide board|all-terminals|settings|project-settings
     Close what `ui show` opened.
 usage: multishell ui filter [TEXT]
@@ -180,6 +197,37 @@ usage: multishell review send [--to PANE_ID] [--worktree WORKTREE_ID]
 usage: multishell review clear [--sent] [--worktree WORKTREE_ID]
     Remove every comment, or with --sent only those already sent, as
     Review's Clear sent does, and print the list.
+";
+
+pub(crate) const PR: &str = "\
+usage: multishell pr send [--checks] [--threads] [--to PANE_ID]
+                          [--worktree WORKTREE_ID]
+    Write the items the pull request page has checked, its failing
+    checks with their logs' tails and its unresolved review threads, to
+    a file and paste a mention of it into the agent's prompt, as the
+    page's Send does, then print how many went to which pane. No newline
+    is typed. --checks sends only the checks and --threads only the
+    threads; neither sends both. Failing required checks and every
+    thread start checked. Where the page is not showing the worktree, or
+    the app is in the background, its checks and threads are read for
+    the Send.
+    PANE_ID is a pane with an agent in the worktree, working or not;
+    where none is named, the one the page's picker shows. Where no
+    worktree is named, PANE_ID's, else that of the pane this runs in,
+    else the one in view.
+";
+
+pub(crate) const CI: &str = "\
+usage: multishell ci send [--to PANE_ID] [--worktree WORKTREE_ID]
+    Write the failures the CI page has checked in the newest run, each
+    failed job with its part of the run's report, to a file and paste a
+    mention of it into the agent's prompt, as the page's Send does, then
+    print how many went to which pane. No newline is typed. Every
+    failure starts checked. The page reads the run's jobs only while it
+    shows, so show it first with `multishell ui show ci`. PANE_ID is a
+    pane with an agent in the worktree, working or not; where none is
+    named, the one the page's picker shows. Where no worktree is named,
+    PANE_ID's, else that of the pane this runs in, else the one in view.
 ";
 
 pub(crate) const ACTIONS: &str = "\

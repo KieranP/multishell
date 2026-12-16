@@ -56,6 +56,14 @@ pub(crate) fn repository() -> (tempfile::TempDir, PathBuf) {
     (scratch, top)
 }
 
+/// An empty bare repository beside `top`, which `name` pushes to.
+pub(crate) fn add_remote(top: &Path, name: &str) {
+    let folder = top.with_file_name(name);
+    let folder = folder.to_str().unwrap();
+    git_in(top, &["init", "-q", "--bare", folder]);
+    git_in(top, &["remote", "add", name, folder]);
+}
+
 /// A git that logs each call's arguments to `calls` beside it, then runs
 /// `body`, which may `exec` the real one as `"$GIT" "$@"`.
 pub(crate) fn logging_git(directory: &Path, body: &str) -> PathBuf {

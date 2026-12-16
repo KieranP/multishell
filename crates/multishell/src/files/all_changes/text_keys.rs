@@ -8,12 +8,14 @@ use super::super::all_changes_view::{HEADER_HEIGHT, item_height};
 use super::super::diff_view::row_height;
 use super::super::file_font;
 use super::super::file_tab_selection::column_rows;
+use super::super::sideways_scroll::TextToShow;
 use super::super::text_keys::{
     Caret, GrowSelection, ScrollText, Stride, moved_caret, rows_per_page,
 };
 use super::super::text_selection::{TextPoint, TextSelection};
 use super::selection::{FileSelection, shown_rows};
 use super::{AllChangesTab, Item};
+use crate::appearance::Appearance;
 
 /// The sticky header lies over about this many rows at the list's top.
 const ROWS_UNDER_THE_STICKY_HEADER: usize = 2;
@@ -49,6 +51,7 @@ impl AllChangesTab {
         }
         self.note_scrolled();
         let row = row_height(file_font(cx).1);
+        let metrics = cx.global::<Appearance>().metrics;
         let distance = match action.stride {
             Stride::Character | Stride::Row => row,
             Stride::Page => row * rows_per_page(self.view_height(), row) as f32,
@@ -62,7 +65,7 @@ impl AllChangesTab {
                 self.list.scroll_to(offset_above(top, distance, |index| {
                     self.items
                         .get(index)
-                        .map_or(0.0, |item| item_height(item, row))
+                        .map_or(0.0, |item| item_height(item, row, metrics))
                 }));
             }
         }
@@ -127,6 +130,8 @@ impl AllChangesTab {
             action.direction,
             page,
         );
+        let text = TextToShow::caret(selection.column, caret.point);
+        self.text_to_show = Some((path.clone(), text));
         self.select(FileSelection {
             path,
             selection: selection.with_caret(caret.point),

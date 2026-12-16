@@ -2,6 +2,9 @@
 //! and its git change, and what it shows of the read. See
 //! Docs/design/files/file-tabs.md.
 
+#[cfg(test)]
+mod kept_reading_tests;
+
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -15,7 +18,10 @@ use multishell_core::model::settings::{ChangeScope, DiffAlgorithm, FileTabLayout
 use multishell_core::model::tabs::{FileTabScroll, TabId};
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::cycle_direction::CycleDirection;
-use multishell_daemon::{ChangeKind, ChangesSince, DiffLine, FileContent, FileRead, FileReadOrder};
+use multishell_daemon::{
+    ChangeKind, ChangesSince, CommittedImage, DiffLine, FileContent, FileRead, FileReadOrder,
+    TEXT_SIZE_LIMIT,
+};
 use multishell_highlight::{Highlighter, Language};
 use tokio::sync::oneshot;
 
@@ -33,15 +39,17 @@ use super::file_tab_menus::FileTabMenu;
 use super::file_tab_scroll::{DrawnLayout, note_file_tab_view};
 use super::file_tab_selection::SelectionPointer;
 use super::find_matches::{FindState, LineMatch};
-use super::image_copies::{ImageCopy, decoded_copies, last_copy_on_disk};
+use super::image_copies::{ImageCopies, ReadCopies, UndecodedLength, decoded_copies};
 use super::notice::Notice;
 use super::review::{
     GutterPointer, HostsReviewCards, ReviewComposer, follow_comments, scope_read_against,
 };
 use super::scroll_place::rows_in_view;
+use super::sideways_scroll::{MeasuredColumns, TextToShow};
 use super::text_keys::Caret;
 use super::text_menu::TextMenu;
 use super::text_selection::TextSelection;
+use super::wheel_axis::WheelAxisLock;
 use crate::app::log_error;
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::find::{FindBarReport, new_find_field, taken_once};
@@ -69,7 +77,7 @@ struct ReadKey {
 pub(crate) enum Shown {
     Nothing,
     Text(Arc<FileRows>),
-    Image(Vec<ImageCopy>),
+    Image(ImageCopies),
     Notice(Notice),
 }
 
@@ -78,7 +86,37 @@ impl Shown {
         match self {
             Shown::Nothing | Shown::Notice(_) => 0,
             Shown::Text(rows) => rows.text_memory(),
-            Shown::Image(copies) => copies.iter().map(ImageCopy::memory).sum(),
+            Shown::Image(copies) => copies.memory(),
+        }
+    }
+
+    /// What the tab draws once `built` lands, `None` where the last read stays,
+    /// as it does over one git or the disk could not answer.
+    fn after(&self, built: Built, was_file_gone: bool, is_file_gone: bool) -> Option<Shown> {
+        if is_file_gone && let Some(kept) = self.kept_once_gone() {
+            return Some(kept);
+        }
+        let last_copies = match self {
+            Shown::Image(copies) => Some(copies),
+            _ => None,
+        };
+        let shown = match built {
+            Built::Text(rows) => Some(Shown::Text(Arc::new(rows))),
+            Built::Image(copies) => copies.after(last_copies).map(Shown::Image),
+            Built::Notice(notice) => Some(Shown::Notice(notice)),
+            Built::Unreadable => None,
+        };
+        let stays =
+            matches!(self, Shown::Text(_) | Shown::Image(_)) && was_file_gone == is_file_gone;
+        shown.or_else(|| (!stays).then(|| Shown::Notice(Notice::unreadable())))
+    }
+
+    /// The last text or copy read on disk, which a deleted file's tab keeps.
+    fn kept_once_gone(&self) -> Option<Shown> {
+        match self {
+            Shown::Text(rows) => rows.kept_once_gone().map(Shown::Text),
+            Shown::Image(copies) => copies.kept_once_gone().map(Shown::Image),
+            Shown::Nothing | Shown::Notice(_) => None,
         }
     }
 }
@@ -86,11 +124,20 @@ impl Shown {
 /// A read's content made ready off the main thread.
 enum Built {
     Text(FileRows),
-    Image(Vec<ImageCopy>),
-    Binary(u64),
-    Missing,
-    TooLarge(u64),
+    Image(ReadCopies),
+    Notice(Notice),
+    /// git or the disk could not answer.
     Unreadable,
+}
+
+impl Built {
+    fn lacks_gits_answer(&self) -> bool {
+        match self {
+            Built::Unreadable => true,
+            Built::Image(copies) => copies.is_committed_copy_unread(),
+            Built::Text(_) | Built::Notice(_) => false,
+        }
+    }
 }
 
 /// A line to bring into view once the rows come, and what the Search page
@@ -125,6 +172,9 @@ pub(crate) struct FileTab {
     pub(super) list: UniformListScrollHandle,
     /// How far a split's two columns are scrolled sideways, together.
     pub(super) offset_x: f32,
+    pub(super) text_to_show: Option<TextToShow>,
+    pub(super) wheel_axis: WheelAxisLock,
+    pub(super) measured_columns: Option<MeasuredColumns>,
     /// Where the rows were left, saved or hidden, until they land again.
     pub(super) place: Option<FileTabScroll>,
     pub(super) drawn_layout: Option<DrawnLayout>,
@@ -189,6 +239,9 @@ impl FileTab {
             find_field: None,
             list: UniformListScrollHandle::new(),
             offset_x: 0.0,
+            text_to_show: None,
+            wheel_axis: WheelAxisLock::default(),
+            measured_columns: None,
             place: saved_scroll,
             drawn_layout: None,
             stepped: None,
@@ -244,6 +297,7 @@ impl FileTab {
             self.hidden_change = self.stepped_change().or_else(|| self.hidden_change.take());
             self.stepped = None;
             self.shown = Shown::Nothing;
+            self.measured_columns = None;
             self.drop_selection();
             self.reading = None;
             self.is_read_owed = true;
@@ -314,6 +368,7 @@ impl FileTab {
         self.change = change;
         // The rows kept are the deleted file's, not those of what came back.
         self.shown = Shown::Nothing;
+        self.measured_columns = None;
         self.drop_selection();
         cx.notify();
     }
@@ -435,7 +490,7 @@ impl FileTab {
                 view.last_read_end = Some(Instant::now());
                 match built {
                     Ok((built, is_file_gone, change)) if view.read_key.as_ref() == Some(&key) => {
-                        view.change = change;
+                        view.note_change(change, &built, is_file_gone);
                         view.land(built, is_file_gone, cx);
                         if let Some(landed) = landed {
                             let _given_up = landed.send(());
@@ -455,29 +510,28 @@ impl FileTab {
         }));
     }
 
+    /// The dot stays over a read git could not answer, its silence being no
+    /// word that nothing changed.
+    fn note_change(&mut self, change: Option<ChangeKind>, built: &Built, is_file_gone: bool) {
+        if is_file_gone {
+            self.change = Some(ChangeKind::Deleted);
+        } else if change.is_some() || self.is_file_gone || !built.lacks_gits_answer() {
+            self.change = change;
+        }
+    }
+
     fn land(&mut self, built: Built, is_file_gone: bool, cx: &mut Context<FileTab>) {
+        let was_file_gone = std::mem::replace(&mut self.is_file_gone, is_file_gone);
+        let Some(shown) = self.shown.after(built, was_file_gone, is_file_gone) else {
+            return self.apply_go_to(cx);
+        };
         let stepped = self.stepped_change().or_else(|| self.hidden_change.take());
-        let was_gone = self.is_file_gone;
-        self.is_file_gone = is_file_gone;
         let previous = match &self.shown {
             Shown::Text(rows) => Some(rows.clone()),
             _ => None,
         };
-        self.shown = match built {
-            Built::Text(rows) => match (&self.shown, is_file_gone && !was_gone) {
-                // A deleted file's tab keeps the last text it read, struck through.
-                (Shown::Text(last), true) => Shown::Text(Arc::new(last.last_text_on_disk())),
-                _ => Shown::Text(Arc::new(rows)),
-            },
-            Built::Image(copies) => match (&self.shown, is_file_gone && !was_gone) {
-                (Shown::Image(last), true) => Shown::Image(last_copy_on_disk(last)),
-                _ => Shown::Image(copies),
-            },
-            Built::Binary(bytes) => Shown::Notice(Notice::binary(bytes)),
-            Built::Missing => Shown::Notice(Notice::missing()),
-            Built::TooLarge(bytes) => Shown::Notice(Notice::too_large(bytes)),
-            Built::Unreadable => Shown::Notice(Notice::unreadable()),
-        };
+        self.measured_columns = None;
+        self.shown = shown;
         self.hidden_change = None;
         self.stepped = match &self.shown {
             Shown::Text(rows) => stepped.and_then(|change| change.place_in(&rows.unified)),
@@ -551,12 +605,26 @@ impl FileTab {
         else {
             return;
         };
-        if let Some(found) = &go_to.found {
-            self.find.select_at(row, drawn.drawn_offset(found.column));
-            self.select_found_match(cx);
+        let is_match_there = go_to
+            .found
+            .as_ref()
+            .is_some_and(|found| self.find.select_at(row, drawn.drawn_offset(found.column)));
+        if is_match_there {
+            self.show_found_match(cx);
+        } else {
+            self.reveal_row(row);
         }
-        self.reveal_row(row);
         cx.notify();
+    }
+
+    /// At the next draw, scrolled only as far as shows it, and not at all where
+    /// it shows already.
+    pub(super) fn show_text(&mut self, text: TextToShow) {
+        self.list.scroll_to_item(
+            self.cards.gaps.slot_of(text.row),
+            gpui::ScrollStrategy::Nearest,
+        );
+        self.text_to_show = Some(text);
     }
 
     pub(super) fn reveal_row(&self, row: usize) {
@@ -771,9 +839,8 @@ impl FileTab {
         let rows = self.searched_rows(cx).unwrap_or_default();
         self.find
             .search(text, rows.iter().map(|row| row.text.as_ref()), is_new_text);
-        if is_new_text && let Some(found) = self.find.selected_match() {
-            self.reveal_row(found.row);
-            self.select_found_match(cx);
+        if is_new_text {
+            self.show_found_match(cx);
         }
         cx.notify();
     }
@@ -781,10 +848,7 @@ impl FileTab {
     pub(crate) fn step_find(&mut self, direction: CycleDirection, cx: &mut Context<FileTab>) {
         self.go_to = None;
         self.find.step(direction);
-        if let Some(found) = self.find.selected_match() {
-            self.reveal_row(found.row);
-            self.select_found_match(cx);
-        }
+        self.show_found_match(cx);
         cx.notify();
     }
 }
@@ -837,7 +901,12 @@ pub(super) fn highlighted_rows(
     has_mode_change: bool,
     path: &str,
 ) -> FileRows {
-    let first_line = lines.first().map(|line| line.text.as_str());
+    // The file on disk's own, which a diff lists after the committed one it replaced.
+    let first_line = lines
+        .iter()
+        .find(|line| line.new_number == Some(1))
+        .or_else(|| lines.iter().find(|line| line.old_number == Some(1)))
+        .map(|line| line.text.as_str());
     let language = Language::for_path(path, first_line);
     let mut highlighter = Highlighter::new();
     let mut highlight = |text: &str, kept: Option<&[std::ops::Range<usize>]>| match (language, kept)
@@ -861,15 +930,20 @@ fn built(read: FileRead, path: &str, svg: &SvgRenderer) -> Built {
             has_mode_change,
             path,
         )),
-        FileContent::Image { on_disk, committed } => Built::Image(decoded_copies(
-            path,
-            on_disk.map(|bytes| bytes.0),
-            committed.map(|bytes| bytes.0),
-            svg,
-        )),
-        FileContent::Binary { bytes } => Built::Binary(bytes),
-        FileContent::Missing => Built::Missing,
-        FileContent::TooLarge { bytes } => Built::TooLarge(bytes),
+        FileContent::Image { on_disk, committed } => {
+            let is_committed_copy_unread = committed == CommittedImage::Unreadable;
+            match decoded_copies(on_disk, committed, svg) {
+                Ok(copies) => Built::Image(copies),
+                Err(UndecodedLength(bytes)) if bytes > TEXT_SIZE_LIMIT => {
+                    Built::Notice(Notice::too_large(bytes))
+                }
+                Err(_) if is_committed_copy_unread => Built::Unreadable,
+                Err(UndecodedLength(bytes)) => Built::Notice(Notice::binary(bytes)),
+            }
+        }
+        FileContent::Binary { bytes } => Built::Notice(Notice::binary(bytes)),
+        FileContent::Missing => Built::Notice(Notice::missing()),
+        FileContent::TooLarge { bytes } => Built::Notice(Notice::too_large(bytes)),
         FileContent::Unreadable => Built::Unreadable,
     }
 }
@@ -984,7 +1058,9 @@ pub(super) mod tests {
             refusal(CycleDirection::Next, cx),
             Some(BarRefusal::ShowsNotice)
         );
-        view.update(cx, |view, _| view.shown = Shown::Image(Vec::new()));
+        view.update(cx, |view, _| {
+            view.shown = Shown::Image(ImageCopies::default())
+        });
         assert_eq!(
             refusal(CycleDirection::Next, cx),
             Some(BarRefusal::ShowsImage)
@@ -1354,7 +1430,7 @@ pub(super) mod tests {
         cx.run_until_parked();
     }
 
-    fn step(
+    pub(super) fn step(
         view: &Entity<FileTab>,
         direction: CycleDirection,
         cx: &mut gpui::VisualTestContext,
@@ -1364,7 +1440,10 @@ pub(super) mod tests {
         boxed_row(view, cx)
     }
 
-    fn boxed_row(view: &Entity<FileTab>, cx: &mut gpui::VisualTestContext) -> Option<usize> {
+    pub(super) fn boxed_row(
+        view: &Entity<FileTab>,
+        cx: &mut gpui::VisualTestContext,
+    ) -> Option<usize> {
         view.read_with(cx, |view, cx| view.stepped_rows(cx).map(|rows| rows.start))
     }
 
@@ -1785,6 +1864,29 @@ pub(super) mod tests {
         assert_eq!(scrolls.get(&id).map(|scroll| scroll.line), Some(2));
     }
 
+    #[gpui::test]
+    fn text_that_turns_into_a_notice_or_comes_back_while_hidden_lets_its_columns_go(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (view, cx) = shown_tab(cx);
+        let holds_columns = |view: &FileTab| view.measured_columns.is_some();
+        assert!(view.read_with(cx, |view, _| holds_columns(view)));
+
+        let after_a_notice = view.update(cx, |view, cx| {
+            view.land(Built::Notice(Notice::too_large(5)), false, cx);
+            holds_columns(view)
+        });
+        show_rows(&view, &[" kept"], cx);
+        let after_a_return = view.update(cx, |view, cx| {
+            assert!(holds_columns(view));
+            view.is_file_gone = true;
+            view.hear_hidden_read(false, None, cx);
+            holds_columns(view)
+        });
+
+        assert_eq!((after_a_notice, after_a_return), (false, false));
+    }
+
     /// A hundred lines, one replaced, then a hundred more: line n sits on
     /// Unified's row n and on Split's row n - 1 past the change.
     fn edited_rows() -> FileRows {
@@ -1838,6 +1940,7 @@ pub(super) mod tests {
         let (view, cx) = shown_tab(cx);
 
         view.update(cx, |view, cx| {
+            view.set_width(1_000.0);
             view.offset_x = 5_000.0;
             cx.notify();
         });

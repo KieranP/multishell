@@ -3,9 +3,10 @@
 A worktree's pull request and its newest CI run, drawn on its row and on the
 panel's pages.
 
-- **Opening a page is the tool's**, `gh pr view --web`, `circleci run open` and
-  `circleci job open`, so an Enterprise host or CircleCI server opens its own. A
-  check's own link opens only where it is http or https.
+- **A page opens on this desktop, whichever host the project is on.** A pull
+  request's address is the one `gh` read it with, and a CI run's is asked of the
+  host's `circleci run open`, so an Enterprise host or CircleCI server opens its
+  own. Only an http or https address is opened.
 - **The pull request glyph is green only where the host would merge it now**
   (GitHub's `CLEAN` or `HAS_HOOKS`): the user asked that green mean ready, so an
   approval still waiting on checks is not. Changes requested is red whatever
@@ -18,14 +19,17 @@ panel's pages.
   Symbol**, and so is the Files tab's file tree since 2026-11-05 (REVERSAL of
   keeping its symbol): `doc.on.doc` is the system's Copy and the app's Copy
   button.
-- **The running ring turns by Core Animation in the render server**, so it costs
-  the app no frame; a SwiftUI rotation redrew the whole sidebar each frame,
-  which kept it still on rows before. Reduce Motion keeps it still.
+- **The running ring turns by GPUI's timed motion**, as the orbit does, so no
+  frame redraws the sidebar. Reduce Motion keeps it still.
 - **The window's header shows no services**: the user cut a header pill that
   repeated the row and the panel. A click on the row's glyph opens the panel on
   its page; the user cut a popover that repeated the pages on 2026-10-29. The
   glyphs sit just after the git changes, left of the terminal count, where the
   user put them.
+- **A crowded row drops its terminal count, then these glyphs, then its git
+  state**, which says what removing the worktree would lose.
+- **A shown pull request replaces the merged badge**, a closed one too, as its
+  own glyph says how it ended.
 - **A page whose tool has gone shows Files**, rather than a page nothing can
   fill.
 - **A services page drops the Files listing**: it lists no files, and Linux
@@ -36,6 +40,19 @@ panel's pages.
   however often its list appears: the row's and the page's copies, read at other
   times, can disagree. A settled run's are read once, and once more as it ends,
   a run reading failed while jobs still went.
+- **The CI card shows the newest of the branch's list, unless the row found
+  another run since that list was read**: the two are read apart, so either can be
+  behind. A list that failed to read has not answered for the row's run, which
+  stays.
+- **An earlier run's workflows are read as it is opened**, never with the list:
+  ten runs would be ten calls for a page opened to see one.
+- **A failed run's report is held to bounds**, its text being whatever the build
+  printed and the page drawing it whole: the first 1 MB `circleci` prints, 40
+  parts of it, and of each its last 200 lines or 16 KB, where the failure is. The
+  page says what it leaves out. Cost: past 1 MB or 40 parts, a later job shows no
+  text. The numbers are choices, Send's 80 lines fitting within them.
+- **Terminal escapes and control characters are taken out of a report**: copied
+  text can be pasted at a prompt, where an escape could end the paste early.
 - **When each read last answered is kept apart from the observed state**, so an
   answer that changed nothing redraws nothing.
 - **Run details are kept only for the panel's own worktree**, so other

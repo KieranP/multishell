@@ -12,6 +12,14 @@
 - **Return presses a dialog's lead button, Escape its Cancel.** SwiftUI gives a
   cancel-role button Escape on its own but binds Return to nothing, so the
   confirmations could only be answered with the mouse.
+- **An open menu takes every key, as a native one does**: the arrows walk its
+  items, letters find one, Return and Space choose, Escape closes. GPUI draws no
+  native menu. It takes them ahead of the view that has the keyboard, which
+  keeps it, so a pane's program hears of no focus lost and Copy still finds its
+  view. So a screen reader is told of each item a key lights.
+- **A submenu the pointer opened leaves the keys to the menu around it** until
+  the pointer or Right goes in. Left and Escape close the submenu alone.
+- **A pop-up's list opens on its chosen item, any other menu on none.**
 - **A confirmation that removes something is an `NSAlert`, not a SwiftUI
   dialog.** `.defaultAction` answers Return and repaints the button as the blue
   default, losing the red that says what it does, and no styling brings it back.
@@ -25,6 +33,11 @@
 - **macOS 27's alert button keeps no bezel colour**, and draws a destructive one
   red itself, the one taking Return solid in a key window and the rest pale; so
   the test of the red reads the drawing there, offscreen.
+- **The Rust app reddens GPUI's alert once it is up**, found by its title, since
+  GPUI marks no button destructive. Marking after AppKit's layout leaves Return
+  where it was, but a layout after that takes it off, so `redden_alert` goes
+  over the buttons three times in the alert's first half second. Linux's drawn
+  alert gives the same buttons red text and edges.
 - **Clearing the pending value takes the sheet down with it.** A worktree
   removed outside the app clears `pendingWorktreeRemoval`, and a sheet left
   standing would confirm a removal on a path git no longer knows

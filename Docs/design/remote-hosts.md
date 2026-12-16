@@ -2,8 +2,8 @@
 
 A project can live on another machine. Its worktrees, terminals, git state and
 hooks all run there, so an agent can work on a box with more cores, the right OS
-or the data, while the window stays on the desk. Docs/develop/rust-daemon.md
-says how it is built.
+or the data, while the window stays on the desk.
+Docs/develop/rust-daemon/remote-hosts.md says how it is built.
 
 ## Adding one
 
@@ -34,6 +34,9 @@ says how it is built.
   goes. Later connects find it. A new build of the app copies itself again
   beside the old. A build no app has connected to for a month is removed when
   another build's daemon starts there, unless its own daemon still runs.
+- **A host runs Linux on x86_64 or arm64**, of any distribution, or macOS on
+  Apple silicon where the app is on a Mac too. Another is _unreachable_, with
+  its system named.
 - **No other build runs.** Each app build talks only to its own copy, so an app
   and a host never disagree about what a message means.
 
@@ -49,8 +52,8 @@ says how it is built.
 - **Git state** comes from the host: status, line counts, the merged badge and
   last commits are read where the repository is, and nothing crosses the wire
   but the answers.
-- **`~` in the worktree folder setting** is the host's home, since that is
-  where the worktrees are made.
+- **`~` in the worktree folder setting** is the host's home, since that is where
+  the worktrees are made.
 
 ## Terminals
 

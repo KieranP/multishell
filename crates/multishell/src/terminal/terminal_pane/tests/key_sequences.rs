@@ -3,6 +3,7 @@ use gpui::KeyBinding;
 use super::mouse_settings::configure;
 use super::program_keys::ListeningProgram;
 use super::*;
+use crate::components::context_menu::open_menu_for_test;
 
 fn bound(keybinds: &[&str]) -> ListeningProgram {
     let mut program = ListeningProgram::printing("");
@@ -60,6 +61,19 @@ fn a_sequence_begun_before_the_keyboard_left_still_gives_up_its_keys_after() {
 
     let heard = program.heard();
     assert!(heard.contains("^Axnthe end"), "{heard}");
+}
+
+#[test]
+fn a_key_typed_in_an_open_menu_neither_ends_a_sequence_nor_reaches_the_shell() {
+    let mut program = bound(&["ctrl+a>n=text:acted"]);
+    program.pane.visual.simulate_keystrokes("ctrl-a");
+    let menu = program.pane.visual.update(open_menu_for_test);
+    program.pane.visual.simulate_keystrokes("n z");
+    drop(menu);
+    program.pane.visual.simulate_keystrokes("x");
+
+    let heard = program.heard();
+    assert!(heard.contains("^Axthe end"), "{heard}");
 }
 
 #[test]

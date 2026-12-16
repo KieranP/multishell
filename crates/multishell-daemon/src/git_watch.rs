@@ -22,16 +22,19 @@ use tokio::time::Instant;
 
 use crate::debug_counts::DebugCounters;
 use crate::git::{
-    BranchScan, MergeState, UntrackedLineMemo, WorktreeStatus, git_executable, merge_read_slots,
-    read_merges, read_status, scan_branches,
+    BranchScan, MergeState, PublishedBranches, UntrackedLineMemo, WorktreeStatus, branch_refs,
+    git_executable, merge_read_slots, read_merges, read_status, scan_refs,
 };
 use crate::protocol::{Event, Frame};
+use crate::services::{ScannedBranches, ServiceStandIn, ServiceWatchHandle, ServiceWatchSetup};
 use change_routing::ChangeTargets;
 use folder_watcher::reported_paths;
 pub use folder_watcher::{FolderWatcher, WatcherBatch};
 use ignore_verdicts::SharedIgnoreVerdicts;
 use merge_read_log::{MERGE_READ_BUDGET, MergeReadKey, MergeReadLog};
-pub use order::{DefaultBranchName, GitStateEvent, GitWatchOrder, WatchedProject, WatchedWorktree};
+pub use order::{
+    DefaultBranchName, GitStateEvent, GitWatchOrder, WatchedPanel, WatchedProject, WatchedWorktree,
+};
 pub use shared_settings::SharedSettingsReading;
 use shared_settings::{MovedSharedSettings, SharedSettingsStamp, read_if_moved};
 use status_read_log::{ReadTicket, StatusReadLog, StatusReadPace};
@@ -49,6 +52,8 @@ const STATUS_READ_WIDTH: usize = 8;
 /// Branch scans at once: one project after another was the round's longest
 /// wait at ten projects, and every one at once a burst of git.
 const SCAN_WIDTH: usize = 4;
+/// Taken as the trunk's name where none was found.
+const USUAL_DEFAULT_BRANCH: &str = "main";
 
 /// The connection's side of its watch; dropped, the watch ends.
 pub(crate) struct GitWatchHandle(mpsc::UnboundedSender<Command>);
@@ -63,17 +68,28 @@ enum Command {
         project: PathBuf,
         reply: oneshot::Sender<()>,
     },
+    Fetched(PathBuf),
+    StandInServices {
+        stand_in: Option<Arc<ServiceStandIn>>,
+        reply: oneshot::Sender<()>,
+    },
 }
 
 impl GitWatchHandle {
     pub(crate) fn start(
         frames: mpsc::Sender<Frame>,
+        services: ServiceWatchSetup,
         counters: Arc<DebugCounters>,
     ) -> GitWatchHandle {
         let (commands, received) = mpsc::unbounded_channel();
         tokio::spawn(async move {
             let git = git_executable().await;
-            GitWatch::new(frames, git, counters).run(received).await;
+            let services = git
+                .clone()
+                .map(|git| ServiceWatchHandle::start(git, frames.clone(), services));
+            GitWatch::new(frames, git, services, counters)
+                .run(received)
+                .await;
         });
         GitWatchHandle(commands)
     }
@@ -99,6 +115,24 @@ impl GitWatchHandle {
         let (reply, answer) = oneshot::channel();
         let _watch_ended = self.0.send(Command::ReadBranches { project, reply });
         answer
+    }
+
+    /// After the orders before it; dropped where this host has no git.
+    pub(crate) fn stand_in_services(
+        &self,
+        stand_in: Option<Arc<ServiceStandIn>>,
+    ) -> oneshot::Receiver<()> {
+        let (reply, answer) = oneshot::channel();
+        let _watch_ended = self.0.send(Command::StandInServices { stand_in, reply });
+        answer
+    }
+
+    /// What to call once a fetch of `project` has landed.
+    pub(crate) fn fetch_noter(&self, project: PathBuf) -> impl FnOnce() + Send + 'static {
+        let commands = self.0.clone();
+        move || {
+            let _watch_ended = commands.send(Command::Fetched(project));
+        }
     }
 }
 
@@ -188,7 +222,7 @@ enum Finished {
     },
     Scan {
         project: PathBuf,
-        scan: Option<BranchScan>,
+        scan: Option<(BranchScan, PublishedBranches)>,
     },
     Merges {
         project: PathBuf,
@@ -205,6 +239,8 @@ enum Finished {
 
 struct GitWatch {
     git: Option<PathBuf>,
+    /// `None` without git, which is how their tools find a repository.
+    services: Option<ServiceWatchHandle>,
     frames: mpsc::Sender<Frame>,
     outbox: Vec<GitStateEvent>,
     /// Answered once the outbox is sent, so an asker has heard what moved.
@@ -229,11 +265,13 @@ impl GitWatch {
     fn new(
         frames: mpsc::Sender<Frame>,
         git: Option<PathBuf>,
+        services: Option<ServiceWatchHandle>,
         counters: Arc<DebugCounters>,
     ) -> GitWatch {
         let (finished, finished_reads) = mpsc::unbounded_channel();
         GitWatch {
             git,
+            services,
             frames,
             outbox: Vec::new(),
             askers_to_answer: Vec::new(),
@@ -270,6 +308,16 @@ impl GitWatch {
                     Some(Command::Order(order)) => self.apply_order(order).await,
                     Some(Command::ReadStatus { worktree, reply }) => self.force_read(&worktree, reply),
                     Some(Command::ReadBranches { project, reply }) => self.force_scan(&project, reply),
+                    Some(Command::Fetched(project)) => {
+                        if let Some(services) = &self.services {
+                            services.fetched(project);
+                        }
+                    }
+                    Some(Command::StandInServices { stand_in, reply }) => {
+                        if let Some(services) = &self.services {
+                            services.stand_in(stand_in, reply);
+                        }
+                    }
                 },
                 Some(batch) = batches.recv() => self.take_batch(batch).await,
                 Some(done) = finished.recv() => self.finish(done).await,
@@ -304,6 +352,9 @@ impl GitWatch {
     async fn apply_order(&mut self, order: GitWatchOrder) {
         let counting_changed = order.counting != self.order.counting;
         let came_to_front = order.is_frontmost && !self.order.is_frontmost;
+        if let Some(services) = &self.services {
+            services.order(order.clone());
+        }
         let mut new_projects = Vec::new();
         let mut rescanned = HashSet::new();
         let mut newly_wanted = Vec::new();
@@ -665,11 +716,22 @@ impl GitWatch {
         watch.branch_askers.this_scan.extend(askers);
         watch.is_scanning = true;
         let override_name = watch.order.default_branch_override.clone();
+        let checked_out: HashSet<String> = watch
+            .order
+            .worktrees
+            .iter()
+            .filter_map(|it| it.branch.clone())
+            .collect();
         let (folder, finished) = (project.to_path_buf(), self.finished.clone());
         let slots = self.scan_slots.clone();
         tokio::spawn(async move {
             let _slot = slots.acquire_owned().await;
-            let scan = scan_branches(&git, &folder, override_name.as_deref()).await;
+            let scan = async {
+                let refs = branch_refs(&git, &folder).await?;
+                let scan = scan_refs(&git, &folder, &refs, override_name.as_deref()).await?;
+                Some((scan, PublishedBranches::of(&refs, &checked_out)))
+            }
+            .await;
             let _watch_ended = finished.send(Finished::Scan {
                 project: folder,
                 scan,
@@ -770,12 +832,22 @@ impl GitWatch {
         }
     }
 
-    fn finish_scan(&mut self, project: &Path, scan: Option<BranchScan>) {
+    fn finish_scan(&mut self, project: &Path, scan: Option<(BranchScan, PublishedBranches)>) {
         let Some(watch) = self.projects.get_mut(project) else {
             return;
         };
         watch.is_scanning = false;
         let scans_again = std::mem::take(&mut watch.scans_again);
+        let (scan, published) = scan.unzip();
+        if let Some(services) = &self.services {
+            let trunk = scan
+                .as_ref()
+                .and_then(|it| it.default_branch.as_ref())
+                .map_or(USUAL_DEFAULT_BRANCH, |it| &it.name_without_remote)
+                .to_owned();
+            let branches = published.map(|published| ScannedBranches { trunk, published });
+            services.scanned(project.to_path_buf(), branches);
+        }
         if let Some(scan) = scan {
             let base_moved =
                 watch.scan.as_ref().map(|it| &it.default_branch) != Some(&scan.default_branch);

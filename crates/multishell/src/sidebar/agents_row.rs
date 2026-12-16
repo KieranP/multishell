@@ -105,9 +105,6 @@ pub(super) fn agents_row(
         .when(is_selected, |row| {
             row.bg(color(InterfaceColorKey::SelectionBackground))
         })
-        .when(!is_selected, |row| {
-            row.hover(|row| row.bg(color(InterfaceColorKey::Fill)))
-        })
         .child(
             div()
                 .flex_none()

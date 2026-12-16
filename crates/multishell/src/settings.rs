@@ -5,6 +5,8 @@ mod action_drag;
 mod action_keys;
 mod agent_hooks;
 mod app_pages;
+#[cfg(test)]
+mod choices_on_pages;
 mod colors;
 mod controls;
 mod fonts;
@@ -15,14 +17,18 @@ mod icon_palette;
 mod inherited;
 mod labels;
 mod location;
+mod project_icon;
 mod project_pages;
 #[cfg(test)]
 mod screen_reader_tests;
 #[cfg(test)]
 mod shared_settings_on_pages;
 pub(crate) mod shortcuts;
+#[cfg(test)]
+mod shortcuts_on_page;
 mod sidebar;
 mod trust_card;
+mod two_line_text;
 mod window;
 
 use base64::Engine;
@@ -88,6 +94,14 @@ pub(crate) fn host_connected(host: &str, cx: &mut App) {
     if open_window(cx).is_some() {
         let location = current_location(cx);
         host_tools::host_connected(host, &location, cx);
+    }
+}
+
+/// A stand-in set or cleared answers for both tools on the Integrations page too.
+pub(crate) fn service_tools_changed(cx: &mut App) {
+    if open_window(cx).is_some() {
+        let location = current_location(cx);
+        host_tools::service_tools_changed(&location, cx);
     }
 }
 

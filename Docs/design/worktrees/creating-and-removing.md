@@ -6,7 +6,8 @@ the bottom.
 - **A removal reads its worktree first, slow checkout or not, on screen or
   not.** A row's status could be as old as the pace allowed, ten times a slow
   read, and a dialog built on it warned of nothing while Remove deleted the
-  edits.
+  edits. With the confirmation off and the branch's fate set there is nothing to
+  ask, so it starts at once, unless the default branch is not yet known.
 - **A read landing after another removal was asked for, or under a dialog
   already up, opens nothing**: it replaced that dialog, so the click meant for
   one confirmed the other. A click repeated while its read runs starts none.
@@ -80,13 +81,14 @@ the bottom.
   guard took for another branch. A failed read deletes no branch, as it once let
   the delete through.
 - **A worktree holding another worktree, or a populated submodule with work, is
-  refused.** The Trash took the inner worktree's uncommitted files, and the
-  record took the submodule's repository, kept under it, with its unpushed
-  commits. Work is a change, an untracked file, or a commit on none of the
-  submodule's remotes, a stash's included, at any depth. A shallow clone's
-  cut-off commits count as on the remote, which they were fetched from: a
-  `--depth` submodule pinned behind its tip was refused every time. Populated,
-  as git judges it: a `.git` in the submodule's folder.
+  refused**, before its pre-delete hook runs and not after: a hook that drops a
+  database had run for a worktree that stayed. The Trash took the inner
+  worktree's uncommitted files, and the record took the submodule's repository,
+  kept under it, with its unpushed commits. Work is a change, an untracked file,
+  or a commit on none of the submodule's remotes, a stash's included, at any
+  depth. A shallow clone's cut-off commits count as on the remote, which they
+  were fetched from: a `--depth` submodule pinned behind its tip was refused
+  every time. Populated, as git judges it: a `.git` in the submodule's folder.
 - **A submodule holding nothing else is let through, not deinitialised.**
   `worktree remove` refuses any populated submodule, so every worktree of a repo
   with one, Ghostty here, needed `git submodule deinit --all` first. The Trash
@@ -129,10 +131,11 @@ the bottom.
 - **Removing a project stops its creates**, a command line's too: left running,
   the add landed a worktree nothing in the app lists.
 - **A stopped add takes back only a worktree git listed nowhere at that path
-  before.** An unforced remove still forgets a registered worktree whose
-  directory is away, so a stop landing on git's refusal of such a path took the
-  user's record with it. Cost: an empty directory the user made there goes with
-  the worktree, git filling an empty directory.
+  before**, and none there on another branch, which is another create's that got
+  to the path first. An unforced remove still forgets a registered worktree
+  whose directory is away, so a stop landing on git's refusal of such a path
+  took the user's record with it. Cost: an empty directory the user made there
+  goes with the worktree, git filling an empty directory.
 - **That question ignores case**, as git matches a path it is given under
   `core.ignorecase`, macOS's default: undoing `away` forgot the record of an
   `Away` whose directory was away.
@@ -238,10 +241,17 @@ the bottom.
   against the wrong project.
 - **The New Worktree sheet asks whether the first tab starts an agent**, and its
   answer stands over the create settings, the switch having asked.
+- **The sheet is laid out as macOS's grouped form**, its sizes and tints read off
+  AppKit's on macOS 27, and on Linux too. Its ground is the base theme's, as every
+  sheet's is, and a pop-up's list opens under its value, not over it.
 - **In a window too short for a sheet its rows scroll between its title and its
   buttons**, which stay put. A sheet is drawn inside the window, whose smallest
   size would cut Create off. The field with the keyboard is scrolled into view,
   and a scroll closes an open pop-up list, which would leave its button.
+- **The sheet holds the keyboard itself where no field can**, or Return and
+  Escape went unheard with an existing branch picked, or no projects to pick.
+- **The sheet closes with the project it was opened for**, though another is
+  picked by then. One only picked goes back to no project.
 - **With no agent to offer the sheet gives no answer**, and the create settings
   decide as they did before it asked. Answering "shell" there turned auto-start
   off for every worktree created before the PATH scan had answered.

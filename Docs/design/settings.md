@@ -174,11 +174,13 @@
 - **A field writes the store as it is typed in**, a number only once it is a
   value the store accepts (a port block start or size from Core's lists). Its
   text entity lives while its page shows, so a page reopened reads the store.
-- **The editor pop-up lists what this machine has**, in the catalogue's order,
-  and the chosen editor marked where it is missing, so the title never draws
-  blank. macOS finds an application by its bundle id through Launch Services,
-  else by its command on the login shell's PATH. Linux has no bundle ids and
-  goes by command alone, so Xcode and Zed Preview, which have none, never show.
+- **The editor and agent pop-ups list what their host has**, in the catalogue's
+  order, and the chosen one marked where it is missing, so the title never draws
+  blank. An agent is not called missing before its host has answered, which one
+  not connected never does. macOS finds an application by its bundle id through
+  Launch Services, else by its command on the login shell's PATH. Linux has no
+  bundle ids and goes by command alone, so Xcode and Zed Preview, which have
+  none, never show.
 - **What a page says of the host's tools is asked of that host's daemon as the
   page opens**: the shells, and `gh` and `circleci`'s version and login, which
   cost a network call each and so are never polled. Refresh looks through the
@@ -205,14 +207,12 @@
     Projects; the bundled command line never builds that shape.
   - An unknown `--page` word is answered with every word: the helper does not
     know which pages each scope has, and the app's refusal names them exactly.
-  - With no agent chosen the auto-start switches grey alone, their (i) still
-    opening, and count as off in every project, a project with its own agent
-    included: it turns one on by its own override (owner's choice, 2026-11-27).
+  - With no agent chosen the auto-start switches grey alone, drawn as stored,
+    their (i) still opening, and count as off in every project, a project with
+    its own agent included: it turns one on by its own override (owner's choice,
+    2026-11-27).
   - A path is written with home as `~` everywhere, the New Worktree sheet
     included, and cut at its head with an ellipsis where it is too wide.
-  - The project icon is chosen from an inline palette of the glyphs the
-    sidebar draws, not Swift's pop-up grid of SF Symbols, which this build
-    cannot draw. Two rows of them need no named groups or jump bar.
 - **Which states raise a banner is three toggles, not one picker.** The picker
   offered three of the eight answers and could not say "only when something
   failed", which is all some people want. Cost: a state file written by this

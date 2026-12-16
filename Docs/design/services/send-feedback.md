@@ -33,11 +33,15 @@ issue.
 - **A failing required check and every thread start checked, an optional failing
   check unchecked.** A passing row keeps the empty checkbox slot, so the
   Required tags stay in one column.
-- **A step's own checkbox is AppKit's, with its mixed state.** "Check all" and
-  "Uncheck all" were mocked and replaced (owner's choice, 2026-11-19). SwiftUI's
-  toggle draws no mixed state from one value, so `HandoffCheckbox` wraps
-  `NSButton` and undoes AppKit's own cycling on a click: the model decides. It
-  answers bot reviewers that leave thirty threads.
+- **A step has a checkbox of its own, mixed where only some under it are
+  checked.** "Check all" and "Uncheck all" were mocked and replaced (owner's
+  choice, 2026-11-19). It answers bot reviewers that leave thirty threads. It
+  speaks of the unsent items alone, and goes once all are sent.
+- **A checkbox is the system's blue, not the theme's accent**, and grey where
+  the window has no keyboard, as AppKit drew the Swift app's. On Multishell Dark
+  the accent is a grey that reads as disabled.
+- **A row's checkbox sits beside the row's button, not in it**, so a click on it
+  opens no page and a screen reader meets both.
 - **A collapsed step says "1 to send"**, since Send carries its checked items
   unseen.
 - **Threads list under the review step, or a Comments step of their own**, since
@@ -47,8 +51,10 @@ issue.
   "Sent to Claude Code" chip was mocked and dropped: it took a line per item. A
   click on the bubble checks it again, to send the item again.
 - **Item keys change where the thing does**, so a rerun or push needs no code to
-  clear a bubble: a check by its name, link and head, since two checks can share
-  a link and some keep theirs across a push; a thread by its id and newest
+  clear a bubble: a check by its pull request, name, link and head, since two
+  checks can share a link and some keep theirs across a push, and a pull request
+  opened again from the same head is a new one to answer (the Swift app carried
+  the mark over); a thread by its id and newest
   comment, so a new comment comes back checked; a CI job by run, its place and
   job id, two workflows able to share a name, and whether its report was read,
   so one sent while its run went comes back checked when the report lands; Run
@@ -56,7 +62,9 @@ issue.
 - **Choices and sent marks are runtime state**, not saved as Review's comments
   are: a relaunch shows everything unsent, which costs a second send at most. A
   kind's keys are let go only once that kind's read answered, so a failing
-  thread read still lets the checks' old keys go.
+  thread read still lets the checks' old keys go. A failed run's jobs keep
+  theirs while its report is unread, or one sent with its report would come back
+  unsent.
 - **A worktree on another commit than the failure ran on is told so** in the
   item's caveat, without saying which is ahead: Update branch on GitHub puts the
   head past the worktree, unpushed commits the other way. Commits match by
@@ -71,12 +79,30 @@ issue.
   lint job failing early sent no log (seen on #46). The endpoint gives the whole
   job, the runner's cleanup after the failure, so the log ends at its last
   `##[error]` line. Each line carries a timestamp, a step's first line a
-  byte-order mark before it. Only the last 160 lines are cleaned, the lines
-  before them counted in bytes so the cut is said in the whole log's terms. A
-  line ends at `\n` alone so a progress bar's `\r` stays in its line. A check
-  from any other CI sends its name and link.
+  byte-order mark before it. Only the last 160 lines are cleaned, those before
+  them counted so the cut is said in the whole log's terms. A line ends at `\n`
+  alone, so a progress bar's frames stay in its line, spaces between them. A
+  check from any other CI sends its name and link.
+- **A log is read as it comes and never held whole**, its end at most 256 KB: a
+  log can be hundreds of megabytes, and one line a whole minified file. A line
+  kept in part counts among those cut.
+- **Only a job on the pull request's own host is asked about**: a check's link
+  is whatever its poster wrote, and `gh` sends the host named the login's token.
+- **Escapes and control characters are taken out of the whole note**, as anyone
+  who may comment writes some of it. A bare `\r` in a log becomes a space, since
+  Markdown ends a line there and the rest would leave the quote.
 - **While logs read, Send is off**, so a second click sends nothing twice: a
-  Send with checks is claimed before any read.
+  Send with checks is claimed before any read. `pr send --threads` goes
+  meanwhile, as no log holds it up. A claim is one page's: the CI page can send
+  while the pull request page reads its logs, the two sharing no item.
+- **An item is held from the last look at the boxes to its mark**, its note being
+  written off the main thread. The Send reading logs leaves out a thread that
+  went or is on its way, and one with only held items is refused as under way.
+  Cost: where the holder's paste then fails, the thread waits checked for the
+  next Send.
+- **Ctrl-C on `pr send` or `ci send` stops it until the paste itself**: the
+  page's Send is offered again at once and nothing is marked. `gh` runs on to
+  its end, and a note half way to its file waits for the sweep.
 - **A Send off the PR page, or with the app in the background, reads its checks,
   their head and its threads first**, as the page reads them only while shown
   and frontmost, so none sent are stale. A box nobody has seen is not sent
@@ -86,7 +112,12 @@ issue.
   agent can open the link, and one log should not hold back the rest.
 - **The CI page reads nothing new.** It sends the report its page already read.
   Only the newest run's jobs can be sent; earlier runs are history. A job that
-  failed while its run still goes has no report until the run ends.
+  failed while its run still goes has no report until the run ends. It offers
+  nothing until the run's workflows are read, as the whole report would be one
+  Run output, sent again as jobs once they land.
+- **A report too long to keep whole is said to be**, of Run output and of a job
+  it has nothing on: the daemon keeps 40 parts, so "says nothing of this job"
+  could be false (the Swift app kept them all).
 - **Report text naming no listed job is "Run output"** with a checkbox of its
   own: it can be the only failure, a config error before any job ran. A job that
   passed cannot be sent, a rerun's passing job sharing a failed one's names.
@@ -148,8 +179,6 @@ issue.
   number.** GitHub's `line` may be the base file's for a removed line, and a
   range shows its last line; the quoted hunk still places it. Asking for
   `diffSide` and `startLine` would say more.
-- **Unproven: OSC escapes, such as terminal hyperlinks, are not stripped** from
-  a log, only CSI codes. No log here has carried one.
 - **`pr send` off the page sends checks with no word of a threads read that
   failed** (bug hunt, 2026-11-20): one kind's failure should not hold back the
   other, as on the page

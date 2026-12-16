@@ -1,0 +1,29 @@
+[package]
+name = "multishell-rendered-page"
+version = "0.1.0"
+description = "A Markdown or SVG file's page as HTML and the remote images it draws, for a file tab's Rendered side."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64.workspace = true
+comrak = { version = "1.4", default-features = false, features = ["attributes"] }
+http-body-util = "0.1.5"
+hyper = { version = "1.13", features = ["client", "http1"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
+multishell-highlight = { path = "../multishell-highlight" }
+regex.workspace = true
+rustls-native-certs = "0.8.5"
+thiserror.workspace = true
+tokio.workspace = true
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
+unicode-properties = "0.1.3"
+url = "2.5"
+
+[dev-dependencies]
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs"] }
+
+[lints]
+workspace = true

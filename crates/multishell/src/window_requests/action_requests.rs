@@ -4,7 +4,7 @@ use gpui::App;
 use multishell_daemon::control::{ControlRefusal, ControlReply};
 use serde_json::{Value, json};
 
-use super::{json_reply, known_worktree, main_window, no_window};
+use super::{alert_answer, json_reply, known_worktree, main_window, no_window};
 use crate::project_actions::{
     ActionRunState, RunConsent, RunRefusal, actions_of, run_in_background, run_state,
 };
@@ -65,6 +65,7 @@ pub(super) fn run_action(id: &str, name: &str, consent: RunConsent, cx: &mut App
         Err(RunRefusal::TabOccupied) => ControlRefusal::ActionTabOccupied { name },
         Err(RunRefusal::AgentWorking) => ControlRefusal::AgentWorking {},
         Err(RunRefusal::WorktreeNotReady) => ControlRefusal::WorktreeNotReady { id: id.to_owned() },
+        Err(RunRefusal::FolderRefused(words)) => alert_answer(words),
     };
     ControlReply::refused(refusal)
 }
@@ -88,7 +89,7 @@ mod tests {
     use crate::workspace::Workspace;
     use crate::workspace::tests::{store_with_one_project, window_over};
     use crate::workspace_state::saved_workspace;
-    use crate::worktrees::show_running_creation_for_test;
+    use crate::worktrees::{lose_folder_for_test, show_running_creation_for_test};
 
     const REPOSITORY: &str = "/repos/demo";
     const FEATURE: &str = "/repos/feature";
@@ -329,6 +330,24 @@ mod tests {
             Some(ControlRefusal::WorktreeNotReady { id })
         );
         assert_eq!(scripted.list(REPOSITORY)["actions"][0]["name"], "Serve");
+        assert!(scripted.sessions().is_empty());
+    }
+
+    #[test]
+    fn a_missing_folders_alert_is_the_answer_to_a_run_there_and_none_goes_up_in_the_window() {
+        let mut scripted = scripted();
+        scripted
+            .cx
+            .update(|cx| lose_folder_for_test(REPOSITORY, cx));
+
+        let refusal = scripted.refusal(REPOSITORY, "Serve", ASKING_NOTHING);
+
+        assert!(
+            matches!(&refusal, Some(ControlRefusal::Alert { title, message })
+                if title == "Worktree directory is missing" && message.contains(REPOSITORY)),
+            "{refusal:?}"
+        );
+        assert!(!scripted.cx.has_pending_prompt());
         assert!(scripted.sessions().is_empty());
     }
 

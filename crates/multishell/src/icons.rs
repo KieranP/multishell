@@ -5,6 +5,8 @@ use std::borrow::Cow;
 
 use gpui::{AssetSource, SharedString};
 
+use crate::project_glyphs::PROJECT_DRAWINGS;
+
 macro_rules! icons {
     ($($variant:ident = $file:literal),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,7 +18,7 @@ macro_rules! icons {
             #[cfg(test)]
             const ALL: &[Icon] = &[$(Icon::$variant),+];
 
-            pub(crate) fn path(self) -> &'static str {
+            pub(crate) const fn path(self) -> &'static str {
                 match self {
                     $(Icon::$variant => concat!("icons/", $file)),+
                 }
@@ -35,6 +37,8 @@ icons! {
     ArrowUpCircle = "arrow-up-circle.svg",
     Branch = "branch.svg",
     ChangedDocument = "changed-document.svg",
+    Checkerboard = "checkerboard.svg",
+    CheckBoxTick = "check-box-tick.svg",
     Checkmark = "checkmark.svg",
     ChevronDown = "chevron-down.svg",
     ChevronRight = "chevron-right.svg",
@@ -45,6 +49,7 @@ icons! {
     Document = "document.svg",
     DocumentMagnifyingGlass = "document-magnifying-glass.svg",
     EllipsisCircle = "ellipsis-circle.svg",
+    ExternalLink = "external-link.svg",
     FileTree = "file-tree.svg",
     Folder = "folder.svg",
     FolderPlus = "folder-plus.svg",
@@ -63,27 +68,26 @@ icons! {
     MinusCircle = "minus-circle.svg",
     OrbitArc = "orbit-arc.svg",
     OrbitTrack = "orbit-track.svg",
+    PaperPlane = "paper-plane.svg",
     Pencil = "pencil.svg",
     Play = "play.svg",
     Plus = "plus.svg",
     PlusCircle = "plus-circle.svg",
     PlusMinus = "plus-minus.svg",
-    ProjectBell = "projects/bell.svg",
-    ProjectBolt = "projects/bolt.svg",
-    ProjectBook = "projects/book.svg",
-    ProjectCloud = "projects/cloud.svg",
-    ProjectCube = "projects/cube.svg",
-    ProjectDoc = "projects/doc.svg",
-    ProjectFlag = "projects/flag.svg",
-    ProjectHeart = "projects/heart.svg",
-    ProjectHeartFill = "projects/heart-fill.svg",
-    ProjectHouse = "projects/house.svg",
-    ProjectServer = "projects/server.svg",
-    ProjectStar = "projects/star.svg",
-    ProjectStarFill = "projects/star-fill.svg",
-    ProjectTag = "projects/tag.svg",
+    PullRequestClosed = "services/pull-request-closed.svg",
+    PullRequestDraft = "services/pull-request-draft.svg",
+    PullRequestDraftNotched = "services/pull-request-draft-notched.svg",
+    PullRequestMerged = "services/pull-request-merged.svg",
+    PullRequestOpen = "services/pull-request-open.svg",
+    PullRequestOpenNotched = "services/pull-request-open-notched.svg",
     QuestionMark = "question-mark.svg",
     Refresh = "refresh.svg",
+    RunCancelled = "services/run-cancelled.svg",
+    RunFailed = "services/run-failed.svg",
+    RunOnHold = "services/run-on-hold.svg",
+    RunPassed = "services/run-passed.svg",
+    RunRunning = "services/run-running.svg",
+    RunUnknown = "services/run-unknown.svg",
     SettingsActions = "settings/actions.svg",
     SettingsAgents = "settings/agents.svg",
     SettingsAppearance = "settings/appearance.svg",
@@ -99,6 +103,7 @@ icons! {
     Sliders = "sliders.svg",
     Sort = "sort.svg",
     SpeechBubble = "speech-bubble.svg",
+    Spinner = "spinner.svg",
     SplitDown = "split-down.svg",
     SplitRight = "split-right.svg",
     Terminal = "terminal.svg",
@@ -109,6 +114,7 @@ icons! {
     WaitingRing = "waiting-ring.svg",
     Warning = "warning.svg",
     XCircle = "x-circle.svg",
+    XCircleFill = "x-circle-fill.svg",
 }
 
 /// The terminal glyph is wider than tall, as Apple's `apple.terminal` is.
@@ -116,20 +122,24 @@ pub(crate) const TERMINAL_ASPECT_RATIO: f32 = 1.25;
 /// The split glyphs' rectangle, a little wider than tall.
 pub(crate) const SPLIT_ASPECT_RATIO: f32 = 1.125;
 
-/// Every icon above, by the path its `Icon` names.
+/// Every icon above and every project glyph, by the path each names.
 pub(crate) struct Icons;
+
+impl Icons {
+    fn all() -> impl Iterator<Item = &'static (&'static str, &'static [u8])> {
+        FILES.iter().chain(PROJECT_DRAWINGS)
+    }
+}
 
 impl AssetSource for Icons {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
-        Ok(FILES
-            .iter()
+        Ok(Icons::all()
             .find(|(name, _)| *name == path)
             .map(|(_, bytes)| Cow::Borrowed(*bytes)))
     }
 
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
-        Ok(FILES
-            .iter()
+        Ok(Icons::all()
             .filter(|(name, _)| name.starts_with(path))
             .map(|(name, _)| SharedString::from(*name))
             .collect())
@@ -138,6 +148,10 @@ impl AssetSource for Icons {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use gpui::SvgRenderer;
+
     use super::*;
 
     #[test]
@@ -150,12 +164,40 @@ mod tests {
     }
 
     #[test]
+    fn a_notched_pull_request_icon_leaves_its_corner_clear_for_the_dot() {
+        let renderer = SvgRenderer::new(Arc::new(Icons));
+        let painted_near_corner = |icon: Icon| {
+            let bytes = Icons.load(icon.path()).unwrap().unwrap();
+            let image = renderer.render_single_frame(&bytes, 10.0).unwrap();
+            let side = image.size(0).width.0 as usize;
+            let unit = side as f32 / 16.0;
+            let alphas = image.as_bytes(0).unwrap().iter().skip(3).step_by(4);
+            alphas
+                .enumerate()
+                .filter(|(index, alpha)| {
+                    let (x, y) = ((index % side) as f32, (index / side) as f32);
+                    **alpha > 0 && (x / unit - 13.0).hypot(y / unit - 3.0) < 2.8
+                })
+                .count()
+        };
+
+        for (whole, notched) in [
+            (Icon::PullRequestOpen, Icon::PullRequestOpenNotched),
+            (Icon::PullRequestDraft, Icon::PullRequestDraftNotched),
+        ] {
+            assert!(painted_near_corner(whole) > 0, "{whole:?}");
+            assert_eq!(painted_near_corner(notched), 0, "{notched:?}");
+        }
+    }
+
+    #[test]
     fn a_path_no_icon_names_loads_nothing() {
         assert!(Icons.load("icons/missing.svg").unwrap().is_none());
     }
 
     #[test]
-    fn the_icon_folder_lists_every_icon() {
-        assert_eq!(Icons.list("icons/").unwrap().len(), Icon::ALL.len());
+    fn the_icon_folder_lists_every_icon_and_project_glyph() {
+        let drawn = Icon::ALL.len() + PROJECT_DRAWINGS.len();
+        assert_eq!(Icons.list("icons/").unwrap().len(), drawn);
     }
 }

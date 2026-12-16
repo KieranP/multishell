@@ -2,6 +2,7 @@
 //! so each session is a task on one thread of their own, reached by channels.
 
 mod agent_states;
+mod named_images;
 mod password_prompt;
 mod screen;
 mod session;
@@ -28,7 +29,8 @@ use crate::debug_counts::SessionUsage;
 use crate::git_watch::GitWatchOrder;
 use crate::process_log::log_error;
 use crate::protocol::{
-    Frame, RequestFailure, RequestId, SessionColors, SessionId, SessionLaunch, TerminalSize,
+    Frame, RequestFailure, RequestId, SessionColors, SessionId, SessionLaunch, TerminalRules,
+    TerminalSize,
 };
 use crate::shell_integration::IntegrationFiles;
 pub use screen::held_memory;
@@ -53,6 +55,7 @@ pub(crate) enum SessionCommand {
         is_seen: bool,
     },
     SetColors(SessionColors),
+    SetRules(TerminalRules),
     ClearState,
     /// Ghostty's `clear_screen`: ignored on the other screen.
     ClearScreen,
@@ -469,6 +472,7 @@ mod tests {
             environment: vec![("HISTFILE".to_owned(), String::new())],
             agent: None,
             colors: None,
+            rules: TerminalRules::default(),
         };
 
         let (first, second) = tokio::join!(

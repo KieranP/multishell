@@ -4,6 +4,7 @@
 mod clipboard;
 mod find;
 mod frame_builder;
+mod images;
 mod links;
 mod mouse_reports;
 mod prompt_click;
@@ -42,6 +43,7 @@ pub(crate) struct Screen {
     render: RenderState<'static>,
     row_iterator: RowIterator<'static>,
     cell_iterator: CellIterator<'static>,
+    image_reader: images::ImageReader,
     keys: key::Encoder<'static>,
     mouse: mouse::Encoder<'static>,
     gesture: Gesture<'static>,
@@ -76,7 +78,8 @@ impl Screen {
             .set_default_cursor_style(Some(settings.cursor_shape.vt_style()))?
             .set_default_cursor_blink(settings.cursor_blinks)?
             .set_scrollback_max_bytes(settings.scrollback_bytes)?
-            .set_scrollback_max_lines(settings.scrollback_lines)?;
+            .set_scrollback_max_lines(settings.scrollback_lines)?
+            .set_kitty_image_storage_limit(Some(settings.image_storage_limit.into()))?;
         terminal.resize(size.columns, size.rows, size.cell_width, size.cell_height)?;
         let clipboard = clipboard::register(&mut terminal)?;
         let mut mouse = mouse::Encoder::new()?;
@@ -86,6 +89,7 @@ impl Screen {
             render: RenderState::new()?,
             row_iterator: RowIterator::new()?,
             cell_iterator: CellIterator::new()?,
+            image_reader: images::ImageReader::new()?,
             keys: key::Encoder::new()?,
             mouse,
             gesture: Gesture::new()?,
@@ -134,7 +138,8 @@ impl Screen {
             .set_default_cursor_style(Some(settings.cursor_shape.vt_style()))?
             .set_default_cursor_blink(settings.cursor_blinks)?
             .set_scrollback_max_bytes(settings.scrollback_bytes)?
-            .set_scrollback_max_lines(settings.scrollback_lines)?;
+            .set_scrollback_max_lines(settings.scrollback_lines)?
+            .set_kitty_image_storage_limit(Some(settings.image_storage_limit.into()))?;
         self.settings = settings.clone();
         self.set_colors(colors)
     }
@@ -161,6 +166,10 @@ impl Screen {
 
     pub(crate) fn set_surface(&mut self, surface: SurfaceSize) {
         self.surface = surface;
+    }
+
+    pub(crate) fn opened_for(&self) -> Duration {
+        self.clock_origin.elapsed()
     }
 
     pub(crate) fn resize(&mut self, size: TerminalSize) -> Result<(), Error> {
@@ -274,12 +283,16 @@ impl Screen {
 const PASTE_BRACKETS_LENGTH: usize = 12;
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::terminal::input::{committed_key, key_input};
     use crate::theme::default_theme;
 
-    pub(super) fn screen_of(columns: u16, rows: u16, settings: &TerminalSettings) -> Screen {
+    pub(in crate::terminal) fn screen_of(
+        columns: u16,
+        rows: u16,
+        settings: &TerminalSettings,
+    ) -> Screen {
         let colors = TerminalColors::new(default_theme(), settings);
         let size = TerminalSize {
             columns,

@@ -3,6 +3,7 @@
 
 mod stall_limit;
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -20,10 +21,11 @@ use crate::protocol::{
     Frame, FrameError, HandshakeError, Hello, ReplyBody, ReplyMessage, RequestBody, RequestFailure,
     RequestId, RequestMessage, read_frame, write_frame,
 };
+use crate::services::ServiceStandIn;
 use crate::sessions::SessionCommand;
 use crate::tool_requests;
 use crate::work_recording::Recording;
-use crate::worktree_requests::{self, RunningOperations};
+use crate::worktree_requests;
 pub(crate) use stall_limit::StallLimited;
 
 /// Frames queued for one connection before a session waits for it to drain.
@@ -134,10 +136,12 @@ fn failure_in_place_of(frame: &Frame, error: &serde_json::Error) -> Option<Frame
     }))
 }
 
-/// Dropped as the connection ends, which ends the watch and the recording.
+/// Dropped as the connection ends, which ends the watch and the recording, and
+/// clears the stand-in as the app is launched again.
 #[derive(Default)]
 struct OwnedByConnection {
     git_watch: Option<GitWatchHandle>,
+    stand_in: Option<Arc<ServiceStandIn>>,
     debug_recording: Option<Recording>,
 }
 
@@ -210,6 +214,9 @@ async fn answer(
         RequestBody::SetColors { session, colors } => sessions
             .send(session, SessionCommand::SetColors(colors))
             .map(|()| ReplyBody::Done),
+        RequestBody::SetRules { session, rules } => sessions
+            .send(session, SessionCommand::SetRules(rules))
+            .map(|()| ReplyBody::Done),
         RequestBody::ClearState { session } => sessions
             .send(session, SessionCommand::ClearState)
             .map(|()| ReplyBody::Done),
@@ -260,7 +267,11 @@ async fn answer(
                 .await;
             own.git_watch
                 .get_or_insert_with(|| {
-                    GitWatchHandle::start(outgoing.clone(), daemon.debug_counters.clone())
+                    GitWatchHandle::start(
+                        outgoing.clone(),
+                        daemon.service_watch_setup(own.stand_in.clone()),
+                        daemon.debug_counters.clone(),
+                    )
                 })
                 .order(order);
             Ok(ReplyBody::Done)
@@ -297,6 +308,21 @@ async fn answer(
             }
             None => Ok(ReplyBody::Done),
         },
+        RequestBody::StandInServices(asked) => {
+            own.stand_in = asked.map(|it| Arc::new(*it));
+            let reading = own
+                .git_watch
+                .as_ref()
+                .map(|it| it.stand_in_services(own.stand_in.clone()));
+            let answering = async move {
+                if let Some(reading) = reading {
+                    let _watch_ended = reading.await;
+                }
+                Ok(ReplyBody::Done)
+            };
+            reply_once_answered(request.id, answering, outgoing);
+            return;
+        }
         RequestBody::ReadDebugCounts => {
             let sessions = sessions.clone();
             let counters = daemon.debug_counters.clone();
@@ -329,9 +355,12 @@ async fn answer(
         | RequestBody::UpdateFromBase(_)
         | RequestBody::ReadUnfinishedUpdate { .. }
         | RequestBody::AbortUpdate(_)
+        | RequestBody::CheckBranchPush(_)
+        | RequestBody::PushBranch(_)
         | RequestBody::BlockingBranch { .. }
         | RequestBody::NewWorktreeBranches { .. }
         | RequestBody::RemovalFacts { .. }
+        | RequestBody::JudgeRemoval { .. }
         | RequestBody::RemoveWorktree(_)
         | RequestBody::RemoveBranch(_)
         | RequestBody::RunHook { .. }
@@ -343,6 +372,11 @@ async fn answer(
         | RequestBody::RunEditor(_)
         | RequestBody::FindShells
         | RequestBody::ReadServiceTools
+        | RequestBody::FindWebPage { .. }
+        | RequestBody::ReadMergeOptions { .. }
+        | RequestBody::ReadPullRequestPage { .. }
+        | RequestBody::ReadCheckLogs { .. }
+        | RequestBody::WriteToPullRequest { .. }
         | RequestBody::AutoRename { .. }
         | RequestBody::ListFiles { .. }
         | RequestBody::ReadFolder { .. }
@@ -353,7 +387,25 @@ async fn answer(
         | RequestBody::IsFileGone { .. }
         | RequestBody::ReadAgentHooks
         | RequestBody::ChangeAgentHooks { .. }) => {
-            reply_later(request.id, &later, &daemon.operations, outgoing);
+            let note_fetch = match (&later, &own.git_watch) {
+                (RequestBody::Fetch { project }, Some(watch)) => {
+                    Some(watch.fetch_noter(project.clone()))
+                }
+                _ => None,
+            };
+            let once_done = || {
+                if let Some(note_fetch) = note_fetch {
+                    note_fetch();
+                }
+            };
+            reply_later(
+                request.id,
+                &later,
+                daemon,
+                own.stand_in.as_ref(),
+                outgoing,
+                once_done,
+            );
             return;
         }
     };
@@ -367,18 +419,25 @@ async fn answer(
 fn reply_later(
     id: RequestId,
     body: &RequestBody,
-    operations: &RunningOperations,
+    daemon: &Daemon,
+    stand_in: Option<&Arc<ServiceStandIn>>,
     outgoing: &mpsc::Sender<Frame>,
+    once_done: impl FnOnce() + Send + 'static,
 ) {
+    let operations = &daemon.operations;
     let answering = worktree_requests::answer_later(body, operations)
         .or_else(|| agent_requests::answer_later(body, operations))
-        .or_else(|| tool_requests::answer_later(body))
+        .or_else(|| tool_requests::answer_later(body, daemon, stand_in))
         .or_else(|| file_requests::answer_later(body, operations));
     let answering = async move {
-        match answering {
+        let result = match answering {
             Some(answering) => answering.await,
             None => Err(RequestFailure::Unanswerable),
+        };
+        if result.is_ok() {
+            once_done();
         }
+        result
     };
     reply_once_answered(id, answering, outgoing);
 }
@@ -402,6 +461,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::protocol::TerminalRules;
 
     #[tokio::test]
     async fn the_daemon_answers_a_hello_of_another_protocol_with_its_own_and_hangs_up() {
@@ -430,13 +490,16 @@ mod tests {
 
     #[tokio::test]
     async fn a_later_request_no_handler_takes_is_answered_with_a_failure() {
+        let (daemon, _) = Daemon::start(&DaemonSetup::default()).unwrap();
         let (outgoing, mut sent) = mpsc::channel(4);
 
         reply_later(
             RequestId(9),
             &RequestBody::ShutDown,
-            &RunningOperations::default(),
+            &daemon,
+            None,
             &outgoing,
+            || {},
         );
         drop(outgoing);
 
@@ -525,6 +588,7 @@ mod tests {
             environment: vec![("HISTFILE".to_owned(), String::new())],
             agent: None,
             colors: None,
+            rules: TerminalRules::default(),
         };
         let session = stalled.open_session(launch).await.unwrap();
         let never_read = stalled.attach(session).await.unwrap();
@@ -573,6 +637,7 @@ mod tests {
             environment: vec![("HISTFILE".to_owned(), String::new())],
             agent: None,
             colors: None,
+            rules: TerminalRules::default(),
         };
         let session = closing.open_session(launch).await.unwrap();
         let _closers = closing.attach(session).await.unwrap();
@@ -644,6 +709,7 @@ mod tests {
             environment: vec![("HISTFILE".to_owned(), String::new())],
             agent: None,
             colors: None,
+            rules: TerminalRules::default(),
         };
         let session = looking.open_session(launch).await.unwrap();
         let mut lookers = looking.attach(session).await.unwrap();

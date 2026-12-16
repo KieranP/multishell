@@ -2,18 +2,24 @@
 //! agent's prompt which only the user's Return sends. The Review, pull request
 //! and CI pages all send through it. See Docs/design/services/send-feedback.md.
 
+pub(crate) mod choices;
 pub(crate) mod handoff_state;
+pub(crate) mod log_tail;
 mod note_place;
 pub(crate) mod note_text;
 pub(crate) mod recipients;
+pub(crate) mod send_claim;
 pub(crate) mod send_foot;
+pub(crate) mod send_items;
+pub(crate) mod send_outcome;
+pub(crate) mod worktree_choices;
 
 #[cfg(test)]
 pub(crate) mod tests;
 
 use std::path::{Path, PathBuf};
 
-use gpui::{AsyncApp, Context, Task, Window};
+use gpui::{App, AsyncApp, Context, Task, Window};
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::agents::agent;
 
@@ -22,7 +28,7 @@ use self::recipients::{HandoffRecipient, handoff_recipients};
 use crate::alert_words::{AlertWords, note_not_written};
 use crate::terminal::{FileMentions, file_path_text};
 use crate::words::t;
-use crate::workspace::{Workspace, worktree_in_view};
+use crate::workspace::{Workspace, alert, worktree_in_view};
 use crate::workspace_state::change;
 
 pub(crate) struct Handoff {
@@ -81,7 +87,27 @@ pub(crate) fn not_pasted_words(agent_name: &str) -> String {
     t!("handoff-not-pasted", agent = agent_name)
 }
 
+/// For a page's Send, which says the rest over its foot.
+pub(crate) fn alert_if_not_written(
+    failure: impl Future<Output = Option<HandoffFailure>> + 'static,
+    cx: &mut App,
+) {
+    cx.spawn(async move |cx| {
+        if let Some(HandoffFailure::NotWritten(words)) = failure.await {
+            cx.update(|cx| alert(&words, cx));
+        }
+    })
+    .detach();
+}
+
 impl Workspace {
+    /// Whether the same agent is still there to send to.
+    pub(crate) fn can_hand_to(&self, recipient: &HandoffRecipient, cx: &App) -> bool {
+        handoff_recipients(&recipient.worktree, self.panes().read(cx), cx)
+            .iter()
+            .any(|it| it.recipient == *recipient)
+    }
+
     /// Writes the note where the agent can read it, then pastes its mention.
     pub(crate) fn hand_over(
         &mut self,
@@ -142,12 +168,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> bool {
-        let panes = self.panes().read(cx);
-        let recipients = handoff_recipients(&recipient.worktree, panes, cx);
-        if recipients.iter().all(|it| it.recipient != *recipient) {
+        if !self.can_hand_to(recipient, cx) {
             return false;
         }
-        let Some(pane) = panes.pane(recipient.pane).cloned() else {
+        let Some(pane) = self.panes().read(cx).pane(recipient.pane).cloned() else {
             return false;
         };
         let Some(text) = mention(file, &recipient.agent_id, sentence) else {

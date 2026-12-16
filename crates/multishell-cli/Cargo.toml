@@ -26,6 +26,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 multishell-test-support = { path = "../multishell-test-support" }
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 tempfile.workspace = true
 tokio.workspace = true
 

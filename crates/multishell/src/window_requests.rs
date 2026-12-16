@@ -10,18 +10,22 @@ use base64::engine::general_purpose::STANDARD;
 use gpui::{App, Bounds, Global, Pixels, WindowHandle};
 use multishell_core::model::project::HostName;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
+use multishell_core::model::worktree::WorktreeId;
 use multishell_daemon::control::{
     ControlRefusal, ControlReply, ControlRequest, ControlView, NewTabOrder, NewWorktreeOrder,
     ProjectReference, WorktreeRemovalOrder, WorktreeUpdateOrder, control_id, pretty_json,
     wire_uuid,
 };
 use multishell_daemon::worktrees::BaseUpdateOutcome;
-use multishell_daemon::{BranchDeletion, Client, StatePaths, WindowAsk, WindowRequest};
+use multishell_daemon::{
+    BranchDeletion, Client, PullRequestPageParts, StatePaths, WindowAsk, WindowRequest,
+};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 use uuid::Uuid;
 
 use crate::agent_launch::{self, FirstTab};
+use crate::alert_words::AlertWords;
 use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::debug_tools::{are_debug_tools_on, set_debug_tools_on};
@@ -31,10 +35,11 @@ use crate::presentations::{Presentation, dismiss_topmost, presented};
 use crate::project_actions::RunConsent;
 use crate::projects;
 use crate::screenshot::{when_capturable, window_png};
+use crate::services;
 use crate::settings;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::tabs::PanePlace;
-use crate::workspace::{Shown, Workspace};
+use crate::workspace::{Shown, Workspace, worktree_in_view};
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees::{
     self, CreationFailure, EndedUpdate, NewWorktree, RemovalFailure, RemovalOrder, WorktreeTabs,
@@ -46,6 +51,7 @@ mod debug_requests;
 mod file_tab_find_requests;
 mod file_tab_requests;
 mod files_requests;
+mod handoff_requests;
 mod main_window_requests;
 mod menu_requests;
 mod pane_description;
@@ -55,6 +61,7 @@ mod pane_terminal_requests;
 mod project_requests;
 mod project_settings_requests;
 mod review_requests;
+mod service_requests;
 mod state_clearing_requests;
 mod switcher_requests;
 mod tab_descriptions;
@@ -247,6 +254,12 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         }
         ControlRequest::ShowView { view, project } => show_view(view, project.as_deref(), true, cx),
         ControlRequest::HideView { view } => show_view(view, None, false, cx),
+        ControlRequest::ShowServicePage { page, worktree } => {
+            service_requests::show_page(page, worktree.as_deref(), cx)
+        }
+        ControlRequest::StandInServices { json } => {
+            return service_requests::stand_in(json.as_deref(), ask, client, cx);
+        }
         ControlRequest::ShowSettingsPage {
             page,
             is_in_project,
@@ -269,6 +282,36 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         }
         ControlRequest::SendReview { worktree, to } => {
             return review_requests::send_review(worktree, to, ask, client, cx);
+        }
+        ControlRequest::SendPullRequestFeedback {
+            worktree,
+            to,
+            includes_checks,
+            includes_threads,
+        } => {
+            let parts = PullRequestPageParts {
+                checks: includes_checks,
+                threads: includes_threads,
+            };
+            return handoff_requests::send_pull_request_feedback(
+                worktree,
+                to,
+                parts,
+                asked_withdrawn,
+                ask,
+                client,
+                cx,
+            );
+        }
+        ControlRequest::SendCiFailures { worktree, to } => {
+            return handoff_requests::send_ci_failures(
+                worktree,
+                to,
+                asked_withdrawn,
+                ask,
+                client,
+                cx,
+            );
         }
         ControlRequest::ClearReviewComments {
             worktree,
@@ -501,7 +544,7 @@ fn shown_reply(shown: Shown, gone: ControlRefusal) -> ControlReply {
     match shown {
         Shown::InView => ControlReply::done(),
         Shown::Gone => ControlReply::refused(gone),
-        Shown::FolderRefused(worktree) => ControlReply::refused(not_ready(&worktree)),
+        Shown::FolderRefused(words) => ControlReply::refused(alert_answer(words)),
     }
 }
 
@@ -509,6 +552,11 @@ fn not_ready(worktree: &Path) -> ControlRefusal {
     ControlRefusal::WorktreeNotReady {
         id: control_id::worktree(&worktree.display().to_string()),
     }
+}
+
+/// What a click would raise an alert over, answered in its words and none raised.
+fn alert_answer(AlertWords { title, message }: AlertWords) -> ControlRefusal {
+    ControlRefusal::Alert { title, message }
 }
 
 fn select_tab(id: Uuid, cx: &mut App) -> ControlReply {
@@ -552,10 +600,13 @@ fn ready_worktree(id: &str, cx: &mut App) -> Result<PathBuf, ControlRefusal> {
         .and_then(|workspace| worktrees::worktree_with_control_id(workspace, id))
         .map(|worktree| worktree.id().clone())
         .ok_or_else(|| ControlRefusal::NoWorktree { id: id.to_owned() })?;
-    if worktrees::stage_of(&worktree, cx).is_some() || !worktrees::require_folder(&worktree, cx) {
+    if worktrees::stage_of(&worktree, cx).is_some() {
         return Err(ControlRefusal::WorktreeNotReady { id: id.to_owned() });
     }
-    Ok(worktree)
+    match worktrees::folder_refusal(&worktree, cx) {
+        Some(words) => Err(alert_answer(words)),
+        None => Ok(worktree),
+    }
 }
 
 fn worktree_tabs(cx: &App) -> HashMap<PathBuf, WorktreeTabs> {
@@ -853,13 +904,15 @@ fn description(id: &str, is_status_fresh: bool, cx: &App) -> ControlReply {
     let stage = worktrees::stage_of(folder, cx);
     let tabs = worktree_tabs(cx).get(folder).copied().unwrap_or_default();
     let entry = worktrees::worktree_entry(workspace, worktree, tabs, stage.is_some());
+    let merge = git_state::merge_state_of(worktree, cx);
     let git = worktrees::GitDescription {
         status: git_state::status_of(folder, cx),
         is_status_fresh,
-        merge: git_state::merge_state_of(worktree, cx),
+        merge: merge.as_deref(),
         last_commit: git_state::last_commit_of(worktree, cx),
         stop: worktrees::update_stop(folder, cx),
         base_update_step: worktrees::base_update_step(folder, cx),
+        services: services::of_worktree(worktree, cx),
     };
     json_reply(&worktrees::worktree_description(
         entry,
@@ -874,6 +927,15 @@ fn known_worktree(id: &str, cx: &App) -> Result<PathBuf, ControlRefusal> {
         .and_then(|workspace| worktrees::worktree_with_control_id(workspace, id))
         .map(|worktree| worktree.id().clone())
         .ok_or_else(|| ControlRefusal::NoWorktree { id: id.to_owned() })
+}
+
+fn named_or_in_view(id: Option<&str>, cx: &App) -> Result<WorktreeId, ControlRefusal> {
+    match id {
+        Some(id) => known_worktree(id, cx),
+        None => worktree_in_view(cx)
+            .cloned()
+            .ok_or(ControlRefusal::NothingInView {}),
+    }
 }
 
 fn rename_worktree(id: &str, name: Option<&str>, cx: &mut App) -> ControlReply {
@@ -1015,24 +1077,62 @@ mod tests {
     }
 
     #[test]
-    fn the_helper_is_refused_a_worktree_or_a_new_tab_there_where_its_folder_is_missing() {
-        let (_folder, store) = crate::workspace::tests::store_with_one_project();
+    fn a_missing_folders_alert_is_the_helpers_answer_and_none_goes_up_in_the_window() {
+        use multishell_core::shared::layout::SplitAxis;
+        use multishell_daemon::control::SplitPaneOrder;
+
+        let (_folder, mut store) = crate::workspace::tests::store_with_one_project();
+        let (repository, feature) = (Path::new("/repos/demo"), Path::new("/repos/feature"));
+        let here = store.open_tab(repository, None, None).unwrap().id.uuid();
+        let there = store.open_tab(feature, None, None).unwrap().clone();
+        let (there, pane) = (there.id.uuid(), there.focused_session_id.uuid());
+        store.select_worktree(Some(repository));
         let (cx, window) = crate::workspace::tests::window_over(store);
         let id = control_id::worktree("/repos/feature");
-        let order = NewTabOrder {
+        let new_tab_there = NewTabOrder {
             worktree_id: id.clone(),
             agent_id: None,
             task: None,
             command: None,
         };
+        let split_there = SplitPaneOrder {
+            axis: SplitAxis::Horizontal,
+            tab_id: Some(there),
+            pane_id: None,
+            agent_id: None,
+            task: None,
+            command: None,
+        };
 
-        cx.update(|cx| {
+        let replies = cx.update(|cx| {
             cx.set_global(MainWindow(window));
             worktrees::lose_folder_for_test("/repos/feature", cx);
-            let refusal = Some(ControlRefusal::WorktreeNotReady { id: id.clone() });
-            assert_eq!(select_worktree(&id, cx).refusal, refusal);
-            assert_eq!(new_tab(&order, cx).refusal, refusal);
-            assert!(saved_workspace(cx).unwrap().sessions.is_empty());
+            [
+                ("worktrees select", select_worktree(&id, cx)),
+                ("tabs open", new_tab(&new_tab_there, cx)),
+                ("tabs select", select_tab(there, cx)),
+                (
+                    "tabs move",
+                    pane_requests::move_tab_to_worktree(here, &id, cx),
+                ),
+                ("panes select", pane_requests::select_pane(pane, cx)),
+                ("panes split", pane_requests::split_pane(&split_there, cx)),
+            ]
+        });
+        cx.run_until_parked();
+
+        for (command, reply) in replies {
+            let Some(ControlRefusal::Alert { title, message }) = reply.refusal else {
+                panic!("{command}: {reply:?}");
+            };
+            assert_eq!(title, "Worktree directory is missing", "{command}");
+            assert!(message.contains("/repos/feature"), "{command}: {message}");
+        }
+        assert!(!cx.has_pending_prompt());
+        cx.update(|cx| {
+            let workspace = saved_workspace(cx).unwrap();
+            assert_eq!(workspace.sessions.len(), 2);
+            assert_eq!(workspace.selected_worktree_id.as_deref(), Some(repository));
         });
     }
 

@@ -27,9 +27,11 @@ Newest at the bottom, above "Reviewed and left as is".
 - **It wears the find bar's look under a `ui.quick_switcher` section of its
   own.** Cost: a user's theme written before the section draws the switcher in
   its base theme's colours, as every new key falls back.
-- **It closes when its field loses the keyboard to anything**, and leaves the
-  keyboard where it went. Left up, it stayed drawn while keys went to whatever
-  had taken them. Escape or a click outside it closes it and gives the keyboard
+- **It closes when its field loses the keyboard to anything in its window**, and
+  leaves the keyboard where it went. Left up, it stayed drawn while keys went to
+  whatever had taken them. Another app or the Settings window in front closes
+  nothing: the field has the keyboard again, its text kept, once the window is
+  back. Escape or a click outside it closes it and gives the keyboard
   back to the selected worktree's pane.
 - **It does not open over a sheet**, which holds the keyboard. A sheet asked for
   while it is up takes the keyboard and so closes it.

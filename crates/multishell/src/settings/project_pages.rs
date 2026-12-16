@@ -12,13 +12,13 @@ use multishell_core::model::settings::{
     WorktreeSortOrder,
 };
 use multishell_core::model::workspace::Workspace;
-use multishell_core::shared::agents::{CUSTOM_ID, NONE_ID};
+use multishell_core::shared::agents::{CUSTOM_ID, NONE_ID, effective_id};
 use multishell_core::shared::worktree_placeholder::WorktreePlaceholder;
 use uuid::Uuid;
 
 use super::action_drag::{self, DraggedAction};
 use super::action_keys;
-use super::app_pages::{agent_options, refresh_agents, shell_options};
+use super::app_pages::{agent_options, refresh_agents, shell_options, title_of};
 use super::colors::SettingsColors;
 use super::controls::{
     field_box, info_button, override_start_button, path_text, symbol_button, text_button,
@@ -29,12 +29,13 @@ use super::form::{
     label_with_info, labeled, override_columns,
 };
 use super::host_tools::{find_shells, known_service_tool, known_shells, service_tool_caption};
-use super::icon_palette::icon_group;
 use super::inherited::{FollowedValue, Inherited, container_caption, on_off, prefix_caption};
 use super::location::SettingsSection;
+use super::project_icon::icon_group;
 use super::trust_card::trust_card;
 use super::window::{SettingsView, write_store};
-use crate::agent_launch::{agent_display_name, known_agents};
+use crate::agent_launch::known_agents;
+use crate::alert_words::settings_not_exported;
 use crate::alerts::show_alert;
 use crate::components::row_insertion::insertion_line;
 use crate::components::screen_reader::{DisabledControl, read_text, undrawn_button};
@@ -44,6 +45,7 @@ use crate::icons::Icon;
 use crate::menus::keys_in_parentheses;
 use crate::project_actions;
 use crate::questions::{Confirmation, confirm};
+use crate::services;
 use crate::shared_settings::{
     self, project_in_force, settings_in_file, with_hidden_characters_spelled_out,
 };
@@ -139,7 +141,7 @@ pub(super) fn groups(
     };
     let trust = trust_card(&project, section, colors, cx);
     let groups = match section {
-        SettingsSection::General => page.general(view, cx),
+        SettingsSection::General => page.general(view, window, cx),
         SettingsSection::Worktrees => page.worktrees(view, window, cx),
         SettingsSection::HooksCreate => page.hooks_create(view, window, cx),
         SettingsSection::HooksDelete => page.hooks_delete(view, window, cx),
@@ -311,11 +313,7 @@ impl ProjectPage<'_> {
         write: impl Fn(T, &mut ProjectSettings) + 'static,
         cx: &Context<SettingsView>,
     ) -> Vec<AnyElement> {
-        let title = options
-            .iter()
-            .find(|(_, value)| *value == chosen)
-            .map(|(label, _)| label.clone())
-            .unwrap_or_default();
+        let title = title_of(&options, &chosen);
         let project = self.id();
         let write = Rc::new(write);
         let items = view.choices(
@@ -378,10 +376,15 @@ impl ProjectPage<'_> {
             window,
             cx,
         );
-        vec![field_box(&field, true, true, self.colors).into_any_element()]
+        vec![field_box(&field, true, self.colors).into_any_element()]
     }
 
-    fn general(&self, view: &mut SettingsView, cx: &mut Context<SettingsView>) -> Vec<AnyElement> {
+    fn general(
+        &self,
+        view: &mut SettingsView,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) -> Vec<AnyElement> {
         let colors = self.colors;
         let folder = self.project.folder().to_path_buf();
         let home = std::env::home_dir().filter(|_| self.project.host.is_none());
@@ -482,11 +485,18 @@ impl ProjectPage<'_> {
             active_first.value,
             self.settings().shows_active_worktrees_first,
             |settings, value| settings.shows_active_worktrees_first = value,
-            true,
             cx,
         );
         let sidebar = self.table(t!("project-table-sidebar"), vec![sort, active]);
-        let icon = icon_group(view, self.project, &self.in_force, &self.file, colors, cx);
+        let icon = icon_group(
+            view,
+            self.project,
+            &self.in_force,
+            &self.file,
+            colors,
+            window,
+            cx,
+        );
         let id = self.project.id().clone();
         let name = self.project.name();
         let removal = group(
@@ -669,7 +679,7 @@ impl ProjectPage<'_> {
                     self.switch_cell(
                         "project-send-conflicts",
                         t!("worktrees-send-conflicts"),
-                        is_on && has_agent,
+                        is_on,
                         has_agent,
                         |is_on, settings| {
                             settings.sends_conflicts_to_preferred_agent = Some(is_on);
@@ -896,11 +906,10 @@ impl ProjectPage<'_> {
             .preferred_shell_id
             .clone()
             .filter(|it| it != LOGIN_SHELL_ID && host.is_none());
-        let global_title = shell_options(global_shell.as_deref(), shells.as_ref())
-            .into_iter()
-            .find(|(_, id)| *id == global_shell)
-            .map(|(label, _)| label)
-            .unwrap_or_default();
+        let global_title = title_of(
+            &shell_options(global_shell.as_deref(), shells.as_ref()),
+            &global_shell,
+        );
         let followed_shell = match host {
             None => FollowedValue::global(global_title).set_on(SettingsSection::Terminal),
             Some(_) => FollowedValue::global(global_title),
@@ -956,7 +965,6 @@ impl ProjectPage<'_> {
             open_on_select.value,
             settings.opens_terminal_on_select,
             |settings, value| settings.opens_terminal_on_select = value,
-            true,
             cx,
         );
         let open_on_create = Inherited::new(
@@ -971,7 +979,6 @@ impl ProjectPage<'_> {
             open_on_create.value,
             settings.opens_terminal_on_create,
             |settings, value| settings.opens_terminal_on_create = value,
-            true,
             cx,
         );
         vec![
@@ -991,7 +998,6 @@ impl ProjectPage<'_> {
         seed: bool,
         own: Option<bool>,
         set: fn(&mut ProjectSettings, Option<bool>),
-        is_enabled: bool,
         cx: &Context<SettingsView>,
     ) -> FormRow {
         self.override_row(
@@ -1001,13 +1007,9 @@ impl ProjectPage<'_> {
                 info,
                 followed,
                 own: own.map(|is_on| {
-                    self.switch_cell(
-                        id,
-                        label,
-                        is_on && is_enabled,
-                        is_enabled,
-                        move |is_on, settings| set(settings, Some(is_on)),
-                    )
+                    self.switch_cell(id, label, is_on, true, move |is_on, settings| {
+                        set(settings, Some(is_on))
+                    })
                 }),
                 caption: None,
             },
@@ -1024,21 +1026,24 @@ impl ProjectPage<'_> {
         cx: &mut Context<SettingsView>,
     ) -> Vec<AnyElement> {
         let settings = self.settings();
-        let installed: Vec<String> = known_agents(self.project.host.as_deref(), cx)
-            .map(|it| it.installed.clone())
-            .unwrap_or_default();
-        let is_installed = |id: &str| installed.iter().any(|it| it == id);
-        let global_agent = self.workspace.preferred_agent_id.clone();
-        let global_title = global_agent
-            .as_deref()
-            .map_or_else(|| t!("option-none"), agent_display_name);
-        let mut options: Vec<(String, String)> = agent_options(is_installed)
-            .into_iter()
-            .map(|(label, id)| (label, id.unwrap_or_else(|| NONE_ID.to_owned())))
-            .collect();
-        if let Some((label, _)) = options.first_mut() {
-            *label = t!("option-none");
-        }
+        let host_agents = known_agents(self.project.host.as_deref(), cx);
+        let global_agent =
+            effective_id(self.workspace.preferred_agent_id.as_deref(), None).map(str::to_owned);
+        let global_title = title_of(
+            &agent_options(global_agent.as_deref(), host_agents),
+            &global_agent,
+        );
+        let agent_id = effective_id(
+            global_agent.as_deref(),
+            settings.preferred_agent_id.as_deref(),
+        )
+        .map(str::to_owned);
+        let is_global_agent = agent_id == global_agent;
+        let options = agent_options(agent_id.as_deref(), host_agents);
+        let own_agent = settings
+            .preferred_agent_id
+            .is_some()
+            .then(|| agent_id.clone());
         let agent = self.override_row(
             OverrideRow {
                 id: "project-preferred-agent",
@@ -1052,7 +1057,7 @@ impl ProjectPage<'_> {
                 ),
                 followed: FollowedValue::global(global_title)
                     .set_on(SettingsSection::AgentSettings),
-                own: settings.preferred_agent_id.clone().map(|chosen| {
+                own: own_agent.map(|chosen| {
                     let mut cell = self.pop_up_cell(
                         view,
                         "project-preferred-agent",
@@ -1060,7 +1065,8 @@ impl ProjectPage<'_> {
                         options,
                         chosen,
                         |id, settings| {
-                            settings.preferred_agent_id = Some(id);
+                            settings.preferred_agent_id =
+                                Some(id.unwrap_or_else(|| NONE_ID.to_owned()));
                         },
                         cx,
                     );
@@ -1078,15 +1084,9 @@ impl ProjectPage<'_> {
             |settings| settings.preferred_agent_id = None,
             cx,
         );
-        let agent_id = multishell_core::shared::agents::effective_id(
-            self.workspace.preferred_agent_id.as_deref(),
-            settings.preferred_agent_id.as_deref(),
-        )
-        .map(str::to_owned);
         // A custom command is written with its own flags.
         let flags = (agent_id.as_deref() != Some(CUSTOM_ID))
-            .then(|| self.flags_row(view, agent_id.as_deref(), window, cx));
-        let has_agent = agent_id.is_some();
+            .then(|| self.flags_row(view, agent_id.as_deref(), is_global_agent, window, cx));
         let auto_start_tab = Inherited::new(
             self.file_in_force.auto_starts_agent,
             self.workspace.auto_starts_agent_globally(),
@@ -1101,7 +1101,6 @@ impl ProjectPage<'_> {
             auto_start_tab.value,
             settings.auto_starts_agent,
             |settings, value| settings.auto_starts_agent = value,
-            has_agent,
             cx,
         );
         let auto_start_create = Inherited::new(
@@ -1118,7 +1117,6 @@ impl ProjectPage<'_> {
             auto_start_create.value,
             settings.auto_starts_agent_on_create,
             |settings, value| settings.auto_starts_agent_on_create = value,
-            has_agent,
             cx,
         );
         vec![
@@ -1136,6 +1134,7 @@ impl ProjectPage<'_> {
         &self,
         view: &mut SettingsView,
         agent_id: Option<&str>,
+        is_global_agent: bool,
         window: &mut Window,
         cx: &mut Context<SettingsView>,
     ) -> FormRow {
@@ -1155,17 +1154,21 @@ impl ProjectPage<'_> {
             )
         });
         let seed_flags = global_flags.clone();
+        let followed = FollowedValue::global(match global_flags.trim().is_empty() {
+            true => t!("agents-flags-none"),
+            false => global_flags,
+        });
+        // Agent settings edits the flags of the agent chosen there, and no other's.
+        let followed = match agent_id.is_some() && is_global_agent {
+            true => followed.set_on(SettingsSection::AgentSettings),
+            false => followed,
+        };
         self.override_row(
             OverrideRow {
                 id: "project-flags",
                 label: t!("project-flags"),
                 info: t!("project-flags-info"),
-                followed: FollowedValue::global(if global_flags.trim().is_empty() {
-                    t!("agents-flags-none")
-                } else {
-                    global_flags
-                })
-                .set_on(SettingsSection::AgentSettings),
+                followed,
                 own: flags_own,
                 caption: None,
             },
@@ -1357,11 +1360,11 @@ impl ProjectPage<'_> {
                 action_drag::drag_handle(row, &action.name, colors)
                     .debug_selector(move || format!("action-drag-{index}")),
             )
-            .child(field_box(&name, false, true, colors))
+            .child(field_box(&name, false, colors))
             .into_any_element();
         let columns = action_columns(
             name_cell,
-            field_box(&command, true, true, colors).into_any_element(),
+            field_box(&command, true, colors).into_any_element(),
             keys,
         );
         let moved = project.clone();
@@ -1471,8 +1474,12 @@ impl ProjectPage<'_> {
             );
             let is_on_this_mac = cfg!(target_os = "macos") && host.is_none();
             let caption = service_tool_caption(integration, status, is_on_this_mac);
-            let caption = FormRow::Caption(caption.into());
-            group(None, vec![switch, caption], self.colors)
+            let mut rows = vec![switch, FormRow::Caption(caption.into())];
+            rows.extend(
+                services::repository_fit_caption(&self.id(), integration, cx)
+                    .map(|fit| FormRow::Caption(fit.into())),
+            );
+            group(None, rows, self.colors)
         })
         .collect()
     }
@@ -1515,7 +1522,7 @@ fn action_columns(name: AnyElement, command: AnyElement, keys: Vec<AnyElement>) 
 
 /// Whether the project starts an agent: its own choice, else the global's.
 fn has_agent(workspace: &Workspace, settings: &ProjectSettings) -> bool {
-    multishell_core::shared::agents::effective_id(
+    effective_id(
         workspace.preferred_agent_id.as_deref(),
         settings.preferred_agent_id.as_deref(),
     )
@@ -1529,18 +1536,13 @@ fn export(project: &ProjectId, window: &mut Window, cx: &mut App) {
         .spawn(cx, async move |cx| {
             let outcome = match client {
                 Some(client) => shared_settings::export(project, client, cx).await,
-                None => Err(t!("error-export-host-not-connected")),
+                None => Err(settings_not_exported(t!("error-export-host-not-connected"))),
             };
-            let Err(problem) = outcome else {
+            let Err(words) = outcome else {
                 return;
             };
             let _closed = cx.update(|window, cx| {
-                drop(show_alert(
-                    &t!("error-unreadable-shared-settings-title"),
-                    &problem,
-                    window,
-                    cx,
-                ));
+                drop(show_alert(&words.title, &words.message, window, cx));
             });
         })
         .detach();

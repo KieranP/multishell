@@ -86,6 +86,14 @@ command-line tool.
   round, and every status read, for its 30 s timeout.
 - **A project is not counted asked before a tool is there to ask**, or the login
   shell's PATH landing waited out a whole interval.
+- **The tools are looked for again on a return to the front and each minute in
+  front**, so one just installed is read through without a restart. Cost: a stat
+  of each PATH folder.
+- **A project whose remotes name no hosted repository runs no tool**: it reads
+  as not on the service, which is what the tool would answer.
+- **The first read waits for the project's first branch scan**, and a return to
+  the front for that return's own. Read before it, the branches the scan finds
+  pushed would be read for a second time.
 - **A failed read is not a verdict**: the row keeps the last answer, and the
   tooltip says since when and why. A branch whose pull requests fail alone fails
   the read, which keeps the list before it; one whose runs fail alone keeps its
@@ -153,11 +161,6 @@ command-line tool.
   Debug Info counts them beside git's. Renaming it means renaming Debug Info's
   git command feature, 23 files written before this work; its comment says what
   it holds.
-- **The services' test fixtures sit with their tests**, `CircleCIFixtures` and
-  `GitHubFixtures` beside the provider's and host's suites, as the user asked,
-  rather than at the suite root.
-- **`ServiceReadLog.isAsking` is internal for the tests alone**, which CLAUDE.md
-  allows: they wait on a read's end through it rather than a timer.
 - **The poll asks what is due on every five-second tick, and each project's CI
   read builds the sidebar's rows itself.** A tick with nothing due took 0.26 ms
   at 31 worktrees in a debug build; a deadline, or passing the rows down, would

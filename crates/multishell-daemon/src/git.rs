@@ -3,12 +3,18 @@
 
 mod branch_name;
 mod branch_scan;
+mod branch_upstreams;
 mod branches;
+mod changes_past_head;
 mod executable;
 mod fetch;
 mod file_listing;
 mod folder_kind;
 mod merges;
+mod network_run;
+mod push;
+mod reflog;
+mod remotes;
 mod rename_material;
 mod status;
 mod stopped_operation;
@@ -32,13 +38,16 @@ use crate::protocol::SessionExit;
 
 pub use branch_name::is_valid_branch_name;
 pub(crate) use branch_scan::{
-    BranchScan, DefaultBranch, LOCAL_PREFIX, REMOTE_PREFIX, scan_branches,
+    BranchScan, DefaultBranch, LOCAL_PREFIX, REMOTE_PREFIX, branch_refs, scan_branches, scan_refs,
 };
+pub use branch_upstreams::BranchUpstream;
+pub(crate) use branch_upstreams::PublishedBranches;
 pub use branches::{BranchDeletion, NewWorktreeBranches};
 pub(crate) use branches::{
-    branch_blocking, branch_tip, current_branch_ref, default_branch, default_branch_name,
-    delete_branch, has_local_branch, new_worktree_branches, start_point_ref,
+    branch_blocking, branch_tip, current_branch_ref, default_branch_name, delete_branch,
+    has_local_branch, new_worktree_branches, start_point_ref,
 };
+pub(crate) use changes_past_head::{ChangesPastHead, has_changes_past_head};
 #[cfg(test)]
 pub(crate) use executable::git_on_path;
 use executable::login_variables;
@@ -53,12 +62,15 @@ pub use folder_kind::FolderKind;
 pub(crate) use folder_kind::folder_kind;
 pub use merges::{MergeEvidence, MergeState};
 pub(crate) use merges::{merge_read_slots, read_merges};
+pub(crate) use push::{commits_past, configured_push_remote, push_branch, remote_has_branch};
+pub(crate) use reflog::{start_point, tips_held};
+pub(crate) use remotes::{GitRemote, remotes};
 pub(crate) use rename_material::{DIFF_BYTE_LIMIT, RenameMaterial, rename_material};
 pub use status::{FileLines, StatusCounting, WorktreeStatus};
 pub(crate) use status::{UntrackedLineMemo, read_status, uncommitted_changes, untracked_files};
 pub use stopped_operation::UpdateMethod;
 pub(crate) use stopped_operation::{
-    is_picking_commits, is_stop_from, unfinished_update, update_stop,
+    held_index_lock, is_picking_commits, is_stop_from, unfinished_update, update_stop,
 };
 pub use text_search::{
     MATCH_LIMIT, TextSearchFailure, TextSearchFileHits, TextSearchHit, TextSearchQuery,
@@ -66,7 +78,9 @@ pub use text_search::{
 };
 pub(crate) use text_search::{SearchOutcome, search_text};
 pub use worktree_list::ListedWorktree;
-pub(crate) use worktree_list::{list_worktrees, listed_on, record_directory_from_git_file};
+pub(crate) use worktree_list::{
+    list_worktrees, listed_on, listed_where, record_directory_from_git_file,
+};
 
 /// Variables that point git at another repository than the folder's own.
 pub(crate) const REPOSITORY_LOCATING_VARIABLES: [&str; 15] = [

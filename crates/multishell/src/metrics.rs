@@ -97,6 +97,31 @@ impl Metrics {
         self.body_size - 3.0
     }
 
+    /// A pull request's or CI run's glyph on a worktree's row.
+    pub(crate) fn service_glyph_size(self) -> f32 {
+        self.badge() + 2.0
+    }
+
+    /// The status glyph leading a row of a services page, such as a check.
+    pub(crate) fn service_page_row_glyph_size(self) -> f32 {
+        self.badge() + 1.0
+    }
+
+    /// How far a CI job sits inside its workflow's name.
+    pub(crate) fn service_page_job_indent(self) -> f32 {
+        self.badge() + 8.0
+    }
+
+    /// A services page's chevrons, and a check's Required tag.
+    pub(crate) fn service_page_mark_size(self) -> f32 {
+        self.small() - 1.0
+    }
+
+    /// The trailing column of a services page's checkboxes and sent marks.
+    pub(crate) fn handoff_slot_width(self) -> f32 {
+        self.badge() + 6.0
+    }
+
     /// A sidebar row with one line of text.
     pub(crate) fn row_height(self) -> f32 {
         (self.body_size * 2.15).round()

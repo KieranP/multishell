@@ -65,15 +65,20 @@ pointer. Newest at the bottom.
   being saved as their number, but no longer follow the terminal's.
 - **The icon comes from a grouped palette read by shape**, not a menu of names
   read line by line: the menu held the list to a few dozen where the palette
-  carries hundreds. Still keyboard-drivable.
+  carries hundreds. Still keyboard-drivable: it opens on the icon drawn, the
+  arrows ring a cell and Return picks it. A bar under it jumps to a group.
 - **Emoji are gone**, having looked out of place. A glyph is a symbol name or
   nothing, one rule read the same way everywhere, so a leftover neither masks
   the icon a repo's file names nor is written back into it. Cost: a project that
   had one draws the folder.
-- **The Rust build draws 25 of the palette's symbols, hand-drawn after them**, as
-  Apple's licence keeps SF Symbols to its own platforms; `lock` is drawn filled
-  and `shippingbox` as the cube. Any other name draws the folder until the
-  picker lands (step 16) with a drawing per symbol it offers.
+- **A saved icon is an SF Symbol's name, drawn by Phosphor Icons** (MIT), as
+  Apple's licence keeps its symbols to its own platforms. Each name offered has
+  a drawing of its own. Where Phosphor has no such thing the nearest stands in: a
+  shrimp for the tortoise, a butterfly for the lizard, an ear for the AirPods,
+  a baby for the teddy bear. The folder is our own drawing.
+- **The palette stays inside the window**, where Swift's popover could leave it,
+  so in Settings' fixed height it slides up over its own field. Escape, a pick
+  or a press outside closes it.
 - **Sidebar rows compare everything but their closures**, so SwiftUI skips a row
   whose state has not moved. The closures are rebuilt on every render and never
   compare equal. Without the comparison each rebuild re-ran every row's tooltips
@@ -105,6 +110,13 @@ pointer. Newest at the bottom.
 - **The working arc was picked over a half fill, a hollow ring, a sweep, a
   breathing dot, a triangle and an orbiting dot** (mockups, 2026-11-05). The
   half fill read as a level, and the breathing dot pulsed too like waiting.
+- **Work that is no terminal's state shows the system's spinner**: a fetch, a
+  row's stage, base update or Auto Rename, a search, a create or remove in its
+  pane and in the New Worktree sheet. GPUI draws no AppKit view,
+  so it is an svg with the eight spokes' own opacities and period, read from
+  AppKit on macOS 27. The spokes turn, where AppKit's stay put and fade in turn:
+  GPUI's own clock has no stepped easing, and drawing each step from the app
+  would cost it a frame.
 - **Failed's square was picked over a diamond, a cross, a warning triangle, a
   stop octagon and a struck ring**, and idle's empty ring over a filled, small,
   dashed, dotted or missing dot (mockups, 2026-11-05). A filled grey idle shared
@@ -114,6 +126,8 @@ pointer. Newest at the bottom.
   the sidebar never holds the keyboard, so an outline following it would never
   show. The base themes' wash went from 12% to 20% (18% light) to carry the
   selection alone, and the quick switcher's with it.
+- **A row a dragged tab would move to takes that wash and a dashed border.**
+  GPUI's dashes are 4 pt with a 2 pt gap for a 2 pt line, and Swift's gap was 3.
 - **Every built-in theme's wash reads at 1.25:1 or more on its sidebar**, the
   faintest the 18% light wash gives (View+RowSelectionTests). GitHub Light's
   source wash, 20%, gave 1.12:1 with no outline beside it, so it is 40% there,

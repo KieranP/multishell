@@ -11,8 +11,8 @@ attach: "Attach" {
   shape: edge-group
   pane -> client: "attach(session)"
   client -> daemon: "Attach"
-  daemon -> vt: "snapshot at the pane's size"
-  daemon -> client: "Attached {size}, then Snapshot (VT text)"
+  daemon -> vt: "snapshot at the session's size"
+  daemon -> client: "Attached {size}, Snapshot (VT text),\nthen SessionChanged"
   client -> pane: "SessionUpdate::Snapshot"
   pane -> screen: "feed snapshot"
 }

@@ -4,11 +4,11 @@
 use gpui::{AnyElement, Context, StyleRefinement, Window, div, prelude::*};
 
 use super::FilesPanel;
-use super::empty_page::empty_page;
+use crate::components::empty_page::empty_page;
 use crate::icons::Icon;
 use crate::metrics::Metrics;
 use crate::review_comments::comments_in;
-use crate::theme::Theme;
+use crate::theme::{InterfaceSection, Theme};
 use crate::words::t;
 
 pub(super) fn review_page(
@@ -29,7 +29,9 @@ pub(super) fn review_page(
     let rows = panel.review_rows.clone();
     let body = if comments_in(worktree, cx).is_empty() {
         let (title, hint) = (t!("review-empty"), t!("review-empty-hint"));
-        empty_page(Icon::SpeechBubble, title, Some(hint), theme, metrics).into_any_element()
+        let section = InterfaceSection::FilesPanel;
+        let glyph = Icon::SpeechBubble;
+        empty_page(glyph, title, Some(hint), section, theme, metrics).into_any_element()
     } else if window.is_a11y_active() {
         // GPUI leaves a cached view's nodes out of the tree a screen reader is read.
         div().flex_1().min_h_0().child(rows).into_any_element()
@@ -60,6 +62,7 @@ mod tests {
     use crate::review_comments::{
         change_comments, select_comment, selected_comment, set_comments_for_test,
     };
+    use crate::spoken::nodes_for_test::SpokenNodes;
 
     fn comment(path: &str, line: u32, text: &str) -> ReviewComment {
         ReviewComment::new(
@@ -159,6 +162,57 @@ mod tests {
         click("review-clear-sent", &mut cx);
         assert_eq!(texts(&mut cx), ["Waiting"]);
         assert!(bounds_of("review-clear-sent", &mut cx).is_none());
+    }
+
+    #[test]
+    fn each_file_and_comment_is_read_whole_with_a_button_that_takes_the_comment_off() {
+        let elsewhere = ReviewComment::new(
+            "src/a.rs".to_owned(),
+            DiffSide::Committed,
+            ChangeScope::Branch,
+            7..=8,
+            vec!["one".to_owned()],
+            "Why?".to_owned(),
+        );
+        let first = comment("src/a.rs", 3, "First\nand on\nand on");
+        let selected = first.id;
+        let (panel, mut cx) = page_listing(vec![first, sent(elsewhere)]);
+        panel
+            .cx
+            .update(|cx| select_comment(&PathBuf::from(REPOSITORY), selected, cx));
+
+        let spoken = SpokenNodes::of(&mut cx);
+
+        let buttons = spoken.labels("Button");
+        for label in [
+            "Clear sent",
+            "Line 3, To send, First\nand on\nand on, selected",
+            "Removed lines 7–8, (Branch), Sent to Codex, Why?",
+        ] {
+            assert!(buttons.contains(&label), "{label} in {buttons:?}");
+        }
+        assert_eq!(
+            spoken.labelled("a.rs, 1 to send")[0].description,
+            "src/a.rs"
+        );
+        for remove in ["Delete", "Dismiss"] {
+            let removes = spoken.labelled(remove);
+            assert_eq!(removes.len(), 1, "{remove}");
+            assert_eq!(removes[0].actions, ["Click"]);
+        }
+    }
+
+    #[test]
+    fn a_comments_row_spans_the_panel_so_its_highlight_does() {
+        let only = comment("a.rs", 1, "Waiting");
+        let row = format!("review-row {}", only.id);
+        let (panel, mut cx) = page_listing(vec![only]);
+        let width = panel.window.read_with(&panel.cx, |it, _| it.width).unwrap();
+
+        let drawn = bounds_of(&row, &mut cx).unwrap();
+
+        let (left, drawn_width) = (f32::from(drawn.left()), f32::from(drawn.size.width));
+        assert_eq!((left, drawn_width), (0.0, width));
     }
 
     #[test]

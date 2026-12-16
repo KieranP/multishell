@@ -155,6 +155,7 @@ impl SwitcherState {
             .or_else(|| targets.first().map(|it| (*it).clone()));
         SwitcherResults {
             is_selection_lost: self.selected.is_some() && moved.is_none(),
+            is_reached_by_arrow: moved.is_some() && !self.is_selected_by_pointer,
             selection,
             empty_reason: is_listing_empty.then_some(empty_reason),
             sections,
@@ -175,12 +176,19 @@ pub(crate) struct SwitcherResults {
     pub(crate) empty_reason: Option<EmptyReason>,
     /// The row last moved to is no longer listed, so the selection is the first.
     pub(crate) is_selection_lost: bool,
+    /// An arrow moved to the selection, not the pointer, new text or a new scope.
+    is_reached_by_arrow: bool,
     basis: (SwitcherScope, String),
     arrow_presses: usize,
     is_selected_by_pointer: bool,
 }
 
 impl SwitcherResults {
+    /// Which arrow press reached the selection, so one at either end counts again.
+    pub(crate) fn press_that_reached_selection(&self) -> Option<usize> {
+        self.is_reached_by_arrow.then_some(self.arrow_presses)
+    }
+
     /// Every row's target, top to bottom.
     pub(crate) fn targets(&self) -> Vec<&SwitcherTarget> {
         self.sections
@@ -272,6 +280,25 @@ mod tests {
             state.step_selection(CycleDirection::Next, &results(&state));
         }
         assert_eq!(results(&state).selection, Some(target("c")));
+    }
+
+    #[test]
+    fn each_arrow_press_reaches_a_row_anew_at_the_end_too_and_the_pointer_and_text_reach_none() {
+        let mut state = SwitcherState::new(SwitcherScope::All);
+        let reached = |state: &SwitcherState| results(state).press_that_reached_selection();
+        assert_eq!(reached(&state), None);
+        for press in 1..=4 {
+            state.step_selection(CycleDirection::Next, &results(&state));
+            assert_eq!(reached(&state), Some(press));
+        }
+        state.point_at(&target("c"));
+        assert_eq!(reached(&state), Some(4));
+        state.point_at(&target("a"));
+        assert_eq!(reached(&state), None);
+        state.step_selection(CycleDirection::Next, &results(&state));
+        assert_eq!(reached(&state), Some(5));
+        state.set_text("x");
+        assert_eq!(reached(&state), None);
     }
 
     #[test]

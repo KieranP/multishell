@@ -25,8 +25,9 @@ host: "Host the agent runs on" {
 }
 
 app: "App" {
+  label.near: outside-top-left
   client: "Client"
-  activity: "agents::activity\nsummaries, runtimes,\nworktree states"
+  activity: "OpenPanes and agents::activity\nsummaries, runtimes,\nworktree states"
   rows: "Sidebar pane rows\nand worktree dots"
   board: "Agents Dashboard"
   banners: "notifications::policy\nbanners, Dock badge"
@@ -36,8 +37,7 @@ app: "App" {
   client -> banners: "SessionUpdate::News\nWorktreeStateEvent::News"
   activity -> rows
   activity -> board
-  seen -> client: "SetSeen, SetSeenWorktree,\nClearState: sent on to agent_states"
+  client <- seen: "SetSeen, SetSeenWorktree,\nClearState: sent on to agent_states"
 }
 
-host.daemon.states -> app.client: "SessionChanged\nSessionNews"
-host.daemon.worktrees -> app.client: "WorktreeChanged\nWorktreeNews"
+host.daemon -> app.client: "SessionChanged, SessionNews\nWorktreeChanged, WorktreeNews"

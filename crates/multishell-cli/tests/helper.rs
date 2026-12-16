@@ -215,26 +215,8 @@ fn an_unknown_command_points_to_the_overview_rather_than_printing_it() {
 }
 
 #[test]
-fn a_command_of_the_swift_helper_not_yet_in_this_build_says_so_and_asks_nothing() {
-    let app = Listener::new(Some(ControlReply::done()));
-    let socket = app.path_text();
-
-    let output = run(&["pr", "show"], &[("MULTISHELL_CONTROL_SOCKET", &socket)]);
-
-    assert_eq!(output.status, 2);
-    assert!(
-        output
-            .standard_error
-            .contains("pr is not in this build of Multishell yet"),
-        "{}",
-        output.standard_error
-    );
-    assert!(app.lines_up_to_a_barrier().is_empty());
-}
-
-#[test]
 fn a_command_the_swift_helper_had_says_it_is_not_in_this_build_yet() {
-    let lines: [&[&str]; 1] = [&["debug", "log"]];
+    let lines: [&[&str]; 2] = [&["debug", "info"], &["debug", "log", "--follow"]];
     for line in lines {
         let output = run(line, &[]);
 

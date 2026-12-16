@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, MouseButton,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, MouseButton, Role,
     ScrollHandle, SharedString, Subscription, Task, Window, actions, div, point, prelude::*, px,
     svg,
 };
@@ -24,13 +24,14 @@ use super::layout::{
 };
 use super::query::SwitcherQuery;
 use super::results::{EmptyReason, ScrollTarget, SwitcherResults, SwitcherState};
-use super::row_view::{RowLook, switcher_row};
+use super::row_view::{RowLook, spoken_row, switcher_row};
 use super::rows::SwitcherTarget;
 use super::scope::SwitcherScope;
 use super::sections::{SectionKind, sections};
 use crate::agents::{ELAPSED_TICK, redraw_every};
 use crate::app::{Shortcut, log_error};
 use crate::appearance::Appearance;
+use crate::components::screen_reader::{ScreenReaderText, announcement, heading_text, read_text};
 use crate::components::text_field::{TextField, TextFieldColors, TextFieldEvent};
 use crate::files_panel::{PanelPage, client_of, listing_key};
 use crate::icons::Icon;
@@ -38,7 +39,7 @@ use crate::menus::ListedMenuItem;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, HAIRLINE_THICKNESS, SECTION_HEADER_HEIGHT, SIDEBAR_ROW_SPACING,
 };
-use crate::spoken::state_name;
+use crate::spoken::{self, state_name};
 use crate::tabs::OpenPanes;
 use crate::text_width::line_width_in;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -99,6 +100,9 @@ pub(crate) struct QuickSwitcher {
     file_waiters: Vec<oneshot::Sender<()>>,
     /// What was drawn last, for where the list scrolls as it moves.
     drawn: Option<SwitcherResults>,
+    /// The arrow press last said and its row's words as of it, so a wait that
+    /// ticks on does not say the row again.
+    announced: Option<(usize, String)>,
     scroll: ScrollHandle,
     _reading: Option<Task<()>>,
     _ticking: Task<()>,
@@ -134,9 +138,12 @@ impl QuickSwitcher {
             }
             TextFieldEvent::Cancel => cx.emit(QuickSwitcherEvent::Closed),
         });
-        let blur = cx.on_blur(&field.focus_handle(cx), window, |_, _, cx| {
-            cx.emit(QuickSwitcherEvent::LostKeyboard);
-        });
+        let blur = cx.on_blur(
+            &field.focus_handle(cx),
+            window,
+            Self::report_keyboard_gone_elsewhere,
+        );
+        let activation = cx.observe_window_activation(window, Self::report_keyboard_gone_elsewhere);
         QuickSwitcher {
             state: SwitcherState::new(scope),
             field,
@@ -149,10 +156,23 @@ impl QuickSwitcher {
             files: None,
             file_waiters: Vec::new(),
             drawn: None,
+            announced: None,
             scroll: ScrollHandle::new(),
             _reading: None,
             _ticking: redraw_every(ELAPSED_TICK, cx),
-            _subscriptions: vec![events, blur],
+            _subscriptions: vec![events, blur, activation],
+        }
+    }
+
+    /// A window behind another reports its field blurred too, which has the
+    /// keyboard again once the window is back.
+    fn report_keyboard_gone_elsewhere(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<QuickSwitcher>,
+    ) {
+        if !self.field.focus_handle(cx).is_focused(window) {
+            cx.emit(QuickSwitcherEvent::LostKeyboard);
         }
     }
 
@@ -329,6 +349,30 @@ impl QuickSwitcher {
         self.drawn = Some(results.clone());
     }
 
+    /// Kept only while a screen reader is on and an arrow's row is selected.
+    fn announce_arrows_row(&mut self, results: &SwitcherResults, is_screen_reader_on: bool) {
+        let press = results
+            .press_that_reached_selection()
+            .filter(|_| is_screen_reader_on);
+        let Some(press) = press else {
+            self.announced = None;
+            return;
+        };
+        if self
+            .announced
+            .as_ref()
+            .is_some_and(|(said, _)| *said == press)
+        {
+            return;
+        }
+        let row = results
+            .sections
+            .iter()
+            .flat_map(|section| &section.rows)
+            .find(|row| Some(&row.target) == results.selection.as_ref());
+        self.announced = row.map(|row| (press, spoken_row(row, Instant::now())));
+    }
+
     fn scroll_to(&self, target: &ScrollTarget, results: &SwitcherResults) {
         let mut child = 0;
         for section in &results.sections {
@@ -386,6 +430,8 @@ impl Render for QuickSwitcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let results = self.results(cx);
         self.follow_selection(&results);
+        let is_screen_reader_on = window.is_a11y_active();
+        self.announce_arrows_row(&results, is_screen_reader_on);
         let appearance = cx.global::<Appearance>();
         let theme = appearance.theme;
         let metrics = appearance.metrics;
@@ -431,6 +477,8 @@ impl Render for QuickSwitcher {
             let is_chosen = candidate == scope;
             div()
                 .id(("switcher-scope", candidate as usize))
+                .role(Role::Button)
+                .aria_label(spoken::selectable(&candidate.title(), is_chosen))
                 .px(px(SCOPE_PADDING.0))
                 .py(px(SCOPE_PADDING.1))
                 .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
@@ -460,11 +508,10 @@ impl Render for QuickSwitcher {
                 .bg(color(InterfaceColorKey::Border))
         };
         let list = match results.empty_reason {
-            Some(reason) => div()
+            Some(reason) => read_text("switcher-empty", empty_text(reason, &self.state.text))
                 .p(px(EMPTY_TEXT_PADDING))
                 .text_size(px(metrics.secondary()))
                 .text_color(color(InterfaceColorKey::TextTertiary))
-                .child(SharedString::from(empty_text(reason, &self.state.text)))
                 .into_any_element(),
             None => {
                 let look = RowLook {
@@ -478,9 +525,10 @@ impl Render for QuickSwitcher {
                 let row_count: usize = results.sections.iter().map(|it| it.rows.len()).sum();
                 let mut children = Vec::new();
                 let mut row_index = 0;
-                for section in &results.sections {
+                for (index, section) in results.sections.iter().enumerate() {
+                    let heading = ("switcher-section", index);
                     children.push(
-                        div()
+                        heading_text(heading, section_title(&section.kind))
                             .flex_none()
                             .h(px(SECTION_HEADER_HEIGHT))
                             .px(px(ROW_INSET))
@@ -489,7 +537,6 @@ impl Render for QuickSwitcher {
                             .text_size(px(metrics.caption()))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(color(InterfaceColorKey::TextTertiary))
-                            .child(SharedString::from(section_title(&section.kind)))
                             .into_any_element(),
                     );
                     for row in &section.rows {
@@ -501,6 +548,11 @@ impl Render for QuickSwitcher {
                         let pointed = row.target.clone();
                         children.push(
                             switcher_row(row_index, row, &look)
+                                .role(Role::Button)
+                                .when(is_screen_reader_on, |drawn| {
+                                    let said = spoken_row(row, look.now);
+                                    drawn.aria_label(spoken::selectable(&said, look.is_selected))
+                                })
                                 .flex_none()
                                 .on_click(cx.listener(move |_, _, _, cx| {
                                     cx.emit(QuickSwitcherEvent::Chose(chosen.clone()));
@@ -528,7 +580,15 @@ impl Render for QuickSwitcher {
             }
         };
 
+        let hints = [
+            t!("switcher-hint-move"),
+            t!("switcher-hint-open"),
+            t!("switcher-hint-scope"),
+        ];
+        let close_hint = t!("switcher-hint-close");
         let footer = div()
+            .id("switcher-hints")
+            .reads_as(format!("{}, {close_hint}", hints.join(", ")))
             .h(px(metrics.pane_row_height()))
             .px(px(SIDE_INSET))
             .flex()
@@ -538,14 +598,14 @@ impl Render for QuickSwitcher {
             .whitespace_nowrap()
             .text_size(px(metrics.badge()))
             .text_color(color(InterfaceColorKey::TextTertiary))
-            .child(SharedString::from(t!("switcher-hint-move")))
-            .child(SharedString::from(t!("switcher-hint-open")))
-            .child(SharedString::from(t!("switcher-hint-scope")))
+            .children(hints.map(SharedString::from))
             .child(div().flex_1())
-            .child(SharedString::from(t!("switcher-hint-close")));
+            .child(SharedString::from(close_hint));
 
         let panel = div()
             .id("quick-switcher-panel")
+            .role(Role::Group)
+            .aria_label(t!("switcher-name"))
             .w(px(panel_width))
             .flex()
             .flex_col()
@@ -562,6 +622,10 @@ impl Render for QuickSwitcher {
             .child(hairline())
             .child(footer);
 
+        let announcing = self
+            .announced
+            .clone()
+            .map(|(press, said)| announcement(("switcher-arrow-press", press), said));
         div()
             .id("quick-switcher")
             .key_context(KEY_CONTEXT)
@@ -601,5 +665,6 @@ impl Render for QuickSwitcher {
                 }),
             )
             .child(panel)
+            .children(announcing)
     }
 }

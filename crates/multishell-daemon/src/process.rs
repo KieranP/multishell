@@ -133,6 +133,16 @@ pub(crate) async fn run_to_end(
     Ok(program.output(exit).await)
 }
 
+type PieceReader = Box<dyn FnMut(&[u8]) + Send>;
+
+/// Where a program's standard output goes as it comes.
+pub(crate) enum OutputTo {
+    /// Its first bytes, up to so many.
+    Memory(usize),
+    /// Every piece of it, none kept here.
+    Reader(PieceReader),
+}
+
 /// A program's output, read as it comes, so the caller can stop its group
 /// before it ends.
 pub(crate) struct CapturedProgram {
@@ -144,19 +154,24 @@ impl CapturedProgram {
     pub(crate) fn start(
         launch: &Launch<'_, impl AsRef<OsStr>>,
     ) -> io::Result<(CapturedProgram, Child)> {
-        CapturedProgram::start_keeping(launch, usize::MAX)
+        CapturedProgram::start_to(launch, OutputTo::Memory(usize::MAX), usize::MAX)
     }
 
-    /// Keeps at most `kept` bytes of each stream, reading on past them so the
-    /// program is never held up writing.
-    pub(crate) fn start_keeping(
+    /// Reads both streams to their ends whatever is kept of them, so the program
+    /// is never held up writing.
+    pub(crate) fn start_to(
         launch: &Launch<'_, impl AsRef<OsStr>>,
-        kept: usize,
+        output: OutputTo,
+        errors_kept: usize,
     ) -> io::Result<(CapturedProgram, Child)> {
         let mut child = spawn_detached(launch, Stdio::null(), Stdio::piped(), Stdio::piped())?;
+        let standard_output = child.handle.stdout().take();
         let program = CapturedProgram {
-            standard_output: PipeReader::start(child.handle.stdout().take(), kept),
-            standard_error: PipeReader::start(child.handle.stderr().take(), kept),
+            standard_output: match output {
+                OutputTo::Memory(kept) => PipeReader::start(standard_output, kept),
+                OutputTo::Reader(take) => PipeReader::giving(standard_output, Arc::default(), take),
+            },
+            standard_error: PipeReader::start(child.handle.stderr().take(), errors_kept),
         };
         Ok((program, child))
     }
@@ -312,9 +327,21 @@ impl PipeReader {
     fn start(reader: Option<impl AsyncRead + Unpin + Send + 'static>, kept: usize) -> PipeReader {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&bytes);
+        PipeReader::giving(reader, bytes, move |piece| {
+            let mut bytes = sink.lock().unwrap_or_else(PoisonError::into_inner);
+            let room = kept.saturating_sub(bytes.len());
+            bytes.extend_from_slice(&piece[..piece.len().min(room)]);
+        })
+    }
+
+    fn giving(
+        reader: Option<impl AsyncRead + Unpin + Send + 'static>,
+        bytes: Arc<Mutex<Vec<u8>>>,
+        take: impl FnMut(&[u8]) + Send + 'static,
+    ) -> PipeReader {
         let reading = tokio::spawn(async move {
             if let Some(reader) = reader {
-                read_into(reader, &sink, kept).await;
+                read_into(reader, take).await;
             }
         });
         PipeReader { bytes, reading }
@@ -336,16 +363,12 @@ impl Drop for CapturedProgram {
     }
 }
 
-async fn read_into(mut reader: impl AsyncRead + Unpin, sink: &Mutex<Vec<u8>>, kept: usize) {
+async fn read_into(mut reader: impl AsyncRead + Unpin, mut take: impl FnMut(&[u8])) {
     let mut chunk = [0; 8192];
     loop {
         match reader.read(&mut chunk).await {
             Ok(0) => return,
-            Ok(count) => {
-                let mut bytes = sink.lock().unwrap_or_else(PoisonError::into_inner);
-                let room = kept.saturating_sub(bytes.len());
-                bytes.extend_from_slice(&chunk[..count.min(room)]);
-            }
+            Ok(count) => take(&chunk[..count]),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(_) => return,
         }

@@ -15,8 +15,8 @@ pub struct BranchRemoval {
     pub project: PathBuf,
     pub branch: String,
     pub deletion: BranchDeletion,
-    /// A forced deletion only while the branch is still at this commit, the
-    /// one a refusal showed; moved since, `-d` judges it again.
+    /// A forced deletion only while the branch is still at this commit, the one a
+    /// refusal showed or a pull request merged; moved since, `-d` judges it.
     #[serde(default)]
     pub force_only_at_tip: Option<String>,
 }
@@ -95,7 +95,7 @@ mod tests {
         assert!(
             matches!(kept, BranchOutcome::NotDeleted { said, .. } if said.contains("not fully merged"))
         );
-        assert!(has_local_branch(&git, &top, "ahead").await);
+        assert_eq!(has_local_branch(&git, &top, "ahead").await, Some(true));
         assert_eq!(
             remove_branch(&git, &removal(&top, "ahead", BranchDeletion::Forced)).await,
             BranchOutcome::Deleted
@@ -111,7 +111,7 @@ mod tests {
             remove_branch(&git, &removal(&top, "main", BranchDeletion::Forced)).await,
             BranchOutcome::Kept
         );
-        assert!(has_local_branch(&git, &top, "main").await);
+        assert_eq!(has_local_branch(&git, &top, "main").await, Some(true));
     }
 
     #[tokio::test]
@@ -145,7 +145,7 @@ mod tests {
         let outcome = remove_branch(&git, &removal(&top, "develop", BranchDeletion::Forced)).await;
 
         assert_eq!(outcome, BranchOutcome::Kept);
-        assert!(has_local_branch(&git, &top, "develop").await);
+        assert_eq!(has_local_branch(&git, &top, "develop").await, Some(true));
     }
 
     #[tokio::test]
@@ -177,6 +177,6 @@ mod tests {
             matches!(moved, BranchOutcome::NotDeleted { .. }),
             "{moved:?}"
         );
-        assert!(has_local_branch(&git, &top, "ahead").await);
+        assert_eq!(has_local_branch(&git, &top, "ahead").await, Some(true));
     }
 }

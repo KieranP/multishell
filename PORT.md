@@ -1,8 +1,8 @@
 # Picking up the Rust rewrite
 
 Read this first when resuming the port. It says what done means, how the work is
-run, what has been decided and where everything is. TODO.md says what is next,
-and PROGRESS.md what has landed.
+run, what has been decided and where everything is. TODO.md says what is done
+and what is left, and `git log` what each commit changed.
 
 ## The goal
 
@@ -28,20 +28,44 @@ and the Linux screenshots match the macOS ones.
 
 Beyond the Swift app, the port adds remote hosts: agents and worktrees on other
 machines, reached over ssh through a daemon, with the whole app working on them
-(Docs/develop/rust-daemon.md).
+(Docs/develop/rust-daemon/overview.md).
 
 ## Where the port stands
 
-Steps 1 to 12, 15 and 16 are built on this branch, ending at c79eee85, where the
-first slice of each of 12i to 12l and 16h to 16k was merged on 2026-12-12. Blitz
-rendered tabs (12h) are left out for now by the owner. An audit against the
-Swift app on 2026-12-11 reopened earlier steps with the features they lacked;
-TODO.md lists every open sub-step.
+As of 2026-12-17, steps 1, 2, 4 to 11, 13 to 15, 17, 20 and 21 of TODO.md's 23
+are done. What is open:
 
-The rest of steps 2, 3, 5, 6, 10, 11, 12 and 16 is being built in worktrees under
-`.claude/worktrees/` of the main checkout, on branches named `port-step-*` and
-`port-steps-*`. Merge those before starting an item of theirs. `port-step-16`
-took over the unfinished commits on `settings-16j` and `settings-16k`.
+- **3. Terminals**: the main screen, scrollback and images kept across a
+  reattach, and the Ghostty settings not acted on yet.
+- **12. File tabs**: rendered Markdown and SVG tabs (12h). The page's HTML and
+  the fetching of its remote images are in; nothing draws it yet.
+- **16. Settings**: sizes, fonts and alignment.
+- **18. Debug tools**: the switch and the sampler are in. The logs, Debug Info,
+  quick stats and the helper's `debug` commands are not.
+- **19. Packaging**: the banner's sound and click in the signed app.
+- **22. Final comparison** and **23. Docs**. The parity sweep (22e) has read the
+  whole Swift app four times, and its findings are being fixed.
+
+Step 14, which the owner asked for first, is done, so the worktrees below that
+were paused for it take up their next items.
+
+Work in progress is in worktrees under `.claude/worktrees/` of the main
+checkout, each on a `port-*` branch, with its uncommitted changes there. Before
+starting an item, check that none of them holds it:
+
+| Worktree         | Holds                                                        |
+| ---------------- | ------------------------------------------------------------ |
+| `steps-5-to-11`  | nothing uncommitted                                          |
+| `ci-page`        | nothing uncommitted                                          |
+| `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
+| `rendered-pages` | paused, nothing uncommitted; next, drawing 12h               |
+| `step-12`        | paused with 18c half made; then 18d to 18f                   |
+| `parity`         | paused with 16n half made; then the board and notifications  |
+| `parity-2`       | paused, nothing uncommitted; next, 22e's wording and dialogs |
+| `files-parity`   | paused, nothing uncommitted; next, 22e's file tabs           |
+| `step-2`         | paused with 22e's tabs, panes and header half made           |
+| `step-16`        | paused, nothing uncommitted; next, 22e's helper and shell    |
+| `linux-check`    | a checkout of `rust` for Linux runs, never edited            |
 
 ## What binds and what does not
 
@@ -84,16 +108,16 @@ Swift state files loading, and the socket protocol.
 - **Make an agent's worktree from this branch yourself** with
   `git worktree add -b <branch> <path> rust`: the Agent tool's own worktrees
   start from `main`, which is the Swift app.
+- **One build at a time on this Mac**, agents' and the container's included. It
+  has 18 GB, and seven agents compiling at once used it all.
 - **Linux runs one container at a time**, in Apple's `container` (run
   `container system start` after a reboot). Each run is its own VM with 8 GB;
   `MULTISHELL_LINUX_MEMORY` and `MULTISHELL_LINUX_CPUS` change that. Agents
   working in parallel check macOS only, and the lead runs Linux on their
   combined work.
-- **Keep TODO.md and PROGRESS.md current** as each step lands. PROGRESS.md has
-  one section per commit and one line per item, a bug fixed starting "Fixed:".
-  Each section, and each step in TODO.md, is a `<details>` block; a blank line
-  after `<summary>` lets the Markdown inside render. PROGRESS.md's are
-  collapsed. TODO.md's stay `<details open>` until every item in them is done.
+- **Keep TODO.md current**, updated in the commit that lands the work. Each step
+  is a `<details>` block; a blank line after `<summary>` lets the Markdown
+  inside render. It stays `<details open>` until every item in it is done.
 - **Leftovers are fixed, not filed.** A step's report lists what it left; the
   lead sends back anything that is a defect or a Swift difference with no
   reason, and records only what waits for a later step or the owner.
@@ -107,14 +131,14 @@ shape the work:
   and `x11` and `wayland` on Linux (else no window opens).
 - **Crates**: the GPUI app, a daemon library with no GPUI, the `multishell`
   binary (helper and `multishell daemon`), `multishell-core` (the state file's
-  model and store, which the daemon and the app both read) and
-  `multishell-test-support`, and `multishell-highlight`, back from `.build/wip`
-  at step 12. `.build/reference/multishell-process` is a building block to copy
-  from, never built.
-- **No unsafe and no panics outside tests.** Lint denies `unsafe_code`,
-  `unwrap_used`, `expect_used`, `panic` and `unreachable`; root `clippy.toml`
-  allows them in tests. Reach for std, tokio, rustix or a maintained crate
-  (pty-process, process-wrap, sysinfo) before anything unsafe.
+  model and store, which the daemon and the app both read),
+  `multishell-highlight`, `multishell-packaging` and `multishell-test-support`.
+- **No panics outside tests, and `unsafe` only where nothing safe will do.**
+  Lint denies `unsafe_code`, `unwrap_used`, `expect_used`, `panic` and
+  `unreachable`; root `clippy.toml` allows the last four in tests. Reach for
+  std, tokio, rustix or a maintained crate (pty-process, process-wrap, sysinfo)
+  first. The owner allowed the exception on 2026-12-16;
+  Docs/develop/rust-port.md has its rules.
 - **A daemon per host.** Ptys, sessions, git, files, agents, hooks and services
   run in it; the app runs one in-process for this machine over the same wire
   format, and reaches others with `ssh -T <host> multishell daemon --stdio`.
@@ -124,8 +148,7 @@ shape the work:
   and behaviour so any feature can reuse them (`text_field`, not `name_field`).
   Not gpui-kit's `gpui-base`: it needs `gpui-pre`, whose types do not mix with
   crates.io `gpui`. Revisit if it moves to the `gpui` crate.
-- **Blitz for rendered tabs** on both platforms, left out for now by the owner
-  on 2026-12-11 to save tokens; added later as 12h.
+- **Blitz for rendered tabs** on both platforms, as step 12h.
 - **Swift's sizes and look**: metrics from UIMetrics in `metrics.rs`, the Swift
   theme files embedded unchanged, Fluent for words.
 - **Screenshots in every build**: `multishell-cli debug screenshot <path>`
@@ -147,13 +170,13 @@ shape the work:
 ## Where things are
 
 - `crates/multishell`: the GPUI app, one module per feature.
-- `crates/multishell-daemon` (from step 3), `crates/multishell-cli` (from
-  step 4) and `crates/multishell-core` (from step 5).
-- Parked, in the ignored `.build/` and outside the workspace:
-  `.build/wip/multishell-core-pending` (Core files no build uses yet, under
-  their crate paths, each moved back by the step that needs it),
-  `.build/reference/multishell-process` (reference only) and
-  `.build/wip/terminal-engine/` (an unfinished libghostty-vt wrapper).
+- `crates/multishell-daemon`: sessions, git, files, agents and services, with no
+  GPUI. `crates/multishell-cli`: the `multishell` binary.
+  `crates/multishell-core`: the state file's model and store.
+  `crates/multishell-highlight`: syntax colours. `crates/multishell-packaging`:
+  the `.app`, the Linux layout and the remote helpers.
+- Parked in the ignored `.build/wip/` and `.build/reference/`: early code kept
+  to copy from, never built, and deleted in the cleanup pass.
 - Docs/develop/rust-data-flow.md draws how data moves between the app, the
   daemons, the helper and agents, as D2 sources with rendered SVGs.
 - The Swift app is on `main`, readable in the detached checkout at

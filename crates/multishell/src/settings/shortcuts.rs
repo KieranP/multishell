@@ -10,7 +10,9 @@ use multishell_core::model::settings::{
 };
 
 use super::colors::SettingsColors;
-use super::controls::{keys_button, keys_face, override_start_button, symbol_button, text_button};
+use super::controls::{
+    keys_button, keys_face, override_start_button, prominent_button, symbol_button, text_button,
+};
 use super::form::{
     FormRow, SMALL_TEXT_SIZE, column_headings, global_value, group, override_columns, setting_name,
 };
@@ -203,11 +205,11 @@ pub(crate) enum RecorderInput {
     Keys(KeyCombination),
 }
 
-/// `None` for a key no shortcut can be, which goes on to the window.
+/// `None` for a key no shortcut can be, which the row ignores.
 pub(crate) fn recorder_input(keystroke: &Keystroke) -> Option<RecorderInput> {
     let is_bare = !keystroke.modifiers.modified();
     match keystroke.key.as_str() {
-        "escape" if is_bare => Some(RecorderInput::Cancel),
+        "escape" => Some(RecorderInput::Cancel),
         "backspace" if is_bare => Some(RecorderInput::Clear),
         _ => combination_of(keystroke).map(RecorderInput::Keys),
     }
@@ -487,7 +489,7 @@ pub(super) fn restore_button(
                     colors,
                 )
                 .on_click(cx.listener(|view, _, _, cx| {
-                    view.is_asking_to_restore = false;
+                    view.end_shortcuts_edit();
                     cx.notify();
                 })),
             )
@@ -500,9 +502,7 @@ pub(super) fn restore_button(
                     colors,
                 )
                 .on_click(cx.listener(|view, _, _, cx| {
-                    view.is_asking_to_restore = false;
-                    view.recording = None;
-                    view.recorded = None;
+                    view.end_shortcuts_edit();
                     save(ShortcutOverrides::on(shortcuts_in_force(cx).platform()), cx);
                     cx.notify();
                 })),
@@ -516,8 +516,10 @@ pub(super) fn restore_button(
         is_changed,
         colors,
     )
+    .debug_selector(|| "shortcuts-restore-defaults".to_owned())
     .when(is_changed, |button| {
         button.on_click(cx.listener(|view, _, _, cx| {
+            view.end_shortcuts_edit();
             view.is_asking_to_restore = true;
             cx.notify();
         }))
@@ -608,6 +610,10 @@ fn row(
         let keys = keys.label(platform);
         vec![
             keys_face(id, keys.clone(), false, colors)
+                .bg(gpui::transparent_black())
+                .border_color(gpui::transparent_black())
+                .shadow_none()
+                .text_color(colors.secondary_text)
                 .reads_as(keys)
                 .into_any_element(),
         ]
@@ -629,7 +635,9 @@ fn row(
                 t!("shortcuts-reset-help", keys = default_label.clone()),
                 colors,
             )
+            .debug_selector(move || format!("{id}-reset"))
             .on_click(cx.listener(move |view, _, _, cx| {
+                view.end_shortcuts_edit();
                 view.recorded = reset_keys(command, cx);
                 view.recording = view.recorded.map(|_| command);
                 cx.notify();
@@ -671,13 +679,12 @@ fn row(
                     .on_click(cx.listener(|view, _, _, cx| view.end_recording(cx))),
                 )
                 .child(
-                    text_button(
+                    prominent_button(
                         SharedString::from(format!("{id}-replace")),
                         t!("shortcuts-replace"),
-                        false,
-                        true,
                         colors,
                     )
+                    .debug_selector(move || format!("{id}-replace"))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.replace_keys(command, keys, cx);
                     })),
@@ -749,7 +756,7 @@ pub(super) fn intercept(
         return false;
     }
     let Some(input) = recorder_input(keystroke) else {
-        return false;
+        return true;
     };
     match input {
         RecorderInput::Cancel => view.end_recording(cx),
@@ -911,14 +918,16 @@ mod tests {
     }
 
     #[test]
-    fn bare_escape_cancels_bare_delete_clears_and_a_modified_one_is_keys() {
+    fn escape_cancels_whatever_is_held_and_only_a_bare_delete_clears() {
         let input = |typed: &'static str| {
             Keystroke::parse(typed)
                 .ok()
                 .as_ref()
                 .and_then(recorder_input)
         };
-        assert_eq!(input("escape"), Some(RecorderInput::Cancel));
+        for escape in ["escape", "shift-escape", "cmd-alt-escape"] {
+            assert_eq!(input(escape), Some(RecorderInput::Cancel), "{escape}");
+        }
         assert_eq!(input("backspace"), Some(RecorderInput::Clear));
         assert_eq!(
             input("cmd-backspace"),

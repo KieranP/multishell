@@ -5,27 +5,23 @@ use gpui::{App, AsyncApp, Entity};
 use multishell_core::model::review_comment::{DiffSide, ReviewComment, ReviewCommentState};
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::id::SessionId;
-use multishell_daemon::control::{
-    ControlRefusal, ControlReply, ReviewCommentOrder, control_id, wire_uuid,
-};
+use multishell_daemon::control::{ControlRefusal, ControlReply, ReviewCommentOrder, wire_uuid};
 use multishell_daemon::{Client, WindowAsk};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::file_tab_requests::{FileTabView, bar_refusal, reach_file_tab, refusal_to_show_reached};
-use super::{json_reply, known_worktree, main_window};
+use super::handoff_requests::{hand_over_refusal, worktree_control_id};
+use super::{json_reply, main_window, named_or_in_view};
 use crate::files::{FileTab, HostsReviewCards, UncommentableLines, comment_on_lines};
 use crate::files_panel::PanelPage;
-use crate::handoff::HandoffFailure;
-use crate::handoff::handoff_state::{note_pane_gone, picked_recipient};
-use crate::handoff::recipients::{HandoffRecipient, handoff_recipients};
+use crate::handoff::send_outcome::SendTarget;
 use crate::review_comments::review_groups::review_groups;
 use crate::review_comments::{
     change_comments, clear_comments as clear_every_comment, clear_sent_comments, comments_in,
     pending_count,
 };
-use crate::tabs::OpenPanes;
-use crate::workspace::{path_of_tab_showing, worktree_in_view};
+use crate::workspace::path_of_tab_showing;
 use crate::workspace_state::saved_workspace;
 
 pub(super) fn list_comments(worktree: Option<&str>, cx: &App) -> ControlReply {
@@ -71,15 +67,6 @@ pub(super) fn send_review(
         client.answer_window_request(ask, reply);
     })
     .detach();
-}
-
-fn named_or_in_view(id: Option<&str>, cx: &App) -> Result<WorktreeId, ControlRefusal> {
-    match id {
-        Some(id) => known_worktree(id, cx),
-        None => worktree_in_view(cx)
-            .cloned()
-            .ok_or(ControlRefusal::NothingInView {}),
-    }
 }
 
 /// Quoted from the file's own tab, as a comment written there is, and never
@@ -172,11 +159,10 @@ async fn send(
     let sending = cx.update(|cx| {
         handle
             .update(cx, |workspace, window, cx| {
-                let recipient = recipient_for(to, &worktree, workspace.panes().read(cx), cx);
-                let Some(recipient) = recipient else {
-                    note_if_closed(to, &worktree, cx);
-                    return Err(ControlRefusal::NoRecipient { id: id.clone() });
-                };
+                let to = SendTarget::Named(to);
+                let recipient = workspace.recipient_of(&to, PanelPage::Review, &worktree, cx);
+                let recipient =
+                    recipient.map_err(|_| ControlRefusal::NoRecipient { id: id.clone() })?;
                 let pane = recipient.pane;
                 let sending = workspace.send_review_noting_miss(recipient, false, window, cx);
                 Ok((pane, sending))
@@ -188,41 +174,8 @@ async fn send(
         // Cleared meanwhile, or on their way in a Send still under way.
         Ok(0) => Err(ControlRefusal::NothingToSend { id }),
         Ok(_) => Ok(worktree),
-        Err(HandoffFailure::NotPasted) => Err(ControlRefusal::PaneNotLive { id: pane.uuid() }),
-        Err(HandoffFailure::NotWritten(words)) => Err(ControlRefusal::Alert {
-            title: words.title,
-            message: words.message,
-        }),
+        Err(failure) => Err(hand_over_refusal(failure, pane)),
     }
-}
-
-/// `None` where the pane named has no agent in the worktree: a script's Send
-/// never goes to another in its place.
-fn recipient_for(
-    named: Option<SessionId>,
-    worktree: &WorktreeId,
-    panes: &OpenPanes,
-    cx: &App,
-) -> Option<HandoffRecipient> {
-    let recipients = handoff_recipients(worktree, panes, cx);
-    let listed = match named {
-        Some(pane) => recipients.iter().find(|it| it.recipient.pane == pane),
-        None => picked_recipient(&recipients, worktree, cx),
-    };
-    listed.map(|it| it.recipient.clone())
-}
-
-fn note_if_closed(named: Option<SessionId>, worktree: &WorktreeId, cx: &mut App) {
-    let is_closed = named.is_some_and(|pane| {
-        saved_workspace(cx).is_some_and(|workspace| workspace.session(pane).is_none())
-    });
-    if is_closed {
-        note_pane_gone(PanelPage::Review, worktree, cx);
-    }
-}
-
-fn worktree_control_id(worktree: &WorktreeId) -> String {
-    control_id::worktree(&worktree.display().to_string())
 }
 
 fn listing_reply(outcome: Result<WorktreeId, ControlRefusal>, cx: &App) -> ControlReply {

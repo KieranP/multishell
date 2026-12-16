@@ -12,29 +12,30 @@ use multishell_core::model::worktree::WorktreeId;
 use super::file_rows::{row_glyph, with_scroll_bar};
 use super::pane_toggle::PanelPage;
 use super::row_menu::RowMenuTarget;
-use super::{FileOpening, FilesPanel, FilesPanelEvent, LIST_SIDE_INSET};
+use super::{FileOpening, FilesPanel, FilesPanelEvent};
 use crate::appearance::Appearance;
+use crate::components::screen_reader::undrawn_button;
 use crate::components::tooltip::WithTooltip;
 use crate::files::shown_scope;
 use crate::icons::Icon;
 use crate::metrics::{GLYPH_BUTTON_CORNER_RADIUS, Metrics, PANEL_SIDE_INSET};
-use crate::review_comments::chip::{ReviewChip, chip_pill};
+use crate::review_comments::chip::{ReviewChip, chip_pill, remove_title};
 use crate::review_comments::line_label::line_label;
 use crate::review_comments::review_groups::{
     ReviewGroup, offers_clear_sent, review_groups, scope_note,
 };
-use crate::review_comments::{clear_sent_comments, comments_in, selected_comment};
+use crate::review_comments::{clear_sent_comments, comments_in, remove_comment, selected_comment};
+use crate::spoken;
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 
 const GROUP_GAP: f32 = 8.0;
 const LIST_VERTICAL_INSET: f32 = 4.0;
-const ROW_SIDE_INSET: f32 = PANEL_SIDE_INSET - LIST_SIDE_INSET;
 const FILE_GLYPH_GAP: f32 = 6.0;
 const COMMENT_VERTICAL_PADDING: f32 = 6.0;
-const COMMENT_LINE_GAP: f32 = 3.0;
-const COMMENT_ITEM_GAP: f32 = 6.0;
+pub(super) const COMMENT_LINE_GAP: f32 = 3.0;
+pub(super) const COMMENT_ITEM_GAP: f32 = 6.0;
 const COMMENT_TEXT_LINES: usize = 2;
 const COMMENT_LINE_HEIGHT: f32 = 1.3;
 pub(super) const SCROLL_BAR: &str = "review-scroll-bar";
@@ -88,6 +89,7 @@ fn review_list(
         selected: selected_comment(worktree, cx),
         theme,
         metrics,
+        is_screen_reader_on: window.is_a11y_active(),
     };
     let clear = offers_clear.then(|| clear_sent_button(worktree.clone(), theme, metrics));
     let list = div()
@@ -99,7 +101,6 @@ fn review_list(
         .flex()
         .flex_col()
         .gap(px(GROUP_GAP))
-        .px(px(LIST_SIDE_INSET))
         .py(px(LIST_VERTICAL_INSET))
         .children(clear)
         .children(
@@ -119,24 +120,24 @@ struct RowLook {
     selected: Option<ReviewCommentId>,
     theme: &'static Theme,
     metrics: Metrics,
+    is_screen_reader_on: bool,
 }
 
 fn clear_sent_button(worktree: WorktreeId, theme: &Theme, metrics: Metrics) -> Div {
     let color = |key| theme.interface_color(key, InterfaceSection::FilesPanel);
-    let lit = color(InterfaceColorKey::Text);
     div()
         .flex_none()
         .flex()
         .justify_end()
-        .px(px(ROW_SIDE_INSET))
+        .px(px(PANEL_SIDE_INSET))
         .child(
             div()
                 .id("review-clear-sent")
                 .debug_selector(|| "review-clear-sent".to_owned())
                 .role(Role::Button)
+                .aria_label(t!("review-clear-sent"))
                 .text_size(px(metrics.caption()))
                 .text_color(color(InterfaceColorKey::TextSecondary))
-                .hover(|button| button.text_color(lit))
                 .child(t!("review-clear-sent"))
                 .on_click(move |_, _, cx| clear_sent_comments(&worktree, cx)),
         )
@@ -170,8 +171,8 @@ fn file_row(
     let name = group.path.rsplit('/').next().unwrap_or(&group.path);
     let count = group.count_text();
     let spoken = match &count {
-        Some(count) => format!("{}, {count}", group.path),
-        None => group.path.clone(),
+        Some(count) => format!("{name}, {count}"),
+        None => name.to_owned(),
     };
     let opening = FileOpening {
         worktree: worktree.clone(),
@@ -186,6 +187,7 @@ fn file_row(
         .debug_selector(move || selector)
         .role(Role::Button)
         .aria_label(SharedString::from(spoken))
+        .aria_description(group.path.clone())
         .with_tooltip(group.path.clone())
         .flex_none()
         .flex()
@@ -193,7 +195,7 @@ fn file_row(
         .items_center()
         .gap(px(FILE_GLYPH_GAP))
         .h(px(metrics.pane_row_height()))
-        .px(px(ROW_SIDE_INSET))
+        .px(px(PANEL_SIDE_INSET))
         .whitespace_nowrap()
         .child(row_glyph(Icon::Document, tertiary, metrics))
         .child(
@@ -232,8 +234,17 @@ fn comment_row(
     let is_selected = look.selected == Some(id);
     let chip = ReviewChip::of(comment);
     let lines = line_label(comment.side, comment.lines());
-    let card = t!("review-card", lines = lines.as_str(), state = chip.title());
-    let text_height = metrics.secondary() * COMMENT_LINE_HEIGHT * COMMENT_TEXT_LINES as f32;
+    let note = scope_note(comment, look.shown_scope);
+    let spoken = look.is_screen_reader_on.then(|| {
+        let state = chip.title();
+        spoken::review_comment(&lines, note.clone(), state, comment.text(), is_selected)
+    });
+    let remove = look.is_screen_reader_on.then(|| {
+        let worktree = worktree.clone();
+        undrawn_button("remove-comment", remove_title(comment), move |_, _, cx| {
+            remove_comment(&worktree, id, cx);
+        })
+    });
     let selector = format!("review-row {id}");
     let worktree = worktree.clone();
     let heading = div()
@@ -252,7 +263,7 @@ fn comment_row(
                 .text_color(color(InterfaceColorKey::TextSecondary))
                 .child(lines),
         )
-        .children(scope_note(comment, look.shown_scope).map(|note| {
+        .children(note.map(|note| {
             div()
                 .flex_none()
                 .text_color(tertiary)
@@ -264,31 +275,23 @@ fn comment_row(
         .id(SharedString::from(selector.clone()))
         .debug_selector(move || selector)
         .role(Role::Button)
-        .aria_label(SharedString::from(format!("{card}, {}", comment.text())))
+        .when_some(spoken, |row, spoken| row.aria_label(spoken))
         .aria_selected(is_selected)
+        .relative()
         .flex_none()
         .flex()
         .flex_col()
         .gap(px(COMMENT_LINE_GAP))
         .py(px(COMMENT_VERTICAL_PADDING))
-        .pl(px(ROW_SIDE_INSET + metrics.glyph() + FILE_GLYPH_GAP))
-        .pr(px(ROW_SIDE_INSET))
+        .pl(px(PANEL_SIDE_INSET + metrics.glyph() + FILE_GLYPH_GAP))
+        .pr(px(PANEL_SIDE_INSET))
         .rounded(px(GLYPH_BUTTON_CORNER_RADIUS))
         .when(is_selected, |row| {
             row.bg(color(InterfaceColorKey::SelectionBackground))
         })
         .child(heading)
-        .child(
-            div()
-                .max_h(px(text_height))
-                .overflow_hidden()
-                .text_ellipsis()
-                .line_clamp(COMMENT_TEXT_LINES)
-                .line_height(relative(COMMENT_LINE_HEIGHT))
-                .text_size(px(metrics.secondary()))
-                .text_color(color(InterfaceColorKey::Text))
-                .child(SharedString::from(row_text(comment.text()))),
-        )
+        .child(comment_excerpt(comment.text(), theme, metrics))
+        .children(remove)
         .on_click(cx.listener(move |_, _, _, cx| {
             cx.emit(FilesPanelEvent::ShowComment {
                 worktree: worktree.clone(),
@@ -301,6 +304,20 @@ fn comment_row(
                 panel.open_row_menu(RowMenuTarget::Comment(id), event.position, cx);
             }),
         )
+}
+
+pub(super) fn comment_excerpt(text: &str, theme: &Theme, metrics: Metrics) -> Div {
+    let height = metrics.secondary() * COMMENT_LINE_HEIGHT * COMMENT_TEXT_LINES as f32;
+    let color = theme.interface_color(InterfaceColorKey::Text, InterfaceSection::FilesPanel);
+    div()
+        .max_h(px(height))
+        .overflow_hidden()
+        .text_ellipsis()
+        .line_clamp(COMMENT_TEXT_LINES)
+        .line_height(relative(COMMENT_LINE_HEIGHT))
+        .text_size(px(metrics.secondary()))
+        .text_color(color)
+        .child(SharedString::from(row_text(text)))
 }
 
 /// The comment's first lines: a long one would be laid out whole to be cut.

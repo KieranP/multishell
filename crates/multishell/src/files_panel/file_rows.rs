@@ -15,13 +15,14 @@ use super::row_menu::RowMenuTarget;
 use super::{FilesPanel, LIST_BOTTOM_INSET, LIST_SIDE_INSET, field_area};
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::field_well::{FieldWell, FieldWellColors, field_well, well_height};
-use crate::components::panel_footer::panel_footer;
+use crate::components::line_counts::{line_counts, line_counts_width};
+use crate::components::panel_footer::{panel_footer, truncated_footer_text};
 use crate::components::screen_reader::ScreenReaderText;
 use crate::components::scroll_bar::{Scrollable, scroll_bar};
 use crate::components::segmented_control::{SegmentedControlColors, segmented_control};
 use crate::components::tooltip::WithTooltip;
 use crate::files::change_scope_segments;
-use crate::git_state::{self, line_count_words};
+use crate::git_state;
 use crate::icons::Icon;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_ROW_SIDE_INSET, SIDEBAR_ROW_SPACING,
@@ -31,7 +32,6 @@ use crate::review_comments::count_badge::{
 };
 use crate::review_comments::pending_counts;
 use crate::spoken::{self, SpokenFileRow};
-use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
@@ -45,7 +45,6 @@ pub(super) const CHEVRON_COLUMN_WIDTH: f32 = 9.0;
 const CHANGE_DOT_SIDE: f32 = 5.0;
 const CHANGE_DOT_OPACITY: f32 = 0.8;
 const CHANGE_LETTER_CORNER_RADIUS: f32 = 4.0;
-const LINE_COUNT_GAP: f32 = 5.0;
 /// Over Changes' switch, apart from the filter's own inset.
 const SCOPE_SWITCH_TOP_INSET: f32 = 8.0;
 const FILTER_ACCESSORY_GAP: f32 = 6.0;
@@ -65,6 +64,7 @@ pub(super) fn file_list_page(
         field: panel.filter_field.clone(),
         leading_glyph: Some(Icon::MagnifyingGlass),
         clear_label: (!panel.filter().is_empty()).then(|| t!("files-panel-clear-filter").into()),
+        clear_takes_keyboard: false,
         accessories: Vec::new(),
         text_size: metrics.secondary(),
     };
@@ -211,14 +211,6 @@ fn all_changes_button(panel: &FilesPanel, theme: &Theme, metrics: Metrics) -> St
 /// Modified or Branch, in the header's colours, as the panel's selection is
 /// its own fill.
 fn scope_switch(theme: &Theme, metrics: Metrics, cx: &Context<FilesPanel>) -> Stateful<Div> {
-    let color = |key| theme.interface_color(key, InterfaceSection::Header);
-    let colors = SegmentedControlColors {
-        background: color(InterfaceColorKey::Fill),
-        border: color(InterfaceColorKey::Fill),
-        chosen_background: color(InterfaceColorKey::Background),
-        text: color(InterfaceColorKey::TextSecondary),
-        chosen_text: color(InterfaceColorKey::Text),
-    };
     div()
         .id("change-scope")
         .role(Role::RadioGroup)
@@ -230,8 +222,9 @@ fn scope_switch(theme: &Theme, metrics: Metrics, cx: &Context<FilesPanel>) -> St
         .child(segmented_control(
             "change-scope-segments",
             change_scope_segments(cx),
-            metrics.secondary(),
-            colors,
+            metrics.caption(),
+            SegmentedControlColors::of(theme, InterfaceSection::Header),
+            true,
         ))
 }
 
@@ -275,48 +268,9 @@ fn footer_band(footer: FooterText, theme: &Theme, metrics: Metrics) -> Stateful<
     .debug_selector(|| FOOTER_SELECTOR.to_owned())
     .when(!whole.is_empty(), |band| band.reads_as(whole.clone()))
     .with_tooltip(whole)
-    .child(SharedString::from(footer.changes))
+    .child(truncated_footer_text(footer.changes))
     .children(totals)
-    .children(footer.omissions.map(|omissions| {
-        div()
-            .min_w_0()
-            .overflow_hidden()
-            .text_ellipsis()
-            .child(SharedString::from(omissions))
-    }))
-}
-
-/// `+N −N` in the git colours; a side at zero is left out unless `shows_zero_sides`.
-pub(super) fn line_counts(
-    insertions: usize,
-    deletions: usize,
-    shows_zero_sides: bool,
-    theme: &Theme,
-    size: f32,
-) -> Div {
-    let git = |key| theme.interface_color(key, InterfaceSection::Git);
-    let (inserted, deleted) = line_count_words(insertions, deletions);
-    div()
-        .flex_none()
-        .flex()
-        .flex_row()
-        .gap(px(LINE_COUNT_GAP))
-        .font_family(MONOSPACED_FAMILY)
-        .text_size(px(size))
-        .when(shows_zero_sides || insertions > 0, |counts| {
-            counts.child(
-                div()
-                    .text_color(git(InterfaceColorKey::Added))
-                    .child(SharedString::from(inserted)),
-            )
-        })
-        .when(shows_zero_sides || deletions > 0, |counts| {
-            counts.child(
-                div()
-                    .text_color(git(InterfaceColorKey::Removed))
-                    .child(SharedString::from(deleted)),
-            )
-        })
+    .children(footer.omissions.map(truncated_footer_text))
 }
 
 fn file_row(
@@ -458,14 +412,12 @@ pub(super) fn file_row_width(
         ));
     }
     if let Some((insertions, deletions)) = row.lines.filter(|(i, d)| i + d > 0) {
-        let (inserted, deleted) = line_count_words(insertions, deletions);
-        let sides: Vec<f32> = [(insertions, inserted), (deletions, deleted)]
-            .into_iter()
-            .filter(|(count, _)| *count > 0)
-            .map(|(_, text)| width_of(&text, TextFace::Monospaced, metrics.badge()))
-            .collect();
-        let gaps = sides.len().saturating_sub(1) as f32 * LINE_COUNT_GAP;
-        parts.push(sides.iter().sum::<f32>() + gaps);
+        parts.push(line_counts_width(
+            insertions,
+            deletions,
+            metrics.badge(),
+            width_of,
+        ));
     }
     if row.change.is_some() {
         parts.push(change_letter_side(metrics));

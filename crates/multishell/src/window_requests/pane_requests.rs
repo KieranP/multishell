@@ -14,7 +14,9 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::tab_descriptions::show_tab;
-use super::{json_reply, main_window, no_window, not_ready, requested_agent, shown_reply};
+use super::{
+    alert_answer, json_reply, main_window, no_window, not_ready, requested_agent, shown_reply,
+};
 use crate::agent_launch;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::tabs::{
@@ -94,8 +96,8 @@ pub(super) fn split_pane(order: &SplitPaneOrder, cx: &mut App) -> ControlReply {
         Ok(tab) => tab,
         Err(refusal) => return refused(refusal),
     };
-    if !worktrees::require_folder(&tab.worktree_id, cx) {
-        return refused(not_ready(&tab.worktree_id));
+    if let Some(words) = worktrees::folder_refusal(&tab.worktree_id, cx) {
+        return refused(alert_answer(words));
     }
     let agent = match requested_agent(
         order.command.is_some(),
@@ -257,8 +259,8 @@ pub(super) fn move_tab_to_worktree(id: Uuid, worktree: &str, cx: &mut App) -> Co
             return refused(not_ready(busy));
         }
     }
-    if !worktrees::require_folder(&to, cx) {
-        return refused(not_ready(&to));
+    if let Some(words) = worktrees::folder_refusal(&to, cx) {
+        return refused(alert_answer(words));
     }
     match change(cx, |store| store.move_tab_to_worktree(tab, &to)) {
         Some(true) => {

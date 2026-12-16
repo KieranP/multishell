@@ -3,7 +3,7 @@
 
 use gpui::{Div, Role, Stateful, div, prelude::*, px};
 
-use super::pane_toggle::PanelPage;
+use super::pane_toggle::{OfferedPages, PanelPage};
 use crate::components::glyph_button::{GlyphButtonColors, glyph_button};
 use crate::components::glyph_tabs::{GlyphTab, GlyphTabColors, glyph_tabs};
 use crate::components::title_bar::TitleBarElement;
@@ -13,14 +13,12 @@ use crate::metrics::{HAIRLINE_THICKNESS, HEADER_HEIGHT, PANEL_SIDE_INSET};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
 
-/// Swift's tabs sat this far in from the panel's leading edge.
-const TABS_LEADING_INSET: f32 = 8.0;
-
 pub(crate) const PANEL_TOGGLE_SELECTOR: &str = "files-panel-toggle";
 
 pub(super) fn panel_header(
     page: PanelPage,
     has_pending_comments: bool,
+    offered: OfferedPages,
     theme: &Theme,
 ) -> Stateful<Div> {
     let color = |key| theme.interface_color(key, InterfaceSection::Header);
@@ -32,7 +30,7 @@ pub(super) fn panel_header(
             .then(|| t!("review-comments-waiting").into()),
         on_click: Box::new(move |_, _, cx| super::set_page(tab_page, cx)),
     };
-    let tabs = vec![
+    let mut tabs = vec![
         tab(Icon::FileTree, t!("files-panel-files"), PanelPage::Files),
         tab(
             Icon::MagnifyingGlass,
@@ -50,6 +48,20 @@ pub(super) fn panel_header(
             PanelPage::Review,
         ),
     ];
+    if offered.pull_request {
+        tabs.push(tab(
+            Icon::PullRequestOpen,
+            t!("files-panel-pull-request"),
+            PanelPage::PullRequest,
+        ));
+    }
+    if offered.ci_runs {
+        tabs.push(tab(
+            Icon::RunPassed,
+            t!("files-panel-ci"),
+            PanelPage::CiRuns,
+        ));
+    }
     let colors = GlyphTabColors {
         glyph: color(InterfaceColorKey::TextTertiary),
         chosen_glyph: color(InterfaceColorKey::Text),
@@ -66,8 +78,7 @@ pub(super) fn panel_header(
         .items_center()
         .justify_between()
         .h(px(HEADER_HEIGHT))
-        .pl(px(TABS_LEADING_INSET))
-        .pr(px(PANEL_SIDE_INSET))
+        .px(px(PANEL_SIDE_INSET))
         .bg(color(InterfaceColorKey::Background))
         .border_b(px(HAIRLINE_THICKNESS))
         .border_color(color(InterfaceColorKey::Border))

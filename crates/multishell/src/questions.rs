@@ -3,7 +3,9 @@
 
 use std::rc::{Rc, Weak};
 
-use gpui::{App, Global, PromptButton, PromptLevel, Subscription, Window};
+use gpui::{
+    AnyWindowHandle, App, AsyncApp, Global, PromptButton, PromptLevel, Subscription, Window,
+};
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::tabs::TabId;
 use multishell_core::model::worktree::WorktreeId;
@@ -30,6 +32,7 @@ pub(crate) enum Confirmation {
     RemoveWorktree(WorktreeId),
     UpdateWorktree(WorktreeId),
     AbortUpdate(WorktreeId),
+    PushBranch(WorktreeId),
     /// Under the name asked about, as a rename asks again.
     RestartAction(SessionId, String),
 }
@@ -45,7 +48,23 @@ impl Confirmation {
             Confirmation::RemoveWorktree(_) => PresentationKind::WorktreeRemoval,
             Confirmation::UpdateWorktree(_) => PresentationKind::BaseUpdate,
             Confirmation::AbortUpdate(_) => PresentationKind::UpdateAbort,
+            Confirmation::PushBranch(_) => PresentationKind::BranchPublish,
             Confirmation::RestartAction(..) => PresentationKind::ActionRestart,
+        }
+    }
+
+    /// Ends or removes something, as Swift's red alerts did; a quit does not.
+    fn is_destructive(&self) -> bool {
+        match self {
+            Confirmation::ClosePane(_)
+            | Confirmation::CloseTab(_)
+            | Confirmation::RemoveProject(_)
+            | Confirmation::RemoveWorktree(_)
+            | Confirmation::AbortUpdate(_)
+            | Confirmation::RestartAction(..) => true,
+            Confirmation::Quit | Confirmation::UpdateWorktree(_) | Confirmation::PushBranch(_) => {
+                false
+            }
         }
     }
 
@@ -60,7 +79,8 @@ impl Confirmation {
             Confirmation::RemoveProject(id) => workspace.project(id).is_none(),
             Confirmation::RemoveWorktree(id)
             | Confirmation::UpdateWorktree(id)
-            | Confirmation::AbortUpdate(id) => workspace.worktree(id).is_none(),
+            | Confirmation::AbortUpdate(id)
+            | Confirmation::PushBranch(id) => workspace.worktree(id).is_none(),
             Confirmation::RestartAction(session, name) => {
                 action_in_force_in(*session, cx) != Some(name)
             }
@@ -145,6 +165,23 @@ pub(crate) fn confirm(
     async move { answer.await == Some(0) }
 }
 
+/// `confirm` over a window that may have closed since, which answers no.
+pub(crate) async fn is_confirmed(
+    confirmation: Confirmation,
+    (title, message): (String, String),
+    action: &str,
+    window: AnyWindowHandle,
+    cx: &mut AsyncApp,
+) -> bool {
+    let answer = window.update(cx, |_, window, cx| {
+        confirm(confirmation, &title, &message, action, window, cx)
+    });
+    match answer {
+        Ok(answer) => answer.await,
+        Err(_) => false,
+    }
+}
+
 /// The index of the action chosen, or `None` for the Cancel put after them,
 /// a question withdrawn, or one beeped at.
 pub(crate) fn choose(
@@ -170,6 +207,7 @@ pub(crate) fn choose(
                 message: message.to_owned(),
             },
             buttons,
+            is_destructive: confirmation.is_destructive(),
         };
         let (id, chosen) = raise(question, window, cx);
         let held = hold(Standing::Prompt(confirmation, id), cx);
@@ -330,6 +368,36 @@ mod tests {
         });
         subjects.cx.run_until_parked();
         assert!(subjects.is_standing());
+    }
+
+    #[test]
+    fn only_what_ends_or_removes_something_is_red_and_never_its_cancel() {
+        let asked = asking();
+        let worktree = PathBuf::from(FEATURE);
+        for (question, is_red) in [
+            (Confirmation::ClosePane(asked.pane), true),
+            (Confirmation::CloseTab(asked.tab), true),
+            (Confirmation::RemoveProject(PathBuf::from(REPOSITORY)), true),
+            (Confirmation::RemoveWorktree(worktree.clone()), true),
+            (Confirmation::AbortUpdate(worktree.clone()), true),
+            (
+                Confirmation::RestartAction(asked.pane, "Test".to_owned()),
+                true,
+            ),
+            (Confirmation::Quit, false),
+            (Confirmation::UpdateWorktree(worktree.clone()), false),
+            (Confirmation::PushBranch(worktree), false),
+        ] {
+            let mut asking = asking();
+            asking.cx.update(drawn_alert::init);
+            asking.ask("Sure?", question.clone());
+
+            let red = asking
+                .cx
+                .update(|cx| drawn_alert::red_buttons_for_test("Sure?", cx));
+            let expected: &[&str] = if is_red { &["Go Ahead"] } else { &[] };
+            assert_eq!(red, expected, "{question:?}");
+        }
     }
 
     #[test]

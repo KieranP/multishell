@@ -12,14 +12,15 @@ use gpui::{App, Global, Task};
 use multishell_core::model::project::HostName;
 use multishell_daemon::helper_socket::SocketFailureKind;
 use multishell_daemon::{
-    BuildShelf, Client, ClientError, DaemonSetup, HostLink, HostStatus, InProcessDaemon,
-    RemoteHost, SessionId, StatePaths, keep_connected, ssh_on_path, start_in_process,
+    BuildShelf, Client, ClientError, DaemonSetup, HostLink, HostStatus, HostsStandIn,
+    InProcessDaemon, RemoteHost, ServiceStandIn, SessionId, StatePaths, keep_connected,
+    ssh_on_path, start_in_process,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
 use crate::app::log_error;
-use crate::helper_hand_over::own_helper;
+use crate::helper_hand_over::{own_folder_of_host_builds, own_helper};
 use crate::workspace_state::{WorkspaceState, saved_workspace, yield_to_running_copy};
 use crate::{
     agent_launch, agents, alert_words, editor_detection, git_state, settings, window_requests,
@@ -43,6 +44,7 @@ pub(crate) struct Hosts {
     pane_end: PaneEnd,
     /// Adds under way on each host, which keep it though no project names it.
     adding: HashMap<HostName, usize>,
+    stand_in: HostsStandIn,
 }
 
 /// What a pane's session needs of its host as the pane goes, taken when it
@@ -119,16 +121,14 @@ impl Hosts {
             }
         })
         .detach();
-        let app_folder = std::env::current_exe()
-            .ok()
-            .and_then(|app| Some(app.parent()?.to_path_buf()));
         cx.set_global(Hosts {
             runtime,
             local,
             remotes: HashMap::new(),
-            builds: BuildShelf::new(own_helper(), app_folder.filter(|folder| folder.is_dir())),
+            builds: BuildShelf::new(own_helper(), own_folder_of_host_builds()),
             pane_end,
             adding: HashMap::new(),
+            stand_in: HostsStandIn::default(),
         });
         follow_named_hosts(cx);
         cx.observe_global::<WorkspaceState>(follow_named_hosts)
@@ -151,6 +151,7 @@ impl Hosts {
             builds: BuildShelf::new(None, None),
             pane_end: PaneEnd::default(),
             adding: HashMap::new(),
+            stand_in: HostsStandIn::default(),
         });
     }
 
@@ -161,9 +162,31 @@ impl Hosts {
         let Some(host) = host else {
             return Some(hosts.local.clone());
         };
-        match &*hosts.remotes.get(host)?.status.borrow() {
-            HostStatus::Connected(client) if !client.is_closed() => Some(client.clone()),
-            _ => None,
+        connected_client(hosts.remotes.get(host)?)
+    }
+
+    /// `debug services stand-in` and `clear`, for this machine's daemon and every
+    /// remote host's, as each runs its own tools. Ended once each has read what is
+    /// in view again, or gone.
+    pub(crate) fn stand_in_services(
+        stand_in: Option<ServiceStandIn>,
+        cx: &App,
+    ) -> impl Future<Output = ()> + use<> {
+        let sent = cx.try_global::<Hosts>().map(|hosts| {
+            let remotes = || hosts.remotes.values().filter_map(connected_client);
+            let connected = || {
+                std::iter::once(hosts.local.clone())
+                    .chain(remotes())
+                    .collect()
+            };
+            hosts.stand_in.replace(stand_in, &connected)
+        });
+        async move {
+            for answer in sent.into_iter().flatten() {
+                if let Err(error) = answer.await {
+                    log_error("changing what answers for a host's gh and circleci", &error);
+                }
+            }
         }
     }
 
@@ -174,6 +197,11 @@ impl Hosts {
             .flat_map(|hosts| hosts.remotes.keys())
             .filter_map(|host| Some((host.clone(), Hosts::client(Some(host), cx)?)))
             .collect()
+    }
+
+    pub(crate) fn are_services_stood_in_for(cx: &App) -> bool {
+        cx.try_global::<Hosts>()
+            .is_some_and(|hosts| hosts.stand_in.is_set())
     }
 
     /// The daemon of the host the project at `project` is on.
@@ -281,6 +309,7 @@ impl Hosts {
             destination: host.to_owned(),
             ssh: ssh_on_path().unwrap_or_else(|| PathBuf::from(SYSTEM_SSH)),
             builds: hosts.builds.clone(),
+            stand_in: hosts.stand_in.clone(),
         };
         let link = {
             let _entered = hosts.runtime.enter();
@@ -291,6 +320,13 @@ impl Hosts {
             .remotes
             .insert(host.to_owned(), link);
         follow_status(host.to_owned(), status, cx);
+    }
+}
+
+fn connected_client(link: &HostLink) -> Option<Client> {
+    match &*link.status.borrow() {
+        HostStatus::Connected(client) if !client.is_closed() => Some(client.clone()),
+        _ => None,
     }
 }
 
@@ -490,7 +526,7 @@ fn daemon_setup() -> DaemonSetup {
         helper: own_helper(),
         integration_folder: paths.as_ref().map(StatePaths::shell_integration_directory),
         drops_directory: None,
-        finds_git_through_login_shell: true,
+        finds_tools_through_login_shell: true,
     }
 }
 

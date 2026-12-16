@@ -33,6 +33,16 @@ What a shell is launched as, and what its state means. Newest at the bottom.
   or out of reach closes nothing, as the tab would be gone from the next launch.
   Nor does a folder that is gone: the shell starts elsewhere, as Ghostty starts
   one, so a tab outlives its drive being unmounted.
+- **A program that fails as it starts keeps its pane**, with why under what it
+  printed, and the next key closes it. A broken startup file otherwise takes
+  every tab with it in silence. It is a status other than 0, or a signal, within
+  Ghostty's `abnormal-command-exit-runtime` of the start, 250 ms unless the
+  user's file says otherwise. Status 0 closes at once on both systems; Ghostty
+  keeps it on a Mac, where `login` hides the status from it, and here the daemon
+  starts the shell itself.
+- **The notice follows Ghostty's, less the command**: the shell that failed is
+  the host's choice, which the app is not told. The time is measured in the app,
+  from the host's answer to the exit, so a slow connection delays both alike.
 - **A closed tab ends its shell next turn.** The view outlives any frame that
   adopted it, so the host frees the surface rather than waiting for the view,
   and on a process exit the close runs inside libghostty's own callback, where
@@ -182,10 +192,9 @@ What a shell is launched as, and what its state means. Newest at the bottom.
 
 ## Reviewed and left as is
 
-- **A shell an agent or editor tab hands over to waits for a key after `exit`**
-  (2026-11-20, issue 21): libghostty sets `wait-after-command` on any surface
-  given a command, bash and fish tabs included. A key or Cmd+W closes it, and
-  the fix needs a Ghostty patch or closing on `SHOW_CHILD_EXITED`.
+- **A shell an agent or editor tab hands over to closes its pane on `exit`**, as
+  any other shell does. Only a failure right after the start keeps the pane
+  (above).
 - **A bash line that is only a subshell, `(cd web && npm test)`, reports no
   start or end** (2026-11-28): bash runs no DEBUG trap for it, where zsh and
   fish run preexec. Telling it from an empty Enter by the history count misfires
