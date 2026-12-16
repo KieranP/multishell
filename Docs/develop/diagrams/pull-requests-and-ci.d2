@@ -1,0 +1,36 @@
+direction: down
+
+app: "App" {
+  label.near: outside-top-left
+  order: "git_state\nrows in view, integrations,\nwhich page shows"
+  services: "services\nlast reading per project"
+  marks: "services::marks\nglyphs on worktree rows"
+  readings: "services::page_readings"
+  page: "files_panel::pull_request_page\ncard, merge path, checks, threads"
+
+  services -> marks: "5. by branch"
+  services -> page: "5. the branch's pull request"
+  readings -> page: "8. checks and threads"
+}
+
+daemon: "Daemon of the project's host" {
+  label.near: outside-top-right
+  scan: "git_watch\nbranch_scan"
+  watch: "services::watch\npace: 120 s, 60 s while\na run is under way"
+  project: "services::project_read"
+  pages: "services::watch::page_reads\nonly while the page shows"
+
+  scan -> watch: "2. branches pushed"
+  watch -> project: "3. a project due"
+  watch -> pages: "6. the branch's\npull request"
+}
+
+gh: "gh" {shape: hexagon}
+circleci: "circleci" {shape: hexagon}
+
+app.order -> daemon.scan: "1. WatchGit"
+daemon.project -> gh: "pr list, repo view"
+daemon.project -> circleci: "run list"
+daemon.pages -> gh: "pr checks, pr view,\napi graphql"
+daemon.watch -> app.services: "4. GitState::Services"
+daemon.pages -> app.readings: "7. GitState::\nPullRequestPage"

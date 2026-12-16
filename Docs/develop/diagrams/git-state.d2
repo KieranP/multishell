@@ -23,8 +23,9 @@ daemon: "Daemon of the project's host" {
   routing -> pace: "rows to read"
   routing -> scan: "branch refs moved"
   pace -> git: "status"
-  scan -> git: "for-each-ref, rev-list, log -g"
-  merges -> git: "merge verdicts"
+  scan -> git: "for-each-ref"
+  scan -> merges: "branches that moved"
+  merges -> git: "branch --merged, cherry,\nlog -g, rev-list, diff"
 }
 
 app.git_state -> daemon.watch: "WatchGit: the whole order each time"

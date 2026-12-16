@@ -1,0 +1,32 @@
+direction: down
+
+host: "Host the pane runs on" {
+  label.near: outside-top-left
+  shell: "Shell or agent in a pane" {shape: page}
+  cli: "multishell\n(multishell-cli)"
+
+  daemon: "Daemon" {
+    label.near: outside-top-left
+    socket: "helper_socket,\ndaemon::take_line"
+    sessions: "Sessions\nthe pane's state"
+    requests: "window_requests"
+
+    socket -> sessions: "a report,\nnever answered"
+    socket <-> requests: "3. ControlRequest\n7. ControlReply"
+  }
+
+  shell <-> cli: "1. multishell tabs list\n9. stdout, exit code"
+  cli <-> daemon.socket: "2. one JSON line\n8. the reply line"
+}
+
+app: "App" {
+  label.near: outside-top-left
+  answer: "window_requests"
+  store: "WorkspaceStore"
+  parts: "OpenPanes, git_state,\nfiles_panel, views"
+
+  answer -> store: "5. read or change"
+  answer -> parts: "5. read or ask"
+}
+
+host.daemon.requests <-> app.answer: "4. Event::WindowRequest\n6. WindowReply"

@@ -12,7 +12,7 @@ App-wide entities, created at launch and reached through one GPUI global
 
 - **`Store`**: the persisted workspace (projects, worktrees, tabs, groups,
   settings), and nothing else. It is the only writer, so every change goes
-  through its methods. It saves after a quiet spell, in order, off the main
+  through its methods. It saves at every change, in order, off the main
   thread, as design/state-and-store.md says. It emits `StoreEvent`s that name
   what changed, so a subscriber redraws only for its own part.
 - **`Hosts`**: one connection per machine projects live on, the in-process
