@@ -24,7 +24,7 @@ use super::file_changes::{FilesChanged, file_changes};
 use super::file_tab_menus::FileTabMenu;
 use super::file_tab_scroll::{DrawnLayout, note_file_tab_view};
 use super::file_tab_selection::SelectionPointer;
-use super::find_matches::{FindBarReport, FindState, taken_once};
+use super::find_matches::FindState;
 use super::image_copies::{ImageCopy, decoded_copies, last_copy_on_disk};
 use super::notice::Notice;
 use super::text_keys::Caret;
@@ -32,6 +32,7 @@ use super::text_menu::TextMenu;
 use super::text_selection::TextSelection;
 use crate::app::log_error;
 use crate::components::text_field::{TextField, TextFieldEvent};
+use crate::find::{FindBarReport, new_find_field, taken_once};
 use crate::git_state::{self, GitState};
 use crate::hosts::Hosts;
 use crate::workspace::worktree_in_view;
@@ -490,7 +491,7 @@ impl FileTab {
         if let Some(field) = self.find_field.clone() {
             return field;
         }
-        let field = super::new_find_field(window, cx);
+        let field = new_find_field("", window, cx);
         self._subscriptions.push(
             cx.subscribe_in(&field, window, |view, _, event, window, cx| match event {
                 // Text set from code arrives here after its search already ran.
@@ -1073,7 +1074,7 @@ mod tests {
             bind(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
             bind(
                 super::super::FIND_FIELD_KEY_CONTEXT,
-                super::super::find_field_shortcuts(),
+                crate::find::field_shortcuts(),
                 cx,
             );
         });

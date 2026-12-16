@@ -1,6 +1,7 @@
 //! One pane: a daemon session, the libghostty screen fed from it, and the
 //! keys, mouse and wheel that reach it. `pane_element` paints it.
 
+mod find;
 mod keyboard;
 mod pane_element;
 mod pointer;
@@ -15,6 +16,7 @@ use gpui::{
     Window, div, prelude::*,
 };
 use libghostty_vt::terminal::ScrollViewport;
+use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::{
     Client, ClientError, RequestFailure, SessionId, SessionLaunch, SessionSummary, SessionUpdate,
     StateNews, TerminalSize,
@@ -30,9 +32,12 @@ use super::terminal_font::{ChosenFont, terminal_font};
 use super::{LoadedSettings, ShellHome, queue_settings_reread};
 use crate::app::log_error;
 use crate::appearance::Appearance;
+use crate::find::{CloseFind, FindNext, FindPrevious, OpenFind};
 use crate::hosts::{self, Hosts, PaneEnd};
 use crate::theme::Theme;
 use crate::workspace_state::WorkspaceState;
+use find::PaneFind;
+pub(crate) use find::{FIND_FIELD_KEY_CONTEXT, FIND_KEY_CONTEXT, find_shortcuts};
 use keyboard::KeyboardState;
 pub(crate) use pointer::AUTOSCROLL_INTERVAL;
 use pointer::PointerState;
@@ -82,6 +87,7 @@ pub(crate) struct TerminalPane {
     /// Ghostty's `toggle_mouse_reporting`, which a reread of the file keeps.
     mouse_reporting_toggle: Option<bool>,
     keyboard: KeyboardState,
+    find: PaneFind,
     blink: CursorBlink,
     /// Repaints at each change of a blinking cursor while the pane has the keyboard.
     blink_timer: Option<Task<()>>,
@@ -158,6 +164,7 @@ impl TerminalPane {
             pointer: PointerState::default(),
             mouse_reporting_toggle: None,
             keyboard: KeyboardState::default(),
+            find: PaneFind::default(),
             blink: CursorBlink::new(Instant::now()),
             blink_timer: None,
             is_starting: false,
@@ -180,6 +187,7 @@ impl TerminalPane {
         {
             log_error("recolouring a terminal", &error);
         }
+        self.recolor_find_field(cx);
         cx.notify();
     }
 
@@ -282,8 +290,11 @@ impl TerminalPane {
         Some(self.client.as_ref()?.report(report))
     }
 
+    /// Typing in its find bar is looking at the pane too.
     fn update_seen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let is_seen = self.focus_handle.is_focused(window) && window.is_window_active();
+        let has_keyboard =
+            self.focus_handle.is_focused(window) || self.is_find_field_focused(window, cx);
+        let is_seen = has_keyboard && window.is_window_active();
         if is_seen != self.is_seen {
             self.is_seen = is_seen;
             self.send_seen(cx);
@@ -395,6 +406,7 @@ impl TerminalPane {
             Ok(screen) => self.screen = Some(screen),
             Err(error) => log_error("starting a terminal screen", &error),
         }
+        self.search(cx);
         cx.notify();
     }
 
@@ -418,6 +430,7 @@ impl TerminalPane {
                 SessionUpdate::Exited(_) => cx.emit(TerminalPaneEvent::Exited),
             }
         }
+        self.search_on(cx);
         cx.notify();
     }
 
@@ -485,6 +498,7 @@ impl TerminalPane {
             client.resize(session, size),
             cx,
         );
+        self.search_on(cx);
     }
 
     fn send(&self, bytes: Vec<u8>) {
@@ -607,7 +621,8 @@ async fn follow_session(
 
 impl Render for TerminalPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+        let find_bar = self.find_bar(cx);
+        let terminal = div()
             .id("terminal-pane")
             .debug_selector(|| PANE_SELECTOR.to_owned())
             .key_context(KEY_CONTEXT)
@@ -629,6 +644,21 @@ impl Render for TerminalPane {
             )
             .on_mouse_move(cx.listener(Self::hover))
             .on_scroll(cx.listener(Self::scroll_wheel))
-            .child(pane_element::grid(cx.entity()))
+            .child(pane_element::grid(cx.entity()));
+        // Beside the terminal, not in it, or the keys typed in the bar reach the shell.
+        div()
+            .key_context(FIND_KEY_CONTEXT)
+            .relative()
+            .size_full()
+            .on_action(cx.listener(|pane, _: &OpenFind, window, cx| pane.open_find(window, cx)))
+            .on_action(cx.listener(|pane, _: &FindNext, _, cx| {
+                pane.step_find(CycleDirection::Next, cx);
+            }))
+            .on_action(cx.listener(|pane, _: &FindPrevious, _, cx| {
+                pane.step_find(CycleDirection::Previous, cx);
+            }))
+            .on_action(cx.listener(|pane, _: &CloseFind, window, cx| pane.close_find(window, cx)))
+            .child(terminal)
+            .children(find_bar)
     }
 }

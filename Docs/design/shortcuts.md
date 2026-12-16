@@ -158,6 +158,9 @@ the bottom.
   added: a file tab runs no shell to want Ctrl alone. Close Find has no key of
   its own there; Escape in the field closes it. Copy and Select All in a file
   tab are Ctrl+C and Ctrl+A for the same reason.
+- **Off macOS a pane's find is Ctrl+Shift+F, Ctrl+Shift+G for Next and
+  Ctrl+Shift+H for Previous**, GNOME Terminal's keys: Ctrl+F is the shell's, and
+  Shift is already spent on Next.
 - **Off macOS the quick switcher is Ctrl+Shift+P and its Commands
   Ctrl+Alt+Shift+P**, the Mac's with Shift added: Ctrl+P belongs to the shell,
   and Ctrl+Alt+P is already Filter Projects there.

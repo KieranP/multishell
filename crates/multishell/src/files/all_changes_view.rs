@@ -18,17 +18,15 @@ use super::diff_view::{Column, RowColors, RowsLook, columns, row, row_height, wi
 use super::file_tab_selection::follow_drags;
 use super::file_tab_view::{
     BAR_HEIGHT, BAR_LEADING, BAR_SPACING, BAR_TRAILING, bar_switch_colors, count_parts, file_name,
-    find_overlay, layout_switch, line_counts, measured_width, offers_change_scope, scope_switch,
-    step_button,
+    layout_switch, line_counts, measured_width, offers_change_scope, scope_switch, step_button,
 };
 use super::notice::open_in_editor_button;
-use super::{
-    CloseFind, CopySelection, FindInFile, FindNext, FindPrevious, KEY_CONTEXT, SelectAll, file_font,
-};
+use super::{CopySelection, KEY_CONTEXT, SelectAll, file_font};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{ContextMenuItem, dismissing};
 use crate::components::tooltip::WithTooltip;
 use crate::files_panel::changes_listing_order;
+use crate::find::{CloseFind, FindNext, FindPrevious, OpenFind, find_overlay};
 use crate::git_state;
 use crate::hosts::is_on_this_machine;
 use crate::icons::Icon;
@@ -528,7 +526,7 @@ impl Render for AllChangesTab {
             .id("all-changes")
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|view, _: &FindInFile, window, cx| {
+            .on_action(cx.listener(|view, _: &OpenFind, window, cx| {
                 view.open_find(window, cx);
             }))
             .on_action(cx.listener(|view, _: &FindNext, _, cx| {

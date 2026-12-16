@@ -7,6 +7,7 @@ mod support;
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::control::{
     ControlRefusal, ControlReply, ControlRequest, FindBarAction, NewTabOrder, ResizablePanel,
+    wire_uuid,
 };
 use support::{Listener, run};
 use uuid::Uuid;
@@ -29,7 +30,7 @@ fn asked(line: &[&str], reply: ControlReply) -> (support::Run, Vec<ControlReques
 fn each_command_asks_for_what_its_words_say() {
     let id = Uuid::new_v4();
     let id_text = id.to_string();
-    let lines: [(&[&str], ControlRequest); 28] = [
+    let lines: [(&[&str], ControlRequest); 29] = [
         (&["info"], ControlRequest::Info {}),
         (&["projects", "list"], ControlRequest::ListProjects {}),
         (
@@ -136,6 +137,10 @@ fn each_command_asks_for_what_its_words_say() {
         (
             &["tabs", "clear-status", &id_text],
             ControlRequest::ClearTabState { id },
+        ),
+        (
+            &["panes", "show", &id_text],
+            ControlRequest::DescribePane { id },
         ),
         (
             &["panes", "clear-status", &id_text],
@@ -317,6 +322,39 @@ fn a_find_is_asked_again_while_its_tab_is_read_but_a_close_is_not() {
 }
 
 #[test]
+fn a_panes_find_prints_its_bar_alone_and_null_once_closed() {
+    let pane = Uuid::new_v4();
+    let pane_text = wire_uuid::text(pane);
+    let bar = r#"{"text":"-v","total":3,"selected":0}"#;
+    let finds = [
+        (
+            &["--", "-v"][..],
+            FindBarAction::Open {
+                text: "-v".to_owned(),
+            },
+            format!(r#"{{"id":"{pane_text}","find":{bar}}}"#),
+            serde_json::json!({ "pane": pane_text, "find": { "text": "-v", "total": 3, "selected": 0 } }),
+        ),
+        (
+            &["--close"],
+            FindBarAction::Close {},
+            format!(r#"{{"id":"{pane_text}"}}"#),
+            serde_json::json!({ "pane": pane_text, "find": null }),
+        ),
+    ];
+    for (words, action, described, printed) in finds {
+        let line = [&["panes", "find", pane_text.as_str()], words].concat();
+
+        let (output, requests) = asked(&line, ControlReply::output(described));
+
+        assert!(output.succeeded(), "{line:?}: {}", output.standard_error);
+        assert_eq!(requests, [ControlRequest::FindInPane { id: pane, action }]);
+        let said: serde_json::Value = serde_json::from_str(&output.standard_output).unwrap();
+        assert_eq!(said, printed);
+    }
+}
+
+#[test]
 fn a_request_too_long_for_the_app_is_said_so_and_not_sent() {
     let text = "a".repeat(64 * 1024 + 1);
     let (output, requests) = asked(
@@ -383,7 +421,7 @@ fn a_control_command_goes_to_its_own_builds_socket_not_the_panes() {
 #[test]
 fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
     let tab = Uuid::new_v4().to_string();
-    let lines: [&[&str]; 36] = [
+    let lines: [&[&str]; 40] = [
         &["projects", "remove"],
         &["projects", "add", "a", "b"],
         &["projects", "add", "relative/path", "--host", "build-box"],
@@ -410,6 +448,10 @@ fn malformed_control_lines_are_usage_errors_that_ask_nothing() {
         &["tabs", "find", &tab, "--close", "--previous"],
         &["tabs", "find", &tab, "a", "b"],
         &["tabs", "find", "main", "TODO"],
+        &["panes", "find", &tab],
+        &["panes", "find", &tab, ""],
+        &["panes", "find", &tab, "TODO", "--close"],
+        &["panes", "show"],
         &["config", "global", "set", "themeID"],
         &["config", "elsewhere", "list"],
         &["window", "size", "1280"],

@@ -24,7 +24,7 @@ mod text_menu;
 mod text_selection;
 mod word_diff;
 
-use gpui::{App, AppContext, Context, Entity, OperatingSystem, SharedString, Window, actions};
+use gpui::{App, OperatingSystem, SharedString, actions};
 use multishell_daemon::ChangeKind;
 
 pub(crate) use all_changes::{AllChangesTab, LitFileMoved};
@@ -33,41 +33,23 @@ pub(crate) use file_changes::{FilesChanged, hear_files_changed};
 pub(crate) use file_tab::{FileTab, GoTo};
 pub(crate) use file_tab_scroll::file_tab_scrolls;
 pub(crate) use file_tab_view::change_scope_segments;
-pub(crate) use find_matches::FindBarReport;
 
 use crate::app::{Shortcut, window_keys};
-use crate::appearance::Appearance;
-use crate::components::text_field::{TextField, TextFieldColors};
+use crate::find::{CloseFind, FindNext, FindPrevious, OpenFind};
 use crate::terminal::MONOSPACED_FAMILY;
-use crate::theme::{InterfaceColorKey, InterfaceSection};
-use crate::words::t;
+use crate::theme::InterfaceColorKey;
 use crate::workspace_state::saved_workspace;
 
-actions!(
-    files,
-    [
-        FindInFile,
-        FindNext,
-        FindPrevious,
-        CloseFind,
-        CopySelection,
-        SelectAll
-    ]
-);
+actions!(files, [CopySelection, SelectAll]);
 
 pub(crate) const KEY_CONTEXT: &str = "FileTab";
 /// The find field over a file or All changes tab.
 pub(crate) const FIND_FIELD_KEY_CONTEXT: &str = "FileTab > TextField";
 
-/// Return in the field steps on, and Shift+Return back.
-pub(crate) fn find_field_shortcuts() -> Vec<Shortcut> {
-    vec![("shift-enter", Box::new(FindPrevious))]
-}
-
 /// A file tab holds no shell, so Ctrl and a letter are free off macOS.
 pub(crate) fn shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
     let mut shortcuts: Vec<Shortcut> = vec![
-        (window_keys(os, "cmd-f", "ctrl-f"), Box::new(FindInFile)),
+        (window_keys(os, "cmd-f", "ctrl-f"), Box::new(OpenFind)),
         (window_keys(os, "cmd-g", "ctrl-g"), Box::new(FindNext)),
         (
             window_keys(os, "cmd-shift-g", "ctrl-shift-g"),
@@ -101,19 +83,4 @@ pub(crate) fn file_font(cx: &App) -> (SharedString, f32) {
         .map_or_else(|| SharedString::from(MONOSPACED_FAMILY), SharedString::from);
     let size = appearance.map_or(12.0, |appearance| appearance.file_font_size as f32);
     (family, size)
-}
-
-fn new_find_field<V: 'static>(window: &mut Window, cx: &mut Context<V>) -> Entity<TextField> {
-    let colors = find_field_colors(cx);
-    cx.new(|cx| TextField::new(colors, window, cx).with_placeholder(t!("find-prompt").into()))
-}
-
-fn find_field_colors(cx: &App) -> TextFieldColors {
-    let theme = cx.global::<Appearance>().theme;
-    let color = |key| theme.interface_color(key, InterfaceSection::FindBar);
-    TextFieldColors {
-        text: color(InterfaceColorKey::FieldText),
-        placeholder: color(InterfaceColorKey::FieldTextSecondary),
-        selection: color(InterfaceColorKey::SelectionBackground),
-    }
 }

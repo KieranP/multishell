@@ -71,6 +71,16 @@ pub enum ControlRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
     },
+    DescribePane {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    /// A pane's find bar, answered with the pane described.
+    FindInPane {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        action: FindBarAction,
+    },
     ClearPaneState {
         #[serde(with = "wire_uuid")]
         id: Uuid,
@@ -804,6 +814,19 @@ mod tests {
                     title: None,
                 },
                 format!(r#"{{"request":{{"renameTab":{{"id":"{id_text}"}}}},"v":1}}"#),
+            ),
+            (
+                ControlRequest::DescribePane { id: id() },
+                format!(r#"{{"request":{{"describePane":{{"id":"{id_text}"}}}},"v":1}}"#),
+            ),
+            (
+                ControlRequest::FindInPane {
+                    id: id(),
+                    action: FindBarAction::Next {},
+                },
+                format!(
+                    r#"{{"request":{{"findInPane":{{"action":{{"next":{{}}}},"id":"{id_text}"}}}},"v":1}}"#
+                ),
             ),
             (
                 ControlRequest::ClearPaneState { id: id() },
