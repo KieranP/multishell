@@ -4,10 +4,9 @@ Named commands a project's worktrees keep needing, Start Server or Run
 Migrations, run on request in a tab of their own (issue 47). Newest at the
 bottom.
 
-The Rust app has the Actions page and runs an action from the play menu, the
-Terminal menu, the quick switcher and its keys. It has no `actions` commands
-yet. A screen reader gets no Move Up and Move Down on a row yet;
-appearance/screen-reader.md says how a row offers one.
+An action runs from the play menu, the Terminal menu, the quick switcher, its
+keys and `multishell actions run`. A screen reader gets no Move Up and Move Down
+on a row yet; appearance/screen-reader.md says how a row offers one.
 
 - **Per project only.** A command such as `bin/rails db:migrate` means nothing
   outside its repository, so there is no global list.

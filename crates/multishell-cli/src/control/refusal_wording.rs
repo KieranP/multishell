@@ -7,6 +7,16 @@ use multishell_daemon::worktrees::LISTED_CHANGES;
 
 pub(crate) fn wording(refusal: &ControlRefusal) -> String {
     match refusal {
+        ControlRefusal::ActionNotFound { name } => {
+            format!("no action {name} here; `multishell actions list WORKTREE_ID` names them")
+        }
+        ControlRefusal::ActionNotTrusted { name } => format!(
+            "{name} is .multishell.json's, which has not been trusted; its project's Actions \
+             settings page trusts it"
+        ),
+        ControlRefusal::ActionTabOccupied { name } => format!(
+            "something still runs in {name}'s tab; --restart stops it and runs {name} again"
+        ),
         ControlRefusal::AgentNotInstalled { id } => {
             format!("{id} is not on the login shell's PATH")
         }
@@ -365,6 +375,24 @@ mod tests {
         );
         assert!(refused(12).ends_with("\n  M 12.txt"));
         assert!(refused(14).ends_with("\n  M 12.txt\n  and 2 more"));
+    }
+
+    #[test]
+    fn an_action_refusal_is_worded_as_the_swift_helper_worded_it() {
+        let name = || "Serve".to_owned();
+        assert_eq!(
+            wording(&ControlRefusal::ActionNotFound { name: name() }),
+            "no action Serve here; `multishell actions list WORKTREE_ID` names them"
+        );
+        assert_eq!(
+            wording(&ControlRefusal::ActionNotTrusted { name: name() }),
+            "Serve is .multishell.json's, which has not been trusted; its project's Actions \
+             settings page trusts it"
+        );
+        assert_eq!(
+            wording(&ControlRefusal::ActionTabOccupied { name: name() }),
+            "something still runs in Serve's tab; --restart stops it and runs Serve again"
+        );
     }
 
     #[test]

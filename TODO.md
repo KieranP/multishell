@@ -810,8 +810,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 21. Project actions</summary>
+<details>
+<summary>[x] 21. Project actions</summary>
 
 - [x] 21a. Running an action in a tab from the play menu, Terminal > Actions,
       the quick switcher and its keys:
@@ -828,7 +828,7 @@ capture.sh does.
   - [x] A rename followed by its open tabs and prompt; a removal letting them
         go.
   - [x] Actions from an untrusted file greyed, with Review and Trust….
-- [ ] 21c. The helper's `actions list` and `actions run`, with `--restart` and
+- [x] 21c. The helper's `actions list` and `actions run`, with `--restart` and
       `--force`.
 
 </details>

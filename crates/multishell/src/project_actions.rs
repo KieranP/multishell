@@ -5,17 +5,16 @@ mod editing;
 mod offered;
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 use std::time::Instant;
 
 use gpui::{App, Global};
 use multishell_core::model::session::TerminalSession;
-use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::WorktreeId;
 use multishell_core::shared::id::SessionId;
 use multishell_core::shared::worktree_placeholder::PlaceholderValues;
 use multishell_daemon::{ActionRun, SessionState, SessionSummary};
 
+use crate::agent_launch::is_agent_working_in;
 use crate::agents::agent_at_prompt;
 use crate::questions::{Confirmation, confirm};
 use crate::shared_settings::settings_in_file;
@@ -58,6 +57,11 @@ pub(crate) fn actions_offered_in(worktree: &WorktreeId, cx: &App) -> OfferedActi
     if is_busy(worktree, cx) {
         return OfferedActions::default();
     }
+    actions_of(worktree, cx)
+}
+
+/// Its project's, though a create or a removal has `worktree` and runs none.
+pub(crate) fn actions_of(worktree: &WorktreeId, cx: &App) -> OfferedActions {
     saved_workspace(cx)
         .and_then(|workspace| workspace.project(&workspace.worktree(worktree)?.project_id))
         .map(|project| OfferedActions::of(project, settings_in_file(project.id(), cx)))
@@ -68,26 +72,67 @@ fn is_busy(worktree: &WorktreeId, cx: &App) -> bool {
     stage_of(worktree, cx).is_some() || is_being_written(worktree, cx)
 }
 
-/// Every way to start an action comes here, so one not in force, such as an
-/// untrusted file's, never runs. Not from inside an update of the main window.
+/// The user's pick, asked about where something still runs in the action's tab.
+/// Not from inside an update of the main window.
 pub(crate) fn run_action(name: &str, worktree: &WorktreeId, cx: &mut App) {
     let Some(start) = start_ready(name, worktree, cx) else {
         return;
     };
-    let last_ran_in = saved_workspace(cx).and_then(|it| action_session(it, worktree, name));
-    let session = match last_ran_in {
-        Some(session) if is_occupied(session, cx) => {
-            return ask_to_restart(session, name.to_owned(), cx);
-        }
-        Some(session) => change(cx, |store| store.replace_action_session(session)),
-        None => change(cx, |store| {
-            let tab = store.open_action_tab(worktree, name)?;
-            Some(tab.focused_session_id)
-        }),
-    };
-    if let Some(session) = session.flatten() {
-        begin(start, session, worktree, cx);
+    match last_session(name, worktree, cx) {
+        Some(session) if is_occupied(session, cx) => ask_to_restart(session, name.to_owned(), cx),
+        replacing => start_in_tab(start, replacing, name, worktree, Placement::InView, cx),
     }
+}
+
+/// What a script lets its run end, as it can answer no question.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct RunConsent {
+    pub(crate) restart: bool,
+    pub(crate) over_working_agent: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RunRefusal {
+    NotFound,
+    NotTrusted,
+    WorktreeNotReady,
+    TabOccupied,
+    AgentWorking,
+}
+
+/// The helper's run, which leaves the user's view and keyboard where they are.
+pub(crate) fn run_in_background(
+    name: &str,
+    worktree: &WorktreeId,
+    consent: RunConsent,
+    cx: &mut App,
+) -> Result<(), RunRefusal> {
+    let of_project = actions_of(worktree, cx);
+    if !of_project
+        .in_force
+        .iter()
+        .flatten()
+        .any(|it| it.name == name)
+    {
+        let is_untrusted = of_project.untrusted.iter().any(|it| it == name);
+        return Err(if is_untrusted {
+            RunRefusal::NotTrusted
+        } else {
+            RunRefusal::NotFound
+        });
+    }
+    let start = start_ready(name, worktree, cx).ok_or(RunRefusal::WorktreeNotReady)?;
+    let replacing = last_session(name, worktree, cx);
+    if let Some(session) = replacing.filter(|session| is_occupied(*session, cx)) {
+        if !consent.restart {
+            return Err(RunRefusal::TabOccupied);
+        }
+        if !consent.over_working_agent && is_agent_working_in(&[session], cx) {
+            return Err(RunRefusal::AgentWorking);
+        }
+    }
+    start_in_tab(start, replacing, name, worktree, Placement::Background, cx);
+    Ok(())
 }
 
 /// `None` too where the worktree's folder is gone, which the user is told.
@@ -99,12 +144,50 @@ fn start_ready(name: &str, worktree: &WorktreeId, cx: &mut App) -> Option<Action
     require_folder(worktree, cx).then_some(start)
 }
 
-/// The run starts as `session`'s pane opens, in view.
-fn begin(start: ActionStart, session: SessionId, worktree: &WorktreeId, cx: &mut App) {
+#[derive(Clone, Copy)]
+enum Placement {
+    InView,
+    Background,
+}
+
+/// Every start comes here with a start in force, so an untrusted file's never
+/// runs. The run begins as the session's pane opens.
+fn start_in_tab(
+    start: ActionStart,
+    replacing: Option<SessionId>,
+    name: &str,
+    worktree: &WorktreeId,
+    placement: Placement,
+    cx: &mut App,
+) {
+    let session = match replacing {
+        Some(session) => change(cx, |store| store.replace_action_session(session)),
+        None => change(cx, |store| {
+            let tab = store.open_action_tab(worktree, name)?;
+            Some(tab.focused_session_id)
+        }),
+    };
+    let Some(session) = session.flatten() else {
+        return;
+    };
     let runs = cx.default_global::<ActionRuns>();
     runs.pending_starts.insert(session, start);
     runs.running_since.insert(session, Instant::now());
-    show_worktree(worktree, cx);
+    match placement {
+        Placement::InView => {
+            show_worktree(worktree, cx);
+        }
+        Placement::Background => open_panes_of(worktree, cx),
+    }
+}
+
+/// A worktree not opened since launch has none, and its tabs start no shells.
+fn open_panes_of(worktree: &WorktreeId, cx: &mut App) {
+    if let Some(window) = workspace_window(cx) {
+        let _window_gone = window.update(cx, |workspace, _, cx| {
+            workspace.tab_area_of(worktree, cx);
+        });
+    }
 }
 
 /// Asks over what still runs in the action's tab. A rename takes the question
@@ -155,10 +238,14 @@ fn restart(session: SessionId, cx: &mut App) {
     let Some(start) = start_ready(&name, &worktree, cx) else {
         return;
     };
-    let replaced = change(cx, |store| store.replace_action_session(session));
-    if let Some(session) = replaced.flatten() {
-        begin(start, session, &worktree, cx);
-    }
+    start_in_tab(
+        start,
+        Some(session),
+        &name,
+        &worktree,
+        Placement::InView,
+        cx,
+    );
 }
 
 /// The action whose tab `session` is in, while it is in force.
@@ -195,8 +282,8 @@ fn start_in_force(name: &str, worktree: &WorktreeId, cx: &App) -> Option<ActionS
 }
 
 /// The pane the action last ran in here, where it is still open.
-fn action_session(workspace: &SavedWorkspace, worktree: &Path, name: &str) -> Option<SessionId> {
-    workspace
+fn last_session(name: &str, worktree: &WorktreeId, cx: &App) -> Option<SessionId> {
+    saved_workspace(cx)?
         .sessions_in(worktree)
         .find(|it| it.action_name.as_deref() == Some(name))
         .map(|it| it.id)
@@ -243,8 +330,7 @@ pub(crate) fn run_state(
     panes: &OpenPanes,
     cx: &App,
 ) -> ActionRunState {
-    let Some(session) = saved_workspace(cx).and_then(|it| action_session(it, worktree, name))
-    else {
+    let Some(session) = last_session(name, worktree, cx) else {
         return ActionRunState::Idle;
     };
     let state = panes.summary(session, cx).and_then(|it| it.state);

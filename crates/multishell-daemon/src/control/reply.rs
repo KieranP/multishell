@@ -22,6 +22,18 @@ pub struct ControlReply {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ControlRefusal {
+    /// The worktree's project has none of that name in force.
+    ActionNotFound {
+        name: String,
+    },
+    /// The repository's file has it, and the user has not trusted that file.
+    ActionNotTrusted {
+        name: String,
+    },
+    /// By its last run or what came after; `--restart` ends it.
+    ActionTabOccupied {
+        name: String,
+    },
     /// Not on the PATH of the login shell of the host the worktree is on.
     AgentNotInstalled {
         id: String,
@@ -420,6 +432,24 @@ mod tests {
             (
                 ControlReply::refused(ControlRefusal::WorktreeNotCreated {}),
                 r#"{"refusal":{"worktreeNotCreated":{}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::ActionNotFound {
+                    name: "Serve".to_owned(),
+                }),
+                r#"{"refusal":{"actionNotFound":{"name":"Serve"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::ActionNotTrusted {
+                    name: "Serve".to_owned(),
+                }),
+                r#"{"refusal":{"actionNotTrusted":{"name":"Serve"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::ActionTabOccupied {
+                    name: "Serve".to_owned(),
+                }),
+                r#"{"refusal":{"actionTabOccupied":{"name":"Serve"}}}"#,
             ),
             (
                 ControlReply::refused(ControlRefusal::AgentNotInstalled {
