@@ -52,6 +52,19 @@ impl NotSent {
     }
 }
 
+/// `stopped_by` ending first pastes nothing. The Send is polled before it, so a
+/// mention that was pasted is always marked sent.
+pub(crate) async fn unless_stopped(
+    sending: impl Future<Output = Result<Sent, NotSent>>,
+    stopped_by: impl Future<Output = ()>,
+) -> Result<Sent, NotSent> {
+    tokio::select! {
+        biased;
+        sent = sending => sent,
+        () = stopped_by => Err(NotSent::Stopped),
+    }
+}
+
 impl Workspace {
     /// Who a Send goes to, why there is nobody said over `page`'s foot. A script's
     /// never goes to another in the named one's place.

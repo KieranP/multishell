@@ -17,7 +17,7 @@ mod pending_merge;
 mod pull_request_feedback;
 mod pull_request_note;
 mod pull_request_page;
-mod send_ci_failures;
+pub(crate) mod send_ci_failures;
 pub(crate) mod send_pull_request;
 mod wording;
 

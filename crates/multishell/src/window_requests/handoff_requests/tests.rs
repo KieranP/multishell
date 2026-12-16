@@ -1,3 +1,5 @@
+mod ci_send;
+
 use std::cell::Cell;
 use std::future::pending;
 use std::path::{Path, PathBuf};
@@ -15,7 +17,7 @@ use super::*;
 use crate::git_state::set_frontmost_for_test;
 use crate::handoff::handoff_state::HandoffState;
 use crate::handoff::send_foot::SendOffer;
-use crate::handoff::tests::one_comment_on;
+use crate::handoff::tests::{Sending, one_comment_on};
 use crate::hosts::Hosts;
 use crate::services::samples::review_thread;
 use crate::services::send_pull_request::fake_daemon_reads::{
@@ -71,14 +73,21 @@ fn begin(page: &mut Page, parts: PullRequestPageParts) -> Task<Answer> {
 }
 
 fn answered(page: &mut Page, asking: Task<Answer>) -> Result<i64, ControlRefusal> {
-    let reply = page.sending.finish(asking)?;
+    items_sent(&mut page.sending, asking)
+}
+
+fn items_sent(sending: &mut Sending, asking: Task<Answer>) -> Result<i64, ControlRefusal> {
+    let reply = sending.finish(asking)?;
     if let Some(refusal) = reply.refusal {
         return Err(refusal);
     }
     let receipt: serde_json::Value = serde_json::from_str(&reply.output.unwrap()).unwrap();
-    assert_eq!(receipt["worktree"], control_id::worktree(REPOSITORY));
+    assert_eq!(
+        receipt["worktree"],
+        worktree_control_id(&sending.repository)
+    );
     assert_eq!(receipt["agent"], "Claude Code");
-    let pane = wire_uuid::text(page.sending.pane.uuid());
+    let pane = wire_uuid::text(sending.pane.uuid());
     assert_eq!(receipt["pane"], pane);
     assert_eq!(receipt.as_object().unwrap().len(), 4);
     Ok(receipt["itemCount"].as_i64().unwrap())
@@ -446,10 +455,10 @@ fn the_page_in_view_sends_only_what_it_has_shown_and_says_why_its_own_read_faile
     assert_eq!(asked_pages(&page), []);
 }
 
-fn foot_redraws(page: &mut Page) -> Rc<Cell<usize>> {
+fn foot_redraws(sending: &mut Sending) -> Rc<Cell<usize>> {
     let redraws = Rc::new(Cell::new(0));
     let counted = redraws.clone();
-    page.sending.cx.update(|cx| {
+    sending.cx.update(|cx| {
         cx.observe_global::<HandoffState>(move |_| counted.set(counted.get() + 1))
             .detach();
     });
@@ -472,7 +481,7 @@ fn a_command_stopped_while_it_reads_frees_the_page_redraws_its_foot_and_pastes_n
         let asking = ask_until(&mut page, None, None, BOTH, withdrawn);
         page.sending.cx.run_until_parked();
         assert!(matches!(page.offer(), SendOffer::Reading(_)));
-        let redraws = foot_redraws(&mut page);
+        let redraws = foot_redraws(&mut page.sending);
 
         hang_up.send(()).unwrap();
         page.sending.cx.run_until_parked();

@@ -97,9 +97,9 @@ issue.
   went or is on its way, and one with only held items is refused as under way.
   Cost: where the holder's paste then fails, the thread waits checked for the
   next Send.
-- **Ctrl-C on `pr send` stops it until the paste itself**: the page's Send is
-  offered again at once and nothing is marked. `gh` runs on to its end, and a
-  note half way to its file waits for the sweep.
+- **Ctrl-C on `pr send` or `ci send` stops it until the paste itself**: the
+  page's Send is offered again at once and nothing is marked. `gh` runs on to
+  its end, and a note half way to its file waits for the sweep.
 - **A Send off the PR page, or with the app in the background, reads its checks,
   their head and its threads first**, as the page reads them only while shown
   and frontmost, so none sent are stale. A box nobody has seen is not sent

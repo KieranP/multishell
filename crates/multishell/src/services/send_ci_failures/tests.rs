@@ -1,3 +1,4 @@
+use std::future::pending;
 use std::path::PathBuf;
 
 use multishell_daemon::{
@@ -15,22 +16,26 @@ use crate::spoken::nodes_for_test::SpokenNodes;
 use crate::workspace_state::change;
 
 const REPOSITORY: &str = "/repos/demo";
-const LIST_BOX: &str = "ci-latest-run-box 0";
+pub(crate) const LIST_BOX: &str = "ci-latest-run-box 0";
 const LINT_BOX: &str = "ci-job-box 1";
 const OUTPUT_BOX: &str = "ci-run-output-box 0";
 const REPORT: [(Option<&str>, &str); 2] = [(Some("lint"), "unused import"), (None, "bad config")];
 
-struct Page {
-    sending: Sending,
+pub(crate) struct Page {
+    pub(crate) sending: Sending,
     shown: CiRun,
     local_tip: String,
 }
 
 /// The page of a run that ended with `build` passed and `lint` and `test`
 /// failed, its worktree's pane running Claude Code.
-fn page() -> Page {
+pub(crate) fn page() -> Page {
+    page_over(one_comment_for("claude"))
+}
+
+pub(crate) fn page_over(sending: Sending) -> Page {
     let mut page = Page {
-        sending: one_comment_for("claude"),
+        sending,
         shown: CiRun {
             is_finished: true,
             ..ci_run("abc1234", CiRunStatus::Failed)
@@ -49,7 +54,7 @@ fn worktree() -> PathBuf {
     PathBuf::from(REPOSITORY)
 }
 
-fn to_send(words: &str) -> SendOffer {
+pub(crate) fn to_send(words: &str) -> SendOffer {
     SendOffer::ToSend(Some(words.to_owned()))
 }
 
@@ -101,7 +106,7 @@ impl Page {
         });
     }
 
-    fn hear_details(&mut self, details: CiRunDetails) {
+    pub(crate) fn hear_details(&mut self, details: CiRunDetails) {
         let reading = CiPageReading {
             details: vec![details],
             ..CiPageReading::default()
@@ -113,13 +118,13 @@ impl Page {
         self.sending.cx.run_until_parked();
     }
 
-    fn offer(&self) -> SendOffer {
+    pub(crate) fn offer(&self) -> SendOffer {
         self.sending
             .cx
             .read(|cx| ci_failures_offer(&worktree(), cx))
     }
 
-    fn miss(&self) -> Option<String> {
+    pub(crate) fn miss(&self) -> Option<String> {
         self.sending
             .cx
             .read(|cx| miss_on(PAGE, &worktree(), cx).map(str::to_owned))
@@ -134,12 +139,13 @@ impl Page {
         self.spoken().labelled(label)[0].toggled.clone()
     }
 
-    fn begin(&mut self) -> Task<Result<usize, HandoffFailure>> {
+    fn begin(&mut self) -> Task<Result<Sent, NotSent>> {
         let recipient = self.sending.recipient();
         self.sending
             .window
             .update(&mut self.sending.cx, |workspace, window, cx| {
-                workspace.send_ci_failures(recipient, true, window, cx)
+                let target = SendTarget::Drawn(recipient);
+                workspace.send_ci_failures(worktree(), target, true, pending(), window, cx)
             })
             .unwrap()
     }
@@ -152,7 +158,7 @@ impl Page {
         });
     }
 
-    fn notes(&self) -> Vec<String> {
+    pub(crate) fn notes(&self) -> Vec<String> {
         let notes = self.sending.notes();
         assert!(notes.iter().all(|it| it.ends_with("ci-feat.md")));
         let text = |note| std::fs::read_to_string(note).unwrap();
@@ -285,8 +291,8 @@ fn a_second_send_before_the_first_lands_sends_nothing_twice() {
     assert_eq!(page.offer(), reading);
     let second = page.begin();
 
-    assert_eq!(page.sending.finish(second), Ok(0));
-    assert_eq!(page.sending.finish(first), Ok(3));
+    assert_eq!(page.sending.finish(second), Err(NotSent::AlreadySending));
+    assert_eq!(page.sending.finish(first).unwrap().item_count, 3);
     assert_eq!(page.notes().len(), 1);
 }
 
