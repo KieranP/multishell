@@ -23,7 +23,7 @@ use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
-use crate::worktrees::AutoRenameState;
+use crate::worktrees::{AutoRenameState, BaseUpdateStep, step_words};
 
 /// Swift's StateDot on a sidebar row.
 const ROW_DOT_SIZE: f32 = 7.0;
@@ -99,10 +99,11 @@ pub(crate) enum RowActivity {
     AutoRenameFailed(String),
 }
 
-/// A create or remove first, then Auto Rename, as Swift's row drew them.
-/// `stage` is its title and whether it failed.
+/// A create or remove first, then an update from the base, then Auto Rename,
+/// as Swift's row drew them. `stage` is its title and whether it failed.
 pub(crate) fn row_activities(
     stage: Option<(String, bool)>,
+    base_update: Option<BaseUpdateStep>,
     auto_rename: Option<&AutoRenameState>,
 ) -> Vec<RowActivity> {
     let mut activities = Vec::new();
@@ -111,6 +112,7 @@ pub(crate) fn row_activities(
         Some((title, false)) => activities.push(RowActivity::Running(title)),
         None => {}
     }
+    activities.extend(base_update.map(step_words).map(RowActivity::Running));
     match auto_rename {
         Some(AutoRenameState::Running) => {
             activities.push(RowActivity::Running(t!("sidebar-auto-renaming")));
@@ -625,6 +627,7 @@ mod tests {
         assert_eq!(
             row_activities(
                 Some(("Running git worktree add…".to_owned(), false)),
+                None,
                 Some(&failed)
             ),
             [
@@ -635,22 +638,37 @@ mod tests {
             ]
         );
         assert_eq!(
-            row_activities(Some(("The post-create hook failed".to_owned(), true)), None),
+            row_activities(
+                Some(("The post-create hook failed".to_owned(), true)),
+                None,
+                None
+            ),
             [RowActivity::Failed(
                 "The post-create hook failed".to_owned()
             )]
         );
-        assert!(row_activities(None, None).is_empty());
+        assert!(row_activities(None, None, None).is_empty());
     }
 
     #[test]
     fn a_running_auto_rename_says_it_is_asking_the_agent() {
         assert_eq!(
-            row_activities(None, Some(&AutoRenameState::Running)),
+            row_activities(None, None, Some(&AutoRenameState::Running)),
             [RowActivity::Running(
                 "Auto Rename is asking the agent for a name".to_owned()
             )]
         );
+    }
+
+    #[test]
+    fn an_update_from_the_base_names_its_step_before_auto_rename() {
+        let running = AutoRenameState::Running;
+        let activities = row_activities(None, Some(BaseUpdateStep::Fetching), Some(&running));
+        assert_eq!(
+            activities[0],
+            RowActivity::Running("Fetching the base".to_owned())
+        );
+        assert_eq!(activities.len(), 2);
     }
 
     #[test]

@@ -621,7 +621,7 @@ capture.sh does.
   - [x] Removing a project returning to All Projects, not closing the window.
   - [x] The window opening on the workspace window's screen, and the search
         finding Theme files.
-- [ ] 16l. The user themes folder watched and redrawn live, with a button to
+- [x] 16l. The user themes folder watched and redrawn live, with a button to
       reload it, an alert for a theme file that will not read, and the example
       themes written.
 - [x] 16m. The Default shell setting, custom path and project override starting
@@ -662,16 +662,18 @@ capture.sh does.
   - [ ] One question at a time, a click for a second beeping; a question raised
         from Settings shown in that window; one about a worktree closing when
         the worktree goes.
-  - [ ] State file alerts: unreadable and moved aside, unreadable and left, a
+  - [x] State file alerts: unreadable and moved aside, unreadable and left, a
         link whose target is away at launch or goes later, and saves failing.
-  - [ ] Launch alerts: git not found, and another Multishell holding the socket
+  - [x] Launch alerts: git not found, and another Multishell holding the socket
         or no socket at all.
-  - [ ] Terminal alerts: too many open files, and no agent chosen for New Agent
+  - [ ] A second copy bringing the running one forward and quitting, where it
+        now alerts and saves nothing.
+  - [x] Terminal alerts: too many open files, and no agent chosen for New Agent
         Tab.
-  - [ ] Worktree alerts: no port block left, and a repository with no commits.
-  - [ ] Removal refusals in Swift's words and from the catalogue, saying what to
+  - [x] Worktree alerts: no port block left, and a repository with no commits.
+  - [x] Removal refusals in Swift's words and from the catalogue, saying what to
         do next, where the daemon's own short English shows.
-  - [ ] A page the browser could not open.
+  - [x] A page the browser could not open, told on macOS alone.
 - [ ] 17e. The detail header's worktree menu and Actions play button, the board
       card's worktree actions, and a long branch name shortened from its prefix
       in the header and under a custom name.
@@ -769,14 +771,15 @@ capture.sh does.
 
 - [x] 20a. Project Fetch: a timed `git fetch` with a spinner, its alerts, and a
       re-read; `projects fetch`.
-- [ ] 20b. Merge from Base and Rebase onto Base:
+- [x] 20b. Merge from Base and Rebase onto Base:
   - [x] The daemon's side: the checks behind each refusal but a working agent,
         the base's remote fetched, and the merge or rebase itself.
-  - [ ] From the row, header and card menus, the base's remote fetched first.
-  - [ ] The row's spinner, its tooltip naming the step.
-  - [ ] A question when an agent works, or a rebase would rewrite a pushed
+  - [x] From the row's menu, the base's remote fetched first. The header's and
+        card's menus take both items with 17e.
+  - [x] The row's spinner, its tooltip naming the step.
+  - [x] A question when an agent works, or a rebase would rewrite a pushed
         branch.
-  - [ ] Refusals by name: uncommitted changes listed, a merge, rebase,
+  - [x] Refusals by name: uncommitted changes listed, a merge, rebase,
         cherry-pick, revert or `git am` stopped there, the branch moved, the
         base changed or gone, the index locked, and no remote.
 - [ ] 20c. An update stopped on conflicts:

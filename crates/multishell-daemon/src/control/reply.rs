@@ -247,6 +247,10 @@ pub enum ControlRefusal {
         #[serde(with = "wire_uuid")]
         id: Uuid,
     },
+    /// The app is busy with the base there: its checks, the fetch or the update.
+    UpdateUnderWay {
+        id: String,
+    },
     /// A panel width a drag could not reach, in points.
     WidthOutOfRange {
         minimum: f64,

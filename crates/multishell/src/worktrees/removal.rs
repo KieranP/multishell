@@ -8,9 +8,11 @@ use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_daemon::worktrees::{BranchOutcome, BranchRemoval, HookFailure, WorktreeRemoval};
 use multishell_daemon::{BranchDeletion, Client};
 
+use super::base_update::{base_update_step, can_update};
 use super::hooks::{HookStage, HookWorktree, first_removal_stage, hook_outcome, run_stage_hook};
 use super::refresh_project;
 use super::stages::{self, Stage, StageFailure};
+use crate::alert_words::worktree_not_removed;
 use crate::hosts::Hosts;
 use crate::shared_settings::project_in_force;
 use crate::words::t;
@@ -32,6 +34,8 @@ pub(crate) enum RemovalFailure {
     NotRemovable,
     /// Being created, removed or checked out by git, or holding a failed stage.
     NotReady,
+    /// Its base is being fetched, merged in or rebased onto.
+    UpdateUnderWay,
     /// `None` where git could not count them.
     CommitsOnNoBranch(Option<usize>),
     /// The pre-delete hook refused, in its words.
@@ -55,9 +59,7 @@ pub(crate) struct RemovalNotice {
 
 /// Whether Remove may start now; its menu item is greyed where not.
 pub(crate) fn can_remove(worktree: &Worktree, cx: &App) -> bool {
-    worktree.is_removable()
-        && !worktree.is_initializing
-        && stages::stage_of(worktree.id(), cx).is_none()
+    worktree.is_removable() && !worktree.is_initializing && can_update(worktree.id(), cx)
 }
 
 pub(crate) fn remove_worktree(
@@ -77,6 +79,9 @@ pub(crate) fn remove_worktree(
     };
     if !worktree.is_removable() {
         return Task::ready(Err(RemovalFailure::NotRemovable));
+    }
+    if base_update_step(worktree.id(), cx).is_some() {
+        return Task::ready(Err(RemovalFailure::UpdateUnderWay));
     }
     let branch = worktree.branch.clone().unwrap_or_default();
     let first = first_removal_stage(&project_in_force(&project, cx), moves_to_trash);
@@ -169,14 +174,13 @@ impl Removal {
             moves_to_trash,
         };
         if let Err(error) = self.client.remove_worktree(removal).await {
-            let said = error.to_string();
+            let words = worktree_not_removed(&error, self.project.host.as_deref());
             cx.update(|cx| {
-                let failure = StageFailure::NotRemoved { said: said.clone() };
-                stages::fail(folder, failure, cx);
+                stages::fail(folder, StageFailure::NotRemoved(words.clone()), cx);
             });
             return Err(RemovalFailure::Refused {
-                title: t!("error-worktree-not-removed"),
-                message: said,
+                title: words.title,
+                message: words.message,
             });
         }
         let mut notices = Vec::new();

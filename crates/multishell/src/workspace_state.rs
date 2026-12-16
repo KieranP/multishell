@@ -3,16 +3,41 @@
 
 use gpui::{App, AppContext, Global};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
-use multishell_core::store::{StateFile, WorkspaceStore};
+use multishell_core::store::{SaveError, StateFile, WorkspaceStore};
 use multishell_daemon::StatePaths;
 
+use crate::alert_words;
 use crate::app::log_error;
+use crate::workspace::alert;
 
 pub(crate) struct WorkspaceState {
     store: WorkspaceStore,
 }
 
 impl Global for WorkspaceState {}
+
+/// Apart from the store, whose every change its watchers settle the window on.
+#[derive(Default)]
+struct SaveOutcomes {
+    /// Until a save lands: every change saves, and each would say it again.
+    has_told_of_failure: bool,
+}
+
+impl Global for SaveOutcomes {}
+
+struct YieldsToRunningCopy;
+
+impl Global for YieldsToRunningCopy {}
+
+/// Another copy of this build is running on the same state file, so this one
+/// saves nothing and starts no shell; see Docs/design/state-and-store.md.
+pub(crate) fn yield_to_running_copy(cx: &mut App) {
+    cx.set_global(YieldsToRunningCopy);
+}
+
+pub(crate) fn yields_to_running_copy(cx: &App) -> bool {
+    cx.has_global::<YieldsToRunningCopy>()
+}
 
 /// This build's state file, as rust-port.md says which. With no home folder
 /// there is none, and the app runs with nothing saved.
@@ -23,18 +48,25 @@ pub(crate) fn load(cx: &mut App) {
     let (store, error) = WorkspaceStore::restored_from(StateFile::new(paths.state_file()));
     if let Some(error) = error {
         log_error("reading the state file", &error);
+        alert(&alert_words::state_not_loaded(&error), cx);
     }
     cx.set_global(WorkspaceState { store });
     cx.on_app_quit(|cx| {
-        let scrolls = crate::files::file_tab_scrolls(cx);
-        let store = &mut cx.global_mut::<WorkspaceState>().store;
-        store.set_file_tab_scrolls(&scrolls);
-        if let Err(error) = store.save() {
-            log_error("saving the state file at quit", &error);
+        if !yields_to_running_copy(cx) {
+            save_at_quit(cx);
         }
         async {}
     })
     .detach();
+}
+
+fn save_at_quit(cx: &mut App) {
+    let scrolls = crate::files::file_tab_scrolls(cx);
+    let store = &mut cx.global_mut::<WorkspaceState>().store;
+    store.set_file_tab_scrolls(&scrolls);
+    if let Err(error) = store.save() {
+        log_error("saving the state file at quit", &error);
+    }
 }
 
 /// `None` where `load` found no state file to keep.
@@ -51,16 +83,29 @@ pub(crate) fn change<R>(cx: &mut App, change: impl FnOnce(&mut WorkspaceStore) -
     }
     let store = &mut cx.global_mut::<WorkspaceState>().store;
     let changed = change(store);
-    if let Some(save) = store.prepare_save() {
-        cx.background_spawn(async move {
-            if let Err(error) = save.write() {
-                log_error("saving the state file", &error);
-            }
+    let save = store.prepare_save();
+    if let Some(save) = save.filter(|_| !yields_to_running_copy(cx)) {
+        let writing = cx.background_spawn(async move { save.write().map(drop) });
+        cx.spawn(async move |cx| {
+            let saved = writing.await;
+            cx.update(|cx| hear_save(&saved, cx));
         })
         .detach();
     }
     cx.refresh_windows();
     Some(changed)
+}
+
+fn hear_save(saved: &Result<(), SaveError>, cx: &mut App) {
+    let outcomes = cx.default_global::<SaveOutcomes>();
+    let had_told = std::mem::replace(&mut outcomes.has_told_of_failure, saved.is_err());
+    let Err(error) = saved else { return };
+    log_error("saving the state file", error);
+    let Some(state) = cx.try_global::<WorkspaceState>().filter(|_| !had_told) else {
+        return;
+    };
+    let words = alert_words::state_not_saved(error, state.store.state_file());
+    alert(&words, cx);
 }
 
 /// As `change`, saving only where `change` says it changed something, for
@@ -82,4 +127,50 @@ pub(crate) fn change_if_changed(
 #[cfg(test)]
 pub(crate) fn set_store_for_test(store: WorkspaceStore, cx: &mut App) {
     cx.set_global(WorkspaceState { store });
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::*;
+
+    #[test]
+    fn a_save_that_fails_is_told_once_until_one_lands() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("state/state.json");
+        let (store, _) = WorkspaceStore::restored_from(StateFile::new(file));
+        let (mut cx, _window) = crate::workspace::tests::window_over(store);
+        let fails = || Err(SaveError::Write(std::io::Error::other("disk full")));
+        let hear = |cx: &mut TestAppContext, saved| cx.update(|cx| hear_save(&saved, cx));
+
+        hear(&mut cx, fails());
+        hear(&mut cx, fails());
+        let (title, message) = cx.pending_prompt().unwrap();
+        cx.simulate_prompt_answer("OK");
+        cx.run_until_parked();
+        let is_told_twice = cx.has_pending_prompt();
+        hear(&mut cx, Ok(()));
+        hear(&mut cx, fails());
+
+        assert_eq!(title, "State is not being saved");
+        assert!(message.ends_with("disk full"), "{message}");
+        assert!(!is_told_twice);
+        assert!(cx.has_pending_prompt());
+    }
+
+    #[test]
+    fn a_copy_beside_the_running_one_saves_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("state.json");
+        let (store, _) = WorkspaceStore::restored_from(StateFile::new(file.clone()));
+        let cx = TestAppContext::single();
+        cx.update(|cx| {
+            set_store_for_test(store, cx);
+            yield_to_running_copy(cx);
+            change(cx, |store| store.set_theme_id("nord"));
+        });
+        cx.run_until_parked();
+        assert!(!file.exists());
+    }
 }

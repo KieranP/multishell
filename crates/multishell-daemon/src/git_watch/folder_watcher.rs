@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use notify::{Config, Event, PathOp, RecommendedWatcher, Watcher};
+use notify::{Config, Event, EventKindMask, PathOp, RecommendedWatcher, Watcher};
 use tokio::sync::{mpsc, oneshot};
 
 /// How long FSEvents gathers a burst before reporting it.
@@ -14,14 +14,14 @@ const EVENT_LATENCY: Duration = Duration::from_millis(150);
 /// What the watcher saw: paths as the system names them, or a batch that was
 /// dropped or coalesced and names nothing usable.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum WatcherBatch {
+pub enum WatcherBatch {
     Changed(Vec<PathBuf>),
     Everything,
 }
 
 /// Arms on a thread of its own: inotify walks every folder of a recursive
 /// watch, and a stalled mount would hold up a runtime thread.
-pub(crate) struct FolderWatcher {
+pub struct FolderWatcher {
     arming: std::sync::mpsc::Sender<WatchSet>,
 }
 
@@ -32,9 +32,7 @@ struct WatchSet {
 }
 
 impl FolderWatcher {
-    pub(crate) fn start(
-        batches: mpsc::UnboundedSender<WatcherBatch>,
-    ) -> notify::Result<FolderWatcher> {
+    pub fn start(batches: mpsc::UnboundedSender<WatcherBatch>) -> notify::Result<FolderWatcher> {
         let handler = move |event: notify::Result<Event>| {
             let batch = match event {
                 Ok(event) if event.need_rescan() || event.paths.is_empty() => {
@@ -45,14 +43,17 @@ impl FolderWatcher {
             };
             let _watch_ended = batches.send(batch);
         };
-        let config = Config::default().with_fsevent_latency(EVENT_LATENCY);
+        // inotify reports opens too unless told not to, so each read would ask for the next.
+        let config = Config::default()
+            .with_fsevent_latency(EVENT_LATENCY)
+            .with_event_kinds(EventKindMask::CORE);
         let mut armed = ArmedWatcher {
             watcher: RecommendedWatcher::new(handler, config)?,
             watched: HashSet::new(),
         };
         let (arming, sets) = std::sync::mpsc::channel::<WatchSet>();
         std::thread::Builder::new()
-            .name("multishell-git-watch".to_owned())
+            .name("multishell-folder-watch".to_owned())
             .spawn(move || {
                 for set in sets {
                     armed.watch_only(&set.recursive, &set.shallow);
@@ -64,7 +65,7 @@ impl FolderWatcher {
     }
 
     /// Watches these and nothing else, after the sets asked for before.
-    pub(crate) async fn watch_only(&self, recursive: &[PathBuf], shallow: &[PathBuf]) {
+    pub async fn watch_only(&self, recursive: &[PathBuf], shallow: &[PathBuf]) {
         let (armed, is_armed) = oneshot::channel();
         let set = WatchSet {
             recursive: recursive.to_vec(),

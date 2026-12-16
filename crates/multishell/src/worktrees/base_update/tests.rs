@@ -1,0 +1,281 @@
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::Duration;
+
+use gpui::Empty;
+use multishell_daemon::{SessionSummary, SessionUpdate};
+use multishell_test_support::wait::poll_until;
+
+use super::*;
+use crate::git_state;
+use crate::platform::beeps_for_test;
+use crate::scratch_project::{Scratch, git, scratch};
+use crate::window_requests::MainWindow;
+use crate::workspace::tests::{store_with_one_project, window_over};
+use crate::worktrees::{
+    RemovalFailure, RemovalOrder, can_remove, list_again_on_request, remove_worktree,
+};
+
+/// A `feature` worktree with work of its own, behind what its remote's main
+/// holds and nobody has fetched.
+struct Behind {
+    scratch: Scratch,
+    feature: PathBuf,
+    window: AnyWindowHandle,
+}
+
+fn commit_file(folder: &Path, name: &str, text: &str) {
+    std::fs::write(folder.join(name), text).unwrap();
+    git(folder, &["add", name]);
+    git(folder, &["commit", "-q", "-m", name]);
+}
+
+fn behind(main_text: &str) -> Behind {
+    let mut scratch = scratch();
+    let repository = scratch.repository.clone();
+    let (origin, feature) = (
+        scratch.root.join("origin.git"),
+        scratch.root.join("feature"),
+    );
+    for (key, value) in [
+        ("user.name", "t"),
+        ("user.email", "t@example.com"),
+        ("commit.gpgsign", "false"),
+    ] {
+        git(&repository, &["config", key, value]);
+    }
+    let (at, folder) = (origin.to_str().unwrap(), feature.to_str().unwrap());
+    git(&repository, &["clone", "-q", "--bare", ".", at]);
+    git(&repository, &["remote", "add", "origin", at]);
+    git(&repository, &["fetch", "-q", "origin"]);
+    git(
+        &repository,
+        &["worktree", "add", "-q", "-b", "feature", folder],
+    );
+    commit_file(&feature, "shared.txt", "from feature\n");
+    commit_file(&repository, "landed.txt", "landed\n");
+    commit_file(&repository, "shared.txt", main_text);
+    git(&repository, &["push", "-q", "origin", "main"]);
+    git(
+        &repository,
+        &["update-ref", "refs/remotes/origin/main", "main~2"],
+    );
+    let window = scratch.cx.add_window(|_, _| Empty).into();
+    scratch.cx.update(|cx| git_state::start(false, cx));
+    let listing = scratch
+        .cx
+        .update(|cx| list_again_on_request(repository.clone(), cx));
+    scratch.finish(listing);
+    scratch.until(|cx| cx.update(|cx| default_branch_of(&repository, cx).is_some()));
+    Behind {
+        scratch,
+        feature,
+        window,
+    }
+}
+
+impl Behind {
+    fn click(&mut self, method: UpdateMethod) {
+        let (feature, window) = (self.feature.clone(), self.window);
+        self.scratch
+            .cx
+            .update(|cx| ask_to_update(&feature, method, window, cx));
+    }
+
+    fn update(&mut self, method: UpdateMethod) -> Result<BaseUpdateOutcome, NotUpdated> {
+        let (feature, window) = (self.feature.clone(), self.window);
+        let updating = self.scratch.cx.update(|cx| {
+            let asked = AskedUpdate::of(&feature, method, cx).unwrap();
+            cx.spawn(async move |cx| asked.update_asking_first(window, cx).await)
+        });
+        self.scratch.finish(updating)
+    }
+
+    fn until_asked(&mut self) -> String {
+        self.scratch.until(|cx| cx.has_pending_prompt());
+        self.scratch.cx.pending_prompt().unwrap().0
+    }
+
+    fn has_taken_in_main(&self) -> bool {
+        Command::new("git")
+            .current_dir(&self.feature)
+            .args(["merge-base", "--is-ancestor", "main", "HEAD"])
+            .status()
+            .unwrap()
+            .success()
+    }
+
+    fn is_idle(&mut self) -> bool {
+        let feature = self.feature.clone();
+        self.scratch
+            .cx
+            .update(|cx| base_update_step(&feature, cx).is_none())
+    }
+}
+
+#[test]
+fn a_merge_fetches_the_base_first_and_asks_nothing_of_a_branch_never_pushed() {
+    let mut behind = behind("from feature\n");
+
+    assert!(!behind.has_taken_in_main());
+
+    let updated = behind.update(UpdateMethod::Merge);
+
+    assert_eq!(updated.unwrap(), BaseUpdateOutcome::Updated);
+    assert!(behind.has_taken_in_main());
+    assert!(behind.is_idle());
+}
+
+#[test]
+fn a_rebase_of_a_pushed_branch_runs_only_once_confirmed_and_a_second_question_beeps() {
+    let mut behind = behind("from feature\n");
+    git(&behind.feature, &["push", "-q", "origin", "feature"]);
+
+    behind.click(UpdateMethod::Rebase);
+    assert_eq!(behind.until_asked(), "Rebase feature onto origin/main?");
+    behind.click(UpdateMethod::Rebase);
+    behind
+        .scratch
+        .until(|cx| cx.update(|cx| beeps_for_test(cx) == 1));
+    behind.scratch.cx.simulate_prompt_answer("Cancel");
+    behind.scratch.cx.run_until_parked();
+    assert!(behind.is_idle());
+    assert!(!behind.has_taken_in_main());
+
+    behind.click(UpdateMethod::Rebase);
+    behind.until_asked();
+    behind.scratch.cx.simulate_prompt_answer("Rebase");
+    let deadline = Duration::from_secs(60);
+    let is_done = poll_until(deadline, || {
+        behind.scratch.cx.run_until_parked();
+        behind.has_taken_in_main() && behind.is_idle()
+    });
+
+    assert!(is_done);
+    assert!(!behind.scratch.cx.has_pending_prompt());
+}
+
+#[test]
+fn a_conflict_stops_it_and_the_next_update_is_refused_over_that_stop() {
+    let mut behind = behind("from main\n");
+
+    let stopped = behind.update(UpdateMethod::Merge);
+    let refused = behind.update(UpdateMethod::Rebase);
+
+    let conflicted_paths = vec!["shared.txt".to_owned()];
+    assert_eq!(
+        stopped.unwrap(),
+        BaseUpdateOutcome::Stopped { conflicted_paths }
+    );
+    assert!(
+        matches!(
+            refused,
+            Err(NotUpdated::Refused(BaseUpdateRefusal::UnfinishedUpdate(
+                UpdateMethod::Merge
+            )))
+        ),
+        "{refused:?}"
+    );
+    assert!(behind.is_idle());
+}
+
+#[test]
+fn a_worktree_being_updated_cannot_be_removed_nor_updated_again() {
+    let mut behind = behind("from feature\n");
+    let feature = behind.feature.clone();
+    let removing = behind.scratch.cx.update(|cx| {
+        let listed = saved_workspace(cx)
+            .unwrap()
+            .worktree(&feature)
+            .unwrap()
+            .clone();
+        assert!(can_remove(&listed, cx));
+        begin_base_update_for_test(&feature, cx);
+        assert!(!can_remove(&listed, cx));
+        let order = RemovalOrder {
+            worktree: feature.clone(),
+            deletes_branch: None,
+            force: true,
+        };
+        remove_worktree(order, cx)
+    });
+
+    let removed = behind.scratch.finish(removing);
+    let updated = behind.update(UpdateMethod::Merge);
+
+    assert_eq!(removed, Err(RemovalFailure::UpdateUnderWay));
+    assert!(matches!(updated, Err(NotUpdated::Busy)), "{updated:?}");
+    assert!(behind.feature.exists());
+}
+
+#[test]
+fn a_reason_found_after_the_fetch_asks_again_unless_it_was_agreed_to() {
+    let pushed = Question {
+        working_agent: None,
+        rewrites_pushed_branch: true,
+    };
+    let working_too = Question {
+        working_agent: Some("Codex".to_owned()),
+        ..pushed.clone()
+    };
+
+    assert!(!Question::default().exceeds(Consent::default()));
+    assert!(pushed.exceeds(Consent::default()));
+    assert!(working_too.exceeds(pushed.consent()));
+    assert!(!pushed.exceeds(working_too.consent()));
+}
+
+#[test]
+fn a_bare_or_detached_worktree_and_one_on_the_base_have_no_base_to_update_from() {
+    let project = PathBuf::from("/repos/widgets");
+    let cx = gpui::TestAppContext::single();
+    let mut worktree = Worktree::new(Path::new("/repos/feat"), project.clone(), "a1".to_owned());
+    cx.update(|cx| {
+        let base = DefaultBranchName {
+            short_name: "origin/main".to_owned(),
+            name_without_remote: "main".to_owned(),
+        };
+        git_state::hear_default_branch_for_test(project, Some(base.clone()), cx);
+
+        assert_eq!(updatable_base(&worktree, cx), None);
+        worktree.branch = Some("main".to_owned());
+        assert_eq!(updatable_base(&worktree, cx), None);
+        worktree.branch = Some("feat".to_owned());
+        assert_eq!(updatable_base(&worktree, cx), Some(&base));
+        worktree.is_bare = true;
+        assert_eq!(updatable_base(&worktree, cx), None);
+    });
+}
+
+#[test]
+fn an_agent_at_work_in_the_worktree_is_named_and_an_idle_one_is_not() {
+    let (_folder, mut store) = store_with_one_project();
+    let worktree = Path::new("/repos/demo");
+    let pane = store
+        .open_tab(worktree, None, None)
+        .unwrap()
+        .focused_session_id;
+    store.select_worktree(Some(worktree));
+    let (mut cx, window) = window_over(store);
+    cx.update(|cx| cx.set_global(MainWindow(window)));
+    cx.run_until_parked();
+    let mut named_while = |is_agent_working| {
+        let summary = SessionSummary {
+            agent: Some("codex".to_owned()),
+            is_agent_working,
+            ..SessionSummary::default()
+        };
+        window
+            .update(&mut cx, |workspace, _, cx| {
+                let terminal = workspace.panes().read(cx).pane(pane).unwrap().clone();
+                terminal.update(cx, |terminal, cx| {
+                    terminal.apply_for_test(vec![SessionUpdate::Changed(summary)], cx);
+                });
+            })
+            .unwrap();
+        cx.update(|cx| working_agent_in(worktree, cx))
+    };
+
+    assert_eq!(named_while(true).as_deref(), Some("Codex"));
+    assert_eq!(named_while(false), None);
+}

@@ -4,6 +4,7 @@
 
 mod agent_launch;
 mod agents;
+mod alert_words;
 mod alerts;
 mod app;
 mod appearance;

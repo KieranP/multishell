@@ -10,18 +10,19 @@ use std::time::Duration;
 
 use gpui::{App, Global, Task};
 use multishell_core::model::project::HostName;
+use multishell_daemon::helper_socket::SocketFailureKind;
 use multishell_daemon::{
-    BuildShelf, Client, ClientError, DaemonSetup, HostLink, HostStatus, RemoteHost, SessionId,
-    StatePaths, connect_in_process, keep_connected, ssh_on_path,
+    BuildShelf, Client, ClientError, DaemonSetup, HostLink, HostStatus, InProcessDaemon,
+    RemoteHost, SessionId, StatePaths, keep_connected, ssh_on_path, start_in_process,
 };
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
 use crate::app::log_error;
-use crate::workspace_state::{WorkspaceState, saved_workspace};
+use crate::workspace_state::{WorkspaceState, saved_workspace, yield_to_running_copy};
 use crate::{
-    agent_launch, agents, editor_detection, git_state, settings, window_requests, workspace,
-    worktrees,
+    agent_launch, agents, alert_words, editor_detection, git_state, settings, window_requests,
+    workspace, worktrees,
 };
 
 /// The helper Cargo builds beside the app; see multishell-cli's Cargo.toml.
@@ -91,7 +92,16 @@ impl Hosts {
     /// quitting stops it and its shell files, leaving a host's daemon running.
     pub(crate) fn start(cx: &mut App) -> Result<(), HostsError> {
         let runtime = daemon_runtime()?;
-        let local = runtime.block_on(connect_in_process(daemon_setup()))?;
+        let InProcessDaemon {
+            client: local,
+            socket_failure,
+        } = runtime.block_on(start_in_process(daemon_setup()))?;
+        if let Some(failure) = socket_failure {
+            if failure.kind == SocketFailureKind::InUse {
+                yield_to_running_copy(cx);
+            }
+            workspace::alert(&alert_words::socket_not_served(&failure), cx);
+        }
         let requests = runtime.block_on(local.answer_window_requests())?;
         window_requests::answer_from(requests, local.clone(), None, cx);
         agents::hear_worktree_states(&local, cx);
@@ -135,8 +145,9 @@ impl Hosts {
     pub(crate) fn start_for_test(cx: &mut App) {
         let runtime = daemon_runtime().unwrap();
         let local = runtime
-            .block_on(connect_in_process(DaemonSetup::default()))
-            .unwrap();
+            .block_on(start_in_process(DaemonSetup::default()))
+            .unwrap()
+            .client;
         cx.set_global(Hosts {
             runtime,
             local,

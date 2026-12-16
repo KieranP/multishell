@@ -201,7 +201,7 @@ fn appearance_settings() -> Vec<GlobalSetting> {
         "themeID",
         |workspace| json!(workspace.appearance.theme_id),
         |text, cx| {
-            let Some(theme) = known_theme(text) else {
+            let Some(theme) = known_theme(text, cx) else {
                 return false;
             };
             apply_theme(theme, cx);

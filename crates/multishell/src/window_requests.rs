@@ -710,6 +710,7 @@ fn removal_refusal(failure: RemovalFailure, id: String) -> ControlRefusal {
         RemovalFailure::NoWorktree => ControlRefusal::NoWorktree { id },
         RemovalFailure::NotRemovable => ControlRefusal::WorktreeNotRemovable { id },
         RemovalFailure::NotReady => ControlRefusal::WorktreeNotReady { id },
+        RemovalFailure::UpdateUnderWay => ControlRefusal::UpdateUnderWay { id },
         RemovalFailure::CommitsOnNoBranch(count) => ControlRefusal::CommitsOnNoBranch {
             id,
             count: count.and_then(|count| i64::try_from(count).ok()),
@@ -867,9 +868,13 @@ fn show_view(
     }
 }
 
-/// Saves the theme and draws the chrome and every pane in it.
 pub(crate) fn apply_theme(theme: &'static crate::theme::Theme, cx: &mut App) {
     change(cx, |store| store.set_theme_id(theme.id()));
+    draw_in_theme(theme, cx);
+}
+
+/// The chrome and every pane.
+pub(crate) fn draw_in_theme(theme: &'static crate::theme::Theme, cx: &mut App) {
     cx.global_mut::<Appearance>().theme = theme;
     if let Some(handle) = main_window(cx) {
         let _closed = handle.update(cx, |workspace, _, cx| {

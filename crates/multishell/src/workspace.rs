@@ -13,8 +13,8 @@ use std::path::Path;
 
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, Context, CursorStyle, DragMoveEvent, Entity, Focusable,
-    ModifiersChangedEvent, MouseButton, MouseDownEvent, Subscription, Window, WindowHandle, div,
-    hsla, prelude::*, px,
+    Global, ModifiersChangedEvent, MouseButton, MouseDownEvent, Subscription, Window, WindowHandle,
+    div, hsla, prelude::*, px,
 };
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::tabs::{TabId, TabRef};
@@ -26,6 +26,7 @@ use uuid::Uuid;
 use crate::agents::{
     self, AgentBoard, AgentBoardEvent, AgentBoardView, BoardCover, BoardLane, board_cards,
 };
+use crate::alert_words::AlertWords;
 use crate::alerts::show_alert;
 use crate::app::{FilterProjects, ToggleQuickSwitcher, ToggleQuickSwitcherCommands, log_error};
 use crate::appearance::Appearance;
@@ -59,7 +60,7 @@ use crate::terminal::TerminalPane;
 use crate::terminal::unsafe_paste_sheet::{UnsafePasteSheet, UnsafePasteSheetClosed};
 use crate::text_width::line_width_in;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
-use crate::workspace_state::{WorkspaceState, change, saved_workspace};
+use crate::workspace_state::{WorkspaceState, change, saved_workspace, yields_to_running_copy};
 use crate::worktrees::{
     NewWorktreeSheet, NewWorktreeSheetEvent, SettledSelection, WorktreeStage, WorktreeStages,
     WorktreeTabs, display_name, forget_auto_renames_but, require_folder, show_creation,
@@ -840,7 +841,10 @@ impl Workspace {
         let Some(workspace) = saved_workspace(cx) else {
             return;
         };
-        let warm: HashSet<&WorktreeId> = self.tab_areas.keys().collect();
+        let warm: HashSet<&WorktreeId> = match yields_to_running_copy(cx) {
+            true => HashSet::new(),
+            false => self.tab_areas.keys().collect(),
+        };
         let Some((saved, launches)) = self.panes.read(cx).wanted(workspace, &warm) else {
             return;
         };
@@ -1249,10 +1253,58 @@ pub(crate) fn workspace_window(cx: &App) -> Option<WindowHandle<Workspace>> {
         .find_map(|window| window.downcast::<Workspace>())
 }
 
+/// Another question raised over it would fight it for the window.
+pub(crate) fn is_trust_question_up(cx: &App) -> bool {
+    workspace_window(cx)
+        .and_then(|window| window.read(cx).ok())
+        .is_some_and(|workspace| workspace.trust_question_up(cx).is_some())
+}
+
+/// Alerts raised before the workspace window opened, oldest first.
+#[derive(Default)]
+struct AlertsBeforeWindow(Vec<AlertWords>);
+
+impl Global for AlertsBeforeWindow {}
+
 /// An alert over the workspace window, for what has no window of its own to
-/// say it in; nothing before that window opens.
+/// say it in; one raised before that window opens waits for it.
 pub(crate) fn alert_in_main_window(title: &str, message: &str, cx: &mut App) {
-    drop(alert_until_answered(title, message, cx));
+    let words = AlertWords {
+        title: title.to_owned(),
+        message: message.to_owned(),
+    };
+    alert(&words, cx);
+}
+
+pub(crate) fn alert(words: &AlertWords, cx: &mut App) {
+    if workspace_window(cx).is_none() {
+        let waiting = cx.default_global::<AlertsBeforeWindow>();
+        return waiting.0.push(words.clone());
+    }
+    // A click's handler holds the window, which cannot be asked again until it ends.
+    let words = words.clone();
+    cx.defer(move |cx| drop(alert_until_answered(&words.title, &words.message, cx)));
+}
+
+#[cfg(test)]
+pub(crate) fn alerts_before_window_for_test(cx: &App) -> Vec<AlertWords> {
+    cx.try_global::<AlertsBeforeWindow>()
+        .map(|waiting| waiting.0.clone())
+        .unwrap_or_default()
+}
+
+/// One after another, as off macOS a second alert takes the place of the first.
+pub(crate) fn show_alerts_before_window(cx: &mut App) {
+    let waiting = std::mem::take(&mut cx.default_global::<AlertsBeforeWindow>().0);
+    cx.spawn(async move |cx| {
+        for words in waiting {
+            let answered = cx.update(|cx| alert_until_answered(&words.title, &words.message, cx));
+            if let Some(answered) = answered {
+                answered.await;
+            }
+        }
+    })
+    .detach();
 }
 
 /// The alert, and what its answer arrives on.

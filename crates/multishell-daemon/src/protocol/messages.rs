@@ -21,7 +21,7 @@ use crate::shell_detection::HostShells;
 use crate::worktrees::{
     BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome,
     BranchRemoval, CheckedBaseUpdate, FilePlacing, FilesNotPlaced, HookFailure, HookRun,
-    RemovalFacts, WorktreeAddition, WorktreeRemoval,
+    RemovalFacts, RemovalRefusal, WorktreeAddition, WorktreeRemoval,
 };
 
 /// A session on one daemon, never reused while it runs; each daemon counts
@@ -479,6 +479,9 @@ pub enum RequestFailure {
     NoSuchSession(SessionId),
     #[error("the session could not start: {0}")]
     LaunchFailed(String),
+    /// The session could not start for want of a file descriptor, by its errno.
+    #[error("too many files are open")]
+    TooManyOpenFiles { errno: i32 },
     #[error("the daemon is shutting down")]
     ShuttingDown,
     /// git refused, in its own words.
@@ -495,6 +498,8 @@ pub enum RequestFailure {
     /// Another git held the index before an update began, in git's words.
     #[error("{0}")]
     IndexLocked(String),
+    #[error(transparent)]
+    NotRemoved(RemovalRefusal),
     #[error(transparent)]
     Hook(HookFailure),
     #[error(transparent)]

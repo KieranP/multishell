@@ -4,6 +4,8 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
+use gpui::App;
+
 use super::Theme;
 
 macro_rules! builtin_files {
@@ -13,7 +15,7 @@ macro_rules! builtin_files {
 }
 
 /// Each built-in's id and its file's bytes, the two base themes first.
-const FILES: &[(&str, &str)] = builtin_files![
+pub(super) const FILES: &[(&str, &str)] = builtin_files![
     "multishell.dark",
     "multishell.light",
     "dracula",
@@ -61,27 +63,29 @@ pub(crate) fn default_theme() -> &'static Theme {
 
 /// What the state file's theme id draws in: the user's theme of that id,
 /// else that built-in, else the default, as a theme since removed does.
-pub(crate) fn theme_or_default(id: &str) -> &'static Theme {
-    known_theme(id).unwrap_or_else(default_theme)
+pub(crate) fn theme_or_default(id: &str, cx: &App) -> &'static Theme {
+    known_theme(id, cx).unwrap_or_else(default_theme)
 }
 
 /// A theme the user installed, or a built-in, that a request may name.
-pub(crate) fn known_theme(id: &str) -> Option<&'static Theme> {
-    super::user_themes::user_theme(id).or_else(|| builtin_theme(id))
+pub(crate) fn known_theme(id: &str, cx: &App) -> Option<&'static Theme> {
+    super::user_themes::user_theme(id, cx).or_else(|| builtin_theme(id))
 }
 
 /// What Settings > Appearance lists: the built-ins, a user theme standing in
 /// for the built-in of its id, then the user's others.
-pub(crate) fn every_theme() -> Vec<&'static Theme> {
-    let users = super::user_themes::user_themes();
+pub(crate) fn every_theme(cx: &App) -> Vec<&'static Theme> {
+    let users = super::user_themes::user_themes(cx);
     let builtins = BUILTINS.iter().map(|builtin| {
         users
             .iter()
+            .copied()
             .find(|it| it.id == builtin.id)
             .unwrap_or(builtin)
     });
     let others = users
         .iter()
+        .copied()
         .filter(|user| BUILTINS.iter().all(|builtin| builtin.id != user.id));
     builtins.chain(others).collect()
 }
@@ -100,6 +104,7 @@ pub(crate) fn base(is_dark: bool) -> &'static Theme {
 
 #[cfg(test)]
 mod tests {
+    use gpui::TestAppContext;
     use multishell_core::model::settings::DEFAULT_THEME_ID;
 
     use super::super::{InterfaceSection, Rgb, TerminalColorKey};
@@ -107,7 +112,11 @@ mod tests {
 
     #[test]
     fn every_theme_lists_each_built_in_once_with_the_bases_first() {
-        let ids: Vec<&str> = every_theme().iter().map(|it| it.id()).collect();
+        let ids: Vec<&str> = TestAppContext::single()
+            .read(every_theme)
+            .iter()
+            .map(|it| it.id())
+            .collect();
         assert_eq!(ids[..2], [DEFAULT_THEME_ID, "multishell.light"]);
         assert_eq!(ids.len(), FILES.len());
     }
@@ -189,8 +198,13 @@ mod tests {
     #[test]
     fn a_saved_theme_id_draws_its_builtin_and_one_no_builtin_has_draws_the_default() {
         assert_eq!(default_theme().id, DEFAULT_THEME_ID);
-        assert_eq!(theme_or_default("nord").id, "nord");
-        assert_eq!(theme_or_default("a-theme-since-removed"), default_theme());
+        TestAppContext::single().read(|cx| {
+            assert_eq!(theme_or_default("nord", cx).id, "nord");
+            assert_eq!(
+                theme_or_default("a-theme-since-removed", cx),
+                default_theme()
+            );
+        });
     }
 
     #[test]

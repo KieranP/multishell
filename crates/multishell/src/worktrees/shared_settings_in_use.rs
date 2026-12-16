@@ -95,7 +95,7 @@ impl Scratch {
     }
 
     /// Made, and its setup over or failed.
-    fn create(&mut self, branch: &str) -> PathBuf {
+    pub(super) fn create(&mut self, branch: &str) -> PathBuf {
         let order = self.order(branch);
         let creating = self
             .cx
@@ -107,7 +107,7 @@ impl Scratch {
         made
     }
 
-    fn remove(&mut self, worktree: &Path) -> Result<(), RemovalFailure> {
+    pub(super) fn remove(&mut self, worktree: &Path) -> Result<(), RemovalFailure> {
         let order = RemovalOrder {
             worktree: worktree.to_path_buf(),
             deletes_branch: None,

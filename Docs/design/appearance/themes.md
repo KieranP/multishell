@@ -57,14 +57,20 @@ reloaded. Newest at the bottom.
   `make theme-audit`: its eight full windows took a minute of the main actor
   every UI test waits on, a fifth of `make test`. Run it after touching a view's
   colours.
-- **A theme saved in the themes folder is drawn at once**, the folder riding the
-  one FSEvents stream the worktrees use and made before it is armed, as the
-  watcher skips a folder not there yet. The engine keeps its own copy of the
-  colours, so a reload that changes the theme in force sends it again; the
-  Reload button once left the terminals in the old one.
-- **The folder is read off the main actor, and a read overtaken by a later one
-  is dropped**, as a stale re-arm is, or a slow read would put an older theme
-  back until the next save.
+- **A theme saved in the themes folder is drawn at once**, the folder made before
+  its watch is armed, as a folder not there cannot be watched. The watch is this
+  machine's own, the themes being the app's and not a host's. The panes keep
+  their own copy of the colours, so a reload that changes the theme in force
+  sends it again; the Reload button once left the terminals in the old one.
+- **It is read 250 ms after the first event**, so a save caught half written is
+  not alerted about as broken.
+- **The folder is read off the UI thread, and a read overtaken by a later one is
+  dropped**, or a slow read would put an older theme back until the next save.
+- **A theme lives for the whole run.** Views hold it as `&'static`, so a save
+  that changes one leaks the last, a few kilobytes; one unchanged is kept.
+- **The examples are written again whenever Open Folder finds one that differs**,
+  as a stale example hides keys. Cost: an edit made in `examples/` is lost, the
+  copy to edit being the one beside it.
 - **A broken theme file is alerted once, by name**, so a save elsewhere in the
   folder, fixing one of two, or saving a broken file again still broken raises
   nothing. Files are known by name, the decoder's text varying between reads of

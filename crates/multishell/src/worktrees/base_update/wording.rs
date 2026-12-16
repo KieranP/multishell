@@ -1,0 +1,260 @@
+//! What an update from the base says: its row's step, its question, and the
+//! alert where it was refused or failed.
+
+use multishell_daemon::worktrees::{BaseUpdateRefusal, UpdateMethod};
+use multishell_daemon::{ClientError, RequestFailure};
+
+use super::{BaseUpdateStep, Question};
+use crate::words::t;
+
+/// The most uncommitted changes an alert lists before it counts the rest.
+const LISTED_CHANGES: usize = 12;
+
+type Alert = (String, String);
+
+/// The row's spinner's tooltip.
+pub(crate) fn step_words(step: BaseUpdateStep) -> String {
+    match step {
+        BaseUpdateStep::Checking => t!("base-update-checking"),
+        BaseUpdateStep::Fetching => t!("base-update-fetching"),
+        BaseUpdateStep::Updating(UpdateMethod::Merge) => t!("base-update-merging-from-base"),
+        BaseUpdateStep::Updating(UpdateMethod::Rebase) => t!("base-update-rebasing-onto-base"),
+    }
+}
+
+pub(super) fn question_title(method: UpdateMethod, branch: &str, base: &str) -> String {
+    match method {
+        UpdateMethod::Merge => t!("base-update-merge-title", branch = branch, base = base),
+        UpdateMethod::Rebase => t!("base-update-rebase-title", branch = branch, base = base),
+    }
+}
+
+/// Each reason that applies, a paragraph of its own.
+pub(super) fn question_message(method: UpdateMethod, question: &Question) -> String {
+    let pushed = question
+        .rewrites_pushed_branch
+        .then(|| t!("base-update-pushed-message"));
+    let working = question.working_agent.as_deref().map(|agent| {
+        t!(
+            "base-update-agent-working-message",
+            agent = agent,
+            update = in_a_sentence(method)
+        )
+    });
+    let paragraphs: Vec<String> = pushed.into_iter().chain(working).collect();
+    paragraphs.join("\n\n")
+}
+
+pub(super) fn action_label(method: UpdateMethod) -> String {
+    match method {
+        UpdateMethod::Merge => t!("base-update-merge"),
+        UpdateMethod::Rebase => t!("base-update-rebase"),
+    }
+}
+
+/// "the merge" or "the rebase".
+fn in_a_sentence(method: UpdateMethod) -> String {
+    match method {
+        UpdateMethod::Merge => t!("base-update-the-merge"),
+        UpdateMethod::Rebase => t!("base-update-the-rebase"),
+    }
+}
+
+pub(super) fn refusal_alert(
+    refusal: &BaseUpdateRefusal,
+    method: UpdateMethod,
+    branch: &str,
+    base: &str,
+) -> Alert {
+    match refusal {
+        BaseUpdateRefusal::UnfinishedUpdate(stopped) => (
+            t!(
+                "base-update-unfinished-title",
+                branch = branch,
+                update = in_a_sentence(*stopped)
+            ),
+            t!(
+                "base-update-unfinished-message",
+                command = stopped.continue_command()
+            ),
+        ),
+        BaseUpdateRefusal::PickingCommits => (
+            t!("base-update-picking-title", branch = branch),
+            t!("base-update-picking-message"),
+        ),
+        BaseUpdateRefusal::UncommittedChanges(changes) => {
+            let reason = match method {
+                UpdateMethod::Merge => t!("base-update-uncommitted-merge-message", base = base),
+                UpdateMethod::Rebase => t!("base-update-uncommitted-rebase-message", base = base),
+            };
+            (
+                t!("base-update-uncommitted-title", branch = branch),
+                format!("{reason}\n\n{}", listed_changes(changes)),
+            )
+        }
+        BaseUpdateRefusal::BranchMoved { to } => (
+            t!("base-update-branch-moved-title", branch = branch),
+            t!("base-update-branch-moved-message", to = to.as_str()),
+        ),
+        BaseUpdateRefusal::BaseChanged { to } => (
+            t!("base-update-base-changed-title", branch = branch),
+            match to {
+                Some(to) => t!("base-update-base-changed-message", base = to.as_str()),
+                None => t!("base-update-base-gone-message"),
+            },
+        ),
+    }
+}
+
+fn listed_changes(changes: &[String]) -> String {
+    let mut lines: Vec<String> = changes.iter().take(LISTED_CHANGES).cloned().collect();
+    let unlisted = changes.len() - lines.len();
+    if unlisted > 0 {
+        lines.push(t!("base-update-uncommitted-more", count = unlisted));
+    }
+    lines.join("\n")
+}
+
+pub(super) fn failure_alert(during: BaseUpdateStep, error: &ClientError) -> Alert {
+    match error {
+        ClientError::Refused(RequestFailure::BaseRemoteMissing(base)) => (
+            t!("base-update-remote-missing-title", base = base.as_str()),
+            t!("base-update-remote-missing"),
+        ),
+        ClientError::Refused(RequestFailure::IndexLocked(said)) => (
+            t!("base-update-index-locked-title"),
+            format!("{}\n\n{said}", t!("base-update-index-locked")),
+        ),
+        ClientError::Refused(RequestFailure::FetchTimedOut) => (
+            t!("error-fetch-timed-out-title"),
+            t!("error-fetch-timed-out-message"),
+        ),
+        error => (failure_title(during), error.to_string()),
+    }
+}
+
+fn failure_title(during: BaseUpdateStep) -> String {
+    match during {
+        BaseUpdateStep::Checking => t!("error-something-went-wrong"),
+        BaseUpdateStep::Fetching => t!("error-fetch-failed-title"),
+        BaseUpdateStep::Updating(method) => {
+            t!("error-command-failed-title", command = method.command())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PUSHED: &str = "The branch is on its remote. After the rebase, its next push needs \
+                          --force-with-lease. Multishell does not push.";
+
+    fn refused(refusal: BaseUpdateRefusal) -> Alert {
+        refusal_alert(&refusal, UpdateMethod::Rebase, "feat", "origin/main")
+    }
+
+    #[test]
+    fn the_question_gives_each_reason_that_applies_a_paragraph() {
+        let question = Question {
+            working_agent: Some("Claude Code".to_owned()),
+            rewrites_pushed_branch: true,
+        };
+
+        assert_eq!(
+            question_title(UpdateMethod::Rebase, "feat", "origin/main"),
+            "Rebase feat onto origin/main?"
+        );
+        assert_eq!(
+            question_message(UpdateMethod::Rebase, &question),
+            format!(
+                "{PUSHED}\n\nClaude Code is working in this worktree and may edit or commit \
+                 during the rebase."
+            )
+        );
+        assert_eq!(
+            question_title(UpdateMethod::Merge, "feat", "origin/main"),
+            "Merge origin/main into feat?"
+        );
+    }
+
+    #[test]
+    fn uncommitted_changes_are_listed_up_to_twelve_and_the_rest_counted() {
+        let changes: Vec<String> = (1..=14).map(|it| format!("M {it}.txt")).collect();
+
+        let (title, message) = refused(BaseUpdateRefusal::UncommittedChanges(changes));
+
+        assert_eq!(title, "feat has uncommitted changes");
+        assert!(
+            message.starts_with(
+                "Commit them, or ask the worktree's agent to, before rebasing onto origin/main. \
+                 Multishell does not stash them.\n\nM 1.txt\n"
+            ),
+            "{message}"
+        );
+        assert!(message.ends_with("\nM 12.txt\nand 2 more"), "{message}");
+    }
+
+    #[test]
+    fn a_stop_is_named_by_its_own_kind_and_the_command_that_finishes_it() {
+        let stopped = BaseUpdateRefusal::UnfinishedUpdate(UpdateMethod::Merge);
+
+        assert_eq!(
+            refused(stopped),
+            (
+                "feat has the merge stopped partway".to_owned(),
+                "Finish it with git merge --continue, or abort it from the worktree's menu, \
+                 before updating it from the base."
+                    .to_owned()
+            )
+        );
+    }
+
+    #[test]
+    fn a_branch_or_base_that_moved_is_named_with_what_it_is_now() {
+        let moved = refused(BaseUpdateRefusal::BranchMoved {
+            to: "other".to_owned(),
+        });
+        let changed = |to: Option<&str>| {
+            refused(BaseUpdateRefusal::BaseChanged {
+                to: to.map(str::to_owned),
+            })
+        };
+
+        assert_eq!(moved.0, "feat is no longer checked out");
+        assert!(moved.1.contains("moved to other while"), "{}", moved.1);
+        assert_eq!(changed(None).0, "feat's base changed");
+        assert!(changed(Some("develop")).1.contains("updates from develop"));
+        assert!(changed(None).1.contains("has no base to update from"));
+    }
+
+    #[test]
+    fn a_failure_is_titled_by_its_step_unless_the_app_can_say_why() {
+        let update = BaseUpdateStep::Updating(UpdateMethod::Merge);
+        let failed = |during, failure| failure_alert(during, &ClientError::Refused(failure));
+        let said = || RequestFailure::Git("fatal: no".to_owned());
+
+        assert_eq!(
+            failed(update, said()),
+            ("git merge failed".to_owned(), "fatal: no".to_owned())
+        );
+        assert_eq!(failed(BaseUpdateStep::Fetching, said()).0, "Fetch failed");
+        assert_eq!(
+            failed(
+                BaseUpdateStep::Fetching,
+                RequestFailure::BaseRemoteMissing("old/main".to_owned())
+            )
+            .0,
+            "No remote holds old/main"
+        );
+        let (title, message) = failed(
+            update,
+            RequestFailure::IndexLocked("fatal: index.lock exists".to_owned()),
+        );
+        assert_eq!(title, "The index is locked");
+        assert!(
+            message.ends_with("\n\nfatal: index.lock exists"),
+            "{message}"
+        );
+    }
+}

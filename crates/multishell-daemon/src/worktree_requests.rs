@@ -60,7 +60,10 @@ pub(crate) fn answer_later(
     let answering: Answering = match body {
         RequestBody::FolderKind { directory } => {
             let directory = directory.clone();
-            Box::pin(async move { Ok(ReplyBody::FolderKind(git::folder_kind(&directory).await)) })
+            Box::pin(async move {
+                let kind = git::folder_kind(&git().await?, &directory).await;
+                Ok(ReplyBody::FolderKind(kind))
+            })
         }
         RequestBody::HasFolder { folder } => {
             let folder = folder.clone();
@@ -167,7 +170,7 @@ pub(crate) fn answer_later(
                 remove_worktree(&git().await?, &removal)
                     .await
                     .map(|()| ReplyBody::Done)
-                    .map_err(refused)
+                    .map_err(RequestFailure::NotRemoved)
             })
         }
         RequestBody::RemoveBranch(removal) => {

@@ -10,9 +10,10 @@ use multishell_daemon::{ClientError, LinkOpening};
 
 use super::links::{LinkDestination, LinkTarget, destination};
 use super::terminal_pane::TerminalPane;
+use crate::alert_words::link_not_opened;
 use crate::app::log_error;
 use crate::platform::{beep, open_in_default_application, open_url};
-use crate::workspace::{ClickedFile, open_clicked_file};
+use crate::workspace::{ClickedFile, alert, open_clicked_file};
 
 /// Where a click was made, and where its path is looked for.
 pub(super) struct ClickedPane {
@@ -49,7 +50,11 @@ pub(super) fn follow_click(target: &LinkTarget, clicked: ClickedPane, cx: &mut A
         pane: clicked.pane,
     };
     match destination(target) {
-        Some(LinkDestination::WebOrMail(url)) => open_url(url.as_str(), cx),
+        Some(LinkDestination::WebOrMail(url)) => {
+            if !open_url(url.as_str(), cx) {
+                alert(&link_not_opened(url.as_str()), cx);
+            }
+        }
         Some(LinkDestination::OnHost(link)) => {
             let link = HostLink {
                 host: clicked.host,
@@ -166,4 +171,36 @@ impl Global for AskedLinks {}
 #[cfg(test)]
 pub(crate) fn take_asked_links_for_test(cx: &mut App) -> Vec<AskedLink> {
     std::mem::take(&mut cx.default_global::<AskedLinks>().0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::REFUSED_HOST_FOR_TEST;
+    use crate::workspace::tests::{store_with_one_project, window_over};
+
+    #[test]
+    fn a_page_no_application_opened_is_alerted_and_one_that_opened_is_not() {
+        let (_folder, store) = store_with_one_project();
+        let (mut cx, window) = window_over(store);
+        let mut alert_after_click = |host: &str| {
+            let target = LinkTarget::Printed(format!("https://{host}/page"));
+            let clicked = ClickedPane {
+                pane: WeakEntity::new_invalid(),
+                host: None,
+                directory: PathBuf::from("/"),
+            };
+            window
+                .update(&mut cx, |_, _, cx| follow_click(&target, clicked, cx))
+                .unwrap();
+            cx.run_until_parked();
+            cx.pending_prompt().map(|(_, message)| message)
+        };
+
+        assert_eq!(alert_after_click("example.com"), None);
+        assert_eq!(
+            alert_after_click(REFUSED_HOST_FOR_TEST).as_deref(),
+            Some("No application opened https://refused.invalid/page.")
+        );
+    }
 }

@@ -767,11 +767,17 @@ fn a_link_its_host_refuses_beeps_unless_another_was_clicked_since() {
 
 #[test]
 fn only_a_launch_its_host_refused_says_a_terminal_could_not_start() {
-    let refused = |failure| reason_not_started(ClientError::Refused(failure));
+    let refused = |failure| words_not_started(&ClientError::Refused(failure));
     let no_pty = RequestFailure::LaunchFailed("no ptys left".to_owned());
-    assert_eq!(refused(no_pty).as_deref(), Some("no ptys left"));
+    let no_descriptor = RequestFailure::TooManyOpenFiles { errno: 24 };
+    assert!(refused(no_pty).is_some_and(|it| it.message.contains("no ptys left")));
+    assert_eq!(
+        refused(no_descriptor).unwrap().message,
+        "The app has too many files open: Too many open files (24). \
+         Closing some terminals may free enough."
+    );
     assert_eq!(refused(RequestFailure::ShuttingDown), None);
-    assert_eq!(reason_not_started(ClientError::Disconnected), None);
+    assert_eq!(words_not_started(&ClientError::Disconnected), None);
 }
 
 #[test]

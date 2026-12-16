@@ -13,6 +13,7 @@ use crate::client::{Client, ClientError};
 use crate::daemon::{Daemon, DaemonSetup};
 use crate::file_requests;
 use crate::git_watch::GitWatchHandle;
+use crate::helper_socket::SocketFailure;
 use crate::protocol::{
     Frame, FrameError, HandshakeError, Hello, ReplyBody, ReplyMessage, RequestBody, RequestFailure,
     RequestId, RequestMessage, read_frame, write_frame,
@@ -48,17 +49,32 @@ pub(crate) enum ConnectionError {
     UnexpectedFrame,
 }
 
+/// This machine's daemon, running inside the app.
+pub struct InProcessDaemon {
+    pub client: Client,
+    /// Why the helper's socket is not served, where it was asked for and is not.
+    pub socket_failure: Option<SocketFailure>,
+}
+
+/// As `start_in_process`, for a caller that asked for no socket or needs none.
+pub async fn connect_in_process(setup: DaemonSetup) -> Result<Client, ClientError> {
+    Ok(start_in_process(setup).await?.client)
+}
+
 /// Starts this host's daemon inside the calling process and connects to it
 /// over an in-memory duplex, so the local path speaks the wire format too.
-pub async fn connect_in_process(setup: DaemonSetup) -> Result<Client, ClientError> {
-    let daemon = Daemon::start(&setup).map_err(ClientError::DaemonDidNotStart)?;
+pub async fn start_in_process(setup: DaemonSetup) -> Result<InProcessDaemon, ClientError> {
+    let (daemon, socket_failure) = Daemon::start(&setup).map_err(ClientError::DaemonDidNotStart)?;
     let (app_end, daemon_end) = tokio::io::duplex(IN_PROCESS_BUFFER);
     tokio::spawn(async move {
         if let Err(error) = serve(daemon_end, daemon).await {
             eprintln!("multishell: the in-process daemon's connection ended: {error}");
         }
     });
-    Client::connect(app_end).await
+    Ok(InProcessDaemon {
+        client: Client::connect(app_end).await?,
+        socket_failure,
+    })
 }
 
 /// Answers one client until it disconnects, then detaches it from every session.
@@ -341,7 +357,7 @@ mod tests {
     #[tokio::test]
     async fn the_daemon_answers_a_hello_of_another_protocol_with_its_own_and_hangs_up() {
         let (mut client_end, daemon_end) = tokio::io::duplex(4096);
-        let daemon = Daemon::start(&DaemonSetup::default()).unwrap();
+        let (daemon, _) = Daemon::start(&DaemonSetup::default()).unwrap();
         let serving = tokio::spawn(serve(daemon_end, daemon));
         let stranger = Hello {
             protocol: Hello::ours().protocol + 1,
@@ -414,7 +430,7 @@ mod tests {
     #[tokio::test]
     async fn a_client_whose_first_frame_is_not_a_hello_is_refused() {
         let (mut client_end, daemon_end) = tokio::io::duplex(4096);
-        let daemon = Daemon::start(&DaemonSetup::default()).unwrap();
+        let (daemon, _) = Daemon::start(&DaemonSetup::default()).unwrap();
         let serving = tokio::spawn(serve(daemon_end, daemon));
         let input = Frame::Input {
             session: crate::protocol::SessionId(1),
@@ -438,7 +454,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_connection_that_stops_reading_lets_go_of_its_session_for_another() {
-        let daemon = Daemon::start(&DaemonSetup::default()).unwrap();
+        let (daemon, _) = Daemon::start(&DaemonSetup::default()).unwrap();
         let stalled = served(&daemon, Duration::from_millis(300)).await;
         let home = tempfile::tempdir().unwrap();
         let launch = crate::protocol::SessionLaunch {
@@ -483,7 +499,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_session_one_app_closes_is_seen_to_exit_by_another_app_attached_to_it() {
-        let daemon = Daemon::start(&DaemonSetup::default()).unwrap();
+        let (daemon, _) = Daemon::start(&DaemonSetup::default()).unwrap();
         let closing = served(&daemon, Duration::from_secs(60)).await;
         let watching = served(&daemon, Duration::from_secs(60)).await;
         let home = tempfile::tempdir().unwrap();

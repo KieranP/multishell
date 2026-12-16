@@ -211,6 +211,10 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::ScreenshotFailed {} => {
             "nothing was drawn to capture; the window or pane is off screen".to_owned()
         }
+        ControlRefusal::UpdateUnderWay { id } => format!(
+            "worktree {id} is busy with its base: a check, the fetch, the merge or rebase, or an \
+             Abort is under way"
+        ),
         ControlRefusal::WidthOutOfRange { minimum, maximum } => format!(
             "the width takes {} to {} points",
             *minimum as i64, *maximum as i64
@@ -246,6 +250,13 @@ mod tests {
 
     #[test]
     fn a_worktree_refusal_is_worded_as_the_swift_helper_worded_it() {
+        assert_eq!(
+            wording(&ControlRefusal::UpdateUnderWay {
+                id: "w-1".to_owned()
+            }),
+            "worktree w-1 is busy with its base: a check, the fetch, the merge or rebase, or an \
+             Abort is under way"
+        );
         assert_eq!(
             wording(&ControlRefusal::CommitsOnNoBranch {
                 id: "w-1".to_owned(),

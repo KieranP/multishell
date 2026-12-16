@@ -107,7 +107,7 @@ async fn serve_until_idle(
 ) -> Result<(), HostDaemonError> {
     let socket = folder.socket();
     let (listener, claim) = listen_claimed(&socket)?;
-    let daemon = Daemon::start(setup)?;
+    let (daemon, _told_in_the_log) = Daemon::start(setup)?;
     for removed in unused_builds::remove_unused_builds(&folder.0, SystemTime::now(), UNUSED_FOR) {
         eprintln!(
             "multishell: removed {}, which no app has used for a month",
