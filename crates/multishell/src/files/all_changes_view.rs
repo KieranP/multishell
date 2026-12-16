@@ -451,6 +451,8 @@ impl Render for AllChangesTab {
             let (family, size) = file_font(cx);
             let height = row_height(size);
             let columns = self.columns(&family, size, window);
+            let (_, box_width) = rows_across(self.list.viewport_bounds());
+            self.show_text_sideways(box_width, window);
             let look = Arc::new(ItemsLook {
                 theme,
                 worktree: self.worktree.clone(),
@@ -476,7 +478,6 @@ impl Render for AllChangesTab {
                 .filter(|_| look.rows.is_screen_reader_on)
                 .and_then(|(file, rows)| step_announcement(look.columns.get(*file)?, rows.start));
             let entity = cx.entity();
-            let (_, box_width) = rows_across(self.list.viewport_bounds());
             let drawn_sticky = self.sticky_header(HEADER_HEIGHT);
             sticky = drawn_sticky.and_then(|held| {
                 let file = self.files.get(held.file)?;

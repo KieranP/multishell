@@ -8,6 +8,7 @@ use super::super::all_changes_view::{HEADER_HEIGHT, item_height};
 use super::super::diff_view::row_height;
 use super::super::file_font;
 use super::super::file_tab_selection::column_rows;
+use super::super::sideways_scroll::TextToShow;
 use super::super::text_keys::{
     Caret, GrowSelection, ScrollText, Stride, moved_caret, rows_per_page,
 };
@@ -127,6 +128,8 @@ impl AllChangesTab {
             action.direction,
             page,
         );
+        let text = TextToShow::caret(selection.column, caret.point);
+        self.text_to_show = Some((path.clone(), text));
         self.select(FileSelection {
             path,
             selection: selection.with_caret(caret.point),

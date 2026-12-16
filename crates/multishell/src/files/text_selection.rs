@@ -439,12 +439,12 @@ pub(crate) fn text_x(
     x - column_width * index as f32 - gutter_width + offset_x
 }
 
-/// The rows a drag held above the rows area (−1) or below it (+1) scrolls at
-/// each step; none while it is over them.
-pub(crate) fn autoscroll_rows(y: f32, top: f32, bottom: f32) -> i32 {
-    if y < top {
+/// The way a drag held at `at` scrolls at each step: back (−1) before `start`,
+/// on (+1) past `end`, and not at all between them.
+pub(crate) fn side_past(at: f32, start: f32, end: f32) -> i32 {
+    if at < start {
         -1
-    } else if y > bottom {
+    } else if at > end {
         1
     } else {
         0

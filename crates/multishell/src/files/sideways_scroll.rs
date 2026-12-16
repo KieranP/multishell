@@ -1,13 +1,15 @@
 //! How far a file's text scrolls sideways: until its widest line, measured as
-//! it is drawn, ends inside its column.
+//! it is drawn, ends inside its column; and how far shows a stretch of a line.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{SharedString, Window, px};
 
 use super::diff_rows::FileRows;
 use super::diff_view::{Column, SPLIT_DIVIDER_WIDTH, columns, row_height};
-use super::file_tab_view::measured_width;
+use super::file_tab_view::{measured_width, shaped_line};
+use super::text_selection::{SelectedColumn, TextPoint, side_past};
 
 const ROOM_AFTER_TEXT: f32 = 24.0;
 /// How far apart two advances of one fixed-pitch font round.
@@ -21,6 +23,24 @@ pub(super) struct ColumnsLook {
     pub(super) font_family: SharedString,
     pub(super) font_size: f32,
     pub(super) is_split: bool,
+}
+
+/// A stretch of one row's text the next draw brings into view sideways.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct TextToShow {
+    pub(super) column: SelectedColumn,
+    pub(super) row: usize,
+    pub(super) range: Range<usize>,
+}
+
+impl TextToShow {
+    pub(super) fn caret(column: SelectedColumn, at: TextPoint) -> TextToShow {
+        TextToShow {
+            column,
+            row: at.row,
+            range: at.offset..at.offset,
+        }
+    }
 }
 
 /// A file's columns and how wide the text of each is, kept while its rows and
@@ -59,22 +79,74 @@ impl MeasuredColumns {
 
     /// The furthest the columns scroll, together, with `width` between them.
     pub(super) fn furthest_offset_x(&self, width: f32) -> f32 {
-        let column_width = width / self.columns.len().max(1) as f32;
-        let last = self.columns.len().saturating_sub(1);
-        self.columns
+        self.text_widths
             .iter()
-            .zip(&self.text_widths)
             .enumerate()
-            .map(|(position, (column, text_width))| {
-                let divider = if position < last {
-                    SPLIT_DIVIDER_WIDTH
-                } else {
-                    0.0
-                };
-                let text_area = column_width - divider - column.gutter_width;
-                text_width.ceil() + ROOM_AFTER_TEXT - text_area
+            .map(|(index, text_width)| {
+                text_width.ceil() + ROOM_AFTER_TEXT - self.text_area_width(index, width)
             })
             .fold(0.0, f32::max)
+    }
+
+    fn column_width(&self, width: f32) -> f32 {
+        width / self.columns.len().max(1) as f32
+    }
+
+    fn gutter_width(&self, index: usize) -> f32 {
+        self.columns
+            .get(index)
+            .map_or(0.0, |column| column.gutter_width)
+    }
+
+    fn text_area_width(&self, index: usize, width: f32) -> f32 {
+        let divider = if index + 1 < self.columns.len() {
+            SPLIT_DIVIDER_WIDTH
+        } else {
+            0.0
+        };
+        self.column_width(width) - divider - self.gutter_width(index)
+    }
+
+    /// The offset nearest `offset_x` that shows `text`, its start where it is
+    /// wider than the text area.
+    pub(super) fn offset_x_showing(
+        &self,
+        text: &TextToShow,
+        offset_x: f32,
+        width: f32,
+        window: &Window,
+    ) -> f32 {
+        let index = text.column.index();
+        let Some(row) = self
+            .columns
+            .get(index)
+            .and_then(|column| column.rows.get(text.row))
+        else {
+            return offset_x;
+        };
+        let line = shaped_line(
+            window,
+            &self.look.font_family,
+            self.look.font_size,
+            &row.text,
+        );
+        let start = f32::from(line.x_for_index(text.range.start));
+        let end = f32::from(line.x_for_index(text.range.end));
+        let text_area = self.text_area_width(index, width);
+        if start < offset_x {
+            start
+        } else if end > offset_x + text_area {
+            start.min(end - text_area)
+        } else {
+            offset_x
+        }
+    }
+
+    /// Which way a drag held at `x` across the columns scrolls `column`'s text.
+    pub(super) fn autoscroll_side(&self, column: SelectedColumn, x: f32, width: f32) -> i32 {
+        let index = column.index();
+        let left = self.column_width(width) * index as f32 + self.gutter_width(index);
+        side_past(x, left, left + self.text_area_width(index, width))
     }
 }
 
@@ -150,13 +222,16 @@ mod tests {
 
     use gpui::{Entity, TestAppContext, VisualTestContext, point};
     use multishell_core::model::review_comment::DiffSide;
+    use multishell_core::shared::cycle_direction::CycleDirection;
     use multishell_daemon::{DiffLine, LineKind};
 
     use super::super::diff_view::gutter_width;
     use super::super::file_tab::tests::{list_top, shown_tab};
-    use super::super::file_tab::{FileTab, Shown};
+    use super::super::file_tab::{FileTab, GoTo, Shown};
+    use super::super::find_matches::LineMatch;
     use super::super::wheel_axis::tests::swipe;
     use super::*;
+    use crate::terminal::AUTOSCROLL_INTERVAL;
 
     const FONT_SIZE: f32 = 12.0;
     /// What the test platform's text system advances a character by.
@@ -301,6 +376,110 @@ mod tests {
         for other in [family, size, split] {
             assert!(!measured.are_of(&rows, &other), "{other:?}");
         }
+    }
+
+    const FAR_WORD: &str = "target";
+
+    fn tab_with_a_far_word(cx: &mut TestAppContext) -> (Entity<FileTab>, &mut VisualTestContext) {
+        narrow_tab_of(&format!("near{}{FAR_WORD}", "x".repeat(200)), cx)
+    }
+
+    fn offset_showing_the_end(view: &Entity<FileTab>, cx: &mut VisualTestContext) -> f32 {
+        let length = 4 + 200 + FAR_WORD.len();
+        length as f32 * CHARACTER_WIDTH - (TAB_WIDTH - gutter(view, cx))
+    }
+
+    fn find(text: &str, view: &Entity<FileTab>, cx: &mut VisualTestContext) {
+        view.update_in(cx, |view, window, cx| view.show_find_text(text, window, cx));
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn find_scrolls_sideways_to_a_match_past_either_edge(cx: &mut TestAppContext) {
+        let (view, cx) = tab_with_a_far_word(cx);
+
+        find(FAR_WORD, &view, cx);
+        assert_near(offset_x(&view, cx), offset_showing_the_end(&view, cx));
+
+        find("near", &view, cx);
+        assert_eq!(offset_x(&view, cx), 0.0);
+    }
+
+    #[gpui::test]
+    fn a_step_to_a_match_in_view_moves_nothing(cx: &mut TestAppContext) {
+        let (view, cx) = tab_with_a_far_word(cx);
+        find(FAR_WORD, &view, cx);
+        let shown_at = offset_x(&view, cx);
+
+        for _ in 0..6 {
+            view.update(cx, |view, cx| view.step_find(CycleDirection::Next, cx));
+            cx.run_until_parked();
+        }
+
+        assert_eq!(offset_x(&view, cx), shown_at);
+        assert_eq!(list_top(&view, cx), 0.0);
+    }
+
+    #[gpui::test]
+    fn a_search_pages_match_past_the_edge_is_scrolled_to(cx: &mut TestAppContext) {
+        let (view, cx) = tab_with_a_far_word(cx);
+
+        view.update_in(cx, |view, window, cx| {
+            let found = LineMatch {
+                text: FAR_WORD.to_owned(),
+                column: 204,
+            };
+            let go_to = GoTo {
+                line: 2,
+                found: Some(found),
+            };
+            view.go_to(go_to, window, cx);
+        });
+        cx.run_until_parked();
+
+        assert_near(offset_x(&view, cx), offset_showing_the_end(&view, cx));
+    }
+
+    #[gpui::test]
+    fn a_selection_grown_past_the_edge_by_keys_shows_the_end_that_moved(cx: &mut TestAppContext) {
+        let (view, cx) = tab_with_a_far_word(cx);
+
+        cx.simulate_keystrokes("shift-end");
+        cx.run_until_parked();
+        assert_near(offset_x(&view, cx), offset_showing_the_end(&view, cx));
+
+        cx.simulate_keystrokes("shift-home");
+        cx.run_until_parked();
+        assert_eq!(offset_x(&view, cx), 0.0);
+    }
+
+    #[gpui::test]
+    fn a_drag_held_past_the_side_scrolls_the_text_until_its_end(cx: &mut TestAppContext) {
+        let (view, cx) = tab_with_a_far_word(cx);
+        cx.simulate_resize(gpui::size(px(TAB_WIDTH), px(400.0)));
+        cx.run_until_parked();
+        let left = gpui::MouseButton::Left;
+        let none = gpui::Modifiers::none();
+
+        cx.simulate_mouse_down(point(px(200.0), px(150.0)), left, none);
+        cx.simulate_mouse_move(point(px(TAB_WIDTH + 30.0), px(150.0)), left, none);
+        let held_for = |steps: u32, cx: &mut VisualTestContext| {
+            for _ in 0..steps {
+                cx.executor().advance_clock(AUTOSCROLL_INTERVAL);
+                cx.run_until_parked();
+            }
+            offset_x(&view, cx)
+        };
+
+        let after_three = held_for(3, cx);
+        assert_near(after_three, 3.0 * row_height(FONT_SIZE));
+        let at_the_end = held_for(200, cx);
+        assert_near(
+            at_the_end,
+            offset_showing_the_end(&view, cx) + ROOM_AFTER_TEXT,
+        );
+        cx.simulate_mouse_up(point(px(200.0), px(150.0)), left, none);
+        assert_eq!(held_for(3, cx), at_the_end);
     }
 
     const WIDE: &str = "\u{6F22}";

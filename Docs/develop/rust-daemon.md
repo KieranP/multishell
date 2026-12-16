@@ -52,8 +52,8 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
 
 - **Frames**: a length, a kind, a body. Control bodies are JSON through serde,
   so a capture reads in a terminal; a pty's output travels as raw bodies tagged
-  by its session, with no base64. A reply has no raw body, so a screenshot's
-  PNG and an image tab's copies go base64 in their JSON, a third larger.
+  by its session, with no base64. A reply has no raw body, so a screenshot's PNG
+  and an image tab's copies go base64 in their JSON, a third larger.
 - **A body past 16 MiB goes in parts** (version 6): leading `Part` frames of 16
   MiB, joined to the next frame, so a large window's screenshot reaches the
   helper. Past 256 MiB a frame fails alone, as one JSON refuses does.
@@ -116,11 +116,11 @@ daemon's; anything a person sees or that belongs to the desktop is the app's.
   that left the counts alone. It goes ahead of the front and ignore guards.
   `SharedSettings` (version 13) carries a project's `.multishell.json`, checked
   by date and size on each batch and tick whatever is in front.
-- **`ReadSharedSettings`** (version 15) reads and confines that file now, watched
-  or not, for a create or a removal about to use it.
+- **`ReadSharedSettings`** (version 15) reads and confines that file now,
+  watched or not, for a create or a removal about to use it.
   **`WriteSharedSettings`** (version 17) replaces it whole for Export, answering
-  with it as read back.
-  `Services` carries a project's pull requests and runs, as rust-services.md says.
+  with it as read back. `Services` carries a project's pull requests and runs,
+  as rust-services.md says.
 - **`ReadStatus`** reads one worktree now, past the pace and in the background,
   for `worktrees show`. `None` where git failed or the connection has no watch.
 - **The watcher is the `notify` crate**: FSEvents on macOS, inotify on Linux. It
@@ -153,8 +153,9 @@ Version 9 added these, each run off the read loop.
   link leading out.
 - **`ReadFile`** answers the file on disk against its committed side, the order
   carrying the base (`HEAD` or a branch) and the diff algorithm: rows with their
-  numbers and staged marks, both image copies' bytes, or a notice (`Binary`,
-  `Missing`, `TooLarge`, `Unreadable`), whether the file is gone, and
+  numbers and staged marks, an image's bytes with its committed copy's (or that
+  there is none, it is the same or git could not read it), or a notice
+  (`Binary`, `Missing`, `TooLarge`, `Unreadable`), whether the file is gone, and
   what the change did to it: added, deleted, modified or nothing.
   Docs/design/files/file-tabs.md and image-tabs.md say why each part.
 
@@ -166,9 +167,8 @@ Version 10 added these, each run off the read loop.
   it, current or an older build's, found in the login shell's environment, as
   the agents find them. `ChangeAgentHooks` installs or removes one agent's and
   answers the same list, or a refusal the app words, naming the file.
-- **Each file carries what an install writes** (version 11), for Settings'
-  Show to display and copy. The host makes it, as it names that host's helper
-  link.
+- **Each file carries what an install writes** (version 11), for Settings' Show
+  to display and copy. The host makes it, as it names that host's helper link.
 
 ## Editors
 
@@ -178,12 +178,12 @@ Version 10 added these, each run off the read loop.
   the pane's host: a text file with its line and column, what a default app may
   open, or a refusal. Docs/design/terminals/links.md has the rule.
 - **`FindEditors`** (version 12) answers the catalogue editors whose command is
-  on the login shell's PATH. The app adds the applications Launch Services
-  knows by bundle id, a lookup the daemon, with no AppKit, cannot make.
-- **`RunEditor`** (version 14, its place 16) runs an editor's own command on a worktree or a
-  file, at a line and column where one is given, through the project's shell, and
-  answers as it ends, which may be as the editor closes. The app asks only this
-  machine's daemon.
+  on the login shell's PATH. The app adds the applications Launch Services knows
+  by bundle id, a lookup the daemon, with no AppKit, cannot make.
+- **`RunEditor`** (version 14, its place 16) runs an editor's own command on a
+  worktree or a file, at a line and column where one is given, through the
+  project's shell, and answers as it ends, which may be as the editor closes.
+  The app asks only this machine's daemon.
 
 ## Terminals across the wire
 

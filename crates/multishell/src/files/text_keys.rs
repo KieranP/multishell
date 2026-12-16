@@ -1,7 +1,7 @@
 //! Keys that scroll a file's text, and Shift with them growing the selection
 //! from its caret. No caret is drawn; see Docs/design/files/file-tabs.md.
 
-use gpui::{Action, App, Context, ScrollStrategy, Window, point, px};
+use gpui::{Action, App, Context, Window, point, px};
 use multishell_core::model::settings::ShortcutPlatform;
 use multishell_core::shared::cycle_direction::CycleDirection;
 use unicode_segmentation::UnicodeSegmentation;
@@ -11,6 +11,7 @@ use super::diff_view::row_height;
 use super::file_font;
 use super::file_tab::{FileTab, Shown};
 use super::file_tab_selection::{column_rows, searched_column};
+use super::sideways_scroll::TextToShow;
 use super::text_selection::{TextPoint, TextSelection};
 use crate::app::{Shortcut, window_keys};
 
@@ -266,10 +267,7 @@ impl FileTab {
         );
         self.select(selection.with_caret(caret.point), cx);
         self.last_caret = Some(caret);
-        self.list.scroll_to_item(
-            self.cards.gaps.slot_of(caret.point.row),
-            ScrollStrategy::Nearest,
-        );
+        self.show_text(TextToShow::caret(selection.column, caret.point));
         self.write_selection_clipboard(cx);
         cx.notify();
     }

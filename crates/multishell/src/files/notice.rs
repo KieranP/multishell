@@ -180,6 +180,7 @@ mod tests {
             view.files = vec![ChangedFile {
                 change,
                 content: Content::Notice(notice),
+                is_file_gone: false,
             }];
             view.rebuild(cx);
         });

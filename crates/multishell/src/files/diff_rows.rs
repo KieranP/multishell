@@ -3,6 +3,7 @@
 //! Docs/design/files/file-tabs.md.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use gpui::SharedString;
 use multishell_core::model::review_comment::DiffSide;
@@ -286,9 +287,22 @@ impl FileRows {
             && self.counts.removed > 0
     }
 
-    /// The file as it last stood on disk, every change unmarked: what a tab
-    /// keeps showing once its file is deleted.
-    pub(crate) fn last_text_on_disk(&self) -> FileRows {
+    /// What a tab keeps showing once its file is deleted; `None` where these
+    /// rows hold only the committed text, or none.
+    pub(crate) fn kept_once_gone(self: &Arc<Self>) -> Option<Arc<FileRows>> {
+        if self.unified.iter().all(|row| row.kind == RowKind::Removed) {
+            return None;
+        }
+        let is_unmarked = self.counts.is_empty() && !self.has_mode_change;
+        Some(if is_unmarked {
+            self.clone()
+        } else {
+            Arc::new(self.last_text_on_disk())
+        })
+    }
+
+    /// The file as it last stood on disk, every change unmarked.
+    fn last_text_on_disk(&self) -> FileRows {
         let mut number = 0;
         let unified = self
             .unified

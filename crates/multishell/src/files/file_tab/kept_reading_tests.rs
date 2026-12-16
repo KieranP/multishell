@@ -1,0 +1,272 @@
+use std::io::Cursor;
+
+use gpui::{TestAppContext, VisualTestContext};
+use image::ImageFormat;
+use multishell_daemon::{ImageBytes, LineKind, TEXT_SIZE_LIMIT};
+
+use super::tests::{boxed_row, show_deleted, show_rows, shown_tab, step};
+use super::*;
+
+const PNG: &str = "logo.png";
+
+fn land_read(
+    view: &Entity<FileTab>,
+    path: &str,
+    content: FileContent,
+    is_file_gone: bool,
+    cx: &mut VisualTestContext,
+) {
+    let svg = cx.update(|_, cx| cx.svg_renderer());
+    let read = FileRead {
+        content,
+        is_file_gone,
+        change: None,
+    };
+    let built = built(read, path, &svg);
+    view.update(cx, |view, cx| {
+        view.land(built, is_file_gone, cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
+
+fn drawn(view: &Entity<FileTab>, cx: &mut VisualTestContext) -> Vec<String> {
+    view.read_with(cx, |view, _| match &view.shown {
+        Shown::Text(rows) => rows
+            .unified
+            .iter()
+            .map(|row| format!("{:?} {}", row.kind, row.text))
+            .collect(),
+        Shown::Image(copies) => copies
+            .drawn()
+            .into_iter()
+            .map(|(copy, side)| copy.caption(side))
+            .collect(),
+        Shown::Notice(notice) => vec![notice.text.clone()],
+        Shown::Nothing => Vec::new(),
+    })
+}
+
+fn pictures(sides: &[u32]) -> Vec<String> {
+    sides
+        .iter()
+        .map(|side| format!("{side} × {side} pixels"))
+        .collect()
+}
+
+fn has_pictures(found: &[String], sides: &[u32]) -> bool {
+    let expected = pictures(sides);
+    found.len() == expected.len()
+        && found
+            .iter()
+            .zip(&expected)
+            .all(|(caption, picture)| caption.contains(picture.as_str()))
+}
+
+fn encoded(side: u32, format: ImageFormat) -> Vec<u8> {
+    let mut bytes = Cursor::new(Vec::new());
+    image::RgbaImage::new(side, side)
+        .write_to(&mut bytes, format)
+        .unwrap();
+    bytes.into_inner()
+}
+
+fn image_beside(bytes: Vec<u8>, committed: CommittedImage) -> FileContent {
+    FileContent::Image {
+        on_disk: Some(ImageBytes(bytes)),
+        committed,
+    }
+}
+
+fn image_on_disk(bytes: Vec<u8>) -> FileContent {
+    image_beside(bytes, CommittedImage::Absent)
+}
+
+#[gpui::test]
+fn a_committed_copy_git_could_not_read_stays_beside_the_file_as_it_now_is(cx: &mut TestAppContext) {
+    let picture = |side| encoded(side, ImageFormat::Png);
+    let committed = || CommittedImage::Bytes(ImageBytes(picture(1)));
+    for (first, expected) in [
+        (image_beside(picture(2), committed()), vec![1, 3]),
+        (
+            image_beside(picture(1), CommittedImage::SameAsOnDisk),
+            vec![1, 3],
+        ),
+        (image_on_disk(picture(2)), vec![3]),
+    ] {
+        let (view, cx) = shown_tab(cx);
+        land_read(&view, PNG, first, false, cx);
+
+        let unread = image_beside(picture(3), CommittedImage::Unreadable);
+        land_read(&view, PNG, unread, false, cx);
+
+        let found = drawn(&view, cx);
+        assert!(has_pictures(&found, &expected), "{found:?}");
+    }
+}
+
+#[gpui::test]
+fn a_damaged_image_git_could_not_place_keeps_the_last_copies(cx: &mut TestAppContext) {
+    let (view, cx) = shown_tab(cx);
+    let damaged = || image_beside(vec![0, 1], CommittedImage::Unreadable);
+    view.update(cx, |view, _| view.shown = Shown::Nothing);
+    land_read(&view, PNG, damaged(), false, cx);
+    assert_eq!(drawn(&view, cx), [Notice::unreadable().text]);
+
+    let first = image_on_disk(encoded(4, ImageFormat::Png));
+    land_read(&view, PNG, first, false, cx);
+    land_read(&view, PNG, damaged(), false, cx);
+
+    let found = drawn(&view, cx);
+    assert!(has_pictures(&found, &[4]), "{found:?}");
+}
+
+#[gpui::test]
+fn the_dot_stays_over_a_read_git_could_not_answer_and_goes_with_one_it_could(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = shown_tab(cx);
+    let plain = || Built::Notice(Notice::binary(3));
+    view.update(cx, |view, _| {
+        view.note_change(Some(ChangeKind::Modified), &plain(), false);
+        view.note_change(None, &Built::Unreadable, false);
+        assert_eq!(view.change(), Some(ChangeKind::Modified));
+
+        view.note_change(None, &plain(), false);
+        assert_eq!(view.change(), None);
+
+        view.note_change(None, &Built::Unreadable, true);
+        assert_eq!(view.change(), Some(ChangeKind::Deleted));
+        view.is_file_gone = true;
+        view.note_change(None, &Built::Unreadable, false);
+        assert_eq!(view.change(), None);
+    });
+}
+
+#[gpui::test]
+fn a_file_deleted_with_no_copy_in_git_keeps_the_text_its_tab_last_read(cx: &mut TestAppContext) {
+    let (view, cx) = shown_tab(cx);
+    show_rows(&view, &["+only", "+here"], cx);
+
+    for _ in 0..2 {
+        land_read(&view, "a.rs", FileContent::Missing, true, cx);
+
+        assert_eq!(drawn(&view, cx), ["Context only", "Context here"]);
+    }
+}
+
+#[gpui::test]
+fn each_later_read_of_a_deleted_file_keeps_its_last_text_too(cx: &mut TestAppContext) {
+    let (view, cx) = shown_tab(cx);
+    show_rows(&view, &[" kept", "-old", "+edited"], cx);
+
+    for _ in 0..3 {
+        show_deleted(&view, &["-kept", "-old"], cx);
+
+        assert_eq!(drawn(&view, cx), ["Context kept", "Context edited"]);
+    }
+}
+
+#[gpui::test]
+fn a_tab_opened_on_a_deleted_file_follows_its_committed_text(cx: &mut TestAppContext) {
+    let (view, cx) = shown_tab(cx);
+    view.update(cx, |view, _| view.shown = Shown::Nothing);
+
+    show_deleted(&view, &["-first"], cx);
+    show_deleted(&view, &["-second"], cx);
+
+    assert_eq!(drawn(&view, cx), ["Removed second"]);
+}
+
+#[gpui::test]
+fn a_read_git_could_not_answer_keeps_the_rows_the_selection_and_the_box(cx: &mut TestAppContext) {
+    let (view, cx) = shown_tab(cx);
+    show_rows(&view, &[" a", "+b"], cx);
+    assert_eq!(step(&view, CycleDirection::Next, cx), Some(1));
+    cx.simulate_keystrokes("cmd-a");
+    view.update(cx, |view, _| view.stepped = Some(0));
+
+    land_read(&view, "a.rs", FileContent::Unreadable, false, cx);
+
+    assert_eq!(drawn(&view, cx), ["Context a", "Added b"]);
+    assert_eq!(boxed_row(&view, cx), Some(1));
+    assert!(view.read_with(cx, |view, _| view.selection.is_some()));
+}
+
+#[gpui::test]
+fn a_deleted_file_that_comes_back_unreadable_is_not_drawn_as_its_old_text(cx: &mut TestAppContext) {
+    let (view, cx) = shown_tab(cx);
+    show_rows(&view, &["+b"], cx);
+    show_deleted(&view, &["-b"], cx);
+
+    land_read(&view, "a.rs", FileContent::Unreadable, false, cx);
+
+    assert_eq!(drawn(&view, cx), [Notice::unreadable().text]);
+}
+
+#[gpui::test]
+fn a_deleted_images_tab_keeps_the_copy_it_last_read_over_every_later_read(cx: &mut TestAppContext) {
+    let (view, cx) = shown_tab(cx);
+    let on_disk = encoded(9, ImageFormat::Png);
+    land_read(&view, PNG, image_on_disk(on_disk), false, cx);
+
+    for _ in 0..2 {
+        land_read(&view, PNG, FileContent::Missing, true, cx);
+
+        let found = drawn(&view, cx);
+        assert!(has_pictures(&found, &[9]), "{found:?}");
+    }
+}
+
+#[gpui::test]
+fn an_image_is_drawn_by_its_bytes_whatever_format_its_name_gives(cx: &mut TestAppContext) {
+    let (view, cx) = shown_tab(cx);
+
+    let content = image_on_disk(encoded(7, ImageFormat::Tiff));
+    land_read(&view, PNG, content, false, cx);
+
+    let found = drawn(&view, cx);
+    assert!(has_pictures(&found, &[7]), "{found:?}");
+}
+
+#[gpui::test]
+fn an_image_no_decoder_reads_says_it_is_binary_or_too_large(cx: &mut TestAppContext) {
+    let (view, cx) = shown_tab(cx);
+    let past_the_text_cap = TEXT_SIZE_LIMIT + 1;
+
+    let broken = image_on_disk(vec![0x89, 0x50, 0x00]);
+    land_read(&view, PNG, broken, false, cx);
+    assert_eq!(drawn(&view, cx), [Notice::binary(3).text]);
+
+    let large = image_on_disk(vec![0; usize::try_from(past_the_text_cap).unwrap()]);
+    land_read(&view, PNG, large, false, cx);
+    assert_eq!(
+        drawn(&view, cx),
+        [Notice::too_large(past_the_text_cap).text]
+    );
+}
+
+#[test]
+fn a_shebang_changed_on_disk_names_the_language_over_the_committed_one_listed_first() {
+    let lines = [
+        DiffLine::new(LineKind::Removed, Some(1), None, "set -e"),
+        DiffLine::new(LineKind::Added, None, Some(1), "#!/bin/bash"),
+        DiffLine::new(LineKind::Added, None, Some(2), "echo hi"),
+    ];
+
+    let rows = highlighted_rows(&lines, false, false, "deploy");
+    let deleted = highlighted_rows(
+        &[DiffLine::new(
+            LineKind::Removed,
+            Some(1),
+            None,
+            "#!/bin/bash",
+        )],
+        false,
+        false,
+        "deploy",
+    );
+
+    assert!(!rows.unified[1].spans.is_empty());
+    assert!(!deleted.unified[0].spans.is_empty());
+}

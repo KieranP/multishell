@@ -44,8 +44,13 @@ The Rust build's choices are marked where they part from the Swift build's.
 - **Close Pane closes a file or All changes tab whole**, as it has no panes, so
   Cmd+W closes whatever is in front.
 - **A deleted file's tab stays, struck through, with the last text it read**,
-  until the user closes it, as Zed does; a hidden tab whose file is gone keeps
-  its rows for this.
+  until the user closes it, as Zed does, whatever git holds of it and however
+  often it is read again; a hidden tab whose file is gone keeps its rows for
+  this. One opened after the deletion shows git's copy removed, read by read.
+- **A read git or the disk could not answer leaves the tab as it was**, its
+  rows, selection, box and dot, as one failed git run says nothing of the file.
+  Only a file back from a deletion shows the notice, its kept text being of the
+  file that went.
 - **A rename is a file gone and a file added**, renames being off everywhere. A
   case-only rename too, though the disk ignores case and opens the new spelling
   for the old: where git calls the path deleted and the disk spells it
@@ -94,7 +99,9 @@ The Rust build's choices are marked where they part from the Swift build's.
 - **Rows are built and highlighted off the main thread** once a read lands, and
   drawn as one list of fixed-height rows, so a 1 MiB file draws only the rows in
   view. The file on disk's side is parsed whole and the committed side only
-  within its removed runs, as a fold or a cut would otherwise parse wrong.
+  within its removed runs, as a fold or a cut would otherwise parse wrong. A
+  `#!` line names the language from the file on disk's first line, the committed
+  one only where the file is gone.
 - **A file tab has its own font and size**, in Settings > Appearance, not the UI
   size less one: code read at the UI's size was too small for some and too large
   for others.
@@ -130,6 +137,10 @@ The Rust build's choices are marked where they part from the Swift build's.
   apart, and folds characters otherwise. Comparing the find text at each start
   was text times find text: 10,000 `=` and an `x` over 1 MiB of `=` ran past a
   minute per keystroke.
+- **A match is scrolled to only as far as shows it, down and sideways**, and not
+  at all where it shows, as AppKit scrolls to a range: the rows jumped on each
+  step, and a match past the side stayed out of view. Shift and a key show the
+  end they moved the same way.
 - **Only a new find text or a step moves the selection**: a re-read keeps the
   nearest match. Text the Search page sets in the field searches once; the
   field's echo of it is no new text, or it took the selection back to the first
@@ -182,8 +193,9 @@ The Rust build's choices are marked where they part from the Swift build's.
   the selection, a double-click takes a word and a triple-click the line with
   its break, and a drag from either grows by words or lines. ⌘A selects all and
   ⌘C copies; off macOS Ctrl+A and Ctrl+C, a file tab running no shell. A drag
-  held above or below the rows scrolls a row each 15 ms, as a pane's does. On
-  Linux a drag or Select All also fills the selection clipboard.
+  held above or below the rows scrolls a row each 15 ms, as a pane's does, and
+  one held past the text's side scrolls it sideways by as much. On Linux a drag
+  or Select All also fills the selection clipboard.
 - **The keys scroll, and Shift with them selects.** Up and Down go a row, Page
   Up and Down a page less a row, Home, End, ⌘↑ and ⌘↓ (Ctrl+Home and Ctrl+End on
   Linux) to either end. Shift grows the selection from the end last moved, else
