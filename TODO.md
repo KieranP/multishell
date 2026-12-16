@@ -394,14 +394,13 @@ capture.sh does.
 - [x] 12g. The All changes tab.
 - [ ] 12h. Rendered tabs, drawn by the system (owner's pick, 2026-12-17):
       WKWebView on macOS, the default browser on Linux. Blitz was built as far
-      as a drawn page and taken out; Docs/develop/rust-port.md says why. No page
-      is drawn yet. Swift's covers:
+      as a drawn page and taken out; Docs/develop/rust-port.md says why. On
+      macOS no page is drawn yet. Swift's covers:
   - [x] The page's HTML, built and tested: GitHub-flavoured Markdown with
         highlighted code, heading ids, footnotes, task lists and the tag filter.
   - [x] Blitz and its crates taken out, and Swift's page style and content
         policy put back.
-  - [x] The link rule and the public-address-only HTTPS client, built and tested
-        with no view to use them yet.
+  - [x] The link rule and the public-address-only HTTPS client.
   - [x] One Source and Rendered switch for every Markdown and SVG tab, saved
         with the settings; none on a notice or a deleted file.
   - [ ] macOS: the page in a web view that follows its pane, with menus,
@@ -413,7 +412,7 @@ capture.sh does.
   - [ ] macOS: find, and the scroll kept until quit and across a re-read.
   - [x] The arrows, counts and Unified and Split switch off on a page, and
         `tabs step` refused there.
-  - [ ] Linux: the page opened in the default browser, with its images, for a
+  - [x] Linux: the page opened in the default browser, with its images, for a
         file on this machine or on a remote host.
 - [x] 12i. File tabs:
   - [x] Selection and copy.

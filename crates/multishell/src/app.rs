@@ -127,6 +127,11 @@ pub fn run() {
         open_workspace_window(cx, screenshot_path, is_unattended);
         review_comments::start(cx);
         drops_directory::start(cx);
+        // An unattended run can be beside a copy whose pages these are.
+        #[cfg(target_os = "linux")]
+        if !is_unattended && !workspace_state::yields_to_running_copy(cx) {
+            files::keep_browser_pages(cx);
+        }
         if !is_unattended {
             cx.activate(true);
         }

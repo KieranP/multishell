@@ -1,4 +1,5 @@
 mod addresses;
+pub(crate) mod for_browser;
 mod tag_filter;
 mod tags;
 
@@ -32,6 +33,40 @@ pub(crate) fn escaped(text: &str) -> String {
         }
     }
     escaped
+}
+
+/// An attribute's value as a browser reads it, for the references an address is written with. A
+/// name not known here stays as written, which names a file no worktree has.
+fn unescaped(value: &str) -> String {
+    let mut text = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(start) = rest.find('&') {
+        text.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let reference = rest.split_once(';').and_then(|(name, after)| {
+            let character = match &name[1..] {
+                "amp" => '&',
+                "apos" => '\'',
+                "gt" => '>',
+                "lt" => '<',
+                "quot" => '"',
+                name => numbered(name.strip_prefix('#')?)?,
+            };
+            Some((character, after))
+        });
+        let (character, after) = reference.unwrap_or(('&', &rest[1..]));
+        text.push(character);
+        rest = after;
+    }
+    text + rest
+}
+
+fn numbered(number: &str) -> Option<char> {
+    let code = match number.strip_prefix(['x', 'X']) {
+        Some(digits) => u32::from_str_radix(digits, 16),
+        None => number.parse(),
+    };
+    char::from_u32(code.ok()?)
 }
 
 #[cfg(test)]
@@ -105,6 +140,19 @@ mod tests {
             assert!(html.contains(expected), "{expected} in {html}");
         }
         assert!(!html.contains("\"//"));
+    }
+
+    #[test]
+    fn a_value_is_read_with_its_character_references_and_a_bare_ampersand_kept() {
+        for (written, read) in [
+            ("a?b=1&amp;c=2", "a?b=1&c=2"),
+            ("&lt;&gt;&quot;&apos;&#39;&#x1F600;", "<>\"''\u{1F600}"),
+            ("a&b=1&", "a&b=1&"),
+            ("a&b;c&amp;d", "a&b;c&d"),
+            ("&#xD800;&#;&;", "&#xD800;&#;&;"),
+        ] {
+            assert_eq!(unescaped(written), read, "{written}");
+        }
     }
 
     #[test]

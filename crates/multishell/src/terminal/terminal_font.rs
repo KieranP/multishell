@@ -16,7 +16,8 @@ pub(crate) const EMBEDDED_FAMILY: &str = "JetBrains Mono";
 pub(super) const EMBEDDED_REGULAR: &[u8] =
     include_bytes!("../../resources/fonts/JetBrainsMono-Regular.ttf");
 
-const EMBEDDED_FACES: [&[u8]; 4] = [
+/// Regular, bold, italic, then bold italic.
+pub(crate) const EMBEDDED_FACES: [&[u8]; 4] = [
     EMBEDDED_REGULAR,
     include_bytes!("../../resources/fonts/JetBrainsMono-Bold.ttf"),
     include_bytes!("../../resources/fonts/JetBrainsMono-Italic.ttf"),

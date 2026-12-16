@@ -37,9 +37,8 @@ done. What is open:
 
 - **3. Terminals**: the main screen, scrollback and images kept across a
   reattach, and the Ghostty settings not acted on yet.
-- **12. File tabs**: rendered Markdown and SVG tabs (12h), in a web view on
-  macOS and the default browser on Linux. The page's HTML and the switch are in;
-  nothing draws the page yet.
+- **12. File tabs**: rendered Markdown and SVG tabs (12h) on macOS, where a web
+  view is to draw the page. Linux opens it in the default browser.
 - **18. Debug tools**: Debug Info and the sidebar's quick stats are in;
   `debug samples` and `log` following along are not.
 - **19. Packaging**: the banner's sound and click in the signed app.
@@ -56,7 +55,7 @@ starting an item, check that none of them holds it:
 | Worktree         | Holds                                                        |
 | ---------------- | ------------------------------------------------------------ |
 | `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
-| `rendered-pages` | 12h: Blitz taken out; next, pages in the browser on Linux    |
+| `rendered-pages` | 12h's page in the browser on Linux, done; free once merged   |
 | `step-12`        | 18f, in progress                                             |
 | `parity`         | nothing uncommitted, free                                    |
 | `parity-2`       | paused, nothing uncommitted; next, 22e's wording and dialogs |

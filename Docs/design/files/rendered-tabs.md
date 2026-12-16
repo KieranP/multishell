@@ -1,10 +1,10 @@
 # Rendered tabs
 
 Why a Markdown or SVG tab's Rendered page went the way it did. Newest at the
-bottom. The Rust build has the page's HTML, its addresses, the fetching of its
-images and the switch, and draws no page yet (12h in TODO.md): its Rendered side
-says so. Entries on WebKit, links, find and the scroll describe the Swift build
-until the Mac's view lands; what each says a user sees binds it.
+bottom. The Rust build opens the page in the browser on Linux. On macOS it draws
+none yet (12h in TODO.md), and its Rendered side says so. Entries on WebKit,
+links, find and the scroll describe the Swift build until the Mac's view lands;
+what each says a user sees binds it.
 
 - **A Markdown or SVG tab gets a Source | Rendered switch beside Unified |
   Split**, as GitHub has Code | Preview. Source is the tab as it was. One choice
@@ -121,6 +121,40 @@ until the Mac's view lands; what each says a user sees binds it.
   WKWebView on macOS, and the default browser on Linux, where no system view
   fits in the window. Blitz, a Rust HTML engine, had been built as far as a drawn
   page and went; develop/rust-port.md says why.
+- **On Linux the Rendered side is a notice with an Open in Browser button**, and
+  only a press opens a page: the side is kept for every such tab, so one opened
+  by itself would come at each tab switch. The browser gets the text the tab
+  last read. A later save is in the page at the next press, not before.
+- **A page for the browser is one file that loads nothing.** No scheme there is
+  ours to answer, so it has a policy of its own: images and fonts from `data:`
+  alone, no script, no form. The daemon reads the worktree's images, so a remote
+  host's come too, and the app's own client fetches the `https:` ones. Let the
+  browser fetch those and a README could send it to this machine's network.
+- **An image not there in 10 seconds shows its alt text**, as one that failed
+  does, and so does each past 48 MB of them, counted as written and in the
+  page's order. A README's screenshots come to a few megabytes; a browser reads
+  the file whole before it draws. The worktree's are read first, so a web host
+  that stalls holds none back.
+- **A link in the browser is an ordinary one** to a web page or a part of the
+  page. A worktree file's is a `file:` link where the worktree is on this
+  machine and plain text where it is on another, as any refused link is. Cost:
+  the browser opens such a file by its own rules and not in a tab.
+- **An SVG opens on a page, as an image**, not as its file: a browser runs the
+  scripts of an SVG opened by itself.
+- **The bundled code font goes in the page where it is the file font**, as
+  neither a browser nor WebKit's own process has it. It adds 1.5 MB.
+- **The page is written in `.multishell-pages` in the Downloads folder**, 0700
+  and the file 0600. Ubuntu's browsers are snaps, which may read a home folder
+  but none of its top-level hidden ones, so not `~/.cache` or the state folder,
+  and have a `/tmp` of their own (snapd's `home` interface, read 2026-12-17). A
+  hidden folder inside a visible one is allowed, and stays out of the file
+  manager. With no Downloads folder it is the cache folder, where a snap fails.
+- **The file goes as its tab closes, and the folder as the app quits**; one a
+  crash left goes at the next launch. Never sooner: a browser reads it after the
+  press has returned, and again on a reload.
+- **The browser is the desktop entry set for `https:`**, not the one for
+  `.html`, which may be an editor. GPUI's own opener says nothing of a failure,
+  which is an alert here.
 - **A page's worktree image is asked for by a request of its own.** The one a
   tab reads its file with answers a link with the path it holds and an SVG with
   its lines, and runs git for the committed copy.

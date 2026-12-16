@@ -7,6 +7,7 @@ use super::file_tab::{FileTab, Shown};
 use super::file_tab_view::{chosen_rendering, notice};
 use super::page_source::{RenderedFileKind, is_on_disk};
 use crate::appearance::Appearance;
+#[cfg(not(any(target_os = "linux", test)))]
 use crate::words::t;
 
 impl FileTab {
@@ -35,9 +36,12 @@ impl FileTab {
         self.drop_selection();
         self.forget_what_rows_were_asked_to_show();
         self.take_keyboard_from_undrawn_find(window, cx);
+        #[cfg(any(target_os = "linux", test))]
+        let (text, button) = self.browser_notice(cx);
+        #[cfg(not(any(target_os = "linux", test)))]
+        let (text, button) = (t!("file-page-not-drawn-notice"), None);
         let appearance = cx.global::<Appearance>();
-        let text = t!("file-page-not-drawn-notice");
-        Some(notice(&text, None, appearance.theme, appearance.metrics))
+        Some(notice(&text, button, appearance.theme, appearance.metrics))
     }
 
     /// A Search hit and a Review row's comment name lines, which a page has none of.
