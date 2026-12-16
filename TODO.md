@@ -967,8 +967,11 @@ capture.sh does.
       2026-12-17 with both windows covered, Rust first: launch 0.14 s against
       0.24; 20 more tabs 97 MB against 200; a diff of 400 files open 98 MB
       against 208; a search of 60,000 files 0.7 s each.
-  - [ ] Heavy output is slower: 134 MB of coloured lines at 50 MB/s on 6.8 s of
-        CPU, against 86 MB/s on 2.4 s.
+  - [x] Heavy output read on a thread of its own: 534 MB of coloured lines at
+        248 MB/s and 6.9 ms of CPU a MB, where it was 126 and 13.0. Swift's runs
+        went from 181 MB/s and 13.1 ms to 292 and 4.6, by what else the Mac ran.
+        What is left over Swift's best is mostly the second parse, the price of
+        the daemon (design/terminals/output.md).
   - [ ] One idle shell takes 0.13% of a core against 0.05%.
   - [ ] With the window in view: scrolling, frame times and the Files panel of a
         large repository, which Swift refuses to list while covered.

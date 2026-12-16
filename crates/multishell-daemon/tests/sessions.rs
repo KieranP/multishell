@@ -136,6 +136,105 @@ async fn typed_input_reaches_the_program_and_is_echoed() {
     assert!(echoed < text.find("got hello.").unwrap(), "{text:?}");
 }
 
+/// Twice what the queues and the pipe between them hold, as they drain and fill again while the
+/// interrupt is on its way.
+const MOST_AFTER_AN_INTERRUPT: usize = 4 * 1024 * 1024;
+
+const ENDLESS_FLOOD: &str = "exec cat /dev/zero";
+
+/// `script` let go once the session is attached to, so all it writes is streamed.
+async fn flooding(script: &str) -> (Client, Attachment, SessionId, TempDir) {
+    let (client, session, home) =
+        opened(&format!("stty -echo; printf ready.; read go; {script}")).await;
+    let mut attachment = client.attach(session).await.unwrap();
+    output_until(&mut attachment, "ready.").await;
+    client.send_input(session, b"\r".to_vec()).unwrap();
+    (client, attachment, session, home)
+}
+
+async fn next_output(attachment: &mut Attachment) -> Result<Vec<u8>, SessionExit> {
+    timeout(PATIENCE, async {
+        loop {
+            match attachment.updates.recv().await.unwrap() {
+                SessionUpdate::Output(bytes) => return Ok(bytes),
+                SessionUpdate::Exited(exit) => return Err(exit),
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("the session went quiet")
+}
+
+#[tokio::test]
+async fn a_flood_reaches_the_app_whole_in_large_pieces_and_before_the_exit() {
+    let length = 8 * 1024 * 1024;
+    let script = format!("head -c {length} /dev/zero; printf last");
+    let (_client, mut attachment, _, _home) = flooding(&script).await;
+
+    let mut pieces = Vec::new();
+    let exit = loop {
+        match next_output(&mut attachment).await {
+            Ok(piece) => pieces.push(piece),
+            Err(exit) => break exit,
+        }
+    };
+
+    let output = pieces.concat();
+    assert_eq!(exit, SessionExit::Code(0));
+    let written = output.iter().filter(|byte| **byte == 0).count();
+    assert_eq!(written, length);
+    assert!(output.ends_with(b"last"));
+    let mean = output.len() / pieces.len();
+    assert!(mean >= 4 * 1024, "{mean} bytes a piece");
+}
+
+#[tokio::test]
+async fn an_interrupted_flood_ends_within_about_what_the_queues_hold() {
+    let (client, mut attachment, session, _home) = flooding(ENDLESS_FLOOD).await;
+    let filled = timeout(PATIENCE, async {
+        while attachment.updates.capacity() > 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    });
+    filled.await.expect("the flood never filled the queue");
+
+    client.send_input(session, b"\x03".to_vec()).unwrap();
+    let mut came_after = 0;
+    let exit = loop {
+        match next_output(&mut attachment).await {
+            Ok(piece) => came_after += piece.len(),
+            Err(exit) => break exit,
+        }
+    };
+
+    assert_eq!(exit, SessionExit::Signal(2));
+    assert!(came_after <= MOST_AFTER_AN_INTERRUPT, "{came_after} bytes");
+}
+
+#[tokio::test]
+async fn a_key_typed_beside_a_flooding_pane_is_echoed_while_the_flood_goes_on() {
+    let (client, mut flood, flooded, _home) = flooding(ENDLESS_FLOOD).await;
+    let reading = tokio::spawn(async move { while next_output(&mut flood).await.is_ok() {} });
+    let quiet_home = tempfile::tempdir().unwrap();
+    let launch = shell_script(&quiet_home, "printf ready.; read line");
+    let opening = timeout(PATIENCE, client.open_session(launch)).await;
+    let quiet = opening.expect("the flood held up an open").unwrap();
+    let attaching = timeout(PATIENCE, client.attach(quiet)).await;
+    let mut attachment = attaching.expect("the flood held up an attach").unwrap();
+    output_until(&mut attachment, "ready.").await;
+
+    for key in ["a", "b", "c", "d", "e"] {
+        client.send_input(quiet, key.into()).unwrap();
+        output_until(&mut attachment, key).await;
+    }
+
+    assert!(!reading.is_finished(), "the flood ended before the keys");
+    let closing = timeout(PATIENCE, client.close_session(flooded)).await;
+    closing.expect("the flood held up its own close").unwrap();
+    reading.abort();
+}
+
 #[tokio::test]
 async fn a_resize_reaches_the_size_the_program_reads() {
     let (client, session, _home) = opened(r#"read x; printf "size %s." "$(stty size)""#).await;

@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use multishell_daemon::SESSIONS_THREAD_NAME;
 use multishell_daemon::resource_usage::ThreadUsage;
+use multishell_daemon::{SESSION_OUTPUT_THREAD_NAME, SESSIONS_THREAD_NAME};
 
 use super::cpu_meter::percent_of_core;
 
@@ -15,7 +15,7 @@ const SHORTEST_CUT_NAME: usize = 15;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ThreadGroup {
     Main,
-    /// Reads every local pty and parses what comes: the daemon's copy of each
+    /// One for each local pty reads it, and one parses what comes: the daemon's copy of each
     /// terminal. The window's own copies are parsed and drawn on the main one.
     Terminals,
     Other,
@@ -24,10 +24,12 @@ pub(crate) enum ThreadGroup {
 impl ThreadGroup {
     fn of(name: &str, is_main: bool) -> ThreadGroup {
         let is_cut = name.len() >= SHORTEST_CUT_NAME;
+        let is_terminals = [SESSIONS_THREAD_NAME, SESSION_OUTPUT_THREAD_NAME]
+            .into_iter()
+            .any(|whole| name == whole || (is_cut && whole.starts_with(name)));
         if is_main {
             ThreadGroup::Main
-        } else if name == SESSIONS_THREAD_NAME || (is_cut && SESSIONS_THREAD_NAME.starts_with(name))
-        {
+        } else if is_terminals {
             ThreadGroup::Terminals
         } else {
             ThreadGroup::Other
@@ -187,6 +189,14 @@ pub(crate) mod tests {
         assert_eq!(cpu.percent_of(ThreadGroup::Terminals), Some(10.0));
         assert_eq!(cpu.percent_of(ThreadGroup::Other), Some(30.0));
         assert_eq!(cpu.thread_count(), 3);
+    }
+
+    #[test]
+    fn a_thread_reading_a_terminals_output_is_the_terminals() {
+        assert_eq!(
+            ThreadGroup::of(SESSION_OUTPUT_THREAD_NAME, false),
+            ThreadGroup::Terminals
+        );
     }
 
     #[test]

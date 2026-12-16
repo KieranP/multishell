@@ -13,7 +13,8 @@ fn reading() -> NamedImages {
 
 /// `output` split, with `<name>` where an image is named.
 fn marked(images: &mut NamedImages, output: &str) -> String {
-    let pieces = images.split(output.as_bytes());
+    let output = output.as_bytes().to_vec();
+    let pieces = images.split(output);
     let written = pieces.into_iter().map(|piece| match piece {
         OutputPiece::AsWritten(output) => String::from_utf8(output).unwrap(),
         OutputPiece::NamedImage(image) => {
@@ -63,6 +64,53 @@ fn a_command_is_found_however_the_reads_cut_it() {
 
         assert_eq!(found, "a</some/image>b", "cut at {cut}");
         assert!(images.take_held().is_empty());
+    }
+}
+
+#[test]
+fn output_that_names_no_image_is_passed_on_without_a_copy() {
+    let output = b"\x1b[31mred\x1b[0m \x1b_Ga=d,d=I,i=1\x1b\\ and after".to_vec();
+    let written_at = output.as_ptr();
+
+    let pieces = reading().split(output);
+
+    let [OutputPiece::AsWritten(passed_on)] = pieces.as_slice() else {
+        panic!("{pieces:?}");
+    };
+    assert_eq!(passed_on.as_ptr(), written_at);
+}
+
+#[test]
+fn output_cut_anywhere_draws_the_same_screen() {
+    let output = format!(
+        "\x1b]133;A;cl=line\x07\u{e9}t\u{e9} \x1b]133;B\x1b\\\u{6f22}\u{5b57} {}\x1b[1;32m\u{1f642}\x1b[0m\r\nend",
+        naming("a=T,t=f", "/some/image")
+    );
+    let drawn = |cuts: &[&[u8]]| {
+        let size = TerminalSize {
+            columns: 20,
+            rows: 4,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let mut screen = Screen::new(size).unwrap();
+        let mut images = reading();
+        for cut in cuts {
+            let cut = cut.to_vec();
+            for piece in images.split(cut) {
+                if let OutputPiece::AsWritten(written) = piece {
+                    screen.write(&written);
+                }
+            }
+        }
+        assert!(images.take_held().is_empty());
+        screen.snapshot().unwrap()
+    };
+    let whole = drawn(&[output.as_bytes()]);
+
+    for cut in 1..output.len() {
+        let (first, second) = output.as_bytes().split_at(cut);
+        assert!(drawn(&[first, second]) == whole, "cut at {cut}");
     }
 }
 
@@ -172,7 +220,7 @@ fn long_contents_go_in_several_commands_and_an_animation_frames_each_say_so() {
 
 #[tokio::test]
 async fn an_image_that_cannot_be_read_is_sent_empty_for_the_terminal_to_refuse() {
-    let pieces = reading().split(naming("a=T,t=f,f=24,s=1,v=1,i=7", "/no/such").as_bytes());
+    let pieces = reading().split(naming("a=T,t=f,f=24,s=1,v=1,i=7", "/no/such").into_bytes());
     let Some(OutputPiece::NamedImage(image)) = pieces.into_iter().next() else {
         panic!("no image");
     };
@@ -203,7 +251,7 @@ async fn the_terminal_takes_a_long_named_image_and_refuses_an_unread_one_to_its_
         let mut screen = Screen::new(size).unwrap();
         screen.set_rules(&TerminalRules::default()).unwrap();
         let command = naming("a=T,t=f,f=24,s=200,v=200,i=7", &path);
-        let mut pieces = reading().split(command.as_bytes()).into_iter();
+        let mut pieces = reading().split(command.into_bytes()).into_iter();
         let Some(OutputPiece::NamedImage(image)) = pieces.next() else {
             panic!("no image");
         };

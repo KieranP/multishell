@@ -99,7 +99,7 @@ pub use services::{
     ServiceReading, ServiceStandIn, ServiceStandInUnreadable, ServiceStanding, ServiceWebPage,
     ThreadComment, WriteNumber, merge_blockers,
 };
-pub use sessions::{SESSIONS_THREAD_NAME, held_memory};
+pub use sessions::{SESSION_OUTPUT_THREAD_NAME, SESSIONS_THREAD_NAME, held_memory};
 pub use shell_detection::HostShells;
 pub use state_paths::StatePaths;
 pub use work_recording::{ProgramRun, RecordedWork, WorkTally};

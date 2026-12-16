@@ -28,8 +28,9 @@ use crate::work_recording::Recording;
 use crate::worktree_requests;
 pub(crate) use stall_limit::StallLimited;
 
-/// Frames queued for one connection before a session waits for it to drain.
-const OUTGOING_FRAMES: usize = 256;
+/// Frames queued for one connection before a session waits for it to drain. One holds up to
+/// 64 KB of output, and all of it is still drawn after a Ctrl-C.
+const OUTGOING_FRAMES: usize = 8;
 /// The in-process duplex's buffer each way.
 const IN_PROCESS_BUFFER: usize = 256 * 1024;
 

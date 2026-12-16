@@ -23,7 +23,7 @@ A remote host's daemon outlives the ssh connection, which only relays to it.
 
 The daemon's libghostty-vt is the truth; the app's is a copy fed from a snapshot
 and then the raw stream. Keys are encoded in the app, which knows the terminal's
-modes.
+modes. design/terminals/output.md says what is queued where, and how much.
 
 ![Terminal bytes](diagrams/terminal-bytes.svg)
 

@@ -13,6 +13,7 @@ dirs = "6"
 encoding_rs = "0.8"
 libc.workspace = true
 libghostty-vt.workspace = true
+memchr.workspace = true
 multishell-core = { path = "../multishell-core" }
 notify = "9"
 process-wrap.workspace = true
