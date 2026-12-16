@@ -1,0 +1,110 @@
+use super::*;
+use crate::scratch_project::{Scratch, scratch};
+
+struct Choosing {
+    scratch: Scratch,
+    window: WindowHandle<Workspace>,
+}
+
+impl Choosing {
+    fn over_the_board() -> Choosing {
+        let mut scratch = scratch();
+        std::fs::write(scratch.repository.join("a.txt"), "one\n").unwrap();
+        std::fs::write(scratch.repository.join("a.bin"), [0, 159, 146, 150]).unwrap();
+        std::os::unix::fs::symlink("a.txt", scratch.repository.join("link.txt")).unwrap();
+        let repository = scratch.repository.clone();
+        let window = show_window_in(&mut scratch.cx);
+        scratch.cx.update(|cx| {
+            change(cx, |store| {
+                store.select_worktree(Some(&repository));
+                store.set_expanded(&repository, false);
+            });
+            agents::set_board_shown(true, cx);
+        });
+        scratch.cx.run_until_parked();
+        Choosing { scratch, window }
+    }
+
+    fn choose(&mut self, path: &str) {
+        let target = SwitcherTarget::File {
+            path: path.to_owned(),
+            worktree: self.scratch.repository.clone(),
+        };
+        self.window
+            .update(&mut self.scratch.cx, |workspace, window, cx| {
+                workspace.act_on_switcher_choice(target, window, cx);
+            })
+            .unwrap();
+    }
+
+    fn open_tabs(cx: &TestAppContext) -> Vec<String> {
+        cx.read(|cx| {
+            let workspace = saved_workspace(cx).unwrap();
+            workspace
+                .file_tabs
+                .iter()
+                .map(|it| it.path.clone())
+                .collect()
+        })
+    }
+
+    fn is_board_shown(&self) -> bool {
+        self.scratch.cx.read(agents::is_board_shown)
+    }
+
+    fn is_project_expanded(&self) -> bool {
+        let saved = |cx: &App| saved_workspace(cx).unwrap().projects[0].is_expanded;
+        self.scratch.cx.read(saved)
+    }
+}
+
+#[test]
+fn a_file_chosen_over_the_board_takes_it_down_and_expands_its_project_once_it_opens() {
+    for path in ["a.txt", "link.txt"] {
+        let mut choosing = Choosing::over_the_board();
+
+        choosing.choose(path);
+        assert!(choosing.is_board_shown(), "{path}");
+        choosing
+            .scratch
+            .until(|cx| !Choosing::open_tabs(cx).is_empty());
+        choosing.scratch.cx.run_until_parked();
+
+        assert_eq!(Choosing::open_tabs(&choosing.scratch.cx), ["a.txt"]);
+        assert!(!choosing.is_board_shown(), "{path}");
+        assert!(choosing.is_project_expanded(), "{path}");
+    }
+}
+
+#[test]
+fn a_file_no_tab_opens_leaves_the_board_up_and_its_project_collapsed() {
+    let mut choosing = Choosing::over_the_board();
+
+    choosing.choose("a.bin");
+    choosing.scratch.until(|cx| cx.read(beeps_for_test) == 1);
+
+    assert!(choosing.is_board_shown());
+    assert!(!choosing.is_project_expanded());
+}
+
+#[test]
+fn a_board_raised_after_a_file_is_chosen_stays_up_as_the_file_opens() {
+    let mut choosing = Choosing::over_the_board();
+    choosing
+        .scratch
+        .cx
+        .update(|cx| agents::set_board_shown(false, cx));
+
+    choosing.choose("a.txt");
+    choosing
+        .scratch
+        .cx
+        .update(|cx| agents::set_board_shown(true, cx));
+    choosing
+        .scratch
+        .until(|cx| !Choosing::open_tabs(cx).is_empty());
+    choosing.scratch.cx.run_until_parked();
+
+    assert!(choosing.is_board_shown());
+    assert!(choosing.is_project_expanded());
+}

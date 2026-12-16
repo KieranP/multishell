@@ -1678,3 +1678,13 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - A shown pull request replaces the merged badge, and a crowded row drops its terminal count, then these glyphs, then its git state.
 
 </details>
+
+<details>
+<summary>ab2186f1 The keyboard after a click, split or close (22e)</summary>
+
+- A click on a tab, a strip's empty end, a split or a close gives the pane it ends on the keyboard; a press on a divider or an arrow leaves it where it was
+- A program that fails as it starts keeps its pane, saying why, until a key closes it
+- The quick switcher keeps its text while another app is in front, and a file chosen over the Agents Dashboard takes it down once it opens
+- Escape puts a held tab back; a pane behind a worktree's stage is not seen; panes whose weights sum to under one fill their tab
+
+</details>

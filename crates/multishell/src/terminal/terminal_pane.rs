@@ -2,6 +2,7 @@
 //! keys, mouse and wheel that reach it. `pane_element` paints it.
 
 mod dropped_files;
+mod early_exit;
 mod find;
 mod helper_input;
 mod keybind_actions;
@@ -88,7 +89,8 @@ impl RunFirst {
 pub(crate) enum TerminalPaneEvent {
     /// Its host could not start its program, in the host's words.
     CouldNotStart(AlertWords),
-    /// The program ended; Swift closes the pane then, and so does this.
+    /// The program ended, or a key was pressed over the notice of one that
+    /// failed at its start: the pane closes.
     Exited,
     /// Its title, directory or state moved, to the summary it carries: a
     /// later update in the batch may have moved it on by the time it is heard.
@@ -114,6 +116,10 @@ pub(crate) struct TerminalPane {
     /// The agent `run_first` starts, whose conversation the daemon keeps.
     agent: Option<String>,
     session: Option<SessionId>,
+    /// When its host said the session had started.
+    opened_at: Option<Instant>,
+    /// The notice of it is up and the session gone; the next key closes the pane.
+    has_failed_at_start: bool,
     screen: Option<Screen>,
     settings: TerminalSettings,
     colors: TerminalColors,
@@ -211,6 +217,8 @@ impl TerminalPane {
             run_first,
             agent,
             session: None,
+            opened_at: None,
+            has_failed_at_start: false,
             screen: None,
             settings,
             colors,
@@ -449,6 +457,7 @@ impl TerminalPane {
             let is_open = this.update(cx, |pane, cx| {
                 pane.client = Some(client.clone());
                 pane.session = Some(session);
+                pane.opened_at = Some(cx.background_executor().now());
                 pane.send_colors(cx);
                 if pane.is_seen {
                     pane.send_seen(cx);
@@ -530,7 +539,7 @@ impl TerminalPane {
                         screen.set_at_password_prompt(is_up);
                     }
                 }
-                SessionUpdate::Exited(_) => cx.emit(TerminalPaneEvent::Exited),
+                SessionUpdate::Exited(exit) => self.program_ended(exit, cx),
             }
         }
         if changes_nothing_drawn {
@@ -544,6 +553,11 @@ impl TerminalPane {
     #[cfg(test)]
     pub(crate) fn hold_shell_for_test(&mut self) {
         self.session = serde_json::from_value(serde_json::json!(1)).ok();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_seen_for_test(&self) -> bool {
+        self.is_seen
     }
 
     #[cfg(test)]
@@ -619,22 +633,19 @@ impl TerminalPane {
         if let Some(screen) = &mut self.screen {
             screen.set_surface(layout.surface);
         }
-        let (Some(screen), Some(session), Some(client)) =
-            (&mut self.screen, self.session, &self.client)
-        else {
+        let Some(screen) = self.screen.as_mut().filter(|it| it.size() != size) else {
             return;
         };
-        if screen.size() == size {
-            return;
-        }
         if let Err(error) = screen.resize(size) {
             return log_error("resizing a terminal screen", &error);
         }
-        log_failure(
-            "resizing a terminal session",
-            client.resize(session, size),
-            cx,
-        );
+        if let (Some(session), Some(client)) = (self.session, &self.client) {
+            log_failure(
+                "resizing a terminal session",
+                client.resize(session, size),
+                cx,
+            );
+        }
         self.search_on(cx);
     }
 
@@ -658,6 +669,14 @@ impl TerminalPane {
             log_error("sending input to a terminal session", error);
         }
         sent.is_ok()
+    }
+
+    /// Hung up, as `PaneEnd::close` says when.
+    fn close_session(&mut self) {
+        if let (Some(client), Some(session)) = (&self.client, self.session.take()) {
+            self.ending
+                .close(self.home.host.as_deref(), client, session);
+        }
     }
 
     fn grid_point(&self, position: Point<Pixels>) -> Option<super::screen::GridPoint> {
@@ -723,12 +742,8 @@ impl Focusable for TerminalPane {
 }
 
 impl Drop for TerminalPane {
-    /// A closed tab's shell is hung up, as `PaneEnd::close` says when.
     fn drop(&mut self) {
-        if let (Some(client), Some(session)) = (&self.client, self.session) {
-            self.ending
-                .close(self.home.host.as_deref(), client, session);
-        }
+        self.close_session();
     }
 }
 

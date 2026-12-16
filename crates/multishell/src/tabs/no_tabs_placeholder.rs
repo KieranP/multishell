@@ -7,7 +7,7 @@ use gpui::{
 use multishell_core::model::worktree::WorktreeId;
 
 use super::tab_area::TabArea;
-use crate::agent_launch::{new_agent_tab_label, new_tab_agents_of, open_agent_tab};
+use crate::agent_launch::{new_agent_tab_label, new_tab_agents_of};
 use crate::agents::{MarkLight, PaneMark, lit_pane_mark};
 use crate::appearance::Appearance;
 use crate::components::block_button::{BUTTON_TEXT_SIZE, block_button};
@@ -74,18 +74,22 @@ pub(super) fn render(
         let mark = lit_pane_mark(mark, BUTTON_TEXT_SIZE, colors.text, Some(light), theme);
         block_button(id, label, Some(mark), colors)
     };
-    let shell_button = button("new-shell-tab".into(), t!("menu-new-shell-tab"), None)
-        .on_click(cx.listener(|area, _, _, cx| area.open_tab(None, cx)));
-    let agent_buttons: Vec<_> = agents
-        .into_iter()
-        .map(|agent| {
-            let id = SharedString::from(format!("new-agent-tab-{agent}"));
-            let worktree = worktree.clone();
-            button(id, new_agent_tab_label(&agent), Some(&agent)).on_click(move |_, _, cx| {
-                open_agent_tab(&worktree, None, &agent, None, cx);
+    let shell_button = button("new-shell-tab".into(), t!("menu-new-shell-tab"), None).on_click(
+        cx.listener(|area, _, window, cx| {
+            area.open_tab(None, cx);
+            area.take_keyboard(window, cx);
+        }),
+    );
+    let agent_buttons: Vec<_> =
+        agents
+            .into_iter()
+            .map(|agent| {
+                let id = SharedString::from(format!("new-agent-tab-{agent}"));
+                button(id, new_agent_tab_label(&agent), Some(&agent)).on_click(cx.listener(
+                    move |area, _, window, cx| area.open_agent_tab(None, &agent, window, cx),
+                ))
             })
-        })
-        .collect();
+            .collect();
 
     let buttons = div()
         .w_full()

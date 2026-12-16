@@ -26,14 +26,14 @@ fn bind(keybinds: &[&str], cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-struct Keyed {
+pub(super) struct Keyed {
     _folder: TempDir,
-    cx: VisualTestContext,
-    window: WindowHandle<Workspace>,
+    pub(super) cx: VisualTestContext,
+    pub(super) window: WindowHandle<Workspace>,
 }
 
 impl Keyed {
-    fn over(prepare: impl FnOnce(&mut WorkspaceStore)) -> Keyed {
+    pub(super) fn over(prepare: impl FnOnce(&mut WorkspaceStore)) -> Keyed {
         let (folder, mut store) = store_with_one_project();
         prepare(&mut store);
         store.select_worktree(Some(Path::new(REPOSITORY)));
@@ -53,7 +53,7 @@ impl Keyed {
         }
     }
 
-    fn over_tabs(count: usize) -> Keyed {
+    pub(super) fn over_tabs(count: usize) -> Keyed {
         Keyed::over(|store| {
             for _ in 0..count {
                 store.open_tab(Path::new(REPOSITORY), None, None).unwrap();
@@ -61,7 +61,7 @@ impl Keyed {
         })
     }
 
-    fn over_one_split(axes: &[SplitAxis]) -> Keyed {
+    pub(super) fn over_one_split(axes: &[SplitAxis]) -> Keyed {
         Keyed::over(|store| {
             let tab = store.open_tab(Path::new(REPOSITORY), None, None).unwrap();
             for axis in axes {
@@ -90,18 +90,18 @@ impl Keyed {
             .update(|_, cx| crate::window_keybinds::run(action, pane, cx))
     }
 
-    fn saved<R>(&mut self, read: impl FnOnce(&SavedWorkspace) -> R) -> R {
+    pub(super) fn saved<R>(&mut self, read: impl FnOnce(&SavedWorkspace) -> R) -> R {
         self.cx.update(|_, cx| read(saved_workspace(cx).unwrap()))
     }
 
-    fn strip(&mut self) -> Vec<TabId> {
+    pub(super) fn strip(&mut self) -> Vec<TabId> {
         self.saved(|workspace| {
             let group = workspace.focused_group(Path::new(REPOSITORY)).unwrap();
             group.tab_order.clone()
         })
     }
 
-    fn tab(&mut self) -> TerminalTab {
+    pub(super) fn tab(&mut self) -> TerminalTab {
         self.saved(|workspace| {
             let tab = workspace.active_tab(Path::new(REPOSITORY));
             tab.unwrap().clone()
@@ -127,7 +127,7 @@ impl Keyed {
         }
     }
 
-    fn has_keyboard_in_focused_pane(&mut self) -> bool {
+    pub(super) fn has_keyboard_in_focused_pane(&mut self) -> bool {
         let pane = self.tab().focused_session_id;
         self.window
             .update(&mut self.cx, |workspace, window, cx| {

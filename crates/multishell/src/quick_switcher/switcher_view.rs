@@ -138,9 +138,12 @@ impl QuickSwitcher {
             }
             TextFieldEvent::Cancel => cx.emit(QuickSwitcherEvent::Closed),
         });
-        let blur = cx.on_blur(&field.focus_handle(cx), window, |_, _, cx| {
-            cx.emit(QuickSwitcherEvent::LostKeyboard);
-        });
+        let blur = cx.on_blur(
+            &field.focus_handle(cx),
+            window,
+            Self::report_keyboard_gone_elsewhere,
+        );
+        let activation = cx.observe_window_activation(window, Self::report_keyboard_gone_elsewhere);
         QuickSwitcher {
             state: SwitcherState::new(scope),
             field,
@@ -157,7 +160,19 @@ impl QuickSwitcher {
             scroll: ScrollHandle::new(),
             _reading: None,
             _ticking: redraw_every(ELAPSED_TICK, cx),
-            _subscriptions: vec![events, blur],
+            _subscriptions: vec![events, blur, activation],
+        }
+    }
+
+    /// A window behind another reports its field blurred too, which has the
+    /// keyboard again once the window is back.
+    fn report_keyboard_gone_elsewhere(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<QuickSwitcher>,
+    ) {
+        if !self.field.focus_handle(cx).is_focused(window) {
+            cx.emit(QuickSwitcherEvent::LostKeyboard);
         }
     }
 

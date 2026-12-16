@@ -855,6 +855,8 @@ capture.sh does.
         ended, and what a project's row answers to.
   - [ ] Creates and removals that can lose work or run a hook out of place.
   - [ ] The sidebar's and dialogs' look and wording.
+  - [x] Where the keyboard goes after a click, split, close or rename, a program
+        failing at its start, and the switcher behind another app.
   - [ ] Tabs, panes, the header, the board, the switcher and notifications.
   - [ ] The Files panel and file tabs.
   - [ ] The helper's help texts and refusals.

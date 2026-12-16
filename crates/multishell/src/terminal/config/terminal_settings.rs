@@ -77,8 +77,11 @@ pub(crate) struct TerminalSettings {
     pub(crate) term: Option<String>,
     pub(crate) shell_integration_features: ShellIntegrationFeatures,
     pub(crate) keybinds: Keybinds,
+    /// A program failing within this of its start has its pane say so.
+    pub(crate) abnormal_exit_runtime: Duration,
 }
 
+const DEFAULT_ABNORMAL_EXIT_RUNTIME: Duration = Duration::from_millis(250);
 const DEFAULT_SCROLLBACK_BYTES: usize = 50_000_000;
 const DEFAULT_IMAGE_STORAGE_LIMIT: u32 = 320_000_000;
 
@@ -140,6 +143,7 @@ impl Default for TerminalSettings {
             term: None,
             shell_integration_features: ShellIntegrationFeatures::default(),
             keybinds: Keybinds::default(),
+            abnormal_exit_runtime: DEFAULT_ABNORMAL_EXIT_RUNTIME,
         }
     }
 }
@@ -262,6 +266,10 @@ impl TerminalSettings {
             "shell-integration-features" => set!(
                 shell_integration_features,
                 ShellIntegrationFeatures::parse(value, self.shell_integration_features)?
+            ),
+            "abnormal-command-exit-runtime" => set!(
+                abnormal_exit_runtime,
+                Duration::from_millis(value.parse::<u32>().ok()?.into())
             ),
             "keybind" => {
                 if empty {

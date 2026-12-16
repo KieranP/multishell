@@ -15,45 +15,73 @@ use multishell_daemon::{ClientError, FileOpening as Opening};
 use uuid::Uuid;
 
 use super::{Workspace, workspace_window};
+use crate::agents::set_board_shown;
 use crate::app::log_error;
 use crate::editor_launch::open_file_in_editor;
 use crate::files::{AllChangesTab, FileTab, GoTo, HostsReviewCards};
 use crate::files_panel::FileOpening;
 use crate::hosts::{Hosts, host_of_project};
 use crate::platform::{beep, open_in_default_application};
+use crate::projects::set_expanded;
 use crate::review_comments::{comments_in, select_comment};
 use crate::workspace_state::{change, saved_workspace};
 
 impl Workspace {
     /// A text or image file opens in a tab, at the Search page's line with
     /// what it matched selected; a PDF opens in its default app on this machine.
+    /// `false` where no tab opened.
     pub(super) fn open_file(
         &mut self,
         opening: FileOpening,
         window: &mut Window,
         cx: &mut Context<Workspace>,
-    ) {
+    ) -> Task<bool> {
         let Some(Asking {
             answer: asking,
             is_on_this_machine,
         }) = ask_opening(&opening.worktree, &opening.path, cx)
         else {
-            return beep(cx);
+            beep(cx);
+            return Task::ready(false);
         };
         cx.spawn_in(window, async move |workspace, cx| {
             let answer = asking.await;
-            let _gone = workspace.update_in(cx, |workspace, window, cx| match answer {
+            let opened = workspace.update_in(cx, |workspace, window, cx| match answer {
                 Ok(Opening::Text { path } | Opening::Image { path }) => {
                     let go_to = opening.line.map(|line| GoTo {
                         line,
                         found: opening.found.clone(),
                     });
-                    workspace.show_file_tab(&opening.worktree, &path, go_to, window, cx);
+                    workspace.show_file_tab(&opening.worktree, &path, go_to, window, cx)
                 }
-                answer => open_outside_tabs(answer, is_on_this_machine, cx),
+                answer => {
+                    open_outside_tabs(answer, is_on_this_machine, cx);
+                    false
+                }
             });
+            opened.unwrap_or(false)
         })
-        .detach();
+    }
+
+    /// A file chosen in the switcher has its tab: its project is expanded, and
+    /// the board it was chosen over comes down. A board raised since stays.
+    pub(crate) fn uncover_chosen_file(
+        &mut self,
+        worktree: &WorktreeId,
+        was_board_shown: bool,
+        cx: &mut Context<Workspace>,
+    ) {
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.reveal(worktree, cx));
+        let project = saved_workspace(cx)
+            .and_then(|saved| saved.worktree(worktree))
+            .map(|it| it.project_id.clone());
+        if let Some(project) = project {
+            set_expanded(&project, true, cx);
+        }
+        if was_board_shown {
+            set_board_shown(false, cx);
+        }
     }
 
     /// A Changes row shows the All changes tab at its file, opening the tab
@@ -128,11 +156,14 @@ impl Workspace {
         go_to: Option<GoTo>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
-    ) {
-        let view = self.open_file_view(worktree, path, cx);
-        if let (Some(view), Some(go_to)) = (view, go_to) {
+    ) -> bool {
+        let Some(view) = self.open_file_view(worktree, path, cx) else {
+            return false;
+        };
+        if let Some(go_to) = go_to {
             view.update(cx, |view, cx| view.go_to(go_to, window, cx));
         }
+        true
     }
 
     /// The file's tab, opened or turned to.

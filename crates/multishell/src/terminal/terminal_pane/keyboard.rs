@@ -230,6 +230,9 @@ impl TerminalPane {
         let Some(screen) = self.screen.as_mut().filter(|_| !bytes.is_empty()) else {
             return;
         };
+        if self.has_failed_at_start {
+            return cx.emit(TerminalPaneEvent::Exited);
+        }
         if self.settings.selection_clear_on_typing {
             screen.clear_selection();
         }

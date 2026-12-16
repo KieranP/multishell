@@ -6,7 +6,7 @@ use multishell_core::model::tabs::{GroupId, TabId, TabRef, TerminalTab};
 use multishell_core::shared::layout::TabPlacement;
 
 use super::tab_area::TabArea;
-use crate::agent_launch::{new_agent_tab_label, new_tab_agents_of, open_agent_tab};
+use crate::agent_launch::{new_agent_tab_label, new_tab_agents_of};
 use crate::agents::{PaneMark, pane_mark};
 use crate::appearance::Appearance;
 use crate::components::context_menu::{
@@ -15,7 +15,6 @@ use crate::components::context_menu::{
 use crate::file_actions::file_menu_items;
 use crate::words::t;
 use crate::workspace_state::{change, change_if_changed, saved_workspace};
-use crate::worktrees::require_folder;
 
 /// Which of the strip's menus is open.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -102,23 +101,21 @@ impl TabArea {
         let mark_size = metrics.secondary();
         let shell = ContextMenuItem::new(
             t!("menu-new-shell-tab"),
-            cx.listener(move |area, _, _, cx| {
+            cx.listener(move |area, _, window, cx| {
                 area.close_menu(cx);
                 area.open_tab(Some(group), cx);
+                area.take_keyboard(window, cx);
             }),
         )
         .with_mark(pane_mark(PaneMark::Shell, mark_size, colors.text, theme));
         let agent_items = agents.into_iter().map(|id| {
             let mark = pane_mark(PaneMark::Agent(&id), mark_size, colors.text, theme);
-            let worktree = worktree.clone();
             let label = new_agent_tab_label(&id);
             ContextMenuItem::new(
                 label,
-                cx.listener(move |area, _, _, cx| {
+                cx.listener(move |area, _, window, cx| {
                     area.close_menu(cx);
-                    if require_folder(&worktree, cx) {
-                        open_agent_tab(&worktree, Some(group), &id, None, cx);
-                    }
+                    area.open_agent_tab(Some(group), &id, window, cx);
                 }),
             )
             .with_mark(mark)
@@ -256,12 +253,13 @@ impl TabArea {
             }
             TabMenuEntry::MoveToNewGroup { is_enabled } => item(
                 t!("tab-move-to-new-group"),
-                Box::new(move |_, _, cx| {
+                Box::new(move |area, window, cx| {
                     change_if_changed(cx, |store| {
                         store
                             .move_tab_to_new_group(id, TabPlacement::After, group)
                             .is_some()
                     });
+                    area.take_keyboard(window, cx);
                 }),
             )
             .disabled(!is_enabled),
