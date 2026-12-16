@@ -14,6 +14,7 @@ use crate::appearance::{Appearance, chosen_ui_font_family};
 use crate::components::text_field;
 use crate::files;
 use crate::files_panel::{self, PanelPage};
+use crate::find;
 use crate::git_state;
 use crate::hosts::Hosts;
 use crate::icons::Icons;
@@ -21,11 +22,14 @@ use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
 use crate::notifications;
 use crate::platform;
 use crate::quick_switcher;
+use crate::quitting;
+use crate::review_comments;
 use crate::screenshot;
 use crate::settings;
 use crate::shared_settings;
 use crate::tabs;
 use crate::terminal;
+use crate::terminal::unsafe_paste_sheet;
 use crate::theme::{self, Theme, default_theme, theme_or_default};
 use crate::window_frame::{self, MINIMUM_WINDOW_SIZE};
 use crate::window_requests::MainWindow;
@@ -71,7 +75,7 @@ pub(crate) fn state_paths() -> Option<StatePaths> {
 pub fn run() {
     let application = gpui_platform::application().with_assets(Icons);
     application.run(|cx: &mut App| {
-        cx.on_action(|_: &Quit, cx| cx.quit());
+        cx.on_action(|_: &Quit, cx| quitting::request_quit(cx));
         cx.on_action(|_: &ToggleAgentBoard, cx| agents::toggle_board(cx));
         cx.on_action(|_: &ShowFilesPane, cx| files_panel::toggle_pane(PanelPage::Files, cx));
         cx.on_action(|_: &ShowChangesPane, cx| {
@@ -107,6 +111,7 @@ pub fn run() {
         bind_keys(cx);
         cx.set_menus(app_menus());
         open_workspace_window(cx, screenshot_path, is_unattended);
+        review_comments::start(cx);
         if !is_unattended {
             cx.activate(true);
         }
@@ -344,11 +349,13 @@ fn bind_keys(cx: &mut App) {
     bind_keys_in(tabs::KEY_CONTEXT, tabs::shortcuts(os), cx);
     bind_keys_in(files::KEY_CONTEXT, files::shortcuts(os), cx);
     bind_keys_in(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
+    bind_keys_in(terminal::FIND_KEY_CONTEXT, terminal::find_shortcuts(os), cx);
     bind_keys_in(
-        files::FIND_FIELD_KEY_CONTEXT,
-        files::find_field_shortcuts(),
+        terminal::FIND_FIELD_KEY_CONTEXT,
+        find::field_shortcuts(),
         cx,
     );
+    bind_keys_in(files::FIND_FIELD_KEY_CONTEXT, find::field_shortcuts(), cx);
     bind_keys_in(
         files_panel::SEARCH_KEY_CONTEXT,
         files_panel::search_shortcuts(),
@@ -368,6 +375,11 @@ fn bind_keys(cx: &mut App) {
     bind_keys_in(
         shared_settings::KEY_CONTEXT,
         shared_settings::shortcuts(),
+        cx,
+    );
+    bind_keys_in(
+        unsafe_paste_sheet::KEY_CONTEXT,
+        unsafe_paste_sheet::shortcuts(),
         cx,
     );
     settings::bind_keys(os, cx);
@@ -493,13 +505,15 @@ mod tests {
             let shortcuts = tabs::shortcuts(os)
                 .into_iter()
                 .chain(files::shortcuts(os))
-                .chain(files::find_field_shortcuts())
+                .chain(find::field_shortcuts())
+                .chain(terminal::find_shortcuts(os))
                 .chain(text_field::shortcuts())
                 .chain(text_field::multi_line_shortcuts())
                 .chain(files_panel::search_shortcuts())
                 .chain(quick_switcher::shortcuts())
                 .chain(quick_switcher::field_shortcuts())
                 .chain(shared_settings::shortcuts())
+                .chain(unsafe_paste_sheet::shortcuts())
                 .chain(app_shortcuts(os));
             for (keys, _) in shortcuts {
                 assert!(
@@ -515,6 +529,7 @@ mod tests {
         for os in [OperatingSystem::Mac, OperatingSystem::Linux] {
             let mut keys: Vec<&str> = tabs::shortcuts(os)
                 .into_iter()
+                .chain(terminal::find_shortcuts(os))
                 .chain(app_shortcuts(os))
                 .map(|(keys, _)| keys)
                 .collect();
@@ -577,7 +592,10 @@ mod tests {
         let linux = OperatingSystem::Linux;
         let tab_keys = tabs::shortcuts(linux).into_iter().map(|(keys, _)| keys);
         let app_keys = app_shortcuts(linux).into_iter().map(|(keys, _)| keys);
-        for keys in tab_keys.chain(app_keys) {
+        let find_keys = terminal::find_shortcuts(linux)
+            .into_iter()
+            .map(|(keys, _)| keys);
+        for keys in tab_keys.chain(app_keys).chain(find_keys) {
             let keystroke = Keystroke::parse_with_os(keys, OperatingSystem::Linux).unwrap();
             let modifiers = keystroke.modifiers;
             let is_bare_control_letter = modifiers.control

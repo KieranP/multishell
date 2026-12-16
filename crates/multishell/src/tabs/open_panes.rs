@@ -16,7 +16,7 @@ use crate::agents;
 use crate::alert_words::AlertWords;
 use crate::terminal::{ShellHome, TerminalPane, TerminalPaneEvent};
 use crate::theme::Theme;
-use crate::workspace::alert_until_answered;
+use crate::workspace::{alert_until_answered, ask_before_pasting};
 use crate::workspace_state::{change, change_if_changed};
 use crate::worktrees;
 
@@ -56,6 +56,14 @@ impl OpenPanes {
     /// Whether the pane's shell has started, which its first layout does.
     pub(crate) fn has_shell(&self, id: SessionId, cx: &App) -> bool {
         self.pane(id).is_some_and(|pane| pane.read(cx).has_shell())
+    }
+
+    /// Whether an agent in any of `sessions` reported it is still working.
+    pub(crate) fn is_agent_working_in(&self, sessions: &[SessionId], cx: &App) -> bool {
+        sessions.iter().any(|session| {
+            self.summary(*session, cx)
+                .is_some_and(|summary| summary.is_agent_working)
+        })
     }
 
     /// What a tab's dot says: its most urgent pane's state.
@@ -154,6 +162,9 @@ impl OpenPanes {
                 }
                 TerminalPaneEvent::Exited => {
                     change(cx, |store| store.close_session(id));
+                }
+                TerminalPaneEvent::UnsafePaste(text) => {
+                    ask_before_pasting(text.clone(), pane, cx);
                 }
                 TerminalPaneEvent::Focused => {
                     change_if_changed(cx, |store| store.focus_session(id));

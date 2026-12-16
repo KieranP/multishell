@@ -53,7 +53,7 @@ fn find(id: Uuid, action: &FindBarAction, cx: &mut App) -> Result<Value, Control
 }
 
 /// Opening needs text; the rest need the bar up, and a step its text.
-fn refusal_to_find(
+pub(super) fn refusal_to_find(
     action: &FindBarAction,
     bar_text: Option<&str>,
     id: Uuid,

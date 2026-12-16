@@ -5,6 +5,7 @@ mod branch_name;
 mod branch_scan;
 mod branches;
 mod executable;
+mod fetch;
 mod file_listing;
 mod folder_kind;
 mod merges;
@@ -29,7 +30,9 @@ use crate::process::{
 use crate::protocol::SessionExit;
 
 pub use branch_name::is_valid_branch_name;
-pub(crate) use branch_scan::{BranchScan, DefaultBranch, scan_branches};
+pub(crate) use branch_scan::{
+    BranchScan, DefaultBranch, LOCAL_PREFIX, REMOTE_PREFIX, scan_branches,
+};
 pub use branches::{BranchDeletion, NewWorktreeBranches};
 pub(crate) use branches::{
     branch_blocking, branch_tip, current_branch_ref, default_branch, default_branch_name,
@@ -39,6 +42,7 @@ pub(crate) use branches::{
 pub(crate) use executable::git_on_path;
 use executable::login_variables;
 pub(crate) use executable::{find_git_through_login_shell, git_executable};
+pub(crate) use fetch::fetch;
 pub use file_listing::{
     ChangeKind, ChangesSince, FileChange, FileListing, FileListingOrder, FolderEntry,
     ListedComparison, TRACKED_PATH_LIMIT,
@@ -50,7 +54,7 @@ pub use merges::{MergeEvidence, MergeState};
 pub(crate) use merges::{merge_read_slots, read_merges};
 pub(crate) use rename_material::{DIFF_BYTE_LIMIT, RenameMaterial, rename_material};
 pub use status::{FileLines, StatusCounting, WorktreeStatus};
-pub(crate) use status::{UntrackedLineMemo, read_status, untracked_files};
+pub(crate) use status::{UntrackedLineMemo, read_status, uncommitted_changes, untracked_files};
 pub use text_search::{
     MATCH_LIMIT, TextSearchFailure, TextSearchFileHits, TextSearchHit, TextSearchQuery,
     TextSearchResults,
@@ -160,9 +164,24 @@ pub(crate) async fn run(
     directory: &Path,
     arguments: &[impl AsRef<OsStr>],
 ) -> io::Result<ProgramOutput> {
+    run_with_variables(git, directory, arguments, &[]).await
+}
+
+/// `run`, with `variables` over the login shell's.
+pub(crate) async fn run_with_variables(
+    git: &Path,
+    directory: &Path,
+    arguments: &[impl AsRef<OsStr>],
+    variables: &[(&str, &str)],
+) -> io::Result<ProgramOutput> {
     let (arguments, removed) = git_arguments_and_removals(arguments);
     let removed: Vec<&str> = removed.iter().map(String::as_str).collect();
-    let environment = git_environment(login_variables());
+    let mut environment = git_environment(login_variables());
+    environment.extend(
+        variables
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned())),
+    );
     run_to_end(&git_launch(
         git,
         directory,

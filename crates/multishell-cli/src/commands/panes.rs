@@ -1,19 +1,26 @@
-//! `panes split`, `select`, `close` and `clear-status`.
+//! `panes`: splitting, selecting and closing a pane, and what is typed into,
+//! read from and found in its terminal.
 
-use multishell_daemon::control::{ControlRequest, SplitAxis, SplitPaneOrder};
+mod pane_text;
+mod waiting;
 
-use super::{PANES, not_in_this_build};
+use multishell_daemon::control::{
+    ControlKey, ControlRequest, SplitAxis, SplitPaneOrder, wire_uuid,
+};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::PANES;
 use crate::Environment;
 use crate::arguments::{
-    command_to_run, is_forced, no_options, positionals, split_at_double_dash, tab_or_pane_id,
+    command_to_run, find_action, is_forced, no_options, positionals, split_at_double_dash,
+    tab_or_pane_id,
 };
 use crate::command_options::CommandOptions;
-use crate::control::ask;
+use crate::control::{ask, output, silent};
+use crate::json_output::print_json;
 use crate::reports::calling_pane;
-use crate::usage_error::{Outcome, UsageError};
-
-/// The Swift helper's other `panes` subcommands.
-const LATER_SUBCOMMANDS: [&str; 7] = ["find", "key", "paste", "read", "show", "type", "wait"];
+use crate::usage_error::{Failure, Outcome, UsageError};
 
 pub(super) fn run_panes(arguments: &[String], environment: &Environment) -> Outcome {
     let Some((subcommand, rest)) = arguments.split_first() else {
@@ -36,16 +43,78 @@ pub(super) fn run_panes(arguments: &[String], environment: &Environment) -> Outc
             let id = tab_or_pane_id(id, PANES)?;
             ask(&ControlRequest::ClosePane { id, force }, environment)
         }
+        ("show", [id]) => {
+            no_options(&option_words, PANES)?;
+            let id = tab_or_pane_id(id, PANES)?;
+            ask(&ControlRequest::DescribePane { id }, environment)
+        }
+        ("type", [id, text]) => {
+            let options = CommandOptions::parse(&option_words, &[], &["enter"], PANES)?;
+            let request = ControlRequest::TypeIntoPane {
+                id: tab_or_pane_id(id, PANES)?,
+                text: text.clone(),
+                pressing_return: options.has("enter"),
+            };
+            ask(&request, environment)
+        }
+        ("paste", [id, text]) => {
+            no_options(&option_words, PANES)?;
+            let request = ControlRequest::PasteIntoPane {
+                id: tab_or_pane_id(id, PANES)?,
+                text: text.clone(),
+            };
+            ask(&request, environment)
+        }
+        ("key", [id, first, others @ ..]) => {
+            no_options(&option_words, PANES)?;
+            let id = tab_or_pane_id(id, PANES)?;
+            let words = std::iter::once(first).chain(others);
+            let keys = words.map(|word| key(word)).collect::<Result<_, _>>()?;
+            ask(&ControlRequest::PressKeys { id, keys }, environment)
+        }
+        ("read", [id]) => {
+            let id = tab_or_pane_id(id, PANES)?;
+            pane_text::read_pane(id, &option_words, environment)
+        }
+        ("wait", [id]) => {
+            let id = tab_or_pane_id(id, PANES)?;
+            waiting::wait_for_pane(id, &option_words, environment)
+        }
+        ("find", [id] | [id, _]) => {
+            let action = find_action(words.get(1), &option_words, "panes find", PANES)?;
+            let id = tab_or_pane_id(id, PANES)?;
+            let described = output(&ControlRequest::FindInPane { id, action }, environment)?;
+            print_json(&find_bar_of(id, described.as_deref())?)?;
+            Ok(0)
+        }
         ("clear-status", [id]) => {
             no_options(&option_words, PANES)?;
             let id = tab_or_pane_id(id, PANES)?;
             ask(&ControlRequest::ClearPaneState { id }, environment)
         }
-        (later, _) if LATER_SUBCOMMANDS.contains(&later) => {
-            Err(not_in_this_build(&format!("{PANES} {later}")).into())
-        }
         _ => Err(needs_a_subcommand().into()),
     }
+}
+
+/// The pane's id and its find bar, null with none up.
+fn find_bar_of(id: Uuid, described: Option<&str>) -> Result<Value, Failure> {
+    let pane: Value = described
+        .and_then(|text| serde_json::from_str(text).ok())
+        .ok_or_else(silent)?;
+    Ok(json!({ "pane": wire_uuid::text(id), "find": pane.get("find") }))
+}
+
+fn key(word: &str) -> Result<ControlKey, UsageError> {
+    ControlKey::parse(word).ok_or_else(|| {
+        UsageError::new(
+            format!(
+                "no key {word}; a key is a letter, digit or US punctuation key, or one of {}, \
+                 after any of ctrl-, alt-, shift-, cmd-",
+                ControlKey::NAMES.join(", ")
+            ),
+            PANES,
+        )
+    })
 }
 
 fn needs_a_subcommand() -> UsageError {
@@ -57,10 +126,7 @@ fn needs_a_subcommand() -> UsageError {
 }
 
 /// `--tab`'s split, else the calling pane's, else the one in view.
-fn split_order(
-    arguments: &[String],
-    calling: Option<uuid::Uuid>,
-) -> Result<SplitPaneOrder, UsageError> {
+fn split_order(arguments: &[String], calling: Option<Uuid>) -> Result<SplitPaneOrder, UsageError> {
     let (head, command) = split_at_double_dash(arguments);
     let (words, option_words) = positionals(head);
     if !words.is_empty() {
@@ -92,8 +158,6 @@ fn split_order(
 
 #[cfg(test)]
 mod tests {
-    use uuid::Uuid;
-
     use super::*;
 
     fn words(line: &[&str]) -> Vec<String> {

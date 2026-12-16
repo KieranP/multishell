@@ -15,8 +15,8 @@ use crate::git::{self, GitRefusal, git_executable, list_worktrees};
 use crate::git_watch::SharedSettingsReading;
 use crate::protocol::{ReplyBody, RequestBody, RequestFailure};
 use crate::worktrees::{
-    AddFailure, add_worktree, hook_shell, place_files, removal_facts, remove_branch,
-    remove_worktree, run_hook,
+    AddFailure, add_worktree, check_base_update, fetch_base, hook_shell, place_files,
+    removal_facts, remove_branch, remove_worktree, run_hook, update_from_base,
 };
 use multishell_core::store::write_shared_settings_text;
 
@@ -103,6 +103,13 @@ pub(crate) fn answer_later(
                 added.map(|()| ReplyBody::Done)
             })
         }
+        RequestBody::Fetch { project } => {
+            let project = project.clone();
+            Box::pin(async move {
+                git::fetch(&git().await?, &project, None).await?;
+                Ok(ReplyBody::Done)
+            })
+        }
         RequestBody::NewWorktreeBranches {
             project,
             default_branch_override,
@@ -120,6 +127,30 @@ pub(crate) fn answer_later(
                 Ok(ReplyBody::BlockingBranch(
                     git::branch_blocking(&git().await?, &project, &branch).await,
                 ))
+            })
+        }
+        RequestBody::CheckBaseUpdate(asked) => {
+            let asked = asked.clone();
+            Box::pin(async move {
+                check_base_update(&git().await?, &asked)
+                    .await
+                    .map(ReplyBody::BaseUpdateChecked)
+                    .map_err(refused)
+            })
+        }
+        RequestBody::FetchBase { worktree, base_ref } => {
+            let (worktree, base_ref) = (worktree.clone(), base_ref.clone());
+            Box::pin(async move {
+                fetch_base(&git().await?, &worktree, &base_ref).await?;
+                Ok(ReplyBody::Done)
+            })
+        }
+        RequestBody::UpdateFromBase(update) => {
+            let update = update.clone();
+            Box::pin(async move {
+                update_from_base(&git().await?, &update)
+                    .await
+                    .map(ReplyBody::BaseUpdateRan)
             })
         }
         RequestBody::RemovalFacts {

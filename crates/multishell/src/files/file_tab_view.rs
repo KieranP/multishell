@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Context, Div, Entity, Hsla, IntoElement, Render, SharedString, Stateful,
-    StyledText, Window, div, img, prelude::*, px, svg,
+    AnyElement, App, Context, Div, Hsla, IntoElement, Render, SharedString, Stateful, StyledText,
+    Window, div, img, prelude::*, px, svg,
 };
 use multishell_core::model::settings::{ChangeScope, FileTabLayout};
 use multishell_core::model::worktree::WorktreeId;
@@ -16,14 +16,11 @@ use super::diff_view::{RowColors, RowsLook, columns, furthest_offset_x, row_heig
 use super::file_tab::{FileTab, Shown, shows_split};
 use super::file_tab_menus::FileTabMenu;
 use super::image_copies::ImageCopy;
-use super::{
-    CloseFind, CopySelection, FindInFile, FindNext, FindPrevious, KEY_CONTEXT, SelectAll, file_font,
-};
+use super::{CopySelection, KEY_CONTEXT, SelectAll, file_font};
 use crate::appearance::Appearance;
-use crate::components::find_bar::{FindBarButton, FindBarColors, FindBarParts, find_bar};
 use crate::components::segmented_control::{Segment, SegmentedControlColors, segmented_control};
-use crate::components::text_field::TextField;
 use crate::components::tooltip::WithTooltip;
+use crate::find::{CloseFind, FindNext, FindPrevious, OpenFind, find_overlay};
 use crate::git_state;
 use crate::hosts::is_on_this_machine;
 use crate::icons::Icon;
@@ -42,7 +39,6 @@ pub(super) const LAYOUT_SWITCH_WIDTH: f32 = 130.0;
 pub(super) const STEP_BUTTON_WIDTH: f32 = 28.0;
 const STEP_BUTTON_HEIGHT: f32 = 20.0;
 const STEP_GLYPH_SIDE: f32 = 12.0;
-const FIND_BAR_INSET: f32 = 8.0;
 const IMAGE_INSET: f32 = 16.0;
 const IMAGE_CAPTION_GAP: f32 = 8.0;
 const NOTICE_BUTTON_GAP: f32 = 10.0;
@@ -134,7 +130,7 @@ impl FileTab {
             offset_x: self.offset_x,
             stepped,
         };
-        self.rows_view(columns, look, widest_text, cx)
+        self.rows_view(columns, look, widest_text, window, cx)
     }
 
     fn find_overlay(&self, cx: &mut Context<FileTab>) -> Option<impl IntoElement + use<>> {
@@ -148,60 +144,6 @@ impl FileTab {
             cx,
         ))
     }
-}
-
-/// The find bar floating over a searched view, its buttons sent to `view`.
-pub(super) fn find_overlay<V: 'static>(
-    view: &Entity<V>,
-    field: Entity<TextField>,
-    count: Option<String>,
-    step: fn(&mut V, CycleDirection, &mut Context<V>),
-    close: fn(&mut V, &mut Window, &mut Context<V>),
-    cx: &App,
-) -> impl IntoElement + use<V> {
-    let appearance = cx.global::<Appearance>();
-    let (theme, metrics) = (appearance.theme, appearance.metrics);
-    let color = |key| theme.interface_color(key, InterfaceSection::FindBar);
-    let colors = FindBarColors {
-        background: color(InterfaceColorKey::Background),
-        border: color(InterfaceColorKey::Border),
-        field_background: color(InterfaceColorKey::FieldBackground),
-        text_secondary: color(InterfaceColorKey::TextSecondary),
-        glyph: color(InterfaceColorKey::TextSecondary),
-        hover_fill: color(InterfaceColorKey::Fill),
-    };
-    let stepper = |direction: CycleDirection| {
-        let view = view.clone();
-        Box::new(move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-            view.update(cx, |view, cx| step(view, direction, cx));
-        })
-    };
-    let closing = view.clone();
-    let parts = FindBarParts {
-        field,
-        count,
-        previous: FindBarButton {
-            label: t!("find-previous"),
-            on_click: stepper(CycleDirection::Previous),
-        },
-        next: FindBarButton {
-            label: t!("find-next"),
-            on_click: stepper(CycleDirection::Next),
-        },
-        close: FindBarButton {
-            label: t!("find-close"),
-            on_click: Box::new(move |_, window, cx| {
-                closing.update(cx, |view, cx| close(view, window, cx));
-            }),
-        },
-    };
-    // Occluding, or a click on the bar would also press in the rows under it.
-    div()
-        .absolute()
-        .top(px(FIND_BAR_INSET))
-        .right(px(FIND_BAR_INSET + 12.0))
-        .occlude()
-        .child(find_bar(parts, colors, metrics.secondary()))
 }
 
 /// The bar's switches drawn on its fill, the chosen segment on its ground.
@@ -493,7 +435,7 @@ impl Render for FileTab {
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .when(takes_find, |view| {
-                view.on_action(cx.listener(|view, _: &FindInFile, window, cx| {
+                view.on_action(cx.listener(|view, _: &OpenFind, window, cx| {
                     view.open_find_on_selection(window, cx);
                 }))
                 .on_action(cx.listener(|view, _: &FindNext, _, cx| {

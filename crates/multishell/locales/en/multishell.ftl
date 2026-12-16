@@ -1,6 +1,8 @@
 action-cancel = Cancel
 action-dismiss = Dismiss
 action-ok = OK
+action-fetch = Fetch
+action-quit = Quit
 action-remove-project = Remove Project…
 action-export = Export
 auto-rename-agent-exited = { $agent } stopped with exit status { $status } and said nothing.
@@ -16,15 +18,26 @@ auto-rename-timed-out = { $agent } gave no name within { $seconds } seconds.
 auto-rename-unreadable-branch = git could not read the branch: { $reason }
 branch-name-clashes = git will not make { $branch } beside the branch { $existing }: it keeps one as a folder of the other.
 branch-name-exists = A branch named { $branch } already exists. Choose it as an existing branch, or pick another name.
+close-pane-title = Close this pane?
+close-tab-title = Close this tab?
+dialog-agent-still-working = An agent here reported that it is still working. Closing ends it.
+empty-add-project = Add a project to get started
+empty-add-project-detail = Point Multishell at a git repository. Its worktrees appear in the sidebar, and each one gets its own set of terminals.
 empty-no-terminals = No terminals in { $name }
 empty-no-terminals-detail = Open a shell, or start an agent in this worktree.
 empty-no-terminals-shell-detail = Open a shell in this worktree.
+empty-select-worktree = Select a worktree
+empty-select-worktree-detail = Pick one in the sidebar and its terminals open here.
 error-agent-not-installed-message = The tab opened as a plain shell. Install { $agent }, or choose another agent in Settings > Agents, then quit and reopen Multishell.
 error-branch-not-deleted = Worktree removed, but branch { $branch } was not deleted
 error-editor-failed-title = { $editor } failed
 error-editor-not-installed-message = Install { $editor }, or choose another editor in Settings > General, then use Refresh.
 error-ended-by-signal = Ended by a signal.
 error-exit-status = Exit status { $status }.
+error-command-failed-title = { $command } failed
+error-fetch-failed-title = Fetch failed
+error-fetch-timed-out-message = The remote did not answer in time, or it asked for a password. Multishell has no terminal to type one into: use an SSH key or a git credential helper.
+error-fetch-timed-out-title = Fetch did not finish
 error-host-dropped = The connection to { $host } dropped while adding { $path }. Try again once the host is back.
 error-host-not-connected = Its connection is down. Try again once the host is back.
 error-host-unreachable-title = Cannot reach { $host }
@@ -111,11 +124,23 @@ menu-new-worktree = New Worktree…
 menu-remove-worktree = Remove Worktree…
 merged-removal-note = { $branch } is merged into { $into }.
 merged-removal-note-upstream-gone = { $branch } tracked a remote branch that is gone, so it was likely squash-merged. Check before deleting it: a closed pull request leaves the same trace.
+paste-unsafe-message = The program in this pane could run this text as it lands, reading a line break or a sequence inside it as keys. Check it before pasting.
+paste-unsafe-paste = Paste
+paste-unsafe-title = Paste text that could run commands?
 project-removal-nothing-on-disk = Nothing on disk is touched; the repository and its worktrees stay where they are.
 project-removal-remove = Remove Project
 project-removal-takes = Takes the project and its worktrees out of the sidebar.
 project-removal-title = Remove project { $name }?
 removal-branch-was-kept = The branch { $branch } was kept.
+quit-agents-working = { $count ->
+    [one] One of them has an agent that is still working.
+   *[other] { $count } of them have agents that are still working.
+}
+quit-terminals-open = { $count ->
+    [one] One terminal is still open and will be closed.
+   *[other] { $count } terminals are still open and will be closed.
+}
+quit-title = Quit Multishell?
 removal-changed-files = { $count ->
     [one] It has { $count } changed file, kept in the Trash with the directory.
    *[other] It has { $count } changed files, kept in the Trash with the directory.
@@ -296,6 +321,7 @@ spoken-auto-renaming = Auto Rename running
 spoken-branch = branch { $branch }
 spoken-collapsed = collapsed
 spoken-elapsed = for { $elapsed }
+spoken-fetching = fetching
 spoken-hidden-section = Hidden worktrees
 spoken-lane-count = { $count } { $lane }
 spoken-expanded = expanded
@@ -335,6 +361,7 @@ tab-use-shell-title = Use Shell Title
 sidebar-collapse = Collapse
 sidebar-collapsed-state = { $state } in a terminal of a collapsed worktree
 sidebar-expand = Expand
+sidebar-fetching = Fetching from the remote
 sidebar-new-worktree = New Worktree
 sidebar-not-reachable = { $path } is not reachable right now
 kind-bare = Bare repository
@@ -363,7 +390,39 @@ action-show-modified-files = Show Modified Files
 action-show-worktree = Show Worktree
 action-use-branch-name = Use Branch Name
 menu-new-agent-tab = New Agent Tab
+action-merge-from-base = Merge from { $base }
+action-rebase-onto-base = Rebase onto { $base }
 sidebar-name-prompt = Name
+base-update-agent-working-message = { $agent } is working in this worktree and may edit or commit during { $update }.
+base-update-an-agent = An agent
+base-update-base-changed-message = Its project updates from { $base } now, so nothing was merged or rebased.
+base-update-base-changed-title = { $branch }'s base changed
+base-update-base-gone-message = Its project has no base to update from now, so nothing was merged or rebased.
+base-update-branch-moved-message = The worktree moved to { $to } while it was checked or fetched, so nothing was merged or rebased.
+base-update-branch-moved-title = { $branch } is no longer checked out
+base-update-checking = Checking the worktree before updating it
+base-update-fetching = Fetching the base
+base-update-index-locked = Another git command in this worktree, perhaps its agent's, holds the index lock. Try again once it finishes; Multishell does not retry on its own.
+base-update-index-locked-title = The index is locked
+base-update-merge = Merge
+base-update-merge-title = Merge { $base } into { $branch }?
+base-update-merging-from-base = Merging from the base
+base-update-picking-message = Finish it with its own --continue, or abort it, before updating from the base.
+base-update-picking-title = { $branch } has a cherry-pick, revert or git am stopped partway
+base-update-pushed-message = The branch is on its remote. After the rebase, its next push needs --force-with-lease. Multishell does not push.
+base-update-rebase = Rebase
+base-update-rebase-title = Rebase { $branch } onto { $base }?
+base-update-rebasing-onto-base = Rebasing onto the base
+base-update-remote-missing = Its remote has been renamed or removed, so it cannot be fetched. Set the project's default branch in its Worktrees settings, or add the remote back.
+base-update-remote-missing-title = No remote holds { $base }
+base-update-the-merge = the merge
+base-update-the-rebase = the rebase
+base-update-uncommitted-merge-message = Commit them, or ask the worktree's agent to, before merging { $base }. Multishell does not stash them.
+base-update-uncommitted-more = and { $count } more
+base-update-uncommitted-rebase-message = Commit them, or ask the worktree's agent to, before rebasing onto { $base }. Multishell does not stash them.
+base-update-uncommitted-title = { $branch } has uncommitted changes
+base-update-unfinished-message = Finish it with { $command }, or abort it from the worktree's menu, before updating it from the base.
+base-update-unfinished-title = { $branch } has { $update } stopped partway
 board-show-all-terminals-info = Show terminals with no agent at the prompt
 action-reveal-in-file-manager = Show in File Manager
 menu-files-pane = Files Pane
@@ -925,6 +984,15 @@ project-resolves-to = Resolves to { $path }.
 project-resolves-to-from-file = Resolves to { $path }, from { $file }.
 dialog-decide-later = Decide Later
 error-shared-settings-unreadable = { $file } could not be read: { $error }
+error-unreadable-review-title = Review comments could not be read
+error-unreadable-review-message =
+    It was moved to { $backup } in the reviews folder, and its comments are not shown.
+
+    { $error }
+error-unmoved-review-message =
+    It could not be moved aside, so it stays at { $path } and its comments are not shown.
+
+    { $error }
 error-unreadable-shared-settings-title = Settings not exported
 error-unreadable-shared-settings-message =
     { $file } is not JSON Multishell can read, so Export left it as it is: rewriting it would lose what it holds. Fix the file, or remove it, and export again.
@@ -933,7 +1001,7 @@ error-unreadable-shared-settings-message =
 error-export-host-not-connected = The project's host is not connected. Export again once it is.
 shared-settings-title = Trust what { $project }'s { $file } asks for?
 shared-settings-message = The repository asks for this. A hook runs through your shell when a worktree is created or removed, where your own hook for that stage is blank. A linked or copied path is read from your checkout into each new worktree, including files git does not track. An agent it starts runs with your own flags. An action runs through your shell when you pick it.
-shared-settings-more-below = Scroll to read the rest
+sheet-more-below = Scroll to read the rest
 shared-settings-trust = Trust
 shared-settings-stop-trusting = Stop Trusting
 shared-settings-create-run = Its hooks and file lists are used where yours are blank.

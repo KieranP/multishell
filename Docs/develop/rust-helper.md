@@ -44,10 +44,11 @@ The requests in this build are `info`, `quit`, `window` `size`, `full-screen`,
 `sidebar-width` and `panel-width`, `debug screenshot` (window, one pane or
 `--settings`), `tabs` `list`, `open`, `open-file`, `open-all-changes`, `show`,
 `select`, `close`, `move`, `rename`, `resize`, `clear-status`, `step` and
-`find`, `panes` `split`, `select`, `close` and `clear-status`, `config global` `list`,
-`get` and `set`, `config project` `list`, `get` and `set`, `projects` `list`, `add`,
-`remove`, `move`, `expand`, `collapse`, `expand-hidden`, `collapse-hidden` and
-`refresh`, `sidebar list`, `ui filter`, `worktrees` `list`, `add`, `remove`,
+`find`, `panes` `split`, `select`, `close`, `type`, `paste`, `key`, `show`,
+`read`, `wait`, `find` and `clear-status`, `config global` `list`, `get` and
+`set`, `config project` `list`, `get` and `set`, `projects` `list`, `add`,
+`remove`, `move`, `expand`, `collapse`, `expand-hidden`, `collapse-hidden`,
+`refresh` and `fetch`, `sidebar list`, `ui filter`, `worktrees` `list`, `add`, `remove`,
 `show`, `rename`, `auto-rename`, `select`, `hide`, `unhide`, `clear-status` and
 `resize-groups`, `board list`, `ui show` and `ui hide` (`board`,
 `all-terminals`, `settings` and `project-settings`, with `--page`), `ui menu`,
@@ -73,10 +74,10 @@ later step.
 - **`config global` keeps `fileTabRendering` before anything draws it** (12h), so
   a script's value holds for when rendered tabs land.
 - **`ui dismiss` takes down the quick switcher, else the New Worktree or Remote
-  Project sheet or the trust question**, naming it `quick-switcher`,
-  `new-worktree`, `remote-project` or `shared-settings-trust`, the question left
-  unanswered; the alerts and name fields Swift's could dismiss are not in this
-  build.
+  Project sheet, the trust question or the unsafe paste**, naming it
+  `quick-switcher`, `new-worktree`, `remote-project`, `shared-settings-trust` or
+  `unsafe-paste`, the question left unanswered and the text unpasted. Native
+  alerts and name fields, which Swift's could dismiss, stay up.
 - **`ui menu` with no path is not in this build**, where Swift listed the menu
   items; with one it performs the item. No item is ever greyed out, so
   `menuItemDisabled` is never sent.
@@ -86,6 +87,14 @@ later step.
 - **`tabs find` over an All changes tab counts only the files read**, which the
   tab does as they near the view; Swift had read every file. `--close` needs
   the window open, where Swift's did not.
+- **`panes find` sends one request**, which the app answers once the scrollback
+  has been read, or after two seconds with the count so far. Swift's helper
+  polled, its engine counting on a thread of its own.
+- **`panes key` presses a US keyboard's keys, with Alt as Alt**, whatever
+  `macos-option-as-alt` says. Swift asked macOS what the layout in use types, so
+  `alt-b` typed an accent there unless the file made Option Alt.
+- **`panes wait --text` reads Rust's regular expressions**, which have no
+  look-around and no back-references, where Swift's read `NSRegularExpression`'s.
 - **`files search` answers once the whole search ends**, as Swift's did; the
   app's search is not streamed either. A search cleared or replaced first is
   `searchCancelled`, and a host with no git `gitNotFound`.

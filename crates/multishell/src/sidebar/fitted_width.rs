@@ -80,7 +80,7 @@ impl Sidebar {
                 pending_creations(project.id(), cx)
                     .iter()
                     .map(|(_, stage)| {
-                        let activities = row_activities(Some(stage_title(stage)), None).len();
+                        let activities = row_activities(Some(stage_title(stage)), None, None).len();
                         let badges =
                             whole_badges_width(&RowGitState::default(), 0, activities, measure);
                         worktree_row_width(&stage.branch, None, badges, metrics, width_of)
@@ -112,6 +112,7 @@ impl Sidebar {
         let tabs = self.worktree_tabs.get(id).copied().unwrap_or_default();
         let activities = row_activities(
             worktrees::stage_of(id, cx).map(stage_title),
+            worktrees::base_update_step(id, cx),
             worktrees::auto_rename_state(id, cx),
         );
         let badges = whole_badges_width(
@@ -168,6 +169,7 @@ mod tests {
     use super::super::agents_row::agents_row;
     use super::super::hidden_section_row::hidden_section_row;
     use super::super::pane_row::pane_row;
+    use super::super::project_row::ProjectRowSlot;
     use super::super::project_row::{
         HostLabel, ToggleFacts, project_glyph, project_row, project_row_look, toggle_area,
     };
@@ -261,7 +263,7 @@ mod tests {
                     branch: branch.to_owned(),
                     kind: String::new(),
                     state: None,
-                    activities: row_activities(Some(("Removing".to_owned(), false)), None),
+                    activities: row_activities(Some(("Removing".to_owned(), false)), None, None),
                     merged_tooltip: None,
                     spoken: String::new(),
                     tab_count: 12,
@@ -339,7 +341,7 @@ mod tests {
                         is_missing: false,
                         glyph: project_glyph(None),
                         tint: None,
-                        collapsed_state: None,
+                        slot: ProjectRowSlot::Icon,
                     };
                     let host = host.map(|text| HostLabel {
                         text: text.to_owned(),

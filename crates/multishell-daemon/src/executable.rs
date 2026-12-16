@@ -23,6 +23,14 @@ pub(crate) fn is_runnable_file(path: &Path) -> bool {
     !metadata.is_dir() && rustix::fs::access(path, Access::EXEC_OK).is_ok()
 }
 
+/// A chosen shell since uninstalled would fail every start, so the login
+/// shell stands in for it.
+pub(crate) fn installed_shell<'a>(chosen: Option<&'a Path>, login_shell: &'a Path) -> &'a Path {
+    chosen
+        .filter(|shell| is_runnable_file(shell))
+        .unwrap_or(login_shell)
+}
+
 #[cfg(test)]
 mod tests {
     use multishell_test_support::scratch::{scratch_dir, write_script};
@@ -92,5 +100,16 @@ mod tests {
         assert!(!is_runnable_file(root.path()));
         assert!(!is_runnable_file(&plain));
         assert!(!is_runnable_file(&root.path().join("gone")));
+    }
+
+    #[test]
+    fn a_chosen_shell_that_is_not_installed_gives_way_to_the_login_shell() {
+        let login = Path::new("/bin/zsh");
+        let installed = Path::new("/bin/sh");
+        let gone = Path::new("/nowhere/fish");
+
+        assert_eq!(installed_shell(Some(installed), login), installed);
+        assert_eq!(installed_shell(Some(gone), login), login);
+        assert_eq!(installed_shell(None, login), login);
     }
 }

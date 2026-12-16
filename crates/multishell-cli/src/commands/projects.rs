@@ -1,9 +1,10 @@
-//! `projects`: listed, added, removed, moved, opened, closed and read again.
+//! `projects`: listed, added, removed, moved, opened, closed, read
+//! again and fetched.
 
 use multishell_core::shared::layout::ProjectPlacement;
 use multishell_daemon::control::ControlRequest;
 
-use super::{PROJECTS, not_in_this_build};
+use super::PROJECTS;
 use crate::Environment;
 use crate::arguments::{absolute_path, no_options, positionals, project_id};
 use crate::command_options::CommandOptions;
@@ -11,9 +12,6 @@ use crate::control::{ask, ask_without_timeout};
 use crate::usage_error::{Outcome, UsageError};
 
 const HOST_OPTION: &str = "host";
-
-/// The Swift helper's other `projects` subcommand.
-const LATER_SUBCOMMANDS: [&str; 1] = ["fetch"];
 
 pub(super) fn run_projects(arguments: &[String], environment: &Environment) -> Outcome {
     let Some((subcommand, rest)) = arguments.split_first() else {
@@ -71,8 +69,10 @@ pub(super) fn run_projects(arguments: &[String], environment: &Environment) -> O
             };
             ask_without_timeout(&request, environment)
         }
-        (later, [_]) if LATER_SUBCOMMANDS.contains(&later) => {
-            Err(not_in_this_build(&format!("{PROJECTS} {later}")).into())
+        ("fetch", [id]) => {
+            no_options(&option_words, PROJECTS)?;
+            let id = project_id(id, PROJECTS)?;
+            ask_without_timeout(&ControlRequest::FetchProject { id }, environment)
         }
         _ => Err(needs_a_subcommand().into()),
     }

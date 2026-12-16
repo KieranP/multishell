@@ -1158,3 +1158,75 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Daemon protocol 22, for the two new questions to a host
 
 </details>
+
+<details>
+<summary>804dbf5a Find in a terminal's scrollback (3h, part of 3l)</summary>
+
+- A find bar per pane over the engine's own search: matches lit in view, a count, next and previous, Cmd+F over a selection, and keys of their own off macOS.
+- `panes find` and `panes show`, the first answered once the scrollback has been read.
+- The find bar, its actions and its field are one module for file tabs, All changes and panes.
+
+</details>
+
+<details>
+<summary>9b8fa5b5 Fetch, and updating from the base on the host (6h, 20a, part of 20b)</summary>
+
+- A hook starts through the project's Shell setting, or the login shell once that shell is gone.
+- A project's Fetch in its menu and `projects fetch`, with a spinner on its row; it ends once worktrees and merges are read again.
+- The daemon's half of Merge from Base and Rebase onto Base: every refusal checked against git, the base's remote fetched, and a conflict left in progress for someone to resolve. No menu asks for it yet.
+- The tests of an agent's first command run in each shell again. They had all run in `/bin/sh` since a shell could be chosen.
+
+</details>
+
+<details>
+<summary>eb2134db Questions before a quit, a close or an unsafe paste (5g, 17a, 17b)</summary>
+
+- Cmd+Q and the window's close button ask while a shell on this machine is live, and say how many hold a working agent; `multishell quit` still asks nothing.
+- Closing a pane or tab whose agent is working asks first.
+- A paste Ghostty's rule calls unsafe shows its text in a sheet, with Paste on Return; the sheet goes if its pane ends.
+- A placeholder where no worktree is selected, with New Project where there is no project; the project menu's Refresh and Reveal.
+- One module for alerts, in place of a copy of the OK prompt at each caller.
+
+</details>
+
+<details>
+<summary>40fba35d Scroll bars, a hidden tab's file, and review comments kept (12r, 12s, 12t, 12u, 13a)</summary>
+
+- A thumb over the edge of the Files, Changes and Search lists, file tabs and All changes, hiding a second after a scroll unless the system keeps them shown.
+- A tab behind another is struck through once its file goes, and not once it is back.
+- A click on a file, or a switcher row, that opens nothing beeps.
+- A commit in a repository embedded in a worktree reads its open files again.
+- Review comments are read from and written to the files the Swift app kept, byte for byte; one that will not read is set aside with an alert. Nothing writes a comment yet.
+
+</details>
+
+<details>
+<summary>76e93258 The helper types, pastes, presses, reads and waits in a pane (3l)</summary>
+
+- `panes type`, `paste` and `key` reach a pane's program as a person's typing would, the keyboard staying where it was.
+- `panes read` prints a pane's screen or scrollback, and `panes wait` returns once its state or a line of its text is the one asked for.
+- A paste from the helper is never asked about, as no request waits on a dialog.
+
+</details>
+
+<details>
+<summary>46103c7d Merge from Base and Rebase onto Base, from a worktree's menu (20b)</summary>
+
+- A worktree's menu merges its base in or rebases onto it, fetching the base first; its row spins and names the step.
+- It asks first where an agent is working there or a rebase would rewrite a pushed branch, and says by name why it will not run.
+- A worktree being updated cannot be removed.
+- Refresh, from the menu or the helper, reads a project's default branch and merged badges again too.
+
+</details>
+
+<details>
+<summary>989524ac User themes redrawn as they are saved, and the alerts for what fails (16l, part of 17d)</summary>
+
+- A theme saved in the themes folder is drawn at once; Settings gains a button to reload it, and Open Folder writes the built-ins there as examples.
+- A theme file that will not read is named in one alert until it is fixed.
+- Alerts for a state file that will not read or save, git not found, no agent chosen, no port block left, too many open files, a repository with no commits and a link nothing opened.
+- A second copy of the app says another is running, saves nothing and starts no shell.
+- A removal refused says why in Swift's words and what to do next.
+- The git watch no longer hears files being opened, which on Linux it did.
+
+</details>

@@ -2,6 +2,7 @@
 //! host that holds them; the app asks over the protocol.
 
 mod addition;
+mod base_update;
 mod branch_removal;
 mod disposal;
 mod file_lists;
@@ -16,6 +17,11 @@ use crate::git::{default_branch_name, lines, run, untracked_files};
 
 pub(crate) use addition::{AddFailure, add_worktree};
 pub use addition::{StartPoint, WorktreeAddition};
+pub use base_update::{
+    BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, CheckedBaseUpdate,
+    UpdateMethod,
+};
+pub(crate) use base_update::{check_base_update, fetch_base, update_from_base};
 pub(crate) use branch_removal::remove_branch;
 pub use branch_removal::{BranchOutcome, BranchRemoval};
 pub(crate) use file_lists::place_files;

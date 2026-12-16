@@ -2,6 +2,7 @@ mod file_opening;
 pub(crate) use file_opening::{
     ClickedFile, open_clicked_file, open_file_in_tab, open_file_tab_for_helper,
 };
+mod no_selection_placeholder;
 #[cfg(test)]
 pub(crate) mod tests;
 mod worktree_header;
@@ -12,8 +13,8 @@ use std::path::Path;
 
 use gpui::{
     AnyElement, AnyView, App, ClickEvent, Context, CursorStyle, DragMoveEvent, Entity, Focusable,
-    Global, ModifiersChangedEvent, MouseButton, MouseDownEvent, PromptLevel, Subscription, Window,
-    WindowHandle, div, hsla, prelude::*, px,
+    Global, ModifiersChangedEvent, MouseButton, MouseDownEvent, Subscription, Window, WindowHandle,
+    div, hsla, prelude::*, px,
 };
 use multishell_core::model::project::ProjectId;
 use multishell_core::model::tabs::{TabId, TabRef};
@@ -26,6 +27,7 @@ use crate::agents::{
     self, AgentBoard, AgentBoardEvent, AgentBoardView, BoardCover, BoardLane, board_cards,
 };
 use crate::alert_words::AlertWords;
+use crate::alerts::show_alert;
 use crate::app::{FilterProjects, ToggleQuickSwitcher, ToggleQuickSwitcherCommands, log_error};
 use crate::appearance::Appearance;
 use crate::components::empty_drag_preview::EmptyDragPreview;
@@ -42,19 +44,22 @@ use crate::notifications;
 use crate::panel_widths::{
     PanelEdge, dragged_width, fitted_width, save_width, saved_width, widths_file,
 };
+use crate::platform::beep;
 use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
 use crate::quick_switcher::{
     self, QuickSwitcher, QuickSwitcherEvent, SwitcherChoice, SwitcherScope, note_selected,
 };
+use crate::quitting::request_quit;
 use crate::shared_settings::{
     self, SharedSettings, TrustQuestion, TrustSheet, TrustSheetEvent, turned_to_selected_worktree,
 };
 use crate::side_columns::SideColumnWidths;
 use crate::sidebar::{INITIAL_SIDEBAR_WIDTH, Sidebar, SidebarEvent, icon_tint_slot, project_glyph};
 use crate::tabs::{OpenPanes, PanePlace, TabArea};
+use crate::terminal::TerminalPane;
+use crate::terminal::unsafe_paste_sheet::{UnsafePasteSheet, UnsafePasteSheetClosed};
 use crate::text_width::line_width_in;
 use crate::theme::{InterfaceColorKey, InterfaceSection};
-use crate::words::t;
 use crate::workspace_state::{WorkspaceState, change, saved_workspace, yields_to_running_copy};
 use crate::worktrees::{
     NewWorktreeSheet, NewWorktreeSheetEvent, SettledSelection, WorktreeStage, WorktreeStages,
@@ -199,6 +204,11 @@ impl Workspace {
         let file_changes =
             cx.observe_global_in::<SharedSettings>(window, Workspace::settle_trust_question);
         cx.defer_in(window, Workspace::settle);
+        // Left open until the quit, so a Cancel still has its window.
+        window.on_window_should_close(cx, |_, cx| {
+            request_quit(cx);
+            false
+        });
         Workspace {
             sidebar,
             tab_areas: HashMap::new(),
@@ -454,6 +464,30 @@ impl Workspace {
         cx.notify();
     }
 
+    /// One at a time: a paste under another sheet is refused, as Swift's was.
+    fn open_unsafe_paste_sheet(
+        &mut self,
+        text: String,
+        pane: &Entity<TerminalPane>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if self.sheet.is_some() {
+            return;
+        }
+        self.dismiss_quick_switcher(cx);
+        let sheet = cx.new(|cx| UnsafePasteSheet::new(text, pane, window, cx));
+        let events = cx.subscribe_in(
+            &sheet,
+            window,
+            |workspace, _, _: &UnsafePasteSheetClosed, window, cx| {
+                workspace.close_sheet(window, cx);
+            },
+        );
+        self.sheet = Some((sheet.into(), "unsafe-paste", events));
+        cx.notify();
+    }
+
     fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Workspace>) {
         self.sheet = None;
         self.return_keyboard(window, cx);
@@ -529,6 +563,9 @@ impl Workspace {
                     }
                     QuickSwitcherEvent::Chose(target) => {
                         let choice = workspace.choose_switcher_row(target.clone(), window, cx);
+                        if choice.leads_nowhere() {
+                            beep(cx);
+                        }
                         if let SwitcherChoice::OpeningFile(opening) = choice {
                             workspace.open_file(opening, window, cx);
                         }
@@ -850,13 +887,16 @@ impl Workspace {
         }
     }
 
-    /// A stage under way or failed stands in for the tabs until it ends.
+    /// A stage under way or failed stands in for the tabs until it ends, and
+    /// a placeholder where nothing is selected.
     fn detail_body(&self, window: &mut Window, cx: &mut Context<Workspace>) -> Option<AnyElement> {
         let theme = cx.global::<Appearance>().theme;
         let creation = creation_in_view(cx).map(|(folder, _)| folder);
         let selected =
             saved_workspace(cx).and_then(|workspace| workspace.selected_worktree_id.as_deref());
-        let shown = creation.or(selected)?.to_path_buf();
+        let Some(shown) = creation.or(selected).map(Path::to_path_buf) else {
+            return Some(no_selection_placeholder::render(cx).into_any_element());
+        };
         if let Some(stage) = stage_of(&shown, cx).cloned() {
             return Some(stage_view(&shown, &stage, theme, window, cx));
         }
@@ -1207,10 +1247,17 @@ fn looked_at_worktree(
 }
 
 /// `None` before the workspace window opens.
-fn workspace_window(cx: &App) -> Option<WindowHandle<Workspace>> {
+pub(crate) fn workspace_window(cx: &App) -> Option<WindowHandle<Workspace>> {
     cx.windows()
         .into_iter()
         .find_map(|window| window.downcast::<Workspace>())
+}
+
+/// Another question raised over it would fight it for the window.
+pub(crate) fn is_trust_question_up(cx: &App) -> bool {
+    workspace_window(cx)
+        .and_then(|window| window.read(cx).ok())
+        .is_some_and(|workspace| workspace.trust_question_up(cx).is_some())
 }
 
 /// Alerts raised before the workspace window opened, oldest first.
@@ -1266,22 +1313,18 @@ pub(crate) fn alert_until_answered(
     message: &str,
     cx: &mut App,
 ) -> Option<impl Future<Output = ()> + use<>> {
-    let window = workspace_window(cx)?;
-    let ok = t!("action-ok");
-    let answered = window
-        .update(cx, |_, window, cx| {
-            window.prompt(
-                PromptLevel::Warning,
-                title,
-                Some(message),
-                &[ok.as_str()],
-                cx,
-            )
-        })
-        .ok()?;
-    Some(async move {
-        let _answered_or_closed = answered.await;
-    })
+    workspace_window(cx)?
+        .update(cx, |_, window, cx| show_alert(title, message, window, cx))
+        .ok()
+}
+
+pub(crate) fn ask_before_pasting(text: String, pane: Entity<TerminalPane>, cx: &mut App) {
+    let Some(handle) = workspace_window(cx) else {
+        return;
+    };
+    let _closed = handle.update(cx, |workspace, window, cx| {
+        workspace.open_unsafe_paste_sheet(text, &pane, window, cx);
+    });
 }
 
 /// A new connection to `host` has been told no worktree is seen, so each

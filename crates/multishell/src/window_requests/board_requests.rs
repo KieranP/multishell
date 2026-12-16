@@ -1,19 +1,18 @@
 //! The helper's requests about agents: the board as drawn, showing and hiding
 //! it, the banners posted, and a state reported for a pane as its hook would.
 
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use gpui::{App, FutureExt};
 use multishell_core::shared::id::SessionId;
-use multishell_core::shared::utc_time::UtcTime;
 use multishell_daemon::control::{
     ControlRefusal, ControlReply, SessionStateReport, control_id, wire_uuid,
 };
-use multishell_daemon::{Client, WindowAsk, WorkerSummary};
+use multishell_daemon::{Client, WindowAsk};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
-use super::tab_descriptions::pane_entry;
+use super::pane_description::show_pane;
 use super::{json_reply, main_window, no_window};
 use crate::agents::{self, out_count};
 use crate::app::log_error;
@@ -135,7 +134,7 @@ pub(super) fn report_pane_state(
                 let waited = summary_changed.with_timeout(SUMMARY_WAIT, cx.background_executor());
                 waited.await.ok();
                 drop(watching);
-                cx.update(|cx| pane_description(pane, cx))
+                cx.update(|cx| show_pane(pane.uuid(), cx))
             }
             // A daemon that lost the session since has no shell to give it to.
             Err(error) => {
@@ -162,112 +161,9 @@ fn reportable_pane(session: Option<uuid::Uuid>, cx: &App) -> Result<SessionId, C
     }
 }
 
-fn pane_description(pane: SessionId, cx: &App) -> ControlReply {
-    let (Some(workspace), Some(window)) = (
-        saved_workspace(cx),
-        main_window(cx).and_then(|handle| handle.read(cx).ok()),
-    ) else {
-        return no_window();
-    };
-    let Some(tab) = workspace.tab_owning(pane) else {
-        return ControlReply::refused(ControlRefusal::NoPane { id: pane.uuid() });
-    };
-    let panes = window.panes().read(cx);
-    let mut description = pane_entry(workspace, tab, pane, Some(panes), cx);
-    description["tab"] = json!(wire_uuid::text(tab.id.uuid()));
-    let worktree = tab.worktree_id.display().to_string();
-    description["worktree"] = json!(control_id::worktree(&worktree));
-    description["isFocused"] = json!(tab.focused_session_id == pane);
-    let workers = panes.summary(pane, cx).map_or_else(Vec::new, |summary| {
-        let since_summary = agents::since_summary(pane, cx).unwrap_or_default();
-        worker_records(&summary.detail.workers, since_summary, SystemTime::now())
-    });
-    description["workers"] = json!(workers);
-    json_reply(&description)
-}
-
-/// In the order the summary holds them; a worker's start is its age back from
-/// when the summary came, `since_summary` before `now`.
-fn worker_records(
-    workers: &[WorkerSummary],
-    since_summary: Duration,
-    now: SystemTime,
-) -> Vec<Value> {
-    workers
-        .iter()
-        .map(|worker| {
-            let mut record = json!({ "id": worker.id });
-            let texts = [
-                ("type", &worker.kind),
-                ("name", &worker.name),
-                ("description", &worker.description),
-                ("parent", &worker.parent),
-            ];
-            for (key, text) in texts {
-                if let Some(text) = text {
-                    record[key] = json!(text);
-                }
-            }
-            let started = worker
-                .age
-                .and_then(|age| now.checked_sub(age.saturating_add(since_summary)));
-            if let Some(started) = started {
-                record["startedAt"] = json!(UtcTime::from_system_time(started).iso_8601());
-            }
-            record
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
-    use std::time::UNIX_EPOCH;
-
-    use super::*;
     use crate::agents::BoardLane;
-
-    #[test]
-    fn a_worker_record_names_what_the_agent_gave_and_when_it_started() {
-        let worker = WorkerSummary {
-            id: "toolu_1".to_owned(),
-            kind: Some("Explore".to_owned()),
-            name: None,
-            description: Some("Find the parser".to_owned()),
-            parent: None,
-            age: Some(Duration::from_secs(65)),
-            occurrences: 1,
-            is_shell: false,
-            has_failed: false,
-        };
-        let now = UNIX_EPOCH + Duration::from_secs(1_765_445_465);
-        assert_eq!(
-            worker_records(std::slice::from_ref(&worker), Duration::ZERO, now),
-            [json!({
-                "id": "toolu_1",
-                "type": "Explore",
-                "description": "Find the parser",
-                "startedAt": "2025-12-11T09:30:00Z",
-            })]
-        );
-    }
-
-    #[test]
-    fn a_workers_start_counts_back_from_when_its_summary_came_not_from_now() {
-        let worker = WorkerSummary {
-            id: "toolu_1".to_owned(),
-            kind: None,
-            name: None,
-            description: None,
-            parent: None,
-            age: Some(Duration::from_secs(65)),
-            occurrences: 1,
-            is_shell: false,
-            has_failed: false,
-        };
-        let now = UNIX_EPOCH + Duration::from_secs(1_765_445_495);
-        let records = worker_records(&[worker], Duration::from_secs(30), now);
-        assert_eq!(records[0]["startedAt"], json!("2025-12-11T09:30:00Z"));
-    }
 
     #[test]
     fn a_lane_is_spelled_as_the_swift_board_list_spelled_it() {

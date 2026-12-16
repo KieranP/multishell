@@ -1,10 +1,10 @@
 //! What a create and a removal over real git say when they fall short.
 
 use super::removal::RemovalFailure;
-use super::shared_settings_in_use::{git, scratch};
 use super::stages::{StageFailure, stage_of};
 use super::{refresh_project_on_request, stage_view};
 use crate::alert_words::no_port_block;
+use crate::scratch_project::{git, scratch};
 use crate::workspace::alerts_before_window_for_test;
 use crate::workspace_state::change;
 

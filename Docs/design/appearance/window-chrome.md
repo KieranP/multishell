@@ -158,6 +158,15 @@ pointer. Newest at the bottom.
   a choice there the app cannot carry out (lower, shade, window menu) does
   nothing, and a desktop that does not offer the key maximizes. The Settings
   window, neither resized nor minimised, stays as it is.
+- **The Files panel's lists, search results, file tabs and All changes draw a
+  scroll bar of our own**, GPUI having none. It lies over the rows and takes no
+  width, shows for a second after a scroll, and stays up where the desktop is
+  set to always show them. Beside the thumb a click goes to the row under it.
+- **A list that measures rows as it draws them counts the rest as one row tall**,
+  or the thumb would be that of the few drawn. A new width forgets every height,
+  so each step of a live resize costs one more draw.
+- **A file's box in All changes has no sideways bar**, which Swift drew. The
+  file's rows are the list's own, with no view of the box to lay one over.
 
 ## Reviewed and left as is
 

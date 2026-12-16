@@ -10,7 +10,7 @@ use multishell_daemon::SessionState;
 
 use crate::components::corner_badge::CornerBadgeLayout;
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
-use crate::components::state_dot::state_dot;
+use crate::components::state_dot::{StateDotKind, state_dot};
 use crate::components::tooltip::WithTooltip;
 use crate::hosts::HostState;
 use crate::icons::Icon;
@@ -143,6 +143,25 @@ pub(crate) fn collapsed_state(
     state.filter(|_| !is_expanded)
 }
 
+/// What stands before a project's name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ProjectRowSlot {
+    Fetching,
+    CollapsedState(SessionState),
+    Icon,
+}
+
+pub(crate) fn project_row_slot(
+    is_fetching: bool,
+    collapsed_state: Option<SessionState>,
+) -> ProjectRowSlot {
+    match collapsed_state {
+        _ if is_fetching => ProjectRowSlot::Fetching,
+        Some(state) => ProjectRowSlot::CollapsedState(state),
+        None => ProjectRowSlot::Icon,
+    }
+}
+
 /// What a remote project's row says after its name: its host, and how the
 /// connection to it stands until it is up.
 pub(crate) fn host_label(host: &str, state: Option<&HostState>) -> String {
@@ -171,8 +190,7 @@ pub(crate) struct ToggleFacts {
     pub(crate) is_missing: bool,
     pub(crate) glyph: Icon,
     pub(crate) tint: Option<usize>,
-    /// The dot that stands in for the icon while the project is collapsed.
-    pub(crate) collapsed_state: Option<SessionState>,
+    pub(crate) slot: ProjectRowSlot,
 }
 
 pub(crate) fn toggle_area(
@@ -196,11 +214,27 @@ pub(crate) fn toggle_area(
     } else {
         t!("sidebar-expand")
     };
-    let slot: AnyElement = match facts.collapsed_state {
-        Some(state) => collapsed_state_dot((id.clone(), "state"), state, theme)
+    let slot: AnyElement = match facts.slot {
+        ProjectRowSlot::Fetching => div()
+            .id((id.clone(), "fetching"))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
             .size(px(metrics.project_icon_slot()))
+            .child(state_dot(
+                StateDotKind::OrbitingArc,
+                color(InterfaceColorKey::TextSecondary),
+                metrics.badge(),
+            ))
+            .with_tooltip(t!("sidebar-fetching"))
             .into_any_element(),
-        None => div()
+        ProjectRowSlot::CollapsedState(state) => {
+            collapsed_state_dot((id.clone(), "state"), state, theme)
+                .size(px(metrics.project_icon_slot()))
+                .into_any_element()
+        }
+        ProjectRowSlot::Icon => div()
             .id((id.clone(), "icon"))
             .flex_none()
             .child(project_icon(
@@ -471,6 +505,20 @@ mod tests {
             Some(SessionState::Waiting)
         );
         assert_eq!(collapsed_state(true, Some(SessionState::Waiting)), None);
+    }
+
+    #[test]
+    fn a_fetch_spins_over_a_collapsed_projects_dot_which_stands_over_its_icon() {
+        let waiting = SessionState::Waiting;
+        assert_eq!(
+            project_row_slot(true, Some(waiting)),
+            ProjectRowSlot::Fetching
+        );
+        assert_eq!(
+            project_row_slot(false, Some(waiting)),
+            ProjectRowSlot::CollapsedState(waiting)
+        );
+        assert_eq!(project_row_slot(false, None), ProjectRowSlot::Icon);
     }
 
     #[test]

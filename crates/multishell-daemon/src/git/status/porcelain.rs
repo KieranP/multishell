@@ -30,6 +30,18 @@ impl StatusEntry {
     pub(crate) fn is_staged(&self) -> bool {
         self.index_state != b' ' && !self.is_untracked()
     }
+
+    pub(crate) fn uncommitted_line(&self) -> String {
+        let letters = if self.is_untracked() {
+            "?".to_owned()
+        } else {
+            [self.index_state, self.work_tree_state]
+                .map(char::from)
+                .iter()
+                .collect()
+        };
+        format!("{} {}", letters.trim(), self.path)
+    }
 }
 
 /// The counts the records give, and the records; lines are counted elsewhere.

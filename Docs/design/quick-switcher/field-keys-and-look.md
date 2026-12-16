@@ -65,8 +65,9 @@ Raised by reviews and settled; a review need not raise these again.
   user's own Down or letter typed in the same burst, which is the likelier.
 - **The scope bar's pills drawn by hand rather than as a segmented control.**
   Its pills round at 6 with 9 by 3, as Swift's did.
-- **No beep for a choice that cannot be made.** GPUI has no system beep; the box
-  goes down and a request is told why.
+- **No beep for a worktree that is not ready.** Its stage or an alert says why.
+  A row whose place is gone, a project with no worktree and a menu item no
+  longer there beep on a click; a request is told why instead.
 
 ## Checked by hand
 

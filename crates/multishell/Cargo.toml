@@ -24,7 +24,7 @@ libghostty-vt.workspace = true
 multishell-core = { path = "../multishell-core" }
 multishell-daemon = { path = "../multishell-daemon" }
 multishell-highlight = { path = "../multishell-highlight" }
-regex = "1.13"
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sys-locale = "0.3"

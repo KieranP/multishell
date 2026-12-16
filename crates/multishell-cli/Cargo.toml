@@ -18,6 +18,7 @@ base64.workspace = true
 jiff.workspace = true
 multishell-core = { path = "../multishell-core" }
 multishell-daemon = { path = "../multishell-daemon" }
+regex.workspace = true
 rustix.workspace = true
 serde_json.workspace = true
 signal-hook = "0.3"

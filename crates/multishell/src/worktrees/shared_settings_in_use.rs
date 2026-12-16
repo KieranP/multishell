@@ -3,76 +3,23 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::Duration;
 
-use gpui::{App, Task, TestAppContext};
+use gpui::App;
 use multishell_core::shared::hex_digest::sha256_hex;
-use multishell_core::store::{StateFile, WorkspaceStore};
-use multishell_test_support::scratch::{physical_path, scratch_dir};
 
 use super::creation::{CreationFailure, NewWorktree, create_worktree};
 use super::removal::{RemovalFailure, RemovalOrder, remove_worktree};
+use super::shown_creation;
 use super::stages::{Stage, stage_of};
-use super::{refresh_project, shown_creation};
 use multishell_daemon::SharedSettingsReading;
 
 use crate::agent_launch::FirstTab;
 use crate::hosts::Hosts;
+use crate::scratch_project::{Scratch, scratch};
 use crate::shared_settings::{
     export, hear_reading, read_project_now, settings_in_file, trust_question_about,
 };
-use crate::workspace_state::{change, saved_workspace, set_store_for_test};
-
-pub(super) struct Scratch {
-    _folder: tempfile::TempDir,
-    root: PathBuf,
-    pub(super) repository: PathBuf,
-    pub(super) cx: TestAppContext,
-}
-
-pub(super) fn git(directory: &Path, arguments: &[&str]) {
-    let output = Command::new("git")
-        .current_dir(directory)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
-        .args(arguments)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-}
-
-pub(super) fn scratch() -> Scratch {
-    let folder = scratch_dir("shared-in-use");
-    let root = physical_path(folder.path()).unwrap();
-    let repository = root.join("repo");
-    std::fs::create_dir(&repository).unwrap();
-    git(&repository, &["init", "-q", "-b", "main"]);
-    git(
-        &repository,
-        &["commit", "-q", "--allow-empty", "-m", "first"],
-    );
-    let (mut store, _) = WorkspaceStore::restored_from(StateFile::new(root.join("state.json")));
-    store.add_project(&repository, None);
-    store.set_trashes_removed_worktrees(false);
-    store.set_opens_terminal_on_create(false);
-    store.set_opens_terminal_on_select(false);
-    let cx = TestAppContext::single();
-    cx.executor().allow_parking();
-    cx.update(|cx| {
-        set_store_for_test(store, cx);
-        Hosts::start_for_test(cx);
-    });
-    let mut scratch = Scratch {
-        _folder: folder,
-        root,
-        repository: repository.clone(),
-        cx,
-    };
-    let refreshed = scratch.cx.update(|cx| refresh_project(repository, cx));
-    scratch.finish(refreshed);
-    scratch
-}
+use crate::workspace_state::{change, saved_workspace};
 
 impl Scratch {
     fn write(&self, text: &str) {
@@ -100,32 +47,6 @@ impl Scratch {
             settings.record_trust_decision(&sha256_hex(text.as_bytes()), true);
             change(cx, |store| store.set_project_settings(&project, settings));
         });
-    }
-
-    pub(super) fn finish<T: 'static>(&mut self, task: Task<T>) -> T {
-        let mut answer = None;
-        let (sent, received) = std::sync::mpsc::channel();
-        self.cx
-            .update(|cx| {
-                cx.spawn(async move |_| {
-                    let _ended = sent.send(task.await);
-                })
-            })
-            .detach();
-        self.until(|_| {
-            answer = received.try_recv().ok();
-            answer.is_some()
-        });
-        answer.unwrap()
-    }
-
-    fn until(&mut self, mut holds: impl FnMut(&mut TestAppContext) -> bool) {
-        let cx = &mut self.cx;
-        let held = multishell_test_support::wait::poll_until(Duration::from_secs(60), || {
-            cx.run_until_parked();
-            holds(cx)
-        });
-        assert!(held);
     }
 
     fn export(&mut self) -> Result<(), String> {

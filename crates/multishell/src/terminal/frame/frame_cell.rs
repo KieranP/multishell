@@ -29,6 +29,8 @@ pub(crate) struct FrameCell {
     pub(crate) underline_color: Option<Rgb>,
     pub(crate) strikethrough: bool,
     pub(crate) width: CellWidth,
+    /// Drawn in the selection's colours, which a match under it leaves alone.
+    pub(crate) is_selected: bool,
 }
 
 impl FrameCell {

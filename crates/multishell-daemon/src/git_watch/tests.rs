@@ -178,6 +178,32 @@ async fn an_edit_leaving_the_counts_alone_still_names_the_file_it_touched() {
 }
 
 #[tokio::test]
+async fn a_commit_in_an_embedded_repository_names_its_folder_as_changed() {
+    let (_scratch, top) = repository();
+    let embedded = top.join("libs/embedded");
+    std::fs::create_dir_all(&embedded).unwrap();
+    git_in(&embedded, &["init", "-q"]);
+    std::fs::write(embedded.join("a.txt"), "x\n").unwrap();
+    git_in(&embedded, &["add", "a.txt"]);
+    let mut watch = watching(order_of(&top, vec![worktree(&top, "main", true)], true)).await;
+    watch.status_where(&top, |_| true).await;
+
+    git_in(&embedded, &["commit", "-q", "-m", "a"]);
+
+    watch
+        .until(|event| match event {
+            GitStateEvent::FilesChanged {
+                paths: Some(paths), ..
+            } => paths
+                .iter()
+                .any(|path| path == "libs/embedded")
+                .then_some(()),
+            _ => None,
+        })
+        .await;
+}
+
+#[tokio::test]
 async fn a_change_only_under_an_ignored_folder_reads_no_status() {
     let (_scratch, top) = repository();
     std::fs::write(top.join(".gitignore"), "node_modules/\n").unwrap();
@@ -380,6 +406,60 @@ async fn a_forced_read_answers_even_behind_another_window() {
             .unwrap(),
         None
     );
+}
+
+#[tokio::test]
+async fn a_forced_branch_read_answers_after_the_merges_it_moved_are_sent() {
+    let (_scratch, top) = repository();
+    let tree = linked_worktree(&top, "work");
+    git_in(&tree, &["commit", "-q", "--allow-empty", "-m", "work"]);
+    git_in(
+        &top,
+        &["merge", "-q", "--no-ff", "-m", "merge work", "work"],
+    );
+    let worktrees = vec![worktree(&top, "main", true), worktree(&tree, "work", false)];
+    let mut watch = watching(order_of(&top, worktrees, false)).await;
+
+    watch.client.read_branches(top.clone()).await.unwrap();
+
+    let mut heard_merges = false;
+    while let Ok(event) = watch.events.try_recv() {
+        heard_merges |= matches!(event, GitStateEvent::Merges { .. });
+    }
+    assert!(heard_merges);
+}
+
+#[tokio::test]
+async fn a_branch_read_of_a_project_not_watched_is_answered() {
+    let (_scratch, top) = repository();
+    let watch = watching(order_of(&top, Vec::new(), false)).await;
+
+    let reading = watch.client.read_branches(top.join("elsewhere"));
+
+    let answered = tokio::time::timeout(PATIENCE, reading).await;
+    assert!(matches!(answered, Ok(Ok(()))));
+}
+
+#[tokio::test]
+async fn a_branch_read_asked_amid_a_scan_waits_for_one_begun_after_it() {
+    let (_scratch, top) = repository();
+    let (frames, _received) = mpsc::channel(16);
+    let mut watch = GitWatch::new(frames, git_on_path());
+    watch
+        .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
+        .await;
+    watch.start_scan(&top);
+    let (reply, _answer) = oneshot::channel();
+    watch.force_scan(&top, reply);
+
+    let first = finished_within(&mut watch, PATIENCE).await.unwrap();
+    watch.finish(first).await;
+    let answered_by_the_first = watch.askers_to_answer.len();
+    let second = finished_within(&mut watch, PATIENCE).await.unwrap();
+    watch.finish(second).await;
+
+    assert_eq!(answered_by_the_first, 0);
+    assert_eq!(watch.askers_to_answer.len(), 1);
 }
 
 #[test]

@@ -4,11 +4,11 @@
 use std::path::PathBuf;
 
 use gpui::{
-    App, Context, Entity, EventEmitter, Focusable, PromptLevel, ScrollHandle, Subscription, Window,
-    prelude::*,
+    App, Context, Entity, EventEmitter, Focusable, ScrollHandle, Subscription, Window, prelude::*,
 };
 
 use super::ProjectNotAdded;
+use crate::alerts::show_alert;
 use crate::components::block_button::{BlockButtonColors, block_button};
 use crate::components::sheet::{
     button_row, field_box, labelled_row, progress_note, recolor_fields_with_system,
@@ -116,14 +116,7 @@ fn say_not_added(
     cx: &mut App,
 ) {
     let (title, message) = super::not_added_alert(refusal, path, Some(host));
-    let ok = t!("action-ok");
-    drop(window.prompt(
-        PromptLevel::Critical,
-        &title,
-        Some(&message),
-        &[ok.as_str()],
-        cx,
-    ));
+    drop(show_alert(&title, &message, window, cx));
 }
 
 impl Render for RemoteProjectSheet {

@@ -1,16 +1,18 @@
 //! The pane's own libghostty terminal, fed the daemon's snapshot and stream,
 //! and what reads it: frame, key encoder and selection. Main thread only.
 
+mod find;
 mod frame_builder;
 mod links;
 mod mouse_reports;
 mod selection;
+mod text;
 
 use std::time::Instant;
 
 use libghostty_vt::Terminal;
 use libghostty_vt::error::Error;
-use libghostty_vt::key;
+use libghostty_vt::key::{self, OptionAsAlt};
 use libghostty_vt::mode::Mode;
 use libghostty_vt::mouse;
 use libghostty_vt::paste;
@@ -20,6 +22,7 @@ use libghostty_vt::selection::gesture::Gesture;
 use libghostty_vt::terminal::ScrollViewport;
 use multishell_daemon::TerminalSize;
 
+pub(crate) use find::show_highlights;
 pub(crate) use mouse_reports::PointerReport;
 pub(crate) use selection::GridPoint;
 
@@ -40,6 +43,8 @@ pub(crate) struct Screen {
     colors: TerminalColors,
     settings: TerminalSettings,
     size: TerminalSize,
+    /// The search under the pane's find bar, while it has a find text.
+    find: Option<find::Find>,
     /// The pane around the grid, as the pane last laid it out.
     surface: SurfaceSize,
     frame: Frame,
@@ -76,6 +81,7 @@ impl Screen {
             colors: colors.clone(),
             settings: settings.clone(),
             size,
+            find: None,
             surface: SurfaceSize {
                 width: u32::from(size.columns) * size.cell_width,
                 height: u32::from(size.rows) * size.cell_height,
@@ -138,11 +144,15 @@ impl Screen {
         Ok(())
     }
 
-    pub(crate) fn encode_key(&mut self, input: &KeyInput) -> Result<Vec<u8>, Error> {
+    pub(crate) fn encode_key(
+        &mut self,
+        input: &KeyInput,
+        option_as_alt: OptionAsAlt,
+    ) -> Result<Vec<u8>, Error> {
         // Syncing resets the encoder's Option setting, so it is set after.
         self.keys
             .set_options_from_terminal(&self.terminal)
-            .set_macos_option_as_alt(self.settings.option_as_alt);
+            .set_macos_option_as_alt(option_as_alt);
         let mut event = key::Event::new()?;
         let mods = input.mods();
         let mut consumed = key::Mods::empty();
@@ -150,7 +160,7 @@ impl Screen {
             consumed.set(key::Mods::SHIFT, mods.contains(key::Mods::SHIFT));
             consumed.set(
                 key::Mods::ALT,
-                mods.contains(key::Mods::ALT) && !is_alt_meta(self.settings.option_as_alt),
+                mods.contains(key::Mods::ALT) && !is_alt_meta(option_as_alt),
             );
         }
         event
@@ -165,6 +175,14 @@ impl Screen {
         let mut bytes = Vec::new();
         self.keys.encode_to_vec(&event, &mut bytes)?;
         Ok(bytes)
+    }
+
+    /// Ghostty's own rule: a program that asked for brackets runs nothing it
+    /// is handed inside them.
+    pub(crate) fn is_safe_to_paste(&self, text: &str) -> bool {
+        !self.settings.clipboard_paste_protection
+            || (self.settings.clipboard_paste_bracketed_safe && self.mode(Mode::BRACKETED_PASTE))
+            || paste::is_safe(text)
     }
 
     /// Bracketed if the program asked, else with newlines as carriage
@@ -245,7 +263,7 @@ mod tests {
     fn typed(screen: &mut Screen, keystroke: &'static str) -> Vec<u8> {
         let keystroke = gpui::Keystroke::parse(keystroke).unwrap();
         let input = key_input(&keystroke).unwrap();
-        screen.encode_key(&input).unwrap()
+        screen.encode_key(&input, OptionAsAlt::False).unwrap()
     }
 
     #[test]
@@ -270,9 +288,15 @@ mod tests {
     fn composed_text_reaches_the_program_as_typed_even_under_kittys_protocol() {
         let mut screen = screen();
         let accent = committed_key(None, "é");
-        assert_eq!(screen.encode_key(&accent).unwrap(), "é".as_bytes());
+        assert_eq!(
+            screen.encode_key(&accent, OptionAsAlt::False).unwrap(),
+            "é".as_bytes()
+        );
         screen.write(b"\x1b[>31u");
-        assert_eq!(screen.encode_key(&accent).unwrap(), "é".as_bytes());
+        assert_eq!(
+            screen.encode_key(&accent, OptionAsAlt::False).unwrap(),
+            "é".as_bytes()
+        );
     }
 
     #[test]
@@ -281,6 +305,33 @@ mod tests {
         assert_eq!(screen.encode_paste("a\nb"), b"a\rb");
         screen.write(b"\x1b[?2004h");
         assert_eq!(screen.encode_paste("a\nb"), b"\x1b[200~a\nb\x1b[201~");
+    }
+
+    #[test]
+    fn a_paste_of_lines_is_unsafe_unless_the_program_brackets_it_or_the_settings_say_otherwise() {
+        let judged = |settings: &TerminalSettings, is_bracketed: bool| {
+            let mut screen = screen_of(20, 4, settings);
+            if is_bracketed {
+                screen.write(b"\x1b[?2004h");
+            }
+            screen.is_safe_to_paste("a\nb")
+        };
+        let default = TerminalSettings::default();
+        assert!(screen().is_safe_to_paste("ls -la"));
+        assert!(!judged(&default, false));
+        assert!(judged(&default, true));
+
+        let asks_even_bracketed = TerminalSettings {
+            clipboard_paste_bracketed_safe: false,
+            ..TerminalSettings::default()
+        };
+        assert!(!judged(&asks_even_bracketed, true));
+
+        let never_asks = TerminalSettings {
+            clipboard_paste_protection: false,
+            ..TerminalSettings::default()
+        };
+        assert!(judged(&never_asks, false));
     }
 
     #[test]

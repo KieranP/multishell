@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::control_key::ControlKey;
 use super::session_report::{SessionStateReport, bounded_report};
 use super::wire_uuid;
 use crate::git::TextSearchQuery;
@@ -70,6 +71,41 @@ pub enum ControlRequest {
         id: Uuid,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
+    },
+    DescribePane {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+    },
+    /// A pane's find bar, answered with the pane described.
+    FindInPane {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        action: FindBarAction,
+    },
+    /// Keystrokes, not a paste, so a shell runs the line where Return follows.
+    TypeIntoPane {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        text: String,
+        #[serde(rename = "pressingReturn")]
+        pressing_return: bool,
+    },
+    PasteIntoPane {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        text: String,
+    },
+    PressKeys {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        keys: Vec<ControlKey>,
+    },
+    /// The text on the pane's screen, or of every line it keeps.
+    ReadPane {
+        #[serde(with = "wire_uuid")]
+        id: Uuid,
+        #[serde(rename = "includingScrollback")]
+        including_scrollback: bool,
     },
     ClearPaneState {
         #[serde(with = "wire_uuid")]
@@ -137,6 +173,10 @@ pub enum ControlRequest {
         path: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         host: Option<String>,
+    },
+    /// Answered once its worktrees and merges are read again.
+    FetchProject {
+        id: String,
     },
     /// Every worktree, or one project's by its control id.
     ListWorktrees {
@@ -676,6 +716,12 @@ mod tests {
                 r#"{"request":{"addProject":{"host":"me@build-box","path":"/srv/widgets"}},"v":1}"#,
             ),
             (
+                ControlRequest::FetchProject {
+                    id: "p-3f9a2c1d".to_owned(),
+                },
+                r#"{"request":{"fetchProject":{"id":"p-3f9a2c1d"}},"v":1}"#,
+            ),
+            (
                 ControlRequest::ListWorktrees { project: None },
                 r#"{"request":{"listWorktrees":{}},"v":1}"#,
             ),
@@ -837,6 +883,59 @@ mod tests {
                     title: None,
                 },
                 format!(r#"{{"request":{{"renameTab":{{"id":"{id_text}"}}}},"v":1}}"#),
+            ),
+            (
+                ControlRequest::DescribePane { id: id() },
+                format!(r#"{{"request":{{"describePane":{{"id":"{id_text}"}}}},"v":1}}"#),
+            ),
+            (
+                ControlRequest::FindInPane {
+                    id: id(),
+                    action: FindBarAction::Next {},
+                },
+                format!(
+                    r#"{{"request":{{"findInPane":{{"action":{{"next":{{}}}},"id":"{id_text}"}}}},"v":1}}"#
+                ),
+            ),
+            (
+                ControlRequest::TypeIntoPane {
+                    id: id(),
+                    text: "ls".to_owned(),
+                    pressing_return: true,
+                },
+                format!(
+                    r#"{{"request":{{"typeIntoPane":{{"id":"{id_text}","pressingReturn":true,"text":"ls"}}}},"v":1}}"#
+                ),
+            ),
+            (
+                ControlRequest::PasteIntoPane {
+                    id: id(),
+                    text: "ls".to_owned(),
+                },
+                format!(
+                    r#"{{"request":{{"pasteIntoPane":{{"id":"{id_text}","text":"ls"}}}},"v":1}}"#
+                ),
+            ),
+            (
+                ControlRequest::PressKeys {
+                    id: id(),
+                    keys: vec![ControlKey {
+                        key: "c".to_owned(),
+                        modifiers: vec![crate::control::ControlKeyModifier::Control],
+                    }],
+                },
+                format!(
+                    r#"{{"request":{{"pressKeys":{{"id":"{id_text}","keys":[{{"key":"c","modifiers":["ctrl"]}}]}}}},"v":1}}"#
+                ),
+            ),
+            (
+                ControlRequest::ReadPane {
+                    id: id(),
+                    including_scrollback: false,
+                },
+                format!(
+                    r#"{{"request":{{"readPane":{{"id":"{id_text}","includingScrollback":false}}}},"v":1}}"#
+                ),
             ),
             (
                 ControlRequest::ClearPaneState { id: id() },

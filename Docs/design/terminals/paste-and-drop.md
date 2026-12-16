@@ -43,7 +43,8 @@ What can be dropped or pasted on a shell. Newest at the bottom.
 - **A paste libghostty judges unsafe is asked about in a sheet showing the
   text**, as in Ghostty's app. That is a multi-line paste into a program without
   bracketed paste, macOS's bash 3.2 or a REPL; refused unasked, it typed nothing
-  and said nothing.
+  and said nothing. The sheet goes if its pane ends, and a paste under another
+  sheet is refused.
 - **A program's clipboard read or write libghostty would ask about is still
   refused unasked**, OSC 52 and kitty's protocol alike. Cost: a program that
   reads the clipboard that way gets nothing here.
