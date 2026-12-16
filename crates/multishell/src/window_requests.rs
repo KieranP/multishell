@@ -12,8 +12,10 @@ use multishell_core::model::project::HostName;
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_daemon::control::{
     ControlRefusal, ControlReply, ControlRequest, ControlView, NewTabOrder, NewWorktreeOrder,
-    ProjectReference, WorktreeRemovalOrder, control_id, pretty_json, wire_uuid,
+    ProjectReference, WorktreeRemovalOrder, WorktreeUpdateOrder, control_id, pretty_json,
+    wire_uuid,
 };
+use multishell_daemon::worktrees::BaseUpdateOutcome;
 use multishell_daemon::{BranchDeletion, Client, StatePaths, WindowAsk, WindowRequest};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -80,6 +82,7 @@ pub(crate) fn answer_from(
 fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, cx: &mut App) {
     let ask = asked.ask;
     let asked_withdrawn = asked.withdrawn();
+    let is_withdrawn = asked.withdrawal_check();
     let reply = match asked.request {
         ControlRequest::Info {} => info(cx),
         ControlRequest::BringForward {} => main_window_requests::bring_forward(cx),
@@ -169,6 +172,9 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         }
         ControlRequest::RemoveWorktree { order } => {
             return remove_worktree(order, ask, client, cx);
+        }
+        ControlRequest::UpdateWorktree { order } => {
+            return update_worktree(order, is_withdrawn, ask, client, cx);
         }
         ControlRequest::DescribeWorktree { id } => return describe_worktree(id, ask, client, cx),
         ControlRequest::RenameWorktree { id, name } => rename_worktree(&id, name.as_deref(), cx),
@@ -724,6 +730,34 @@ fn removal_refusal(failure: RemovalFailure, id: String) -> ControlRefusal {
     }
 }
 
+/// Replied once git is done. Ctrl-C on the helper stops it before git writes.
+fn update_worktree(
+    order: WorktreeUpdateOrder,
+    is_withdrawn: impl Fn() -> bool + 'static,
+    ask: WindowAsk,
+    client: Client,
+    cx: &mut App,
+) {
+    cx.spawn(async move |cx| {
+        let reply = match worktrees::update_on_request(&order, &is_withdrawn, cx).await {
+            Ok(outcome) => json_reply(&update_receipt(&outcome)),
+            Err(refusal) => ControlReply::refused(refusal),
+        };
+        client.answer_window_request(ask, reply);
+    })
+    .detach();
+}
+
+fn update_receipt(outcome: &BaseUpdateOutcome) -> Value {
+    let (word, conflicts) = match outcome {
+        BaseUpdateOutcome::Updated => ("updated", &[][..]),
+        BaseUpdateOutcome::Stopped { conflicted_paths } => {
+            ("conflicts", conflicted_paths.as_slice())
+        }
+    };
+    json!({"conflicts": conflicts, "outcome": word})
+}
+
 /// Git is read first, past the pace and in the background too, unless the
 /// worktree is mid-stage.
 fn describe_worktree(id: String, ask: WindowAsk, client: Client, cx: &mut App) {
@@ -767,6 +801,8 @@ fn description(id: &str, is_status_fresh: bool, cx: &App) -> ControlReply {
         is_status_fresh,
         merge: git_state::merge_state_of(worktree, cx),
         last_commit: git_state::last_commit_of(worktree, cx),
+        stop: worktrees::update_stop(folder, cx),
+        base_update_step: worktrees::base_update_step(folder, cx),
     };
     json_reply(&worktrees::worktree_description(
         entry,
@@ -914,6 +950,53 @@ mod tests {
             assert_eq!(new_tab(&order, cx).refusal, refusal);
             assert!(saved_workspace(cx).unwrap().sessions.is_empty());
         });
+    }
+
+    #[test]
+    fn show_prints_the_worktrees_stop_and_once_an_update_is_under_way_its_step() {
+        use multishell_daemon::WorktreeStatus;
+        use multishell_daemon::worktrees::UpdateMethod;
+
+        let (_folder, store) = crate::workspace::tests::store_with_one_project();
+        let (cx, _window) = crate::workspace::tests::window_over(store);
+        let feature = Path::new("/repos/feature");
+        let id = control_id::worktree("/repos/feature");
+        let stopped = WorktreeStatus {
+            unfinished_update: Some(UpdateMethod::Merge),
+            conflicted: 1,
+            ..WorktreeStatus::default()
+        };
+
+        cx.update(|cx| {
+            crate::git_state::hear_status_for_test(feature.to_owned(), stopped, cx);
+            let shown = |cx: &App| -> Value {
+                serde_json::from_str(&description(&id, true, cx).output.unwrap()).unwrap()
+            };
+            assert_eq!(
+                shown(cx)["status"]["unfinishedUpdate"],
+                json!({"conflicts": 1, "method": "merge"})
+            );
+
+            let step = worktrees::BaseUpdateStep::Fetching;
+            worktrees::set_base_update_step_for_test(feature, Some(step), cx);
+            assert_eq!(shown(cx)["baseUpdateStep"], "fetching");
+        });
+    }
+
+    #[test]
+    fn an_updates_receipt_says_how_it_ended_and_lists_the_conflicted_paths() {
+        let stopped = BaseUpdateOutcome::Stopped {
+            conflicted_paths: vec!["a.txt".to_owned()],
+        };
+
+        assert_eq!(
+            update_receipt(&stopped),
+            json!({"conflicts": ["a.txt"], "outcome": "conflicts"})
+        );
+        assert_eq!(
+            update_receipt(&BaseUpdateOutcome::Updated),
+            json!({"conflicts": [], "outcome": "updated"})
+        );
     }
 
     #[test]

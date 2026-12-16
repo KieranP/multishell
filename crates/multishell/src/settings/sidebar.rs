@@ -8,12 +8,13 @@ use super::colors::SettingsColors;
 use super::form::card_face;
 use super::labels::{glyph, page_title, pages_matching, part_title, search_terms, tile_color};
 use super::location::{SettingsLocation, SettingsPage, SettingsScope, SettingsSection};
-use super::shortcuts::{changed_count, overrides};
+use super::shortcuts::changed_count;
 use super::window::{MARK_SIZE, SIDEBAR_KEY_CONTEXT, SettingsView, menu_of};
 use crate::components::context_menu::{
     ContextMenuItem, MenuButton, MenuPlacement, check_mark, context_menu, dismissing,
 };
 use crate::icons::Icon;
+use crate::menus::shortcuts_in_force;
 use crate::shared_settings::project_in_force;
 use crate::sidebar::{icon_tint_slot, project_glyph};
 use crate::words::t;
@@ -58,7 +59,7 @@ pub(super) fn sidebar(
 ) -> AnyElement {
     let location = view.location().clone();
     let pages = shown_pages(view);
-    let overrides = overrides(cx);
+    let overrides = shortcuts_in_force(cx);
     let rows: Vec<AnyElement> = pages
         .iter()
         .flat_map(|page| page_rows(*page, &location, &overrides, colors, cx))

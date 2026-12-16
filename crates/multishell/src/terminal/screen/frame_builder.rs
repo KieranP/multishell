@@ -32,6 +32,7 @@ impl Screen {
             colors: theme,
             settings,
             is_frame_stale,
+            is_at_password_prompt,
             ..
         } = self;
         let Ok(snapshot) = render.update(terminal) else {
@@ -72,10 +73,11 @@ impl Screen {
         }
         frame.cursor = snapshot.cursor().ok().and_then(|cursor| {
             let place = cursor.viewport?;
-            if !cursor.visible {
+            if !cursor.visible && !*is_at_password_prompt {
                 return None;
             }
             let shape = match cursor.visual_style {
+                _ if *is_at_password_prompt => FrameCursorShape::Lock,
                 CursorStyle::Bar => FrameCursorShape::Bar,
                 CursorStyle::Underline => FrameCursorShape::Underline,
                 CursorStyle::BlockHollow => FrameCursorShape::BlockHollow,
@@ -93,7 +95,7 @@ impl Screen {
                 },
                 row: place.y,
                 shape,
-                blinks: cursor.blinking,
+                blinks: cursor.blinking && !*is_at_password_prompt,
                 is_wide: place.at_wide_tail
                     || under.is_some_and(|cell| cell.width == CellWidth::Wide),
                 color: colors.cursor.unwrap_or(theme.cursor),
@@ -247,6 +249,21 @@ mod tests {
         screen.write(b"\x1b[1;31mx");
         let frame = screen.frame().clone();
         assert_eq!(frame.rows[0].cells[0].foreground, screen.colors.palette[9]);
+    }
+
+    #[test]
+    fn the_cursor_at_a_password_prompt_is_a_steady_lock_even_where_the_program_hid_it() {
+        let mut screen = screen_of(10, 2, &TerminalSettings::default());
+        screen.write(b"\x1b[1 q\x1b[?25l");
+        assert!(screen.frame().cursor.is_none());
+
+        screen.set_at_password_prompt(true);
+        let cursor = screen.frame().cursor.unwrap();
+        assert_eq!(cursor.shape, FrameCursorShape::Lock);
+        assert!(!cursor.blinks);
+
+        screen.set_at_password_prompt(false);
+        assert!(screen.frame().cursor.is_none());
     }
 
     #[test]

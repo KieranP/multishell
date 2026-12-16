@@ -2,6 +2,7 @@ mod closing_and_quitting;
 mod no_selection;
 mod trust_question;
 mod unsafe_paste;
+mod worktree_menu;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

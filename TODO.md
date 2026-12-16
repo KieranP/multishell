@@ -69,7 +69,7 @@ These land in the app only as a step uses them, and are deleted when empty.
 
 Waiting for a later step:
 
-- Review, PR and CI pages (13, 14): a saved panel mode naming one shows Files.
+- PR and CI pages (14): a saved panel mode naming one shows Files.
 - 25 of Swift's project icon names draw a bundled glyph, the rest the folder, as
   SF Symbols cannot be bundled.
 - A Linux dock shows the badge only once packaging (19) installs
@@ -185,8 +185,11 @@ capture.sh does.
   - [x] A pasted image saved to the drops folder, which launch sweeps of files a
         week old.
 - [ ] 3j. The rest of what Ghostty does with input:
-  - [ ] Programs' clipboard reads and writes (OSC 52), secure keyboard entry,
-        and light and dark reports.
+  - [x] Programs' clipboard reads and writes (OSC 52), light and dark reports,
+        and the lock cursor at a password prompt.
+  - [ ] Secure keyboard entry. It needs Carbon's `EnableSecureEventInput` and
+        `DisableSecureEventInput`, so it waits for the owner to allow one
+        `unsafe` file, or for a crate with a safe API.
   - [ ] Key releases, repeats and lone modifiers for the Kitty keyboard
         protocol, and focus reports (mode 1004).
   - [ ] Pointer shapes, hiding while typing, right-click actions, and
@@ -549,17 +552,16 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 15. Quick switcher. Merged from 2a974a8b</summary>
+<details>
+<summary>[x] 15. Quick switcher. Merged from 2a974a8b</summary>
 
 - [x] 15a. Cmd+P and Shift+Cmd+P, with scopes stepped by Tab.
 - [x] 15b. Matching and ranking, with waiting agents lifted.
 - [x] 15c. Recent worktrees, places, files and commands.
 - [x] 15d. Choosing a row; a file row opens its tab.
 - [x] 15e. `ui switcher` and `ui dismiss`.
-- [ ] 15f. Commands left out while their menu item is greyed, with editing, Find
-      and theme items left out and Show Hidden Files as Toggle Hidden Files, as
-      17c's menus land.
+- [x] 15f. Commands left out while their menu item is greyed, with editing, Find
+      and theme items left out and Show Hidden Files as Toggle Hidden Files.
 
 </details>
 
@@ -640,18 +642,17 @@ capture.sh does.
 - [x] 17b. The unsafe-paste confirmation.
 - [ ] 17c. Swift's full menu bar:
   - [x] Multishell: Services, Hide, Hide Others and Show All.
-  - [ ] Multishell: About with the version and commit, which the build does not
-        know yet.
+  - [x] Multishell: About with the version and the commit the build records.
   - [x] File: New Project, New Worktree, New Tab, New Shell Tab, New Agent Tab,
         Open in Editor, Close Pane and Close Tab.
   - [x] Edit: Cut, Copy, Paste, Select All, and Find's four items.
   - [x] Edit: Undo and Redo, with 17g.
   - [x] View: Show Hidden Files, the theme picker and full screen.
-  - [ ] View: the Review pane and its key, with step 13 or 14, and Enable Debug
-        Tools, with 18a.
+  - [x] View: the Review pane and its key.
+  - [ ] View: Enable Debug Tools, with 18a.
   - [x] Terminal: splits, pane and group focus, next and previous tab, Move Tab
         to New Group.
-  - [ ] Terminal: Actions, with 17e.
+  - [ ] Terminal: Actions, with 21a.
   - [x] Window: Minimize, Zoom and the open windows.
   - [x] Items greyed while they cannot act, and ticks on the pane, hidden files
         and theme items.
@@ -659,7 +660,7 @@ capture.sh does.
         is.
   - [x] Default keys for New Worktree, New Project, New Shell Tab, New Agent Tab
         and Open in Editor.
-  - [ ] Shortcut overrides from Settings applied to menus, tooltips and keys.
+  - [x] Shortcut overrides from Settings applied to menus, tooltips and keys.
   - [x] `ui menu` with no path listing every item, and refusing a greyed one.
 - [ ] 17d. The remaining dialogs and name fields:
   - [ ] `ui dismiss` for each, and `info` listing each with an alert's words.
@@ -677,9 +678,9 @@ capture.sh does.
   - [x] Removal refusals in Swift's words and from the catalogue, saying what to
         do next, where the daemon's own short English shows.
   - [x] A page the browser could not open, told on macOS alone.
-- [ ] 17e. The detail header's worktree menu and Actions play button, the board
-      card's worktree actions, and a long branch name shortened from its prefix
-      in the header and under a custom name.
+- [x] 17e. The detail header's worktree menu, the board card's worktree actions,
+      and a long branch name shortened from its prefix in the header and under a
+      custom name.
 - [x] 17f. Open in Editor:
   - [x] A worktree's menu opening it in an installed application, by its
         bundle id or its own command, with alerts for no editor chosen, one
@@ -743,13 +744,13 @@ capture.sh does.
 <details open>
 <summary>[ ] 19. Packaging</summary>
 
-- [ ] 19a. The macOS .app from the Makefile:
-  - [ ] Icon, Info.plist with the privacy strings and automatic graphics
+- [x] 19a. The macOS .app from the Makefile:
+  - [x] Icon, Info.plist with the privacy strings and automatic graphics
         switching, licences, and the helper in `Contents/Helpers`.
-  - [ ] The version from a `vX.Y.Z` tag, else the commit's date; the build
+  - [x] The version from a `vX.Y.Z` tag, else the commit's date; the build
         number, the commit with `-dirty`, and the copyright line.
-  - [ ] The debug variant from the worktree's name, with its own bundle id.
-  - [ ] `make release`, `make install`, `make clean` and
+  - [x] The debug variant from the worktree's name, with its own bundle id.
+  - [x] `make release`, `make install`, `make clean` and
         `make signing-identity`.
 - [ ] 19b. Signing with a stable local identity, else ad hoc, the hardened
       runtime and entitlements.
@@ -798,7 +799,8 @@ capture.sh does.
         today.
         With both, the row's tooltip takes Swift's words for a stop on conflicts:
         "The worktree's menu sends them to an agent or aborts."
-- [ ] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
+        `worktrees update` then prints the `pane` it opened, and its usage says so.
+- [x] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
       and `--rewrite-pushed`, and stops in `worktrees show`.
 
 </details>
@@ -808,6 +810,7 @@ capture.sh does.
 
 - [ ] 21a. Running an action in a tab from the play menu, Terminal > Actions,
       the quick switcher and its keys:
+  - [ ] The detail header's play button, beside the worktree menu.
   - [ ] The play menu: state and keys per row, a running dot on the button, the
         project's own actions apart from the file's, and Edit Actions….
   - [ ] Keys taken from the panes only where the action is in force.

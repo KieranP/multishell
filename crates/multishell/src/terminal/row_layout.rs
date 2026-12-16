@@ -110,7 +110,8 @@ pub(crate) struct CursorRect {
     pub(crate) is_hollow: bool,
 }
 
-/// An unfocused pane shows a hollow block whatever the shape, as Ghostty does.
+/// An unfocused pane shows a hollow block whatever the shape but the lock, as
+/// Ghostty does.
 pub(crate) fn cursor_rect(
     cursor: &FrameCursor,
     cell_width: f32,
@@ -128,14 +129,14 @@ pub(crate) fn cursor_rect(
         height: cell_height,
         is_hollow: false,
     };
-    if !is_focused {
+    if !is_focused && cursor.shape != FrameCursorShape::Lock {
         return CursorRect {
             is_hollow: true,
             ..block
         };
     }
     match cursor.shape {
-        FrameCursorShape::Block => block,
+        FrameCursorShape::Block | FrameCursorShape::Lock => block,
         FrameCursorShape::BlockHollow => CursorRect {
             is_hollow: true,
             ..block

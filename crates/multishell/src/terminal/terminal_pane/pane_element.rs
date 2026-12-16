@@ -6,15 +6,17 @@ use std::time::Instant;
 use gpui::{
     App, BorderStyle, Bounds, CursorStyle, DispatchPhase, ElementInputHandler, Entity, Font,
     FontStyle, FontWeight, Hitbox, HitboxBehavior, Hsla, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, Rgba, TextAlign, TextRun, Window, canvas, fill, outline, point, prelude::*, px, size,
+    Point, Rgba, TextAlign, TextRun, TransformationMatrix, Window, canvas, fill, outline, point,
+    prelude::*, px, size,
 };
 use libghostty_vt::color::Rgb;
 use libghostty_vt::style::Underline;
 
 use super::{PaneLayout, TerminalPane};
 use crate::app::log_error;
+use crate::icons::Icon;
 use crate::terminal::cursor_blink::shows_cursor;
-use crate::terminal::frame::{Frame, FrameCell};
+use crate::terminal::frame::{Frame, FrameCell, FrameCursorShape};
 use crate::terminal::grid_geometry::{
     CellMetrics, FaceMetrics, GridInsets, grid_size, surface_size,
 };
@@ -221,11 +223,13 @@ fn paint(state: &PaintState, window: &mut Window, cx: &mut App) {
         );
         (cursor, rect)
     });
+    let is_lock = cursor.is_some_and(|(cursor, _)| cursor.shape == FrameCursorShape::Lock);
     let filled_block = cursor.filter(|(_, rect)| {
-        !rect.is_hollow && rect.height == cell.height && rect.width >= cell.width
+        !is_lock && !rect.is_hollow && rect.height == cell.height && rect.width >= cell.width
     });
     if let Some((cursor, rect)) = cursor
         && !rect.is_hollow
+        && !is_lock
     {
         window.paint_quad(fill(cursor_bounds(grid_origin, rect), hsla(cursor.color)));
     }
@@ -255,9 +259,25 @@ fn paint(state: &PaintState, window: &mut Window, cx: &mut App) {
             BorderStyle::Solid,
         ));
     }
+    if let Some((cursor, rect)) = cursor
+        && is_lock
+    {
+        paint_lock(cursor_bounds(grid_origin, rect), cursor.color, window, cx);
+    }
     if let Some(preedit) = &state.preedit {
         let origin = cell_origin(f32::from(preedit.column), f32::from(preedit.row));
         paint_preedit(state, preedit, origin, window, cx);
+    }
+}
+
+/// Drawn as an icon, the glyph Ghostty uses being in no font this app ships.
+fn paint_lock(cell: Bounds<Pixels>, color: Rgb, window: &mut Window, cx: &App) {
+    let side = cell.size.width.min(cell.size.height);
+    let bounds = Bounds::centered_at(cell.center(), size(side, side));
+    let path = Icon::Lock.path().into();
+    let unmoved = TransformationMatrix::unit();
+    if let Err(error) = window.paint_svg(bounds, path, None, unmoved, hsla(color), cx) {
+        log_error("painting the cursor of a password prompt", &error);
     }
 }
 

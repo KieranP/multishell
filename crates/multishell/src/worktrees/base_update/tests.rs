@@ -96,7 +96,7 @@ impl Behind {
         self.scratch.cx.pending_prompt().unwrap().0
     }
 
-    fn has_taken_in_main(&self) -> bool {
+    pub(super) fn has_taken_in_main(&self) -> bool {
         Command::new("git")
             .current_dir(&self.feature)
             .args(["merge-base", "--is-ancestor", "main", "HEAD"])

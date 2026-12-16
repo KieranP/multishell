@@ -60,6 +60,7 @@ fn launch(shell: &Path, home: &Path) -> SessionLaunch {
             ("GHOSTTY_SHELL_FEATURES".to_owned(), "title".to_owned()),
         ],
         agent: None,
+        colors: None,
     }
 }
 
@@ -98,7 +99,12 @@ impl ShellSession {
             while !wanted(&self.summary) {
                 match self.attachment.updates.recv().await {
                     Some(SessionUpdate::Changed(summary)) => self.summary = summary,
-                    Some(SessionUpdate::News(_) | SessionUpdate::AgentDirectoryMoved(_)) => {}
+                    Some(
+                        SessionUpdate::News(_)
+                        | SessionUpdate::AgentDirectoryMoved(_)
+                        | SessionUpdate::ClipboardRequested(_)
+                        | SessionUpdate::PasswordPrompt(_),
+                    ) => {}
                     Some(SessionUpdate::Exited(exit)) => {
                         panic!("the shell exited {exit:?}: {}", self.shown_text());
                     }

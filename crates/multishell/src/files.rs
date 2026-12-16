@@ -29,7 +29,8 @@ mod text_menu;
 mod text_selection;
 mod word_diff;
 
-use gpui::{App, OperatingSystem, SharedString};
+use gpui::{App, SharedString};
+use multishell_core::model::settings::{ShortcutOverrides, ShortcutPlatform};
 use multishell_daemon::ChangeKind;
 
 #[cfg(test)]
@@ -45,9 +46,9 @@ pub(crate) use file_tab_view::change_scope_segments;
 pub(crate) use find_matches::LineMatch;
 pub(crate) use review::HostsReviewCards;
 
-use crate::app::{Shortcut, window_keys};
+use crate::app::{OwnedShortcut, Shortcut, window_keys};
 use crate::components::text_field::{Copy, SelectAll};
-use crate::find::{CloseFind, FindNext, FindPrevious, OpenFind};
+use crate::find::{self, OpenFind};
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::InterfaceColorKey;
 use crate::workspace_state::saved_workspace;
@@ -56,24 +57,27 @@ pub(crate) const KEY_CONTEXT: &str = "FileTab";
 /// The find field over a file or All changes tab.
 pub(crate) const FIND_FIELD_KEY_CONTEXT: &str = "FileTab > TextField";
 
-/// A file tab holds no shell, so Ctrl and a letter are free off macOS.
-pub(crate) fn shortcuts(os: OperatingSystem) -> Vec<Shortcut> {
-    let mut shortcuts: Vec<Shortcut> = vec![
-        (window_keys(os, "cmd-f", "ctrl-f"), Box::new(OpenFind)),
-        (window_keys(os, "cmd-g", "ctrl-g"), Box::new(FindNext)),
+/// A file tab holds no shell, so Ctrl and a letter are free off macOS, where
+/// Ctrl+F finds as well as the menu's keys.
+pub(crate) fn shortcuts(shortcuts: &ShortcutOverrides) -> Vec<OwnedShortcut> {
+    let platform = shortcuts.platform();
+    let mut own: Vec<Shortcut> = vec![
+        (window_keys(platform, "cmd-c", "ctrl-c"), Box::new(Copy)),
         (
-            window_keys(os, "cmd-shift-g", "ctrl-shift-g"),
-            Box::new(FindPrevious),
+            window_keys(platform, "cmd-a", "ctrl-a"),
+            Box::new(SelectAll),
         ),
-        (window_keys(os, "cmd-c", "ctrl-c"), Box::new(Copy)),
-        (window_keys(os, "cmd-a", "ctrl-a"), Box::new(SelectAll)),
     ];
-    // Escape in the field closes it everywhere; only macOS has a key of its own.
-    if os == OperatingSystem::Mac {
-        shortcuts.push(("alt-cmd-f", Box::new(CloseFind)));
+    if platform == ShortcutPlatform::Linux {
+        own.push(("ctrl-f", Box::new(OpenFind)));
     }
-    shortcuts.extend(text_keys::shortcuts(os));
-    shortcuts
+    own.extend(text_keys::shortcuts(platform));
+    let mut all = find::shortcuts(shortcuts);
+    all.extend(
+        own.into_iter()
+            .map(|(keys, action)| (keys.to_owned(), action)),
+    );
+    all
 }
 
 /// A change's colour in the theme's Git section, as the Files panel's letters wear it.

@@ -942,6 +942,7 @@ mod tests {
     use multishell_core::model::project::Project;
     use multishell_core::model::worktree::Worktree;
 
+    use multishell_core::model::settings::{ShortcutOverrides, ShortcutPlatform};
     use multishell_core::store::{StateFile, WorkspaceStore};
 
     use super::*;
@@ -1027,10 +1028,9 @@ mod tests {
         let terminal = store.open_tab(repository, None, None).unwrap().id;
         let in_front = open(&mut store);
         store.select_worktree(Some(repository));
+        store.set_shortcut_overrides(ShortcutOverrides::on(ShortcutPlatform::Mac));
         let (mut cx, window) = window_over(store);
-        cx.update(|cx| {
-            crate::menus::init(gpui::OperatingSystem::Mac, cx);
-        });
+        cx.update(crate::menus::init);
         window
             .update(&mut cx, |_, window, _| window.activate_window())
             .unwrap();

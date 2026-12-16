@@ -1,7 +1,8 @@
 use super::key_combination::{KeyCombination, ShortcutKey, ShortcutModifiers};
+use super::platform::ShortcutPlatform;
 
-/// A combination macOS or the app keeps over its windows, which no command
-/// may take and the terminal surface gives up; Docs/design/shortcuts.md.
+/// A combination the system or the app keeps over its windows, which no
+/// command may take and a pane gives up; Docs/design/shortcuts.md.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ReservedShortcut {
     AccessibilityShortcuts,
@@ -55,7 +56,7 @@ const NONE: ShortcutModifiers = ShortcutModifiers::NONE;
 const COMMAND: ShortcutModifiers = ShortcutModifiers::COMMAND;
 const CONTROL: ShortcutModifiers = ShortcutModifiers::CONTROL;
 
-const RESERVED: [(ReservedShortcut, KeyCombination); 37] = {
+const MAC_RESERVED: [(ReservedShortcut, KeyCombination); 37] = {
     use KeyCombination as K;
     use ReservedShortcut::*;
     use ShortcutKey::*;
@@ -106,17 +107,40 @@ const RESERVED: [(ReservedShortcut, KeyCombination); 37] = {
     ]
 };
 
+/// The app's own alone: a desktop's are its user's to set, and differ.
+const LINUX_RESERVED: [(ReservedShortcut, KeyCombination); 4] = {
+    use KeyCombination as K;
+    use ReservedShortcut::*;
+    use ShortcutKey::*;
+    [
+        (FullScreen, K::with(Function(11), NONE)),
+        (Quit, K::with(Character('q'), CONTROL.with_shift())),
+        (Send, K::with(Return, CONTROL)),
+        (Settings, K::with(Character(','), CONTROL)),
+    ]
+};
+
+fn reserved_on(platform: ShortcutPlatform) -> &'static [(ReservedShortcut, KeyCombination)] {
+    match platform {
+        ShortcutPlatform::Linux => &LINUX_RESERVED,
+        ShortcutPlatform::Mac => &MAC_RESERVED,
+    }
+}
+
 impl ReservedShortcut {
-    pub fn holding(combination: KeyCombination) -> Option<ReservedShortcut> {
-        RESERVED
+    pub fn holding(
+        combination: KeyCombination,
+        platform: ShortcutPlatform,
+    ) -> Option<ReservedShortcut> {
+        reserved_on(platform)
             .iter()
             .find(|(_, it)| *it == combination)
             .map(|(reserved, _)| *reserved)
     }
 
     /// The keys it keeps, which a refusal names.
-    pub fn combination(self) -> Option<KeyCombination> {
-        RESERVED
+    pub fn combination(self, platform: ShortcutPlatform) -> Option<KeyCombination> {
+        reserved_on(platform)
             .iter()
             .find(|(it, _)| *it == self)
             .map(|(_, combination)| *combination)
@@ -133,16 +157,19 @@ mod tests {
     fn the_docks_hiding_keys_are_reserved_so_no_command_sits_on_them() {
         let keys = KeyCombination::new(ShortcutKey::Character('d'), COMMAND.with_option());
         assert_eq!(
-            ReservedShortcut::holding(keys),
+            ReservedShortcut::holding(keys, ShortcutPlatform::Mac),
             Some(ReservedShortcut::DockHiding)
         );
     }
 
     #[test]
     fn no_two_reserved_entries_name_the_same_keys_or_the_same_shortcut() {
-        let combinations: HashSet<_> = RESERVED.iter().map(|(_, it)| *it).collect();
-        let shortcuts: HashSet<_> = RESERVED.iter().map(|(it, _)| *it).collect();
-        assert_eq!(combinations.len(), RESERVED.len());
-        assert_eq!(shortcuts.len(), RESERVED.len());
+        for platform in [ShortcutPlatform::Mac, ShortcutPlatform::Linux] {
+            let reserved = reserved_on(platform);
+            let combinations: HashSet<_> = reserved.iter().map(|(_, it)| *it).collect();
+            let shortcuts: HashSet<_> = reserved.iter().map(|(it, _)| *it).collect();
+            assert_eq!(combinations.len(), reserved.len());
+            assert_eq!(shortcuts.len(), reserved.len());
+        }
     }
 }

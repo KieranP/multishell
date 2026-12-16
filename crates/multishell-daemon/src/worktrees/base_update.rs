@@ -15,6 +15,9 @@ pub(crate) use abort::{abort_update, read_unfinished_update};
 pub(crate) use checks::check_base_update;
 pub(crate) use run::{fetch_base, update_from_base};
 
+/// The most uncommitted changes a refusal lists before it counts the rest.
+pub const LISTED_CHANGES: usize = 12;
+
 /// An update as its menu item named it, to hold against what git says now.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BaseUpdateCheck {

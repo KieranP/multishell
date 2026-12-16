@@ -35,7 +35,6 @@ pub(crate) use terminal_font::EMBEDDED_FAMILY as MONOSPACED_FAMILY;
 pub(crate) use terminal_pane::PANE_SELECTOR;
 pub(crate) use terminal_pane::{
     AUTOSCROLL_INTERVAL, FIND_FIELD_KEY_CONTEXT, FIND_KEY_CONTEXT, TerminalPane, TerminalPaneEvent,
-    find_shortcuts,
 };
 
 /// The user's Ghostty configuration as last read, and where it was read

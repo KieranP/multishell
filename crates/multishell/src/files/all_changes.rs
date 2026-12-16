@@ -1360,10 +1360,12 @@ mod tests {
 
     fn bind_tab_keys(cx: &mut gpui::TestAppContext) {
         use crate::components::text_field;
+        use multishell_core::model::settings::{ShortcutOverrides, ShortcutPlatform};
         cx.update(|cx| {
             let bind = crate::app::bind_keys_in;
-            let shortcuts = super::super::shortcuts(gpui::OperatingSystem::Mac);
-            bind(super::super::KEY_CONTEXT, shortcuts, cx);
+            let defaults = ShortcutOverrides::on(ShortcutPlatform::Mac);
+            let shortcuts = super::super::shortcuts(&defaults);
+            crate::app::bind_keys_in(super::super::KEY_CONTEXT, shortcuts, cx);
             bind(text_field::KEY_CONTEXT, text_field::shortcuts(), cx);
             bind(
                 super::super::FIND_FIELD_KEY_CONTEXT,

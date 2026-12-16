@@ -1,14 +1,11 @@
 //! What an update from the base says: its row's step, its question, and the
 //! alert where it was refused or failed.
 
-use multishell_daemon::worktrees::{BaseUpdateRefusal, UpdateMethod};
+use multishell_daemon::worktrees::{BaseUpdateRefusal, LISTED_CHANGES, UpdateMethod};
 use multishell_daemon::{ClientError, RequestFailure};
 
 use super::{BaseUpdateStep, Question, UpdateStop};
 use crate::words::t;
-
-/// The most uncommitted changes an alert lists before it counts the rest.
-const LISTED_CHANGES: usize = 12;
 
 pub(super) type Alert = (String, String);
 

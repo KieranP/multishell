@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::request::ControlSettingsPage;
 use super::wire_uuid;
+use crate::git::UpdateMethod;
 use multishell_core::shared::json::socket_line;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -34,6 +35,11 @@ pub enum ControlRefusal {
     /// The menu item would be greyed out: a bare worktree, one renaming or
     /// busy, no base branch known, or no agent to run.
     AutoRenameUnavailable {
+        id: String,
+    },
+    /// Detached, bare, on the default branch itself, or in a project with none
+    /// resolved, so its menu offers no update.
+    BaseUpdateUnavailable {
         id: String,
     },
     /// `None` where git could not count them.
@@ -178,6 +184,10 @@ pub enum ControlRefusal {
         #[serde(with = "wire_uuid")]
         id: Uuid,
     },
+    /// A cherry-pick, revert or `git am` stopped partway there.
+    PickingCommits {
+        id: String,
+    },
     /// Asked to move above or below itself.
     ProjectBesideItself {
         id: String,
@@ -201,6 +211,10 @@ pub enum ControlRefusal {
     },
     /// The app did what was asked but could not write its answer down.
     ReplyNotEncoded {},
+    /// A rebase would rewrite commits the remote holds.
+    RewritesPushedBranch {
+        id: String,
+    },
     /// Off screen, or not yet drawn, so there is nothing to capture.
     ScreenshotFailed {},
     /// The search was cleared or replaced before git answered.
@@ -250,6 +264,16 @@ pub enum ControlRefusal {
     TabShowsNoFile {
         #[serde(with = "wire_uuid")]
         id: Uuid,
+    },
+    /// Never stashed, so an update over them is refused; as status prints each.
+    UncommittedChanges {
+        id: String,
+        changes: Vec<String>,
+    },
+    /// A merge or rebase stopped partway there, whoever began it.
+    UnfinishedUpdate {
+        id: String,
+        method: UpdateMethod,
     },
     /// The app is busy with the base there: its checks, the fetch or the update.
     UpdateUnderWay {
@@ -360,6 +384,38 @@ mod tests {
                     count: None,
                 }),
                 r#"{"refusal":{"commitsOnNoBranch":{"id":"w-1"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::UnfinishedUpdate {
+                    id: "w-1".to_owned(),
+                    method: UpdateMethod::Merge,
+                }),
+                r#"{"refusal":{"unfinishedUpdate":{"id":"w-1","method":"merge"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::UncommittedChanges {
+                    id: "w-1".to_owned(),
+                    changes: vec!["M a.txt".to_owned()],
+                }),
+                r#"{"refusal":{"uncommittedChanges":{"changes":["M a.txt"],"id":"w-1"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::RewritesPushedBranch {
+                    id: "w-1".to_owned(),
+                }),
+                r#"{"refusal":{"rewritesPushedBranch":{"id":"w-1"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::BaseUpdateUnavailable {
+                    id: "w-1".to_owned(),
+                }),
+                r#"{"refusal":{"baseUpdateUnavailable":{"id":"w-1"}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::PickingCommits {
+                    id: "w-1".to_owned(),
+                }),
+                r#"{"refusal":{"pickingCommits":{"id":"w-1"}}}"#,
             ),
             (
                 ControlReply::refused(ControlRefusal::WorktreeNotCreated {}),

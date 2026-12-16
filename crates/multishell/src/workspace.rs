@@ -2,6 +2,7 @@ mod file_opening;
 pub(crate) use file_opening::{
     ClickedFile, open_clicked_file, open_file_in_tab, open_file_tab_for_helper,
 };
+mod header_buttons;
 mod no_selection_placeholder;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -33,15 +34,11 @@ use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::components::title_bar::TitleBarElement;
-use crate::files_panel::{
-    FilesPanel, FilesPanelEvent, INITIAL_PANEL_WIDTH, PanelPage, files_panel_toggle,
-};
+use crate::files_panel::{FilesPanel, FilesPanelEvent, INITIAL_PANEL_WIDTH, PanelPage};
 use crate::git_state::GitState;
 use crate::hosts::Hosts;
 use crate::menus::{self, MenuFacts, listed_items};
-use crate::metrics::{
-    HAIRLINE_THICKNESS, HEADER_GLYPH_BUTTON_SIDE, HEADER_HEIGHT, PANEL_SIDE_INSET,
-};
+use crate::metrics::{HAIRLINE_THICKNESS, HEADER_HEIGHT};
 use crate::notifications;
 use crate::panel_widths::{
     PanelEdge, dragged_width, fitted_width, save_width, saved_width, widths_file,
@@ -68,6 +65,7 @@ use crate::worktrees::{
     WorktreeTabs, display_name, forget_auto_renames_but, require_folder, show_creation,
     shown_creation, stage_of, stage_view, tabs_by_worktree,
 };
+use header_buttons::header_buttons_width;
 pub(crate) use worktree_header::abbreviated_path;
 use worktree_header::{HeaderText, worktree_header};
 
@@ -99,6 +97,8 @@ pub(crate) struct Workspace {
     /// Built on each change of a pane or the store, drawn only while shown,
     /// since the Dock badge and the sidebar's counts read it either way.
     board: Entity<AgentBoardView>,
+    /// The worktree whose menu is open under the header's button.
+    header_menu: Option<WorktreeId>,
     /// The selection as last rendered, so a change to it opens a first tab.
     settled_selection: SettledSelection,
     /// The worktree whose area last took the keyboard.
@@ -181,7 +181,7 @@ impl Workspace {
                 }
             },
         );
-        let board = cx.new(AgentBoardView::new);
+        let board = cx.new(|cx| AgentBoardView::new(sidebar.clone(), cx));
         let board_events = cx.subscribe(&board, |workspace, _, event, cx| match event {
             AgentBoardEvent::ShowPane(pane) => {
                 workspace.show_pane(pane.uuid(), cx);
@@ -222,6 +222,7 @@ impl Workspace {
             tab_areas: HashMap::new(),
             panes,
             board,
+            header_menu: None,
             settled_selection: SettledSelection::default(),
             focused_worktree: None,
             seen_worktree: None,
@@ -559,7 +560,7 @@ impl Workspace {
             return;
         }
         let panes = self.panes.clone();
-        let commands = listed_items(&MenuFacts::of(self, cx), cx.platform_info().os);
+        let commands = listed_items(&MenuFacts::of(self, cx));
         let switcher = cx.new(|cx| QuickSwitcher::new(scope, panes, commands, window, cx));
         let events =
             cx.subscribe_in(
@@ -629,20 +630,25 @@ impl Workspace {
     }
 
     /// `header_text` drawn, else a clear band where the title bar
-    /// sits; it carries the Files panel's toggle where the panel is shut but could show.
-    fn header(&self, width: f32, shows_panel: bool, window: &Window, cx: &App) -> AnyElement {
+    /// sits. Its buttons act on a worktree in view, not on one being made.
+    fn header(
+        &self,
+        width: f32,
+        shows_panel: bool,
+        window: &Window,
+        cx: &Context<Workspace>,
+    ) -> AnyElement {
         let appearance = cx.global::<Appearance>();
         let Some(text) = header_text(cx) else {
             return div().flex_none().h(px(HEADER_HEIGHT)).into_any_element();
         };
         let width_of = line_width_in(window, appearance.ui_font_family.clone());
-        if shows_panel || worktree_in_view(cx).is_none() {
+        let Some(worktree) = worktree_in_view(cx) else {
             return worktree_header(text, width, appearance.theme, appearance.metrics, &width_of);
-        }
-        let toggle_width = HEADER_GLYPH_BUTTON_SIDE + PANEL_SIDE_INSET;
+        };
         let header = worktree_header(
             text,
-            width - toggle_width,
+            width - header_buttons_width(shows_panel),
             appearance.theme,
             appearance.metrics,
             &width_of,
@@ -656,12 +662,7 @@ impl Workspace {
                 .theme
                 .interface_color(InterfaceColorKey::Background, InterfaceSection::Header))
             .child(div().flex_1().min_w_0().child(header))
-            .child(
-                div()
-                    .flex_none()
-                    .pr(px(PANEL_SIDE_INSET))
-                    .child(files_panel_toggle(false, appearance.theme)),
-            )
+            .child(self.header_buttons(worktree, shows_panel, cx))
             .into_any_element()
     }
 
@@ -1026,6 +1027,9 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_seen_worktree(window, cx);
         menus::follow(self, cx);
+        if self.header_menu.as_ref() != worktree_in_view(cx) {
+            self.header_menu = None;
+        }
         let appearance = cx.global::<Appearance>();
         let theme = appearance.theme;
         let ui_font_family = appearance.ui_font_family.clone();

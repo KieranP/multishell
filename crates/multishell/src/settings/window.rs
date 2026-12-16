@@ -38,10 +38,7 @@ use crate::words::t;
 use crate::workspace::abbreviated_path;
 use crate::workspace_state::{change, saved_workspace};
 
-actions!(
-    settings_window,
-    [CloseSettingsWindow, ShowPreviousSection, ShowNextSection]
-);
+actions!(settings_window, [ShowPreviousSection, ShowNextSection]);
 
 pub(crate) const KEY_CONTEXT: &str = "SettingsWindow";
 
@@ -695,9 +692,6 @@ impl Render for SettingsView {
         div()
             .id("settings-window")
             .key_context(KEY_CONTEXT)
-            .on_action(cx.listener(|_, _: &CloseSettingsWindow, window, _| {
-                window.remove_window();
-            }))
             .track_focus(&self.focus_handle)
             // As the button comes up, not down: the row's hint going away moves
             // the rows below, and the click that ends it would miss its target.
@@ -754,7 +748,9 @@ mod tests {
     use std::path::Path;
 
     use gpui::{Modifiers, TestAppContext};
-    use multishell_core::model::settings::{NotificationPreference, ProjectAction};
+    use multishell_core::model::settings::{
+        NotificationPreference, ProjectAction, ShortcutPlatform,
+    };
     use multishell_core::store::StateFile;
     use multishell_daemon::agent_hooks::InstallState;
     use tempfile::TempDir;
@@ -1014,7 +1010,7 @@ mod tests {
         cx.simulate_modifiers_change(Modifiers::command_shift());
         cx.run_until_parked();
         let held = view.read_with(cx, |view, _| view.held_modifiers);
-        assert_eq!(shortcuts::recorder_text(held), "⇧⌘");
+        assert_eq!(shortcuts::recorder_text(held, ShortcutPlatform::Mac), "⇧⌘");
         cx.simulate_modifiers_change(Modifiers::none());
 
         click(ShortcutCommand::SplitDown.word(), cx);

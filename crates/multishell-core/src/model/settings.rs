@@ -24,7 +24,7 @@ pub use shared_project_settings::{
 };
 pub use shortcuts::{
     KeyCombination, ReservedShortcut, ShortcutCommand, ShortcutKey, ShortcutModifiers,
-    ShortcutOverride, ShortcutOverrides, ShortcutRefusal,
+    ShortcutOverride, ShortcutOverrides, ShortcutPlatform, ShortcutRefusal,
 };
 pub use worktree::WorktreeSettings;
 

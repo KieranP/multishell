@@ -1,5 +1,7 @@
 use std::ops::RangeInclusive;
 
+use super::platform::ShortcutPlatform;
+
 /// The key a shortcut presses: a character as the keyboard layout types it
 /// unshifted, lowercase, or a key that types none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -25,22 +27,43 @@ pub enum ShortcutKey {
 /// AppKit's function keys run to F35; past F20 no Mac keyboard has one.
 pub(super) const FUNCTION_NUMBERS: RangeInclusive<u8> = 1..=20;
 
-/// Each key without a character, its word in the state file and its glyph.
-/// The words are the control protocol's where it names the same key.
-const NAMED_KEYS: [(ShortcutKey, &str, &str); 13] = [
-    (ShortcutKey::Tab, "tab", "⇥"),
-    (ShortcutKey::Return, "enter", "↩"),
-    (ShortcutKey::Space, "space", "Space"),
-    (ShortcutKey::Backspace, "backspace", "⌫"),
-    (ShortcutKey::ForwardDelete, "delete", "⌦"),
-    (ShortcutKey::Home, "home", "↖"),
-    (ShortcutKey::End, "end", "↘"),
-    (ShortcutKey::PageUp, "pageup", "⇞"),
-    (ShortcutKey::PageDown, "pagedown", "⇟"),
-    (ShortcutKey::LeftArrow, "left", "←"),
-    (ShortcutKey::RightArrow, "right", "→"),
-    (ShortcutKey::UpArrow, "up", "↑"),
-    (ShortcutKey::DownArrow, "down", "↓"),
+/// A key without a character: its word in the state file, the control
+/// protocol's where it names the same key, its glyph, and its name on Linux.
+struct NamedKey {
+    key: ShortcutKey,
+    word: &'static str,
+    glyph: &'static str,
+    linux_name: &'static str,
+}
+
+const fn named(
+    key: ShortcutKey,
+    word: &'static str,
+    glyph: &'static str,
+    linux_name: &'static str,
+) -> NamedKey {
+    NamedKey {
+        key,
+        word,
+        glyph,
+        linux_name,
+    }
+}
+
+const NAMED_KEYS: [NamedKey; 13] = [
+    named(ShortcutKey::Tab, "tab", "⇥", "Tab"),
+    named(ShortcutKey::Return, "enter", "↩", "Enter"),
+    named(ShortcutKey::Space, "space", "Space", "Space"),
+    named(ShortcutKey::Backspace, "backspace", "⌫", "Backspace"),
+    named(ShortcutKey::ForwardDelete, "delete", "⌦", "Delete"),
+    named(ShortcutKey::Home, "home", "↖", "Home"),
+    named(ShortcutKey::End, "end", "↘", "End"),
+    named(ShortcutKey::PageUp, "pageup", "⇞", "Page Up"),
+    named(ShortcutKey::PageDown, "pagedown", "⇟", "Page Down"),
+    named(ShortcutKey::LeftArrow, "left", "←", "Left"),
+    named(ShortcutKey::RightArrow, "right", "→", "Right"),
+    named(ShortcutKey::UpArrow, "up", "↑", "Up"),
+    named(ShortcutKey::DownArrow, "down", "↓", "Down"),
 ];
 
 /// Punctuation by name in the state file, so `+` never parts a combination
@@ -81,6 +104,9 @@ enum Modifier {
     Command,
 }
 
+/// Linux's name for the key the state file calls `cmd`.
+const SUPER_WORD: &str = "super";
+
 /// Each modifier's glyph and its word in the state file, in the order a
 /// menu draws them, ⌃⌥⇧⌘.
 const MENU_ORDER: [(Modifier, char, &str); 4] = [
@@ -98,6 +124,26 @@ impl ShortcutModifiers {
             .filter(|(modifier, _, _)| self.holds(*modifier))
             .map(|(_, glyph, _)| *glyph)
             .collect()
+    }
+
+    /// As its system names them: `⇧⌘`, `Ctrl+Shift`.
+    pub fn label(self, platform: ShortcutPlatform) -> String {
+        match platform {
+            ShortcutPlatform::Mac => self.glyphs(),
+            ShortcutPlatform::Linux => self.linux_names().join("+"),
+        }
+    }
+
+    fn linux_names(self) -> Vec<&'static str> {
+        [
+            (self.control, "Ctrl"),
+            (self.option, "Alt"),
+            (self.shift, "Shift"),
+            (self.command, "Super"),
+        ]
+        .into_iter()
+        .filter_map(|(is_held, name)| is_held.then_some(name))
+        .collect()
     }
 
     pub const NONE: ShortcutModifiers = ShortcutModifiers {
@@ -215,12 +261,31 @@ impl KeyCombination {
             named => glyphs.push_str(
                 NAMED_KEYS
                     .iter()
-                    .find(|(it, _, _)| *it == named)
-                    .map(|(_, _, glyph)| *glyph)
+                    .find(|it| it.key == named)
+                    .map(|it| it.glyph)
                     .unwrap_or_default(),
             ),
         }
         glyphs
+    }
+
+    /// As a menu or a tooltip of its system names them: `⇧⌘D`, `Ctrl+Shift+D`.
+    pub fn label(&self, platform: ShortcutPlatform) -> String {
+        if platform == ShortcutPlatform::Mac {
+            return self.glyphs();
+        }
+        let key = match self.key {
+            ShortcutKey::Character(character) => capital_of(character),
+            ShortcutKey::Function(number) => format!("F{number}"),
+            named => NAMED_KEYS
+                .iter()
+                .find(|it| it.key == named)
+                .map(|it| it.linux_name.to_owned())
+                .unwrap_or_default(),
+        };
+        let mut names = self.modifiers.linux_names();
+        names.push(&key);
+        names.join("+")
     }
 
     /// `None` for an unknown word or a modifier given twice. Any case, any modifier order,
@@ -236,7 +301,8 @@ impl KeyCombination {
         let key = key_named(key_word)?;
         let mut modifiers = ShortcutModifiers::NONE;
         for word in modifier_words {
-            let (modifier, _, _) = MENU_ORDER.iter().find(|(_, _, it)| it == word)?;
+            let word = if *word == SUPER_WORD { "cmd" } else { *word };
+            let (modifier, _, _) = MENU_ORDER.iter().find(|(_, _, it)| *it == word)?;
             let held = modifiers.flag(*modifier);
             if *held {
                 return None;
@@ -290,8 +356,8 @@ fn key_word(key: ShortcutKey) -> String {
         ShortcutKey::Function(number) => format!("f{number}"),
         named => NAMED_KEYS
             .iter()
-            .find(|(it, _, _)| *it == named)
-            .map(|(_, word, _)| (*word).to_owned())
+            .find(|it| it.key == named)
+            .map(|it| it.word.to_owned())
             .unwrap_or_default(),
     }
 }
@@ -299,11 +365,11 @@ fn key_word(key: ShortcutKey) -> String {
 fn key_named(word: &str) -> Option<ShortcutKey> {
     // A glyph pasted from the page, ⌘←, names its key, not a character no
     // key types.
-    if let Some((key, _, _)) = NAMED_KEYS
+    if let Some(named) = NAMED_KEYS
         .iter()
-        .find(|(_, name, glyph)| *name == word || *glyph == word)
+        .find(|it| it.word == word || it.glyph == word || it.linux_name.eq_ignore_ascii_case(word))
     {
-        return Some(*key);
+        return Some(named.key);
     }
     if let Some((character, _)) = PUNCTUATION_WORDS.iter().find(|(_, it)| *it == word) {
         return Some(ShortcutKey::Character(*character));
@@ -402,6 +468,26 @@ mod tests {
         assert_eq!(KeyCombination::command('[', none).glyphs(), "⌘[");
     }
 
+    #[test]
+    fn a_linux_label_names_each_key_in_words_and_reads_back_as_the_same_keys() {
+        for (spelling, label) in [
+            ("ctrl+shift+d", "Ctrl+Shift+D"),
+            ("ctrl+cmd+bracket_right", "Ctrl+Super+]"),
+            ("ctrl+alt+right", "Ctrl+Alt+Right"),
+            ("ctrl+shift+pageup", "Ctrl+Shift+Page Up"),
+            ("ctrl+minus", "Ctrl+-"),
+            ("ctrl+plus", "Ctrl++"),
+            ("f11", "F11"),
+        ] {
+            let keys = KeyCombination::from_spelling(spelling).unwrap();
+            assert_eq!(keys.label(ShortcutPlatform::Linux), label);
+            assert_eq!(KeyCombination::from_spelling(label), Some(keys));
+        }
+        let held = ShortcutModifiers::CONTROL.with_shift();
+        assert_eq!(held.label(ShortcutPlatform::Linux), "Ctrl+Shift");
+        assert_eq!(held.label(ShortcutPlatform::Mac), "⌃⇧");
+    }
+
     fn all_modifiers() -> ShortcutModifiers {
         ShortcutModifiers::NONE
             .with_control()
@@ -448,7 +534,7 @@ mod tests {
     fn every_spelling_reads_back_as_the_same_combination() {
         let keys = NAMED_KEYS
             .iter()
-            .map(|(key, _, _)| *key)
+            .map(|it| it.key)
             .chain(FUNCTION_NUMBERS.map(ShortcutKey::Function))
             .chain("abz09`-=[]\\;',./+ößı".chars().map(ShortcutKey::Character));
         for key in keys {

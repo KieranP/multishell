@@ -3,6 +3,7 @@
 use multishell_core::shared::agents::startable_ids;
 use multishell_daemon::control::ControlRefusal;
 use multishell_daemon::control::wire_uuid::text;
+use multishell_daemon::worktrees::LISTED_CHANGES;
 
 pub(crate) fn wording(refusal: &ControlRefusal) -> String {
     match refusal {
@@ -16,6 +17,10 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
         ControlRefusal::AutoRenameUnavailable { id } => {
             format!("Auto Rename is greyed out for worktree {id}")
         }
+        ControlRefusal::BaseUpdateUnavailable { id } => format!(
+            "worktree {id} has no base to update from: it is detached, bare, on the default \
+             branch itself, or its project has none"
+        ),
         ControlRefusal::CommitsOnNoBranch {
             id,
             count: Some(count),
@@ -206,14 +211,33 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
             "pane {} has no shell yet; `multishell worktrees select WORKTREE_ID` starts its worktree's",
             text(*id)
         ),
+        ControlRefusal::PickingCommits { id } => format!(
+            "worktree {id} has a cherry-pick, revert or git am stopped partway; finish it with \
+             its own --continue, or abort it, first"
+        ),
         ControlRefusal::ProjectNotAdded { path } => format!("{path} was not added as a project"),
         ControlRefusal::RemovalVetoed { id, message } => {
             format!("worktree {id} was not removed: {message}")
         }
         ControlRefusal::ReplyNotEncoded {} => "Multishell could not write its answer".to_owned(),
+        ControlRefusal::RewritesPushedBranch { id } => format!(
+            "worktree {id}'s branch is on its remote, so after a rebase its next push needs \
+             --force-with-lease; --rewrite-pushed rebases anyway"
+        ),
         ControlRefusal::ScreenshotFailed {} => {
             "nothing was drawn to capture; the window or pane is off screen".to_owned()
         }
+        ControlRefusal::UncommittedChanges { id, changes } => format!(
+            "worktree {id} has uncommitted changes, which are never stashed; commit them \
+             first:\n{}",
+            listed_changes(changes)
+        ),
+        ControlRefusal::UnfinishedUpdate { id, method } => format!(
+            "worktree {id} is partway through a {}; `{}` finishes it and `{} --abort` undoes it",
+            method.subcommand(),
+            method.continue_command(),
+            method.command()
+        ),
         ControlRefusal::UpdateUnderWay { id } => format!(
             "worktree {id} is busy with its base: a check, the fetch, the merge or rebase, or an \
              Abort is under way"
@@ -245,8 +269,22 @@ pub(crate) fn wording(refusal: &ControlRefusal) -> String {
     }
 }
 
+fn listed_changes(changes: &[String]) -> String {
+    let mut lines: Vec<String> = changes
+        .iter()
+        .take(LISTED_CHANGES)
+        .map(|change| format!("  {change}"))
+        .collect();
+    let unlisted = changes.len() - lines.len();
+    if unlisted > 0 {
+        lines.push(format!("  and {unlisted} more"));
+    }
+    lines.join("\n")
+}
+
 #[cfg(test)]
 mod tests {
+    use multishell_daemon::worktrees::UpdateMethod;
     use uuid::Uuid;
 
     use super::*;
@@ -281,6 +319,52 @@ mod tests {
             }),
             "worktree w-1 was not removed: tests failed"
         );
+    }
+
+    #[test]
+    fn an_update_refusal_is_worded_as_the_swift_helper_worded_it() {
+        let id = || "w-1".to_owned();
+        assert_eq!(
+            wording(&ControlRefusal::BaseUpdateUnavailable { id: id() }),
+            "worktree w-1 has no base to update from: it is detached, bare, on the default \
+             branch itself, or its project has none"
+        );
+        assert_eq!(
+            wording(&ControlRefusal::PickingCommits { id: id() }),
+            "worktree w-1 has a cherry-pick, revert or git am stopped partway; finish it with \
+             its own --continue, or abort it, first"
+        );
+        assert_eq!(
+            wording(&ControlRefusal::RewritesPushedBranch { id: id() }),
+            "worktree w-1's branch is on its remote, so after a rebase its next push needs \
+             --force-with-lease; --rewrite-pushed rebases anyway"
+        );
+        assert_eq!(
+            wording(&ControlRefusal::UnfinishedUpdate {
+                id: id(),
+                method: UpdateMethod::Rebase,
+            }),
+            "worktree w-1 is partway through a rebase; `git rebase --continue` finishes it and \
+             `git rebase --abort` undoes it"
+        );
+    }
+
+    #[test]
+    fn uncommitted_changes_are_listed_a_line_each_up_to_twelve_and_the_rest_counted() {
+        let refused = |count: usize| {
+            wording(&ControlRefusal::UncommittedChanges {
+                id: "w-1".to_owned(),
+                changes: (1..=count).map(|it| format!("M {it}.txt")).collect(),
+            })
+        };
+
+        assert_eq!(
+            refused(2),
+            "worktree w-1 has uncommitted changes, which are never stashed; commit them first:\n  \
+             M 1.txt\n  M 2.txt"
+        );
+        assert!(refused(12).ends_with("\n  M 12.txt"));
+        assert!(refused(14).ends_with("\n  M 12.txt\n  and 2 more"));
     }
 
     #[test]

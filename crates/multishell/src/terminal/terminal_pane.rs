@@ -7,6 +7,7 @@ mod helper_input;
 mod keyboard;
 mod pane_element;
 mod pointer;
+mod program_clipboard;
 #[cfg(test)]
 mod tests;
 
@@ -43,7 +44,7 @@ use crate::terminal::config::KeybindAction;
 use crate::theme::Theme;
 use crate::workspace_state::WorkspaceState;
 use find::PaneFind;
-pub(crate) use find::{FIND_FIELD_KEY_CONTEXT, FIND_KEY_CONTEXT, find_shortcuts};
+pub(crate) use find::{FIND_FIELD_KEY_CONTEXT, FIND_KEY_CONTEXT};
 use keyboard::KeyboardState;
 pub(crate) use pointer::AUTOSCROLL_INTERVAL;
 use pointer::PointerState;
@@ -199,6 +200,7 @@ impl TerminalPane {
         {
             log_error("recolouring a terminal", &error);
         }
+        self.send_colors(cx);
         self.recolor_find_field(cx);
         cx.notify();
     }
@@ -215,6 +217,7 @@ impl TerminalPane {
             log_error("applying the terminal settings", &error);
         }
         self.settings = settings;
+        self.send_colors(cx);
         cx.notify();
     }
 
@@ -320,6 +323,14 @@ impl TerminalPane {
         }
     }
 
+    /// For the programs that ask the daemon, which draws nothing itself.
+    fn send_colors(&self, cx: &App) {
+        if let (Some(client), Some(session)) = (&self.client, self.session) {
+            let sent = client.set_colors(session, self.colors.told_to_programs());
+            log_failure("telling a terminal its colours", sent, cx);
+        }
+    }
+
     pub(super) fn id(&self) -> Uuid {
         self.id
     }
@@ -347,6 +358,7 @@ impl TerminalPane {
                 .chain([(SHELL_FEATURES_VARIABLE.to_owned(), features)])
                 .collect(),
             agent: self.agent.clone(),
+            colors: Some(self.colors.told_to_programs()),
         };
         cx.spawn(async move |this, cx| {
             let Some(mut client) = connecting.await else {
@@ -377,6 +389,7 @@ impl TerminalPane {
             let is_open = this.update(cx, |pane, cx| {
                 pane.client = Some(client.clone());
                 pane.session = Some(session);
+                pane.send_colors(cx);
                 if pane.is_seen {
                     pane.send_seen(cx);
                 }
@@ -399,6 +412,7 @@ impl TerminalPane {
                 client = reconnected;
                 let has_pane = this.update(cx, |pane, cx| {
                     pane.client = Some(client.clone());
+                    pane.send_colors(cx);
                     if pane.is_seen {
                         pane.send_seen(cx);
                     }
@@ -435,6 +449,7 @@ impl TerminalPane {
                             screen.scroll(ScrollViewport::Bottom);
                         }
                     }
+                    self.take_clipboard_answer(cx);
                     self.blink.relight(Instant::now());
                 }
                 SessionUpdate::Changed(summary) => {
@@ -443,6 +458,12 @@ impl TerminalPane {
                 }
                 SessionUpdate::News(news) => cx.emit(TerminalPaneEvent::News(news)),
                 SessionUpdate::AgentDirectoryMoved(directory) => self.agent_directory = directory,
+                SessionUpdate::ClipboardRequested(request) => self.offer_clipboard(request, cx),
+                SessionUpdate::PasswordPrompt(is_up) => {
+                    if let Some(screen) = &mut self.screen {
+                        screen.set_at_password_prompt(is_up);
+                    }
+                }
                 SessionUpdate::Exited(_) => cx.emit(TerminalPaneEvent::Exited),
             }
         }
