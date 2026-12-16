@@ -60,6 +60,8 @@ pub enum ControlRefusal {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         count: Option<i64>,
     },
+    /// Nothing is sampled, so there is no reading to give.
+    DebugToolsOff {},
     /// Not the worktree's, gone with no copy in git, neither text nor an
     /// image, or one opening in another app, as a PDF does.
     FileNotOpenable {

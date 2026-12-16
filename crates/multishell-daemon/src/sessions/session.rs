@@ -187,6 +187,10 @@ impl Session {
         })
     }
 
+    pub(super) fn pid(&self) -> i32 {
+        self.pid
+    }
+
     /// Runs until the program exits and the session is closed. An exited
     /// session stays to be attached to, so an exit before the attach is seen.
     pub(super) async fn run(
@@ -322,6 +326,11 @@ impl Session {
                         keeper.take_report(&report, now, |pid| !process::is_taken(pid))
                     })
                     .await;
+                }
+            }
+            SessionCommand::ReadMemory(answer) => {
+                if let Some(memory) = self.screen.memory() {
+                    let _asker_gone = answer.send(memory);
                 }
             }
             SessionCommand::Input(bytes) => self.queue_input(bytes),

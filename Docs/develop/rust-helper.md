@@ -55,7 +55,8 @@ filter`, `worktrees` `list`, `add`, `remove`, `update`, `show`, `rename`,
 `actions` `list` and `run`, `board list`, `ui show` and `ui hide` (`board`,
 `all-terminals`, `settings` and `project-settings`, with `--page`), `ui menu`,
 `ui switcher`, `ui dismiss`, `files` `list`, `filter`, `expand`, `collapse` and
-`search`, `review` `list`, `add`, `send` and `clear`, `debug report` and `debug
+`search`, `review` `list`, `add`, `send` and `clear`, `debug tools`, `debug
+samples` with `--last` alone, `debug memory`, `debug report` and `debug
 notifications`, and the hooks' `agent-hook`, `install-agent-hooks` and
 `remove-agent-hooks`. Any other command or subcommand the Swift helper knew
 exits 2 with "X is not in this build of Multishell yet", a usage error, so a
@@ -119,7 +120,6 @@ even where it names such a command, since each lands with a later step.
   no query for that, so `window size` and `full-screen` cannot refuse
   `windowMinimized`, nor `tabs step` and `review add` `windowMinimized` or
   `windowCovered`.
-  `areDebugToolsEnabled` is false until those land.
 - **`window size` moves no window**: GPUI only sizes one, so a window grown past
   its screen's edge runs off it, where Swift slid it back on. The size is still
   held to 720 by 420 and to the screen.

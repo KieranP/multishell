@@ -5,6 +5,7 @@ use multishell_core::model::settings::{ShortcutCommand, ShortcutOverrides};
 
 use super::command::{ListedTheme, MenuCommand, shortcuts_in_force};
 use crate::appearance::Appearance;
+use crate::debug_tools::are_debug_tools_on;
 use crate::files_panel::PanelPage;
 use crate::project_actions::{OfferedAction, actions_offered_in};
 use crate::theme::every_theme;
@@ -16,6 +17,7 @@ use crate::workspace_state::saved_workspace;
 pub(crate) struct MenuFacts {
     /// The selected worktree's in force, as the play menu groups them.
     pub(crate) actions: Vec<Vec<OfferedAction>>,
+    pub(crate) are_debug_tools_on: bool,
     pub(crate) has_project: bool,
     pub(crate) has_worktree_in_view: bool,
     /// A sheet holds the window, so nothing under it acts.
@@ -50,6 +52,7 @@ pub(crate) struct FindState {
 impl MenuFacts {
     pub(super) fn without_window(cx: &App) -> MenuFacts {
         MenuFacts {
+            are_debug_tools_on: are_debug_tools_on(cx),
             shortcuts: shortcuts_in_force(cx),
             ..MenuFacts::default()
         }
@@ -62,6 +65,7 @@ impl MenuFacts {
                 .and_then(|it| it.selected_worktree_id.as_ref())
                 .map(|worktree| actions_offered_in(worktree, cx).in_force)
                 .unwrap_or_default(),
+            are_debug_tools_on: are_debug_tools_on(cx),
             has_project: saved.is_some_and(|it| !it.projects.is_empty()),
             has_worktree_in_view: worktree_in_view(cx).is_some(),
             is_sheet_up: workspace.is_sheet_up(),
@@ -116,6 +120,7 @@ pub(super) fn can_act(command: &MenuCommand, facts: &MenuFacts) -> bool {
 pub(super) fn is_checked(command: &MenuCommand, facts: &MenuFacts) -> bool {
     let page = match command {
         MenuCommand::ChooseTheme(theme) => return facts.theme == Some(theme.id),
+        MenuCommand::DebugTools => return facts.are_debug_tools_on,
         MenuCommand::HiddenFiles => return facts.shows_hidden_files,
         MenuCommand::Shortcut(ShortcutCommand::FilesPane) => PanelPage::Files,
         MenuCommand::Shortcut(ShortcutCommand::ChangesPane) => PanelPage::Changes,

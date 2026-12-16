@@ -35,6 +35,7 @@ use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::components::title_bar::TitleBarElement;
+use crate::debug_tools::{DebugToolsSwitch, note_window_draw};
 use crate::files_panel::{FilesPanel, FilesPanelEvent, INITIAL_PANEL_WIDTH, PanelPage};
 use crate::git_state::GitState;
 use crate::handoff::handoff_state::forget_handoffs_but;
@@ -222,6 +223,8 @@ impl Workspace {
             .detach();
         cx.default_global::<BoardCover>();
         let cover_changes = cx.observe_global_in::<BoardCover>(window, Workspace::cover_changed);
+        cx.observe_global::<DebugToolsSwitch>(|_, cx| cx.notify())
+            .detach();
         notifications::set_window_looked_at(window.is_window_active(), cx);
         cx.observe_window_activation(window, |_, window, cx| {
             notifications::set_window_looked_at(window.is_window_active(), cx);
@@ -1154,6 +1157,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        note_window_draw(cx);
         self.update_seen_worktree(window, cx);
         menus::follow(self, cx);
         if self.header_menu.as_ref() != worktree_in_view(cx) {

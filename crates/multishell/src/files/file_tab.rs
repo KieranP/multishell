@@ -73,6 +73,16 @@ pub(crate) enum Shown {
     Notice(Notice),
 }
 
+impl Shown {
+    fn content_memory(&self) -> u64 {
+        match self {
+            Shown::Nothing | Shown::Notice(_) => 0,
+            Shown::Text(rows) => rows.text_memory(),
+            Shown::Image(copies) => copies.iter().map(ImageCopy::memory).sum(),
+        }
+    }
+}
+
 /// A read's content made ready off the main thread.
 enum Built {
     Text(FileRows),
@@ -195,6 +205,10 @@ impl FileTab {
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
         }
+    }
+
+    pub(crate) fn content_memory(&self) -> u64 {
+        self.shown.content_memory()
     }
 
     pub(crate) fn is_file_gone(&self) -> bool {

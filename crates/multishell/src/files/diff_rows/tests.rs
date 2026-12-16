@@ -198,3 +198,14 @@ fn a_row_drawn_as_the_file_holds_it_keeps_no_second_copy() {
     assert_eq!(rows.unified[0].source, None);
     assert_eq!(rows.unified[0].source_text(1..4), "lai");
 }
+
+#[test]
+fn the_text_kept_counts_once_with_a_tabbed_lines_own_text_beside_the_drawn_one() {
+    let rows = patched_rows(&[" same", "-old", "+new"]);
+    assert!(rows.split.is_some());
+    assert_eq!(rows.text_memory(), 10);
+
+    let tabbed = patched_rows(&[" \ta"]);
+    let drawn = tabbed.unified[0].text.len() as u64;
+    assert_eq!(tabbed.text_memory(), drawn + 2);
+}

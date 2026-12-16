@@ -9,6 +9,7 @@ use crate::agent_detection::HostAgents;
 use crate::agent_hooks::{AgentHookChange, AgentHookFile, AgentHookRefusal};
 use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport, bounded_report, wire_uuid};
+use crate::debug_counts::DebugCounts;
 use crate::editor_launch::{EditorRun, EditorRunFailure};
 use crate::file_reading::{FileOpening, FileRead, FileReadOrder, LinkOpening};
 use crate::git::{
@@ -414,6 +415,8 @@ pub(crate) enum RequestBody {
     RunEditor(EditorRun),
     /// The shells a tab there can start.
     FindShells,
+    /// For the app's debug tools, which ask once a second while they are on.
+    ReadDebugCounts,
     /// What `gh` and `circleci` say of their version and login there.
     ReadServiceTools,
     /// The address of a page on a service's site, which the app opens: a
@@ -521,6 +524,7 @@ pub(crate) enum ReplyBody {
     Editors(Vec<String>),
     EditorRan(Result<(), EditorRunFailure>),
     Shells(HostShells),
+    DebugCounts(DebugCounts),
     ServiceTools(Vec<(ServiceIntegration, ServiceToolStatus)>),
     WebPage(Result<String, ServiceReadFailure>),
     Renamed(RenameOutcome),

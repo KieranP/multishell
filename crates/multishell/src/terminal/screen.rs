@@ -23,7 +23,7 @@ use libghostty_vt::render::{CellIterator, RenderState, RowIterator};
 use libghostty_vt::screen::Screen as ActiveScreen;
 use libghostty_vt::selection::gesture::Gesture;
 use libghostty_vt::terminal::ScrollViewport;
-use multishell_daemon::TerminalSize;
+use multishell_daemon::{TerminalSize, held_memory};
 
 pub(crate) use clipboard::{ClipboardOffer, PasteOrigin, SelectionOffer};
 pub(crate) use find::show_highlights;
@@ -152,6 +152,11 @@ impl Screen {
 
     pub(crate) fn size(&self) -> TerminalSize {
         self.size
+    }
+
+    /// Both screens, their scrollback and images.
+    pub(crate) fn memory(&self) -> Option<u64> {
+        held_memory(&self.terminal)
     }
 
     pub(crate) fn set_surface(&mut self, surface: SurfaceSize) {

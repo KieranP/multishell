@@ -112,7 +112,7 @@ impl Project {
         Project {
             scratch,
             top,
-            watch: GitWatchHandle::start_with(sender, setup),
+            watch: GitWatchHandle::start_with(sender, setup, Arc::default()),
             frames,
             order,
         }

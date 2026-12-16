@@ -20,6 +20,7 @@ use std::time::Duration;
 use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::time::Instant;
 
+use crate::debug_counts::DebugCounters;
 use crate::git::{
     BranchScan, MergeState, PublishedBranches, UntrackedLineMemo, WorktreeStatus, branch_refs,
     git_executable, merge_read_slots, read_merges, read_status, scan_refs,
@@ -69,13 +70,17 @@ enum Command {
 }
 
 impl GitWatchHandle {
-    pub(crate) fn start(frames: mpsc::Sender<Frame>) -> GitWatchHandle {
-        GitWatchHandle::start_with(frames, ServiceWatchSetup::default())
+    pub(crate) fn start(
+        frames: mpsc::Sender<Frame>,
+        counters: Arc<DebugCounters>,
+    ) -> GitWatchHandle {
+        GitWatchHandle::start_with(frames, ServiceWatchSetup::default(), counters)
     }
 
     pub(crate) fn start_with(
         frames: mpsc::Sender<Frame>,
         services: ServiceWatchSetup,
+        counters: Arc<DebugCounters>,
     ) -> GitWatchHandle {
         let (commands, received) = mpsc::unbounded_channel();
         tokio::spawn(async move {
@@ -83,7 +88,9 @@ impl GitWatchHandle {
             let services = git
                 .clone()
                 .map(|git| ServiceWatchHandle::start(git, frames.clone(), services));
-            GitWatch::new(frames, git, services).run(received).await;
+            GitWatch::new(frames, git, services, counters)
+                .run(received)
+                .await;
         });
         GitWatchHandle(commands)
     }
@@ -242,6 +249,7 @@ struct GitWatch {
     scan_slots: Arc<Semaphore>,
     merge_log: MergeReadLog,
     ticks: u64,
+    counters: Arc<DebugCounters>,
 }
 
 impl GitWatch {
@@ -249,6 +257,7 @@ impl GitWatch {
         frames: mpsc::Sender<Frame>,
         git: Option<PathBuf>,
         services: Option<ServiceWatchHandle>,
+        counters: Arc<DebugCounters>,
     ) -> GitWatch {
         let (finished, finished_reads) = mpsc::unbounded_channel();
         GitWatch {
@@ -270,6 +279,7 @@ impl GitWatch {
             scan_slots: Arc::new(Semaphore::new(SCAN_WIDTH)),
             merge_log: MergeReadLog::new(MERGE_READ_BUDGET),
             ticks: 0,
+            counters,
         }
     }
 
@@ -1005,6 +1015,8 @@ impl GitWatch {
             WatcherBatch::Changed(paths) => reported_paths(&paths, &worktrees, &git_directories),
             WatcherBatch::Everything => worktrees.into_iter().chain(git_directories).collect(),
         };
+        self.counters
+            .note_file_events(changed.iter().collect::<HashSet<_>>().len());
         self.check_presence().await;
         self.read_moved_shared_settings().await;
         if changed.is_empty() {

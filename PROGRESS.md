@@ -1688,3 +1688,12 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Escape puts a held tab back; a pane behind a worktree's stage is not seen; panes whose weights sum to under one fill their tab
 
 </details>
+
+<details>
+<summary>74622817 The debug tools' switch and sampler (18a, 18b)</summary>
+
+- View > Enable Debug Tools and `debug tools on|off` turn them on for the launch, and `info` says whether they are
+- While on, CPU by thread, memory, disk, wakeups, open files, file events and frame times are read once a second and kept fifteen minutes
+- `debug samples` and `debug memory` print them, each process under the tab that runs it
+
+</details>

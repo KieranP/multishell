@@ -15,6 +15,7 @@ use crate::agent_detection::HostAgents;
 use crate::agent_hooks::{AgentHookChange, AgentHookFile};
 use crate::auto_rename::{RenameOutcome, RenameRun};
 use crate::control::{ControlReply, ControlRequest, SessionStateReport};
+use crate::debug_counts::DebugCounts;
 use crate::editor_launch::{EditorRun, EditorRunFailure};
 use crate::file_reading::{FileOpening, FileRead, FileReadOrder, LinkOpening};
 use crate::git::{
@@ -741,6 +742,19 @@ impl Client {
         async move {
             match reply.await? {
                 ReplyBody::Shells(shells) => Ok(shells),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// For the debug tools, once a second while they are on.
+    pub fn read_debug_counts(
+        &self,
+    ) -> impl Future<Output = Result<DebugCounts, ClientError>> + use<> {
+        let reply = self.request(RequestBody::ReadDebugCounts);
+        async move {
+            match reply.await? {
+                ReplyBody::DebugCounts(counts) => Ok(counts),
                 _ => Err(ClientError::UnexpectedReply),
             }
         }

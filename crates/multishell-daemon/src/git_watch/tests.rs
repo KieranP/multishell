@@ -162,6 +162,24 @@ async fn a_file_written_in_a_worktree_reads_its_status_again() {
 }
 
 #[tokio::test]
+async fn a_folder_reported_changed_is_counted_for_the_debug_tools() {
+    let (_scratch, top) = repository();
+    let mut watch = watching(order_of(&top, vec![worktree(&top, "main", true)], true)).await;
+    watch
+        .status_where(&top, |status| status.is_clean_and_in_sync())
+        .await;
+    let before = watch.client.read_debug_counts().await.unwrap().file_events;
+
+    std::fs::write(top.join("new.txt"), "a\n").unwrap();
+    watch
+        .status_where(&top, |status| status.untracked == 1)
+        .await;
+
+    let after = watch.client.read_debug_counts().await.unwrap().file_events;
+    assert!(after > before, "{before} then {after}");
+}
+
+#[tokio::test]
 async fn an_edit_leaving_the_counts_alone_still_names_the_file_it_touched() {
     let (_scratch, top) = repository();
     std::fs::write(top.join("a.txt"), "x\n").unwrap();
@@ -503,7 +521,7 @@ async fn a_branch_read_of_a_project_not_watched_is_answered() {
 async fn a_branch_read_asked_amid_a_scan_waits_for_one_begun_after_it() {
     let (_scratch, top) = repository();
     let (frames, _received) = mpsc::channel(16);
-    let mut watch = GitWatch::new(frames, git_on_path(), None);
+    let mut watch = GitWatch::new(frames, git_on_path(), None, Arc::default());
     watch
         .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
         .await;
@@ -583,7 +601,7 @@ async fn a_project_created_after_its_first_watch_reports_new_worktrees() {
 async fn with_no_git_on_the_path_a_due_scan_does_not_wake_the_watch_again_at_once() {
     let (_scratch, top) = repository();
     let (frames, _received) = mpsc::channel(16);
-    let mut watch = GitWatch::new(frames, git_on_path(), None);
+    let mut watch = GitWatch::new(frames, git_on_path(), None, Arc::default());
     watch.git = None;
     watch
         .apply_order(order_of(&top, vec![worktree(&top, "main", true)], true))
@@ -610,7 +628,7 @@ async fn finished_within(watch: &mut GitWatch, wait: Duration) -> Option<Finishe
 async fn a_status_read_waits_for_one_of_the_watchs_eight_slots() {
     let (_scratch, top) = repository();
     let (frames, _received) = mpsc::channel(16);
-    let mut watch = GitWatch::new(frames, git_on_path(), None);
+    let mut watch = GitWatch::new(frames, git_on_path(), None, Arc::default());
     watch
         .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
         .await;
@@ -635,7 +653,7 @@ async fn a_status_read_waits_for_one_of_the_watchs_eight_slots() {
 async fn a_branch_scan_waits_for_one_of_the_watchs_four_slots() {
     let (_scratch, top) = repository();
     let (frames, _received) = mpsc::channel(16);
-    let mut watch = GitWatch::new(frames, git_on_path(), None);
+    let mut watch = GitWatch::new(frames, git_on_path(), None, Arc::default());
     watch
         .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
         .await;
@@ -659,7 +677,7 @@ async fn a_branch_scan_waits_for_one_of_the_watchs_four_slots() {
 async fn a_return_to_the_front_forgets_what_git_said_it_ignores() {
     let (_scratch, top) = repository();
     let (frames, _received) = mpsc::channel(16);
-    let mut watch = GitWatch::new(frames, git_on_path(), None);
+    let mut watch = GitWatch::new(frames, git_on_path(), None, Arc::default());
     watch
         .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
         .await;
@@ -704,7 +722,7 @@ async fn two_projects_read_before(
     budget: Duration,
 ) -> (GitWatch, mpsc::Receiver<Frame>) {
     let (frames, received) = mpsc::channel(16);
-    let mut watch = GitWatch::new(frames, git_on_path(), None);
+    let mut watch = GitWatch::new(frames, git_on_path(), None, Arc::default());
     let mut order = order_of(
         first,
         vec![
@@ -851,7 +869,7 @@ async fn a_row_wanted_again_hears_its_status_though_it_did_not_change() {
 async fn a_round_tells_of_a_git_directory_gone_from_a_folder_that_stays_and_of_its_return() {
     let (_scratch, top) = repository();
     let (frames, _frames) = tokio::sync::mpsc::channel(64);
-    let mut watch = GitWatch::new(frames, git_on_path(), None);
+    let mut watch = GitWatch::new(frames, git_on_path(), None, Arc::default());
     let mut finished = watch.finished_reads.take().unwrap();
     watch
         .apply_order(order_of(&top, vec![worktree(&top, "main", true)], false))
