@@ -115,6 +115,10 @@ impl MemoryTable {
         parts
     }
 
+    pub(crate) fn file_tab_count(&self) -> usize {
+        self.file_tabs.tab_count
+    }
+
     fn new(
         app_memory: Option<u64>,
         usage: &PaneUsage,
@@ -208,7 +212,8 @@ pub(crate) fn memory_table(cx: &App) -> Option<MemoryTable> {
     ))
 }
 
-fn location(project: Option<&str>, worktree: &str) -> String {
+/// As the sidebar names a worktree, or one in no project by itself.
+pub(crate) fn location(project: Option<&str>, worktree: &str) -> String {
     match project {
         Some(project) => t!("debug-location", project = project, worktree = worktree),
         None => worktree.to_owned(),
@@ -222,14 +227,18 @@ pub(crate) mod tests {
     use super::super::sampler::tests::process;
     use super::*;
 
-    fn weighing(pid: i32, footprint: u64) -> ProcessUsage {
+    pub(crate) fn weighing(pid: i32, footprint: u64) -> ProcessUsage {
         ProcessUsage {
             footprint,
             ..process(pid, Duration::ZERO)
         }
     }
 
-    fn tab(title: &str, terminal_memory: Option<u64>, processes: Vec<ProcessUsage>) -> TabMemory {
+    pub(crate) fn tab(
+        title: &str,
+        terminal_memory: Option<u64>,
+        processes: Vec<ProcessUsage>,
+    ) -> TabMemory {
         TabMemory {
             id: TabId::new(),
             title: title.to_owned(),

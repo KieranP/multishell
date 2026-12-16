@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
 use gpui::{
@@ -7,8 +8,11 @@ use gpui::{
 
 use super::*;
 use crate::debug_tools::set_debug_tools_on;
-use crate::debug_tools::tests::{land_samples, read_by_a_fake, sample};
+use crate::debug_tools::tests::{
+    land_samples, read_by_a_fake, sample, tally_of, thread_cpu_by_name,
+};
 use crate::detail_cover::shown_cover;
+use crate::window_requests::MainWindow;
 use crate::workspace::Workspace;
 use crate::workspace::tests::{store_with_one_project, window_over};
 
@@ -23,6 +27,7 @@ impl Panel {
     fn opened_after(seconds: usize) -> Panel {
         let (state, store) = store_with_one_project();
         let (mut cx, window) = window_over(store);
+        cx.update(|cx| cx.set_global(MainWindow(window)));
         read_by_a_fake(&mut cx);
         cx.update(|cx| set_debug_tools_on(true, cx));
         land(0..seconds, &mut cx);
@@ -78,6 +83,12 @@ fn land(seconds: std::ops::Range<usize>, cx: &mut TestAppContext) {
             landed.taken_at = SystemTime::UNIX_EPOCH + Duration::from_secs(second as u64);
             landed.runs_started = second as u64;
             landed.app_cpu_percent = Some(second as f64);
+            landed.app_memory = Some(1_000 + second as u64);
+            landed.thread_cpu = Some(thread_cpu_by_name(&[("main", 9), ("worker", 1)]));
+            landed.runs = HashMap::from([
+                ("git fast".to_owned(), tally_of(1, "/repos/demo", None)),
+                ("git slow".to_owned(), tally_of(9, "/repos/demo", None)),
+            ]);
             landed
         })
         .collect();
@@ -109,7 +120,7 @@ fn the_panel_opens_only_while_the_tools_are_on_and_goes_with_them() {
         Some(DetailCover::DebugInfo)
     );
 
-    cx.update(|_, cx| set_paused(true, cx));
+    cx.update(|_, cx| pause(None, cx));
     cx.update(|_, cx| set_debug_tools_on(false, cx));
     cx.run_until_parked();
     assert_eq!(
@@ -182,4 +193,65 @@ fn another_range_lets_go_of_the_pointers_second_and_the_panel_reopens_on_the_fir
         panel.cx.run_until_parked();
     }
     assert_eq!(panel.read(|view| view.range), DebugRange::OneMinute);
+}
+
+#[test]
+fn a_heading_sorts_its_table_and_turns_round_at_a_second_click() {
+    let mut panel = Panel::opened_after(3);
+    let order = |panel: &Panel| panel.read(|view| view.tables.sorted_commands_for_test());
+    assert_eq!(order(&panel), ["git slow", "git fast"]);
+
+    panel.click("cli-activity Command");
+    assert_eq!(order(&panel), ["git fast", "git slow"]);
+    panel.click("cli-activity Command");
+    assert_eq!(order(&panel), ["git slow", "git fast"]);
+
+    land(3..4, &mut panel.cx);
+    assert_eq!(order(&panel), ["git slow", "git fast"]);
+}
+
+#[test]
+fn the_memory_rows_are_read_as_the_panel_opens_and_held_while_it_is_paused() {
+    let mut panel = Panel::opened_after(1);
+    let app_memory = |panel: &Panel| {
+        panel.read(|view| {
+            view.tables
+                .memory_table()
+                .and_then(|table| table.app_memory)
+        })
+    };
+    assert_eq!(app_memory(&panel), Some(1_000));
+
+    panel.click("segment Pause");
+    land(1..2, &mut panel.cx);
+    assert_eq!(app_memory(&panel), Some(1_000));
+    panel.click("segment 1 min");
+    assert_eq!(app_memory(&panel), Some(1_000));
+
+    panel.click("segment Pause");
+    assert_eq!(app_memory(&panel), Some(1_001));
+}
+
+#[test]
+fn a_click_on_a_thread_group_lists_its_threads_and_another_puts_them_away() {
+    let mut panel = Panel::opened_after(1);
+    let closed = panel.cx.debug_bounds("cpu-breakdown").unwrap().size.height;
+
+    panel.click("Threads(Other)");
+    let open = panel.cx.debug_bounds("cpu-breakdown").unwrap().size.height;
+    assert!(open > closed);
+    panel.click("Threads(Other)");
+    let closed_again = panel.cx.debug_bounds("cpu-breakdown").unwrap().size.height;
+    assert_eq!(closed_again, closed);
+}
+
+#[test]
+fn a_narrow_panel_stacks_a_tables_rows_and_drops_its_headings() {
+    let mut panel = Panel::opened_after(1);
+    assert!(panel.cx.debug_bounds("cli-activity Runs").is_some());
+
+    panel.cx.simulate_resize(size(px(900.0), px(1_000.0)));
+    panel.cx.run_until_parked();
+    assert!(panel.cx.debug_bounds("cli-activity").is_some());
+    assert!(panel.cx.debug_bounds("cli-activity Runs").is_none());
 }

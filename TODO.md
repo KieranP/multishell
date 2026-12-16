@@ -770,13 +770,13 @@ capture.sh does.
   - [x] Split charts with legends, shaded stalls, and hitches, stalls and
         pressure in their own colours.
   - [x] One pointer line across every chart, the tiles reading that moment.
-  - [ ] CPU Breakdown: thread groups opening to their threads.
-  - [ ] Memory Breakdown: the app opening to its parts, a tab to its terminal
+  - [x] CPU Breakdown: thread groups opening to their threads.
+  - [x] Memory Breakdown: the app opening to its parts, a tab to its terminal
         and process tree, with Other processes and Total rows.
-  - [ ] App Activity: count, times and bytes written of state reports and saves.
-  - [ ] CLI Activity: runs, total, mean and slowest time, mean and peak memory,
+  - [x] App Activity: count, times and bytes written of state reports and saves.
+  - [x] CLI Activity: runs, total, mean and slowest time, mean and peak memory,
         and where the slowest ran.
-  - [ ] Sorting by any column header, the caption naming the sort; empty tables
+  - [x] Sorting by any column header, the caption naming the sort; empty tables
         said; columns stacked and tiles in one column where narrow.
   - [ ] Spoken labels for tiles, rows, headers and quick stats.
 - [ ] 18e. Quick stats at the sidebar's foot: CPU, memory and disk a second,

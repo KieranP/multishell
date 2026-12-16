@@ -1,6 +1,5 @@
 //! What a tile says: its name, its value and the line under it.
 
-use multishell_daemon::WorkTally;
 use multishell_daemon::resource_usage::MemoryPressure;
 
 use super::figure_text::{self, no_value};
@@ -110,7 +109,7 @@ impl DebugMetric {
                 read = figure_text::bytes_per_second(slot.disk_read_per_second?),
                 written = figure_text::bytes_per_second(slot.disk_written_per_second?)
             )),
-            DebugMetric::StateReports => mean_duration(&slot.state_reports).map(|mean| {
+            DebugMetric::StateReports => slot.state_reports.mean_duration().map(|mean| {
                 t!(
                     "debug-reports-handled",
                     mean = figure_text::duration(mean),
@@ -125,12 +124,6 @@ impl DebugMetric {
             DebugMetric::FrameRate | DebugMetric::Threads => None,
         }
     }
-}
-
-fn mean_duration(tally: &WorkTally) -> Option<std::time::Duration> {
-    u32::try_from(tally.count)
-        .ok()
-        .and_then(|count| tally.total_duration.checked_div(count))
 }
 
 fn pressure_title(pressure: MemoryPressure) -> String {

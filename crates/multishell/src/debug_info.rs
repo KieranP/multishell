@@ -1,13 +1,22 @@
 //! Debug Info, over the panes: what View > Enable Debug Tools measured, over the
 //! last minute to fifteen. See Docs/design/debug-tools.md.
 
+mod app_activity_rows;
 mod chart;
 mod chart_points;
+mod cli_activity_rows;
 mod figure_text;
+mod memory_rows;
 mod metric;
 mod metric_text;
+mod process_tree;
 mod range;
 mod smoothness;
+mod table;
+mod table_rows;
+mod table_sort;
+mod tables;
+mod thread_rows;
 mod tile;
 mod timeline;
 mod timeline_slot;
@@ -25,7 +34,9 @@ use crate::components::cover_header::cover_header;
 use crate::components::scroll_bar::scroll_bar;
 use crate::components::segmented_control::{Segment, SegmentedControlColors, segmented_control};
 use crate::components::title_bar::TitleBarElement;
-use crate::debug_tools::{SampleLanded, are_debug_tools_on, is_paused, set_paused, shown_samples};
+use crate::debug_tools::{
+    SampleLanded, are_debug_tools_on, is_paused, pause, resume, shown_memory_table, shown_samples,
+};
 use crate::detail_cover::{DetailCover, cover_detail, take_down};
 use crate::local_time::clock_text_with_seconds;
 use crate::metrics::Metrics;
@@ -34,10 +45,14 @@ use crate::words::t;
 use chart::TileChart;
 use metric::DebugMetric;
 use range::DebugRange;
+use table::TableLook;
+use tables::DebugTables;
 use tile::{TILE_GAP, TileGridLayout, TileLook, debug_tile};
 use timeline::DebugTimeline;
 
 const PANEL_PADDING: f32 = 14.0;
+/// Between the tiles and each table.
+const BLOCK_GAP: f32 = 14.0;
 const SCROLL_BAR: &str = "debug-info-scroll-bar";
 
 pub(crate) struct DebugInfoView {
@@ -45,6 +60,7 @@ pub(crate) struct DebugInfoView {
     /// Worked out once a sample, not at each draw, as every pointer move draws.
     timeline: DebugTimeline,
     charts: Vec<TileChart>,
+    tables: DebugTables,
     hovered: Option<HoveredSlot>,
     width: f32,
     scroll: ScrollHandle,
@@ -75,6 +91,7 @@ impl DebugInfoView {
         let samples = cx.observe_global::<SampleLanded>(|view, cx| {
             if !is_paused(cx) {
                 view.read_samples(cx);
+                view.read_memory(cx);
             }
         });
         let range = DebugRange::default();
@@ -82,6 +99,7 @@ impl DebugInfoView {
             range,
             timeline: DebugTimeline::new(&[], range),
             charts: Vec::new(),
+            tables: DebugTables::new(),
             hovered: None,
             width: 0.0,
             scroll: ScrollHandle::new(),
@@ -89,6 +107,7 @@ impl DebugInfoView {
             _samples: samples,
         };
         view.read_samples(cx);
+        view.read_memory_once_the_window_is_free(cx);
         view
     }
 
@@ -97,8 +116,9 @@ impl DebugInfoView {
     }
 
     fn read_samples(&mut self, cx: &mut Context<DebugInfoView>) {
-        self.timeline =
-            DebugTimeline::new(&shown_samples(self.range.sample_count(), cx), self.range);
+        let samples = shown_samples(self.range.sample_count(), cx);
+        self.timeline = DebugTimeline::new(&samples, self.range);
+        self.tables.read_samples(&samples, cx);
         let stalled_slots: Rc<[Range<usize>]> = self.timeline.stalled_slots().into();
         self.charts = DebugMetric::ALL
             .map(|metric| TileChart {
@@ -110,6 +130,20 @@ impl DebugInfoView {
         cx.notify();
     }
 
+    fn read_memory(&mut self, cx: &mut Context<DebugInfoView>) {
+        self.tables.show_memory(shown_memory_table(cx));
+        cx.notify();
+    }
+
+    /// The table reads the window's panes, which nothing can while the window
+    /// answers a click or opens the panel.
+    fn read_memory_once_the_window_is_free(&self, cx: &mut Context<DebugInfoView>) {
+        let view = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _shut = view.update(cx, DebugInfoView::read_memory);
+        });
+    }
+
     fn set_range(&mut self, range: DebugRange, cx: &mut Context<DebugInfoView>) {
         if self.range != range {
             self.range = range;
@@ -119,7 +153,12 @@ impl DebugInfoView {
     }
 
     fn toggle_pause(&mut self, cx: &mut Context<DebugInfoView>) {
-        set_paused(!is_paused(cx), cx);
+        if is_paused(cx) {
+            resume(cx);
+            self.read_memory_once_the_window_is_free(cx);
+        } else {
+            pause(self.tables.memory_table().cloned(), cx);
+        }
         self.read_samples(cx);
     }
 
@@ -193,6 +232,11 @@ impl DebugInfoView {
         .child(well("debug-pause", vec![pause]))
     }
 
+    /// The tiles' and each table's.
+    fn blocks_width(&self) -> f32 {
+        self.width - PANEL_PADDING * 2.0
+    }
+
     fn tiles(&self, theme: &'static Theme, metrics: Metrics, cx: &Context<DebugInfoView>) -> Div {
         let hovered_slot = self.hovered.map(|hovered| hovered.slot);
         let hovered_time = self
@@ -200,7 +244,7 @@ impl DebugInfoView {
             .slot(hovered_slot)
             .map(|slot| clock_text_with_seconds(slot.started_at));
         let look = TileLook {
-            layout: TileGridLayout::for_width(self.width - PANEL_PADDING * 2.0, metrics),
+            layout: TileGridLayout::for_width(self.blocks_width(), metrics),
             timeline: &self.timeline,
             hovered_slot,
             hovered_time: hovered_time.as_deref(),
@@ -232,14 +276,23 @@ impl Render for DebugInfoView {
         let appearance = cx.global::<Appearance>();
         let (theme, metrics) = (appearance.theme, appearance.metrics);
         let color = |key| theme.interface_color(key, InterfaceSection::DebugInfo);
+        let table_look = TableLook {
+            theme,
+            metrics,
+            width: self.blocks_width(),
+        };
         let content = div()
             .id("debug-info-content")
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
+            .flex()
+            .flex_col()
+            .gap(px(BLOCK_GAP))
             .p(px(PANEL_PADDING))
-            .child(self.tiles(theme, metrics, cx));
+            .child(self.tiles(theme, metrics, cx).flex_none())
+            .children(self.tables.drawn(self.range, table_look, &cx.entity()));
         let bar = scroll_bar(
             SCROLL_BAR,
             Axis::Vertical,
