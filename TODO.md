@@ -43,6 +43,12 @@ To run once:
 - Lint and tests on Linux for everything merged since the pull request page's
   Send (14g). Up to there lint and the tests near each change passed on
   2026-12-17.
+- `a_newer_run_takes_the_place_of_the_one_before_at_once` timed out once in 15
+  runs on 2026-12-17. Perhaps it pushes before FSEvents is live; unproven.
+- The linker says the app's debug test binary holds more unwind data than its
+  compact table can index. Check the release build does not say so.
+- Module docs of three lines or more, 150 of them, cut to the two CLAUDE.md
+  allows.
 - A code review and cleanup pass over the whole branch. It starts with
   `portable_name`, which the core and daemon crates each hold a copy of.
 - The parked code deleted: `.build/wip/` and `.build/reference/`. The steps that
@@ -562,14 +568,14 @@ capture.sh does.
         where the row has none newer.
   - [x] Empty pages: no runs, not pushed, no CI configuration, not hosted, no
         branch, turned off, not read yet.
-- [ ] 14g. Send feedback to an agent, with 13d's picker and footer:
+- [x] 14g. Send feedback to an agent, with 13d's picker and footer:
   - [x] On the pull request page, a box per item and one per step, with a mixed
         state; failing required checks and threads start checked. "N to send" on
         a collapsed list, a sent mark that a click takes back, and Send.
-  - [ ] The same on the CI page, where failed jobs start checked.
+  - [x] The same on the CI page, where failed jobs start checked.
   - [x] The text of a note with failing checks, the last 80 lines of their logs
         and unresolved review threads, and the reads behind it. No Send yet.
-  - [ ] The same for failed CI jobs with their report.
+  - [x] The same for failed CI jobs with their report.
   - [x] A warning where the failure ran on another commit, and "Reading what to
         send" while logs are read.
 - [ ] 14h. The helper's commands. The `pullRequest` and `ci` fields of

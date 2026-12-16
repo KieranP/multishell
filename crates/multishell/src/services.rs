@@ -1,6 +1,8 @@
 //! What each project's pull request host and CI service last said, as the
 //! daemon of its host reads them. See Docs/design/services/reads.md.
 
+mod ci_failures;
+mod ci_note;
 mod ci_page;
 mod glyphs;
 mod landed_pull_request;
@@ -15,6 +17,7 @@ mod pending_merge;
 mod pull_request_feedback;
 mod pull_request_note;
 mod pull_request_page;
+mod send_ci_failures;
 pub(crate) mod send_pull_request;
 mod wording;
 
@@ -36,6 +39,7 @@ use serde_json::{Value, json};
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
 
+pub(crate) use ci_failures::{CiFailure, CiFailurePlace, ci_failures, ci_failures_offer};
 pub(crate) use ci_page::{
     CiPage, ci_page, earlier_ci_runs, offers_ci_page, run_details_problem, run_history_problem,
 };

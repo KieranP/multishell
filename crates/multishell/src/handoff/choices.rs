@@ -10,6 +10,7 @@ use crate::components::check_box::CheckBoxState;
 pub(crate) enum ItemSource {
     Checks,
     Threads,
+    CiRun,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -25,6 +26,20 @@ pub(crate) enum ItemKey {
         id: String,
         newest_comment: String,
     },
+    /// By its place too, as two workflows can share a name and a job can have
+    /// no id. One sent before its run's report was read is another once it is.
+    CiJob {
+        run: String,
+        workflow_index: usize,
+        job_index: usize,
+        job: Option<String>,
+        has_report: bool,
+    },
+    /// A rerun can keep its run's id, so its text tells the two apart.
+    CiRunOutput {
+        run: String,
+        text_hash: u64,
+    },
 }
 
 impl ItemKey {
@@ -32,6 +47,7 @@ impl ItemKey {
         match self {
             ItemKey::Check { .. } => ItemSource::Checks,
             ItemKey::Thread { .. } => ItemSource::Threads,
+            ItemKey::CiJob { .. } | ItemKey::CiRunOutput { .. } => ItemSource::CiRun,
         }
     }
 }

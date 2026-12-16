@@ -96,7 +96,7 @@ fn listed_threads<'a>(
 
 /// The pull request page's, for its foot.
 pub(crate) fn feedback_offer(worktree: &WorktreeId, cx: &App) -> SendOffer {
-    if let Some(phase) = send_phase(worktree, cx) {
+    if let Some(phase) = send_phase(PanelPage::PullRequest, worktree, cx) {
         return SendOffer::Reading(phase.words());
     }
     let Some((shown_in, pull_request)) = shown_pull_request(worktree, cx) else {

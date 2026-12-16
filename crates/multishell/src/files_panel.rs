@@ -125,6 +125,8 @@ pub(crate) enum FilesPanelEvent {
     SendReview(HandoffRecipient),
     /// The pull request page's.
     SendPullRequestFeedback(HandoffRecipient),
+    /// The CI page's.
+    SendCiFailures(HandoffRecipient),
 }
 
 pub(crate) struct FilesPanel {
@@ -144,6 +146,7 @@ pub(crate) struct FilesPanel {
     pull_request_scroll: ScrollHandle,
     collapsed_lists: CollapsedLists,
     ci_page: CiPageState,
+    ci_foot: Entity<SendFoot>,
     merge_fields: MergeFields,
     feedback_foot: Entity<SendFoot>,
     review_scroll: ScrollHandle,
@@ -193,12 +196,16 @@ impl FilesPanel {
         };
         let review_foot = foot(PanelPage::Review, review_offer);
         let feedback_foot = foot(PanelPage::PullRequest, services::feedback_offer);
+        let ci_foot = foot(PanelPage::CiRuns, services::ci_failures_offer);
         let subscriptions = vec![
             cx.subscribe(&review_foot, |_, _, SendAsked(recipient), cx| {
                 cx.emit(FilesPanelEvent::SendReview(recipient.clone()));
             }),
             cx.subscribe(&feedback_foot, |_, _, SendAsked(recipient), cx| {
                 cx.emit(FilesPanelEvent::SendPullRequestFeedback(recipient.clone()));
+            }),
+            cx.subscribe(&ci_foot, |_, _, SendAsked(recipient), cx| {
+                cx.emit(FilesPanelEvent::SendCiFailures(recipient.clone()));
             }),
             cx.observe_global::<HandoffState>(|_, cx| cx.notify()),
             cx.subscribe(&filter_field, |panel, field, event, cx| match event {
@@ -243,6 +250,7 @@ impl FilesPanel {
             pull_request_scroll: ScrollHandle::new(),
             collapsed_lists: CollapsedLists::default(),
             ci_page: CiPageState::default(),
+            ci_foot,
             merge_fields: MergeFields::new(window, cx),
             feedback_foot,
             review_scroll: ScrollHandle::new(),
@@ -1326,7 +1334,8 @@ mod tests {
                         comments_shown.borrow_mut().push(*comment);
                     }
                     FilesPanelEvent::SendReview(_)
-                    | FilesPanelEvent::SendPullRequestFeedback(_) => {}
+                    | FilesPanelEvent::SendPullRequestFeedback(_)
+                    | FilesPanelEvent::SendCiFailures(_) => {}
                 })
             })
         };

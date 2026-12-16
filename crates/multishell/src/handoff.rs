@@ -10,6 +10,7 @@ pub(crate) mod note_text;
 pub(crate) mod recipients;
 pub(crate) mod send_claim;
 pub(crate) mod send_foot;
+pub(crate) mod send_items;
 pub(crate) mod send_outcome;
 pub(crate) mod worktree_choices;
 

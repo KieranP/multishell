@@ -11,8 +11,9 @@ use multishell_core::model::settings::ServiceIntegration;
 use multishell_core::model::worktree::{Worktree, short_commit};
 use multishell_daemon::CiRun;
 
-use super::ci_workflow_rows::WorkflowDrawing;
+use super::ci_workflow_rows::{WorkflowDrawing, beside_slot};
 use super::file_rows::with_scroll_bar;
+use super::handoff_slot::HandoffSlots;
 use super::service_page::{
     CARD_LINE_GAP, PAGE_GLYPH_GAP, corner_link, link_clearance, page_card, page_note,
 };
@@ -20,6 +21,8 @@ use super::{FilesPanel, LIST_BOTTOM_INSET};
 use crate::agents::redraw_every;
 use crate::components::empty_page::empty_page;
 use crate::components::screen_reader::{ScreenReaderText, read_text};
+use crate::handoff::choices::SendableItem;
+use crate::handoff::worktree_choices::{choices_of, to_send_text};
 use crate::icons::Icon;
 use crate::metrics::{Metrics, TEXT_LINE_HEIGHT};
 use crate::services::{self, CiPage, ci_run_glyph};
@@ -30,6 +33,7 @@ use crate::workspace_state::saved_workspace;
 
 const SCROLL_BAR: &str = "ci-scroll-bar";
 const LATEST_RUN: &str = "ci-latest-run";
+const LATEST_RUN_BOX: &str = "ci-latest-run-box";
 const RUN_LINK: &str = "ci-run-link";
 const HISTORY_NOTE: &str = "ci-history-note";
 const COMMIT_GAP: f32 = 6.0;
@@ -76,6 +80,9 @@ pub(super) fn ci_page(
     let Some(worktree) = worktree else {
         return div().flex_1().into_any_element();
     };
+    let (id, width) = (worktree.id(), panel.width);
+    let foot = panel.ci_foot.clone();
+    foot.update(cx, |foot, _| foot.place(id, width));
     let page = services::ci_page(&worktree, cx);
     if let Some((title, detail)) = page.empty_words() {
         let section = InterfaceSection::FilesPanel;
@@ -87,14 +94,28 @@ pub(super) fn ci_page(
     };
     let drawing = WorkflowDrawing {
         worktree: &worktree,
+        slots: HandoffSlots {
+            worktree: id,
+            choices: choices_of(id, cx),
+            theme,
+            metrics,
+        },
         theme,
         metrics,
     };
     let run = run.clone();
+    let failures = services::ci_failures(&run, &worktree, cx);
+    let items: Vec<SendableItem> = failures.iter().map(|it| it.item.clone()).collect();
     let is_expanded = !panel.ci_page.is_latest_run_collapsed;
+    // Send carries a collapsed run's checked items unseen.
+    let to_send = match is_expanded {
+        true => None,
+        false => to_send_text(&drawing.slots.choices, &items),
+    };
     let header = drawing.section_header(
         LATEST_RUN,
         t!("panel-latest-run"),
+        to_send,
         is_expanded,
         |panel, _| {
             let is_collapsed = &mut panel.ci_page.is_latest_run_collapsed;
@@ -102,8 +123,11 @@ pub(super) fn ci_page(
         },
         cx,
     );
+    let send_all = t!("handoff-send-all-failures");
+    let list_box = drawing.slots.of_list((LATEST_RUN_BOX, 0), items, send_all);
+    let header = beside_slot(header, list_box);
     let card = page_card(summary(&run, &worktree, theme, metrics, cx), theme);
-    let rows = is_expanded.then(|| drawing.run_rows(&run, window, cx));
+    let rows = is_expanded.then(|| drawing.run_rows(&run, &failures, window, cx));
     let earlier = drawing.earlier_runs(panel.ci_page.shows_earlier_runs, window, cx);
     let problem = services::run_history_problem(&worktree, cx);
     let note = problem.map(|it| page_note(HISTORY_NOTE.to_owned(), it, theme, metrics));
@@ -123,7 +147,16 @@ pub(super) fn ci_page(
         .children(earlier)
         .children(note);
     let scrolled = panel.ci_page.scroll.clone();
-    with_scroll_bar(list, scrolled, SCROLL_BAR, theme, window, cx).into_any_element()
+    div()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .child(with_scroll_bar(
+            list, scrolled, SCROLL_BAR, theme, window, cx,
+        ))
+        .child(foot)
+        .into_any_element()
 }
 
 /// The outcome, the commit it ran and when, under the link to the branch's runs.
@@ -561,6 +594,8 @@ mod tests {
         assert!(is_drawn("ci-workflow r0 0", &mut visual));
         assert!(is_drawn("ci-job-text r0 0 0", &mut visual));
         assert!(!is_drawn("ci-workflow r-1 0", &mut visual));
+        let boxes = SpokenNodes::of(&mut visual).labelled("Send lint").len();
+        assert_eq!(boxes, 1, "the latest run's alone");
         let opened = panel.cx.update(|cx| services::opened_ci_runs(cx));
         assert_eq!(opened, ["r0"]);
     }

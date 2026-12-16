@@ -4,7 +4,7 @@
 use gpui::App;
 use multishell_core::model::worktree::WorktreeId;
 
-use super::choices::{ItemChoices, SendableItem};
+use super::choices::{ItemChoices, ItemKey, SendableItem};
 use super::handoff_state::HandoffState;
 use super::send_foot::SendOffer;
 use crate::files_panel::PanelPage;
@@ -53,12 +53,28 @@ pub(crate) fn mark_items_sent(
     change_choices(worktree, cx, |it| it.mark_sent(items, agent_name));
     let receipt = t!(
         "handoff-sent-summary",
-        items = t!("handoff-item-count", count = items.len()),
+        items = count_text(items),
         agent = agent_name
     );
     let state = cx.default_global::<HandoffState>();
     let receipts = state.receipts.entry(worktree.clone()).or_default();
     receipts.insert(page, receipt);
+}
+
+/// `2 jobs`, or `2 failures` where one of them is a run's output.
+fn count_text(items: &[SendableItem]) -> String {
+    let count = items.len();
+    if items
+        .iter()
+        .all(|it| matches!(it.key, ItemKey::CiJob { .. }))
+    {
+        return t!("handoff-job-count", count = count);
+    }
+    let is_of_run = |it: &SendableItem| matches!(it.key, ItemKey::CiRunOutput { .. });
+    match items.iter().any(is_of_run) {
+        true => t!("handoff-failure-count", count = count),
+        false => t!("handoff-item-count", count = count),
+    }
 }
 
 /// What the foot of a page listing `items` offers. A receipt speaks of items

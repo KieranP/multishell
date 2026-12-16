@@ -59,7 +59,9 @@ issue.
 - **Choices and sent marks are runtime state**, not saved as Review's comments
   are: a relaunch shows everything unsent, which costs a second send at most. A
   kind's keys are let go only once that kind's read answered, so a failing
-  thread read still lets the checks' old keys go.
+  thread read still lets the checks' old keys go. A failed run's jobs keep
+  theirs while its report is unread, or one sent with its report would come back
+  unsent.
 - **A worktree on another commit than the failure ran on is told so** in the
   item's caveat, without saying which is ahead: Update branch on GitHub puts the
   head past the worktree, unpushed commits the other way. Commits match by
@@ -88,7 +90,8 @@ issue.
   Markdown ends a line there and the rest would leave the quote.
 - **While logs read, Send is off**, so a second click sends nothing twice: a
   Send with checks is claimed before any read. `pr send --threads` goes
-  meanwhile, as no log holds it up.
+  meanwhile, as no log holds it up. A claim is one page's: the CI page can send
+  while the pull request page reads its logs, the two sharing no item.
 - **An item is held from the last look at the boxes to its mark**, its note being
   written off the main thread. The Send reading logs leaves out a thread that
   went or is on its way, and one with only held items is refused as under way.
@@ -106,7 +109,12 @@ issue.
   agent can open the link, and one log should not hold back the rest.
 - **The CI page reads nothing new.** It sends the report its page already read.
   Only the newest run's jobs can be sent; earlier runs are history. A job that
-  failed while its run still goes has no report until the run ends.
+  failed while its run still goes has no report until the run ends. It offers
+  nothing until the run's workflows are read, as the whole report would be one
+  Run output, sent again as jobs once they land.
+- **A report too long to keep whole is said to be**, of Run output and of a job
+  it has nothing on: the daemon keeps 40 parts, so "says nothing of this job"
+  could be false (the Swift app kept them all).
 - **Report text naming no listed job is "Run output"** with a checkbox of its
   own: it can be the only failure, a config error before any job ran. A job that
   passed cannot be sent, a rerun's passing job sharing a failed one's names.

@@ -347,14 +347,32 @@ elapsed-seconds = { $seconds }s
 elapsed-seconds-precise = { $seconds }s
 handoff-check-text = Failed. Its page: { $link }
 handoff-check-text-no-link = Failed. The host gives it no page.
+handoff-ci-introduction = Failed jobs from this branch's newest run on { $service }. Fix each, or say why it cannot be fixed here.
+handoff-ci-job-text = Failed on { $service }.
+handoff-ci-job-text-with-id = Failed on { $service }, job { $id }.
+handoff-ci-report-cut = The run's report is long, so some of it is left out.
+handoff-ci-report-cut-silent = The run's report is long, and what was kept says nothing of this job.
+handoff-ci-report-not-read = Its report was not read.
+handoff-ci-report-silent = The run's report says nothing of this job.
+handoff-ci-report-unread = Its report was not read yet: the run was still going.
+handoff-ci-run-output-text = What { $service }'s report says of this run that names no listed job.
+handoff-ci-sentence = Fix the CI failures in { $path }
 handoff-earlier-lines-cut = { $count ->
     [1] 1 earlier line cut.
    *[other] { $count } earlier lines cut.
+}
+handoff-failure-count = { $count ->
+    [one] { $count } failure
+   *[other] { $count } failures
 }
 handoff-gone-while-reading = { $agent } was gone by the time the logs were read. Nothing was sent.
 handoff-item-count = { $count ->
     [one] { $count } item
    *[other] { $count } items
+}
+handoff-job-count = { $count ->
+    [one] { $count } job
+   *[other] { $count } jobs
 }
 handoff-log-empty = Its log printed nothing.
 handoff-log-not-read = Its log could not be read: { $reason }
@@ -377,6 +395,7 @@ handoff-run-output = Run output
 handoff-send = Send
 handoff-send-again-hint = Click to send it again
 handoff-send-all-checks = Send every failing check
+handoff-send-all-failures = Send all failures
 handoff-send-all-threads = Send every unresolved comment
 handoff-send-item = Send { $name }
 handoff-send-to = Send to
@@ -609,6 +628,7 @@ panel-checks-not-read = Checks not read: { $reason }
 panel-ci-not-applicable = A worktree with no branch has no runs
 panel-ci-not-configured = This repository does not use a supported CI.
 panel-ci-off = CI is turned off for this project
+panel-ci-report-after-run = Its report is read once the run ends. Sent now, it goes without it.
 panel-ci-report-cut = The report is long, so some of it is not shown.
 panel-earlier-runs = Earlier runs · { $count }
 panel-latest-run = Latest run

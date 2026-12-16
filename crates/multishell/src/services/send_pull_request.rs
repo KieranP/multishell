@@ -25,12 +25,13 @@ use super::pull_request_feedback::{checked_feedback, shown_pull_request};
 use super::pull_request_note::{PullRequestFeedback, pull_request_handoff};
 use crate::files_panel::{PanelPage, client_of};
 use crate::handoff::choices::SendableItem;
-use crate::handoff::handoff_state::{forget_miss, note_gone_while_reading, note_miss};
+use crate::handoff::handoff_state::{forget_miss, note_gone_while_reading};
 use crate::handoff::recipients::HandoffRecipient;
 use crate::handoff::send_claim::{ItemHold, SendClaim, SendPhase, claim_send, hold_items, is_held};
+use crate::handoff::send_items::send_items;
 use crate::handoff::send_outcome::{NotSent, SendTarget, Sent};
-use crate::handoff::worktree_choices::{choices_of, mark_items_sent};
-use crate::handoff::{Handoff, HandoffFailure, alert_if_not_written};
+use crate::handoff::worktree_choices::choices_of;
+use crate::handoff::{Handoff, alert_if_not_written};
 use crate::workspace::Workspace;
 use crate::workspace_state::saved_workspace;
 use crate::worktrees::display_name;
@@ -89,13 +90,15 @@ impl Workspace {
             return Task::ready(Err(NotSent::NoPage));
         };
         let pull_request = pull_request.clone();
-        forget_miss(PAGE, &order.worktree, cx);
         let claim = match order.parts.checks {
-            true => match claim_send(&order.worktree, cx) {
+            true => match claim_send(PAGE, &order.worktree, cx) {
                 None => return Task::ready(Err(NotSent::AlreadySending)),
                 claim => claim,
             },
-            false => None,
+            false => {
+                forget_miss(PAGE, &order.worktree, cx);
+                None
+            }
         };
         cx.spawn_in(window, async move |workspace, cx| {
             // Biased, so a mention that was pasted is always marked sent.
@@ -162,28 +165,26 @@ impl Outgoing {
         }
         let held = cx.update(|_, cx| self.hold_still_checked(cx));
         let (handoff, _held) = held.unwrap_or(Err(NotSent::NoRecipient))?;
-        let recipient = self.recipient.clone();
-        let handing_over = workspace.update_in(cx, |workspace, window, cx| {
-            workspace.hand_over(handoff, recipient, takes_keyboard, window, cx)
-        });
-        let handed_over = match handing_over {
-            Ok(handing_over) => handing_over.await,
-            Err(_window_closed) => Err(HandoffFailure::NotPasted),
-        };
         let Outgoing {
             recipient, items, ..
         } = self;
-        if let Err(failure) = handed_over {
-            let _app_gone = cx.update(|_, cx| note_miss(&failure, &recipient, PAGE, cx));
-            return Err(NotSent::NotHandedOver(recipient.pane, failure));
-        }
         let items: Vec<SendableItem> = items.into_iter().map(|(item, _)| item).collect();
-        let (worktree, agent_name) = (&recipient.worktree, &recipient.agent_name);
-        let _app_gone = cx.update(|_, cx| mark_items_sent(PAGE, worktree, &items, agent_name, cx));
-        Ok(Sent {
-            item_count: items.len(),
-            recipient,
-        })
+        let sent = send_items(
+            PAGE,
+            handoff,
+            &items,
+            &recipient,
+            takes_keyboard,
+            workspace,
+            cx,
+        );
+        match sent.await {
+            Ok(item_count) => Ok(Sent {
+                item_count,
+                recipient,
+            }),
+            Err(failure) => Err(NotSent::NotHandedOver(recipient.pane, failure)),
+        }
     }
 
     fn can_reach_agent(
