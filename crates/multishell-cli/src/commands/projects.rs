@@ -1,10 +1,10 @@
-//! `projects list` and `projects add`.
+//! `projects list`, `add` and `fetch`.
 
 use multishell_daemon::control::ControlRequest;
 
 use super::{PROJECTS, not_in_this_build};
 use crate::Environment;
-use crate::arguments::{absolute_path, no_options, positionals};
+use crate::arguments::{absolute_path, no_options, positionals, project_id};
 use crate::command_options::CommandOptions;
 use crate::control::{ask, ask_without_timeout};
 use crate::usage_error::{Outcome, UsageError};
@@ -12,12 +12,11 @@ use crate::usage_error::{Outcome, UsageError};
 const HOST_OPTION: &str = "host";
 
 /// The Swift helper's other `projects` subcommands.
-const LATER_SUBCOMMANDS: [&str; 8] = [
+const LATER_SUBCOMMANDS: [&str; 7] = [
     "collapse",
     "collapse-hidden",
     "expand",
     "expand-hidden",
-    "fetch",
     "move",
     "refresh",
     "remove",
@@ -46,6 +45,11 @@ pub(super) fn run_projects(arguments: &[String], environment: &Environment) -> O
                 },
             };
             ask_without_timeout(&request, environment)
+        }
+        ("fetch", [id]) => {
+            no_options(&option_words, PROJECTS)?;
+            let id = project_id(id, PROJECTS)?;
+            ask_without_timeout(&ControlRequest::FetchProject { id }, environment)
         }
         (later, [_]) if LATER_SUBCOMMANDS.contains(&later) => {
             Err(not_in_this_build(&format!("{PROJECTS} {later}")).into())

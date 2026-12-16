@@ -266,7 +266,7 @@ capture.sh does.
 - [x] 6f. The helper's `worktrees clear-status`.
 - [x] 6g. A new branch from the trunk's remote branch tracking it, where every
       new branch is now made with `--no-track`.
-- [ ] 6h. Hooks started through the Shell setting's shell, global or the
+- [x] 6h. Hooks started through the Shell setting's shell, global or the
       project's, not only `$SHELL`.
 - [x] 6i. Remove Worktree greyed while its worktree is being made, removed,
       updated or still checked out by git, from the app or a terminal.
@@ -760,9 +760,11 @@ capture.sh does.
 <details open>
 <summary>[ ] 20. Updating from the base and fetching</summary>
 
-- [ ] 20a. Project Fetch: a timed `git fetch` with a spinner, its alerts, and a
+- [x] 20a. Project Fetch: a timed `git fetch` with a spinner, its alerts, and a
       re-read; `projects fetch`.
 - [ ] 20b. Merge from Base and Rebase onto Base:
+  - [x] The daemon's side: the checks behind each refusal but a working agent,
+        the base's remote fetched, and the merge or rebase itself.
   - [ ] From the row, header and card menus, the base's remote fetched first.
   - [ ] The row's spinner, its tooltip naming the step.
   - [ ] A question when an agent works, or a rebase would rewrite a pushed

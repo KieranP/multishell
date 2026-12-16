@@ -85,6 +85,23 @@ pub struct StatusCounting {
     pub algorithm: DiffAlgorithm,
 }
 
+/// Each change as status prints it, `M src/a.js` or `? notes.md`, a new folder as one.
+pub(crate) async fn uncommitted_changes(
+    git: &Path,
+    folder: &Path,
+) -> Result<Vec<String>, GitRefusal> {
+    let arguments = [
+        "--no-optional-locks",
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--no-renames",
+    ];
+    let output = output_of(git, folder, &arguments).await?;
+    let (_, entries) = porcelain::parse(&output.standard_output);
+    Ok(entries.iter().map(StatusEntry::uncommitted_line).collect())
+}
+
 /// Any checkout's status. Every read passes `--no-optional-locks`, or a plain
 /// `git status` takes `index.lock` and fails the user's own commit.
 pub(crate) async fn read_status(

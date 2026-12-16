@@ -17,7 +17,7 @@ use super::working_directory::{ReportedDirectory, reported_directory};
 use super::{Registry, SessionCommand};
 use crate::connection::ConnectionId;
 use crate::control::wire_uuid;
-use crate::executable::is_runnable_file;
+use crate::executable::installed_shell;
 use crate::process::{self, KILL_AFTER_HANG_UP, Launch};
 use crate::protocol::{
     Event, Frame, ReplyBody, ReplyMessage, RequestFailure, RequestId, SessionExit, SessionId,
@@ -545,9 +545,7 @@ fn program(launch: &SessionLaunch, integration: Option<&IntegrationFiles>) -> Sh
         };
     }
     let login_shell = process::login_shell(std::env::var_os("SHELL").as_deref());
-    // One since uninstalled would fail the launch, which closes its saved tab.
-    let chosen_shell = launch.shell.as_ref().filter(|it| is_runnable_file(it));
-    let shell = chosen_shell.unwrap_or(&login_shell);
+    let shell = installed_shell(launch.shell.as_deref(), &login_shell);
     let asked_zdotdir = launch
         .environment
         .iter()

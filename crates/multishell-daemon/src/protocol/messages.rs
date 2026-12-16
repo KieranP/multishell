@@ -16,8 +16,9 @@ use crate::git::{
 };
 use crate::git_watch::{GitStateEvent, GitWatchOrder, SharedSettingsReading};
 use crate::worktrees::{
-    BranchOutcome, BranchRemoval, FilePlacing, FilesNotPlaced, HookFailure, HookRun, RemovalFacts,
-    WorktreeAddition, WorktreeRemoval,
+    BaseUpdate, BaseUpdateCheck, BaseUpdateOutcome, BaseUpdateRefusal, BranchOutcome,
+    BranchRemoval, CheckedBaseUpdate, FilePlacing, FilesNotPlaced, HookFailure, HookRun,
+    RemovalFacts, WorktreeAddition, WorktreeRemoval,
 };
 
 /// A session on one daemon, never reused while it runs; each daemon counts
@@ -264,6 +265,11 @@ pub(crate) enum RequestBody {
         operation: Uuid,
         addition: WorktreeAddition,
     },
+    /// From the project's default remote, deleted branches pruned.
+    Fetch {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
+    },
     /// What the New Worktree sheet offers to branch from or check out.
     NewWorktreeBranches {
         #[serde(with = "crate::protocol::wire_path")]
@@ -276,6 +282,15 @@ pub(crate) enum RequestBody {
         project: PathBuf,
         branch: String,
     },
+    /// What refuses an update from the base, or asks about it, as of now.
+    CheckBaseUpdate(BaseUpdateCheck),
+    /// The base's own remote, and nothing for a local base.
+    FetchBase {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        base_ref: String,
+    },
+    UpdateFromBase(BaseUpdate),
     RemovalFacts {
         #[serde(with = "crate::protocol::wire_path")]
         folder: PathBuf,
@@ -309,6 +324,12 @@ pub(crate) enum RequestBody {
     ReadStatus {
         #[serde(with = "crate::protocol::wire_path")]
         worktree: PathBuf,
+    },
+    /// A watched project's branches and merges now, past the wait for the
+    /// front; answered once the events they moved are sent.
+    ReadBranches {
+        #[serde(with = "crate::protocol::wire_path")]
+        project: PathBuf,
     },
     /// A project's `.multishell.json` read and confined now, for a create or a
     /// removal to use: the watch's last reading can be older than the file.
@@ -408,6 +429,8 @@ pub(crate) enum ReplyBody {
     FolderKind(FolderKind),
     HasFolder(bool),
     Worktrees(Vec<ListedWorktree>),
+    BaseUpdateChecked(Result<CheckedBaseUpdate, BaseUpdateRefusal>),
+    BaseUpdateRan(BaseUpdateOutcome),
     RemovalFacts(RemovalFacts),
     BlockingBranch(Option<String>),
     NewWorktreeBranches(NewWorktreeBranches),
@@ -447,6 +470,15 @@ pub enum RequestFailure {
     Git(String),
     #[error("git is not on the PATH")]
     NoGit,
+    /// The remote never answered, or waited on a password.
+    #[error("the remote did not answer in time")]
+    FetchTimedOut,
+    /// No remote git lists holds the base, named short, so it would be stale.
+    #[error("no remote lists {0}")]
+    BaseRemoteMissing(String),
+    /// Another git held the index before an update began, in git's words.
+    #[error("{0}")]
+    IndexLocked(String),
     #[error(transparent)]
     Hook(HookFailure),
     #[error(transparent)]

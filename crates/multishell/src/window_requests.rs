@@ -24,7 +24,7 @@ use crate::app::log_error;
 use crate::appearance::Appearance;
 use crate::git_state;
 use crate::hosts::Hosts;
-use crate::projects;
+use crate::projects::{self, FetchFailure};
 use crate::screenshot::{when_capturable, window_png};
 use crate::settings;
 use crate::shared_settings::turned_to_selected_worktree;
@@ -119,6 +119,7 @@ fn answer(asked: WindowRequest, client: Client, asking_host: Option<HostName>, c
         ControlRequest::AddProject { path, host } => {
             return add_project(path, host.or(asking_host), ask, client, cx);
         }
+        ControlRequest::FetchProject { id } => return fetch_project(&id, ask, client, cx),
         ControlRequest::ListWorktrees { project } => list_worktrees(project.as_deref(), cx),
         ControlRequest::NewWorktree { order } => {
             return new_worktree(order, asked_withdrawn, ask, client, cx);
@@ -442,6 +443,26 @@ fn add_project(path: String, host: Option<HostName>, ask: WindowAsk, client: Cli
     .detach();
 }
 
+/// Replied once the worktrees and merges are read again; a second one meanwhile at once.
+fn fetch_project(id: &str, ask: WindowAsk, client: Client, cx: &mut App) {
+    let project = match known_project(id, cx) {
+        Ok(project) => project,
+        Err(refusal) => return client.answer_window_request(ask, ControlReply::refused(refusal)),
+    };
+    let fetching = projects::fetch(project, cx);
+    cx.spawn(async move |_| {
+        let reply = match fetching.await {
+            Ok(()) => ControlReply::done(),
+            Err(FetchFailure::NoGit) => ControlReply::refused(ControlRefusal::GitNotFound {}),
+            Err(FetchFailure::Failed { title, message }) => {
+                ControlReply::refused(ControlRefusal::Alert { title, message })
+            }
+        };
+        client.answer_window_request(ask, reply);
+    })
+    .detach();
+}
+
 /// The worktree the helper names, refused where it is mid-stage or its folder
 /// is not there.
 fn ready_worktree(id: &str, cx: &mut App) -> Result<PathBuf, ControlRefusal> {
@@ -499,6 +520,13 @@ pub(crate) fn project_with_control_id<'a>(
         .find(|project| control_id::project(&project.display().to_string()) == id)
 }
 
+fn known_project(id: &str, cx: &App) -> Result<PathBuf, ControlRefusal> {
+    saved_workspace(cx)
+        .and_then(|workspace| project_with_control_id(workspace, id))
+        .cloned()
+        .ok_or_else(|| ControlRefusal::NoProject { id: id.to_owned() })
+}
+
 /// The project a worktree or project folder holding `directory` belongs to.
 fn project_holding(workspace: &SavedWorkspace, directory: &Path) -> Option<PathBuf> {
     let by_worktree = workspace
@@ -517,13 +545,9 @@ fn project_holding(workspace: &SavedWorkspace, directory: &Path) -> Option<PathB
 }
 
 fn new_worktree_project(reference: &ProjectReference, cx: &App) -> Result<PathBuf, ControlRefusal> {
-    let workspace = saved_workspace(cx);
     match reference {
-        ProjectReference::Id { id } => workspace
-            .and_then(|workspace| project_with_control_id(workspace, id))
-            .cloned()
-            .ok_or_else(|| ControlRefusal::NoProject { id: id.clone() }),
-        ProjectReference::Holding { directory } => workspace
+        ProjectReference::Id { id } => known_project(id, cx),
+        ProjectReference::Holding { directory } => saved_workspace(cx)
             .and_then(|workspace| project_holding(workspace, Path::new(directory)))
             .ok_or_else(|| ControlRefusal::NoProjectHolding {
                 path: directory.clone(),
@@ -880,6 +904,24 @@ mod tests {
             assert_eq!(select_worktree(&id, cx).refusal, refusal);
             assert_eq!(new_tab(&order, cx).refusal, refusal);
             assert!(saved_workspace(cx).unwrap().sessions.is_empty());
+        });
+    }
+
+    #[test]
+    fn the_helper_is_refused_a_project_not_in_the_sidebar_and_given_one_that_is() {
+        let (_folder, store) = crate::workspace::tests::store_with_one_project();
+        let (cx, _window) = crate::workspace::tests::window_over(store);
+
+        cx.update(|cx| {
+            let listed = saved_workspace(cx).unwrap().projects[0].id().clone();
+            let id = control_id::project(&listed.display().to_string());
+            assert_eq!(known_project(&id, cx), Ok(listed));
+            assert_eq!(
+                known_project("p-00000000", cx),
+                Err(ControlRefusal::NoProject {
+                    id: "p-00000000".to_owned()
+                })
+            );
         });
     }
 

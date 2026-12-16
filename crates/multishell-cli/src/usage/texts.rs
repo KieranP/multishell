@@ -110,6 +110,10 @@ usage: multishell projects add [PATH] [--host HOST]
     default, as New Project does, and print its id. Run in a shell on
     another host, it adds the project on that host. --host HOST, as ssh
     names it, adds the one at the absolute PATH there instead.
+usage: multishell projects fetch PROJECT_ID
+    Fetch from its default remote, as its Fetch does, and return once the
+    worktrees and merge badges are read again. One under way already
+    answers at once.
 ";
 
 pub(crate) const TABS: &str = "\
