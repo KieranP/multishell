@@ -3,21 +3,60 @@
 
 use std::time::SystemTime;
 
-use gpui::{Context, Task, Window};
+use gpui::{App, Context, Task, Window};
 use multishell_core::model::review_comment::{DiffSide, ReviewComment};
 use multishell_core::model::settings::ChangeScope;
+use multishell_core::model::worktree::WorktreeId;
 
 use super::review_groups::review_groups;
-use super::{begin_sending, comments_in, mark_sent};
+use super::{SendReceipt, begin_sending, comments_in, mark_sent, pending_count, receipt_of};
+use crate::files_panel::PanelPage;
+use crate::handoff::handoff_state::{forget_miss, note_miss};
 use crate::handoff::note_text::{NoteEntry, note_file_name, note_text};
 use crate::handoff::recipients::HandoffRecipient;
+use crate::handoff::send_foot::SendOffer;
 use crate::handoff::{Handoff, HandoffFailure};
 use crate::words::t;
 use crate::workspace::Workspace;
 use crate::workspace_state::saved_workspace;
 use crate::worktrees::display_name;
 
+/// What the Review page's foot offers. A receipt speaks of comments still
+/// listed, so Clear sent ends it.
+pub(crate) fn review_offer(worktree: &WorktreeId, cx: &App) -> SendOffer {
+    let pending = pending_count(worktree, cx);
+    if pending > 0 {
+        return SendOffer::ToSend(Some(t!("review-comments-to-send", count = pending)));
+    }
+    let receipt = receipt_of(worktree, cx).filter(|_| !comments_in(worktree, cx).is_empty());
+    match receipt {
+        Some(SendReceipt { count, agent_name }) => SendOffer::Sent(t!(
+            "handoff-sent-summary",
+            items = t!("review-comment-count", count = *count),
+            agent = agent_name.as_str()
+        )),
+        None => SendOffer::ToSend(None),
+    }
+}
+
 impl Workspace {
+    /// The page's Send, whose miss its foot says.
+    pub(crate) fn send_review_from_page(
+        &mut self,
+        recipient: HandoffRecipient,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        forget_miss(PanelPage::Review, &recipient.worktree, cx);
+        let sending = self.send_review(recipient.clone(), true, window, cx);
+        cx.spawn(async move |_, cx| {
+            if let Err(failure) = sending.await {
+                cx.update(|cx| note_miss(failure, &recipient, PanelPage::Review, cx));
+            }
+        })
+        .detach();
+    }
+
     /// Answers how many comments went: 0 with none waiting, or while an
     /// earlier Send of them is under way. Dropping the task stops it.
     pub(crate) fn send_review(

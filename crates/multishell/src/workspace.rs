@@ -36,6 +36,7 @@ use crate::components::empty_drag_preview::EmptyDragPreview;
 use crate::components::title_bar::TitleBarElement;
 use crate::files_panel::{FilesPanel, FilesPanelEvent, INITIAL_PANEL_WIDTH, PanelPage};
 use crate::git_state::GitState;
+use crate::handoff::handoff_state::forget_handoffs_but;
 use crate::hosts::Hosts;
 use crate::menus::{self, MenuFacts, listed_items};
 use crate::metrics::{HAIRLINE_THICKNESS, HEADER_HEIGHT};
@@ -176,7 +177,7 @@ impl Workspace {
             cx.notify();
         })
         .detach();
-        let files_panel = cx.new(|cx| FilesPanel::new(window, cx));
+        let files_panel = cx.new(|cx| FilesPanel::new(panes.clone(), window, cx));
         let files_panel_events = cx.subscribe_in(
             &files_panel,
             window,
@@ -189,6 +190,9 @@ impl Workspace {
                 }
                 FilesPanelEvent::ShowComment { worktree, comment } => {
                     workspace.show_review_comment(worktree, *comment, cx);
+                }
+                FilesPanelEvent::SendReview(recipient) => {
+                    workspace.send_review_from_page(recipient.clone(), window, cx);
                 }
             },
         );
@@ -781,6 +785,7 @@ impl Workspace {
             agents::forget_panes_but(|pane| saved.contains(&pane), cx);
             agents::forget_worktrees_but(|worktree| listed.contains(worktree), cx);
             forget_auto_renames_but(|worktree| listed.contains(worktree), cx);
+            forget_handoffs_but(|worktree| listed.contains(worktree), cx);
         }
         notifications::withdraw_gone(cx);
         notifications::withdraw_in_view(cx);
