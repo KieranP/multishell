@@ -40,8 +40,8 @@ To run once:
 
 - The full test suites. They last ran after 17f, on both platforms; each merge
   since has run only the tests near it.
-- Lint and tests on Linux for everything merged since 16n. Up to there lint and
-  the tests near each change passed on 2026-12-17.
+- Lint and tests on Linux for everything merged since the board's look (22e). Up
+  to there lint and the tests near each change passed on 2026-12-17.
 - `a_newer_run_takes_the_place_of_the_one_before_at_once` timed out once in 15
   runs on 2026-12-17. Perhaps it pushes before FSEvents is live; unproven.
 - The linker says the app's debug test binary holds more unwind data than its
