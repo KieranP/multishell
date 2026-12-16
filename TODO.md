@@ -177,9 +177,11 @@ capture.sh does.
 - [x] 3h. Find in a terminal's scrollback: a find bar per pane, match counts,
       next and previous, Cmd+F over a selection; `panes find`.
 - [ ] 3i. Files and images dropped or pasted on a pane:
-  - [ ] Quoted paths, or mentions when an agent holds it, a name with a control
+  - [x] Quoted paths, or mentions when an agent holds it, a name with a control
         character left out.
-  - [ ] Promised files, and a border on the pane under the drag.
+  - [x] A border on the pane under the drag. Promised files are left out: GPUI
+        0.3.0 registers its window only for file names, so a drag of promises
+        never reaches the app.
   - [ ] A pasted image saved to the drops folder, which launch sweeps of files a
         week old.
 - [ ] 3j. The rest of what Ghostty does with input:
@@ -619,7 +621,7 @@ capture.sh does.
   - [x] Removing a project returning to All Projects, not closing the window.
   - [x] The window opening on the workspace window's screen, and the search
         finding Theme files.
-- [ ] 16l. The user themes folder watched and redrawn live, with a button to
+- [x] 16l. The user themes folder watched and redrawn live, with a button to
       reload it, an alert for a theme file that will not read, and the example
       themes written.
 - [x] 16m. The Default shell setting, custom path and project override starting
@@ -660,16 +662,18 @@ capture.sh does.
   - [ ] One question at a time, a click for a second beeping; a question raised
         from Settings shown in that window; one about a worktree closing when
         the worktree goes.
-  - [ ] State file alerts: unreadable and moved aside, unreadable and left, a
+  - [x] State file alerts: unreadable and moved aside, unreadable and left, a
         link whose target is away at launch or goes later, and saves failing.
-  - [ ] Launch alerts: git not found, and another Multishell holding the socket
+  - [x] Launch alerts: git not found, and another Multishell holding the socket
         or no socket at all.
-  - [ ] Terminal alerts: too many open files, and no agent chosen for New Agent
+  - [ ] A second copy bringing the running one forward and quitting, where it
+        now alerts and saves nothing.
+  - [x] Terminal alerts: too many open files, and no agent chosen for New Agent
         Tab.
-  - [ ] Worktree alerts: no port block left, and a repository with no commits.
-  - [ ] Removal refusals in Swift's words and from the catalogue, saying what to
+  - [x] Worktree alerts: no port block left, and a repository with no commits.
+  - [x] Removal refusals in Swift's words and from the catalogue, saying what to
         do next, where the daemon's own short English shows.
-  - [ ] A page the browser could not open.
+  - [x] A page the browser could not open, told on macOS alone.
 - [ ] 17e. The detail header's worktree menu and Actions play button, the board
       card's worktree actions, and a long branch name shortened from its prefix
       in the header and under a custom name.

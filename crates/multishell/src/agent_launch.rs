@@ -18,9 +18,11 @@ use multishell_daemon::control::ControlRefusal;
 use multishell_daemon::{HostAgents, SessionSummary};
 
 use crate::agents::agent_at_prompt;
+use crate::alert_words::no_agent_chosen;
 use crate::alerts::show_alert;
 use crate::window_requests::MainWindow;
 use crate::words::t;
+use crate::workspace::alert;
 use crate::workspace_state::{change, saved_workspace};
 use command::{StartFacts, agent_start};
 pub(crate) use default_tab::{FirstTab, expect_first_tab, open_default_tab, open_held_back_tab};
@@ -106,6 +108,17 @@ pub(crate) fn preferred_agent(worktree: &Path, cx: &App) -> Option<String> {
     let workspace = saved_workspace(cx)?;
     let project = workspace.project(&workspace.worktree(worktree)?.project_id)?;
     workspace.effective_agent_id(project).map(str::to_owned)
+}
+
+/// The menu offers it only where an agent was preferred as it opened, and the
+/// setting may have changed since.
+pub(crate) fn open_preferred_agent_tab(worktree: &Path, cx: &mut App) {
+    match preferred_agent(worktree, cx) {
+        Some(agent) => {
+            open_agent_tab(worktree, None, &agent, None, cx);
+        }
+        None => alert(&no_agent_chosen(), cx),
+    }
 }
 
 pub(crate) fn agent_display_name(id: &str) -> String {

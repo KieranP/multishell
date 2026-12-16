@@ -63,6 +63,47 @@ error-project-on-another-host = { $path } is already a project on { $host }, and
 error-project-on-this-computer = { $path } is already a project on this computer, and a path is one project on one host only.
 error-project-unreadable-title = git cannot read { $project }
 error-something-went-wrong = Something went wrong
+error-another-app-title = Another Multishell is running
+error-another-app-message = It holds { $path }, so agent state reports go to it and this window's dots will not change. This window opens no terminals and saves nothing. Quit one of them.
+error-socket-title = Session state reports are unavailable
+error-socket-message = Could not listen on the socket: { $reason }
+error-socket-path-too-long = the path { $path } is longer than a Unix socket address holds
+error-socket-call-failed = { $operation } on { $path } was refused: { $reason } ({ $errno })
+error-unreadable-state-title = Saved state could not be read
+error-unreadable-state-message =
+    It was moved to { $backup } and Multishell started empty.
+
+    { $reason }
+error-unmoved-state-message =
+    It could not be moved aside either, so it is still at { $path } and Multishell started empty. Nothing will be saved over it. Move it away and Multishell saves this session again; make it readable and relaunch to get it back.
+
+    { $reason }
+error-dangling-state-link-message = { $link } is a link to { $target }, which is not there, so Multishell started empty and saves nothing through the link. Bring it back and relaunch to get your state, or remove the link to start afresh.
+error-state-not-saved-title = State is not being saved
+error-gone-state-link-message = { $link } is a link to { $target }, which has gone, so Multishell is not saving your state. It saves again once it is back.
+error-git-not-found-title = git not found
+error-git-not-found-message = Multishell runs git from your PATH and could not find it.
+error-git-not-found-on-host-title = git not found on { $host }
+error-git-not-found-on-host-message = Multishell runs git from the PATH on { $host } and could not find it.
+error-no-agent-title = No agent chosen
+error-no-agent-message = Pick a preferred agent in Settings > Agents, or in this project's settings.
+error-no-commits-title = This repository has no commits yet
+error-no-commits-message = A worktree needs a commit to start from. Make the first commit, then try again.
+error-no-descriptor-title = A command could not be started
+error-no-descriptor-message = The app has too many files open: { $reason } ({ $errno }). Closing some terminals may free enough.
+error-no-port-block-title = No port block for a worktree
+error-no-port-block-message = A port block would end past { $highest }, so MULTISHELL_PORT is unset in { $worktree }. Lower the starting port or the block size in Settings > Worktrees, or remove a worktree.
+error-link-not-opened-title = The link did not open
+error-link-not-opened-message = No application opened { $link }.
+error-theme-unreadable-title = A theme file could not be read
+error-trash-refused = Worktree not removed: the directory could not be moved to the Trash or deleted
+error-trash-took-nothing = The directory is still there.
+error-forget-refused = Worktree directory gone, but git still lists it
+error-not-the-checkout-title = Worktree not removed: something else is at its path
+error-not-the-checkout-message = { $path } is no longer this worktree's checkout, so Multishell left it alone, and git keeps the record while it is there. Move it, then remove the worktree again.
+error-holds-other-work-title = Worktree not removed: it holds other work
+error-holds-worktree-message = { $path } holds the worktree { $inner }, which would go with it. Remove that worktree first, or move it elsewhere with git worktree move.
+error-holds-submodules-message = { $path } holds a submodule with work its remote lacks: a change, an untracked file, a stash or a commit not pushed. The submodule's repository would go with the worktree. Push or discard that work, then remove the worktree again.
 error-terminal-not-started-message = The terminal could not be started: { $reason }
 error-worktree-busy = It is being created or removed, or shows a failed stage until its Dismiss.
 error-worktree-missing-message = { $path } does not exist. If it was deleted by hand, remove the worktree to let git prune it.
@@ -218,7 +259,6 @@ step-pre-delete-hook-timed-out = The pre-delete hook did not finish
 step-removal-detail = Its terminals close when it is gone; the directory is in the Trash.
 step-removal-failed-detail = Dismiss to go back to the terminals.
 step-removing-worktree = Moving the worktree to the Trash…
-step-worktree-not-removed = The worktree could not be removed
 tab-name-prompt = Tab name
 tab-shell = Shell
 worktree-removal-branch-asked = The branch { $branch } is kept unless you remove it too.
@@ -598,6 +638,7 @@ appearance-file-size = File size
 appearance-file-size-info = A file tab's text, apart from the UI size. Applies to every open file tab.
 appearance-font-info = Monospaced families first, then the rest, since some programming fonts are not marked fixed-pitch. Applies to every open terminal.
 appearance-open-folder = Open Folder
+appearance-reload-themes = Reload theme files
 appearance-points = { $size } pt
 appearance-section-file-tabs = File tabs
 appearance-section-interface = Sidebar, tabs and headers

@@ -2,6 +2,8 @@
 //! store, and created and removed in stages around their hooks. See
 //! Docs/design/worktrees/.
 
+#[cfg(test)]
+mod alerts_in_use;
 mod auto_rename;
 mod base_update;
 mod creation;
@@ -56,7 +58,7 @@ pub(crate) use new_worktree_draft::project_picker_labels;
 pub(crate) use new_worktree_sheet::{NewWorktreeSheet, NewWorktreeSheetEvent};
 pub(crate) use refresh::{
     Refreshed, list_again_on_request, read_branches_again, refresh_project,
-    refresh_project_on_request, unreadable_title,
+    refresh_project_on_request, tell_if_git_is_missing, unreadable_title,
 };
 pub(crate) use removal::{RemovalFailure, RemovalOrder, can_remove, remove_worktree};
 pub(crate) use removal_dialog::ask_to_remove;

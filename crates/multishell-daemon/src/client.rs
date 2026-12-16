@@ -69,6 +69,9 @@ pub enum SessionUpdate {
     Changed(SessionSummary),
     /// A change of the dot worth a banner, as it landed; never in a snapshot.
     News(StateNews),
+    /// Where the agent at the prompt says it runs, told on attaching where it
+    /// has; `None` once it has left.
+    AgentDirectoryMoved(Option<PathBuf>),
     Exited(SessionExit),
 }
 
@@ -1014,6 +1017,9 @@ impl Routes {
             }
             Frame::Event(Event::SessionNews { session, news }) => {
                 (session, SessionUpdate::News(news))
+            }
+            Frame::Event(Event::AgentDirectoryMoved { session, directory }) => {
+                (session, SessionUpdate::AgentDirectoryMoved(directory))
             }
             Frame::Event(Event::WorktreeChanged {
                 worktree,

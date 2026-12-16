@@ -1218,3 +1218,32 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Refresh, from the menu or the helper, reads a project's default branch and merged badges again too.
 
 </details>
+
+<details>
+<summary>989524ac User themes redrawn as they are saved, and the alerts for what fails (16l, part of 17d)</summary>
+
+- A theme saved in the themes folder is drawn at once; Settings gains a button to reload it, and Open Folder writes the built-ins there as examples.
+- A theme file that will not read is named in one alert until it is fixed.
+- Alerts for a state file that will not read or save, git not found, no agent chosen, no port block left, too many open files, a repository with no commits and a link nothing opened.
+- A second copy of the app says another is running, saves nothing and starts no shell.
+- A removal refused says why in Swift's words and what to do next.
+- The git watch no longer hears files being opened, which on Linux it did.
+
+</details>
+
+<details>
+<summary>8efff4e1 Files dropped or copied onto a pane (part of 3i)</summary>
+
+- Files dropped on a pane, or copied and pasted in it, go in as quoted paths, or as mentions where an agent holds the prompt; a name with a control character is left out.
+- The pane under a drag of files is bordered, once its shell has started.
+- The daemon tells the app where the agent at a prompt runs, which its mentions are relative to.
+
+</details>
+
+<details>
+<summary>a6649736 A stopped merge or rebase, read and aborted on its host (part of 20c)</summary>
+
+- A worktree's status names a merge or rebase stopped partway, whoever began it. Nothing draws it yet.
+- The daemon aborts the one stop it is asked about, and leaves one that took its place.
+
+</details>

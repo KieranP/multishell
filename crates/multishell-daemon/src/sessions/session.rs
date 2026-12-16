@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::fd::AsFd;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
@@ -71,6 +71,8 @@ pub(super) struct Session {
     wakes: StateWakes,
     /// The title and directory; the keeper fills in the rest as it is sent.
     summary: SessionSummary,
+    /// Where the subscribers were last told the agent at the prompt runs.
+    told_agent_directory: Option<PathBuf>,
     /// The clients showing it in the pane they are looked at in.
     seen_by: Vec<ConnectionId>,
 }
@@ -141,6 +143,7 @@ impl Session {
             keeper: StateKeeper::new(launch.agent.clone()),
             wakes: StateWakes::default(),
             summary: SessionSummary::default(),
+            told_agent_directory: None,
             seen_by: Vec::new(),
         })
     }
@@ -327,6 +330,9 @@ impl Session {
         {
             return;
         }
+        if self.told_agent_directory.is_some() {
+            let _gone = frames.send(self.agent_directory_event()).await;
+        }
         if let Some(exit) = self.exit {
             let _gone = frames.send(self.exit_event(exit)).await;
             return;
@@ -443,6 +449,11 @@ impl Session {
             }))
             .await;
         }
+        let directory = self.keeper.agent_directory();
+        if directory != self.told_agent_directory.as_deref() {
+            self.told_agent_directory = directory.map(Path::to_path_buf);
+            self.broadcast(self.agent_directory_event()).await;
+        }
         for news in news {
             self.broadcast(Frame::Event(Event::SessionNews {
                 session: self.id,
@@ -467,6 +478,13 @@ impl Session {
         Frame::Event(Event::SessionChanged {
             session: self.id,
             summary: self.summary_at(now),
+        })
+    }
+
+    fn agent_directory_event(&self) -> Frame {
+        Frame::Event(Event::AgentDirectoryMoved {
+            session: self.id,
+            directory: self.told_agent_directory.clone(),
         })
     }
 

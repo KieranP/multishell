@@ -16,6 +16,7 @@ pub(crate) use builtins::{
 };
 pub(crate) use keys::{FileColorKey, InterfaceColorKey, InterfaceSection, TerminalColorKey};
 pub(crate) use rgb::Rgb;
+pub(crate) use user_themes::{open_themes_folder, reload_user_themes, watch_user_themes};
 
 /// A key no theme sets: one its section does not list. The base themes set
 /// every listed key.

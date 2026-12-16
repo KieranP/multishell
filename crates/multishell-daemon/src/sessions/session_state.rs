@@ -4,6 +4,7 @@
 #[cfg(test)]
 mod tests;
 
+use std::path::Path;
 use std::time::Instant;
 
 use multishell_core::shared::agents;
@@ -77,6 +78,7 @@ impl StateKeeper {
             self.reported_agent = Some(ReportedAgent::reported(
                 agent_id,
                 pid,
+                report.working_directory.as_deref(),
                 self.reported_agent.as_ref(),
             ));
         }
@@ -210,6 +212,14 @@ impl StateKeeper {
         self.typed_agent
             .map(str::to_owned)
             .or_else(|| self.launch_agent.clone())
+    }
+
+    /// Where the agent at the prompt last said it runs, not one its hooks
+    /// named there before it.
+    pub(super) fn agent_directory(&self) -> Option<&Path> {
+        let reported = self.reported_agent.as_ref()?;
+        let is_at_the_prompt = self.agent_at_the_prompt().as_ref() == Some(&reported.agent_id);
+        reported.directory.as_deref().filter(|_| is_at_the_prompt)
     }
 
     /// What the shell says it started, while it runs. An agent naming itself

@@ -268,12 +268,29 @@ pub(crate) fn default_application_opens_for_test(cx: &App) -> Vec<std::path::Pat
         .unwrap_or_default()
 }
 
-/// Hands `url` to the app the desktop opens it with. A test only records it.
-pub(crate) fn open_url(url: &str, cx: &mut App) {
-    #[cfg(test)]
+/// Hands `url` to the app the desktop opens it with, saying whether one took
+/// it. A test only records it.
+#[cfg(test)]
+pub(crate) fn open_url(url: &str, cx: &mut App) -> bool {
     cx.default_global::<OpenedUrls>().0.push(url.to_owned());
-    #[cfg(not(test))]
+    !url.contains(REFUSED_HOST_FOR_TEST)
+}
+
+#[cfg(test)]
+pub(crate) const REFUSED_HOST_FOR_TEST: &str = "refused.invalid";
+
+// GPUI's own drops NSWorkspace's answer.
+#[cfg(all(target_os = "macos", not(test)))]
+pub(crate) fn open_url(url: &str, _: &mut App) -> bool {
+    objc2_foundation::NSURL::URLWithString(&objc2_foundation::NSString::from_str(url))
+        .is_some_and(|url| objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&url))
+}
+
+/// GPUI logs a portal's refusal and answers nothing, so every link counts as taken.
+#[cfg(all(target_os = "linux", not(test)))]
+pub(crate) fn open_url(url: &str, cx: &mut App) -> bool {
     cx.open_url(url);
+    true
 }
 
 #[cfg(test)]

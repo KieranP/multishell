@@ -83,3 +83,5 @@ What a link clicked in a pane opens. Newest at the bottom.
 - **The web and mail are judged in place**, with no file to read, and the
   browser gets the parsed URL rather than the text, so what was judged is what
   opens.
+- **A web or mail link nothing opened is alerted on macOS alone.** On Linux GPUI
+  logs the portal's refusal and tells the app nothing.

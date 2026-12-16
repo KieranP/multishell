@@ -1,6 +1,8 @@
 //! Asking git for a project's worktrees again: the list that replaces the
 //! stored ones, and the mark on a project git cannot read.
 
+use std::path::PathBuf;
+
 use gpui::{App, Task};
 use multishell_core::model::project::{Project, ProjectId};
 use multishell_core::model::worktree::Worktree;
@@ -8,12 +10,13 @@ use multishell_daemon::{Client, ClientError, FolderKind, ListedWorktree, Request
 
 use super::list_reads::WorktreeListReads;
 use super::{select_main_worktree, stages};
+use crate::alert_words::git_not_found;
 use crate::app::log_error;
-use crate::hosts::Hosts;
+use crate::hosts::{Hosts, host_of_project};
 use crate::projects;
 use crate::review_comments::{delete_review_files, read_review_files_of_new_worktrees};
 use crate::words::t;
-use crate::workspace::alert_in_main_window;
+use crate::workspace::{alert, alert_in_main_window};
 use crate::workspace_state::{change, saved_workspace};
 
 /// What asking for a project's worktrees came to.
@@ -43,22 +46,49 @@ pub(crate) fn refresh_project(project: ProjectId, cx: &mut App) -> Task<()> {
 
 fn tell_news(project: ProjectId, listing: Task<Refreshed>, cx: &mut App) -> Task<()> {
     cx.spawn(async move |cx| {
-        if let Refreshed::Unreadable {
-            said,
-            is_news: true,
-        } = listing.await
-        {
-            let title = unreadable_title(&project);
-            cx.update(|cx| alert_in_main_window(&title, &said, cx));
-        }
+        let refreshed = listing.await;
+        cx.update(|cx| tell_if_newly_unreadable(&project, refreshed, cx));
     })
+}
+
+fn tell_if_newly_unreadable(project: &ProjectId, refreshed: Refreshed, cx: &mut App) {
+    if let Refreshed::Unreadable {
+        said,
+        is_news: true,
+    } = refreshed
+    {
+        alert_in_main_window(&unreadable_title(project), &said, cx);
+    }
 }
 
 /// A refresh the user asked for: a failure told before is told again, and
 /// its branches are read too.
 pub(crate) fn refresh_project_on_request(project: ProjectId, cx: &mut App) -> Task<()> {
+    let host = host_of_project(&project, cx);
     let listing = list_again_on_request(project.clone(), cx);
-    tell_news(project, listing, cx)
+    cx.spawn(async move |cx| {
+        let refreshed = listing.await;
+        cx.update(|cx| {
+            if refreshed == Refreshed::NoGit {
+                alert(&git_not_found(host.as_deref()), cx);
+            }
+            tell_if_newly_unreadable(&project, refreshed, cx);
+        });
+    })
+}
+
+/// At launch, as every list fails quietly where this machine has no git.
+pub(crate) fn tell_if_git_is_missing(cx: &mut App) {
+    let Some(client) = Hosts::client(None, cx) else {
+        return;
+    };
+    cx.spawn(async move |cx| {
+        let asked = client.folder_kind(PathBuf::from("/")).await;
+        if let Err(ClientError::Refused(RequestFailure::NoGit)) = asked {
+            cx.update(|cx| alert(&git_not_found(None), cx));
+        }
+    })
+    .detach();
 }
 
 /// As `refresh_project_on_request`, for a caller that tells the user itself.

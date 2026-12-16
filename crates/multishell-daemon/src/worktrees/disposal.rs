@@ -7,8 +7,16 @@ use std::path::Path;
 #[cfg(target_os = "linux")]
 mod freedesktop_trash;
 
+/// Why a directory is still there.
+#[derive(Debug)]
+pub(crate) enum NotDisposed {
+    Refused(io::Error),
+    /// The deletion reported success and took nothing.
+    StillThere,
+}
+
 /// Where the directory goes, by the trash-removed-worktrees setting.
-pub(crate) async fn dispose_of(folder: &Path, moves_to_trash: bool) -> io::Result<()> {
+pub(crate) async fn dispose_of(folder: &Path, moves_to_trash: bool) -> Result<(), NotDisposed> {
     let folder = folder.to_path_buf();
     tokio::task::spawn_blocking(move || {
         // A volume with no Trash, or one refusing the move, deletes outright.
@@ -16,13 +24,15 @@ pub(crate) async fn dispose_of(folder: &Path, moves_to_trash: bool) -> io::Resul
             return Ok(());
         }
         match std::fs::remove_dir_all(&folder) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-            _ if exists(&folder) => Err(io::Error::other("the directory is still there")),
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                Err(NotDisposed::Refused(error))
+            }
+            _ if exists(&folder) => Err(NotDisposed::StillThere),
             _ => Ok(()),
         }
     })
     .await
-    .map_err(io::Error::other)?
+    .map_err(|error| NotDisposed::Refused(io::Error::other(error)))?
 }
 
 fn exists(path: &Path) -> bool {

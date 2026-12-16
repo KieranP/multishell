@@ -67,12 +67,15 @@
 - **One copy of a build runs at a time.** Two copies both autosaved, and
   whichever wrote last decided what the next launch opened, losing every tab and
   project added in the other.
-- **The socket's held lock is what tells the second copy**, so it hands over:
-  the running copy comes forward, this one quits and writes nothing meanwhile.
+- **The socket's held lock is what tells the second copy**, which says so in an
+  alert and writes nothing. Bringing the running copy forward and quitting is
+  still to build.
   The socket is per build variant, and a debug build's per worktree too, so a
   debug build beside the installed app is not a second copy.
-- **A copy that failed to quit starts no shell.** Its tabs' reports would reach
-  the running copy's socket.
+- **A second copy starts no shell**, as its tabs' reports would reach the running
+  copy's socket, and leaves that copy's banners up.
+- **A save that fails is alerted once until one lands**: every change saves, so
+  each would raise it again. One at quit is only logged, no window being left.
 - **A debug build keeps its own state file and socket**
   (develop/state-on-disk.md), so a debug run beside the installed app never
   writes over its workspace. The themes folder and the hooks' helper link are

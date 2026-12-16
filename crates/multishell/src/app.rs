@@ -30,11 +30,11 @@ use crate::shared_settings;
 use crate::tabs;
 use crate::terminal;
 use crate::terminal::unsafe_paste_sheet;
-use crate::theme::{Theme, default_theme, theme_or_default};
+use crate::theme::{self, Theme, default_theme, theme_or_default};
 use crate::window_frame::{self, MINIMUM_WINDOW_SIZE};
 use crate::window_requests::MainWindow;
 use crate::words::t;
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, show_alerts_before_window};
 use crate::workspace_state::{self, saved_workspace};
 use crate::worktrees;
 
@@ -85,7 +85,7 @@ pub fn run() {
         cx.on_action(|_: &ShowSettings, cx| settings::show_from_menu(cx));
         notifications::init(cx);
         workspace_state::load(cx);
-        notifications::withdraw_last_runs(cx);
+        theme::watch_user_themes(cx);
         let (theme, ui_font_size) = saved_appearance(cx);
         cx.set_global(Appearance {
             theme,
@@ -96,6 +96,10 @@ pub fn run() {
         if let Err(error) = Hosts::start(cx) {
             log_error("starting this machine's terminal daemon", &error);
         }
+        // Once the socket is known to be ours: a second copy would take the running one's.
+        if !workspace_state::yields_to_running_copy(cx) {
+            notifications::withdraw_last_runs(cx);
+        }
         let screenshot_path = screenshot::requested_path();
         let is_unattended = screenshot_path.is_some() || screenshot::is_unattended_run();
         // No window of an unattended run comes to the front, and its git
@@ -103,6 +107,7 @@ pub fn run() {
         git_state::start(is_unattended, cx);
         platform::follow_reduce_motion(cx);
         worktrees::refresh_every_project(cx);
+        worktrees::tell_if_git_is_missing(cx);
         bind_keys(cx);
         cx.set_menus(app_menus());
         open_workspace_window(cx, screenshot_path, is_unattended);
@@ -238,7 +243,7 @@ fn saved_appearance(cx: &App) -> (&'static Theme, f32) {
     saved_workspace(cx).map_or((default_theme(), DEFAULT_UI_FONT_SIZE), |workspace| {
         let appearance = &workspace.appearance;
         (
-            theme_or_default(&appearance.theme_id),
+            theme_or_default(&appearance.theme_id, cx),
             appearance.ui_font_size as f32,
         )
     })
@@ -460,7 +465,10 @@ fn open_workspace_window(cx: &mut App, screenshot_path: Option<PathBuf>, is_unat
         })
     });
     cx.spawn(async move |cx| match opened.await {
-        Ok(handle) => cx.update(|cx| cx.set_global(MainWindow(handle))),
+        Ok(handle) => cx.update(|cx| {
+            cx.set_global(MainWindow(handle));
+            show_alerts_before_window(cx);
+        }),
         Err(error) => log_error("opening the window", &error),
     })
     .detach();

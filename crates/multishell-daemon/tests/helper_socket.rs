@@ -8,10 +8,10 @@ use std::time::Duration;
 use multishell_daemon::control::{
     ControlRefusal, ControlReply, ControlRequest, ReportedState, SessionStateReport,
 };
-use multishell_daemon::helper_socket::{request, send};
+use multishell_daemon::helper_socket::{SocketFailure, SocketFailureKind, request, send};
 use multishell_daemon::{
     Attachment, Client, DaemonSetup, LaunchCommand, SessionLaunch, SessionState, SessionUpdate,
-    TerminalSize, connect_in_process,
+    TerminalSize, connect_in_process, start_in_process,
 };
 use multishell_test_support::scratch::{ScratchSocket, scratch_dir, write_script};
 use tempfile::TempDir;
@@ -132,6 +132,24 @@ async fn a_session_is_told_its_pane_and_where_to_report() {
         socket.path().display()
     );
     assert!(text.contains(&expected), "{text:?}");
+}
+
+#[tokio::test]
+async fn a_second_daemon_on_a_socket_already_served_still_starts_and_says_who_holds_it() {
+    let socket = ScratchSocket::new("twice");
+    let _first = serving(&socket).await;
+    let setup = DaemonSetup {
+        socket: Some(socket.path().to_owned()),
+        ..DaemonSetup::default()
+    };
+
+    let second = start_in_process(setup).await.unwrap();
+
+    let in_use = SocketFailure {
+        kind: SocketFailureKind::InUse,
+        path: socket.path().to_owned(),
+    };
+    assert_eq!(second.socket_failure, Some(in_use));
 }
 
 #[tokio::test]
