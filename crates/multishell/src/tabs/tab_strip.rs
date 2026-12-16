@@ -529,9 +529,9 @@ impl TabArea {
                     cx.notify();
                 }
             }))
-            .on_aux_click(cx.listener(move |area, event: &ClickEvent, _, cx| {
+            .on_aux_click(cx.listener(move |area, event: &ClickEvent, window, cx| {
                 if event.is_middle_click() {
-                    area.close_tab(id, cx);
+                    area.close_tab(id, window, cx);
                 }
             }))
             .on_mouse_down(
@@ -705,9 +705,9 @@ fn close_button(
         .role(Role::Button)
         .aria_label(t!("tab-close"))
         .with_tooltip(t!("tab-close"))
-        .on_click(cx.listener(move |area, _, _, cx| {
+        .on_click(cx.listener(move |area, _, window, cx| {
             cx.stop_propagation();
-            area.close_tab(id, cx);
+            area.close_tab(id, window, cx);
         }))
 }
 

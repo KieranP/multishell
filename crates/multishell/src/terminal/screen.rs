@@ -172,6 +172,14 @@ impl Screen {
         Ok(bytes)
     }
 
+    /// Ghostty's own rule: a program that asked for brackets runs nothing it
+    /// is handed inside them.
+    pub(crate) fn is_safe_to_paste(&self, text: &str) -> bool {
+        !self.settings.clipboard_paste_protection
+            || (self.settings.clipboard_paste_bracketed_safe && self.mode(Mode::BRACKETED_PASTE))
+            || paste::is_safe(text)
+    }
+
     /// Bracketed if the program asked, else with newlines as carriage
     /// returns; control bytes that could run a command become spaces.
     pub(crate) fn encode_paste(&self, text: &str) -> Vec<u8> {
@@ -286,6 +294,33 @@ mod tests {
         assert_eq!(screen.encode_paste("a\nb"), b"a\rb");
         screen.write(b"\x1b[?2004h");
         assert_eq!(screen.encode_paste("a\nb"), b"\x1b[200~a\nb\x1b[201~");
+    }
+
+    #[test]
+    fn a_paste_of_lines_is_unsafe_unless_the_program_brackets_it_or_the_settings_say_otherwise() {
+        let judged = |settings: &TerminalSettings, is_bracketed: bool| {
+            let mut screen = screen_of(20, 4, settings);
+            if is_bracketed {
+                screen.write(b"\x1b[?2004h");
+            }
+            screen.is_safe_to_paste("a\nb")
+        };
+        let default = TerminalSettings::default();
+        assert!(screen().is_safe_to_paste("ls -la"));
+        assert!(!judged(&default, false));
+        assert!(judged(&default, true));
+
+        let asks_even_bracketed = TerminalSettings {
+            clipboard_paste_bracketed_safe: false,
+            ..TerminalSettings::default()
+        };
+        assert!(!judged(&asks_even_bracketed, true));
+
+        let never_asks = TerminalSettings {
+            clipboard_paste_protection: false,
+            ..TerminalSettings::default()
+        };
+        assert!(judged(&never_asks, false));
     }
 
     #[test]

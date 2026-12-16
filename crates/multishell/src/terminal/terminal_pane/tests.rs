@@ -19,6 +19,7 @@ use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
 use crate::platform::{beeps_for_test, default_application_opens_for_test, opened_urls_for_test};
 use crate::terminal::config::KeybindAction;
 use crate::terminal::link_clicks::{AskedLink, take_asked_links_for_test};
+use crate::terminal::unsafe_paste_sheet::{self, UnsafePasteSheet};
 use crate::theme::default_theme;
 use crate::workspace_state::change;
 
@@ -313,6 +314,44 @@ fn a_pane_resized_by_key_keeps_that_size_through_settings_until_the_reset_key() 
 
     assert_eq!((after_settings, after_reset), (18.0, 9.0));
     assert_eq!(pane.cell_width(), 12.0);
+}
+
+#[test]
+fn an_unsafe_paste_reaches_the_shell_only_once_return_answers_its_question() {
+    let mut drawn = DrawnPane::new("", (None, 13.0));
+    let session = DaemonSession::opened_in(&mut drawn);
+    drawn.cx.update(|cx| {
+        crate::app::bind_keys_in(
+            unsafe_paste_sheet::KEY_CONTEXT,
+            unsafe_paste_sheet::shortcuts(),
+            cx,
+        );
+    });
+    let pane = drawn.window.root(&mut drawn.cx).unwrap();
+
+    for (text, key) in [("refused\nline", "escape"), ("wanted\nline", "enter")] {
+        let (sender, asked) = std::sync::mpsc::channel();
+        let _asks = drawn.cx.update(|cx| {
+            cx.subscribe(&pane, move |_, event: &TerminalPaneEvent, _| {
+                if let TerminalPaneEvent::UnsafePaste(text) = event {
+                    sender.send(text.clone()).unwrap();
+                }
+            })
+        });
+        pane.update(&mut drawn.cx, |pane, cx| {
+            assert!(pane.paste(Some(text.to_owned()), cx));
+        });
+        let asked = asked.try_recv().unwrap();
+        let sheet = drawn
+            .cx
+            .add_window(|window, cx| UnsafePasteSheet::new(asked, &pane, window, cx));
+        let mut visual = VisualTestContext::from_window(sheet.into(), &drawn.cx);
+        visual.run_until_parked();
+        visual.simulate_keystrokes(key);
+    }
+
+    let echoed = session.echoed_through("wanted");
+    assert!(!echoed.contains("refused"), "{echoed}");
 }
 
 const LINK_LINE: &str = "see https://example.com now";

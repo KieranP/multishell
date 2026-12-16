@@ -2,6 +2,7 @@ action-cancel = Cancel
 action-dismiss = Dismiss
 action-ok = OK
 action-fetch = Fetch
+action-quit = Quit
 action-remove-project = Remove Project…
 action-export = Export
 auto-rename-agent-exited = { $agent } stopped with exit status { $status } and said nothing.
@@ -17,9 +18,16 @@ auto-rename-timed-out = { $agent } gave no name within { $seconds } seconds.
 auto-rename-unreadable-branch = git could not read the branch: { $reason }
 branch-name-clashes = git will not make { $branch } beside the branch { $existing }: it keeps one as a folder of the other.
 branch-name-exists = A branch named { $branch } already exists. Choose it as an existing branch, or pick another name.
+close-pane-title = Close this pane?
+close-tab-title = Close this tab?
+dialog-agent-still-working = An agent here reported that it is still working. Closing ends it.
+empty-add-project = Add a project to get started
+empty-add-project-detail = Point Multishell at a git repository. Its worktrees appear in the sidebar, and each one gets its own set of terminals.
 empty-no-terminals = No terminals in { $name }
 empty-no-terminals-detail = Open a shell, or start an agent in this worktree.
 empty-no-terminals-shell-detail = Open a shell in this worktree.
+empty-select-worktree = Select a worktree
+empty-select-worktree-detail = Pick one in the sidebar and its terminals open here.
 error-agent-not-installed-message = The tab opened as a plain shell. Install { $agent }, or choose another agent in Settings > Agents, then quit and reopen Multishell.
 error-branch-not-deleted = Worktree removed, but branch { $branch } was not deleted
 error-editor-failed-title = { $editor } failed
@@ -74,11 +82,23 @@ menu-new-worktree = New Worktree…
 menu-remove-worktree = Remove Worktree…
 merged-removal-note = { $branch } is merged into { $into }.
 merged-removal-note-upstream-gone = { $branch } tracked a remote branch that is gone, so it was likely squash-merged. Check before deleting it: a closed pull request leaves the same trace.
+paste-unsafe-message = The program in this pane could run this text as it lands, reading a line break or a sequence inside it as keys. Check it before pasting.
+paste-unsafe-paste = Paste
+paste-unsafe-title = Paste text that could run commands?
 project-removal-nothing-on-disk = Nothing on disk is touched; the repository and its worktrees stay where they are.
 project-removal-remove = Remove Project
 project-removal-takes = Takes the project and its worktrees out of the sidebar.
 project-removal-title = Remove project { $name }?
 removal-branch-was-kept = The branch { $branch } was kept.
+quit-agents-working = { $count ->
+    [one] One of them has an agent that is still working.
+   *[other] { $count } of them have agents that are still working.
+}
+quit-terminals-open = { $count ->
+    [one] One terminal is still open and will be closed.
+   *[other] { $count } terminals are still open and will be closed.
+}
+quit-title = Quit Multishell?
 removal-changed-files = { $count ->
     [one] It has { $count } changed file, kept in the Trash with the directory.
    *[other] It has { $count } changed files, kept in the Trash with the directory.
@@ -895,10 +915,10 @@ error-unreadable-shared-settings-message =
     { $file } is not JSON Multishell can read, so Export left it as it is: rewriting it would lose what it holds. Fix the file, or remove it, and export again.
 
     { $error }
-error-host-not-connected = The project's host is not connected. Export again once it is.
+error-export-host-not-connected = The project's host is not connected. Export again once it is.
 shared-settings-title = Trust what { $project }'s { $file } asks for?
 shared-settings-message = The repository asks for this. A hook runs through your shell when a worktree is created or removed, where your own hook for that stage is blank. A linked or copied path is read from your checkout into each new worktree, including files git does not track. An agent it starts runs with your own flags. An action runs through your shell when you pick it.
-shared-settings-more-below = Scroll to read the rest
+sheet-more-below = Scroll to read the rest
 shared-settings-trust = Trust
 shared-settings-stop-trusting = Stop Trusting
 shared-settings-create-run = Its hooks and file lists are used where yours are blank.

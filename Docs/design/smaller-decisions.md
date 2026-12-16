@@ -36,7 +36,10 @@
 - **Create Pull Request's push question is a SwiftUI dialog too, and Return
   pushes.** A push removes nothing, so the blue default is right, and the
   question answers the user's own click on Create.
-- **The quit and unsafe-paste alerts are AppKit's own.** `NSAlert` gives Return
-  to its first button, and Escape only to one titled exactly "Cancel", so the
-  app sets the key equivalent by hand, as `DestructiveAlert` does on its Cancel.
-  Otherwise a translated title would leave the alert with no way out.
+- **The quit and close questions are the system's own alerts.** GPUI gives Return
+  to the first button, and Escape only to one it is told is Cancel or that reads
+  "Cancel" in English, so `alerts::confirm` tells it. Otherwise a translated
+  title would leave the alert with no way out.
+- **The quit question counts this machine's terminals only**; a host's outlive
+  the app. Quitting from the Dock or by logging out asks nothing, as GPUI has no
+  hook there. The window's close button quits even with Settings open.

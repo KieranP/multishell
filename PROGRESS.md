@@ -1177,3 +1177,14 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - The tests of an agent's first command run in each shell again. They had all run in `/bin/sh` since a shell could be chosen.
 
 </details>
+
+<details>
+<summary>eb2134db Questions before a quit, a close or an unsafe paste (5g, 17a, 17b)</summary>
+
+- Cmd+Q and the window's close button ask while a shell on this machine is live, and say how many hold a working agent; `multishell quit` still asks nothing.
+- Closing a pane or tab whose agent is working asks first.
+- A paste Ghostty's rule calls unsafe shows its text in a sheet, with Paste on Return; the sheet goes if its pane ends.
+- A placeholder where no worktree is selected, with New Project where there is no project; the project menu's Refresh and Reveal.
+- One module for alerts, in place of a copy of the OK prompt at each caller.
+
+</details>

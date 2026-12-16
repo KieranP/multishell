@@ -1,6 +1,7 @@
 //! A worktree's tabs: its groups side by side, the strip over each, and the
 //! pane tree under it. See Docs/design/tabs-and-groups/.
 
+mod closing;
 mod group_view;
 mod navigation;
 mod no_tabs_placeholder;
