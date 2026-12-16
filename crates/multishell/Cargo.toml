@@ -65,9 +65,9 @@ gpui = { version = "0.3.0", features = ["test-support"] }
 multishell-test-support = { path = "../multishell-test-support" }
 tempfile.workspace = true
 
-# The Mac's text system off the main thread, for measuring a pane's painting.
+# The Mac's text and Metal with no window, to time a pane's painting and read its pixels.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-gpui_platform_apple = { version = "0.3.0", features = ["font-kit"] }
+gpui_platform_apple = { version = "0.3.0", features = ["font-kit", "test-support"] }
 
 [lints]
 workspace = true

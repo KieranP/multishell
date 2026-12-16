@@ -269,7 +269,7 @@ mod tests {
     use crate::protocol::messages::{
         ActionRun, ClipboardRequest, LaunchCommand, ReplyBody, RequestBody, RequestId,
         SessionColors, SessionExit, SessionLaunch, SessionState, SessionSummary, StateDetail,
-        StateNews, TerminalSize, WindowAsk, WorkerSummary,
+        StateNews, TerminalRules, TerminalSize, WindowAsk, WorkerSummary,
     };
     use multishell_core::shared::editors::FilePlace;
     use std::time::Duration;
@@ -318,6 +318,9 @@ mod tests {
                     environment: vec![("HISTFILE".into(), String::new())],
                     agent: Some("claude".to_owned()),
                     colors: Some(colors()),
+                    rules: TerminalRules {
+                        image_storage_limit: 5,
+                    },
                 }),
             }),
             Frame::Reply(ReplyMessage {
@@ -382,6 +385,13 @@ mod tests {
                 body: RequestBody::SetColors {
                     session: SessionId(3),
                     colors: colors(),
+                },
+            }),
+            Frame::Request(RequestMessage {
+                id: RequestId(10),
+                body: RequestBody::SetRules {
+                    session: SessionId(3),
+                    rules: TerminalRules::default(),
                 },
             }),
             Frame::Event(Event::SessionNews {

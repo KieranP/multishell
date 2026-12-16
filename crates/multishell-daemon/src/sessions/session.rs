@@ -117,6 +117,7 @@ impl Session {
         if let Some(colors) = &launch.colors {
             screen.set_colors(colors).map_err(io::Error::other)?;
         }
+        screen.set_rules(&launch.rules).map_err(io::Error::other)?;
         let start = program(launch, integration);
         let mut environment = vec![
             ("TERM".to_owned(), PLAIN_TERM.to_owned()),
@@ -306,6 +307,9 @@ impl Session {
             SessionCommand::SetColors(colors) => {
                 let report = self.screen.set_colors(&colors).unwrap_or_default();
                 self.queue_input(report);
+            }
+            SessionCommand::SetRules(rules) => {
+                let _unchanged = self.screen.set_rules(&rules);
             }
             SessionCommand::ClearState => {
                 self.change_state(|keeper, now| {
@@ -743,6 +747,7 @@ mod tests {
     use multishell_test_support::scratch::{scratch_dir, write_script};
 
     use super::*;
+    use crate::protocol::TerminalRules;
 
     #[test]
     fn the_helpers_folder_leads_the_path_once_ahead_of_another_builds() {
@@ -818,6 +823,7 @@ mod tests {
             environment: Vec::new(),
             agent: None,
             colors: None,
+            rules: TerminalRules::default(),
         }
     }
 }

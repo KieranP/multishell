@@ -24,7 +24,8 @@ use crate::connection::ConnectionId;
 use crate::control::SessionStateReport;
 use crate::git_watch::GitWatchOrder;
 use crate::protocol::{
-    Frame, RequestFailure, RequestId, SessionColors, SessionId, SessionLaunch, TerminalSize,
+    Frame, RequestFailure, RequestId, SessionColors, SessionId, SessionLaunch, TerminalRules,
+    TerminalSize,
 };
 use crate::shell_integration::IntegrationFiles;
 use session::Session;
@@ -48,6 +49,7 @@ pub(crate) enum SessionCommand {
         is_seen: bool,
     },
     SetColors(SessionColors),
+    SetRules(TerminalRules),
     ClearState,
     /// Ghostty's `clear_screen`: ignored on the other screen.
     ClearScreen,
@@ -422,6 +424,7 @@ mod tests {
             environment: vec![("HISTFILE".to_owned(), String::new())],
             agent: None,
             colors: None,
+            rules: TerminalRules::default(),
         };
 
         let (first, second) = tokio::join!(

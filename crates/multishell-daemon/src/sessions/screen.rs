@@ -21,7 +21,7 @@ use libghostty_vt::report::{ColorScheme, SizeReportSize};
 
 use super::agent_states::{BlockedReason, ProgramState, ProgramStatus};
 use crate::control::bounded_message;
-use crate::protocol::{ClipboardRequest, SessionColors, TerminalSize};
+use crate::protocol::{ClipboardRequest, SessionColors, TerminalRules, TerminalSize};
 
 pub(super) use clearing::{FORM_FEED, RESET};
 
@@ -286,6 +286,12 @@ impl Screen {
         Ok(report)
     }
 
+    pub(super) fn set_rules(&mut self, rules: &TerminalRules) -> Result<(), Error> {
+        self.terminal
+            .set_kitty_image_storage_limit(Some(rules.image_storage_limit.into()))?;
+        Ok(())
+    }
+
     pub(super) fn resize(&mut self, size: TerminalSize) -> Result<(), Error> {
         self.terminal
             .resize(size.columns, size.rows, size.cell_width, size.cell_height)?;
@@ -332,6 +338,9 @@ fn report_size(size: TerminalSize) -> SizeReportSize {
 
 #[cfg(test)]
 mod tests {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as BASE64;
+
     use super::*;
 
     fn size(columns: u16, rows: u16) -> TerminalSize {
@@ -491,6 +500,54 @@ mod tests {
         let mut screen = Screen::new(size(20, 4)).unwrap();
         let replies = screen.write(b"\x1b[6n\x1b]52;c;?\x07\x1b[5n");
         assert_eq!(replies, b"\x1b[1;1R\x1b[0n");
+    }
+
+    /// One red pixel, asking to be told how it went.
+    const RED_PIXEL: &[u8] = b"\x1b_Ga=T,f=24,s=1,v=1,i=7;/wAA\x1b\\";
+
+    #[test]
+    fn a_program_sending_an_image_is_told_it_arrived_unless_images_are_off() {
+        let mut screen = Screen::new(size(20, 4)).unwrap();
+        screen.set_rules(&TerminalRules::default()).unwrap();
+        assert_eq!(screen.write(RED_PIXEL), b"\x1b_Gi=7;OK\x1b\\");
+
+        let off = TerminalRules {
+            image_storage_limit: 0,
+        };
+        screen.set_rules(&off).unwrap();
+
+        assert!(screen.write(RED_PIXEL).is_empty());
+    }
+
+    #[test]
+    fn an_image_over_the_storage_limit_is_refused() {
+        let mut screen = Screen::new(size(20, 4)).unwrap();
+        let tiny = TerminalRules {
+            image_storage_limit: 2,
+        };
+        screen.set_rules(&tiny).unwrap();
+
+        let reply = String::from_utf8(screen.write(RED_PIXEL)).unwrap();
+
+        assert!(reply.starts_with("\x1b_Gi=7;ENOMEM"), "{reply:?}");
+    }
+
+    #[test]
+    fn an_image_named_by_a_file_or_shared_memory_is_refused_and_the_file_kept() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("tty-graphics-protocol.rgb");
+        std::fs::write(&file, [0xff, 0, 0]).unwrap();
+        let path = BASE64.encode(file.display().to_string());
+        for medium in ["f", "t", "s"] {
+            let mut screen = Screen::new(size(20, 4)).unwrap();
+            screen.set_rules(&TerminalRules::default()).unwrap();
+
+            let sent = format!("\x1b_Ga=T,t={medium},f=24,s=1,v=1,i=7;{path}\x1b\\");
+            let reply = String::from_utf8(screen.write(sent.as_bytes())).unwrap();
+
+            assert!(reply.contains("unsupported medium"), "{medium}: {reply:?}");
+            assert!(file.exists());
+        }
     }
 
     fn colors(is_dark: bool) -> SessionColors {

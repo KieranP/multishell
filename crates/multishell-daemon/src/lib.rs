@@ -26,6 +26,7 @@ mod inherited_shell_state;
 mod login_environment;
 mod open_file_limit;
 mod process;
+mod program_images;
 mod protocol;
 mod pty;
 mod remote_host;
@@ -67,10 +68,12 @@ pub use git_watch::{
 };
 pub use host_daemon::{HostDaemonError, IDLE_EXIT, relay_standard_streams, serve_host};
 pub use open_file_limit::raise_open_file_limit;
+pub use program_images::accept_program_pngs;
 pub use protocol::{
-    ActionRun, ClipboardRequest, FrameError, HandshakeError, LaunchCommand, RequestFailure,
-    SessionColors, SessionExit, SessionId, SessionLaunch, SessionState, SessionSummary,
-    StateDetail, StateNews, TerminalSize, WindowAsk, WorkerSummary,
+    ActionRun, ClipboardRequest, DEFAULT_IMAGE_STORAGE_LIMIT, FrameError, HandshakeError,
+    LaunchCommand, RequestFailure, SessionColors, SessionExit, SessionId, SessionLaunch,
+    SessionState, SessionSummary, StateDetail, StateNews, TerminalRules, TerminalSize, WindowAsk,
+    WorkerSummary,
 };
 pub use remote_host::{
     BuildShelf, HostLink, HostStatus, HostSystem, RemoteFailure, RemoteHost, keep_connected,

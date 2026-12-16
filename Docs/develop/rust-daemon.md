@@ -195,7 +195,8 @@ output. The app feeds both into its own libghostty-vt and draws from that. Keys
 are encoded in the app, which has the terminal's modes, and sent as bytes; a
 resize goes the other way and both sides reflow. The daemon answers a program's
 queries, all but the clipboard's: `ClipboardRequested` goes to one client ahead
-of the output that asks, and that client's terminal answers.
+of the output that asks, and that client's terminal answers. Images go
+in that output, and in no snapshot (Docs/design/terminals/images.md).
 
 ## Agent states
 

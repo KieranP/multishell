@@ -9,7 +9,8 @@ use gpui::{
 
 use multishell_core::model::settings::{ShortcutOverrides, ShortcutPlatform};
 use multishell_daemon::{
-    BroughtForward, StatePaths, bring_running_copy_forward, raise_open_file_limit,
+    BroughtForward, StatePaths, accept_program_pngs, bring_running_copy_forward,
+    raise_open_file_limit,
 };
 
 use crate::appearance::{Appearance, chosen_ui_font_family};
@@ -89,6 +90,7 @@ pub fn run() {
         return;
     }
     raise_open_file_limit();
+    accept_program_pngs();
     let application = gpui_platform::application().with_assets(Icons);
     application.run(|cx: &mut App| {
         notifications::init(cx);

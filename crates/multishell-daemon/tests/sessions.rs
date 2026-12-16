@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use multishell_daemon::{
     ActionRun, Attachment, Client, ClientError, DaemonSetup, LaunchCommand, RequestFailure,
-    SessionColors, SessionExit, SessionId, SessionLaunch, SessionUpdate, TerminalSize,
-    connect_in_process,
+    SessionColors, SessionExit, SessionId, SessionLaunch, SessionUpdate, TerminalRules,
+    TerminalSize, connect_in_process,
 };
 use multishell_test_support::rerun::is_rerun_holding;
 use multishell_test_support::scratch::write_script;
@@ -47,6 +47,7 @@ fn shell_script(home: &TempDir, script: &str) -> SessionLaunch {
         ],
         agent: None,
         colors: None,
+        rules: TerminalRules::default(),
     }
 }
 

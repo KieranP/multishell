@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use gpui::Context;
 use multishell_daemon::{
-    Client, DaemonSetup, LaunchCommand, SessionId, SessionLaunch, SessionUpdate, TerminalSize,
-    connect_in_process,
+    Client, DaemonSetup, LaunchCommand, SessionId, SessionLaunch, SessionUpdate, TerminalRules,
+    TerminalSize, connect_in_process,
 };
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
@@ -55,6 +55,7 @@ impl DaemonSession {
             environment: vec![("HOME".to_owned(), home.path().display().to_string())],
             agent: None,
             colors: None,
+            rules: TerminalRules::default(),
         };
         let setup = DaemonSetup {
             drops_directory: Some(home.path().join("drops")),
@@ -102,22 +103,29 @@ impl DaemonSession {
 
     /// What `cat`'s pty has echoed, up to `end`.
     pub(crate) fn echoed_through(&self, end: &str) -> String {
+        self.echoed_times(1, end)
+    }
+
+    /// Twice for a whole line typed: once as the pty echoes it, once from `cat`.
+    pub(crate) fn echoed_times(&self, times: usize, end: &str) -> String {
+        let mut echoed = String::new();
         let read = async {
             let mut attachment = self.client.attach(self.id).await.unwrap();
-            let mut echoed = String::new();
-            while !echoed.contains(end) {
+            while echoed.matches(end).count() < times {
                 if let SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) =
                     attachment.updates.recv().await.unwrap()
                 {
                     echoed.push_str(&String::from_utf8_lossy(&bytes));
                 }
             }
-            echoed
         };
         let limit = Duration::from_secs(10);
-        self.runtime
+        let has_arrived = self
+            .runtime
             .block_on(async { tokio::time::timeout(limit, read).await })
-            .unwrap()
+            .is_ok();
+        assert!(has_arrived, "{end:?} never came: {echoed:?}");
+        echoed
     }
 }
 

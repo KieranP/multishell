@@ -205,7 +205,11 @@ capture.sh does.
   - [x] `panes show`.
   - [x] `panes type`, `paste`, `key`, `read` and `wait`.
 - [ ] 3m. The rest of what Ghostty draws:
-  - [ ] Images in a pane, by the Kitty graphics protocol.
+  - [x] Images a program sends in the command itself, by the Kitty graphics
+        protocol.
+  - [ ] Images a program names by file, temporary file or shared memory, in a
+        local pane.
+  - [ ] Images kept across a reattach.
   - [x] Curly, double, dotted and dashed underlines, and overlines.
   - [x] Box-drawing, block and Powerline characters drawn to fill their cells.
 - [ ] 3n. The Ghostty settings Swift passed on and this build drops or reads
@@ -217,7 +221,8 @@ capture.sh does.
   - [ ] `cursor-opacity`, `cell-foreground` and the like as colours,
         `palette-generate`, `selection-clear-on-copy`, `key-remap`, `link` and
         `search-` keys.
-  - [ ] `term`, `title-report`, `enquiry-response` and `image-storage-limit`.
+  - [ ] `term`, `title-report` and `enquiry-response`.
+  - [x] `image-storage-limit`.
 - [x] 3o. The terminal font and size from Settings > Appearance reaching panes,
       which draw at 13 points.
 - [x] 3p. A terminal that cannot start closing its pane with an alert, where it

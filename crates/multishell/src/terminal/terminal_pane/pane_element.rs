@@ -2,6 +2,7 @@
 //! text, the cursor, then what an input method is composing.
 
 mod grid_painter;
+mod image_painter;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -13,9 +14,11 @@ use gpui::{
     TextRun, TransformationMatrix, Window, canvas, fill, outline, point, prelude::*, px, size,
 };
 use libghostty_vt::color::Rgb;
+use libghostty_vt::render::ImageLayer;
 use libghostty_vt::style::Underline;
 
 use self::grid_painter::GridPainter;
+use self::image_painter::paint_images;
 use super::{PaneLayout, TerminalPane};
 use crate::app::log_error;
 use crate::icons::Icon;
@@ -188,6 +191,7 @@ fn prepaint(
         let sprites = pane.sprites_at(lines.sprites(cell));
         let is_focused = pane.is_focused(window);
         let is_lit = pane.blink.is_lit(Instant::now());
+        pane.play_images(cx);
         let screen = pane.screen.as_mut()?;
         let highlights = screen.find_highlights();
         let mut frame = screen.frame().clone();
@@ -231,6 +235,7 @@ fn paint(state: &PaintState, window: &mut Window, cx: &mut App) {
     );
     let cell_origin =
         |column: f32, row: f32| grid_origin + point(px(column * cell.width), px(row * cell.height));
+    paint_images(state, ImageLayer::BelowBackground, grid_origin, window);
     window.paint_layer(|window| {
         for (row_index, row) in state.frame.rows.iter().enumerate() {
             for span in background_spans(row) {
@@ -240,6 +245,7 @@ fn paint(state: &PaintState, window: &mut Window, cx: &mut App) {
             }
         }
     });
+    paint_images(state, ImageLayer::BelowText, grid_origin, window);
     let cursor_lines = CursorLines {
         thickness: cell.points(CURSOR_THICKNESS),
         underline_top: cell.points(single_underline_top(
@@ -297,6 +303,7 @@ fn paint(state: &PaintState, window: &mut Window, cx: &mut App) {
     {
         paint_lock(cursor_bounds(grid_origin, rect), cursor.color, window, cx);
     }
+    paint_images(state, ImageLayer::AboveText, grid_origin, window);
     if let Some(preedit) = &state.preedit {
         let origin = cell_origin(f32::from(preedit.column), f32::from(preedit.row));
         paint_preedit(&mut painter, preedit, origin, window, cx);

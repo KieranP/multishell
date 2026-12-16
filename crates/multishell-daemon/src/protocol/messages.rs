@@ -82,6 +82,27 @@ pub struct SessionLaunch {
     pub agent: Option<String>,
     #[serde(default)]
     pub colors: Option<SessionColors>,
+    #[serde(default)]
+    pub rules: TerminalRules,
+}
+
+/// Ghostty's own default, for the images of one of a terminal's two screens.
+pub const DEFAULT_IMAGE_STORAGE_LIMIT: u32 = 320_000_000;
+
+/// What of the user's Ghostty settings the daemon's terminal answers programs
+/// by, sent by the app as the daemon reads no settings of its own.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalRules {
+    /// In bytes of decoded pixels; 0 turns images off.
+    pub image_storage_limit: u32,
+}
+
+impl Default for TerminalRules {
+    fn default() -> TerminalRules {
+        TerminalRules {
+            image_storage_limit: DEFAULT_IMAGE_STORAGE_LIMIT,
+        }
+    }
 }
 
 /// What a program that asks for the terminal's colours is told: those the
@@ -259,6 +280,11 @@ pub(crate) enum RequestBody {
     SetColors {
         session: SessionId,
         colors: SessionColors,
+    },
+    /// The user's Ghostty settings were read again.
+    SetRules {
+        session: SessionId,
+        rules: TerminalRules,
     },
     /// The user's own clear of the session's state.
     ClearState {
