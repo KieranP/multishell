@@ -11,6 +11,10 @@ use multishell_core::model::settings::NotificationPreference;
 use crate::words::t;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    all(not(target_os = "macos"), not(test)),
+    expect(dead_code, reason = "Linux asks for no permission, so none is refused")
+)]
 pub(crate) enum NotificationPermission {
     NotAsked,
     Allowed,

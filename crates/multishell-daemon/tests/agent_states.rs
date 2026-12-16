@@ -127,6 +127,63 @@ async fn a_report_moving_the_dot_is_news_and_a_later_attach_hears_only_the_summa
 }
 
 #[tokio::test]
+async fn an_agent_moving_directory_is_told_apart_from_the_summary_and_to_a_later_attach() {
+    let socket = ScratchSocket::new("moving");
+    let home = scratch_dir("moving");
+    let client = serving(&socket).await;
+    let pane = Uuid::new_v4();
+    let session = client
+        .open_session(launch(home.path(), pane, "sleep 20", None))
+        .await
+        .unwrap();
+    let mut attachment = client.attach(session).await.unwrap();
+    let claude_in = |directory: &str| SessionStateReport {
+        session: Some(pane),
+        agent_id: Some("claude".to_owned()),
+        working_directory: Some(directory.to_owned()),
+        ..SessionStateReport::new(ReportedState::Running)
+    };
+
+    report(socket.path(), claude_in("/w/main")).await;
+    let said = which_were_summaries_up_to_the_move_to(&mut attachment, "/w/main").await;
+    assert_eq!(said, [true, false], "the dot's summary, then the directory");
+    report(socket.path(), claude_in("/w/main/app")).await;
+    let moved = which_were_summaries_up_to_the_move_to(&mut attachment, "/w/main/app").await;
+    assert_eq!(moved, [false], "the directory alone");
+
+    let mut later = client.attach(session).await.unwrap();
+    let on_attaching = which_were_summaries_up_to_the_move_to(&mut later, "/w/main/app").await;
+    assert_eq!(on_attaching, [true, false]);
+}
+
+async fn which_were_summaries_up_to_the_move_to(
+    attachment: &mut Attachment,
+    directory: &str,
+) -> Vec<bool> {
+    let mut were_summaries = Vec::new();
+    timeout(PATIENCE, async {
+        while let Some(update) = attachment.updates.recv().await {
+            match update {
+                SessionUpdate::AgentDirectoryMoved(moved) => {
+                    were_summaries.push(false);
+                    if moved.as_deref() == Some(Path::new(directory)) {
+                        return;
+                    }
+                }
+                SessionUpdate::Changed(summary) if summary.agent.is_some() => {
+                    were_summaries.push(true);
+                }
+                _ => {}
+            }
+        }
+        panic!("the session ended before the agent moved");
+    })
+    .await
+    .expect("the agent never moved");
+    were_summaries
+}
+
+#[tokio::test]
 async fn a_programs_own_status_holds_the_dot_and_names_the_agent() {
     let socket = ScratchSocket::new("program");
     let home = scratch_dir("program");

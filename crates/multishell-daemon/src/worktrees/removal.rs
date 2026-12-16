@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 mod submodule_work;
 
-use super::disposal::dispose_of;
+use super::disposal::{NotDisposed, dispose_of};
 use crate::git::{
     GitRefusal, list_worktrees, listed_on, output_of, path_lines, record_directory_from_git_file,
     same_place,
@@ -24,11 +24,59 @@ pub struct WorktreeRemoval {
     pub moves_to_trash: bool,
 }
 
-/// Refused with the worktree still there.
+/// Why a worktree was not removed. The app words each, so the message here is
+/// for a log.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+#[serde(rename_all = "snake_case")]
+pub enum RemovalRefusal {
+    /// git's words, before anything was touched.
+    #[error("{0}")]
+    Git(String),
+    /// Neither the Trash nor a deletion took the directory; `said` is `None`
+    /// where the system refused nothing and it is there all the same.
+    #[error("{} could not be moved to the Trash or deleted", folder.display())]
+    DirectoryKept {
+        #[serde(with = "crate::protocol::wire_path")]
+        folder: PathBuf,
+        said: Option<String>,
+    },
+    /// The directory has gone, and git would not drop its record.
+    #[error("git still lists {}: {said}", folder.display())]
+    RecordKept {
+        #[serde(with = "crate::protocol::wire_path")]
+        folder: PathBuf,
+        said: String,
+    },
+    #[error("{} is not this worktree's checkout", folder.display())]
+    NotTheCheckout {
+        #[serde(with = "crate::protocol::wire_path")]
+        folder: PathBuf,
+    },
+    #[error("{} holds the worktree {}", folder.display(), inner.display())]
+    HoldsWorktree {
+        #[serde(with = "crate::protocol::wire_path")]
+        folder: PathBuf,
+        #[serde(with = "crate::protocol::wire_path")]
+        inner: PathBuf,
+    },
+    #[error("{} holds submodule work no remote has", folder.display())]
+    HoldsSubmoduleWork {
+        #[serde(with = "crate::protocol::wire_path")]
+        folder: PathBuf,
+    },
+}
+
+impl From<GitRefusal> for RemovalRefusal {
+    fn from(refusal: GitRefusal) -> RemovalRefusal {
+        RemovalRefusal::Git(refusal.0)
+    }
+}
+
+/// Refused with the worktree still there, or its record alone.
 pub(crate) async fn remove_worktree(
     git: &Path,
     removal: &WorktreeRemoval,
-) -> Result<(), GitRefusal> {
+) -> Result<(), RemovalRefusal> {
     let (project, folder) = (&removal.project, &removal.folder);
     if is_present(folder).await {
         if !is_checkout(git, project, folder).await {
@@ -37,14 +85,20 @@ pub(crate) async fn remove_worktree(
         refuse_over_held_work(git, project, folder).await?;
         dispose_of(folder, removal.moves_to_trash)
             .await
-            .map_err(|error| {
-                GitRefusal(format!(
-                    "{} could not be moved to the Trash or deleted: {error}",
-                    folder.display()
-                ))
+            .map_err(|failure| RemovalRefusal::DirectoryKept {
+                folder: folder.clone(),
+                said: match failure {
+                    NotDisposed::Refused(error) => Some(error.to_string()),
+                    NotDisposed::StillThere => None,
+                },
             })?;
     }
-    remove_record(git, project, folder).await
+    remove_record(git, project, folder)
+        .await
+        .map_err(|refusal| RemovalRefusal::RecordKept {
+            folder: folder.clone(),
+            said: refusal.0,
+        })
 }
 
 /// One `--force` for a tree git cannot inspect, the second for a lock. Only
@@ -84,12 +138,13 @@ async fn is_checkout(git: &Path, project: &Path, folder: &Path) -> bool {
 }
 
 /// A record whose path is now another directory: that record alone goes.
-async fn remove_stale_record(git: &Path, project: &Path, folder: &Path) -> Result<(), GitRefusal> {
-    let taken = || {
-        GitRefusal(format!(
-            "{} is not this worktree's checkout",
-            folder.display()
-        ))
+async fn remove_stale_record(
+    git: &Path,
+    project: &Path,
+    folder: &Path,
+) -> Result<(), RemovalRefusal> {
+    let taken = || RemovalRefusal::NotTheCheckout {
+        folder: folder.to_path_buf(),
     };
     if is_present(&folder.join(".git")).await {
         return Err(taken());
@@ -148,7 +203,7 @@ async fn refuse_over_held_work(
     git: &Path,
     project: &Path,
     folder: &Path,
-) -> Result<(), GitRefusal> {
+) -> Result<(), RemovalRefusal> {
     let worktrees = list_worktrees(git, project).await?;
     let outer = folder.to_path_buf();
     let inner = tokio::task::spawn_blocking(move || {
@@ -159,19 +214,17 @@ async fn refuse_over_held_work(
         })
     })
     .await
-    .map_err(|error| GitRefusal(error.to_string()))?;
+    .map_err(|error| RemovalRefusal::Git(error.to_string()))?;
     if let Some(inner) = inner {
-        return Err(GitRefusal(format!(
-            "{} holds the worktree {}, which would go with it",
-            folder.display(),
-            inner.display()
-        )));
+        return Err(RemovalRefusal::HoldsWorktree {
+            folder: folder.to_path_buf(),
+            inner,
+        });
     }
     if submodule_work::submodules_hold_work(git, folder).await? {
-        return Err(GitRefusal(format!(
-            "{} holds submodule work no remote has",
-            folder.display()
-        )));
+        return Err(RemovalRefusal::HoldsSubmoduleWork {
+            folder: folder.to_path_buf(),
+        });
     }
     Ok(())
 }
@@ -271,6 +324,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_path_now_holding_another_repository_is_refused_as_no_checkout_of_this_one() {
+        let (scratch, top) = repository();
+        let folder = linked(&scratch, &top, "taken");
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(folder.join(".git")).unwrap();
+
+        let refusal = remove_worktree(&git_for_tests(), &removal(&top, &folder)).await;
+
+        assert!(folder.join(".git").exists());
+        assert_eq!(refusal, Err(RemovalRefusal::NotTheCheckout { folder }));
+    }
+
+    #[tokio::test]
     async fn a_worktree_whose_submodule_has_a_commit_on_no_remote_is_refused_and_keeps_it() {
         let (scratch, top) = repository();
         let upstream = scratch.path().join("upstream");
@@ -285,7 +351,7 @@ mod tests {
             .await
             .unwrap_err();
 
-        assert!(refusal.0.contains("holds submodule work"), "{refusal}");
+        assert_eq!(refusal, RemovalRefusal::HoldsSubmoduleWork { folder });
         assert!(submodule.join(".git").exists());
         assert_eq!(git_in(&submodule, &["log", "-1", "--format=%s"]), "local");
     }
@@ -311,7 +377,11 @@ mod tests {
             .await
             .unwrap_err();
 
-        assert!(refusal.0.contains("holds the worktree"), "{refusal}");
         assert!(inner.exists());
+        let expected = RemovalRefusal::HoldsWorktree {
+            folder: outer,
+            inner,
+        };
+        assert_eq!(refusal, expected);
     }
 }

@@ -1,32 +1,19 @@
 //! Merge from Base and Rebase onto Base on the worktree's host, a request to
 //! each step the row names; see Docs/design/worktrees/updating-from-base.md.
 
+mod abort;
 mod checks;
 mod run;
-mod stopped_operation;
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::git::UpdateMethod;
+
+pub(crate) use abort::{abort_update, read_unfinished_update};
 pub(crate) use checks::check_base_update;
 pub(crate) use run::{fetch_base, update_from_base};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum UpdateMethod {
-    Merge,
-    Rebase,
-}
-
-impl UpdateMethod {
-    fn subcommand(self) -> &'static str {
-        match self {
-            UpdateMethod::Merge => "merge",
-            UpdateMethod::Rebase => "rebase",
-        }
-    }
-}
 
 /// An update as its menu item named it, to hold against what git says now.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +68,40 @@ pub enum BaseUpdateOutcome {
     /// Left in progress for someone to resolve.
     Stopped {
         conflicted_paths: Vec<String>,
+    },
+}
+
+/// A merge or rebase stopped partway, whoever began it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnfinishedUpdate {
+    pub method: UpdateMethod,
+    /// What tells it from a later one of its kind.
+    pub mark: String,
+    /// The branch a rebase will put back, which git lists the worktree without.
+    pub rebased_branch: Option<String>,
+    /// Empty where a hook, not a conflict, stopped it, or each is resolved.
+    pub conflicted_paths: Vec<String>,
+}
+
+/// An abort of the one stop it names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateAbort {
+    #[serde(with = "crate::protocol::wire_path")]
+    pub worktree: PathBuf,
+    pub method: UpdateMethod,
+    /// As its read gave it.
+    pub mark: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateAbortOutcome {
+    Aborted,
+    /// It had ended already.
+    NothingStopped,
+    /// Another took its place and was left as it is.
+    AnotherStopped {
+        rebased_branch: Option<String>,
     },
 }
 
@@ -152,16 +173,6 @@ mod tests {
 
     pub(super) fn conflicting() -> Behind {
         feature_behind_origin("from main\n", "from feature\n")
-    }
-
-    /// git that may exit non-zero, as one stopping on a conflict does.
-    pub(super) fn try_git(folder: &Path, arguments: &[&str]) {
-        let _stopped = std::process::Command::new(crate::git::test_repository::git_for_tests())
-            .args(arguments)
-            .current_dir(folder)
-            .env("GIT_EDITOR", "true")
-            .output()
-            .unwrap();
     }
 
     pub(super) fn update(behind: &Behind, method: UpdateMethod) -> BaseUpdate {

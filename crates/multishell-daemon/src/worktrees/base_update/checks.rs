@@ -5,11 +5,10 @@ use std::path::Path;
 
 use multishell_core::model::worktree::short_commit;
 
-use super::stopped_operation::{is_picking_commits, unfinished_update};
-use super::{BaseUpdateCheck, BaseUpdateRefusal, CheckedBaseUpdate, UpdateMethod};
+use super::{BaseUpdateCheck, BaseUpdateRefusal, CheckedBaseUpdate};
 use crate::git::{
-    GitRefusal, LOCAL_PREFIX, REMOTE_PREFIX, current_branch_ref, lines, output_of, scan_branches,
-    uncommitted_changes,
+    GitRefusal, LOCAL_PREFIX, REMOTE_PREFIX, UpdateMethod, current_branch_ref, is_picking_commits,
+    lines, output_of, scan_branches, uncommitted_changes, unfinished_update,
 };
 
 /// A stop is read first: a rebase's detaches its branch, which would read as
@@ -93,9 +92,9 @@ async fn is_pushed(git: &Path, worktree: &Path, branch: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{Behind, commit_file, conflicting, feature_behind_origin, try_git};
+    use super::super::tests::{Behind, commit_file, conflicting, feature_behind_origin};
     use super::*;
-    use crate::git::test_repository::{git_for_tests, git_in};
+    use crate::git::test_repository::{git_for_tests, git_in, try_git};
 
     fn asked(behind: &Behind, method: UpdateMethod) -> BaseUpdateCheck {
         BaseUpdateCheck {

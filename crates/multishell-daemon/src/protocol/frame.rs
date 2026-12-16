@@ -342,6 +342,14 @@ mod tests {
                     conversation: Some("c-1".to_owned()),
                 },
             }),
+            Frame::Event(Event::AgentDirectoryMoved {
+                session: SessionId(3),
+                directory: Some("/Users/me/src/app".into()),
+            }),
+            Frame::Event(Event::AgentDirectoryMoved {
+                session: SessionId(3),
+                directory: None,
+            }),
             Frame::Event(Event::SessionNews {
                 session: SessionId(3),
                 news: StateNews {

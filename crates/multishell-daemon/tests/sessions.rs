@@ -64,7 +64,9 @@ async fn output_until(attachment: &mut Attachment, wanted: &str) -> (String, Opt
     let gathered = timeout(PATIENCE, async {
         while let Some(update) = attachment.updates.recv().await {
             match update {
-                SessionUpdate::Changed(_) | SessionUpdate::News(_) => {}
+                SessionUpdate::Changed(_)
+                | SessionUpdate::News(_)
+                | SessionUpdate::AgentDirectoryMoved(_) => {}
                 SessionUpdate::Snapshot(bytes) | SessionUpdate::Output(bytes) => {
                     text.push_str(&String::from_utf8_lossy(&bytes));
                     if text.contains(wanted) {

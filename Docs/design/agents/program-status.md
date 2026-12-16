@@ -130,7 +130,8 @@ how it decides a pane's dot. Newest at the bottom.
   could never see the program go; never the shell's own, which outlives it.
 - **The agent's directory goes wherever the agent leaves the prompt.** Kept, a
   pane's next agent with no hooks to name one was handed the last one's for
-  drops. It stays a map of its own, unobserved, a hook's directory moving often.
+  drops. The daemon tells it apart from the pane's summary, so a move redraws
+  nothing, a hook's directory moving often.
 - **Patch 0007 passes every key the parser reads**, `progress` and `title`
   included, though the app reads neither yet: a feature that wants them then
   needs no new cut of the patch and no libghostty rebuild to try.

@@ -51,15 +51,20 @@ impl SocketFailure {
             }
             SocketFailureKind::InUse => format!("another process is already listening on {path}."),
             SocketFailureKind::System { operation, errno } => {
-                // Swift's helper wrote strerror then `(2)`, where std writes `(os error 2)`.
-                let error = io::Error::from_raw_os_error(*errno).to_string();
-                let reason = error
-                    .strip_suffix(&format!(" (os error {errno})"))
-                    .unwrap_or(&error);
+                let reason = system_reason(*errno);
                 format!("{operation} on {path} failed: {reason} ({errno})")
             }
         }
     }
+}
+
+/// The system's words for `errno`, without the `(os error 2)` std adds.
+pub fn system_reason(errno: i32) -> String {
+    let error = io::Error::from_raw_os_error(errno).to_string();
+    error
+        .strip_suffix(&format!(" (os error {errno})"))
+        .unwrap_or(&error)
+        .to_owned()
 }
 
 /// A request whose answer did not come back in time. Only the helper asks,

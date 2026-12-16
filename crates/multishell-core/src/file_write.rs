@@ -1,3 +1,5 @@
+//! A write that lands whole or not at all.
+
 use std::fs::{self, Permissions};
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -9,7 +11,7 @@ const CREATED_FILE_MODE: u32 = 0o666;
 
 /// Writes the whole file or nothing, making its folder first. A link at `path` is replaced:
 /// a caller writing the user's own file passes `on_disk::link_target` to write through it.
-pub(crate) fn write_atomically_creating_directory(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn write_atomically_creating_directory(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let directory = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(directory)?;
     let mut temporary = tempfile::Builder::new()

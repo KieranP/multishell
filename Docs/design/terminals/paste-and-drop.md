@@ -20,24 +20,19 @@ What can be dropped or pasted on a shell. Newest at the bottom.
   and presses Return themselves.
 - **A name with a control character is left out altogether**, no quoting
   stopping a newline from pressing Return itself.
-- **The pane takes focus only if still on screen when the files land**, since
-  focus switches and saves the worktree's tab.
-- **A copy macOS made for this app is asked for again through its promise**,
-  into a directory of ours swept of old drops, because such a copy can sit
-  somewhere the app can read and the pane's shell cannot. It is recognised by
-  the marks it carries rather than by reading it.
-- **Costs**: a promised drop cannot be refused back to the drag, a copy macOS
-  stops marking is pasted as a path again, and a file whose name a terminal
-  would act on must be typed.
-- **An item's file count is read as each file lands.** AppKit's `fileNames` is
-  empty until the promise is called in, so counted up front, a legacy item
-  naming several files counted as one and only the first was pasted.
-- **An item's files are pasted in the order it names them.** They land in
-  whatever order its queue runs, so an item naming several pasted them out of
-  order.
-- **Copied files paste as a drop words them**, where the wrapper escaped them
-  with backslashes. A program's clipboard read gets the quoted paths whatever
-  the pane holds, a mention being for the user's prompt.
+- **The pane takes the keyboard once the files are pasted**, and not where they
+  were all left out. It is bordered while files are over it, and offers no drop
+  until its shell has started.
+- **Promised files are not taken.** GPUI 0.3.0 registers its window for file
+  names alone, so a drag holding only promises never reaches the app. Cost:
+  where macOS makes a copy for the drop, as for a screenshot's thumbnail, its
+  path is pasted though the pane's shell may not be let read it.
+- **Cost**: a file whose name a terminal would act on must be typed.
+- **Copied files paste as a drop words them**, less the space after. A program's
+  clipboard read, and a paste key `panes key` presses, get the quoted paths
+  whatever the pane holds, a mention being for the user's prompt.
+- **Cost: on Linux copied files paste as the text beside them**, GPUI 0.3.0
+  reading no file list from its clipboards.
 - **Files all left out paste nothing.** Finder puts a copied file's name beside
   it as text, so falling back to the text pasted the very name left out.
 - **A paste libghostty judges unsafe is asked about in a sheet showing the
@@ -84,13 +79,15 @@ What can be dropped or pasted on a shell. Newest at the bottom.
   and written on the main thread.
 - **A mention is relative to the directory the agent's hooks report**, compared
   resolved where the spellings differ, an agent's getcwd naming a symlink's
-  target. Cost: after a worktree moves, the mention is absolute, which still
-  resolves.
+  target. The daemon keeps it with the agent, so it goes as the agent does.
+  Cost: after a worktree moves, the mention is absolute, which still resolves.
 - **Cost: the image is read on the main thread inside libghostty's read**, so
   one Universal Clipboard has yet to bring from a phone holds the app until it
   arrives, as text did at a few bytes.
 - **Cost: the path is this Mac's**, so a pane running ssh or a container is
-  typed a path that does not exist there, as a dropped file is.
+  typed a path that does not exist there, as a dropped file is. On another
+  host's pane a mention is always absolute, as a folder there holding the same
+  path would name that host's file.
 - **Cost: an image offered only as TIFF is made a PNG on the main thread**,
   inside libghostty's read, measured at 144 ms for a 5K one.
 - **A review, a pull request's failing checks and threads, or a CI run's failed

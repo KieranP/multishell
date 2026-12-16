@@ -80,7 +80,7 @@ impl Sidebar {
                 pending_creations(project.id(), cx)
                     .iter()
                     .map(|(_, stage)| {
-                        let activities = row_activities(Some(stage_title(stage)), None).len();
+                        let activities = row_activities(Some(stage_title(stage)), None, None).len();
                         let badges =
                             whole_badges_width(&RowGitState::default(), 0, activities, measure);
                         worktree_row_width(&stage.branch, None, badges, metrics, width_of)
@@ -112,6 +112,7 @@ impl Sidebar {
         let tabs = self.worktree_tabs.get(id).copied().unwrap_or_default();
         let activities = row_activities(
             worktrees::stage_of(id, cx).map(stage_title),
+            worktrees::base_update_step(id, cx),
             worktrees::auto_rename_state(id, cx),
         );
         let badges = whole_badges_width(
@@ -262,7 +263,7 @@ mod tests {
                     branch: branch.to_owned(),
                     kind: String::new(),
                     state: None,
-                    activities: row_activities(Some(("Removing".to_owned(), false)), None),
+                    activities: row_activities(Some(("Removing".to_owned(), false)), None, None),
                     merged_tooltip: None,
                     spoken: String::new(),
                     tab_count: 12,

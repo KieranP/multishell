@@ -949,7 +949,11 @@ impl Sidebar {
             let git = row_git_state(worktree, cx);
             let auto_rename = worktrees::auto_rename_state(&id, cx);
             let stage = worktrees::stage_of(&id, cx).map(stage_title);
-            let activities = row_activities(stage.clone(), auto_rename);
+            let activities = row_activities(
+                stage.clone(),
+                worktrees::base_update_step(&id, cx),
+                auto_rename,
+            );
             let badges = |fit| {
                 badges_width(
                     &git,
@@ -1088,7 +1092,7 @@ impl Sidebar {
         };
         for (folder, stage) in creations {
             let (title, has_failed) = stage_title(&stage);
-            let activities = row_activities(Some((title.clone(), has_failed)), None);
+            let activities = row_activities(Some((title.clone(), has_failed)), None, None);
             let activity_width = badges_width(
                 &RowGitState::default(),
                 0,

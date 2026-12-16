@@ -7,7 +7,6 @@ use gpui::{App, Global, Task};
 use multishell_core::model::project::ProjectId;
 use multishell_daemon::{ClientError, RequestFailure};
 
-use crate::app::log_error;
 use crate::hosts::Hosts;
 use crate::words::t;
 use crate::workspace::alert_in_main_window;
@@ -62,9 +61,7 @@ pub(crate) fn fetch(project: ProjectId, cx: &mut App) -> Task<Result<(), FetchFa
                 let fetched = client.fetch(project.clone()).await;
                 let listing = cx.update(|cx| worktrees::refresh_project(project.clone(), cx));
                 listing.await;
-                if let Err(error) = client.read_branches(project.clone()).await {
-                    log_error("reading a fetched project's branches", &error);
-                }
+                worktrees::read_branches_again(project.clone(), &client).await;
                 fetched
             }
             None => Err(ClientError::Disconnected),

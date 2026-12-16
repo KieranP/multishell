@@ -696,8 +696,8 @@ mod tests {
             assert_eq!((shown(&removed, cx), shown(&added, cx)), (Some(3), None));
             assert_eq!(wanted(cx), [false, false]);
 
-            let said = String::new();
-            fail_stage_for_test(&removed, StageFailure::NotRemoved { said }, cx);
+            let refused = StageFailure::NotRemoved(crate::alert_words::no_agent_chosen());
+            fail_stage_for_test(&removed, refused, cx);
             hear_status_for_test(removed.clone(), counting(4), cx);
             assert_eq!(shown(&removed, cx), Some(4));
             assert_eq!(wanted(cx), [false, true]);

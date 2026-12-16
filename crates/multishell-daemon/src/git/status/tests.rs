@@ -5,7 +5,9 @@ use multishell_test_support::scratch::scratch_dir;
 
 use super::*;
 use crate::git::branch_scan::scan_branches;
-use crate::git::test_repository::{git_for_tests, git_in, logged_calls, logging_git, repository};
+use crate::git::test_repository::{
+    git_for_tests, git_in, logged_calls, logging_git, repository, try_git,
+};
 
 /// Myers, git's default, reads this edit as +1 −6; histogram and patience as +8 −13.
 const EDIT_BEFORE: &str =
@@ -47,6 +49,22 @@ async fn status_with(
     base: Option<&DefaultBranch>,
 ) -> Result<WorktreeStatus, GitRefusal> {
     read_status(git, top, counting, base, &UntrackedLineMemo::default()).await
+}
+
+/// `feature`, checked out, clashing with `main` over README.md.
+fn clashing_branches(top: &Path) {
+    commit(top, "README.md", "first\n");
+    git_in(top, &["checkout", "-q", "-b", "feature"]);
+    commit(top, "README.md", "from feature\n");
+    git_in(top, &["checkout", "-q", "main"]);
+    commit(top, "README.md", "from main\n");
+    git_in(top, &["checkout", "-q", "feature"]);
+}
+
+async fn unfinished_after(top: &Path, arguments: &[&str]) -> (Option<UpdateMethod>, usize) {
+    try_git(top, arguments);
+    let status = status_of(top, StatusCounting::default()).await;
+    (status.unfinished_update, status.conflicted)
 }
 
 async fn base_of(top: &Path) -> DefaultBranch {
@@ -462,4 +480,48 @@ async fn an_untracked_file_whose_name_is_not_utf8_has_its_lines_counted() {
 
     assert_eq!((status.untracked, status.insertions), (1, 3));
     assert_eq!(status.unscored_files, 0);
+}
+
+#[tokio::test]
+async fn a_stopped_merge_or_rebase_is_named_until_it_ends_with_its_conflicts_counted() {
+    for method in [UpdateMethod::Merge, UpdateMethod::Rebase] {
+        let (_scratch, top) = repository();
+        clashing_branches(&top);
+        let word = method.subcommand();
+
+        assert_eq!(
+            unfinished_after(&top, &[word, "main"]).await,
+            (Some(method), 1)
+        );
+        assert_eq!(
+            unfinished_after(&top, &["add", "README.md"]).await,
+            (Some(method), 0)
+        );
+        assert_eq!(unfinished_after(&top, &[word, "--abort"]).await, (None, 0));
+    }
+}
+
+#[tokio::test]
+async fn a_rebase_stopped_with_nothing_changed_is_named_too() {
+    let (_scratch, top) = repository();
+    clashing_branches(&top);
+
+    let stopped = unfinished_after(
+        &top,
+        &["rebase", "--force-rebase", "--exec", "false", "HEAD~1"],
+    );
+
+    assert_eq!(stopped.await, (Some(UpdateMethod::Rebase), 0));
+    assert!(!status_of(&top, StatusCounting::default()).await.is_dirty());
+}
+
+#[tokio::test]
+async fn a_stopped_cherry_pick_is_no_unfinished_update() {
+    let (_scratch, top) = repository();
+    clashing_branches(&top);
+
+    assert_eq!(
+        unfinished_after(&top, &["cherry-pick", "main"]).await,
+        (None, 1)
+    );
 }

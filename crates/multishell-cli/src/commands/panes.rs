@@ -1,10 +1,16 @@
-//! `panes split`, `select`, `close`, `show`, `find` and `clear-status`.
+//! `panes`: splitting, selecting and closing a pane, and what is typed into,
+//! read from and found in its terminal.
 
-use multishell_daemon::control::{ControlRequest, SplitAxis, SplitPaneOrder, wire_uuid};
+mod pane_text;
+mod waiting;
+
+use multishell_daemon::control::{
+    ControlKey, ControlRequest, SplitAxis, SplitPaneOrder, wire_uuid,
+};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{PANES, not_in_this_build};
+use super::PANES;
 use crate::Environment;
 use crate::arguments::{
     command_to_run, find_action, is_forced, no_options, positionals, split_at_double_dash,
@@ -15,9 +21,6 @@ use crate::control::{ask, output, silent};
 use crate::json_output::print_json;
 use crate::reports::calling_pane;
 use crate::usage_error::{Failure, Outcome, UsageError};
-
-/// The Swift helper's other `panes` subcommands.
-const LATER_SUBCOMMANDS: [&str; 5] = ["key", "paste", "read", "type", "wait"];
 
 pub(super) fn run_panes(arguments: &[String], environment: &Environment) -> Outcome {
     let Some((subcommand, rest)) = arguments.split_first() else {
@@ -45,6 +48,38 @@ pub(super) fn run_panes(arguments: &[String], environment: &Environment) -> Outc
             let id = tab_or_pane_id(id, PANES)?;
             ask(&ControlRequest::DescribePane { id }, environment)
         }
+        ("type", [id, text]) => {
+            let options = CommandOptions::parse(&option_words, &[], &["enter"], PANES)?;
+            let request = ControlRequest::TypeIntoPane {
+                id: tab_or_pane_id(id, PANES)?,
+                text: text.clone(),
+                pressing_return: options.has("enter"),
+            };
+            ask(&request, environment)
+        }
+        ("paste", [id, text]) => {
+            no_options(&option_words, PANES)?;
+            let request = ControlRequest::PasteIntoPane {
+                id: tab_or_pane_id(id, PANES)?,
+                text: text.clone(),
+            };
+            ask(&request, environment)
+        }
+        ("key", [id, first, others @ ..]) => {
+            no_options(&option_words, PANES)?;
+            let id = tab_or_pane_id(id, PANES)?;
+            let words = std::iter::once(first).chain(others);
+            let keys = words.map(|word| key(word)).collect::<Result<_, _>>()?;
+            ask(&ControlRequest::PressKeys { id, keys }, environment)
+        }
+        ("read", [id]) => {
+            let id = tab_or_pane_id(id, PANES)?;
+            pane_text::read_pane(id, &option_words, environment)
+        }
+        ("wait", [id]) => {
+            let id = tab_or_pane_id(id, PANES)?;
+            waiting::wait_for_pane(id, &option_words, environment)
+        }
         ("find", [id] | [id, _]) => {
             let action = find_action(words.get(1), &option_words, "panes find", PANES)?;
             let id = tab_or_pane_id(id, PANES)?;
@@ -57,9 +92,6 @@ pub(super) fn run_panes(arguments: &[String], environment: &Environment) -> Outc
             let id = tab_or_pane_id(id, PANES)?;
             ask(&ControlRequest::ClearPaneState { id }, environment)
         }
-        (later, _) if LATER_SUBCOMMANDS.contains(&later) => {
-            Err(not_in_this_build(&format!("{PANES} {later}")).into())
-        }
         _ => Err(needs_a_subcommand().into()),
     }
 }
@@ -70,6 +102,19 @@ fn find_bar_of(id: Uuid, described: Option<&str>) -> Result<Value, Failure> {
         .and_then(|text| serde_json::from_str(text).ok())
         .ok_or_else(silent)?;
     Ok(json!({ "pane": wire_uuid::text(id), "find": pane.get("find") }))
+}
+
+fn key(word: &str) -> Result<ControlKey, UsageError> {
+    ControlKey::parse(word).ok_or_else(|| {
+        UsageError::new(
+            format!(
+                "no key {word}; a key is a letter, digit or US punctuation key, or one of {}, \
+                 after any of ctrl-, alt-, shift-, cmd-",
+                ControlKey::NAMES.join(", ")
+            ),
+            PANES,
+        )
+    })
 }
 
 fn needs_a_subcommand() -> UsageError {

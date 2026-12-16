@@ -56,10 +56,9 @@ pub(crate) fn stage_wording(stage: &WorktreeStage) -> (String, String) {
                 },
                 t!("step-pre-delete-failed-detail"),
             ),
-            StageFailure::NotRemoved { .. } => (
-                t!("step-worktree-not-removed"),
-                t!("step-removal-failed-detail"),
-            ),
+            StageFailure::NotRemoved(words) => {
+                (words.title.clone(), t!("step-removal-failed-detail"))
+            }
         };
     }
     match stage.stage {

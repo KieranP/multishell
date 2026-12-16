@@ -3409,6 +3409,7 @@ dependencies = [
  "multishell-core",
  "multishell-daemon",
  "multishell-test-support",
+ "regex",
  "rustix",
  "serde_json",
  "signal-hook",

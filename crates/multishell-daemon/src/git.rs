@@ -11,6 +11,7 @@ mod folder_kind;
 mod merges;
 mod rename_material;
 mod status;
+mod stopped_operation;
 #[cfg(test)]
 pub(crate) mod test_repository;
 mod text_search;
@@ -55,6 +56,10 @@ pub(crate) use merges::{merge_read_slots, read_merges};
 pub(crate) use rename_material::{DIFF_BYTE_LIMIT, RenameMaterial, rename_material};
 pub use status::{FileLines, StatusCounting, WorktreeStatus};
 pub(crate) use status::{UntrackedLineMemo, read_status, uncommitted_changes, untracked_files};
+pub use stopped_operation::UpdateMethod;
+pub(crate) use stopped_operation::{
+    is_picking_commits, is_stop_from, unfinished_update, update_stop,
+};
 pub use text_search::{
     MATCH_LIMIT, TextSearchFailure, TextSearchFileHits, TextSearchHit, TextSearchQuery,
     TextSearchResults,

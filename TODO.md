@@ -177,9 +177,11 @@ capture.sh does.
 - [x] 3h. Find in a terminal's scrollback: a find bar per pane, match counts,
       next and previous, Cmd+F over a selection; `panes find`.
 - [ ] 3i. Files and images dropped or pasted on a pane:
-  - [ ] Quoted paths, or mentions when an agent holds it, a name with a control
+  - [x] Quoted paths, or mentions when an agent holds it, a name with a control
         character left out.
-  - [ ] Promised files, and a border on the pane under the drag.
+  - [x] A border on the pane under the drag. Promised files are left out: GPUI
+        0.3.0 registers its window only for file names, so a drag of promises
+        never reaches the app.
   - [ ] A pasted image saved to the drops folder, which launch sweeps of files a
         week old.
 - [ ] 3j. The rest of what Ghostty does with input:
@@ -198,9 +200,9 @@ capture.sh does.
   - [x] The helper's folder first on `PATH`, kept there by
         `MULTISHELL_LEADING_PATH`, so `multishell` runs in a pane.
   - [x] `MULTISHELL_TAB_ID` and `MULTISHELL_APP_PID`.
-- [ ] 3l. The helper's panes commands:
+- [x] 3l. The helper's panes commands:
   - [x] `panes show`.
-  - [ ] `panes type`, `paste`, `key`, `read` and `wait`.
+  - [x] `panes type`, `paste`, `key`, `read` and `wait`.
 - [ ] 3m. The rest of what Ghostty draws:
   - [ ] Images in a pane, by the Kitty graphics protocol.
   - [ ] Curly, double, dotted and dashed underlines, and overlines.
@@ -621,7 +623,7 @@ capture.sh does.
   - [x] Removing a project returning to All Projects, not closing the window.
   - [x] The window opening on the workspace window's screen, and the search
         finding Theme files.
-- [ ] 16l. The user themes folder watched and redrawn live, with a button to
+- [x] 16l. The user themes folder watched and redrawn live, with a button to
       reload it, an alert for a theme file that will not read, and the example
       themes written.
 - [x] 16m. The Default shell setting, custom path and project override starting
@@ -661,16 +663,18 @@ capture.sh does.
   - [ ] One question at a time, a click for a second beeping; a question raised
         from Settings shown in that window; one about a worktree closing when
         the worktree goes.
-  - [ ] State file alerts: unreadable and moved aside, unreadable and left, a
+  - [x] State file alerts: unreadable and moved aside, unreadable and left, a
         link whose target is away at launch or goes later, and saves failing.
-  - [ ] Launch alerts: git not found, and another Multishell holding the socket
+  - [x] Launch alerts: git not found, and another Multishell holding the socket
         or no socket at all.
-  - [ ] Terminal alerts: too many open files, and no agent chosen for New Agent
+  - [ ] A second copy bringing the running one forward and quitting, where it
+        now alerts and saves nothing.
+  - [x] Terminal alerts: too many open files, and no agent chosen for New Agent
         Tab.
-  - [ ] Worktree alerts: no port block left, and a repository with no commits.
-  - [ ] Removal refusals in Swift's words and from the catalogue, saying what to
+  - [x] Worktree alerts: no port block left, and a repository with no commits.
+  - [x] Removal refusals in Swift's words and from the catalogue, saying what to
         do next, where the daemon's own short English shows.
-  - [ ] A page the browser could not open.
+  - [x] A page the browser could not open, told on macOS alone.
 - [ ] 17e. The detail header's worktree menu and Actions play button, the board
       card's worktree actions, and a long branch name shortened from its prefix
       in the header and under a custom name.
@@ -768,24 +772,28 @@ capture.sh does.
 
 - [x] 20a. Project Fetch: a timed `git fetch` with a spinner, its alerts, and a
       re-read; `projects fetch`.
-- [ ] 20b. Merge from Base and Rebase onto Base:
+- [x] 20b. Merge from Base and Rebase onto Base:
   - [x] The daemon's side: the checks behind each refusal but a working agent,
         the base's remote fetched, and the merge or rebase itself.
-  - [ ] From the row, header and card menus, the base's remote fetched first.
-  - [ ] The row's spinner, its tooltip naming the step.
-  - [ ] A question when an agent works, or a rebase would rewrite a pushed
+  - [x] From the row's menu, the base's remote fetched first. The header's and
+        card's menus take both items with 17e.
+  - [x] The row's spinner, its tooltip naming the step.
+  - [x] A question when an agent works, or a rebase would rewrite a pushed
         branch.
-  - [ ] Refusals by name: uncommitted changes listed, a merge, rebase,
+  - [x] Refusals by name: uncommitted changes listed, a merge, rebase,
         cherry-pick, revert or `git am` stopped there, the branch moved, the
         base changed or gone, the index locked, and no remote.
 - [ ] 20c. An update stopped on conflicts:
+  - [x] The daemon's side: the stop on the worktree's status, its paths, branch
+        and mark read on request, and an abort of that one stop.
   - [ ] The row's "Rebasing · 2 conflicts" in place of its counts, a warning
         glyph where cramped.
   - [ ] Abort, asking where an agent is working.
-  - [ ] Send Conflicts To an agent here or a New Agent Tab, its pane then shown,
-        and an alert where the paste fails.
-  - [ ] The setting that sends conflicts to the preferred agent in a new tab by
-        itself, global and per project, which saves but does nothing today.
+  - [ ] Waits for 13d: Send Conflicts To an agent here or a New Agent Tab, its
+        pane then shown, and an alert where the paste fails.
+  - [ ] Waits for 13d: the setting that sends conflicts to the preferred agent in
+        a new tab by itself, global and per project, which saves but does nothing
+        today.
 - [ ] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
       and `--rewrite-pushed`, and stops in `worktrees show`.
 

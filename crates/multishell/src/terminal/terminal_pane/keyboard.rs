@@ -7,6 +7,7 @@ use gpui::{
     Bounds, ClipboardItem, Context, EntityInputHandler, KeyDownEvent, KeyUpEvent, Pixels,
     UTF16Selection, Window, point, px, size,
 };
+use libghostty_vt::key::OptionAsAlt;
 use libghostty_vt::terminal::ScrollViewport;
 
 use super::{TerminalPane, TerminalPaneEvent, log_failure};
@@ -17,6 +18,14 @@ use crate::terminal::input::{
     KeyInput, committed_key, is_alt_meta, is_left_to_input_handler, key_input,
 };
 use crate::terminal::terminal_font::stepped_font_size;
+
+/// Whose key or click it is: only the user's own paste is worded for an
+/// agent's prompt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum InputSource {
+    User,
+    Helper,
+}
 
 #[derive(Debug, Default)]
 pub(super) struct KeyboardState {
@@ -38,12 +47,9 @@ impl TerminalPane {
         let Some(input) = key_input(&event.keystroke) else {
             return;
         };
-        if let Some(binding) = self.settings.keybinds.binding_for_key(&input).cloned() {
-            let performed = self.run_keybind(binding.action.clone(), cx);
-            if !binding.lets_key_through(performed) {
-                cx.stop_propagation();
-                return;
-            }
+        if self.run_bound_key(&input, InputSource::User, cx) {
+            cx.stop_propagation();
+            return;
         }
         let is_alt_meta = is_alt_meta(self.settings.option_as_alt);
         if is_left_to_input_handler(&input, is_alt_meta, event.is_held) {
@@ -51,7 +57,21 @@ impl TerminalPane {
             return;
         }
         cx.stop_propagation();
-        self.type_key(&input, cx);
+        self.type_key(&input, self.settings.option_as_alt, cx);
+    }
+
+    /// Whether a keybind took the key, leaving nothing to type.
+    pub(super) fn run_bound_key(
+        &mut self,
+        input: &KeyInput,
+        source: InputSource,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(binding) = self.settings.keybinds.binding_for_key(input).cloned() else {
+            return false;
+        };
+        let performed = self.run_keybind(binding.action.clone(), source, cx);
+        !binding.lets_key_through(performed)
     }
 
     /// A key whose text never came back leaves nothing for a later commit
@@ -60,11 +80,16 @@ impl TerminalPane {
         self.keyboard.let_through = None;
     }
 
-    fn type_key(&mut self, input: &KeyInput, cx: &mut Context<Self>) {
+    pub(super) fn type_key(
+        &mut self,
+        input: &KeyInput,
+        option_as_alt: OptionAsAlt,
+        cx: &mut Context<Self>,
+    ) {
         let Some(screen) = &mut self.screen else {
             return;
         };
-        let bytes = match screen.encode_key(input) {
+        let bytes = match screen.encode_key(input, option_as_alt) {
             Ok(bytes) => bytes,
             Err(error) => return log_error("encoding a key", &error),
         };
@@ -86,15 +111,21 @@ impl TerminalPane {
         if text.is_empty() {
             return;
         }
-        self.type_key(&committed_key(let_through, text), cx);
+        let key = committed_key(let_through, text);
+        self.type_key(&key, self.settings.option_as_alt, cx);
     }
 
     /// Whether the action could act, which decides where a `performable:`
     /// binding's key goes.
-    pub(super) fn run_keybind(&mut self, action: KeybindAction, cx: &mut Context<Self>) -> bool {
+    pub(super) fn run_keybind(
+        &mut self,
+        action: KeybindAction,
+        source: InputSource,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let performed = match action {
             KeybindAction::PasteFromClipboard => {
-                let text = cx.read_from_clipboard().and_then(|item| item.text());
+                let text = self.clipboard_text(source, cx);
                 self.paste(text, cx)
             }
             KeybindAction::PasteFromSelection => self.paste(selection_clipboard::read(cx), cx),

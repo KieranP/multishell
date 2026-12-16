@@ -1199,3 +1199,60 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - Review comments are read from and written to the files the Swift app kept, byte for byte; one that will not read is set aside with an alert. Nothing writes a comment yet.
 
 </details>
+
+<details>
+<summary>76e93258 The helper types, pastes, presses, reads and waits in a pane (3l)</summary>
+
+- `panes type`, `paste` and `key` reach a pane's program as a person's typing would, the keyboard staying where it was.
+- `panes read` prints a pane's screen or scrollback, and `panes wait` returns once its state or a line of its text is the one asked for.
+- A paste from the helper is never asked about, as no request waits on a dialog.
+
+</details>
+
+<details>
+<summary>46103c7d Merge from Base and Rebase onto Base, from a worktree's menu (20b)</summary>
+
+- A worktree's menu merges its base in or rebases onto it, fetching the base first; its row spins and names the step.
+- It asks first where an agent is working there or a rebase would rewrite a pushed branch, and says by name why it will not run.
+- A worktree being updated cannot be removed.
+- Refresh, from the menu or the helper, reads a project's default branch and merged badges again too.
+
+</details>
+
+<details>
+<summary>989524ac User themes redrawn as they are saved, and the alerts for what fails (16l, part of 17d)</summary>
+
+- A theme saved in the themes folder is drawn at once; Settings gains a button to reload it, and Open Folder writes the built-ins there as examples.
+- A theme file that will not read is named in one alert until it is fixed.
+- Alerts for a state file that will not read or save, git not found, no agent chosen, no port block left, too many open files, a repository with no commits and a link nothing opened.
+- A second copy of the app says another is running, saves nothing and starts no shell.
+- A removal refused says why in Swift's words and what to do next.
+- The git watch no longer hears files being opened, which on Linux it did.
+
+</details>
+
+<details>
+<summary>8efff4e1 Files dropped or copied onto a pane (part of 3i)</summary>
+
+- Files dropped on a pane, or copied and pasted in it, go in as quoted paths, or as mentions where an agent holds the prompt; a name with a control character is left out.
+- The pane under a drag of files is bordered, once its shell has started.
+- The daemon tells the app where the agent at a prompt runs, which its mentions are relative to.
+
+</details>
+
+<details>
+<summary>a6649736 A stopped merge or rebase, read and aborted on its host (part of 20c)</summary>
+
+- A worktree's status names a merge or rebase stopped partway, whoever began it. Nothing draws it yet.
+- The daemon aborts the one stop it is asked about, and leaves one that took its place.
+
+</details>
+
+<details>
+<summary>081a8626 Review comments on lines of file and diff tabs (part of 13b, 17a)</summary>
+
+- A press or drag on the gutter's +, or Comment on Lines… in the text menu, opens a composer under the lines. All changes has none of this yet.
+- Comments show as cards under their lines, follow the text they quote as the file changes, and can be edited, deleted or dismissed.
+- Closing a file tab with a comment half written asks first.
+
+</details>

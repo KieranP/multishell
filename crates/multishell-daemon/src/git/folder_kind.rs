@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::worktree_list::parse_listing;
-use super::{git_executable, path_lines, run, same_place};
+use super::{path_lines, run, same_place};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -23,14 +23,7 @@ pub enum FolderKind {
 }
 
 /// What `directory` is to git.
-pub(crate) async fn folder_kind(directory: &Path) -> FolderKind {
-    let Some(git) = git_executable().await else {
-        return FolderKind::NotARepository;
-    };
-    folder_kind_with(&git, directory).await
-}
-
-async fn folder_kind_with(git: &Path, directory: &Path) -> FolderKind {
+pub(crate) async fn folder_kind(git: &Path, directory: &Path) -> FolderKind {
     let exists = {
         let directory = directory.to_path_buf();
         tokio::task::spawn_blocking(move || directory.exists()).await
@@ -95,7 +88,7 @@ mod tests {
         std::fs::create_dir(&inside).unwrap();
 
         assert_eq!(
-            folder_kind_with(&git_for_tests(), &inside).await,
+            folder_kind(&git_for_tests(), &inside).await,
             FolderKind::Repository { main_worktree: top }
         );
     }
@@ -109,7 +102,7 @@ mod tests {
         git_in(&top, &["worktree", "add", "-q", linked.to_str().unwrap()]);
 
         assert_eq!(
-            folder_kind_with(&git_for_tests(), &linked).await,
+            folder_kind(&git_for_tests(), &linked).await,
             FolderKind::Repository { main_worktree: top }
         );
     }
@@ -122,7 +115,7 @@ mod tests {
         git_in(&bare, &["init", "-q", "--bare"]);
 
         assert_eq!(
-            folder_kind_with(&git_for_tests(), &bare).await,
+            folder_kind(&git_for_tests(), &bare).await,
             FolderKind::Repository {
                 main_worktree: bare
             }
@@ -135,11 +128,11 @@ mod tests {
         let git = git_for_tests();
 
         assert_eq!(
-            folder_kind_with(&git, scratch.path()).await,
+            folder_kind(&git, scratch.path()).await,
             FolderKind::NotARepository
         );
         assert_eq!(
-            folder_kind_with(&git, &scratch.path().join("gone")).await,
+            folder_kind(&git, &scratch.path().join("gone")).await,
             FolderKind::Missing
         );
     }

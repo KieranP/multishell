@@ -343,15 +343,35 @@ async fn run_sessions(
                 tokio::task::spawn_local(session.run(received, registry.clone()));
                 Ok(request.session)
             }
-            Err(error) => Err(RequestFailure::LaunchFailed(error.to_string())),
+            Err(error) => Err(launch_failure(&error)),
         };
         let _asker_gone = request.reply.send(result);
+    }
+}
+
+fn launch_failure(error: &io::Error) -> RequestFailure {
+    match error.raw_os_error() {
+        Some(errno @ (libc::EMFILE | libc::ENFILE)) => RequestFailure::TooManyOpenFiles { errno },
+        _ => RequestFailure::LaunchFailed(error.to_string()),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_launch_with_no_descriptor_left_is_told_apart_from_any_other_failure() {
+        let failure = |errno| launch_failure(&io::Error::from_raw_os_error(errno));
+        let no_descriptor = RequestFailure::TooManyOpenFiles {
+            errno: libc::EMFILE,
+        };
+        assert_eq!(failure(libc::EMFILE), no_descriptor);
+        assert!(matches!(
+            failure(libc::ENOENT),
+            RequestFailure::LaunchFailed(_)
+        ));
+    }
 
     fn registered(pane: Uuid, has_exited: bool) -> Registered {
         let (commands, _) = mpsc::unbounded_channel();

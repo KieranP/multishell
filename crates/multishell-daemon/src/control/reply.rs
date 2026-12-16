@@ -110,6 +110,10 @@ pub enum ControlRefusal {
     NoHiddenWorktrees {
         id: String,
     },
+    /// A key `panes key` could not name, asked for by another client.
+    NoKey {
+        name: String,
+    },
     /// The menu holds no item at this path, its titles joined with ` > `.
     NoMenuItem {
         path: String,
@@ -243,6 +247,10 @@ pub enum ControlRefusal {
         #[serde(with = "wire_uuid")]
         id: Uuid,
     },
+    /// The app is busy with the base there: its checks, the fetch or the update.
+    UpdateUnderWay {
+        id: String,
+    },
     /// A panel width a drag could not reach, in points.
     WidthOutOfRange {
         minimum: f64,
@@ -371,6 +379,12 @@ mod tests {
                     path: vec![1, 0],
                 }),
                 r#"{"refusal":{"noSplit":{"id":"E621E1F8-C36C-495A-93FC-0C247A3E6E5F","path":[1,0]}}}"#,
+            ),
+            (
+                ControlReply::refused(ControlRefusal::NoKey {
+                    name: "hyper".to_owned(),
+                }),
+                r#"{"refusal":{"noKey":{"name":"hyper"}}}"#,
             ),
             (
                 ControlReply::refused(ControlRefusal::PaneNotLive {

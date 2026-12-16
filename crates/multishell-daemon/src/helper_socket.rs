@@ -13,7 +13,7 @@ mod reply;
 mod server;
 
 pub use client::{request, send};
-pub use error::{SocketError, SocketFailure, SocketFailureKind, SocketNoAnswer};
+pub use error::{SocketError, SocketFailure, SocketFailureKind, SocketNoAnswer, system_reason};
 #[cfg(test)]
 pub(crate) use reply::ReplyLane;
 pub(crate) use reply::{SocketReply, SocketReplyChannel};
