@@ -83,9 +83,15 @@ where sluggishness comes from, in every build. Newest at the bottom.
   sees them. It is git's own lifetime peak footprint and CPU time, its children
   left out, and read only while something records, so no other run pays the
   syscalls. The CPU counts in the sample it ended in, less what a scan already
-  counted, and only for this machine's runs. Linux drops a program's memory
-  figures as it exits, and telling its parent takes `wait4`, which has no safe
-  binding, so there a run has no peak.
+  counted, and only for this machine's runs.
+- **On Linux a run's peak is read while it runs**, every millisecond at first
+  and then less often, 50 ms apart at most, since the kernel drops it at the
+  exit. `wait4` would give one after it, but Linux carries a process's size
+  across the exec into that figure: `git --version`, 3 MB, read 205 MB started
+  by a process of 200 MB, and the app is such a process. Cost: a run over within
+  a millisecond or two has no peak, and one that grew just before its end reads
+  low, 1% for a 79 ms `git hash-object` of 60 MB. It counts mapped files, as the
+  app's own peak there does.
 - **A sample begun before a stop lands nowhere.** Turning the tools off drops
   the task that is taking it, so off, or off and on, never lets the last run's
   numbers into the next.
@@ -146,13 +152,15 @@ where sluggishness comes from, in every build. Newest at the bottom.
 - **Git runs are also kept one by one, the newest 1,000**, each with the sample
   it ended in and its host: the tallies add runs up per command and lose which
   one was slow. A burst of status reads is hundreds.
-- **A mark goes into the next sample alone.** The Swift app sent Instruments a
-  signpost as well, which has no safe binding. With the tools off a mark goes
-  nowhere, and the answer's sample is null.
+- **A mark goes into the next sample and, on macOS, to Instruments**, under
+  Points of Interest for the subsystem `io.multishell.app`. With the tools off
+  it goes to Instruments alone, and the answer's sample is null. Linux has no
+  one timeline to send it to.
 - **The app keeps the newest 1,000 lines it logged**, its own daemon's among
   them, for `debug log`. They go to standard error too, which no one reads of an
   app opened from the desktop, and neither system's log tool is asked, so both
-  answer alike. Another host's daemon logs on its own host.
+  answer alike. Another host's daemon logs on its own host. Each line is
+  numbered, as a follower could not tell a line said twice from one it has read.
 - **The banners posted are logged whether the tools are on or not**, the newest
   50, since the notification centre says nothing of a banner once shown. Only
   the newest about a pane or worktree can still be up, the centre having

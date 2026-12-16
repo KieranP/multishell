@@ -104,11 +104,20 @@ pub struct Running {
 }
 
 pub fn start(arguments: &[&str], environment: &[(&str, &str)]) -> Running {
+    start_printing_to(Stdio::null, arguments, environment)
+}
+
+/// As `start`, with both of its outputs made by `output`.
+pub fn start_printing_to(
+    output: fn() -> Stdio,
+    arguments: &[&str],
+    environment: &[(&str, &str)],
+) -> Running {
     let home: TempDir = scratch_dir("helper-home");
     let child = helper_command(arguments, environment, &home)
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(output())
+        .stderr(output())
         .spawn()
         .expect("the helper starts");
     Running { child, _home: home }

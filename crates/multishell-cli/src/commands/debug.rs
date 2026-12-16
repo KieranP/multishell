@@ -1,4 +1,4 @@
-//! `debug tools`, the View menu's item; `debug samples`, `memory`, `git` and `mark`, what
+//! `debug tools`, the View menu's item; `debug memory`, `git` and `mark`, what
 //! they measured; `debug screenshot`, drawn by the app and written
 //! here, so the app never writes a path a request names; `debug notifications`;
 //! `debug report`, a state as a hook sends it; and `debug services`, answers in
@@ -17,6 +17,7 @@ use multishell_daemon::control::{
 
 use super::DEBUG;
 use super::debug_log::run_log;
+use super::debug_samples::run_samples;
 use crate::Environment;
 use crate::arguments::{absolute_path, positionals, tab_or_pane_id};
 use crate::command_options::CommandOptions;
@@ -28,8 +29,6 @@ use crate::usage_error::{Failure, Outcome, UsageError};
 /// /tmp is shared, so a name already there is passed over; past this many the
 /// write gives up.
 const MOST_NAME_ATTEMPTS: u32 = 100;
-/// The Swift helper's other options of `debug samples`.
-const LATER_SAMPLES_OPTIONS: [&str; 3] = ["--follow", "--count", "--summary"];
 /// What `debug git` prints unless told.
 const RUNS_PRINTED: usize = 20;
 
@@ -51,9 +50,7 @@ pub(super) fn run_debug(arguments: &[String], environment: &Environment) -> Outc
         Some((subcommand, [word])) if subcommand == "info" && word == "hide" => {
             ask(&ControlRequest::SetDebugInfo { shown: false }, environment)
         }
-        Some((subcommand, rest)) if subcommand == "samples" => {
-            ask(&samples_request(rest)?, environment)
-        }
+        Some((subcommand, rest)) if subcommand == "samples" => run_samples(rest, environment),
         // Answered once the projects in view are read through it, however long.
         Some((subcommand, rest)) if subcommand == "services" => {
             ask_without_timeout(&services_request(rest)?, environment)
@@ -81,25 +78,6 @@ pub(super) fn run_debug(arguments: &[String], environment: &Environment) -> Outc
         )
         .into()),
     }
-}
-
-/// A usage error, as a typo is, so a script sees exit 2 either way.
-pub(super) fn not_in_this_build(words: &str) -> UsageError {
-    let says = format!("{DEBUG} {words} is not in this build of Multishell yet");
-    UsageError::without_topic(says)
-}
-
-fn samples_request(arguments: &[String]) -> Result<ControlRequest, UsageError> {
-    let later = arguments
-        .iter()
-        .find(|word| LATER_SAMPLES_OPTIONS.contains(&word.as_str()));
-    if let Some(later) = later {
-        return Err(not_in_this_build(&format!("samples {later}")));
-    }
-    let options = CommandOptions::parse(arguments, &["last"], &[], DEBUG)?;
-    Ok(ControlRequest::DebugSamples {
-        last: options.count("last")?.unwrap_or(1),
-    })
 }
 
 /// The stand-in goes as text, the app reading it, so its fields stay the app's.

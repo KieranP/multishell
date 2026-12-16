@@ -750,8 +750,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 18. Debug tools, drawn in the detail area</summary>
+<details>
+<summary>[x] 18. Debug tools, drawn in the detail area</summary>
 
 - [x] 18a. Turning them on and off for the launch, from the View menu and
       `debug tools`; `info` reporting it.
@@ -780,11 +780,9 @@ capture.sh does.
   - [x] Spoken labels for tiles, rows, headers and quick stats.
 - [x] 18e. Quick stats at the sidebar's foot: CPU, memory and disk a second,
       each with its last minute drawn, a click opening Debug Info.
-- [ ] 18f. The helper's `samples --follow`, `--count` and `--summary`,
-      and `log --follow`. `info`, `samples --last`, `memory`, `git`, `mark` and
-      `log --since` and `--plain` are in, with 18b to 18d. Still to settle,
-      as nothing safe does either: `mark` also to Instruments, and the peak
-      memory of a run on Linux.
+- [x] 18f. The helper's `samples --follow`, `--count` and `--summary`,
+      `log --follow`, `mark` also to Instruments, and the peak memory of a run
+      on Linux.
 
 </details>
 

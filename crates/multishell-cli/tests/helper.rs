@@ -213,23 +213,3 @@ fn an_unknown_command_points_to_the_overview_rather_than_printing_it() {
     assert!(output.standard_error.contains("multishell help"));
     assert!(!output.standard_error.contains("Tabs and panes"));
 }
-
-#[test]
-fn a_command_the_swift_helper_had_says_it_is_not_in_this_build_yet() {
-    let lines: [&[&str]; 2] = [
-        &["debug", "samples", "--follow"],
-        &["debug", "log", "--follow"],
-    ];
-    for line in lines {
-        let output = run(line, &[]);
-
-        assert_eq!(output.status, 2, "{line:?}");
-        assert!(
-            output
-                .standard_error
-                .contains("is not in this build of Multishell yet"),
-            "{line:?}: {}",
-            output.standard_error
-        );
-    }
-}

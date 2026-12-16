@@ -315,6 +315,10 @@ pub enum ControlRequest {
     DebugSamples {
         last: usize,
     },
+    /// The newest `last` summed up.
+    DebugSummary {
+        last: usize,
+    },
     /// What the app's memory is held by, as of the last sample.
     DebugMemory {},
     /// The newest `last` git, gh and circleci runs, oldest first.
@@ -947,6 +951,10 @@ mod tests {
             (
                 ControlRequest::DebugSamples { last: 3 },
                 r#"{"request":{"debugSamples":{"last":3}},"v":1}"#,
+            ),
+            (
+                ControlRequest::DebugSummary { last: 60 },
+                r#"{"request":{"debugSummary":{"last":60}},"v":1}"#,
             ),
             (
                 ControlRequest::DebugMemory {},

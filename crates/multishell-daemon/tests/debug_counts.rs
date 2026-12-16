@@ -53,7 +53,8 @@ async fn each_git_run_is_told_once_with_what_it_used_from_the_first_read_to_the_
         assert!(usage.cpu_time > Duration::ZERO, "{usage:?}");
         assert!(usage.peak_footprint.unwrap() > 100_000, "{usage:?}");
     } else {
-        assert_eq!(usage.peak_footprint, None);
+        let peak = usage.peak_footprint;
+        assert!(peak.is_none_or(|peak| peak > 100_000), "{usage:?}");
     }
     assert!(runs_in(&client, &top).await.is_empty());
 

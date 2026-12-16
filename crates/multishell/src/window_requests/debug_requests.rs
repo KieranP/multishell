@@ -1,5 +1,7 @@
-//! `multishell debug samples`, `memory`, `git`, `mark` and `log`: the figures
+//! `multishell debug samples`, its summary, `memory`, `git`, `mark` and `log`: the figures
 //! Debug Info draws, as JSON. One the system would not give is left out, never zero.
+
+mod summary;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -16,12 +18,22 @@ use crate::debug_tools::{
     AppPart, DebugSample, LoggedRun, MemoryTable, RunTally, ThreadCpu, ThreadGroup,
     are_debug_tools_on, mark_next_sample, memory_table, newest_runs, newest_samples,
 };
+use crate::platform::signpost;
+use summary::summary_record;
 
 pub(super) fn samples(last: usize, cx: &App) -> ControlReply {
     if !are_debug_tools_on(cx) {
         return ControlReply::refused(ControlRefusal::DebugToolsOff {});
     }
     json_reply(&newest_samples(last, cx).map(sample_record).collect())
+}
+
+pub(super) fn summary(last: usize, cx: &App) -> ControlReply {
+    if !are_debug_tools_on(cx) {
+        return ControlReply::refused(ControlRefusal::DebugToolsOff {});
+    }
+    let samples: Vec<&DebugSample> = newest_samples(last, cx).collect();
+    json_reply(&summary_record(&samples))
 }
 
 pub(super) fn memory(cx: &App) -> ControlReply {
@@ -54,8 +66,10 @@ pub(super) fn show_info(is_shown: bool, cx: &mut App) -> ControlReply {
     ControlReply::done()
 }
 
-/// Says which sample has it, so `debug samples` lines it up with the figures around it.
+/// Says which sample has it, so `debug samples` lines it up with the figures
+/// around it. Instruments is told whether the tools are on or off.
 pub(super) fn mark(name: String, cx: &mut App) -> ControlReply {
+    signpost(&name);
     json_reply(&json!({ "sample": mark_next_sample(name, cx) }))
 }
 
@@ -67,6 +81,7 @@ pub(super) fn log(seconds: u64) -> ControlReply {
             .iter()
             .map(|line| {
                 json!({
+                    "sequence": line.sequence,
                     "timestamp": UtcTime::from_system_time(line.at).iso_8601(),
                     "eventMessage": line.text,
                 })
@@ -234,11 +249,12 @@ mod tests {
     use crate::window_requests::MainWindow;
 
     #[test]
-    fn samples_memory_and_runs_are_refused_while_the_debug_tools_are_off() {
+    fn samples_their_summary_memory_and_runs_are_refused_while_the_debug_tools_are_off() {
         let (_folder, store) = crate::workspace::tests::store_with_one_project();
         let (cx, _window) = crate::workspace::tests::window_over(store);
 
-        for reply in cx.update(|cx| [samples(1, cx), memory(cx), runs(1, cx)]) {
+        let replies = cx.update(|cx| [samples(1, cx), summary(60, cx), memory(cx), runs(1, cx)]);
+        for reply in replies {
             assert_eq!(reply.refusal, Some(ControlRefusal::DebugToolsOff {}));
         }
     }
