@@ -4,6 +4,7 @@
 
 mod badge;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -14,13 +15,14 @@ use multishell_core::model::settings::{ServiceIntegration, WorktreeSettings};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 use multishell_daemon::{
-    Client, DefaultBranchName, GitStateEvent, GitWatchOrder, MergeState, StatusCounting,
-    WatchedPanel, WatchedProject, WatchedWorktree, WorktreeStatus,
+    Client, DefaultBranchName, GitStateEvent, GitWatchOrder, MergeEvidence, MergeState,
+    StatusCounting, WatchedPanel, WatchedProject, WatchedWorktree, WorktreeStatus,
 };
 
 pub(crate) use badge::{
     GitBadge, GitBadgeForm, GitBadgePart, RowBadgeFit, is_certainly_merged, line_count_words,
-    merged_summary, removal_note, row_badge_fit, shows_merged_badge, status_summary,
+    merge_badge_applies, merged_summary, removal_note, row_badge_fit, shows_merged_badge,
+    status_summary,
 };
 
 use crate::agents::{self, BoardCover};
@@ -447,9 +449,28 @@ pub(crate) fn default_branch_search<'a>(project: &Path, cx: &'a App) -> DefaultB
     }
 }
 
-/// Its verdict, for a worktree the badge could ever apply to.
-pub(crate) fn merge_state_of<'a>(worktree: &Worktree, cx: &'a App) -> Option<&'a MergeState> {
-    if !badge::merge_badge_applies(worktree, trunk_of(&worktree.project_id, cx)) {
+/// Its verdict, for a worktree the badge could ever apply to. git's own proof
+/// stands; a merged pull request is proof where git has none.
+pub(crate) fn merge_state_of<'a>(worktree: &Worktree, cx: &'a App) -> Option<Cow<'a, MergeState>> {
+    let by_git = merge_state_by_git(worktree, cx);
+    if is_certainly_merged(by_git) {
+        return by_git.map(Cow::Borrowed);
+    }
+    let landed = services::landed_pull_request(worktree, cx);
+    match landed.zip(default_branch_of(&worktree.project_id, cx)) {
+        // Named as git names it, `origin/main`, not the host's `main`.
+        Some((pull_request, trunk)) => Some(Cow::Owned(MergeState::Merged {
+            evidence: MergeEvidence::PullRequest {
+                number: pull_request.number,
+            },
+            into: trunk.short_name.clone(),
+        })),
+        None => by_git.map(Cow::Borrowed),
+    }
+}
+
+fn merge_state_by_git<'a>(worktree: &Worktree, cx: &'a App) -> Option<&'a MergeState> {
+    if !merge_badge_applies(worktree, trunk_of(&worktree.project_id, cx)) {
         return None;
     }
     cx.try_global::<GitState>()?
@@ -589,6 +610,52 @@ mod tests {
 
         let status = cx.update(|cx| status_of(feature.id(), cx).cloned());
         assert_eq!(status, None);
+    }
+
+    #[test]
+    fn a_merged_pull_request_is_proof_where_git_has_none_and_gits_own_proof_stands() {
+        use multishell_daemon::{BranchServices, PullRequestState};
+
+        let project = Project::new(Path::new("/code/widgets"));
+        let feat = worktree("/code/feat", &project, false);
+        let pull_request = services::samples::pull_request(1234, PullRequestState::Merged);
+        let at_its_head = BranchServices {
+            local_tip: Some(pull_request.head_commit.clone()),
+            pull_request: Some(pull_request),
+            ..BranchServices::default()
+        };
+        let moved_on = BranchServices {
+            local_tip: Some("def5678".to_owned()),
+            ..at_its_head.clone()
+        };
+        let trunk = DefaultBranchName {
+            short_name: "origin/main".to_owned(),
+            name_without_remote: "main".to_owned(),
+        };
+        let merged_by = |evidence| MergeState::Merged {
+            evidence,
+            into: "origin/main".to_owned(),
+        };
+        let by_pull_request = merged_by(MergeEvidence::PullRequest { number: 1234 });
+        let squashed = merged_by(MergeEvidence::UpstreamGone);
+        let rebased = merged_by(MergeEvidence::PatchEquivalent);
+        let cx = gpui::TestAppContext::single();
+        cx.update(|cx| {
+            let stands = |cx: &App| merge_state_of(&feat, cx).map(Cow::into_owned);
+            hear_default_branch_for_test(project.id().clone(), Some(trunk), cx);
+            services::hear_branch_for_test(&feat, at_its_head, cx);
+            assert_eq!(stands(cx), Some(by_pull_request.clone()));
+            for unproven in [MergeState::Unmerged, squashed.clone()] {
+                hear_merge_for_test(&feat, unproven, cx);
+                assert_eq!(stands(cx), Some(by_pull_request.clone()));
+            }
+            hear_merge_for_test(&feat, rebased.clone(), cx);
+            assert_eq!(stands(cx), Some(rebased));
+
+            services::hear_branch_for_test(&feat, moved_on, cx);
+            hear_merge_for_test(&feat, squashed.clone(), cx);
+            assert_eq!(stands(cx), Some(squashed));
+        });
     }
 
     #[test]

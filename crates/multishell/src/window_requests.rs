@@ -860,10 +860,11 @@ fn description(id: &str, is_status_fresh: bool, cx: &App) -> ControlReply {
     let stage = worktrees::stage_of(folder, cx);
     let tabs = worktree_tabs(cx).get(folder).copied().unwrap_or_default();
     let entry = worktrees::worktree_entry(workspace, worktree, tabs, stage.is_some());
+    let merge = git_state::merge_state_of(worktree, cx);
     let git = worktrees::GitDescription {
         status: git_state::status_of(folder, cx),
         is_status_fresh,
-        merge: git_state::merge_state_of(worktree, cx),
+        merge: merge.as_deref(),
         last_commit: git_state::last_commit_of(worktree, cx),
         stop: worktrees::update_stop(folder, cx),
         base_update_step: worktrees::base_update_step(folder, cx),

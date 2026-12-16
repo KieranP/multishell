@@ -1,11 +1,14 @@
-//! Which hooks a removal over real git runs, and where.
+//! Which hooks a removal over real git runs, and where, and which branches go
+//! with their worktrees.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use multishell_daemon::BranchDeletion;
+use multishell_daemon::{BranchDeletion, BranchServices, DefaultBranchName, PullRequestState};
 
-use super::removal::{RemovalFailure, RemovalOrder, remove_worktree};
+use super::removal::{RemovalFailure, RemovalNotice, RemovalOrder, remove_worktree};
+use crate::git_state::hear_default_branch_for_test;
 use crate::scratch_project::{Scratch, git, git_output, scratch};
+use crate::services::{self, hear_branch_for_test};
 use crate::workspace_state::{change, saved_workspace};
 
 fn set_delete_hooks(scratch: &mut Scratch, pre_delete: &str, post_delete: &str) {
@@ -28,6 +31,135 @@ fn is_listed(worktree: &Path, repository: &Path) -> bool {
     git_output(repository, &["worktree", "list", "--porcelain"])
         .lines()
         .any(|line| line.strip_prefix("worktree ").map(Path::new) == Some(worktree))
+}
+
+/// `feat` as a squash merge leaves it: its commit is not in `main`, and its
+/// pull request merged with that commit as its head.
+struct SquashMerged {
+    scratch: Scratch,
+    worktree: PathBuf,
+    services: BranchServices,
+}
+
+fn commit_in(worktree: &Path, message: &str) -> String {
+    git(worktree, &["commit", "-q", "--allow-empty", "-m", message]);
+    git_output(worktree, &["rev-parse", "HEAD"])
+}
+
+impl SquashMerged {
+    fn new() -> SquashMerged {
+        let mut scratch = scratch();
+        let worktree = scratch.create("feat");
+        let head = commit_in(&worktree, "squashed on the host");
+        let mut pull_request = services::samples::pull_request(9, PullRequestState::Merged);
+        pull_request.head_commit.clone_from(&head);
+        let services = BranchServices {
+            local_tip: Some(head),
+            pull_request: Some(pull_request),
+            ..BranchServices::default()
+        };
+        SquashMerged {
+            scratch,
+            worktree,
+            services,
+        }
+    }
+
+    /// Removed as the dialog's Remove Worktree and Branch does.
+    fn remove_with_branch(&mut self) -> Vec<RemovalNotice> {
+        let project = self.scratch.repository.clone();
+        let (worktree, services) = (self.worktree.clone(), self.services.clone());
+        let removing = self.scratch.cx.update(|cx| {
+            let trunk = DefaultBranchName {
+                short_name: "main".to_owned(),
+                name_without_remote: "main".to_owned(),
+            };
+            hear_default_branch_for_test(project, Some(trunk), cx);
+            let workspace = saved_workspace(cx).unwrap();
+            let listed = workspace.worktree(&worktree).unwrap().clone();
+            hear_branch_for_test(&listed, services, cx);
+            let order = RemovalOrder {
+                worktree,
+                deletes_branch: Some(BranchDeletion::Merged),
+                force: true,
+            };
+            remove_worktree(order, cx)
+        });
+        let notices = self.scratch.finish(removing).unwrap();
+        assert!(!self.worktree.exists());
+        notices
+    }
+
+    fn branch_tip(&self) -> String {
+        let repository = &self.scratch.repository;
+        let format = "--format=%(objectname)";
+        git_output(repository, &["branch", "--list", format, "feat"])
+    }
+}
+
+#[test]
+fn a_squash_merged_branch_at_its_pull_requests_head_goes_with_its_worktree_unasked() {
+    let mut merged = SquashMerged::new();
+
+    assert_eq!(merged.remove_with_branch(), []);
+
+    assert_eq!(merged.branch_tip(), "");
+}
+
+#[test]
+fn a_commit_made_since_the_services_were_read_keeps_the_branch_and_offers_to_force_it() {
+    let mut merged = SquashMerged::new();
+    let late = commit_in(&merged.worktree, "late");
+
+    let notices = merged.remove_with_branch();
+
+    assert_eq!(merged.branch_tip(), late);
+    let offered = notices[0].force_deletion.as_ref().unwrap();
+    assert_eq!(offered.force_only_at_tip.as_ref(), Some(&late));
+}
+
+#[test]
+fn a_commit_made_by_a_hook_once_the_removal_has_begun_keeps_the_branch() {
+    for stage in ["pre", "post"] {
+        let mut merged = SquashMerged::new();
+        let new_commit = "$(git -c user.name=t -c user.email=t@example.com commit-tree \
+                          -p feat -m late feat^{tree})";
+        let commit = format!(
+            "git -C {} update-ref refs/heads/feat {new_commit}",
+            merged.scratch.repository.display()
+        );
+        let (pre_delete, post_delete) = if stage == "pre" {
+            (commit.as_str(), "")
+        } else {
+            ("", commit.as_str())
+        };
+        set_delete_hooks(&mut merged.scratch, pre_delete, post_delete);
+        let head = merged.branch_tip();
+
+        let notices = merged.remove_with_branch();
+
+        let kept_at = merged.branch_tip();
+        assert!(!kept_at.is_empty() && kept_at != head, "{stage}");
+        assert!(notices[0].force_deletion.is_some(), "{stage}");
+    }
+}
+
+#[test]
+fn a_branch_whose_pull_request_is_no_proof_is_kept_where_git_sees_it_unmerged() {
+    let change_to_no_proof: [fn(&mut BranchServices); 2] = [
+        |it| it.pull_request.as_mut().unwrap().base_branch = "stack".to_owned(),
+        |it| it.pull_request = None,
+    ];
+    for change in change_to_no_proof {
+        let mut merged = SquashMerged::new();
+        change(&mut merged.services);
+        let head = merged.branch_tip();
+
+        let notices = merged.remove_with_branch();
+
+        assert_eq!(merged.branch_tip(), head);
+        assert!(notices[0].message.contains("not fully merged"));
+    }
 }
 
 #[test]

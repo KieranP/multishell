@@ -28,6 +28,10 @@ What a user sees is in Docs/design/services/.
 - **`BranchServices::is_pull_request_outgrown`** comes a moment after the pull
   request, as git is asked aside. A scan asks only where a head or tip moved, and
   each services read asks again.
+- **The app, not the daemon, weighs a merged pull request as proof**: the merge
+  states come from the git watch, which asks no host. So `MergeEvidence` has a
+  `PullRequest` case that never travels. A removal sends the merged head as
+  `force_only_at_tip`, which the daemon compares once the checkout is gone.
 - **`ProjectServices::is_pull_request_host_installed`** decides the page's tab,
   by the host of the worktree in view. The daemon looks for the tools as a project
   comes to it, as an integration is turned on and on the return to the front,

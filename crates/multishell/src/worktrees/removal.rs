@@ -18,6 +18,7 @@ use super::refresh_project;
 use super::stages::{self, Stage, StageFailure};
 use crate::alert_words::worktree_not_removed;
 use crate::hosts::Hosts;
+use crate::services;
 use crate::shared_settings::project_in_force;
 use crate::words::t;
 use crate::workspace_state::saved_workspace;
@@ -92,8 +93,10 @@ pub(crate) fn remove_worktree(
     if worktree.is_initializing || !stages::begin(worktree.id(), project.id(), &branch, first, cx) {
         return Task::ready(Err(RemovalFailure::NotReady));
     }
+    let merged_head = services::landed_pull_request(&worktree, cx).map(|it| it.head_commit.clone());
     let removal = Removal {
         order,
+        merged_head,
         worktree,
         project,
         moves_to_trash,
@@ -118,6 +121,8 @@ pub(crate) fn remove_worktree(
 
 struct Removal {
     order: RemovalOrder,
+    /// Where a merged pull request proves the branch landed, that far and no further.
+    merged_head: Option<String>,
     worktree: Worktree,
     project: Project,
     moves_to_trash: bool,
@@ -241,11 +246,16 @@ impl Removal {
         let deletion = self.order.deletes_branch?;
         let folder = self.worktree.id();
         cx.update(|cx| stages::advance(folder, Stage::DeletingBranch, None, cx));
+        // `-d` refuses a squash-merged branch; one moved past its merged head is `-d`'s to judge.
+        let (deletion, force_only_at_tip) = match (deletion, &self.merged_head) {
+            (BranchDeletion::Merged, Some(head)) => (BranchDeletion::Forced, Some(head.clone())),
+            (asked, _) => (asked, None),
+        };
         let removal = BranchRemoval {
             project: self.project.folder().to_path_buf(),
-            branch: branch.clone(),
+            branch,
             deletion,
-            force_only_at_tip: None,
+            force_only_at_tip,
         };
         let outcome = self.client.remove_branch(removal.clone()).await;
         branch_notice(removal, outcome.map_err(|error| error.to_string()))

@@ -50,8 +50,8 @@ done. What is open:
 - **22. Final comparison** and **23. Docs**. The parity sweep (22e) has read the
   whole Swift app four times, and its findings are being fixed.
 
-Step 14 comes first, as the owner asked on 2026-12-17: 14e and the rest of 14f,
-then 14g, then 14h. Everything else is paused until it is done.
+Step 14 comes first, as the owner asked on 2026-12-17: the rest of 14f, then
+14g, with the parts of 14h that need neither beside them. Everything else is paused until it is done.
 
 Work in progress is in worktrees under `.claude/worktrees/` of the main
 checkout, each on a `port-*` branch, with its uncommitted changes there. Before
@@ -59,8 +59,8 @@ starting an item, check that none of them holds it:
 
 | Worktree         | Holds                                                        |
 | ---------------- | ------------------------------------------------------------ |
-| `steps-5-to-11`  | 14e, in progress                                             |
-| `ci-page`        | the rest of 14f, in progress; then 14g                       |
+| `steps-5-to-11`  | 14h's `ui show` pages and debug stand-ins, in progress       |
+| `ci-page`        | 14f's earlier runs, in progress; then 14g                    |
 | `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
 | `rendered-pages` | paused, nothing uncommitted; next, drawing 12h               |
 | `step-12`        | paused with 18c half made; then 18d to 18f                   |

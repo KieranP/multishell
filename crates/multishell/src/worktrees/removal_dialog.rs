@@ -2,6 +2,7 @@
 //! ask, and the question in Swift's words; see
 //! Docs/design/worktrees/creating-and-removing.md.
 
+use std::borrow::Cow;
 use std::future::{Future, poll_fn};
 use std::pin::pin;
 use std::task::Poll;
@@ -171,7 +172,7 @@ pub(crate) fn ask_to_remove(
             moves_to_trash: workspace.trashes_removed_worktrees,
             live_terminals,
             facts: None,
-            merge: git_state::merge_state_of(listed, cx).cloned(),
+            merge: git_state::merge_state_of(listed, cx).map(Cow::into_owned),
         };
         let knows_default_branch = git_state::trunk_of(&listed.project_id, cx).is_some();
         let decided = decided_without_git(&context, knows_default_branch);
@@ -395,6 +396,29 @@ mod tests {
                 .message
                 .ends_with("feat is merged into origin/main.")
         );
+    }
+
+    #[test]
+    fn a_merged_pull_request_leads_with_removing_the_branch_and_still_warns_of_changed_files() {
+        let merged = RemovalContext {
+            merge: Some(MergeState::Merged {
+                evidence: multishell_daemon::MergeEvidence::PullRequest { number: 9 },
+                into: "origin/main".to_owned(),
+            }),
+            facts: Some(RemovalFacts {
+                changed_files: Some(2),
+                ..context(Some("feat")).facts.unwrap()
+            }),
+            ..context(Some("feat"))
+        };
+        let RemovalDecision::Ask(question) = decide(&merged) else {
+            panic!("asked nothing");
+        };
+        assert!(question.leads_with_branch);
+        assert!(question.message.ends_with(
+            "feat is merged into origin/main.\n\n\
+             It has 2 changed files, kept in the Trash with the directory."
+        ));
     }
 
     #[test]

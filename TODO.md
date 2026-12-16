@@ -11,6 +11,10 @@ To decide:
 
 - Whether CI installs the musl targets, so it builds the Linux helpers that
   remote hosts take.
+- Whether a remote project's CI and pull requests are read from this Mac, with
+  its own logins, rather than on the host, where `circleci` and `gh` must each be
+  installed and signed in. Not checked: whether `circleci` can be told a project
+  with no checkout.
 
 To look at on screen, as no test can show it:
 
@@ -528,7 +532,7 @@ capture.sh does.
         note, and no merge rights or auto-merge said.
   - [x] Merge When Ready and Cancel Auto-Merge, the accepted state, the form
         closing when the head moves, and alerts for each refusal.
-- [ ] 14e. A merged pull request as proof for the merged badge, its tooltip and
+- [x] 14e. A merged pull request as proof for the merged badge, its tooltip and
       worktree removal. One outgrown by later commits, and `isOutgrown` in
       `worktrees show`, came with 14d.
 - [ ] 14f. The CI page, through CircleCI:

@@ -1005,7 +1005,7 @@ impl Sidebar {
             let activities = activities(git.crowded_stop(fit));
             let custom_name = workspace.custom_worktree_names.get(&id).cloned();
             let branch = worktree.name();
-            let merged_tooltip = merged_summary(git_state::merge_state_of(worktree, cx))
+            let merged_tooltip = merged_summary(git_state::merge_state_of(worktree, cx).as_deref())
                 .filter(|_| git.shows_merged);
             let spoken = spoken::worktree(SpokenWorktree {
                 branch: &branch,
@@ -1380,7 +1380,7 @@ fn row_git_state(worktree: &Worktree, cx: &App) -> RowGitState {
         is_locked: worktree.is_locked,
         // A pull request's own glyph says it merged, and how.
         shows_merged: services::marks_of(worktree, cx).pull_request.is_none()
-            && shows_merged_badge(git_state::merge_state_of(worktree, cx), status),
+            && shows_merged_badge(git_state::merge_state_of(worktree, cx).as_deref(), status),
         stop: worktrees::update_stop(worktree.id(), cx),
         status: status.cloned(),
     }

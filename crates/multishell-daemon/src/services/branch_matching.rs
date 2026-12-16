@@ -289,6 +289,24 @@ mod tests {
     }
 
     #[test]
+    fn a_pull_request_merged_in_another_repository_from_the_same_commit_is_not_the_branchs() {
+        let merged_by = |owner| ServiceAnswers {
+            pull_requests: Some(PullRequestReading::showing(
+                vec![pull_request(1, owner, PullRequestState::Merged)],
+                remotes(),
+            )),
+            ci_runs: None,
+        };
+
+        assert_eq!(matched(&merged_by("fork"), "octocat").pull_request, None);
+        let own = matched(&merged_by("octocat"), "octocat");
+        assert_eq!(
+            own.pull_request.unwrap().head_commit,
+            own.local_tip.unwrap()
+        );
+    }
+
+    #[test]
     fn a_run_in_another_repository_is_not_this_branchs_and_one_of_no_repository_is() {
         let shown = |ran_in: Option<RemoteRepository>| {
             let run = CiRun {
