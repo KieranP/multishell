@@ -195,7 +195,7 @@ capture.sh does.
         a selection.
   - [x] Keybind sequences, chains and key tables, and the actions that act in
         a pane, such as `adjust_selection` and `write_screen_file`.
-  - [ ] Keybind actions for the app's tabs, splits and window, such as
+  - [x] Keybind actions for the app's tabs, splits and window, such as
         `close_surface`, `new_tab` and `goto_split`.
 - [x] 3k. A pane's environment:
   - [x] Inherited mise and direnv state cleared at launch.
@@ -701,11 +701,12 @@ capture.sh does.
         behind the worker chip.
   - [ ] The quick switcher's name, headings and rows, each row said as the
         arrows reach it.
-  - [ ] Settings: the scope picker, sidebar rows, table headings, pop-up values,
-        icons and tints.
+  - [x] Settings: the scope picker, sidebar rows, table headings, pop-up values,
+        icons and tints, and the sheets' words and fields.
   - [x] Actions on rows: Rename, Show Modified Files and Clear Auto Rename
         Failure on a worktree, Rename on a tab.
-  - [ ] Move Up and Down on an action, and the play button and its badge.
+  - [x] Move Up and Down on an action.
+  - [ ] The play button, its menu and its badge.
 
 </details>
 
@@ -775,8 +776,8 @@ capture.sh does.
 
 </details>
 
-<details open>
-<summary>[ ] 20. Updating from the base and fetching</summary>
+<details>
+<summary>[x] 20. Updating from the base and fetching</summary>
 
 - [x] 20a. Project Fetch: a timed `git fetch` with a spinner, its alerts, and a
       re-read; `projects fetch`.
@@ -791,20 +792,16 @@ capture.sh does.
   - [x] Refusals by name: uncommitted changes listed, a merge, rebase,
         cherry-pick, revert or `git am` stopped there, the branch moved, the
         base changed or gone, the index locked, and no remote.
-- [ ] 20c. An update stopped on conflicts:
+- [x] 20c. An update stopped on conflicts:
   - [x] The daemon's side: the stop on the worktree's status, its paths, branch
         and mark read on request, and an abort of that one stop.
   - [x] The row's "Rebasing · 2 conflicts" in place of its counts, a warning
         glyph where cramped.
   - [x] Abort, asking where an agent is working.
-  - [ ] Waits for 13d: Send Conflicts To an agent here or a New Agent Tab, its
-        pane then shown, and an alert where the paste fails.
-  - [ ] Waits for 13d: the setting that sends conflicts to the preferred agent in
-        a new tab by itself, global and per project, which saves but does nothing
-        today.
-        With both, the row's tooltip takes Swift's words for a stop on conflicts:
-        "The worktree's menu sends them to an agent or aborts."
-        `worktrees update` then prints the `pane` it opened, and its usage says so.
+  - [x] Send Conflicts To an agent here or a New Agent Tab, its pane then shown,
+        and an alert where the paste fails.
+  - [x] The setting that sends conflicts to the preferred agent in a new tab by
+        itself, global and per project, and the `pane` `worktrees update` prints.
 - [x] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
       and `--rewrite-pushed`, and stops in `worktrees show`.
 

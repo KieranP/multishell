@@ -31,6 +31,12 @@ impl UpdateMethod {
     pub fn continue_command(self) -> String {
         format!("{} --continue", self.command())
     }
+
+    /// The same for an agent: `--continue` opens the message's editor, which
+    /// with no terminal waits for ever. `GIT_EDITOR` outranks `core.editor`.
+    pub fn agent_continue_command(self) -> String {
+        format!("env GIT_EDITOR=true {}", self.continue_command())
+    }
 }
 
 const REBASE_STATES: [&str; 2] = ["rebase-merge", "rebase-apply"];

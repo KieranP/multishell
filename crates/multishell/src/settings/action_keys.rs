@@ -11,13 +11,13 @@ use multishell_core::model::settings::{
 use uuid::Uuid;
 
 use super::colors::SettingsColors;
-use super::controls::{keys_face, override_start_button, tight_symbol_button};
-use super::form::SMALL_TEXT_SIZE;
+use super::controls::{keys_button, keys_face, override_start_button, tight_symbol_button};
 use super::shortcuts::{
-    RecorderInput, command_title, recorder_input, recorder_text, refusal_text, warning_text,
+    RecorderInput, command_title, keys_note, recorder_input, recorder_text, refusal_text,
+    warning_text,
 };
 use super::window::{SettingsView, write_store};
-use crate::components::tooltip::WithTooltip;
+use crate::components::screen_reader::ScreenReaderText;
 use crate::icons::Icon;
 use crate::menus::shortcuts_in_force;
 use crate::shared_settings::settings_in_file;
@@ -239,15 +239,14 @@ pub(super) fn keys_cell(
                 true,
                 colors,
             )
+            .reads_as(t!("shortcuts-type"))
             .into_any_element(),
         ]
     } else if let Some(keys) = keys {
         let cleared = project.clone();
         let name = action.name.clone();
         vec![
-            keys_face(id, keys.label(platform), false, colors)
-                .cursor_pointer()
-                .with_tooltip(help)
+            keys_button(id, keys.label(platform), help, colors)
                 .on_click(start)
                 .into_any_element(),
             tight_symbol_button(
@@ -281,12 +280,7 @@ pub(super) fn keys_cell(
                 .gap(px(KEYS_CELL_SPACING))
                 .children(controls),
         )
-        .children(note.map(|(text, color)| {
-            div()
-                .text_size(px(SMALL_TEXT_SIZE))
-                .text_color(color)
-                .child(text)
-        }))
+        .children(note.map(|(text, color)| keys_note("keys-note", text, color)))
         .into_any_element()
 }
 

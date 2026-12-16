@@ -3,11 +3,11 @@
 
 use std::path::Path;
 
-use gpui::{App, Bounds, Pixels};
-use multishell_core::model::tabs::{PaneNode, TabId, TabRef, TerminalTab};
+use gpui::App;
+use multishell_core::model::tabs::{TabId, TabRef, TerminalTab};
 use multishell_core::model::workspace::Workspace as SavedWorkspace;
 use multishell_core::shared::id::SessionId;
-use multishell_core::shared::layout::{SplitAxis, TabPlacement};
+use multishell_core::shared::layout::TabPlacement;
 use multishell_core::store::WorkspaceStore;
 use multishell_daemon::control::{ControlRefusal, ControlReply, SplitPaneOrder, wire_uuid};
 use serde_json::json;
@@ -18,8 +18,8 @@ use super::{json_reply, main_window, no_window, not_ready, requested_agent, show
 use crate::agent_launch;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::tabs::{
-    MINIMUM_PANE_LENGTH, PanePlace, SPLIT_DIVIDER_THICKNESS, ShareRefusal, share_refusal,
-    split_room,
+    MINIMUM_PANE_LENGTH, PanePlace, SPLIT_DIVIDER_THICKNESS, ShareRefusal, drawn_length,
+    share_refusal, split_room,
 };
 use crate::workspace_state::{change, saved_workspace};
 use crate::worktrees;
@@ -321,33 +321,6 @@ pub(super) fn resize_groups(worktree: &str, shares: &[f64], cx: &mut App) -> Con
     ControlReply::done()
 }
 
-/// The sides' lengths along `axis` as drawn, summed so the dividers between
-/// them are left out; `None` where a pane is not drawn now.
-fn drawn_length(sides: &[PaneNode], axis: SplitAxis, cx: &App) -> Option<f64> {
-    let handle = main_window(cx)?;
-    let workspace = handle.read(cx).ok()?;
-    let mut total = 0.0;
-    for side in sides {
-        let frames: Vec<Bounds<Pixels>> = side
-            .session_ids()
-            .into_iter()
-            .map(|id| match workspace.place_of_pane(id.uuid(), cx) {
-                PanePlace::Shown(bounds) => bounds,
-                PanePlace::Nowhere | PanePlace::OffScreen => None,
-            })
-            .collect::<Option<_>>()?;
-        let span = frames
-            .iter()
-            .skip(1)
-            .fold(*frames.first()?, |span, frame| span.union(frame));
-        total += f64::from(match axis {
-            SplitAxis::Horizontal => span.size.width,
-            SplitAxis::Vertical => span.size.height,
-        });
-    }
-    Some(total)
-}
-
 pub(super) fn resize_split(
     tab: Uuid,
     path: &[usize],
@@ -364,7 +337,15 @@ pub(super) fn resize_split(
             path: path.to_vec(),
         });
     };
-    let length = drawn_length(children, axis, cx);
+    let workspace = main_window(cx).and_then(|handle| handle.read(cx).ok());
+    let length = workspace.and_then(|workspace| {
+        drawn_length(children, axis, |pane| {
+            match workspace.place_of_pane(pane.uuid(), cx) {
+                PanePlace::Shown(bounds) => bounds,
+                PanePlace::Nowhere | PanePlace::OffScreen => None,
+            }
+        })
+    });
     if let Some(refusal) = share_refusal(shares, children.len(), length) {
         return share_reply(refusal, shares);
     }
@@ -383,7 +364,7 @@ pub(super) fn rename_tab(id: Uuid, title: Option<&str>, cx: &mut App) -> Control
                 let (_, area) = workspace.tab_areas().find(|(id, _)| **id == worktree)?;
                 let area = area.clone();
                 area.update(cx, |area, cx| {
-                    area.rename_from_helper(tab, title, window, cx);
+                    area.rename_from_outside(tab, title, window, cx);
                 });
                 Some(())
             })
@@ -400,6 +381,7 @@ pub(super) fn rename_tab(id: Uuid, title: Option<&str>, cx: &mut App) -> Control
 mod tests {
     use multishell_core::model::project::Project;
     use multishell_core::model::worktree::Worktree;
+    use multishell_core::shared::layout::SplitAxis;
     use multishell_core::store::StateFile;
 
     use super::*;

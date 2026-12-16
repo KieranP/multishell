@@ -4,10 +4,12 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Div, ElementId, Hsla, MouseButton, SharedString, Stateful, Window, anchored,
-    deferred, div, prelude::*, px,
+    AnyElement, App, Div, ElementId, Hsla, SharedString, Stateful, Window, anchored, deferred, div,
+    prelude::*, px,
 };
 
+use crate::components::context_menu::MenuButton;
+use crate::components::screen_reader::read_text;
 use crate::metrics::HAIRLINE_THICKNESS;
 
 /// SwiftUI's InfoButton set its popover's text to this width, and the
@@ -64,7 +66,7 @@ impl Popover {
         text_size: f32,
         colors: PopoverColors,
     ) -> Popover {
-        let text = div().text_size(px(text_size)).child(text);
+        let text = read_text("popover-text", text).text_size(px(text_size));
         Popover::new(id, trigger, text, colors)
     }
 
@@ -97,7 +99,7 @@ impl RenderOnce for Popover {
         });
         self.trigger
             .relative()
-            .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+            .on_menu_press(move |_, _, cx| {
                 toggled.update(cx, |is_open, cx| {
                     *is_open = !*is_open;
                     cx.notify();
@@ -152,7 +154,9 @@ pub(crate) fn popover_bubble(
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Context, Modifiers, Point, TestAppContext, VisualTestContext, hsla, point};
+    use gpui::{
+        Context, Modifiers, MouseButton, Point, TestAppContext, VisualTestContext, hsla, point,
+    };
 
     use super::*;
 

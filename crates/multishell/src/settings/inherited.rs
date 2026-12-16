@@ -12,6 +12,7 @@ use super::form::{CONTROL_TEXT_SIZE, global_value};
 use super::labels::section_title;
 use super::location::{SettingsLocation, SettingsScope, SettingsSection};
 use super::window::SettingsView;
+use crate::components::screen_reader::read_text;
 use crate::components::tooltip::WithTooltip;
 use crate::words::t;
 use crate::workspace::abbreviated_path;
@@ -122,11 +123,10 @@ impl FollowedValue {
             .flex_col()
             .child(value)
             .children(source.map(|source| {
-                div()
+                read_text("global-source", source)
                     .truncate()
                     .text_size(px(SOURCE_TEXT_SIZE))
                     .text_color(colors.faint_text)
-                    .child(source)
             }))
             .into_any_element()
     }
@@ -148,8 +148,9 @@ fn link_to_global(
             div()
                 .id(SharedString::from(id))
                 .debug_selector(move || selector)
-                .role(Role::Link)
-                .aria_label(help.clone())
+                .role(Role::Button)
+                .aria_label(text.clone())
+                .aria_description(help.clone())
                 .min_w_0()
                 .truncate()
                 .text_size(px(CONTROL_TEXT_SIZE))

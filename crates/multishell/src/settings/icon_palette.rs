@@ -19,6 +19,8 @@ use crate::components::scroll_bar::{Scrollable, scroll_bar};
 use crate::components::tooltip::WithTooltip;
 use crate::project_glyphs::{OFFERED_GLYPHS, PROJECT_GLYPH_GROUPS, ProjectGlyph};
 use crate::shared_settings::settings_in_file;
+use crate::spoken;
+use crate::words::t;
 
 pub(super) const PALETTE_WIDTH: f32 = 302.0;
 const PALETTE_HEIGHT: f32 = 360.0;
@@ -189,6 +191,8 @@ pub(super) fn icon_palette(
     let project = project.clone();
     div()
         .id("icon-palette")
+        .role(Role::Group)
+        .aria_label(t!("project-icon-label"))
         .track_focus(&palette.focus)
         .on_key_down(cx.listener(move |view, event, window, cx| {
             view.palette_key_down(&project, event, window, cx);
@@ -277,7 +281,7 @@ fn cell(
         .id(name)
         .debug_selector(move || format!("icon-palette-{name}"))
         .role(Role::Button)
-        .aria_label(name)
+        .aria_label(spoken::selectable(name, is_drawn))
         .with_tooltip(name)
         .flex()
         .items_center()

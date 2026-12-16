@@ -2,11 +2,12 @@
 //! the window shares.
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, Entity, FontWeight, Hsla, Pixels, ScrollHandle,
+    AnyElement, App, Bounds, Context, Div, Entity, FontWeight, Hsla, Pixels, Role, ScrollHandle,
     SharedString, Stateful, Subscription, Window, WindowAppearance, div, point, prelude::*, px,
     relative,
 };
 
+use crate::components::screen_reader::read_text;
 use crate::components::state_dot::{StateDotKind, state_dot};
 use crate::components::text_field::{TextField, TextFieldColors};
 use crate::metrics::HAIRLINE_THICKNESS;
@@ -83,8 +84,11 @@ pub(crate) fn sheet_frame(
     body: Stateful<Div>,
     buttons: Div,
     theme: &Theme,
-) -> Div {
+) -> Stateful<Div> {
     div()
+        .id("sheet")
+        .role(Role::Dialog)
+        .aria_label(title.clone())
         .w(px(SHEET_WIDTH))
         .min_h_0()
         .p(px(SHEET_PADDING))
@@ -104,16 +108,14 @@ pub(crate) fn sheet_frame(
                 .flex_col()
                 .gap(px(3.0))
                 .child(
-                    div()
+                    read_text("sheet-title", title)
                         .text_size(px(TITLE_SIZE))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(SharedString::from(title)),
+                        .font_weight(FontWeight::SEMIBOLD),
                 )
                 .children((!note.is_empty()).then(|| {
-                    div()
+                    read_text("sheet-note", note)
                         .text_size(px(NOTE_SIZE))
                         .text_color(color(theme, InterfaceColorKey::TextSecondary))
-                        .child(SharedString::from(note))
                 })),
         )
         .child(body)
@@ -198,12 +200,12 @@ pub(crate) fn top_labelled_row(label: String, content: impl IntoElement, theme: 
         .child(content)
 }
 
-fn row_label(label: String, theme: &Theme) -> Div {
-    div()
+fn row_label(label: String, theme: &Theme) -> Stateful<Div> {
+    let label = SharedString::from(label);
+    read_text(label.clone(), label)
         .flex_none()
         .w(px(LABEL_WIDTH))
         .text_color(color(theme, InterfaceColorKey::TextSecondary))
-        .child(SharedString::from(label))
 }
 
 /// A text field's box, in the monospaced face.
@@ -253,7 +255,7 @@ pub(crate) fn progress_note(step: String, theme: &Theme) -> Div {
             theme.interface_color(InterfaceColorKey::Working, InterfaceSection::States),
             PROGRESS_DOT_SIZE,
         ))
-        .child(div().truncate().child(SharedString::from(step)))
+        .child(read_text("sheet-progress", step).truncate())
 }
 
 /// The buttons at the sheet's foot, after any progress, pushed to its end.

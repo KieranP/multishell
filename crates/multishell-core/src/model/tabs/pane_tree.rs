@@ -9,11 +9,13 @@ use serde_json::Value;
 use crate::shared::id::SessionId;
 use crate::shared::layout::{SplitAxis, aligned_weights, all_weights_usable, equal_weights};
 
-/// A pane's top-left corner, as a share of the tab's width and height.
+/// Where a pane is in its tab, as shares of the tab's width and height.
 #[derive(Clone, Copy, Debug)]
-struct Corner {
-    x: f64,
-    y: f64,
+pub(super) struct PaneFrame {
+    pub(super) x: f64,
+    pub(super) y: f64,
+    pub(super) width: f64,
+    pub(super) height: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -199,27 +201,32 @@ impl PaneNode {
     /// Top to bottom, then left to right, by each pane's top-left corner: the
     /// tree's own order puts a column's lower pane before the next column's top.
     pub fn session_ids_in_reading_order(&self) -> Vec<SessionId> {
-        let mut corners = Vec::new();
-        self.collect_corners(Corner { x: 0.0, y: 0.0 }, 1.0, 1.0, &mut corners);
+        let mut frames = self.frames();
         // Rounded: one column's thirds and another's halves sum differently in the last bits.
         let rounded = |value: f64| (value * 1_000_000.0).round();
-        corners.sort_by(|a, b| {
+        frames.sort_by(|a, b| {
             (rounded(a.1.y), rounded(a.1.x))
                 .partial_cmp(&(rounded(b.1.y), rounded(b.1.x)))
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
-        corners.into_iter().map(|(id, _)| id).collect()
+        frames.into_iter().map(|(id, _)| id).collect()
     }
 
-    fn collect_corners(
-        &self,
-        at: Corner,
-        width: f64,
-        height: f64,
-        into: &mut Vec<(SessionId, Corner)>,
-    ) {
+    pub(super) fn frames(&self) -> Vec<(SessionId, PaneFrame)> {
+        let mut frames = Vec::new();
+        let whole_tab = PaneFrame {
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+        };
+        self.collect_frames(whole_tab, &mut frames);
+        frames
+    }
+
+    fn collect_frames(&self, frame: PaneFrame, into: &mut Vec<(SessionId, PaneFrame)>) {
         match self {
-            PaneNode::Terminal(id) => into.push((*id, at)),
+            PaneNode::Terminal(id) => into.push((*id, frame)),
             PaneNode::Split {
                 axis,
                 children,
@@ -237,26 +244,19 @@ impl PaneNode {
                     } else {
                         1.0 / children.len() as f64
                     };
-                    match axis {
-                        SplitAxis::Horizontal => child.collect_corners(
-                            Corner {
-                                x: at.x + offset * width,
-                                y: at.y,
-                            },
-                            share * width,
-                            height,
-                            into,
-                        ),
-                        SplitAxis::Vertical => child.collect_corners(
-                            Corner {
-                                x: at.x,
-                                y: at.y + offset * height,
-                            },
-                            width,
-                            share * height,
-                            into,
-                        ),
-                    }
+                    let child_frame = match axis {
+                        SplitAxis::Horizontal => PaneFrame {
+                            x: frame.x + offset * frame.width,
+                            width: share * frame.width,
+                            ..frame
+                        },
+                        SplitAxis::Vertical => PaneFrame {
+                            y: frame.y + offset * frame.height,
+                            height: share * frame.height,
+                            ..frame
+                        },
+                    };
+                    child.collect_frames(child_frame, into);
                     offset += share;
                 }
             }

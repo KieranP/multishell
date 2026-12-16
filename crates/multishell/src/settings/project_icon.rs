@@ -22,6 +22,7 @@ use crate::metrics::HAIRLINE_THICKNESS;
 use crate::project_glyphs::{FOLDER, project_glyph};
 use crate::shared_settings::settings_in_file;
 use crate::sidebar::icon_tint_slot;
+use crate::spoken;
 use crate::theme::ANSI_SLOT_COUNT;
 use crate::words::t;
 
@@ -206,8 +207,7 @@ fn swatch(
         .id(SharedString::from(id))
         .debug_selector(move || selector)
         .role(Role::Button)
-        .aria_label(help.clone())
-        .aria_selected(is_selected)
+        .aria_label(spoken::selectable(&help, is_selected))
         .with_tooltip(help)
         .relative()
         .size(px(SWATCH_SLOT_SIDE))

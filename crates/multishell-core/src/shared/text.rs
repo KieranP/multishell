@@ -40,6 +40,15 @@ pub fn one_line(text: &str) -> String {
         .join(" ")
 }
 
+/// Every break a reader may honour ends a line, where `str::lines` knows `\n`
+/// and `\r\n` only.
+pub fn lines_of_any_break(text: &str) -> Vec<String> {
+    text.replace("\r\n", "\n")
+        .split(is_line_break)
+        .map(str::to_owned)
+        .collect()
+}
+
 fn is_line_break(character: char) -> bool {
     matches!(
         character,

@@ -28,6 +28,7 @@ use crate::components::context_menu::{
 };
 use crate::components::knob_toggle::{KnobToggleColors, knob_toggle};
 use crate::components::pop_up_button::{PopUpButtonColors, pop_up_button};
+use crate::components::screen_reader::{DisabledControl, read_text};
 use crate::components::segmented_control::{Segment, SegmentedControlColors, segmented_control};
 use crate::components::sheet::{
     LABEL_WIDTH, NOTE_SIZE, ROW_GAP, button_row, field_box, labelled_row, multi_line_field_box,
@@ -101,11 +102,13 @@ impl NewWorktreeSheet {
             TextField::new(colors, window, cx)
                 .rewriting_text(dashing_unusual_characters)
                 .with_placeholder(t!("sheet-branch-prompt").into())
+                .spoken_as(t!("sheet-branch"))
         });
         let task_field = cx.new(|cx| {
             TextField::new(colors, window, cx)
                 .multi_line(TASK_LINES)
                 .with_placeholder(t!("sheet-task-prompt").into())
+                .spoken_as(t!("sheet-task"))
         });
         window.focus(&branch_field.focus_handle(cx), cx);
         let branch_events =
@@ -395,11 +398,11 @@ impl NewWorktreeSheet {
     }
 
     fn note(text: String, color: Hsla) -> AnyElement {
-        div()
+        let text = SharedString::from(text);
+        read_text(text.clone(), text)
             .pl(px(LABEL_WIDTH + ROW_GAP))
             .text_size(px(NOTE_SIZE))
             .text_color(color)
-            .child(SharedString::from(text))
             .into_any_element()
     }
 
@@ -462,11 +465,10 @@ impl NewWorktreeSheet {
         let mut rows = Vec::new();
         if draft.creates_branch {
             let prefix = (!prefix.is_empty()).then(|| {
-                div()
+                read_text("sheet-branch-prefix", prefix.to_owned())
                     .flex_none()
                     .font_family(MONOSPACED_FAMILY)
                     .text_color(color(InterfaceColorKey::TextSecondary))
-                    .child(SharedString::from(prefix.to_owned()))
             });
             let field = div()
                 .flex_1()
@@ -657,12 +659,14 @@ impl Render for NewWorktreeSheet {
         };
         let cancel = block_button("sheet-cancel", t!("action-cancel"), None, colors)
             .when(self.creating.is_some() && !is_cancellable, |button| {
-                button.opacity(0.5)
+                button.opacity(0.5).reads_as_disabled()
             })
             .on_click(cx.listener(|sheet, _, _, cx| sheet.cancel(cx)));
         let can_create = self.draft.can_create(&checked_out, qualified) && self.creating.is_none();
         let create = block_button("sheet-create", self.draft.create_title(), None, colors)
-            .when(!can_create, |button| button.opacity(0.5))
+            .when(!can_create, |button| {
+                button.opacity(0.5).reads_as_disabled()
+            })
             .on_click(cx.listener(|sheet, _, window, cx| sheet.create(window, cx)));
         let progress = step.map(|step| progress_note(step, theme));
         let mode = |creates: bool, label: String| Segment {
@@ -720,14 +724,13 @@ impl Render for NewWorktreeSheet {
         let rows = if has_projects {
             let location = labelled_row(
                 t!("sheet-location"),
-                div()
+                read_text("sheet-planned-location", location)
                     .flex_1()
                     .min_w_0()
                     .truncate()
                     .font_family(MONOSPACED_FAMILY)
                     .text_size(px(NOTE_SIZE))
-                    .text_color(color(InterfaceColorKey::TextSecondary))
-                    .child(SharedString::from(location)),
+                    .text_color(color(InterfaceColorKey::TextSecondary)),
                 theme,
             );
             self.project_row(theme, cx)
@@ -791,6 +794,7 @@ mod tests {
     use crate::appearance::{Appearance, ui_font_family};
     use crate::components::text_field;
     use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
+    use crate::spoken::nodes_for_test::SpokenNodes;
     use crate::theme::{base_theme, default_theme};
     use crate::workspace_state::change;
 
@@ -886,6 +890,27 @@ mod tests {
             assert_eq!(sheet.draft.project(), Some(&project(index)));
             assert_eq!(sheet.menu, None);
         });
+    }
+
+    #[test]
+    fn a_screen_reader_is_given_the_sheets_words_and_its_controls_by_their_rows() {
+        let (_folder, mut cx) = context_with_two_projects();
+        let (_sheet, cx) = cx.add_window_view(|window, cx| {
+            NewWorktreeSheet::new(Some(ProjectId::from(WIDGETS)), window, cx)
+        });
+
+        let nodes = SpokenNodes::of(cx);
+
+        assert_eq!(nodes.labels("Dialog"), ["New Worktree"]);
+        assert_eq!(nodes.labels("TextInput"), ["Branch:"]);
+        let project = nodes.labelled("Project:");
+        assert_eq!(project.len(), 1);
+        assert_eq!(project[0].value, "widgets");
+        let words = nodes.values("Label");
+        for said in ["New Worktree", "Project:", "Branch:", "Location:"] {
+            assert!(words.contains(&said), "{said} in {words:?}");
+        }
+        assert!(nodes.labels("Button").contains(&"Cancel"));
     }
 
     fn sheet_creating_in_widgets() -> (TempDir, TestAppContext, WindowHandle<NewWorktreeSheet>) {

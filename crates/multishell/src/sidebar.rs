@@ -47,6 +47,7 @@ use crate::components::title_bar::TitleBarElement;
 use crate::components::tooltip::WithTooltip;
 use crate::files_panel::show_modified_files;
 use crate::git_state::{self, merged_summary, row_badge_fit, shows_merged_badge};
+use crate::handoff::recipients::HandoffRecipient;
 use crate::hosts::{HostState, Hosts};
 use crate::icons::Icon;
 use crate::menus::{keys_in_parentheses, shortcuts_in_force};
@@ -62,7 +63,7 @@ use crate::questions::{Confirmation, confirm};
 use crate::shared_settings::project_in_force;
 use crate::shared_settings::turned_to_selected_worktree;
 use crate::spoken::{self, SpokenProject, SpokenWorktree};
-use crate::tabs::{DraggedTab, PaneRow};
+use crate::tabs::{DraggedTab, OpenPanes, PaneRow};
 use crate::text_width::{TextWidth, line_width_in};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
@@ -120,6 +121,8 @@ pub(crate) struct Sidebar {
     worktree_tabs: HashMap<WorktreeId, WorktreeTabs>,
     selected_rows: Vec<PaneRow>,
     board_counts: Vec<(BoardLane, usize)>,
+    /// The workspace's own, for the agents a menu can send conflicts to.
+    panes: Entity<OpenPanes>,
     _clock: Task<()>,
 }
 
@@ -141,6 +144,8 @@ pub(crate) enum SidebarEvent {
     ShowPane(Uuid),
     /// The worktree menu's Clear Status: every pane's dot and the worktree's own.
     ClearWorktreeState(WorktreeId),
+    /// The worktree menu's Send Conflicts To, an agent there picked.
+    SendConflicts(HandoffRecipient),
 }
 
 impl EventEmitter<SidebarEvent> for Sidebar {}
@@ -185,7 +190,7 @@ impl Render for DraggedProjectPreview {
 }
 
 impl Sidebar {
-    pub(crate) fn new(cx: &mut Context<Sidebar>) -> Sidebar {
+    pub(crate) fn new(panes: Entity<OpenPanes>, cx: &mut Context<Sidebar>) -> Sidebar {
         Sidebar {
             width: INITIAL_SIDEBAR_WIDTH,
             menu: None,
@@ -197,6 +202,7 @@ impl Sidebar {
             worktree_tabs: HashMap::new(),
             selected_rows: Vec::new(),
             board_counts: Vec::new(),
+            panes,
             _clock: agents::redraw_every(agents::ELAPSED_TICK, cx),
         }
     }
@@ -1363,11 +1369,16 @@ pub(crate) fn show_worktree(worktree: &WorktreeId, cx: &mut App) -> bool {
     if !worktrees::require_folder(worktree, cx) {
         return false;
     }
+    select_in_view(worktree, cx);
+    true
+}
+
+/// The same for a worktree whose folder was just asked about.
+pub(crate) fn select_in_view(worktree: &WorktreeId, cx: &mut App) {
     show_creation(None, cx);
     agents::set_board_shown(false, cx);
     change(cx, |store| store.select_worktree(Some(worktree)));
     turned_to_selected_worktree(cx);
-    true
 }
 
 /// A field typed into in the sidebar, as the filter and a worktree's name are.

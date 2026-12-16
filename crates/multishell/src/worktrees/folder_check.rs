@@ -11,6 +11,7 @@ use gpui::{App, Global};
 use multishell_core::model::worktree::{Worktree, WorktreeId};
 
 use super::stage_of;
+use crate::alert_words::AlertWords;
 use crate::hosts::Hosts;
 use crate::words::t;
 use crate::workspace::alert_in_main_window;
@@ -49,29 +50,33 @@ fn ask_host(worktree: &Worktree, cx: &App) -> Option<FolderAnswer> {
     }))
 }
 
-/// Holds the window until the host answers, a second at most; `false` with an
-/// alert raised where the folder is missing or that second runs out.
+/// `false` with an alert raised where the folder is refused.
 pub(crate) fn require_folder(id: &Path, cx: &mut App) -> bool {
+    let refusal = folder_refusal(id, cx);
+    if let Some(words) = &refusal {
+        alert_in_main_window(&words.title, &words.message, cx);
+    }
+    refusal.is_none()
+}
+
+/// Holds the window until the host answers, a second at most: why, where the
+/// folder is missing or that second runs out.
+pub(crate) fn folder_refusal(id: &Path, cx: &mut App) -> Option<AlertWords> {
     // A stage's pane needs no folder, and a removal's failure is read there.
     if stage_of(id, cx).is_some() {
-        return true;
+        return None;
     }
-    let Some(worktree) = saved_workspace(cx).and_then(|it| it.worktree(id)).cloned() else {
-        return true;
-    };
+    let worktree = saved_workspace(cx)?.worktree(id)?.clone();
     let checks = cx.default_global::<FolderChecks>();
     let answer = if checks.unanswered.contains(id) {
         None
     } else {
         let ask_host = checks.ask_host.clone();
-        let Some(answer) = ask_host(&worktree, cx) else {
-            return true;
-        };
-        wait_for(id, answer, cx)
+        wait_for(id, ask_host(&worktree, cx)?, cx)
     };
     let path = worktree.folder().display().to_string();
     let (title, message) = match answer {
-        Some(true) => return true,
+        Some(true) => return None,
         Some(false) => (
             t!("error-worktree-missing-title"),
             t!("error-worktree-missing-message", path = path),
@@ -81,8 +86,7 @@ pub(crate) fn require_folder(id: &Path, cx: &mut App) -> bool {
             t!("error-worktree-unanswered-message", path = path),
         ),
     };
-    alert_in_main_window(&title, &message, cx);
-    false
+    Some(AlertWords { title, message })
 }
 
 fn wait_for(id: &Path, answer: FolderAnswer, cx: &mut App) -> Option<bool> {

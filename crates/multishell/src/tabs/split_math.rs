@@ -1,7 +1,10 @@
 //! The arithmetic of a split, panes or groups: how a length is shared by
 //! weight, and how a divider drag trades weight between its two neighbours.
 
-use multishell_core::shared::layout::all_weights_usable;
+use gpui::{Bounds, Pixels};
+use multishell_core::model::tabs::PaneNode;
+use multishell_core::shared::id::SessionId;
+use multishell_core::shared::layout::{SplitAxis, all_weights_usable};
 
 /// The least a split gives one pane, read by the layout, by the band that
 /// would make a group, and by a request's shares.
@@ -69,6 +72,32 @@ pub(crate) fn can_halve(length: f64, minimum: f64, divider: f64) -> bool {
 /// Where the divider after `index` sits along a split of `sizes`, from its start.
 pub(crate) fn divider_middle(sizes: &[f64], index: usize, divider: f64) -> f64 {
     sizes[..=index].iter().sum::<f64>() + index as f64 * divider + divider / 2.0
+}
+
+/// The sides' lengths along `axis` as drawn, summed so the dividers between
+/// them are left out; `None` where a pane is not drawn now.
+pub(crate) fn drawn_length(
+    sides: &[PaneNode],
+    axis: SplitAxis,
+    bounds_of: impl Fn(SessionId) -> Option<Bounds<Pixels>>,
+) -> Option<f64> {
+    let mut total = 0.0;
+    for side in sides {
+        let frames: Vec<Bounds<Pixels>> = side
+            .session_ids()
+            .into_iter()
+            .map(&bounds_of)
+            .collect::<Option<_>>()?;
+        let span = frames
+            .iter()
+            .skip(1)
+            .fold(*frames.first()?, |span, frame| span.union(frame));
+        total += f64::from(match axis {
+            SplitAxis::Horizontal => span.size.width,
+            SplitAxis::Vertical => span.size.height,
+        });
+    }
+    Some(total)
 }
 
 /// Why shares asked of a split cannot be laid out.

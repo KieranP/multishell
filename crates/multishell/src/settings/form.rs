@@ -1,10 +1,11 @@
 //! A settings page's layout: titled cards of rows down the page, each row's
 //! label on the left and its control on the right, a caption under a row.
 
-use gpui::{AnyElement, Div, FontWeight, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, Div, ElementId, FontWeight, SharedString, div, prelude::*, px};
 
 use super::colors::SettingsColors;
 use super::controls::info_button;
+use crate::components::screen_reader::{heading_text, read_text};
 use crate::metrics::HAIRLINE_THICKNESS;
 
 pub(crate) const PAGE_TOP_INSET: f32 = 18.0;
@@ -30,6 +31,8 @@ const LABEL_INFO_GAP: f32 = 4.0;
 /// A card's entry: a ruled row, or a caption tucked under the row before it.
 pub(crate) enum FormRow {
     Row(AnyElement),
+    /// A row that can move among its siblings, which a screen reader follows by its id.
+    Movable(SharedString, AnyElement),
     Caption(SharedString),
 }
 
@@ -42,7 +45,12 @@ pub(crate) fn form(groups: Vec<AnyElement>) -> Div {
         .pt(px(PAGE_TOP_INSET))
         .px(px(PAGE_SIDE_INSET))
         .pb(px(PAGE_BOTTOM_INSET))
-        .children(groups)
+        .children(
+            groups
+                .into_iter()
+                .enumerate()
+                .map(|(index, group)| div().id(("group", index)).child(group)),
+        )
 }
 
 /// The white card and hairline a group of rows and the scope card share.
@@ -60,7 +68,8 @@ pub(crate) fn group(
     rows: Vec<FormRow>,
     colors: SettingsColors,
 ) -> AnyElement {
-    group_under(title.map(IntoElement::into_any_element), rows, colors)
+    let title = title.map(|title| read_text("title", title).into_any_element());
+    group_under(title, rows, colors)
 }
 
 /// A card under a title with its help behind an (i).
@@ -76,7 +85,7 @@ pub(crate) fn group_with_info(
         .flex_row()
         .items_center()
         .gap(px(LABEL_INFO_GAP))
-        .child(title)
+        .child(read_text("title", title))
         .child(info_button(id, info, colors));
     group_under(Some(title.into_any_element()), rows, colors)
 }
@@ -87,11 +96,17 @@ fn group_under(
     colors: SettingsColors,
 ) -> AnyElement {
     let mut entries: Vec<AnyElement> = Vec::new();
+    // Counted apart, as a press is lost where a row's id changes before its release.
+    let mut fixed_rows = 0_usize;
     for (index, row) in rows.into_iter().enumerate() {
-        let (content, is_caption) = match row {
-            FormRow::Row(element) => (element, false),
-            FormRow::Caption(text) if index > 0 => (caption(text, colors), true),
-            FormRow::Caption(text) => (caption(text, colors), false),
+        let is_caption = index > 0 && matches!(row, FormRow::Caption(_));
+        let (entry_id, content) = match row {
+            FormRow::Row(element) => {
+                fixed_rows += 1;
+                (ElementId::from(("row", fixed_rows)), element)
+            }
+            FormRow::Movable(id, element) => (ElementId::Name(id), element),
+            FormRow::Caption(text) => (("caption", index).into(), caption(text, colors)),
         };
         if index > 0 && !is_caption {
             entries.push(
@@ -104,6 +119,7 @@ fn group_under(
         }
         entries.push(
             div()
+                .id(entry_id)
                 .flex()
                 .flex_col()
                 .justify_center()
@@ -141,10 +157,9 @@ fn group_under(
 
 /// A value computed from the settings and shown live, such as a resolved path.
 pub(crate) fn caption(text: SharedString, colors: SettingsColors) -> AnyElement {
-    div()
+    read_text("caption-text", text)
         .text_size(px(SMALL_TEXT_SIZE))
         .text_color(colors.secondary_text)
-        .child(text)
         .into_any_element()
 }
 
@@ -195,7 +210,7 @@ pub(crate) fn label_with_info(
         .text_size(px(ROW_TEXT_SIZE))
         .text_color(colors.text)
         .whitespace_nowrap()
-        .child(label)
+        .child(read_text("label", label))
         .children(info.map(|info| info_button(id, info, colors)))
         .into_any_element()
 }
@@ -246,19 +261,23 @@ pub(crate) fn column_headings(
     own: SharedString,
     colors: SettingsColors,
 ) -> FormRow {
-    let heading = |text: SharedString| {
-        div()
-            .text_size(px(SMALL_TEXT_SIZE))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.secondary_text)
-            .child(text)
-            .into_any_element()
-    };
     FormRow::Row(override_columns(
-        heading(title),
-        heading(global),
-        vec![heading(own)],
+        column_heading("setting-heading", title, colors),
+        column_heading("global-heading", global, colors),
+        vec![column_heading("own-heading", own, colors)],
     ))
+}
+
+pub(crate) fn column_heading(
+    id: &'static str,
+    text: impl Into<SharedString>,
+    colors: SettingsColors,
+) -> AnyElement {
+    heading_text(id, text)
+        .text_size(px(SMALL_TEXT_SIZE))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(colors.secondary_text)
+        .into_any_element()
 }
 
 /// A table row's setting name, bold where the row holds a change of its own.
@@ -267,20 +286,18 @@ pub(crate) fn setting_name(
     is_changed: bool,
     colors: SettingsColors,
 ) -> AnyElement {
-    div()
+    read_text("setting-name", text)
         .text_size(px(ROW_TEXT_SIZE))
         .text_color(colors.text)
         .when(is_changed, |name| name.font_weight(FontWeight::SEMIBOLD))
-        .child(text.into())
         .into_any_element()
 }
 
 /// What a table row's global column says, in the secondary colour.
 pub(crate) fn global_value(text: impl Into<SharedString>, colors: SettingsColors) -> AnyElement {
-    div()
+    read_text("global-value", text)
         .truncate()
         .text_size(px(CONTROL_TEXT_SIZE))
         .text_color(colors.secondary_text)
-        .child(text.into())
         .into_any_element()
 }
