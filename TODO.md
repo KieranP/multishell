@@ -11,10 +11,6 @@ To decide:
 
 - Whether CI installs the musl targets, so it builds the Linux helpers that
   remote hosts take.
-- Whether a remote project's CI and pull requests are read from this Mac, with
-  its own logins, rather than on the host, where `circleci` and `gh` must each be
-  installed and signed in. Not checked: whether `circleci` can be told a project
-  with no checkout.
 
 To look at on screen, as no test can show it:
 
@@ -52,6 +48,23 @@ To run once:
   would take from them have landed, but for 3m and 18c.
 - The agents' worktrees, caches and `port-*` branches removed, with
   `settings-16j` and `settings-16k`.
+
+</details>
+
+<details open>
+<summary><b>After everything else</b></summary>
+
+- [ ] A remote project's pull requests and CI read with this machine's `gh` and
+      `circleci`, as the owner asked on 2026-12-17. Today the project's host
+      runs them, so each host needs both installed and signed in, and neither
+      updates while its connection is down.
+  - [ ] Find how each tool is told its repository with no checkout here: `gh`
+        takes `--repo`; `circleci` is not checked.
+  - [ ] The host still sends what only it has: remotes, branches, upstreams,
+        tips, and whether a checkout has a CircleCI configuration. The last of
+        them are kept while it is away.
+  - [ ] Pushing a branch and asking git what came after a merge stay on the
+        host.
 
 </details>
 
