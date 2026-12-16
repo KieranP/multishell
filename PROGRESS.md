@@ -1239,3 +1239,49 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - The daemon tells the app where the agent at a prompt runs, which its mentions are relative to.
 
 </details>
+
+<details>
+<summary>a6649736 A stopped merge or rebase, read and aborted on its host (part of 20c)</summary>
+
+- A worktree's status names a merge or rebase stopped partway, whoever began it. Nothing draws it yet.
+- The daemon aborts the one stop it is asked about, and leaves one that took its place.
+
+</details>
+
+<details>
+<summary>081a8626 Review comments on lines of file and diff tabs (part of 13b, 17a)</summary>
+
+- A press or drag on the gutter's +, or Comment on Lines… in the text menu, opens a composer under the lines. All changes has none of this yet.
+- Comments show as cards under their lines, follow the text they quote as the file changes, and can be edited, deleted or dismissed.
+- Closing a file tab with a comment half written asks first.
+
+</details>
+
+<details>
+<summary>0caf4830 The full menu bar (part of 17c)</summary>
+
+- The menu bar lists every command built so far, greyed while it cannot act and ticked where it is on. Undo, Redo, the Review pane, Actions, About and Enable Debug Tools wait on their steps.
+- Tab and pane keys act on the tab in view wherever the keyboard is in the window, and do nothing under a sheet or the Agents Dashboard.
+- New Worktree, New Project, New Shell Tab, New Agent Tab and Open in Editor have keys on both systems.
+- The multishell ui menu command lists every item, and refuses a greyed one.
+
+</details>
+
+<details>
+<summary>0641d63b A second launch brings the running copy forward (19f)</summary>
+
+- A second launch brings the running copy's window forward and quits, where it opened beside it with an alert.
+- The multishell open command starts the app or brings it forward.
+- A command typed at the app itself goes to its helper.
+- The app and the host daemon raise their open-file limit at launch.
+
+</details>
+
+<details>
+<summary>f20f94ae Pasted images (3i)</summary>
+
+- Pasting a copied image types the path of a file saved once per copy, or a mention of it where an agent holds the pane.
+- Saved images are swept at launch once a week old.
+- On Linux a copy pastes one image, and on Wayland any text beside it hides it.
+
+</details>

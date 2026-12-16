@@ -19,14 +19,13 @@ use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
 use crate::app::log_error;
+use crate::helper_hand_over::own_helper;
 use crate::workspace_state::{WorkspaceState, saved_workspace, yield_to_running_copy};
 use crate::{
     agent_launch, agents, alert_words, editor_detection, git_state, settings, window_requests,
     workspace, worktrees,
 };
 
-/// The helper Cargo builds beside the app; see multishell-cli's Cargo.toml.
-const HELPER_FILE_NAME: &str = "multishell-cli";
 /// Where no `ssh` is on the app's PATH, as a Mac app opened from the Finder
 /// has only the system's.
 const SYSTEM_SSH: &str = "/usr/bin/ssh";
@@ -127,10 +126,7 @@ impl Hosts {
             runtime,
             local,
             remotes: HashMap::new(),
-            builds: BuildShelf::new(
-                helper_beside_the_app(),
-                app_folder.filter(|folder| folder.is_dir()),
-            ),
+            builds: BuildShelf::new(own_helper(), app_folder.filter(|folder| folder.is_dir())),
             pane_end,
             adding: HashMap::new(),
         });
@@ -483,17 +479,10 @@ fn daemon_setup() -> DaemonSetup {
     });
     DaemonSetup {
         socket,
-        helper: helper_beside_the_app(),
+        helper: own_helper(),
         integration_folder: None,
         finds_git_through_login_shell: true,
     }
-}
-
-fn helper_beside_the_app() -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()
-        .map(|app| app.with_file_name(HELPER_FILE_NAME))
-        .filter(|helper| helper.is_file())
 }
 
 #[cfg(test)]

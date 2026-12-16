@@ -18,6 +18,7 @@ use crate::usage_error::{Outcome, UsageError};
 
 pub(crate) const BOARD: &str = "board";
 pub(crate) const INFO: &str = "info";
+pub(crate) const OPEN: &str = "open";
 pub(crate) const QUIT: &str = "quit";
 pub(crate) const CONFIG: &str = "config";
 pub(crate) const DEBUG: &str = "debug";
@@ -31,7 +32,7 @@ pub(crate) const WINDOW: &str = "window";
 pub(crate) const WORKTREES: &str = "worktrees";
 
 /// The Swift helper's other commands, which land with the views and agents they drive.
-const LATER_COMMANDS: [&str; 5] = ["actions", "ci", "open", "pr", "review"];
+const LATER_COMMANDS: [&str; 4] = ["actions", "ci", "pr", "review"];
 
 /// `None` for a word that names no command driving the app.
 pub(crate) fn run_control(arguments: &[String], environment: &Environment) -> Option<Outcome> {
@@ -39,6 +40,7 @@ pub(crate) fn run_control(arguments: &[String], environment: &Environment) -> Op
     let outcome = match word.as_str() {
         BOARD => board::run_board(rest, environment),
         INFO => app::run_info(rest, environment),
+        OPEN => app::run_open(rest, environment),
         QUIT => app::run_quit(rest, environment),
         CONFIG => config::run_config(rest, environment),
         DEBUG => debug::run_debug(rest, environment),

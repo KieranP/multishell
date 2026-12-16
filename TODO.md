@@ -438,17 +438,19 @@ capture.sh does.
   - [x] An unreadable file set aside with an alert, and one for a failed save.
   - [x] Sent comments dropped after a week; the file deleted with its worktree
         and kept when only its project leaves the sidebar.
-- [ ] 13b. Comments on lines in file, diff and All changes tabs:
-  - [ ] The composer, from the gutter's + or a drag down it, or Comment on
+- [ ] 13b. Comments on lines in file, diff and All changes tabs. Ticked, an item
+      is in file and diff tabs; All changes has none of them yet:
+  - [x] The composer, from the gutter's + or a drag down it, or Comment on
         Lines… in the text menu: Cmd+Return adds, Escape cancels, Save when
         editing.
-  - [ ] A draft kept while its tab is hidden or its layout changes; a second
+  - [x] A draft kept while its tab is hidden or its layout changes; a second
         composer refused over unsaved text; closing the tab asking first.
-  - [ ] Cards with Edit, Delete and Dismiss, anchored by quoted text, in their
+  - [x] Cards with Edit, Delete and Dismiss, anchored by quoted text, in their
         To send, Lines changed, Sent and Outdated states, a stale one quoting
         the lines it was written on.
-  - [ ] A removed line's comment shown only under the scope it was written in.
-  - [ ] All changes' folds held open two lines around a comment.
+  - [x] A removed line's comment shown only under the scope it was written in.
+  - [ ] All of it in All changes, its folds held open two lines around a
+        comment.
 - [ ] 13c. The Review page and the counts:
   - [ ] Counts on tab titles, Files and Changes rows and All changes headers; a
         dot on the Review glyph while comments wait.
@@ -635,28 +637,31 @@ capture.sh does.
 - [x] 17a. A generic alert; the quit prompt while any terminal on this machine is
       live, which `multishell quit` skips; the close prompt for a working agent;
       closing the window quits.
-- [ ] 17a, rest. The close prompt for an unsent review comment, once step 13's
-      comments are in.
+- [x] 17a, rest. The close prompt for an unsent review comment.
 - [x] 17b. The unsafe-paste confirmation.
 - [ ] 17c. Swift's full menu bar:
-  - [ ] Multishell: About with the version and commit, Services, Hide, Hide
-        Others and Show All.
-  - [ ] File: New Project, New Worktree, New Tab, New Shell Tab, New Agent Tab,
+  - [x] Multishell: Services, Hide, Hide Others and Show All.
+  - [ ] Multishell: About with the version and commit, which the build does not
+        know yet.
+  - [x] File: New Project, New Worktree, New Tab, New Shell Tab, New Agent Tab,
         Open in Editor, Close Pane and Close Tab.
-  - [ ] Edit: Undo, Redo, Cut, Copy, Paste, Select All, and Find's four items.
-  - [ ] View: the Review pane, Show Hidden Files, the theme picker, Enable Debug
-        Tools and full screen.
-  - [ ] Terminal: splits, pane and group focus, next and previous tab, Move Tab
-        to New Group, and Actions.
-  - [ ] Window: Minimize, Zoom and the open windows.
-  - [ ] Items greyed while they cannot act, and ticks on the pane and hidden
-        files items.
-  - [ ] Tab and pane commands acting on the tab in view wherever the keyboard is
-        in the window, where they need it in the tab area.
-  - [ ] The default keys not yet bound: New Worktree, New Project, New Shell
-        Tab, New Agent Tab, Open in Editor and Review pane.
+  - [x] Edit: Cut, Copy, Paste, Select All, and Find's four items.
+  - [ ] Edit: Undo and Redo, with 17g.
+  - [x] View: Show Hidden Files, the theme picker and full screen.
+  - [ ] View: the Review pane and its key, with step 13 or 14, and Enable Debug
+        Tools, with 18a.
+  - [x] Terminal: splits, pane and group focus, next and previous tab, Move Tab
+        to New Group.
+  - [ ] Terminal: Actions, with 17e.
+  - [x] Window: Minimize, Zoom and the open windows.
+  - [x] Items greyed while they cannot act, and ticks on the pane, hidden files
+        and theme items.
+  - [x] Tab and pane commands acting on the tab in view wherever the keyboard
+        is.
+  - [x] Default keys for New Worktree, New Project, New Shell Tab, New Agent Tab
+        and Open in Editor.
   - [ ] Shortcut overrides from Settings applied to menus, tooltips and keys.
-  - [ ] `ui menu` with no path listing every item, and refusing a greyed one.
+  - [x] `ui menu` with no path listing every item, and refusing a greyed one.
 - [ ] 17d. The remaining dialogs and name fields:
   - [ ] `ui dismiss` for each, and `info` listing each with an alert's words.
   - [ ] One question at a time, a click for a second beeping; a question raised
@@ -666,8 +671,7 @@ capture.sh does.
         link whose target is away at launch or goes later, and saves failing.
   - [x] Launch alerts: git not found, and another Multishell holding the socket
         or no socket at all.
-  - [ ] A second copy bringing the running one forward and quitting, where it
-        now alerts and saves nothing.
+  - [x] A second copy bringing the running one forward and quitting.
   - [x] Terminal alerts: too many open files, and no agent chosen for New Agent
         Tab.
   - [x] Worktree alerts: no port block left, and a repository with no commits.
@@ -756,7 +760,7 @@ capture.sh does.
 - [ ] 19d. `multishell` builds for each OS and architecture a remote host may
       run.
 - [ ] 19e. The app installing those builds over ssh.
-- [ ] 19f. Launch: a second launch brings the running app forward; the app hands
+- [x] 19f. Launch: a second launch brings the running app forward; the app hands
       helper arguments to its helper and writes the `bin` and `cli` links; the
       open-file limit raised; `multishell open`.
 - [ ] 19g. Ghostty's terminfo shipped, so a shell can run as `xterm-ghostty`
@@ -783,13 +787,16 @@ capture.sh does.
         cherry-pick, revert or `git am` stopped there, the branch moved, the
         base changed or gone, the index locked, and no remote.
 - [ ] 20c. An update stopped on conflicts:
+  - [x] The daemon's side: the stop on the worktree's status, its paths, branch
+        and mark read on request, and an abort of that one stop.
   - [ ] The row's "Rebasing · 2 conflicts" in place of its counts, a warning
         glyph where cramped.
   - [ ] Abort, asking where an agent is working.
-  - [ ] Send Conflicts To an agent here or a New Agent Tab, its pane then shown,
-        and an alert where the paste fails.
-  - [ ] The setting that sends conflicts to the preferred agent in a new tab by
-        itself, global and per project, which saves but does nothing today.
+  - [ ] Waits for 13d: Send Conflicts To an agent here or a New Agent Tab, its
+        pane then shown, and an alert where the paste fails.
+  - [ ] Waits for 13d: the setting that sends conflicts to the preferred agent in
+        a new tab by itself, global and per project, which saves but does nothing
+        today.
 - [ ] 20d. The helper's `worktrees update` with `--merge`, `--rebase`, `--force`
       and `--rewrite-pushed`, and stops in `worktrees show`.
 

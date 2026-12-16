@@ -8,7 +8,8 @@ mod texts;
 
 use crate::agent_hooks::{AGENT_HOOK, INSTALL_AGENT_HOOKS, REMOVE_AGENT_HOOKS};
 use crate::commands::{
-    BOARD, CONFIG, DEBUG, FILES, INFO, PANES, PROJECTS, QUIT, SIDEBAR, TABS, UI, WINDOW, WORKTREES,
+    BOARD, CONFIG, DEBUG, FILES, INFO, OPEN, PANES, PROJECTS, QUIT, SIDEBAR, TABS, UI, WINDOW,
+    WORKTREES,
 };
 use crate::daemon::DAEMON;
 use crate::relay::RELAY;
@@ -35,7 +36,7 @@ const TOPIC_TEXTS: [(&[&str], &str); 17] = [
         &[AGENT_HOOK, INSTALL_AGENT_HOOKS, REMOVE_AGENT_HOOKS],
         texts::AGENT_HOOKS,
     ),
-    (&[INFO, QUIT], texts::APP),
+    (&[INFO, OPEN, QUIT], texts::APP),
     (&[CONFIG], texts::CONFIG),
     (&[BOARD], texts::BOARD),
     (&[SIDEBAR], texts::SIDEBAR),
@@ -54,6 +55,10 @@ const OVERVIEW_GROUPS: [HelpGroup; 6] = [
     HelpGroup {
         title: "App",
         entries: &[
+            HelpEntry {
+                name: OPEN,
+                summary: "Start the app, or bring it forward",
+            },
             HelpEntry {
                 name: QUIT,
                 summary: "Quit without the confirmation",

@@ -44,11 +44,13 @@ The code is `crates/multishell/src/quick_switcher/`. Newest at the bottom, above
   changes, kept in one pass as a search keeps them.
 - **Commands are the menu bar's enabled items, read from the menus as the box
   opens**, so the list never drifts from them, with their keys as the menu draws
-  them. Left out: the switcher's own two. Two items of one path are one
-  command; only the first could ever be chosen.
+  them. Left out: the switcher's own two, Cut, Copy, Paste and Select All, the
+  finds, the themes, the Hide items and the Window menu, which every app has or
+  which mean nothing from here. Show Hidden Files reads Toggle Hidden Files, a
+  tick's title naming a state in a row with no unticked box.
 - **A command chosen runs as the user's own click would**, on the pane the
-  switcher was over: the keyboard goes back to the pane first, then the item's
-  action is dispatched there.
+  switcher was over: the keyboard goes back to the pane first, then the item runs. One
+  greyed since the box opened does nothing.
 - **A place chosen selects its worktree and reveals it in the sidebar**, so the
   row it went to shows. A tab or pane row shows its tab and focuses the pane.
 - **Recent is runtime state**, the worktrees selected this run, newest first,

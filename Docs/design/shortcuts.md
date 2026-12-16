@@ -164,6 +164,28 @@ the bottom.
 - **Off macOS the quick switcher is Ctrl+Shift+P and its Commands
   Ctrl+Alt+Shift+P**, the Mac's with Shift added: Ctrl+P belongs to the shell,
   and Ctrl+Alt+P is already Filter Projects there.
+- **The Rust app's menus are one table, `menus`**: words, keys, whether each item
+  can act, and ticks. The bar, the bindings, the tooltips, the quick switcher
+  and `ui menu` read it, so none names a key another does not bind.
+- **A menu's keys work wherever the keyboard is**, on the tab in view, and a
+  command that opens or moves something hands the keyboard to where it ends.
+  Under a sheet, or with the Agents Dashboard over the tabs, they do nothing
+  rather than act on tabs nobody sees.
+- **With Settings in front, Close Pane and Close Tab close Settings**, and the
+  finds and the quick switcher do nothing, as they would open unseen behind it.
+- **A greyed item carries an action nothing listens for.** AppKit asks GPUI
+  whether an item's action has a listener each time a menu opens, which undoes
+  GPUI's own `disabled`. The bar is built again as a greying or a tick changes.
+- **macOS adds Enter Full Screen to View itself**, so the table leaves it out
+  there and only binds ⌃⌘F, the key AppKit gives it.
+- **Linux draws no menu bar.** Every item but macOS's own, Services and the Hide
+  ones, is reached by its key, by the quick switcher's Commands, or by
+  `multishell ui menu`, which lists them all with their keys.
+- **Off macOS New Worktree is Ctrl+Shift+N and New Project Ctrl+Shift+O**, the
+  Mac's with Shift, and Open in Editor Ctrl+Alt+O. New Shell Tab is
+  Ctrl+Alt+Shift+T and New Agent Tab Ctrl+Super+T: Ctrl+Alt+T opens a terminal
+  under Ubuntu's GNOME and would never arrive. Full screen is F11, as in GNOME
+  Terminal. Minimize, Zoom, Show Hidden Files and the themes have none.
 - **A part's sidebar row counts the commands changed in it**, so a change made
   and forgotten is found without opening every part. A command left with no
   keys by Replace counts, holding a change of its own.

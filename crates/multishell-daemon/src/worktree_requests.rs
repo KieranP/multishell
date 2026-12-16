@@ -15,8 +15,9 @@ use crate::git::{self, GitRefusal, git_executable, list_worktrees};
 use crate::git_watch::SharedSettingsReading;
 use crate::protocol::{ReplyBody, RequestBody, RequestFailure};
 use crate::worktrees::{
-    AddFailure, add_worktree, check_base_update, fetch_base, hook_shell, place_files,
-    removal_facts, remove_branch, remove_worktree, run_hook, update_from_base,
+    AddFailure, abort_update, add_worktree, check_base_update, fetch_base, hook_shell, place_files,
+    read_unfinished_update, removal_facts, remove_branch, remove_worktree, run_hook,
+    update_from_base,
 };
 use multishell_core::store::write_shared_settings_text;
 
@@ -151,6 +152,22 @@ pub(crate) fn answer_later(
                 update_from_base(&git().await?, &update)
                     .await
                     .map(ReplyBody::BaseUpdateRan)
+            })
+        }
+        RequestBody::ReadUnfinishedUpdate { worktree } => {
+            let worktree = worktree.clone();
+            Box::pin(async move {
+                read_unfinished_update(&git().await?, &worktree)
+                    .await
+                    .map(ReplyBody::UnfinishedUpdate)
+            })
+        }
+        RequestBody::AbortUpdate(abort) => {
+            let abort = abort.clone();
+            Box::pin(async move {
+                abort_update(&git().await?, &abort)
+                    .await
+                    .map(ReplyBody::UpdateAbortRan)
             })
         }
         RequestBody::RemovalFacts {

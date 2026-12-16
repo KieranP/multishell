@@ -24,10 +24,28 @@ pub(super) fn resize_window(width: f64, height: f64, cx: &mut App) -> ControlRep
     })
 }
 
-/// An unattended macOS window is never shown, and full screen would show it
-/// over the user's work.
+pub(super) fn bring_forward(cx: &mut App) -> ControlReply {
+    if is_window_kept_hidden() {
+        return no_window();
+    }
+    let reply = in_main_window(cx, |_, window, _| {
+        window.activate_window();
+        ControlReply::done()
+    });
+    if reply == ControlReply::done() {
+        cx.activate(true);
+    }
+    reply
+}
+
+/// An unattended macOS window is never shown, and these would show it over
+/// the user's work.
+fn is_window_kept_hidden() -> bool {
+    screenshot::is_unattended_run() && !screenshot::SHOWS_WINDOW_FOR_SHOT
+}
+
 pub(super) fn set_full_screen(is_on: bool, cx: &mut App) -> ControlReply {
-    if screenshot::is_unattended_run() && !screenshot::SHOWS_WINDOW_FOR_SHOT {
+    if is_window_kept_hidden() {
         return no_window();
     }
     in_main_window(cx, |_, window, _| {
@@ -109,6 +127,25 @@ mod tests {
             assert_eq!(reply, ControlReply::done());
             assert_eq!(window_size(window, &mut cx), taken, "{asked:?}");
         }
+    }
+
+    #[test]
+    fn a_window_behind_another_comes_forward_and_none_to_bring_is_refused() {
+        let no_window_yet = TestAppContext::single().update(bring_forward);
+        let (mut cx, window) = main_window_sized(1200.0);
+        let other = cx.add_window(|_, _| gpui::Empty);
+        other
+            .update(&mut cx, |_, window, _| window.activate_window())
+            .unwrap();
+        cx.run_until_parked();
+
+        let reply = cx.update(bring_forward);
+        cx.run_until_parked();
+
+        assert_eq!(no_window_yet, no_window());
+        assert_eq!(reply, ControlReply::done());
+        let front = cx.update(|cx| cx.active_window().map(|it| it.window_id()));
+        assert_eq!(front, Some(window.window_id()));
     }
 
     #[test]

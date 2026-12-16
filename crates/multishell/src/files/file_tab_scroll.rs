@@ -9,6 +9,7 @@ use multishell_core::model::tabs::{FileTabScroll, TabId};
 use super::diff_view::row_height;
 use super::file_font;
 use super::file_tab::{FileTab, Shown, shows_split};
+use super::row_gaps::RowGaps;
 use super::scroll_place::{offset_for_row, place_at_row, row_of_place, top_row};
 
 /// What the rows were last drawn in, so a change of either is met by moving
@@ -62,7 +63,8 @@ impl FileTab {
             return None;
         };
         let offset = self.list.0.borrow().base_handle.offset();
-        let row = top_row(f32::from(offset.y), layout.row_height);
+        let slot = top_row(f32::from(offset.y), layout.row_height);
+        let row = self.cards.gaps.row_place(slot);
         Some(place_at_row(
             rows,
             layout.is_split,
@@ -93,7 +95,8 @@ impl FileTab {
         };
         let layout = layout_now(rows, cx);
         let row = row_of_place(rows, layout.is_split, &place);
-        self.scroll_rows_to(offset_for_row(row, layout.row_height));
+        let slot = self.cards.gaps.slot_place(row);
+        self.scroll_rows_to(offset_for_row(slot, layout.row_height));
         self.offset_x = place.x.max(0.0) as f32;
         self.drawn_layout = Some(layout);
     }
@@ -111,6 +114,11 @@ impl FileTab {
         if drawn == now {
             return;
         }
+        // The cards sit under other rows in the layout shown now.
+        self.part_rows(RowGaps::default(), drawn.row_height);
+        let Shown::Text(rows) = &self.shown else {
+            return;
+        };
         let offset = self.list.0.borrow().base_handle.offset();
         let row = top_row(f32::from(offset.y), drawn.row_height);
         let place = place_at_row(rows, drawn.is_split, row, f64::from(self.offset_x));
@@ -124,7 +132,7 @@ impl FileTab {
         self.place = None;
     }
 
-    fn scroll_rows_to(&self, offset_y: f32) {
+    pub(super) fn scroll_rows_to(&self, offset_y: f32) {
         let handle = self.list.0.borrow().base_handle.clone();
         let offset = handle.offset();
         handle.set_offset(point(offset.x, px(offset_y)));

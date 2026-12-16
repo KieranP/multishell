@@ -125,25 +125,56 @@ pub(super) fn recorder_text(held: ShortcutModifiers) -> String {
     }
 }
 
+/// GPUI's names for the keys without a character.
+const NAMED_KEYS: [(ShortcutKey, &str); 13] = [
+    (ShortcutKey::Tab, "tab"),
+    (ShortcutKey::Return, "enter"),
+    (ShortcutKey::Space, "space"),
+    (ShortcutKey::Backspace, "backspace"),
+    (ShortcutKey::ForwardDelete, "delete"),
+    (ShortcutKey::Home, "home"),
+    (ShortcutKey::End, "end"),
+    (ShortcutKey::PageUp, "pageup"),
+    (ShortcutKey::PageDown, "pagedown"),
+    (ShortcutKey::LeftArrow, "left"),
+    (ShortcutKey::RightArrow, "right"),
+    (ShortcutKey::UpArrow, "up"),
+    (ShortcutKey::DownArrow, "down"),
+];
+
+/// Keys as GPUI spells them to bind, `alt-cmd-left`.
+pub(crate) fn keystroke_text(keys: KeyCombination) -> String {
+    let held = keys.modifiers;
+    let mut text: String = [
+        (held.control, "ctrl-"),
+        (held.option, "alt-"),
+        (held.shift, "shift-"),
+        (held.command, "cmd-"),
+    ]
+    .into_iter()
+    .filter_map(|(is_held, name)| is_held.then_some(name))
+    .collect();
+    match keys.key {
+        ShortcutKey::Character(character) => text.push(character),
+        ShortcutKey::Function(number) => text.push_str(&format!("f{number}")),
+        key => text.extend(
+            NAMED_KEYS
+                .iter()
+                .filter(|(named, _)| *named == key)
+                .map(|(_, name)| *name),
+        ),
+    }
+    text
+}
+
 /// A typed key as the state file keeps it; `None` for a modifier alone or a
 /// key no command may name.
 pub(crate) fn combination_of(keystroke: &Keystroke) -> Option<KeyCombination> {
     let modifiers = held_modifiers(keystroke.modifiers);
-    let key = match keystroke.key.as_str() {
-        "tab" => ShortcutKey::Tab,
-        "enter" => ShortcutKey::Return,
-        "space" => ShortcutKey::Space,
-        "backspace" => ShortcutKey::Backspace,
-        "delete" => ShortcutKey::ForwardDelete,
-        "home" => ShortcutKey::Home,
-        "end" => ShortcutKey::End,
-        "pageup" => ShortcutKey::PageUp,
-        "pagedown" => ShortcutKey::PageDown,
-        "left" => ShortcutKey::LeftArrow,
-        "right" => ShortcutKey::RightArrow,
-        "up" => ShortcutKey::UpArrow,
-        "down" => ShortcutKey::DownArrow,
-        word => {
+    let word = keystroke.key.as_str();
+    let key = match NAMED_KEYS.iter().find(|(_, name)| *name == word) {
+        Some((key, _)) => *key,
+        None => {
             let mut characters = word.chars();
             match (characters.next(), characters.next()) {
                 (Some(character), None) => ShortcutKey::Character(character),

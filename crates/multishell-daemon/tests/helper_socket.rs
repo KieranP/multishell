@@ -153,6 +153,26 @@ async fn a_second_daemon_on_a_socket_already_served_still_starts_and_says_who_ho
 }
 
 #[tokio::test]
+async fn a_second_daemon_leaves_the_links_to_the_helper_of_the_one_serving_the_socket() {
+    let state = scratch_dir("links");
+    let paths_of = |helper: &str| DaemonSetup {
+        socket: Some(state.path().join("s.sock")),
+        helper: Some(state.path().join(helper)),
+        ..DaemonSetup::default()
+    };
+    let _first = start_in_process(paths_of("first")).await.unwrap();
+    let second = start_in_process(paths_of("second")).await.unwrap();
+
+    assert!(second.socket_failure.is_some());
+    let linked: Vec<PathBuf> = std::fs::read_dir(state.path())
+        .unwrap()
+        .filter_map(|it| std::fs::read_link(it.unwrap().path().join("multishell")).ok())
+        .collect();
+    assert_eq!(linked, vec![state.path().join("first"); linked.len()]);
+    assert!(!linked.is_empty());
+}
+
+#[tokio::test]
 async fn a_helper_of_another_name_is_run_as_multishell_through_the_link_beside_the_socket() {
     let socket = ScratchSocket::new("link");
     let home = scratch_dir("link");

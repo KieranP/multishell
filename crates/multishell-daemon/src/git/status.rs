@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 use multishell_core::model::settings::{DiffAlgorithm, GitStatusIndicator};
 use serde::{Deserialize, Serialize};
 
-use super::{DefaultBranch, GitRefusal, count_in, lines, output_of};
+use super::{
+    DefaultBranch, GitRefusal, UpdateMethod, count_in, lines, output_of, unfinished_update,
+};
 use file_lines::{LineCounts, parse_numstat};
 
 pub use file_lines::FileLines;
@@ -48,6 +50,9 @@ pub struct WorktreeStatus {
     pub deletions: usize,
     /// Changed with no line to show: binary, a mode change, too big to read.
     pub unscored_files: usize,
+    /// A merge or rebase stopped partway, whoever began it; `conflicted` says
+    /// how many paths it left unmerged.
+    pub unfinished_update: Option<UpdateMethod>,
 }
 
 impl WorktreeStatus {
@@ -121,6 +126,7 @@ pub(crate) async fn read_status(
     ];
     let output = output_of(git, folder, &arguments).await?;
     let (mut status, entries) = porcelain::parse(&output.standard_output);
+    status.unfinished_update = unfinished_update(folder).await;
     if let Some(base) = base.filter(|base| status.counts_ahead_past(base)) {
         status.ahead = unpushed_commit_count(git, folder, base).await?;
     }
