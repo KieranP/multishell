@@ -57,6 +57,7 @@ use crate::metrics::{
     SIDEBAR_ROW_SIDE_INSET, SIDEBAR_ROW_SPACING,
 };
 use crate::platform;
+use crate::project_glyphs::project_glyph;
 use crate::projects;
 use crate::questions::{Confirmation, confirm};
 use crate::shared_settings::project_in_force;
@@ -87,9 +88,7 @@ use worktree_row::{
     row_branch_form, worktree_row,
 };
 
-pub(crate) use project_row::{
-    DIMMED_PROJECT_ICON_OPACITY, DRAWN_PROJECT_GLYPHS, icon_tint_slot, project_glyph, project_icon,
-};
+pub(crate) use project_row::{DIMMED_PROJECT_ICON_OPACITY, icon_tint_slot, project_icon};
 pub(crate) use sidebar_width::{INITIAL_SIDEBAR_WIDTH, MINIMUM_SIDEBAR_WIDTH, sidebar_width_range};
 pub(crate) use sort_menu::order_name;
 #[cfg(test)]
@@ -376,7 +375,7 @@ impl Sidebar {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some(t!("sidebar-new-project").into()),
+            prompt: Some(t!("sidebar-new-project", keys = "").into()),
         });
         cx.spawn_in(window, async move |_, cx| {
             let folder = match picked.await {
@@ -478,8 +477,11 @@ impl Sidebar {
 
     fn header(&self, theme: &Theme, cx: &Context<Sidebar>) -> impl IntoElement + use<> {
         let color = |key| theme.interface_color(key, InterfaceSection::ProjectsPanel);
-        let keys = keys_in_parentheses(ShortcutCommand::FilterProjects, &shortcuts_in_force(cx));
+        let shortcuts = shortcuts_in_force(cx);
+        let keys = keys_in_parentheses(ShortcutCommand::FilterProjects, &shortcuts);
         let filter_projects_help = t!("sidebar-filter-projects", keys = keys);
+        let keys = keys_in_parentheses(ShortcutCommand::NewProject, &shortcuts);
+        let new_project_help = t!("sidebar-new-project", keys = keys);
         let button = |id: &'static str, icon: Icon, is_lit: bool| {
             let glyph = if is_lit {
                 color(InterfaceColorKey::Text)
@@ -528,8 +530,8 @@ impl Sidebar {
             .child(
                 button("new-project", Icon::FolderPlus, false)
                     .role(Role::Button)
-                    .aria_label(t!("sidebar-new-project"))
-                    .with_tooltip(t!("sidebar-new-project"))
+                    .aria_label(t!("sidebar-new-project", keys = ""))
+                    .with_tooltip(new_project_help)
                     .on_click(
                         cx.listener(|sidebar, _, window, cx| sidebar.new_project(window, cx)),
                     ),

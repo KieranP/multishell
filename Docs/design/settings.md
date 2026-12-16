@@ -210,9 +210,6 @@
     included: it turns one on by its own override (owner's choice, 2026-11-27).
   - A path is written with home as `~` everywhere, the New Worktree sheet
     included, and cut at its head with an ellipsis where it is too wide.
-  - The project icon is chosen from an inline palette of the glyphs the
-    sidebar draws, not Swift's pop-up grid of SF Symbols, which this build
-    cannot draw. Two rows of them need no named groups or jump bar.
 - **Which states raise a banner is three toggles, not one picker.** The picker
   offered three of the eight answers and could not say "only when something
   failed", which is all some people want. Cost: a state file written by this

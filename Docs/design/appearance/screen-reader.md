@@ -24,8 +24,8 @@ VoiceOver on macOS and Orca on Linux, both through GPUI's AccessKit tree.
   such as `feat/tabs` or None says nothing of what the field is for.
 - **Set keys are their button's value.** The button's name is what a press does,
   which alone, as in Swift, leaves the keys unsaid.
-- **The icon grid is a group whose value is the icon chosen**, as Swift's field
-  that opened the grid was; the cell chosen says it is selected.
+- **The icon field's value is the icon drawn**, and that icon's cell in the grid
+  says it is selected.
 - **An update from the base is the row's value, not part of its label**, so a
   label being read does not change under the reader.
 - **A step to a change says the change's first line**, in place of Swift's

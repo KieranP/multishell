@@ -165,7 +165,10 @@ fn an_icon_and_a_tint_say_which_is_chosen() {
     set(&mut scratch, |settings| {
         settings.pick_icon_tint(Some(1), None);
     });
-    let page = page(&mut scratch, SettingsSection::General, NO_FILE);
+    let mut page = page(&mut scratch, SettingsSection::General, NO_FILE);
+    let field = SpokenNodes::of(page.cx);
+    assert_eq!(one(&field, "ComboBox", "Icon").value, "Folder");
+    page.click("project-icon-field");
 
     let nodes = SpokenNodes::of(page.cx);
 
@@ -178,7 +181,6 @@ fn an_icon_and_a_tint_say_which_is_chosen() {
         chosen,
         ["General, selected", "Red, selected", "folder, selected"]
     );
-    assert_eq!(one(&nodes, "Group", "Icon").value, "Folder");
 }
 
 #[test]

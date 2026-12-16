@@ -19,7 +19,7 @@ use super::action_keys::ActionKeysRecording;
 use super::colors::{SettingsColors, is_dark};
 use super::controls::{field_box, pop_up_face, switch};
 use super::form::{FormRow, SMALL_TEXT_SIZE, labeled};
-use super::icon_palette::IconWalk;
+use super::icon_palette::IconPalette;
 use super::labels::{page_title, part_title, section_title};
 use super::location::{SettingsLocation, SettingsPage, SettingsScope, SettingsSection};
 use super::shortcuts::{RecordedKeys, held_modifiers};
@@ -80,7 +80,7 @@ pub(crate) struct SettingsView {
     pub(super) recording_action: Option<ActionKeysRecording>,
     /// As the window was last drawn.
     pub(super) held_modifiers: ShortcutModifiers,
-    pub(super) icon_walk: IconWalk,
+    pub(super) icon_palette: Option<IconPalette>,
     /// Left behind by a drag let go off the rows; read only while one is under way.
     pub(super) action_drag: Option<ActionDrag>,
     pub(super) is_asking_to_restore: bool,
@@ -159,7 +159,7 @@ impl SettingsView {
             recorded: None,
             recording_action: None,
             held_modifiers: ShortcutModifiers::NONE,
-            icon_walk: IconWalk::new(cx),
+            icon_palette: None,
             action_drag: None,
             is_asking_to_restore: false,
             agent_hook_files: Vec::new(),
@@ -213,7 +213,7 @@ impl SettingsView {
             self.recording = None;
             self.recorded = None;
             self.recording_action = None;
-            self.icon_walk.highlighted = None;
+            self.icon_palette = None;
             self.is_asking_to_restore = false;
             self.open_menu = None;
             self.scroll.set_offset(gpui::Point::default());
@@ -1023,24 +1023,118 @@ mod tests {
         assert_eq!(view.read_with(cx, |view, _| view.recording), None);
     }
 
-    #[test]
-    fn the_arrows_walk_the_icons_from_the_one_drawn_and_return_picks() {
-        let (_folder, mut cx, location) = project_page(SettingsSection::General, |_, _| {});
-        let (_view, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
-        cx.run_until_parked();
-        let glyph = |cx: &mut gpui::VisualTestContext| {
-            cx.update(|_, cx| {
-                let project = &saved_workspace(cx).unwrap().projects[0];
-                project.settings.icon_glyph.clone()
-            })
-        };
-        click("project-icon-bell", cx);
-        assert_eq!(glyph(cx).as_deref(), Some("bell"));
+    fn icon_page(saved: Option<&str>) -> (TempDir, TestAppContext, SettingsLocation) {
+        project_page(SettingsSection::General, |store, project| {
+            let mut settings = store.workspace().projects[0].settings.clone();
+            settings.icon_glyph = saved.map(str::to_owned);
+            store.set_project_settings(project, settings);
+        })
+    }
 
-        cx.simulate_keystrokes("right");
-        assert_eq!(glyph(cx).as_deref(), Some("bell"));
+    fn open_icon_palette(
+        cx: &mut TestAppContext,
+        location: SettingsLocation,
+    ) -> (Entity<SettingsView>, &mut gpui::VisualTestContext) {
+        let (view, cx) = cx.add_window_view(|window, cx| SettingsView::new(location, window, cx));
+        cx.simulate_resize(gpui::size(px(860.0), px(900.0)));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("icon-palette-grid").is_none());
+        click("project-icon-field", cx);
+        assert!(cx.debug_bounds("icon-palette-grid").is_some());
+        (view, cx)
+    }
+
+    fn saved_glyph(cx: &mut gpui::VisualTestContext) -> Option<String> {
+        cx.update(|_, cx| {
+            let project = &saved_workspace(cx).unwrap().projects[0];
+            project.settings.icon_glyph.clone()
+        })
+    }
+
+    #[test]
+    fn the_icon_palette_opens_on_the_icon_drawn_and_the_arrows_and_return_pick_from_there() {
+        let (_folder, mut cx, location) = icon_page(Some("hammer"));
+        let (_view, cx) = open_icon_palette(&mut cx, location);
+        let grid = cx.debug_bounds("icon-palette-grid").unwrap();
+        let hammer = cx.debug_bounds("icon-palette-hammer").unwrap();
+        assert!((hammer.center().y - grid.center().y).abs() < px(1.0));
+
+        cx.simulate_keystrokes("right down");
+        assert_eq!(saved_glyph(cx).as_deref(), Some("hammer"));
         cx.simulate_keystrokes("enter");
-        assert_eq!(glyph(cx).as_deref(), Some("bolt"));
+
+        assert_eq!(saved_glyph(cx).as_deref(), Some("paintbrush.pointed"));
+        assert!(cx.debug_bounds("icon-palette-grid").is_none());
+    }
+
+    #[test]
+    fn escape_a_press_outside_and_one_on_the_field_close_the_icon_palette_with_nothing_picked() {
+        let closings: [fn(&mut gpui::VisualTestContext); 3] = [
+            |cx| cx.simulate_keystrokes("escape"),
+            |cx| cx.simulate_click(gpui::point(px(400.0), px(890.0)), Modifiers::none()),
+            |cx| {
+                let field = cx.debug_bounds("project-icon-field").unwrap();
+                cx.simulate_click(field.center(), Modifiers::none());
+            },
+        ];
+        for (index, close) in closings.into_iter().enumerate() {
+            let (_folder, mut cx, location) = icon_page(Some("hammer"));
+            let (_view, cx) = open_icon_palette(&mut cx, location);
+            cx.simulate_keystrokes("right");
+
+            close(cx);
+            cx.run_until_parked();
+
+            assert!(cx.debug_bounds("icon-palette-grid").is_none(), "{index}");
+            assert_eq!(saved_glyph(cx).as_deref(), Some("hammer"), "{index}");
+        }
+    }
+
+    #[test]
+    fn the_keyboard_goes_back_to_the_settings_sidebar_once_the_icon_palette_closes() {
+        let (_folder, mut cx, location) = icon_page(None);
+        let (view, cx) = open_icon_palette(&mut cx, location);
+        let has_sidebar_keyboard = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| view.read(cx).sidebar_focus.is_focused(window))
+        };
+        assert!(!has_sidebar_keyboard(cx));
+
+        cx.simulate_keystrokes("escape");
+
+        assert!(has_sidebar_keyboard(cx));
+    }
+
+    #[test]
+    fn a_group_button_brings_its_header_to_the_top_and_a_click_picks_from_it() {
+        let (_folder, mut cx, location) = icon_page(None);
+        let (_view, cx) = open_icon_palette(&mut cx, location);
+        assert!(cx.debug_bounds("icon-palette-hammer").is_none());
+
+        click("icon-palette-group-5", cx);
+
+        let grid = cx.debug_bounds("icon-palette-grid").unwrap();
+        let header = cx.debug_bounds("icon-palette-header-5").unwrap();
+        assert_eq!(header.top(), grid.top());
+        click("icon-palette-hammer", cx);
+        assert_eq!(saved_glyph(cx).as_deref(), Some("hammer"));
+    }
+
+    #[test]
+    fn the_folder_picked_for_a_project_saves_no_glyph() {
+        let (_folder, mut cx, location) = icon_page(Some("folder.fill"));
+        let (_view, cx) = open_icon_palette(&mut cx, location);
+
+        click("icon-palette-folder", cx);
+
+        assert_eq!(saved_glyph(cx), None);
+    }
+
+    #[test]
+    fn a_saved_name_no_build_offers_is_kept_until_another_is_picked() {
+        let (_folder, mut cx, location) = icon_page(Some("sparkle.magnifyingglass"));
+        let (_view, cx) = open_icon_palette(&mut cx, location);
+        cx.simulate_keystrokes("escape");
+        assert_eq!(saved_glyph(cx).as_deref(), Some("sparkle.magnifyingglass"));
     }
 
     fn action_names(cx: &mut gpui::VisualTestContext) -> Vec<String> {

@@ -1587,6 +1587,17 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 </details>
 
 <details>
+<summary>fbda3ac0 Every project icon Swift offered (16)</summary>
+
+- All 387 icon names have a Phosphor drawing of their own, in place of 25 hand-drawn ones
+- The icon is picked from Swift's grid: 14 groups under pinned headers, a bar that jumps to one, and the arrow keys
+- Tint swatches have Swift's outline, checked disc for no tint, and ring
+- New Project's keys in its tooltip and in the New Worktree sheet with no projects
+- The grid stays inside the window, where Swift's could leave it, so it covers its own field
+
+</details>
+
+<details>
 <summary>b65c0db2 Pull requests and CI runs read on each host (14a)</summary>
 
 - The host's daemon runs its own gh and circleci, every two minutes, or each minute while a shown run is under way, only for projects in view with the app in front

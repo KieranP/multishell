@@ -29,6 +29,7 @@ mod path_fit;
 mod platform;
 mod presentations;
 mod project_actions;
+mod project_glyphs;
 mod projects;
 mod prompts;
 mod questions;

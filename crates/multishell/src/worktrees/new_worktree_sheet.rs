@@ -11,6 +11,7 @@ use gpui::{
     Subscription, Task, Window, div, prelude::*, px, svg,
 };
 use multishell_core::model::project::{Project, ProjectId};
+use multishell_core::model::settings::ShortcutCommand;
 use multishell_daemon::Client;
 
 use super::creation::{CreationFailure, NewWorktree, create_worktree, planned_worktree};
@@ -36,8 +37,9 @@ use crate::components::sheet::{
 };
 use crate::components::text_field::{TextField, TextFieldEvent};
 use crate::hosts::Hosts;
+use crate::menus::{keys_in_parentheses, shortcuts_in_force};
+use crate::project_glyphs::project_glyph;
 use crate::shared_settings::project_in_force;
-use crate::sidebar::project_glyph;
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
 use crate::words::t;
@@ -613,7 +615,7 @@ fn project_icon(project: &Project, color: Hsla, cx: &App) -> AnyElement {
     let settings = project_in_force(project, cx).settings;
     svg()
         .flex_none()
-        .path(project_glyph(settings.icon_glyph.as_deref()).path())
+        .path(project_glyph(settings.icon_glyph.as_deref()).path)
         .size(px(PROJECT_ICON_SIZE))
         .text_color(color)
         .into_any_element()
@@ -740,8 +742,9 @@ impl Render for NewWorktreeSheet {
                 .chain(self.agent_rows(theme, cx))
                 .collect()
         } else {
+            let keys = keys_in_parentheses(ShortcutCommand::NewProject, &shortcuts_in_force(cx));
             vec![Self::note(
-                t!("sheet-no-projects"),
+                t!("sheet-no-projects", keys = keys),
                 color(InterfaceColorKey::TextSecondary),
             )]
         };
