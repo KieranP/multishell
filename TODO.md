@@ -89,9 +89,13 @@ To run once:
         compiler holds the rule that a control knows no feature. They use 11
         other modules, such as text sizes and wording, which move along or are
         passed in.
-  - [ ] The terminal's parts that draw nothing, of `terminal`'s 21,800 lines:
-        fonts, the grid, keys and Ghostty's settings. The pane's view stays. It
-        uses 19 other modules, so it goes second, after step 3.
+  - [ ] The window's terminal whole, parsing and drawing (owner's wish): the
+        screen, selection, links, keys, fonts, Ghostty's settings and the grid's
+        painters, 21,800 lines. The app keeps what ties a pane to its session,
+        host, tab, alerts and menus, and passes in colours and sizes. After step
+        3 and the controls, which it draws with.
+  - The daemon's own screen stays in the daemon: a host with no display runs it,
+    so it can link nothing that draws.
   - `multishell-rendered-page` stays a crate: it alone may reach the network.
 
 </details>
