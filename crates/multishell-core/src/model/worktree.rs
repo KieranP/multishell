@@ -24,6 +24,13 @@ pub fn short_commit(head: &str) -> String {
     head.chars().take(SHORTEST_COMMIT_PREFIX).collect()
 }
 
+/// Either of the two perhaps shortened, as a service may print one.
+pub fn are_one_commit(a: &str, b: &str) -> bool {
+    let is_prefix = a.starts_with(b) || b.starts_with(a);
+    let is_long_enough = a.len().min(b.len()) >= SHORTEST_COMMIT_PREFIX;
+    (a == b && !a.is_empty()) || (is_prefix && is_long_enough)
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Worktree {

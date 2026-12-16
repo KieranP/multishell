@@ -25,8 +25,14 @@ pub struct ServiceStandIn {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct StandInPullRequest {
     pull_request: PullRequest,
-    checks: Vec<PullRequestCheck>,
+    checks: Vec<StandInCheck>,
     threads: Vec<ReviewThread>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct StandInCheck {
+    check: PullRequestCheck,
+    log: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,8 +65,18 @@ impl ServiceStandIn {
     }
 
     pub(super) fn checks_of(&self, pull_request: &PullRequest) -> Vec<PullRequestCheck> {
-        self.record_of(pull_request)
-            .map_or(Vec::new(), |it| it.checks.clone())
+        self.record_of(pull_request).map_or(Vec::new(), |it| {
+            it.checks.iter().map(|it| it.check.clone()).collect()
+        })
+    }
+
+    /// Of `check` on the pull request at `page`.
+    pub(super) fn log_of(&self, page: &str, check: &PullRequestCheck) -> Option<&str> {
+        let records = self.pull_requests.iter();
+        let mut checks = records
+            .filter(|it| it.pull_request.url == page)
+            .flat_map(|it| &it.checks);
+        checks.find(|it| it.check == *check)?.log.as_deref()
     }
 
     pub(super) fn threads_of(&self, pull_request: &PullRequest) -> Vec<ReviewThread> {

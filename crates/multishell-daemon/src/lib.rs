@@ -72,6 +72,7 @@ pub use git_watch::{
 };
 pub use host_daemon::{HostDaemonError, IDLE_EXIT, relay_standard_streams, serve_host};
 pub use open_file_limit::raise_open_file_limit;
+pub use printable_text::printable;
 pub use program_images::accept_program_pngs;
 pub use protocol::{
     ActionRun, ClipboardRequest, DEFAULT_IMAGE_STORAGE_LIMIT, FrameError, HandshakeError,
@@ -86,13 +87,14 @@ pub use remote_host::{
 pub use running_copy::{BroughtForward, bring_running_copy_forward};
 pub use service_tools::ServiceToolStatus;
 pub use services::{
-    BranchServices, CiFailureExcerpt, CiFailureReport, CiJob, CiPageReading, CiRun, CiRunDetails,
-    CiRunStatus, CiWorkflow, MergeBlocker, MergeMessage, MergeMethod, MergeOptions,
+    BranchServices, CheckLog, CiFailureExcerpt, CiFailureReport, CiJob, CiPageReading, CiRun,
+    CiRunDetails, CiRunStatus, CiWorkflow, MergeBlocker, MergeMessage, MergeMethod, MergeOptions,
     ProjectServices, PullRequest, PullRequestBlocker, PullRequestCheck, PullRequestChecks,
     PullRequestMerge, PullRequestPageReading, PullRequestReview, PullRequestState,
     PullRequestWrite, PullRequestWriteEnd, RemoteRepository, ReviewThread, ReviewThreads,
     ServiceReadFailure, ServiceReadProblem, ServiceReadSource, ServiceReading, ServiceStandIn,
-    ServiceStandInUnreadable, ServiceStanding, ServiceWebPage, WriteNumber, merge_blockers,
+    ServiceStandInUnreadable, ServiceStanding, ServiceWebPage, ThreadComment, WriteNumber,
+    merge_blockers,
 };
 pub use sessions::{SESSIONS_THREAD_NAME, held_memory};
 pub use shell_detection::HostShells;

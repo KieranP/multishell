@@ -3,6 +3,14 @@
 //! and CI pages all send through it. See Docs/design/services/send-feedback.md.
 
 pub(crate) mod handoff_state;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the pull request page's Send comes with 14g's foot"
+    )
+)]
+pub(crate) mod log_tail;
 mod note_place;
 pub(crate) mod note_text;
 pub(crate) mod recipients;

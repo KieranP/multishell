@@ -8,10 +8,11 @@ use serde::Deserialize;
 use super::graphql::ask_of_pull_request;
 use crate::services::pull_request::PullRequest;
 use crate::services::readings::ServiceReadFailure;
-use crate::services::review_threads::ReviewThread;
+use crate::services::review_threads::{ReviewThread, ThreadComment};
 use crate::services::tool_runner::InstalledTool;
 
-/// A hundred threads each, the most GitHub gives.
+/// A hundred threads each, the most GitHub gives, and a thread's first hundred
+/// comments.
 const PAGE_LIMIT: usize = 10;
 const QUERY: &str = "\
 query($owner: String!, $name: String!, $number: Int!, $after: String) {
@@ -20,8 +21,9 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
       reviewThreads(first: 100, after: $after) {
         pageInfo { hasNextPage endCursor }
         nodes {
-          isResolved isOutdated path line originalLine
-          comments(first: 1) { nodes { author { login } bodyText url } }
+          id isResolved isOutdated path line originalLine
+          firstComment: comments(first: 1) { nodes { bodyText diffHunk } }
+          comments(first: 100) { nodes { id author { login } body url } }
         }
       }
     }
@@ -99,24 +101,34 @@ struct PageInfo {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Record {
+    id: String,
     is_resolved: bool,
     is_outdated: bool,
     path: String,
     line: Option<u64>,
     original_line: Option<u64>,
-    comments: Comments,
+    first_comment: Nodes<Opening>,
+    comments: Nodes<Comment>,
 }
 
 #[derive(Deserialize)]
-struct Comments {
-    nodes: Vec<Comment>,
+struct Nodes<Node> {
+    nodes: Vec<Node>,
 }
 
+/// What only a thread's first comment is asked for.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Comment {
-    author: Option<Author>,
+struct Opening {
     body_text: String,
+    diff_hunk: String,
+}
+
+#[derive(Deserialize)]
+struct Comment {
+    id: String,
+    author: Option<Author>,
+    body: String,
     url: Option<String>,
 }
 
@@ -137,16 +149,30 @@ impl Record {
         if self.is_resolved {
             return None;
         }
-        let first = self.comments.nodes.into_iter().next()?;
+        let opening = self.first_comment.nodes.into_iter().next()?;
+        let mut comments = self.comments.nodes.into_iter().map(Comment::into_comment);
         Some(ReviewThread {
+            id: self.id,
             path: self.path,
             line: self.line,
             original_line: self.original_line,
             is_outdated: self.is_outdated,
-            author: first.author.map(|it| it.login),
-            text: first.body_text,
-            url: first.url,
+            diff_hunk: opening.diff_hunk,
+            text: opening.body_text,
+            first: comments.next()?,
+            replies: comments.collect(),
         })
+    }
+}
+
+impl Comment {
+    fn into_comment(self) -> ThreadComment {
+        ThreadComment {
+            id: self.id,
+            author: self.author.map(|it| it.login),
+            body: self.body,
+            url: self.url,
+        }
     }
 }
 
@@ -166,14 +192,20 @@ pub(in crate::services) mod tests {
 
     pub(in crate::services) fn thread(path: &str, fields: &Value) -> Value {
         let mut thread = json!({
+            "id": format!("thread on {path}"),
             "isResolved": false,
             "isOutdated": false,
             "path": path,
             "line": 12,
             "originalLine": 10,
-            "comments": {"nodes": [{
-                "author": {"login": "octocat"},
+            "firstComment": {"nodes": [{
                 "bodyText": "Guard it.",
+                "diffHunk": "@@ -1 +1 @@\n-let a\n+let b",
+            }]},
+            "comments": {"nodes": [{
+                "id": "c1",
+                "author": {"login": "octocat"},
+                "body": "**Guard** it.",
                 "url": "https://github.com/octocat/app/pull/7#discussion_r1",
             }]},
         });
@@ -184,7 +216,7 @@ pub(in crate::services) mod tests {
     }
 
     #[test]
-    fn a_resolved_thread_and_one_with_no_comment_are_left_out() {
+    fn a_resolved_thread_and_one_with_no_comment_are_left_out_and_another_keeps_every_comment() {
         let nodes = json!([
             thread("a.rs", &json!({})),
             thread("b.rs", &json!({"isResolved": true})),
@@ -194,7 +226,12 @@ pub(in crate::services) mod tests {
                 &json!({
                     "isOutdated": true,
                     "line": null,
-                    "comments": {"nodes": [{"author": null, "bodyText": "Gone.", "url": null}]},
+                    "firstComment": {"nodes": [{"bodyText": "Gone.", "diffHunk": ""}]},
+                    "comments": {"nodes": [
+                        {"id": "c2", "author": null, "body": "Gone.", "url": null},
+                        {"id": "c3", "author": {"login": "hubot"}, "body": "Done.", "url": null},
+                        {"id": "c4", "author": null, "body": "`Thanks`", "url": null},
+                    ]},
                 })
             ),
         ]);
@@ -205,26 +242,41 @@ pub(in crate::services) mod tests {
             .filter_map(Record::into_thread)
             .collect();
 
+        let comment =
+            |id: &str, author: Option<&str>, body: &str, url: Option<&str>| ThreadComment {
+                id: id.to_owned(),
+                author: author.map(str::to_owned),
+                body: body.to_owned(),
+                url: url.map(str::to_owned),
+            };
+        let page = "https://github.com/octocat/app/pull/7#discussion_r1";
         assert_eq!(
             threads,
             [
                 ReviewThread {
+                    id: "thread on a.rs".to_owned(),
                     path: "a.rs".to_owned(),
                     line: Some(12),
                     original_line: Some(10),
                     is_outdated: false,
-                    author: Some("octocat".to_owned()),
+                    diff_hunk: "@@ -1 +1 @@\n-let a\n+let b".to_owned(),
                     text: "Guard it.".to_owned(),
-                    url: Some("https://github.com/octocat/app/pull/7#discussion_r1".to_owned()),
+                    first: comment("c1", Some("octocat"), "**Guard** it.", Some(page)),
+                    replies: Vec::new(),
                 },
                 ReviewThread {
+                    id: "thread on d.rs".to_owned(),
                     path: "d.rs".to_owned(),
                     line: None,
                     original_line: Some(10),
                     is_outdated: true,
-                    author: None,
+                    diff_hunk: String::new(),
                     text: "Gone.".to_owned(),
-                    url: None,
+                    first: comment("c2", None, "Gone.", None),
+                    replies: vec![
+                        comment("c3", Some("hubot"), "Done.", None),
+                        comment("c4", None, "`Thanks`", None),
+                    ],
                 },
             ]
         );

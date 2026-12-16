@@ -9,7 +9,9 @@ use crate::editor_launch::run_editor;
 use crate::login_environment::LoginEnvironment;
 use crate::protocol::{ReplyBody, RequestBody};
 use crate::service_tools::{service_tools, stood_in_for};
-use crate::services::{ServiceStandIn, find_web_page, read_merge_options, write_to_pull_request};
+use crate::services::{
+    ServiceStandIn, find_web_page, read_check_logs, read_merge_options, write_to_pull_request,
+};
 use crate::shell_detection::{host_shells, listed_shells};
 use crate::worktree_requests::{Answering, git};
 
@@ -71,6 +73,20 @@ pub(crate) fn answer_later(
                 let tools = daemon.service_tools(stand_in).await;
                 Ok(ReplyBody::MergeOptions(
                     read_merge_options(&project, &page, number, tools).await,
+                ))
+            }))
+        }
+        RequestBody::ReadCheckLogs {
+            worktree,
+            page,
+            checks,
+        } => {
+            let (worktree, page, checks) = (worktree.clone(), page.clone(), checks.clone());
+            let daemon = daemon.clone();
+            Some(Box::pin(async move {
+                let tools = daemon.service_tools(stand_in).await;
+                Ok(ReplyBody::CheckLogs(
+                    read_check_logs(&worktree, &page, checks, tools).await,
                 ))
             }))
         }

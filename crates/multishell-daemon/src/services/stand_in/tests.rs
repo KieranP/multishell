@@ -181,7 +181,7 @@ fn a_number_is_given_twice_only_within_one_repository_and_base() {
 }
 
 #[test]
-fn its_checks_and_threads_are_those_given_under_the_pull_request() {
+fn its_checks_and_threads_are_those_given_under_the_pull_request_with_all_a_send_reads() {
     let stand_in = read(&json!({"pullRequests": [pull_request(7, &json!({
         "checks": [{
             "name": "build", "workflow": "CI", "status": "failed", "isRequired": true,
@@ -207,9 +207,18 @@ fn its_checks_and_threads_are_those_given_under_the_pull_request() {
     assert_eq!(check.link.as_deref(), Some("https://ci.example/1"));
     assert_eq!((thread.line, thread.original_line), (Some(3), Some(2)));
     assert_eq!(
-        (thread.author.as_deref(), thread.text.as_str()),
+        (thread.id.as_str(), thread.diff_hunk.as_str()),
+        ("t1", "@@")
+    );
+    assert_eq!(
+        (thread.first.author.as_deref(), thread.text.as_str()),
         (Some("octocat"), "Why?")
     );
+    let bodies: Vec<_> = thread.comments().map(|it| it.body.as_str()).collect();
+    assert_eq!(bodies, ["Why?", "Because."]);
+    assert!(check.has_log);
+    assert_eq!(stand_in.log_of(&pull_request.url, check), Some("broke"));
+    assert_eq!(stand_in.log_of("https://h/another", check), None);
     assert!(thread.is_outdated);
 }
 

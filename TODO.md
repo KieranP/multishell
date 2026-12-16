@@ -566,8 +566,9 @@ capture.sh does.
         checks, threads and failed jobs start checked.
   - [ ] "N to send" on a collapsed list, and a sent mark that a click takes
         back.
-  - [ ] Failing checks with the last 80 lines of their logs, unresolved review
-        threads, and failed jobs with their report.
+  - [x] The text of a note with failing checks, the last 80 lines of their logs
+        and unresolved review threads, and the reads behind it. No Send yet.
+  - [ ] The same for failed CI jobs with their report.
   - [ ] A warning where the failure ran on another commit, and "Reading what to
         send" while logs are read.
 - [ ] 14h. The helper's commands. The `pullRequest` and `ci` fields of

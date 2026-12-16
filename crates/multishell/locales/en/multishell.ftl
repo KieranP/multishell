@@ -345,9 +345,20 @@ elapsed-minutes = { $minutes }m
 elapsed-minutes-seconds = { $minutes }m { $seconds }s
 elapsed-seconds = { $seconds }s
 elapsed-seconds-precise = { $seconds }s
+handoff-check-text = Failed. Its page: { $link }
+handoff-check-text-no-link = Failed. The host gives it no page.
+handoff-earlier-lines-cut = { $count ->
+    [1] 1 earlier line cut.
+   *[other] { $count } earlier lines cut.
+}
+handoff-log-empty = Its log printed nothing.
+handoff-log-not-read = Its log could not be read: { $reason }
 handoff-no-agent = No agent in this worktree
 handoff-not-pasted = Nothing was sent to { $agent }: its pane took no paste.
 handoff-pane-gone = The pane picked has closed. Pick another.
+handoff-pull-request-introduction = Failing checks and unresolved review comments on pull request #{ $number }. Fix each, or say why it should stay as it is.
+handoff-pull-request-sentence = Address the pull request feedback in { $path }
+handoff-ran-on-other-commit = This ran on { $commit }, not the worktree's current commit.
 handoff-recipient-at-prompt = at its prompt
 handoff-recipient-item = { $agent } · { $tab } · { $state }
 handoff-recipient-menu = Agent to send to
@@ -356,6 +367,9 @@ handoff-run-output = Run output
 handoff-send = Send
 handoff-send-to = Send to
 handoff-sent-summary = { $items } sent to { $agent }
+handoff-thread-comment = { $author }: { $text }
+handoff-thread-link = On the pull request: { $link }
+handoff-thread-outdated = Outdated: the lines it was written on have changed since.
 lane-done = Done
 lane-idle = Idle
 lane-waiting = Waiting on you

@@ -19,8 +19,8 @@ use crate::git::{
 use crate::git_watch::{GitStateEvent, GitWatchOrder, SharedSettingsReading};
 use crate::service_tools::ServiceToolStatus;
 use crate::services::{
-    MergeOptions, PullRequestWrite, PullRequestWriteEnd, ServiceReadFailure, ServiceStandIn,
-    ServiceWebPage,
+    CheckLog, MergeOptions, PullRequestCheck, PullRequestWrite, PullRequestWriteEnd,
+    ServiceReadFailure, ServiceStandIn, ServiceWebPage,
 };
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
@@ -481,6 +481,13 @@ pub(crate) enum RequestBody {
         page: String,
         number: u64,
     },
+    /// The end of each check's log, of the pull request at `page`.
+    ReadCheckLogs {
+        #[serde(with = "crate::protocol::wire_path")]
+        worktree: PathBuf,
+        page: String,
+        checks: Vec<PullRequestCheck>,
+    },
     /// Never sent again by itself: a merge cannot be undone.
     WriteToPullRequest {
         #[serde(with = "crate::protocol::wire_path")]
@@ -592,6 +599,8 @@ pub(crate) enum ReplyBody {
     ServiceTools(Vec<(ServiceIntegration, ServiceToolStatus)>),
     WebPage(Result<String, ServiceReadFailure>),
     MergeOptions(Result<MergeOptions, ServiceReadFailure>),
+    /// In the order asked.
+    CheckLogs(Vec<CheckLog>),
     PullRequestWriteEnded(PullRequestWriteEnd),
     Renamed(RenameOutcome),
     /// The entries a file list skipped for naming somewhere else.

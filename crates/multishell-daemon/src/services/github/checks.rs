@@ -7,6 +7,7 @@ use multishell_core::shared::decoding::lossy_elements;
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::job_log::Job;
 use crate::process::ProgramOutput;
 use crate::services::ci_run::CiRunStatus;
 use crate::services::pull_request::PullRequest;
@@ -40,7 +41,8 @@ pub(in crate::services) async fn checks(
         .iter()
         .filter_map(Record::key)
         .collect();
-    Ok(newest_of_each(records_in(&every?)?, &required))
+    let records = records_in(&every?)?;
+    Ok(newest_of_each(records, &required, &pull_request.url))
 }
 
 /// The commit it heads now, which a push since the list was read has moved.
@@ -110,7 +112,7 @@ impl Record {
         last.and_then(|it| it.parse().ok()).unwrap_or_default()
     }
 
-    fn into_check(self, is_required: bool) -> Option<PullRequestCheck> {
+    fn into_check(self, is_required: bool, page: &str) -> Option<PullRequestCheck> {
         let status = match self.bucket.as_deref()? {
             "pass" => CiRunStatus::Passed,
             "fail" => CiRunStatus::Failed,
@@ -123,6 +125,10 @@ impl Record {
             status,
             is_required,
             is_skipped: self.bucket.as_deref() == Some("skipping"),
+            has_log: self
+                .link
+                .as_deref()
+                .is_some_and(|it| Job::at(it, page).is_some()),
             link: self.link,
             name: self.name?,
         })
@@ -130,7 +136,11 @@ impl Record {
 }
 
 /// `gh` lists a rerun beside the run it replaced.
-fn newest_of_each(records: Vec<Record>, required: &HashSet<CheckKey>) -> Vec<PullRequestCheck> {
+fn newest_of_each(
+    records: Vec<Record>,
+    required: &HashSet<CheckKey>,
+    page: &str,
+) -> Vec<PullRequestCheck> {
     let mut places: HashMap<CheckKey, usize> = HashMap::new();
     let mut newest: Vec<(CheckKey, Record)> = Vec::new();
     for record in records {
@@ -146,7 +156,7 @@ fn newest_of_each(records: Vec<Record>, required: &HashSet<CheckKey>) -> Vec<Pul
     }
     newest
         .into_iter()
-        .filter_map(|(key, record)| record.into_check(required.contains(&key)))
+        .filter_map(|(key, record)| record.into_check(required.contains(&key), page))
         .collect()
 }
 
@@ -161,7 +171,7 @@ mod tests {
         let required = records_in(required.to_string().as_bytes()).unwrap();
         let required = required.iter().filter_map(Record::key).collect();
         let records = records_in(records.to_string().as_bytes()).unwrap();
-        newest_of_each(records, &required)
+        newest_of_each(records, &required, "https://github.com/octocat/app/pull/7")
     }
 
     #[test]
@@ -198,6 +208,22 @@ mod tests {
                 (None, "build", CiRunStatus::Running, false),
             ]
         );
+    }
+
+    #[test]
+    fn a_check_has_a_log_where_it_is_an_actions_job_of_the_pull_requests_host() {
+        let listed = read(
+            &json!([
+                {"name": "a", "bucket": "fail",
+                 "link": "https://github.com/octocat/app/actions/runs/1/job/2"},
+                {"name": "b", "bucket": "fail", "link": "https://circleci.com/gh/octocat/app/1"},
+                {"name": "c", "bucket": "fail"},
+            ]),
+            &json!([]),
+        );
+
+        let with_logs: Vec<bool> = listed.iter().map(|it| it.has_log).collect();
+        assert_eq!(with_logs, [true, false, false]);
     }
 
     #[test]

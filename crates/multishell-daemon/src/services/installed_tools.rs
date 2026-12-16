@@ -37,6 +37,15 @@ pub(crate) enum ToolSource {
 }
 
 impl ToolSource {
+    #[cfg(test)]
+    pub(super) fn finding_only_those_in(folder: &std::path::Path) -> ToolSource {
+        ToolSource::LoginShell(Arc::new(LoginEnvironment {
+            shell: PathBuf::from("/bin/sh"),
+            variables: HashMap::from([("PATH".to_owned(), folder.display().to_string())]),
+            fallback_reason: None,
+        }))
+    }
+
     pub(super) async fn tools(self) -> Result<InstalledTools, ServiceReadFailure> {
         match self {
             ToolSource::LoginShell(environment) => {

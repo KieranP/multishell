@@ -3,7 +3,6 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::*;
-use crate::login_environment::LoginEnvironment;
 use crate::services::{MergeMessage, MergeMethod, PullRequestMerge, ServiceStandIn};
 
 const PAGE: &str = "https://github.com/octocat/app/pull/7";
@@ -34,14 +33,7 @@ impl Host {
     }
 
     fn tools(&self) -> ToolSource {
-        ToolSource::LoginShell(Arc::new(LoginEnvironment {
-            shell: PathBuf::from("/bin/sh"),
-            variables: HashMap::from([(
-                "PATH".to_owned(),
-                self.scratch.path().display().to_string(),
-            )]),
-            fallback_reason: None,
-        }))
+        ToolSource::finding_only_those_in(self.scratch.path())
     }
 
     async fn send_within(&self, bound: Duration, write: &PullRequestWrite) -> PullRequestWriteEnd {

@@ -71,10 +71,18 @@ issue.
   lint job failing early sent no log (seen on #46). The endpoint gives the whole
   job, the runner's cleanup after the failure, so the log ends at its last
   `##[error]` line. Each line carries a timestamp, a step's first line a
-  byte-order mark before it. Only the last 160 lines are cleaned, the lines
-  before them counted in bytes so the cut is said in the whole log's terms. A
-  line ends at `\n` alone so a progress bar's `\r` stays in its line. A check
-  from any other CI sends its name and link.
+  byte-order mark before it. Only the last 160 lines are cleaned, those before
+  them counted so the cut is said in the whole log's terms. A line ends at `\n`
+  alone, so a progress bar's frames stay in its line, spaces between them. A
+  check from any other CI sends its name and link.
+- **A log is read as it comes and never held whole**, its end at most 256 KB: a
+  log can be hundreds of megabytes, and one line a whole minified file. A line
+  kept in part counts among those cut.
+- **Only a job on the pull request's own host is asked about**: a check's link
+  is whatever its poster wrote, and `gh` sends the host named the login's token.
+- **Escapes and control characters are taken out of the whole note**, as anyone
+  who may comment writes some of it. A bare `\r` in a log becomes a space, since
+  Markdown ends a line there and the rest would leave the quote.
 - **While logs read, Send is off**, so a second click sends nothing twice: a
   Send with checks is claimed before any read.
 - **A Send off the PR page, or with the app in the background, reads its checks,
@@ -148,8 +156,6 @@ issue.
   number.** GitHub's `line` may be the base file's for a removed line, and a
   range shows its last line; the quoted hunk still places it. Asking for
   `diffSide` and `startLine` would say more.
-- **Unproven: OSC escapes, such as terminal hyperlinks, are not stripped** from
-  a log, only CSI codes. No log here has carried one.
 - **`pr send` off the page sends checks with no word of a threads read that
   failed** (bug hunt, 2026-11-20): one kind's failure should not hold back the
   other, as on the page

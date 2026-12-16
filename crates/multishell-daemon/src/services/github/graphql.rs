@@ -3,9 +3,13 @@
 
 use std::path::Path;
 
+use crate::process::OutputTo;
 use crate::services::readings::ServiceReadFailure;
 use crate::services::remote_repository::RemoteRepository;
 use crate::services::tool_runner::InstalledTool;
+
+/// A page of a hundred threads holds every comment whole.
+const ANSWER_KEPT: usize = 16 << 20;
 
 /// `query` takes `$owner`, `$name` and `$number`, and `$after` where a cursor
 /// is given.
@@ -40,12 +44,13 @@ pub(super) async fn ask_of_pull_request(
         &query,
     ];
     arguments.extend(after.iter().flat_map(|it| ["-f", it.as_str()]));
-    gh.read(&arguments, directory).await
+    let output = OutputTo::Memory(ANSWER_KEPT);
+    gh.read_to(&arguments, directory, output).await
 }
 
 /// The host and repository of `https://host/owner/name/pull/7`: `gh api` fills
 /// its own apart from `gh pr`, which honours `gh repo set-default`.
-pub(super) fn address_of(page: &str) -> Option<(String, RemoteRepository)> {
+pub(in crate::services) fn address_of(page: &str) -> Option<(String, RemoteRepository)> {
     let (_, address) = page.split_once("://")?;
     let mut parts = address.split('/').filter(|it| !it.is_empty());
     let authority = parts.next()?;

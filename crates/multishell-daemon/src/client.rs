@@ -31,8 +31,8 @@ use crate::protocol::{
 };
 use crate::service_tools::ServiceToolStatus;
 use crate::services::{
-    MergeOptions, PullRequestWrite, PullRequestWriteEnd, ServiceReadFailure, ServiceStandIn,
-    ServiceWebPage,
+    CheckLog, MergeOptions, PullRequestCheck, PullRequestWrite, PullRequestWriteEnd,
+    ServiceReadFailure, ServiceStandIn, ServiceWebPage,
 };
 use crate::shell_detection::HostShells;
 use crate::worktrees::{
@@ -864,6 +864,27 @@ impl Client {
         async move {
             match reply.await? {
                 ReplyBody::MergeOptions(options) => Ok(options),
+                _ => Err(ClientError::UnexpectedReply),
+            }
+        }
+    }
+
+    /// One log for each of `checks`, in their order.
+    pub fn read_check_logs(
+        &self,
+        worktree: PathBuf,
+        page: String,
+        checks: Vec<PullRequestCheck>,
+    ) -> impl Future<Output = Result<Vec<CheckLog>, ClientError>> + use<> {
+        let asked = checks.len();
+        let reply = self.request(RequestBody::ReadCheckLogs {
+            worktree,
+            page,
+            checks,
+        });
+        async move {
+            match reply.await? {
+                ReplyBody::CheckLogs(logs) if logs.len() == asked => Ok(logs),
                 _ => Err(ClientError::UnexpectedReply),
             }
         }

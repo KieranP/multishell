@@ -11,6 +11,14 @@ mod new_pull_request;
 mod page_readings;
 mod pages;
 mod pending_merge;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the page's Send, its one caller, comes with 14g's foot"
+    )
+)]
+mod pull_request_note;
 mod pull_request_page;
 mod wording;
 
@@ -201,6 +209,7 @@ pub(crate) fn hear_branch_for_test(worktree: &Worktree, branch: BranchServices, 
 pub(crate) mod samples {
     use multishell_daemon::{
         CiJob, CiRunDetails, CiWorkflow, PullRequestCheck, RemoteRepository, ReviewThread,
+        ThreadComment,
     };
 
     use super::*;
@@ -213,17 +222,29 @@ pub(crate) mod samples {
             is_required,
             link: Some(format!("https://github.com/octocat/app/runs/{name}")),
             is_skipped: false,
+            has_log: false,
         }
     }
 
     pub(crate) fn review_thread(path: &str) -> ReviewThread {
         ReviewThread {
+            id: format!("thread on {path}"),
             path: path.to_owned(),
             line: Some(12),
             original_line: Some(10),
             is_outdated: false,
-            author: Some("octocat".to_owned()),
+            diff_hunk: "@@ -1,2 +1,2 @@\n-let a\n+let b".to_owned(),
             text: "Guard it.".to_owned(),
+            first: thread_comment("c1", "Guard it."),
+            replies: Vec::new(),
+        }
+    }
+
+    pub(crate) fn thread_comment(id: &str, body: &str) -> ThreadComment {
+        ThreadComment {
+            id: id.to_owned(),
+            author: Some("octocat".to_owned()),
+            body: body.to_owned(),
             url: Some("https://github.com/octocat/app/pull/7#discussion_r1".to_owned()),
         }
     }

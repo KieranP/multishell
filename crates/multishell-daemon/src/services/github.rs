@@ -3,6 +3,7 @@
 
 pub(super) mod checks;
 mod graphql;
+pub(super) mod job_log;
 pub(super) mod merging;
 pub(super) mod review_threads;
 
