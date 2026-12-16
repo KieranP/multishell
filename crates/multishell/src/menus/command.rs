@@ -76,9 +76,11 @@ impl MenuCommand {
         Some(keys.to_owned())
     }
 
-    /// Cut, Copy, Paste and Select All act on whatever holds the keyboard.
-    pub(super) fn is_clipboard(self) -> bool {
-        matches!(self, MenuCommand::Shortcut(command) if command.surface_keeps_binding())
+    /// The Edit menu's own six, which act on whatever holds the keyboard.
+    pub(super) fn is_for_keyboard_holder(self) -> bool {
+        use ShortcutCommand::{Redo, Undo};
+        matches!(self, MenuCommand::Shortcut(command)
+            if command.surface_keeps_binding() || matches!(command, Undo | Redo))
     }
 }
 
@@ -124,10 +126,13 @@ fn linux_keys(command: ShortcutCommand) -> Option<&'static str> {
         PreviousTab => "ctrl-shift-tab",
         QuickSwitcher => "ctrl-shift-p",
         QuickSwitcherCommands => "ctrl-alt-shift-p",
+        // Bound in a text field alone, so a pane's program keeps Ctrl+Z.
+        Redo => "ctrl-shift-z",
         SearchPane => "ctrl-alt-s",
         SplitDown => "ctrl-alt-d",
         SplitRight => "ctrl-shift-d",
         ToggleAgentBoard => "ctrl-alt-a",
-        CloseFind | Copy | Cut | Paste | Redo | ReviewPane | SelectAll | Undo => return None,
+        Undo => "ctrl-z",
+        CloseFind | Copy | Cut | Paste | ReviewPane | SelectAll => return None,
     })
 }

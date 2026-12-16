@@ -646,7 +646,7 @@ capture.sh does.
   - [x] File: New Project, New Worktree, New Tab, New Shell Tab, New Agent Tab,
         Open in Editor, Close Pane and Close Tab.
   - [x] Edit: Cut, Copy, Paste, Select All, and Find's four items.
-  - [ ] Edit: Undo and Redo, with 17g.
+  - [x] Edit: Undo and Redo, with 17g.
   - [x] View: Show Hidden Files, the theme picker and full screen.
   - [ ] View: the Review pane and its key, with step 13 or 14, and Enable Debug
         Tools, with 18a.
@@ -690,7 +690,7 @@ capture.sh does.
   - [x] Files, from panel rows, tabs and the notices of files a tab cannot
         show; with no editor chosen, in the system's text editor.
   - [x] File links in panes, through the same opening.
-- [ ] 17g. Undo and redo in text fields.
+- [x] 17g. Undo and redo in text fields.
 - [ ] 17h. Spoken labels and actions, on VoiceOver and Orca:
   - [ ] A group's position, the drop bands, file and All changes tabs, and the
         find bar's match count.

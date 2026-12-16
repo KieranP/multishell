@@ -19,8 +19,32 @@ use crate::workspace::{workspace_window, worktree_in_view};
 use crate::workspace_state::change;
 
 /// Not from inside an update of the main window, which it reads.
-pub(crate) fn menu_items_now(cx: &App) -> Vec<ListedMenuItem> {
-    listed_items(&facts_now(cx), cx.platform_info().os)
+pub(crate) fn menu_items_now(cx: &mut App) -> Vec<ListedMenuItem> {
+    let mut items = listed_items(&facts_now(cx), cx.platform_info().os);
+    in_front_window(cx, |window, cx| {
+        for item in &mut items {
+            if let Some(action) = keyboard_holders_action(item.command) {
+                item.can_act = window.is_action_available(action.as_ref(), cx);
+            }
+        }
+    });
+    items
+}
+
+/// What an Edit item sends whatever holds the keyboard, which macOS greys it by.
+fn keyboard_holders_action(command: MenuCommand) -> Option<Box<dyn Action>> {
+    let MenuCommand::Shortcut(command) = command else {
+        return None;
+    };
+    Some(match command {
+        ShortcutCommand::Copy => Box::new(text_field::Copy),
+        ShortcutCommand::Cut => Box::new(text_field::Cut),
+        ShortcutCommand::Paste => Box::new(text_field::Paste),
+        ShortcutCommand::Redo => Box::new(text_field::Redo),
+        ShortcutCommand::SelectAll => Box::new(text_field::SelectAll),
+        ShortcutCommand::Undo => Box::new(text_field::Undo),
+        _ => return None,
+    })
 }
 
 fn facts_now(cx: &App) -> MenuFacts {
@@ -37,6 +61,9 @@ pub(crate) fn perform(command: MenuCommand, cx: &mut App) {
     }
     if !super::facts::can_act(command, &facts_now(cx)) {
         return;
+    }
+    if let Some(action) = keyboard_holders_action(command) {
+        return in_front_window(cx, |window, cx| window.dispatch_action(action, cx));
     }
     match command {
         MenuCommand::Shortcut(command) => perform_shortcut(command, cx),
@@ -79,10 +106,6 @@ fn closes_settings(command: MenuCommand) -> bool {
 fn perform_shortcut(command: ShortcutCommand, cx: &mut App) {
     use ShortcutCommand::*;
     match command {
-        Copy => dispatch_in_front(text_field::Copy, cx),
-        Cut => dispatch_in_front(text_field::Cut, cx),
-        Paste => dispatch_in_front(text_field::Paste, cx),
-        SelectAll => dispatch_in_front(text_field::SelectAll, cx),
         ToggleAgentBoard => agents::toggle_board(cx),
         FilesPane => toggle_pane(PanelPage::Files, cx),
         ChangesPane => toggle_pane(PanelPage::Changes, cx),
@@ -103,12 +126,6 @@ fn perform_shortcut(command: ShortcutCommand, cx: &mut App) {
             }
         }
     }
-}
-
-fn dispatch_in_front(action: impl Action, cx: &mut App) {
-    in_front_window(cx, |window, cx| {
-        window.dispatch_action(Box::new(action), cx);
-    });
 }
 
 /// The window with the keyboard, else the main one, as for a helper's request.

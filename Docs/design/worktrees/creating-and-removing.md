@@ -219,7 +219,7 @@ the bottom.
   reached the draft while the field still showed `Admin::Users`. The field waits
   while an input method is composing, and makes the fix through the editor's
   change calls, so one undo takes back a pasted name whole. The Rust app's field
-  makes the fix as part of each edit, with the same wait, and has no undo yet.
+  makes the fix as part of each edit, with the same wait and the same undo.
 - **The field follows its editor's storage while editing.** Undo and redo change
   the text without `controlTextDidChange`, so the draft kept a name the field
   had stopped showing, and Create would have made it. The old SwiftUI field did

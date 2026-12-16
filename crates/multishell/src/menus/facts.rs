@@ -67,7 +67,7 @@ pub(super) fn can_act(command: MenuCommand, facts: &MenuFacts) -> bool {
     let MenuCommand::Shortcut(shortcut) = command else {
         return true;
     };
-    if command.is_clipboard() {
+    if command.is_for_keyboard_holder() {
         return true;
     }
     if facts.is_sheet_up {
@@ -75,7 +75,7 @@ pub(super) fn can_act(command: MenuCommand, facts: &MenuFacts) -> bool {
     }
     let tab = facts.tab.unwrap_or_default();
     match shortcut {
-        Copy | Cut | Paste | SelectAll => true,
+        Copy | Cut | Paste | Redo | SelectAll | Undo => true,
         FilterProjects | NewProject | QuickSwitcher | QuickSwitcherCommands | ToggleAgentBoard => {
             true
         }
@@ -91,7 +91,7 @@ pub(super) fn can_act(command: MenuCommand, facts: &MenuFacts) -> bool {
         FocusNextGroup | FocusPreviousGroup => tab.has_other_group,
         Find => tab.find.is_some(),
         FindNext | FindPrevious | CloseFind => tab.find.is_some_and(|find| find.is_bar_up),
-        Redo | ReviewPane | Undo => false,
+        ReviewPane => false,
     }
 }
 

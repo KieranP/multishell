@@ -38,6 +38,15 @@ the bottom.
   pane (`surfaceKeepsBinding`), being Ghostty's own copy and paste
   (terminals/engine-and-config.md); ⌘Z, ⇧⌘Z and ⌘F are still unbound, or
   Ghostty's own search bar takes ⌘F.
+- **Undo and Redo are a text field's alone**, and greyed where the field with
+  the keyboard has no step to take. Off macOS they are Ctrl+Z and Ctrl+Shift+Z,
+  bound in a field and nowhere else, so a pane's program keeps Ctrl+Z.
+- **A word typed is one step**, where AppKit took back the whole run since the
+  caret last moved: a review comment is long, and one undo emptied it. A run of
+  deletions, a paste and an input method's phrase are a step each.
+- **Text the app puts in a field starts a new history**, and so does a field that
+  changes worktree, as the Files panel's three do. Undo in one worktree's filter
+  otherwise brought back another's.
 - **Refused, the row saying why and still recording**:
   - a key with no ⌘, ⌃ or ⌥, F-keys excepted: every text field would lose it;
   - ⌥ with a character key and neither ⌘ nor ⌃: it types a character on many

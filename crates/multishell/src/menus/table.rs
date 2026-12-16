@@ -53,7 +53,7 @@ impl ListedMenuItem {
         use ShortcutCommand::*;
         match self.command {
             MenuCommand::Shortcut(command) => {
-                !self.command.is_clipboard()
+                !self.command.is_for_keyboard_holder()
                     && !matches!(
                         command,
                         Find | FindNext
@@ -86,8 +86,7 @@ impl ListedMenuItem {
 
 /// What a later step adds, so no menu shows it yet: TODO.md.
 fn is_awaited(command: ShortcutCommand) -> bool {
-    use ShortcutCommand::*;
-    matches!(command, Redo | ReviewPane | Undo)
+    command == ShortcutCommand::ReviewPane
 }
 
 pub(super) fn menu_bar(facts: &MenuFacts, os: OperatingSystem) -> Vec<MenuTable> {

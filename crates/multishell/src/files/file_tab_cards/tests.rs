@@ -155,6 +155,27 @@ fn a_press_on_the_plus_writes_a_comment_that_command_return_adds_and_saves(
 }
 
 #[gpui::test]
+fn undo_takes_back_the_last_word_of_a_draft_and_never_reaches_the_next_composer(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = shown_tab(cx);
+    let _folder = list_the_worktree(cx);
+    press_plus(&view, 1, cx);
+    cx.simulate_input("Guard it");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("now");
+    cx.simulate_keystrokes("secondary-z secondary-z secondary-z secondary-shift-z");
+    cx.simulate_keystrokes("secondary-enter");
+    assert_eq!(texts(cx), ["Guard it"]);
+
+    press_plus(&view, 0, cx);
+    cx.simulate_keystrokes("secondary-z");
+    cx.simulate_input("Other");
+    cx.simulate_keystrokes("secondary-enter");
+    assert_eq!(texts(cx), ["Guard it", "Other"]);
+}
+
+#[gpui::test]
 fn a_drag_down_the_plus_column_comments_on_every_line_it_crossed(cx: &mut TestAppContext) {
     let (view, cx) = shown_tab(cx);
     let _folder = list_the_worktree(cx);

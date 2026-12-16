@@ -86,6 +86,8 @@ fn the_bar_lists_swifts_menus_in_its_order() {
             "File > Open in Editor",
             "File > Close Pane",
             "File > Close Tab",
+            "Edit > Undo",
+            "Edit > Redo",
             "Edit > Cut",
             "Edit > Copy",
             "Edit > Paste",
@@ -151,8 +153,10 @@ fn with_no_window_only_what_needs_no_worktree_acts() {
             Paste,
             QuickSwitcher,
             QuickSwitcherCommands,
+            Redo,
             SelectAll,
             ToggleAgentBoard,
+            Undo,
         ])
     );
 }
@@ -229,13 +233,16 @@ fn each_tab_command_acts_only_where_the_tab_in_view_has_what_it_needs() {
 }
 
 #[test]
-fn under_a_sheet_only_the_clipboard_and_the_apps_own_items_act() {
+fn under_a_sheet_only_what_goes_to_the_keyboard_and_the_apps_own_items_act() {
     use ShortcutCommand::*;
     let facts = MenuFacts {
         is_sheet_up: true,
         ..facts_with(TabInView::default())
     };
-    assert_eq!(acting(&facts), HashSet::from([Copy, Cut, Paste, SelectAll]));
+    assert_eq!(
+        acting(&facts),
+        HashSet::from([Copy, Cut, Paste, Redo, SelectAll, Undo])
+    );
     assert!(can_act(MenuCommand::Quit, &facts));
 }
 
@@ -273,6 +280,8 @@ fn items_draw_the_keys_core_gives_them_on_a_mac_and_ghosttys_linux_ones_elsewher
         (["File", "New Worktree…"], "⌘N", "Ctrl+Shift+N"),
         (["Terminal", "Focus Next Group"], "⌥⌘→", "Ctrl+Alt+Right"),
         (["Terminal", "Next Tab"], "⌃⇥", "Ctrl+Tab"),
+        (["Edit", "Undo"], "⌘Z", "Ctrl+Z"),
+        (["Edit", "Redo"], "⇧⌘Z", "Ctrl+Shift+Z"),
     ] {
         assert_eq!(keys(&words, OperatingSystem::Mac).as_deref(), Some(mac));
         assert_eq!(keys(&words, OperatingSystem::Linux).as_deref(), Some(linux));
@@ -308,6 +317,7 @@ fn the_switcher_leaves_out_editing_finding_themes_its_own_two_and_what_every_app
     }
     for left_out in [
         "Copy",
+        "Undo",
         "Find…",
         "Multishell Dark",
         "Quick Switcher…",
@@ -572,4 +582,43 @@ fn with_settings_in_front_close_tab_closes_it_and_find_and_the_switcher_stay_shu
     assert_eq!(find, Some(FindState { is_bar_up: false }));
     assert_eq!(opened.tab_and_pane_counts(), (1, 1));
     assert_eq!(opened.cx.update(|_, cx| cx.windows().len()), 1);
+}
+
+#[test]
+fn undo_and_redo_act_where_the_field_with_the_keyboard_has_a_step_to_take() {
+    let mut opened = opened(open_terminal);
+    let acting = |opened: &mut Opened| {
+        opened.cx.run_until_parked();
+        let items = opened.cx.update(|_, cx| {
+            let (listed, landed) = std::sync::mpsc::channel();
+            cx.defer(move |cx| listed.send(menu_items_now(cx)).unwrap());
+            landed
+        });
+        opened.cx.run_until_parked();
+        let items = items.recv().unwrap();
+        ["Undo", "Redo"].map(|title| {
+            menu_item_at(&path(&["Edit", title]), &items)
+                .unwrap()
+                .can_act
+        })
+    };
+    let choose = |opened: &mut Opened, command| {
+        opened
+            .cx
+            .update(|_, cx| cx.defer(move |cx| perform(MenuCommand::Shortcut(command), cx)));
+    };
+    assert_eq!(acting(&mut opened), [false, false]);
+
+    opened.focus_sidebar_filter();
+    assert_eq!(acting(&mut opened), [false, false]);
+    opened.cx.simulate_input("demo");
+    assert_eq!(acting(&mut opened), [true, false]);
+
+    choose(&mut opened, ShortcutCommand::Undo);
+    assert_eq!(acting(&mut opened), [false, true]);
+    choose(&mut opened, ShortcutCommand::Redo);
+    assert_eq!(acting(&mut opened), [true, false]);
+
+    opened.press("cmd-t");
+    assert_eq!(acting(&mut opened), [false, false]);
 }
