@@ -15,14 +15,14 @@ use super::super::diff_rows::FileRows;
 use super::super::notice::Notice;
 use super::super::page_source::text_on_disk;
 use super::*;
-use crate::appearance::ui_font_family;
+use crate::appearance::{Appearance, ui_font_family};
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
 use crate::theme::default_theme;
 use crate::workspace_state::{change, saved_workspace, set_store_for_test};
 
 const REPOSITORY: &str = "/repos/demo";
 
-fn rows(lines: &[(LineKind, &str)]) -> FileRows {
+pub(super) fn rows(lines: &[(LineKind, &str)]) -> FileRows {
     let lines: Vec<DiffLine> = lines
         .iter()
         .zip(1..)
@@ -35,7 +35,7 @@ fn rows(lines: &[(LineKind, &str)]) -> FileRows {
     FileRows::build(&lines, false, false)
 }
 
-fn edited_rows() -> FileRows {
+pub(super) fn edited_rows() -> FileRows {
     rows(&[
         (LineKind::Removed, "# Old"),
         (LineKind::Added, "# New"),
@@ -43,7 +43,7 @@ fn edited_rows() -> FileRows {
     ])
 }
 
-fn tab_showing<'a>(
+pub(super) fn tab_showing<'a>(
     path: &str,
     shown: Shown,
     cx: &'a mut TestAppContext,
@@ -76,7 +76,7 @@ fn tab_showing<'a>(
     (folder, tab, cx)
 }
 
-fn choose(rendering: FileTabRendering, cx: &mut VisualTestContext) {
+pub(super) fn choose(rendering: FileTabRendering, cx: &mut VisualTestContext) {
     cx.update(|_, cx| change(cx, |store| store.set_file_tab_rendering(rendering)));
     cx.run_until_parked();
 }
@@ -157,10 +157,18 @@ fn a_page_has_no_rows_to_step_through_find_in_or_select(cx: &mut TestAppContext)
         tab.open_find(window, cx);
         tab.select_all(cx);
     });
-    let is_focused = |cx: &mut VisualTestContext| {
-        tab.update_in(cx, |tab, window, _| tab.focus_handle.is_focused(window))
+    let is_find_focused = |cx: &mut VisualTestContext| {
+        tab.update_in(cx, |tab, window, cx| {
+            let field = tab.find_field.as_ref().unwrap();
+            field.focus_handle(cx).is_focused(window)
+        })
     };
-    assert!(!is_focused(cx));
+    let is_tab_focused = |cx: &mut VisualTestContext| {
+        tab.update_in(cx, |tab, window, cx| {
+            tab.focus_handle.contains_focused(window, cx)
+        })
+    };
+    assert!(is_find_focused(cx));
 
     choose(FileTabRendering::Rendered, cx);
 
@@ -174,7 +182,7 @@ fn a_page_has_no_rows_to_step_through_find_in_or_select(cx: &mut TestAppContext)
         assert!(tab.find_bar_report(cx).is_none());
         assert!(tab.shown_selection(cx).is_none());
     });
-    assert!(is_focused(cx));
+    assert!(is_tab_focused(cx) && !is_find_focused(cx));
 
     choose(FileTabRendering::Source, cx);
     let found = tab.read_with(cx, |tab, cx| tab.find_bar_report(cx));

@@ -216,6 +216,20 @@ impl TabArea {
                     area.focus_group(id, cx);
                 }))
             })
+            // Over what the group shows, as a file's page hides what is behind it from the pointer.
+            .when(self.tab_drag.is_some(), |body| {
+                body.child(div().absolute().inset_0().on_drop(cx.listener(
+                    move |area, _: &DraggedTab, window, cx| {
+                        let band = area
+                            .tab_drag
+                            .as_ref()
+                            .and_then(|drag| drag.band)
+                            .filter(|band| band.group == id);
+                        let drop = band.map_or(TabDrop::Area(id), TabDrop::Band);
+                        area.drop_tab(drop, window, cx);
+                    },
+                )))
+            })
             .when(shows_bands, |body| {
                 body.child(band(TabPlacement::Before, lit, id, selection))
                     .child(band(TabPlacement::After, lit, id, selection))
@@ -250,15 +264,6 @@ impl TabArea {
                     }
                 }),
             )
-            .on_drop(cx.listener(move |area, _: &DraggedTab, window, cx| {
-                let band = area
-                    .tab_drag
-                    .as_ref()
-                    .and_then(|drag| drag.band)
-                    .filter(|band| band.group == id);
-                let drop = band.map_or(TabDrop::Area(id), TabDrop::Band);
-                area.drop_tab(drop, window, cx);
-            }))
     }
 
     fn pane_node(

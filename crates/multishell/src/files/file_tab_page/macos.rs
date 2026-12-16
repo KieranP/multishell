@@ -1,0 +1,104 @@
+//! The page a Mac's tab keeps while it shows its Rendered side.
+
+mod rendered_page;
+
+use std::sync::Arc;
+
+use gpui::{AnyElement, App, AppContext, Context, Entity, IntoElement, Subscription, Window};
+
+use super::super::diff_rows::FileRows;
+use super::super::file_tab::{FileTab, Shown};
+use super::super::page_source::{PageSource, RenderedFileKind, page_style, text_on_disk};
+use crate::workspace_state::{change_if_changed, saved_workspace};
+use rendered_page::{PageBuilt, RenderedPage};
+
+pub(in crate::files) struct TabPage {
+    view: Entity<RenderedPage>,
+    /// What its text was last taken from.
+    rows: Arc<FileRows>,
+    _subscriptions: [Subscription; 2],
+}
+
+impl TabPage {
+    pub(super) fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.view.read(cx).focus_handle().is_focused(window)
+    }
+
+    pub(super) fn copy_selection(&self, cx: &App) {
+        self.view.read(cx).copy_selection();
+    }
+
+    pub(super) fn select_all(&self, cx: &App) {
+        self.view.read(cx).select_all();
+    }
+}
+
+impl FileTab {
+    pub(super) fn draw_page(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<FileTab>,
+    ) -> AnyElement {
+        let (Some(kind), Shown::Text(rows)) = (RenderedFileKind::of(&self.path), &self.shown)
+        else {
+            return gpui::div().into_any_element();
+        };
+        let rows = rows.clone();
+        let kept_text = self
+            .page
+            .as_ref()
+            .filter(|page| Arc::ptr_eq(&page.rows, &rows))
+            .map(|page| page.view.read(cx).text());
+        let source = PageSource {
+            kind,
+            text: kept_text.unwrap_or_else(|| text_on_disk(&rows)),
+            style: page_style(cx),
+        };
+        let page = match self.page.take() {
+            Some(page) => {
+                page.view.update(cx, |view, cx| view.set_source(source, cx));
+                TabPage { rows, ..page }
+            }
+            None => self.open_page(source, rows, window, cx),
+        };
+        if self.focus_handle.is_focused(window) {
+            let keyboard = page.view.read(cx).focus_handle().clone();
+            window.focus(&keyboard, cx);
+        }
+        self.page.insert(page).view.clone().into_any_element()
+    }
+
+    fn open_page(
+        &self,
+        source: PageSource,
+        rows: Arc<FileRows>,
+        window: &mut Window,
+        cx: &mut Context<FileTab>,
+    ) -> TabPage {
+        let (worktree, path) = (self.worktree.clone(), self.path.clone());
+        let view = cx.new(|cx| RenderedPage::new(worktree, &path, source, window, cx));
+        let paces_reads = cx.subscribe(&view, |tab, _, PageBuilt(cost), _| {
+            tab.last_read_cost += *cost;
+        });
+        let keyboard = view.read(cx).focus_handle().clone();
+        let follows_keyboard = cx.on_focus(&keyboard, window, |tab, _, cx| tab.focus_group(cx));
+        TabPage {
+            view,
+            rows,
+            _subscriptions: [paces_reads, follows_keyboard],
+        }
+    }
+
+    /// The group's own listener hears no press on the page, which keeps the mouse from it.
+    fn focus_group(&self, cx: &mut App) {
+        let group = saved_workspace(cx)
+            .and_then(|workspace| workspace.tab_ref(self.id))
+            .map(|tab| tab.group_id());
+        if let Some(group) = group {
+            change_if_changed(cx, |store| store.focus_group(group));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

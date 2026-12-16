@@ -2,10 +2,13 @@
 //! handler, which can run it; see Docs/design/terminals/links.md.
 
 use std::path::Path;
+#[cfg(any(target_os = "macos", test))]
 use std::process::Command;
 
 use gpui::{App, Task};
 
+#[cfg(all(not(test), not(target_os = "macos")))]
+use super::desktop_entry::{default_entry, open_in_entry};
 #[cfg(all(not(test), not(target_os = "macos")))]
 use crate::words::t;
 
@@ -22,14 +25,20 @@ pub(crate) fn open_in_text_editor(target: &Path, cx: &mut App) -> Task<Result<()
     #[cfg(not(test))]
     {
         let target = target.to_path_buf();
-        cx.background_executor().spawn(async move {
-            #[cfg(target_os = "macos")]
-            let mut command = open_as_text_command(&target);
-            #[cfg(not(target_os = "macos"))]
-            let mut command = desktop_entry_command(&plain_text_entry()?, &target);
-            super::run_opener(&mut command).map(drop)
-        })
+        cx.background_executor()
+            .spawn(async move { open_as_text(&target) })
     }
+}
+
+#[cfg(all(not(test), target_os = "macos"))]
+fn open_as_text(target: &Path) -> Result<(), String> {
+    super::run_opener(&mut open_as_text_command(target)).map(drop)
+}
+
+#[cfg(all(not(test), not(target_os = "macos")))]
+fn open_as_text(target: &Path) -> Result<(), String> {
+    let entry = default_entry("text/plain")?.ok_or_else(|| t!("error-no-text-editor"))?;
+    open_in_entry(&entry, target)
 }
 
 /// `-t` is the application set for plain text, whatever `target` is.
@@ -38,25 +47,6 @@ fn open_as_text_command(target: &Path) -> Command {
     let mut open = Command::new("/usr/bin/open");
     open.arg("-t").arg(target);
     open
-}
-
-/// The desktop entry set for plain text, such as `org.gnome.TextEditor.desktop`.
-#[cfg(all(not(test), not(target_os = "macos")))]
-fn plain_text_entry() -> Result<String, String> {
-    let mut query = Command::new("xdg-mime");
-    query.args(["query", "default", "text/plain"]);
-    let entry = super::run_opener(&mut query)?.trim().to_owned();
-    if entry.is_empty() {
-        return Err(t!("error-no-text-editor"));
-    }
-    Ok(entry)
-}
-
-#[cfg(any(not(target_os = "macos"), test))]
-fn desktop_entry_command(entry: &str, target: &Path) -> Command {
-    let mut launch = Command::new("gtk-launch");
-    launch.arg(entry).arg(target);
-    launch
 }
 
 #[cfg(test)]
@@ -90,10 +80,6 @@ mod tests {
         assert_eq!(
             words(&open_as_text_command(script)),
             ["/usr/bin/open", "-t", "/a b/run.command"]
-        );
-        assert_eq!(
-            words(&desktop_entry_command("gedit.desktop", script)),
-            ["gtk-launch", "gedit.desktop", "/a b/run.command"]
         );
     }
 }

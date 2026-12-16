@@ -4,13 +4,17 @@
 use std::sync::Arc;
 
 use gpui::{App, Hsla, Rgba};
-use multishell_rendered_page::{PageColor, PageColors, PageStyle, markdown_page, svg_page};
+#[cfg(any(target_os = "linux", test))]
+use multishell_rendered_page::BrowserPage;
+use multishell_rendered_page::{CodeFace, PageColor, PageColors, PageStyle};
+#[cfg(target_os = "macos")]
+use multishell_rendered_page::{markdown_page, svg_page};
 
 use super::diff_rows::{DiffRow, FileRows, RowKind};
 use super::diff_view::RowColors;
 use super::file_font;
 use crate::appearance::{Appearance, MONOSPACED_FAMILY};
-use crate::terminal::EMBEDDED_FAMILY;
+use crate::terminal::{EMBEDDED_FACES, EMBEDDED_FAMILY};
 use crate::theme::{FileColorKey, InterfaceColorKey, InterfaceSection, Theme};
 
 /// What a file's name says its Rendered side is drawn as.
@@ -41,10 +45,20 @@ pub(super) struct PageSource {
 
 impl PageSource {
     /// Blocking: a Markdown file is parsed and its code blocks coloured here.
+    #[cfg(target_os = "macos")]
     pub(super) fn html(&self) -> String {
         match self.kind {
             RenderedFileKind::Markdown => markdown_page(&self.text, &self.style),
             RenderedFileKind::Svg => svg_page(&self.text, &self.style),
+        }
+    }
+
+    /// The page of the file at `path`, from the worktree's root. Blocking: the same is done here.
+    #[cfg(any(target_os = "linux", test))]
+    pub(super) fn browser_page(self, path: String) -> BrowserPage {
+        match self.kind {
+            RenderedFileKind::Markdown => BrowserPage::of_markdown(&self.text, path, self.style),
+            RenderedFileKind::Svg => BrowserPage::of_svg(&self.text, path, self.style),
         }
     }
 }
@@ -71,6 +85,7 @@ pub(super) fn page_style(cx: &App) -> PageStyle {
         page_colors(theme),
         |role| page_color(rows.role(role)),
         page_code_family(&family),
+        page_code_faces(&family),
         size,
     )
 }
@@ -94,6 +109,29 @@ fn page_colors(theme: &Theme) -> PageColors {
 /// `None` for the system's own, which a stylesheet names otherwise than GPUI does.
 fn page_code_family(family: &str) -> Option<&str> {
     (family != MONOSPACED_FAMILY || family == EMBEDDED_FAMILY).then_some(family)
+}
+
+/// The bundled font's, which neither a browser nor a web view's own process has.
+fn page_code_faces(family: &str) -> &'static [CodeFace] {
+    const BUNDLED: [CodeFace; 4] = [
+        face(EMBEDDED_FACES[0], false, false),
+        face(EMBEDDED_FACES[1], true, false),
+        face(EMBEDDED_FACES[2], false, true),
+        face(EMBEDDED_FACES[3], true, true),
+    ];
+    if family == EMBEDDED_FAMILY {
+        &BUNDLED
+    } else {
+        &[]
+    }
+}
+
+const fn face(truetype: &'static [u8], is_bold: bool, is_italic: bool) -> CodeFace {
+    CodeFace {
+        is_bold,
+        is_italic,
+        truetype,
+    }
 }
 
 fn page_color(color: Hsla) -> PageColor {
@@ -149,5 +187,18 @@ mod tests {
         if MONOSPACED_FAMILY != EMBEDDED_FAMILY {
             assert_eq!(page_code_family(MONOSPACED_FAMILY), None);
         }
+    }
+
+    #[test]
+    fn only_the_bundled_fonts_faces_go_with_a_page_each_as_what_it_is() {
+        assert_eq!(page_code_faces("Menlo"), []);
+        for face in page_code_faces(EMBEDDED_FAMILY) {
+            let read = ttf_parser::Face::parse(face.truetype, 0).unwrap();
+            assert_eq!(
+                (read.is_bold(), read.is_italic()),
+                (face.is_bold, face.is_italic)
+            );
+        }
+        assert_eq!(page_code_faces(EMBEDDED_FAMILY).len(), EMBEDDED_FACES.len());
     }
 }

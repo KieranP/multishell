@@ -21,9 +21,11 @@ To look at on screen, as no test can show it:
 - Live typing, key repeat, IME candidates, cursor blink, trackpad speed, left
   and right Option, and the pointer hiding while typing.
 - Drags, sheets, menus, submenus, dialogs, scroll bars and the waiting pulse.
-- A rendered page on a Mac, once 12h draws it: a menu and a sheet over it, a
-  divider dragged beside it, pinch zoom, Space, Cmd+C, and Cmd+W with the page
-  holding the keyboard.
+- A rendered page on a Mac: no white flash as it opens or the theme changes, a
+  menu and a sheet over it, a divider and a tab dragged across it, pinch zoom,
+  Space, arrows, Cmd+C, and Cmd+W with the page holding the keyboard.
+- A rendered page on Linux, opened from its button in Firefox and Chrome, one of
+  them a snap.
 - VoiceOver and Orca, starting with Rename and Show Modified Files on a worktree
   row.
 - The banner's sound and click in the signed app (19b).
@@ -400,34 +402,34 @@ capture.sh does.
 - [x] 12g. The All changes tab.
 - [ ] 12h. Rendered tabs, drawn by the system (owner's pick, 2026-12-17):
       WKWebView on macOS, the default browser on Linux. Blitz was built as far
-      as a drawn page and taken out; Docs/develop/rust-port.md says why. No page
-      is drawn yet. Swift's covers:
+      as a drawn page and taken out; Docs/develop/rust-port.md says why. Swift's
+      covers:
   - [x] The page's HTML, built and tested: GitHub-flavoured Markdown with
         highlighted code, heading ids, footnotes, task lists and the tag filter.
   - [x] Blitz, its crates and their licence texts taken out, and Swift's page
         style and content policy put back.
-  - [x] The link rule and the public-address-only HTTPS client, built and tested
-        with no view to use them yet.
+  - [x] The link rule and the public-address-only HTTPS client.
   - [x] One Source and Rendered switch for every Markdown and SVG tab, saved
         with the settings; none on a notice or a deleted file.
-  - [x] macOS: a trial of the web view in GPUI's own `NativeView`, which draws
-        menus, popovers and dialogs above it. `wry` was tried and left out: it
-        resolves no relative link and cannot run our script with the page's off.
-  - [ ] macOS: the page in that view, following its pane, with no page scripts.
-        Written in `parity-2` with the colours and links below; being tested.
-  - [ ] macOS: worktree images through the daemon, inline `data:` images, and
-        remote ones from public addresses alone.
-  - [ ] macOS: the theme's colours and the file font, and pinch zoom.
-  - [ ] macOS: links by the pane's rule, with a beep for a refused one.
-  - [ ] macOS: find, and the scroll kept until quit and across a re-read.
+  - [x] macOS: the page in a web view that follows its pane, with menus,
+        popovers and dialogs above it, and no page scripts. `wry` was tried and
+        left out: it resolves no relative link and cannot run our script with
+        the page's off. Not yet seen on screen ("Needs the owner").
+  - [ ] macOS: worktree images through the daemon (`read_page_image`) and remote
+        ones from public addresses alone (the one global `RemoteImages`), each
+        on a scheme handler that drops a stopped task. Only `data:` images draw.
+  - [x] macOS: the theme's colours and the file font, and pinch zoom.
+  - [x] macOS: links by the pane's rule, with a beep for a refused one.
+  - [ ] macOS: find, with its bar and `tabs find`, and the scroll kept on the
+        tab until quit. It is kept across a re-read, and lost on hiding the tab
+        or going to Source.
   - [ ] macOS: `debug screenshot` with the page in the shot, as GPUI's own
         capture leaves a hole where the web view is.
   - [x] The arrows, counts and Unified and Split switch off on a page, and
         `tabs step` refused there.
-  - [ ] Linux: a button that opens the page in the default browser, with its
+  - [x] Linux: a button that opens the page in the default browser, with its
         images, for a file on this machine or on a remote host. GPUI's
-        `NativeView` is macOS only. Committed on `port-rendered-pages`
-        (f96311ad), to be merged. Not yet tried with a real browser.
+        `NativeView` is macOS only. Not yet tried with a real browser.
 - [x] 12i. File tabs:
   - [x] Selection and copy.
   - [x] A saved scroll.

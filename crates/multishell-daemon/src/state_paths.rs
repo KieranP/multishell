@@ -64,6 +64,17 @@ impl StatePaths {
         self.directory.join(format!("drops{}", self.variant))
     }
 
+    /// Pages written for a browser, where a sandboxed one can read them; see
+    /// Docs/design/files/rendered-tabs.md.
+    pub fn browser_pages_directory(&self) -> Option<PathBuf> {
+        let parent = dirs::download_dir().or_else(dirs::cache_dir)?;
+        Some(parent.join(self.browser_pages_name()))
+    }
+
+    fn browser_pages_name(&self) -> String {
+        format!(".multishell-pages{}", self.variant)
+    }
+
     /// What a session's shell and programs read, rewritten at each launch.
     pub fn shell_integration_directory(&self) -> PathBuf {
         self.directory
@@ -232,6 +243,14 @@ mod tests {
         assert_eq!(debug.reviews_directory(), Path::new("/state/reviews.debug"));
         assert_eq!(release.drops_directory(), Path::new("/state/drops"));
         assert_eq!(debug.drops_directory(), Path::new("/state/drops.debug"));
+    }
+
+    #[test]
+    fn a_debug_build_never_clears_a_releases_browser_pages() {
+        let release = StatePaths::new(PathBuf::from("/state"), String::new());
+        let debug = StatePaths::new(PathBuf::from("/state"), debug_variant(None));
+        assert_eq!(release.browser_pages_name(), ".multishell-pages");
+        assert_eq!(debug.browser_pages_name(), ".multishell-pages.debug");
     }
 
     #[test]

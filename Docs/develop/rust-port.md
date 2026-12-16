@@ -74,6 +74,12 @@ Docs/develop/rust-daemon/overview.md says how the app and the daemon divide.
     for a mark in Instruments. `signpost` writes kdebug codes, which carry no
     words; `apple-log` is safe, but builds a Swift package inside ours and few
     use it; the objc2 crates bind only the reading side of the log.
+  - `multishell-rendered-page`'s `web_view.rs` and `web_view/delegate.rs`: a
+    page in a `WKWebView`, every call of objc2-web-kit being `unsafe`. `wry` is
+    safe, but gives its script no world of its own, a page no base address and a
+    navigation no word of whether a link was clicked.
+  - `platform/web_page/native.rs`: the view handed to GPUI's `NativeView`, which
+    takes a bare pointer and has no safe way in.
 - **Programs start through `tokio::process`**: `pty-process` gives a session's
   program its own session with the replica as controlling terminal (setsid and
   `TIOCSCTTY` between fork and exec, no allocation), and `process-wrap`'s

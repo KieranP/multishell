@@ -89,6 +89,9 @@ links, shell scripts and drops, but no state file.
 - **Only a file that differs is written**, and one this build does not have is
   removed: a second copy of the build emptied the folder under the first's
   shells, and an older build's `.zlogin` would still be read.
+- **On Linux a page opened in the browser is written in the Downloads folder**,
+  in a hidden folder each build has its own of, gone at quit
+  (design/files/rendered-tabs.md).
 
 ## Files that are someone else's
 

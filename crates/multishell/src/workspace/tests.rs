@@ -9,6 +9,8 @@ mod notifications;
 mod pane_keyboard;
 mod presentations;
 mod quick_stats;
+#[cfg(target_os = "macos")]
+mod rendered_pages;
 mod screen_reader;
 mod splits_and_drags;
 mod switcher_files;

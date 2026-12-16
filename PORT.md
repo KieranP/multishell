@@ -38,10 +38,9 @@ done. What is open:
 - **3. Terminals**: the main screen, scrollback and images kept across a
   reattach, and the Ghostty settings not acted on yet.
 - **12. File tabs**: rendered Markdown and SVG tabs (12h), which the owner asked
-  for first. The page's HTML and the switch are in. The Linux button that opens
-  the browser is committed on `port-rendered-pages`, to be merged next. The
-  Mac's web view is written in `parity-2` and being tested; its images, find,
-  kept scroll and screenshots are not begun.
+  for first. The Mac draws the page in a web view, and Linux has a button that
+  opens it in the browser. The Mac's images, find, kept scroll and screenshots
+  are not begun.
 - **19. Packaging**: the banner's sound and click in the signed app.
 - **22. Final comparison**. The parity sweep (22e) has read the whole Swift app
   four times, and its findings are being fixed. Heavy terminal output and an
@@ -57,10 +56,10 @@ starting an item, check that none of them holds it:
 | Worktree         | Holds                                                        |
 | ---------------- | ------------------------------------------------------------ |
 | `step-3`         | paused: 3n's fonts, written and not yet built; next, 3m      |
-| `rendered-pages` | 12h: the page in the browser on Linux, committed; merge it   |
+| `rendered-pages` | merged, nothing uncommitted                                  |
 | `step-12`        | merged, nothing uncommitted                                  |
 | `parity`         | nothing uncommitted, free                                    |
-| `parity-2`       | 12h: the Mac's web view, uncommitted, being tested           |
+| `parity-2`       | merged; next, the rest of 12h on the Mac                     |
 | `files-parity`   | 22f: faster terminal output, uncommitted, being measured     |
 | `step-2`         | nothing uncommitted, free                                    |
 | `step-16`        | nothing uncommitted; next, 22e's search and missing tests    |
