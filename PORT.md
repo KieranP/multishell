@@ -56,7 +56,7 @@ starting an item, check that none of them holds it:
 | ---------------- | ------------------------------------------------------------ |
 | `step-3`         | paused, nothing uncommitted; next, 3m and 3n                 |
 | `rendered-pages` | 12h's view and Source or Rendered switch, in progress        |
-| `step-12`        | 23d's rewrite of Docs/develop, in progress                   |
+| `step-12`        | 23d's rewrite of Docs/design, in progress                    |
 | `parity`         | nothing uncommitted, free                                    |
 | `parity-2`       | paused, nothing uncommitted; next, 22e's wording and dialogs |
 | `files-parity`   | 22e's launch, ports and nested projects, in progress         |

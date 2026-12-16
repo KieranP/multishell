@@ -25,12 +25,11 @@ under `Docs/design/` is binding, not background: if a change contradicts one,
 the change says why and the file is updated with it.
 
 ```sh
-make format   # rewrite Swift and Markdown to project style, needs prettier
-make lint     # what CI runs, --strict: a warning fails; needs the swiftlint
-              # version .swiftlint.yml names
-make test     # every suite but the theme audit, the app's included
-make build    # bundle it, which CI does not do for you
-make release  # the optimised bundle make install ships, which neither builds
+make format   # rewrite the Rust to cargo fmt's style
+make lint     # cargo fmt and clippy, where a warning fails
+make test     # every suite
+make app      # the debug bundle, on a Mac
+make release  # the optimised build make install ships
 ```
 
 All five have to pass.

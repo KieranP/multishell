@@ -1,99 +1,112 @@
 # Interface
 
 What each addition to the interface needs beyond the code itself: themes, views,
-shortcuts, dialogs, icons and row orders.
+shortcuts, dialogs, icons and row orders. Paths are from
+`crates/multishell/src/`.
 
-- **A theme.** A `.json` in the themes folder; the examples beside it list every
-  key, and anything a theme leaves out is its base theme's.
-- **A built-in theme** is a complete JSON file in Core's `Resources/themes`,
-  named in `Theme.builtins` and in ThemeBuiltinsTests' list of ids, the suite
-  that holds it to every key. A port of someone's palette also takes a row in
-  `THIRD-PARTY-NOTICES.md` and its licence in `Licenses/Themes/`.
-- **A new colour** is a key in its section's enum, in
-  `InterfaceSection.colorKeys` for a `ui` one, and in every built-in theme,
-  which ThemeBuiltinsTests checks.
-- **A new `ui` area** is a case of `InterfaceSection` with its keys, a palette
-  in `Theme+ChromeColors`, and every view in it reading that palette.
-- **A tab strip measurement.** `UIMetricsTests` checks across the font-size
-  range that the floor leaves room for what a tab always draws. The split
-  buttons' threshold is written out in that test rather than recomputed, the
-  only place the widths are written down, so a change updates it by hand.
-- **A field on a sidebar row** also goes in that row's hand-written `==`, which
-  leaves the closures out; a field missing there never redraws the row, and no
-  test catches it (design/appearance/window-chrome.md). A row of a new height
-  goes into `UIMetrics.projectBlockHeight`, or the drop line lands in the wrong
-  half. A field a script should read goes on `SidebarRowListing` too, filled
-  from the same values the row draws.
-- **A column on the Agents Dashboard.** A case in the lane enum in draw order;
-  the compiler asks for the rest. The sidebar's counts are a separate list,
-  `sidebarLanes`, which nothing forces.
-- **Each further column asks for another column's width and gap**, and four
-  already ask for more window than the app's minimum.
-- **A fact on a board card.** A field on the card, filled where cards are built,
-  a line in the card view and in the accessibility text, and a field on
-  `BoardListing.Card` for `board list`, which nothing forces.
-- **A fact off a report rather than the workspace** also needs a field on the
-  session note, which carries the state it arrived with so it stops being shown
-  once the pane has moved on.
-- **An item on a card's context menu.** A line in the card menu: above the
-  section if it acts on the pane, inside the worktree actions if it acts on the
-  worktree, which puts it on the sidebar row and detail header too.
-- **A tile on Debug Info.** A case in `DebugMetric` in importance order; the
-  compiler asks for its values and wording. A reading no sample takes yet also
-  needs a field on `DebugSample`, filled in `takeDebugSample`, and on
-  `DebugTimelineSlot`, saying how a slot of several seconds combines it
-  (design/debug-tools.md). The test builder `DebugSample.sample` takes it with a
-  default, and the widest slot in `DebugTileLabelTests` its widest figure, so
-  the value fits the label column. A band in a split tile needs a `DebugSeries`
-  case; a colour past the five in `debug_info`'s `colorKeys` needs a key there,
-  in `Theme+DebugColors` and in every built-in theme.
-- **A new reading also goes in `DebugSampleRecord`** for `debug samples`, and in
-  `DebugSummaryRecord` for `--summary`. Nothing forces either: left out, the
-  command line never sees it.
-- **A column in a debug table.** A title in the table's header and a cell in its
-  row at the same `UIMetrics` width, the figure in the stacked row's caption,
-  and, for Memory Breakdown, a part in its accessibility text and a field in
-  `DebugMemoryRecord` for `debug memory`. Its title is a `DebugColumnHeaders`
-  button with a case in the table's column enum, or it never sorts. Raise the
-  table's width in ems in `DebugTableLayout` by hand. Nothing measures the
-  columns, so one left short crowds them before the rows stack.
-- **A keyboard shortcut.** A `ShortcutCommand` case with its default, its menu
-  item reading `.keyboardShortcut(command, in: model)`, its title in
-  `ShortcutCommand+MenuTitle` and a place in a `ShortcutGroup` in the menu's
-  order, which ShortcutGroupTests checks lists every command once. The engine's
-  unbind and the `config global` row follow from the case (design/shortcuts.md).
-- **A key the engine names rather than takes the character of** needs a case in
-  the name mapping, or the config carries a scalar it cannot parse.
-- **A combination the system owns goes in the reserved table**,
-  `ReservedShortcut`, not on a menu item: the WindowServer takes it before a
-  menu bar sees it. The table both refuses it on the Shortcuts page and unbinds
-  it from the surface.
-- **The clipboard combinations are kept by the surface**; a plain key the engine
-  binds that must reach the program instead is released by the engine's own key
-  name, nothing of ours being on the key.
-- **A dialog.** A `View` extension in a file named for it, attached by the scene
-  that asks. One that removes something goes through `DestructiveAlert` and
-  `destructiveAlert(_:alert:answer:)`, which keep the red button and Return on
-  it; one that does not can stay a SwiftUI dialog, where the cancel role gives
-  Escape and `.defaultAction` gives Return (design/smaller-decisions.md). Its
-  answer is an `AppModel` method, `answerClose` the pattern, so the view only
-  forwards the button chosen and the model's tests cover what it does.
-- **A dialog also goes in the model's `presentations`**, topmost first, as a
-  `PresentationEntry` kind whose Cancel `dismiss` calls. Nothing forces the
-  list: left out, `multishell info` does not show it and `ui dismiss` cannot
-  clear it, so a script stalls behind a dialog nobody sees.
-- **A project icon.** A symbol name and its Phosphor file in one of
-  `project_glyphs`'s groups, or a new group, the file copied from Phosphor's
-  regular or fill weight into `resources/icons/projects/`. The name is what
-  state files save, so it never changes; the drawing may, if no other has it.
-- **The picker has no search**, so put a symbol in the group someone would look
-  in.
-- **A way of ordering worktree rows.** A case with its display name, a
-  comparison in the sort rule, and a case in its tests. Raw values reach
-  repositories through the shared file, so renaming one silently turns a
+## Themes and colours
+
+- **A theme of the user's own** is a `.json` in the themes folder. The examples
+  beside it list every key, and what a theme leaves out is its base theme's.
+- **A built-in theme** is a complete file in `resources/themes`, named in
+  `theme/builtins.rs`, whose test holds it to every key. A port of someone's
+  palette also takes a row in `THIRD-PARTY-NOTICES.md` and its licence in
+  `Licenses/Themes/`.
+- **A new colour** is a key in its section's enum in `theme/keys.rs` and a value
+  in every built-in theme. A user's theme without it falls back to its base, so
+  a key is never renamed.
+- **A new `ui` area** is an `InterfaceSection` case with its keys, and every
+  view in the area reads that section. A view that borrows a neighbour's colour
+  changes when the neighbour does.
+
+## The window
+
+- **A measurement two views share goes in `metrics.rs`**, scaled from the UI
+  font size. Its tests run over every size the setting allows: check there that
+  a fixed part still fits, as a tab's close button and title do.
+- **A tab strip measurement decides where tabs stop shrinking** and when the
+  split buttons give way.
+  `a_tab_strips_measures_hold_what_they_draw_at_every_size` holds the floor to
+  what a tab always draws.
+- **A fact on a sidebar row** also goes in `sidebar/helper_requests.rs`, read
+  from what the row draws, or `sidebar list` never says it. A row that can be
+  wider for it is measured in `sidebar/fitted_width.rs`, which a double click on
+  the sidebar's edge reads.
+- **What only a hover shows needs a word for a screen reader too.** A picture, a
+  dot or a glyph says nothing by itself: give it a label, as `spoken.rs` does.
+
+## The Agents Dashboard
+
+- **A column** is a `BoardLane` case, in `ALL` in the order drawn. `SIDEBAR` is
+  a list of its own, which nothing forces. Four columns already ask for more
+  width than the smallest window has.
+- **A fact on a card** is a `BoardCard` field, filled in `agents/cards.rs`. It
+  is drawn and spoken in `agents/board_view.rs`, and goes in
+  `window_requests/board_requests.rs` for `board list`, which nothing forces.
+- **A fact off a report** travels in the daemon's session summary with the state
+  it came with, and goes when that state does, or a card keeps a message its
+  pane has moved on from.
+- **An item on a card's menu** goes in the board's own part if it acts on the
+  pane, and in `sidebar/worktree_menu.rs` if it acts on the worktree, which puts
+  it on the sidebar row and the header too.
+
+## Debug Info
+
+- **A tile** is a `DebugMetric` case in importance order. A reading no sample
+  takes yet is a `DebugSample` field filled in `debug_tools/sampler.rs`, and
+  needs a rule in `debug_info/timeline_slot.rs` for a slot of several seconds: a
+  rate is averaged, a peak is not (design/debug-tools.md).
+- **A new reading also goes in `sample_record`**, in
+  `window_requests/debug_requests.rs`, for `debug samples`, and in
+  `debug_requests/summary.rs` for `--summary`. Nothing forces either.
+- **A table column** is a case of that table's column enum, with its heading,
+  its cell and its figure in the stacked row's caption. Raise the table's
+  `columns_width_in_ems` by hand: nothing adds the columns up, so one left short
+  crowds them before the rows stack.
+
+## Shortcuts and menus
+
+- **A shortcut** is a `ShortcutCommand` case in
+  `multishell-core/src/model/settings/shortcuts/command.rs`, with its keys on
+  each system, its word for `config global`, its title and group in
+  `settings/shortcuts.rs`, and what it does in `menus/`. The menus and the
+  Shortcuts page both draw those groups, so one list orders them.
+- **Pick the Linux keys apart.** A plain Ctrl+letter belongs to the program in
+  the pane, so Linux adds Shift or Alt (rust-port.md).
+- **Say when it can act**, in `menus/facts.rs`. The same answer greys the menu
+  item, refuses `ui menu` and leaves it out of the quick switcher.
+- **A key the system owns goes in `ReservedShortcut`**: macOS takes it before
+  the app sees it, so the Shortcuts page must refuse it.
+- **A command that acts on whatever holds the keyboard**, as Copy does, is one
+  `is_for_keyboard_holder` says so of. It is then not bound for the window, or
+  it would take the key from a pane, and each view that can do it binds it
+  itself.
+
+## Dialogs
+
+- **Never call GPUI's `prompt` yourself.** A question is a `Confirmation` case
+  in `questions.rs`, where a second one beeps, and a piece of news goes through
+  `alerts.rs`, where it waits its turn. Two native alerts at once leave one
+  behind the other.
+- **Say when a question is moot**, such as its worktree having gone while it was
+  up. It is then taken down, not answered.
+- **One that removes something is `is_destructive`**, which reddens its button
+  and keeps Return on it (design/smaller-decisions.md).
+- **A form over the window is a sheet**, with a `PresentationKind`. A kind must
+  be in `Workspace::presentations` and `dismiss_presentation`, and nothing
+  forces that. Left out, `multishell info` does not list it and `ui dismiss`
+  cannot clear it, so a script stalls behind a dialog nobody sees.
+
+## Project icons and row orders
+
+- **A project icon** is a line in one of `project_glyphs.rs`'s groups, a name
+  and its Phosphor file, with the SVG copied from Phosphor's regular or fill
+  weight into `resources/icons/projects/`. State files save the name, so it
+  never changes. The drawing may, if no other has it.
+- **The picker has no search**, so put it in the group someone would look in.
+- **A way of ordering worktrees** is a `WorktreeSortOrder` case, its name in
+  `sidebar/sort_menu.rs` and its comparison in `worktrees/sort.rs`. A
+  repository's shared file can carry it, so renaming its raw value turns a
   committed order into the default.
-- **Anything not on the worktree is passed to the sort as a closure**, as the
-  active flag and the last commit are, and lands on the sort key. The sort cache
-  compares keys to skip a sort, so a comparison reading anything not on the key
-  serves the old order. No order lifts a row above the main worktree or the
-  trunk, which the tiers place first.
+- **What an order compares is put on the `SortKey` first**, as the last commit
+  is. No order lifts a row above the main worktree or the trunk.

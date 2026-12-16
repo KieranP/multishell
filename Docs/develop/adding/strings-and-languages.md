@@ -3,44 +3,55 @@
 What a user-visible string, a translation or a highlighted language needs beyond
 the code itself.
 
-- **A user-visible string.** A line in the catalogue of the half that says it,
-  in key order under its thing's prefix (design/translation.md), and the lookup
-  where the words are wanted.
-- **A form whose wording turns on a number** goes in the counted-forms file
-  instead and takes the number like any other argument. Two or more arguments
-  are numbered so a translation may reorder them.
-- **A service a pane can reach.** A usage string in the Info.plist template, in
-  this app's words, and the matching entitlement where the hardened runtime has
-  one. Neither stands in for the other (design/signing.md, permissions.md).
-- **A language.** That code's folder beside the English one in both halves, both
-  files translated, and a line for it in each target's resources in the
-  manifest.
-- **The permission strings are not in the catalogue**: English stays in the
-  Info.plist template, and a translation is an `InfoPlist.strings` in that
-  language's folder in the app half, which the script copies into the bundle's
-  resources on its own.
-- **A highlighted language.** A case in `HighlightLanguage` with its extensions,
-  file names and interpreters, and a row in
-  `eachAddedLanguageIsPickedByItsExtensionOrName` and in
-  `eachGrammarColoursAWordOfItsLanguage`.
-- **Its grammar** needs a row in `Scripts/fetch-grammars.sh`, at a tag
-  committing its parser or a revision where no tag does, with its archive's
-  SHA-256; in `Package.swift` its `.package(path:)` and its product in
-  MultishellHighlight's dependencies (dependencies.md); its entry in
-  `HighlightGrammars.sources`; and its notice and licence text.
-- **Where the package drops its scanner or has no Swift package**, a patch named
-  for its identity in `ThirdParty/tree-sitter-patches/` builds the scanner, as
-  CSS's does, or adds a `Package.swift` and the header Swift imports, as Git
-  config's does. Where it has no highlights query either, ours goes in
-  MultishellHighlight's `Resources/queries`, read through
-  `HighlightGrammars.ours`.
+## Words
+
+- **A user-visible string** is an entry in
+  `crates/multishell/locales/en/multishell.ftl`, in key order under its thing's
+  prefix (design/translation.md), and a `t!` with the key written out where the
+  words are wanted. A key built at run time is one no test can check.
+- **Arguments have names**, so a translation may put them in any order. A form
+  that turns on a number is a Fluent plural inside the entry.
+- **The helper's words are not in the catalogue.** They are English, in
+  `crates/multishell-cli` beside the command that says them.
+- **A language** is a folder beside `en`, its file translated, and a `Locale` in
+  `words.rs`'s list. The bundle's language list is made from the folders, so one
+  with a folder and no `Locale` can be picked in System Settings and changes
+  nothing.
+- **The permission strings are not in the catalogue**: macOS reads them from the
+  bundle, and English is in `Resources/Info.plist.in`. A translation is an
+  `InfoPlist.strings` in a `<language>.lproj` folder in the bundle's resources,
+  which `Scripts/make-app.sh` does not copy yet.
+- **A service a pane can reach** needs a usage string in that template, in this
+  app's words, and the entitlement in `Resources/Multishell.entitlements` where
+  the hardened runtime has one. Neither stands in for the other (permissions.md,
+  design/signing.md).
+
+## A highlighted language
+
+Paths are from `crates/multishell-highlight/`.
+
+- **Its grammar is a dependency pinned exactly**, a release or a git rev, and
+  its binding must accept our `tree-sitter`: rust-port.md says which do. Take
+  the maintained repository, not the most starred.
+- **Its queries are copied into `queries/`** from that same release or rev, and
+  read in `src/grammar/source.rs`. Where the grammar ships none, ours goes there
+  with a comment saying so.
+- **The language is a `Language` case** with its extensions, file names and
+  interpreters, in `ALL` too, whose place is the index its compiled grammar is
+  kept under. It needs a row in
+  `each_added_language_is_picked_by_its_extension_or_name` and in the words
+  `each_grammar_colours_a_word_of_its_language` reads.
+- **Its licence text is collected from the crate** (dependencies.md). One
+  published without a text stops `make test`.
 - **A file name or extension a language is picked by also makes the bare word a
-  terminal link**, so a common word stays out of `byFileName` and a common
-  member name out of `byExtension`: with `env` there, `process.env` linked.
-- **A capture name whose first component misleads** goes in
-  `HighlightCaptureRoles`, under `exceptionsByLanguage` where only this grammar
-  means it so.
-- **One that holds other languages** needs a case in `InjectionHost`, and a
-  markup language one in `MarkupHost`; the compiler asks for the rest. A name a
+  terminal link**, so a common word stays out of `by_file_name` and a common
+  member name out of `by_extension`: with `env` there, `process.env` linked.
+- **A capture name whose first component misleads** goes in `exception` in
+  `src/role.rs`, or in `exception_in` where only this grammar means it so.
+- **A query the runtime would misread is corrected in
+  `src/grammar/corrections.rs`**, not in the copied file, so the next copy does
+  not undo it. A predicate the runtime does not know lets every match through.
+- **One that holds other languages** is a `Host`, and a markup language a
+  `Markup`, in `src/injection.rs`; the compiler asks for the rest. A name a
   Markdown fence gives that no extension or interpreter says goes in
-  `HighlightLanguage.byCodeFenceName`.
+  `by_code_fence_name`.

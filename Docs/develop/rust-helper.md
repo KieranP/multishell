@@ -1,9 +1,8 @@
 # The helper and its socket
 
-The `multishell` command speaks the Swift app's socket protocol byte for byte,
-so shell integration, agent hooks and the user's own scripts keep working
-against the Rust app. The Swift app on `main` is the reference for every line
-and exit code; where this build differs, this file says so.
+The `multishell` command's lines, replies, refusals and exit codes are the Swift
+app's, so agent hooks and scripts a user wrote for it keep working. Where this
+build differs, this file says so.
 
 ## Where things are
 
@@ -12,9 +11,8 @@ and exit code; where this build differs, this file says so.
 - `crates/multishell-daemon/src/helper_socket/`: the socket client and server,
   newline-framed JSON lines of at most 64 KB, and the socket's lock file.
 - `crates/multishell-daemon/src/control/`: the wire types, `ControlRequest`,
-  `ControlReply`, `ControlRefusal` and `SessionStateReport`, encoded as Swift's
-  `JSONEncoder` did (sorted keys, `_0` for an unlabelled value, upper-case
-  UUIDs).
+  `ControlReply`, `ControlRefusal` and `SessionStateReport`, in the JSON scripts
+  already read: sorted keys, `_0` for an unlabelled value, upper-case UUIDs.
 - `crates/multishell/src/window_requests.rs`: the app's answers.
 
 The helper links the daemon crate for these types, never GPUI, and builds to
@@ -25,15 +23,15 @@ about 3 MB.
 Cargo builds the helper as `multishell-cli`. macOS's default file system folds
 case, so a `multishell` beside the app's `Multishell` in one target folder is
 the same file, and whichever links last replaces the other. The shell
-integration calls the helper by the path the daemon gives it, so the name does
-not reach a user until packaging (step 19) installs it as `multishell`.
+integration calls the helper by the path the daemon gives it, and a bundle holds
+it as `multishell`, so a user never meets the other name.
 
 ## Who answers what
 
 - **The daemon** reads each line. A session report (`state`, `command-started`,
   `command-finished`, or a line `relay` reads from a bash shell) goes to the
   session whose pane id it names and changes its state; a report for no session
-  changes nothing. Reports get no answer, as in Swift.
+  changes nothing. Reports get no answer.
 - **The app** answers a request: the daemon forwards it over the protocol to the
   client that last asked for window requests, and writes the reply back to the
   helper. With no app connected the helper gets `noWindow`. A helper that hangs
@@ -61,88 +59,72 @@ filter`, `worktrees` `list`, `add`, `remove`, `update`, `show`, `rename`,
 `git`, `mark`, `log`, `report`, `notifications` and `services`, and the hooks'
 `agent-hook`, `install-agent-hooks` and `remove-agent-hooks`.
 
-## Differences from Swift, and why
+## What a script can rely on
 
-- **`worktrees show` takes `state` only from the tabs.**
-- **`worktrees show` names no `unfinishedUpdate` while the app's own merge or
-  rebase runs**, as the row does: git's files then read as a stop, and a script
-  polling Swift's could take a running rebase for a stopped one.
+- **`tabs list` and `tabs show` start no shells.** A tab in a worktree not
+  opened since launch has `isLive` false panes, `isDeleted` false and no find
+  bar.
 - **A clear-status answers once the daemon has taken the dots away**, or after a
-  second. Swift kept the states in the app, so its listing was right at once.
-- **`tabs list` and `tabs show` start no shells.** A tab in a worktree not opened
-  since launch has `isLive` false panes, `isDeleted` false and no find bar.
+  second, so a listing straight after it is right.
 - **A tab moved to a worktree on another host is refused** with `tabNotMoved`:
-  its shell runs on the host it started on, and Swift had no hosts.
-- **`config global` keeps `fileTabRendering` before anything draws it** (12h), so
-  a script's value holds for when rendered tabs land.
-- **`info` and `ui dismiss` know three kinds Swift's did not**,
-  `quit-confirmation`, `unsafe-paste` and `remote-project`: Swift's quit and
-  paste alerts stood outside its list, and it had no hosts. They lack
-  `branch-publish` until that question lands.
+  its shell runs on the host it started on.
 - **`actions run` counts a tab on a host whose shell is not attached yet as in
-  use**, since that shell outlived the app and may be busy. Swift had no hosts.
+  use**, since that shell outlived the app and may be busy.
+- **`config global` keeps `fileTabRendering` before anything draws it** (12h),
+  so a script's value holds for when rendered tabs land. Until then `tabs step`
+  never refuses `fileTabShowsRenderedPage`.
 - **Alerts and questions are listed in the order they come up**, the one on
-  screen first. Swift put an alert first, though a question already up hides it.
+  screen first. `branch-publish` is named and never up until that question
+  lands.
 - **`ui menu` reads the app's own table, not the drawn menus**, so it answers on
   Linux too, where no bar is drawn. Services and the open windows, which macOS
   fills, are never listed, nor is View > Enter Full Screen on macOS. Cut, Copy,
   Paste and Select All always read as enabled.
-- **`tabs step` never refuses `fileTabShowsRenderedPage`** until rendered tabs
-  land (12h). Into an All changes file not yet read it steps to the file's
-  header, as the arrow does, where Swift had read every file.
-- **`tabs find` over an All changes tab counts only the files read**, which the
-  tab does as they near the view; Swift had read every file. `--close` needs
-  the window open, where Swift's did not.
-- **`panes find` sends one request**, which the app answers once the scrollback
-  has been read, or after two seconds with the count so far. Swift's helper
-  polled, its engine counting on a thread of its own.
-- **`panes key` presses a US keyboard's keys, with Alt as Alt**, whatever
-  `macos-option-as-alt` says. Swift asked macOS what the layout in use types, so
-  `alt-b` typed an accent there unless the file made Option Alt.
-- **`panes wait --text` reads Rust's regular expressions**, which have no
-  look-around and no back-references, where Swift's read `NSRegularExpression`'s.
-- **`files search` answers once the whole search ends**, as Swift's did; the
-  app's search is not streamed either. A search cleared or replaced first is
-  `searchCancelled`, and a host with no git `gitNotFound`.
-- **`review send` while an earlier Send is still writing its file is refused**
-  with `nothingToSend`, the comments being on their way. Swift wrote the file
-  and pasted in one call, so no second Send could come between.
-- **`ci send` while an earlier Send is still writing its file is refused** with
-  `nothingToHandoff`, as Swift's was once the first had gone. `handoffUnderWay`
-  keeps Swift's words, which name the pull request page.
-- **Two `pr send --threads` at once do not both send a thread**: the second is
-  `handoffUnderWay` while the first writes its file. Swift wrote and pasted in
-  one call.
-- **`projects add` that fails only refuses** (`projectNotAdded`). Swift also
-  showed the "Not a git repository" alert in the window; the helper's caller is
-  a script, which reads the refusal.
-- **`projects add --host HOST`** and the `host` field of `projects list` are
-  new: Swift had no remote hosts. `daemon` is new too; the app runs it on a host
-  over ssh (Docs/design/remote-hosts.md), and a user never needs to.
-- **`info` lists one window**, `main`, and never says it is minimized: GPUI has
-  no query for that, so `window size` and `full-screen` cannot refuse
-  `windowMinimized`, nor `tabs step` and `review add` `windowMinimized` or
-  `windowCovered`.
-- **`window size` moves no window**: GPUI only sizes one, so a window grown past
-  its screen's edge runs off it, where Swift slid it back on. The size is still
-  held to 720 by 420 and to the screen.
+- **`files search` answers once the whole search ends.** A search cleared or
+  replaced first is `searchCancelled`, and a host with no git `gitNotFound`.
+- **A second send while the first still writes its file is refused**: `review
+  send` with `nothingToSend`, `ci send` with `nothingToHandoff`, and `pr send
+  --threads` with `handoffUnderWay`. The first has the comments on their way.
 - **`window full-screen` answers `noWindow` in an unattended macOS run**, whose
   window is never shown: full screen would put it over the user's work.
-- **Each build links its own helper for the hooks.** A release's hook lines run
-  `bin/multishell` in the state folder (below) through `$HOME`, as Swift's did;
-  a debug build's run `bin.debug-NAME/multishell` beside it, where every Swift
-  build re-pointed the one link. The daemon points the link at its helper once
-  it serves the socket, on whichever host it runs, where Swift's app did at
-  launch. It keeps Swift's `cli/multishell` pointed too, which an installed
-  `/usr/local/bin/multishell` may name.
-- **`open` sends `bringForward`**, which is new, and starts the app only where
-  nobody listens; Swift's always ran `/usr/bin/open`. A helper outside a bundle,
-  on Linux or in a target folder, starts the `Multishell` beside it. On Wayland
-  an app may not raise itself without a recent press, so the compositor may only
-  mark the window as wanting attention.
+- **`open` starts the app only where nobody listens.** A helper outside a
+  bundle, on Linux or in a target folder, starts the `Multishell` beside it. On
+  Wayland an app may not raise itself without a recent press, so the compositor
+  may only mark the window as wanting attention.
 - **`relay` checks for its shell once a second** while the pipe is quiet, with
-  `poll` and `kill(pid, 0)`. Swift woke on the exit itself through kqueue; one
-  path for macOS and Linux costs a second's lag, and only after the shell ends.
+  `poll` and `kill(pid, 0)`, on both systems. Cost: a second's lag after the
+  shell ends.
+
+## Differences someone with the Swift app would notice
+
+- **`worktrees show` takes `state` only from the tabs**, and names no
+  `unfinishedUpdate` while the app's own merge or rebase runs: git's files then
+  read as a stop, and a polling script could take a running rebase for a stopped
+  one.
+- **`info` and `ui dismiss` know `quit-confirmation`, `unsafe-paste` and
+  `remote-project`**, the first two of which Swift's alerts stood outside.
+- **`info` lists one window**, `main`, and never says it is minimized: GPUI has
+  no query for that. So no request is refused for a minimized or covered window.
+- **`window size` moves no window**, as GPUI only sizes one, so a window grown
+  past its screen's edge runs off it. The size is still held to 720 by 420 and
+  to the screen.
+- **`tabs step` into an All changes file not yet read stops at the file's
+  header**, and `tabs find` over that tab counts only the files read, which the
+  tab does as they near the view. `tabs find --close` needs the window open.
+- **`panes find` can print a count still growing**, after two seconds of a long
+  scrollback.
+- **`panes key` presses a US keyboard's keys, with Alt as Alt**, whatever
+  `macos-option-as-alt` says, where `alt-b` once typed an accent.
+- **`panes wait --text` reads Rust's regular expressions**, which have no
+  look-around and no back-references.
+- **`projects add` that fails only refuses** (`projectNotAdded`), with no alert
+  in the window: the caller is a script, which reads the refusal.
+- **Remote hosts are only here**: `projects add --host HOST`, the `host` field
+  of `projects list`, and `daemon`, which the app runs on a host over ssh
+  (design/remote-hosts.md) and a user never needs to.
+- **Each build links its own helper for the hooks** (state-on-disk.md), where
+  every Swift build took the one link. So hooks installed by a debug build
+  report to that build alone.
 
 ## The socket's place
 
@@ -157,8 +139,8 @@ overrides the path in a debug helper only.
 
 The app's quit handler asks the daemon to shut down: it stops the socket server,
 removing the socket file, then closes every session. A quit through
-`multishell quit` is answered before the app quits, so the helper sees its reply, then polls until the socket
-is gone.
+`multishell quit` is answered before the app quits, so the helper sees its
+reply, then polls until the socket is gone.
 
 ## Driving the app from a script
 

@@ -33,9 +33,11 @@
   `--allow-escape-sequences`, which a job's log needs; an older one still reads
   the rest, the Integrations page saying it is too old. Their output is read as
   JSON, any field optional, so a release that drops one costs that record.
-- **prettier formats the Markdown** for `make format` and the Claude Code hook.
-  From Homebrew rather than a `package.json`: there is no Node toolchain here,
-  and a `node_modules` for one formatter is more than the docs are worth.
+- **prettier formats the Markdown a Claude Code session writes**, through
+  `.claude/hooks/format-markdown.sh`, and only where it is installed. `make
+  format` does not run it. From Homebrew rather than a `package.json`: there is
+  no Node toolchain here, and a `node_modules` for one formatter is more than
+  the docs are worth.
 - **`proseWrap: always` is what reflows to 80 columns.** Prettier pads a table
   row to its widest cell whatever `printWidth` says, and refuses a symlink, so
   the hook skips one and `CLAUDE.md` is formatted through `AGENTS.md`.

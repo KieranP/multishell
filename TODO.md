@@ -976,7 +976,7 @@ capture.sh does.
         `Licenses/crates/`, to be checked once the app links them (12h's view).
 - [ ] 23d. Docs/design and Docs/develop with no Swift left.
   - [x] dependencies.md.
-  - [ ] The rest of Docs/develop, and the Docs/DEVELOP.md table.
+  - [x] The rest of Docs/develop, and the Docs/DEVELOP.md table.
   - [ ] Docs/design, where Swift is named only as the reason for a choice.
 
 </details>
