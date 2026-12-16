@@ -33,12 +33,15 @@ impl Screen {
     /// The link under `point`: an OSC 8 one before one read from the text, as
     /// in Ghostty.
     pub(crate) fn link_at(&self, point: GridPoint) -> Option<PaneLink> {
-        self.hyperlink_at(point).or_else(|| {
-            self.text_link_at(point, |line, at| {
-                let range = link_range(line, at)?;
-                let target = LinkTarget::Printed(line[range.clone()].to_owned());
-                Some((range, target))
-            })
+        self.hyperlink_at(point)
+            .or_else(|| self.printed_link_at(point))
+    }
+
+    pub(super) fn printed_link_at(&self, point: GridPoint) -> Option<PaneLink> {
+        self.text_link_at(point, |line, at| {
+            let range = link_range(line, at)?;
+            let target = LinkTarget::Printed(line[range.clone()].to_owned());
+            Some((range, target))
         })
     }
 
@@ -160,7 +163,7 @@ impl Screen {
     }
 
     /// Counted from the scrollback's top, so rows out of view have a place.
-    fn screen_place(&self, cell: GridRef<'_>) -> Option<Coordinate> {
+    pub(super) fn screen_place(&self, cell: GridRef<'_>) -> Option<Coordinate> {
         self.terminal
             .point_from_grid_ref(cell, Space::Screen)
             .ok()

@@ -135,13 +135,22 @@ impl TerminalPane {
         }
         match event.button {
             MouseButton::Left => {
+                let third_selects_output = event.modifiers.secondary(cx);
                 if let Some(screen) = &mut self.screen {
-                    screen.selection_press(point);
+                    if event.modifiers.shift && screen.extends_selection() {
+                        self.pointer.is_rectangle = selects_rectangle(event.modifiers);
+                        screen.selection_drag(point, self.pointer.is_rectangle);
+                    } else {
+                        screen.selection_press(point, third_selects_output);
+                    }
                     self.pointer.is_selecting = true;
                 }
             }
             MouseButton::Middle => self.paste_on_middle_click(cx),
-            MouseButton::Right => self.act_on_right_click(point, cx),
+            MouseButton::Right => {
+                let link = self.link_under(event.position, event.modifiers, cx);
+                self.act_on_right_click(point, link, cx);
+            }
             MouseButton::Navigate(_) => {}
         }
         cx.notify();
@@ -161,7 +170,12 @@ impl TerminalPane {
         let _nothing_to_paste = self.paste_copied(text, origin, cx);
     }
 
-    fn act_on_right_click(&mut self, point: GridPoint, cx: &mut Context<Self>) {
+    fn act_on_right_click(
+        &mut self,
+        point: GridPoint,
+        link: Option<PaneLink>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(screen) = &mut self.screen else {
             return;
         };
@@ -169,7 +183,10 @@ impl TerminalPane {
         match self.settings.right_click_action {
             RightClickAction::ContextMenu => {
                 if !screen.is_selected(point) {
-                    screen.select_word_at(point);
+                    match link {
+                        Some(link) => screen.select_cells(&link.cells),
+                        None => screen.select_word_at(point),
+                    }
                     self.copy_on_select(cx);
                 }
             }
@@ -325,6 +342,7 @@ impl TerminalPane {
         self.pointer.held.remove(index);
         self.pointer.position = Some(event.position);
         let mut clicked_link = None;
+        let mut moves_prompt_cursor = None;
         if event.button == MouseButton::Left && self.pointer.pressed_cell.is_some() {
             clicked_link = self.link_under(event.position, event.modifiers, cx);
             self.pointer.pressed_cell = None;
@@ -334,6 +352,7 @@ impl TerminalPane {
             if let (Some(point), Some(screen)) = (self.grid_point(event.position), &mut self.screen)
             {
                 screen.selection_release(point);
+                moves_prompt_cursor = screen.prompt_click(point);
             }
             self.copy_on_select(cx);
         }
@@ -342,6 +361,9 @@ impl TerminalPane {
             self.open_link(&link.target, cx);
             cx.notify();
             return;
+        }
+        if let Some(keys) = moves_prompt_cursor {
+            self.send(keys);
         }
         if event.button == MouseButton::Left
             && std::mem::take(&mut self.pointer.is_press_kept_from_program)

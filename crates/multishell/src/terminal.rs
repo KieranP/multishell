@@ -13,6 +13,7 @@ mod pasted_images;
 mod path_links;
 mod pointer_routing;
 mod pointer_style;
+mod prompt_marks;
 mod row_layout;
 mod screen;
 mod terminal_colors;

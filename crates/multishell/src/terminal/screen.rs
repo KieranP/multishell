@@ -6,11 +6,12 @@ mod find;
 mod frame_builder;
 mod links;
 mod mouse_reports;
+mod prompt_click;
 mod selection;
 mod text;
 
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use libghostty_vt::Terminal;
 use libghostty_vt::error::Error;
@@ -33,6 +34,7 @@ use super::config::TerminalSettings;
 use super::frame::Frame;
 use super::grid_geometry::SurfaceSize;
 use super::input::KeyInput;
+use super::prompt_marks::PromptMarks;
 use super::terminal_colors::TerminalColors;
 
 pub(crate) struct Screen {
@@ -53,9 +55,12 @@ pub(crate) struct Screen {
     frame: Frame,
     is_frame_stale: bool,
     is_at_password_prompt: bool,
+    prompt_marks: PromptMarks,
     clipboard: Rc<clipboard::ClipboardExchange>,
     /// What a click's time is measured from, for double and triple clicks.
     clock_origin: Instant,
+    /// When the last click began, after `clock_origin`.
+    last_press: Option<Duration>,
 }
 
 impl Screen {
@@ -97,6 +102,8 @@ impl Screen {
             frame: Frame::default(),
             is_frame_stale: true,
             is_at_password_prompt: false,
+            prompt_marks: PromptMarks::default(),
+            last_press: None,
             clipboard,
             clock_origin: Instant::now(),
         };
@@ -134,6 +141,7 @@ impl Screen {
 
     pub(crate) fn write(&mut self, bytes: &[u8]) {
         self.terminal.vt_write(bytes);
+        self.prompt_marks.read(bytes);
         self.withdraw_offer();
     }
 

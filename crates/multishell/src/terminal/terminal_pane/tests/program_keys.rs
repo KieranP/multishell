@@ -5,13 +5,13 @@ use super::*;
 const REPORT_ALL_KEYS: &str = "\x1b[>31u";
 const REPORT_FOCUS: &str = "\x1b[?1004h";
 
-struct ListeningProgram {
-    pane: PointedPane,
+pub(super) struct ListeningProgram {
+    pub(super) pane: PointedPane,
     session: DaemonSession,
 }
 
 impl ListeningProgram {
-    fn printing(output: &str) -> ListeningProgram {
+    pub(super) fn printing(output: &str) -> ListeningProgram {
         let mut pane = PointedPane::printing("");
         let session = DaemonSession::opened_in(&mut pane.pane);
         pane.focus();
@@ -37,7 +37,7 @@ impl ListeningProgram {
         self.pane.visual.simulate_modifiers_change(modifiers);
     }
 
-    fn heard(&mut self) -> String {
+    pub(super) fn heard(&mut self) -> String {
         self.pane
             .pane
             .window

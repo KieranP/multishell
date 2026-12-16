@@ -195,7 +195,7 @@ capture.sh does.
   - [x] Pointer shapes, hiding while typing, right-click actions, and
         focus-follows-mouse.
   - [x] Option-drag selecting a rectangle.
-  - [ ] A click at the prompt moving the cursor there, and Shift-click extending
+  - [x] A click at the prompt moving the cursor there, and Shift-click extending
         a selection.
   - [ ] Keybind sequences, chains and key tables, and the actions not yet
         mapped, such as `close_surface` and `adjust_selection`.

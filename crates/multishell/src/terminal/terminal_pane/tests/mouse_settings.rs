@@ -21,14 +21,18 @@ fn pointer(pane: &mut PointedPane) -> String {
     style.as_str().unwrap_or_default().to_owned()
 }
 
-fn configure(pane: &mut PointedPane, change: impl FnOnce(&mut TerminalSettings)) {
+pub(super) fn configure(pane: &mut PointedPane, change: impl FnOnce(&mut TerminalSettings)) {
     pane.pane
         .window
-        .update(&mut pane.pane.cx, |pane, _, _| change(&mut pane.settings))
+        .update(&mut pane.pane.cx, |pane, _, _| {
+            change(&mut pane.settings);
+            let screen = pane.screen.as_mut().unwrap();
+            screen.set_settings(&pane.settings, &pane.colors).unwrap();
+        })
         .unwrap();
 }
 
-fn selected(pane: &mut PointedPane) -> Option<String> {
+pub(super) fn selected(pane: &mut PointedPane) -> Option<String> {
     pane.pane
         .window
         .update(&mut pane.pane.cx, |pane, _, _| {
@@ -37,7 +41,7 @@ fn selected(pane: &mut PointedPane) -> Option<String> {
         .unwrap()
 }
 
-fn right_click(pane: &mut PointedPane, column: u16) {
+pub(super) fn right_click(pane: &mut PointedPane, column: u16) {
     let position = pane.cell(column);
     let none = Modifiers::none();
     pane.visual

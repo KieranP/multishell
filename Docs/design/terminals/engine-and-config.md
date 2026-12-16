@@ -92,6 +92,15 @@ it reads. Newest at the bottom.
   its default, the context menu, only selects the word under it. Right and
   middle clicks take the keyboard as a left one does, or a paste landed in one
   pane and the typing stayed in another.
+- **A click in a command being typed moves the cursor there**, unless
+  `cursor-click-to-move` is off. A shell that asked for clicks is sent the cell,
+  and any other an arrow key for each character passed, so a wide one counts
+  once. libghostty keeps which of the two a shell asked for to itself, so the
+  pane reads the prompt marks (OSC 133) as well. Cost: a pane joining a session
+  partway through a prompt moves nothing until the next prompt.
+- **A double click on a link selects the whole link**, and a right click does
+  with the link key down. Cost: only the rows in view, for a link scrolled half
+  out. A triple click with that key selects a command's output.
 - **`focus-follows-mouse` moves the keyboard between panes only**, so a pointer
   crossing a pane never ends a rename or a find being typed.
 - **The pointer is the one the program names** (OSC 22). Shift shows a text

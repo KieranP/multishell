@@ -1,3 +1,4 @@
+mod clicks_in_text;
 mod dropped_files;
 mod find;
 mod helper_input;
