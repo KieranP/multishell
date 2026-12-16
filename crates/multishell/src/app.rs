@@ -97,6 +97,8 @@ pub fn run() {
             ui_font_family: chosen_ui_font_family(saved_ui_font_name(cx).as_deref(), cx),
         });
         terminal::init(cx);
+        #[cfg(target_os = "linux")]
+        crate::components::drawn_alert::init(cx);
         if let Err(error) = Hosts::start(cx) {
             log_error("starting this machine's terminal daemon", &error);
         }
@@ -208,6 +210,11 @@ pub(crate) fn bind_keys(
         unsafe_paste_sheet::shortcuts(),
         cx,
     );
+    #[cfg(target_os = "linux")]
+    {
+        use crate::components::drawn_alert;
+        bind_keys_in(drawn_alert::KEY_CONTEXT, drawn_alert::shortcuts(), cx);
+    }
     settings::bind_keys(cx);
 }
 
@@ -324,6 +331,7 @@ mod tests {
     use gpui::{Keystroke, OperatingSystem};
 
     use super::*;
+    use crate::components::drawn_alert;
 
     const SYSTEMS: [(ShortcutPlatform, OperatingSystem); 2] = [
         (ShortcutPlatform::Mac, OperatingSystem::Mac),
@@ -345,6 +353,7 @@ mod tests {
                 .chain(quick_switcher::field_shortcuts())
                 .chain(shared_settings::shortcuts())
                 .chain(unsafe_paste_sheet::shortcuts())
+                .chain(drawn_alert::shortcuts())
                 .map(|(keys, _)| keys.to_owned())
                 .chain(files::shortcuts(&defaults).into_iter().map(|it| it.0))
                 .chain(menus::shortcuts(&defaults, &[]).into_iter().map(|it| it.0));

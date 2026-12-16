@@ -35,12 +35,13 @@ use super::location::SettingsSection;
 use super::trust_card::trust_card;
 use super::window::{SettingsView, write_store};
 use crate::agent_launch::{agent_display_name, known_agents};
-use crate::alerts::{confirm, show_alert};
+use crate::alerts::show_alert;
 use crate::components::row_insertion::insertion_line;
 use crate::git_state::{DefaultBranchSearch, default_branch_search};
 use crate::hosts::Hosts;
 use crate::icons::Icon;
 use crate::menus::keys_in_parentheses;
+use crate::questions::{Confirmation, confirm};
 use crate::shared_settings::{
     self, file_actions, project_in_force, settings_in_file, with_hidden_characters_spelled_out,
 };
@@ -1547,6 +1548,7 @@ fn confirm_removal(id: &ProjectId, name: &str, window: &mut Window, cx: &mut App
         })
         .unwrap_or(0);
     let answer = confirm(
+        Confirmation::RemoveProject(id.clone()),
         &t!("project-removal-title", name = name.to_owned()),
         &crate::projects::removal_message(closed_terminals),
         &t!("project-removal-remove"),

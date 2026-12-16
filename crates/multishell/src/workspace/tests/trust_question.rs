@@ -4,6 +4,7 @@ use multishell_core::shared::hex_digest::sha256_hex;
 use multishell_daemon::SharedSettingsReading;
 
 use super::*;
+use crate::questions::{Confirmation, confirm};
 use crate::shared_settings::hear_reading;
 
 const OTHER: &str = "/repos/other";
@@ -100,6 +101,20 @@ impl Asking {
             .is_some_and(|it| it.is_about_for_test(covered, &sha256_hex(text.as_bytes())))
     }
 
+    fn ask_something_else(&mut self) {
+        self.cx.update(|window, cx| {
+            drop(confirm(
+                Confirmation::Quit,
+                "Sure?",
+                "Why.",
+                "Go Ahead",
+                window,
+                cx,
+            ));
+        });
+        self.cx.run_until_parked();
+    }
+
     fn decisions(&mut self) -> Vec<TrustDecision> {
         self.cx.update(|_, cx| {
             let workspace = saved_workspace(cx).unwrap();
@@ -125,10 +140,10 @@ impl Asking {
         self.cx.run_until_parked();
     }
 
-    fn sheet_kind(&mut self) -> Option<&'static str> {
+    fn sheet_kind(&mut self) -> Option<PresentationKind> {
         self.window
             .update(&mut self.cx, |workspace, _, _| {
-                workspace.sheet.as_ref().map(|(_, kind, _)| *kind)
+                workspace.sheet.as_ref().map(|sheet| sheet.kind)
             })
             .unwrap()
     }
@@ -368,7 +383,7 @@ fn the_question_never_takes_down_another_sheet() {
 
     app.turn_to(FEATURE);
     app.hear(confined_by_nothing(DOWNLOADS));
-    assert_eq!(app.sheet_kind(), Some("new-worktree"));
+    assert_eq!(app.sheet_kind(), Some(PresentationKind::NewWorktree));
     app.window
         .update(&mut app.cx, |workspace, window, cx| {
             workspace.close_sheet(window, cx);
@@ -379,6 +394,37 @@ fn the_question_never_takes_down_another_sheet() {
     app.turn_to(FEATURE);
 
     assert!(app.asks_about(DOWNLOADS));
+}
+
+#[test]
+fn it_is_not_raised_over_another_question_and_the_next_turn_to_the_project_asks() {
+    let mut app = asking();
+    app.hear(confined_by_nothing(INSTALLS));
+    app.ask_something_else();
+
+    app.turn_to(FEATURE);
+    assert_eq!(app.question(), None);
+    assert_eq!(app.cx.update(|_, cx| beeps_for_test(cx)), 0);
+
+    app.cx.simulate_prompt_answer("Cancel");
+    app.cx.run_until_parked();
+    app.turn_to(REPOSITORY);
+    assert!(app.asks_about(INSTALLS));
+}
+
+#[test]
+fn another_question_asked_for_while_it_is_up_beeps_until_it_is_answered() {
+    let mut app = asking();
+    app.hear(confined_by_nothing(INSTALLS));
+    app.turn_to(FEATURE);
+
+    app.ask_something_else();
+    assert!(!app.cx.has_pending_prompt());
+    assert_eq!(app.cx.update(|_, cx| beeps_for_test(cx)), 1);
+
+    app.click("trust-later");
+    app.ask_something_else();
+    assert!(app.cx.has_pending_prompt());
 }
 
 #[test]
@@ -436,7 +482,7 @@ fn a_dismissed_question_is_named_by_its_kind_and_stores_nothing() {
         })
         .unwrap();
 
-    assert_eq!(dismissed, Some("shared-settings-trust"));
+    assert_eq!(dismissed, Some(PresentationKind::SharedSettingsTrust));
     assert_eq!(app.decisions(), []);
 }
 

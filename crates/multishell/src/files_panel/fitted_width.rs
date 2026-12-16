@@ -1,6 +1,8 @@
 //! The width a double-click on the panel's edge gives it: the Files and
 //! Changes rows laid out whole. See Docs/design/files/panel.md.
 
+use std::collections::HashMap;
+
 use super::LIST_SIDE_INSET;
 use super::file_tree::FileTreeRow;
 
@@ -13,12 +15,18 @@ const CHARACTERS_PER_LEVEL: usize = 2;
 const LINE_COUNT_MARKS: usize = 3;
 /// The change letter's square and the space before it.
 const CHANGE_LETTER_MARKS: usize = 2;
+/// A comment count's speech bubble and the space before it.
+const COMMENT_COUNT_MARKS: usize = 2;
 
-fn estimated_characters(row: &FileTreeRow) -> usize {
+fn estimated_characters(row: &FileTreeRow, pending_comments: usize) -> usize {
     let counts = row.lines.map_or(0, |(insertions, deletions)| {
         insertions.to_string().len() + deletions.to_string().len() + LINE_COUNT_MARKS
     });
     let letter = row.change.map_or(0, |_| CHANGE_LETTER_MARKS);
+    let comments = match pending_comments {
+        0 => 0,
+        pending => pending.to_string().len() + COMMENT_COUNT_MARKS,
+    };
     row.depth * CHARACTERS_PER_LEVEL
         + row.name.chars().count()
         + row
@@ -27,14 +35,19 @@ fn estimated_characters(row: &FileTreeRow) -> usize {
             .map_or(0, |it| it.chars().count())
         + counts
         + letter
+        + comments
 }
 
-/// The rows likeliest to be widest, widest first.
-fn likeliest_widest(rows: &[FileTreeRow], count: usize) -> Vec<&FileTreeRow> {
-    let mut ranked: Vec<(usize, &FileTreeRow)> = rows
-        .iter()
-        .map(|row| (estimated_characters(row), row))
-        .collect();
+/// The rows likeliest to be widest, widest first, `pending` being each file's
+/// comments to send.
+fn likeliest_widest<'a>(
+    rows: &'a [FileTreeRow],
+    pending: &HashMap<String, usize>,
+    count: usize,
+) -> Vec<&'a FileTreeRow> {
+    let characters = |row| estimated_characters(row, row.pending_comments(pending));
+    let mut ranked: Vec<(usize, &FileTreeRow)> =
+        rows.iter().map(|row| (characters(row), row)).collect();
     ranked.sort_by_key(|(characters, _)| std::cmp::Reverse(*characters));
     ranked.into_iter().take(count).map(|(_, row)| row).collect()
 }
@@ -42,9 +55,10 @@ fn likeliest_widest(rows: &[FileTreeRow], count: usize) -> Vec<&FileTreeRow> {
 /// The list's width truncating none of `rows`, each measured by `width_of`.
 pub(super) fn fitted_list_width(
     rows: &[FileTreeRow],
+    pending: &HashMap<String, usize>,
     width_of: impl Fn(&FileTreeRow) -> f32,
 ) -> f32 {
-    let widest = likeliest_widest(rows, MEASURED_ROWS)
+    let widest = likeliest_widest(rows, pending, MEASURED_ROWS)
         .into_iter()
         .map(width_of)
         .fold(0.0, f32::max);
@@ -84,7 +98,7 @@ mod tests {
         };
         let rows = [row("abcdefgh", 0), deep, counted, row("a", 0)];
 
-        let names: Vec<&str> = likeliest_widest(&rows, 3)
+        let names: Vec<&str> = likeliest_widest(&rows, &HashMap::new(), 3)
             .into_iter()
             .map(|it| it.name.as_str())
             .collect();
@@ -93,12 +107,26 @@ mod tests {
     }
 
     #[test]
+    fn a_count_of_comments_puts_its_files_row_among_those_measured() {
+        let rows = [row("abcd", 0), row("ab", 0)];
+        let pending = HashMap::from([("ab".to_owned(), 3)]);
+
+        let widest = likeliest_widest(&rows, &pending, 1);
+
+        assert_eq!(widest[0].name, "ab");
+    }
+
+    #[test]
     fn the_list_fits_its_widest_measured_row_between_its_side_insets() {
         let rows: Vec<FileTreeRow> = (0..100).map(|it| row(&"x".repeat(it), 0)).collect();
 
-        let width = fitted_list_width(&rows, |row| row.name.len() as f32);
+        let none = HashMap::new();
+        let width = fitted_list_width(&rows, &none, |row| row.name.len() as f32);
 
         assert_eq!(width, 99.0 + 2.0 * LIST_SIDE_INSET);
-        assert_eq!(fitted_list_width(&[], |_| 500.0), 2.0 * LIST_SIDE_INSET);
+        assert_eq!(
+            fitted_list_width(&[], &none, |_| 500.0),
+            2.0 * LIST_SIDE_INSET
+        );
     }
 }

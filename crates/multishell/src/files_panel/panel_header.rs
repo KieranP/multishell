@@ -18,12 +18,18 @@ const TABS_LEADING_INSET: f32 = 8.0;
 
 pub(crate) const PANEL_TOGGLE_SELECTOR: &str = "files-panel-toggle";
 
-pub(super) fn panel_header(page: PanelPage, theme: &Theme) -> Stateful<Div> {
+pub(super) fn panel_header(
+    page: PanelPage,
+    has_pending_comments: bool,
+    theme: &Theme,
+) -> Stateful<Div> {
     let color = |key| theme.interface_color(key, InterfaceSection::Header);
     let tab = |icon, label: String, tab_page: PanelPage| GlyphTab {
         icon,
         label: label.into(),
         is_chosen: page == tab_page,
+        waiting: shows_waiting_dot(tab_page, page, has_pending_comments)
+            .then(|| t!("review-comments-waiting").into()),
         on_click: Box::new(move |_, _, cx| super::set_page(tab_page, cx)),
     };
     let tabs = vec![
@@ -38,12 +44,18 @@ pub(super) fn panel_header(page: PanelPage, theme: &Theme) -> Stateful<Div> {
             t!("files-panel-changes"),
             PanelPage::Changes,
         ),
+        tab(
+            Icon::SpeechBubble,
+            t!("files-panel-review"),
+            PanelPage::Review,
+        ),
     ];
     let colors = GlyphTabColors {
         glyph: color(InterfaceColorKey::TextTertiary),
         chosen_glyph: color(InterfaceColorKey::Text),
         underline: color(InterfaceColorKey::TextSecondary),
         hover_fill: color(InterfaceColorKey::Fill),
+        waiting_dot: theme.interface_color(InterfaceColorKey::Waiting, InterfaceSection::States),
     };
     div()
         .id("files-panel-header")
@@ -66,6 +78,11 @@ pub(super) fn panel_header(page: PanelPage, theme: &Theme) -> Stateful<Div> {
                 .aria_label(t!("files-panel-which")),
         )
         .child(files_panel_toggle(true, theme))
+}
+
+/// Review's glyph while comments wait and the page listing them is not shown.
+fn shows_waiting_dot(tab: PanelPage, shown: PanelPage, has_pending_comments: bool) -> bool {
+    tab == PanelPage::Review && shown != PanelPage::Review && has_pending_comments
 }
 
 /// Lit in the header's accent while the panel shows.
@@ -96,4 +113,23 @@ pub(crate) fn files_panel_toggle(is_open: bool, theme: &Theme) -> Stateful<Div> 
     .with_tooltip(t!("files-panel-toggle-help"))
     .debug_selector(|| PANEL_TOGGLE_SELECTOR.to_owned())
     .on_click(|_, _, cx| super::toggle_panel(cx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_reviews_glyph_has_the_dot_and_only_while_another_page_shows() {
+        let shows = |tab, shown| shows_waiting_dot(tab, shown, true);
+
+        assert!(shows(PanelPage::Review, PanelPage::Files));
+        assert!(!shows(PanelPage::Review, PanelPage::Review));
+        assert!(!shows(PanelPage::Changes, PanelPage::Files));
+        assert!(!shows_waiting_dot(
+            PanelPage::Review,
+            PanelPage::Files,
+            false
+        ));
+    }
 }

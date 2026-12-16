@@ -1,11 +1,10 @@
-//! `ui switcher` and `ui dismiss`, answered as a person's keys would be:
+//! `ui switcher`, answered as a person's keys would be:
 //! Cmd+P where it is shut, then the scope bar, the field, an arrow and Return.
 
 use gpui::{App, Task};
 use multishell_core::model::tabs::TabId;
 use multishell_daemon::control::{ControlRefusal, ControlReply, QuickSwitcherOrder, control_id};
 use multishell_daemon::{Client, WindowAsk};
-use serde_json::json;
 
 use super::{json_reply, main_window, no_window};
 use crate::files_panel::FileOpening;
@@ -143,19 +142,6 @@ fn chosen_file_reply(is_opened: bool, is_worktree_kept: bool, path: String) -> C
         (true, _) => ControlReply::done(),
         (false, true) => ControlReply::refused(ControlRefusal::FileNotOpenable { path }),
         (false, false) => ControlReply::refused(ControlRefusal::SwitcherRowGone {}),
-    }
-}
-
-/// The topmost of what is presented, named by its kind as Swift's was.
-pub(super) fn dismiss_presentation(cx: &mut App) -> ControlReply {
-    let Some(handle) = main_window(cx) else {
-        return ControlReply::refused(ControlRefusal::NothingPresented {});
-    };
-    match handle.update(cx, |workspace, window, cx| {
-        workspace.dismiss_presentation(window, cx)
-    }) {
-        Ok(Some(kind)) => json_reply(&json!({ "kind": kind })),
-        Ok(None) | Err(_) => ControlReply::refused(ControlRefusal::NothingPresented {}),
     }
 }
 

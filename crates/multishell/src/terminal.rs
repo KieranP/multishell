@@ -12,6 +12,8 @@ mod links;
 mod pasted_images;
 mod path_links;
 mod pointer_routing;
+mod pointer_style;
+mod prompt_marks;
 mod row_layout;
 mod screen;
 mod terminal_colors;
@@ -71,6 +73,13 @@ pub(crate) fn init_for_test(home: &std::path::Path, cx: &mut App) {
     }
     load_settings(home.to_path_buf(), None, cx);
 }
+
+/// The key a pane pastes at by default on this platform.
+#[cfg(test)]
+pub(crate) const PASTE_KEY: &str = match cfg!(target_os = "macos") {
+    true => "cmd-v",
+    false => "ctrl-shift-v",
+};
 
 /// A reread that found `change` made to the file.
 #[cfg(test)]

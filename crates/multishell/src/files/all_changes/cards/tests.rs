@@ -13,7 +13,7 @@ use super::super::tests::{
     path, since_branch, switch_layout, tab_of,
 };
 use super::*;
-use crate::review_comments::change_comments;
+use crate::review_comments::{change_comments, select_comment};
 
 fn patched(lines: &[&str]) -> Content {
     Content::Rows(Arc::new(patched_rows(lines)))
@@ -521,4 +521,148 @@ fn comment_on_lines_takes_the_selection_up_to_the_fold_it_crosses(cx: &mut TestA
 
     assert_eq!(comments(cx)[0].path, path(0));
     assert_eq!(*comments(cx)[0].lines(), 3..=4);
+}
+
+fn reveal(id: ReviewCommentId, view: &Entity<AllChangesTab>, cx: &mut VisualTestContext) {
+    view.update(cx, |view, cx| view.reveal_comment(id, cx));
+    cx.run_until_parked();
+}
+
+fn is_card_in_view(
+    id: ReviewCommentId,
+    view: &Entity<AllChangesTab>,
+    cx: &mut VisualTestContext,
+) -> bool {
+    let list = view.read_with(cx, |view, _| view.list.viewport_bounds());
+    let selector = format!("review-card-{id}");
+    let card = cx.debug_bounds(Box::leak(selector.into_boxed_str()));
+    card.is_some_and(|card| card.top() > list.top() && card.bottom() <= list.bottom())
+}
+
+#[gpui::test]
+fn a_comment_revealed_in_a_collapsed_file_is_scrolled_to_with_its_file_expanded(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = tab_of(vec![many_lines(), many_lines()], cx);
+    let _folder = list_the_worktree(cx);
+    let id = add_comment(1, 150, "line 150", cx);
+    view.update(cx, |view, cx| view.toggle_collapsed(1, cx));
+    cx.run_until_parked();
+
+    reveal(id, &view, cx);
+    assert!(is_card_in_view(id, &view, cx));
+
+    held_after_scrolling_to(0, &view, cx);
+    assert!(!is_card_in_view(id, &view, cx));
+}
+
+#[gpui::test]
+fn a_comment_revealed_in_an_unread_file_is_scrolled_to_once_the_file_is_read(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = tab_of(vec![many_lines(), Content::Unread], cx);
+    let _folder = list_the_worktree(cx);
+    let id = add_comment(1, 150, "line 150", cx);
+
+    reveal(id, &view, cx);
+    assert!(view.read_with(cx, |view, _| view.near.contains(&path(1))));
+    assert!(!is_card_in_view(id, &view, cx));
+    land_rows(1, many_lines(), &view, cx);
+
+    assert!(is_card_in_view(id, &view, cx));
+}
+
+#[gpui::test]
+fn a_comment_being_edited_is_revealed_as_its_composer(cx: &mut TestAppContext) {
+    let (view, cx) = tab_of(vec![many_lines()], cx);
+    let _folder = list_the_worktree(cx);
+    let id = add_comment(0, 3, "line 3", cx);
+    click_button(format!("review-edit-{id}"), cx);
+    held_after_scrolling_to(150, &view, cx);
+
+    reveal(id, &view, cx);
+
+    let list = view.read_with(cx, |view, _| view.list.viewport_bounds());
+    let composer = cx.debug_bounds("review-composer").unwrap();
+    assert!(composer.top() > list.top() && composer.bottom() <= list.bottom());
+}
+
+#[gpui::test]
+fn a_revealed_comment_the_scope_hides_is_let_go_and_never_scrolled_to_later(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = tab_of(vec![many_lines()], cx);
+    let _folder = list_the_worktree(cx);
+    let (side, scope) = (DiffSide::Committed, ChangeScope::Branch);
+    let id = add_comment_on(&path(0), side, scope, 150, "line 150", cx);
+
+    reveal(id, &view, cx);
+
+    assert!(view.read_with(cx, |view, _| view.revealed_card.is_none()));
+}
+
+#[gpui::test]
+fn a_card_never_laid_out_is_given_up_after_a_few_frames(cx: &mut TestAppContext) {
+    let (view, cx) = tab_of(vec![many_lines()], cx);
+    let _folder = list_the_worktree(cx);
+    let id = add_comment(0, 150, "line 150", cx);
+
+    view.update(cx, |view, cx| {
+        view.reveal_card(CardKey::Comment(id), &path(0));
+        for _ in 0..=FRAMES_TO_REVEAL_A_CARD {
+            assert!(view.revealed_card.is_some());
+            view.show_revealed_card(cx);
+        }
+        assert!(view.revealed_card.is_none());
+    });
+}
+
+#[gpui::test]
+fn each_files_header_counts_its_comments_to_send(cx: &mut TestAppContext) {
+    let (view, cx) = tab_of(vec![added_rows(&["a"]), added_rows(&["b"])], cx);
+    let _folder = list_the_worktree(cx);
+    add_comment(1, 1, "b", cx);
+    add_comment(1, 1, "b", cx);
+
+    let count = cx.debug_bounds("review-count 2").unwrap();
+    let second = view.read_with(cx, |view, _| {
+        let header = view.header_of(&path(1)).unwrap();
+        view.list.bounds_for_item(header).unwrap()
+    });
+    assert!(second.contains(&count.center()));
+    assert!(cx.debug_bounds("review-count 0").is_none());
+}
+
+#[gpui::test]
+fn outlining_the_selected_card_moves_nothing_in_it_or_under_it(cx: &mut TestAppContext) {
+    let (view, cx) = tab_of(vec![added_rows(&["a", "b"])], cx);
+    let _folder = list_the_worktree(cx);
+    let id = add_comment(0, 1, "a", cx);
+    let selectors = [
+        format!("review-card-{id}").leak() as &str,
+        format!("review-edit-{id}").leak() as &str,
+    ];
+    let places = |cx: &mut VisualTestContext| {
+        let under = in_gutter(&view, 0, 1, cx);
+        (selectors.map(|it| cx.debug_bounds(it).unwrap()), under)
+    };
+    let before = places(cx);
+
+    cx.update(|_, cx| select_comment(&WORKTREE.into(), id, cx));
+    cx.run_until_parked();
+
+    assert_eq!(places(cx), before);
+}
+
+#[gpui::test]
+fn a_changes_row_clicked_while_a_comment_waits_for_its_file_wins_over_it(cx: &mut TestAppContext) {
+    let (view, cx) = tab_of(vec![many_lines(), Content::Unread], cx);
+    let _folder = list_the_worktree(cx);
+    let id = add_comment(1, 150, "line 150", cx);
+    reveal(id, &view, cx);
+
+    view.update(cx, |view, cx| view.reveal(&path(0), cx));
+    land_rows(1, many_lines(), &view, cx);
+
+    assert_eq!(item_at_top(&view, cx), Some(Item::Header { file: 0 }));
 }

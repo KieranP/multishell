@@ -132,7 +132,7 @@ What the panel lists and why each went the way it did. Newest at the bottom.
   stacks over the foot, said until the next Send.
 - **No page carries a title of its own**, the glyph tabs naming it; Review alone
   had one (owner's choice, 2026-11-29).
-- **Files, Search and Changes are the glyphs the Rust app draws**; Review, the
+- **Files, Search, Changes and Review are the glyphs the Rust app draws**; the
   pull request and CI land with their steps, and a saved mode naming one shows
   Files until then. The View menu's Files, Changes and Search Pane items take
   Cmd+Shift+F, C and S on macOS and Ctrl+Alt+F, C and S on Linux, where

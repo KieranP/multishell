@@ -210,7 +210,7 @@ impl OpenPanes {
         if self.start_alert.is_some() {
             return;
         }
-        let answered = alert_until_answered(&words.title, &words.message, cx);
+        let answered = alert_until_answered(words, cx);
         self.start_alert = answered.map(|answered| {
             cx.spawn(async move |panes, cx| {
                 answered.await;

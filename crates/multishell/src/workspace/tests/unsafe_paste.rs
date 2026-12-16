@@ -1,7 +1,7 @@
 use gpui::{ClipboardItem, VisualTestContext};
 
 use super::*;
-use crate::terminal::unsafe_paste_sheet;
+use crate::terminal::{PASTE_KEY, unsafe_paste_sheet};
 use crate::window_requests::MainWindow;
 
 struct Pasting {
@@ -49,14 +49,14 @@ impl Pasting {
     fn paste(&mut self, text: &str) {
         self.cx
             .write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
-        self.cx.simulate_keystrokes("cmd-v");
+        self.cx.simulate_keystrokes(PASTE_KEY);
         self.cx.run_until_parked();
     }
 
-    fn sheet_shown(&mut self) -> Option<&'static str> {
+    fn sheet_shown(&mut self) -> Option<PresentationKind> {
         self.window
             .update(&mut self.cx, |workspace, _, _| {
-                workspace.sheet.as_ref().map(|(_, kind, _)| *kind)
+                workspace.sheet.as_ref().map(|sheet| sheet.kind)
             })
             .unwrap()
     }
@@ -71,7 +71,7 @@ fn pasting_lines_asks_first_and_escape_gives_the_keyboard_back_to_the_pane() {
 
     for _ in 0..2 {
         pasting.paste("git pull\nrm -rf build\n");
-        assert_eq!(pasting.sheet_shown(), Some("unsafe-paste"));
+        assert_eq!(pasting.sheet_shown(), Some(PresentationKind::UnsafePaste));
         assert!(pasting.cx.debug_bounds("unsafe-paste-text").is_some());
 
         pasting.cx.simulate_keystrokes("escape");
@@ -83,7 +83,7 @@ fn pasting_lines_asks_first_and_escape_gives_the_keyboard_back_to_the_pane() {
 fn the_paste_question_goes_when_its_pane_closes() {
     let mut pasting = over_a_pane_in_front();
     pasting.paste("a\nb");
-    assert_eq!(pasting.sheet_shown(), Some("unsafe-paste"));
+    assert_eq!(pasting.sheet_shown(), Some(PresentationKind::UnsafePaste));
 
     let pane = pasting.pane;
     pasting

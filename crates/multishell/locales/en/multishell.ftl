@@ -450,6 +450,7 @@ files-panel-title = Files
 files-panel-files = Files
 files-panel-search = Search
 files-panel-changes = Changes
+files-panel-review = Review
 files-panel-which = What the panel shows
 files-panel-toggle = Files Panel
 files-panel-toggle-help = Show or hide the Files panel
@@ -1047,7 +1048,17 @@ review-chip-lines-changed = Lines changed
 review-chip-outdated = Outdated
 review-chip-sent = Sent to { $agent }
 review-chip-to-send = To send
+review-clear-sent = Clear sent
+review-comment-count = { $count ->
+    [one] { $count } comment
+   *[other] { $count } comments
+}
 review-comment-on-lines = Comment on Lines…
+review-comments-to-send = { $count ->
+    [one] { $count } comment to send
+   *[other] { $count } comments to send
+}
+review-comments-waiting = Comments waiting to be sent
 review-composer-line = Comment on line { $line }
 review-composer-lines = Comment on lines { $first }–{ $last }
 review-composer-placeholder = What should the agent change here?
@@ -1056,12 +1067,17 @@ review-composer-removed-lines = Comment on removed lines { $first }–{ $last }
 review-delete = Delete
 review-dismiss = Dismiss
 review-edit = Edit
+review-empty = No comments in this worktree
+review-empty-hint = Start one with the + left of a line number in a file tab, or a drag down the + column.
 review-line = Line { $line }
 review-lines = Lines { $first }–{ $last }
 review-quote-heading = When you wrote it, the lines read:
 review-removed-line = Removed line { $line }
 review-removed-lines = Removed lines { $first }–{ $last }
 review-save = Save
+review-scope-branch = (Branch)
+review-scope-modified = (Modified)
+review-to-send-count = { $count } to send
 error-unreadable-shared-settings-title = Settings not exported
 error-unreadable-shared-settings-message =
     { $file } is not JSON Multishell can read, so Export left it as it is: rewriting it would lose what it holds. Fix the file, or remove it, and export again.

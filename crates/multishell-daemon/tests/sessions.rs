@@ -214,6 +214,51 @@ async fn a_session_finds_the_helper_first_on_its_path_and_is_told_whose_child_it
     );
 }
 
+/// What a program in a session finds of its terminal, with `environment` added.
+async fn terminal_told(environment: &[(&str, &str)]) -> Vec<String> {
+    let home = tempfile::tempdir().unwrap();
+    let client = connect_in_process(DaemonSetup::default()).await.unwrap();
+    let heard = home.path().join("heard");
+    let mut launch = shell_script(
+        &home,
+        &format!(
+            "{{ echo \"$TERM\"; tput -T xterm-ghostty colors; infocmp | grep -v '^#' | head -n 1; \
+             test -r \"$GHOSTTY_RESOURCES_DIR/shell-integration/zsh/ghostty-integration\"; \
+             echo $?; }} > '{}' 2>&1; printf 'told.'",
+            heard.display()
+        ),
+    );
+    let added = environment
+        .iter()
+        .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()));
+    launch.environment.extend(added);
+    let session = client.open_session(launch).await.unwrap();
+    let mut attachment = client.attach(session).await.unwrap();
+    output_until(&mut attachment, "told.").await;
+    let heard = std::fs::read_to_string(heard).unwrap();
+    heard.lines().map(str::to_owned).collect()
+}
+
+#[tokio::test]
+async fn a_session_is_a_ghostty_terminal_its_programs_can_look_up() {
+    assert_eq!(
+        terminal_told(&[]).await,
+        [
+            "xterm-ghostty",
+            "256",
+            "xterm-ghostty|ghostty|Ghostty terminal emulator,",
+            "0"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_session_told_another_terminal_takes_it_and_still_has_ghosttys_entry() {
+    let told = terminal_told(&[("TERM", "xterm-256color")]).await;
+    assert_eq!(told[..2], ["xterm-256color", "256"]);
+    assert!(told[2].starts_with("xterm-256color|"), "{told:?}");
+}
+
 /// Not through sh: bash and sh take the terminal on by themselves, which hid
 /// that zsh and fish were given none.
 #[tokio::test]

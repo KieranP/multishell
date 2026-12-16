@@ -468,19 +468,18 @@ fn daemon_runtime() -> std::io::Result<Runtime> {
         .build()
 }
 
-/// This build's socket, in a state folder made if missing, and the helper
-/// beside the app, where one was built.
+/// This build's socket and shell files, in a state folder made if missing, and
+/// the helper beside the app, where one was built.
 fn daemon_setup() -> DaemonSetup {
-    let socket = StatePaths::for_this_build().and_then(|paths| {
+    let paths = StatePaths::for_this_build().filter(|paths| {
         std::fs::create_dir_all(paths.directory())
             .inspect_err(|error| log_error("making the state folder", error))
-            .ok()?;
-        Some(paths.socket_file())
+            .is_ok()
     });
     DaemonSetup {
-        socket,
+        socket: paths.as_ref().map(StatePaths::socket_file),
         helper: own_helper(),
-        integration_folder: None,
+        integration_folder: paths.as_ref().map(StatePaths::shell_integration_directory),
         finds_git_through_login_shell: true,
     }
 }

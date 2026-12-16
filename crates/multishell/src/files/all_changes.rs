@@ -227,7 +227,7 @@ pub(crate) struct AllChangesTab {
     cards: Vec<Vec<PlacedCard>>,
     composer: Option<ReviewComposer>,
     composer_item: Option<usize>,
-    reveals_composer: bool,
+    revealed_card: Option<cards::RevealedCard>,
     /// The selection Cmd+F last put in the field.
     taken_find_text: Option<String>,
     pub(super) focus_handle: FocusHandle,
@@ -289,7 +289,7 @@ impl AllChangesTab {
             cards: Vec::new(),
             composer: None,
             composer_item: None,
-            reveals_composer: false,
+            revealed_card: None,
             taken_find_text: None,
             focus_handle: cx.focus_handle(),
             _subscriptions: subscriptions,
@@ -329,6 +329,7 @@ impl AllChangesTab {
     pub(crate) fn reveal(&mut self, path: &str, cx: &mut Context<AllChangesTab>) {
         self.collapsed.remove(path);
         self.reveal = Some(path.to_owned());
+        self.revealed_card = None;
         self.rebuild(cx);
     }
 

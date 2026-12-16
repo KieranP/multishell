@@ -119,6 +119,7 @@ fn perform_shortcut(command: ShortcutCommand, cx: &mut App) {
         FilesPane => toggle_pane(PanelPage::Files, cx),
         ChangesPane => toggle_pane(PanelPage::Changes, cx),
         SearchPane => toggle_pane(PanelPage::Search, cx),
+        ReviewPane => toggle_pane(PanelPage::Review, cx),
         OpenInEditor => {
             if let Some(worktree) = worktree_in_view(cx).cloned() {
                 open_worktree_in_editor(&worktree, cx);

@@ -38,8 +38,20 @@
   question answers the user's own click on Create.
 - **The quit and close questions are the system's own alerts.** GPUI gives Return
   to the first button, and Escape only to one it is told is Cancel or that reads
-  "Cancel" in English, so `alerts::confirm` tells it. Otherwise a translated
+  "Cancel" in English, so `questions::choose` tells it. Otherwise a translated
   title would leave the alert with no way out.
+- **One question stands at a time in the whole app, and a click for a second
+  beeps.** Two on one window fought for it. Swift beeped only for a base update,
+  an Abort, a push and the trust question; a close, a removal, a quit and an
+  unsafe paste count too. An alert that only tells is no question.
+- **A question goes with what it is about**: its worktree, project, tab or pane,
+  or its window. GPUI cannot take an alert down, so on macOS AppKit ends the
+  sheet that shows the question's title, and Linux draws its own alerts.
+- **A window shows one alert or question at a time and the rest wait behind it.**
+  AppKit queues sheets so; drawn on Linux, a second replaced the first, and a
+  fetch that failed under a question answered it no.
+- **An alert a click in Settings can cause goes over Settings while it is in
+  front**; one about a worktree stays on the workspace window.
 - **The quit question counts this machine's terminals only**; a host's outlive
   the app. Quitting from the Dock or by logging out asks nothing, as GPUI has no
   hook there. The window's close button quits even with Settings open.

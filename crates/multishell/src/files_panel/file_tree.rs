@@ -55,6 +55,15 @@ pub(crate) struct FileTreeRow {
 }
 
 impl FileTreeRow {
+    /// Its file's comments to send. A folder takes none, though one that
+    /// replaced a file shares its path.
+    pub(crate) fn pending_comments(&self, pending: &HashMap<String, usize>) -> usize {
+        match self.is_folder {
+            true => 0,
+            false => pending.get(&self.path).copied().unwrap_or(0),
+        }
+    }
+
     /// Lit where it is the file whose tab is in front, `shown`.
     pub(crate) fn is_shown(&self, shown: Option<&str>) -> bool {
         !self.is_folder && shown == Some(self.path.as_str())

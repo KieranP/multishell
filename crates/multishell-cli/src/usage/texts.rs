@@ -85,6 +85,9 @@ usage: multishell ui hide board|all-terminals|settings|project-settings
     Close what `ui show` opened.
 usage: multishell ui filter [TEXT]
     Filter the sidebar as typing in its field does; no TEXT clears it.
+usage: multishell ui dismiss
+    Cancel the alert, dialog, sheet, quick switcher or name field on
+    top, and print what went as JSON. `multishell info` lists what is up.
 usage: multishell ui menu
     List every item of the menu bar as JSON, by its titles from the bar
     down, enabled, ticked and with its keys as the menu would draw it

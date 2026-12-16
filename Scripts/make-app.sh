@@ -57,11 +57,17 @@ render_template "$root/Resources/Info.plist.in" \
     > "$app/Contents/Info.plist"
 plutil -lint -s "$app/Contents/Info.plist"
 
-# Apple silicon kills what is not signed. Ad hoc, so macOS asks for each
-# permission again after a rebuild; the helper first, as the app seals it.
-codesign --force --sign - "$app/Contents/Helpers/multishell"
-codesign --force --sign - "$app"
-codesign --verify --strict --deep "$app"
+# The helper first, as the app seals it. It needs none of the app's entitlements, but
+# a debug one takes the file for its get-task-allow.
+identity="$(signing_identity)"
+entitlements="$root/target/bundle/$config/Multishell.entitlements"
+write_entitlements "$root/Resources/Multishell.entitlements" "$entitlements" "$config"
+helper_entitlements="$entitlements"
+[ "$config" != release ] || helper_entitlements=""
+sign "$identity" "$app/Contents/Helpers/multishell" "$helper_entitlements"
+sign "$identity" "$app" "$entitlements"
+# A warning, as it also minds a certificate the user did not mark trusted.
+codesign --verify --strict --deep "$app" || echo "warning: $app is not validly signed" >&2
 
 echo "built $app ($version, $commit, $identifier)"
 

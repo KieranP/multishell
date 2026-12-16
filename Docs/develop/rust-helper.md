@@ -78,11 +78,12 @@ later step.
   its shell runs on the host it started on, and Swift had no hosts.
 - **`config global` keeps `fileTabRendering` before anything draws it** (12h), so
   a script's value holds for when rendered tabs land.
-- **`ui dismiss` takes down the quick switcher, else the New Worktree or Remote
-  Project sheet, the trust question or the unsafe paste**, naming it
-  `quick-switcher`, `new-worktree`, `remote-project`, `shared-settings-trust` or
-  `unsafe-paste`, the question left unanswered and the text unpasted. Native
-  alerts and name fields, which Swift's could dismiss, stay up.
+- **`info` and `ui dismiss` know three kinds Swift's did not**,
+  `quit-confirmation`, `unsafe-paste` and `remote-project`: Swift's quit and
+  paste alerts stood outside its list, and it had no hosts. They lack
+  `action-restart` and `branch-publish` until those questions land.
+- **Alerts and questions are listed in the order they come up**, the one on
+  screen first. Swift put an alert first, though a question already up hides it.
 - **`ui menu` reads the app's own table, not the drawn menus**, so it answers on
   Linux too, where no bar is drawn. Services and the open windows, which macOS
   fills, are never listed, nor is View > Enter Full Screen on macOS. Cut, Copy,
@@ -113,7 +114,7 @@ later step.
 - **`info` lists one window**, `main`, and never says it is minimized: GPUI has
   no query for that, so `window size` and `full-screen` cannot refuse
   `windowMinimized`, nor `tabs step` `windowMinimized` or `windowCovered`.
-  `presented` is empty and `areDebugToolsEnabled` false until those land.
+  `areDebugToolsEnabled` is false until those land.
 - **`window size` moves no window**: GPUI only sizes one, so a window grown past
   its screen's edge runs off it, where Swift slid it back on. The size is still
   held to 720 by 420 and to the screen.
@@ -147,9 +148,8 @@ overrides the path in a debug helper only.
 ## Shutting down
 
 The app's quit handler asks the daemon to shut down: it stops the socket server,
-removing the socket file, then closes every session and removes the shell
-integration's temporary folder. A quit through `multishell quit` is answered
-before the app quits, so the helper sees its reply, then polls until the socket
+removing the socket file, then closes every session. A quit through
+`multishell quit` is answered before the app quits, so the helper sees its reply, then polls until the socket
 is gone.
 
 ## Driving the app from a script

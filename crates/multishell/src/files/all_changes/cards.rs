@@ -17,6 +17,17 @@ use super::super::review::{
 };
 use super::{AllChangesTab, Content, Item};
 
+/// Scrolling to a card lays it out in the next frame; one still not laid out
+/// after this many is given up, or the tab would draw for ever.
+const FRAMES_TO_REVEAL_A_CARD: u8 = 3;
+
+/// A card to come into view once its file's rows place it.
+pub(super) struct RevealedCard {
+    card: CardKey,
+    path: String,
+    frames_left: u8,
+}
+
 /// Kept open either side of a commented line inside a fold.
 const ROWS_HELD_AROUND_A_CARDS_LINES: usize = 2;
 
@@ -39,22 +50,31 @@ impl AllChangesTab {
     /// After the items are built: the composer's among them, which the list
     /// keeps drawing off the screen while it has the keyboard.
     pub(super) fn note_composer_item(&mut self, cx: &App) {
-        let cards = &self.cards;
-        self.composer_item = self.items.iter().position(|item| {
-            let Item::Cards { file, after_row } = item else {
-                return false;
-            };
-            cards.get(*file).is_some_and(|cards| {
-                let mut under_row = cards
-                    .iter()
-                    .filter(|it| it.placement.after_row == *after_row);
-                under_row.any(|it| it.placement.card == CardKey::Composer)
-            })
-        });
+        self.composer_item = self.item_holding(CardKey::Composer);
         if let (Some(item), Some(composer)) = (self.composer_item, &self.composer) {
             let field = composer.focus_handle(cx);
             self.list.splice_focusable(item..item + 1, [Some(field)]);
         }
+    }
+
+    fn item_holding(&self, card: CardKey) -> Option<usize> {
+        self.items.iter().position(|item| {
+            let Item::Cards { file, after_row } = item else {
+                return false;
+            };
+            self.cards.get(*file).is_some_and(|cards| {
+                let mut under_row = cards
+                    .iter()
+                    .filter(|it| it.placement.after_row == *after_row);
+                under_row.any(|it| it.placement.card == card)
+            })
+        })
+    }
+
+    /// Whether `path` is listed with rows held, or about to be, for a card to
+    /// go under.
+    pub(crate) fn shows_rows_of(&self, path: &str) -> bool {
+        self.rows_of(path).is_some() || self.awaits_rows_of(path)
     }
 
     pub(in crate::files) fn cards_under_row(
@@ -115,18 +135,28 @@ impl AllChangesTab {
     }
 
     /// After a layout, as a card's height is known only then.
-    pub(in crate::files) fn show_revealed_composer(&mut self, cx: &mut Context<AllChangesTab>) {
-        let (true, Some(item)) = (self.reveals_composer, self.composer_item) else {
+    pub(in crate::files) fn show_revealed_card(&mut self, cx: &mut Context<AllChangesTab>) {
+        let Some(mut revealed) = self.revealed_card.take() else {
+            return;
+        };
+        let Some(item) = self.item_holding(revealed.card) else {
+            if self.awaits_rows_of(&revealed.path) {
+                self.revealed_card = Some(revealed);
+            }
             return;
         };
         let view = self.list.viewport_bounds();
         match self.list.bounds_for_item(item) {
-            None => self.list.scroll_to(ListOffset {
-                item_ix: item - self.rows_just_above(item),
-                offset_in_item: px(0.0),
-            }),
+            None if revealed.frames_left == 0 => return,
+            None => {
+                self.list.scroll_to(ListOffset {
+                    item_ix: item - self.rows_just_above(item),
+                    offset_in_item: px(0.0),
+                });
+                revealed.frames_left -= 1;
+                self.revealed_card = Some(revealed);
+            }
             Some(bounds) => {
-                self.reveals_composer = false;
                 let top = view.top() + px(HEADER_HEIGHT);
                 let span = f32::from(bounds.top() - top)..f32::from(bounds.bottom() - top);
                 let view_height = f32::from(view.bottom() - top);
@@ -141,8 +171,8 @@ impl AllChangesTab {
         cx.notify();
     }
 
-    /// No further than a card, which may be taller than the view: the composer
-    /// under it would never be laid out, and its reveal never end.
+    /// No further than a card, which may be taller than the view: the one under
+    /// it would never be laid out.
     fn rows_just_above(&self, item: usize) -> usize {
         let above = self.items.iter().take(item).rev();
         above
@@ -197,14 +227,16 @@ impl HostsReviewCards for AllChangesTab {
     }
 
     /// Its file expanded; one still to be read is brought near, to be read.
-    fn reveal_composer(&mut self) {
-        self.reveals_composer = true;
-        let Some(path) = self.composer.as_ref().map(|it| it.path().to_owned()) else {
-            return;
-        };
-        self.collapsed.remove(&path);
-        if self.awaits_rows_of(&path)
-            && let Some(header) = self.header_of(&path)
+    fn reveal_card(&mut self, card: CardKey, path: &str) {
+        self.reveal = None;
+        self.revealed_card = Some(RevealedCard {
+            card,
+            path: path.to_owned(),
+            frames_left: FRAMES_TO_REVEAL_A_CARD,
+        });
+        self.collapsed.remove(path);
+        if self.awaits_rows_of(path)
+            && let Some(header) = self.header_of(path)
         {
             self.list.scroll_to(ListOffset {
                 item_ix: header,
@@ -213,7 +245,7 @@ impl HostsReviewCards for AllChangesTab {
         }
     }
 
-    fn follow_composer(&mut self, cx: &mut Context<AllChangesTab>) {
+    fn follow_cards(&mut self, cx: &mut Context<AllChangesTab>) {
         self.rebuild(cx);
     }
 }

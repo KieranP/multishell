@@ -11,6 +11,7 @@ use multishell_daemon::ChangeKind;
 use super::file_tree::{FileTreeRow, RowEmphasis};
 use super::footer_text::{FooterText, ListingRead, footer_text};
 use super::pane_toggle::PanelPage;
+use super::row_menu::RowMenuTarget;
 use super::{FilesPanel, LIST_BOTTOM_INSET, LIST_SIDE_INSET, field_area};
 use crate::components::disclosure_chevron::{chevron_turn, disclosure_chevron};
 use crate::components::field_well::{FieldWell, FieldWellColors, field_well, well_height};
@@ -24,6 +25,10 @@ use crate::icons::Icon;
 use crate::metrics::{
     GLYPH_BUTTON_CORNER_RADIUS, Metrics, SIDEBAR_ROW_SIDE_INSET, SIDEBAR_ROW_SPACING,
 };
+use crate::review_comments::count_badge::{
+    review_count_badge, review_count_badge_width, spoken_with_pending,
+};
+use crate::review_comments::pending_counts;
 use crate::terminal::MONOSPACED_FAMILY;
 use crate::text_width::{TextFace, TextWidth};
 use crate::theme::{InterfaceColorKey, InterfaceSection, Theme};
@@ -67,26 +72,30 @@ pub(super) fn file_list_page(
     };
     let entity = cx.entity();
     let list_rows = rows.clone();
+    let pending = panel.worktree.as_ref().map(|it| pending_counts(it, cx));
+    let pending = pending.unwrap_or_default();
     let shown_file = panel.shown_file().map(str::to_owned);
     let list = uniform_list("file-rows", rows.len(), move |range, _, _| {
         range
             .filter_map(|index| {
                 let row = list_rows.get(index)?.clone();
                 let is_shown = row.is_shown(shown_file.as_deref());
+                let pending_comments = row.pending_comments(&pending);
                 let (clicking, menu_opening) = (entity.clone(), entity.clone());
                 let clicked = row.clone();
                 let menu_path = row.path.clone();
                 // A block parent stretches the row to the list's width.
                 Some(
                     div().pb(px(SIDEBAR_ROW_SPACING)).child(
-                        file_row(index, &row, is_shown, theme, metrics)
+                        file_row(index, &row, pending_comments, is_shown, theme, metrics)
                             .on_click(move |_, _, cx| {
                                 clicking
                                     .update(cx, |panel, cx| panel.click_row(&clicked, page, cx));
                             })
                             .on_mouse_down(MouseButton::Right, move |event, _, cx| {
                                 menu_opening.update(cx, |panel, cx| {
-                                    panel.open_row_menu(menu_path.clone(), event.position, cx);
+                                    let target = RowMenuTarget::File(menu_path.clone());
+                                    panel.open_row_menu(target, event.position, cx);
                                 });
                             }),
                     ),
@@ -231,7 +240,7 @@ fn panel_footer_text(panel: &FilesPanel, page: PanelPage, cx: &Context<FilesPane
     let workspace = saved_workspace(cx);
     let scope = match page {
         PanelPage::Changes => workspace.map(|it| it.change_scope).unwrap_or_default(),
-        PanelPage::Files | PanelPage::Search => ChangeScope::Modified,
+        _ => ChangeScope::Modified,
     };
     let base = panel
         .worktree
@@ -308,6 +317,7 @@ pub(super) fn line_counts(
 fn file_row(
     index: usize,
     row: &FileTreeRow,
+    pending_comments: usize,
     is_shown: bool,
     theme: &Theme,
     metrics: Metrics,
@@ -342,7 +352,10 @@ fn file_row(
         } else {
             Role::Button
         })
-        .aria_label(SharedString::from(row.path.clone()))
+        .aria_label(SharedString::from(spoken_with_pending(
+            &row.path,
+            pending_comments,
+        )))
         .aria_selected(is_shown)
         .with_tooltip(row.path.clone())
         .flex()
@@ -398,6 +411,7 @@ fn file_row(
             )
         })
         .child(div().flex_1())
+        .children(review_count_badge(pending_comments, theme, metrics))
         .children(counts)
         .children(
             row.change.map(|kind| {
@@ -408,7 +422,12 @@ fn file_row(
 
 /// What `file_row` draws `row` across laid out whole, each part measured as
 /// it is drawn, so the panel's edge can fit its rows.
-pub(super) fn file_row_width(row: &FileTreeRow, metrics: Metrics, width_of: TextWidth) -> f32 {
+pub(super) fn file_row_width(
+    row: &FileTreeRow,
+    pending_comments: usize,
+    metrics: Metrics,
+    width_of: TextWidth,
+) -> f32 {
     let interface = TextFace::Interface(FontWeight::NORMAL);
     let mut parts = vec![
         CHEVRON_COLUMN_WIDTH,
@@ -423,6 +442,13 @@ pub(super) fn file_row_width(row: &FileTreeRow, metrics: Metrics, width_of: Text
     }
     // The spacer pushing the counts to the end is a part too, so it takes a gap.
     parts.push(0.0);
+    if pending_comments > 0 {
+        parts.push(review_count_badge_width(
+            pending_comments,
+            metrics,
+            width_of,
+        ));
+    }
     if let Some((insertions, deletions)) = row.lines.filter(|(i, d)| i + d > 0) {
         let (inserted, deleted) = line_count_words(insertions, deletions);
         let sides: Vec<f32> = [(insertions, inserted), (deletions, deleted)]
@@ -523,7 +549,7 @@ mod tests {
     fn a_rows_width_adds_its_indent_its_parts_and_a_gap_between_each() {
         let metrics = Metrics::new(13.0);
         let plain = row("abc");
-        let bare = file_row_width(&plain, metrics, &ten_units_a_character);
+        let bare = file_row_width(&plain, 0, metrics, &ten_units_a_character);
         let columns = ROW_LEADING_INSET + CHEVRON_COLUMN_WIDTH + metrics.glyph();
         assert_eq!(
             bare,
@@ -536,13 +562,24 @@ mod tests {
             lines: Some((12, 0)),
             ..plain
         };
-        let wider = file_row_width(&changed, metrics, &ten_units_a_character);
+        let wider = file_row_width(&changed, 0, metrics, &ten_units_a_character);
         let counts = 30.0;
         let letter = metrics.body_size() + 3.0;
         assert_eq!(
             wider - bare,
             2.0 * LEVEL_INDENT + counts + letter + 2.0 * ROW_ITEM_GAP
         );
+    }
+
+    #[test]
+    fn a_rows_count_of_comments_to_send_adds_its_badge_and_a_gap() {
+        let metrics = Metrics::new(13.0);
+        let row = row("abc");
+        let width = |pending| file_row_width(&row, pending, metrics, &ten_units_a_character);
+
+        let badge = review_count_badge_width(12, metrics, &ten_units_a_character);
+        assert!(badge > 20.0);
+        assert_eq!(width(12) - width(0), badge + ROW_ITEM_GAP);
     }
 
     #[test]

@@ -12,6 +12,12 @@
   `libghostty-vt` above all: `nm` on the debug executable says which of
   Ghostty's C libraries the linker kept. At vt-1.0.2 those are simdutf, Highway
   and Wuffs. Moving the pin means redoing that.
+- **Ghostty's terminfo entry is kept compiled**, in
+  `crates/multishell-daemon/resources/terminfo/`, beside the source Ghostty
+  generates for it. After moving the pin, write that source again with `encode`
+  from `src/terminfo/` in the pinned checkout and compile it with macOS's
+  `tic -x`; a test fails where the two differ. One format serves both systems'
+  ncurses.
 - **A Mac never checks the crates only Linux links**, so 19c runs the same tool
   there.
 

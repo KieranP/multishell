@@ -9,8 +9,9 @@ use multishell_daemon::worktrees::{
     UnfinishedUpdate, UpdateAbort, UpdateAbortOutcome, UpdateMethod,
 };
 
-use super::{BaseUpdateStep, Target, raise_question, wording};
+use super::{BaseUpdateStep, Target, is_confirmed, wording};
 use crate::agent_launch::working_agent_in;
+use crate::questions::Confirmation;
 use crate::workspace_state::saved_workspace;
 
 /// `method` is the stop the menu's label named.
@@ -44,7 +45,7 @@ enum NotAborted {
         error: ClientError,
     },
     Busy,
-    /// Cancelled, or beeped at while another question stood.
+    /// Cancelled, taken down with its worktree, or beeped at under another question.
     Declined,
 }
 
@@ -78,7 +79,8 @@ impl AskedAbort {
             let name = cx.update(|cx| self.worktree_name(stop.rebased_branch, cx));
             let question = wording::abort_question(self.method, &name, &agent);
             let action = wording::abort_label(self.method);
-            if !raise_question(question, &action, window, cx).await {
+            let abort = Confirmation::AbortUpdate(worktree.clone());
+            if !is_confirmed(abort, question, &action, window, cx).await {
                 return Err(NotAborted::Declined);
             }
         }

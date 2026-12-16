@@ -1,18 +1,13 @@
 //! Quit and the window's close button, which ask first while a shell the quit
 //! would end is open. `multishell quit` refuses instead and never asks.
 
-use gpui::{AnyWindowHandle, App, Global};
+use gpui::{AnyWindowHandle, App};
 
-use crate::alerts::confirm;
 use crate::platform;
+use crate::questions::{Confirmation, confirm};
 use crate::words::t;
 use crate::workspace::workspace_window;
 use crate::workspace_state::saved_workspace;
-
-/// Set while the question stands, so a second Cmd+Q raises no second one.
-struct QuitQuestion;
-
-impl Global for QuitQuestion {}
 
 /// Deferred, as the key or click that asks holds the window the question
 /// goes up in.
@@ -21,9 +16,6 @@ pub(crate) fn request_quit(cx: &mut App) {
 }
 
 fn ask_or_quit(cx: &mut App) {
-    if cx.has_global::<QuitQuestion>() {
-        return;
-    }
     let (terminals, working) = terminals_ended_by_quitting(cx);
     let Some(message) = quit_message(terminals, working) else {
         return platform::quit(cx);
@@ -34,22 +26,24 @@ fn ask_or_quit(cx: &mut App) {
     let asked = window.and_then(|window| {
         let asking = window.update(cx, |_, window, cx| {
             window.activate_window();
-            confirm(&t!("quit-title"), &message, &t!("action-quit"), window, cx)
+            confirm(
+                Confirmation::Quit,
+                &t!("quit-title"),
+                &message,
+                &t!("action-quit"),
+                window,
+                cx,
+            )
         });
         asking.ok()
     });
     let Some(answer) = asked else {
         return platform::quit(cx);
     };
-    cx.set_global(QuitQuestion);
     cx.spawn(async move |cx| {
-        let quits = answer.await;
-        cx.update(|cx| {
-            cx.remove_global::<QuitQuestion>();
-            if quits {
-                platform::quit(cx);
-            }
-        });
+        if answer.await {
+            cx.update(platform::quit);
+        }
     })
     .detach();
 }

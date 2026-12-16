@@ -1364,3 +1364,86 @@ Each commit on the rust branch, oldest first: what it added or changed, and the 
 - A test holds the quick switcher to listing no greyed command.
 
 </details>
+
+<details>
+<summary>bb8ef785 One question at a time (17d)</summary>
+
+- One question stands at a time in the whole app: a click for a second beeps, whichever window it is in.
+- A question closes, answered no, as the worktree, project, tab, pane or window it is about goes.
+- Linux draws its own alerts, which take Return and Escape.
+- An alert a click in Settings can cause is shown over Settings while it is in front.
+
+</details>
+
+<details>
+<summary>b2d351bf Signing the app bundle (19b)</summary>
+
+- Bundles are signed with this Mac's own certificate where there is one, else ad hoc, under the hardened runtime and with the entitlements.
+- `MULTISHELL_SIGN_IDENTITY` names another certificate, and `-` signs ad hoc without reading the keychain.
+- The six crates only Linux links have their licence texts.
+
+</details>
+
+<details>
+<summary>98c4cba9 The Review page and comment counts (13c)</summary>
+
+- The Files panel has a Review page listing the worktree's comments by file, with their lines, state and scope.
+- A click on a comment shows its card, outlined, in All changes where that is in front, else in the file's own tab.
+- Tab titles, Files and Changes rows and All changes headers count the comments to send, and the Review glyph has a dot while any wait.
+- A comment's menu has Delete or Dismiss, and the page has Clear sent.
+- View > Review Pane opens it: Cmd+Shift+R on macOS, Ctrl+Alt+R on Linux.
+
+</details>
+
+<details>
+<summary>d9fd1d3f Key releases, focus reports and mouse settings (3j)</summary>
+
+- A program using the Kitty keyboard protocol hears key releases, repeats, lone modifiers and Caps Lock, and one that asks hears the pane gain and lose the keyboard.
+- `macos-option-as-alt = left` and `right` tell the two Option keys apart.
+- A pane shows the pointer its program names, a text one until then, and a right click selects the word under it or does what `right-click-action` says.
+- `mouse-hide-while-typing` and `focus-follows-mouse` are followed; the keyboard never leaves a text field for a pane under the pointer.
+- Dragging with Option held selects a rectangle; on Linux it takes Ctrl+Alt.
+- Fixed: moving the keyboard back to an earlier pane hid the pointer while typing.
+
+</details>
+
+<details>
+<summary>17beadb5 Panes as xterm-ghostty (19g)</summary>
+
+- A pane's shell runs as `xterm-ghostty`, its terminfo entry written by the daemon, so bundles, debug runs, Linux and remote hosts all have it.
+- A `term` line in the Ghostty config sets TERM; it was read but never used.
+- The shells' startup files moved from a temporary folder, which macOS empties after three days, to the state folder.
+- Fixed: starting a second copy of a build deleted the first one's shell files.
+
+</details>
+
+<details>
+<summary>bdc649a7 Clicks at the prompt and in text (3j)</summary>
+
+- A click in a command being typed moves the cursor there, unless `cursor-click-to-move` is off.
+- Shift-click moves the end of a selection.
+- A double click on a link selects all of it, as a right click does with the link key held; a triple click with that key selects a command's output.
+
+</details>
+
+<details>
+<summary>99befa0c Every dialog listed and dismissed (17d)</summary>
+
+- `multishell info` lists every alert, question, sheet, quick switcher and name field that is up, topmost first, an alert with its words
+- `multishell ui dismiss` takes the topmost down, a question always answered no and the trust question put off
+- A window shows one alert or question at a time and the rest wait behind it
+- Fixed on Linux: an alert raised under a question replaced it and answered it no
+- Fixed on Linux: with alerts up in two windows, only the last one drawn could be taken down
+
+</details>
+
+<details>
+<summary>942c14b4 Project actions run (21a)</summary>
+
+- The header's play button lists the worktree's actions with their keys and how each run stands, the user's own apart from the file's, and Edit Actions…
+- An action also runs from Terminal > Actions, the quick switcher and its keys, in a tab of its name that its next run takes
+- An action from an untrusted `.multishell.json` runs from nowhere, and is greyed under Review and Trust…
+- An action whose tab is still in use is shown and not started again, until the restart question lands
+- The daemon's protocol is now 35
+
+</details>
