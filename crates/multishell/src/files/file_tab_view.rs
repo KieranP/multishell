@@ -134,7 +134,7 @@ impl FileTab {
             offset_x: self.offset_x,
             stepped,
         };
-        self.rows_view(columns, look, widest_text, cx)
+        self.rows_view(columns, look, widest_text, window, cx)
     }
 
     fn find_overlay(&self, cx: &mut Context<FileTab>) -> Option<impl IntoElement + use<>> {

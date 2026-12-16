@@ -37,6 +37,7 @@ use serde_json::{Value, json};
 use crate::app::log_error;
 use crate::git_state::status_summary;
 use crate::hosts::Hosts;
+use crate::review_comments::{delete_review_files, read_review_files_of_new_worktrees};
 use crate::terminal::ShellHome;
 use crate::words::t;
 use crate::workspace_state::{change, saved_workspace};
@@ -125,8 +126,11 @@ pub(crate) fn refresh_project(project: ProjectId, cx: &mut App) -> Task<()> {
                 .collect();
             let forgotten = change(cx, |store| {
                 store.replace_worktrees(discovered, &project, &removing)
-            });
-            stages::forget(&forgotten.unwrap_or_default(), cx);
+            })
+            .unwrap_or_default();
+            stages::forget(&forgotten, cx);
+            delete_review_files(&forgotten, cx);
+            read_review_files_of_new_worktrees(cx);
             let has_selection = saved_workspace(cx)
                 .is_some_and(|workspace| workspace.selected_worktree().is_some());
             if !has_selection {

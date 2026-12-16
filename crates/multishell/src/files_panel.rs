@@ -1095,6 +1095,7 @@ mod tests {
     use multishell_daemon::{TextSearchFileHits, TextSearchHit};
 
     use super::*;
+    use crate::components::scroll_bar::{MeasuredList, Scrollable, drag_thumb_for_test};
     use crate::metrics::Metrics;
 
     #[test]
@@ -1374,6 +1375,37 @@ mod tests {
         });
         assert_eq!(asked, query("gadget"));
         assert_eq!((text.as_str(), paths.as_str()), ("gadget", ""));
+    }
+
+    #[test]
+    fn the_search_results_bar_counts_the_rows_not_drawn_yet_and_drags_to_the_last() {
+        let mut panel = panel_window();
+        panel.cx.update(|cx| set_page(PanelPage::Search, cx));
+        panel.begin_search("foo");
+        let paths: Vec<String> = (0..300).map(|index| format!("f{index}.rs")).collect();
+        let hits: Vec<(&str, usize)> = paths.iter().map(|path| (path.as_str(), 1)).collect();
+        panel.land("foo", found(&hits));
+        let mut visual = gpui::VisualTestContext::from_window(panel.window.into(), &panel.cx);
+        let rows = |panel: &mut PanelWindow| {
+            panel.update(|panel, cx| {
+                let list = panel.search_list.clone();
+                let extent = MeasuredList {
+                    list,
+                    row_height: 0.0,
+                }
+                .extent(cx);
+                let last = panel.search_list.bounds_for_item(599);
+                (extent.furthest, last.map(|it| it.bottom()))
+            })
+        };
+        let metrics = Metrics::new(crate::metrics::DEFAULT_UI_FONT_SIZE);
+        let (furthest, last) = rows(&mut panel);
+        assert!(furthest > 500.0 * (metrics.pane_row_height() - 2.0));
+        assert_eq!(last, None);
+
+        drag_thumb_for_test(search_page::SEARCH_SCROLL_BAR, 5000.0, &mut visual);
+
+        assert!(rows(&mut panel).1.is_some());
     }
 
     #[test]

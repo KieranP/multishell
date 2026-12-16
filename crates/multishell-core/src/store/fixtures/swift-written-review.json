@@ -1,0 +1,68 @@
+{
+  "comments" : [
+    {
+      "hasChangedLines" : true,
+      "id" : "E621E1F8-C36C-495A-93FC-0C247A3E6E5F",
+      "lines" : [
+        3,
+        4
+      ],
+      "path" : "Sources/App.swift",
+      "quote" : [
+        "let a = \"1\"",
+        "\tlet b = 2 / 3"
+      ],
+      "scope" : "modified",
+      "side" : "onDisk",
+      "state" : {
+        "pending" : {
+
+        }
+      },
+      "text" : "Guard it.\nCafé"
+    },
+    {
+      "hasChangedLines" : false,
+      "id" : "0B1F8E7A-1111-4222-8333-944455556666",
+      "lines" : [
+        7,
+        7
+      ],
+      "path" : "Sources/App.swift",
+      "quote" : [
+        ""
+      ],
+      "scope" : "branch",
+      "side" : "committed",
+      "state" : {
+        "sent" : {
+          "agentName" : "Claude Code",
+          "at" : 787654321.123456
+        }
+      },
+      "text" : "Sent one"
+    },
+    {
+      "hasChangedLines" : false,
+      "id" : "0B1F8E7A-1111-4222-8333-944455557777",
+      "lines" : [
+        12,
+        30
+      ],
+      "path" : "Sources/App.swift",
+      "quote" : [
+
+      ],
+      "scope" : "modified",
+      "side" : "committed",
+      "state" : {
+        "outdated" : {
+          "agentName" : "Codex",
+          "at" : 787000000
+        }
+      },
+      "text" : "Old"
+    }
+  ],
+  "worktree" : "/repos/demo/feature"
+}

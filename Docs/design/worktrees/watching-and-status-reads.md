@@ -164,6 +164,10 @@ that write nothing. Newest at the bottom.
   the base or its Abort, each followed by one round of reads that write nothing.
   The one write the app makes unasked is the index refresh a second after a
   create, once per worktree.
+- **Git moving in a repository embedded in a worktree names that repository's
+  folder as changed**, so the tabs on its files, read against its own `HEAD`,
+  read again. A submodule's git directory is the outer repository's, so its
+  moves re-read every open file.
 - **A change in a git directory inside another's is the inner project's.** A
   submodule added as a project keeps its git directory under the outer one's
   `modules/`, and the first match a dictionary yielded picked between them.

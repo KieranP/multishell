@@ -24,9 +24,10 @@ use crate::editor_launch::{
 };
 use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
 use crate::platform::{
-    application_opens_for_test, count_title_bar_double_clicks_for_test,
+    application_opens_for_test, beeps_for_test, count_title_bar_double_clicks_for_test,
     default_application_opens_for_test,
 };
+use crate::quick_switcher::SwitcherTarget;
 use crate::sidebar::sidebar_width_range;
 use crate::tabs::PanePlace;
 use crate::terminal::{TerminalPaneEvent, take_asked_links_for_test};
@@ -993,6 +994,42 @@ fn a_searched_files_find_bar_takes_the_keyboard_only_in_the_worktree_in_view() {
     assert_eq!(
         open_searched_file_then_type(REPOSITORY, &mut cx),
         (true, "foox".to_owned())
+    );
+}
+
+#[test]
+fn a_switcher_row_leading_nowhere_beeps_and_one_leading_to_a_worktree_does_not() {
+    let (_folder, store) = store_with_one_project();
+    let (mut cx, window) = window_over(store);
+    let mut beeps_choosing = |target: SwitcherTarget| {
+        let before = cx.read(beeps_for_test);
+        window
+            .update(&mut cx, |workspace, window, cx| {
+                workspace.open_quick_switcher(SwitcherScope::All, window, cx);
+                let (switcher, _) = workspace.quick_switcher.as_ref().unwrap();
+                switcher.clone().update(cx, |_, cx| {
+                    cx.emit(QuickSwitcherEvent::Chose(target));
+                });
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.read(beeps_for_test) - before
+    };
+
+    assert_eq!(
+        beeps_choosing(SwitcherTarget::Worktree(PathBuf::from("/gone"))),
+        1
+    );
+    assert_eq!(
+        beeps_choosing(SwitcherTarget::File {
+            path: "a.txt".to_owned(),
+            worktree: PathBuf::from(FEATURE),
+        }),
+        1
+    );
+    assert_eq!(
+        beeps_choosing(SwitcherTarget::Worktree(PathBuf::from(FEATURE))),
+        0
     );
 }
 

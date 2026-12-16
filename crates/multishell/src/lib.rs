@@ -22,6 +22,7 @@ mod path_fit;
 mod platform;
 mod projects;
 mod quick_switcher;
+mod review_comments;
 mod screenshot;
 mod settings;
 mod shared_settings;

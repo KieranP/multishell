@@ -54,6 +54,11 @@ impl StatePaths {
             .join(format!("window-frame{}.json", self.variant))
     }
 
+    /// A file per worktree of its review comments, where Swift kept them.
+    pub fn reviews_directory(&self) -> PathBuf {
+        self.directory.join(format!("reviews{}", self.variant))
+    }
+
     /// Where hooks and the helper reach this host's daemon. In the state
     /// directory rather than a temporary one, so a hook finds it untold.
     pub fn socket_file(&self) -> PathBuf {
@@ -197,6 +202,14 @@ mod tests {
             release.window_frame_file(),
             Path::new("/state/window-frame.json")
         );
+    }
+
+    #[test]
+    fn review_files_are_in_the_folder_the_swift_build_kept_and_a_debug_builds_in_its_own() {
+        let release = StatePaths::new(PathBuf::from("/state"), String::new());
+        let debug = StatePaths::new(PathBuf::from("/state"), debug_variant(None));
+        assert_eq!(release.reviews_directory(), Path::new("/state/reviews"));
+        assert_eq!(debug.reviews_directory(), Path::new("/state/reviews.debug"));
     }
 
     #[test]

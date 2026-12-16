@@ -497,3 +497,22 @@ async fn a_file_out_of_the_index_is_added_or_deleted_where_git_ignores_it() {
         Some(ChangeKind::Deleted)
     );
 }
+
+#[tokio::test]
+async fn a_file_in_an_embedded_repository_is_read_against_that_repositorys_head_under_any_scope() {
+    let (_scratch, top) = repository();
+    let embedded = top.join("libs/embedded");
+    std::fs::create_dir_all(&embedded).unwrap();
+    git_in(&embedded, &["init", "-q"]);
+    commit(&embedded, &[("src/a.txt", "one\n")], "seed");
+    write(&top, "libs/embedded/src/a.txt", b"one\ntwo\n");
+
+    for order in [head(), since("main")] {
+        let read = read(&top, "libs/embedded/src/a.txt", &order).await;
+        assert_eq!(kinds(&read), [Context, Added]);
+        assert_eq!(read.change, Some(ChangeKind::Modified));
+    }
+    commit(&embedded, &[("src/a.txt", "one\ntwo\n")], "second");
+    let read = read(&top, "libs/embedded/src/a.txt", &head()).await;
+    assert_eq!(kinds(&read), [Context, Context]);
+}

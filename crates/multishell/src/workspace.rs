@@ -41,6 +41,7 @@ use crate::notifications;
 use crate::panel_widths::{
     PanelEdge, dragged_width, fitted_width, save_width, saved_width, widths_file,
 };
+use crate::platform::beep;
 use crate::projects::{self, RemoteProjectSheet, RemoteProjectSheetEvent};
 use crate::quick_switcher::{
     self, QuickSwitcher, QuickSwitcherEvent, SwitcherChoice, SwitcherScope, note_selected,
@@ -524,6 +525,9 @@ impl Workspace {
                     }
                     QuickSwitcherEvent::Chose(target) => {
                         let choice = workspace.choose_switcher_row(target.clone(), window, cx);
+                        if choice.leads_nowhere() {
+                            beep(cx);
+                        }
                         if let SwitcherChoice::OpeningFile(opening) = choice {
                             workspace.open_file(opening, window, cx);
                         }

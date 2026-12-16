@@ -21,6 +21,7 @@ use crate::metrics::{DEFAULT_UI_FONT_SIZE, Metrics};
 use crate::notifications;
 use crate::platform;
 use crate::quick_switcher;
+use crate::review_comments;
 use crate::screenshot;
 use crate::settings;
 use crate::shared_settings;
@@ -102,6 +103,7 @@ pub fn run() {
         bind_keys(cx);
         cx.set_menus(app_menus());
         open_workspace_window(cx, screenshot_path, is_unattended);
+        review_comments::start(cx);
         if !is_unattended {
             cx.activate(true);
         }

@@ -178,6 +178,32 @@ async fn an_edit_leaving_the_counts_alone_still_names_the_file_it_touched() {
 }
 
 #[tokio::test]
+async fn a_commit_in_an_embedded_repository_names_its_folder_as_changed() {
+    let (_scratch, top) = repository();
+    let embedded = top.join("libs/embedded");
+    std::fs::create_dir_all(&embedded).unwrap();
+    git_in(&embedded, &["init", "-q"]);
+    std::fs::write(embedded.join("a.txt"), "x\n").unwrap();
+    git_in(&embedded, &["add", "a.txt"]);
+    let mut watch = watching(order_of(&top, vec![worktree(&top, "main", true)], true)).await;
+    watch.status_where(&top, |_| true).await;
+
+    git_in(&embedded, &["commit", "-q", "-m", "a"]);
+
+    watch
+        .until(|event| match event {
+            GitStateEvent::FilesChanged {
+                paths: Some(paths), ..
+            } => paths
+                .iter()
+                .any(|path| path == "libs/embedded")
+                .then_some(()),
+            _ => None,
+        })
+        .await;
+}
+
+#[tokio::test]
 async fn a_change_only_under_an_ignored_folder_reads_no_status() {
     let (_scratch, top) = repository();
     std::fs::write(top.join(".gitignore"), "node_modules/\n").unwrap();

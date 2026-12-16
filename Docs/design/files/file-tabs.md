@@ -13,8 +13,10 @@ The Rust build's choices are marked where they part from the Swift build's.
   same way: by name, then by the file's start reading as text. A PDF opens in
   the desktop's own app on this machine and nowhere on a remote host. A file
   gone from disk is judged on git's copy. A link inside the worktree opens the
-  file it points at; one leading out opens nothing. Swift beeped there; GPUI has
-  no beep, so the Rust build logs it.
+  file it points at; one leading out opens nothing.
+- **A click that opens nothing beeps**, whether the rule refused the file, its
+  host is not connected or a PDF is on another host. A helper's request does
+  not, its answer saying why.
 - **File tabs are a type of their own beside terminal tabs**, one order per
   group covering every kind. A tab holding a file would promise a pane tree it
   has not got.
@@ -70,6 +72,10 @@ The Rust build's choices are marked where they part from the Swift build's.
 - **A hidden tab lets go of its rows and is owed its read**, keeping its strike,
   so content nobody sees holds no memory. Shown again it is read at once, not at
   its pace. Cost: its body and bar's counts are blank until that read lands.
+- **A hidden tab's strike follows its file both ways**, by asking the daemon
+  only whether the file is there. One found back is read whole before the strike
+  goes, as a case-only rename leaves the old name openable on a disk that
+  ignores case.
 - **A 75 ms settle and a pace of ten times the last re-read's cost**, so an
   agent rewriting a file in bursts costs at most a tenth of a core. A change
   during a read reads once after it.

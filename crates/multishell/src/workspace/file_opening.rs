@@ -19,7 +19,7 @@ use crate::editor_launch::open_file_in_editor;
 use crate::files::GoTo;
 use crate::files_panel::FileOpening;
 use crate::hosts::{Hosts, host_of_project};
-use crate::platform::open_in_default_application;
+use crate::platform::{beep, open_in_default_application};
 use crate::workspace_state::{change, saved_workspace};
 
 impl Workspace {
@@ -36,7 +36,7 @@ impl Workspace {
             is_on_this_machine,
         }) = ask_opening(&opening.worktree, &opening.path, cx)
         else {
-            return;
+            return beep(cx);
         };
         cx.spawn_in(window, async move |workspace, cx| {
             let answer = asking.await;
@@ -48,11 +48,7 @@ impl Workspace {
                     });
                     workspace.show_file_tab(&opening.worktree, &path, go_to, window, cx);
                 }
-                Ok(Opening::DefaultApplication { file }) if is_on_this_machine => {
-                    open_in_default_application(&file, cx);
-                }
-                Ok(Opening::DefaultApplication { .. } | Opening::Refused) => {}
-                Err(error) => log_error("opening a file", &error),
+                answer => open_outside_tabs(answer, is_on_this_machine, cx),
             });
         })
         .detach();
@@ -202,7 +198,7 @@ fn ask_opening(
 /// A file opened from a view with no line to go to, by the Files panel's rule:
 /// text or an image in its tab, a PDF in its default app on this machine.
 pub(crate) fn open_file_in_tab(worktree: &WorktreeId, path: &str, cx: &mut App) {
-    open_by_rule(worktree, path, true, cx).detach();
+    open_by_rule(worktree, path, Asker::Click, cx).detach();
 }
 
 /// A file the helper names, by the Files panel's rule; a PDF is refused, as
@@ -212,41 +208,65 @@ pub(crate) fn open_file_tab_for_helper(
     path: &str,
     cx: &mut App,
 ) -> Task<Option<TabId>> {
-    open_by_rule(worktree, path, false, cx)
+    open_by_rule(worktree, path, Asker::Helper, cx)
+}
+
+/// Only someone at the window is beeped at, or has another app opened.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asker {
+    Click,
+    Helper,
 }
 
 fn open_by_rule(
     worktree: &WorktreeId,
     path: &str,
-    may_open_other_apps: bool,
+    asker: Asker,
     cx: &mut App,
 ) -> Task<Option<TabId>> {
     let asking = ask_opening(worktree, path, cx);
     let worktree = worktree.clone();
     cx.spawn(async move |cx| {
-        let Asking {
+        let Some(Asking {
             answer,
             is_on_this_machine,
-        } = asking?;
+        }) = asking
+        else {
+            if asker == Asker::Click {
+                cx.update(beep);
+            }
+            return None;
+        };
         match answer.await {
             Ok(Opening::Text { path } | Opening::Image { path }) => cx.update(|cx| {
                 change(cx, |store| store.open_file_tab(&path, &worktree))
                     .flatten()
                     .map(|tab| tab.id)
             }),
-            Ok(Opening::DefaultApplication { file }) => {
-                if may_open_other_apps && is_on_this_machine {
-                    cx.update(|cx| open_in_default_application(&file, cx));
-                }
+            answer if asker == Asker::Click => {
+                cx.update(|cx| open_outside_tabs(answer, is_on_this_machine, cx));
                 None
             }
-            Ok(Opening::Refused) => None,
+            Ok(Opening::DefaultApplication { .. } | Opening::Refused) => None,
             Err(error) => {
                 log_error("opening a file", &error);
                 None
             }
         }
     })
+}
+
+/// A clicked file no tab shows: a PDF in its default app, and a beep for one
+/// that opens nowhere, a PDF on another host among them.
+fn open_outside_tabs(answer: Result<Opening, ClientError>, is_on_this_machine: bool, cx: &mut App) {
+    match answer {
+        Ok(Opening::DefaultApplication { file }) if is_on_this_machine => {
+            return open_in_default_application(&file, cx);
+        }
+        Ok(_) => {}
+        Err(error) => log_error("opening a file", &error),
+    }
+    beep(cx);
 }
 
 #[cfg(test)]
@@ -257,6 +277,7 @@ mod tests {
     use multishell_core::store::{StateFile, WorkspaceStore};
 
     use super::*;
+    use crate::platform::{beeps_for_test, default_application_opens_for_test};
 
     fn store_with(projects: &[(&str, Option<&str>, &[&str])]) -> WorkspaceStore {
         let folder = tempfile::tempdir().unwrap();
@@ -302,5 +323,41 @@ mod tests {
         assert_eq!(place(Some("box"), "/srv/app/a.rs"), None);
         assert_eq!(place(None, "/srv/application/a.rs"), None);
         assert_eq!(place(None, "/srv/app"), None);
+    }
+
+    #[gpui::test]
+    fn a_clicked_file_that_opens_nowhere_beeps_and_a_pdf_here_opens_in_its_app(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let pdf = || {
+            Ok(Opening::DefaultApplication {
+                file: PathBuf::from("/srv/app/a.pdf"),
+            })
+        };
+        let beeps_after = |answer, is_on_this_machine, cx: &mut gpui::TestAppContext| {
+            let before = cx.read(beeps_for_test);
+            cx.update(|cx| open_outside_tabs(answer, is_on_this_machine, cx));
+            cx.read(beeps_for_test) - before
+        };
+
+        assert_eq!(beeps_after(Ok(Opening::Refused), true, cx), 1);
+        assert_eq!(beeps_after(Err(ClientError::Disconnected), true, cx), 1);
+        assert_eq!(beeps_after(pdf(), false, cx), 1);
+        assert_eq!(beeps_after(pdf(), true, cx), 0);
+        let opened = cx.read(default_application_opens_for_test);
+        assert_eq!(opened, [PathBuf::from("/srv/app/a.pdf")]);
+    }
+
+    #[gpui::test]
+    fn only_a_click_on_a_file_whose_host_is_not_connected_beeps(cx: &mut gpui::TestAppContext) {
+        let worktree = PathBuf::from("/srv/app");
+        cx.update(|cx| drop(open_file_tab_for_helper(&worktree, "a.txt", cx)));
+        cx.run_until_parked();
+        assert_eq!(cx.read(beeps_for_test), 0);
+
+        cx.update(|cx| open_file_in_tab(&worktree, "a.txt", cx));
+        cx.run_until_parked();
+
+        assert_eq!(cx.read(beeps_for_test), 1);
     }
 }

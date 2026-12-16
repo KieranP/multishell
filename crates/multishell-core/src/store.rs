@@ -3,6 +3,7 @@
 
 mod agent_sessions;
 mod broken_file_backup;
+mod review_file;
 mod save_order;
 mod settings;
 mod shared_settings_file;
@@ -14,6 +15,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
+pub use review_file::{ReviewFile, ReviewSaveError, UnreadableReviewFile};
 pub use save_order::{SaveOrder, Ticket};
 pub use shared_settings_file::{read_shared_settings_text, write_shared_settings_text};
 pub use state_file::{LoadError, ReadFailure, SaveError, StateFile};

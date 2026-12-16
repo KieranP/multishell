@@ -274,6 +274,7 @@ async fn answer(
         | RequestBody::OpenFile { .. }
         | RequestBody::OpenLink { .. }
         | RequestBody::ReadFile { .. }
+        | RequestBody::IsFileGone { .. }
         | RequestBody::ReadAgentHooks
         | RequestBody::ChangeAgentHooks { .. }) => {
             reply_later(request.id, &later, &daemon.operations, outgoing);

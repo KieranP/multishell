@@ -417,12 +417,12 @@ capture.sh does.
       an image's or a capped file's notice.
 - [x] 12q. The tab's change dot for images, binary, too large, unreadable and
       empty new files.
-- [ ] 12r. A hidden tab's title struck, or not, as its file is deleted or comes
+- [x] 12r. A hidden tab's title struck, or not, as its file is deleted or comes
       back.
-- [ ] 12s. A beep when a click cannot open a file or a switcher row's place.
-- [ ] 12t. Scrollbars in the file lists, search results, file tabs and All
+- [x] 12s. A beep when a click cannot open a file or a switcher row's place.
+- [x] 12t. Scrollbars in the file lists, search results, file tabs and All
       changes; none is drawn in code, so check on screen.
-- [ ] 12u. A file in an embedded repository or submodule read against that
+- [x] 12u. A file in an embedded repository or submodule read against that
       repository, and read again as its git moves.
 
 </details>
@@ -430,9 +430,9 @@ capture.sh does.
 <details open>
 <summary>[ ] 13. Review</summary>
 
-- [ ] 13a. Core: the comment model, kept in one review file per worktree:
-  - [ ] An unreadable file set aside with an alert, and one for a failed save.
-  - [ ] Sent comments dropped after a week; the file deleted with its worktree
+- [x] 13a. Core: the comment model, kept in one review file per worktree:
+  - [x] An unreadable file set aside with an alert, and one for a failed save.
+  - [x] Sent comments dropped after a week; the file deleted with its worktree
         and kept when only its project leaves the sidebar.
 - [ ] 13b. Comments on lines in file, diff and All changes tabs:
   - [ ] The composer, from the gutter's + or a drag down it, or Comment on

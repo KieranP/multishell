@@ -27,6 +27,21 @@ pub(crate) enum SwitcherChoice {
     WorktreeNotReady(WorktreeId),
 }
 
+impl SwitcherChoice {
+    /// A click on the row beeps. A worktree not ready says why in its stage
+    /// or an alert.
+    pub(crate) fn leads_nowhere(&self) -> bool {
+        match self {
+            SwitcherChoice::NoMenuItem(_)
+            | SwitcherChoice::ProjectWithNoWorktree(_)
+            | SwitcherChoice::RowGone => true,
+            SwitcherChoice::Done
+            | SwitcherChoice::OpeningFile(_)
+            | SwitcherChoice::WorktreeNotReady(_) => false,
+        }
+    }
+}
+
 /// The keyboard goes back to the pane whatever the row led to, the switcher
 /// having held it.
 pub(crate) fn choose(

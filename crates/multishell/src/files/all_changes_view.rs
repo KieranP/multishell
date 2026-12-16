@@ -6,8 +6,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, Entity, FontWeight, Hsla, IntoElement, MouseButton,
-    Pixels, Render, ScrollEvent, SharedString, Window, canvas, div, list, prelude::*, px, svg,
+    AnyElement, App, Axis, Bounds, Context, Div, Entity, FontWeight, Hsla, IntoElement,
+    MouseButton, Pixels, Render, ScrollEvent, SharedString, Window, canvas, div, list, prelude::*,
+    px, svg,
 };
 use multishell_core::shared::cycle_direction::CycleDirection;
 use multishell_daemon::ChangeKind;
@@ -27,6 +28,7 @@ use super::{
 };
 use crate::appearance::Appearance;
 use crate::components::context_menu::{ContextMenuItem, dismissing};
+use crate::components::scroll_bar::{MeasuredList, ScrollExtent, Scrollable, scroll_bar};
 use crate::components::tooltip::WithTooltip;
 use crate::files_panel::changes_listing_order;
 use crate::git_state;
@@ -541,6 +543,22 @@ impl Render for AllChangesTab {
                 cx,
             )
         });
+        let bar_over_list = (!self.files.is_empty()).then(|| {
+            scroll_bar(
+                SCROLL_BAR,
+                Axis::Vertical,
+                ChangesScroll {
+                    view: cx.entity(),
+                    rows: MeasuredList {
+                        list: self.list.clone(),
+                        row_height: row_height(file_font(cx).1),
+                    },
+                },
+                RowColors::of(theme).scroll_thumb(),
+                window,
+                cx,
+            )
+        });
         div()
             .id("all-changes")
             .key_context(KEY_CONTEXT)
@@ -575,10 +593,46 @@ impl Render for AllChangesTab {
                     .child(body)
                     .child(drags)
                     .children(sticky)
+                    .children(bar_over_list)
                     .children(overlay)
                     .children(menu)
                     .children(text_menu),
             )
+    }
+}
+
+pub(super) const SCROLL_BAR: &str = "all-changes-scroll-bar";
+
+/// The list, dragged by the user, so a Changes click's file is lit no longer.
+#[derive(Clone)]
+struct ChangesScroll {
+    view: Entity<AllChangesTab>,
+    rows: MeasuredList,
+}
+
+impl Scrollable for ChangesScroll {
+    fn extent(&self, cx: &App) -> ScrollExtent {
+        self.rows.extent(cx)
+    }
+
+    fn scroll_to(&self, offset: f32, cx: &mut App) {
+        self.rows.scroll_to(offset, cx);
+        self.view.update(cx, |view, cx| {
+            view.note_scrolled();
+            cx.notify();
+        });
+    }
+
+    fn set_held(&self, is_held: bool) {
+        self.rows.set_held(is_held);
+    }
+
+    fn is_length_unknown(&self) -> bool {
+        self.rows.is_length_unknown()
+    }
+
+    fn estimate_length(&self) {
+        self.rows.estimate_length();
     }
 }
 

@@ -837,6 +837,15 @@ project-resolves-to = Resolves to { $path }.
 project-resolves-to-from-file = Resolves to { $path }, from { $file }.
 dialog-decide-later = Decide Later
 error-shared-settings-unreadable = { $file } could not be read: { $error }
+error-unreadable-review-title = Review comments could not be read
+error-unreadable-review-message =
+    It was moved to { $backup } in the reviews folder, and its comments are not shown.
+
+    { $error }
+error-unmoved-review-message =
+    It could not be moved aside, so it stays at { $path } and its comments are not shown.
+
+    { $error }
 error-unreadable-shared-settings-title = Settings not exported
 error-unreadable-shared-settings-message =
     { $file } is not JSON Multishell can read, so Export left it as it is: rewriting it would lose what it holds. Fix the file, or remove it, and export again.
